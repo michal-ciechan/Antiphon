@@ -23,8 +23,8 @@ namespace Antiphon.Agents.Codex.Tests;
 /// installed codex CLI (<see cref="HeadedCodexGate.ResolveCodex"/>, or <see cref="HeadedCodexGate.ExeOverrideEnv"/> for a
 /// candidate build). Everything else is shared and is the production path: an owned FakeLlmApiServer as the model
 /// provider through <see cref="RealCliStubEnv.ForCodex"/> (a disposable CODEX_HOME and the five <c>-c</c> provider
-/// overrides, so no row spends a real model turn or reads the operator's Codex home), a fresh unique cwd (so the trust
-/// dialog shows and the tailer's C2 evidence is exact), an in-process session runner with the production Codex rollout
+/// overrides, so no row spends a real model turn or reads the operator's Codex home), a fresh unique cwd that is its own
+/// git repository (so the trust dialog shows and the tailer's C2 evidence is exact), an in-process session runner with the production Codex rollout
 /// tailer (<see cref="DirectSessionRunnerClient"/>, modern ConPTY on Windows) and the production
 /// <see cref="RunnerCodexAdapter"/>.
 /// <para>
@@ -54,7 +54,15 @@ internal abstract class CodexContractTarget : IAsyncDisposable
     /// <summary>The owned temp root: the session cwd and the runner's session logs.</summary>
     public string Root { get; }
 
-    /// <summary>A fresh directory no Codex has seen, so the first launch shows the trust dialog.</summary>
+    /// <summary>
+    /// A fresh directory no Codex has seen, made a git repository before the first launch so that launch shows the
+    /// trust dialog. CARD-2500, measured on codex-cli 0.177.4 (Windows, modern ConPTY, 2026-12-15): Codex asks
+    /// "Trust this folder?" only for a folder that has something to trust. A bare empty cwd went straight to the
+    /// composer (startup classified Unknown, then Ready) with or without <c>--dangerously-bypass-approvals-and-sandbox</c>
+    /// and with or without the PATH-alias warning. The same launch in a <c>git init</c> cwd, or in a cwd holding
+    /// <c>.codex/config.toml</c> and <c>AGENTS.md</c>, showed the dialog, and answering it wrote
+    /// <c>[projects.'&lt;cwd&gt;'] trust_level = "trusted"</c>. Every production cwd is a git worktree.
+    /// </summary>
     public string Cwd { get; }
 
     /// <summary>The model the session is launched with (the boot-pointer canary's choice).</summary>
@@ -94,6 +102,7 @@ internal abstract class CodexContractTarget : IAsyncDisposable
     {
         if (_overlay is null)
             await StartProviderAsync(cancellationToken);
+        await InitGitRepositoryAsync(Cwd, cancellationToken);
         var codexArgs = new List<string>
         {
             "--no-alt-screen", "--dangerously-bypass-approvals-and-sandbox", "--model", Model,
@@ -138,6 +147,28 @@ internal abstract class CodexContractTarget : IAsyncDisposable
                 $"[{Name}] modern ConPTY was requested; measuring the inbox conhost would measure the wrong pty");
         }
         Console.WriteLine($"Codex contract {Name} target: app={app} root={Root} codexHome={CodexHome}");
+    }
+
+    /// <summary>
+    /// <c>git init</c> in the cwd, once, before the first launch (see <see cref="Cwd"/>). The repository is empty: no
+    /// commit, no identity, nothing a row reads.
+    /// </summary>
+    private static async Task InitGitRepositoryAsync(string cwd, CancellationToken cancellationToken)
+    {
+        if (Directory.Exists(Path.Combine(cwd, ".git")))
+            return;
+        var start = new ProcessStartInfo("git")
+        {
+            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true, RedirectStandardError = true,
+        };
+        foreach (var arg in new[] { "init", "--quiet", cwd })
+            start.ArgumentList.Add(arg);
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("git init did not start");
+        var stderr = process.StandardError.ReadToEndAsync(cancellationToken);
+        await process.StandardOutput.ReadToEndAsync(cancellationToken);
+        await process.WaitForExitAsync(cancellationToken);
+        process.ExitCode.ShouldBe(0, $"git init {cwd}: {await stderr}");
     }
 
     /// <summary>The command that prints this target's <c>--version</c> banner (with the owned CODEX_HOME).</summary>
