@@ -93,6 +93,12 @@ public sealed partial class OciImageRevisionReader : IImageRevisionReader
             // Its message can carry the host and path.
             return ImageRevision.Failed("the registry could not be reached");
         }
+        catch (IOException)
+        {
+            // A connection closed mid-body (HttpIOException) is not an HttpRequestException: the body is read from the raw stream, so
+            // nothing wraps it. Its message is not used either.
+            return ImageRevision.Failed("the registry connection ended early");
+        }
     }
 
     /// <summary>
