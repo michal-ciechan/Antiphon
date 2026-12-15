@@ -562,6 +562,49 @@ public sealed class ReviewContextMapPin
     public DateTime CreatedAt { get; set; }
 }
 
+/// <summary>
+/// GitHub #275: one file the context plan prefetched for a reviewer group of a run iteration, and what the group did with it: opened
+/// it (a read or a search hit, though the pack held it) or cited it in a finding. Recorded at collate when the group's transcripts were
+/// retained; the context map lowers a file a group keeps ignoring and stops prefetching it for that group.
+/// </summary>
+public sealed class ReviewContextPrefetch
+{
+    public const string SharedPlacement = "shared";
+    public const string GroupPlacement = "group";
+
+    public Guid Id { get; set; }
+    public Guid RunId { get; set; }
+    public int Iteration { get; set; }
+    public string Repo { get; set; } = "";
+    public string GroupKey { get; set; } = "";
+    public string Path { get; set; } = "";
+
+    /// <summary><see cref="SharedPlacement"/> or <see cref="GroupPlacement"/>.</summary>
+    public string Placement { get; set; } = "";
+
+    /// <summary><c>full</c> or <c>snippet</c>.</summary>
+    public string Decision { get; set; } = "";
+
+    /// <summary><c>rule</c> or <c>model</c>.</summary>
+    public string By { get; set; } = "";
+
+    /// <summary>Why the plan prefetched it (the evidence, or the model's pick).</summary>
+    public string Reason { get; set; } = "";
+
+    public int Tokens { get; set; }
+
+    /// <summary>The group read or searched the file although its pack held it.</summary>
+    public bool Opened { get; set; }
+
+    /// <summary>A finding of the group is in the file.</summary>
+    public bool Cited { get; set; }
+
+    /// <summary>Opened or cited: the prefetch was used.</summary>
+    public bool Used { get; set; }
+
+    public DateTime CreatedAt { get; set; }
+}
+
 /// <summary>A finding raised by a reviewer (design 4.7, ABF review-findings/1).</summary>
 public sealed class ReviewFinding
 {

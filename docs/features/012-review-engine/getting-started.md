@@ -4557,6 +4557,15 @@ Review:
     ProducerMaxFiles: 4        # GitHub #211: files writing a key a changed reader parses; 0 turns the search off
     ProducerScanFiles: 200     # GitHub #211: source files at the head the producer search reads, nearest to the readers first
     Chain: null                # the model mode's decision chain; null uses the node's (decisions-default)
+    Prefetch:                  # GitHub #275: each reviewer group's own files, with the plan on or off
+      Mode: off                # off (default) | rules | model
+      GroupTokenBudget: 12000  # the most a group's prefetched files take (its tail, plus the shared ones it picked)
+      MinPullRequests: 2       # pull requests in which a group opened a file before the rules prefetch it for that group
+      Placement: auto          # auto | group (always the tails) | shared (always the shared section)
+      SharedGroupShare: 0.6    # auto: a file picked for at least this share of the groups (and two) goes in the shared section once
+      MaxItemsPerGroup: 8
+      ModelCandidates: 30      # model mode: the weaker candidates the one decision call sees; 0 asks nothing
+      Chain: null              # model mode's decision chain; null: ContextPlan:Chain, then the node's
 ```
 
 - **Candidates.** The changed files with their class (#161) and size; the tests, callers and consumers of the changed
@@ -4643,6 +4652,29 @@ Review:
       - { Alias: acme/widgets-eval, Repo: acme/widgets }
 ```
 
+- **Per-group prefetch (GitHub #275).** With `Prefetch:Mode` `rules` or `model` each reviewer group gets, in its own tail, the unchanged
+  files it is likely to open, so a group does not spend turns opening them and other groups do not pay a cache write for them. A
+  group's evidence is the context map's reads by groups with the same key (before a route `@...`, replica `-replica-N` or split `-N`
+  suffix): by rule it gets a file it opened in an earlier iteration of the run, or in at least `MinPullRequests` pull requests, unless
+  the file was prefetched for it at least twice and never used. Changed files, files the shared section already holds and excluded
+  files (map pins) are never prefetched. In `model` mode one decision call (the decisions chain, for example System One) then sees
+  the weaker candidates (map files a group opened in fewer pull requests, and the callers, tests, producers and declared files the
+  shared section summarised, skipped or did not consider, with the units naming the changed symbols) and answers, per file, what to
+  hold (`full`, `snippet`, `summary`, `skip`) and for which group (or all). Each group fills its own `GroupTokenBudget`, the rules'
+  picks first, so changed files and tests do not crowd these out; a file over the budget, past `MaxItemsPerGroup` or summarised by
+  the model is listed by name. With `Placement` `auto` a file picked for most groups goes in the shared section once (one cache
+  write for the run) and counts against each group that picked it. The node output has `prefetch` (per group its files, the shared
+  files it picked and those listed, each with `by` `rule` or `model`, the reason and the evidence: pull requests, score, an earlier
+  iteration, earlier prefetches and how many were ignored) and its summary a `Prefetch (rules, auto): 5 files for 3 of 4 groups (1
+  in the shared section), +14.2k tokens` line; the packs ledger has one `context-prefetch` row per group and file. At collate each
+  group's files are recorded as opened (a read or a search hit although the pack held it), cited (a finding in the file) or ignored
+  (`ReviewContextPrefetches`); the map divides a file's score by one plus its decayed ignored prefetches and shows `prefetched` and
+  `prefetchUsed`, and a used one is a held-and-used read, so it keeps its place. `GET /api/review-runs/{id}/context-reads` lists each
+  group's `prefetched` files with `opened`, `cited` and `used`, the run page's Lookups tab shows them, and the context metrics add
+  `prefetchMode`, `prefetchItems`, `prefetchUsed` and `prefetchTokens` (the expected extra prompt tokens; the cache columns are
+  measured). With the prefetch on, the shared section's history (`HistoryMaxFiles`) holds only pinned files: the map's other files
+  go to the groups that opened them, and to the shared section once through `auto` placement when most groups did. With
+  `Review:ContextPlan:Mode` `off` the plan holds only the prefetch: no shared section, no coverage check.
 - **Lookups (GitHub #274).** Collate also stores every call itself (`ReviewContextLookups`), in order per group: a Read with its
   line range when partial, a Grep with its pattern, file filter (`type:cs` for a type filter) and the files its result named (up
   to 20), a Glob with its pattern, searches of a directory or the whole repo included. Each call has its turn (one model message
@@ -4681,6 +4713,11 @@ Review:
   calls, their model turns and tool calls, how many ran the tool loop, and their tokens split into uncached input, cache write, cache
   read and output, and cost. The N-way comparison has them per column and per cell (`reviewers`, mean and range), beside cost,
   findings, missed must-finds, noise and latency. Each model call's own record (GitHub #171) keeps the same split per call.
+- **Prefetch A/B (GitHub #275).** Variant fields `contextPrefetchMode` (`off`, `rules`, `model`), `contextPrefetchGroupTokens`,
+  `contextPrefetchMinPullRequests`, `contextPrefetchPlacement` (`auto`, `group`, `shared`) and `contextPlanSharedTokens` (the shared
+  budget) override the settings per case run, so arms can isolate each: prefetch on against off, rules against rules plus model,
+  per-group against shared placement. Compare reviewer turns, tool calls, must-finds and cost per column; each case run's
+  `context-reads` shows which prefetched files were used.
 - **One resumed session against one call per group (GitHub #270).** Two variants that differ only in `reviewerSession`: `per-group` and
   `shared` (with `reviewerTransport` `cli` on the `claude-code` profile). The fan-out's `groups` carry each group's cost, turns, tool
   calls, prompt cache read and write and its `session`, so the arms compare per group as well as per case.

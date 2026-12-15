@@ -278,6 +278,17 @@ public sealed class ReviewEvalService(
         // GitHub #172: the context plan's mode for the case runs.
         if (overrides.ContextPlanMode is { } planMode && !ReviewContextPlanSettings.TryParseMode(planMode, out _))
             throw new ValidationException("contextPlanMode", $"Context plan mode '{planMode}' is not off, rules or model.");
+        // GitHub #275: the per-group prefetch arms of the A/B.
+        if (overrides.ContextPrefetchMode is { } prefetchMode && !ReviewContextPrefetchSettings.TryParseMode(prefetchMode, out _))
+            throw new ValidationException("contextPrefetchMode", $"Context prefetch mode '{prefetchMode}' is not off, rules or model.");
+        if (overrides.ContextPrefetchPlacement is { } placement && !ReviewContextPrefetchSettings.TryParsePlacement(placement, out _))
+            throw new ValidationException("contextPrefetchPlacement", $"Context prefetch placement '{placement}' is not auto, group or shared.");
+        if (overrides.ContextPrefetchGroupTokens is < 1_000 or > 200_000)
+            throw new ValidationException("contextPrefetchGroupTokens", "contextPrefetchGroupTokens must be between 1000 and 200000.");
+        if (overrides.ContextPrefetchMinPullRequests is < 1 or > 100)
+            throw new ValidationException("contextPrefetchMinPullRequests", "contextPrefetchMinPullRequests must be between 1 and 100.");
+        if (overrides.ContextPlanSharedTokens is < 1_000 or > 500_000)
+            throw new ValidationException("contextPlanSharedTokens", "contextPlanSharedTokens must be between 1000 and 500000.");
         // GitHub #173: the A/B reviewer transport is a known one, and an api arm has an endpoint it can call.
         if (overrides.ReviewerTransport is { } transport)
         {

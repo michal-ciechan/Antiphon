@@ -45,6 +45,21 @@ public record ReviewEvalVariantDefinition
     /// <summary>GitHub #172: the context plan's mode for the case runs: <c>off</c>, <c>rules</c> or <c>model</c>.</summary>
     public string? ContextPlanMode { get; init; }
 
+    /// <summary>GitHub #275: the per-group prefetch's mode for the case runs: <c>off</c>, <c>rules</c> or <c>model</c>.</summary>
+    public string? ContextPrefetchMode { get; init; }
+
+    /// <summary>GitHub #275: each reviewer group's prefetch budget (tokens) for the case runs.</summary>
+    public int? ContextPrefetchGroupTokens { get; init; }
+
+    /// <summary>GitHub #275: the pull requests in which a group opened a file before it is prefetched for it by rule.</summary>
+    public int? ContextPrefetchMinPullRequests { get; init; }
+
+    /// <summary>GitHub #275: where prefetched files go: <c>auto</c>, <c>group</c> (each group's tail) or <c>shared</c> (the shared section).</summary>
+    public string? ContextPrefetchPlacement { get; init; }
+
+    /// <summary>GitHub #275: the context plan's shared budget (tokens) for the case runs.</summary>
+    public int? ContextPlanSharedTokens { get; init; }
+
     /// <summary>
     /// GitHub #173: the reviewer transport of every group of the case runs: <c>cli</c> (a CLI agent) or <c>api</c> (direct model API
     /// calls, <c>Review:Agents:Api</c>), or <c>delegation</c>; for a CLI-vs-API A/B, two variants that differ only here.
@@ -93,6 +108,9 @@ public record ReviewEvalVariantDefinition
         CliProfile = Blank(CliProfile), CredentialProfile = Blank(CredentialProfile), ModelCache = Blank(ModelCache),
         ContextPlanMode = Blank(ContextPlanMode), ReviewerTransport = Transport(ReviewerTransport), ReviewerToolLoop = ToolLoop(ReviewerToolLoop),
         ReviewerSession = Session(ReviewerSession),
+        ContextPrefetchMode = Blank(ContextPrefetchMode), ContextPrefetchGroupTokens = ContextPrefetchGroupTokens,
+        ContextPrefetchMinPullRequests = ContextPrefetchMinPullRequests, ContextPrefetchPlacement = Blank(ContextPrefetchPlacement),
+        ContextPlanSharedTokens = ContextPlanSharedTokens,
         Bundles = Bundles is { Count: > 0 } bundles ? bundles.Where(b => !b.IsEmpty).ToList() : null,
         LayerSelection = LayerSelection?.Normalized(),
         Files = Files is { Count: > 0 } files ? files.ToList() : null,
@@ -105,6 +123,9 @@ public record ReviewEvalVariantDefinition
         DecisionChain = Blank(DecisionChain), CompletionChain = Blank(CompletionChain), Reviewers = Reviewers,
         ContextPlanMode = Blank(ContextPlanMode), ReviewerTransport = Transport(ReviewerTransport), ReviewerToolLoop = ToolLoop(ReviewerToolLoop),
         ReviewerSession = Session(ReviewerSession),
+        ContextPrefetchMode = Blank(ContextPrefetchMode), ContextPrefetchGroupTokens = ContextPrefetchGroupTokens,
+        ContextPrefetchMinPullRequests = ContextPrefetchMinPullRequests, ContextPrefetchPlacement = Blank(ContextPrefetchPlacement),
+        ContextPlanSharedTokens = ContextPlanSharedTokens,
         Bundles = Bundles is { Count: > 0 } bundles ? bundles.Where(b => !b.IsEmpty).ToList() : null,
         LayerSelection = LayerSelection?.Normalized(),
         Files = Files is { Count: > 0 } files ? files : null,
@@ -165,7 +186,10 @@ public sealed record ReviewEvalVariantDto : ReviewEvalVariantDefinition
             ChecksFolder = d.ChecksFolder, CheckIds = d.CheckIds, PolicyOverrides = d.PolicyOverrides, DecisionChain = d.DecisionChain,
             CompletionChain = d.CompletionChain, Reviewers = d.Reviewers, WorkflowRevisionId = d.WorkflowRevisionId, CliProfile = d.CliProfile,
             CredentialProfile = d.CredentialProfile, ModelCache = d.ModelCache, ContextPlanMode = d.ContextPlanMode,
-            ReviewerTransport = d.ReviewerTransport, ReviewerToolLoop = d.ReviewerToolLoop, ReviewerSession = d.ReviewerSession, Bundles = d.Bundles, LayerSelection = d.LayerSelection, Files = d.Files,
+            ReviewerTransport = d.ReviewerTransport, ReviewerToolLoop = d.ReviewerToolLoop, ReviewerSession = d.ReviewerSession,
+            ContextPrefetchMode = d.ContextPrefetchMode, ContextPrefetchGroupTokens = d.ContextPrefetchGroupTokens,
+            ContextPrefetchMinPullRequests = d.ContextPrefetchMinPullRequests, ContextPrefetchPlacement = d.ContextPrefetchPlacement,
+            ContextPlanSharedTokens = d.ContextPlanSharedTokens, Bundles = d.Bundles, LayerSelection = d.LayerSelection, Files = d.Files,
         };
     }
 }

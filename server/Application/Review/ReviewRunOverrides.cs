@@ -49,6 +49,21 @@ public sealed record ReviewRunOverrides
     /// <summary>GitHub #172: the context plan's mode for this run (<c>off</c>, <c>rules</c>, <c>model</c>) over <c>Review:ContextPlan:Mode</c>.</summary>
     public string? ContextPlanMode { get; init; }
 
+    /// <summary>GitHub #275: the per-group prefetch's mode for this run (<c>off</c>, <c>rules</c>, <c>model</c>) over <c>Review:ContextPlan:Prefetch:Mode</c>.</summary>
+    public string? ContextPrefetchMode { get; init; }
+
+    /// <summary>GitHub #275: each group's prefetch budget for this run (tokens) over <c>Review:ContextPlan:Prefetch:GroupTokenBudget</c>.</summary>
+    public int? ContextPrefetchGroupTokens { get; init; }
+
+    /// <summary>GitHub #275: the pull requests before a file is prefetched by rule, over <c>Review:ContextPlan:Prefetch:MinPullRequests</c>.</summary>
+    public int? ContextPrefetchMinPullRequests { get; init; }
+
+    /// <summary>GitHub #275: <c>auto</c>, <c>group</c> or <c>shared</c>, over <c>Review:ContextPlan:Prefetch:Placement</c>.</summary>
+    public string? ContextPrefetchPlacement { get; init; }
+
+    /// <summary>GitHub #275: the context plan's shared budget for this run (tokens) over <c>Review:ContextPlan:SharedTokenBudget</c>.</summary>
+    public int? ContextPlanSharedTokens { get; init; }
+
     /// <summary>
     /// GitHub #173: the transport every reviewer group of this run uses (<c>cli</c>, <c>api</c> or <c>delegation</c>), ahead of the
     /// group, repo, tier and instance transports (<c>Review:Agents</c>), so an eval can run the same groups on <c>cli</c> and on <c>api</c>.
@@ -92,6 +107,8 @@ public sealed record ReviewRunOverrides
 
     public bool IsEmpty => !ActivationEval && ActivationSourcePin is null && string.IsNullOrWhiteSpace(ChecksFolder) && CheckIds is not { Count: > 0 } && string.IsNullOrWhiteSpace(DecisionChain)
         && string.IsNullOrWhiteSpace(CompletionChain) && Reviewers is not { IsEmpty: false } && string.IsNullOrWhiteSpace(ContextPlanMode)
+        && string.IsNullOrWhiteSpace(ContextPrefetchMode) && ContextPrefetchGroupTokens is null && ContextPrefetchMinPullRequests is null
+        && string.IsNullOrWhiteSpace(ContextPrefetchPlacement) && ContextPlanSharedTokens is null
         && string.IsNullOrWhiteSpace(ReviewerTransport) && string.IsNullOrWhiteSpace(ReviewerToolLoop) && string.IsNullOrWhiteSpace(ReviewerSession) && Bundles is not { Count: > 0 }
         && LayerSelection is not { IsEmpty: false }
         && Files is not { Count: > 0 } && EnableChecks is not { Count: > 0 };

@@ -38,7 +38,9 @@ public static class ReviewContextPlanSteps
     {
         var settings = walk.Services.GetService<IOptions<ReviewContextPlanSettings>>()?.Value ?? new ReviewContextPlanSettings();
         var mode = EffectiveMode(walk, settings);
-        if (mode == ReviewContextPlanMode.Off)
+        // GitHub #275: the per-group prefetch runs with the shared plan or alone.
+        var prefetch = ReviewContextPrefetchOptions.Effective(walk.Overrides, settings);
+        if (mode == ReviewContextPlanMode.Off && prefetch.Mode == ReviewContextPrefetchMode.Off)
             return NodeResult.Skip("Context plan off (Review:ContextPlan:Mode): the reviewer packs carry the diff only");
         var packMode = walk.Services.GetService<IOptions<ReviewContextSelectionSettings>>()?.Value.Packs.Mode ?? ReviewPackContextMode.Diff;
         if (packMode == ReviewPackContextMode.UnitsPerCheck)
@@ -48,18 +50,35 @@ public static class ReviewContextPlanSteps
         var sections = ReviewDiffAnchors.Sections(await walk.DiffAsync(scope, ct));
         var classifier = walk.Services.GetService<ReviewFileClassifier>() ?? ReviewFileClassifier.Default;
         var checks = await ReviewSelectionSteps.SelectedChecksAsync(walk, ct);
+        var changed = scope.Files.Select(f => f.Path).ToHashSet(StringComparer.Ordinal);
+        if (mode == ReviewContextPlanMode.Off)
+        {
+            // GitHub #275: prefetch only; the model mode still sees the callers and tests of the changed code as candidates.
+            List<ReviewContextPlanCandidate> found = prefetch.Mode == ReviewContextPrefetchMode.Model
+                ? await GatherAsync(walk, scope, sections, classifier, checks, settings, [], ct, _ => { }, _ => { }, _ => { })
+                : [];
+            var (only, onlyUsage) = await ReviewContextPrefetchPlanner.PlanAsync(walk, prefetch, await ReviewSelectionSteps.ExpectedGroupsAsync(walk, checks, ct),
+                checks, [], found, changed, walk.ChainName(node), ct);
+            var prefetchOnly = new ReviewContextPlanOutput("off", 0, 0, []) { Prefetch = only };
+            return NodeResult.Ok(null, prefetchOnly.Describe(), prefetchOnly, onlyUsage);
+        }
+
         // GitHub #274: the repository's context map ranks the history (distinct pull requests, weighted by age; pins and excludes).
-        var history = settings.HistoryMaxFiles > 0 && walk.Store is not null
+        // GitHub #275: with the per-group prefetch on, the shared section's history is the pinned files only; the map's other files go to
+        // the groups that opened them (and to the shared section once when most groups did).
+        var history = settings.HistoryMaxFiles > 0 && walk.Store is not null && mode != ReviewContextPlanMode.Off
             ? await ReviewContextMap.HistoryAsync(walk.Store.ContextReads,
                 walk.Services.GetService<IOptions<ReviewContextMapSettings>>()?.Value ?? new ReviewContextMapSettings(), walk.Run.Subject.Repo,
                 walk.Run.Subject.PrNumber, walk.Run.Id, walk.Iteration.Iteration, walk.Now(), settings.HistoryMaxFiles, ct)
             : [];
+        if (prefetch.Mode != ReviewContextPrefetchMode.Off)
+            history = history.Where(h => h.Pinned).ToList();
         ReviewContextPlanSearch? search = null;
         ReviewContextPlanProducers? producers = null;
         ReviewContextPlanFailurePaths? failurePaths = null;
         var candidates = await GatherAsync(walk, scope, sections, classifier, checks, settings, history, ct, s => search = s,
             p => producers = p, f => failurePaths = f);
-        var budget = await BudgetAsync(walk, checks, settings, ct);
+        var budget = await BudgetAsync(walk, checks, settings, ct, walk.Overrides?.ContextPlanSharedTokens);
 
         var entries = ReviewContextPlanner.Rules(candidates, classifier, settings);
         NodeUsage? usage = null;
@@ -73,8 +92,19 @@ public static class ReviewContextPlanSteps
         }
 
         var (planned, used, over) = ReviewContextPlanner.Fill(entries, budget.Tokens, budget.Basis());
+        // GitHub #275: each reviewer group's prefetch, after the shared section (whose held files it does not repeat).
+        ReviewContextPrefetchOutput? prefetched = null;
+        if (prefetch.Mode != ReviewContextPrefetchMode.Off)
+        {
+            NodeUsage? prefetchUsage;
+            (prefetched, prefetchUsage) = await ReviewContextPrefetchPlanner.PlanAsync(walk, prefetch,
+                await ReviewSelectionSteps.ExpectedGroupsAsync(walk, checks, ct), checks, planned, candidates, changed, chain ?? walk.ChainName(node), ct);
+            usage = NodeUsage.Add(usage, prefetchUsage);
+        }
+
         var output = new ReviewContextPlanOutput(mode.ToString().ToLowerInvariant(), budget.Tokens, used, planned)
         {
+            Prefetch = prefetched,
             Chain = chain,
             ModelNote = note,
             ModelAdjusted = adjusted,
@@ -97,14 +127,15 @@ public static class ReviewContextPlanSteps
     /// follow-up), against <c>SharedTokenBudget</c> and <c>RunTokenBudget</c>.
     /// </summary>
     internal static async Task<ReviewContextPlanBudget> BudgetAsync(ReviewWalk walk, IReadOnlyList<ReviewCheck> checks, ReviewContextPlanSettings settings,
-        CancellationToken ct)
+        CancellationToken ct, int? sharedTokens = null)
     {
         var groups = await ReviewSelectionSteps.ExpectedGroupCountAsync(walk, checks, ct);
         var (rate, samples) = groups > 1 && walk.Store is not null
             ? PrefixHitRate(await walk.Store.ContextReads.PrefixCacheOutputsAsync(walk.Run.Subject.Repo, walk.Run.Id, walk.Iteration.Iteration,
                 PrefixHitRuns, ct))
             : (null, 0);
-        return new ReviewContextPlanBudget(settings.SharedTokenBudget, settings.RunTokenBudget, groups)
+        // GitHub #275: an eval variant's shared budget (contextPlanSharedTokens) over Review:ContextPlan:SharedTokenBudget.
+        return new ReviewContextPlanBudget(sharedTokens ?? settings.SharedTokenBudget, settings.RunTokenBudget, groups)
         {
             PrefixHitRate = rate,
             PrefixHitSamples = samples,
@@ -549,6 +580,19 @@ public static class ReviewContextPlanSteps
 internal sealed record ReviewContextPlanPack(string Shared, IReadOnlyDictionary<string, string> GroupTails, IReadOnlySet<string> Held,
     ReviewContextPlanOutput Plan)
 {
+    /// <summary>GitHub #275: the prefetched files read at the head (held in the shared section or a group's tail).</summary>
+    public IReadOnlySet<string> Prefetched { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+
+    /// <summary>GitHub #275: the files a group's pack holds through the plan: the shared section's, and the prefetch's for that group.</summary>
+    public IReadOnlySet<string> HeldFor(string group)
+    {
+        if (Plan.Prefetch is not { } prefetch)
+            return Held;
+        var held = Held.ToHashSet(StringComparer.Ordinal);
+        held.UnionWith(prefetch.HeldFor(group).Where(Prefetched.Contains));
+        return held;
+    }
+
     /// <summary>
     /// Reads the held files at the head (the whole file, or its units by id) and renders the sections. A file only one group's
     /// checks declared goes in that group's tail; every other held file is shared.
@@ -571,12 +615,33 @@ internal sealed record ReviewContextPlanPack(string Shared, IReadOnlyDictionary<
             texts[entry.Path] = await TextAsync(walk, head, entry, ct);
         }
 
-        var shared = ReviewContextPlanText.Shared(plan, e => texts.GetValueOrDefault(e.Path), e => !owner.ContainsKey(e.Path));
+        // GitHub #275: the prefetched files, by decision and path (one file can be whole for one group and a snippet for another).
+        var prefetchTexts = new Dictionary<string, string?>(StringComparer.Ordinal);
+        if (plan.Prefetch is { } prefetch)
+        {
+            foreach (var item in prefetch.Shared.Concat(prefetch.Groups.SelectMany(g => g.Items)))
+            {
+                var key = PrefetchKey(item);
+                if (!prefetchTexts.ContainsKey(key))
+                    prefetchTexts[key] = await TextAsync(walk, head, item.Entry(), ct);
+            }
+        }
+
+        string? PrefetchText(ReviewContextPrefetchItem item) => prefetchTexts.GetValueOrDefault(PrefetchKey(item));
+        var shared = (plan.PrefetchOnly ? "" : ReviewContextPlanText.Shared(plan, e => texts.GetValueOrDefault(e.Path), e => !owner.ContainsKey(e.Path)))
+            + ReviewContextPlanText.PrefetchShared(plan.Prefetch?.Shared ?? [], PrefetchText);
         var tails = groups.ToDictionary(g => g.Key, g => ReviewContextPlanText.GroupTail(
-            plan.PlanLedger.Where(e => owner.TryGetValue(e.Path, out var key) && key == g.Key).ToList(), e => texts.GetValueOrDefault(e.Path)),
+                plan.PlanLedger.Where(e => owner.TryGetValue(e.Path, out var key) && key == g.Key).ToList(), e => texts.GetValueOrDefault(e.Path))
+            + (plan.Prefetch?.For(g.Key) is { } own ? ReviewContextPlanText.PrefetchTail(own, PrefetchText) : ""),
             StringComparer.Ordinal);
-        return new ReviewContextPlanPack(shared, tails, texts.Where(t => t.Value is not null).Select(t => t.Key).ToHashSet(StringComparer.Ordinal), plan);
+        return new ReviewContextPlanPack(shared, tails, texts.Where(t => t.Value is not null).Select(t => t.Key).ToHashSet(StringComparer.Ordinal), plan)
+        {
+            Prefetched = (plan.Prefetch?.Shared ?? []).Concat(plan.Prefetch?.Groups.SelectMany(g => g.Items) ?? [])
+                .Where(i => PrefetchText(i) is not null).Select(i => i.Path).ToHashSet(StringComparer.Ordinal),
+        };
     }
+
+    private static string PrefetchKey(ReviewContextPrefetchItem item) => $"{item.DecisionName}:{item.Path}";
 
     private static async Task<string?> TextAsync(ReviewWalk walk, string head, ReviewContextPlanEntry entry, CancellationToken ct)
     {

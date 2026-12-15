@@ -1,3 +1,4 @@
+using System.Reflection;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Checks;
@@ -487,6 +488,120 @@ public class ReviewContextPlanTests
         attributes["antiphon.context_metrics.reads_avoided"].ShouldBe(4L);
     }
 
+    /// <summary>
+    /// GitHub #275: with the prefetch on, each expected group gets the unchanged files its group opened in two pull requests in its own
+    /// tail (not the shared section), never a file prefetched for it twice and never used; the model mode adds a weaker file it picks;
+    /// with the plan off the prefetch runs alone, with no shared section.
+    /// </summary>
+    [Test]
+    public async Task The_prefetch_puts_a_groups_repeatedly_opened_file_in_its_tail_and_runs_with_the_plan_off()
+    {
+        var ct = CancellationToken.None;
+        using var probe = new PlanWorld();
+        var probeWalk = probe.Walk();
+        var expected = await ReviewSelectionSteps.ExpectedGroupsAsync(probeWalk, await ReviewSelectionSteps.SelectedChecksAsync(probeWalk, ct), ct);
+        var group = expected[0].Key;
+        var now = DateTime.UtcNow;
+        var reads = new PrefetchReads();
+        reads.Reads.AddRange(new[] { 1, 2 }.Select(pr =>
+            new ReviewContextMapRead(Guid.NewGuid(), 1, group, "acme/widgets", pr, "src/Cache/Hydrator.cs", 1, 0, false, null, now.AddDays(-1))));
+        reads.Reads.Add(new ReviewContextMapRead(Guid.NewGuid(), 1, group, "acme/widgets", 3, Neighbour, 1, 0, false, null, now.AddDays(-1)));
+        reads.Outcomes.AddRange(new[] { 4, 5 }.Select(pr =>
+            new ReviewContextMapPrefetch(Guid.NewGuid(), 1, group, "acme/widgets", pr, "src/Rates/Unused.cs", false, now.AddDays(-1))));
+
+        using var world = new PlanWorld(prefetch: new ReviewContextPrefetchSettings { Mode = ReviewContextPrefetchMode.Rules });
+        var walk = world.Walk(store: PrefetchReads.Store(reads));
+        var result = await ReviewContextPlanSteps.PlanAsync(walk, walk.Workflow.Node("context-plan")!, new(), ct);
+
+        result.Kind.ShouldBe(NodeResultKind.Succeeded, result.Summary);
+        var plan = result.Output.ShouldBeOfType<ReviewContextPlanOutput>();
+        var prefetch = plan.Prefetch.ShouldNotBeNull();
+        var own = prefetch.For(group).ShouldNotBeNull();
+        own.Items.ShouldHaveSingleItem().Path.ShouldBe("src/Cache/Hydrator.cs");
+        own.Items[0].Reason.ShouldContain("opened by this group in 2 pull requests");
+        own.Items[0].By.ShouldBe(ReviewContextPrefetchItem.ByRule);
+        prefetch.SkippedIgnored.ShouldBe(1, "src/Rates/Unused.cs was prefetched twice and never used");
+        result.Summary.ShouldContain("Prefetch (rules, auto): 1 file for 1 of");
+        var pack = await ReviewContextPlanPack.BuildAsync(walk, plan, expected, ct);
+        pack.GroupTails[group].ShouldContain("## Prefetched for these checks (context plan)");
+        pack.GroupTails[group].ShouldContain(world.Files["src/Cache/Hydrator.cs"].TrimEnd());
+        pack.Shared.ShouldNotContain("Hydrator");
+        pack.HeldFor(group).ShouldContain("src/Cache/Hydrator.cs");
+
+        // The model mode adds the weaker file (one pull request) it picks for the group.
+        using var modelWorld = new PlanWorld(prefetch: new ReviewContextPrefetchSettings { Mode = ReviewContextPrefetchMode.Model });
+        modelWorld.Decisions.Pick("file_1_hold", "full", DecisionQuestionKind.Choice).Pick("file_1_group", group, DecisionQuestionKind.Choice);
+        var modelWalk = modelWorld.Walk(store: PrefetchReads.Store(reads));
+        var modelPlan = (await ReviewContextPlanSteps.PlanAsync(modelWalk, modelWalk.Workflow.Node("context-plan")!, new(), ct))
+            .Output.ShouldBeOfType<ReviewContextPlanOutput>().Prefetch.ShouldNotBeNull();
+        var picked = modelPlan.For(group).ShouldNotBeNull().Items.Single(i => i.Path == Neighbour);
+        (picked.By, picked.Decision).ShouldBe((ReviewContextPrefetchItem.ByModel, ReviewContextPlanDecision.Full));
+        picked.Reason.ShouldContain("model chose full for this group");
+        modelPlan.ModelPicked.ShouldBe(1);
+        modelWorld.Decisions.Requests.ShouldContain(r => r.Questions.Any(q => q.Name == "file_1_group"));
+
+        // With the plan off, the prefetch runs alone: no shared section, no coverage, the tail still holds the file.
+        using var offWorld = new PlanWorld(ReviewContextPlanMode.Off, prefetch: new ReviewContextPrefetchSettings { Mode = ReviewContextPrefetchMode.Rules });
+        var offWalk = offWorld.Walk(store: PrefetchReads.Store(reads));
+        var off = await ReviewContextPlanSteps.PlanAsync(offWalk, offWalk.Workflow.Node("context-plan")!, new(), ct);
+        var offPlan = off.Output.ShouldBeOfType<ReviewContextPlanOutput>();
+        (offPlan.Mode, offPlan.PrefetchOnly, offPlan.PlanLedger.Count).ShouldBe(("off", true, 0));
+        off.Summary.ShouldStartWith("Context plan off (Review:ContextPlan:Mode): no shared section\nPrefetch (rules, auto): 1 file");
+        var offPack = await ReviewContextPlanPack.BuildAsync(offWalk, offPlan, expected, ct);
+        offPack.Shared.ShouldBe("");
+        offPack.GroupTails[group].ShouldContain(world.Files["src/Cache/Hydrator.cs"].TrimEnd());
+
+        // Both off: the node skips, as before.
+        using var bothOff = new PlanWorld(ReviewContextPlanMode.Off);
+        (await ReviewContextPlanSteps.PlanAsync(bothOff.Walk(), bothOff.Walk().Workflow.Node("context-plan")!, new(), ct)).Kind
+            .ShouldBe(NodeResultKind.Skipped);
+    }
+
+    /// <summary>GitHub #275: the map's reads and prefetch outcomes for the plan; everything else is not used.</summary>
+    private sealed class PrefetchReads : IReviewContextReadStore
+    {
+        public List<ReviewContextMapRead> Reads { get; } = [];
+        public List<ReviewContextMapPrefetch> Outcomes { get; } = [];
+
+        public static IReviewWalkStore Store(PrefetchReads reads)
+        {
+            var store = DispatchProxy.Create<IReviewWalkStore, WalkStoreProxy>();
+            ((WalkStoreProxy)(object)store).Reads = reads;
+            return store;
+        }
+
+        public Task<(IReadOnlyList<ReviewContextMapRead> Rows, bool Truncated)> MapReadsAsync(IReadOnlyCollection<string> repos, DateTime since, int max,
+            CancellationToken ct) => Task.FromResult<(IReadOnlyList<ReviewContextMapRead>, bool)>((Reads, false));
+
+        public Task<(IReadOnlyList<ReviewContextMapPrefetch> Rows, bool Truncated)> MapPrefetchesAsync(IReadOnlyCollection<string> repos, DateTime since,
+            int max, CancellationToken ct) => Task.FromResult<(IReadOnlyList<ReviewContextMapPrefetch>, bool)>((Outcomes, false));
+
+        public Task<IReadOnlyList<ReviewContextMapPin>> PinsAsync(string repo, CancellationToken ct) => Task.FromResult<IReadOnlyList<ReviewContextMapPin>>([]);
+
+        public Task<IReadOnlyList<ReviewPrefixCacheOutput>> PrefixCacheOutputsAsync(string repo, Guid runId, int iteration, int runs, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<ReviewPrefixCacheOutput>>([]);
+
+        public Task ReplaceAsync(Guid runId, int iteration, IReadOnlyList<ReviewContextRead> rows, CancellationToken ct) => throw new NotSupportedException();
+        public Task<(IReadOnlyList<ReviewContextMapSearch> Rows, bool Truncated)> MapSearchesAsync(IReadOnlyCollection<string> repos, DateTime since, int max,
+            CancellationToken ct) => throw new NotSupportedException();
+        public Task SetPinAsync(ReviewContextMapPin pin, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> RemovePinAsync(string repo, string kind, string key, CancellationToken ct) => throw new NotSupportedException();
+        public Task ReplaceLookupsAsync(Guid runId, int iteration, IReadOnlyList<ReviewContextLookup> rows, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ReviewContextLookup>> LookupsAsync(Guid runId, CancellationToken ct) => throw new NotSupportedException();
+        public Task ReplacePrefetchesAsync(Guid runId, int iteration, IReadOnlyList<ReviewContextPrefetch> rows, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ReviewContextPrefetch>> PrefetchesAsync(Guid runId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ReviewContextRead>> ForRunsAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct) => throw new NotSupportedException();
+    }
+
+    /// <summary>A walk store whose only member is <see cref="IReviewWalkStore.ContextReads"/>.</summary>
+    public class WalkStoreProxy : DispatchProxy
+    {
+        internal IReviewContextReadStore? Reads { get; set; }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
+            targetMethod?.Name == "get_ContextReads" ? Reads : throw new NotSupportedException(targetMethod?.Name);
+    }
+
     private sealed class PlanWorld : IDisposable
     {
         private readonly ServiceProvider _services;
@@ -495,7 +610,8 @@ public class ReviewContextPlanTests
         public ScriptedDecisions Decisions { get; } = new();
         public Dictionary<string, string> Files { get; } = new(StringComparer.Ordinal);
 
-        public PlanWorld(ReviewContextPlanMode mode = ReviewContextPlanMode.Rules, int? runTokenBudget = null, List<string>? ownGroupChecks = null)
+        public PlanWorld(ReviewContextPlanMode mode = ReviewContextPlanMode.Rules, int? runTokenBudget = null, List<string>? ownGroupChecks = null,
+            ReviewContextPrefetchSettings? prefetch = null)
         {
             Host.Capabilities = Host.Capabilities with { CanReadFiles = true };
             var snapshots = Enumerable.Range(1, 218).Select(i => $"IntegrationTests/Approvals/Case{i:000}.verified.txt").ToList();
@@ -538,6 +654,7 @@ public class ReviewContextPlanTests
                 .AddSingleton(Options.Create(new ReviewContextPlanSettings
                 {
                     Mode = mode, RunTokenBudget = runTokenBudget ?? new ReviewContextPlanSettings().RunTokenBudget,
+                    Prefetch = prefetch ?? new ReviewContextPrefetchSettings(),
                 }))
                 .AddSingleton(Options.Create(new ReviewContextSelectionSettings()))
                 .AddSingleton(new ReviewCheckCatalogue(Options.Create(new ReviewSettings { IncludeSeeds = false }), NullLogger<ReviewCheckCatalogue>.Instance))
@@ -547,7 +664,7 @@ public class ReviewContextPlanTests
                 .BuildServiceProvider();
         }
 
-        public ReviewWalk Walk(ReviewRunOverrides? overrides = null)
+        public ReviewWalk Walk(ReviewRunOverrides? overrides = null, IReviewWalkStore? store = null)
         {
             var workflow = ReviewWorkflowYaml.LoadDefault();
             var select = new ReviewNodeExecution
@@ -564,7 +681,7 @@ public class ReviewContextPlanTests
                     Host = ReviewHost.GitHub, Repo = "acme/widgets", PrNumber = 7, Title = "Tax rounding", AuthorLogin = "dev", BaseSha = "base", HeadSha = "head",
                 },
             };
-            return new ReviewWalk(_services, null!, null!, run, new ReviewIteration { Iteration = 1, BaseSha = "base", HeadSha = "head", Trigger = "opened" },
+            return new ReviewWalk(_services, store!, null!, run, new ReviewIteration { Iteration = 1, BaseSha = "base", HeadSha = "head", Trigger = "opened" },
                 workflow, TimeProvider.System);
         }
 

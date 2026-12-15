@@ -371,6 +371,12 @@ export interface ReviewEvalVariantDto {
   reviewerToolLoop?: string | null
   /** GitHub #270: `per-group` (one CLI call per reviewer group) or `shared` (the groups as follow-ups in one resumed session). */
   reviewerSession?: string | null
+  /** GitHub #275: the per-group prefetch arms of an A/B */
+  contextPrefetchMode?: string | null
+  contextPrefetchGroupTokens?: number | null
+  contextPrefetchMinPullRequests?: number | null
+  contextPrefetchPlacement?: string | null
+  contextPlanSharedTokens?: number | null
 }
 
 /** GitHub #173 follow-up: one run's reviewer calls for the CLI-vs-API A/B (tokens split; turns and tool-loop calls from the fan-out). */

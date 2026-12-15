@@ -30,6 +30,9 @@ export interface ContextMapItem {
   lastSeen: string | null
   pin: ContextMapPinAction | null
   evidence: ContextMapEvidence[]
+  /** GitHub #275: prefetches of the file (run iteration and group), and of them those used; the rest lower its score. */
+  prefetched?: number
+  prefetchUsed?: number
 }
 
 export interface ContextMap {

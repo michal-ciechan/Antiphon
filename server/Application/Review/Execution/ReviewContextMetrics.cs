@@ -61,6 +61,18 @@ public sealed record ReviewContextMetrics(int Iteration, string PlanMode, int Gr
     /// </summary>
     public int ReadsAvoided { get; init; }
 
+    /// <summary>GitHub #275: the per-group prefetch's mode (<c>rules</c>, <c>model</c>), or null when it was off.</summary>
+    public string? PrefetchMode { get; init; }
+
+    /// <summary>GitHub #275: group and file pairs prefetched (each group's tail, and the shared files it picked).</summary>
+    public int PrefetchItems { get; init; }
+
+    /// <summary>GitHub #275: of <see cref="PrefetchItems"/>, those whose group opened the file or cited it (when transcripts were read).</summary>
+    public int PrefetchUsed { get; init; }
+
+    /// <summary>GitHub #275: the prompt tokens the prefetch added to the run's first requests (expected; the cache columns are measured).</summary>
+    public long PrefetchTokens { get; init; }
+
     /// <summary>
     /// The metrics of one iteration from its plan, groups, packs, reviewer executions (every attempt) and the reads the recorder took
     /// from their transcripts.
@@ -87,6 +99,10 @@ public sealed record ReviewContextMetrics(int Iteration, string PlanMode, int Gr
             MissedReads = rows.Where(r => !r.InPack).Sum(r => r.Reads + r.Greps),
             OpenedSkipped = rows.Where(r => r.PlanDecision == "skip").Select(r => r.Path).Distinct(StringComparer.Ordinal).Count(),
             ReadsAvoided = plan is null ? 0 : ReadsAvoidedBy(plan, groups, reads),
+            PrefetchMode = plan?.Prefetch?.Mode,
+            PrefetchItems = plan?.Prefetch is { } prefetch ? prefetch.Groups.Sum(g => g.Items.Count + g.SharedPaths.Count) : 0,
+            PrefetchUsed = reads.Prefetches.Count(p => p.Used),
+            PrefetchTokens = plan?.Prefetch?.ExpectedExtraTokens ?? 0,
         };
     }
 
@@ -104,6 +120,9 @@ public sealed record ReviewContextMetrics(int Iteration, string PlanMode, int Gr
         {
             var seen = opened.GetValueOrDefault(group) ?? [];
             avoided += held.Count(e => HeldFor(e, group, groups) && !seen.Contains(e.Path));
+            // GitHub #275: and the files prefetched for it that it did not open.
+            if (plan.Prefetch is { } prefetch)
+                avoided += prefetch.HeldFor(group).Count(p => !seen.Contains(p) && held.All(e => e.Path != p));
         }
 
         return avoided;
@@ -139,8 +158,12 @@ public sealed record ReviewContextMetrics(int Iteration, string PlanMode, int Gr
         text.Append("; reads ").Append(Reads.ToString(CultureInfo.InvariantCulture)).Append(" (")
             .Append(HeldReads.ToString(CultureInfo.InvariantCulture)).Append(" of files the pack held, ")
             .Append(MissedReads.ToString(CultureInfo.InvariantCulture)).Append(" outside it)");
-        if (PlanMode != "off")
+        if (PlanMode != "off" || PrefetchMode is not null)
             text.Append(", ").Append(ReadsAvoided.ToString(CultureInfo.InvariantCulture)).Append(" avoided");
+        if (PrefetchMode is not null)
+            text.Append("; prefetch ").Append(PrefetchMode).Append(' ').Append(PrefetchItems.ToString(CultureInfo.InvariantCulture))
+                .Append(PrefetchItems == 1 ? " file" : " files").Append(" (").Append(PrefetchUsed.ToString(CultureInfo.InvariantCulture)).Append(" used), +")
+                .Append(Kilo(PrefetchTokens)).Append(" tokens");
         if (OpenedSkipped > 0)
             text.Append(", ").Append(OpenedSkipped.ToString(CultureInfo.InvariantCulture)).Append(OpenedSkipped == 1 ? " file" : " files")
                 .Append(" opened that the plan skipped");

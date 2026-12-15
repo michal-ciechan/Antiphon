@@ -15,13 +15,30 @@ public sealed record ReviewContextLookupsDto(Guid RunId, ReviewContextLookupSumm
 /// files; greps and globs; and the calls that repeated a lookup another group of the same iteration made.
 /// </summary>
 public sealed record ReviewContextLookupSummaryDto(int Lookups, int Reads, int HeldReads, int ChangedReads, int UnchangedReads, int Greps,
-    int Globs, int Repeated);
+    int Globs, int Repeated)
+{
+    /// <summary>GitHub #275: group and file pairs prefetched (with retained transcripts), and of them those the group used.</summary>
+    public int Prefetched { get; init; }
+
+    public int PrefetchUsed { get; init; }
+}
+
+/// <summary>
+/// GitHub #275: a file prefetched for the group: where it went (<c>group</c> tail or <c>shared</c> section), what the pack held, who chose
+/// it and why, and whether the group opened it, cited it in a finding, or neither (<see cref="Used"/> false: ignored).
+/// </summary>
+public sealed record ReviewContextPrefetchDto(string Path, string Placement, string Decision, string By, int Tokens, string Reason, bool Opened,
+    bool Cited, bool Used);
 
 /// <summary>One iteration: its groups' lookups, and the lookups more than one group made (most groups first).</summary>
 public sealed record ReviewContextIterationDto(int Iteration, IReadOnlyList<ReviewContextGroupDto> Groups, IReadOnlyList<ReviewContextRepeatDto> Repeats);
 
 /// <summary>One group's lookups in call order; <see cref="OutsidePack"/> counts those not of a held file (searches count).</summary>
-public sealed record ReviewContextGroupDto(string Group, int Lookups, int OutsidePack, int Turns, IReadOnlyList<ReviewContextLookupDto> Items);
+public sealed record ReviewContextGroupDto(string Group, int Lookups, int OutsidePack, int Turns, IReadOnlyList<ReviewContextLookupDto> Items)
+{
+    /// <summary>GitHub #275: the files prefetched for the group and what it did with them.</summary>
+    public IReadOnlyList<ReviewContextPrefetchDto> Prefetched { get; init; } = [];
+}
 
 /// <summary>
 /// One call. <see cref="Kind"/> is <c>held</c>, <c>changed</c> or <c>unchanged</c> for a call naming a file (null for a search of a
@@ -41,15 +58,19 @@ public sealed class ReviewContextLookupQuery(ReviewReadScope reads, ReviewViewer
     public async Task<ReviewContextLookupsDto> ForRunAsync(Guid runId, CancellationToken ct)
     {
         await reads.RequireRunAsync(runId, viewer, ct);
-        return Build(runId, await store.LookupsAsync(runId, ct));
+        return Build(runId, await store.LookupsAsync(runId, ct), await store.PrefetchesAsync(runId, ct));
     }
 
-    internal static ReviewContextLookupsDto Build(Guid runId, IReadOnlyList<ReviewContextLookup> rows)
+    internal static ReviewContextLookupsDto Build(Guid runId, IReadOnlyList<ReviewContextLookup> rows, IReadOnlyList<ReviewContextPrefetch>? prefetches = null)
     {
+        prefetches ??= [];
         var iterations = new List<ReviewContextIterationDto>();
         var repeated = 0;
-        foreach (var iteration in rows.GroupBy(r => r.Iteration).OrderBy(g => g.Key))
+        var prefetchedBy = prefetches.GroupBy(p => (p.Iteration, p.GroupKey)).ToDictionary(g => g.Key, g => g.OrderBy(p => p.Path, StringComparer.Ordinal)
+            .Select(p => new ReviewContextPrefetchDto(p.Path, p.Placement, p.Decision, p.By, p.Tokens, p.Reason, p.Opened, p.Cited, p.Used)).ToList());
+        foreach (var number in rows.Select(r => r.Iteration).Concat(prefetches.Select(p => p.Iteration)).Distinct().Order())
         {
+            var iteration = rows.Where(r => r.Iteration == number).ToList();
             var byKey = iteration.GroupBy(Key).ToDictionary(g => g.Key, g => g.ToList());
             var groupsOf = byKey.ToDictionary(k => k.Key,
                 k => k.Value.Select(r => r.GroupKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList());
@@ -58,8 +79,15 @@ public sealed class ReviewContextLookupQuery(ReviewReadScope reads, ReviewViewer
                 var items = g.OrderBy(r => r.Sequence).Select(r => new ReviewContextLookupDto(r.Part, r.Turn, r.Sequence, r.Tool, r.Path, r.SearchPath,
                     r.Pattern, r.Glob, r.LineStart, r.LineEnd, r.Files, r.Kind, r.Kind != ReviewContextLookup.Held,
                     groupsOf[Key(r)].Where(other => other != g.Key).ToList())).ToList();
-                return new ReviewContextGroupDto(g.Key, items.Count, items.Count(i => i.OutsidePack), g.Select(r => (r.Part, r.Turn)).Distinct().Count(), items);
+                return new ReviewContextGroupDto(g.Key, items.Count, items.Count(i => i.OutsidePack), g.Select(r => (r.Part, r.Turn)).Distinct().Count(), items)
+                {
+                    Prefetched = prefetchedBy.GetValueOrDefault((number, g.Key)) ?? [],
+                };
             }).ToList();
+            // GitHub #275: a group that made no lookup still shows what was prefetched for it.
+            groups.AddRange(prefetchedBy.Where(p => p.Key.Iteration == number && groups.All(g => g.Group != p.Key.GroupKey))
+                .Select(p => new ReviewContextGroupDto(p.Key.GroupKey, 0, 0, 0, []) { Prefetched = p.Value }));
+            groups.Sort((a, b) => string.CompareOrdinal(a.Group, b.Group));
             var repeats = byKey.Where(k => groupsOf[k.Key].Count > 1)
                 .Select(k => new ReviewContextRepeatDto(k.Key.Tool, k.Key.Path, k.Key.SearchPath, k.Key.Pattern, k.Key.Glob, k.Value[0].Kind,
                     groupsOf[k.Key], k.Value.Count))
@@ -67,14 +95,18 @@ public sealed class ReviewContextLookupQuery(ReviewReadScope reads, ReviewViewer
                 .ToList();
             // A lookup's calls by groups past its first repeat another group's lookup.
             repeated += byKey.Where(k => groupsOf[k.Key].Count > 1).Sum(k => k.Value.Count(c => c.GroupKey != groupsOf[k.Key][0]));
-            iterations.Add(new ReviewContextIterationDto(iteration.Key, groups, repeats));
+            iterations.Add(new ReviewContextIterationDto(number, groups, repeats));
         }
 
         var all = rows.Where(r => r.Tool == ReviewTranscriptLookup.Read).ToList();
         var summary = new ReviewContextLookupSummaryDto(rows.Count, all.Count,
             all.Count(r => r.Kind == ReviewContextLookup.Held), all.Count(r => r.Kind == ReviewContextLookup.Changed),
             all.Count(r => r.Kind == ReviewContextLookup.Unchanged), rows.Count(r => r.Tool == ReviewTranscriptLookup.Grep),
-            rows.Count(r => r.Tool == ReviewTranscriptLookup.GlobTool), repeated);
+            rows.Count(r => r.Tool == ReviewTranscriptLookup.GlobTool), repeated)
+        {
+            Prefetched = prefetches.Count,
+            PrefetchUsed = prefetches.Count(p => p.Used),
+        };
         return new ReviewContextLookupsDto(runId, summary, iterations);
     }
 

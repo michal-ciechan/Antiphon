@@ -17,7 +17,14 @@ public sealed record ReviewContextMapEvidenceDto(Guid RunId, string Repo, int? P
 /// </summary>
 public sealed record ReviewContextMapItemDto(string Kind, string Key, double Score, int PullRequests, int Runs, int Calls, int OutsidePackRuns,
     int HeldRuns, double HeldShare, bool HeldAndUsed, bool RepoWide, IReadOnlyList<string> Groups, DateTime? FirstSeen, DateTime? LastSeen,
-    string? Pin, IReadOnlyList<ReviewContextMapEvidenceDto> Evidence);
+    string? Pin, IReadOnlyList<ReviewContextMapEvidenceDto> Evidence)
+{
+    /// <summary>GitHub #275: run iterations and groups that had the file prefetched (a file only).</summary>
+    public int Prefetched { get; init; }
+
+    /// <summary>GitHub #275: of <see cref="Prefetched"/>, those in which the group opened it or cited it; the rest lower the score.</summary>
+    public int PrefetchUsed { get; init; }
+}
 
 /// <summary>
 /// GitHub #274: <c>GET /api/review-context/map</c>. <see cref="Repo"/> is the map's repository and <see cref="Repos"/> every name whose
@@ -48,10 +55,14 @@ public static class ReviewContextMap
 
     private sealed record Entry(ReviewContextMapItemDto Item, IReadOnlySet<string> PullRequests, string? Decision);
 
-    /// <summary>The map's items, ranked: pinned first, excluded last, then by score, pull requests, calls and key.</summary>
+    /// <summary>
+    /// The map's items, ranked: pinned first, excluded last, then by score, pull requests, calls and key. GitHub #275: a file's score is
+    /// divided by one plus the decayed prefetches its groups ignored (prefetched, neither opened nor cited), so a file reviewers stop
+    /// needing sinks; a used prefetch is a read and already counts.
+    /// </summary>
     public static IReadOnlyList<ReviewContextMapItemDto> Items(IEnumerable<ReviewContextMapRead> reads, IEnumerable<ReviewContextMapSearch> searches,
-        IReadOnlyList<ReviewContextMapPin> pins, ReviewContextMapSettings settings, DateTime now) =>
-        Entries(Hits(reads, searches, settings), pins, settings, now).Select(e => e.Item).ToList();
+        IReadOnlyList<ReviewContextMapPin> pins, ReviewContextMapSettings settings, DateTime now, IEnumerable<ReviewContextMapPrefetch>? prefetches = null) =>
+        Entries(Hits(reads, searches, settings), pins, settings, now, prefetches).Select(e => e.Item).ToList();
 
     /// <summary>
     /// GitHub #274: the context plan's history for one run iteration: the files of the map (from evidence before this run iteration) that
@@ -92,8 +103,13 @@ public static class ReviewContextMap
     }
 
     /// <summary>The distinct pull request a run counts as: the map's repository and the number, or the run itself when it has none.</summary>
-    private static string Key(ReviewContextMapSettings settings, string repo, int? prNumber, Guid runId) =>
+    public static string PullRequestKey(ReviewContextMapSettings settings, string repo, int? prNumber, Guid runId) =>
         prNumber is { } number ? $"{settings.Canonical(repo)}#{number}" : $"run:{runId:N}";
+
+    private static string Key(ReviewContextMapSettings settings, string repo, int? prNumber, Guid runId) => PullRequestKey(settings, repo, prNumber, runId);
+
+    /// <summary>The weight of evidence last seen at <paramref name="at"/>: 0.5^(age in days / half-life).</summary>
+    public static double Decay(DateTime now, DateTime at, double halfLifeDays) => Math.Pow(0.5, Math.Max(0, (now - at).TotalDays) / halfLifeDays);
 
     private static List<Hit> Hits(IEnumerable<ReviewContextMapRead> reads, IEnumerable<ReviewContextMapSearch> searches, ReviewContextMapSettings settings)
     {
@@ -118,15 +134,21 @@ public static class ReviewContextMap
         return hits;
     }
 
-    private static IEnumerable<Entry> Entries(List<Hit> hits, IReadOnlyList<ReviewContextMapPin> pins, ReviewContextMapSettings settings, DateTime now)
+    private static IEnumerable<Entry> Entries(List<Hit> hits, IReadOnlyList<ReviewContextMapPin> pins, ReviewContextMapSettings settings, DateTime now,
+        IEnumerable<ReviewContextMapPrefetch>? prefetches = null)
     {
         var pinOf = pins.GroupBy(p => (p.Kind, p.Key)).ToDictionary(g => g.Key, g => g.Last().Action);
+        var outcomes = (prefetches ?? []).GroupBy(p => p.Path, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.GroupBy(p => (p.RunId, p.Iteration, p.GroupKey)).Select(o => (Used: o.Any(p => p.Used), At: o.Max(p => p.CreatedAt)))
+                .ToList(), StringComparer.Ordinal);
         var entries = new List<Entry>();
         foreach (var item in hits.GroupBy(h => (h.Kind, h.Key)))
         {
             var pullRequests = item.Select(h => h.PullRequest).ToHashSet(StringComparer.Ordinal);
             var score = item.GroupBy(h => h.PullRequest)
                 .Sum(pr => Math.Pow(0.5, Math.Max(0, (now - pr.Max(h => h.At)).TotalDays) / settings.HalfLifeDays));
+            var prefetched = item.Key.Kind == File ? outcomes.GetValueOrDefault(item.Key.Key) ?? [] : [];
+            score /= 1 + prefetched.Where(o => !o.Used).Sum(o => Decay(now, o.At, settings.HalfLifeDays));
             var runs = item.GroupBy(h => h.RunId).ToList();
             var held = runs.Count(r => r.Any(h => h.Held));
             var groups = item.GroupBy(h => h.Group, StringComparer.Ordinal).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
@@ -135,7 +157,11 @@ public static class ReviewContextMap
                 .OrderByDescending(e => e.At).Take(MaxEvidence).ToList();
             var dto = new ReviewContextMapItemDto(item.Key.Kind, item.Key.Key, Math.Round(score, 4), pullRequests.Count, runs.Count, item.Sum(h => h.Calls),
                 runs.Count(r => r.Any(h => h.Outside)), held, runs.Count == 0 ? 0 : Math.Round((double)held / runs.Count, 4), held > 0,
-                pullRequests.Count >= settings.MinPullRequests, groups, item.Min(h => h.At), item.Max(h => h.At), pinOf.GetValueOrDefault(item.Key), evidence);
+                pullRequests.Count >= settings.MinPullRequests, groups, item.Min(h => h.At), item.Max(h => h.At), pinOf.GetValueOrDefault(item.Key), evidence)
+            {
+                Prefetched = prefetched.Count,
+                PrefetchUsed = prefetched.Count(o => o.Used),
+            };
             entries.Add(new Entry(dto, pullRequests, item.MaxBy(h => h.At)!.Decision));
         }
 
