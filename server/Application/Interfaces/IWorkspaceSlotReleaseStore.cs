@@ -11,7 +11,11 @@ public interface IWorkspaceSlotReleaseStore
     Task<int> CountWarningsAsync(Guid taskId, string prefix, CancellationToken ct);
     Task<bool> HasWarningAsync(Guid taskId, string prefix, CancellationToken ct);
     Task<bool> SessionHoldsSeatAsync(Guid sessionId, CancellationToken ct);
-    Task<bool> HasPendingDebtAsync(Guid taskId, CancellationToken ct);
+    /// <summary>CARD-2451. The state and reason of each Pending or Held settlement sync debt of the task.</summary>
+    Task<List<OpenSyncDebt>> ListOpenDebtsAsync(Guid taskId, CancellationToken ct);
     Task<bool> HasFollowUpAsync(Guid taskId, AgentTaskStatus[] statuses, CancellationToken ct);
     void AddEvent(AgentTaskEvent taskEvent);
 }
+
+/// <summary>CARD-2451. One Pending or Held settlement sync debt, as the workspace slot release policy reads it.</summary>
+public sealed record OpenSyncDebt(AgentTaskSyncDebtState State, string ReasonCode);
