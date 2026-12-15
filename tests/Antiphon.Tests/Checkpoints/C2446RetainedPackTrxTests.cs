@@ -11,9 +11,9 @@ namespace Antiphon.Tests.Checkpoints;
 /// The recorded path stays a fallback for a pack that holds no copy.
 /// </summary>
 [Category("Unit")]
-// Git lane: its only children are git on a repository it owns (the skip roster at the receipt's commit); no build, no tool
-// process and no test host.
-[ParallelLimiter<CheckpointGitSpawnLimit>]
+// Group-110 round 17: no lane. The skip roster is committed in InMemoryCheckpointGit and the validate verb reads it at the
+// receipt's commit through Runtime.Git (ICheckpointGit.ReadCommittedFile, which CheckpointGitFidelityTests keeps equal to
+// `git show`), so it starts no git child.
 public sealed class C2446RetainedPackTrxTests : CheckpointTestBase
 {
     private const string RowId = "CP-5";
@@ -27,7 +27,7 @@ public sealed class C2446RetainedPackTrxTests : CheckpointTestBase
         var fixture = Arrange();
         File.Delete(fixture.OriginalTrx);
 
-        var (exit, text) = await Validate(fixture.PackReport, fixture.Sha, fixture.Repo);
+        var (exit, text) = await Validate(fixture.PackReport, fixture.Sha, fixture.Repo, fixture.Git);
 
         text.ShouldContain("CHECKPOINT SOURCE VALID", customMessage: "the pack's own rows/" + RowId + "/run.trx must qualify the skips");
         exit.ShouldBe(0, text);
@@ -41,7 +41,7 @@ public sealed class C2446RetainedPackTrxTests : CheckpointTestBase
         // The original stays intact; only the pack's copy is altered, so a validator still reading the recorded path passes.
         File.WriteAllText(fixture.PackTrx, Trx(passedOutcome: "Failed"));
 
-        var (exit, text) = await Validate(fixture.PackReport, fixture.Sha, fixture.Repo);
+        var (exit, text) = await Validate(fixture.PackReport, fixture.Sha, fixture.Repo, fixture.Git);
 
         text.ShouldContain("CHECKPOINT SOURCE INVALID reason=skip_trx_outcome", customMessage: "the pack's copy is what gets judged");
         exit.ShouldBe(2, text);
@@ -54,13 +54,13 @@ public sealed class C2446RetainedPackTrxTests : CheckpointTestBase
         var fixture = Arrange();
         File.Delete(fixture.PackTrx);
 
-        var (exit, text) = await Validate(fixture.PackReport, fixture.Sha, fixture.Repo);
+        var (exit, text) = await Validate(fixture.PackReport, fixture.Sha, fixture.Repo, fixture.Git);
 
         text.ShouldContain("CHECKPOINT SOURCE VALID", customMessage: "the recorded absolute path stays the fallback");
         exit.ShouldBe(0, text);
     }
 
-    private (string Repo, string Sha, string OriginalTrx, string PackReport, string PackTrx) Arrange()
+    private (string Repo, string Sha, string OriginalTrx, string PackReport, string PackTrx, InMemoryCheckpointGit Git) Arrange()
     {
         var repo = Path.Combine(TempDir(), "repo");
         var roster = Path.Combine(repo, "tests", "Antiphon.Tests", "Scripts", "WindowsUnitSkipRoster.cs");
@@ -74,10 +74,9 @@ public sealed class C2446RetainedPackTrxTests : CheckpointTestBase
                 ];
             }
             """);
-        CheckpointFixtureProcess.Git(repo, "init", "-q");
-        CheckpointFixtureProcess.Git(repo, "add", ".");
-        CheckpointFixtureProcess.Git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "roster");
-        var sha = CheckpointFixtureProcess.Git(repo, "rev-parse", "HEAD").Trim();
+        var git = new InMemoryCheckpointGit(repo);
+        git.AddAll();
+        var sha = git.Commit();
 
         var original = Path.Combine(TempDir(), "mirror", "run-c2446");
         var originalTrx = Path.Combine(original, "rows", RowId, "run.trx");
@@ -111,15 +110,15 @@ public sealed class C2446RetainedPackTrxTests : CheckpointTestBase
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.Copy(file, target);
         }
-        return (repo, sha, originalTrx, Path.Combine(pack, "report.json"), Path.Combine(pack, "rows", RowId, "run.trx"));
+        return (repo, sha, originalTrx, Path.Combine(pack, "report.json"), Path.Combine(pack, "rows", RowId, "run.trx"), git);
     }
 
-    private static async Task<(int Exit, string Text)> Validate(string report, string sha, string repo)
+    private static async Task<(int Exit, string Text)> Validate(string report, string sha, string repo, InMemoryCheckpointGit git)
     {
         using var output = new StringWriter();
         var exit = await Program.RunAsync(
             ["validate", "--evidence", report, "--expected-source-sha", sha, "--verify-pack", "--repo-root", repo],
-            new CheckpointApp.Runtime { Output = output });
+            new CheckpointApp.Runtime { Output = output, Git = git });
         return (exit, output.ToString().Trim());
     }
 

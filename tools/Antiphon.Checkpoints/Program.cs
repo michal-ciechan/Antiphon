@@ -542,7 +542,7 @@ public static class Program
                 : null;
             var refusal = ReceiptQualification.Validate(raw, expected, rows, expectedRepeat, repo, out var sourceMode, runtime.CancellationToken,
                 requireWindowsHost: options.Has("require-windows-host"), requiredInvariantCases: requiredInvariantCases,
-                packRoot: options.Has("verify-pack") ? Path.GetDirectoryName(Path.GetFullPath(path)) : null);
+                packRoot: options.Has("verify-pack") ? Path.GetDirectoryName(Path.GetFullPath(path)) : null, git: runtime.Git);
             if (refusal is not null) { output.WriteLine("CHECKPOINT SOURCE INVALID reason=" + refusal + " sourceMode=" + sourceMode); return ExitCodes.Invalid; }
             var selected = rows.Length;
             if (selected == 0)
