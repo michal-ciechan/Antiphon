@@ -65726,7 +65726,7 @@
       ]
     },
     {
-      "path": "tools/Antiphon.Checkpoints.Git/Antiphon.Checkpoints.Git.csproj",
+      "path": "tools/Antiphon.Checkpoints.GitOperations/Antiphon.Checkpoints.GitOperations.csproj",
       "classes": [
         "CheckpointToolProjectContractTests"
       ]
