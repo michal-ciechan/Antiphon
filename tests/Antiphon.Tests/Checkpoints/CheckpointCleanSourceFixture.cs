@@ -86,17 +86,23 @@ public abstract class CheckpointCleanSourceFixture : CheckpointTestBase
         File.WriteAllText(Path.Combine(root, Project),
             "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net9.0</TargetFramework></PropertyGroup></Project>");
         File.WriteAllText(Path.Combine(root, ".gitignore"), ".antiphon/\nclient/node_modules/\nbin-*/\n");
-        CheckpointFixtureProcess.Git(root, "init");
+        FixtureGit(root, "init", "-b", "fixture");
         return (root, Commit(root));
     }
 
     private protected static string Commit(string root)
     {
-        CheckpointFixtureProcess.Git(root, "add", ".");
-        CheckpointFixtureProcess.Git(root, "-c", "user.name=checkpoint", "-c", "user.email=checkpoint@example.invalid",
+        FixtureGit(root, "add", "-A");
+        FixtureGit(root, "-c", "user.email=checkpoint@example.invalid", "-c", "user.name=checkpoint",
             "-c", "commit.gpgsign=false", "commit", "--no-verify", "-m", "fixture");
-        return CheckpointFixtureProcess.Git(root, "rev-parse", "HEAD").Trim();
+        return FixtureGit(root, "rev-parse", "HEAD").Trim();
     }
+
+    // Fixture setup (group-110 round 23): the common setup shapes run in process (FixtureGitInProcess), anything else
+    // in a git child. The rows and validators under test still read the repository their own way; the setup's
+    // fidelity to git is CheckpointFixtureGitEnvironmentTests.fixture_setup_in_process_leaves_what_git_would.
+    private protected static string FixtureGit(string root, params string[] args) =>
+        FixtureGitInProcess.TryRun(root, args) ?? CheckpointFixtureProcess.Git(root, args);
 
     [DllImport("libc", EntryPoint = "link", SetLastError = true)]
     private static extern int LinkUnix(string existing, string alias);

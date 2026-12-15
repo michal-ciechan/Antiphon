@@ -134,9 +134,7 @@ public sealed class CheckpointSelectedOutputTests : CheckpointTestBase
     private string Repository()
     {
         var repo = TempDir();
-        CheckpointFixtureProcess.Git(repo, "init", "-b", "fixture");
-        CheckpointFixtureProcess.Git(repo, "config", "user.name", "Checkpoint fixture");
-        CheckpointFixtureProcess.Git(repo, "config", "user.email", "checkpoint@example.invalid");
+        Git(repo, "init", "-b", "fixture");
         File.WriteAllText(Path.Combine(repo, ".gitignore"),
             "bin-*/\n.antiphon/\n" + TestRootGuard.MarkerName + "\n"
             + TestRootGuard.LockName + "\n" + TestRootGuard.RunsName + "\n");
@@ -152,16 +150,23 @@ public sealed class CheckpointSelectedOutputTests : CheckpointTestBase
     private static void CommitSelection(string repo, string selection)
     {
         File.WriteAllText(Path.Combine(repo, "selection.txt"), selection);
-        CheckpointFixtureProcess.Git(repo, "add", ".");
-        CheckpointFixtureProcess.Git(repo, "commit", "-m", "Select " + selection);
+        Git(repo, "add", "-A");
+        Git(repo, "-c", "user.email=checkpoint@example.invalid", "-c", "user.name=Checkpoint fixture",
+            "-c", "commit.gpgsign=false", "commit", "-m", "Select " + selection, "--no-verify");
     }
+
+    // Fixture setup (group-110 round 23): the common setup shapes run in process (FixtureGitInProcess), anything else
+    // in a git child. The subject is the selected run; the setup's fidelity to git is
+    // CheckpointFixtureGitEnvironmentTests.fixture_setup_in_process_leaves_what_git_would (the contracts suite).
+    private static string Git(string repo, params string[] args) =>
+        FixtureGitInProcess.TryRun(repo, args) ?? CheckpointFixtureProcess.Git(repo, args);
 
     private static SourceObservation Observe(string repo)
     {
         var observation = new SourceSnapshot().Capture(repo);
         observation.CaptureStatus.ShouldBe("known", observation.ErrorCode);
         observation.DirtyFiles.ShouldBe(0);
-        observation.Commit.ShouldBe(CheckpointFixtureProcess.Git(repo, "rev-parse", "HEAD").Trim());
+        observation.Commit.ShouldBe(Git(repo, "rev-parse", "HEAD").Trim());
         return observation;
     }
 

@@ -219,7 +219,8 @@
         "CheckpointHeadSourceInProcessTests",
         "CheckpointGitEncodingScriptTests",
         "CheckpointAdmissionGitContractTests",
-        "SafeDeleteTrackedPathDifferentialTests"
+        "SafeDeleteTrackedPathDifferentialTests",
+        "EvidenceFolderGitContractTests"
       ]
     },
     {

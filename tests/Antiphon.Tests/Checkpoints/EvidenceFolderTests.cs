@@ -217,49 +217,6 @@ public sealed class EvidenceFolderTests : CheckpointTestBase
         HostSnapshot.DotnetVersionKey(inner, env).ShouldNotBe(pinned, "an edited global.json is a new key");
     }
 
-    [Test]
-    public void git_snapshot_read_in_process_agrees_with_git()
-    {
-        var root = Directory.CreateDirectory(Path.Combine(TempDir(), "repo")).FullName;
-        CheckpointFixtureProcess.Git(root, "init", "-q", "-b", "snap");
-        File.WriteAllText(Path.Combine(root, "tracked.txt"), "one\n");
-        CheckpointFixtureProcess.Git(root, "add", "tracked.txt");
-        CheckpointFixtureProcess.Git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "first subject");
-        File.WriteAllText(Path.Combine(root, "tracked.txt"), "two\n");
-        File.WriteAllText(Path.Combine(root, "loose.txt"), "new\n");
-        var head = CheckpointFixtureProcess.Git(root, "rev-parse", "HEAD").Trim();
-
-        // Where libgit2 loads (ANTIPHON_GIT_INPROCESS not off), this checkout is read in process.
-        var inProcess = ToolLibGit2.Available;
-        if (inProcess) GitSnapshot.CaptureInProcess(root).ShouldNotBeNull("this checkout is read in process");
-        var text = GitSnapshot.Capture(root);
-        text.ShouldContain("HEAD=" + head);
-        text.ShouldContain("branch=snap");
-        text.ShouldContain(" M tracked.txt");
-        text.ShouldContain("?? loose.txt");
-        text.ShouldContain(head[..7] + " first subject");
-        GitSnapshot.Head(root).ShouldBe(head);
-        GitSnapshot.Branch(root).ShouldBe(CheckpointFixtureProcess.Git(root, "rev-parse", "--abbrev-ref", "HEAD").Trim());
-
-        // A branch name a tag also carries: git prints heads/<name>, and so does the snapshot (git answers it).
-        CheckpointFixtureProcess.Git(root, "tag", "snap");
-        GitSnapshot.Branch(root).ShouldBe(CheckpointFixtureProcess.Git(root, "rev-parse", "--abbrev-ref", "HEAD").Trim());
-        GitSnapshot.Capture(root).ShouldContain("branch=" + CheckpointFixtureProcess.Git(root, "rev-parse", "--abbrev-ref", "HEAD").Trim());
-        CheckpointFixtureProcess.Git(root, "tag", "-d", "snap");
-        // A file of the branch's name in the git dir (as ORIG_HEAD is): git prints heads/<name> too.
-        File.WriteAllText(Path.Combine(root, ".git", "snap"), head + "\n");
-        GitSnapshot.Branch(root).ShouldBe(CheckpointFixtureProcess.Git(root, "rev-parse", "--abbrev-ref", "HEAD").Trim());
-        File.Delete(Path.Combine(root, ".git", "snap"));
-        GitSnapshot.Branch(root).ShouldBe("snap");
-
-        // Detached: git prints HEAD for the branch.
-        CheckpointFixtureProcess.Git(root, "checkout", "-q", "--detach");
-        GitSnapshot.Branch(root).ShouldBe("HEAD");
-        GitSnapshot.Branch(root).ShouldBe(CheckpointFixtureProcess.Git(root, "rev-parse", "--abbrev-ref", "HEAD").Trim());
-        GitSnapshot.Capture(root).ShouldContain("branch=HEAD");
-        if (inProcess) GitSnapshot.CaptureInProcess(root).ShouldNotBeNull("a detached checkout is read in process too");
-    }
-
     // Round 8a: a folder with no repository anywhere above it gets the snapshot git's exit-128 answers would write,
     // without starting git. The text is pinned against the git children themselves.
     [Test]

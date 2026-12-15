@@ -99,6 +99,8 @@ internal static partial class PlanCheckpointClassAudit
         ["TimeoutProcessContractTests"] = "TimeoutTests",
         ["CheckpointStepDeadlineProcessContractTests"] = "CheckpointStepDeadlineTests",
         ["OutputCleanupContractTests"] = "OutputCleanupTests",
+        // Group-110 round 23: the evidence snapshot's real-git agreement.
+        ["EvidenceFolderGitContractTests"] = "EvidenceFolderTests",
     };
 
     internal static IReadOnlyList<string> CheckHistoricalCases(string root, IReadOnlyList<LiveLaneNode> discovered)
