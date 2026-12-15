@@ -66,26 +66,32 @@ public sealed class ReviewWorkflowExecutor(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!options.Value.Enabled)
-        {
-            logger.LogInformation("The review workflow executor is disabled (Review:Executor:Enabled).");
-            return;
-        }
-
+        // CARD-2493: Review:Executor is live. Enabled, PollSeconds and LeaseSeconds are read every tick, so turning the executor on or
+        // off, or changing its cadence, needs no restart; while it is off a tick claims nothing.
         await Task.Yield();
+        bool? enabled = null;
         while (!stoppingToken.IsCancellationRequested)
         {
-            try
+            var on = options.Value.Enabled;
+            if (on != enabled && (enabled is not null || !on))
+                logger.LogInformation(on
+                    ? "The review workflow executor is enabled (Review:Executor:Enabled)."
+                    : "The review workflow executor is disabled (Review:Executor:Enabled).");
+            enabled = on;
+            if (on)
             {
-                await RunPendingAsync(stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "A review workflow executor pass failed; the next poll retries.");
+                try
+                {
+                    await RunPendingAsync(stoppingToken);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "A review workflow executor pass failed; the next poll retries.");
+                }
             }
 
             try

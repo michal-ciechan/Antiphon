@@ -22,26 +22,53 @@ public sealed class ReviewKafkaTriggerConsumer(
     ILogger<ReviewKafkaTriggerConsumer> logger,
     IReviewTriggerActions? actions = null) : BackgroundService
 {
+    private const string MissingBroker = "Review:Triggers:Kafka needs BootstrapServers and Topic";
+
+    /// <summary>CARD-2493: while the consumer is off or has no broker, how often it reads its settings again.</summary>
+    internal static readonly TimeSpan SettingsRecheck = TimeSpan.FromSeconds(30);
+
     private volatile string? _catchUp;
 
+    /// <summary>
+    /// CARD-2493: Review:Triggers is live. The settings are read again before every connection and on every consume tick: turning the
+    /// consumer on starts it within <see cref="SettingsRecheck"/>, turning it off stops it, and a change to anything the connection is
+    /// built from (broker, topic, group, security, the SASL credentials behind their keys) reconnects it. The timing keys are read where
+    /// they are used (<see cref="ReviewTriggerHealth"/>, <see cref="ReviewTriggerLedger"/>), so they never reconnect it.
+    /// </summary>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var kafka = settings.Value.Kafka;
-        if (!kafka.Enabled)
-            return;
-        if (string.IsNullOrWhiteSpace(kafka.BootstrapServers) || string.IsNullOrWhiteSpace(kafka.Topic))
-        {
-            health.Stopped("Review:Triggers:Kafka needs BootstrapServers and Topic");
-            logger.LogWarning("Review Kafka triggers are enabled but BootstrapServers or Topic is missing; polling stays at its interval");
-            return;
-        }
-
         await Task.Yield();
+        string? idle = null;
         while (!stoppingToken.IsCancellationRequested)
         {
+            var kafka = settings.Value.Kafka;
+            var reason = !kafka.Enabled ? "off"
+                : string.IsNullOrWhiteSpace(kafka.BootstrapServers) || string.IsNullOrWhiteSpace(kafka.Topic) ? MissingBroker : null;
+            if (reason is not null)
+            {
+                if (reason != idle && reason == MissingBroker)
+                {
+                    health.Stopped(MissingBroker);
+                    logger.LogWarning("Review Kafka triggers are enabled but BootstrapServers or Topic is missing; polling stays at its interval");
+                }
+                idle = reason;
+                try
+                {
+                    await Task.Delay(SettingsRecheck, health.Clock, stoppingToken);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                continue;
+            }
+
+            idle = null;
             try
             {
                 await ConsumeAsync(kafka, stoppingToken);
+                // The settings changed under a running consumer: stopped here, reconnected (or idle) on the next turn.
+                health.Stopped(null);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -53,9 +80,9 @@ public sealed class ReviewKafkaTriggerConsumer(
                 logger.LogWarning(ex, "The review Kafka trigger consumer stopped; it restarts in 30 seconds and polling covers the gap");
                 try
                 {
-                    await Task.Delay(TimeSpan.FromSeconds(30), stoppingToken);
+                    await Task.Delay(TimeSpan.FromSeconds(30), health.Clock, stoppingToken);
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {
                     break;
                 }
@@ -65,8 +92,17 @@ public sealed class ReviewKafkaTriggerConsumer(
         health.Stopped(null);
     }
 
+    /// <summary>
+    /// CARD-2493: what one connection is built from: the client configuration (the SASL user and secret read through their keys)
+    /// and the topic. Compared in memory only, never logged.
+    /// </summary>
+    internal string Connection(ReviewKafkaTriggerSettings kafka) =>
+        string.Join('\n', Config(kafka).OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}"))
+        + "\ntopic=" + kafka.Topic.Trim();
+
     private async Task ConsumeAsync(ReviewKafkaTriggerSettings kafka, CancellationToken ct)
     {
+        var connection = Connection(kafka);
         using var consumer = new ConsumerBuilder<string, string>(Config(kafka))
             .SetErrorHandler((_, e) => health.Error(e.Reason))
             .SetPartitionsAssignedHandler((c, partitions) => _catchUp ??= AgedOut(c, partitions))
@@ -77,6 +113,15 @@ public sealed class ReviewKafkaTriggerConsumer(
         {
             while (!ct.IsCancellationRequested)
             {
+                var current = settings.Value.Kafka;
+                if (!current.Enabled || Connection(current) != connection)
+                {
+                    logger.LogInformation(current.Enabled
+                        ? "Review Kafka triggers: the connection settings changed; the consumer reconnects"
+                        : "Review Kafka triggers are off (Review:Triggers:Kafka:Enabled); the consumer stops");
+                    return;
+                }
+
                 if (_catchUp is { } reason && actions is not null)
                 {
                     _catchUp = null;
@@ -105,7 +150,7 @@ public sealed class ReviewKafkaTriggerConsumer(
                             headers[header.Key] = Encoding.UTF8.GetString(bytes);
                     }
                 }
-                var (evt, error) = ReviewWebhookEvents.Decode(result.Message.Key, headers, result.Message.Value, kafka.Envelope, out var partial);
+                var (evt, error) = ReviewWebhookEvents.Decode(result.Message.Key, headers, result.Message.Value, current.Envelope, out var partial);
                 if (evt is null)
                 {
                     await dispatcher.DecodeFailedAsync(error ?? "decode failed", partial, ct);

@@ -93,6 +93,9 @@ public sealed class ReviewTriggerHealth(IOptions<ReviewTriggerSettings> settings
 
     private DateTime Now => time.GetUtcNow().UtcDateTime;
 
+    /// <summary>CARD-2493: the trigger source's clock; the consumer waits on it between settings checks and reconnects.</summary>
+    internal TimeProvider Clock => time;
+
     public void Started()
     {
         Volatile.Write(ref _startedAtTicks, time.GetUtcNow().UtcTicks);
