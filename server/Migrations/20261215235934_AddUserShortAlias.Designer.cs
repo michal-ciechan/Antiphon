@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Antiphon.Server.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261215204159_AddUserShortAlias")]
+    [Migration("20261215235934_AddUserShortAlias")]
     partial class AddUserShortAlias
     {
         /// <inheritdoc />
@@ -3864,6 +3864,9 @@ namespace Antiphon.Server.Migrations
                     b.Property<string>("Login")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<bool>("Chasers")
+                        .HasColumnType("boolean");
 
                     b.Property<int>("DigestMinutes")
                         .HasColumnType("integer");
@@ -9795,6 +9798,37 @@ namespace Antiphon.Server.Migrations
                     b.ToTable("ReviewArtifactBlobs", (string)null);
                 });
 
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewChaserState", b =>
+                {
+                    b.Property<string>("Kind")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Target")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("LastCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("LastHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("LastSentAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("LastSlotAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Kind", "Target");
+
+                    b.ToTable("ReviewChaserStates", (string)null);
+                });
+
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewComment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -11865,6 +11899,9 @@ namespace Antiphon.Server.Migrations
                         .IsRequired()
                         .HasColumnType("text[]");
 
+                    b.Property<string>("ChecksJson")
+                        .HasColumnType("text");
+
                     b.Property<string>("CliProfile")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
@@ -12454,6 +12491,9 @@ namespace Antiphon.Server.Migrations
                         .HasColumnType("character varying(16)");
 
                     b.Property<string>("QueueFilters")
+                        .HasColumnType("text");
+
+                    b.Property<string>("QueueSections")
                         .HasColumnType("text");
 
                     b.Property<string>("SummaryLayout")
