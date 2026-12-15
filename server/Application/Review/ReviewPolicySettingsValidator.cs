@@ -30,7 +30,8 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         if (options.ReplyIntent is { } replyIntent && (double.IsNaN(replyIntent.StandingThreshold) || replyIntent.StandingThreshold is < 0 or > 1))
             problems.Add($"{root}:ReplyIntent:StandingThreshold must be between 0 and 1.");
         CostDisplay(problems, root, options.ShowCost, options.CostCurrencySymbol, options.CostLayout, options.CostTurnsWarnAt);
-        SummaryShape(problems, root, options.SummaryShape);
+        SummaryShape(problems, root, options.SummaryShape, options.SummaryLayout);
+        problems.AddRange(QueueFilterProblems($"{root}:QueueFilters", options.QueueFilters));
         RationaleDetail(problems, root, options.Approval);
         RoutedGrouping(problems, root, options.RoutedGrouping);
         BaseMovedScope(problems, root, options.BaseMovedScope);
@@ -81,7 +82,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             Check(problems, $"{root}:Repos:{repo}", entry.SimpleChange, entry.Facts, entry.NoHuman);
             VerifyThresholds(problems, $"{root}:Repos:{repo}", entry.FactsDropBelow, entry.WorthSummaryBelow, entry.WorthAdviceBelow);
             CostDisplay(problems, $"{root}:Repos:{repo}", entry.ShowCost, entry.CostCurrencySymbol, entry.CostLayout, entry.CostTurnsWarnAt);
-            SummaryShape(problems, $"{root}:Repos:{repo}", entry.SummaryShape);
+            SummaryShape(problems, $"{root}:Repos:{repo}", entry.SummaryShape, entry.SummaryLayout);
             RationaleDetail(problems, $"{root}:Repos:{repo}", entry.Approval);
             RoutedGrouping(problems, $"{root}:Repos:{repo}", entry.RoutedGrouping);
             BaseMovedScope(problems, $"{root}:Repos:{repo}", entry.BaseMovedScope);
@@ -232,11 +233,53 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             problems.Add($"{prefix}:ChecksTimeoutMinutes must be at least 1.");
     }
 
-    /// <summary>GitHub #278: SummaryShape is default or compact; null (unset, or a repo that leaves it unset) passes.</summary>
-    private static void SummaryShape(List<string> problems, string prefix, string? value)
+    /// <summary>
+    /// GitHub #280: each queue filter has a name (unique, case ignored), a query that reads, <c>on</c> or <c>off</c> as its default, and a
+    /// short icon name when it has one.
+    /// </summary>
+    public static IEnumerable<string> QueueFilterProblems(string prefix, IReadOnlyList<ReviewQueueFilterSettings>? filters)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < (filters?.Count ?? 0); i++)
+        {
+            var filter = filters![i];
+            var at = $"{prefix}:{i}";
+            if (filter is null)
+            {
+                yield return $"{at} is empty.";
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(filter.Name))
+                yield return $"{at}:Name is required.";
+            else if (filter.Name.Trim().Length > 60)
+                yield return $"{at}:Name '{filter.Name}' is longer than 60 characters.";
+            else if (filter.Name.Contains(','))
+                yield return $"{at}:Name '{filter.Name}' has a comma; the UI keeps the chips that are on in the URL, comma-separated.";
+            else if (!names.Add(filter.Name.Trim()))
+                yield return $"{at}:Name '{filter.Name}' is used by an earlier filter.";
+            if (string.IsNullOrWhiteSpace(filter.Query))
+                yield return $"{at}:Query is required.";
+            else if (filter.Query.Length > 1000)
+                yield return $"{at}:Query is longer than 1000 characters.";
+            else if (ReviewRunQuery.Problem(filter.Query) is { } problem)
+                yield return $"{at}:Query '{filter.Query}': {problem}";
+            if (filter.Default is not (ReviewQueueFilterSettings.On or ReviewQueueFilterSettings.Off))
+                yield return $"{at}:Default '{filter.Default}' is not on or off.";
+            if (filter.Icon is { } icon && (icon.Length > 30 || !icon.All(c => char.IsAsciiLetterOrDigit(c) || c == '-')))
+                yield return $"{at}:Icon '{icon}' is not a short icon name (letters, digits and -).";
+        }
+    }
+
+    /// <summary>
+    /// GitHub #278: SummaryShape is default, compact or layout; null (unset, or a repo that leaves it unset) passes. The SummaryLayout,
+    /// when set, has usable titles, known sections that keep each comment's required block, and plain emoji.
+    /// </summary>
+    private static void SummaryShape(List<string> problems, string prefix, string? value, ReviewSummaryLayoutSettings? layout)
     {
         if (value is not null && ReviewCompactSummary.ParseShape(value) is null)
-            problems.Add($"{prefix}:SummaryShape '{value}' is not {ReviewCompactSummary.Default} or {ReviewCompactSummary.Compact}.");
+            problems.Add($"{prefix}:SummaryShape '{value}' is not {ReviewCompactSummary.Default}, {ReviewCompactSummary.Compact} or {ReviewSummaryLayout.Shape}.");
+        problems.AddRange(ReviewSummaryLayout.Problems(prefix, layout));
     }
 
     /// <summary>GitHub #114: ShowCost, CostCurrencySymbol and CostLayout; null (a repo that leaves one unset) passes.</summary>

@@ -120,9 +120,13 @@ public sealed class ReviewService(
     /// </summary>
     /// <param name="eval">GitHub #165: only eval case runs with these labels (eval id, suite, case, variant); null: any run.</param>
     /// <param name="author">GitHub #236: only PRs by this login; <c>me</c> is the viewer.</param>
+    /// <param name="match">
+    /// GitHub #280: a review list query (<see cref="ReviewRunQueryService"/>), applied to the summaries; the finished count then counts the
+    /// finished runs it matches, read only for that count when <paramref name="activeOnly"/> leaves them out of the list.
+    /// </param>
     public async Task<ReviewRunListDto> ListRunsAsync(
         IReadOnlyCollection<ReviewRunStatus>? statuses, string? repo, ReviewStage? stage, string? q, ReviewGateKind? gate, bool activeOnly,
-        CancellationToken ct, ReviewRunEvalFilter? eval = null, string? author = null)
+        CancellationToken ct, ReviewRunEvalFilter? eval = null, string? author = null, Func<ReviewRunSummaryDto, bool>? match = null)
     {
         var days = settings.Value.RunsList.FailedActiveDays;
         var filter = new ReviewRunFilter(gate, null, stage, repo, q, statuses, FailedActiveSince: FailedActiveSince(days))
@@ -131,9 +135,31 @@ public sealed class ReviewService(
             Author = string.Equals(author?.Trim(), "me", StringComparison.OrdinalIgnoreCase) ? viewer.Login : author,
         };
         var runs = await store.ListRunsAsync(Scope, activeOnly ? filter with { Activity = ReviewRunActivity.Active } : filter, ct);
-        var finished = await store.CountRunsAsync(Scope, filter with { Activity = ReviewRunActivity.Finished }, ct);
         var summaries = await SummariesAsync(runs, ct);
         await SetViewerTeamsAsync(summaries, ct);
+        int finished;
+        if (match is null)
+        {
+            finished = await store.CountRunsAsync(Scope, filter with { Activity = ReviewRunActivity.Finished }, ct);
+        }
+        else
+        {
+            summaries = summaries.Where(match).ToList();
+            var isFinished = ReviewRunActivityRule.Finished(filter.FailedActiveSince ?? DateTime.MinValue).Compile();
+            if (activeOnly)
+            {
+                var finishedRuns = await store.ListRunsAsync(Scope, filter with { Activity = ReviewRunActivity.Finished }, ct);
+                var finishedSummaries = await SummariesAsync(finishedRuns, ct);
+                await SetViewerTeamsAsync(finishedSummaries, ct);
+                finished = finishedSummaries.Count(match);
+            }
+            else
+            {
+                var finishedIds = runs.Where(isFinished).Select(r => r.Id).ToHashSet();
+                finished = summaries.Count(s => finishedIds.Contains(s.Id));
+            }
+        }
+
         return new ReviewRunListDto(summaries, summaries.Count, activeOnly, finished, activeOnly ? finished : 0, days);
     }
 
@@ -993,12 +1019,20 @@ public sealed class ReviewService(
         }
     }
 
-    /// <summary>GitHub #279: a stopped call's tokens with no price, priced at a recent priced call's rate (<see cref="ReviewModelPricing.EstimateCost"/>).</summary>
+    /// <summary>
+    /// GitHub #279: a stopped call's tokens with no price, priced at a recent priced call's rate, else at
+    /// <c>Review:Agents:EstimatePricePerMillionUsd</c> (<see cref="ReviewModelPricing.EstimateCost(ReviewPricedCallSample, ReviewAgentUsage)"/>),
+    /// and flagged as an estimate: tokens spent never record $0.
+    /// </summary>
     private async Task<ReviewAgentUsage> PricedAsync(Guid runId, ReviewAgentUsage usage, CancellationToken ct)
     {
-        if (usage.CostUsd > 0 || usage.Model is not { Length: > 0 } model)
+        if (usage.CostUsd > 0 || (usage.InputTokens <= 0 && usage.OutputTokens <= 0))
             return usage;
-        var cost = await work.LatestPricedCallAsync(runId, model, ct) is { } sample ? ReviewModelPricing.EstimateCost(sample, usage) : 0m;
+        var cost = usage.Model is { Length: > 0 } model && await work.LatestPricedCallAsync(runId, model, ct) is { } sample
+            ? ReviewModelPricing.EstimateCost(sample, usage)
+            : 0m;
+        if (cost <= 0)
+            cost = ReviewModelPricing.EstimateCost((reviewAgents?.Value ?? new ReviewAgentSettings()).EstimatePricePerMillionUsd, usage);
         return cost > 0 ? usage with { CostUsd = cost, CostSource = ReviewModelPricing.Estimate, CostTable = null } : usage;
     }
 
@@ -3044,7 +3078,9 @@ public sealed class ReviewService(
     /// Mine: assigned to the viewer (or <paramref name="login"/>), plus unassigned gates of the viewer's
     /// teams. Teams: every open gate of the viewer's teams. All: every open gate (design 11.3).
     /// </summary>
-    public async Task<ReviewListDto<QueueItemDto>> GetQueueAsync(string? scope, string? login, CancellationToken ct)
+    /// <param name="match">GitHub #280: a review list query (<see cref="ReviewRunQueryService"/>) over each item's run.</param>
+    public async Task<ReviewListDto<QueueItemDto>> GetQueueAsync(string? scope, string? login, CancellationToken ct,
+        Func<ReviewRunSummaryDto, bool>? match = null)
     {
         var kind = string.IsNullOrWhiteSpace(scope) ? "All" : scope.Trim();
         var me = (string.IsNullOrWhiteSpace(login) ? viewer.Login : login.Trim()).ToLower();
@@ -3072,7 +3108,7 @@ public sealed class ReviewService(
         foreach (var run in runs)
             gateSubjects[run.Id] = await GateSubjectAsync(run.Subject.Host, run.Subject.Repo, run.Subject.AuthorLogin, ct);
         var now = Now();
-        var items = gates.Where(g => summaries.ContainsKey(g.RunId)).Select(g =>
+        var items = gates.Where(g => summaries.TryGetValue(g.RunId, out var summary) && (match is null || match(summary))).Select(g =>
         {
             var age = WorkingMinutes(g.OpenedAt, now);
             var sla = age >= SlaBreachWorkingMinutes ? "Breached" : age >= SlaWarnWorkingMinutes ? "Warn" : "Ok";
@@ -3630,12 +3666,12 @@ public sealed class ReviewService(
 
     // ---- Mapping ----
 
-    private readonly record struct FindingCounts(int Open, int Blockers, int BelowBar = 0, int Advice = 0);
+    private readonly record struct FindingCounts(int Open, int Blockers, int BelowBar = 0, int Advice = 0, int Majors = 0, int Minors = 0, int Nits = 0);
 
     private async Task<Dictionary<Guid, FindingCounts>> FindingCountsAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct)
     {
         var rows = await work.OpenFindingCountsAsync(runIds, OpenStatuses, ct);
-        return rows.ToDictionary(r => r.RunId, r => new FindingCounts(r.Open, r.Blockers, r.BelowBar, r.Advice));
+        return rows.ToDictionary(r => r.RunId, r => new FindingCounts(r.Open, r.Blockers, r.BelowBar, r.Advice, r.Majors, r.Minors, r.Nits));
     }
 
     /// <summary>
@@ -3784,6 +3820,9 @@ public sealed class ReviewService(
         OpenBlockers = counts.Blockers,
         OpenBelowBar = counts.BelowBar,
         OpenAdvice = counts.Advice,
+        OpenMajors = counts.Majors,
+        OpenMinors = counts.Minors,
+        OpenNits = counts.Nits,
         Models = models,
         CostUsd = costs.Actual + costs.Estimated,
         CostActualUsd = costs.Actual,
@@ -3878,7 +3917,12 @@ public sealed class ReviewService(
         s.Id, s.Host, s.Repo, s.ProviderRepositoryKey, s.PrNumber, s.Title, s.Url, s.AuthorLogin, s.AuthorDisplayName, s.AuthorResolvedBy,
         s.OpenedByLogin.Length > 0 ? s.OpenedByLogin : s.AuthorLogin,
         s.BaseRef, s.HeadRef, s.BaseSha, s.HeadSha,
-        s.OwnerTeams.Select(t => new ReviewOwnerDto("Team", t)).Concat(s.OwnerUsers.Select(u => new ReviewOwnerDto("User", u))).ToList());
+        s.OwnerTeams.Select(t => new ReviewOwnerDto("Team", t)).Concat(s.OwnerUsers.Select(u => new ReviewOwnerDto("User", u))).ToList())
+    {
+        Labels = s.Labels,
+        IsDraft = s.IsDraft,
+        Size = s.ChangedLines is { } lines ? ReviewIntake.SizeBucket(lines) : null,
+    };
 
     public static NodeExecutionDto ToDto(ReviewNodeExecution n)
     {

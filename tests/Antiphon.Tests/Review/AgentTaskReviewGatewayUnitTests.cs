@@ -26,13 +26,13 @@ public sealed class AgentTaskReviewGatewayUnitTests
         var store = new FakeStore();
         var id = Guid.NewGuid();
         store.Rows[id] = new ReviewTaskRow(id, AgentTaskStatus.Succeeded, "report", null, null, AgentKind.ClaudeCode, AgentModelLevel.High,
-            "opus", 12, 3, 0.5m, Now, Now.AddMinutes(1));
+            "opus", 12, 3, 0.5m, Now, Now.AddMinutes(1), Now.AddSeconds(5), 40);
         using var provider = Provider(store);
 
         var state = await Gateway(provider).ReadAsync(id, default);
 
         state.ShouldBe(new ReviewTaskState(id, AgentTaskStatus.Succeeded, "report", null, null, AgentKind.ClaudeCode, AgentModelLevel.High,
-            "opus", 12, 3, 0.5m, Now, Now.AddMinutes(1)));
+            "opus", 12, 3, 0.5m, Now, Now.AddMinutes(1), Now.AddSeconds(5), 40));
         (await Gateway(provider).ReadAsync(Guid.NewGuid(), default)).ShouldBeNull();
     }
 

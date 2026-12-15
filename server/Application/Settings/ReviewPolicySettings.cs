@@ -256,6 +256,24 @@ public sealed class ReviewPolicySettings
     public string? SummaryShape { get; set; }
 
     /// <summary>
+    /// GitHub #278 (operator follow-up): the layout <c>SummaryShape</c> <c>layout</c> posts: whether the body is folded, the title template
+    /// (placeholders and <c>{{#if x}}...{{/if}}</c>), which sections show and in what order, which nest as their own folded block, the
+    /// verdict emoji, and the approval and gate comments' own title and sections. Each layer (instance, org, team, repo) overrides it key
+    /// by key. Its emoji also apply to the <c>verdict.emoji</c> template slot. Unset, it is left out of the policy tree.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewSummaryLayoutSettings? SummaryLayout { get; set; }
+
+    /// <summary>
+    /// GitHub #280: named filters the review queue and runs list offer as toggle chips, each a query in the review list query syntax
+    /// (<c>docs/features/012-review-engine/queue-filters.md</c>), on or off by default. The instance, then the viewer's org and team
+    /// layers, add rows; a layer's row replaces an earlier one of the same name, and a row with <c>$delete: true</c> removes it. Unset, it
+    /// is left out of the policy tree.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<ReviewQueueFilterSettings>? QueueFilters { get; set; }
+
+    /// <summary>
     /// GitHub #91: the approval bar, separate from the posting bar. Null (the default) keeps the legacy rule: every open
     /// finding above the round's posting bar blocks bot approval. With <c>BlockAtLeast</c> set, an open finding below it
     /// (or below <c>BlockMinConfidence</c>) is posted as advice and does not block; blockers and bypass findings always block.
@@ -510,6 +528,7 @@ public sealed class ReviewPolicySettings
         policy.ExternalTwin = entry.ExternalTwin ?? ExternalTwin;
         policy.SummaryOnlyDetails = entry.SummaryOnlyDetails ?? SummaryOnlyDetails;
         policy.SummaryShape = entry.SummaryShape ?? SummaryShape;
+        policy.SummaryLayout = entry.SummaryLayout ?? SummaryLayout;
         policy.Approval = entry.Approval ?? Approval;
         policy.CrossCheckDedupeLines = entry.CrossCheckDedupeLines ?? CrossCheckDedupeLines;
         policy.CrossCheckDedupeWideLines = entry.CrossCheckDedupeWideLines ?? CrossCheckDedupeWideLines;
@@ -640,6 +659,9 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #278: this repo's <see cref="ReviewPolicySettings.SummaryShape"/>.</summary>
     public string? SummaryShape { get; set; }
+
+    /// <summary>GitHub #278: this repo's <see cref="ReviewPolicySettings.SummaryLayout"/>, whole.</summary>
+    public ReviewSummaryLayoutSettings? SummaryLayout { get; set; }
 
     public ReviewApprovalSettings? Approval { get; set; }
 
@@ -1619,6 +1641,104 @@ public sealed class ReviewApprovalSettings
     /// <c>standard</c> (counts and the notable items) or <c>full</c> (every check, rule and fact). Null is <c>standard</c>.
     /// </summary>
     public string? RationaleDetail { get; set; }
+}
+
+/// <summary>
+/// <summary>GitHub #280: one named filter of <c>Review:Policy:QueueFilters</c> (or a viewer's own saved filter).</summary>
+public sealed class ReviewQueueFilterSettings
+{
+    public const string On = "on";
+    public const string Off = "off";
+
+    /// <summary>The chip's label, unique within the list (case ignored).</summary>
+    public string Name { get; set; } = "";
+
+    /// <summary>The filter, in the review list query syntax, e.g. <c>-author:*[bot]</c>.</summary>
+    public string Query { get; set; } = "";
+
+    /// <summary><c>on</c> or <c>off</c>: whether the chip starts toggled on.</summary>
+    public string Default { get; set; } = Off;
+
+    /// <summary>An optional icon name the UI shows on the chip (robot, user, users, alert, clock, star, filter, flag).</summary>
+    public string? Icon { get; set; }
+}
+
+/// <summary>
+/// GitHub #278 (operator follow-up): <c>Review:Policy:SummaryLayout</c>, the layout of the review summary (top level), the bot approval
+/// (<see cref="Approval"/>) and the gate round summary (<see cref="Gate"/>) when <c>SummaryShape</c> is <c>layout</c>. Every key is
+/// optional; docs/features/012-review-engine/summary-layouts.md lists the placeholders, sections and defaults.
+/// </summary>
+public sealed class ReviewSummaryLayoutSettings
+{
+    /// <summary>Fold the body into one <c>&lt;details&gt;</c> block under the title (the default), or post the title as the first line.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Collapsed { get; set; }
+
+    /// <summary>The review summary's title: one line of text, inline placeholders and <c>{{#if x}}...{{/if}}</c>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Title { get; set; }
+
+    /// <summary>The review summary's sections, in order; a section left out is not posted. It must name <c>findings</c>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? Sections { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewSummaryLayoutNested? Nested { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewSummaryLayoutEmoji? Emoji { get; set; }
+
+    /// <summary>The bot approval's own title and sections (it must name <c>advice</c>).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewSummaryLayoutComment? Approval { get; set; }
+
+    /// <summary>The gate round summary's own title and sections (it must name <c>humanReasons</c>).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewSummaryLayoutComment? Gate { get; set; }
+}
+
+/// <summary>GitHub #278: which sections sit in their own folded block inside the layout.</summary>
+public sealed class ReviewSummaryLayoutNested
+{
+    /// <summary>The cost and cache details as their own folded block under the cost headline (the default); false lists them open.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Cost { get; set; }
+
+    /// <summary>The findings below this round's bar listed in their own folded block; false (the default) posts their count only.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? BelowBar { get; set; }
+}
+
+/// <summary>GitHub #278: the verdict emoji; unset keeps ✅ approved (and clean), ❌ blockers, ⚠️ major, 👤 human required, 💬 minor only.</summary>
+public sealed class ReviewSummaryLayoutEmoji
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Approved { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Blockers { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Major { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? HumanRequired { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? MinorOnly { get; set; }
+}
+
+/// <summary>GitHub #278: the approval or gate comment's own layout; unset keys take that comment's defaults, and the summary's fold.</summary>
+public sealed class ReviewSummaryLayoutComment
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Collapsed { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Title { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? Sections { get; set; }
 }
 
 /// <summary>The policy that applies to one repo and its source: <c>instance</c> or the <c>Repos</c> entry's key.</summary>

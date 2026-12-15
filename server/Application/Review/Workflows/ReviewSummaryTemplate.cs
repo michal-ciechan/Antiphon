@@ -242,17 +242,13 @@ internal sealed partial class ReviewSummaryTemplate
     /// Slots that may sit inside a line. GitHub #114 adds the server-rendered usage figures, durations and the run link; their
     /// values are numbers, escaped model names or the server-built link, never model-written text.
     /// </summary>
-    private static bool IsInline(string name, ReviewSummaryTemplateKind kind) => kind switch
+    internal static bool IsInline(string name, ReviewSummaryTemplateKind kind) => IsShared(name) || kind switch
     {
         // GitHub #135: the round's outcome, the gate's kind, team and link are server-written and escaped.
         ReviewSummaryTemplateKind.Gate => name is "run.title" or "run.subject" or "round" or "iteration" or "runLink"
-            or "round.outcome" or "gate.kind" or "gate.team" or "gate.link",
-        // GitHub #278: the verdict, its emoji, the open count and the bare run URL (escaped for an attribute).
-        ReviewSummaryTemplateKind.Approval => name is "run.title" or "run.subject" or "round" or "iteration" or "runLink"
-            or "verdict" or "verdict.emoji" or "counts.open" or "runUrl",
+            or "round.outcome" or "gate.kind" or "gate.team" or "gate.link" or "cost.total",
+        ReviewSummaryTemplateKind.Approval => name is "run.title" or "run.subject" or "round" or "iteration" or "runLink" or "cost.total",
         _ => name is "run.title" or "run.subject" or "round" or "iteration"
-            // GitHub #278: the round's verdict and emoji, the open findings by severity and the bare run URL (escaped for an attribute).
-            or "verdict" or "verdict.emoji" or "counts.blocker" or "counts.major" or "counts.minor" or "counts.nit" or "counts.open" or "runUrl"
             or "cost.total" or "cost.actual" or "cost.estimated" or "cost.round" or "cost.iteration"
             or "tokens.input" or "tokens.output" or "calls" or "models" or "duration.run" or "duration.iteration" or "runLink"
             // GitHub #194: the run's time split into work, model calls, waits (by who was waited on) and the wall clock.
@@ -266,6 +262,23 @@ internal sealed partial class ReviewSummaryTemplate
             or "reviewers.context",
     };
 
+    /// <summary>
+    /// GitHub #278: the inline slots every kind has, for a summary line or a layout title. Server-written values only: the verdict's
+    /// label (<c>APPROVED</c>, <c>BLOCKERS</c>, <c>MAJOR</c>, <c>HUMAN REQUIRED</c>, <c>MINOR</c>, <c>CLEAN</c>) and emoji, the open findings by
+    /// severity and the findings this round's fix check closed, the bare run URL (escaped for an attribute) and an HTML link to it, the PR
+    /// number and the repo.
+    /// </summary>
+    internal static bool IsShared(string name) => name is "verdict.label" or "verdict.emoji"
+        or "counts.blocker" or "counts.major" or "counts.minor" or "counts.nit" or "counts.open" or "counts.fixed"
+        or "run.url" or "run.link" or "pr.number" or "repo";
+
+    /// <summary>
+    /// GitHub #278: the placeholders a summary layout's title takes: the inline slots, and <c>human.reasons</c> as its short form (a few words
+    /// per reason, empty unless a gate is waiting for a person). In an authored template <c>{{human.reasons}}</c> is the CARD-2501 section
+    /// slot instead, one list item per reason.
+    /// </summary>
+    internal static bool IsTitleSlot(string name, ReviewSummaryTemplateKind kind) => IsInline(name, kind) || name == "human.reasons";
+
     /// <summary>The slots exactly one of which must stand alone in visible Markdown text: what the body is for.</summary>
     private static bool IsCoverage(string name, ReviewSummaryTemplateKind kind) => kind switch
     {
@@ -278,7 +291,7 @@ internal sealed partial class ReviewSummaryTemplate
     {
         ReviewSummaryTemplateKind.Gate => name is "defaultBody" or "gate.reasons",
         // CARD-2501: the reasons a person must approve, as the needs-human question recorded them this iteration.
-        ReviewSummaryTemplateKind.Approval => name is "defaultBody" or "approval.rationale" or "cost.footer" or "cost.details" or "human.reasons",
+        ReviewSummaryTemplateKind.Approval => name is "defaultBody" or "approval.rationale" or "cost.footer" or "costDetails" or "human.reasons",
         _ => IsPublishSection(name, configuration),
     };
 
@@ -289,8 +302,8 @@ internal sealed partial class ReviewSummaryTemplate
         "cost.byStage" or "cost.byModel" or "decisions.escalations" => true,
         // GitHub #201: the reviewer calls to look at, one entry each.
         "reviewers.callouts" => true,
-        // GitHub #278: the fix check, the findings carried from earlier rounds, and the ShowCost footer whole or its collapsed block alone.
-        "fixCheck" or "carried" or "cost.footer" or "cost.details" => true,
+        // GitHub #278: the fix check, the findings still open from earlier rounds, and the ShowCost footer whole or its collapsed block alone.
+        "fixCheck" or "stillOpen" or "cost.footer" or "costDetails" => true,
         // CARD-2501: accepted so one template text serves Publish and approval; always empty here (the question runs after Publish).
         "human.reasons" => true,
         "categorisation" => configuration?.Categorise is not null,
@@ -351,6 +364,16 @@ internal sealed partial class ReviewSummaryTemplate
         // Require only the paragraph Markdig generated, regardless of authored attributes
         // or which elements the host sanitizer keeps. Unknown or malformed tags fail closed.
         return openTags.Count == 1 && openTags.Peek() == "p";
+    }
+
+    /// <summary>
+    /// GitHub #278: the HTML token at <paramref name="position"/> (a tag, its name lower-cased, or a comment, with an empty name), or null
+    /// when the <c>&lt;</c> there starts no well-formed token.
+    /// </summary>
+    internal static (string Tag, bool Close, int Length)? HtmlTag(string text, int position)
+    {
+        var token = HtmlToken().Match(text, position);
+        return token.Success ? (token.Groups["tag"].Value.ToLowerInvariant(), token.Groups["close"].Success, token.Length) : null;
     }
 
     [GeneratedRegex(

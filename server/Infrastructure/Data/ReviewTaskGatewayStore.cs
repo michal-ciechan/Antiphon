@@ -14,7 +14,8 @@ public sealed class ReviewTaskGatewayStore(AppDbContext db) : IReviewTaskGateway
     public Task<ReviewTaskRow?> ReadAsync(Guid taskId, CancellationToken ct) =>
         db.AgentTasks.AsNoTracking().Where(t => t.Id == taskId)
             .Select(t => new ReviewTaskRow(t.Id, t.Status, t.Result, t.ResultFilePath, t.FailureReason, t.AgentKind, t.ModelLevel,
-                t.RequestedModelAlias, t.TokensIn + t.CacheReadTokens + t.CacheCreationTokens, t.TokensOut, t.CostUsd, t.CreatedAt, t.CompletedAt))
+                t.RequestedModelAlias, t.TokensIn + t.CacheReadTokens + t.CacheCreationTokens, t.TokensOut, t.CostUsd, t.CreatedAt, t.CompletedAt,
+                t.DispatchedAt, t.Goal.Length))
             .SingleOrDefaultAsync(ct);
 
     public Task<List<ReviewRetirementPosition>> SupersededReviewersAsync(Guid? runId, DateTime? sweepThrough, ReviewRetirementPosition? sweepAfter,

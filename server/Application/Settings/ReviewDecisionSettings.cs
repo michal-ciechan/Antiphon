@@ -816,11 +816,29 @@ public sealed class ReviewRunsListSettings
     /// </summary>
     public int FailedActiveDays { get; set; } = 7;
 
+    /// <summary>
+    /// GitHub #280: the logins (globs, <c>*</c> any run of characters) the review list query's <c>bot:true</c> treats as service accounts.
+    /// Null: GitHub apps (<c>*[bot]</c>).
+    /// </summary>
+    public List<string>? ServiceAccounts { get; set; }
+
+    /// <summary>The service account globs in force: <see cref="ServiceAccounts"/>, or GitHub apps when unset.</summary>
+    public IReadOnlyList<string> EffectiveServiceAccounts => ServiceAccounts ?? ["*[bot]"];
+
     /// <summary>Why the settings cannot work, each naming its configuration key; empty when they can.</summary>
-    public IReadOnlyList<string> Problems() =>
-        FailedActiveDays < 0
-            ? [$"{ReviewSettings.SectionName}:RunsList:FailedActiveDays is {FailedActiveDays}; it must be 0 or more (days a failed run stays active)."]
-            : [];
+    public IReadOnlyList<string> Problems()
+    {
+        var problems = new List<string>();
+        if (FailedActiveDays < 0)
+            problems.Add($"{ReviewSettings.SectionName}:RunsList:FailedActiveDays is {FailedActiveDays}; it must be 0 or more (days a failed run stays active).");
+        for (var i = 0; i < (ServiceAccounts?.Count ?? 0); i++)
+        {
+            if (string.IsNullOrWhiteSpace(ServiceAccounts![i]))
+                problems.Add($"{ReviewSettings.SectionName}:RunsList:ServiceAccounts:{i} is blank; give a login or a glob such as *[bot] (GitHub #280).");
+        }
+
+        return problems;
+    }
 }
 
 public sealed class ReviewViewerSettings

@@ -1,8 +1,9 @@
-import { Anchor, Badge, Box, Button, Chip, Group, Paper, Skeleton, Stack, Table, Tabs, Text, Tooltip } from '@mantine/core'
+import { Anchor, Badge, Box, Button, Chip, Group, Loader, Paper, Skeleton, Stack, Table, Tabs, Text, TextInput, Tooltip } from '@mantine/core'
+import { useDebouncedValue } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications'
-import { useMemo, useState } from 'react'
-import { TbArrowsShuffle } from 'react-icons/tb'
-import { Link, useNavigate } from 'react-router'
+import { useEffect, useMemo, useState } from 'react'
+import { TbArrowsShuffle, TbSearch } from 'react-icons/tb'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { getApiErrorMessage } from '../../api/client'
 import type { GateKind, QueueItemDto, QueueScope, ReviewViewerDto } from '../../api/reviewEngine'
 import { useByoaPageContext } from '../byoa/byoaContext'
@@ -16,6 +17,9 @@ import { PersonChip } from './components/PersonChip'
 import { GateKindBadge, QueueStatusBadge } from './components/ReviewBadges'
 import { QueryErrorAlert } from './components/ReviewProblem'
 import { NotMeButton } from './queue/NotMeButton'
+import { QueueFilterBar } from './queue/QueueFilterBar'
+import { combineQueries, invalidQueryMessage, useQueueChips } from './queue/queueFilters'
+import { useSetUrlParam } from '../../shared/useUrlState'
 import { useReviewLiveUpdates } from './reviewApi'
 import { GATE_KIND_META, SLA_META } from './reviewMeta'
 import { fmtWorkingMinutes, personLabel, prRef, slaPressure } from './reviewFormat'
@@ -178,10 +182,25 @@ function QueueBody({ viewer }: { viewer: ReviewViewerDto }) {
   const scope = useReviewUiStore((s) => s.queueScope)
   const setScope = useReviewUiStore((s) => s.setQueueScope)
   const [kinds, setKinds] = useState<string[]>([])
-  const mine = useReviewQueue('Mine', viewer.login)
-  const teams = useReviewQueue('Teams', viewer.login)
-  const all = useReviewQueue('All', viewer.login)
+  // GitHub #280: the search box (in the URL as ?q=) and the named filter chips are one review list query, read by the server.
+  const [params] = useSearchParams()
+  const setUrlParam = useSetUrlParam()
+  const urlQ = params.get('q') ?? ''
+  const [search, setSearch] = useState(urlQ)
+  useEffect(() => setSearch(urlQ), [urlQ])
+  const [debounced] = useDebouncedValue(search, 250)
+  useEffect(() => {
+    if (debounced !== urlQ) setUrlParam('q', debounced || null)
+    // Only the typed text writes the URL; a URL change resets the box above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debounced])
+  const queueChips = useQueueChips()
+  const serverQuery = combineQueries([queueChips.query, urlQ]) || undefined
+  const mine = useReviewQueue('Mine', viewer.login, serverQuery)
+  const teams = useReviewQueue('Teams', viewer.login, serverQuery)
+  const all = useReviewQueue('All', viewer.login, serverQuery)
   const current = scope === 'Mine' ? mine : scope === 'Teams' ? teams : all
+  const invalidQuery = invalidQueryMessage(current.error)
   const counts: Record<QueueScope, number | undefined> = { Mine: mine.data?.total, Teams: teams.data?.total, All: all.data?.total }
   const rows = useMemo(() => (current.data?.items ?? []).filter((i) => kinds.length === 0 || kinds.includes(i.gate.kind)), [current.data, kinds])
   // GitHub #113: the tab, the gate-kind filter and the visible queue, for the header's BYOA drawer.
@@ -207,6 +226,17 @@ function QueueBody({ viewer }: { viewer: ReviewViewerDto }) {
             {personLabel(viewer.login, viewer.displayName)} · {viewer.teams.length ? viewer.teams.join(', ') : 'no teams'} · ages in working time · sorted by SLA pressure
           </Text>
         </Box>
+        <TextInput
+          size="xs"
+          w={280}
+          placeholder="Search or filter: waiting:me -author:*[bot]"
+          aria-label="Search the queue"
+          leftSection={current.isFetching && urlQ ? <Loader size={10} /> : <TbSearch size={12} />}
+          value={search}
+          error={!!invalidQuery}
+          onChange={(e) => setSearch(e.currentTarget.value)}
+          data-testid="review-queue-search"
+        />
         <Chip.Group multiple value={kinds} onChange={setKinds}>
           <Group gap={4}>
             {(Object.keys(GATE_KIND_META) as GateKind[]).map((k) => (
@@ -217,6 +247,17 @@ function QueueBody({ viewer }: { viewer: ReviewViewerDto }) {
           </Group>
         </Chip.Group>
       </Group>
+      <QueueFilterBar
+        chips={queueChips.chips}
+        onToggle={queueChips.toggle}
+        onRemove={queueChips.removeFilter}
+        search={search}
+        onSave={queueChips.saveFilter}
+        saving={queueChips.saving}
+        saveError={queueChips.saveError}
+        qualifiers={queueChips.qualifiers}
+        invalid={invalidQuery}
+      />
       <Tabs value={scope} onChange={(v) => v && setScope(v as QueueScope)}>
         <Tabs.List>
           {SCOPES.map((s) => (
@@ -226,7 +267,7 @@ function QueueBody({ viewer }: { viewer: ReviewViewerDto }) {
           ))}
         </Tabs.List>
       </Tabs>
-      {current.error && <QueryErrorAlert title="Could not load the queue" error={current.error} onRetry={() => void current.refetch()} retrying={current.isFetching} />}
+      {current.error && !invalidQuery && <QueryErrorAlert title="Could not load the queue" error={current.error} onRetry={() => void current.refetch()} retrying={current.isFetching} />}
       <Paper withBorder radius="md">
         <Table.ScrollContainer minWidth={1180} type="native">
           <Table verticalSpacing={6} fz="sm" highlightOnHover>

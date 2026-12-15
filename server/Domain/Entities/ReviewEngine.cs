@@ -40,6 +40,15 @@ public sealed class ReviewSubject
     /// <summary>Code-owner users of the changed paths.</summary>
     public List<string> OwnerUsers { get; set; } = [];
 
+    /// <summary>GitHub #280: the pull request's labels as intake last read them, for the review queue's <c>label:</c> filter.</summary>
+    public List<string> Labels { get; set; } = [];
+
+    /// <summary>GitHub #280: the pull request was a draft when intake last read it (<c>draft:</c>).</summary>
+    public bool IsDraft { get; set; }
+
+    /// <summary>GitHub #280: the counted changed lines (added plus deleted, GitHub #137) intake last measured (<c>size:</c>); null before.</summary>
+    public int? ChangedLines { get; set; }
+
     public DateTime CreatedAt { get; set; }
 }
 

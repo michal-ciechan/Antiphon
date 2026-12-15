@@ -18,6 +18,10 @@ internal sealed class ReviewCliLiveUsage
     private Tokens _total;
     private string? _firstId;
     private Tokens? _first;
+    private string? _lastId;
+    private Tokens? _last;
+    private long _pendingChars;
+    private bool _awaiting;
 
     /// <summary>
     /// GitHub #162 follow-up: the first turn's input against the provider's prompt cache (Claude Code's first assistant message, Codex's
@@ -53,6 +57,14 @@ internal sealed class ReviewCliLiveUsage
     /// </summary>
     public bool HasOutput { get; private set; }
 
+    /// <summary>
+    /// GitHub #279: Claude Code sent the latest turn's tool results back and no assistant message has answered them yet, so a request
+    /// is in flight. Its input is estimated: the latest turn's whole input, read again from the prompt cache, plus that turn's output
+    /// and the tool results (about four characters a token), fresh. Null when no request is in flight.
+    /// </summary>
+    public (long CacheRead, long Fresh)? InFlight =>
+        _awaiting && _last is { } last ? (last.Input, last.Output + CliReviewAgentRunner.EstimatedTokens((int)Math.Min(int.MaxValue, _pendingChars))) : null;
+
     public void Capture(string line)
     {
         try
@@ -70,7 +82,11 @@ internal sealed class ReviewCliLiveUsage
                     if (String(message, "id") is { } id)
                     {
                         if (_turns.Add(id))
+                        {
                             Turns++;
+                            // GitHub #279: this message answers the request that carried the tool results.
+                            (_lastId, _last, _pendingChars, _awaiting) = (id, null, 0, false);
+                        }
                         if (Property(message, "usage") is { ValueKind: JsonValueKind.Object } usage)
                         {
                             var previous = _messages.GetValueOrDefault(id);
@@ -80,6 +96,8 @@ internal sealed class ReviewCliLiveUsage
                             _firstId ??= id;
                             if (_firstId == id)
                                 _first = current;
+                            if (_lastId == id)
+                                _last = current;
                         }
                     }
 
@@ -93,6 +111,17 @@ internal sealed class ReviewCliLiveUsage
                             else if (String(block, "type") == "tool_use" && (String(block, "id") is not { } toolId || _toolIds.Add(toolId)))
                                 AddTool(String(block, "name"));
                         }
+                    }
+
+                    break;
+                case "user" when Property(Property(entry, "message"), "content") is { ValueKind: JsonValueKind.Array } blocks:
+                    // GitHub #279: tool results Claude Code sends back with its next request.
+                    foreach (var block in blocks.EnumerateArray())
+                    {
+                        if (String(block, "type") != "tool_result")
+                            continue;
+                        _pendingChars += Chars(Property(block, "content"));
+                        _awaiting = _lastId is not null;
                     }
 
                     break;
@@ -128,14 +157,23 @@ internal sealed class ReviewCliLiveUsage
     /// GitHub #164: the usage so far as a CLI result, for pricing a running call or recording a stopped one: the partial text, the
     /// model, the tokens and their split (fresh, cache read, cache write); the CLI's own cost is not known mid-call, so it is 0.
     /// </summary>
-    public ClaudeCliResult Snapshot(string? requestedModel)
+    public ClaudeCliResult Snapshot(string? requestedModel, bool withInFlight = false)
     {
         var model = Model ?? (string.IsNullOrWhiteSpace(requestedModel) ? "unknown" : requestedModel);
-        return new ClaudeCliResult(Text, model, InputTokens, OutputTokens, 0m)
+        var total = withInFlight && InFlight is { } turn ? _total.Add(new Tokens(turn.Fresh, 0, turn.CacheRead, 0)) : _total;
+        return new ClaudeCliResult(Text, model, total.Input, total.Output, 0m)
         {
-            Models = [new ClaudeCliModelUsage(model, _total.Fresh, _total.Output, _total.CacheRead, _total.CacheWrite)],
+            Models = [new ClaudeCliModelUsage(model, total.Fresh, total.Output, total.CacheRead, total.CacheWrite)],
         };
     }
+
+    /// <summary>The characters of a tool result's content: a string, or the text of its blocks.</summary>
+    private static long Chars(JsonElement content) => content.ValueKind switch
+    {
+        JsonValueKind.String => content.GetString()?.Length ?? 0,
+        JsonValueKind.Array => content.EnumerateArray().Sum(block => (long)(String(block, "text")?.Length ?? 0)),
+        _ => 0,
+    };
 
     private void AddTool(string? name)
     {

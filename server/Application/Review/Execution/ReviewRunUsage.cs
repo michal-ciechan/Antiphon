@@ -566,7 +566,28 @@ internal sealed record ReviewRunUsage(
     internal static string Markdown(ReviewCostFooterDto parts, string newline) =>
         new StringBuilder(parts.Headline).Append(newline).Append(newline).Append(DetailsMarkdown(parts, newline)).ToString();
 
-    /// <summary>GitHub #278: the footer's collapsed block alone (the <c>cost.details</c> slot), without the headline.</summary>
+    /// <summary>
+    /// GitHub #278 (summary layouts): the <c>cost</c> section, when ShowCost renders usage slots (summary or footer), else null: the headline,
+    /// then the round bullets and run totals in their own folded block (<paramref name="nested"/>, the default) or listed open.
+    /// </summary>
+    public static string? LayoutSection(ReviewWalk walk, ReviewPolicySettings policy, string point, bool nested, string newline = "\n")
+    {
+        var display = ReviewCostDisplay.For(policy);
+        if (!display.ShowsSlots)
+            return null;
+        var usage = From(walk);
+        var parts = usage.FooterParts(display, point, walk.Run.Round, usage.RunUrl, usage.RunUrl, newline, MaxFooterCharacters);
+        if (nested)
+            return Markdown(parts, newline);
+        var text = new StringBuilder(parts.Headline).Append(newline).Append(newline);
+        foreach (var line in parts.Rounds)
+            text.Append("- ").Append(line).Append(newline);
+        if (parts.EarlierRounds is { } earlier)
+            text.Append("- ").Append(earlier).Append(newline);
+        return text.Append("- ").Append(parts.Totals).ToString();
+    }
+
+    /// <summary>GitHub #278: the footer's collapsed block alone (the <c>costDetails</c> slot), without the headline.</summary>
     internal static string DetailsMarkdown(ReviewCostFooterDto parts, string newline)
     {
         var text = new StringBuilder()

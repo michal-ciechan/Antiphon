@@ -22,7 +22,9 @@ public sealed record ReviewTaskState(
     long OutputTokens,
     decimal CostUsd,
     DateTime CreatedAt,
-    DateTime? CompletedAt)
+    DateTime? CompletedAt,
+    DateTime? DispatchedAt = null,
+    int PromptChars = 0)
 {
     public bool IsFinished => Status is AgentTaskStatus.Succeeded or AgentTaskStatus.Failed or AgentTaskStatus.Canceled;
 
@@ -150,7 +152,7 @@ public sealed class AgentTaskReviewGateway(IServiceScopeFactory scopes, StartRef
         await using var scope = scopes.CreateAsyncScope();
         var row = await scope.ServiceProvider.GetRequiredService<IReviewTaskGatewayStore>().ReadAsync(taskId, ct);
         return row is null ? null : new ReviewTaskState(row.Id, row.Status, row.Result, row.ResultFilePath, row.FailureReason, row.Kind, row.Level,
-            row.Model, row.InputTokens, row.OutputTokens, row.CostUsd, row.CreatedAt, row.CompletedAt);
+            row.Model, row.InputTokens, row.OutputTokens, row.CostUsd, row.CreatedAt, row.CompletedAt, row.DispatchedAt, row.GoalChars);
     }
 
     public async Task CancelAsync(Guid taskId, string reason, CancellationToken ct)

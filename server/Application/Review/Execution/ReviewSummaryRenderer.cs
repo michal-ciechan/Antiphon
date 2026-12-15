@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Antiphon.Server.Application.Review.Workflows;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 
@@ -16,8 +17,19 @@ internal static class ReviewSummaryRenderer
 
     internal sealed record RenderedSummary(string Body, int SummaryOnlyCount);
 
-    internal static async Task<string> PreviewAsync(ReviewWalk walk, string template,
-        Action<IReadOnlyDictionary<string, int>, IReadOnlyList<string>> inspect, CancellationToken ct)
+    internal static Task<string> PreviewAsync(ReviewWalk walk, string template,
+        Action<IReadOnlyDictionary<string, int>, IReadOnlyList<string>> inspect, CancellationToken ct) =>
+        PreviewAsync(walk, template, null, inspect, ct);
+
+    /// <summary>
+    /// GitHub #278 follow-up: the run's summary in <paramref name="layout"/>, whatever the policy's SummaryShape and the node's template,
+    /// for <c>POST /api/review-runs/{id}/template-preview</c> (<c>summary-layout</c>). A layout over the size limit is a <see cref="FormatException"/>.
+    /// </summary>
+    internal static Task<string> PreviewLayoutAsync(ReviewWalk walk, ReviewSummaryLayoutSettings layout, CancellationToken ct) =>
+        PreviewAsync(walk, null, layout, null, ct);
+
+    private static async Task<string> PreviewAsync(ReviewWalk walk, string? template, ReviewSummaryLayoutSettings? layout,
+        Action<IReadOnlyDictionary<string, int>, IReadOnlyList<string>>? inspect, CancellationToken ct)
     {
         var execution = walk.LatestOf(ReviewPublishConfiguration.Step);
         var node = execution is not null ? walk.Workflow.Node(execution.NodeId)
@@ -34,7 +46,7 @@ internal static class ReviewSummaryRenderer
         var verifyRow = inputs?.VerifyRow ?? (configuration is null ? resolver.LatestOf("VerifyFindings") : null);
         var verify = inputs?.Verify ?? ReviewInputResolver.Read<VerifyOutput>(verifyRow);
         var published = ReviewInputResolver.Read<PublishOutput>(execution);
-        var keys = (published?.Inline ?? []).Concat(published?.SummaryOnly ?? []).Distinct().ToList();
+        var keys = (published?.Inline ?? []).Concat(published?.SummaryOnly ?? []).Concat(published?.BelowBar ?? []).Distinct().ToList();
         Dictionary<string, ReviewFinding> findings = keys.Count == 0 ? new(StringComparer.Ordinal) :
             await walk.Store.FindingsByKeyAsync(walk.Key, keys, ct);
         var report = ReviewFixVerifySteps.Report(walk);
@@ -50,7 +62,7 @@ internal static class ReviewSummaryRenderer
         return Render(walk, node, configuration, inputs, Select(published?.Inline), Select(published?.SummaryOnly),
             published?.BelowBar.Count ?? 0, verify, verifyRow?.Status is ReviewNodeStatus.Skipped or ReviewNodeStatus.FailedContinued,
             walk.PublicRunLink, (template, "preview"), ReviewFixVerifySteps.SummarySection(report), inspect,
-            published?.VerificationByFinding, carried, carriedFindings).Body;
+            published?.VerificationByFinding, carried, carriedFindings, Select(published?.BelowBar), layout).Body;
 
         List<ReviewFinding> Select(IReadOnlyList<string>? group) =>
             (group ?? []).Select(key => findings.GetValueOrDefault(key)).OfType<ReviewFinding>().ToList();
@@ -61,10 +73,13 @@ internal static class ReviewSummaryRenderer
         string? runLink = null, (string? Text, string Source) templateOverride = default, string? fixCheck = null,
         Action<IReadOnlyDictionary<string, int>, IReadOnlyList<string>>? inspect = null,
         IReadOnlyDictionary<string, ReviewVerification>? verificationByFinding = null, string? carried = null,
-        IReadOnlyList<ReviewCarriedFinding>? carriedFindings = null)
+        IReadOnlyList<ReviewCarriedFinding>? carriedFindings = null, IReadOnlyList<ReviewFinding>? belowBarFindings = null,
+        ReviewSummaryLayoutSettings? layoutPreview = null)
     {
-        var authored = node.Params.TryGetValue(ReviewPublishConfiguration.TemplateField, out var raw);
-        if (templateOverride.Text is { } overrideText)
+        // GitHub #278 follow-up: a layout preview renders the layout whatever the node's template says.
+        object? raw = null;
+        var authored = layoutPreview is null && node.Params.TryGetValue(ReviewPublishConfiguration.TemplateField, out raw);
+        if (layoutPreview is null && templateOverride.Text is { } overrideText)
         {
             raw = overrideText;
             authored = true;
@@ -98,6 +113,10 @@ internal static class ReviewSummaryRenderer
         // The open findings by severity, this round's and the still-open carried ones: the compact line and the #278 template slots.
         var counts = ReviewCompactSummary.Counts.Of(inline.Concat(summaryOnly).Select(f => f.Severity)
             .Concat((carriedFindings ?? []).Select(c => c.Severity)));
+        // GitHub #278 follow-up: the verdict label and emoji the shared slots and a layout title name; the summary is posted before the
+        // approval question, so it never says a person is required.
+        var label = ReviewCompactSummary.LabelOf(counts, humanRequired: false);
+        var layoutSettings = layoutPreview ?? policy?.SummaryLayout;
         (string Footer, string Details)? costSlots = null;
         if (compact)
         {
@@ -118,6 +137,14 @@ internal static class ReviewSummaryRenderer
         var overviewPlaced = false;
         if (!authored)
         {
+            // GitHub #278 follow-up: SummaryShape layout posts the policy's SummaryLayout; an authored template keeps its own shape.
+            if (layoutPreview is not null || ReviewSummaryLayout.IsOn(policy))
+            {
+                if (Layout() is { } laid)
+                    return new(laid, summaryOnly.Count);
+                if (layoutPreview is not null)
+                    throw new FormatException("The layout renders over the size limit.");
+            }
             var legacy = shape(standardHeader + overviewBlock + Findings(inline, summaryOnly, literal: false, newline, details: details, notInline: notInline,
                 inert: compact).Body + closing);
             if (legacy.Length <= MaxLegacyBodyCharacters)
@@ -184,24 +211,18 @@ internal static class ReviewSummaryRenderer
             "selectedChecks" => SelectedChecks(inputs?.Selection, walk.CheckLinks()),
             "composedText" => Placed(),
             "runLink" => LinkPlaced(),
-            // GitHub #278 point 5: the verdict, the open counts, the bare run URL (for an HTML link) and the sections only defaultBody
-            // carried before, for an author's own shape.
-            "verdict" => ReviewCompactSummary.Verdict(counts, null, "no open findings").Verdict,
-            "verdict.emoji" => ReviewCompactSummary.Verdict(counts, null, "no open findings").Emoji,
-            "counts.blocker" => counts.Blocker.ToString(CultureInfo.InvariantCulture),
-            "counts.major" => counts.Major.ToString(CultureInfo.InvariantCulture),
-            "counts.minor" => counts.Minor.ToString(CultureInfo.InvariantCulture),
-            "counts.nit" => counts.Nit.ToString(CultureInfo.InvariantCulture),
-            "counts.open" => counts.Open.ToString(CultureInfo.InvariantCulture),
-            "runUrl" => ReviewCompactSummary.AttributeUrl((usage ??= ReviewRunUsage.From(walk)).RunUrl),
+            // GitHub #278 point 5: the sections only defaultBody carried before, for an author's own shape.
             "fixCheck" => fixCheck?.ReplaceLineEndings(newline).TrimEnd() ?? "",
-            "carried" => carried?.ReplaceLineEndings(newline).TrimEnd() ?? "",
-            "cost.footer" or "cost.details" when policy is null || (costSlots ??= ReviewRunUsage.FooterSlots(walk, policy, "publish", newline)) is null
+            "stillOpen" => carried?.ReplaceLineEndings(newline).TrimEnd() ?? "",
+            "cost.footer" or "costDetails" when policy is null || (costSlots ??= ReviewRunUsage.FooterSlots(walk, policy, "publish", newline)) is null
                 => Hidden(),
             "cost.footer" => costSlots!.Value.Footer,
-            "cost.details" => costSlots!.Value.Details,
+            "costDetails" => costSlots!.Value.Details,
             // CARD-2501: the human verdict never shows on Publish: the needs-human question runs after it, so the slot is always empty.
             "human.reasons" => "",
+            // GitHub #278: the verdict and its emoji, the open counts, the bare run URL and an HTML link to it, the PR and repo.
+            _ when ReviewCompactSummary.SharedSlot(name, counts, label, layoutSettings?.Emoji, FixedCount,
+                () => (usage ??= ReviewRunUsage.From(walk)).RunUrl, walk.Run.Subject.PrNumber, walk.Run.Subject.Repo, "") is { } shared => shared,
             // GitHub #132: decisions.escalations is a usage slot, filled from the stored GitHub #104 answer traces.
             _ when ReviewRunUsage.IsUsageSlot(name) && !display.ShowsSlots => Hidden(),
             _ when (usage ??= ReviewRunUsage.From(walk)).Slot(name, display) is { } value => value,
@@ -212,6 +233,57 @@ internal static class ReviewSummaryRenderer
         {
             overviewPlaced = true;
             return overview ?? "";
+        }
+
+        int FixedCount() => ReviewFixVerifySteps.Report(walk)?.Verdicts.Count(v => v.Verdict == FixVerifyVerdicts.Fixed) ?? 0;
+
+        // GitHub #278 follow-up: the layout body, or null (with a warning) when its title cannot render or the body is over the limit; the
+        // caller then posts the default body. Folded, model-written text cannot close the block early (CARD-2487 review D-1).
+        string? Layout()
+        {
+            var layout = ReviewSummaryLayout.For(layoutSettings, ReviewSummaryTemplateKind.Publish);
+            if (ReviewSummaryLayout.TitleProblem(layout.Title, ReviewSummaryTemplateKind.Publish) is { } problem)
+            {
+                walk.Warnings.Add($"Review:Policy:SummaryLayout:Title {problem} Posted the default summary.");
+                return null;
+            }
+            var inert = layout.Collapsed;
+            Func<string?, string?> text = inert ? ReviewCompactSummary.Inert : value => value;
+            // ShowCost off empties a usage placeholder without the template warning: {{#if cost.total}} is how a title leaves it out.
+            var title = ReviewSummaryLayout.RenderTitle(layout.Title,
+                name => ReviewRunUsage.IsUsageSlot(name) && !display.ShowsSlots ? "" : Section(name));
+            var laid = ReviewSummaryLayout.Compose(layout, title, layout.Sections.Select(name => name switch
+            {
+                "overview" => overview,
+                "findings" => Findings(inline, summaryOnly, literal: false, newline, details: details, notInline: notInline, inert: inert).Body,
+                "belowBar" => BelowBarSection(layout.NestBelowBar),
+                "factsHeld" => factsHeld,
+                "verification" => Verification(verify, verifySkipped),
+                "fixCheck" => text(fixCheck),
+                "stillOpen" => text(carried),
+                "policyPaths" => PolicyPaths(walk.Run.EffectivePolicy, newline),
+                "runLink" => text(runLink),
+                "cost" => policy is null ? null : ReviewRunUsage.LayoutSection(walk, policy, "publish", layout.NestCost, newline),
+                // humanReasons: the summary is posted before the approval question, so no person is required yet.
+                _ => null,
+            }), newline);
+            if (laid.Length <= MaxLegacyBodyCharacters)
+                return laid;
+            walk.Warnings.Add("Oversized Publish summary layout; used the default summary.");
+            return null;
+        }
+
+        // The below-bar count, or (nested) its findings listed in their own folded block under it.
+        string? BelowBarSection(bool nested)
+        {
+            if (BelowBar(belowBar) is not { } line)
+                return null;
+            if (!nested || belowBarFindings is not { Count: > 0 })
+                return line;
+            var list = string.Join(newline, belowBarFindings.Select(f =>
+                $"- {Literal(f.Key)} {f.Severity.ToString().ToLowerInvariant()} · {Literal($"{f.FilePath}:{f.LineStart}")}: {Literal(f.Title)}"));
+            return ReviewSummaryLayout.Fold($"{belowBar.ToString(CultureInfo.InvariantCulture)} more below this round's bar",
+                $"{list}{newline}{newline}They are kept in Antiphon.", newline);
         }
 
         // GitHub #114: a template that places the run link itself gets no second link appended.

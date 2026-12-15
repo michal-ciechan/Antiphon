@@ -637,6 +637,81 @@ public class ApiReviewAgentRunnerTests
         return done;
     }
 
+    /// <summary>
+    /// GitHub #279 follow-up, point 1: an api reviewer a push supersedes while its second turn is in flight is stopped: the finished
+    /// turn keeps what the provider reported, the turn in flight is estimated from the request it sent (its cached prefix read again,
+    /// priced at the endpoint's table) and the usage is flagged as an estimate. Its poll never completes and a second stop returns
+    /// nothing. A call still waiting for a slot is abandoned: it never reaches the model and spent nothing.
+    /// </summary>
+    [Test]
+    public async Task A_superseded_api_reviewer_keeps_its_finished_turns_and_an_estimate_of_the_turn_in_flight()
+    {
+        var inFlight = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var model = new HeldModel(inFlight);
+        var root = NewRoot();
+        var settings = Settings(tools: true);
+        settings.Api.MaxParallel = 1;
+        await using var runner = Runner([model], settings, root, null, new ReviewReviewerSettings { PrefixWarmup = "off" });
+        try
+        {
+            var request = Group("security", "SEED-0001");
+            var started = await runner.RunAsync(request, CancellationToken.None);
+            await inFlight.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            var waiting = await runner.RunAsync(Group("style", "SEED-0002"), CancellationToken.None);
+
+            (await runner.StopAsync(waiting.Handle!, CancellationToken.None)).ShouldBeNull("waiting for the slot, it spent nothing");
+            var usage = (await runner.StopAsync(started.Handle!, CancellationToken.None)).ShouldNotBeNull();
+
+            model.Cancelled.ShouldBeTrue("the stop cancelled the request in flight");
+            usage.Turns.ShouldBe(1);
+            usage.ToolCalls.ShouldBe(1);
+            usage.InputTokens.ShouldBeGreaterThan(1_500, "the finished turn's 500 and the turn in flight, over 1,000 tokens of pack");
+            usage.CacheReadTokens.ShouldBe(800, "the finished turn read 400 from the cache; the turn in flight read that prefix again");
+            usage.OutputTokens.ShouldBe(50);
+            usage.CostSource.ShouldBe(ReviewModelPricing.Estimate);
+            usage.CostUsd.ShouldBeGreaterThan(0.05m, "the finished turn's $0.05 and the table price of the estimate");
+            (await runner.RunAsync(request with { Handle = started.Handle }, CancellationToken.None)).Status
+                .ShouldBe(ReviewAgentStatus.Pending, "a stopped call never completes a poll");
+            (await runner.StopAsync(started.Handle!, CancellationToken.None)).ShouldBeNull("each handle is stopped once");
+            await WaitUntilAsync(() => runner.Completion(waiting.Handle!)!.IsCompleted);
+            model.Requests.ShouldBe(2, "the abandoned call never reached the model");
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    /// <summary>Answers the first turn with a tool call, then holds the second until it is cancelled.</summary>
+    private sealed class HeldModel(TaskCompletionSource inFlight) : IReviewApiModel
+    {
+        private int _requests;
+        public int Requests => Volatile.Read(ref _requests);
+        public bool Cancelled { get; private set; }
+
+        public bool Serves(string dialect) => true;
+
+        public async Task<ReviewApiResponse> SendAsync(ReviewApiRequest request, CancellationToken ct)
+        {
+            if (Interlocked.Increment(ref _requests) == 1)
+                return new("Reading.", [new ReviewApiToolCall("g", ApiToolNames.Grep, """{"pattern":"Release"}""")], "tool_use",
+                    new DecisionUsage(500, 50) { CacheReadTokens = 400 }, 0.05m, ReviewApiResponse.PriceTableCostSource, "claude-opus-5-5",
+                    """{"role":"assistant","content":[]}""");
+            inFlight.TrySetResult();
+            try
+            {
+                await Task.Delay(Timeout.Infinite, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                Cancelled = true;
+                throw;
+            }
+
+            throw new InvalidOperationException("unreachable");
+        }
+    }
+
     private static ReviewAgentApiSettings Tiers() => new() { Models = { ["standard"] = "sonnet-api" } };
 
     private static ReviewAgentSettings Settings(bool tools = false) => new()

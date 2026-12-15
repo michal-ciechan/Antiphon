@@ -93,6 +93,16 @@ public static class ReviewModelPricing
         return Math.Round(sample.CostUsd * weight / rate, 6, MidpointRounding.AwayFromZero);
     }
 
+    /// <summary>
+    /// GitHub #279: what <paramref name="usage"/> costs at <paramref name="perMillionUsd"/> per million fresh input tokens, weighed as in
+    /// <see cref="EstimateCost(ReviewPricedCallSample, ReviewAgentUsage)"/>: the fallback when no priced call gives a rate. An estimate.
+    /// </summary>
+    public static decimal EstimateCost(decimal perMillionUsd, ReviewAgentUsage usage) =>
+        perMillionUsd <= 0m
+            ? 0m
+            : Math.Round(perMillionUsd * Weight(usage.InputTokens, usage.OutputTokens, usage.CacheReadTokens, usage.CacheWriteTokens,
+                usage.UncachedInputTokens) / 1_000_000m, 6, MidpointRounding.AwayFromZero);
+
     private static decimal Weight(long input, long output, long? read, long? write, long? uncached)
     {
         var fresh = uncached ?? Math.Max(0, input - (read ?? 0) - (write ?? 0));

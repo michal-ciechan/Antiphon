@@ -80,4 +80,10 @@ public interface IReviewUserPreferenceStore
     Task<ReviewUserPreference?> FindAsync(string login, CancellationToken ct);
 
     Task<ReviewUserPreference> SetDeckGenerationAsync(string login, string? deckGeneration, DateTime now, CancellationToken ct);
+
+    /// <summary>GitHub #278 follow-up: the viewer's own summary layout for the UI preview; null clears it.</summary>
+    Task<ReviewUserPreference> SetSummaryLayoutAsync(string login, string? summaryLayout, DateTime now, CancellationToken ct);
+
+    /// <summary>GitHub #280: the viewer's own saved queue filters and chip toggles (JSON); null clears them.</summary>
+    Task<ReviewUserPreference> SetQueueFiltersAsync(string login, string? queueFilters, DateTime now, CancellationToken ct);
 }

@@ -359,9 +359,14 @@ public sealed class ReviewServiceStore(AppDbContext db) : IReviewServiceStore
                 RunId = g.Key, Open = g.Count(), Blockers = g.Count(f => f.Severity == ReviewSeverity.Blocker),
                 BelowBar = g.Count(f => f.Placement == ReviewOpenFindingCounts.BelowBarPlacement),
                 Advice = g.Count(f => f.Flags.Contains(ReviewOpenFindingCounts.WorthAdviceFlag)),
+                Majors = g.Count(f => f.Severity == ReviewSeverity.Major), Minors = g.Count(f => f.Severity == ReviewSeverity.Minor),
+                Nits = g.Count(f => f.Severity == ReviewSeverity.Nit),
             })
             .ToListAsync(ct);
-        return rows.Select(r => new ReviewOpenFindingCounts(r.RunId, r.Open, r.Blockers, r.BelowBar, r.Advice)).ToList();
+        return rows.Select(r => new ReviewOpenFindingCounts(r.RunId, r.Open, r.Blockers, r.BelowBar, r.Advice)
+        {
+            Majors = r.Majors, Minors = r.Minors, Nits = r.Nits,
+        }).ToList();
     }
 
     public async Task<List<ReviewRunCostPart>> RunCostsAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct)

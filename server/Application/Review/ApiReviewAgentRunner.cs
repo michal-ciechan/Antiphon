@@ -107,7 +107,9 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         // GitHub #162: the first reviewer per run iteration, endpoint and model writes the shared prefix; the others follow it.
         var (lead, follow) = _warmups.Join($"{request.RunId:N}/{request.Iteration}/api/{endpoint.Provider}/{endpoint.Dialect}/{endpoint.Model}");
         run.Lead = lead;
-        run.Work = Task.Run(() => ExecuteAsync(request, client, endpoint, toolLoop.On, api.MaxToolOutputChars, run, follow, _stopping.Token),
+        // GitHub #279: a push that supersedes the round before the model call starts abandons the call through this source.
+        run.Abandon = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token);
+        run.Work = Task.Run(() => ExecuteAsync(request, client, endpoint, toolLoop.On, api.MaxToolOutputChars, run, follow, run.Abandon.Token),
             CancellationToken.None);
         _logger.LogInformation("Review run {RunId} reviewer {Group}: started {Dialect} {Model} ({Provider}, tier {Tier}{Fallback}, {ToolLoop}) as {Handle} at {HeadSha}",
             request.RunId, request.GroupKey, endpoint.Dialect, endpoint.Model, endpoint.Provider, request.Tier,
@@ -209,13 +211,68 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
 
         lock (run)
         {
-            if (run.FinishedAt is null)
+            // GitHub #279: a stopped call's usage went to its retired execution; its walk is superseded and never takes the result.
+            if (run.FinishedAt is null || run.Stopped)
                 return ReviewAgentResult.Pending(handle);
             if (run.Error is { } error)
                 throw new ReviewAgentRunnerException(error);
+            // GitHub #279: the walk records this usage, so a later stop returns none.
+            run.Taken = true;
             // GitHub #164: a capped call completes with its partial text and the cap. GitHub #173 follow-up: and its tool loop or single shot.
             return ReviewAgentResult.Completed(run.Text ?? "", run.Usage) with { Cap = run.Cap, ToolLoop = run.ToolLoop };
         }
+    }
+
+    /// <summary>
+    /// GitHub #279: a push superseded the round. A call in its model calls is stopped like a capped one: its finished turns keep the
+    /// usage the provider reported, and the turn in flight is estimated from the request it sent (flagged <c>estimate</c>). One that
+    /// finished before anyone polled it returns its usage; one that has not reached its model call is abandoned and returns null.
+    /// Each handle is stopped once.
+    /// </summary>
+    public async Task<ReviewAgentUsage?> StopAsync(string handle, CancellationToken ct)
+    {
+        if (!_runs.TryGetValue(handle, out var run))
+            return null;
+        CancellationTokenSource? stop, abandon;
+        lock (run)
+        {
+            if (run.Stopped || run.Taken)
+                return null;
+            run.Stopped = true;
+            if (run.FinishedAt is not null)
+                return run.Usage;
+            run.StopLimit = ReviewCallLimits.Superseded;
+            (stop, abandon) = (run.CallStop, run.Abandon);
+        }
+
+        try
+        {
+            if (stop is null)
+            {
+                // Not yet in its model calls (waiting for a slot, the warm-up or the checkout): nothing was spent.
+                if (abandon is not null)
+                    await abandon.CancelAsync();
+                return null;
+            }
+
+            await stop.CancelAsync();
+        }
+        catch (ObjectDisposedException)
+        {
+            // The loop ended meanwhile: its own usage is returned below.
+        }
+
+        try
+        {
+            await run.Finished.Task.WaitAsync(CliReviewAgentRunner.StopWait, ct);
+        }
+        catch (TimeoutException)
+        {
+            _logger.LogWarning("Reviewer {Handle} did not stop within {Seconds} s of its round being superseded; its usage is not recorded",
+                handle, CliReviewAgentRunner.StopWait.TotalSeconds);
+        }
+        lock (run)
+            return run.FinishedAt is not null ? run.Usage : null;
     }
 
     private async Task ExecuteAsync(ReviewAgentRequest request, IReviewApiModel client, ReviewApiEndpoint endpoint, bool toolsOn, int maxToolChars,
@@ -298,8 +355,12 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
             {
                 lock (run)
                     run.Cap = cap;
-                _logger.LogWarning("Review run {RunId} reviewer {Group}: {Call} was capped: {Cap}; its partial output is kept",
-                    request.RunId, request.GroupKey, call, cap.Describe());
+                if (cap.Limit == ReviewCallLimits.Superseded)
+                    _logger.LogInformation("Review run {RunId} reviewer {Group}: {Call} was stopped: a push superseded the round; its usage so far is kept",
+                        request.RunId, request.GroupKey, call);
+                else
+                    _logger.LogWarning("Review run {RunId} reviewer {Group}: {Call} was capped: {Cap}; its partial output is kept",
+                        request.RunId, request.GroupKey, call, cap.Describe());
             }
 
             Finish(run, outcome.Text, usage, null);
@@ -320,7 +381,9 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
         {
-            Fail(run, request, $"Reviewer {request.GroupKey} was stopped because the server is shutting down; Refresh the run to rerun it.");
+            Fail(run, request, _stopping.IsCancellationRequested
+                ? $"Reviewer {request.GroupKey} was stopped because the server is shutting down; Refresh the run to rerun it."
+                : $"Reviewer {request.GroupKey} was not started: a push superseded the round.");
         }
         catch (Exception ex)
         {
@@ -343,6 +406,11 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         }
     }
 
+    /// <summary>GitHub #279: the characters a request sends: the system text, the first message and every turn replayed with its results.</summary>
+    private static int RequestChars(ApiPrompt prompt, IReadOnlyList<ReviewApiTurn> turns) =>
+        prompt.System.Length + prompt.Text.Length
+        + turns.Sum(turn => turn.AssistantMessageJson.Length + turn.Results.Sum(result => result.Content.Length));
+
     /// <summary>What the loop ended with: the answer (or the partial output of a capped call), the cap, the totals and the transcript.</summary>
     internal sealed record LoopOutcome(string Text, ReviewCallCap? Cap, Totals Totals, string Transcript, string Status);
 
@@ -362,8 +430,13 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         var byMinutes = caps.MaxMinutes is { } maxMinutes && TimeSpan.FromMinutes(maxMinutes) < timeout;
         using var callStop = CancellationTokenSource.CreateLinkedTokenSource(stopping);
         callStop.CancelAfter(byMinutes ? TimeSpan.FromMinutes(caps.MaxMinutes!.Value) : timeout);
+        // GitHub #279: from here a superseding push stops the loop through this source, as a cap would.
+        lock (run)
+            run.CallStop = callStop;
         var latest = "";
         string? limit = null;
+        // GitHub #279: the characters of the request in flight, for estimating a turn the stop cut short; 0 between calls.
+        var inFlightChars = 0;
         try
         {
             while (true)
@@ -372,7 +445,10 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 {
                     Headers = headers,
                 };
+                callStop.Token.ThrowIfCancellationRequested();
+                inFlightChars = RequestChars(prompt, turns);
                 var response = await CallAsync(client, call, totals.Turns, target, callStop.Token);
+                inFlightChars = 0;
                 totals.Add(response);
                 // GitHub #162: the provider has the prompt, so its shared prefix is cached: the other reviewers may start.
                 run.Lead?.Open();
@@ -402,10 +478,26 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         }
         catch (OperationCanceledException) when (callStop.IsCancellationRequested && !stopping.IsCancellationRequested)
         {
-            if (!byMinutes)
+            string? stopped;
+            lock (run)
+                stopped = run.StopLimit;
+            if (stopped is not null)
+            {
+                limit = stopped;
+                // GitHub #279: the request in flight was sent, so the provider read it: its input is estimated, flagged as such.
+                if (inFlightChars > 0)
+                    totals.AddInFlight(endpoint, CliReviewAgentRunner.EstimatedTokens(inFlightChars));
+            }
+            else if (!byMinutes)
                 throw new ReviewAgentRunnerException($"Reviewer {request.GroupKey} ({endpoint.Dialect} {endpoint.Model}) did not finish within " +
                     $"{timeout.TotalMinutes:0} minutes (Review:Agents:TimeoutMinutes); it was stopped.");
-            limit = ReviewCallLimits.Minutes;
+            else
+                limit = ReviewCallLimits.Minutes;
+        }
+        finally
+        {
+            lock (run)
+                run.CallStop = null;
         }
 
         var cap = new ReviewCallCap(limit!, caps.Reached(limit!))
@@ -571,6 +663,8 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
             run.Error = error;
             run.FinishedAt = _time.GetUtcNow();
         }
+
+        run.Finished.TrySetResult();
     }
 
     private void Fail(Run run, ReviewAgentRequest request, string error)
@@ -584,8 +678,9 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         var cutoff = _time.GetUtcNow() - Retention;
         foreach (var (key, run) in _runs)
         {
-            if (run.FinishedAt is { } finished && finished < cutoff)
-                _runs.TryRemove(key, out _);
+            // GitHub #279: the abandon source stays registered on the server's stop until it is disposed.
+            if (run.FinishedAt is { } finished && finished < cutoff && _runs.TryRemove(key, out _))
+                run.Abandon?.Dispose();
         }
 
         _warmups.Forget(cutoff);
@@ -632,8 +727,34 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         /// <summary>GitHub #162 follow-up: the first response's usage (the first turn against the prompt cache).</summary>
         public DecisionUsage? First { get; private set; }
 
+        /// <summary>The response usage of the latest turn, whose cached prefix the next request reads again.</summary>
+        public DecisionUsage? Last { get; private set; }
+
+        /// <summary>
+        /// GitHub #279: a turn the stop cut short, as <paramref name="inputTokens"/> estimated from its request: the prefix the latest turn
+        /// read from or wrote to the provider's cache counts as read again, the rest as fresh. Priced at the endpoint's price table, else
+        /// at the rate the finished turns paid; the totals' cost is then flagged <c>estimate</c>.
+        /// </summary>
+        public void AddInFlight(ReviewApiEndpoint endpoint, long inputTokens)
+        {
+            var cached = Math.Min(inputTokens, (Last?.CacheReadTokens ?? 0) + (Last?.CacheWriteTokens ?? 0));
+            var turn = new DecisionUsage(inputTokens, 0) { CacheReadTokens = cached };
+            var cost = endpoint.InputPricePerMillionUsd > 0 || endpoint.OutputPricePerMillionUsd > 0
+                ? endpoint.Price(turn)
+                : Cost > 0 && Weight(Input - CacheRead - CacheWrite, CacheRead, CacheWrite, Output) is var weight and > 0
+                    ? Cost * Weight(inputTokens - cached, cached, 0, 0) / weight
+                    : 0m;
+            Input += inputTokens;
+            CacheRead += cached;
+            Cost += Math.Round(cost, 6, MidpointRounding.AwayFromZero);
+            CostSource = ReviewModelPricing.Estimate;
+        }
+
+        private static decimal Weight(long fresh, long read, long write, long output) => fresh + 1.25m * write + 0.1m * read + 5m * output;
+
         public void Add(ReviewApiResponse response)
         {
+            Last = response.Usage;
             First ??= response.Usage;
             Turns++;
             Input += response.Usage.InputTokens;
@@ -662,5 +783,17 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
 
         /// <summary>GitHub #173 follow-up: the call's tool loop or single shot and why.</summary>
         public ReviewToolLoopChoice? ToolLoop { get; set; }
+
+        /// <summary>GitHub #279: a superseding push stopped the call (its poll never completes), or the walk took its result.</summary>
+        public bool Stopped { get; set; }
+        public bool Taken { get; set; }
+
+        /// <summary>GitHub #279: why the loop was stopped from outside (<see cref="ReviewCallLimits.Superseded"/>); null otherwise.</summary>
+        public string? StopLimit { get; set; }
+
+        /// <summary>GitHub #279: cancels the call before its model calls; <see cref="CallStop"/> stops them once they run.</summary>
+        public CancellationTokenSource? Abandon { get; set; }
+        public CancellationTokenSource? CallStop { get; set; }
+        public TaskCompletionSource Finished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 }

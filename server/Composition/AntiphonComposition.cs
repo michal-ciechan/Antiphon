@@ -1663,6 +1663,9 @@ internal static class AntiphonComposition
         // GitHub #218: each review viewer's own preferences (deck generation).
         builder.Services.AddScoped<IReviewUserPreferenceStore, ReviewUserPreferenceStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Deck.ReviewPreferenceService>();
+        // GitHub #280: the review list query (q=) and the named queue filter chips.
+        builder.Services.AddScoped<ReviewRunQueryService>();
+        builder.Services.AddScoped<ReviewQueueFilterService>();
         // GitHub #136: why an execution hit or missed the model-call cache.
         builder.Services.AddScoped<IReviewModelCacheReadStore, ReviewModelCacheReadStore>();
         builder.Services.AddScoped<ReviewModelCacheReadService>();

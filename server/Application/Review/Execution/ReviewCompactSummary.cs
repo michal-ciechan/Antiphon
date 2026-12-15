@@ -18,11 +18,15 @@ internal static partial class ReviewCompactSummary
     public const string Default = "default";
     public const string Compact = "compact";
 
-    /// <summary>The shape a value names, or null when it names none (startup and layer validation refuse it).</summary>
+    /// <summary>
+    /// The shape a value names, or null when it names none (startup and layer validation refuse it). GitHub #278 follow-up: <c>layout</c>
+    /// posts <c>Review:Policy:SummaryLayout</c> (<see cref="ReviewSummaryLayout"/>).
+    /// </summary>
     public static string? ParseShape(string? value) => value?.Trim().ToLowerInvariant() switch
     {
         Default => Default,
         Compact => Compact,
+        ReviewSummaryLayout.Shape => ReviewSummaryLayout.Shape,
         _ => null,
     };
 
@@ -84,8 +88,7 @@ internal static partial class ReviewCompactSummary
     /// </summary>
     public static string Line((string Emoji, string Verdict) verdict, int round, Counts counts, string? runUrl, string? cost)
     {
-        var name = runUrl is null ? "Antiphon review" : $"<a href=\"{AttributeUrl(runUrl)}\">Antiphon review</a>";
-        var text = new StringBuilder(verdict.Emoji).Append(' ').Append(name)
+        var text = new StringBuilder(verdict.Emoji).Append(' ').Append(RunLink(runUrl))
             .Append(" · round ").Append(round.ToString(CultureInfo.InvariantCulture))
             .Append(" · ").Append(verdict.Verdict)
             .Append(" · ").Append(counts.Text());
@@ -94,8 +97,91 @@ internal static partial class ReviewCompactSummary
         return text.ToString();
     }
 
-    /// <summary>GitHub #278 point 5: the run URL escaped for an HTML attribute (the <c>runUrl</c> template slot); empty without one.</summary>
+    /// <summary>GitHub #278 point 5: the run URL escaped for an HTML attribute (the <c>run.url</c> template slot); empty without one.</summary>
     public static string AttributeUrl(string? runUrl) => runUrl is null ? "" : WebUtility.HtmlEncode(runUrl);
+
+    /// <summary>
+    /// GitHub #278: <c>&lt;a href="RUN_URL"&gt;Antiphon review&lt;/a&gt;</c> (the <c>run.link</c> slot), an HTML link because GitHub renders no
+    /// Markdown inside <c>&lt;summary&gt;</c>; plain <c>Antiphon review</c> without a public run URL.
+    /// </summary>
+    public static string RunLink(string? runUrl) => runUrl is null ? "Antiphon review" : $"<a href=\"{AttributeUrl(runUrl)}\">Antiphon review</a>";
+
+    /// <summary>
+    /// GitHub #278 (operator follow-up): the verdict as the template slots and summary layouts name it, as a key (for the layout's emoji
+    /// overrides) and a label, in the card's order: a bot approval is <c>approved</c>; else any open blocker (<c>BLOCKERS</c>), then a person
+    /// required (<c>HUMAN REQUIRED</c>), then any open major (<c>MAJOR</c>), then only minors or nits (<c>MINOR</c>), else <c>CLEAN</c>.
+    /// </summary>
+    public static (string Key, string Label) LabelOf(Counts counts, bool humanRequired, bool approval = false)
+    {
+        if (approval)
+            return (Approved, "APPROVED");
+        if (counts.Blocker > 0)
+            return (Blockers, "BLOCKERS");
+        if (humanRequired)
+            return (HumanRequired, "HUMAN REQUIRED");
+        if (counts.Major > 0)
+            return (Major, "MAJOR");
+        if (counts.Minor + counts.Nit > 0)
+            return (MinorOnly, "MINOR");
+        return (Clean, "CLEAN");
+    }
+
+    public const string Approved = "approved";
+    public const string Blockers = "blockers";
+    public const string HumanRequired = "humanRequired";
+    public const string Major = "major";
+    public const string MinorOnly = "minorOnly";
+    public const string Clean = "clean";
+
+    /// <summary>
+    /// The emoji for a verdict key: the policy's <c>SummaryLayout:Emoji</c> override when set (a clean round takes the approved one), else
+    /// ✅ approved or clean, ❌ blockers, 👤 human required, ⚠️ major, 💬 minor only.
+    /// </summary>
+    public static string EmojiOf(string key, ReviewSummaryLayoutEmoji? overrides)
+    {
+        var chosen = key switch
+        {
+            Blockers => overrides?.Blockers,
+            HumanRequired => overrides?.HumanRequired,
+            Major => overrides?.Major,
+            MinorOnly => overrides?.MinorOnly,
+            _ => overrides?.Approved,
+        };
+        return string.IsNullOrWhiteSpace(chosen) ? key switch
+        {
+            Blockers => "❌",
+            HumanRequired => "👤",
+            Major => "⚠️",
+            MinorOnly => "💬",
+            _ => "✅",
+        } : chosen.Trim();
+    }
+
+    /// <summary>
+    /// GitHub #278: the inline slots every summary kind shares (<see cref="Workflows.ReviewSummaryTemplate.IsShared"/>), or null for any
+    /// other name. <paramref name="fixedCount"/> and <paramref name="runUrl"/> are read only when a template places them.
+    /// </summary>
+    public static string? SharedSlot(string name, Counts counts, (string Key, string Label) verdict, ReviewSummaryLayoutEmoji? emoji,
+        Func<int> fixedCount, Func<string?> runUrl, int? prNumber, string repo, string humanReasons) => name switch
+    {
+        "verdict.label" => verdict.Label,
+        "verdict.emoji" => EmojiOf(verdict.Key, emoji),
+        "counts.blocker" => Number(counts.Blocker),
+        "counts.major" => Number(counts.Major),
+        "counts.minor" => Number(counts.Minor),
+        "counts.nit" => Number(counts.Nit),
+        "counts.open" => Number(counts.Open),
+        "counts.fixed" => Number(fixedCount()),
+        "run.url" => AttributeUrl(runUrl()),
+        "run.link" => RunLink(runUrl()),
+        // The PR's own number: GitHub links #N in its own repo to the PR itself.
+        "pr.number" => prNumber is { } number ? "#" + Number(number) : "",
+        "repo" => ReviewSummaryRenderer.Literal(repo),
+        "human.reasons" => humanReasons,
+        _ => null,
+    };
+
+    private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>
     /// The compact body: one <c>&lt;details&gt;</c> block whose summary is <paramref name="line"/>, holding <paramref name="body"/>, then the

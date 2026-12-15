@@ -126,6 +126,8 @@ public static class ReviewPolicyLayering
         ["packageSources"] = "idPrefix",
         // GitHub #196: riskTiers.tiers rows merge by tier name.
         ["tiers"] = "name",
+        // GitHub #280: queue filters merge by name.
+        ["queueFilters"] = "name",
     };
 
     private static readonly string[] Severities = ["nit", "minor", "major", "blocker"];

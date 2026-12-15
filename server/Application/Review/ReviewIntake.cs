@@ -112,6 +112,11 @@ public sealed class ReviewIntake(CodeHostRouter router, Microsoft.Extensions.Opt
         string? note = null)
     {
         var pr = snapshot.PullRequest;
+        // GitHub #280: what the review queue's label:, draft: and size: filters read.
+        if (pr.Labels is { } labels)
+            subject.Labels = labels.Where(label => !string.IsNullOrWhiteSpace(label)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        subject.IsDraft = pr.IsDraft;
+        subject.ChangedLines = snapshot.Size.CountedLines;
         subject.BaseRef = pr.BaseRef;
         subject.HeadRef = pr.HeadRef;
         subject.BaseSha = pr.BaseSha;

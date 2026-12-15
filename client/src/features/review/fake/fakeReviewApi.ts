@@ -132,6 +132,18 @@ const PROGRESS: { node: string; stage: ReviewStage }[] = [
   { node: 'packs', stage: 'Review' },
 ]
 
+/**
+ * GitHub #280: the fake API reads only a query's free text (each word must match); qualifiers, OR, parentheses and negated terms are
+ * the real server's (ReviewRunQuery), so the fake ignores them rather than matching nothing.
+ */
+function fakeQueryTerms(q: string | undefined): string[] {
+  return (q ?? '')
+    .replace(/[()]/g, ' ')
+    .split(/\s+/)
+    .map((t) => t.replace(/"/g, '').toLowerCase())
+    .filter((t) => t.length > 0 && t !== 'or' && !t.startsWith('-') && !t.includes(':'))
+}
+
 function problem(status: 404 | 409 | 422, detail: string, errors?: Record<string, string[]>, code?: string): ApiError {
   const title = status === 404 ? 'Not Found' : status === 409 ? 'Conflict' : 'Unprocessable Entity'
   return new ApiError(status, title, { type: `https://httpstatuses.io/${status}`, title, status, detail, ...(errors ? { errors } : {}), ...(code ? { code } : {}) })
@@ -601,7 +613,7 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
 
     listRuns: (filter: ReviewRunFilter = {}) =>
       respond((): ReviewRunListResult => {
-        const q = filter.q?.trim().toLowerCase()
+        const terms = fakeQueryTerms(filter.q)
         const statuses = filter.statuses?.length ? filter.statuses : filter.status ? [filter.status] : []
         const matching = [...runs.values()]
           .filter((r) => statuses.length === 0 || statuses.includes(r.status))
@@ -622,10 +634,12 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
           })
           .filter(
             (r) =>
-              !q ||
-              `${r.subject.repo}#${r.subject.prNumber} ${r.subject.title} ${r.subject.authorLogin} ${r.subject.authorDisplayName ?? ''} ${r.subject.openedByLogin} ${r.subject.headRef}`
-                .toLowerCase()
-                .includes(q),
+              terms.length === 0 ||
+              terms.every((term) =>
+                `${r.subject.repo}#${r.subject.prNumber} ${r.subject.title} ${r.subject.authorLogin} ${r.subject.authorDisplayName ?? ''} ${r.subject.openedByLogin} ${r.subject.headRef}`
+                  .toLowerCase()
+                  .includes(term),
+              ),
           )
           .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
         // GitHub #116: the server's active/finished split, with the default failed window.
@@ -1059,8 +1073,9 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         return { items: targets.filter((f): f is ReviewFindingDto => !!f) }
       }),
 
-    getQueue: (scope: QueueScope, login?: string) =>
+    getQueue: (scope: QueueScope, login?: string, q?: string) =>
       respond((): ListResult<QueueItemDto> => {
+        const terms = fakeQueryTerms(q)
         const who = login ?? actor()
         const teams = FAKE_PEOPLE.find((p) => p.login === who)?.teams ?? []
         const items: QueueItemDto[] = []
@@ -1072,7 +1087,8 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
               scope === 'All' ||
               (scope === 'Teams' && inTeam) ||
               (scope === 'Mine' && (gate.assigneeLogin === who || (gate.assigneeLogin === null && inTeam && !passed(gate, who))))
-            if (include) items.push(queueItem(run, gate))
+            const text = `${run.subject.repo}#${run.subject.prNumber} ${run.subject.title} ${run.subject.authorLogin} ${run.subject.headRef}`.toLowerCase()
+            if (include && terms.every((term) => text.includes(term))) items.push(queueItem(run, gate))
           }
         }
         const pressure = (i: QueueItemDto) => i.ageWorkingMinutes / Math.max(1, i.slaWorkingMinutes)

@@ -128,6 +128,26 @@ public class ReviewSizeTests
         ReviewSize.ExcludedClasses(null).OrderBy(c => c).ShouldBe([ReviewFileClass.Snapshot, ReviewFileClass.Generated]);
     }
 
+    /// <summary>GitHub #280: intake keeps the PR's labels, draft flag and counted lines on the subject for the review list query.</summary>
+    [Test]
+    public void Intake_keeps_the_labels_draft_flag_and_counted_size_on_the_subject()
+    {
+        var pr = new CodeHostPullRequest(7, "Lease fix", null, "dana", null, "main", new string('a', 40), "fix", new string('b', 40), null,
+            CodeHostPullRequestState.Open, true, Labels: ["needs-review", " ", "Needs-Review", "lease"]);
+        var subject = new ReviewSubject { Host = ReviewHost.GitHub, Repo = "owner/app" };
+
+        ReviewIntake.Apply(subject, new ReviewIteration { Iteration = 1 }, new ReviewNodeExecution { NodeId = ReviewIntake.NodeId, Iteration = 1, Sequence = 1 },
+            new IntakeSnapshot(pr, IssueFiles()), DateTime.UtcNow);
+
+        subject.Labels.ShouldBe(["needs-review", "lease"]);
+        subject.IsDraft.ShouldBeTrue();
+        subject.ChangedLines.ShouldBe(170);
+        var dto = ReviewService.ToDto(subject);
+        dto.Labels.ShouldBe(["needs-review", "lease"]);
+        dto.IsDraft.ShouldBeTrue();
+        dto.Size.ShouldBe("M");
+    }
+
     [Test]
     public void Intake_records_the_counted_size_and_the_total_in_its_summary_and_output()
     {

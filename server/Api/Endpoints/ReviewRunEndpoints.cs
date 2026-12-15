@@ -27,7 +27,8 @@ public static class ReviewRunEndpoints
             throw new ForbiddenException($"{resource} need instance-wide review access.", "review_instance_scope_required");
     }
 
-    internal sealed record TemplatePreviewRequest(string Template, string Text, int? Iteration);
+    /// <summary>GitHub #278 follow-up: <c>summary-layout</c> renders <see cref="Text"/> (a layout, YAML or JSON) as <see cref="Comment"/>: publish (the default), approval or gate.</summary>
+    internal sealed record TemplatePreviewRequest(string Template, string Text, int? Iteration, string? Comment = null);
 
     public static void MapReviewRunEndpoints(this WebApplication app)
     {
@@ -256,13 +257,15 @@ public static class ReviewRunEndpoints
         // GitHub #116: `status` is one status or a list (comma-separated or repeated); `active=true` leaves finished runs out.
         // GitHub #165: `eval`, `suite`, `case` and `variant` keep the list to eval case runs with those labels.
         // GitHub #236: `author` keeps PRs by that login; `author=me` is the viewer.
+        // GitHub #280: `q` is a review list query (qualifiers, OR, parentheses, negation, free text); one that does not read is a 400.
         runs.MapGet("/", async (string[]? status, string? repo, string? stage, string? q, string? gate, string? active,
                 [Microsoft.AspNetCore.Mvc.FromQuery(Name = "eval")] string? evalId, string? suite,
                 [Microsoft.AspNetCore.Mvc.FromQuery(Name = "case")] string? evalCase, string? variant, string? author, ReviewService service,
-                CancellationToken ct) =>
-            Results.Ok(await service.ListRunsAsync(ParseStatuses(status), repo, ParseEnum<ReviewStage>("stage", stage), q,
+                ReviewRunQueryService queries, CancellationToken ct) =>
+            Results.Ok(await service.ListRunsAsync(ParseStatuses(status), repo, ParseEnum<ReviewStage>("stage", stage), null,
                 ParseEnum<ReviewGateKind>("gate", gate), ParseBool("active", active), ct,
-                new ReviewRunEvalFilter(evalId, suite, evalCase, variant) is { Any: true } eval ? eval : null, author)))
+                new ReviewRunEvalFilter(evalId, suite, evalCase, variant) is { Any: true } eval ? eval : null, author,
+                await queries.MatcherAsync(q, ct))))
             .AllowRepositoryReview();
 
         runs.MapGet("/kpis", async (ReviewService service, CancellationToken ct) => Results.Ok(await service.GetKpisAsync(ct)))
@@ -367,7 +370,8 @@ public static class ReviewRunEndpoints
         {
             RequireInstance(reads, viewer, "Review template previews");
             http.Response.Headers.CacheControl = "no-store";
-            if (request.Template is not ("categorise" or "select" or "packs" or "verify" or "publish") || string.IsNullOrWhiteSpace(request.Text))
+            if (request.Template is not ("categorise" or "select" or "packs" or "verify" or "publish" or "summary-layout")
+                || string.IsNullOrWhiteSpace(request.Text) || request.Comment is not (null or "publish" or "approval" or "gate"))
                 return Results.BadRequest();
             var run = await store.FindRunAsync(ReviewRunScope.Instance, id, ReviewRunGraph.Walk, tracked: false, ct)
                 ?? throw reads.RunNotFound(id);
@@ -384,9 +388,18 @@ public static class ReviewRunEndpoints
             {
                 void Inspect(IReadOnlyDictionary<string, int> sizes, IReadOnlyList<string> dropped) =>
                     (sectionCharacters, truncated) = (sizes, dropped);
-                var rendered = request.Template == "publish"
-                    ? await ReviewSummaryRenderer.PreviewAsync(walk, request.Text, Inspect, ct)
-                    : await ReviewStateTemplate.TryBuildAsync(walk, request.Template, ct, preview: request.Text, inspect: Inspect);
+                var rendered = request.Template switch
+                {
+                    "publish" => await ReviewSummaryRenderer.PreviewAsync(walk, request.Text, Inspect, ct),
+                    // GitHub #278 follow-up: a summary layout against the stored run, as the summary, the approval or the gate comment.
+                    "summary-layout" => request.Comment switch
+                    {
+                        "approval" => await ReviewDecideSteps.PreviewApprovalAsync(walk, ReviewSummaryLayout.Parse(request.Text), ct),
+                        "gate" => await ReviewDecideSteps.PreviewGateAsync(walk, ReviewSummaryLayout.Parse(request.Text), ct),
+                        _ => await ReviewSummaryRenderer.PreviewLayoutAsync(walk, ReviewSummaryLayout.Parse(request.Text), ct),
+                    },
+                    _ => await ReviewStateTemplate.TryBuildAsync(walk, request.Template, ct, preview: request.Text, inspect: Inspect),
+                };
                 return Results.Ok(new { rendered, sectionCharacters, truncated });
             }
             catch (FormatException ex)
@@ -630,9 +643,22 @@ public static class ReviewRunEndpoints
                     Results.Ok(await service.CorrectReplyIntentAsync(id, eventId, request, ct)))
             .AllowRepositoryReview();
 
-        review.MapGet("/api/review-queue", async (string? scope, string? login, ReviewService service, CancellationToken ct) =>
-            Results.Ok(await service.GetQueueAsync(scope, login, ct)))
+        // GitHub #280: `q` filters the queue with the review list query syntax, as on the runs list.
+        review.MapGet("/api/review-queue", async (string? scope, string? login, string? q, ReviewService service, ReviewRunQueryService queries,
+                CancellationToken ct) =>
+            Results.Ok(await service.GetQueueAsync(scope, login, ct, await queries.MatcherAsync(q, ct))))
             .AllowRepositoryReview();
+
+        // GitHub #280: the named filter chips (instance, org and team layers), the viewer's own saved filters and toggles, and the
+        // query syntax's qualifiers for the "?" help.
+        review.MapGet("/api/review-queue-filters", async (HttpContext http, ReviewQueueFilterService filters, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await filters.GetAsync(ct));
+        }).AllowRepositoryReview();
+        review.MapPut("/api/review-queue-filters", async (ReviewQueueFilterPreferencesUpdate update, ReviewQueueFilterService filters,
+                CancellationToken ct) => Results.Ok(await filters.SetAsync(update, ct)))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(64 * 1024)).AllowRepositoryReview();
 
         var gates = review.MapGroup("/api/review-gates/{id:guid}");
         gates.MapPost("/assign", async (Guid id, GateAssignRequest? request, ReviewService service, CancellationToken ct) =>
@@ -669,6 +695,10 @@ public static class ReviewRunEndpoints
         review.MapPut("/api/review-preferences", async (ReviewPreferencesUpdate update, ReviewPreferenceService preferences, CancellationToken ct) =>
             Results.Ok(await preferences.SetAsync(update, ct)))
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4 * 1024)).AllowRepositoryReview();
+        // GitHub #278 follow-up: the viewer's own summary layout, for the UI's summary preview only.
+        review.MapPut("/api/review-preferences/summary-layout", async (ReviewSummaryLayoutPreferenceUpdate update, ReviewPreferenceService preferences,
+            CancellationToken ct) => Results.Ok(await preferences.SetSummaryLayoutAsync(update, ct)))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(16 * 1024)).AllowRepositoryReview();
 
         var workflows = review.MapGroup("/api/review-workflows");
         workflows.MapGet("/default", (ReviewWorkflowService service) => Results.Ok(service.GetDefault()))

@@ -348,12 +348,10 @@ public static class ReviewDecideSteps
             var body = ApprovalBodyFor(walk, policy, advice, rationale, policyPaths, detail, adviceWhy, noBlock);
             if (node.Params.TryGetValue(ReviewGateSummary.TemplateField, out var template))
             {
-                var subject = run.Subject.PrNumber is { } number ? $"{run.Subject.Repo} #{number}" : run.Subject.Repo;
                 var url = ReviewRunUrl.Create(walk.Services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl, run.Id);
-                body = ReviewGateSummary.RenderApproval(template, run.Round, walk.Iteration.Iteration, run.Subject.Title, subject, url,
+                body = ReviewGateSummary.RenderApproval(template, ApprovalFacts(walk, policy, advice, url),
                     ApprovalBody(run.Round, advice, policyPaths: policyPaths, detail: detail, adviceWhy: adviceWhy, noBlock: noBlock), rationale,
-                    walk.Warnings, ReviewCompactSummary.Counts.Of(advice.Select(f => f.Severity)).Open,
-                    ReviewRunUsage.FooterSlots(walk, policy, "approval"),
+                    walk.Warnings, ReviewRunUsage.FooterSlots(walk, policy, "approval"),
                     ReviewWalk.Output<ApprovalVerdict>(walk.LatestOf("NeedsHumanApproval"))?.Reasons, walk.CheckLinks()) ?? body;
             }
 
@@ -434,8 +432,35 @@ public static class ReviewDecideSteps
     /// <c>SummaryShape</c> <c>compact</c> it is one <c>&lt;details&gt;</c> block (a ✅ line, the body inside, the cost details nested last).
     /// </summary>
     public static string ApprovalBodyFor(ReviewWalk walk, ReviewPolicySettings policy, IReadOnlyList<ReviewFinding> advice, string? rationale,
-        string? policyPaths, string? detail, IReadOnlyDictionary<string, string>? adviceWhy, bool noBlock)
+        string? policyPaths, string? detail, IReadOnlyDictionary<string, string>? adviceWhy, bool noBlock,
+        ReviewSummaryLayoutSettings? layoutPreview = null)
     {
+        // GitHub #278 follow-up: SummaryShape layout posts the approval in the policy's SummaryLayout (its Approval title and sections); a
+        // layout preview renders the layout it is given.
+        if (layoutPreview is not null || ReviewSummaryLayout.IsOn(policy))
+        {
+            var settings = layoutPreview ?? policy.SummaryLayout;
+            var layout = ReviewSummaryLayout.For(settings, ReviewSummaryTemplateKind.Approval);
+            if (ReviewSummaryLayout.TitleProblem(layout.Title, ReviewSummaryTemplateKind.Approval) is { } problem)
+                walk.Warnings.Add($"Review:Policy:SummaryLayout:Approval:Title {problem} Posted the default approval body.");
+            else
+            {
+                var parts = ApprovalParts(walk.Run.Round, advice, rationale, policyPaths, detail, adviceWhy, noBlock, inert: layout.Collapsed);
+                var facts = ApprovalFacts(walk, policy, advice, ReviewRunUsage.From(walk).RunUrl) with { Emoji = settings?.Emoji };
+                var title = ReviewSummaryLayout.RenderTitle(layout.Title, name => ReviewGateSummary.ApprovalSlot(name, facts));
+                return ReviewSummaryLayout.Compose(layout, title, layout.Sections.Select(name => name switch
+                {
+                    "approval" => parts.Statement,
+                    "rationale" => parts.Rationale,
+                    "rationaleDetail" => parts.Detail,
+                    "policyPaths" => parts.PolicyPaths,
+                    "advice" => parts.Advice,
+                    "cost" => ReviewRunUsage.LayoutSection(walk, policy, "approval", layout.NestCost),
+                    _ => null,
+                }), "\n");
+            }
+        }
+
         var footer = ReviewRunUsage.FooterFor(walk, policy, "approval");
         if (!ReviewCompactSummary.IsOn(policy))
             return ApprovalBody(walk.Run.Round, advice, rationale, footer, policyPaths, detail, adviceWhy, noBlock);
@@ -459,23 +484,82 @@ public static class ReviewDecideSteps
         string? policyPaths = null, string? detail = null, IReadOnlyDictionary<string, string>? adviceWhy = null, bool noBlock = false,
         bool inert = false)
     {
+        var parts = ApprovalParts(round, advice, rationale, policyPaths, detail, adviceWhy, noBlock, inert);
+        var body = parts.Statement;
+        foreach (var part in new[] { parts.Rationale, parts.Detail, parts.PolicyPaths, parts.Advice })
+        {
+            if (part is not null)
+                body += $"\n\n{part}";
+        }
+        return costFooter is null ? body : $"{body}\n\n{costFooter}";
+    }
+
+    /// <summary>
+    /// GitHub #278 follow-up: the approval body's parts, in the default body's order; a summary layout's Approval sections name them
+    /// (<c>approval</c>, <c>rationale</c>, <c>rationaleDetail</c>, <c>policyPaths</c>, <c>advice</c>). Null parts are left out.
+    /// </summary>
+    internal sealed record ApprovalBodyParts(string Statement, string? Rationale, string? Detail, string? PolicyPaths, string? Advice);
+
+    internal static ApprovalBodyParts ApprovalParts(int round, IReadOnlyList<ReviewFinding> advice, string? rationale, string? policyPaths,
+        string? detail, IReadOnlyDictionary<string, string>? adviceWhy, bool noBlock, bool inert)
+    {
         Func<string?, string?> text = inert ? ReviewCompactSummary.Inert : value => value;
-        var body = $"Approved by Antiphon: round {round} is clean and no rule needs a human.";
-        if (!string.IsNullOrWhiteSpace(rationale))
-            body += $"\n\n{text(rationale.Trim())}";
-        if (!string.IsNullOrWhiteSpace(detail))
-            body += $"\n\n{detail.Trim()}";
-        if (!string.IsNullOrWhiteSpace(policyPaths))
-            body += $"\n\n{policyPaths.Trim()}";
         // GitHub #155 follow-up: advice the round row's FactsBlock rule held back (shown on its facts score, not blocking) says why.
         var held = adviceWhy is { Count: > 0 } && advice.Any(f => adviceWhy.ContainsKey(f.Key));
-        if (advice.Count > 0)
-            body += (noBlock ? "\n\nNo finding blocks approval here (approval.blockAtLeast: none). Approved over these open findings (advice):\n"
-                    : held ? "\n\nApproved over these open findings, which do not block (advice):\n"
-                    : "\n\nApproved over these open findings, below the approval bar (advice, not blocking):\n")
-                + string.Join("\n", advice.Select(f => $"- {f.Key} {f.Severity.ToString().ToLowerInvariant()} · `{text(f.FilePath)}:{f.LineStart}`: {text(f.Title)}"
-                    + (adviceWhy?.GetValueOrDefault(f.Key) is { } why ? $" ({why})" : "")));
-        return costFooter is null ? body : $"{body}\n\n{costFooter}";
+        var adviceText = advice.Count == 0 ? null
+            : (noBlock ? "No finding blocks approval here (approval.blockAtLeast: none). Approved over these open findings (advice):\n"
+                : held ? "Approved over these open findings, which do not block (advice):\n"
+                : "Approved over these open findings, below the approval bar (advice, not blocking):\n")
+              + string.Join("\n", advice.Select(f => $"- {f.Key} {f.Severity.ToString().ToLowerInvariant()} · `{text(f.FilePath)}:{f.LineStart}`: {text(f.Title)}"
+                  + (adviceWhy?.GetValueOrDefault(f.Key) is { } why ? $" ({why})" : "")));
+        return new($"Approved by Antiphon: round {round} is clean and no rule needs a human.",
+            string.IsNullOrWhiteSpace(rationale) ? null : text(rationale.Trim()),
+            string.IsNullOrWhiteSpace(detail) ? null : detail.Trim(),
+            string.IsNullOrWhiteSpace(policyPaths) ? null : policyPaths.Trim(),
+            adviceText);
+    }
+
+    /// <summary>
+    /// GitHub #278 follow-up: the bot approval the run's current state would post, in <paramref name="layout"/>: the open advice, the
+    /// rationale and structured detail the approval question recorded, the policy paths and the cost. For the layout preview only; nothing
+    /// is checked or posted.
+    /// </summary>
+    internal static async Task<string> PreviewApprovalAsync(ReviewWalk walk, ReviewSummaryLayoutSettings layout, CancellationToken ct)
+    {
+        var run = walk.Run;
+        var policy = walk.Policy.ForRepo(run.Subject.Repo).Policy;
+        var findings = await walk.Store.TrackedFindingsAsync(run, ct);
+        var advice = findings.Where(f => ReviewRoundsPolicy.IsAdvice(f, run.Round, policy)).OrderBy(f => f.CreatedAt).ToList();
+        var adviceWhy = advice.Select(f => (f.Key, Why: ReviewRoundsPolicy.FactsBlockHold(f, run.Round, policy)))
+            .Where(a => a.Why is not null).ToDictionary(a => a.Key, a => a.Why!, StringComparer.Ordinal);
+        var verdict = ReviewWalk.Output<ApprovalVerdict>(walk.LatestOf("NeedsHumanApproval")) is { Required: false } noHuman ? noHuman : null;
+        var detail = ReviewApprovalDetail.Render(ReviewApprovalDetail.Gather(walk, verdict, advice, adviceWhy),
+            ReviewApprovalDetail.Parse(policy.Approval?.RationaleDetail), walk.CheckLinks());
+        return ApprovalBodyFor(walk, policy, advice, verdict?.Rationale, ReviewSummaryRenderer.PolicyPaths(run.EffectivePolicy, "\n"), detail,
+            adviceWhy, ReviewRoundsPolicy.NoFindingBlocks(policy), layout);
+    }
+
+    /// <summary>
+    /// GitHub #278 follow-up: the approval gate round summary the run's current state would post, in <paramref name="layout"/>, with the
+    /// reasons the approval question recorded (or the workflow's routing when it recorded none). For the layout preview only.
+    /// </summary>
+    internal static async Task<string> PreviewGateAsync(ReviewWalk walk, ReviewSummaryLayoutSettings layout, CancellationToken ct)
+    {
+        IReadOnlyList<string> reasons = ReviewWalk.Output<ApprovalVerdict>(walk.LatestOf("NeedsHumanApproval")) is { Required: true } human
+            ? human.Reasons : [];
+        var facts = await ReviewGateSummary.FactsAsync(walk, ReviewGateKind.ApprovalGate, reasons, walk.Run.Subject.OwnerTeams.FirstOrDefault(), ct);
+        return ReviewGateSummary.Render(null, facts with { Layout = true, LayoutSettings = layout }, walk.Warnings);
+    }
+
+    /// <summary>GitHub #278: what the approval's template slots and layout title read: the run, the advice it approved over, the cost.</summary>
+    internal static ApprovalSummaryFacts ApprovalFacts(ReviewWalk walk, ReviewPolicySettings policy, IReadOnlyList<ReviewFinding> advice, string? url)
+    {
+        var run = walk.Run;
+        return new(run.Round, walk.Iteration.Iteration, run.Subject.Title,
+            run.Subject.PrNumber is { } number ? $"{run.Subject.Repo} #{number}" : run.Subject.Repo, run.Subject.Repo, run.Subject.PrNumber, url,
+            ReviewCompactSummary.Counts.Of(advice.Select(f => f.Severity)),
+            ReviewFixVerifySteps.Report(walk)?.Verdicts.Count(v => v.Verdict == FixVerifyVerdicts.Fixed) ?? 0,
+            ReviewCompactSummary.Cost(walk, policy), policy.SummaryLayout?.Emoji);
     }
 
     /// <summary>

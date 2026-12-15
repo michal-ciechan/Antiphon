@@ -390,7 +390,7 @@ public class SessionMessageQueuePtyIntegrationTests
             var expected = TypedBodySpill.ClaudeChannelReference(alphaId);
             var submitted = await WaitForRawAsync(
                 client, sessionId,
-                s => s.Contains("SUBMITTED:" + expected),
+                s => ContainsAcrossSoftWraps(s, "SUBMITTED:" + expected),
                 TimeSpan.FromSeconds(10));
             submitted.ShouldBeTrue("the one-line inbox reference must pass verification and submit as one turn");
             (await SessionQueueTranscriptPump.FileUserPromptsAsync(transcriptPath)).ShouldBe([expected]);
@@ -927,6 +927,30 @@ public class SessionMessageQueuePtyIntegrationTests
         try { Directory.Delete(cwd, recursive: true); } catch { /* best effort */ }
         try { File.Delete(transcriptPath); } catch { /* best effort */ }
     }
+
+    /// <summary>
+    /// rc run 10c0fae6 (2026-12-15): the inbox reference is 186 characters, so its
+    /// <c>SUBMITTED:</c> line is always wider than the 120-column pty. ConPTY sometimes paints that
+    /// wrap as continuous text and sometimes as an explicit CR LF, depending on frame timing. This is
+    /// the raw output captured from that run, trimmed to the submit marker; the body did submit.
+    /// </summary>
+    [Test]
+    public void A_submitted_marker_soft_wrapped_by_conpty_still_matches()
+    {
+        var expected = TypedBodySpill.ClaudeChannelReference(Guid.Parse("92fc68dd-124b-4e14-9e0d-d10c869fa79b"));
+        const string captured =
+            "\u001B[6;1H\u001B[?25h\r\nSUBMITTED:[antiphon-channel:92fc68dd124b4e149e0dd10c869fa79b] YOUR MESSAGE IS NOT IN THIS MESSAGE. Read .antiphon/inbox/\r\n"
+            + "92fc68dd-124b-4e14-9e0d-d10c869fa79b.md in full before you do anything else.\u001B[K\r\n"
+            + "FAKE response to: [antiphon-channel:92fc68dd124b4e149e0dd10c869fa79b] YOUR MES\r\n";
+
+        ContainsAcrossSoftWraps(captured, "SUBMITTED:" + expected).ShouldBeTrue();
+        ContainsAcrossSoftWraps(captured, "SUBMITTED:" + expected + "X").ShouldBeFalse();
+    }
+
+    // Same unwrap as Large_multiline_channel_body_submits_as_one_intact_turn: the fake prints the
+    // marker on one logical line, so CR and LF inside it can only be ConPTY's soft wrap.
+    private static bool ContainsAcrossSoftWraps(string raw, string marker) =>
+        raw.Replace("\r", "").Replace("\n", "").Contains(marker, StringComparison.Ordinal);
 
     private static async Task<bool> WaitForRawAsync(
         DirectSessionRunnerClient client, Guid sessionId, Func<string, bool> predicate, TimeSpan timeout)

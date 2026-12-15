@@ -29,6 +29,8 @@ public sealed class Phase9ReviewTaskGatewayStoreTests
         task.TokensOut = 7;
         task.CostUsd = 1.5m;
         task.Result = "done";
+        task.Goal = "Review the pack";
+        task.DispatchedAt = Now.AddMinutes(1);
         db.AgentTasks.Add(task);
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
@@ -37,7 +39,7 @@ public sealed class Phase9ReviewTaskGatewayStoreTests
         var row = await store.ReadAsync(task.Id, default);
 
         row.ShouldBe(new ReviewTaskRow(task.Id, AgentTaskStatus.Succeeded, "done", null, null, task.AgentKind, AgentModelLevel.Medium,
-            task.RequestedModelAlias, 17, 7, 1.5m, Now, Now.AddMinutes(5)));
+            task.RequestedModelAlias, 17, 7, 1.5m, Now, Now.AddMinutes(5), Now.AddMinutes(1), 15));
         (await store.ReadAsync(Guid.NewGuid(), default)).ShouldBeNull();
         db.ChangeTracker.Entries().ShouldBeEmpty();
     }

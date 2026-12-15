@@ -9,5 +9,17 @@ public sealed class ReviewUserPreference
 {
     public string Login { get; set; } = "";
     public string? DeckGeneration { get; set; }
+
+    /// <summary>
+    /// GitHub #278 follow-up: this viewer's own summary layout (YAML or JSON, as <c>Review:Policy:SummaryLayout</c> takes it), used only by the
+    /// Antiphon UI's summary preview; what is posted on the code host follows the policy. Null previews the policy's layout.
+    /// </summary>
+    public string? SummaryLayout { get; set; }
+
+    /// <summary>
+    /// GitHub #280: this viewer's own saved queue filters and which named filters they toggled on or off, as JSON
+    /// (<c>{"saved":[{"name","query","default"}],"on":{"name":true}}</c>). Null: none saved, every chip at its default.
+    /// </summary>
+    public string? QueueFilters { get; set; }
     public DateTime UpdatedAt { get; set; }
 }
