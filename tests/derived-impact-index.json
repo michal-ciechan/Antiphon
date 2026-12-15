@@ -22181,21 +22181,23 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointFixtureProcess.cs",
-      "classes": 26,
+      "classes": 27,
       "reason": "cap",
-      "owed": 1,
+      "owed": 2,
       "first": [
+        "CheckpointTerminalReceiptTests",
         "CheckpointWindowsAnchoredDeleteTests"
       ],
       "owedClasses": [
+        "CheckpointTerminalReceiptTests",
         "CheckpointWindowsAnchoredDeleteTests"
       ]
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestBase.Diagnostics.cs",
-      "classes": 96,
+      "classes": 97,
       "reason": "cap",
-      "owed": 71,
+      "owed": 72,
       "first": [
         "CheckpointOrFilterTests",
         "CheckpointOutputConfinementTests",
@@ -22246,6 +22248,7 @@
         "CheckpointWarmBuildTests",
         "CheckpointWarmCompilerTests",
         "DetachedLauncherTests",
+        "EvidenceFolderGitContractTests",
         "EvidenceFolderTests",
         "HostCleanupCheckpointCompatibilityTests",
         "LifecycleHostTests",
@@ -22282,9 +22285,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs",
-      "classes": 99,
+      "classes": 100,
       "reason": "cap",
-      "owed": 74,
+      "owed": 75,
       "first": [
         "CheckpointOutputConfinementTests",
         "CheckpointProcessIdentityTests",
@@ -22337,6 +22340,7 @@
         "CheckpointWarmBuildTests",
         "CheckpointWarmCompilerTests",
         "DetachedLauncherTests",
+        "EvidenceFolderGitContractTests",
         "EvidenceFolderTests",
         "HostCleanupCheckpointExtractionTests",
         "LifecycleHostTests",
@@ -23115,9 +23119,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/CheckpointToolSpawnLimit.cs",
-      "classes": 55,
+      "classes": 56,
       "reason": "cap",
-      "owed": 30,
+      "owed": 31,
       "first": [
         "CheckpointRecoveryLinuxTests",
         "CheckpointRecoveryWindowsTests",
@@ -23150,6 +23154,7 @@
         "CheckpointWindowsAnchoredDeleteTests",
         "CheckpointWindowsAnchoredPathDeleteWitnessTests",
         "DetachedLauncherTests",
+        "EvidenceFolderGitContractTests",
         "EvidenceFolderTests",
         "PlanCoverageHandleTests",
         "ProcessSpawnLimitTests",
@@ -60266,8 +60271,8 @@
         "CheckpointStatePublicationTests",
         "CheckpointStepDeadlineProcessContractTests",
         "CheckpointTaskOwnershipTests",
-        "CheckpointTerminalReceiptTests",
         "CheckpointWarmBuildContractTests",
+        "EvidenceFolderGitContractTests",
         "EvidenceFolderTests",
         "OutputCleanupContractTests",
         "OutputCleanupTests",
@@ -60475,6 +60480,7 @@
     {
       "path": "tests/Antiphon.Tests/Checkpoints/FixtureGitInProcess.cs",
       "classes": [
+        "CheckpointSelectedOutputTests",
         "OutputCleanupContractTests",
         "OutputCleanupTests"
       ]
