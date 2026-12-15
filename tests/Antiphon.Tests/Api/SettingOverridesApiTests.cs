@@ -53,12 +53,15 @@ public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory fa
         var connection = entries.Single(e => Text(e, "key") == "ConnectionStrings:DefaultConnection");
         (connection.GetProperty("secret").GetBoolean(), connection.GetProperty("value").ValueKind).ShouldBe((true, JsonValueKind.Null));
         entries.ShouldNotContain(e => Text(e, "key") == "PATH", "the process environment's own variables are not settings");
+        // CARD-2497: a key of a bound section that no source sets shows its code default.
+        var lease = entries.Single(e => Text(e, "key") == "Review:Executor:LeaseSeconds");
+        (Text(lease, "value"), Text(lease, "runningValue"), Text(lease, "source")).ShouldBe(("300", "300", "default"), lease.ToString());
 
         var cleared = await client.DeleteAsync($"/api/settings/overrides?key={Uri.EscapeDataString(Mode)}&reason=done");
         cleared.StatusCode.ShouldBe(HttpStatusCode.OK, await cleared.Content.ReadAsStringAsync());
         var after = await Json(cleared);
-        (after.GetProperty("value").ValueKind, Text(after, "source"), after.GetProperty("override").ValueKind)
-            .ShouldBe((JsonValueKind.Null, "default", JsonValueKind.Null), after.ToString());
+        (Text(after, "value"), Text(after, "source"), after.GetProperty("override").ValueKind)
+            .ShouldBe(("", "default", JsonValueKind.Null), after.ToString() + " (CARD-2497: a cleared bound key shows its code default)");
         configuration[Mode].ShouldBeNull();
         monitor.CurrentValue.Mode.ShouldBe("");
         (await client.DeleteAsync($"/api/settings/overrides?key={Uri.EscapeDataString(Mode)}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
