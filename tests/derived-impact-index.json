@@ -39382,6 +39382,7 @@
         "PtyDeliveryCeilingsTests",
         "SessionDeliveryProfileUnitTests",
         "SessionRuntimeActionRoutingTests",
+        "SettingOverridesApiTests",
         "SpecialistExecutionIdentityTests",
         "SpecialistToolPolicyTests"
       ]
@@ -42055,6 +42056,7 @@
         "CodexCliObservationGapTests",
         "CodexCliObservationTests",
         "GrokDeliveryShapeTests",
+        "SettingOverridesApiTests",
         "TypedBodySpillTests"
       ]
     },
