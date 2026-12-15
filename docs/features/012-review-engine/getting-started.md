@@ -723,7 +723,8 @@ picks checks.
   agent CLI, see [CLI profiles](#cli-profiles)). A group
   with a check of major severity or worse uses `Cli:Models:deep` (`opus`); the rest use
   `Cli:Models:standard` (`sonnet`), unless its checks chose another model
-  ([per check](#choosing-the-reviewer-model-per-check-github-143)). At most `Cli:MaxParallel` reviewers run at once. Running reviews
+  ([per check](#choosing-the-reviewer-model-per-check-github-143)). At most `Cli:MaxParallel` reviewers run at once, live reviews first
+  ([CARD-2524](#regression-evals-github-94)). Running reviews
   are held in memory, so a restart loses them; the Refresh button on the run page reruns them.
   GitHub #162: the reviewers of one iteration share one working folder (`antiphon-review-cli/<run>-<iteration>`), and the brief
   puts the reviewer group, attempt, assigned checks and pack hash after the context pack, so everything up to the end of the
@@ -4465,6 +4466,14 @@ that recorded no timestamps. Absent, latency is recorded and not checked.
 `Review:Evals:MaxConcurrent` (default 1, allowed 1 through 8) is how many cases of one eval an executor pass claims before
 it walks them. `Review:Evals:MaxSuiteUsd` (default none) is that eval's spend ceiling in USD. At or over the ceiling a
 still-queued case is left unclaimed (`skipped-budget`) and is not walked. One, and no ceiling, keep today's one-at-a-time pass.
+
+CARD-2524 (GitHub #293): eval runs share the instance with live reviews, so live work comes first. The executor claims live
+runs before eval and other dry runs in every pass (each kind oldest update first). On the `cli` and `api` transports a free
+reviewer slot (`Cli:MaxParallel`, `Api:MaxParallel`) goes to a waiting live reviewer before any eval or dry-run reviewer, and
+eval reviewers hold at most `Review:Evals:MaxParallel` slots at once (default 1, at least 1, counted inside the transport's
+limit), so an eval batch never takes every slot. A slot is never taken back from a reviewer that holds it. The `delegation`
+transport's reviewers are delegate tasks under the dispatcher's own limits. The runs list tells eval runs apart with
+`kind:eval` (and hides them with `-kind:eval,dry-run`).
 
 GitHub #207 adds fields for labels that are worded many ways, anchor in more than one place, or are about the gate and the
 outcome rather than a finding:
