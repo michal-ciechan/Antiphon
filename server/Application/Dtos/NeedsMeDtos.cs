@@ -108,7 +108,26 @@ public sealed record TeamsDto(IReadOnlyList<TeamDto> Teams, string? Organization
 /// <summary>GitHub #235: <c>PUT /api/teams/{key}/members/{login}</c>: <c>Include</c>, <c>Exclude</c> or null (follow GitHub).</summary>
 public sealed record TeamOverrideRequest(string? Override, string? Reason);
 
-public sealed record PersonDto(string Login, string? DisplayName, bool IsOperator, string? IdentitySource, DateTime? LastSeenAt);
+/// <summary>
+/// GitHub #235: a person in <c>GET /api/people</c>. GitHub #289 (CARD-2517) adds the avatar's short alias (null: initials) and
+/// whether the login is a service account (a robot icon).
+/// </summary>
+public sealed record PersonDto(string Login, string? DisplayName, bool IsOperator, string? IdentitySource, DateTime? LastSeenAt,
+    string? ShortAlias = null, bool IsService = false);
+
+/// <summary>
+/// GitHub #289 (CARD-2517): <c>GET /api/people/{login}</c>, for the profile page and the avatar hover card. <c>Email</c> is null
+/// for a person with no known address; <c>CanEdit</c> says whether the viewer may change the alias and display name.
+/// </summary>
+public sealed record PersonProfileDto(string Login, string? DisplayName, string? ShortAlias, string? Email, bool IsOperator,
+    bool IsAdmin, bool IsService, string? IdentitySource, DateTime CreatedAt, DateTime? LastSeenAt, IReadOnlyList<string> Teams,
+    bool CanEdit);
+
+/// <summary>
+/// GitHub #289 (CARD-2517): <c>PUT /api/people/{login}/profile</c>. Both fields are written. A blank alias falls back to initials;
+/// a blank display name follows the code host's name again from the next sign-in.
+/// </summary>
+public sealed record UpdatePersonProfileRequest(string? DisplayName, string? ShortAlias);
 
 public sealed record SetOperatorRequest(bool IsOperator);
 
