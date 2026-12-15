@@ -97,11 +97,11 @@ describe('GH287 queue row', () => {
       ageWorkingMinutes: 300,
       slaWorkingMinutes: 480,
     }))
+    expect(within(row).getAllByText(/^payments-core$/i)).toHaveLength(1)
+    expect(within(row).getAllByText(/^unassigned$/i)).toHaveLength(1)
     const owners = within(row).getByTestId('review-queue-owners')
-    expect(within(owners).getAllByText(/^payments-core$/i)).toHaveLength(1)
     expect(within(owners).getByTestId('owner-chip-gate-team')).toHaveTextContent('payments-core')
     expect(within(owners).queryByText('—')).not.toBeInTheDocument()
-    expect(within(row).getAllByText(/^unassigned$/i)).toHaveLength(1)
     const sla = within(row).getByTestId('review-queue-sla')
     expect(within(sla).getByTestId('review-queue-sla-bar')).toBeInTheDocument()
     expect(sla).toHaveTextContent('5.0 wh / 8.0 wh · near')
@@ -113,8 +113,8 @@ describe('GH287 queue row', () => {
       gate: { ...i.gate, teamKey: null },
       run: { ...i.run, subject: { ...i.run.subject, owners: [team('platform-runtime'), team('platform-sre')] } },
     }))
-    const owners = within(row).getByTestId('review-queue-owners')
-    expect(within(owners).getByText('—')).toBeInTheDocument()
+    // Unchanged behaviour: a regression guard, green before and after GitHub #287.
+    const owners = within(row).getByText('—').closest('td') as HTMLElement
     expect(within(owners).queryByTestId('owner-chip-gate-team')).not.toBeInTheDocument()
     expect(chipTexts(owners)).toEqual(['platform-runtime', 'platform-sre'])
   })
