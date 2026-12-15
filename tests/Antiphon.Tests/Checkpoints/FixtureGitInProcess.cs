@@ -4,7 +4,8 @@ namespace Antiphon.Tests.Checkpoints;
 /// <summary>
 /// Fixture repository setup done with libgit2 in the test process instead of a git child, for the setup commands
 /// the checkpoint fixtures run most. Used by <see cref="CheckpointFixtureGitEnvironment"/> (whose git children read
-/// no user or system config) and by OutputCleanupTests and CheckpointConfinementLedgerTests (whose git children read
+/// no user or system config) and by OutputCleanupTests, CheckpointConfinementLedgerTests, CheckpointSelectedOutputTests
+/// and CheckpointCleanSourceFixture (whose git children read
 /// the machine's config). libgit2 here reads no user or system config and no global attributes file (the assembly
 /// hook LibGit2ConfigIsolationAssemblyHook applies LibGit2ConfigIsolation before any test): that is the view the
 /// checkpoint code under test hardens its own git to (GIT_CONFIG_NOSYSTEM, an empty GIT_CONFIG_GLOBAL,
