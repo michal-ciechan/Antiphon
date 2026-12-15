@@ -947,8 +947,10 @@ public class SessionMessageQueuePtyIntegrationTests
         ContainsAcrossSoftWraps(captured, "SUBMITTED:" + expected + "X").ShouldBeFalse();
     }
 
+    // Same unwrap as Large_multiline_channel_body_submits_as_one_intact_turn: the fake prints the
+    // marker on one logical line, so CR and LF inside it can only be ConPTY's soft wrap.
     private static bool ContainsAcrossSoftWraps(string raw, string marker) =>
-        raw.Contains(marker, StringComparison.Ordinal);
+        raw.Replace("\r", "").Replace("\n", "").Contains(marker, StringComparison.Ordinal);
 
     private static async Task<bool> WaitForRawAsync(
         DirectSessionRunnerClient client, Guid sessionId, Func<string, bool> predicate, TimeSpan timeout)
