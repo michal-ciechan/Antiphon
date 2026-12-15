@@ -30,7 +30,7 @@ qualifier or value is an error, never free text, so a typo cannot silently match
 | `org:` | an owner, wildcards allowed | `org:acme` | The repository's owner (organization or user). |
 | `owner:` | a login, `@org/team` or `@my-teams` | `owner:@acme/payments` | A code owner of the changed paths. A bare team slug (`@payments`) matches that slug in any org. |
 | `label:` | a label, wildcards allowed | `label:needs-*` | A label on the pull request, as intake last read it. |
-| `status:` | `open`, `queued`, `running`, `awaiting-fixes`, `at-gate`, `approved`, `awaiting-merge`, `merged`, `closed`, `failed`, `skipped-budget` | `status:at-gate` | The run's status; `open` is any status that is not finished. |
+| `status:` | `open`, `queued`, `running`, `awaiting-fixes`, `at-gate`, `approved`, `awaiting-merge`, `awaiting-checks`, `merged`, `closed`, `failed`, `skipped-budget` | `status:at-gate` | The run's status; `open` is any status that is not finished. |
 | `gate:` | `approval`, `human-review`, `merge`, `disputed`, `learn` or `any` | `gate:merge` | The kind of the run's open gate. |
 | `waiting:` | `me`, `my-team`, `anyone`, `author` or `bot` | `waiting:me` | Who the run waits for: `me` (its gate is assigned to you, asks you, or you are the author it waits for), `my-team` (a person, on an owner team you are in), `anyone` (a person), `author`, or `bot`. |
 | `severity:` | `blocker`, `major`, `minor` or `nit` | `severity:blocker,major` | The run has an open finding of this severity. |

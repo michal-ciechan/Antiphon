@@ -83,6 +83,13 @@ public interface ICodeHost
     Task<CodeHostPullRequestSignals?> GetPullRequestSignalsAsync(CodeHostTarget target, string sha, CancellationToken ct) =>
         Task.FromResult<CodeHostPullRequestSignals?>(null);
 
+    /// <summary>
+    /// GitHub #282: the check runs and commit statuses on <paramref name="sha"/>, and the checks <paramref name="baseRef"/>'s protection
+    /// and rulesets require; null when the host cannot read checks. Read only.
+    /// </summary>
+    Task<CodeHostChecks?> GetChecksAsync(CodeHostTarget target, string baseRef, string sha, CancellationToken ct) =>
+        Task.FromResult<CodeHostChecks?>(null);
+
     /// <summary>Posts one review on the PR: a summary body plus inline comments, returning each comment's ids and link.</summary>
     Task<CodeHostPostedReview> PostReviewAsync(CodeHostTarget target, CodeHostReview review, CancellationToken ct);
 
@@ -341,6 +348,23 @@ public sealed record CodeHostCheckRun(string Name, string Status, string? Conclu
 
 /// <summary>GitHub #217: a submitted review's state (<c>APPROVED</c>, <c>CHANGES_REQUESTED</c>, <c>COMMENTED</c>, ...), oldest first.</summary>
 public sealed record CodeHostReviewState(string Login, string State);
+
+/// <summary>GitHub #282: where a check stands: running or queued, passed (success, neutral, skipped) or failed.</summary>
+public enum CodeHostCheckState
+{
+    Pending,
+    Passed,
+    Failed,
+}
+
+/// <summary>GitHub #282: one check on a commit (a check run or a commit status), with its details link and the host's own result word.</summary>
+public sealed record CodeHostCheck(string Name, CodeHostCheckState State, string? Url = null, string? Result = null);
+
+/// <summary>
+/// GitHub #282: the checks on a commit, newest per name, and the names the base branch requires. <see cref="Required"/> is null when the
+/// host could not read the branch's protection (no permission), empty when nothing is required.
+/// </summary>
+public sealed record CodeHostChecks(IReadOnlyList<CodeHostCheck> Checks, IReadOnlyList<string>? Required);
 
 public sealed record CodeHostPullRequestSignals(IReadOnlyList<CodeHostCheckRun> CheckRuns, IReadOnlyList<CodeHostReviewState> Reviews);
 

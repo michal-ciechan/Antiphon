@@ -36,7 +36,9 @@ first when the contract changes. Owner design: [design.md](design.md).
 
 ```ts
 type ReviewHost = 'GitHub' | 'Local'
-type ReviewRunStatus = 'Queued' | 'Running' | 'AwaitingFixes' | 'AtGate' | 'Approved' | 'AwaitingMerge' | 'Merged' | 'Closed' | 'Failed'
+type ReviewRunStatus = 'Queued' | 'Running' | 'AwaitingFixes' | 'AwaitingChecks' | 'AtGate' | 'Approved' | 'AwaitingMerge' | 'Merged' | 'Closed' | 'Failed'
+// GitHub #282: AwaitingChecks is a clean round waiting at await-checks for the PR's required status checks (waitingOn Bot while they run,
+// Author once one failed). See required-checks.md.
 type ReviewStage = 'Intake' | 'Categorise' | 'Select' | 'Review' | 'Collate' | 'Verify' | 'Publish' | 'AwaitingFixes' | 'HumanGate' | 'Approval' | 'BranchMaintenance' | 'Done'
 type NodeKind = 'Code' | 'Decision' | 'Completion' | 'Agent' | 'FanOut' | 'Join' | 'Gate' | 'Wait' | 'Prompt' | 'Extension'
   | 'Command' // CARD-2424: an allowlisted executable on the pinned head; off unless Review:CommandNodesEnabled and Review:ScriptExtensionsEnabled

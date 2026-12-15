@@ -31,6 +31,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             problems.Add($"{root}:ReplyIntent:StandingThreshold must be between 0 and 1.");
         CostDisplay(problems, root, options.ShowCost, options.CostCurrencySymbol, options.CostLayout, options.CostTurnsWarnAt);
         SummaryShape(problems, root, options.SummaryShape, options.SummaryLayout);
+        problems.AddRange(ReviewChecksWait.Problems(root, options.WaitForChecks, options.ChecksTimeoutMinutes, options.RequiredChecks, options.IgnoreChecks));
         problems.AddRange(QueueFilterProblems($"{root}:QueueFilters", options.QueueFilters));
         problems.AddRange(QueueSectionProblems($"{root}:QueueSections", options.QueueSections));
         RationaleDetail(problems, root, options.Approval);
@@ -83,6 +84,8 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             VerifyThresholds(problems, $"{root}:Repos:{repo}", entry.FactsDropBelow, entry.WorthSummaryBelow, entry.WorthAdviceBelow);
             CostDisplay(problems, $"{root}:Repos:{repo}", entry.ShowCost, entry.CostCurrencySymbol, entry.CostLayout, entry.CostTurnsWarnAt);
             SummaryShape(problems, $"{root}:Repos:{repo}", entry.SummaryShape, entry.SummaryLayout);
+            problems.AddRange(ReviewChecksWait.Problems($"{root}:Repos:{repo}", entry.WaitForChecks, entry.ChecksTimeoutMinutes, entry.RequiredChecks,
+                entry.IgnoreChecks));
             RationaleDetail(problems, $"{root}:Repos:{repo}", entry.Approval);
             RoutedGrouping(problems, $"{root}:Repos:{repo}", entry.RoutedGrouping);
             BaseMovedScope(problems, $"{root}:Repos:{repo}", entry.BaseMovedScope);

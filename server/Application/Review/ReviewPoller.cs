@@ -368,6 +368,19 @@ public sealed partial class ReviewPoller(
                      && r.Status is not (ReviewRunStatus.Queued or ReviewRunStatus.Running)))
         {
             var due = !open.TryGetValue(run.PrNumber, out var listed) || !string.Equals(listed.HeadSha, run.HeadSha, StringComparison.OrdinalIgnoreCase);
+            if (!due && run.Status == ReviewRunStatus.AwaitingChecks)
+            {
+                // GitHub #282: a run waiting for the status checks reads them again on every poll (the fallback for a missed check event,
+                // and its deadline).
+                await ActAsync(tally, $"#{run.PrNumber} checks", async () =>
+                    await WithServiceAsync(PollerActor, async s =>
+                    {
+                        await s.RefreshAsync(run.Id, pr => ObserveChange(tally, run.PrNumber, pr, listed?.UpdatedAt), ct,
+                            (_, started, sync) => tally.ObserveSync(run.PrNumber, new DateTimeOffset(started), sync));
+                        return true;
+                    }), ct);
+                continue;
+            }
             if (!due)
             {
                 // GitHub #64: a run with nothing to refresh still picks up replies, resolved threads and other reviewers' comments.

@@ -316,6 +316,12 @@ public static class ReviewDecideSteps
         var adviceWhy = advice.Select(f => (f.Key, Why: ReviewRoundsPolicy.FactsBlockHold(f, run.Round, policy)))
             .Where(a => a.Why is not null).ToDictionary(a => a.Key, a => a.Why!, StringComparer.Ordinal);
         var notChecked = new List<string> { "ci-green", "no-open-human-threads" };
+        // GitHub #282: the await-checks wait saw every awaited check pass on this head.
+        var checksWait = walk.Workflow.Nodes.Where(n => n.Kind == ReviewNodeKind.Wait && ReviewChecksWait.IsChecksWait(n.ListParam("on")))
+            .Select(n => walk.Latest(n.Id)).OfType<ReviewNodeExecution>().MaxBy(n => n.Sequence);
+        var checks = checksWait is { Outcome: ReviewChecksWait.Passed } ? ReviewWalk.Output<ReviewChecksWait.Output>(checksWait) : null;
+        if (checks is { State.Checks.Count: > 0, State.Verdict: ReviewChecksWait.Verdict.Passed })
+            notChecked.Remove("ci-green");
         // GitHub #117: the rationale the approval question recorded for this iteration, when it said no person is needed.
         var verdict = ReviewWalk.Output<ApprovalVerdict>(walk.LatestOf("NeedsHumanApproval")) is { Required: false } noHuman ? noHuman : null;
         var rationale = verdict?.Rationale;
@@ -356,6 +362,7 @@ public static class ReviewDecideSteps
         return NodeResult.Ok(null,
             (already is not null ? $"Approved: {already}; no second approval posted" : $"Approved {ReviewIntake.Short(walk.HeadSha)}{(approved ? "" : " (the code host takes no approvals)")}")
             + $"; not checked: {string.Join(", ", notChecked)}"
+            + (checks is not null ? $"; {checks.State.Summary}" : "")
             + (advice.Count > 0 ? $"; approved over advice: {string.Join(", ", advice.Select(f => $"{f.Key} {f.Severity.ToString().ToLowerInvariant()}"
                 + (adviceWhy.GetValueOrDefault(f.Key) is { } why ? $" ({why})" : "")))}" : ""),
             new ApprovalRecord(walk.HeadSha, walk.Iteration.BaseSha, ReviewWalk.BotLogin, notChecked) { Rationale = rationale });
@@ -658,7 +665,8 @@ public static class ReviewDecideSteps
     internal static IReadOnlyList<string> WaitOutcomes(WorkflowNode node) => node.ListParam("on");
 
     /// <summary>The events a wait may list in <c>on</c>: Refresh, RequestRound and the code host deliver these.</summary>
-    internal static IReadOnlyList<string> WaitEvents { get; } = ["push", "merge", "close", "base-moved", "recheck", "update-requested"];
+    internal static IReadOnlyList<string> WaitEvents { get; } =
+        ["push", "merge", "close", "base-moved", "recheck", "update-requested", ReviewChecksWait.Passed, ReviewChecksWait.TimedOut];
 
     /// <summary>
     /// A wait (design 3.1): parks the run, with no seat held, on the events in <c>on</c>. Refresh turns
@@ -667,6 +675,9 @@ public static class ReviewDecideSteps
     public static Task<NodeResult> WaitAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
         var awaits = WaitOutcomes(node);
+        // GitHub #282: a wait on the PR's status checks decides at once when they are already done.
+        if (ReviewChecksWait.IsChecksWait(awaits))
+            return ReviewChecksWait.WaitAsync(walk, node, awaits, ct);
         if (walk.Run.DryRun)
             return Task.FromResult(NodeResult.Stop(ReviewRunStatus.Closed, "would-wait",
                 $"Dry run: would wait at {node.Id} for {string.Join(", ", awaits)}.", new WaitOutput(awaits)));

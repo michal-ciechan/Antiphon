@@ -28,8 +28,9 @@ public enum ReviewTriggerKind
 }
 
 /// <summary>What an event asks for (GitHub #100). Events are hints: every action re-reads the code host.</summary>
+/// <param name="HeadSha">GitHub #282: a check event's commit; with no PR number it finds the tracked runs at that head.</param>
 public sealed record ReviewTriggerAction(ReviewTriggerKind Kind, string EventType, string? Repo, long? RepositoryId, int? PrNumber, string? Branch,
-    string Reason, string DedupeKey, string? Action = null, string? DeliveryId = null);
+    string Reason, string DedupeKey, string? Action = null, string? DeliveryId = null, string? HeadSha = null);
 
 /// <summary>
 /// GitHub #100: decodes a Kafka message into a webhook event, using <c>Review:Triggers:Kafka:Envelope</c>, and maps it to a
@@ -132,6 +133,10 @@ public static class ReviewWebhookEvents
         ["pull_request_review_comment"] = [],
         ["pull_request_review_thread"] = [],
         ["push"] = [],
+        // GitHub #282: a finished check moves on a run waiting for the checks.
+        ["check_run"] = ["created", "requested_action", "rerequested"],
+        ["check_suite"] = ["requested", "rerequested"],
+        ["status"] = [],
         ["repository"] = [],
         ["custom_property_values"] = [],
     };
@@ -243,6 +248,28 @@ public static class ReviewWebhookEvents
                 var detail = $"{subject}|{changed}|{Str(p, "pull_request", "updated_at")}";
                 return pr is null ? Unknown("no pull request") : Act(ReviewTriggerKind.RefreshPullRequest, pr, null, $"{evt.EventType} {evt.Action}", detail);
             }
+            case "check_run" or "check_suite" or "status":
+            {
+                // GitHub #282: a check finished: the tracked runs at that head read their checks again. Antiphon's own statuses and a
+                // status still pending change nothing.
+                var name = evt.EventType switch
+                {
+                    "status" => Str(p, "context"),
+                    "check_run" => Str(p, "check_run", "name"),
+                    _ => Str(p, "check_suite", "app", "slug"),
+                };
+                if (name is { } own && own.StartsWith(Execution.ReviewChecksWait.OwnPrefix, StringComparison.OrdinalIgnoreCase))
+                    return Ignore("Antiphon's own status");
+                if (evt.EventType == "status" ? Str(p, "state") == "pending" : evt.Action != "completed")
+                    return evt.EventType == "status" ? Ignore("a pending status") : Unknown("unknown action");
+                var head = evt.EventType == "status" ? Str(p, "sha") : Str(p, evt.EventType, "head_sha");
+                if (string.IsNullOrWhiteSpace(head))
+                    return Unknown("no head SHA");
+                var pr = evt.EventType == "status" ? null : FirstPullRequest(p, evt.EventType);
+                var state = Str(p, "state") ?? Str(p, evt.EventType, "conclusion");
+                return Act(ReviewTriggerKind.RefreshPullRequest, pr, null, $"{evt.EventType} {name} {state}", $"{name}|{head}|{state}|{Str(p, "id") ?? Str(p, evt.EventType, "id")}")
+                    with { HeadSha = head };
+            }
             case "repository" when evt.Action == "edited":
             case "custom_property_values":
                 return Act(ReviewTriggerKind.RepositoryMetadataChanged, null, null, "repository selectors refreshed",
@@ -263,6 +290,14 @@ public static class ReviewWebhookEvents
                 return Ignore($"{evt.EventType} is not used");
         }
     }
+
+    /// <summary>GitHub #282: the first PR a check run or suite names (GitHub lists those of the same repository only).</summary>
+    private static int? FirstPullRequest(JsonElement payload, string type) =>
+        payload.TryGetProperty(type, out var check) && check.ValueKind == JsonValueKind.Object && check.TryGetProperty("pull_requests", out var prs)
+            && prs.ValueKind == JsonValueKind.Array
+            ? prs.EnumerateArray().Select(item => item.ValueKind == JsonValueKind.Object && item.TryGetProperty("number", out var n)
+                && n.TryGetInt32(out var number) ? number : (int?)null).FirstOrDefault(n => n is not null)
+            : null;
 
     internal static ReviewTriggerEvent Trigger(ReviewTriggerAction action) => action.EventType switch
     {

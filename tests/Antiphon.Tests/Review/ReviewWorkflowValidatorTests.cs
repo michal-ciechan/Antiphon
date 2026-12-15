@@ -175,7 +175,11 @@ public partial class ReviewWorkflowValidatorTests
         var workflow = ReviewWorkflowYaml.LoadDefault();
 
         workflow.Name.ShouldBe("pr-review");
-        workflow.Nodes.Count.ShouldBe(30);
+        workflow.Nodes.Count.ShouldBe(31);
+        // GitHub #282: bot approval waits for the required status checks.
+        workflow.Edges.ShouldContain(e => e.From == "needs-human-approval" && e.To == "await-checks" && e.Label == "no");
+        workflow.Edges.ShouldContain(e => e.From == "await-checks" && e.To == "bot-approve" && e.Label == "checks-passed");
+        workflow.Edges.ShouldContain(e => e.From == "await-checks" && e.To == "human-approve" && e.Label == "checks-timeout");
         workflow.Edges.ShouldContain(e => e.From == "delta" && e.To == "fix-verify");
         // GitHub #172: the context plan runs after select and before grouping and the packs.
         workflow.Edges.ShouldContain(e => e.From == "select" && e.To == "context-plan");
@@ -190,7 +194,7 @@ public partial class ReviewWorkflowValidatorTests
         workflow.Edges.ShouldContain(e => e.From == "merge-gate" && e.To == "base-moved" && e.Label == "approve");
         workflow.Node("merge-gate")!.StringParam("optional").ShouldBe("True", StringCompareShould.IgnoreCase);
         workflow.Sections.Select(s => s.Id).ShouldBe(["intake", "review", "decide", "branch"]);
-        workflow.Edges.Count(e => e.MaxIterations is not null).ShouldBe(3);
+        workflow.Edges.Count(e => e.MaxIterations is not null).ShouldBe(4, "GitHub #282: await-checks[push] -> intake is bounded too");
         workflow.Edges.ShouldContain(e => e.From == "base-moved" && e.To == "base-drift" && e.Label == "moved|behind");
         var validation = ReviewWorkflowValidator.Validate(workflow);
         validation.Diagnostics.ShouldBeEmpty(string.Join("; ", validation.Diagnostics.Select(d => d.Message)));

@@ -79,6 +79,61 @@ public class GitHubCodeHostTests
         checks.ShouldContain("build: success");
     }
 
+    /// <summary>
+    /// GitHub #282: the checks on a head (check runs over statuses of the same name) and the base branch's required checks from its
+    /// protection and its rulesets; a 403 on both leaves them unknown, a 404 on the protection is none.
+    /// </summary>
+    [Test]
+    public async Task C282_checks_read_check_runs_and_statuses_and_the_branch_required_checks()
+    {
+        var protection = HttpStatusCode.OK;
+        var handler = new FakeHandler(r => r.RequestUri!.PathAndQuery switch
+        {
+            "/api/v3/repos/acme/widgets/commits/head1/check-runs?per_page=100" => Json(HttpStatusCode.OK, """
+                {"check_runs":[
+                  {"name":"build","status":"completed","conclusion":"success","html_url":"https://ci.example/build"},
+                  {"name":"lint","status":"completed","conclusion":"failure","html_url":"https://ci.example/lint"},
+                  {"name":"docs","status":"completed","conclusion":"skipped"},
+                  {"name":"e2e","status":"in_progress","conclusion":null,"details_url":"https://ci.example/e2e"}]}
+                """),
+            "/api/v3/repos/acme/widgets/commits/head1/status?per_page=100" => Json(HttpStatusCode.OK, """
+                {"state":"failure","statuses":[
+                  {"context":"lint","state":"success"},
+                  {"context":"deploy/preview","state":"pending","target_url":"https://deploy.example/1"},
+                  {"context":"legacy-ci","state":"error"}]}
+                """),
+            "/api/v3/repos/acme/widgets/branches/release/v2/protection/required_status_checks" => protection == HttpStatusCode.OK
+                ? Json(HttpStatusCode.OK, """{"contexts":["build","legacy-ci"],"checks":[{"context":"build","app_id":null}]}""")
+                : Json(protection, """{"message":"x"}"""),
+            "/api/v3/repos/acme/widgets/rules/branches/release/v2?per_page=100" => protection == HttpStatusCode.Forbidden
+                ? Json(HttpStatusCode.Forbidden, """{"message":"x"}""")
+                : Json(HttpStatusCode.OK, """
+                    [{"type":"pull_request"},{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"e2e"}]}}]
+                    """),
+            var other => throw new InvalidOperationException($"Unexpected request {other}"),
+        });
+        var host = Host(handler);
+
+        var read = await host.GetChecksAsync(Target, "release/v2", "head1", CancellationToken.None);
+
+        read.ShouldNotBeNull();
+        read.Checks.ShouldBe(
+        [
+            new CodeHostCheck("build", CodeHostCheckState.Passed, "https://ci.example/build", "success"),
+            new CodeHostCheck("lint", CodeHostCheckState.Failed, "https://ci.example/lint", "failure"),
+            new CodeHostCheck("docs", CodeHostCheckState.Passed, null, "skipped"),
+            new CodeHostCheck("e2e", CodeHostCheckState.Pending, "https://ci.example/e2e", "in_progress"),
+            new CodeHostCheck("deploy/preview", CodeHostCheckState.Pending, "https://deploy.example/1", "pending"),
+            new CodeHostCheck("legacy-ci", CodeHostCheckState.Failed, null, "error"),
+        ], "the check run named lint wins over the status of the same name");
+        read.Required.ShouldBe(["build", "e2e", "legacy-ci"]);
+
+        protection = HttpStatusCode.NotFound;
+        (await host.GetChecksAsync(Target, "release/v2", "head1", CancellationToken.None))!.Required.ShouldBe(["e2e"], "no protection: the rulesets only");
+        protection = HttpStatusCode.Forbidden;
+        (await host.GetChecksAsync(Target, "release/v2", "head1", CancellationToken.None))!.Required.ShouldBeNull("neither could be read");
+    }
+
     [Test]
     public async Task Pull_request_and_paged_files_map_from_rest_with_the_token_and_enterprise_base_url()
     {

@@ -44,6 +44,7 @@ export const RUN_STATUS_META: Record<ReviewRunStatus, { label: string; color: st
   AtGate: { label: 'At gate', color: 'pink', hint: 'Parked on a human gate; a queue item is open' },
   Approved: { label: 'Approved', color: 'success', hint: 'antiphon/approval is green' },
   AwaitingMerge: { label: 'Awaiting merge', color: 'teal', hint: 'Approved; merge is left to the author' },
+  AwaitingChecks: { label: 'Awaiting checks', color: 'cyan', hint: "Clean; bot approval waits for the PR's required status checks (a failed one waits for a fix or a re-run)" },
   Merged: { label: 'Merged', color: 'violet', hint: 'Run closed by the merge' },
   Closed: { label: 'Closed', color: 'gray', hint: 'Run closed without a merge' },
   SkippedBudget: { label: 'Skipped (budget)', color: 'gray', hint: 'The suite was already at its spend ceiling, so this case was not walked' },

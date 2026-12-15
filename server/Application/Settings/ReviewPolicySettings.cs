@@ -256,6 +256,30 @@ public sealed class ReviewPolicySettings
     public string? SummaryShape { get; set; }
 
     /// <summary>
+    /// GitHub #282: whether bot approval waits for the PR's status checks: <c>required</c> (the base branch's required checks and
+    /// <see cref="RequiredChecks"/>), <c>all</c> (every check reported on the head) or <c>off</c>. Unset is <c>required</c>. Unset values
+    /// of the five checks keys are left out of the policy tree, so no policy hash moves.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? WaitForChecks { get; set; }
+
+    /// <summary>GitHub #282: a failed awaited check keeps the bot from approving (unset: true); false approves over it, naming it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? FailedChecksBlock { get; set; }
+
+    /// <summary>GitHub #282: minutes a run waits for pending checks before it carries on to a person's approval (unset: 120).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? ChecksTimeoutMinutes { get; set; }
+
+    /// <summary>GitHub #282: check names (<c>*</c> matches any run of characters) awaited besides the branch protection's.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? RequiredChecks { get; set; }
+
+    /// <summary>GitHub #282: check names (<c>*</c> globs) never awaited; Antiphon's own <c>antiphon/*</c> statuses always are not.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? IgnoreChecks { get; set; }
+
+    /// <summary>
     /// GitHub #278 (operator follow-up): the layout <c>SummaryShape</c> <c>layout</c> posts: whether the body is folded, the title template
     /// (placeholders and <c>{{#if x}}...{{/if}}</c>), which sections show and in what order, which nest as their own folded block, the
     /// verdict emoji, and the approval and gate comments' own title and sections. Each layer (instance, org, team, repo) overrides it key
@@ -509,6 +533,11 @@ public sealed class ReviewPolicySettings
         policy.ExternalTwin = entry.ExternalTwin ?? ExternalTwin;
         policy.SummaryOnlyDetails = entry.SummaryOnlyDetails ?? SummaryOnlyDetails;
         policy.SummaryShape = entry.SummaryShape ?? SummaryShape;
+        policy.WaitForChecks = entry.WaitForChecks ?? WaitForChecks;
+        policy.FailedChecksBlock = entry.FailedChecksBlock ?? FailedChecksBlock;
+        policy.ChecksTimeoutMinutes = entry.ChecksTimeoutMinutes ?? ChecksTimeoutMinutes;
+        policy.RequiredChecks = entry.RequiredChecks ?? RequiredChecks;
+        policy.IgnoreChecks = entry.IgnoreChecks ?? IgnoreChecks;
         policy.SummaryLayout = entry.SummaryLayout ?? SummaryLayout;
         policy.Approval = entry.Approval ?? Approval;
         policy.CrossCheckDedupeLines = entry.CrossCheckDedupeLines ?? CrossCheckDedupeLines;
@@ -635,6 +664,21 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #278: this repo's <see cref="ReviewPolicySettings.SummaryShape"/>.</summary>
     public string? SummaryShape { get; set; }
+
+    /// <summary>GitHub #282: this repo's <see cref="ReviewPolicySettings.WaitForChecks"/>.</summary>
+    public string? WaitForChecks { get; set; }
+
+    /// <summary>GitHub #282: this repo's <see cref="ReviewPolicySettings.FailedChecksBlock"/>.</summary>
+    public bool? FailedChecksBlock { get; set; }
+
+    /// <summary>GitHub #282: this repo's <see cref="ReviewPolicySettings.ChecksTimeoutMinutes"/>.</summary>
+    public int? ChecksTimeoutMinutes { get; set; }
+
+    /// <summary>GitHub #282: this repo's <see cref="ReviewPolicySettings.RequiredChecks"/>, whole.</summary>
+    public List<string>? RequiredChecks { get; set; }
+
+    /// <summary>GitHub #282: this repo's <see cref="ReviewPolicySettings.IgnoreChecks"/>, whole.</summary>
+    public List<string>? IgnoreChecks { get; set; }
 
     /// <summary>GitHub #278: this repo's <see cref="ReviewPolicySettings.SummaryLayout"/>, whole.</summary>
     public ReviewSummaryLayoutSettings? SummaryLayout { get; set; }

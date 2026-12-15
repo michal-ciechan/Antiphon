@@ -336,10 +336,12 @@ public sealed partial class ReviewTriggerSnapshot(
 
         internal bool HasTrackedRuns(string id) => _trackedIds.Contains(id);
 
-        internal IReadOnlyList<ReviewTrackedPr> RelevantRuns(string id, int? pr, string? branch)
+        internal IReadOnlyList<ReviewTrackedPr> RelevantRuns(string id, int? pr, string? branch, string? headSha = null)
         {
             if (branch is not null)
                 return _trackedBases[(id, branch)].ToArray();
+            if (pr is null && headSha is { Length: > 0 } head)
+                return TrackedRuns.Where(r => r.RepositoryId == id && string.Equals(r.HeadSha, head, StringComparison.OrdinalIgnoreCase)).ToArray();
             return pr is { } number && _trackedPrs.TryGetValue((id, number), out var run) ? [run] : [];
         }
     }

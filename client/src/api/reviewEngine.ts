@@ -21,6 +21,8 @@ export type ReviewRunStatus =
   | 'AtGate'
   | 'Approved'
   | 'AwaitingMerge'
+  /** GitHub #282: a clean round waits for the PR's required status checks before bot approval. */
+  | 'AwaitingChecks'
   | 'Merged'
   | 'Closed'
   | 'SkippedBudget'

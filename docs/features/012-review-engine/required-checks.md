@@ -1,0 +1,65 @@
+# Waiting for required checks before bot approval (GitHub #282)
+
+A clean review used to be approved while CI was still running, or had failed. Now the default workflow waits for the PR's required
+status checks (builds, lint, deployment checks and so on) before the bot approves it:
+
+```
+route[clean] -> needs-human-approval[no] -> await-checks[checks-passed] -> bot-approve -> merge-gate
+                                            await-checks[checks-timeout] -> human-approve
+                                            await-checks[push] -> intake
+```
+
+## What the wait does
+
+`await-checks` reads the check runs and commit statuses on the reviewed head, and the checks the base branch requires (its branch
+protection and its rulesets):
+
+- **All awaited checks passed, or none is awaited:** the walk goes on to `bot-approve` at once. The approval's node summary then reads
+  `CI: 3/3 passed`, and `ci-green` leaves its "not checked" list.
+- **Some are still running (or a required one has not reported yet):** the run parks with status **Awaiting checks**, waiting on the
+  bot. The node summary says which: `Waiting on CI: build, lint`.
+- **An awaited check failed:** no approval. The run stays at the wait, still **Awaiting checks** but waiting on the author, and the PR
+  gets one comment naming each failed check with its link (`required check failed: lint`). A push reviews the new head; a re-run that
+  passes moves the run on to approval.
+- **Still pending after `ChecksTimeoutMinutes`** (120): the wait gives up with `checks-timeout`, and the owning team's approval gate
+  opens instead, so the bot never approves on unknown CI.
+
+Antiphon's own statuses (`antiphon/review`, `antiphon/approval`, any `antiphon/*`) are never awaited, even when the branch protection
+lists them, so approval can never wait on itself.
+
+## Waking up
+
+A run waiting for checks moves on as soon as the checks finish: the code host's `check_run` (completed), `check_suite` (completed) and
+`status` (not pending) webhooks reach it through the trigger receiver (the Kafka consumer or the webhook endpoint). A check run names its
+PR; a status does not, so it wakes every tracked run at that head. Antiphon's own statuses and pending statuses wake nothing. Every poll
+also reads the checks of a run that is awaiting them: the fallback for a missed event, and how the timeout is applied.
+
+## Policy
+
+Each key is under `Review:Policy`, can be set per repo under `Repos:<repo>`, and in a policy layer (`waitForChecks`, ...). Unset keys
+stay out of the policy tree, so no policy hash moves.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `WaitForChecks` | `required` | `required`: the branch's required checks and `RequiredChecks`. `all`: every check reported on the head too. `off`: no wait. |
+| `FailedChecksBlock` | `true` | `false`: a failed awaited check is named in the summary but does not stop the approval. |
+| `ChecksTimeoutMinutes` | `120` | Minutes to wait for pending checks before a person approves instead (1 to 10080). |
+| `RequiredChecks` | unset | Check names (`*` matches any run of characters) awaited besides the branch protection's: for repos without branch protection. A name nothing has reported yet is pending. |
+| `IgnoreChecks` | unset | Check names (`*` globs) never awaited, for example a bot's own status or an optional coverage check. |
+
+```yaml
+Review:
+  Policy:
+    RequiredChecks: [build, "deploy/*"]
+    IgnoreChecks: ["codecov/*"]
+    Repos:
+      acme/docs:
+        WaitForChecks: off
+```
+
+Reading branch protection needs the GitHub App's **Administration: read** permission; the rulesets need only **Metadata: read**. When
+neither can be read and `RequiredChecks` is unset, nothing is required and the wait passes (its summary says the protection could not
+be read).
+
+A repo workflow that leaves `await-checks` out (an overlay that keeps the old `needs-human-approval[no] -> bot-approve` edge) approves
+without waiting, as before.
