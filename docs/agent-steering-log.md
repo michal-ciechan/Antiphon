@@ -998,6 +998,19 @@ risky, rather than holding it back behind a gate. Operational settings belong wh
 or a restart.
 
 ---
+### 2026-12-15 - Unlabelled issues go to the backlog without asking
+
+During the GitHub issue sprint, the agent found #259 open with no status label (an eval bug: a GitHub case pinned to an older head
+of a merged PR packs the PR's current diff). The sprint only picks up `status:backlog` issues, so the agent asked whether to label
+it. The owner: "Yes add backlog to it, this should not be a question." An open issue with no status label now gets
+`status:backlog` when the sprint finds it, and joins the lowest-number-first queue. The agent first left out #256, an operator
+step (creating a schedule through the instance's API, which the agent does not call); the owner had it put in the backlog as
+well. The rule has no exceptions; how to do such an issue is decided when the queue reaches it.
+
+**Principle (the agent's reading):** Triage that follows from the sprint's own rules is the agent's job; ask only when the answer
+would change the plan, not to confirm a default.
+
+---
 ## Where the agent's recommendation matched (for contrast)
 
 These were offered as multiple-choice questions and the owner chose the agent's recommendation. They show the
