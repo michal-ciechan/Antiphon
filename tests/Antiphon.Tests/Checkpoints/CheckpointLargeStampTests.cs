@@ -10,10 +10,13 @@ using TUnit.Core;
 namespace Antiphon.Tests.Checkpoints;
 
 [Category("Unit")]
-// Git lane (group-110 round 7): its rows run on an in-process driver; its children are git on repositories it owns and the `dotnet msbuild -getItem` graph evaluations of BuildConfinement.Prepare; no build, no tool process and no test host, so it runs beside the checkpoint-tool lane.
-[ParallelLimiter<CheckpointGitSpawnLimit>]
+// Group-110 round 14 (the git seam): git is answered by InMemoryCheckpointGit over the real fixture files, the graph by
+// ScriptedGraphEvaluator and the rows by an in-process driver, so the class starts no child at all and carries no
+// spawn limiter. The large-file hashing it exists for stays real. CheckpointGitFidelityTests keeps the fake equal to git.
 public sealed class CheckpointLargeStampTests : CheckpointTestBase
 {
+    private readonly Dictionary<string, InMemoryCheckpointGit> _repos = new(StringComparer.Ordinal);
+
     private const long MiB = 1024 * 1024;
     private const long Large = 70 * MiB;
     private static string[] BuildArgs(string id = "next") => ["build", "App/App.csproj", "--property:OutputPath=bin-" + id + "/"];
@@ -119,7 +122,7 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
     public async Task C1532_second_build_and_retry_admit_large_prior_output(CancellationToken cancellationToken)
     {
         var root = Repo();
-        var driver = new LargeDriver();
+        var driver = new LargeDriver(GitFor);
         var first = await Run(root, driver, ["a", "b"], cancellationToken);
         first.Exit.ShouldBe(0, string.Join("\n", first.Report.Builds.Select(b => b.SlotReason)));
         driver.Builds.ShouldBe(2);
@@ -290,7 +293,7 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
         File.WriteAllText(keep, "KEEP-ORIGINAL");
         var pinnedBytes = Enumerable.Range(0, 4096).Select(i => (byte)((i * 31 + (i >> 10)) & 0xFF)).ToArray();
         File.WriteAllBytes(pinned, pinnedBytes);
-        var index = CheckpointFixtureProcess.Git(root, "ls-files", "-s");
+        var index = GitFor(root).IndexListing();
         var baseline = Prepare(root, Capture(root));
         baseline.Untracked["App/obj/pinned.bin"].ShouldStartWith("file|4096|", Case.Sensitive, "readable at capture");
         BuildConfinement.Settle(baseline).Kind.ShouldBeNull("healthy control");
@@ -326,7 +329,7 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
                 result.Detail.ShouldNotContain("pinned.bin'", Case.Sensitive, "an unprovable entry takes no command");
                 lines[^1].ShouldBe("manual restore required; Build-result bytes and index entries were left in place; no source recovery was attempted.");
             }
-            CheckpointFixtureProcess.Git(root, "ls-files", "-s").ShouldBe(index, "index unchanged");
+            GitFor(root).IndexListing().ShouldBe(index, "index unchanged");
             File.ReadAllBytes(pinned).ShouldBe(pinnedBytes, "settlement leaves the unprovable entry as it was");
         }
         finally { File.Delete(link); }
@@ -380,22 +383,27 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
+    // The fixture files on disk and an in-memory repository over them: .gitignore and App/App.csproj committed on
+    // branch fixture (round 14; formerly a git init/add/commit template clone).
     private string Repo(string project = "<Project />")
     {
-        // Round 9b: one template per project text, built once per test process; each test gets a private copy with
-        // the template's file times (CheckpointFixtureRepoTemplate).
         var root = Path.Combine(TempDir(), "repo");
-        var key = "c1532-repo-" + Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(project)))[..16];
-        CheckpointFixtureRepoTemplate.CloneOrBuild(key, root, seed =>
-        {
-            Directory.CreateDirectory(Path.Combine(seed, "App"));
-            File.WriteAllText(Path.Combine(seed, ".gitignore"), "bin-*/\nobj/\n.antiphon/\n");
-            File.WriteAllText(Path.Combine(seed, "App/App.csproj"), project);
-            CheckpointFixtureProcess.Git(seed, "init", "-b", "fixture");
-            CheckpointFixtureProcess.Git(seed, "add", "-A");
-            CheckpointFixtureProcess.Git(seed, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "fixture", "--no-verify");
-        });
+        Directory.CreateDirectory(Path.Combine(root, "App"));
+        File.WriteAllText(Path.Combine(root, ".gitignore"), "bin-*/\nobj/\n.antiphon/\n");
+        File.WriteAllText(Path.Combine(root, "App/App.csproj"), project);
+        var git = new InMemoryCheckpointGit(root, "fixture");
+        git.AddAll();
+        git.Commit();
+        _repos[git.Root] = git;
         return root;
+    }
+
+    // The in-memory repository holding a path (a repository root or a working directory under it).
+    private InMemoryCheckpointGit GitFor(string path)
+    {
+        var full = Path.GetFullPath(path);
+        return _repos.Values.Single(git => full.Equals(git.Root, StringComparison.OrdinalIgnoreCase)
+            || full.StartsWith(git.Root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
     }
 
     private static void WriteLarge(string path, long size)
@@ -432,16 +440,17 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
         settled.Paths.ShouldBe(new[] { path });
         settled.Detail.ShouldContain("TAMPERED " + path);
     }
-    private static BuildConfinement.Ledger Capture(string root)
+    private BuildConfinement.Ledger Capture(string root)
     {
-        var capture = BuildConfinement.CaptureLedger(root, BuildArgs());
+        var capture = BuildConfinement.CaptureLedger(root, BuildArgs(), git: GitFor(root));
         capture.Refusal.ShouldBeNull(capture.Detail);
         return capture.Value.ShouldNotBeNull();
     }
-    private static BuildConfinement.Baseline Prepare(string root, BuildConfinement.Ledger ledger)
+    private BuildConfinement.Baseline Prepare(string root, BuildConfinement.Ledger ledger)
     {
         // The graph answer is incidental here: scripted, no references (group-110).
-        var prepared = BuildConfinement.Prepare(root, BuildArgs(), null, CancellationToken.None, ledger, graphEvaluator: new ScriptedGraphEvaluator());
+        var prepared = BuildConfinement.Prepare(root, BuildArgs(), null, CancellationToken.None, ledger, graphEvaluator: new ScriptedGraphEvaluator(),
+            git: GitFor(root));
         prepared.Refusal.ShouldBeNull(prepared.Detail);
         return prepared.Baseline.ShouldNotBeNull();
     }
@@ -475,14 +484,14 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
         public Task<SlotSession> ProbeAsync(CancellationToken ct) => Task.FromResult(new SlotSession("granted", 1));
         public Task<SlotLease> AcquireAsync(SlotSession session, string label, CancellationToken ct) => Task.FromResult(new SlotLease { State = "granted", MaxCpuCount = 1 });
     }
-    private sealed class LargeDriver : IConfinedDriver
+    private sealed class LargeDriver(Func<string, InMemoryCheckpointGit> gitFor) : IConfinedDriver
     {
         public int Builds, Rows, Captures;
         public List<BuildConfinement.Ledger> Ledgers { get; } = [];
         public BuildConfinement.LedgerCapture CaptureLedger(DriverRequest request)
         {
             Captures++;
-            var capture = BuildConfinement.CaptureLedger(request.WorkingDirectory, request.Arguments);
+            var capture = BuildConfinement.CaptureLedger(request.WorkingDirectory, request.Arguments, git: gitFor(request.WorkingDirectory));
             if (capture.Value is not null) Ledgers.Add(capture.Value);
             return capture;
         }
@@ -492,7 +501,7 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
             {
                 Builds++;
                 var prepared = BuildConfinement.Prepare(request.WorkingDirectory, request.Arguments, null, ct, (BuildConfinement.Ledger?)request.Ledger,
-                    graphEvaluator: new ScriptedGraphEvaluator());
+                    graphEvaluator: new ScriptedGraphEvaluator(), git: gitFor(request.WorkingDirectory));
                 if (prepared.Refusal is not null) return Task.FromResult(new DriverResult(2, prepared.Detail, ""));
                 var output = request.Arguments.Single(a => a.StartsWith("--property:OutputPath=", StringComparison.Ordinal)).Split('=', 2)[1];
                 var payload = Path.Combine(request.WorkingDirectory, "App", output, "large.dll");

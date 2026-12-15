@@ -11,10 +11,13 @@ namespace Antiphon.Tests.Checkpoints;
 // granted and verified after its release; inside the slot the build stamps its write roots and what
 // the ledger does not hold.
 [Category("Unit")]
-// Git lane (group-110 round 7): its rows run on a FakeDriver; its children are git on repositories it owns and the `dotnet msbuild -getItem` graph evaluations of BuildConfinement.Prepare; no build, no tool process and no test host, so it runs beside the checkpoint-tool lane.
-[ParallelLimiter<CheckpointGitSpawnLimit>]
+// Group-110 round 14 (the git seam): git is answered by InMemoryCheckpointGit over the real fixture tree, the graph by
+// ScriptedGraphEvaluator and the rows by a FakeDriver, so the class starts no child and carries no spawn limiter. The
+// file stamps, stat stamps and ledger decisions stay real. CheckpointGitFidelityTests keeps the fake equal to git.
 public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
 {
+    private readonly Dictionary<string, InMemoryCheckpointGit> _repos = new(StringComparer.Ordinal);
+
     // Ignored node_modules files outside the write roots: enough that the ledger holds a large ignored tree and every
     // per-entry check (stat stamp, admission hash, after-release verify) runs over many entries; the tests name up to
     // f0015. The count is volume, not a threshold: the ledger code has none, and each check compares against it. Each
@@ -70,9 +73,8 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
         // in-slot capture drops them, so a tracked obj/ file is stamped in neither place or in both.
         var root = BeginRepo();
         Write(root, "App/obj/tracked.txt", "force-added under a write root\n");
-        Git(root, "add", "-f", "--", "App/obj/tracked.txt");
-        Git(root, "-c", "user.email=card-1241@example.invalid", "-c", "user.name=card-1241",
-            "-c", "commit.gpgsign=false", "commit", "-m", "tracked under obj", "--no-verify");
+        GitFor(root).Add("App/obj/tracked.txt", force: true);
+        GitFor(root).Commit();
         var ledger = Capture(root);
         ledger.Tracked.ShouldContain("App/obj/tracked.txt");
         ledger.Files.ShouldNotContainKey("App/obj/tracked.txt");
@@ -145,7 +147,7 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
         var slots = new RecordingSlotClient(
             onAcquire: () => { },
             onRelease: () => File.WriteAllText(Path.Combine(root, "node_modules", "pkg", "f0002.js"), "changed at release\n"));
-        var driver = new LedgerDriver(slots, () => File.WriteAllText(Path.Combine(root, "node_modules", "pkg", "f0001.js"), "changed by the build\n"));
+        var driver = new LedgerDriver(GitFor, slots, () => File.WriteAllText(Path.Combine(root, "node_modules", "pkg", "f0001.js"), "changed by the build\n"));
         var (run, exit) = await RunScheduledAsync(root, driver, slots, cancellationToken);
 
         driver.LedgerCaptures.ToArray().ShouldBe(new[] { false }, "the ledger is stamped once, before the slot is held");
@@ -173,7 +175,7 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
         var slots = new RecordingSlotClient(
             onAcquire: () => File.WriteAllText(user, "newer user bytes written during the slot wait\n"),
             onRelease: () => { });
-        var driver = new LedgerDriver(slots, () => File.WriteAllText(user, original));
+        var driver = new LedgerDriver(GitFor, slots, () => File.WriteAllText(user, original));
         var (run, exit) = await RunScheduledAsync(root, driver, slots, cancellationToken);
 
         driver.LedgerCaptures.ToArray().ShouldBe(new[] { false });
@@ -254,7 +256,7 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
         var slots = new RecordingSlotClient(
             onAcquire: () => RewriteKeepingSizeAndMtime(user, "module.exports = 99;\n"),
             onRelease: () => { });
-        var driver = new LedgerDriver(slots, () => RewriteKeepingSizeAndMtime(user, "module.exports = 11;\n"), LedgerStat.Portable);
+        var driver = new LedgerDriver(GitFor, slots, () => RewriteKeepingSizeAndMtime(user, "module.exports = 11;\n"), LedgerStat.Portable);
         var (run, exit) = await RunScheduledAsync(root, driver, slots, cancellationToken);
 
         driver.BuildLedgers.ShouldBeEmpty("the portable stamp does not show the rewrite, so admission hashes the entry");
@@ -279,7 +281,7 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
         var slots = new RecordingSlotClient(
             onAcquire: () => RewriteKeepingSizeAndMtime(user, "module.exports = 98;\n"),
             onRelease: () => { });
-        var driver = new LedgerDriver(slots, () => RewriteKeepingSizeAndMtime(user, "module.exports = 12;\n"));
+        var driver = new LedgerDriver(GitFor, slots, () => RewriteKeepingSizeAndMtime(user, "module.exports = 12;\n"));
         var (run, exit) = await RunScheduledAsync(root, driver, slots, cancellationToken);
 
         driver.BuildLedgers.ShouldBeEmpty("the rewrite is refused once the slot is granted, before the build starts");
@@ -464,7 +466,7 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
         var root = BeginRepo();
         var unreadable = false;
         var slots = new RecordingSlotClient(onAcquire: () => { }, onRelease: () => { });
-        var driver = new LedgerDriver(slots, () => unreadable = true, stamp: StalledStamp("node_modules/pkg/f0005.js", () => unreadable));
+        var driver = new LedgerDriver(GitFor, slots, () => unreadable = true, stamp: StalledStamp("node_modules/pkg/f0005.js", () => unreadable));
         var (run, exit) = await RunScheduledAsync(root, driver, slots, cancellationToken);
 
         driver.BuildLedgers.ToArray().ShouldBe(new[] { true }, "the entry was readable at capture and at admission, so the build launched");
@@ -502,7 +504,7 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
         var slots = new RecordingSlotClient(
             onAcquire: () => { if (acquires++ == 0) File.WriteAllText(user, "module.exports = 'B';\n"); }, // the build's slot, not the row's
             onRelease: () => { });
-        var driver = new LedgerDriver(slots, () => File.WriteAllText(user, original), FrozenStat());
+        var driver = new LedgerDriver(GitFor, slots, () => File.WriteAllText(user, original), FrozenStat());
         var (run, _) = await RunScheduledAsync(root, driver, slots, cancellationToken, admissionHash);
         return (run, driver, user, original);
     }
@@ -575,7 +577,8 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
     private string BeginRepo()
     {
         var root = TempDir();
-        Git(root, "init", "-b", "card1241");
+        var git = new InMemoryCheckpointGit(root, "card1241");
+        _repos[git.Root] = git;
         Write(root, ".gitignore", "bin-*/\nobj/\nnode_modules/\n.antiphon/\n.checkpoint-test-root.json\n");
         Write(root, "App/App.csproj", """
             <Project Sdk="Microsoft.NET.Sdk">
@@ -586,9 +589,8 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
             </Project>
             """);
         Write(root, "App/Marker.cs", "namespace App; public static class Marker { public static int Value => 1; }\n");
-        Git(root, "add", "-A");
-        Git(root, "-c", "user.email=card-1241@example.invalid", "-c", "user.name=card-1241",
-            "-c", "commit.gpgsign=false", "commit", "-m", "fixture", "--no-verify");
+        git.AddAll();
+        git.Commit();
         for (var i = 0; i < IgnoredFiles; i++)
             Write(root, $"node_modules/pkg/f{i:D4}.js", "module.exports = " + i + ";\n");
         Write(root, "App/obj/stale.txt", "pre-existing intermediate\n");
@@ -605,9 +607,9 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
         File.SetLastWriteTimeUtc(path, modified);
     }
 
-    private static BuildConfinement.Ledger Capture(string root, Func<string, LedgerStat>? stat = null, Func<string, string>? stamp = null)
+    private BuildConfinement.Ledger Capture(string root, Func<string, LedgerStat>? stat = null, Func<string, string>? stamp = null)
     {
-        var captured = BuildConfinement.CaptureLedger(root, Arguments, stat, stamp);
+        var captured = BuildConfinement.CaptureLedger(root, Arguments, stat, stamp, GitFor(root));
         captured.Refusal.ShouldBeNull(captured.Detail);
         return captured.Value.ShouldNotBeNull();
     }
@@ -622,10 +624,11 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
             : BuildConfinement.Stamp(path);
     }
 
-    private static BuildConfinement.Baseline Prepare(string root, BuildConfinement.Ledger? ledger, CancellationToken cancellationToken)
+    private BuildConfinement.Baseline Prepare(string root, BuildConfinement.Ledger? ledger, CancellationToken cancellationToken)
     {
         // The graph answer is incidental here: scripted, no references (group-110).
-        var prepared = BuildConfinement.Prepare(root, Arguments, null, cancellationToken, ledger, graphEvaluator: new ScriptedGraphEvaluator());
+        var prepared = BuildConfinement.Prepare(root, Arguments, null, cancellationToken, ledger, graphEvaluator: new ScriptedGraphEvaluator(),
+            git: GitFor(root));
         prepared.Refusal.ShouldBeNull(prepared.Detail);
         return prepared.Baseline.ShouldNotBeNull();
     }
@@ -634,17 +637,16 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
     {
         var path = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        // Setup runs in process (no user config) or, for other shapes, in a git child that sees the user's autocrlf
-        // config; confinement uses hardened Git. Persist the same LF bytes on both hosts before either observes it.
+        // LF bytes on every host, whatever the source file's line endings (the fixture text is a raw string literal).
         File.WriteAllText(path, content.ReplaceLineEndings("\n"));
     }
 
-    // Fixture setup: the common setup commands run in process (FixtureGitInProcess), anything else in a git child.
-    // The ledger code under test hardens its own git to no user or system config, the view libgit2 has here.
-    private static void Git(string root, params string[] args)
+    // The in-memory repository holding a path (a repository root or a working directory under it).
+    private InMemoryCheckpointGit GitFor(string path)
     {
-        if (FixtureGitInProcess.TryRun(root, args) is null)
-            _ = CheckpointFixtureProcess.Git(root, args);
+        var full = Path.GetFullPath(path);
+        return _repos.Values.Single(git => full.Equals(git.Root, StringComparison.OrdinalIgnoreCase)
+            || full.StartsWith(git.Root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
     }
 
     private sealed class RecordingSlotClient(Action onAcquire, Action onRelease) : IBuildSlotClient
@@ -673,8 +675,8 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
     }
 
     // Uses the real ledger capture around a fake build; the build runs no Prepare/Settle, so changes reach the report through the scheduler's ledger checks.
-    private sealed class LedgerDriver(RecordingSlotClient slots, Action onBuild, Func<string, LedgerStat>? stat = null,
-        Func<string, string>? stamp = null) : IConfinedDriver
+    private sealed class LedgerDriver(Func<string, InMemoryCheckpointGit> gitFor, RecordingSlotClient slots, Action onBuild,
+        Func<string, LedgerStat>? stat = null, Func<string, string>? stamp = null) : IConfinedDriver
     {
         private readonly FakeDriver _inner = new();
         public List<bool> LedgerCaptures { get; } = [];
@@ -684,7 +686,7 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
         public BuildConfinement.LedgerCapture CaptureLedger(DriverRequest request)
         {
             LedgerCaptures.Add(slots.Held);
-            var captured = BuildConfinement.CaptureLedger(request.WorkingDirectory, request.Arguments, stat, stamp);
+            var captured = BuildConfinement.CaptureLedger(request.WorkingDirectory, request.Arguments, stat, stamp, gitFor(request.WorkingDirectory));
             Captured = captured.Value;
             return captured;
         }
