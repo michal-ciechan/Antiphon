@@ -319,7 +319,8 @@ public sealed partial class ImpactedClassesSelectorTests
         await AssertKinds(
             root,
             "ceda26b31ef344bc07efd590fa9bdb59bae0f23f",
-            ["checkpoint-tool", "spawn-limit-rosters", "test-fixture-cleanup", "test-lane-category"],
+            // Group-110 round 16: the commit touches Report/ReportValidator.cs, a checkpoint-build-contracts trigger.
+            ["checkpoint-build-contracts", "checkpoint-tool", "spawn-limit-rosters", "test-fixture-cleanup", "test-lane-category"],
             "CheckpointReceiptSafetyTests",
             "CheckpointTerminalReceiptTests",
             "HostCleanupCheckpointReceiptTests");
