@@ -72,6 +72,32 @@ describe("the Trace tab opens a span's transcript in a new tab (GitHub #199)", (
     expect(window.location.search).not.toContain('sessions=')
     expect(window.location.search).toContain('tab=trace')
   })
+
+  test('the span search and Errors only live in the URL: a reload restores them and clearing them removes them (GitHub #265)', async () => {
+    const withError = spans.map((s) => (s.id === 'turn' ? { ...s, error: true } : s))
+    server.use(http.get('/api/review-runs/:id/trace', () => HttpResponse.json(otlpDocument(withError))))
+    window.history.replaceState(null, '', '/reviews/x?tab=trace')
+    const first = renderWithProviders(<TraceTab run={run} />)
+    await settleQueries(first.queryClient)
+    await userEvent.type(screen.getByRole('textbox', { name: 'Search spans' }), 'chat')
+    await userEvent.click(screen.getByRole('switch', { name: /Errors only/ }))
+    expect(new URLSearchParams(window.location.search).get('search')).toBe('chat')
+    expect(new URLSearchParams(window.location.search).get('errors')).toBe('1')
+    first.unmount()
+
+    // A reload of the same address shows the same filtered tree.
+    const second = renderWithProviders(<TraceTab run={run} />)
+    await settleQueries(second.queryClient)
+    expect(screen.getByRole('textbox', { name: 'Search spans' })).toHaveValue('chat')
+    expect(screen.getByRole('switch', { name: /Errors only/ })).toBeChecked()
+    expect(within(screen.getByRole('tree', { name: 'Trace spans' })).getByRole('treeitem', { name: 'chat claude-opus' })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('switch', { name: /Errors only/ }))
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Search spans' }))
+    expect(window.location.search).not.toContain('errors=')
+    expect(window.location.search).not.toContain('search=')
+    expect(window.location.search).toContain('tab=trace')
+  })
 })
 
 /** The fixture as the JSONL export (the Waterfall's form). */
