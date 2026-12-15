@@ -22,7 +22,9 @@ public sealed class ReviewWorkflowExecutorStore(AppDbContext db) : IReviewWorkfl
     public Task<List<Guid>> ClaimableRunIdsAsync(DateTime staleBefore, CancellationToken ct) =>
         Claimable(db.ReviewRuns.AsNoTracking(), staleBefore)
             .Where(r => r.Iterations.Any(i => i.HeadSha != null))
-            .OrderBy(r => r.UpdatedAt)
+            // CARD-2524: live runs first, then eval and other dry runs; each oldest update first. A queued live run is never walked
+            // after a queued eval run, nor left out of a pass that eval runs fill.
+            .OrderBy(r => r.UpdatedAt) // RED (CARD-2524 test-first): oldest update first, whatever the kind
             .Select(r => r.Id)
             .Take(IReviewWorkflowExecutorStore.MaxRunsPerPass)
             .ToListAsync(ct);

@@ -56,7 +56,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     private readonly IOptions<ReviewAgentSettings> _settings;
     private readonly TimeProvider _time;
     private readonly ILogger<CliReviewAgentRunner> _logger;
-    private readonly SemaphoreSlim _slots;
+    private readonly ReviewReviewerSlots _slots;
     private readonly CancellationTokenSource _stopping = new();
     private readonly ConcurrentDictionary<string, Run> _runs = new(StringComparer.Ordinal);
 
@@ -79,7 +79,8 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     public CliReviewAgentRunner(IClaudeCli cli, IReviewCheckout checkout, IOptions<ReviewAgentSettings> settings, TimeProvider time,
         ILogger<CliReviewAgentRunner> logger, string? workRoot = null, IReviewArtifactStore? artifacts = null,
         IOptions<ReviewTracePropagationSettings>? propagation = null, IOptions<ReviewArtifactSettings>? artifactSettings = null,
-        IOptions<ReviewSettings>? review = null, IOptions<ReviewReviewerSettings>? reviewers = null)
+        IOptions<ReviewSettings>? review = null, IOptions<ReviewReviewerSettings>? reviewers = null,
+        IOptions<ReviewEvalBudgetSettings>? evals = null)
     {
         _review = review;
         _reviewers = reviewers;
@@ -91,7 +92,8 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         _artifacts = artifacts;
         _propagation = propagation;
         _excludePullRequestText = artifactSettings?.Value.ExcludePullRequestText == true;
-        _slots = new SemaphoreSlim(Math.Max(1, settings.Value.Cli.MaxParallel));
+        // CARD-2524: live reviewers take a free slot first; eval reviewers hold at most Review:Evals:MaxParallel of them.
+        _slots = new ReviewReviewerSlots(settings.Value.Cli.MaxParallel, (evals?.Value ?? new ReviewEvalBudgetSettings()).MaxParallel);
         _root = string.IsNullOrWhiteSpace(workRoot) ? Path.Combine(Path.GetTempPath(), "antiphon-review-cli") : workRoot;
         _warmups = new ReviewPrefixWarmups(reviewers, time, logger);
         _defaultConfigDirectory = new Lazy<string?>(DefaultConfigDirectory);
@@ -284,13 +286,12 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         // The default profile's request stays exactly what it was before GitHub #120 (no profile name on it).
         var requested = profile.Name == ReviewCliProfiles.ClaudeCodeName ? null : profile.Name;
         var timeout = TimeSpan.FromMinutes(Math.Max(1, options.TimeoutMinutes));
-        var acquired = false;
+        IDisposable? slot = null;
         try
         {
             if (follow is not null)
                 await _warmups.FollowAsync(request, follow, stopping);
-            await _slots.WaitAsync(stopping);
-            acquired = true;
+            slot = await _slots.WaitAsync(request.SlotKind, stopping);
             lock (run)
                 run.StartedAt = _time.GetUtcNow().UtcDateTime;
             // GitHub #162: one folder per run iteration, shared by its reviewers, so the working directory in the CLI's system
@@ -500,8 +501,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         {
             // GitHub #162: a first reviewer that ends (or fails) before any output lets the others start.
             run.Lead?.Open();
-            if (acquired)
-                _slots.Release();
+            slot?.Dispose();
         }
     }
 

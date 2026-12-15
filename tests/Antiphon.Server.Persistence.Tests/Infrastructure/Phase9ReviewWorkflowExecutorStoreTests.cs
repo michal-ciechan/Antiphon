@@ -67,6 +67,37 @@ public sealed class Phase9ReviewWorkflowExecutorStoreTests
     }
 
     [Test]
+    public async Task Claimable_runs_put_live_runs_before_eval_and_dry_runs_even_when_older_eval_runs_fill_a_pass()
+    {
+        // CARD-2524: an eval batch queued earlier never holds a live run back, nor pushes it out of a pass.
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var staleBefore = Now.AddMinutes(-5);
+        var evals = new List<ReviewRun>();
+        for (var i = 0; i < IReviewWorkflowExecutorStore.MaxRunsPerPass; i++)
+        {
+            var eval = Seed(db, 100 + i, ReviewRunStatus.Queued, Now.AddMinutes(-60 + i), "head");
+            eval.DryRun = true;
+            eval.EvalId = "eval-batch";
+            evals.Add(eval);
+        }
+
+        var dry = Seed(db, 200, ReviewRunStatus.Queued, Now.AddMinutes(-90), "head");
+        dry.DryRun = true;
+        var live = Seed(db, 201, ReviewRunStatus.Queued, Now.AddMinutes(-1), "head");
+        var lapsedLive = Seed(db, 202, ReviewRunStatus.Running, Now.AddMinutes(-10), "head");
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var store = new ReviewWorkflowExecutorStore(db);
+
+        var claimable = await store.ClaimableRunIdsAsync(staleBefore, default);
+
+        claimable.Count.ShouldBe(IReviewWorkflowExecutorStore.MaxRunsPerPass);
+        claimable.Take(3).ShouldBe([lapsedLive.Id, live.Id, dry.Id], "live runs first, each kind oldest update first");
+        claimable.Skip(3).ShouldBe(evals.Take(IReviewWorkflowExecutorStore.MaxRunsPerPass - 3).Select(r => r.Id));
+    }
+
+    [Test]
     public async Task Failing_and_retiring_nodes_touch_only_their_run_and_iteration_and_capture_their_outbox_rows()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
