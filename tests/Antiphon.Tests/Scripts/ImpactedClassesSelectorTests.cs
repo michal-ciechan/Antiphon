@@ -320,7 +320,9 @@ public sealed partial class ImpactedClassesSelectorTests
             root,
             "ceda26b31ef344bc07efd590fa9bdb59bae0f23f",
             // Group-110 round 16: the commit touches Report/ReportValidator.cs, a checkpoint-build-contracts trigger.
-            ["checkpoint-build-contracts", "checkpoint-tool", "spawn-limit-rosters", "test-fixture-cleanup", "test-lane-category"],
+            // Group-110 round 21: its tool and HostCleanup checkpoint paths also select the four custody/process contract rows.
+            ["checkpoint-build-contracts", "checkpoint-custody-contracts", "checkpoint-linux-process-contracts", "checkpoint-process-contracts",
+             "checkpoint-tool", "checkpoint-windows-custody-contracts", "spawn-limit-rosters", "test-fixture-cleanup", "test-lane-category"],
             "CheckpointReceiptSafetyTests",
             "CheckpointTerminalReceiptTests",
             "HostCleanupCheckpointReceiptTests");

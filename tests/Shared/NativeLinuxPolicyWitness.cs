@@ -537,13 +537,26 @@ public static class NativeLinuxPolicyWitness
         }
     }
 
+    // Group-110 round 21: baseline classes that moved, namespace unchanged, to the checkpoint-contracts suite
+    // (tests/Antiphon.Tests.Checkpoints.Contracts) answer under that suite.
+    static readonly HashSet<string> BaselineContractClasses = new(StringComparer.Ordinal)
+    {
+        "AnchoredPathDeleteWitnessTests",
+        "CheckpointBoundedReaderTests",
+        "CheckpointFixtureProcessTests",
+        "CheckpointRecoveryLinuxTests",
+        "CheckpointSourceGitBoundsTests",
+        "DetachedLauncherTests",
+        "SafeDeleteProcessBoundaryTests",
+    };
+
     static string IdentityOf(JsonElement item)
     {
         var suite = item.GetProperty("Suite").GetString() ?? "";
         var concrete = item.GetProperty("Concrete").GetString() ?? "";
         // The baseline retains the suite labels from before the Checkpoints carve-out.
         if (suite == "antiphon" && concrete.StartsWith("Antiphon.Tests.Checkpoints.", StringComparison.Ordinal))
-            suite = "checkpoints";
+            suite = BaselineContractClasses.Contains(concrete.Substring("Antiphon.Tests.Checkpoints.".Length)) ? "checkpoint-contracts" : "checkpoints";
         return suite + "|" + concrete
             + "|" + (item.GetProperty("Declaring").GetString() ?? "")
             + "|" + (item.GetProperty("Signature").GetString() ?? "");

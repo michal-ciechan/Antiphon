@@ -230,7 +230,8 @@ public class NativeLinuxPolicyWitnessMutationTests
             RewriteFrozenRow("CheckpointBoundedReaderTests", "\"platform\": \"windows\"", "\"platform\": \"all\""),
             checkPin: false,
             baseline: "",
-            suite: "checkpoints");
+            // Group-110 round 21: CheckpointBoundedReaderTests and its frozen row moved to the checkpoint-contracts suite.
+            suite: "checkpoint-contracts");
         Has(allPlatform, "witnessed-row-reshaped", "CheckpointBoundedReaderTests");
         Has(allPlatform, "missing-marker", "Read()");
 
