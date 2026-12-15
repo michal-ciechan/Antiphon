@@ -217,8 +217,9 @@ public sealed class CheckpointOutputLedger(CheckpointCleanupContext context)
         {
             foreach (var path in Io.Enumerate(directory))
             {
-                if (Io.LinkTarget(path) is not null
-                    || (Io.Attributes(path) & FileAttributes.ReparsePoint) != 0) throw new IOException("linked output");
+                if (!Io.PlainlyNotReparsePoint(path)
+                    && (Io.LinkTarget(path) is not null || (Io.Attributes(path) & FileAttributes.ReparsePoint) != 0))
+                    throw new IOException("linked output");
                 var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
                 if (relative == Ledger) continue;
                 if (Io.DirectoryExists(path)) { entries.Add(relative, "directory"); queue.Enqueue(path); }

@@ -526,6 +526,14 @@ public static class BuildConfinement
     {
         try
         {
+            // One direct attribute read answers an ordinary entry; the two link-target opens below would each open it.
+            if (CheckpointNativeIo.PlainAttributes(full) is { } plain)
+            {
+                if ((plain & FileAttributes.Directory) != 0)
+                    return "directory|0|";
+                var plainContent = digest(full);
+                return "file|" + plainContent.Length + "|" + plainContent.Sha256.ToLowerInvariant();
+            }
             var file = new FileInfo(full);
             if (file.LinkTarget is not null)
                 return StampLink(file.LinkTarget);

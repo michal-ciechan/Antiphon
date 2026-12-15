@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Antiphon.HostCleanup.Checkpoints;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -186,10 +187,18 @@ public sealed class SourceSnapshot
             within.StartsWith("..\\", StringComparison.Ordinal) || Path.IsPathRooted(within))
             throw new SourceReadException("path_escape");
         var info = new FileInfo(full);
-        if (info.LinkTarget is string target) return "link:" + target;
-        var directory = new DirectoryInfo(full);
-        if (directory.LinkTarget is string directoryTarget) return "link:" + directoryTarget;
-        if (directory.Exists) return "directory";
+        // One direct attribute read answers an ordinary entry; the two link-target reads below would each open it.
+        if (CheckpointNativeIo.PlainAttributes(full) is { } plain)
+        {
+            if ((plain & FileAttributes.Directory) != 0) return "directory";
+        }
+        else
+        {
+            if (info.LinkTarget is string target) return "link:" + target;
+            var directory = new DirectoryInfo(full);
+            if (directory.LinkTarget is string directoryTarget) return "link:" + directoryTarget;
+            if (directory.Exists) return "directory";
+        }
         if (!info.Exists) return "absent";
         var beforeLength = info.Length;
         var beforeWrite = info.LastWriteTimeUtc;

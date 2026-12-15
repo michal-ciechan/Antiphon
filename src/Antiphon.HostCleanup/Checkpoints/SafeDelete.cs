@@ -683,7 +683,9 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
 
     private bool Exists(string full) => Io.FileExists(full) || Io.DirectoryExists(full);
 
-    private bool IsReparse(string path) => LinkTargetOf(path) is not null || HasReparseAttribute(path);
+    // One attribute read answers an ordinary entry; LinkTarget then Attributes would make the same read twice.
+    private bool IsReparse(string path) =>
+        !Io.PlainlyNotReparsePoint(path) && (LinkTargetOf(path) is not null || HasReparseAttribute(path));
 
     private string? LinkTargetOf(string path)
     {

@@ -61,7 +61,7 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
         foreach (var size in new[] { 64 * MiB, 64 * MiB + 1, Large })
         {
             WriteLarge(path, size);
-            BuildConfinement.Stamp(path).ShouldBe(Expected(path), "full regular stamp must accept " + size + " bytes");
+            BuildConfinement.Stamp(path).ShouldBe(Shape(size), "full regular stamp must accept " + size + " bytes");
         }
     }
 
@@ -72,7 +72,7 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
         foreach (var relative in new[] { "App/bin-prior/large.dll", "App/obj/large.dll" }) WriteLarge(Path.Combine(root, relative), Large);
         var prior = Path.Combine(root, "App/bin-prior/large.dll");
         var obj = Path.Combine(root, "App/obj/large.dll");
-        var expected = Expected(prior);
+        var expected = Shape(Large);
         var ledger = Capture(root);
         ledger.Files["App/bin-prior/large.dll"].ShouldBe(expected);
         ledger.Files.ShouldNotContainKey("App/obj/large.dll");
@@ -94,7 +94,7 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
         var root = Repo();
         foreach (var relative in new[] { "App/bin-prior/large.dll", "App/obj/large.dll" }) WriteLarge(Path.Combine(root, relative), Large);
         var ledger = Capture(root);
-        ledger.Files["App/bin-prior/large.dll"].ShouldBe(Expected(Path.Combine(root, "App/bin-prior/large.dll")));
+        ledger.Files["App/bin-prior/large.dll"].ShouldBe(Shape(Large));
         var baseline = Prepare(root, ledger);
         foreach (var relative in new[] { "App/bin-prior/large.dll", "App/obj/large.dll" })
         {
@@ -129,7 +129,7 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
         driver.Rows.ShouldBe(2);
         driver.Captures.ShouldBe(2);
         var retained = Path.Combine(root, "App/bin-a/large.dll");
-        var expected = Expected(retained);
+        var expected = Shape(Large);
         driver.Ledgers.Last().Files["App/bin-a/large.dll"].ShouldBe(expected);
         // A fresh run/output id must traverse retained outputs; an existing id cannot acquire custody.
         var retryRoot = Repo();
@@ -148,6 +148,32 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
         FlipTail(retained);
         AssertTampered(BuildConfinement.VerifyLedger(driver.Ledgers[1]), "App/bin-a/large.dll");
         File.Exists(retained).ShouldBeTrue();
+    }
+
+    // Group-110 round 18: the stamp, the source token and the write link check answer an ordinary entry from one direct
+    // attribute read (CheckpointNativeIo.PlainAttributes). A directory link (a junction on Windows, made in process)
+    // must still take the full link path: stamped as a link, tokened as a link, and a write through it refused.
+    [Test]
+    public void plain_attribute_shortcut_still_sees_a_directory_link()
+    {
+        var root = TempDir();
+        var real = Path.Combine(root, "real");
+        Directory.CreateDirectory(real);
+        var kept = Path.Combine(real, "keep.txt");
+        File.WriteAllText(kept, "original");
+        using var link = DirectoryLink.TryCreate(Path.Combine(root, "link"), real);
+        if (link is null)
+            Skip.Test("no directory link on this host");
+        Antiphon.HostCleanup.Checkpoints.CheckpointNativeIo.PlainAttributes(link!.Path).ShouldBeNull();
+        if (OperatingSystem.IsWindows())
+            Antiphon.HostCleanup.Checkpoints.CheckpointNativeIo.PlainAttributes(real).ShouldNotBeNull();
+        BuildConfinement.Stamp(link.Path).ShouldStartWith("symlink|");
+        BuildConfinement.Stamp(real).ShouldBe("directory|0|");
+        SourceSnapshot.WorkTreeToken(root, "link").ShouldStartWith("link:");
+        SourceSnapshot.WorkTreeToken(root, "real").ShouldBe("directory");
+        SourceSnapshot.WorkTreeToken(root, "real/keep.txt").ShouldStartWith("file:");
+        SafeWrite.Text(Path.Combine(link.Path, "keep.txt"), "changed", SafeWrite.Under(root)).ShouldBe("link-component");
+        File.ReadAllText(kept).ShouldBe("original");
     }
 
     [Test]
@@ -415,6 +441,16 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
         stream.Position = size - 1;
         stream.WriteByte(0xA7);
     }
+    // The stamp of WriteLarge's bytes (0x53, zeros, 0xA7) at each size used, hashed once outside the test (group-110
+    // round 18: re-hashing a reference copy of 64-70 MiB was a fifth of this class's CPU). Expected still re-reads a
+    // file where a test proves its bytes were left in place.
+    private static string Shape(long size) => "file|" + size + "|" + size switch
+    {
+        64 * MiB => "5f5895346e33ee474bf617c8403db225bf4aba6ce77bd22bffe2f180fd31c2d0",
+        64 * MiB + 1 => "84ee0e126e4dcc0b6360573149a311a3e91551c79bfc4fe676b7e39e27d78b58",
+        Large => "9036d728d7a12492d75a01f5db0d3204ea1a5247168986478b229c38babcfc38",
+        _ => throw new ArgumentOutOfRangeException(nameof(size)),
+    };
     private static string Expected(string path)
     {
         using var stream = File.OpenRead(path);

@@ -146,4 +146,8 @@ public interface ICheckpointCleanupIo
     // failures or observe calls, never answer from a model): SafeDelete may then read the index in process
     // instead of asking git. False (the default) leaves every tracked-path question to git.
     bool ReadsRealFileSystem => false;
+    // True only when one direct attribute read of the entry itself (not following it) succeeded and showed no
+    // reparse point: LinkTarget would answer null and Attributes would show no ReparsePoint, so a link check may stop
+    // there. False (the default, and any failure or doubt) leaves the caller to ask LinkTarget and Attributes.
+    bool PlainlyNotReparsePoint(string path) => false;
 }

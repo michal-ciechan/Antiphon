@@ -95,6 +95,20 @@ public sealed partial class CheckpointNativeIo : ICheckpointCleanupIo, ICheckpoi
         return new DirectoryInfo(path).LinkTarget ?? new FileInfo(path).LinkTarget;
     }
 
+    public bool PlainlyNotReparsePoint(string path) => PlainAttributes(path) is not null;
+
+    /// <summary>
+    /// The entry's own attributes from the one direct read LinkTarget starts with (GetFileAttributesExW, which does
+    /// not follow the entry and has no FindFirstFile fallback), when that read succeeds and shows no reparse point.
+    /// Null off Windows, for a trailing separator, on any failure and for a reparse point: the caller then takes its
+    /// full link checks. A non-null answer is what LinkTarget (null) and Attributes would have said.
+    /// </summary>
+    public static FileAttributes? PlainAttributes(string path) =>
+        OperatingSystem.IsWindows() && !Path.EndsInDirectorySeparator(path)
+        && GetFileAttributesExW(path, 0, out var data) && (data.Attributes & (uint)FileAttributes.ReparsePoint) == 0
+            ? (FileAttributes)data.Attributes
+            : null;
+
     [StructLayout(LayoutKind.Sequential)]
     private struct Win32FileAttributeData
     {

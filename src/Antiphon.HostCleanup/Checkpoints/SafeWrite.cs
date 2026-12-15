@@ -329,7 +329,8 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         {
             if (!InsideRoots(full, ownership.Roots) && !ContainsRoot(full, ownership.Roots))
                 return "outside-root";
-            return LinkRefusal(full);
+            // LinkRefusal just walked the same path and found no link component.
+            return null;
         }
 
         var reason = Refusal(full, ownership);
@@ -526,6 +527,9 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
     {
         try
         {
+            // One attribute read answers an ordinary entry; LinkTarget then Attributes would make the same read twice.
+            if (Io.PlainlyNotReparsePoint(path))
+                return false;
             if (!string.IsNullOrEmpty(Io.LinkTarget(path)))
                 return true;
             return (Io.Attributes(path) & FileAttributes.ReparsePoint) != 0;
