@@ -326,6 +326,36 @@ public class ReviewCompactSummaryTests
         }
     }
 
+    /// <summary>
+    /// CARD-2508 review round 2 D-1: an end marker counts only while the enclosing raw HTML block is still open. A <c>&lt;div&gt;</c>
+    /// block ends at a blank line and a <c>&lt;pre&gt;</c> block on the line holding <c>&lt;/pre&gt;</c>; a later <c>--&gt;</c> is
+    /// escaped Markdown (or code), so the comment it seems to close still hides the rest. Each such comment gets its zero-width space.
+    /// </summary>
+    [Test]
+    public void An_end_marker_after_the_enclosing_html_block_has_ended_does_not_close_the_comment_in_either_shape()
+    {
+        var nl = Environment.NewLine;
+        var summaryOnly = new[]
+        {
+            Finding("F2", ReviewSeverity.Major, body: "<div>\n<!-- div blank\n\nStill hidden -->"),
+            Finding("F3", ReviewSeverity.Major, body: "<div>\n<!-- div fence\n\n```\n-->\n```\nAfter."),
+            Finding("F4", ReviewSeverity.Minor, body: "<pre>\n<!-- pre closed\n</pre>\nAfter pre -->"),
+            Finding("F5", ReviewSeverity.Minor, body: "<pre>x</pre><!-- pre same line\n\nTail -->"),
+        };
+
+        foreach (var policy in new ReviewPolicySettings[] { new() { ShowCost = "footer" }, new() { ShowCost = "footer", SummaryShape = "compact" } })
+        {
+            var body = Render(Walk(policy), [], summaryOnly: summaryOnly);
+            body.ShouldContain($"  <div>{nl}  <{Zw}!-- div blank{nl}", Case.Sensitive);
+            body.ShouldContain($"  <div>{nl}  <{Zw}!-- div fence{nl}", Case.Sensitive);
+            body.ShouldContain($"  <pre>{nl}  <{Zw}!-- pre closed{nl}  </pre>{nl}  After pre -->{nl}", Case.Sensitive);
+            body.ShouldContain($"  <pre>x</pre><{Zw}!-- pre same line{nl}", Case.Sensitive);
+            body.Split(Zw).Length.ShouldBe(5, "only the four comments the enclosing blocks never close");
+            if (policy.SummaryShape is "compact")
+                ShouldBeOneFoldedBlock(body);
+        }
+    }
+
     [Test]
     public void The_setting_resolves_through_repo_entries_and_policy_layers_and_an_unknown_value_is_refused()
     {
