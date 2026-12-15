@@ -31,7 +31,11 @@ Slice 4 converts a section without touching its readers when they already read `
 (`LiveOptions<T>`). A reload that fails the section's validation keeps the last valid value and logs the failure once; the
 API refuses such an override before storing it, so only a row written straight to the table or a hand-edited settings file
 meets this. Such a row never throws out of the reload (an options monitor rebuilds its value inside the reload callback):
-the rows stay applied, every listener runs, and the reload service logs the error (`DatabaseSettingsProvider.ListenerError`). A key inside a live section
+the rows stay applied, every listener runs, and the reload service logs the error (`DatabaseSettingsProvider.ListenerError`). A value that cannot bind at all
+(`Enabled=yes`, `PollSeconds=5s`; the API stores it when no other source sets the key, because only a validator or a typed
+source value catches it) is handled the same way (CARD-2493): the last valid value stays in use and the failure is logged once,
+and with no valid value yet (the first read after a start) the section's defaults apply, so a hosted loop that reads its
+settings every tick keeps running and takes the next valid value. A key inside a live section
 that is still read once is listed in `SettingKeys.RestartKeys`:
 
 - `Review:Policy`: every reader reads the policy per use (the run's stored layered policy still wins for a run that has one).
