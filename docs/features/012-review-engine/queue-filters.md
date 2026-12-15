@@ -42,6 +42,8 @@ qualifier or value is an error, never free text, so a typo cannot silently match
 | `draft:` | `true` or `false` | `draft:false` | The pull request is a draft (as intake last read it). |
 | `bot:` | `true` or `false` | `bot:true` | The author is a service account: a login matching `Review:RunsList:ServiceAccounts` (GitHub apps, `*[bot]`, by default). |
 | `size:` | `XS`, `S`, `M`, `L` or `XL` | `size:L,XL` | The size bucket of the counted changed lines (GitHub #137: XS under 10, S under 50, M under 250, L under 1000, XL above). |
+| `checks:` | `passed`, `pending`, `failed`, `none`, `off` or `unknown` | `checks:failed` | GitHub #283: the required checks on the head as the run last read them at `await-checks` (GitHub #282). `none`: nothing is required; `off`: `WaitForChecks` is off; `unknown`: not read on this head yet (the run has not reached the wait, or a push moved the head). |
+| `clean:` | `true` or `false` | `clean:true` | GitHub #283: no open finding above the bar (below-bar and advice findings left out) and every required check passed on the head; the row's ✅ clean mark. |
 
 Labels, the draft flag and the size are stored on the run's subject by intake (each round re-reads them); a run from before
 GitHub #280 has no labels and no size until its next round.

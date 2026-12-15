@@ -786,7 +786,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 422,
+      "classes": 423,
       "reason": "allowlist"
     },
     {
@@ -3410,12 +3410,12 @@
       "reason": "cap",
       "owed": 47,
       "first": [
+        "ReviewDeckKindsTests",
         "ReviewReplyIntentsTests",
         "ReviewSourceConversionTests",
         "ScreensApiTests",
         "AfterMergeApiTests",
         "ReviewBaseMovedScopeTests",
-        "ReviewChecksWaitTests",
         "ReviewCodeOwnersResolveTests",
         "ReviewCodeOwnersTests"
       ],
@@ -3427,12 +3427,12 @@
         "GuidesApiTests",
         "ReviewBaseMovedScopeTests",
         "ReviewCheckLayersTests",
-        "ReviewChecksWaitTests",
         "ReviewCodeOwnersResolveTests",
         "ReviewCodeOwnersTests",
         "ReviewCommandNodeTests",
         "ReviewConfigBaselineTests",
         "ReviewContextPlanTests",
+        "ReviewDeckKindsTests",
         "ReviewDeckTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewDryRunStatusParseTests",
@@ -31124,10 +31124,10 @@
         "GitHubCodeHostTests",
         "GitHubThreadResolutionTests",
         "ReviewBotRoundLimitGateHoldTests",
+        "ReviewChecksWaitTests",
         "ReviewCodeHostAuditTests",
         "ReviewConversationRepliesTests",
         "ReviewConversationReplySyncTests",
-        "ReviewDeckKindsTests",
         "ReviewDependencyGraphTests",
         "ReviewEndToEndApiTests",
         "ReviewExecutorApiTests",
@@ -33452,6 +33452,7 @@
         "ChangeApiTests",
         "ChangeUnitTests",
         "ReviewBackgroundLiveSettingsTests",
+        "ReviewChecksWaitTests",
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
         "ReviewKafkaTriggerTests",
@@ -34148,6 +34149,7 @@
       "classes": [
         "DelegateBranchNameTests",
         "ImpactedClassesSelectorTests",
+        "ReviewChecksWaitTests",
         "ReviewEndToEndApiTests",
         "ReviewQueueFilterServiceTests",
         "ReviewRunQueryTests"
@@ -61098,6 +61100,7 @@
     {
       "path": "tests/Antiphon.Tests/Review/ReviewRunQueryTests.cs",
       "classes": [
+        "ReviewChecksWaitTests",
         "ReviewQueueSectionServiceTests"
       ]
     },

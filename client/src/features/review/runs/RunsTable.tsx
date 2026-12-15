@@ -10,7 +10,8 @@ import { RunActivity } from '../components/RunActivity'
 import { BOT_ROUND_LIMIT, displayedRunStatus, WAITING_ON_META } from '../reviewMeta'
 import { fmtAgo, prRef, runCostSplit } from '../reviewFormat'
 import { FINISHED_STATUSES } from './runFilters'
-import { nonBlockingText } from './openCounts'
+import { nonBlockingText } from './openCounts'
+import { RunHealthBadge } from '../components/RunHealthBadge'
 
 export function OpenFindingsCell({ run }: { run: ReviewRunSummaryDto }) {
   if (run.openFindings === 0)
@@ -153,7 +154,10 @@ export function RunsTable({ runs, now }: { runs: ReviewRunSummaryDto[]; now: num
                   )}
                 </Table.Td>
                 <Table.Td>
-                  <OpenFindingsCell run={r} />
+                  <Stack gap={2}>
+                    <OpenFindingsCell run={r} />
+                    <RunHealthBadge run={r} />
+                  </Stack>
                 </Table.Td>
                 <Table.Td>
                   <ModelBadges models={r.models} max={4} />

@@ -73,8 +73,28 @@ public sealed record ReviewOwnerDto(string Kind, string Name);
 
 public sealed record BlastRadiusDto(int Reach, int ExternalContract, int Data, int RollbackAtRelease, int ReversalAfterMonths, int Exposure);
 
+/// <summary>
+/// GitHub #283: a run's required checks as the await-checks wait last read them on its head: <c>passed</c>, <c>pending</c>, <c>failed</c>,
+/// <c>none</c> (nothing awaited) or <c>off</c> (WaitForChecks off), the counts, and each awaited check with its link.
+/// </summary>
+public sealed record ReviewRunChecksDto(string HeadSha, string State, int Passed, int Total, string Summary, DateTime ReadAt,
+    IReadOnlyList<ReviewRunCheckDto> Checks);
+
+/// <summary>GitHub #283: one awaited check: <c>passed</c>, <c>failed</c>, <c>pending</c> or <c>expected</c> (not reported yet).</summary>
+public sealed record ReviewRunCheckDto(string Name, string State, string? Url);
+
 public class ReviewRunSummaryDto
 {
+    /// <summary>GitHub #283: the required checks on the current head, when the await-checks wait has read them.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewRunChecksDto? Checks { get; init; }
+
+    /// <summary>
+    /// GitHub #283: no open finding above the bar (below-bar and advice findings left out) and every required check passed on the current
+    /// head (or none is required): what the row's clean mark shows. False while the checks have not been read on this head.
+    /// </summary>
+    public bool Clean => Checks is { State: "passed" or "none" or "off" } && OpenFindings - OpenBelowBar - OpenAdvice <= 0;
+
     public string? BehindHeadSha { get; init; }
     public DateTime? BehindSince { get; init; }
     public string? TriggerPolicyReason { get; init; }

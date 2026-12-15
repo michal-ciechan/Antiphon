@@ -61,5 +61,16 @@ Reading branch protection needs the GitHub App's **Administration: read** permis
 neither can be read and `RequiredChecks` is unset, nothing is required and the wait passes (its summary says the protection could not
 be read).
 
+## On the runs list and the review queue (GitHub #283)
+
+Each row carries a small health badge: `✅ clean` (no open finding above the bar and every required check passed on the head),
+otherwise the open findings by severity (`❌ 1 blocker · 2 major`, `⚠️ 1 major · 3 minor`; below-bar and advice findings left out),
+the checks' state (`⏳ CI running (2/4)`, `🔴 CI failed: build`) and `👤 needs approval` at a human gate. Hovering it lists the open
+findings (linked to the run's findings tab), each awaited check with its state (linked to the code host) and the open gate's reasons.
+
+The list API returns the same: `checks` (the last read on the current head; absent until the run reaches `await-checks`, and after a
+push until it is read again) and `clean`. Filter with `checks:failed`, `checks:pending`, `clean:true` or `blocker:>0`
+([queue-filters.md](queue-filters.md)).
+
 A repo workflow that leaves `await-checks` out (an overlay that keeps the old `needs-human-approval[no] -> bot-approve` edge) approves
 without waiting, as before.

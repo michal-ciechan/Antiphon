@@ -143,6 +143,33 @@ public static class ReviewChecksWait
         return new(Verdict.Passed, awaited, failed.Count > 0 ? $"{counts}, {Names(failed)} failed (FailedChecksBlock off)" : counts);
     }
 
+    /// <summary>
+    /// GitHub #283: the checks as the run keeps them (<see cref="ReviewRun.ChecksJson"/>): the head, where they stand, the counts and
+    /// each awaited check (at most 50).
+    /// </summary>
+    public static string Record(State state, Spec spec, string headSha, DateTime now)
+    {
+        var word = spec.Mode == Off ? "off" : state.Checks.Count == 0 && state.Verdict == Verdict.Passed ? "none" : state.Verdict.ToString().ToLowerInvariant();
+        return ReviewWalk.ToJson(new ReviewRunChecksDto(headSha, word, state.Checks.Count(c => c.State == "passed"), state.Checks.Count, state.Summary, now,
+            state.Checks.Take(50).Select(c => new ReviewRunCheckDto(c.Name, c.State, c.Url)).ToList()));
+    }
+
+    /// <summary>GitHub #283: the kept checks when they were read on <paramref name="headSha"/>; null otherwise, or when none were kept.</summary>
+    public static ReviewRunChecksDto? Snapshot(string? json, string headSha)
+    {
+        if (string.IsNullOrEmpty(json))
+            return null;
+        try
+        {
+            var checks = System.Text.Json.JsonSerializer.Deserialize<ReviewRunChecksDto>(json, ReviewWalk.Json);
+            return checks is not null && string.Equals(checks.HeadSha, headSha, StringComparison.OrdinalIgnoreCase) ? checks : null;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Reads the checks; a code host that could not answer leaves them pending, to be read again on the next event or poll.</summary>
     public static async Task<(CodeHostChecks? Read, string? Problem)> ReadAsync(ICodeHost host, CodeHostTarget target, string baseRef, string sha,
         CancellationToken ct)
@@ -181,6 +208,7 @@ public static class ReviewChecksWait
         var spec = For(walk.Policy.ForRepo(run.Subject.Repo).Policy);
         var state = spec.Mode == Off ? Evaluate(null, spec) : await ReadStateAsync(walk.Host, walk.Binding.Target, run.Subject.BaseRef, walk.HeadSha, spec, ct);
         var output = new Output(awaits, spec, walk.Now().AddMinutes(spec.TimeoutMinutes), state);
+        run.ChecksJson = Record(state, spec, walk.HeadSha, walk.Now());
         if (state.Verdict == Verdict.Passed)
             return NodeResult.Ok(Passed, state.Summary, output);
         if (run.DryRun)

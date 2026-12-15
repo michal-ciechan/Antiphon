@@ -1089,6 +1089,7 @@ public sealed class ReviewService(
     {
         var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, head);
         var state = await ReviewChecksWait.ReadStateAsync(binding.Host, binding.Target, run.Subject.BaseRef, head, checks.Spec, ct);
+        run.ChecksJson = ReviewChecksWait.Record(state, checks.Spec, head, now);
         if (state.Verdict == ReviewChecksWait.Verdict.Passed)
         {
             wait.OutputJson = ReviewWalk.ToJson(checks with { State = state });
@@ -3838,6 +3839,7 @@ public sealed class ReviewService(
         BehindHeadSha = run.BehindHeadSha,
         BehindSince = run.BehindSince,
         TriggerPolicyReason = run.TriggerPolicyReason,
+        Checks = ReviewChecksWait.Snapshot(run.ChecksJson, run.Subject.HeadSha),
     };
 
     private ReviewRunDetailDto ToDetail(

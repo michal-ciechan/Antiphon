@@ -3,6 +3,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Enums;
 using Shouldly;
 using TUnit.Core;
 
@@ -116,5 +117,57 @@ public sealed class ReviewChecksWaitTests
             .ShouldBe(ReviewTriggerKind.Ignore);
         Map("check_suite", "completed", new { action = "completed", repository, check_suite = new { id = 3, head_sha = "abc", conclusion = "failure",
             app = new { slug = "github-actions" }, pull_requests = Array.Empty<object>() } }).HeadSha.ShouldBe("abc");
+    }
+
+    [Test]
+    public void C283_the_recorded_checks_show_on_the_same_head_and_the_list_filters_by_checks_and_clean()
+    {
+        var at = new DateTime(2026, 12, 15, 12, 0, 0, DateTimeKind.Utc);
+        var read = new CodeHostChecks([Check("build", CodeHostCheckState.Failed, "https://ci.example/7"), Check("lint", CodeHostCheckState.Passed)], ["build", "lint"]);
+        var json = ReviewChecksWait.Record(ReviewChecksWait.Evaluate(read, Spec()), Spec(), "abc123", at);
+
+        var checks = ReviewChecksWait.Snapshot(json, "ABC123").ShouldNotBeNull("the head is compared case-insensitively");
+        (checks.State, checks.Passed, checks.Total, checks.ReadAt).ShouldBe(("failed", 1, 2, at));
+        checks.Checks.Select(c => (c.Name, c.State, c.Url)).ShouldBe([("build", "failed", "https://ci.example/7"), ("lint", "passed", (string?)null)]);
+        ReviewChecksWait.Snapshot(json, "def456").ShouldBeNull("a push moved the head: the old read is not shown");
+        ReviewChecksWait.Snapshot("{not json", "abc123").ShouldBeNull();
+        ReviewChecksWait.Snapshot(null, "abc123").ShouldBeNull();
+
+        ReviewChecksWait.Snapshot(ReviewChecksWait.Record(ReviewChecksWait.Evaluate(new CodeHostChecks([], []), Spec()), Spec(), "h", at), "h")!.State
+            .ShouldBe("none");
+        ReviewChecksWait.Snapshot(ReviewChecksWait.Record(ReviewChecksWait.Evaluate(read, Spec(ReviewChecksWait.Off)), Spec(ReviewChecksWait.Off), "h", at), "h")!
+            .State.ShouldBe("off");
+        var pending = ReviewChecksWait.Evaluate(read with { Checks = [Check("build", CodeHostCheckState.Pending)] }, Spec());
+        ReviewChecksWait.Snapshot(ReviewChecksWait.Record(pending, Spec(), "h", at), "h")!.State.ShouldBe("pending");
+
+        ReviewRunChecksDto Of(string state) => new("h", state, 1, 1, "", at, []);
+        var subject = ReviewRunQueryTests.Subject(1, "dana", "acme/api", "t");
+        ReviewRunSummaryDto Summary(ReviewRunChecksDto? checks, int open = 0, int belowBar = 0, int advice = 0, int majors = 0) => new()
+        {
+            Id = Guid.NewGuid(), Subject = subject, Status = ReviewRunStatus.AwaitingChecks, Stage = ReviewStage.Approval, Round = 1, BotOnlyRounds = 0,
+            NeedsHumanApproval = null, OpenFindings = open, OpenBlockers = 0, OpenMajors = majors, OpenBelowBar = belowBar, OpenAdvice = advice, Models = [],
+            CostUsd = 0, CostActualUsd = 0, CostEstimatedUsd = 0, BlastRadius = null, StartedAt = at, UpdatedAt = at, WaitingOn = null, OpenGate = null,
+            Checks = checks,
+        };
+        var green = Summary(Of("passed"), open: 2, belowBar: 1, advice: 1);
+        green.Clean.ShouldBeTrue("the two open findings are below the bar or advice");
+        var red = Summary(Of("failed"));
+        red.Clean.ShouldBeFalse("a required check failed");
+        var unread = Summary(null);
+        unread.Clean.ShouldBeFalse("checks not read on this head: never shown clean");
+        var majors = Summary(Of("none"), open: 1, majors: 1);
+        majors.Clean.ShouldBeFalse("an open major above the bar");
+        Summary(Of("off")).Clean.ShouldBeTrue("WaitForChecks off and nothing open");
+
+        var context = ReviewQueryContext.Empty(at);
+        ReviewRunSummaryDto[] all = [green, red, unread, majors];
+        int[] Hits(string query) => [.. all.Select((run, i) => (run, i)).Where(p => ReviewRunQuery.Parse(query).Matches(p.run, context)).Select(p => p.i)];
+        Hits("checks:failed").ShouldBe([1]);
+        Hits("checks:unknown").ShouldBe([2]);
+        Hits("checks:none").ShouldBe([3]);
+        Hits("checks:passed,failed").ShouldBe([0, 1]);
+        Hits("clean:true").ShouldBe([0]);
+        Hits("clean:false").ShouldBe([1, 2, 3]);
+        Should.Throw<ReviewQueryException>(() => ReviewRunQuery.Parse("checks:green")).Message.ShouldContain("passed, pending, failed, none, off, unknown");
     }
 }

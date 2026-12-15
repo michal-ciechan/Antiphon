@@ -52,6 +52,11 @@ public partial class ReviewPollingApiTests
 
             var run = await WaitForAsync(client, firstId, "AwaitingChecks", iterations: 1);
             run.GetProperty("waitingOn").GetString().ShouldBe("Bot");
+            // GitHub #283: the list carries the checks as read on the head, and filters by them.
+            var listed = (await ListedAsync("checks:pending")).ShouldHaveSingleItem();
+            listed.GetProperty("id").GetString().ShouldBe(firstId);
+            (listed.GetProperty("checks").GetProperty("passed").GetInt32(), listed.GetProperty("checks").GetProperty("total").GetInt32()).ShouldBe((0, 1));
+            listed.GetProperty("clean").GetBoolean().ShouldBeFalse();
             Node(run, 1, "await-checks").GetProperty("summary").GetString().ShouldBe("Waiting on CI: build",
                 "Antiphon's own antiphon/review is required by the branch but never awaited");
             firstPr.Read(p => p.Approvals.Count).ShouldBe(0, "no approval while the required build runs");
@@ -87,6 +92,10 @@ public partial class ReviewPollingApiTests
             var comment = secondPr.Read(p => p.ConversationReplies.Where(c => c.Contains("a required check failed")).ToList()).ShouldHaveSingleItem();
             comment.ShouldContain("- required check failed: [lint](https://ci.example/lint/7)");
             secondPr.Read(p => p.Approvals.Count).ShouldBe(0);
+            var red = (await ListedAsync("checks:failed")).ShouldHaveSingleItem();
+            red.GetProperty("id").GetString().ShouldBe(secondId);
+            var failedCheck = red.GetProperty("checks").GetProperty("checks").EnumerateArray().Single(c => c.GetProperty("state").GetString() == "failed");
+            (failedCheck.GetProperty("name").GetString(), failedCheck.GetProperty("url").GetString()).ShouldBe(("lint", "https://ci.example/lint/7"));
 
             // Antiphon's own statuses wake nothing.
             await SendAsync("status", null, new
@@ -106,6 +115,8 @@ public partial class ReviewPollingApiTests
             run = await WaitUntilAsync(secondId, r => secondPr.Read(p => p.Approvals.Contains(HeadSha)));
             Node(run, 1, "await-checks").GetProperty("outcome").GetString().ShouldBe("checks-passed");
             secondPr.Read(p => p.ConversationReplies.Count(c => c.Contains("a required check failed"))).ShouldBe(1, "the failure was announced once");
+            (await ListedAsync("clean:true")).Select(r => r.GetProperty("id").GetString()).ShouldBe([firstId, secondId], ignoreOrder: true,
+                "both approved with no open finding and every required check passed");
         }
         finally
         {
@@ -129,6 +140,13 @@ public partial class ReviewPollingApiTests
             snapshot.TrackingChanged();
             var evt = new ReviewWebhookEvent(type, action, JsonSerializer.SerializeToElement(payload), $"c282-{Guid.NewGuid():N}", false);
             (await dispatcher.HandleAsync(ReviewWebhookEvents.Map(evt, "/antiphon"), default, evt)).ShouldBe(expected);
+        }
+
+        // GitHub #283: this test's runs in the runs list matching a query (the factory may hold other tests' runs).
+        async Task<List<JsonElement>> ListedAsync(string query)
+        {
+            var list = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs?q={Uri.EscapeDataString(query)}");
+            return [.. list.GetProperty("items").EnumerateArray().Where(r => r.GetProperty("id").GetString() is { } id && (id == firstId || id == secondId))];
         }
 
         async Task<JsonElement> WaitUntilAsync(string id, Func<JsonElement, bool> done)

@@ -11862,6 +11862,9 @@ namespace Antiphon.Server.Migrations
                         .IsRequired()
                         .HasColumnType("text[]");
 
+                    b.Property<string>("ChecksJson")
+                        .HasColumnType("text");
+
                     b.Property<string>("CliProfile")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");

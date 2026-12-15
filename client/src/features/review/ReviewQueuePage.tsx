@@ -27,7 +27,8 @@ import { GATE_KIND_META, SLA_META } from './reviewMeta'
 import { fmtWorkingMinutes, personLabel, prRef, slaPressure } from './reviewFormat'
 import { useNow } from './useNow'
 import { useAssignGate, usePassGate, useReviewMe, useReviewQueue } from './useReview'
-import { useReviewUiStore } from './useReviewUiStore'
+import { useReviewUiStore } from './useReviewUiStore'
+import { RunHealthBadge } from './components/RunHealthBadge'
 
 const SCOPES: { value: QueueScope; label: string }[] = [
   { value: 'Mine', label: 'Mine' },
@@ -84,6 +85,7 @@ function QueueRow({ item, viewer, now }: { item: QueueItemDto; viewer: ReviewVie
           <Text size="xs" ff="monospace" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
             {prRef(run.subject)} · R{run.round}
           </Text>
+          <RunHealthBadge run={run} />
         </Group>
         {gate.reasons.length > 0 && <GateReasonList reasons={gateReasonsOf(gate.reasons, gate.reasonDetails)} runId={run.id} color="pink.4" />}
         <GatePasses passes={gate.passes} now={now} note={false} />

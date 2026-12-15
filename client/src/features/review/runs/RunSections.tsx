@@ -27,6 +27,7 @@ import type { QueueSectionDto, SectionView } from '../queue/queueSections'
 import { prRef } from '../reviewFormat'
 import { useAssignGate } from '../useReview'
 import { claimedBy, type RunSections } from './runSectionModel'
+import { RunHealthBadge } from '../components/RunHealthBadge'
 
 /** One section on screen: its key (in the URL and the remembered choices), title, count and body. */
 export interface SectionBlock {
@@ -284,9 +285,12 @@ function SectionRows({ runs, login, pickUp = false, empty }: { runs: ReviewRunSu
                 </Anchor>
               </Table.Td>
               <Table.Td>
-                <Text size="sm" lineClamp={1}>
-                  {run.subject.title}
-                </Text>
+                <Group gap={6} wrap="nowrap">
+                  <Text size="sm" lineClamp={1}>
+                    {run.subject.title}
+                  </Text>
+                  <RunHealthBadge run={run} />
+                </Group>
               </Table.Td>
               <Table.Td w={170}>{gate ? <GateKindBadge kind={gate.kind} title={gate.title} /> : <RunStatusBadge status={run.status} size="xs" />}</Table.Td>
               <Table.Td w={200}>
