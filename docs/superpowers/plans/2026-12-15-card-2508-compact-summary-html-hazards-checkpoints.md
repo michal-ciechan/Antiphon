@@ -23,18 +23,18 @@ One isolated build and one exact filter per row. CP-2, CP-3 and CP-4 reuse CP-1:
 | CP-5 | S1 | `tests/Antiphon.Tests.Invariants -> bin-c2508-inv/` | fixture-cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-3 | 0 failed | 1 | 4 | false |
 
 - V-1 (A-4): `Compact_an_inert_details_tag_inside_a_fence_or_a_code_span_reads_as_written`; the D-1 witnesses `Compact_model_written_details_tags_and_an_unclosed_fence_cannot_end_the_block_early_and_off_is_unchanged` and `Compact_approval_advice_titles_and_rationale_cannot_end_the_block_early_and_off_is_unchanged` now assert `<` + U+200B and no `&lt;`.
-- V-2 (A-3): `Compact_a_fence_line_inside_a_raw_html_block_gets_no_closing_fence` (rendered body and six direct `UnclosedFence` cases).
+- V-2 (A-3): `Compact_a_fence_line_inside_a_raw_html_block_gets_no_closing_fence` (rendered body, an inert `<details>` line before an unclosed fence still gets its closing fence, and six direct `UnclosedFence` cases).
 - V-3 (A-5): `An_unclosed_comment_pre_or_textarea_opening_a_body_line_cannot_hide_the_rest_in_either_shape` (default and compact shapes).
 - R-1: the rest of `ReviewCompactSummaryTests` (the off byte-for-byte invariant, the line, verdict and cost rows) stays green.
 - R-2: the default-shape details renderer (`ReviewSummaryDetailsTests`), the compact wiring, and the end-to-end summary-details and compact methods stay green.
 - R-3: the `tests/impacted-classes.json` rows whose globs match this diff (`scripts/antiphon impacted-classes --range 4dd223ee14..HEAD`): `test-lane-category`, `test-fixture-cleanup`.
 
-Red before the fix: commit 04cf7ff6574f4dd16ad8403bb31211eb75e24cd8 (tests only).
+Red before the fix: commit 04cf7ff6574f4dd16ad8403bb31211eb75e24cd8 (tests only). The inert-first case added to V-2 after the fix is green by design at the fix and is the PC-5 witness.
 
 Mutation (pending, method-scoped):
 - PC-1: make `Inert` replace with `&lt;` again; V-1 goes red.
 - PC-2: make `BlockScan.Next` ignore the open HTML block (drop the `html is not null` branch); V-2 goes red.
 - PC-3: make `Unhide` return its input; V-3 goes red in both shapes.
 - PC-4: drop the `!shown.Skip(i).Any(end)` closure check in `Unhide`; V-3's closed-block assertion goes red.
-- PC-5: pass the raw `lines` instead of `shown` to `UnclosedFence` in the renderer; V-1's fenced `<details>` row goes red (a fence opened inside a type 6 block).
+- PC-5: pass the raw `lines` instead of `shown` to `UnclosedFence` in the renderer; V-2's inert-first `<details>` then fence case goes red (the raw line reads as a type 6 block, so no closing fence is added).
 - PC-6: drop the `!paragraph` guard on type 7; the `Text.`/`<span>` case of V-2 goes red.
