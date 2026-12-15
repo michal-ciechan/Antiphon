@@ -629,6 +629,20 @@ public sealed class ScriptedCodeHost : ICodeHost
         return new CodeHostThreadReply(id, null);
     }
 
+    /// <summary>GitHub #277: an edit replaces the body of a conversation comment this host posted (<c>conversationN</c>).</summary>
+    public Task<bool> EditConversationCommentAsync(CodeHostTarget target, string commentId, string body, CancellationToken ct)
+    {
+        var pr = Of(target);
+        lock (pr)
+        {
+            pr.ConversationEdits.Add((commentId, body));
+            if (commentId.StartsWith("conversation", StringComparison.Ordinal) && int.TryParse(commentId["conversation".Length..], out var n)
+                && n >= 1 && n <= pr.ConversationReplies.Count)
+                pr.ConversationReplies[n - 1] = body;
+        }
+        return Task.FromResult(true);
+    }
+
     public Func<CodeHostTarget, CancellationToken, Task>? BeforeReaction { get; set; }
 
     public async Task AddCommentReactionAsync(CodeHostTarget target, string commentId, string reaction, CancellationToken ct)
@@ -736,6 +750,7 @@ public sealed class ScriptedPr(int number, string title, string author, string b
     public bool IsDraft { get; set; }
     public List<string> Labels { get; } = [];
     public List<string> ConversationReplies { get; } = [];
+    public List<(string CommentId, string Body)> ConversationEdits { get; } = [];
     public List<(string CommentId, string Reaction)> Reactions { get; } = [];
 
     public void Push(string newHead, IReadOnlyList<CodeHostChangedFile> changed, string changedDiff)

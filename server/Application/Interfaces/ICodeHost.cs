@@ -214,6 +214,10 @@ public interface ICodeHost
     /// </summary>
     Task<CodeHostThreadReply> PostConversationCommentAsync(CodeHostTarget target, string body, CancellationToken ct);
 
+    /// <summary>GitHub #277: replaces the body of a PR conversation comment the bot posted; false when the host cannot edit comments.</summary>
+    Task<bool> EditConversationCommentAsync(CodeHostTarget target, string commentId, string body, CancellationToken ct) =>
+        Task.FromResult(false);
+
     /// <summary>
     /// Adds a reaction (<c>eyes</c>, <c>+1</c>, …) to a conversation comment. Needs
     /// <see cref="CodeHostCapabilities.CanPostConversation"/>.

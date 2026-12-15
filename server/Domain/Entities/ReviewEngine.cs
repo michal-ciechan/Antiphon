@@ -65,6 +65,12 @@ public sealed class ReviewRun
     /// </summary>
     public string? BehindHeadSha { get; set; }
     public DateTime? BehindSince { get; set; }
+
+    /// <summary>
+    /// GitHub #277: the code-host comment id of the "review is behind" notice posted for the current fall-behind. One notice per
+    /// fall-behind; the next round's intake edits it to say the round started, and clears this.
+    /// </summary>
+    public string? BehindNoticeCommentId { get; set; }
     public string? TriggerPolicyReason { get; set; }
 
     public string? GitHubRepositoryKey { get; set; }

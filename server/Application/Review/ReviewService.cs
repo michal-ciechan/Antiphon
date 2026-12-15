@@ -670,7 +670,8 @@ public sealed class ReviewService(
 
     internal async Task RefreshAsync(Guid id, Action<CodeHostPullRequest>? onChange, CancellationToken ct,
         Action<CodeHostPullRequest, DateTime, ReviewThreadSyncResult>? onSync = null,
-        CodeHostPullRequest? fresh = null, bool updateOnly = false, bool baseMoved = false, TimeSpan? roundStartsIn = null)
+        CodeHostPullRequest? fresh = null, bool updateOnly = false, bool baseMoved = false, TimeSpan? roundStartsIn = null,
+        string? refusal = null)
     {
         var run = await store.FindRunAsync(Scope, id, ReviewRunGraph.Walk, tracked: true, ct)
             ?? throw reads.RunNotFound(id);
@@ -779,13 +780,14 @@ public sealed class ReviewService(
                 // Every new head needs the pending status (a status belongs to a commit); the PR comment is
                 // posted once, when the run first falls behind, so a busy PR is not flooded with one per push.
                 // CARD-2410: an open bot-round-limit gate keeps its own text. A recheck comment would be a lie,
-                // because POST /rounds stays review_run_at_gate.
+                // because POST /rounds stays review_run_at_gate. GitHub #277: the comment names the rule that refused an
+                // automatic round when the poller knows it, and the next round's intake edits it.
                 if (held)
                     await AnnounceBotRoundLimitHoldAsync(run, pr.HeadSha, comment: !wasBehind, ct);
                 else if (roundComing)
                     await AnnounceRoundComingAsync(run, pr.HeadSha, roundStartsIn, ct);
                 else
-                    await AnnounceBehindAsync(run, pr.HeadSha, comment: !wasBehind, ct);
+                    await AnnounceBehindAsync(run, pr.HeadSha, comment: !wasBehind, refusal, ct);
             }
             await PublishAsync(id, ct);
             return;
@@ -843,6 +845,7 @@ public sealed class ReviewService(
         }
 
         var trigger = moved ? "push" : fresh is null && run.Status == ReviewRunStatus.Failed ? "recheck" : null;
+        string? behindNotice = null;
         await using var iterationWrite = trigger is null ? null : await unit.BeginAsync(ct, joinExisting: false);
         if (trigger is not null)
         {
@@ -876,6 +879,7 @@ public sealed class ReviewService(
             var intakeNode = PendingIntake(run.Id, number, NextSequence(run));
             run.BehindHeadSha = null;
             run.BehindSince = null;
+            (behindNotice, run.BehindNoticeCommentId) = (run.BehindNoticeCommentId, null);
             ReviewIntake.Apply(run.Subject, iteration, intakeNode, snapshot!, now,
                 moved ? $"head moved {ReviewIntake.Short(previousHead)} -> {ReviewIntake.Short(pr.HeadSha)}" : "recheck after a failure");
             run.BaseTipSha = pr.BaseSha;
@@ -891,6 +895,7 @@ public sealed class ReviewService(
         if (iterationWrite is not null)
             await iterationWrite.CommitAsync(ct);
         ReportSync();
+        await EditBehindNoticeAsync(run, behindNotice, ct);
         if (moved)
             onChange?.Invoke(pr);
         await PublishAsync(id, ct);
@@ -938,7 +943,7 @@ public sealed class ReviewService(
         if (held)
             await AnnounceBotRoundLimitHoldAsync(run, head, comment: !wasBehind, ct);
         else
-            await AnnounceBehindAsync(run, head, comment: !wasBehind, ct);
+            await AnnounceBehindAsync(run, head, comment: !wasBehind, ReviewBehindNotice.RoundFailed, ct);
         await PublishAsync(id, ct);
     }
 
@@ -1101,6 +1106,8 @@ public sealed class ReviewService(
         work.AddNodeExecution(intakeNode);
         run.BehindHeadSha = null;
         run.BehindSince = null;
+        var behindNotice = run.BehindNoticeCommentId;
+        run.BehindNoticeCommentId = null;
         run.SteerPrompt = steer;
         run.BotOnlyRounds = 0;
         run.Status = ReviewRunStatus.Queued;
@@ -1108,6 +1115,7 @@ public sealed class ReviewService(
         run.WaitingOn = ReviewWaitingOn.Bot;
         run.UpdatedAt = now;
         await unit.SaveAsync(ct);
+        await EditBehindNoticeAsync(run, behindNotice, ct);
         if (approved)
             await WithdrawApprovalAsync(run, who, ct);
         if (reopen)
@@ -2176,7 +2184,33 @@ public sealed class ReviewService(
         }
     }
 
-    private async Task AnnounceBehindAsync(ReviewRun run, string head, bool comment, CancellationToken ct)
+    /// <summary>
+    /// The behind status on the new head and, when <paramref name="comment"/>, the PR comment asking for a recheck. With
+    /// <paramref name="refusal"/> the comment says why no round starts by itself; its id is kept so the next round's intake can
+    /// edit it (GitHub #277).
+    /// </summary>
+    /// <summary>
+    /// GitHub #277: a round the service starts for the new commits (a push round, a recheck, a manual round) edits the "behind" notice
+    /// the run posted while it waited to name that round. The caller cleared <see cref="ReviewRun.BehindNoticeCommentId"/> in its save.
+    /// A round the executor starts after a wait does this in its intake (ReviewIntakeSteps). A failed edit is logged and not retried.
+    /// </summary>
+    private async Task EditBehindNoticeAsync(ReviewRun run, string? notice, CancellationToken ct)
+    {
+        if (notice is null)
+            return;
+        var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, run.Subject.HeadSha);
+        try
+        {
+            if (!await binding.Host.EditConversationCommentAsync(binding.Target, notice, ReviewBehindNotice.CaughtUp(run.Round, run.Subject.HeadSha), ct))
+                logger?.LogInformation("The code host cannot edit the behind notice {CommentId} of review run {RunId}", notice, run.Id);
+        }
+        catch (CodeHostException ex)
+        {
+            logger?.LogWarning(ex, "Could not edit the behind notice {CommentId} of review run {RunId}", notice, run.Id);
+        }
+    }
+
+    private async Task AnnounceBehindAsync(ReviewRun run, string head, bool comment, string? refusal, CancellationToken ct)
     {
         var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, head);
         if (binding.Host.Capabilities.SupportsCommitStatuses)
@@ -2196,8 +2230,12 @@ public sealed class ReviewService(
         {
             try
             {
-                await binding.Host.PostConversationCommentAsync(binding.Target,
-                    $"**Antiphon review is behind**\n\nNew commits since the review; comment `/antiphon recheck` to review them.", ct);
+                var posted = await binding.Host.PostConversationCommentAsync(binding.Target, ReviewBehindNotice.Comment(head, refusal), ct);
+                if (posted.CommentId.Length is > 0 and <= 100)
+                {
+                    run.BehindNoticeCommentId = posted.CommentId;
+                    await unit.SaveAsync(ct);
+                }
             }
             catch (CodeHostException ex)
             {

@@ -1,0 +1,35 @@
+using Antiphon.Server.Application.Core;
+
+namespace Antiphon.Server.Application.Review;
+
+/// <summary>
+/// GitHub #277: the texts of the "review is behind" PR comment (which names why no round starts by itself, when the trigger policy
+/// says) and of its edit once the next round starts.
+/// </summary>
+public static class ReviewBehindNotice
+{
+    /// <summary>Why no round starts by itself when the poller's debounced round for the head failed (CARD-2479).</summary>
+    public const string RoundFailed = "the automatic round for these commits did not start";
+
+    /// <summary>The PR comment: the new head, why no round starts by itself when known, and the command that starts one.</summary>
+    public static string Comment(string head, string? refusal) => refusal is null
+        ? $"**Antiphon review is behind**\n\nNew commits since the review (`{ReviewIntake.Short(head)}`); comment `/antiphon recheck` to review them."
+        : $"**Antiphon review is behind**\n\nNew commits since the review (`{ReviewIntake.Short(head)}`). No round starts by itself: "
+          + $"{refusal.TrimEnd('.')}. Comment `/antiphon recheck` to review them.";
+
+    /// <summary>The notice once the next round started: struck through, with the round that reviews the new commits.</summary>
+    public static string CaughtUp(int round, string head) =>
+        $"~~**Antiphon review is behind**~~\n\nRound {round} is reviewing the new commits (`{ReviewIntake.Short(head)}`); no recheck is needed.";
+
+    /// <summary>Why a push decision did not start a round: its reason (which names the deciding scope) and a manual update mode.</summary>
+    public static string Refusal(ReviewTriggerOutcome outcome) =>
+        outcome.Effective.Updates is { } updates && updates != ReviewUpdateMode.Auto && !outcome.Reason.StartsWith("Review skipped", StringComparison.Ordinal)
+            ? $"{outcome.Reason}; updates: {updates}"
+            : outcome.Reason;
+
+    /// <summary>Why active trigger overrides on the PR held a debounced round.</summary>
+    public static string Overrides(IReadOnlyList<ReviewTriggerOverride> overrides) =>
+        "a trigger override on this PR holds automatic rounds ("
+        + string.Join("; ", overrides.Select(o => $"{string.Join(", ", o.Fields)} by {o.Actor}{(o.Reason.Length > 0 ? $": {o.Reason}" : "")}"))
+        + ")";
+}

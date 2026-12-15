@@ -11829,6 +11829,10 @@ namespace Antiphon.Server.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("behind_head_sha");
 
+                    b.Property<string>("BehindNoticeCommentId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<DateTime?>("BehindSince")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("behind_since");

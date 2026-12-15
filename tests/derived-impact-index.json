@@ -23376,9 +23376,9 @@
         "ReviewFindingSyncUnitTests",
         "ReviewLayerBundleTests",
         "ReviewLayerSelectionTests",
+        "ReviewPollingApiTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
-        "SessionRunnerHttpClientHerdrWireTests",
-        "StandingResumeReceiptReadinessTests"
+        "SessionRunnerHttpClientHerdrWireTests"
       ],
       "owedClasses": [
         "AbandonedLandingReconcilerTests",
@@ -28900,6 +28900,7 @@
     {
       "path": "server/Application/Core/ReviewTriggerPolicy.cs",
       "classes": [
+        "ReviewBehindNoticeTests",
         "ReviewCodeOwnersTests",
         "ReviewKafkaTriggerTests",
         "ReviewPollingApiTests",
@@ -33112,6 +33113,12 @@
       "path": "server/Application/Review/ReviewAuthorChange.cs",
       "classes": [
         "ReviewFixVerifierTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewBehindNotice.cs",
+      "classes": [
+        "ReviewBehindNoticeTests"
       ]
     },
     {

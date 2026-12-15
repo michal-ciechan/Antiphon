@@ -331,7 +331,7 @@ public sealed partial class ReviewPoller
                         var startRound = overrides.Count == 0;
                         await WithServiceAsync(PollerActor, async delayed =>
                         {
-                            await Refresh(delayed, token, startRound);
+                            await Refresh(delayed, token, startRound, startRound ? null : ReviewBehindNotice.Overrides(overrides));
                             return true;
                         });
                     }
@@ -347,35 +347,59 @@ public sealed partial class ReviewPoller
         return Refresh(service, ct, round);
 
         // CARD-2479 (GitHub #277): an update-only refresh while a debounced NewRound refresh for this head is queued tells the
-        // service the round is coming, so it posts no "comment /antiphon recheck" notice.
-        async Task Refresh(ReviewService current, CancellationToken token, bool startRound)
+        // service the round is coming, so it posts no "comment /antiphon recheck" notice. Otherwise it is told why no round
+        // starts by itself, when the trigger policy says, so the notice can name the rule.
+        async Task Refresh(ReviewService current, CancellationToken token, bool startRound, string? refusal = null)
         {
             // GitHub #273: an automatic round is budgeted like a start; past a round or spend budget the push only updates the run
             // (it shows as behind, and /antiphon recheck starts the round).
             if (startRound && evt is ReviewTriggerEvent.Synchronize or ReviewTriggerEvent.BaseMoved
-                && await RoundBudgetReachedAsync(repo, repositoryId, id, number, pr.HeadSha, pr.BaseSha, evt, outcome, token))
-                startRound = false;
+                && await RoundBudgetReachedAsync(repo, repositoryId, id, number, pr.HeadSha, pr.BaseSha, evt, outcome, token) is { } budget)
+                (startRound, refusal) = (false, budget);
+            var startsIn = startRound ? null : PendingRoundStartsIn(id, pr.HeadSha);
+            if (!startRound && startsIn is null)
+                refusal ??= await RefusalAsync(repositoryId, number, pr.HeadSha, evt, outcome, token);
             await current.RefreshAsync(id, latest => ObserveChange(tally, number, latest), token,
                 (_, started, sync) => tally.ObserveSync(number, new DateTimeOffset(started), sync),
-                fresh: pr, updateOnly: !startRound, baseMoved: evt == ReviewTriggerEvent.BaseMoved,
-                roundStartsIn: startRound ? null : PendingRoundStartsIn(id, pr.HeadSha));
+                fresh: pr, updateOnly: !startRound, baseMoved: evt == ReviewTriggerEvent.BaseMoved, roundStartsIn: startsIn,
+                refusal: startRound ? null : refusal);
         }
     }
 
-    private async Task<bool> RoundBudgetReachedAsync(ReviewPollingRepo repo, string repositoryId, Guid runId, int number, string head,
+    /// <summary>
+    /// GitHub #277: why an update-only refresh starts no round, for the "behind" notice. A push or base-move decision that only updates
+    /// the run is the refusal itself; for any other event of the tracked PR (a review, a comment) the head's recorded push decision
+    /// says. Null when a round is coming for the head (the service sees that itself) or nothing is recorded.
+    /// </summary>
+    private async Task<string?> RefusalAsync(string repositoryId, int number, string head, ReviewTriggerEvent evt, ReviewTriggerOutcome outcome,
+        CancellationToken ct)
+    {
+        if (evt is ReviewTriggerEvent.Synchronize or ReviewTriggerEvent.BaseMoved)
+            return outcome.Result == ReviewTriggerResult.NewRound ? null : ReviewBehindNotice.Refusal(outcome);
+
+        await using var scope = scopes.CreateAsyncScope();
+        if (scope.ServiceProvider.GetService<IReviewTriggerStore>() is not { } decisions)
+            return null;
+        var recorded = await decisions.DecisionsAsync(ReviewRunScope.Instance, repositoryId, number, null, 20, ct);
+        var push = recorded.FirstOrDefault(d => SameHead(d.HeadSha, head) && d.Event == nameof(ReviewTriggerEvent.Synchronize));
+        return push is null || push.Result == nameof(ReviewTriggerResult.NewRound) ? null : push.Reason;
+    }
+
+    private async Task<string?> RoundBudgetReachedAsync(ReviewPollingRepo repo, string repositoryId, Guid runId, int number, string head,
         string baseSha, ReviewTriggerEvent evt, ReviewTriggerOutcome outcome, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         if (scope.ServiceProvider.GetService<IReviewTriggerStore>() is not { } decisions)
-            return false;
+            return null;
         var work = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
         await using var transaction = await work.BeginAsync(ct, joinExisting: false);
         var spent = await decisions.ReserveRoundAsync(ReviewTriggerBudgets.For(outcome, repositoryId, repo.Repo),
             DateOnly.FromDateTime(Now()), runId, evt == ReviewTriggerEvent.BaseMoved ? $"{head}@{baseSha}" : head, time.GetUtcNow(), ct);
-        if (spent is not null)
-            await RecordDecisionAsync(decisions, repo, repositoryId, number, head, evt, ReviewTriggerBudgets.RoundReached(outcome, spent), ct);
+        var reached = spent is null ? null : ReviewTriggerBudgets.RoundReached(outcome, spent);
+        if (reached is not null)
+            await RecordDecisionAsync(decisions, repo, repositoryId, number, head, evt, reached, ct);
         await transaction.CommitAsync(ct);
-        return spent is not null;
+        return reached?.Reason;
     }
 
     /// <summary>

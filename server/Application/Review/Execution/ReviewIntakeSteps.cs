@@ -7,6 +7,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review.Execution;
@@ -36,7 +37,33 @@ public static class ReviewIntakeSteps
             var outcome = ended == ReviewRunStatus.Merged ? "merged" : "closed";
             return NodeResult.Stop(ended, outcome, $"PR is {outcome}.");
         }
+
+        await WithdrawBehindNoticeAsync(walk, ct);
         return NodeResult.Ok(null, execution.Summary ?? "");
+    }
+
+    /// <summary>
+    /// GitHub #277: the "review is behind" notice posted while the run waited no longer applies once a round starts, so the intake of a
+    /// round the executor starts after a wait edits it to name the round reviewing the new commits (a round the service starts edits it
+    /// there, as its intake runs inline). A failed edit is logged and not retried.
+    /// </summary>
+    internal static async Task WithdrawBehindNoticeAsync(ReviewWalk walk, CancellationToken ct)
+    {
+        if (walk.Run.BehindNoticeCommentId is not { } comment)
+            return;
+        walk.Run.BehindNoticeCommentId = null;
+        try
+        {
+            if (!await walk.Host.EditConversationCommentAsync(walk.Binding.Target, comment,
+                ReviewBehindNotice.CaughtUp(walk.Run.Round, walk.Run.Subject.HeadSha), ct))
+                walk.Services.GetService<ILogger<ReviewWalkLog>>()?.LogInformation(
+                    "The code host cannot edit the behind notice {CommentId} of review run {RunId}", comment, walk.Run.Id);
+        }
+        catch (CodeHostException ex)
+        {
+            walk.Services.GetService<ILogger<ReviewWalkLog>>()?.LogWarning(ex,
+                "Could not edit the behind notice {CommentId} of review run {RunId}", comment, walk.Run.Id);
+        }
     }
 
     /// <summary>

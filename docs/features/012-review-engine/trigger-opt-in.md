@@ -39,8 +39,14 @@ filters, and every push to a reviewed PR starts a new round (debounced). Rules e
 Whatever `updates` says, an update is never silently dropped for a PR that has a run. A push, a close or merge, a
 new review comment, a reply or a resolved thread always reaches the run. The run's state, its threads and its
 status check are brought up to date. When the setting holds back a new round, the PR shows that the run is behind:
-the status check reads "New commits since the review; comment `/antiphon recheck`" and the summary comment gets the
-same line. `updates` only decides whether a new **round** starts, not whether the run hears about the change.
+the status check reads "New commits since the review; comment `/antiphon recheck`" and one PR comment, posted when the
+run first falls behind, says why no round starts by itself (GitHub #277). It names the push decision's reason with its
+deciding scope (for example "New commits update the tracked run (repo acme/widgets); updates: Command"), a round or
+spend budget, a trigger override on the PR, or a debounced round that failed. When a round then starts for the new
+commits (a recheck, a manual round, or a later push that starts one), that comment is edited to name the round, so it
+does not keep a stale instruction. While a round is already decided (a debounced push round, or a wait that took the
+push), the status reads "the next review round starts in about N minutes" and no comment is posted (CARD-2479).
+`updates` only decides whether a new **round** starts, not whether the run hears about the change.
 
 The existing per-repo filters move into the same settings and stay as they are: `includeDrafts`, `baseBranches`,
 `skipLabels`, `requireLabel` (kept as an alias of `start: label` with that label), `includePaths`, `excludePaths`,
