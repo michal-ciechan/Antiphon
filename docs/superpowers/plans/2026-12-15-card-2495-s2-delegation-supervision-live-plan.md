@@ -113,6 +113,14 @@ One isolated build per After group. Class operands are unique prefixes (both cla
 |---|---|---|---|---|---|---|---:|---:|---|
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2495b-s1/` | s1-red | `/*/*/(SettingOverridesTests*)\|(SettingOverridesApiTests*)/(C2495_*)\|(C2496_*)` | V-1, V-2, V-3, R-1 | 6 executed; 3 failed (the three new C2495 methods); slice-1 C2495 and C2496 pass | 6 | 14 | false |
 | CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2495b-s2/` | s2-green | `/*/*/(SettingOverridesTests*)\|(SettingOverridesApiTests*)/*` | V-1, V-2, V-3, R-1 | 36 executed, 0 failed | 36 | 14 | false |
+| CP-3 | S2 | CP-2 | s2-green | `/*/*/(AgentTaskMidTurnRefineTests*)\|(ApiErrorRecoveryServiceTests*)\|(AreaMapLoaderTests*)\|(AttentionServiceTests*)\|(BootReplyWatchdogServiceUnitTests*)\|(C1729LayeringGuardTests*)\|(CapacityRecoveryServiceUnitTests*)\|(ChannelReplyDispatcherUnitTests*)\|(CodexBootPointerCanaryTests*)\|(CodexCliObservationGapTests*)\|(DelegationCostBackfillTests*)\|(ExpectationSchedulingTests*)\|(GrokRulesCompactionRecoveryTests*)\|(GrokRulesReadyOrderingTests*)\|(HerdrStatusCorroborationUnitTests*)\|(HostStatsPollServiceTests*)\|(LandRefusalDeliveryWitnessTests*)\|(OrchestratorInvestigationSweepUnitTests*)\|(PhoneHomeOutageMentionTests*)\|(PolicyRefreshServiceUnitTests*)\|(PtyDeliveryCeilingsTests*)\|(QueuedInputWatchdogUnitTests*)\|(RemoteWorkspacePreparerTests*)\|(ServerGitProcessTests*)\|(SessionDeliveryProfileUnitTests*)\|(SessionMessageQueuePhoneHomeDropTests*)\|(SessionQueueAbandonTests*)\|(StandingSessionSwitchConcurrencyTests*)\|(TestLaneCategoryGuardTests*)/*` | R-2 | 0 failed | 391 | 30 | false |
+| CP-4 | S2 | CP-2 | s2-green | `/*/*/DelegationDispatchRecoveryBoundaryTests/C1149_C1150_Statement_budgets` | R-2 | 6 executed, 0 failed | 6 | 10 | false |
+| CP-5 | S2 | `tests/Antiphon.Tests.Invariants -> bin-c2495b-inv/` | s2-green | `/*/*/(CodexBoundaryGuardTests*)\|(HerdrBoundaryGuardTests*)\|(HostedPumpCancellationGuardTests*)\|(PostgresConnectionPolicyGuardTests*)\|(TestFixtureCleanupGuardTests*)/*` | R-2 | 0 failed | 23 | 10 | false |
+| CP-6 | S2 | `tests/Antiphon.Server.Git.Tests -> bin-c2495b-git/` | s2-green | `/*/*/(GitIndexLockTests*)\|(ServerGitAssemblyTests*)/*` | R-2 | 0 failed | 9 | 10 | false |
+| CP-7 | S2 | `tests/Antiphon.Server.Runners.Tests -> bin-c2495b-run/` | s2-green | `/*/*/(AgentProtocolAdapterFactoryTests*)\|(GrokAdapterTests*)\|(RunnerGrokAdapterTurnCompleteTests*)/*` | R-2 | 0 failed | 19 | 10 | false |
+| CP-8 | S2 | `tests/Antiphon.Tests.Tui -> bin-c2495b-tui/` | s2-green | `/*/*/(RunnerClaudeAdapterTrustPromptTests*)\|(RunnerClaudeAdapterVerifiedPromptTests*)\|(RunnerStartupStaleObservationTests*)/*` | R-2 | 0 failed | 28 | 10 | false |
+| CP-9 | S2 | `tests/Antiphon.Server.Core.Tests -> bin-c2495b-core/` | s2-green | `/*/*/(DelegationLeaseSettingsTests*)/*` | R-2 | 0 failed | 5 | 10 | false |
+| CP-10 | S2 | `tests/Antiphon.SessionRunner.Tests -> bin-c2495b-sr/` | s2-green | `/*/*/(HostStatsEndpointTests*)/*` | R-2 | 0 failed | 4 | 10 | false |
 
 - V-1: Delegation, Supervision and `ExpectationWatchdog:Timing` keys are live; the startup keys above are not (`SettingKeys.IsLive`).
 - V-2: the server serves `IOptions<DelegationSettings>` and `IOptions<SupervisionSettings>` as `LiveOptions<T>`;
@@ -120,7 +128,18 @@ One isolated build per After group. Class operands are unique prefixes (both cla
 - V-3: no singleton, hosted service or hand-built long-lived reader that takes these options keeps a copy of them or of a
   sub-section (exemption: `OutputDistillationQueue`, a restart key).
 - R-1: the CARD-2496 guard holds (`SectionName` on both types, listed in `LiveSections`).
-- R-2: the `scripts/antiphon impacted-classes` selection for the diff stays green (rows added after S2, from the tool's output).
+- R-2: `scripts/antiphon impacted-classes --range 36531fc2c..HEAD` after S2. Its table rows (kinds `layering-guard`,
+  `test-lane-category`, `test-fixture-cleanup`, `statement-budgets`, `server-git-start-sites`, `codex-real-cli-boot`,
+  `input-delivery-uncertainty`) and the test classes that directly cover a converted reader run in CP-3 to CP-10 (each class
+  name grepped across its project: no prefix clash). Min is the method count. Not run here, owed to the nightly / rc
+  qualification (unbounded shared impact): the other ~170 derived `Antiphon.Tests` classes of the capped selection and the owed
+  remainder of the hub paths (`DelegationSettings.cs` 375, `SupervisionSettings.cs` 178, `SessionMessageQueueService.cs` 129,
+  `AgentTaskReplyService.cs` 46 classes); measured cost for comparable sets on loaded server2 is over 45 minutes per ~50 classes
+  (`PromptSubmissionMatch` class set), so the whole selection is several hours. Also owed: `tests/Antiphon.E2E`
+  `OutputDistillationApplyCanaryTests` (E2E rows on server2 leave Playwright residue and have no Chromium) and the Windows filters
+  (`AgentSessionServiceIntegrationTests`, `GrokDelegateEndToEndTests`, `GrokSignInRuntimeTests`,
+  `SessionMessageQueueGrokPtyIntegrationTests`, `SessionMessageQueuePtyIntegrationTests`, `SessionQueueReceiptPlumbingTests`,
+  E2E `AgentTaskLandDeliveryE2ETests/C488_ReviewDeliveryCrashMatrix_Batch4*`) on the native Windows lane.
 
 PCs (pending for method-scoped SourceLanding Mutation):
 
