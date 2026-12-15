@@ -79,6 +79,55 @@ public class GitHubCodeHostTests
         checks.ShouldContain("build: success");
     }
 
+    /// <summary>
+    /// CARD-2512: the head's check runs and commit statuses collapse to pending, success or failure with their links, and the base
+    /// branch's protection names the required checks (contexts and checks); an unprotected branch requires none.
+    /// </summary>
+    [Test]
+    public async Task C2512_checks_read_runs_statuses_and_the_base_branch_protection()
+    {
+        var protectedBase = true;
+        var handler = new FakeHandler(r => r.RequestUri!.PathAndQuery switch
+        {
+            "/api/v3/repos/acme/widgets/commits/head1/check-runs?per_page=100" => Json(HttpStatusCode.OK, """
+                {"check_runs":[
+                  {"name":"build","status":"in_progress","conclusion":null,"html_url":"https://ghe.example/runs/1"},
+                  {"name":"lint","status":"completed","conclusion":"failure","html_url":"https://ghe.example/runs/2"},
+                  {"name":"docs","status":"completed","conclusion":"skipped"},
+                  {"name":"e2e","status":"completed","conclusion":"timed_out"}]}
+                """),
+            "/api/v3/repos/acme/widgets/commits/head1/status?per_page=100" => Json(HttpStatusCode.OK, """
+                {"state":"failure","statuses":[
+                  {"context":"deploy/preview","state":"error","target_url":"https://deploy.example/9"},
+                  {"context":"antiphon/review","state":"success"},
+                  {"context":"license","state":"pending"}]}
+                """),
+            "/api/v3/repos/acme/widgets/branches/release%2F1.0" => protectedBase
+                ? Json(HttpStatusCode.OK, """
+                    {"name":"release/1.0","protected":true,"protection":{"enabled":true,"required_status_checks":{
+                      "enforcement_level":"non_admins","contexts":["build","license"],"checks":[{"context":"build"},{"context":"lint","app_id":15368}]}}}
+                    """)
+                : Json(HttpStatusCode.OK, """{"name":"release/1.0","protected":false,"protection":{"enabled":false}}"""),
+            var other => throw new InvalidOperationException($"Unexpected request {other}"),
+        });
+        var host = Host(handler);
+
+        var checks = (await host.GetChecksAsync(Target, "release/1.0", "head1", CancellationToken.None)).ShouldNotBeNull();
+
+        checks.Required.ShouldBe(["build", "license", "lint"]);
+        checks.Checks.ShouldBe([
+            new CodeHostCheck("build", CodeHostCheckState.Pending, "https://ghe.example/runs/1"),
+            new CodeHostCheck("lint", CodeHostCheckState.Failure, "https://ghe.example/runs/2"),
+            new CodeHostCheck("docs", CodeHostCheckState.Success, null),
+            new CodeHostCheck("e2e", CodeHostCheckState.Failure, null),
+            new CodeHostCheck("deploy/preview", CodeHostCheckState.Failure, "https://deploy.example/9"),
+            new CodeHostCheck("antiphon/review", CodeHostCheckState.Success, null),
+            new CodeHostCheck("license", CodeHostCheckState.Pending, null),
+        ]);
+        protectedBase = false;
+        (await host.GetChecksAsync(Target, "release/1.0", "head1", CancellationToken.None))!.Required.ShouldBeNull();
+    }
+
     [Test]
     public async Task Pull_request_and_paged_files_map_from_rest_with_the_token_and_enterprise_base_url()
     {

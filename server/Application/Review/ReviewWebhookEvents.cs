@@ -27,9 +27,12 @@ public enum ReviewTriggerKind
     RepositoryMetadataChanged,
 }
 
-/// <summary>What an event asks for (GitHub #100). Events are hints: every action re-reads the code host.</summary>
+/// <summary>
+/// What an event asks for (GitHub #100). Events are hints: every action re-reads the code host. CARD-2512: <see cref="HeadSha"/> names the
+/// commit a check event is about; with no PR number it routes to the tracked runs at that head.
+/// </summary>
 public sealed record ReviewTriggerAction(ReviewTriggerKind Kind, string EventType, string? Repo, long? RepositoryId, int? PrNumber, string? Branch,
-    string Reason, string DedupeKey, string? Action = null, string? DeliveryId = null);
+    string Reason, string DedupeKey, string? Action = null, string? DeliveryId = null, string? HeadSha = null);
 
 /// <summary>
 /// GitHub #100: decodes a Kafka message into a webhook event, using <c>Review:Triggers:Kafka:Envelope</c>, and maps it to a
@@ -281,6 +284,9 @@ public static class ReviewWebhookEvents
         },
         _ => ReviewTriggerEvent.Other,
     };
+
+    /// <summary>CARD-2512: a check event only moves tracked runs: it never starts a run or records a decision for an untracked PR.</summary>
+    internal static bool IsCheckEvent(string eventType) => false; // CARD-2512 red: not implemented yet
 
     internal static bool CanStart(ReviewTriggerEvent trigger) =>
         trigger is ReviewTriggerEvent.Opened or ReviewTriggerEvent.Reopened or ReviewTriggerEvent.ReadyForReview

@@ -553,6 +553,20 @@ public sealed class GitHubCodeHost(
     }
 
     /// <summary>
+    /// CARD-2512: <c>commits/{sha}/check-runs</c> (GitHub lists the latest run per name) and the combined <c>commits/{sha}/status</c>
+    /// (latest per context), first page each, and the required status checks of <c>branches/{base}</c>'s protection (readable without
+    /// admin rights; an unprotected or missing branch requires none). Null when the checks cannot be read (not found or not permitted).
+    /// </summary>
+    public Task<CodeHostChecks?> GetChecksAsync(CodeHostTarget target, string baseRef, string sha, CancellationToken ct) =>
+        Task.FromResult<CodeHostChecks?>(null); // CARD-2512 red: not implemented yet
+
+    /// <summary>CARD-2512: a check run is pending until it completes; then success, neutral and skipped pass and every other conclusion fails.</summary>
+    internal static CodeHostCheckState CheckRunState(string? status, string? conclusion) =>
+        status != "completed" ? CodeHostCheckState.Pending
+        : conclusion is "success" or "neutral" or "skipped" ? CodeHostCheckState.Success
+        : CodeHostCheckState.Failure;
+
+    /// <summary>
     /// <c>POST pulls/{n}/reviews</c> with event <c>COMMENT</c>, then <c>GET pulls/{n}/reviews/{id}/comments</c>
     /// for the comment ids (the create response does not carry them), matched by path and line in order.
     /// </summary>

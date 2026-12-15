@@ -424,7 +424,7 @@ public class ReviewWorkflowApiTests(ReviewWorkflowApiTests.Factory factory)
         catalogue.GetProperty("gateDecisions").EnumerateArray().Select(decision => decision.GetString())
             .ShouldBe(["approve", "another-round", "close"]);
         catalogue.GetProperty("waitEvents").EnumerateArray().Select(evt => evt.GetString())
-            .ShouldBe(["push", "merge", "close", "base-moved", "recheck", "update-requested"]);
+            .ShouldBe(["push", "merge", "close", "base-moved", "recheck", "update-requested", "checks"]);
     }
 
     [Test]

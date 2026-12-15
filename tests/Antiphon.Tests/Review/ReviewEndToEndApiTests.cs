@@ -333,7 +333,8 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
             ("intake", "Succeeded", null), ("delta", "Succeeded", "full"), ("fix-verify", "Skipped", null), ("thread-verdicts", "Skipped", null), ("conventions", "Succeeded", null), ("regex-checks", "Succeeded", null), ("simple-change", "Succeeded", "normal"), ("categorise", "Succeeded", "bugfix"), ("select", "Succeeded", null),
             ("context-plan", "Skipped", null), ("group", "Succeeded", null), ("packs", "Succeeded", null), ("review", "Succeeded", null), ("collate", "Succeeded", null),
             ("verify", "Succeeded", null), ("publish", "Succeeded", null), ("route", "Succeeded", "clean"),
-            ("needs-human-approval", "Succeeded", "no"), ("bot-approve", "Succeeded", null), ("merge-gate", "Succeeded", "merge"),
+            ("needs-human-approval", "Succeeded", "no"), ("await-checks", "Succeeded", "green"), ("bot-approve", "Succeeded", null),
+            ("merge-gate", "Succeeded", "merge"),
         ]);
         pr.Read(p => (p.BranchUpdates.Count, p.Merges.Count)).ShouldBe((0, 0), "Antiphon neither updated nor merged the branch");
     }

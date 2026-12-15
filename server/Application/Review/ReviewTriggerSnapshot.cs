@@ -336,7 +336,11 @@ public sealed partial class ReviewTriggerSnapshot(
 
         internal bool HasTrackedRuns(string id) => _trackedIds.Contains(id);
 
-        internal IReadOnlyList<ReviewTrackedPr> RelevantRuns(string id, int? pr, string? branch)
+        /// <summary>
+        /// The tracked runs an event is about: those on base <paramref name="branch"/>, else PR <paramref name="pr"/>, else (CARD-2512, a
+        /// check event) those whose head is <paramref name="headSha"/>.
+        /// </summary>
+        internal IReadOnlyList<ReviewTrackedPr> RelevantRuns(string id, int? pr, string? branch, string? headSha = null)
         {
             if (branch is not null)
                 return _trackedBases[(id, branch)].ToArray();

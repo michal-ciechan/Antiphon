@@ -83,6 +83,14 @@ public interface ICodeHost
     Task<CodeHostPullRequestSignals?> GetPullRequestSignalsAsync(CodeHostTarget target, string sha, CancellationToken ct) =>
         Task.FromResult<CodeHostPullRequestSignals?>(null);
 
+    /// <summary>
+    /// CARD-2512: the status checks on <paramref name="sha"/> (check runs and commit statuses, latest per name) and the checks
+    /// <paramref name="baseRef"/>'s branch protection requires (null when the branch is unprotected or the host cannot tell). Null when
+    /// the host cannot read checks at all; the <c>await-checks</c> step then records CI as not checked.
+    /// </summary>
+    Task<CodeHostChecks?> GetChecksAsync(CodeHostTarget target, string baseRef, string sha, CancellationToken ct) =>
+        Task.FromResult<CodeHostChecks?>(null);
+
     /// <summary>Posts one review on the PR: a summary body plus inline comments, returning each comment's ids and link.</summary>
     Task<CodeHostPostedReview> PostReviewAsync(CodeHostTarget target, CodeHostReview review, CancellationToken ct);
 
@@ -343,6 +351,23 @@ public sealed record CodeHostCheckRun(string Name, string Status, string? Conclu
 public sealed record CodeHostReviewState(string Login, string State);
 
 public sealed record CodeHostPullRequestSignals(IReadOnlyList<CodeHostCheckRun> CheckRuns, IReadOnlyList<CodeHostReviewState> Reviews);
+
+/// <summary>CARD-2512: one status check's state on a commit, collapsed from a check run's status and conclusion or a commit status's state.</summary>
+public enum CodeHostCheckState
+{
+    Pending,
+    Success,
+    Failure,
+}
+
+/// <summary>CARD-2512: a check run (by name) or a commit status (by context) on a commit, with its link when the host gives one.</summary>
+public sealed record CodeHostCheck(string Name, CodeHostCheckState State, string? Url);
+
+/// <summary>
+/// CARD-2512: the checks on a commit and the names the base branch's protection requires; <see cref="Required"/> is null when the
+/// branch is unprotected or its protection cannot be read.
+/// </summary>
+public sealed record CodeHostChecks(IReadOnlyList<string>? Required, IReadOnlyList<CodeHostCheck> Checks);
 
 public sealed record CodeHostPullRequest(
     int? Number,

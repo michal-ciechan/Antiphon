@@ -1,0 +1,78 @@
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Workflows;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+
+namespace Antiphon.Server.Application.Review.Execution;
+
+/// <summary>
+/// CARD-2512: the <c>await-checks</c> node, between the approval question and bot approval. It reads the head's status checks and the
+/// base branch protection's required ones (or <c>RequiredChecks</c>) and routes <c>green</c> to bot approval, <c>pending</c> and
+/// <c>failed</c> to a wait on the <c>checks</c> event, and <c>timed-out</c> (pending past <c>ChecksTimeoutMinutes</c>) on without approving.
+/// A code-host check event refreshes the run, and the wait takes the <c>checks</c> event once the head's check state differs from what
+/// this node last found (<see cref="Wake"/>), so no poll is needed.
+/// </summary>
+public static class ReviewChecksSteps
+{
+    public const string Step = "AwaitChecks";
+
+    /// <summary>The wait event a changed check state delivers.</summary>
+    public const string WaitEvent = "checks";
+
+    public static async Task<NodeResult> AwaitChecksAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
+    {
+        var policy = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
+        var verdict = await ReadAsync(walk.Host, walk.Binding.Target, walk.Run.Subject.BaseRef, walk.HeadSha, policy, ct);
+        if (verdict.Outcome == ReviewChecksGate.PendingOutcome
+            && walk.Now() - PendingSince(walk.Run.Nodes, execution, walk.Now()) >= ReviewChecksGate.TimeoutOf(policy))
+        {
+            verdict = verdict with
+            {
+                Outcome = ReviewChecksGate.TimedOut,
+                Summary = $"Checks still pending after {ReviewChecksGate.TimeoutOf(policy).TotalMinutes:0} minutes (ChecksTimeoutMinutes); "
+                    + $"not approved. {verdict.Summary}",
+            };
+        }
+
+        if (verdict.Read)
+        {
+            var failed = verdict.Failed.Select(c => c.Name).ToList();
+            var pending = verdict.Pending.Select(c => c.Name).ToList();
+            var (state, description) = verdict.Outcome switch
+            {
+                ReviewChecksGate.Failed => (CodeHostStatusState.Failure, $"Required check failed: {string.Join(", ", failed)}"),
+                ReviewChecksGate.PendingOutcome => (CodeHostStatusState.Pending, $"Waiting on CI: {string.Join(", ", pending)}"),
+                ReviewChecksGate.TimedOut => (CodeHostStatusState.Pending, $"Checks still pending, not approved: {string.Join(", ", pending)}"),
+                _ => ((CodeHostStatusState?)null, ""),
+            };
+            if (state is { } posted)
+                await walk.SetStatusAsync(ReviewWalk.ApprovalStatusContext, posted, description, ct);
+        }
+
+        return NodeResult.Ok(verdict.Outcome, verdict.Summary, verdict);
+    }
+
+    /// <summary>The head's checks judged under <paramref name="policy"/>; waiting off reads nothing.</summary>
+    public static async Task<ReviewChecksVerdict> ReadAsync(ICodeHost host, CodeHostTarget target, string baseRef, string headSha,
+        ReviewPolicySettings policy, CancellationToken ct)
+    {
+        var checks = ReviewChecksGate.ModeOf(policy) == ReviewChecksGate.Off ? null : await host.GetChecksAsync(target, baseRef, headSha, ct);
+        return ReviewChecksGate.Evaluate(checks, policy);
+    }
+
+    /// <summary>
+    /// When the checks have been pending: the start of the run of consecutive <c>pending</c> executions of this node in its iteration
+    /// that ends at <paramref name="execution"/> (a failure that went back to pending starts the clock again).
+    /// </summary>
+    public static DateTime PendingSince(IEnumerable<ReviewNodeExecution> executions, ReviewNodeExecution execution, DateTime now) =>
+        execution.StartedAt ?? now; // CARD-2512 red: not implemented yet
+
+    /// <summary>
+    /// Whether a wait on <see cref="WaitEvent"/> takes the event, and why: the head's check state (<paramref name="fresh"/>) differs from
+    /// the verdict of the execution that routed into the wait (any settled state when there is none), or the checks have been pending
+    /// past the timeout. Null leaves the run parked.
+    /// </summary>
+    public static string? Wake(ReviewRun run, ReviewNodeExecution wait, ReviewChecksVerdict fresh, DateTime now, TimeSpan timeout) =>
+        null; // CARD-2512 red: not implemented yet
+}

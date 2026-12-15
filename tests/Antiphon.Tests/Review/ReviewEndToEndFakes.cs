@@ -393,6 +393,15 @@ public sealed class ScriptedCodeHost : ICodeHost
     public Task<CodeHostPullRequestSignals?> GetPullRequestSignalsAsync(CodeHostTarget target, string sha, CancellationToken ct) =>
         Task.FromResult(Of(target).Signals);
 
+    /// <summary>CARD-2512: the PR's scripted checks (null: the host cannot read checks), with the head and base each read asked for.</summary>
+    public Task<CodeHostChecks?> GetChecksAsync(CodeHostTarget target, string baseRef, string sha, CancellationToken ct)
+    {
+        var pr = Of(target);
+        lock (pr)
+            pr.ChecksReads.Add((baseRef, sha));
+        return Task.FromResult(pr.Checks);
+    }
+
     /// <summary>GitHub #238: a file not in <see cref="FileContents"/> reads as null (missing), like a real host, instead of refusing.</summary>
     public bool MissingFilesReadAsNull { get; set; }
 
@@ -672,6 +681,12 @@ public sealed class ScriptedPr(int number, string title, string author, string b
 
     /// <summary>GitHub #217: the check runs and review states the host returns for the deck's chips; null reads as none.</summary>
     public CodeHostPullRequestSignals? Signals { get; set; }
+
+    /// <summary>CARD-2512: the checks <see cref="ScriptedCodeHost.GetChecksAsync"/> returns; null reads as a host without checks.</summary>
+    public CodeHostChecks? Checks { get; set; }
+
+    /// <summary>CARD-2512: each checks read, as (base ref, head SHA).</summary>
+    public List<(string BaseRef, string Sha)> ChecksReads { get; } = [];
     public string BaseSha { get; set; } = baseSha;
     public string BaseTip { get; set; } = baseSha;
     public string MergeBase { get; set; } = baseSha;

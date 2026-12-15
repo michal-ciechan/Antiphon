@@ -50,7 +50,7 @@ public partial class ReviewEndToEndApiTests
         Outcomes(run, 1).Take(9).ShouldBe(
         [
             ("intake", "Succeeded", null), ("delta", "Succeeded", "full"), ("fix-verify", "Skipped", null), ("thread-verdicts", "Skipped", null), ("conventions", "Succeeded", null), ("regex-checks", "Succeeded", null), ("simple-change", "Succeeded", "simple"),
-            ("needs-human-approval", "Succeeded", "no"), ("bot-approve", "Succeeded", null),
+            ("needs-human-approval", "Succeeded", "no"), ("await-checks", "Succeeded", "green"), ("bot-approve", "Succeeded", null),
         ]);
         Node(run, 1, "simple-change").GetProperty("summary").GetString()!
             .ShouldStartWith($"simple-change: release-image-bump (1 files; policy: Review:Policy:Repos:{DeploymentsRepo})");

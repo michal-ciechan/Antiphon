@@ -35,14 +35,14 @@ public sealed partial class ReviewPoller
                 route = route with
                 {
                     Enrolled = policy.IsEventEnrolled(current, route.RepositoryId),
-                    Tracked = current.RelevantRuns(route.RepositoryId, action.PrNumber, action.Branch),
+                    Tracked = current.RelevantRuns(route.RepositoryId, action.PrNumber, action.Branch, action.HeadSha),
                 };
             }
             var tally = new Tally(route.Repo.Repo, "event", ledger);
             foreach (var tracked in route.Tracked)
                 await ApplyPrEventAsync(route, tracked.Pr, tracked, action, evt, tally, ct);
 
-            if (route.Tracked.Count == 0 && action.PrNumber is { } number)
+            if (route.Tracked.Count == 0 && action.PrNumber is { } number && !ReviewWebhookEvents.IsCheckEvent(action.EventType))
                 await ApplyPrEventAsync(route, number, null, action, evt, tally, ct);
         }
         finally

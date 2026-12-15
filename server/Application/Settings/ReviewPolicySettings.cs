@@ -361,6 +361,34 @@ public sealed class ReviewPolicySettings
     public bool FinishComment { get; set; }
 
     /// <summary>
+    /// CARD-2512: which status checks the <c>await-checks</c> node waits for before bot approval: <c>required</c> (the default: the
+    /// <see cref="RequiredChecks"/> list, else the base branch protection's required checks), <c>all</c> (every check on the head) or
+    /// <c>off</c>. Antiphon's own statuses (<c>antiphon/*</c>) never count. Settable per repo and in a policy layer
+    /// (<c>waitForChecks</c>); unset, it is left out of the policy tree, so no policy hash moves.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? WaitForChecks { get; set; }
+
+    /// <summary>CARD-2512: a failed awaited check blocks bot approval (null is true); false treats a failed check as finished.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? FailedChecksBlock { get; set; }
+
+    /// <summary>CARD-2512: the required check names for a repo without branch protection; set, it replaces the protection's list.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? RequiredChecks { get; set; }
+
+    /// <summary>CARD-2512: check names never awaited (a bot's own statuses, say); <c>antiphon/*</c> is always left out.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? IgnoreChecks { get; set; }
+
+    /// <summary>
+    /// CARD-2512: minutes the <c>await-checks</c> node waits on pending checks (null is 120). Past it the run reports the checks still
+    /// pending and goes on to <c>await-fixes</c> without approving.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? ChecksTimeoutMinutes { get; set; }
+
+    /// <summary>
     /// GitHub #115: the fix check. On every re-review (the <c>fix-verify</c> node), and in reconcile and the finish check, each
     /// still-open finding is judged against the author's own change since it was raised. On by default.
     /// </summary>
@@ -496,6 +524,11 @@ public sealed class ReviewPolicySettings
         policy.CostCurrencySymbol = entry.CostCurrencySymbol ?? CostCurrencySymbol;
         policy.CostLayout = entry.CostLayout ?? CostLayout;
         policy.CostTurnsWarnAt = entry.CostTurnsWarnAt ?? CostTurnsWarnAt;
+        policy.WaitForChecks = entry.WaitForChecks ?? WaitForChecks;
+        policy.FailedChecksBlock = entry.FailedChecksBlock ?? FailedChecksBlock;
+        policy.RequiredChecks = entry.RequiredChecks ?? RequiredChecks;
+        policy.IgnoreChecks = entry.IgnoreChecks ?? IgnoreChecks;
+        policy.ChecksTimeoutMinutes = entry.ChecksTimeoutMinutes ?? ChecksTimeoutMinutes;
         policy.RoutedGrouping = entry.RoutedGrouping ?? RoutedGrouping;
         policy.ShadowChecks = entry.ShadowChecks ?? ShadowChecks;
         policy.BaseMovedScope = entry.BaseMovedScope ?? BaseMovedScope;
@@ -645,6 +678,21 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #201: this repo's <see cref="ReviewPolicySettings.CostTurnsWarnAt"/>.</summary>
     public int? CostTurnsWarnAt { get; set; }
+
+    /// <summary>CARD-2512: this repo's <see cref="ReviewPolicySettings.WaitForChecks"/>.</summary>
+    public string? WaitForChecks { get; set; }
+
+    /// <summary>CARD-2512: this repo's <see cref="ReviewPolicySettings.FailedChecksBlock"/>.</summary>
+    public bool? FailedChecksBlock { get; set; }
+
+    /// <summary>CARD-2512: this repo's <see cref="ReviewPolicySettings.RequiredChecks"/> (for a repo without branch protection).</summary>
+    public List<string>? RequiredChecks { get; set; }
+
+    /// <summary>CARD-2512: this repo's <see cref="ReviewPolicySettings.IgnoreChecks"/>.</summary>
+    public List<string>? IgnoreChecks { get; set; }
+
+    /// <summary>CARD-2512: this repo's <see cref="ReviewPolicySettings.ChecksTimeoutMinutes"/>.</summary>
+    public int? ChecksTimeoutMinutes { get; set; }
 
     /// <summary>GitHub #153: <c>split</c>, <c>absorb</c> or <c>merge</c> for this repo (see the instance <c>RoutedGrouping</c>).</summary>
     public string? RoutedGrouping { get; set; }
