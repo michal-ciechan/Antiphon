@@ -168,4 +168,69 @@ public class ReviewImageRevisionReaderTests
         range.Failure.ShouldNotContain("https://", Case.Insensitive);
         host.SourceReads.ShouldBeEmpty("a failed read compares nothing");
     }
+
+    /// <summary>A body stream that yields its first bytes, then fails the way a connection closed mid-body does (HttpIOException is an IOException).</summary>
+    private sealed class EndsEarly(byte[] head) : Stream
+    {
+        public const string Secret = "connection to https://registry.example/v2/acme/orders closed; Bearer oci-token-value";
+
+        private int _position;
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (_position >= head.Length)
+                throw new IOException(Secret);
+            var read = Math.Min(count, head.Length - _position);
+            Array.Copy(head, _position, buffer, offset, read);
+            _position += read;
+            return read;
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => _position; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    [Test]
+    [Timeout(20_000)]
+    public async Task A_registry_connection_that_ends_mid_body_is_a_failed_read(CancellationToken ct)
+    {
+        // CARD-2418 S7 Review 7325f447 D-1: a registry that closes the connection mid-body makes the body read throw an IOException
+        // (HttpIOException), not an HttpRequestException. That is a failed read: an unresolved range with no compare, and no exception
+        // text in either failure. It never escapes ResolveAsync, which would fail the intake and selection steps for every bump.
+        var handler = new ScriptedRegistry(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StreamContent(new EndsEarly(Encoding.UTF8.GetBytes("""{"schemaVersion":2,"""))),
+        });
+        var settings = new ReviewOciSettings { AllowHosts = ["registry.example"] };
+        settings.Registries["registry.example"] = new ReviewOciRegistry { Token = Token };
+        const string registry = "https://registry.example";
+
+        var revision = await new OciImageRevisionReader(new HttpClient(handler), Options.Create(settings))
+            .ReadRevisionAsync(registry, "acme/orders", "1.2.150", ct);
+        revision.Status.ShouldBe(ImageRevisionStatus.Failed);
+        revision.Failure.ShouldBe("the registry connection ended early");
+        handler.Requests.ShouldHaveSingleItem().Uri.AbsolutePath.ShouldBe("/v2/acme/orders/manifests/1.2.150");
+
+        var host = new ScriptedCodeHost();
+        var codeHosts = new ReviewCodeHostSettings();
+        codeHosts.Hosts[ReviewCodeHostSettings.DefaultGitHubHostId] = new ReviewCodeHost { Kind = ReviewHost.GitHub };
+        var bump = new ShippedBump("tenants/orders/values.yaml", "image.tag", "1.2.150", "1.2.160", "acme/orders", "v1.2.150", "v1.2.160")
+        {
+            ImageRegistry = registry, ImageRepository = "acme/orders",
+        };
+        var range = (await ReviewShippedChanges.ResolveAsync(new CodeHostRouter([host], Options.Create(codeHosts)), ReviewHost.GitHub, [bump], ct,
+            new OciImageRevisionReader(new HttpClient(handler), Options.Create(settings)))).ShouldHaveSingleItem();
+        range.Failure.ShouldNotBeNull().ShouldContain("the registry connection ended early");
+        range.Failure.ShouldNotContain(Token, Case.Insensitive);
+        range.Failure.ShouldNotContain("https://", Case.Insensitive);
+        range.Failure.ShouldNotContain(EndsEarly.Secret);
+        host.SourceReads.ShouldBeEmpty("a failed read compares nothing, not even the template refs");
+    }
 }
