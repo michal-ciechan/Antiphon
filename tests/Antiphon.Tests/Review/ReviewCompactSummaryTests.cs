@@ -167,9 +167,10 @@ public class ReviewCompactSummaryTests
 
         var compact = Render(Walk(new() { ShowCost = "footer", SummaryShape = "compact" }), inline, summaryOnly: summaryOnly);
         ShouldBeOneFoldedBlock(compact);
-        compact.ShouldContain("Lease &lt;/details> &lt;DETAILS open> leak", Case.Sensitive, "the title's tags are inert");
-        compact.ShouldContain("kept &lt;/Details >", Case.Sensitive);
-        compact.ShouldContain("  &lt;/details>" + Environment.NewLine + "  After the tag.", Case.Sensitive, "the body line's tag is inert");
+        compact.ShouldContain($"Lease <{Zw}/details> <{Zw}DETAILS open> leak", Case.Sensitive, "the title's tags are inert");
+        compact.ShouldContain($"kept <{Zw}/Details >", Case.Sensitive);
+        compact.ShouldContain($"  <{Zw}/details>" + Environment.NewLine + "  After the tag.", Case.Sensitive, "the body line's tag is inert");
+        compact.ShouldNotContain("&lt;", Case.Sensitive, "CARD-2508 A-4: an inert tag reads the same inside and outside code");
         compact.ShouldContain("Cost and cache details", Case.Sensitive, "the cost details are still nested last");
 
         foreach (var off in new ReviewPolicySettings[] { new() { ShowCost = "footer" }, new() { ShowCost = "footer", SummaryShape = "default" } })
@@ -198,14 +199,90 @@ public class ReviewCompactSummaryTests
 
         var compact = ReviewDecideSteps.ApprovalBodyFor(walk, policy, advice, rationale, null, null, null, false);
         ShouldBeOneFoldedBlock(compact);
-        compact.ShouldContain("Rename &lt;/details> this", Case.Sensitive);
-        compact.ShouldContain("`src/&lt;details>.cs:3`", Case.Sensitive);
+        compact.ShouldContain($"Rename <{Zw}/details> this", Case.Sensitive);
+        compact.ShouldContain($"`src/<{Zw}details>.cs:3`", Case.Sensitive, "CARD-2508 A-4: inside a code span the path reads as written");
+        compact.ShouldNotContain("&lt;", Case.Sensitive);
 
         var plain = new ReviewPolicySettings { ShowCost = "footer" };
         var off = ReviewDecideSteps.ApprovalBodyFor(Walk(plain), plain, advice, rationale, null, null, null, false);
         Bytes(off).ShouldBe(Bytes(ReviewDecideSteps.ApprovalBody(2, advice, rationale, ReviewRunUsage.FooterFor(Walk(plain), plain, "approval"))));
         off.ShouldContain("Rename </details> this", Case.Sensitive);
         off.ShouldNotContain("&lt;", Case.Sensitive);
+    }
+
+    /// <summary>
+    /// CARD-2508 A-4: an inert details tag looks the same inside code as outside it. The <c>&lt;</c> keeps its character and a zero-width
+    /// space follows it, so a fence or a code span that quotes <c>&lt;details&gt;</c> does not show <c>&amp;lt;details</c>.
+    /// </summary>
+    [Test]
+    public void Compact_an_inert_details_tag_inside_a_fence_or_a_code_span_reads_as_written()
+    {
+        var nl = Environment.NewLine;
+        var summaryOnly = new[]
+        {
+            Finding("F2", ReviewSeverity.Major, title: "Quote `<details>` here", body: "```html\n<details><summary>x</summary>\n```\nThen `</details>` inline."),
+        };
+
+        var compact = Render(Walk(new() { ShowCost = "footer", SummaryShape = "compact" }), [], summaryOnly: summaryOnly);
+        ShouldBeOneFoldedBlock(compact);
+        compact.ShouldContain($"Quote `<{Zw}details>` here", Case.Sensitive);
+        compact.ShouldContain($"  ```html{nl}  <{Zw}details><summary>x</summary>{nl}  ```{nl}  Then `<{Zw}/details>` inline.{nl}", Case.Sensitive);
+        compact.ShouldNotContain("&lt;", Case.Sensitive);
+    }
+
+    /// <summary>
+    /// CARD-2508 A-3: a fence line inside a raw HTML block is HTML, not a fence, so the compact body adds no closing fence for it (an
+    /// added fence would open a new code block that swallows the block's <c>&lt;/details&gt;</c>). A blank line ends a type 6 or 7 block,
+    /// a lone complete tag cannot interrupt a paragraph, and a comment ends on its <c>--&gt;</c> line.
+    /// </summary>
+    [Test]
+    public void Compact_a_fence_line_inside_a_raw_html_block_gets_no_closing_fence()
+    {
+        var nl = Environment.NewLine;
+        var summaryOnly = new[] { Finding("F2", ReviewSeverity.Major, body: "See:\n\n<div>\n```\nstill html\n\nAfter the block.") };
+
+        var compact = Render(Walk(new() { ShowCost = "footer", SummaryShape = "compact" }), [], summaryOnly: summaryOnly);
+        compact.ShouldContain($"  <div>{nl}  ```{nl}  still html{nl}  {nl}  After the block.{nl}{nl}  </details>", Case.Sensitive,
+            "the fence line is HTML, so no fence is added after the body");
+        compact.Split("```").Length.ShouldBe(2, "only the model's own fence line");
+
+        ReviewCompactSummary.UnclosedFence(["<div>", "```", "x"]).ShouldBeNull("a fence line inside an HTML block is HTML");
+        ReviewCompactSummary.UnclosedFence(["<div>", "", "```", "x"]).ShouldBe("```", "a blank line ends the HTML block");
+        ReviewCompactSummary.UnclosedFence(["<span class=\"a\">", "~~~~", "x"]).ShouldBeNull("a lone complete tag opens an HTML block");
+        ReviewCompactSummary.UnclosedFence(["Text.", "<span>", "```", "x"]).ShouldBe("```", "a lone tag cannot interrupt a paragraph");
+        ReviewCompactSummary.UnclosedFence(["<!-- a", "```", "-->", "```", "x"]).ShouldBe("```", "a comment ends on its --> line");
+        ReviewCompactSummary.UnclosedFence(["```", "<div>", "```"]).ShouldBeNull("an HTML tag inside a fence is code");
+    }
+
+    /// <summary>
+    /// CARD-2508 A-5, both shapes: a body line opening a comment, <c>&lt;pre&gt;</c>, <c>&lt;textarea&gt;</c> (or script, style,
+    /// <c>&lt;?</c>, <c>&lt;!X</c>, CDATA) that the body never closes would be raw HTML to the end of the list item and hide the rest
+    /// of the summary. A zero-width space after its <c>&lt;</c> keeps it text. A block the body closes, and code, keep the text as written.
+    /// </summary>
+    [Test]
+    public void An_unclosed_comment_pre_or_textarea_opening_a_body_line_cannot_hide_the_rest_in_either_shape()
+    {
+        var nl = Environment.NewLine;
+        var summaryOnly = new[]
+        {
+            Finding("F2", ReviewSeverity.Major, body: "First.\n<!-- the rest is hidden\nStill shown."),
+            Finding("F3", ReviewSeverity.Major, body: "<PRE class=\"x\">\nkept"),
+            Finding("F4", ReviewSeverity.Minor, body: "Note:\n   <textarea\nkept"),
+            Finding("F5", ReviewSeverity.Minor, body: "<!-- closed --> stays\n<pre>\nas written\n</pre>\n```\n<!-- in code\n```"),
+        };
+
+        foreach (var policy in new ReviewPolicySettings[] { new() { ShowCost = "footer" }, new() { ShowCost = "footer", SummaryShape = "compact" } })
+        {
+            var body = Render(Walk(policy), [], summaryOnly: summaryOnly);
+            body.ShouldContain($"  First.{nl}  <{Zw}!-- the rest is hidden{nl}  Still shown.{nl}", Case.Sensitive);
+            body.ShouldContain($"  <{Zw}PRE class=\"x\">{nl}  kept{nl}", Case.Sensitive);
+            body.ShouldContain($"  Note:{nl}     <{Zw}textarea{nl}  kept{nl}", Case.Sensitive);
+            body.ShouldContain($"  <!-- closed --> stays{nl}  <pre>{nl}  as written{nl}  </pre>{nl}  ```{nl}  <!-- in code{nl}  ```{nl}", Case.Sensitive,
+                "a block the body closes, and code, keep the text as written");
+            body.Split(Zw).Length.ShouldBe(4, "only the three unclosed openings are touched");
+            if (policy.SummaryShape is "compact")
+                ShouldBeOneFoldedBlock(body);
+        }
     }
 
     [Test]
@@ -246,6 +323,9 @@ public class ReviewCompactSummaryTests
     }
 
     private static byte[] Bytes(string text) => Encoding.UTF8.GetBytes(text);
+
+    /// <summary>The zero-width space an inert or unhidden tag carries after its <c>&lt;</c> (CARD-2508).</summary>
+    private const string Zw = "\u200B";
 
     private static readonly Regex DetailsTag = new(@"</?details\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
