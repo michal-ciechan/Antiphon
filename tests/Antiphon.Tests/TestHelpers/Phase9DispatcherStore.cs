@@ -12,24 +12,7 @@ namespace Antiphon.Tests.TestHelpers;
 /// </summary>
 internal static class Phase9DispatcherStore
 {
-    public static AgentTaskDispatcherStore Create(AppDbContext db) => new(
-        db,
-        new AgentTaskStore(db),
-        new AgentSessionStore(db),
-        new AgentTaskReplyStore(db),
-        new SessionMessageQueueStore(db),
-        new EfUnitOfWork(db),
-        new EfRowLocks(db),
-        new EfAdvisoryLocks(db),
-        new EfSetBasedWriter(db),
-        new TaskDeadlineStore(db),
-        new TaskProgressStore(db),
-        new AgentTaskCheckStore(db),
-        new AgentBundleAttachmentStore(db),
-        new CardSiblingInventoryStore(db),
-        new BootPromptDeliveryHistoryStore(db),
-        new WorkspaceSlotReleaseStore(db),
-        new DelegateBindRefusalRecoveryStore(db));
+    public static AgentTaskDispatcherStore Create(AppDbContext db) => DelegationTestServices.CreateDispatcherStore(db);
 
     public static IServiceCollection AddPhase9DispatcherStore(this IServiceCollection services)
     {

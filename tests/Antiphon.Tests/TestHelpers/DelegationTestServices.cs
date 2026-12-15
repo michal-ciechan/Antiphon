@@ -36,6 +36,29 @@ namespace Antiphon.Tests.TestHelpers;
 /// </summary>
 internal static class DelegationTestServices
 {
+    /// <summary>
+    /// CARD-1729 Phase 9: <see cref="AgentTaskDispatcherStore"/> over one context, as production composes it. Lives
+    /// here, not only in <c>Phase9DispatcherStore</c>, because this file is also linked into the LiveClaude lane.
+    /// </summary>
+    internal static AgentTaskDispatcherStore CreateDispatcherStore(AppDbContext db) => new(
+        db,
+        new AgentTaskStore(db),
+        new AgentSessionStore(db),
+        new AgentTaskReplyStore(db),
+        new SessionMessageQueueStore(db),
+        new EfUnitOfWork(db),
+        new EfRowLocks(db),
+        new EfAdvisoryLocks(db),
+        new EfSetBasedWriter(db),
+        new TaskDeadlineStore(db),
+        new TaskProgressStore(db),
+        new AgentTaskCheckStore(db),
+        new AgentBundleAttachmentStore(db),
+        new CardSiblingInventoryStore(db),
+        new BootPromptDeliveryHistoryStore(db),
+        new WorkspaceSlotReleaseStore(db),
+        new DelegateBindRefusalRecoveryStore(db));
+
     internal static DispatchBaseWarningIntentService CreateDispatchWarningIntentService(AppDbContext db, TimeProvider clock) =>
         new(new DispatchBaseWarningIntentStore(db), new EfUnitOfWork(db), new EfRowLocks(db), clock);
 
@@ -154,7 +177,8 @@ internal static class DelegationTestServices
         services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
         services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
-        services.AddPhase9DispatcherStore();
+        services.TryAddScoped<IAgentTaskDispatcherStore>(sp => CreateDispatcherStore(sp.GetRequiredService<AppDbContext>()));
+        services.TryAddScoped<IAgentTaskDispatcherPartialsStore, AgentTaskDispatcherPartialsStore>();
         return services;
     }
 
