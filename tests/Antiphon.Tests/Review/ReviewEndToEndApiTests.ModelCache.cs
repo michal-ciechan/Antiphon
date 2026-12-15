@@ -140,9 +140,20 @@ public partial class ReviewEndToEndApiTests
         static JsonElement Reviewer(JsonElement run) => run.GetProperty("nodes").EnumerateArray()
             .Last(n => n.GetProperty("nodeId").GetString() == "reviewer" && n.GetProperty("itemKey").GetString() == "correctness");
         static string? Key(JsonElement node) => node.GetProperty("cacheKey").GetString();
+        // GitHub #136: the execution's cache lookup, with its key manifest and, for a miss, the components it differs in.
+        async Task<JsonElement> CacheAsync(JsonElement run, JsonElement node) =>
+            await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{run.GetProperty("id").GetString()}/nodes/{node.GetProperty("id").GetString()}/cache");
         async Task<List<(string? Name, string? Label)>> ManifestAsync(JsonElement run, JsonElement node) =>
-            (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{run.GetProperty("id").GetString()}/nodes/{node.GetProperty("id").GetString()}/cache"))
-            .GetProperty("manifest").EnumerateArray().Select(c => (c.GetProperty("name").GetString(), c.GetProperty("label").GetString())).ToList();
+            (await CacheAsync(run, node)).GetProperty("manifest").EnumerateArray()
+            .Select(c => (c.GetProperty("name").GetString(), c.GetProperty("label").GetString())).ToList();
+        async Task ShouldHitAsync(JsonElement run, JsonElement node, string because)
+        {
+            if (node.GetProperty("cacheStatus").GetString() == "hit")
+                return;
+            var lookup = await CacheAsync(run, node);
+            node.GetProperty("cacheStatus").GetString().ShouldBe("hit",
+                $"{because}; {lookup.GetProperty("reason").GetString()}; differences {lookup.GetProperty("differences")}");
+        }
 
         try
         {
@@ -172,11 +183,11 @@ public partial class ReviewEndToEndApiTests
             foreach (var repeat in new[] { 1, 2 })
             {
                 var categorise = Node(again[repeat], 1, "categorise");
-                categorise.GetProperty("cacheStatus").GetString().ShouldBe("hit", $"a rerun of the eval replays repeat {repeat}'s categorise");
+                await ShouldHitAsync(again[repeat], categorise, $"a rerun of the eval replays repeat {repeat}'s categorise");
                 Key(categorise).ShouldBe(Key(Node(first[repeat], 1, "categorise")));
                 categorise.GetProperty("costUsd").GetDecimal().ShouldBe(0m);
                 var reviewer = Reviewer(again[repeat]);
-                reviewer.GetProperty("cacheStatus").GetString().ShouldBe("hit", $"a rerun of the eval replays repeat {repeat}'s reviewer");
+                await ShouldHitAsync(again[repeat], reviewer, $"a rerun of the eval replays repeat {repeat}'s reviewer");
                 Key(reviewer).ShouldBe(Key(Reviewer(first[repeat])));
             }
 
