@@ -23434,9 +23434,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 802,
+      "classes": 803,
       "reason": "cap",
-      "owed": 777,
+      "owed": 778,
       "first": [
         "DelegationWorktreeTests",
         "PtyHostAdoptionTests",
@@ -24001,6 +24001,7 @@
         "ReviewEvalsTests",
         "ReviewExtensionTests",
         "ReviewFactsBlockTests",
+        "ReviewFileAndArtifactLiveSettingsTests",
         "ReviewFileConventionsTests",
         "ReviewFinalPromptCacheHitTests",
         "ReviewFinalPromptServiceUnitTests",
@@ -33575,9 +33576,18 @@
         "ReviewDeckPromptTests",
         "ReviewDeckTests",
         "ReviewDiffWindowTests",
+        "ReviewFileAndArtifactLiveSettingsTests",
         "ReviewFileClassifierTests",
         "ReviewParsedDataProducerTests",
-        "ReviewRiskTierTests"
+        "ReviewRiskTierTests",
+        "SettingOverridesApiTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewFileClassifierSource.cs",
+      "classes": [
+        "ReviewFileAndArtifactLiveSettingsTests",
+        "SettingOverridesApiTests"
       ]
     },
     {
@@ -41997,10 +42007,12 @@
         "ReviewArtifactPruneApiTests",
         "ReviewArtifactPrunerTests",
         "ReviewEvalsTests",
+        "ReviewFileAndArtifactLiveSettingsTests",
         "ReviewModelCallPartSchemaTests",
         "ReviewPackComparisonTests",
         "ReviewTranscriptTraceApiTests",
-        "S3ReviewArtifactStoreTests"
+        "S3ReviewArtifactStoreTests",
+        "SettingOverridesApiTests"
       ]
     },
     {
@@ -42151,6 +42163,7 @@
       "path": "server/Application/Settings/ReviewFileSettings.cs",
       "classes": [
         "ReviewDiffWindowTests",
+        "ReviewFileAndArtifactLiveSettingsTests",
         "ReviewFileClassifierTests",
         "SettingOverridesApiTests"
       ]
@@ -45723,6 +45736,7 @@
         "C2497SettingsCatalogDefaultsTests",
         "C2499SettingsCatalogFollowUpTests",
         "ReviewBackgroundLiveSettingsTests",
+        "ReviewFileAndArtifactLiveSettingsTests",
         "SettingOverridesTests"
       ]
     },
@@ -50143,7 +50157,8 @@
         "FileReviewArtifactStoreTests",
         "ReviewArtifactPrunerLinkTests",
         "ReviewArtifactPrunerTests",
-        "ReviewEvalsTests"
+        "ReviewEvalsTests",
+        "ReviewFileAndArtifactLiveSettingsTests"
       ]
     },
     {
@@ -52682,6 +52697,7 @@
       "path": "src/Antiphon.Review.Artifacts.Postgres/PostgresReviewArtifactStore.cs",
       "classes": [
         "ReviewArtifactBlobSchemaTests",
+        "ReviewFileAndArtifactLiveSettingsTests",
         "ReviewModelCallPartSchemaTests"
       ]
     },
