@@ -112,44 +112,171 @@ internal static partial class ReviewCompactSummary
 
     /// <summary>
     /// CARD-2487 review D-1: model-written text (finding titles and body lines, the advice titles and rationale on the approval, file
-    /// paths) with every <c>&lt;details</c> and <c>&lt;/details</c> made inert by encoding its <c>&lt;</c> as <c>&amp;lt;</c>, in any case.
-    /// The compact body is one <c>&lt;details&gt;</c> block, so a model-written tag could otherwise close it (or a nested block) early.
-    /// Applied in compact mode only: off, every body keeps the text as written, byte for byte.
+    /// paths) with every <c>&lt;details</c> and <c>&lt;/details</c> made inert, in any case. The compact body is one <c>&lt;details&gt;</c>
+    /// block, so a model-written tag could otherwise close it (or a nested block) early. CARD-2508 A-4: the <c>&lt;</c> stays and a
+    /// zero-width space follows it, so the text looks the same inside a fence or a code span as outside (an entity would show as
+    /// <c>&amp;lt;</c> in code). Applied in compact mode only: off, every body keeps the text as written, byte for byte.
     /// </summary>
-    public static string Inert(string? text) => string.IsNullOrEmpty(text) ? text ?? "" : DetailsTag().Replace(text, "&lt;");
+    public static string Inert(string? text) => string.IsNullOrEmpty(text) ? text ?? "" : DetailsTag().Replace(text, "<" + ZeroWidthSpace);
+
+    private const string ZeroWidthSpace = "​";
 
     [GeneratedRegex("<(?=/?details)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex DetailsTag();
 
     /// <summary>
-    /// CARD-2487 review D-1: a model-written body's lines as they go into a folded per-finding block, with a closing fence added when
+    /// CARD-2487 review D-1: a model-written body's lines, as they go into a folded per-finding block, need a closing fence added when
     /// they open a fence they never close. Without it the block's own <c>&lt;/details&gt;</c>, every later finding, the footer and the
     /// compact block's close would read as code. A fence is a line indented at most three spaces that starts with three or more
     /// backticks or tildes (a backtick fence's info string has no backtick); it closes on a line of at least as many of the same
-    /// character and nothing else. Null when every fence the lines open is closed.
+    /// character and nothing else. CARD-2508 A-3: a fence line inside a raw HTML block is HTML, not a fence. Null when every fence the
+    /// lines open is closed.
     /// </summary>
     public static string? UnclosedFence(IEnumerable<string> lines)
     {
-        string? open = null;
+        var scan = new BlockScan();
         foreach (var line in lines)
-        {
-            var indent = line.Length - line.TrimStart(' ').Length;
-            var text = line.TrimStart(' ');
-            if (indent > 3 || text.Length < 3 || text[0] is not ('`' or '~'))
-                continue;
-            var run = text.TakeWhile(c => c == text[0]).Count();
-            if (run < 3)
-                continue;
-            if (open is null)
-            {
-                if (text[0] != '`' || text.IndexOf('`', run) < 0)
-                    open = new string(text[0], run);
-            }
-            else if (text[0] == open[0] && run >= open.Length && string.IsNullOrWhiteSpace(text[run..]))
-                open = null;
-        }
-        return open;
+            scan.Next(line);
+        return scan.Fence;
     }
+
+    /// <summary>
+    /// CARD-2508 A-5, both shapes: a body line that opens a raw HTML block of CommonMark types 1 to 5 (<c>&lt;pre</c>, <c>&lt;script</c>,
+    /// <c>&lt;style</c>, <c>&lt;textarea</c>, <c>&lt;!--</c>, <c>&lt;?</c>, <c>&lt;!X</c>, <c>&lt;![CDATA[</c>) that no line of the body
+    /// closes would be raw HTML to the end of the finding's list item, hiding the rest of the summary. Such a line gets a zero-width space
+    /// after its <c>&lt;</c>, so it is text that reads as written. A block the body closes, a line inside a fence and every other line
+    /// are left as written.
+    /// </summary>
+    public static IReadOnlyList<string> Unhide(IReadOnlyList<string> lines)
+    {
+        var shown = lines.ToArray();
+        var scan = new BlockScan();
+        for (var i = 0; i < shown.Length; i++)
+        {
+            if (scan.Raw(shown[i]) is { } end && !shown.Skip(i).Any(end))
+            {
+                var at = shown[i].IndexOf('<');
+                shown[i] = shown[i][..(at + 1)] + ZeroWidthSpace + shown[i][(at + 1)..];
+            }
+            scan.Next(shown[i]);
+        }
+        return shown;
+    }
+
+    /// <summary>
+    /// The block structure Markdown reads, a line at a time: an open fence, an open raw HTML block (with the condition that ends it), and
+    /// whether a paragraph is open (a lone complete tag, HTML block type 7, cannot interrupt one). Containers are not modelled: the lines
+    /// are one finding's body, inside its list item.
+    /// </summary>
+    private sealed class BlockScan
+    {
+        private Func<string, bool>? html;
+        private bool paragraph;
+
+        /// <summary>The fence the lines so far leave open, or null.</summary>
+        public string? Fence { get; private set; }
+
+        /// <summary>The end condition of a type 1 to 5 HTML block <paramref name="line"/> would open here, or null.</summary>
+        public Func<string, bool>? Raw(string line) =>
+            Fence is null && html is null && Indent(line) <= 3 && Start(line.TrimStart(' '), paragraph) is { Raw: true } start ? start.End : null;
+
+        public void Next(string line)
+        {
+            var text = line.TrimStart(' ');
+            var indent = line.Length - text.Length;
+            if (Fence is not null)
+            {
+                if (indent <= 3 && Run(text) is { } close && close[0] == Fence[0] && close.Length >= Fence.Length
+                    && string.IsNullOrWhiteSpace(text[close.Length..]))
+                    Fence = null;
+                return;
+            }
+            if (html is not null)
+            {
+                if (html(line))
+                    html = null;
+                paragraph = false;
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                paragraph = false;
+                return;
+            }
+            if (indent > 3)
+                return;
+            if (Run(text) is { } open && (open[0] != '`' || text.IndexOf('`', open.Length) < 0))
+            {
+                Fence = open;
+                paragraph = false;
+                return;
+            }
+            if (Start(text, paragraph) is { } start)
+            {
+                html = start.End(line) ? null : start.End;
+                paragraph = false;
+                return;
+            }
+            paragraph = !LeafLine().IsMatch(text);
+        }
+
+        private static int Indent(string line) => line.Length - line.TrimStart(' ').Length;
+
+        /// <summary>The run of three or more backticks or tildes <paramref name="text"/> starts with, or null.</summary>
+        private static string? Run(string text)
+        {
+            if (text.Length < 3 || text[0] is not ('`' or '~'))
+                return null;
+            var run = text.TakeWhile(c => c == text[0]).Count();
+            return run < 3 ? null : new string(text[0], run);
+        }
+
+        /// <summary>The CommonMark HTML block <paramref name="text"/> (indentation removed) starts, or null.</summary>
+        private static (Func<string, bool> End, bool Raw)? Start(string text, bool paragraph)
+        {
+            if (!text.StartsWith('<'))
+                return null;
+            if (RawTag().IsMatch(text))
+                return (EndsWith("</pre>", "</script>", "</style>", "</textarea>"), true);
+            if (text.StartsWith("<!--", StringComparison.Ordinal))
+                return (EndsWith("-->"), true);
+            if (text.StartsWith("<?", StringComparison.Ordinal))
+                return (EndsWith("?>"), true);
+            if (text.StartsWith("<![CDATA[", StringComparison.Ordinal))
+                return (EndsWith("]]>"), true);
+            if (text.Length > 2 && text[1] == '!' && char.IsAsciiLetter(text[2]))
+                return (EndsWith(">"), true);
+            if (BlockTag().IsMatch(text) || (!paragraph && LoneTag().IsMatch(text) && !RawName().IsMatch(text)))
+                return (string.IsNullOrWhiteSpace, false);
+            return null;
+        }
+
+        private static Func<string, bool> EndsWith(params string[] ends) =>
+            line => ends.Any(end => line.Contains(end, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>HTML block type 1.</summary>
+    [GeneratedRegex(@"^<(?:pre|script|style|textarea)(?:[ \t>]|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex RawTag();
+
+    [GeneratedRegex(@"^</?(?:pre|script|style|textarea)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex RawName();
+
+    /// <summary>HTML block type 6.</summary>
+    [GeneratedRegex(@"^</?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|"
+        + "fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|"
+        + @"noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:[ \t>]|/>|$)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex BlockTag();
+
+    /// <summary>HTML block type 7: one complete open or closing tag and nothing else on the line.</summary>
+    [GeneratedRegex(@"^(?:<[A-Za-z][A-Za-z0-9-]*(?:\s+[A-Za-z_:][A-Za-z0-9_.:-]*(?:\s*=\s*(?:[^\s""'=<>`]+|'[^']*'|""[^""]*""))?)*\s*/?>"
+        + @"|</[A-Za-z][A-Za-z0-9-]*\s*>)\s*$", RegexOptions.CultureInvariant)]
+    private static partial Regex LoneTag();
+
+    /// <summary>A line that is a block of its own, so no paragraph follows it open: an ATX heading or a thematic break.</summary>
+    [GeneratedRegex(@"^(?:#{1,6}(?:[ \t]|$)|(?:\*[ \t]*){3,}$|(?:-[ \t]*){3,}$|(?:_[ \t]*){3,}$)", RegexOptions.CultureInvariant)]
+    private static partial Regex LeafLine();
 
     /// <summary>The run's total cost for the line, or null when ShowCost is off (the line then names no figure).</summary>
     public static string? Cost(ReviewWalk walk, ReviewPolicySettings policy)
