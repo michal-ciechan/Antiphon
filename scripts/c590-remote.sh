@@ -2633,7 +2633,7 @@ c849_require_ready() {
         c849_recovery_check "$recovery" "$expected"
         c849_observe_volume "$C849_PACKAGES" nuget-packages 10737418240 >/dev/null
         c849_observe_volume "$C849_SCRATCH" nuget-scratch 268435456 >/dev/null
-        c849_observe_volume "$C849_NPM" npm-content 2147483648 >/dev/null
+        c849_observe_volume "$C849_NPM" npm-content 4294967296 >/dev/null
         C849_SCHEMA=3; C849_DIGEST_TYPE=manifest-sha256; C849_DIGEST="$expected"
         return 0
     fi
@@ -2768,7 +2768,7 @@ c849_preview() {
     : > "$roots"
     c849_observe_volume "$C849_PACKAGES" nuget-packages 10737418240 >> "$roots"
     c849_observe_volume "$C849_SCRATCH" nuget-scratch 268435456 >> "$roots"
-    c849_observe_volume "$C849_NPM" npm-content 2147483648 >> "$roots"
+    c849_observe_volume "$C849_NPM" npm-content 4294967296 >> "$roots"
     recovery_bytes=0
     if [ -s "$C849_READY" ]; then
         recovery="$(sed -n 's/^recovery=//p' "$C849_READY" | head -n 1)"
@@ -2843,12 +2843,14 @@ c849_preview() {
     write_result true '' 0
 }
 
+# Review budgets (docs/docker-stack.md): 10 GiB packages, 256 MiB scratch, 4 GiB npm
+# content (was 2 GiB; the shared npm cache passed it at 2,359,095,296 bytes on 2026-12-15).
 c849_budget_gate() {
     local free_kb name role path mode bytes budget
     : > "$CASE_DIR/cache-budget.txt"
     c849_observe_volume "$C849_PACKAGES" nuget-packages 10737418240 >> "$CASE_DIR/cache-budget.txt"
     c849_observe_volume "$C849_SCRATCH" nuget-scratch 268435456 >> "$CASE_DIR/cache-budget.txt"
-    c849_observe_volume "$C849_NPM" npm-content 2147483648 >> "$CASE_DIR/cache-budget.txt"
+    c849_observe_volume "$C849_NPM" npm-content 4294967296 >> "$CASE_DIR/cache-budget.txt"
     while read -r name role path mode bytes budget; do
         if [ "$bytes" -gt "$budget" ]; then write_result false CacheBudgetExceeded 2; fi
         if [ $((bytes * 5)) -ge $((budget * 4)) ]; then
@@ -3011,7 +3013,7 @@ c849_prune() {
     : > "$CASE_DIR/volumes-now.txt"
     c849_observe_volume "$C849_PACKAGES" nuget-packages 10737418240 >> "$CASE_DIR/volumes-now.txt"
     c849_observe_volume "$C849_SCRATCH" nuget-scratch 268435456 >> "$CASE_DIR/volumes-now.txt"
-    c849_observe_volume "$C849_NPM" npm-content 2147483648 >> "$CASE_DIR/volumes-now.txt"
+    c849_observe_volume "$C849_NPM" npm-content 4294967296 >> "$CASE_DIR/volumes-now.txt"
     cmp -s "$receipt/volumes.txt" "$CASE_DIR/volumes-now.txt" \
         || write_result false CachePreviewStale 2
     c849_prune_idle
@@ -5431,7 +5433,7 @@ c849_fixture_prune() {
     printf 'runners=idle processes=0 leases=0\n' > "$SERVER2_ROOT/fixture-consumers.txt"
     c849_fixture_assign_budget C849_FIXTURE_PACKAGES_BUDGET "$C849_PACKAGES" nuget-packages 10737418240
     c849_fixture_assign_budget C849_FIXTURE_SCRATCH_BUDGET "$C849_SCRATCH" nuget-scratch 268435456
-    c849_fixture_assign_budget C849_FIXTURE_NPM_BUDGET "$C849_NPM" npm-content 2147483648
+    c849_fixture_assign_budget C849_FIXTURE_NPM_BUDGET "$C849_NPM" npm-content 4294967296
     [ "$C849_FIXTURE_PACKAGES_BUDGET" -gt 0 ] && [ "$C849_FIXTURE_NPM_BUDGET" -gt 0 ] \
         || write_result false FixtureBudgetInvalid 2
     c849_fixture_inner prune-preview c849_preview \

@@ -104,7 +104,7 @@ public sealed class C849SavedDonorImportTests
         seams.AvailableFreeBytes.ShouldNotBeNull();
         var temp = Path.GetTempPath();
         Math.Abs(seams.AvailableFreeBytes(temp) - new DriveInfo(temp).AvailableFreeSpace).ShouldBeLessThan(512L * 1024 * 1024);
-        (C849SavedDonorImport.Headroom, C849SavedDonorImport.Budgets["packages"], C849SavedDonorImport.Budgets["npm"]).ShouldBe((20 * GiB, 10 * GiB, 2 * GiB));
+        (C849SavedDonorImport.Headroom, C849SavedDonorImport.Budgets["packages"], C849SavedDonorImport.Budgets["npm"]).ShouldBe((20 * GiB, 10 * GiB, 4 * GiB));
         C849SavedDonorImport.Roots.Select(r => r.Prefix + "=" + r.Role).ShouldBe(new[]
         {
             "home/app/.nuget/packages=packages", "home/app/.npm/_cacache=npm", ".nuget/packages=packages", ".npm/_cacache=npm", "packages=packages", "npm=npm",

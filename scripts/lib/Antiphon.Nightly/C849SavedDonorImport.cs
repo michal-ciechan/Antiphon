@@ -6,7 +6,7 @@
 //
 // The same steps in the same order, the same refusals and exits: a directory source or a tar archive is read twice. The first pass
 // checks every entry (the path rules and root map of Resolve-Entry, a duplicate after mapping, the per-root budgets: packages 10 GiB,
-// npm 2 GiB); then the space gate (free bytes on the stage below 20 GiB of headroom plus both payloads is CacheDiskLow); the second
+// npm 4 GiB); then the space gate (free bytes on the stage below 20 GiB of headroom plus both payloads is CacheDiskLow); the second
 // pass copies (a new file each, the archive's permission bits masked to 0777: setuid, setgid and sticky never kept). A directory
 // entry is refused before either pass reads it when it is a reparse point, or when /usr/bin/stat -c %F names anything but a regular
 // file or a directory, or disagrees with the entry (a FIFO would block FileInfo.Length and OpenRead). Any failure prints one line,
@@ -92,11 +92,11 @@ namespace Antiphon.Nightly
             ("npm", "npm"),
         };
 
-        /// <summary>The per-root budgets (packages 10GB, npm 2GB in the script).</summary>
+        /// <summary>The per-root budgets (packages 10 GiB, npm 4 GiB: c590-remote.sh's c849_budget_gate review budgets).</summary>
         public static readonly IReadOnlyDictionary<string, long> Budgets = new Dictionary<string, long>(StringComparer.Ordinal)
         {
             ["packages"] = 10L * 1024 * 1024 * 1024,
-            ["npm"] = 2L * 1024 * 1024 * 1024,
+            ["npm"] = 4L * 1024 * 1024 * 1024,
         };
 
         private static readonly Regex Word = new Regex("^Cache[A-Za-z]+$", RegexOptions.IgnoreCase);

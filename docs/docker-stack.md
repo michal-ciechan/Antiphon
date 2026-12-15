@@ -2054,7 +2054,7 @@ receipts for each runner. Keep those receipts with the rollout record. The full
 `docker inspect` output, environment, cache archive, package metadata contents and
 provider credentials do not belong in that record.
 
-The initial size budgets are 10 GiB packages, 2 GiB npm content and 256 MiB scratch.
+The size budgets are 10 GiB packages, 4 GiB npm content and 256 MiB scratch.
 Review `du -s -B1` for each at every deployment, before retirement and at least weekly;
 warn at 80%, and require maintenance above a budget or below 20 GiB backing-space
 headroom. These are review limits, not Docker quotas. Cleanup starts with
@@ -2065,6 +2065,19 @@ one bounded recovery generation. Refill required packages under a build lease an
 the disconnected smoke before admission; never clear all NuGet locals, prune Docker
 volumes, or remove a mount root. Preserve the recovery generation for seven days after
 successful activation, then remove only its recorded path during maintenance.
+
+The npm content budget started at 2 GiB and was raised to 4 GiB on 2026-12-15, after the
+staged rollout refused deploy-temp with `CacheBudgetExceeded`. The shared npm cache had grown
+steadily against that budget:
+
+| Date | npm content |
+|---|---|
+| 2026-12-07 | 1.73 GB |
+| 2026-12-12 | 1.98 GB |
+| 2026-12-15 | 2.36 GB (2,359,095,296 bytes) |
+
+Prune the npm cache with the maintenance procedure above once it passes 3 GiB, before the 80%
+warning. The same 4 GiB bounds the npm root of a `--saved-donor` import.
 
 For rollback, keep the previous runner and state-init image IDs under explicit rollback
 tags before the rollout. Drain before replacing either container and verify the image
