@@ -247,7 +247,9 @@ internal abstract class CodexContractTarget : IAsyncDisposable
         var root = Path.GetFullPath(Root);
         if (!root.StartsWith(CodexContractTargets.RootPrefix, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Unsafe Codex contract cleanup: " + root);
-        try { Directory.Delete(root, recursive: true); }
+        // The cwd is a git repository (CARD-2500): its tree can hold read-only files, which a raw recursive
+        // Directory.Delete cannot remove on Windows.
+        try { ReadOnlyDirectory.Delete(root); }
         catch (IOException ex) { Console.WriteLine($"Codex contract fake: {root} not removed ({ex.Message})"); }
     }
 }

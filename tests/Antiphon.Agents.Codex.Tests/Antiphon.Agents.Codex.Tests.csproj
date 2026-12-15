@@ -58,6 +58,8 @@
     <Compile Include="..\Shared\TestClassificationMetadata.cs" Link="TestSupport\TestClassificationMetadata.cs" />
     <Compile Include="..\Shared\TestClassificationGuardTests.cs" Link="TestSupport\TestClassificationGuardTests.cs" />
     <Compile Include="..\Shared\TestShell.cs" Link="TestSupport\TestShell.cs" />
+    <!-- CARD-2500: the Codex contract cwd is a git repository, so its cleanup clears read-only entries first. -->
+    <Compile Include="..\Shared\ReadOnlyDirectory.cs" Link="TestSupport\ReadOnlyDirectory.cs" />
     <!-- Slice 13b: registers the Codex integration in the Core static default registries for hand-built services. -->
     <Compile Include="..\Shared\CodexAgentKindTestRegistration.cs" Link="TestSupport\CodexAgentKindTestRegistration.cs" />
     <Compile Include="..\Shared\TestTiming.cs" Link="TestSupport\TestTiming.cs" />
