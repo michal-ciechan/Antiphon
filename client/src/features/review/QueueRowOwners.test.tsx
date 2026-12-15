@@ -11,7 +11,7 @@ import { forceReviewApiMode } from './reviewApi'
 import { useReviewUiStore } from './useReviewUiStore'
 
 // GitHub #287: the queue row shows the gate team once (as the highlighted chip), keeps bot owners out of the
-// visible slots, says "Unassigned" once, and keeps Age / SLA on one line.
+// visible slots, says the assignment once, and shows Age / SLA as two short lines (time, then the bar and a breached tag).
 const now = Date.parse('2026-11-30T12:00:00Z')
 const fake = createFakeReviewApi({ latencyMs: 0, now: () => now })
 
@@ -89,7 +89,7 @@ describe('GH287 queue row', () => {
     return screen.findByTestId(`review-queue-row-${runIdFor(612)}`)
   }
 
-  it('GH287_row_shows_the_gate_team_once_and_unassigned_once_on_a_one_line_sla', async () => {
+  it('GH287_row_shows_the_gate_team_once_and_unassigned_once_with_a_two_line_sla', async () => {
     const row = await renderQueue((i) => ({
       ...i,
       gate: { ...i.gate, teamKey: 'payments-core', assigneeLogin: null, assigneeDisplayName: null, status: 'Unassigned' },
@@ -103,8 +103,41 @@ describe('GH287 queue row', () => {
     expect(within(owners).getByTestId('owner-chip-gate-team')).toHaveTextContent('payments-core')
     expect(within(owners).queryByText('—')).not.toBeInTheDocument()
     const sla = within(row).getByTestId('review-queue-sla')
+    expect(within(sla).getByTestId('review-queue-sla-text')).toHaveTextContent(/^6\.7h \/ 8h$/)
     expect(within(sla).getByTestId('review-queue-sla-bar')).toBeInTheDocument()
-    expect(sla).toHaveTextContent('6.7 wh / 8.0 wh · near')
+    expect(within(sla).queryByTestId('review-queue-sla-breached')).not.toBeInTheDocument()
+  })
+
+  it('GH287_breached_sla_shows_short_units_a_breached_tag_and_says_working_time_in_the_tooltip', async () => {
+    const row = await renderQueue((i) => ({ ...i, ageWorkingMinutes: 1260, slaWorkingMinutes: 480, slaState: 'Breached' }))
+    const sla = within(row).getByTestId('review-queue-sla')
+    expect(within(sla).getByTestId('review-queue-sla-text')).toHaveTextContent(/^21h \/ 8h$/)
+    expect(within(sla).getByTestId('review-queue-sla-breached')).toHaveTextContent('breached')
+    expect(sla).not.toHaveTextContent('wh')
+    await userEvent.setup().hover(within(sla).getByTestId('review-queue-sla-text'))
+    expect(
+      await screen.findByText("21 working hours against an SLA of 8 working hours, breached by 13h. Weekends and out-of-hours don't count."),
+    ).toBeInTheDocument()
+  })
+
+  it('GH287_assigned_row_shows_the_person_without_an_assigned_badge_and_in_progress_keeps_its_badge', async () => {
+    const assigned = await renderQueue((i) => ({
+      ...i,
+      gate: { ...i.gate, assigneeLogin: 'hmartin', assigneeDisplayName: 'H Martin', status: 'Assigned' },
+    }))
+    const cell = within(assigned).getByTestId('gate-assignment')
+    expect(cell).toHaveTextContent('H Martin')
+    expect(within(assigned).queryByText(/^assigned$/i)).not.toBeInTheDocument()
+  })
+
+  it('GH287_in_progress_row_keeps_its_status_badge', async () => {
+    const row = await renderQueue((i) => ({
+      ...i,
+      gate: { ...i.gate, assigneeLogin: 'hmartin', assigneeDisplayName: 'H Martin', status: 'InProgress' },
+    }))
+    const cell = within(row).getByTestId('gate-assignment')
+    expect(cell).toHaveTextContent('H Martin')
+    expect(within(cell).getByText(/in progress/i)).toBeInTheDocument()
   })
 
   it('GH287_row_without_a_gate_team_shows_a_dash_and_the_owner_chips', async () => {

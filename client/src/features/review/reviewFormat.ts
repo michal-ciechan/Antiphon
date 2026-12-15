@@ -1,4 +1,4 @@
-import type { CodeOwnerDto, NodeExecutionDto, ReviewIterationTrigger, ReviewSubjectDto, SlaState } from '../../api/reviewEngine'
+import type { CodeOwnerDto, NodeExecutionDto, QueueItemStatus, ReviewIterationTrigger, ReviewSubjectDto, SlaState } from '../../api/reviewEngine'
 import { prLabel } from '../../shared/prLinks'
 
 /**
@@ -49,6 +49,41 @@ export function fmtWorkingMinutes(minutes: number): string {
   if (minutes < 60) return `${Math.round(minutes)} wm`
   const h = minutes / 60
   return `${h.toFixed(h < 10 ? 1 : 0)} wh`
+}
+
+/** GitHub #287: whether a gate's status says more than its assignee chip ("Unassigned", or the person) already does. */
+export function gateStatusAddsInfo(status: QueueItemStatus, assigneeLogin: string | null): boolean {
+  if (status === 'Unassigned') return assigneeLogin !== null
+  if (status === 'Assigned') return assigneeLogin === null
+  return true
+}
+
+/** GitHub #287: working time in short units for narrow cells: 28m, 1.5h, 8h, 21h (the tooltip says it is working time). */
+export function fmtWorkingShort(minutes: number): string {
+  const m = Math.max(0, Math.round(minutes))
+  if (m < 60) return `${m}m`
+  const h = m / 60
+  return h < 10 ? `${Number(h.toFixed(1))}h` : `${Math.round(h)}h`
+}
+
+/** GitHub #287: working time in words, for tooltips: "1 working hour", "21 working hours", "28 working minutes". */
+export function fmtWorkingLong(minutes: number): string {
+  const m = Math.max(0, Math.round(minutes))
+  if (m < 60) return `${m} working minute${m === 1 ? '' : 's'}`
+  const h = Number((m / 60).toFixed(m < 600 ? 1 : 0))
+  return `${h} working hour${h === 1 ? '' : 's'}`
+}
+
+/** The words for an GitHub #287 SLA cell's tooltip: age and SLA in working time, and by how much a breached one is over. */
+export function slaTooltip(ageMinutes: number, slaMinutes: number, state: SlaState, ratio: number | null): string {
+  const against = slaMinutes > 0 ? ` against an SLA of ${fmtWorkingLong(slaMinutes)}` : ''
+  const how =
+    state === 'Breached' && slaMinutes > 0
+      ? `, breached by ${fmtWorkingShort(ageMinutes - slaMinutes)}`
+      : ratio !== null
+        ? ` (${Math.round(ratio * 100)}%${state === 'Warn' ? ', near the limit' : ''})`
+        : ''
+  return `${fmtWorkingLong(ageMinutes)}${against}${how}. Weekends and out-of-hours don't count.`
 }
 
 export function fmtDuration(startedAt: string | null, completedAt: string | null, nowMs: number): string {

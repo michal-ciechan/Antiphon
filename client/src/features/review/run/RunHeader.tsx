@@ -349,7 +349,8 @@ export function RunHeader({
         <Text size="xs" c="dimmed">
           Owners:
         </Text>
-        <OwnerChips owners={s.owners} source={s.ownersSource} />
+        {/* GitHub #287: the team the open gate waits on is one highlighted chip among the owners. */}
+        <OwnerChips owners={s.owners} source={s.ownersSource} gateTeam={run.openGate?.teamKey ?? null} />
         {s.owners.length > 0 && s.ownersSource && (
           <Text size="xs" c="dimmed">
             from {s.ownersSource}

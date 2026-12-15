@@ -199,6 +199,9 @@ public sealed record ReviewOpenGateDto(Guid Id, ReviewGateKind Kind, string? Nod
     /// <summary>GitHub #226: the logins the gate's open ask is addressed to by name (the runs list's "Waiting for me").</summary>
     public IReadOnlyList<string> AddressedTo { get; init; } = [];
 
+    /// <summary>GitHub #287: the team the gate waits on, so owner chips beside it show that team once, highlighted; null when none resolved.</summary>
+    public string? TeamKey { get; init; }
+
     /// <summary>
     /// The readable gate name: per kind, with the bot-round-limit review named for what it is; a custom node takes its workflow
     /// node's own title (CARD-2214, GitHub #90 item 3) and keeps its id only when the node has none.
@@ -229,6 +232,7 @@ public sealed record ReviewOpenGateDto(Guid Id, ReviewGateKind Kind, string? Nod
         {
             AssigneeLogin = g.AssigneeLogin,
             ReasonDetails = ReviewGateReasons.Read(g.ReasonDetailsJson, g.Reasons),
+            TeamKey = g.TeamKey,
         })
         .FirstOrDefault();
 }

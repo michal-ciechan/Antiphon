@@ -358,7 +358,7 @@ function SectionRows({
                 </Table.Td>
               )}
               <Table.Td w={200}>
-                <OwnerChips owners={run.subject.owners} max={2} />
+                <OwnerChips owners={run.subject.owners} max={2} gateTeam={gate?.teamKey ?? null} />
               </Table.Td>
               <Table.Td w={150} style={{ textAlign: 'right' }}>
                 {claimer ? (

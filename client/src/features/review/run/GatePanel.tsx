@@ -9,7 +9,8 @@ import { gateReasonsOf } from '../checks/gateReasonsOf'
 import { ExplainBadge } from '../components/ExplainBadge'
 import { GatePasses } from '../components/GatePasses'
 import { PersonChip } from '../components/PersonChip'
-import { GateKindBadge, QueueStatusBadge } from '../components/ReviewBadges'
+import { GateKindBadge } from '../components/ReviewBadges'
+import { GateAssignment } from '../components/GateAssignment'
 import { SectionLabel } from '../components/SectionLabel'
 import { fmtAgo, personLabel, shortSha } from '../reviewFormat'
 import { useGateDecision } from '../useReview'
@@ -118,8 +119,8 @@ export function GatePanel({
         <Text size="xs" c="dimmed">
           Opened {fmtAgo(gate.openedAt, now)} · {gate.teamKey ?? 'no team'} ·
         </Text>
-        <PersonChip login={gate.assigneeLogin} displayName={gate.assigneeDisplayName} size="xs" />
-        <QueueStatusBadge status={gate.status} />
+        {/* GitHub #287: the assignment said once (no "Unassigned" chip beside an UNASSIGNED badge). */}
+        <GateAssignment login={gate.assigneeLogin} displayName={gate.assigneeDisplayName} status={gate.status} />
       </Group>
       <Box mb={4}>
         <GatePasses passes={gate.passes} now={now} note={!done} />

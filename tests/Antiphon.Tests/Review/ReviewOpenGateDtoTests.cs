@@ -53,6 +53,15 @@ public class ReviewOpenGateDtoTests
     }
 
     [Test]
+    public void GH287_the_open_gate_carries_the_team_it_waits_on()
+    {
+        var gate = Gate(ReviewGateKind.ApprovalGate, "human-approve", 0);
+        gate.TeamKey = "acme/payments";
+        ReviewOpenGateDto.From([gate]).ShouldNotBeNull().TeamKey.ShouldBe("acme/payments");
+        ReviewOpenGateDto.From([Gate(ReviewGateKind.ApprovalGate, "human-approve", 0)]).ShouldNotBeNull().TeamKey.ShouldBeNull();
+    }
+
+    [Test]
     public void A_custom_gate_takes_its_workflow_node_title_and_keeps_its_id_only_without_one()
     {
         // CARD-2214 (GitHub #90 item 3): a custom gate falls back to the workflow node's own title.

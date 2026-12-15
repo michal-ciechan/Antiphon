@@ -14,7 +14,7 @@ import { FakeApiBanner } from './components/FakeApiBanner'
 import { GatePasses } from './components/GatePasses'
 import { OwnerChips } from './components/OwnerChips'
 import { PersonChip } from './components/PersonChip'
-import { GateKindBadge, QueueStatusBadge } from './components/ReviewBadges'
+import { GateKindBadge } from './components/ReviewBadges'
 import { QueryErrorAlert } from './components/ReviewProblem'
 import { NotMeButton } from './queue/NotMeButton'
 import { QueueFilterBar } from './queue/QueueFilterBar'
@@ -24,7 +24,8 @@ import { AddSectionButton, SectionBlocks, type SectionBlock } from './runs/RunSe
 import { useSetUrlParam } from '../../shared/useUrlState'
 import { useReviewLiveUpdates } from './reviewApi'
 import { GATE_KIND_META, SLA_META } from './reviewMeta'
-import { fmtWorkingMinutes, personLabel, slaPressure } from './reviewFormat'
+import { fmtWorkingShort, personLabel, slaPressure, slaTooltip } from './reviewFormat'
+import { GateAssignment } from './components/GateAssignment'
 import { RunPrRef } from './components/RunPrRef'
 import { useNow } from './useNow'
 import { useAssignGate, usePassGate, useReviewMe, useReviewQueue } from './useReview'
@@ -37,28 +38,36 @@ const SCOPES: { value: QueueScope; label: string }[] = [
   { value: 'All', label: 'All' },
 ]
 
-/** Age against the team's SLA, both in working time: the colour comes from `ageWorkingMinutes / slaWorkingMinutes`. */
+/**
+ * Age against the team's SLA, both in working time: the colour comes from `ageWorkingMinutes / slaWorkingMinutes`.
+ * GitHub #287: two short lines so the column stays narrow: "● 21h / 8h", then the pressure bar with a "breached" tag when it is.
+ */
 function SlaCell({ item }: { item: QueueItemDto }) {
   const { ratio, state } = slaPressure(item.ageWorkingMinutes, item.slaWorkingMinutes, item.slaState)
   const m = SLA_META[state]
-  const of = item.slaWorkingMinutes > 0 ? ` of ${fmtWorkingMinutes(item.slaWorkingMinutes)} SLA (${Math.round((ratio ?? 0) * 100)}%)` : ''
-  // GitHub #287: one line; the pressure bar sits where the dot was instead of on a second line.
   return (
-    <Tooltip label={`${fmtWorkingMinutes(item.ageWorkingMinutes)} in working time${of} · ${m.label}. Weekends and out-of-hours don't count.`}>
-      <Group gap={6} wrap="nowrap" data-testid="review-queue-sla">
-        {ratio !== null ? (
-          <Box data-testid="review-queue-sla-bar" h={6} w={24} style={{ flexShrink: 0, borderRadius: 3, background: 'var(--mantine-color-dark-4)', overflow: 'hidden' }}>
-            <Box h="100%" w={`${Math.min(100, ratio * 100)}%`} style={{ background: `var(--mantine-color-${m.color}-6)` }} />
-          </Box>
-        ) : (
+    <Tooltip multiline w={260} label={slaTooltip(item.ageWorkingMinutes, item.slaWorkingMinutes, state, ratio)}>
+      <Stack gap={3} data-testid="review-queue-sla">
+        <Group gap={5} wrap="nowrap">
           <Box w={8} h={8} style={{ flexShrink: 0, borderRadius: 4, background: `var(--mantine-color-${m.color}-6)` }} />
+          <Text size="xs" ff="monospace" c={state === 'Ok' ? 'dimmed' : `${m.color}.4`} style={{ whiteSpace: 'nowrap' }} data-testid="review-queue-sla-text">
+            {fmtWorkingShort(item.ageWorkingMinutes)}
+            {item.slaWorkingMinutes > 0 && ` / ${fmtWorkingShort(item.slaWorkingMinutes)}`}
+          </Text>
+        </Group>
+        {ratio !== null && (
+          <Group gap={4} wrap="nowrap">
+            <Box data-testid="review-queue-sla-bar" h={4} w={40} style={{ flexShrink: 0, borderRadius: 2, background: 'var(--mantine-color-dark-4)', overflow: 'hidden' }}>
+              <Box h="100%" w={`${Math.min(100, ratio * 100)}%`} style={{ background: `var(--mantine-color-${m.color}-6)` }} />
+            </Box>
+            {state === 'Breached' && (
+              <Badge size="xs" variant="light" color={m.color} radius="sm" px={4} data-testid="review-queue-sla-breached">
+                breached
+              </Badge>
+            )}
+          </Group>
         )}
-        <Text size="xs" ff="monospace" c={state === 'Ok' ? 'dimmed' : `${m.color}.4`} style={{ whiteSpace: 'nowrap' }}>
-          {fmtWorkingMinutes(item.ageWorkingMinutes)}
-          {item.slaWorkingMinutes > 0 && ` / ${fmtWorkingMinutes(item.slaWorkingMinutes)}`}
-          {state === 'Breached' ? ' · breached' : state === 'Warn' ? ' · near' : ''}
-        </Text>
-      </Group>
+      </Stack>
     </Tooltip>
   )
 }
@@ -116,9 +125,8 @@ function QueueRow({ item, viewer, now }: { item: QueueItemDto; viewer: ReviewVie
         )}
       </Table.Td>
       <Table.Td>
-        <PersonChip login={gate.assigneeLogin} displayName={gate.assigneeDisplayName} size="xs" />
-        {/* GitHub #287: an unassigned gate already reads "Unassigned"; the status badge would say it again. */}
-        {!(gate.assigneeLogin === null && gate.status === 'Unassigned') && <QueueStatusBadge status={gate.status} />}
+        {/* GitHub #287: the assignment said once; the status badge only when it says more than the person chip. */}
+        <GateAssignment login={gate.assigneeLogin} displayName={gate.assigneeDisplayName} status={gate.status} />
       </Table.Td>
       <Table.Td>
         <SlaCell item={item} />

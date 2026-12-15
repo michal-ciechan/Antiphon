@@ -243,6 +243,8 @@ export interface ReviewOpenGateDto {
   addressedTo?: string[]
   /** GitHub #227: why the gate waits for a person, as data. */
   reasonDetails?: GateReasonDto[]
+  /** GitHub #287: the team the gate waits on; owner chips beside it show it once, highlighted. */
+  teamKey?: string | null
 }
 
 /** GitHub #88: one write a dry run would have sent to the code host. */
