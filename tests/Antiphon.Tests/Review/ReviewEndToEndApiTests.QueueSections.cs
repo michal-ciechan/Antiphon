@@ -54,7 +54,7 @@ public partial class ReviewEndToEndApiTests
                     .Select(s => (s.GetProperty("key").GetString(), s.GetProperty("name").GetString(), s.GetProperty("collapsed").GetBoolean())).ToList();
                 listed.ShouldBe(
                 [
-                    ("me", "Mine first", false), ("teams", "Waiting for my teams", false), ("other-teams", "Waiting for other teams", true),
+                    ("me", "Mine first", false), ("my-prs", "My PRs waiting on others", false), ("teams", "Waiting for my teams", false), ("other-teams", "Waiting for other teams", true),
                     ("anyone", "Waiting for anyone", false), ("fixes", "Awaiting fixes", true), ("running", "Running", true), ("queued", "Queued", true),
                     ("failed", "Failed", false), ("evals", "Evals and dry runs", true), ("s:service accounts", "Service accounts", true),
                     ("rest", "Everything else", true), ("finished", "Finished", true),

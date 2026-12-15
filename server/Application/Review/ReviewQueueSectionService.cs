@@ -54,6 +54,8 @@ public sealed class ReviewQueueSectionService(
     private static readonly IReadOnlyList<ReviewQueueSectionDto> BuiltInDefaults =
     [
         new("me", "Waiting for me", null, "me", 10, false, false, false, "built-in"),
+        // GitHub #288: the viewer's own PRs that wait on someone else (author:@me, waiting on a person), apart from what they can review.
+        new("my-prs", "My PRs waiting on others", null, "my-prs", 20, false, false, false, "built-in"),
         new("teams", "Waiting for my teams", null, "teams", 30, false, false, false, "built-in"),
         // GitHub #285: owner teams the viewer is not in (one section each, collapsed), the rest split by state, and evals apart.
         new("other-teams", "Waiting for other teams", null, "other-teams", 35, true, false, false, "built-in"),
@@ -310,7 +312,7 @@ public static class ReviewRunSections
         if (Done.Contains(run.Status))
             return "finished";
         if (WaitsOnHuman(run))
-            return null;
+            return Same(run.Subject.AuthorLogin, login) ? "my-prs" : null;
         return run.Status switch
         {
             ReviewRunStatus.AwaitingFixes => "fixes",

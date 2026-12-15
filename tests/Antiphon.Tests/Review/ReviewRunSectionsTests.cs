@@ -127,11 +127,30 @@ public sealed class ReviewRunSectionsTests
         ReviewService.FailureReason([Node("intake", ReviewNodeStatus.Succeeded, 1, "ok")]).ShouldBeNull();
     }
 
+    [Test]
+    public void GH288_the_viewers_own_prs_waiting_on_others_go_to_my_prs_not_to_their_team()
+    {
+        var ownAtGate = Run(1, ReviewRunStatus.AtGate, ReviewWaitingOn.Humans, owners: ["@acme/platform"]);
+        var ownFixes = Run(2, ReviewRunStatus.AwaitingFixes, ReviewWaitingOn.Author, owners: ["@acme/platform"]);
+        var othersAtGate = Run(3, ReviewRunStatus.AtGate, ReviewWaitingOn.Humans, owners: ["@acme/platform"], author: "erin");
+        IReadOnlyList<ReviewQueueSectionDto> sections =
+            [.. BuiltIns.Append(new ReviewQueueSectionDto("my-prs", "my-prs", null, "my-prs", 20, false, false, false, "built-in")).OrderBy(s => s.Order)];
+
+        var groups = ReviewRunSections.Group([ownAtGate, ownFixes, othersAtGate], sections, new Dictionary<string, ReviewQueueSectionStateDto>(), "Dana",
+            ["platform"]);
+
+        groups.Where(g => g.RunIds.Count > 0).Select(g => (g.Key, string.Join(",", g.RunIds.Select(Number)))).ShouldBe(
+            [("me", "2"), ("my-prs", "1"), ("team:acme/platform", "3")],
+            "waiting on its author is the author's own work (me); waiting on someone else is My PRs; another author's PR stays with the team");
+
+        int Number(Guid id) => new[] { ownAtGate, ownFixes, othersAtGate }.Single(r => r.Id == id).Subject.PrNumber!.Value;
+    }
+
     private static ReviewRunSummaryDto Run(int number, ReviewRunStatus status, ReviewWaitingOn? waiting, string[]? owners = null,
-        ReviewRunEvalDto? eval = null, bool dryRun = false) => new()
+        ReviewRunEvalDto? eval = null, bool dryRun = false, string author = "dana") => new()
     {
         Id = Guid.NewGuid(),
-        Subject = ReviewRunQueryTests.Subject(number, "dana", "acme/api", $"PR {number}") with
+        Subject = ReviewRunQueryTests.Subject(number, author, "acme/api", $"PR {number}") with
         {
             Owners = [.. (owners ?? []).Select(o => new ReviewOwnerDto("Team", o))],
         },

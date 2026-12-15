@@ -5,6 +5,7 @@ import type { ReviewRunSummaryDto } from '../../../api/reviewEngine'
  *
  * - **me**: a gate assigned to them (claimed, or picked for them), a gate whose ask is addressed to them by name, or a run on
  *   their own PR that waits on its author (findings to fix, a question to answer);
+ * - **myPrs** (GitHub #288): their own PRs that wait on someone else (`author:@me`, waiting on a person), apart from what they review;
  * - **teams**: one group per team of theirs that owns the change (the run's resolved code owners): runs that wait on a human and
  *   that no one has claimed yet, plus runs another person claimed, shown as claimed. A run owned by two of their teams is in both;
  * - **otherTeams** (GitHub #285): one group per owner team that is not theirs, for runs that wait on a human and that none of their
@@ -21,6 +22,7 @@ import type { ReviewRunSummaryDto } from '../../../api/reviewEngine'
  */
 export interface RunSections {
   me: ReviewRunSummaryDto[]
+  myPrs: ReviewRunSummaryDto[]
   teams: TeamSection[]
   otherTeams: TeamSection[]
   anyone: ReviewRunSummaryDto[]
@@ -79,7 +81,7 @@ function forMe(run: ReviewRunSummaryDto, me: string): boolean {
   return run.waitingOn === 'Author' && same(run.subject.authorLogin, me)
 }
 
-type Simple = 'me' | 'anyone' | 'fixes' | 'running' | 'queued' | 'failed' | 'evals' | 'rest' | 'finished'
+type Simple = 'me' | 'myPrs' | 'anyone' | 'fixes' | 'running' | 'queued' | 'failed' | 'evals' | 'rest' | 'finished'
 
 /** The section a run takes before the team sections, or null when it waits on a person (GitHub #226, #285). */
 function simpleSection(run: ReviewRunSummaryDto, me: string): Simple | null {
@@ -87,7 +89,7 @@ function simpleSection(run: ReviewRunSummaryDto, me: string): Simple | null {
   if (forMe(run, me)) return 'me'
   if (run.status === 'Failed') return 'failed'
   if (DONE.has(run.status)) return 'finished'
-  if (waitsOnHuman(run)) return null
+  if (waitsOnHuman(run)) return same(run.subject.authorLogin, me) ? 'myPrs' : null
   if (run.status === 'AwaitingFixes') return 'fixes'
   if (run.status === 'Running') return 'running'
   if (run.status === 'Queued') return 'queued'
@@ -96,7 +98,7 @@ function simpleSection(run: ReviewRunSummaryDto, me: string): Simple | null {
 
 export function sectionRuns(runs: ReviewRunSummaryDto[], viewer: RunSectionsViewer): RunSections {
   const simple: Record<Simple, ReviewRunSummaryDto[]> = {
-    me: [], anyone: [], fixes: [], running: [], queued: [], failed: [], evals: [], rest: [], finished: [],
+    me: [], myPrs: [], anyone: [], fixes: [], running: [], queued: [], failed: [], evals: [], rest: [], finished: [],
   }
   const teams = new Map<string, TeamSection>()
   const otherTeams = new Map<string, TeamSection>()

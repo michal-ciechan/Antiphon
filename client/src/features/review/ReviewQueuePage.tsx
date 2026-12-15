@@ -2,7 +2,7 @@ import { Anchor, Badge, Box, Button, Chip, Group, Loader, Paper, Skeleton, Stack
 import { useDebouncedValue } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications'
 import { useEffect, useMemo, useState } from 'react'
-import { TbArrowsShuffle, TbSearch } from 'react-icons/tb'
+import { TbArrowsShuffle, TbBellRinging, TbSearch } from 'react-icons/tb'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { getApiErrorMessage } from '../../api/client'
 import type { GateKind, QueueItemDto, QueueScope, ReviewViewerDto } from '../../api/reviewEngine'
@@ -28,13 +28,15 @@ import { fmtWorkingShort, personLabel, slaPressure, slaTooltip } from './reviewF
 import { GateAssignment } from './components/GateAssignment'
 import { RunPrRef } from './components/RunPrRef'
 import { useNow } from './useNow'
-import { useAssignGate, usePassGate, useReviewMe, useReviewQueue } from './useReview'
+import { useAssignGate, useGateDecision, useNudgeGate, usePassGate, useReviewMe, useReviewQueue } from './useReview'
 import { useReviewUiStore } from './useReviewUiStore'
 import { RunHealthBadge } from './components/RunHealthBadge'
 
 const SCOPES: { value: QueueScope; label: string }[] = [
   { value: 'Mine', label: 'Mine' },
   { value: 'Teams', label: 'My teams' },
+  // GitHub #288: the viewer's own PRs waiting on others, out of Mine and My teams.
+  { value: 'MyPrs', label: 'My PRs' },
   { value: 'All', label: 'All' },
 ]
 
@@ -132,7 +134,11 @@ function QueueRow({ item, viewer, now }: { item: QueueItemDto; viewer: ReviewVie
         <SlaCell item={item} />
       </Table.Td>
       <Table.Td>
-        {/* Wraps: Open + Take + Not me + Assign random were wider than the column and ran under the scroll edge. */}
+        {/* GitHub #288: on the viewer's own PR the author's actions, never Take. */}
+        {isAuthor ? (
+          <AuthorActions item={item} viewer={viewer} />
+        ) : (
+        // Wraps: Open + Take + Not me + Assign random were wider than the column and ran under the scroll edge.
         <Group gap={4} wrap="wrap">
           <Button size="compact-xs" variant="light" onClick={() => navigate(`/reviews/${run.id}`)}>
             Open
@@ -190,8 +196,53 @@ function QueueRow({ item, viewer, now }: { item: QueueItemDto; viewer: ReviewVie
             </Button>
           </Tooltip>
         </Group>
+        )}
       </Table.Td>
     </Table.Tr>
+  )
+}
+
+/**
+ * GitHub #288: what the PR's author can do from the queue: open the run, nudge whoever the gate waits on, answer a dispute or an ask
+ * addressed to them, and merge when the merge gate lets them.
+ */
+function AuthorActions({ item, viewer }: { item: QueueItemDto; viewer: ReviewViewerDto }) {
+  const navigate = useNavigate()
+  const nudge = useNudgeGate()
+  const decide = useGateDecision(item.run.id)
+  const { gate, run } = item
+  const waitsOn = gate.assigneeLogin ? personLabel(gate.assigneeLogin, gate.assigneeDisplayName) : (gate.teamKey ?? 'the team')
+  const addressed = (run.openGate?.addressedTo ?? []).some((login) => login.toLowerCase() === viewer.login.toLowerCase())
+  const answer = gate.kind === 'DisputedFindings' || addressed
+  const merge = gate.kind === 'MergeGate' && gate.viewerCanDecide && gate.allowedDecisions.includes('Approve')
+  return (
+    <Group gap={4} wrap="wrap" data-testid="review-queue-author-actions">
+      <Button size="compact-xs" variant="light" onClick={() => navigate(`/reviews/${run.id}`)}>
+        Open
+      </Button>
+      <Tooltip label={nudge.isSuccess ? `Nudged ${nudge.data.to}` : `Ping ${waitsOn} in chat (once per half hour)`}>
+        <Button
+          size="compact-xs"
+          variant="default"
+          leftSection={<TbBellRinging size={12} />}
+          loading={nudge.isPending}
+          disabled={nudge.isSuccess}
+          onClick={() => nudge.mutate({ gateId: gate.id })}
+        >
+          Nudge reviewers
+        </Button>
+      </Tooltip>
+      {answer && (
+        <Button size="compact-xs" variant="default" component={Link} to={`/reviews/${run.id}`}>
+          Answer
+        </Button>
+      )}
+      {merge && (
+        <Button size="compact-xs" color="success" loading={decide.isPending} onClick={() => decide.mutate({ gateId: gate.id, request: { decision: 'Approve' } })}>
+          Merge
+        </Button>
+      )}
+    </Group>
   )
 }
 
@@ -274,10 +325,11 @@ function QueueBody({ viewer }: { viewer: ReviewViewerDto }) {
   const serverQuery = combineQueries([queueChips.query, urlQ]) || undefined
   const mine = useReviewQueue('Mine', viewer.login, serverQuery)
   const teams = useReviewQueue('Teams', viewer.login, serverQuery)
+  const myPrs = useReviewQueue('MyPrs', viewer.login, serverQuery)
   const all = useReviewQueue('All', viewer.login, serverQuery)
-  const current = scope === 'Mine' ? mine : scope === 'Teams' ? teams : all
+  const current = scope === 'Mine' ? mine : scope === 'Teams' ? teams : scope === 'MyPrs' ? myPrs : all
   const invalidQuery = invalidQueryMessage(current.error)
-  const counts: Record<QueueScope, number | undefined> = { Mine: mine.data?.total, Teams: teams.data?.total, All: all.data?.total }
+  const counts: Record<QueueScope, number | undefined> = { Mine: mine.data?.total, Teams: teams.data?.total, MyPrs: myPrs.data?.total, All: all.data?.total }
   const rows = useMemo(() => (current.data?.items ?? []).filter((i) => kinds.length === 0 || kinds.includes(i.gate.kind)), [current.data, kinds])
   // GitHub #281: the configured and own sections take their items first (the first match, or every one that repeats), above or below the
   // queue by their order against everything else's; the queue table keeps the items no section took.
@@ -315,7 +367,7 @@ function QueueBody({ viewer }: { viewer: ReviewViewerDto }) {
             Review queue
           </Text>
           <Text size="xs" c="dimmed">
-            {personLabel(viewer.login, viewer.displayName)} · {viewer.teams.length ? viewer.teams.join(', ') : 'no teams'} · ages in working time · sorted by SLA pressure
+            {personLabel(viewer.login, viewer.displayName)} · {viewer.teams.length ? viewer.teams.join(', ') : "no teams (My teams lists every team's gates)"} · ages in working time · sorted by SLA pressure
           </Text>
         </Box>
         <TextInput
@@ -365,7 +417,7 @@ function QueueBody({ viewer }: { viewer: ReviewViewerDto }) {
       {current.error && !invalidQuery && <QueryErrorAlert title="Could not load the queue" error={current.error} onRetry={() => void current.refetch()} retrying={current.isFetching} />}
       <SectionBlocks blocks={before} view={sectionView} allKeys={sectionKeys} hiddenFrom={[]} />
       <QueueTable items={placement.rest} viewer={viewer} now={now} loading={current.isLoading}
-        empty={current.error ? null : scope === 'Mine' ? 'Nothing waiting on you.' : 'Nothing in this queue.'} />
+        empty={current.error ? null : scope === 'Mine' ? 'Nothing waiting on you.' : scope === 'MyPrs' ? 'None of your PRs waits on anyone.' : 'Nothing in this queue.'} />
       <SectionBlocks blocks={after} view={sectionView} allKeys={sectionKeys} hiddenFrom={blocks} />
       <Text size="xs" c="dimmed">
         "Mine" is what is assigned to you plus unassigned items from your teams that you haven't passed. "Take" is disabled on your own PRs. Passes and

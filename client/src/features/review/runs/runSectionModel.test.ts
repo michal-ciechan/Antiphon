@@ -64,6 +64,20 @@ describe('sectionRuns', () => {
     ])
   })
 
+  it('GH288_puts_the_viewers_own_prs_waiting_on_others_under_my_prs_not_under_their_team', () => {
+    const s = sectionRuns(
+      [
+        run('own', { author: 'Lee', teams: ['@org/platform'] }),
+        run('own-fixes', { author: 'lee', status: 'AwaitingFixes', waitingOn: 'Author', gate: false }),
+        run('theirs', { teams: ['@org/platform'] }),
+      ],
+      lee,
+    )
+    expect(ids(s.myPrs)).toEqual(['own'])
+    expect(ids(s.me)).toEqual(['own-fixes'])
+    expect(s.teams.map((t) => [t.team, ids(t.runs)])).toEqual([['@org/platform', ['theirs']]])
+  })
+
   it('GH285_names_the_other_team_a_run_waits_on_and_keeps_only_runs_with_no_owner_team_under_waiting_for_anyone', () => {
     const s = sectionRuns([run('e', { teams: ['@org/billing'] }), run('f'), run('e2', { teams: ['@org/billing', '@org/risk'] })], lee)
     expect(s.otherTeams.map((t) => [t.team, ids(t.runs)])).toEqual([

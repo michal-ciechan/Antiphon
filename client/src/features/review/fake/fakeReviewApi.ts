@@ -24,6 +24,7 @@ import type {
   ReviewApi,
   ReviewFindingDto,
   ReviewGateDto,
+  ReviewNudgeResultDto,
   ReviewIntakeResolutionDto,
   ReviewKpisDto,
   ReviewOpenGateDto,
@@ -1083,10 +1084,13 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
           for (const gate of run.gates) {
             if (gate.status === 'Done') continue
             const inTeam = gate.teamKey !== null && teams.includes(gate.teamKey)
+            // GitHub #288: the viewer's own PRs are under My PRs, never under Mine or My teams.
+            const own = run.subject.authorLogin === who
             const include =
               scope === 'All' ||
-              (scope === 'Teams' && inTeam) ||
-              (scope === 'Mine' && (gate.assigneeLogin === who || (gate.assigneeLogin === null && inTeam && !passed(gate, who))))
+              (scope === 'MyPrs' && own) ||
+              (scope === 'Teams' && inTeam && !own) ||
+              (scope === 'Mine' && !own && (gate.assigneeLogin === who || (gate.assigneeLogin === null && inTeam && !passed(gate, who))))
             const text = `${run.subject.repo}#${run.subject.prNumber} ${run.subject.title} ${run.subject.authorLogin} ${run.subject.headRef}`.toLowerCase()
             if (include && terms.every((term) => text.includes(term))) items.push(queueItem(run, gate))
           }
@@ -1115,6 +1119,16 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         touch(run)
         emit(run.id)
         return viewGate(run, gate)
+      }),
+
+    nudgeGate: (gateId) =>
+      respond((): ReviewNudgeResultDto => {
+        const { run, gate } = findGate(gateId)
+        if (gate.status === 'Done') throw problem(409, 'This gate is already decided.')
+        if (run.subject.authorLogin !== actor()) throw problem(409, "Only the PR's author nudges its reviewers.")
+        const to = gate.assigneeLogin ? `@${gate.assigneeLogin}` : `@${gate.teamKey ?? 'the team'}`
+        const at = isoNow()
+        return { gateId, to, sentTo: [], at, nextAt: new Date(Date.parse(at) + 30 * 60_000).toISOString(), text: `Nudge to ${to}` }
       }),
 
     passGate: (gateId, reason) =>

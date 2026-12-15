@@ -13,7 +13,7 @@ import { currentReviewApiMode } from '../reviewApi'
  * kept per person and in the URL.
  */
 /** GitHub #285 added the other owner teams, the rest split by state (awaiting fixes, running, queued, failed, finished) and evals. */
-export type BuiltInSection = 'me' | 'teams' | 'other-teams' | 'anyone' | 'fixes' | 'running' | 'queued' | 'failed' | 'evals' | 'rest' | 'finished'
+export type BuiltInSection = 'me' | 'my-prs' | 'teams' | 'other-teams' | 'anyone' | 'fixes' | 'running' | 'queued' | 'failed' | 'evals' | 'rest' | 'finished'
 
 export interface QueueSectionDto {
   /** a built-in's name (`me`, `teams`, `rest`, ...), `s:<name>` (configured) or `my:<name>` (the viewer's own), names lower-cased */
@@ -63,6 +63,7 @@ const MINE = 'mine'
 /** The built-in sections as the server lists them with no configuration. */
 export const BUILT_IN_SECTIONS: QueueSectionDto[] = [
   { key: 'me', name: 'Waiting for me', builtIn: 'me', order: 10, collapsed: false, hidden: false, repeat: false, source: 'built-in' },
+  { key: 'my-prs', name: 'My PRs waiting on others', builtIn: 'my-prs', order: 20, collapsed: false, hidden: false, repeat: false, source: 'built-in' },
   { key: 'teams', name: 'Waiting for my teams', builtIn: 'teams', order: 30, collapsed: false, hidden: false, repeat: false, source: 'built-in' },
   { key: 'other-teams', name: 'Waiting for other teams', builtIn: 'other-teams', order: 35, collapsed: true, hidden: false, repeat: false, source: 'built-in' },
   { key: 'anyone', name: 'Waiting for anyone', builtIn: 'anyone', order: 40, collapsed: false, hidden: false, repeat: false, source: 'built-in' },

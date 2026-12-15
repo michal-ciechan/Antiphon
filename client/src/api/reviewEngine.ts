@@ -81,7 +81,8 @@ export type QueueItemStatus = 'Unassigned' | 'Assigned' | 'InProgress' | 'Done'
 export type Transport = 'Http' | 'Seat' | 'OneShot'
 export type WaitingOn = 'Author' | 'Humans' | 'Bot'
 export type SlaState = 'Ok' | 'Warn' | 'Breached'
-export type QueueScope = 'Mine' | 'Teams' | 'All'
+/** GitHub #288: MyPrs is the viewer's own PRs waiting on others; Mine and Teams leave those out. */
+export type QueueScope = 'Mine' | 'Teams' | 'MyPrs' | 'All'
 export type CodeOwnerKind = 'Team' | 'User'
 export type DiagnosticSeverity = 'Error' | 'Warning'
 /**
@@ -1151,6 +1152,16 @@ export interface GateDecisionRequest {
   steerPrompt?: string
 }
 
+/** GitHub #288: `POST /api/review-gates/{id}/nudge`: who the author's nudge went to and the chat destinations it reached. */
+export interface ReviewNudgeResultDto {
+  gateId: string
+  to: string
+  sentTo: string[]
+  at: string
+  nextAt: string
+  text: string
+}
+
 export interface QueueItemDto {
   gate: ReviewGateDto
   run: ReviewRunSummaryDto
@@ -1652,6 +1663,8 @@ export interface ReviewApi {
   assignGate(gateId: string, login?: string): Promise<ReviewGateDto>
   passGate(gateId: string, reason: string): Promise<ReviewGateDto>
   decideGate(gateId: string, request: GateDecisionRequest): Promise<ReviewRunDetailDto>
+  /** GitHub #288: the PR's author pings whoever the open gate waits on. */
+  nudgeGate(gateId: string): Promise<ReviewNudgeResultDto>
   getDefaultWorkflow(): Promise<WorkflowGraphDto>
   /** The snapshot a run used (`workflowRevisionId`). */
   getWorkflowRevision(revisionId: string): Promise<WorkflowGraphDto>
@@ -1753,6 +1766,7 @@ export const httpReviewApi: ReviewApi = {
   assignGate: (gateId, login) => apiPost(`/review-gates/${enc(gateId)}/assign`, login ? { login } : {}),
   passGate: (gateId, reason) => apiPost(`/review-gates/${enc(gateId)}/pass`, { reason }),
   decideGate: (gateId, request) => apiPost(`/review-gates/${enc(gateId)}/decision`, request),
+  nudgeGate: (gateId) => apiPost(`/review-gates/${enc(gateId)}/nudge`, {}),
   getDefaultWorkflow: () => apiGet('/review-workflows/default'),
   getWorkflowRevision: (revisionId) => apiGet(`/review-workflows/revisions/${enc(revisionId)}`),
   getWorkflowPolicy: (runId, revisionId) =>

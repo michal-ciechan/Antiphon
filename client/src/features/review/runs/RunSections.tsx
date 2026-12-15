@@ -80,6 +80,17 @@ export function RunSectionsView({
     switch (section.builtIn) {
       case 'me':
         return simple('me', 'pink', <SectionRows runs={builtIn.me} login={login} empty="Nothing waits on you." />)
+      case 'my-prs':
+        // GitHub #288: who each of the viewer's own PRs waits on.
+        return [
+          {
+            key: 'my-prs', title: section.name, count: builtIn.myPrs.length, color: 'grape', testId: 'review-run-section-my-prs',
+            body: (
+              <SectionRows runs={builtIn.myPrs} login={login} empty="None of your PRs waits on anyone."
+                detail={(run) => `waiting on ${run.openGate?.assignee ?? run.openGate?.teamKey ?? 'a reviewer'}`} />
+            ),
+          },
+        ]
       case 'teams':
         return teamBlocks(builtIn.teams, 'team', 'orange', 'review-run-section-team')
       case 'other-teams':

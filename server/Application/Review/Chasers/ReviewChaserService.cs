@@ -24,6 +24,9 @@ public sealed record ReviewChaserPreviewDto(string Kind, string Target, bool On,
     string Query, string Link, IReadOnlyList<string> SendsTo, bool WouldSend, string? Reason, DateTime? NextAt, DateTime? LastSentAt, string TimeZone);
 
 /// <summary>GitHub #284: what one scheduled pass did for one chaser: sent, empty, unchanged or missed.</summary>
+/// <summary>GitHub #288: an author's nudge: who it went to (<c>@login</c> or the team), the chat destinations it reached, and when the next may go.</summary>
+public sealed record ReviewNudgeResultDto(Guid GateId, string To, IReadOnlyList<string> SentTo, DateTime At, DateTime NextAt, string Text);
+
 public sealed record ReviewChaserTickResult(string Kind, string Target, string Outcome, DateTime Slot, IReadOnlyList<string> SentTo);
 
 /// <summary>
@@ -47,6 +50,13 @@ public sealed class ReviewChaserService(
 {
     public const string Actor = "system:chasers";
     private const int MaxChatText = 3800;
+
+    /// <summary>GitHub #288: a nudge is kept as chaser state under this kind, the gate id as its target.</summary>
+    public const string NudgeKind = "nudge";
+    public const string NudgeEvent = "review.nudge.sent";
+
+    /// <summary>GitHub #288: one nudge per gate in this long.</summary>
+    public static readonly TimeSpan NudgeCooldown = TimeSpan.FromMinutes(30);
 
     private sealed record Context(IReadOnlyList<ReviewRunSummaryDto> Runs, IReadOnlyList<ReviewPolicyLayer> Layers, DateTime Now);
 
@@ -106,6 +116,76 @@ public sealed class ReviewChaserService(
             : config.ExcludeAuthors.Any(glob => ReviewChasers.Matches(glob, login)) ? "Your PRs are excluded (ExcludeAuthors)." : null;
         return await PreviewAsync(ReviewChasers.PersonalKind, login.ToLowerInvariant(), config, off, preference?.TimeZone ?? config.TimeZone, context, ct);
     }
+
+    /// <summary>
+    /// GitHub #288: the PR's author pings whoever its open gate waits on: the assignee in their linked chat accounts, or else the gate
+    /// team's chaser channel. Only the author may, once per gate per <see cref="NudgeCooldown"/>. A <c>review.nudge.sent</c> event records
+    /// it (and is all there is when the person has no linked chat account or the team no channel).
+    /// </summary>
+    public async Task<ReviewNudgeResultDto> NudgeAsync(QueueItemDto item, string viewerLogin, CancellationToken ct)
+    {
+        var (gate, run) = (item.Gate, item.Run);
+        if (!string.Equals(run.Subject.AuthorLogin.TrimStart('@'), viewerLogin.TrimStart('@'), StringComparison.OrdinalIgnoreCase))
+            throw new Exceptions.ConflictException("Only the PR's author nudges its reviewers.", "review_nudge_not_author");
+        var now = time.GetUtcNow().UtcDateTime;
+        var target = gate.Id.ToString("D");
+        if ((await store.FindAsync(NudgeKind, target, ct))?.LastSentAt is { } last && now - last < NudgeCooldown)
+            throw new Exceptions.ConflictException(
+                $"The reviewers were nudged {Math.Max(1, (int)(now - last).TotalMinutes)} min ago; the next nudge can go at {last + NudgeCooldown:HH:mm} UTC.",
+                "review_nudge_too_soon");
+
+        string to;
+        string text;
+        IReadOnlyList<string> sentTo;
+        if (gate.AssigneeLogin is { Length: > 0 } assignee)
+        {
+            to = "@" + assignee.TrimStart('@');
+            text = NudgeText(item, to, now);
+            sentTo = await DeliverAsync(ReviewChasers.PersonalKind, assignee.TrimStart('@').ToLowerInvariant(), ReviewChasers.ForPersonal(policy.Value.Chasers), text, ct);
+        }
+        else if (gate.TeamKey is { Length: > 0 } teamKey)
+        {
+            // A team key without an org (no org/team) has no chaser layer, so no channel: the event carries the nudge.
+            var team = ReviewTriggerSnapshot.NormalizeTeam(teamKey);
+            to = "@" + (team ?? teamKey.TrimStart('@'));
+            text = NudgeText(item, to, now);
+            if (team is null)
+            {
+                sentTo = [];
+            }
+            else
+            {
+                var stored = layers is null ? [] : await layers.ListAsync(ct);
+                var config = TeamConfig(team, new Context([], stored, now)) ?? ReviewChasers.ForTeam(null, team, null, null);
+                sentTo = await DeliverAsync(ReviewChasers.TeamKind, team, config, text, ct);
+            }
+        }
+        else
+        {
+            throw new Exceptions.ConflictException("Nobody to nudge: the gate has no assignee and no owner team.", "review_nudge_no_one");
+        }
+
+        var evt = new { gateId = gate.Id, runId = run.Id, repo = run.Subject.Repo, prNumber = run.Subject.PrNumber, by = viewerLogin, to, at = now, sentTo, text };
+        await store.SaveAsync(new ReviewChaserState { Kind = NudgeKind, Target = target, LastSentAt = now, UpdatedAt = now }, evt, ct, NudgeEvent);
+        logger.LogInformation("Review nudge on gate {Gate} by {Author} to {To}: sent to {SentTo}", gate.Id, viewerLogin, to,
+            sentTo.Count == 0 ? "no chat (event only)" : string.Join(", ", sentTo));
+        return new ReviewNudgeResultDto(gate.Id, to, sentTo, now, now + NudgeCooldown, text);
+    }
+
+    private string NudgeText(QueueItemDto item, string to, DateTime now)
+    {
+        var run = item.Run;
+        var reference = run.Subject.PrNumber is { } number ? $"{run.Subject.Repo}#{number}" : run.Subject.Repo;
+        var pr = run.Subject.Url is { Length: > 0 } url ? $"[{reference}]({url})" : reference;
+        var baseUrl = settings.Value.PublicBaseUrl?.TrimEnd('/') ?? "";
+        var waited = item.SlaWorkingMinutes > 0
+            ? $"waiting {Hours(item.AgeWorkingMinutes)} of a {Hours(item.SlaWorkingMinutes)} SLA (working time)"
+            : $"waiting {Hours(item.AgeWorkingMinutes)} (working time)";
+        return $"@{run.Subject.AuthorLogin.TrimStart('@')} asks {to} to look at {pr} \"{run.Subject.Title}\": " +
+               $"{ReviewOpenGateDto.TitleFor(item.Gate.Kind, null)}, {waited}. [Open in Antiphon]({baseUrl}/reviews/{run.Id})";
+    }
+
+    private static string Hours(int minutes) => minutes < 60 ? $"{minutes}m" : $"{Math.Round(minutes / 60.0, minutes < 600 ? 1 : 0)}h";
 
     // ---- the pass ----
 

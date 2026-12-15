@@ -6,6 +6,7 @@ in (GitHub #226, #285):
 | Key | Section | Order | Default | Holds |
 | --- | --- | --- | --- | --- |
 | `me` | Waiting for me | 10 | open | Gates assigned or addressed to the viewer, and the viewer's own PRs waiting on them. |
+| `my-prs` | My PRs waiting on others | 20 | open | GitHub #288: the viewer's own PRs (`author:@me`) that wait on someone else, with who each waits on. |
 | `teams` | Waiting for my teams | 30 | open | One section per team of the viewer's that owns the change, for runs that wait on a person. |
 | `other-teams` | Waiting for @org/team | 35 | folded | One section per owner team the viewer is not in, for runs that wait on a person and that none of their teams owns. |
 | `anyone` | Waiting for anyone | 40 | open | Runs that wait on a person and have no owner team at all. |
@@ -61,7 +62,7 @@ Each section has:
 | --- | --- |
 | `name` | Shown as the section's title. Unique (case is ignored), no commas, at most 60 characters. |
 | `query` | The runs it holds, in the review list query syntax. Required unless `builtIn` is set; at most 1,000 characters. |
-| `builtIn` | A built-in section's key (`me`, `teams`, `other-teams`, `anyone`, `fixes`, `running`, `queued`, `failed`, `evals`, `rest` or `finished`): this row sets that section's name, order, folding and hiding. It takes no `query` and no `repeat`, and each built-in can be listed once. |
+| `builtIn` | A built-in section's key (`me`, `my-prs`, `teams`, `other-teams`, `anyone`, `fixes`, `running`, `queued`, `failed`, `evals`, `rest` or `finished`): this row sets that section's name, order, folding and hiding. It takes no `query` and no `repeat`, and each built-in can be listed once. |
 | `order` | Where it sits, -1,000 to 1,000, lowest first; equal orders keep the listed order, built-in sections first. Unset is 60. The built-in sections' orders are in the table above. |
 | `collapsed` | Starts folded. **Everything else** starts folded unless a row says otherwise. |
 | `hidden` | Starts hidden: listed only in the "hidden sections" line under the list. |
@@ -81,7 +82,7 @@ on to the next match. A run no section took goes to the first built-in section t
 1. **Evals and dry runs** for an eval case run or a dry run (`kind:eval` or `kind:dry-run`), so no live section shows them;
 2. **Waiting for me** when it waits on the viewer;
 3. **Failed**, then **Finished** (merged, closed or skipped);
-4. for a run that waits on a person: the section of each of the viewer's teams that owns it; else the section of each owner team
+4. for a run that waits on a person: **My PRs waiting on others** when the viewer wrote it; else the section of each of the viewer's teams that owns it; else the section of each owner team
    (**Waiting for @org/team**, folded: the viewer is not in it); else **Waiting for anyone** (no owner team);
 5. **Awaiting fixes** (it waits on its author), **Running**, **Queued**, or **Everything else**.
 

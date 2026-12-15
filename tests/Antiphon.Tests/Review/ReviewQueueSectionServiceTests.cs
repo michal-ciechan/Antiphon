@@ -44,6 +44,7 @@ public sealed class ReviewQueueSectionServiceTests
         sections.Select(s => (s.Key, s.Name, s.BuiltIn, s.Order, s.Collapsed, s.Hidden, s.Source)).ShouldBe(
         [
             ("me", "For me", "me", 1, false, false, "team:acme/payments"),
+            ("my-prs", "My PRs waiting on others", "my-prs", 20, false, false, "built-in"),
             ("s:production", "Production", null, 20, false, false, "org:acme"),
             ("teams", "Waiting for my teams", "teams", 30, false, false, "built-in"),
             ("other-teams", "Waiting for other teams", "other-teams", 35, true, false, "built-in"),
@@ -82,7 +83,7 @@ public sealed class ReviewQueueSectionServiceTests
         var saved = await service.SetAsync(new([new() { Name = " Large ", Query = " size:L,XL ", Repeat = true }],
             new Dictionary<string, ReviewQueueSectionStateDto> { ["S:Service Accounts"] = new(Hidden: true), ["rest"] = new() }), CancellationToken.None);
 
-        saved.Sections.Select(s => s.Key).ShouldBe(["me", "teams", "other-teams", "anyone", "s:service accounts", "my:large", "fixes", "running", "queued",
+        saved.Sections.Select(s => s.Key).ShouldBe(["me", "my-prs", "teams", "other-teams", "anyone", "s:service accounts", "my:large", "fixes", "running", "queued",
             "failed", "evals", "rest", "finished"]);
         saved.Sections.Single(s => s.Key == "my:large").ShouldBe(new ReviewQueueSectionDto("my:large", "Large", "size:L,XL", null, 60, false, false, true, "mine"));
         saved.State.ShouldBe(new Dictionary<string, ReviewQueueSectionStateDto> { ["s:service accounts"] = new(Hidden: true) },
@@ -127,6 +128,7 @@ public sealed class ReviewQueueSectionServiceTests
         groups.Select(g => (g.Key, g.Kind, g.Collapsed, g.Hidden, string.Join(",", g.RunIds.Select(Number)))).ShouldBe(
         [
             ("me", "me", false, false, "2"),
+            ("my-prs", "my-prs", false, false, ""),
             ("s:widgets", "section", false, false, "2"),
             ("team:acme/payments", "team", true, false, "3"),
             ("anyone", "anyone", false, false, "4"),
@@ -166,9 +168,9 @@ public sealed class ReviewQueueSectionServiceTests
             "Review:Policy:QueueSections:2 sets both BuiltIn and Query; a built-in section takes the runs no other section took.",
             "Review:Policy:QueueSections:2:Repeat is set on a built-in section, which takes only the runs left over.",
             "Review:Policy:QueueSections:3:BuiltIn 'me' is set by an earlier section.",
-            "Review:Policy:QueueSections:4:BuiltIn 'later' is not me, teams, other-teams, anyone, fixes, running, queued, failed, evals, rest, finished.",
+            "Review:Policy:QueueSections:4:BuiltIn 'later' is not me, my-prs, teams, other-teams, anyone, fixes, running, queued, failed, evals, rest, finished.",
             "Review:Policy:QueueSections:5:Name is required.",
-            "Review:Policy:QueueSections:5:Query is required (or BuiltIn: me, teams, other-teams, anyone, fixes, running, queued, failed, evals, rest, finished).",
+            "Review:Policy:QueueSections:5:Query is required (or BuiltIn: me, my-prs, teams, other-teams, anyone, fixes, running, queued, failed, evals, rest, finished).",
             "Review:Policy:QueueSections:5:Order 2000 is not between -1000 and 1000.",
         ]);
         ReviewPolicySettingsValidator.QueueSectionProblems("personal", [new() { Name = "Mine", BuiltIn = "me" }], personal: true)

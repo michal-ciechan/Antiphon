@@ -15,7 +15,7 @@ public sealed class ReviewChaserStore(AppDbContext db, IOptions<ReviewKafkaEvent
     public Task<ReviewChaserState?> FindAsync(string kind, string target, CancellationToken ct) =>
         db.ReviewChaserStates.AsNoTracking().FirstOrDefaultAsync(s => s.Kind == kind && s.Target == target, ct);
 
-    public async Task SaveAsync(ReviewChaserState state, object? digestEvent, CancellationToken ct)
+    public async Task SaveAsync(ReviewChaserState state, object? digestEvent, CancellationToken ct, string? eventType = null)
     {
         var row = await db.ReviewChaserStates.FirstOrDefaultAsync(s => s.Kind == state.Kind && s.Target == state.Target, ct);
         if (row is null)
@@ -30,7 +30,7 @@ public sealed class ReviewChaserStore(AppDbContext db, IOptions<ReviewKafkaEvent
         row.LastCount = state.LastCount;
         row.UpdatedAt = state.UpdatedAt;
         if (digestEvent is not null && kafka.Value.Enabled)
-            ReviewOutboxCapture.Enqueue(db, Guid.Empty, DigestEvent, digestEvent, $"chaser:{state.Kind}:{state.Target}");
+            ReviewOutboxCapture.Enqueue(db, Guid.Empty, eventType ?? DigestEvent, digestEvent, $"chaser:{state.Kind}:{state.Target}");
         await db.SaveChangesAsync(ct);
     }
 }

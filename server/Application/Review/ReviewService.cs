@@ -3072,6 +3072,8 @@ public sealed class ReviewService(
     /// <summary>
     /// Mine: assigned to the viewer (or <paramref name="login"/>), plus unassigned gates of the viewer's
     /// teams. Teams: every open gate of the viewer's teams. All: every open gate (design 11.3).
+    /// GitHub #288: MyPrs: open gates on the viewer's own PRs (waiting on someone else); Mine and Teams leave those out, so they hold
+    /// only what the viewer can act on as a reviewer. All keeps everything.
     /// </summary>
     /// <param name="match">GitHub #280: a review list query (<see cref="ReviewRunQueryService"/>) over each item's run.</param>
     public async Task<ReviewListDto<QueueItemDto>> GetQueueAsync(string? scope, string? login, CancellationToken ct,
@@ -3086,8 +3088,15 @@ public sealed class ReviewService(
         {
             "mine" => ReviewGateQueue.Mine,
             "teams" => ReviewGateQueue.Teams,
-            "all" => ReviewGateQueue.All,
-            _ => throw new ValidationException("scope", "scope must be Mine, Teams or All."),
+            "all" or "myprs" => ReviewGateQueue.All,
+            _ => throw new ValidationException("scope", "scope must be Mine, Teams, MyPrs or All."),
+        };
+        // GitHub #288: whose PR the item is decides MyPrs (only the viewer's) and Mine / Teams (never the viewer's).
+        Func<ReviewRunSummaryDto, bool> authored = kind.ToLowerInvariant() switch
+        {
+            "myprs" => summary => string.Equals(summary.Subject.AuthorLogin, me, StringComparison.OrdinalIgnoreCase),
+            "mine" or "teams" => summary => !string.Equals(summary.Subject.AuthorLogin, me, StringComparison.OrdinalIgnoreCase),
+            _ => _ => true,
         };
 
         var gates = await store.OpenGatesAsync(Scope, queue, me, teams, ct);
@@ -3103,7 +3112,7 @@ public sealed class ReviewService(
         foreach (var run in runs)
             gateSubjects[run.Id] = await GateSubjectAsync(run.Subject.Host, run.Subject.Repo, run.Subject.AuthorLogin, ct);
         var now = Now();
-        var items = gates.Where(g => summaries.TryGetValue(g.RunId, out var summary) && (match is null || match(summary))).Select(g =>
+        var items = gates.Where(g => summaries.TryGetValue(g.RunId, out var summary) && authored(summary) && (match is null || match(summary))).Select(g =>
         {
             var age = WorkingMinutes(g.OpenedAt, now);
             var sla = age >= SlaBreachWorkingMinutes ? "Breached" : age >= SlaWarnWorkingMinutes ? "Warn" : "Ok";
@@ -3114,6 +3123,11 @@ public sealed class ReviewService(
         }).ToList();
         return new ReviewListDto<QueueItemDto>(items, items.Count);
     }
+
+    /// <summary>GitHub #288: one open gate as a queue item (its run, age and SLA), as the viewer may see it.</summary>
+    public async Task<QueueItemDto> GetQueueItemAsync(Guid gateId, CancellationToken ct) =>
+        (await GetQueueAsync("All", null, ct)).Items.FirstOrDefault(item => item.Gate.Id == gateId)
+        ?? throw reads.NotFound("Open review gate", gateId);
 
     /// <summary>
     /// Assigns a gate. With no login, picks at random from the subject's user code owners and the members of its owner

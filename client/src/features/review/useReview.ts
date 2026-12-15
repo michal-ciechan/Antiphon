@@ -245,6 +245,22 @@ export function usePassGate() {
   })
 }
 
+/** GitHub #288: the author's nudge to whoever the open gate waits on; says where it went (or that only the event recorded it). */
+export function useNudgeGate() {
+  return useMutation({
+    mutationFn: ({ gateId }: { gateId: string }) => reviewApi().nudgeGate(gateId),
+    onSuccess: (result) =>
+      notifications.show({
+        color: 'active',
+        title: `Nudged ${result.to}`,
+        message: result.sentTo.length
+          ? `Sent to ${result.sentTo.join(', ')}. The next nudge can go after ${new Date(result.nextAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`
+          : 'No linked chat account or team channel, so only the review.nudge.sent event carries it.',
+      }),
+    onError: (error) => notifyReviewError('Could not nudge', error),
+  })
+}
+
 /** The manual Refresh (202, no body): re-reads the PR from the code host and retries failed syncs. */
 export function useRefreshReviewRun(runId: string) {
   const queryClient = useQueryClient()
