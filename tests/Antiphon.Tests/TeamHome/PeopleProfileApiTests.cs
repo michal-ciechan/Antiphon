@@ -194,6 +194,8 @@ public sealed class PersonProfilesTests
     [Arguments("svc-bot-reviewer", true)]
     [Arguments("antiphon-delegate", true)]
     [Arguments("release-train", true)]
+    [Arguments("ci-bot", true)]
+    [Arguments("robot-arm", false)]
     [Arguments("first-last", false)]
     [Arguments("svcuser", false)]
     public async Task Service_accounts_are_bots_svc_logins_delegates_and_the_release_train(string login, bool expected) =>

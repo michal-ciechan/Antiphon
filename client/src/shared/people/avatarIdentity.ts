@@ -11,10 +11,19 @@ export type AvatarColor = (typeof AVATAR_COLORS)[number]
 
 export const SERVICE_AVATAR_COLOR = 'gray'
 
-/** A bot or automation login (the server's `PersonProfiles.IsServiceAccount`): `name[bot]`, `svc-*`, delegates, the release train. */
+/**
+ * A bot or automation login (the server's `PersonProfiles.IsServiceAccount`): `name[bot]`, a "bot" word (`ci-bot`, the
+ * review queue's GitHub #287 rule), `svc-*`, delegates, the release train.
+ */
 export function isServiceLogin(login: string): boolean {
   const value = login.trim().toLowerCase()
-  return value.endsWith('[bot]') || value.startsWith('svc-') || value.includes('delegate') || value === 'release-train'
+  return (
+    value.endsWith('[bot]') ||
+    /(^|[-_.])bot($|[-_.])/.test(value) ||
+    value.startsWith('svc-') ||
+    value.includes('delegate') ||
+    value === 'release-train'
+  )
 }
 
 /** Up to three initials: one per word of the display name (or login), or the first two characters of a single word. */

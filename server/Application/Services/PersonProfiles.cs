@@ -11,14 +11,19 @@ public static class PersonProfiles
 {
     public const int DisplayNameMaxLength = 200;
 
+    private static readonly System.Text.RegularExpressions.Regex BotWord = new("(^|[-_.])bot($|[-_.])",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
     /// <summary>
-    /// A bot or automation login: a code-host app (<c>name[bot]</c>), an <c>svc-</c> account, Antiphon's delegates or the
-    /// release train. The client shows these with a robot icon.
+    /// A bot or automation login: a code-host app (<c>name[bot]</c>), a "bot" word (<c>ci-bot</c>, as the review queue's
+    /// GitHub #287 rule reads it), an <c>svc-</c> account, Antiphon's delegates or the release train. The client shows these with
+    /// a robot icon.
     /// </summary>
     public static bool IsServiceAccount(string login)
     {
         var value = login.Trim();
         return value.EndsWith("[bot]", StringComparison.OrdinalIgnoreCase)
+            || BotWord.IsMatch(value)
             || value.StartsWith("svc-", StringComparison.OrdinalIgnoreCase)
             || value.Contains("delegate", StringComparison.OrdinalIgnoreCase)
             || string.Equals(value, "release-train", StringComparison.OrdinalIgnoreCase);

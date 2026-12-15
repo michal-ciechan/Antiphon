@@ -28,6 +28,8 @@ describe('avatar identity', () => {
     ['svc-bot-reviewer', true],
     ['antiphon-delegate', true],
     ['release-train', true],
+    ['ci-bot', true],
+    ['robot-arm', false],
     ['first-last', false],
     ['svcuser', false],
   ])('%s is a service account: %s', (login, expected) => {
