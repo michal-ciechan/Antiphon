@@ -95,14 +95,16 @@ internal static class ReviewSummaryRenderer
         // template keeps its own shape. Off (the default) adds nothing, so the default body is the legacy body byte for byte.
         Func<string, string> shape = body => body;
         var compact = ReviewCompactSummary.IsOn(policy);
+        // The open findings by severity, this round's and the still-open carried ones: the compact line and the #278 template slots.
+        var counts = ReviewCompactSummary.Counts.Of(inline.Concat(summaryOnly).Select(f => f.Severity)
+            .Concat((carriedFindings ?? []).Select(c => c.Severity)));
+        (string Footer, string Details)? costSlots = null;
         if (compact)
         {
             // CARD-2487 review D-1: no model-written details tag (the deck card preview on the run link, a fix-check citation, a carried
             // finding's detail) may close the block early; the header and footer are server-written apart from such text.
             standardHeader = ReviewCompactSummary.Inert(standardHeader);
             closing = ReviewCompactSummary.Inert(footer);
-            var counts = ReviewCompactSummary.Counts.Of(inline.Concat(summaryOnly).Select(f => f.Severity)
-                .Concat((carriedFindings ?? []).Select(c => c.Severity)));
             var line = ReviewCompactSummary.Line(ReviewCompactSummary.Verdict(counts, null, "no open findings"), walk.Run.Round, counts,
                 ReviewRunUsage.From(walk).RunUrl, ReviewCompactSummary.Cost(walk, policy!));
             shape = body => ReviewCompactSummary.Wrap(line, body, costLine, newline);
@@ -182,6 +184,22 @@ internal static class ReviewSummaryRenderer
             "selectedChecks" => SelectedChecks(inputs?.Selection, walk.CheckLinks()),
             "composedText" => Placed(),
             "runLink" => LinkPlaced(),
+            // GitHub #278 point 5: the verdict, the open counts, the bare run URL (for an HTML link) and the sections only defaultBody
+            // carried before, for an author's own shape.
+            "verdict" => ReviewCompactSummary.Verdict(counts, null, "no open findings").Verdict,
+            "verdict.emoji" => ReviewCompactSummary.Verdict(counts, null, "no open findings").Emoji,
+            "counts.blocker" => counts.Blocker.ToString(CultureInfo.InvariantCulture),
+            "counts.major" => counts.Major.ToString(CultureInfo.InvariantCulture),
+            "counts.minor" => counts.Minor.ToString(CultureInfo.InvariantCulture),
+            "counts.nit" => counts.Nit.ToString(CultureInfo.InvariantCulture),
+            "counts.open" => counts.Open.ToString(CultureInfo.InvariantCulture),
+            "runUrl" => ReviewCompactSummary.AttributeUrl((usage ??= ReviewRunUsage.From(walk)).RunUrl),
+            "fixCheck" => fixCheck?.ReplaceLineEndings(newline).TrimEnd() ?? "",
+            "carried" => carried?.ReplaceLineEndings(newline).TrimEnd() ?? "",
+            "cost.footer" or "cost.details" when policy is null || (costSlots ??= ReviewRunUsage.FooterSlots(walk, policy, "publish", newline)) is null
+                => Hidden(),
+            "cost.footer" => costSlots!.Value.Footer,
+            "cost.details" => costSlots!.Value.Details,
             // GitHub #132: decisions.escalations is a usage slot, filled from the stored GitHub #104 answer traces.
             _ when ReviewRunUsage.IsUsageSlot(name) && !display.ShowsSlots => Hidden(),
             _ when (usage ??= ReviewRunUsage.From(walk)).Slot(name, display) is { } value => value,

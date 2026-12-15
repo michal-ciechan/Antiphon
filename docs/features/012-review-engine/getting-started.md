@@ -5098,6 +5098,11 @@ for this iteration.
 | `{{duration.waited}}` | GitHub #194. The time spent in wait nodes and gates, all parties together. An open wait or gate counts up to now |
 | `{{duration.waited.author}}`, `{{duration.waited.human}}`, `{{duration.waited.ci}}`, `{{duration.waited.base}}` | GitHub #194. The waited time by who was waited on: a gate waits on a person (`human`); a wait node on its `waitsOn` param, else on the author (`await-fixes` and `await-merge`). Nothing in the default workflow waits on CI or the base, so those are `0s` unless a wait node says `waitsOn: ci` or `waitsOn: base` |
 | `{{runLink}}` | The run link (`Review:PublicBaseUrl`); a template that places it gets no second link appended. Empty without a public URL |
+| `{{verdict}}`, `{{verdict.emoji}}` | GitHub #278. The round's verdict and its emoji as the compact summary line shows them (`majors` and ⚠️, `no open findings` and ✅); server-written |
+| `{{counts.blocker}}`, `{{counts.major}}`, `{{counts.minor}}`, `{{counts.nit}}`, `{{counts.open}}` | GitHub #278. The open findings by severity: this round's posted ones and the ones still open from earlier rounds |
+| `{{runUrl}}` | GitHub #278. The run page's bare URL, escaped for an HTML attribute, for a linked line such as `<a href="{{runUrl}}">Antiphon review</a>` (a Markdown link does not render inside `<summary>`). Empty without a public URL |
+| `{{fixCheck}}`, `{{carried}}` | GitHub #278. Section slots: the fix check's verdicts (GitHub #115) and the findings still open from earlier rounds (GitHub #200), which before only `{{defaultBody}}` carried. Empty when there are none |
+| `{{cost.footer}}`, `{{cost.details}}` | GitHub #278. Section slots: the `ShowCost` footer (its headline and the collapsed Cost and cache details, GitHub #233), or the collapsed block alone, for an authored body, which otherwise gets no footer. Need `ShowCost` `summary` or `footer` |
 | `{{reviewers.calls}}`, `{{reviewers.turns}}`, `{{reviewers.toolCalls}}`, `{{reviewers.activity}}` | GitHub #201. The reviewer calls that counted their agent turns and tool calls (one-shot `cli` and `api` reviewers), their turns and tool calls, and the footer's one-line summary (`3 calls, 41 turns (max 27: correctness), 38 tool calls (Read 22, Grep 14, Glob 2)`, or `none`). Needs `ShowCost` |
 | `{{reviewers.prefixHits}}` | GitHub #162 follow-up. Per reviewer call, the part of the shared prompt prefix its first turn read from the provider's cache and that turn's cache read and write (`security 0 of 14.5k tokens (first turn 0 read, 36.8k written); data-loss 14.5k of 14.5k tokens (...)`, or `none`). Needs `ShowCost` |
 | `{{reviewers.context}}` | GitHub #172 follow-up. The latest iteration's context metrics from its collate: the context plan's mode and shared section over the groups, the packs' tokens, the reviewers' prompt-cache read and write and prefix hit, and their reads with the reads the plan avoided (`plan rules: shared 9.9k x 4 groups = 39.6k extra; packs 120.0k tokens; prompt cache 80.0k read, 160.0k written; reads 6 (1 of files the pack held, 5 outside it), 9 avoided`, or `none`). Needs `ShowCost` |
@@ -5193,8 +5198,10 @@ node's `summaryTemplate` replaces the approval body, with exactly one standalone
 (the fixed first line `Approved by Antiphon: round N is clean and no rule needs a human.`, the
 GitHub #198 structured rationale block unless `Approval:RationaleDetail` is `minimal`, and any
 advice list) and the section slot `{{approval.rationale}}` (empty when no rationale is configured),
-plus `{{run.title}}`, `{{run.subject}}`, `{{round}}`, `{{iteration}}` and `{{runLink}}`. An authored
-approval body gets no `ShowCost` footer. Workflow validation rejects an invalid gate or approval
+plus `{{run.title}}`, `{{run.subject}}`, `{{round}}`, `{{iteration}}` and `{{runLink}}`. GitHub #278 adds
+`{{verdict}}` (always `approved`), `{{verdict.emoji}}` (✅), `{{counts.open}}` (the advice it approved over), `{{runUrl}}`
+and the section slots `{{cost.footer}}` and `{{cost.details}}` (empty unless `ShowCost` is `summary` or `footer`). An authored
+approval body gets no `ShowCost` footer unless it places one of those. Workflow validation rejects an invalid gate or approval
 template (`invalid-summary-template`); at run time an invalid or empty one falls back to the
 default with a warning on the execution.
 

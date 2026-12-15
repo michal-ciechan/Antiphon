@@ -84,7 +84,7 @@ internal static partial class ReviewCompactSummary
     /// </summary>
     public static string Line((string Emoji, string Verdict) verdict, int round, Counts counts, string? runUrl, string? cost)
     {
-        var name = runUrl is null ? "Antiphon review" : $"<a href=\"{WebUtility.HtmlEncode(runUrl)}\">Antiphon review</a>";
+        var name = runUrl is null ? "Antiphon review" : $"<a href=\"{AttributeUrl(runUrl)}\">Antiphon review</a>";
         var text = new StringBuilder(verdict.Emoji).Append(' ').Append(name)
             .Append(" · round ").Append(round.ToString(CultureInfo.InvariantCulture))
             .Append(" · ").Append(verdict.Verdict)
@@ -93,6 +93,9 @@ internal static partial class ReviewCompactSummary
             text.Append(" · ").Append(cost);
         return text.ToString();
     }
+
+    /// <summary>GitHub #278 point 5: the run URL escaped for an HTML attribute (the <c>runUrl</c> template slot); empty without one.</summary>
+    public static string AttributeUrl(string? runUrl) => runUrl is null ? "" : WebUtility.HtmlEncode(runUrl);
 
     /// <summary>
     /// The compact body: one <c>&lt;details&gt;</c> block whose summary is <paramref name="line"/>, holding <paramref name="body"/>, then the

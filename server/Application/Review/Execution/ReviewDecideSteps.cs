@@ -344,7 +344,8 @@ public static class ReviewDecideSteps
                 var url = ReviewRunUrl.Create(walk.Services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl, run.Id);
                 body = ReviewGateSummary.RenderApproval(template, run.Round, walk.Iteration.Iteration, run.Subject.Title, subject, url,
                     ApprovalBody(run.Round, advice, policyPaths: policyPaths, detail: detail, adviceWhy: adviceWhy, noBlock: noBlock), rationale,
-                    walk.Warnings) ?? body;
+                    walk.Warnings, ReviewCompactSummary.Counts.Of(advice.Select(f => f.Severity)).Open,
+                    ReviewRunUsage.FooterSlots(walk, policy, "approval")) ?? body;
             }
 
             await walk.Host.ApproveAsync(walk.Binding.Target, walk.HeadSha, body, ct);
