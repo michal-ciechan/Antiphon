@@ -11,7 +11,7 @@ public sealed class CheckpointToolProjectContractTests
 {
     private const string ToolProject = "tools/Antiphon.Checkpoints/Antiphon.Checkpoints.csproj";
     private const string DriverProject = "tools/Antiphon.Checkpoints.Driver/Antiphon.Checkpoints.Driver.csproj";
-    private const string GitAdapterProject = "tools/Antiphon.Checkpoints.Git/Antiphon.Checkpoints.Git.csproj";
+    private const string GitAdapterProject = "tools/Antiphon.Checkpoints.GitOperations/Antiphon.Checkpoints.GitOperations.csproj";
     private const string HostCleanupProject = "src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj";
     private const string GitInProcessProject = "src/Antiphon.GitInProcess/Antiphon.GitInProcess.csproj";
     private const string GitApiProject = "src/Antiphon.GitApi/Antiphon.GitApi.csproj";
@@ -35,7 +35,7 @@ public sealed class CheckpointToolProjectContractTests
         References(ToolProject, "ProjectReference").ShouldBe([
             "../../src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj",
             "../Antiphon.Checkpoints.Driver/Antiphon.Checkpoints.Driver.csproj",
-            "../Antiphon.Checkpoints.Git/Antiphon.Checkpoints.Git.csproj",
+            "../Antiphon.Checkpoints.GitOperations/Antiphon.Checkpoints.GitOperations.csproj",
         ]);
     }
 
@@ -88,7 +88,7 @@ public sealed class CheckpointToolProjectContractTests
     {
         DockerStackDocuments.Read("Antiphon.sln").ShouldContain("tools\\Antiphon.Checkpoints\\Antiphon.Checkpoints.csproj");
         DockerStackDocuments.Read("Antiphon.sln").ShouldContain("tools\\Antiphon.Checkpoints.Driver\\Antiphon.Checkpoints.Driver.csproj");
-        DockerStackDocuments.Read("Antiphon.sln").ShouldContain("tools\\Antiphon.Checkpoints.Git\\Antiphon.Checkpoints.Git.csproj");
+        DockerStackDocuments.Read("Antiphon.sln").ShouldContain("tools\\Antiphon.Checkpoints.GitOperations\\Antiphon.Checkpoints.GitOperations.csproj");
     }
 
     [Test]

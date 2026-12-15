@@ -174,7 +174,7 @@
       "globs": [
         "tools/Antiphon.Checkpoints/**",
         "tools/Antiphon.Checkpoints.Driver/**",
-        "tools/Antiphon.Checkpoints.Git/**"
+        "tools/Antiphon.Checkpoints.GitOperations/**"
       ],
       "classes": [
         "CheckpointReceiptSafetyTests",
@@ -187,7 +187,7 @@
       "globs": [
         "tools/Antiphon.Checkpoints/*.csproj",
         "tools/Antiphon.Checkpoints.Driver/*.csproj",
-        "tools/Antiphon.Checkpoints.Git/*.csproj",
+        "tools/Antiphon.Checkpoints.GitOperations/*.csproj",
         "src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj",
         "src/Antiphon.GitInProcess/Antiphon.GitInProcess.csproj"
       ],
@@ -198,7 +198,7 @@
     {
       "id": "checkpoint-git-contracts",
       "globs": [
-        "tools/Antiphon.Checkpoints.Git/**",
+        "tools/Antiphon.Checkpoints.GitOperations/**",
         "tools/Antiphon.Checkpoints.Driver/ICheckpointGit.cs",
         "scripts/lib/CheckpointProcessRunner.cs",
         "scripts/lib/GitIndexFlags.cs",

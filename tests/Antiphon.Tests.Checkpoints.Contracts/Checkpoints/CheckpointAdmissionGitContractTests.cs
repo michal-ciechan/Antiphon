@@ -12,7 +12,7 @@ namespace Antiphon.Tests.Checkpoints;
 // Real-git contract half of CheckpointAdmissionContractTests (group-110 round 16): the hardened git child, the
 // filter/textconv driver lookup and its lifetimes, and repository discovery from the files, each checked against a
 // real git on repositories the test owns. It runs in the checkpoint contracts suite, selected when the git adapter
-// (CheckpointProcessRunner, tools/Antiphon.Checkpoints.Git) changes, and in rc Full.
+// (CheckpointProcessRunner, tools/Antiphon.Checkpoints.GitOperations) changes, and in rc Full.
 [Category("Unit")]
 [ParallelLimiter<CheckpointGitSpawnLimit>]
 public sealed class CheckpointAdmissionGitContractTests : CheckpointTestBase

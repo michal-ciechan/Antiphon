@@ -28,10 +28,10 @@ internal static class CheckpointProbes
         return Assembly.LoadFrom(toolDll);
     }
 
-    // The tool's git reads live in its git adapter (Antiphon.Checkpoints.Git, beside the tool since the round-14 git seam):
+    // The tool's git reads live in its git adapter (Antiphon.Checkpoints.GitOperations, beside the tool since the round-14 git seam):
     // ConfinementGitReads.Git is the old BuildConfinement.Git, and the confinement's readers take the adapter.
     private static Assembly GitAdapter(Assembly tool) =>
-        Assembly.LoadFrom(Path.Combine(Path.GetDirectoryName(tool.Location)!, "Antiphon.Checkpoints.Git.dll"));
+        Assembly.LoadFrom(Path.Combine(Path.GetDirectoryName(tool.Location)!, "Antiphon.Checkpoints.GitOperations.dll"));
 
     private static MethodInfo ConfinementGit(Assembly tool) =>
         GitAdapter(tool).GetType("Antiphon.Checkpoints.ConfinementGitReads", throwOnError: true)!.GetMethod("Git", Private)!;

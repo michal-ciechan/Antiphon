@@ -26,7 +26,7 @@
     <!-- The process seams (IDriver, IProcessHandleFactory, IProjectGraphEvaluator) tests replace. -->
     <ProjectReference Include="../Antiphon.Checkpoints.Driver/Antiphon.Checkpoints.Driver.csproj" />
     <!-- Every git read goes through ICheckpointGit; this is the real adapter (libgit2 first, hardened git otherwise). -->
-    <ProjectReference Include="../Antiphon.Checkpoints.Git/Antiphon.Checkpoints.Git.csproj" />
+    <ProjectReference Include="../Antiphon.Checkpoints.GitOperations/Antiphon.Checkpoints.GitOperations.csproj" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
     <PackageReference Include="System.IO.Hashing" Version="9.0.4" />
     <PackageReference Include="YamlDotNet" Version="16.3.0" />
