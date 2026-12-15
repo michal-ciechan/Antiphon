@@ -19974,10 +19974,11 @@
     },
     {
       "path": "src/Antiphon.HostCleanup/Checkpoints/SafeWrite.cs",
-      "classes": 31,
+      "classes": 32,
       "reason": "cap",
-      "owed": 6,
+      "owed": 7,
       "first": [
+        "CheckpointWarmBuildContractTests",
         "CheckpointWindowsAnchoredDeleteTests",
         "UnsafeDeleteRecoveryTests",
         "CheckpointOwnedOutputTests",
@@ -19990,6 +19991,7 @@
         "CheckpointOwnedOutputTests",
         "CheckpointRecoveryWindowsTests",
         "CheckpointShadowCustodyTests",
+        "CheckpointWarmBuildContractTests",
         "CheckpointWindowsAnchoredDeleteTests",
         "UnsafeDeleteRecoveryTests"
       ]
@@ -25756,21 +25758,20 @@
     },
     {
       "path": "tests/Shared/ReadOnlyDirectory.cs",
-      "classes": 58,
+      "classes": 57,
       "reason": "cap",
-      "owed": 33,
+      "owed": 32,
       "first": [
-        "C487ReadOnlyCleanupWitnessTests",
         "CardCliE2ETests",
         "CardReviewServiceIntegrationTests",
         "CheckpointShapeConflictTests",
         "CheckpointTaskScriptTests",
         "CheckpointWindowsAnchoredDeleteTests",
         "ContractSnapshotTests",
-        "DelegateCheckProbeTests"
+        "DelegateCheckProbeTests",
+        "DevAspireTests"
       ],
       "owedClasses": [
-        "C487ReadOnlyCleanupWitnessTests",
         "CardCliE2ETests",
         "CardReviewServiceIntegrationTests",
         "CheckpointShapeConflictTests",
@@ -51393,6 +51394,7 @@
         "CheckpointHeldHandleTests",
         "CheckpointStatePublicationTests",
         "CheckpointTaskOwnershipTests",
+        "CheckpointWarmBuildContractTests",
         "CheckpointWarmBuildTests",
         "CheckpointWindowsAnchoredDeleteTests",
         "CheckpointWindowsAnchoredPathDeleteWitnessTests",
@@ -51418,6 +51420,7 @@
         "CheckpointReceiptSafetyTests",
         "CheckpointStatePublicationTests",
         "CheckpointTaskOwnershipTests",
+        "CheckpointWarmBuildContractTests",
         "CheckpointWarmBuildTests",
         "CheckpointWindowsAnchoredDeleteTests",
         "CheckpointWindowsAnchoredPathDeleteWitnessTests",
@@ -51531,7 +51534,7 @@
       "classes": [
         "AnchoredPathDeleteWitnessTests",
         "CheckpointHeldHandleTests",
-        "CheckpointWarmBuildTests",
+        "CheckpointWarmBuildContractTests",
         "CheckpointWindowsAnchoredDeleteTests",
         "CheckpointWindowsAnchoredPathDeleteWitnessTests",
         "OutputCleanupTests",
@@ -60222,7 +60225,6 @@
         "CheckpointSourceGitBoundsTests",
         "CheckpointSourceStateTests",
         "CheckpointStatePublicationTests",
-        "CheckpointStepDeadlineTests",
         "CheckpointTaskOwnershipTests",
         "CheckpointTerminalReceiptTests",
         "CheckpointWarmBuildContractTests",
@@ -60449,6 +60451,7 @@
         "CheckpointHeldHandleTests",
         "CheckpointStatePublicationTests",
         "CheckpointTaskOwnershipTests",
+        "CheckpointWarmBuildContractTests",
         "CheckpointWarmBuildTests",
         "SafeDeleteTrackedPathDifferentialTests",
         "TempRootSweepAnchoredDeleteTests"
@@ -63609,7 +63612,7 @@
         "C599SnapshotTests",
         "ChannelReplyAttachmentReaderTests",
         "CheckpointCleanSourceBuildContractTests",
-        "CheckpointWarmBuildTests",
+        "CheckpointWarmBuildContractTests",
         "CheckpointWindowsAnchoredPathDeleteWitnessTests",
         "CodexSubscriptionUsageProbeTests",
         "QualificationCheckoutSourceTests",
@@ -65402,6 +65405,7 @@
         "C1441RunnerGitMaintenanceTests",
         "C1817RunnerRepositoryMaintenanceTests",
         "C1818GcOwnerRobustnessTests",
+        "C487ReadOnlyCleanupWitnessTests",
         "CompletedCardWorkspaceRemovalTests",
         "GitRepositoryContractTests",
         "GitWorkspaceRepositoryProbeTests",
@@ -65409,7 +65413,6 @@
         "LandGraphAuditCleanupTests",
         "LandNonCodeSkipTests",
         "LibGit2WorktreeAddVsGitTests",
-        "OutputCleanupTests",
         "PostLandEarlyWarningTests",
         "QualificationCheckoutSourceTests",
         "ReportBudgetWorkspacePortabilityTests",

@@ -162,4 +162,166 @@ public sealed class CheckpointWarmBuildContractTests : CheckpointTestBase
 
     private static string CoreCompileLines(string log) =>
         string.Join("\n", log.Split('\n').Where(line => line.Contains("CoreCompile", StringComparison.Ordinal)).Take(30));
+
+    // Group-110 round 22: the NTFS/Linux custody witnesses of the intermediate cache (hard-linked props, a props
+    // symlink, a hard-linked run lock, the creator's exclusive handle) moved here from CheckpointWarmBuildTests.
+
+    [Test]
+    public void props_replace_breaks_a_hard_link_without_writing_the_outside_file()
+    {
+        var root = TempDir();
+        var source = Arrange(root);
+        var outside = Path.Combine(root, "outside-sentinel.txt");
+        var props = Path.Combine(root, CheckpointIntermediateCache.ProjectProps);
+        Directory.CreateDirectory(Path.GetDirectoryName(props)!);
+        File.WriteAllBytes(outside, "outside-sentinel-not-props"u8.ToArray());
+        try
+        {
+            NativeHardLink.Create(props, outside);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or PlatformNotSupportedException or IOException or UnauthorizedAccessException)
+        {
+            Skip.Test("hard links are unavailable on this volume (" + ex.GetType().Name + ")");
+        }
+
+        var before = File.ReadAllBytes(outside);
+        var mtime = File.GetLastWriteTimeUtc(outside);
+        using var cache = CheckpointIntermediateCache.TryOpen(root, source, source.Commit);
+        cache.ShouldNotBeNull();
+        File.ReadAllBytes(outside).ShouldBe(before);
+        File.GetLastWriteTimeUtc(outside).ShouldBe(mtime);
+        File.ReadAllText(props).ShouldBe(CheckpointIntermediateCache.PropsText);
+        var propsId = NativeHardLink.Observe(props);
+        var outsideId = NativeHardLink.Observe(outside);
+        propsId.Links.ShouldBe(1u);
+        outsideId.Links.ShouldBe(1u);
+        propsId.FileId.ShouldNotBe(outsideId.FileId);
+    }
+
+    [Test]
+    public void props_symlink_is_a_typed_refusal()
+    {
+        var root = TempDir();
+        var source = Arrange(root);
+        var outside = Path.Combine(root, "outside-sentinel.txt");
+        var props = Path.Combine(root, CheckpointIntermediateCache.ProjectProps);
+        Directory.CreateDirectory(Path.GetDirectoryName(props)!);
+        File.WriteAllBytes(outside, "outside-sentinel-not-props"u8.ToArray());
+        try
+        {
+            File.CreateSymbolicLink(props, outside);
+        }
+        catch (Exception linkFailure) when (linkFailure is PlatformNotSupportedException or IOException or UnauthorizedAccessException)
+        {
+            Skip.Test("symlinks are unavailable on this volume (" + linkFailure.GetType().Name + ")");
+        }
+
+        var before = File.ReadAllBytes(outside);
+        var mtime = File.GetLastWriteTimeUtc(outside);
+        try
+        {
+            var refusal = Should.Throw<Exception>(() => CheckpointIntermediateCache.TryOpen(root, source, source.Commit));
+            refusal.GetType().Name.ShouldBe("CheckpointCacheRefusal");
+            refusal.Message.ShouldBe("link-component");
+            File.ReadAllBytes(outside).ShouldBe(before);
+            File.GetLastWriteTimeUtc(outside).ShouldBe(mtime);
+            File.Exists(outside).ShouldBeTrue();
+        }
+        finally
+        {
+            // The fixture inventory rejects a temp root that still contains a reparse.
+            try { File.Delete(props); }
+            catch (Exception deleteFailure) when (deleteFailure is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    [Test]
+    public void linked_run_lock_stays_one_inode_and_both_runs_go_cold()
+    {
+        var root = TempDir();
+        var source = Arrange(root);
+        var outside = Path.Combine(root, "outside-sentinel.txt");
+        var home = Path.Combine(root, ".antiphon", "checkpoint-obj", "obj");
+        var lockPath = Path.Combine(home, "run.lock");
+        Directory.CreateDirectory(home);
+        File.WriteAllBytes(outside, "outside-lock-sentinel"u8.ToArray());
+        try
+        {
+            NativeHardLink.Create(lockPath, outside);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or PlatformNotSupportedException or IOException or UnauthorizedAccessException)
+        {
+            Skip.Test("hard links are unavailable on this volume (" + ex.GetType().Name + ")");
+        }
+
+        var before = File.ReadAllBytes(outside);
+        var mtime = File.GetLastWriteTimeUtc(outside);
+        var identity = NativeHardLink.Observe(lockPath);
+        using (var first = CheckpointIntermediateCache.TryOpen(root, source, source.Commit))
+            first.ShouldBeNull("a multiply linked lock is not a cache gate");
+        File.ReadAllBytes(outside).ShouldBe(before);
+        File.GetLastWriteTimeUtc(outside).ShouldBe(mtime);
+        var after = NativeHardLink.Observe(lockPath);
+        after.FileId.ShouldBe(identity.FileId, "the lock name stays on the planted inode");
+        after.Links.ShouldBe(identity.Links);
+
+        using (var second = CheckpointIntermediateCache.TryOpen(root, source, source.Commit))
+            second.ShouldBeNull("a second executor stays off that same lock");
+        NativeHardLink.Observe(lockPath).FileId.ShouldBe(identity.FileId);
+        File.ReadAllBytes(outside).ShouldBe(before);
+
+        var heldRoot = TempDir();
+        var heldSource = Arrange(heldRoot);
+        var holder = CheckpointIntermediateCache.TryOpen(heldRoot, heldSource, heldSource.Commit);
+        try
+        {
+            holder.ShouldNotBeNull();
+            var heldLock = Path.Combine(heldRoot, ".antiphon", "checkpoint-obj", "obj", "run.lock");
+            var alias = Path.Combine(heldRoot, "lock-alias");
+            NativeHardLink.Create(alias, heldLock);
+            using var contender = CheckpointIntermediateCache.TryOpen(heldRoot, heldSource, heldSource.Commit);
+            contender.ShouldBeNull("a contender does not take a second lock inode");
+        }
+        finally
+        {
+            holder?.Dispose();
+        }
+
+        var heldLockAfter = Path.Combine(heldRoot, ".antiphon", "checkpoint-obj", "obj", "run.lock");
+        var aliasAfter = Path.Combine(heldRoot, "lock-alias");
+        var heldIdentity = NativeHardLink.Observe(heldLockAfter);
+        var aliasIdentity = NativeHardLink.Observe(aliasAfter);
+        heldIdentity.FileId.ShouldBe(aliasIdentity.FileId);
+        heldIdentity.Links.ShouldBe(aliasIdentity.Links);
+        heldIdentity.Links.ShouldBe(2u);
+        File.ReadAllBytes(aliasAfter).ShouldBe(File.ReadAllBytes(heldLockAfter));
+    }
+
+    [Test]
+    public void cache_file_creation_does_not_reopen_its_exclusive_handle()
+    {
+        var root = TempDir();
+        var path = Path.Combine(root, "staged.seal");
+        var io = new ExclusiveOpenIo(path);
+        var context = new CheckpointCleanupContext(io, CheckpointCleanupDefaults.Context.Git);
+        var write = new CheckpointWrite(context);
+
+        var refusal = write.OpenCreate(path, write.Under(root), out var stream);
+        using (stream)
+        {
+            refusal.ShouldBeNull();
+            stream.ShouldNotBeNull();
+            io.ExclusivePathProbes.ShouldBe(0, "Windows denies a second open while the creator holds FileShare.None");
+            write.WasCreated(path).ShouldBeTrue();
+            context.Registry.Identity(path).ShouldNotBeNull();
+        }
+
+        context.Registry.Identity(path).ShouldBe(FilesystemIdentityReader.Read(io, path));
+    }
+
+    private static SourceObservation Arrange(string root)
+    {
+        LibGit2Sharp.Repository.Init(root);
+        return new SourceObservation(new string('a', 40), 0, "source fingerprint", DateTimeOffset.UtcNow, "known");
+    }
 }

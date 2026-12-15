@@ -95,6 +95,10 @@ internal static partial class PlanCheckpointClassAudit
         ["CheckpointTrackedBaselineBuildContractTests"] = "CheckpointTrackedBaselineTests",
         ["CheckpointCleanSourceBuildContractTests"] = "CheckpointCleanSourceTests",
         ["CheckpointWarmBuildContractTests"] = "CheckpointWarmBuildTests",
+        // Group-110 round 22: the process-boundary and custody halves of three more classes.
+        ["TimeoutProcessContractTests"] = "TimeoutTests",
+        ["CheckpointStepDeadlineProcessContractTests"] = "CheckpointStepDeadlineTests",
+        ["OutputCleanupContractTests"] = "OutputCleanupTests",
     };
 
     internal static IReadOnlyList<string> CheckHistoricalCases(string root, IReadOnlyList<LiveLaneNode> discovered)
