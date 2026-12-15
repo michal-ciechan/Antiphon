@@ -268,6 +268,7 @@ public sealed partial class ReviewTriggerStore(AppDbContext db,
         var ordinary = db.Set<DecisionRow>();
         var audit = db.Set<AuditDecisionRow>();
         await db.Set<BudgetRow>().Where(row => row.Day < DateOnly.FromDateTime(floor.UtcDateTime)).ExecuteDeleteAsync(ct);
+        await db.Set<RunBudgetScopeRow>().Where(row => row.CreatedAt < floor).ExecuteDeleteAsync(ct);
         return await ordinary.Where(r => ordinary.Where(d => d.CreatedAt < floor)
             .OrderBy(d => d.CreatedAt).ThenBy(d => d.Id).Take(1000).Select(d => d.Id).Contains(r.Id)).ExecuteDeleteAsync(ct)
             + await audit.Where(r => audit.Where(d => d.CreatedAt < floor)

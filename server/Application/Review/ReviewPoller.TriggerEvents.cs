@@ -133,8 +133,8 @@ public sealed partial class ReviewPoller
             Guid? runId = null;
             await using (var transaction = await work.BeginAsync(ct, joinExisting: false))
             {
-                if (await decisions.ReserveRunAsync(ReviewTriggerBudgets.For(outcome, route.RepositoryId, repo.Repo),
-                    DateOnly.FromDateTime(Now()), ct) is { } spent)
+                var budgets = ReviewTriggerBudgets.For(outcome, route.RepositoryId, repo.Repo);
+                if (await decisions.ReserveRunAsync(budgets, DateOnly.FromDateTime(Now()), ct) is { } spent)
                 {
                     if ((await store.LatestRunsAsync(repo.Host, route.RepositoryId, ct)).GetValueOrDefault(number) is
                         { Status: not (ReviewRunStatus.Closed or ReviewRunStatus.Merged) })
@@ -149,6 +149,7 @@ public sealed partial class ReviewPoller
                     if (run.Existing)
                         return;
                     runId = run.Id;
+                    await decisions.LinkRunBudgetsAsync(run.Id, budgets, time.GetUtcNow(), ct);
                 }
                 await RecordDecisionAsync(decisions, repo, route.RepositoryId, number, pr.HeadSha, trigger, outcome, ct);
                 await transaction.CommitAsync(ct);
@@ -174,7 +175,8 @@ public sealed partial class ReviewPoller
             }
             else
             {
-                await ApplyTrackedAsync(service, tracked.RunId, number, pr, trigger, outcome, tally, fromEvent: true, ct, afterDebounce);
+                await ApplyTrackedAsync(service, repo, route.RepositoryId, tracked.RunId, number, pr, trigger, outcome, tally, fromEvent: true, ct,
+                    afterDebounce);
             }
             return true;
         });
@@ -246,7 +248,8 @@ public sealed partial class ReviewPoller
                     await WithServiceAsync(PollerActor, async service =>
                     {
                         if (tracked.State == ReviewTrackedState.Open)
-                            await ApplyTrackedAsync(service, tracked.RunId, tracked.Pr, pr, evt, outcome, tally, fromEvent: false, ct);
+                            await ApplyTrackedAsync(service, repo, tracked.RepositoryId, tracked.RunId, tracked.Pr, pr, evt, outcome, tally,
+                                fromEvent: false, ct);
                         else if (evt == ReviewTriggerEvent.Reopened && outcome.Result == ReviewTriggerResult.NewRound)
                             await service.RequestRoundAsync(tracked.RunId, null, PollerActor, null, ct, pr, reopen: true);
                         return true;
@@ -293,8 +296,9 @@ public sealed partial class ReviewPoller
             pr.HeadSha, closed ? pr.ClosedAt ?? pr.UpdatedAt : pr.UpdatedAt ?? fallback);
     }
 
-    private Task ApplyTrackedAsync(ReviewService service, Guid id, int number, CodeHostPullRequest pr, ReviewTriggerEvent evt,
-        ReviewTriggerOutcome outcome, Tally tally, bool fromEvent, CancellationToken ct, bool afterDebounce = false)
+    private Task ApplyTrackedAsync(ReviewService service, ReviewPollingRepo repo, string repositoryId, Guid id, int number,
+        CodeHostPullRequest pr, ReviewTriggerEvent evt, ReviewTriggerOutcome outcome, Tally tally, bool fromEvent, CancellationToken ct,
+        bool afterDebounce = false)
     {
         var round = outcome.Result == ReviewTriggerResult.NewRound;
         var seconds = outcome.Effective.UpdateDebounceSeconds ?? 0;
@@ -344,11 +348,34 @@ public sealed partial class ReviewPoller
 
         // CARD-2479 (GitHub #277): an update-only refresh while a debounced NewRound refresh for this head is queued tells the
         // service the round is coming, so it posts no "comment /antiphon recheck" notice.
-        Task Refresh(ReviewService current, CancellationToken token, bool startRound) =>
-            current.RefreshAsync(id, latest => ObserveChange(tally, number, latest), token,
+        async Task Refresh(ReviewService current, CancellationToken token, bool startRound)
+        {
+            // GitHub #273: an automatic round is budgeted like a start; past a round or spend budget the push only updates the run
+            // (it shows as behind, and /antiphon recheck starts the round).
+            if (startRound && evt is ReviewTriggerEvent.Synchronize or ReviewTriggerEvent.BaseMoved
+                && await RoundBudgetReachedAsync(repo, repositoryId, id, number, pr.HeadSha, pr.BaseSha, evt, outcome, token))
+                startRound = false;
+            await current.RefreshAsync(id, latest => ObserveChange(tally, number, latest), token,
                 (_, started, sync) => tally.ObserveSync(number, new DateTimeOffset(started), sync),
                 fresh: pr, updateOnly: !startRound, baseMoved: evt == ReviewTriggerEvent.BaseMoved,
                 roundStartsIn: startRound ? null : PendingRoundStartsIn(id, pr.HeadSha));
+        }
+    }
+
+    private async Task<bool> RoundBudgetReachedAsync(ReviewPollingRepo repo, string repositoryId, Guid runId, int number, string head,
+        string baseSha, ReviewTriggerEvent evt, ReviewTriggerOutcome outcome, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        if (scope.ServiceProvider.GetService<IReviewTriggerStore>() is not { } decisions)
+            return false;
+        var work = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        await using var transaction = await work.BeginAsync(ct, joinExisting: false);
+        var spent = await decisions.ReserveRoundAsync(ReviewTriggerBudgets.For(outcome, repositoryId, repo.Repo),
+            DateOnly.FromDateTime(Now()), runId, evt == ReviewTriggerEvent.BaseMoved ? $"{head}@{baseSha}" : head, time.GetUtcNow(), ct);
+        if (spent is not null)
+            await RecordDecisionAsync(decisions, repo, repositoryId, number, head, evt, ReviewTriggerBudgets.RoundReached(outcome, spent), ct);
+        await transaction.CommitAsync(ct);
+        return spent is not null;
     }
 
     /// <summary>

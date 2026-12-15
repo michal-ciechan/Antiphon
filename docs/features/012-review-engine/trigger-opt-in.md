@@ -73,6 +73,20 @@ it (org acme)". The counts come from the changed-file list that path rules alrea
 with a limit makes the trigger read that list. Like the other filters, the guard applies to automatic starts only, at
 any scope and in the repo file, and the fields can be locked. A cheaper workflow variant for large PRs is not offered.
 
+It also adds spend and round budgets beside `maxRunsPerDay`, on org, team and repo rules (and in the repo file):
+
+- `maxUsdPerDay`: once the model cost recorded today (UTC) in the scope reaches it, a qualifying PR gets no automatic
+  run (the same ignored decision and one PR comment as a run budget, "Daily spend budget for org acme reached ($41.20
+  of $40.00)"), and a push to a tracked PR updates the run instead of starting a round. Runs already working finish.
+  Org and repo spend is the cost of every run of the org's or repo's PRs, command-started ones included; team spend is
+  the cost of the runs the trigger started while that team's rule applied.
+- `maxRoundsPerDay`: caps automatic rounds in the scope, a new run's first round included. A round reported by both a
+  webhook and a poll is counted once.
+
+Past either budget the push leaves the run behind its head ("...; new commits update the tracked run, and a review
+command starts the round"). `/antiphon review` and `/antiphon recheck` are never budgeted. The rule editor shows
+today's runs, rounds and spend for the scope.
+
 ## Scopes and precedence
 
 Rules exist at six scopes. Resolution runs from the least specific to the most specific, and each field takes the
@@ -369,7 +383,7 @@ Rules:
    `/antiphon pause` and `/antiphon resume`.
 3. **Repo-owned policy and selectors.** The `triggers:` section in `.antiphon/review/policy.yaml`, the
    topic and custom-property selectors, `enrollBySelector`, and per-scope run budgets (`maxRunsPerDay`, with excess
-   PRs moved to `command` and a note).
+   PRs moved to `command` and a note; GitHub #273 adds `maxUsdPerDay` and `maxRoundsPerDay`).
 4. **Rules inside one repo: files and code owners** (the section below).
 
 ## Rules inside one repo: files and code owners (phase 4)

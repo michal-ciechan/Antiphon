@@ -71,6 +71,93 @@ public sealed class ReviewTriggerStoreTests
     }
 
     [Test]
+    public async Task C273_rounds_count_once_per_head_and_spend_sums_todays_cost_per_scope()
+    {
+        await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(isolated.ConnectionString));
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261214162535_AddSettingOverrides");
+        await migrator.MigrateAsync();
+        var store = new ReviewTriggerStore(db, Options.Create(new ReviewKafkaEventSettings()));
+        var origin = new ReviewRuleOrigin(ReviewTriggerScope.Repo, "repo-key", "database");
+        var repo = new ReviewTriggerBudget("Repo", "repo-key", null, origin) { RoundLimit = 3 };
+        var team = new ReviewTriggerBudget("Team", "acme/payments", null, origin with { Scope = ReviewTriggerScope.Team, Key = "acme/payments" })
+        {
+            UsdLimit = 2m,
+        };
+        var now = new DateTimeOffset(2026, 12, 14, 12, 0, 0, TimeSpan.Zero);
+        var day = DateOnly.FromDateTime(now.UtcDateTime);
+        var runId = Guid.NewGuid();
+
+        await using (var tx = await db.Database.BeginTransactionAsync())
+        {
+            (await store.ReserveRunAsync([repo], day, default)).ShouldBeNull();
+            (await store.ReserveRoundAsync([repo], day, runId, "head-2", now, default)).ShouldBeNull();
+            (await store.ReserveRoundAsync([repo], day, runId, "head-2", now, default)).ShouldBeNull();
+            (await store.ReserveRoundAsync([repo], day, runId, "head-3", now, default)).ShouldBeNull();
+            var reached = (await store.ReserveRoundAsync([repo], day, runId, "head-4", now, default)).ShouldNotBeNull();
+            reached.ReachedBy.ShouldBe("rounds");
+            await tx.CommitAsync();
+        }
+        (await store.RunsTodayAsync("Repo", "repo-key", day, default)).ShouldBe(1);
+        (await store.RoundsTodayAsync("Repo", "repo-key", day, default)).ShouldBe(3);
+
+        var subject = new ReviewSubject
+        {
+            Id = Guid.NewGuid(), Host = ReviewHost.GitHub, Repo = "Acme/Payments-Api", ProviderRepositoryKey = "repo-key", PrNumber = 7,
+            Title = "t", AuthorLogin = "octocat", OpenedByLogin = "octocat", BaseRef = "main", HeadRef = "feat",
+            BaseSha = new string('a', 40), HeadSha = new string('b', 40), CreatedAt = now.UtcDateTime,
+        };
+        var run = new ReviewRun
+        {
+            Id = runId, SubjectId = subject.Id, Subject = subject, Status = ReviewRunStatus.Running, Stage = ReviewStage.Review,
+            StartedAt = now.UtcDateTime, UpdatedAt = now.UtcDateTime,
+        };
+        db.ReviewSubjects.Add(subject);
+        db.ReviewRuns.Add(run);
+        db.ReviewNodeExecutions.AddRange(
+            Node(runId, "reviewer-a", 1.25m, now.UtcDateTime, now.UtcDateTime),
+            Node(runId, "reviewer-b", 0.5m, now.UtcDateTime, null),
+            Node(runId, "yesterday", 9m, now.UtcDateTime.AddDays(-1), now.UtcDateTime.AddDays(-1)));
+        await db.SaveChangesAsync();
+
+        (await store.SpentTodayAsync("Repo", "repo-key", day, default)).ShouldBe(1.75m);
+        (await store.SpentTodayAsync("Org", "acme", day, default)).ShouldBe(1.75m);
+        (await store.SpentTodayAsync("Team", "acme/payments", day, default)).ShouldBe(0m);
+        await store.LinkRunBudgetsAsync(runId, [repo, team], now, default);
+        await store.LinkRunBudgetsAsync(runId, [team], now, default);
+        (await store.SpentTodayAsync("Team", "acme/payments", day, default)).ShouldBe(1.75m);
+        (await store.SpentTodayAsync("Repo", "repo-key", day.AddDays(-1), default)).ShouldBe(9m);
+        (await store.BudgetReachedAsync(team, day, run: true, default)).ShouldBeNull();
+
+        db.ReviewNodeExecutions.Add(Node(runId, "reviewer-c", 0.25m, now.UtcDateTime, now.UtcDateTime));
+        await db.SaveChangesAsync();
+        var spent = (await store.BudgetReachedAsync(team, day, run: true, default)).ShouldNotBeNull();
+        spent.ReachedBy.ShouldBe("spend");
+        spent.Spent.ShouldBe(2m);
+        await using (var tx = await db.Database.BeginTransactionAsync())
+        {
+            (await store.ReserveRunAsync([team], day, default)).ShouldNotBeNull().ReachedBy.ShouldBe("spend");
+            await tx.RollbackAsync();
+        }
+
+        (await store.PruneAsync(now.AddDays(1), default)).ShouldBe(0);
+        (await store.SpentTodayAsync("Team", "acme/payments", day, default)).ShouldBe(0m);
+        (await store.RoundsTodayAsync("Repo", "repo-key", day, default)).ShouldBe(0);
+        await migrator.MigrateAsync("20261214162535_AddSettingOverrides");
+        await migrator.MigrateAsync();
+    }
+
+    private static int _sequence;
+
+    private static ReviewNodeExecution Node(Guid runId, string node, decimal cost, DateTime started, DateTime? completed) => new()
+    {
+        Id = Guid.NewGuid(), RunId = runId, NodeId = node, Iteration = 1, Sequence = Interlocked.Increment(ref _sequence),
+        Kind = ReviewNodeKind.Code, Status = completed is null ? ReviewNodeStatus.Running : ReviewNodeStatus.Succeeded,
+        CostUsd = cost, StartedAt = started, CompletedAt = completed,
+    };
+
+    [Test]
     public async Task Migration_enrollment_rule_history_and_deduplicated_decisions_round_trip()
     {
         await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();

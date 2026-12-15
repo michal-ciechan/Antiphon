@@ -16,6 +16,11 @@ public partial class AppDbContext
         var budgets = model.Entity<ReviewTriggerStore.BudgetRow>().ToTable("review_trigger_budget");
         budgets.HasKey(r => new { r.Scope, r.Key, r.Day });
 
+        var runScopes = model.Entity<ReviewTriggerStore.RunBudgetScopeRow>().ToTable("review_run_budget_scope");
+        runScopes.HasKey(r => new { r.RunId, r.Scope, r.Key });
+        runScopes.HasIndex(r => new { r.Scope, r.Key });
+        runScopes.HasIndex(r => r.CreatedAt);
+
         var rules = model.Entity<ReviewTriggerStore.RuleRow>().ToTable("review_trigger_rule");
         rules.HasKey(r => r.Id);
         rules.HasIndex(r => new { r.ScopeKind, r.ScopeKey }).IsUnique();
@@ -49,7 +54,7 @@ public partial class AppDbContext
         audit.HasIndex(r => new { r.RepositoryId, r.Pr, r.HeadSha, r.Result, r.AuditKey }).IsUnique();
         audit.Property(r => r.Decision).HasColumnType("jsonb");
 
-        foreach (var entity in new[] { repos.Metadata, budgets.Metadata, rules.Metadata, history.Metadata, decisions.Metadata, overrides.Metadata, audit.Metadata })
+        foreach (var entity in new[] { repos.Metadata, budgets.Metadata, runScopes.Metadata, rules.Metadata, history.Metadata, decisions.Metadata, overrides.Metadata, audit.Metadata })
             foreach (var property in entity.GetProperties())
                 property.SetColumnName(property.Name == nameof(ReviewTriggerStore.RepositoryRow.PrEvents7d)
                     ? "pr_events_7d" : System.Text.Json.JsonNamingPolicy.SnakeCaseLower.ConvertName(property.Name));

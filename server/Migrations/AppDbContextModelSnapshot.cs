@@ -16490,6 +16490,10 @@ namespace Antiphon.Server.Migrations
                         .HasColumnType("date")
                         .HasColumnName("day");
 
+                    b.Property<int>("Rounds")
+                        .HasColumnType("integer")
+                        .HasColumnName("rounds");
+
                     b.Property<int>("Runs")
                         .HasColumnType("integer")
                         .HasColumnName("runs");
@@ -16813,6 +16817,33 @@ namespace Antiphon.Server.Migrations
                         .IsUnique();
 
                     b.ToTable("review_trigger_rule", (string)null);
+                });
+
+            modelBuilder.Entity("Antiphon.Server.Infrastructure.Data.ReviewTriggerStore+RunBudgetScopeRow", b =>
+                {
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("run_id");
+
+                    b.Property<string>("Scope")
+                        .HasColumnType("text")
+                        .HasColumnName("scope");
+
+                    b.Property<string>("Key")
+                        .HasColumnType("text")
+                        .HasColumnName("key");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.HasKey("RunId", "Scope", "Key");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("Scope", "Key");
+
+                    b.ToTable("review_run_budget_scope", (string)null);
                 });
 
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.Agent", b =>

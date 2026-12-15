@@ -28877,6 +28877,7 @@
         "ReviewTriggerPolicyApiTests",
         "ReviewTriggerResolverTests",
         "ReviewTriggerSizeGuardTests",
+        "ReviewTriggerSpendBudgetTests",
         "ReviewTriggerStoreTests"
       ]
     },
@@ -34220,6 +34221,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewTriggerBudgets.cs",
+      "classes": [
+        "ReviewTriggerSpendBudgetTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewTriggerCoverage.cs",
       "classes": [
         "ReviewKafkaTriggerTests",
@@ -34264,7 +34271,8 @@
         "ReviewTriggerOwnerPositionTests",
         "ReviewTriggerPolicyApiTests",
         "ReviewTriggerResolverTests",
-        "ReviewTriggerSizeGuardTests"
+        "ReviewTriggerSizeGuardTests",
+        "ReviewTriggerSpendBudgetTests"
       ]
     },
     {
@@ -34273,7 +34281,8 @@
         "ReviewTriggerAuthorTests",
         "ReviewTriggerOwnerPositionTests",
         "ReviewTriggerResolverTests",
-        "ReviewTriggerSizeGuardTests"
+        "ReviewTriggerSizeGuardTests",
+        "ReviewTriggerSpendBudgetTests"
       ]
     },
     {

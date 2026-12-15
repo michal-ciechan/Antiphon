@@ -501,6 +501,11 @@ limit. The rule editor shows today's usage. When a qualifying PR hits a limit, A
 ignored decision and posts one comment on that PR. The author can still request a run with
 `/antiphon review`. Existing runs and new rounds continue.
 
+`maxUsdPerDay` caps the model cost recorded in the scope each UTC day, and `maxRoundsPerDay` caps
+automatic rounds (a new run's first round counts). Past either, new PRs wait for `/antiphon review`
+as above, and a push to a tracked PR updates its run without starting a round until
+`/antiphon recheck`. Runs already working finish.
+
 **`Review:Triggers:Kafka`** (GitHub #100): GitHub webhook events read from a Kafka topic, as an alternative to
 polling. Antiphon needs no public endpoint and holds no webhook secret.
 

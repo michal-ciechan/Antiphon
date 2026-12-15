@@ -301,8 +301,8 @@ public sealed partial class ReviewPoller(
                 Guid? runId = null;
                 await using (var transaction = await work.BeginAsync(ct, joinExisting: false))
                 {
-                    if (decisions is not null && await decisions.ReserveRunAsync(ReviewTriggerBudgets.For(outcome, repositoryKey, name),
-                        DateOnly.FromDateTime(Now()), ct) is { } spent)
+                    var budgets = ReviewTriggerBudgets.For(outcome, repositoryKey, name);
+                    if (decisions is not null && await decisions.ReserveRunAsync(budgets, DateOnly.FromDateTime(Now()), ct) is { } spent)
                     {
                         if ((await store.LatestRunsAsync(repo.Host, repositoryKey, ct)).GetValueOrDefault(pr.Number) is
                             { Status: not (ReviewRunStatus.Closed or ReviewRunStatus.Merged) })
@@ -317,6 +317,8 @@ public sealed partial class ReviewPoller(
                         if (run.Existing)
                             return;
                         runId = run.Id;
+                        if (decisions is not null)
+                            await decisions.LinkRunBudgetsAsync(run.Id, budgets, time.GetUtcNow(), ct);
                     }
                     await RecordDecisionAsync(decisions, repo, repositoryKey, pr.Number, facts.HeadSha, trigger, outcome, ct);
                     await transaction.CommitAsync(ct);
@@ -389,7 +391,7 @@ public sealed partial class ReviewPoller(
                     var outcome = Decide(true, ReviewTrackedState.Open, facts, evt, rules,
                         overrides: await ActiveOverridesAsync(decisions, repositoryKey, run.PrNumber, ct));
                     await RecordDecisionAsync(decisions, repo, repositoryKey, run.PrNumber, pr.HeadSha, evt, outcome, ct);
-                    await ApplyTrackedAsync(s, run.Id, run.PrNumber, pr, evt, outcome, tally, fromEvent: false, ct);
+                    await ApplyTrackedAsync(s, repo, repositoryKey, run.Id, run.PrNumber, pr, evt, outcome, tally, fromEvent: false, ct);
                     return true;
                 });
                 tally.Refreshed++;

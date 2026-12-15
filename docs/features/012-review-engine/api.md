@@ -491,7 +491,7 @@ on the `kind` field. See the
 | PUT | `/api/review-triggers/repos/{repositoryId}/layer-team` | `{ team }` | Sets the repository's layer team (`org/team`), or restores the CODEOWNERS default with `null`. |
 | GET | `/api/review-triggers/decisions` | `?repositoryId=&pr=&runId=&limit=` | Recent trigger decisions (start, ignore, behind, ...) with the deciding rule and reason, newest first; `limit` defaults to 25, at most 100. Scoped to the repositories the viewer can read. |
 | GET | `/api/review-triggers/rules/{scope}/{key}` | | The database or configuration rule at a scope (`instance`, `org`, `team`, `repo`, `user`) and its effective settings. |
-| GET | `/api/review-triggers/rules/{scope}/{key}/inherited` | | What the scope inherits: effective settings, per-field provenance, locks, the repo policy file layer (`repo` scope) and today's run count against `maxRunsPerDay`. |
+| GET | `/api/review-triggers/rules/{scope}/{key}/inherited` | | What the scope inherits: effective settings, per-field provenance, locks, the repo policy file layer (`repo` scope) and today's run count, round count and spend (USD) against `maxRunsPerDay`, `maxRoundsPerDay` and `maxUsdPerDay`. |
 | GET | `/api/review-triggers/rules/{scope}/{key}/revisions` | | Revision history of the scope's database rule, with actor and time. |
 | GET | `/api/review-triggers/rules/{scope}/{key}/overrides` | | Opt-outs from locked fields at this scope (active and removed, newest first), with their reasons. |
 | PUT | `/api/review-triggers/rules/{scope}/{key}` | `ReviewTriggerRuleSettings` | Replaces the scope's database settings (start, updates, debounce, locks, selectors, budgets, `paths` entries, `appliesTo`); 400 names the offending field or pattern. |

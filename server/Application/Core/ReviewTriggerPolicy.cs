@@ -17,6 +17,15 @@ public sealed record ReviewTriggerRuleSettings
     public ReviewRepositorySelector? Selector { get; init; }
     public bool? EnrollBySelector { get; init; }
     public int? MaxRunsPerDay { get; init; }
+
+    /// <summary>
+    /// GitHub #273: the scope's daily (UTC) spend budget in USD. Once the model cost recorded today in the scope reaches it, new
+    /// automatic runs and rounds wait for a command; runs already working finish.
+    /// </summary>
+    public decimal? MaxUsdPerDay { get; init; }
+
+    /// <summary>GitHub #273: the scope's daily cap on automatic rounds, a new run's first round included.</summary>
+    public int? MaxRoundsPerDay { get; init; }
     [JsonConverter(typeof(ReviewTriggerAppliesToConverter))]
     public IReadOnlyList<string>? AppliesTo { get; init; }
 
@@ -150,12 +159,30 @@ public sealed record ReviewRepositoryMetadata(IReadOnlyList<string>? Topics,
 public sealed record ReviewRepoTriggerFile(DateTimeOffset CheckedAt, string HeadSha, string? FileSha,
     ReviewTriggerRuleSettings? Triggers, string? Error, IReadOnlyList<string> Warnings, string? AppliedFileSha = null);
 
-public sealed record ReviewTriggerBudget(string Scope, string Key, int? Limit, ReviewRuleOrigin Origin);
+/// <summary>
+/// One scope's daily budgets: <see cref="Limit"/> runs, and (GitHub #273) <see cref="RoundLimit"/> automatic rounds and
+/// <see cref="UsdLimit"/> USD of model cost. A budget that was reached says which (<see cref="ReachedBy"/>: <c>rounds</c> or
+/// <c>spend</c>; null for runs) and, for spend, what was spent.
+/// </summary>
+public sealed record ReviewTriggerBudget(string Scope, string Key, int? Limit, ReviewRuleOrigin Origin)
+{
+    public int? RoundLimit { get; init; }
+    public decimal? UsdLimit { get; init; }
+    public string? ReachedBy { get; init; }
+    public decimal? Spent { get; init; }
+}
 
 public sealed record ReviewRuleOrigin(ReviewTriggerScope Scope, string Key, string Source, int? Revision = null, string? DisplayName = null);
 public sealed record ReviewTriggerRule(Guid Id, ReviewRuleOrigin Origin, ReviewTriggerRuleSettings Settings,
     string? UpdatedBy = null, DateTimeOffset? UpdatedAt = null, bool Deleted = false, bool IsLayerTeam = false, int? RunsToday = null,
-    [property: JsonIgnore] bool OwnerOnly = false, [property: JsonIgnore] string? ContentVersion = null);
+    [property: JsonIgnore] bool OwnerOnly = false, [property: JsonIgnore] string? ContentVersion = null)
+{
+    /// <summary>GitHub #273: automatic rounds started today (UTC) in the rule's scope, when it has budgets.</summary>
+    public int? RoundsToday { get; init; }
+
+    /// <summary>GitHub #273: model cost recorded today (UTC) in the rule's scope, when it has budgets.</summary>
+    public decimal? SpentTodayUsd { get; init; }
+}
 
 public sealed record ReviewTriggerRepository(ReviewHost Host, string RepositoryId, string FullName, string Owner,
     bool Enrolled, string? EnrolledBy = null, DateTimeOffset? EnrolledAt = null, string? LayerTeam = null,

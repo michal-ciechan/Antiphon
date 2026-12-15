@@ -1742,6 +1742,8 @@ export interface TriggerRuleSettings {
   selector?: TriggerRepositorySelector | null
   enrollBySelector?: boolean | null
   maxRunsPerDay?: number | null
+  maxRoundsPerDay?: number | null
+  maxUsdPerDay?: number | null
   appliesTo?: TriggerApplicability[] | 'authors' | null
   ownerPosition?: TriggerOwnerPosition | null
   paths?: TriggerPathRule[] | null
@@ -1791,6 +1793,8 @@ export interface TriggerRule {
   origin: TriggerRuleOrigin
   settings: TriggerRuleSettings
   runsToday?: number | null
+  roundsToday?: number | null
+  spentTodayUsd?: number | null
   updatedBy?: string | null
   updatedAt?: string | null
   deleted: boolean
@@ -1808,6 +1812,8 @@ export interface TriggerRepoFile {
 interface TriggerResolution {
   repoFile?: TriggerRepoFile | null
   runsToday?: number | null
+  roundsToday?: number | null
+  spentTodayUsd?: number | null
   effective: TriggerRuleSettings
   provenance: Partial<Record<keyof TriggerRuleSettings, TriggerRuleOrigin>>
   locks?: Partial<Record<keyof TriggerRuleSettings, TriggerRuleOrigin>> | null

@@ -123,6 +123,8 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
   const [enroll, setEnroll] = useState(rule?.settings.enrollBySelector ?? false)
   const [ownerPosition, setOwnerPosition] = useState(rule?.settings.ownerPosition === 'first' ? 'first' : '')
   const [budget, setBudget] = useState(String(rule?.settings.maxRunsPerDay ?? ''))
+  const [roundBudget, setRoundBudget] = useState(String(rule?.settings.maxRoundsPerDay ?? ''))
+  const [spendBudget, setSpendBudget] = useState(String(rule?.settings.maxUsdPerDay ?? ''))
   const canSelect = scope === 'org' || scope === 'team'
   const canEditPaths = canSelect || scope === 'repo'
   const hasSelector = !!(topic.trim() || (propertyName.trim() && propertyValue.trim()) || layerTeam.trim())
@@ -199,6 +201,10 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
     if (scope === 'org') settings.enrollBySelector = enroll
     if (canEditPaths && budget !== '') settings.maxRunsPerDay = Number(budget)
     else delete settings.maxRunsPerDay
+    if (canEditPaths && roundBudget !== '') settings.maxRoundsPerDay = Number(roundBudget)
+    else delete settings.maxRoundsPerDay
+    if (canEditPaths && spendBudget !== '') settings.maxUsdPerDay = Number(spendBudget)
+    else delete settings.maxUsdPerDay
     save.mutate(settings)
   }
 
@@ -240,9 +246,19 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
               onChange={(event) => setEnroll(event.currentTarget.checked)} />}
           </SimpleGrid>
         )}
-        {canEditPaths && <TextInput label="Maximum runs per day" type="number" min={0} max={2147483647}
-          description={`${inherited.runsToday ?? rule?.runsToday ?? 0} automatic runs started today (UTC)`}
-          value={budget} disabled={disabled} onChange={(event) => setBudget(event.currentTarget.value)} />}
+        {canEditPaths && (
+          <SimpleGrid cols={{ base: 1, sm: 3 }}>
+            <TextInput label="Maximum runs per day" type="number" min={0} max={2147483647}
+              description={`${inherited.runsToday ?? rule?.runsToday ?? 0} automatic runs started today (UTC)`}
+              value={budget} disabled={disabled} onChange={(event) => setBudget(event.currentTarget.value)} />
+            <TextInput label="Maximum rounds per day" type="number" min={0} max={2147483647}
+              description={`${inherited.roundsToday ?? rule?.roundsToday ?? 0} automatic rounds started today (UTC)`}
+              value={roundBudget} disabled={disabled} onChange={(event) => setRoundBudget(event.currentTarget.value)} />
+            <TextInput label="Maximum spend per day (USD)" type="number" min={0} step={0.01}
+              description={`$${(inherited.spentTodayUsd ?? rule?.spentTodayUsd ?? 0).toFixed(2)} spent today (UTC)`}
+              value={spendBudget} disabled={disabled} onChange={(event) => setSpendBudget(event.currentTarget.value)} />
+          </SimpleGrid>
+        )}
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
           {visibleFields.map((field) => {
             const { key, label, type } = field

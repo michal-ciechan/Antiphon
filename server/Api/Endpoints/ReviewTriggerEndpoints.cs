@@ -123,9 +123,16 @@ public static class ReviewTriggerEndpoints
             }
             var inherited = policy.InheritedSettings(snapshot, ruleScope, key);
             var repoFile = ruleScope == ReviewTriggerScope.Repo ? snapshot.ById(key)?.RepoFile : null;
-            int? runsToday = ReviewTriggerBudgets.HasBudget(ruleScope)
-                ? await store.RunsTodayAsync(ruleScope.ToString(), key, DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime), ct) : null;
-            return Results.Ok(new { inherited.Effective, inherited.Provenance, inherited.Locks, RepoFile = repoFile, RunsToday = runsToday });
+            var budgeted = ReviewTriggerBudgets.HasBudget(ruleScope);
+            var day = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
+            int? runsToday = budgeted ? await store.RunsTodayAsync(ruleScope.ToString(), key, day, ct) : null;
+            int? roundsToday = budgeted ? await store.RoundsTodayAsync(ruleScope.ToString(), key, day, ct) : null;
+            decimal? spentTodayUsd = budgeted ? await store.SpentTodayAsync(ruleScope.ToString(), key, day, ct) : null;
+            return Results.Ok(new
+            {
+                inherited.Effective, inherited.Provenance, inherited.Locks, RepoFile = repoFile, RunsToday = runsToday,
+                RoundsToday = roundsToday, SpentTodayUsd = spentTodayUsd,
+            });
         });
 
         group.MapGet("/rules/{scope}/{key}", async (string scope, string key, ReviewTriggerSnapshot policy,
@@ -139,9 +146,12 @@ public static class ReviewTriggerEndpoints
                 ?? policy.ConfiguredRule(ruleScope, key);
             if (rule is null)
                 throw new NotFoundException("Review trigger rule", key);
+            var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
             return Results.Ok(ReviewTriggerBudgets.HasBudget(ruleScope) ? rule with
             {
-                RunsToday = await store.RunsTodayAsync(ruleScope.ToString(), key, DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime), ct),
+                RunsToday = await store.RunsTodayAsync(ruleScope.ToString(), key, today, ct),
+                RoundsToday = await store.RoundsTodayAsync(ruleScope.ToString(), key, today, ct),
+                SpentTodayUsd = await store.SpentTodayAsync(ruleScope.ToString(), key, today, ct),
             } : rule);
         });
 
@@ -231,9 +241,9 @@ public static class ReviewTriggerEndpoints
                 var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
                 foreach (var budget in ReviewTriggerBudgets.For(decision, id, repo.Repo))
                 {
-                    if (budget.Limit is int limit && await store.RunsTodayAsync(budget.Scope, budget.Key, today, ct) >= limit)
+                    if (await store.BudgetReachedAsync(budget, today, run: true, ct) is { } reached)
                     {
-                        decision = ReviewTriggerBudgets.Reached(decision, budget);
+                        decision = ReviewTriggerBudgets.Reached(decision, reached);
                         break;
                     }
                 }
@@ -282,6 +292,8 @@ public static class ReviewTriggerEndpoints
         }
 
         if (settings.MaxRunsPerDay < 0 || (settings.MaxRunsPerDay is not null && !ReviewTriggerBudgets.HasBudget(scope))
+            || settings.MaxRoundsPerDay < 0 || (settings.MaxRoundsPerDay is not null && !ReviewTriggerBudgets.HasBudget(scope))
+            || settings.MaxUsdPerDay < 0 || (settings.MaxUsdPerDay is not null && !ReviewTriggerBudgets.HasBudget(scope))
             || (settings.EnrollBySelector is not null && scope != ReviewTriggerScope.Org)
             || (settings.EnrollBySelector == true && settings.Selector is null)
             || (settings.Selector is { } selector && (scope is not (ReviewTriggerScope.Org or ReviewTriggerScope.Team)
