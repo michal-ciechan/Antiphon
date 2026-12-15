@@ -52,6 +52,7 @@ public sealed class ReviewService(
     Layers.ReviewLayerResolver? layerResolver = null,
     Decisions.CompletionChain? completions = null,
     IOptions<ReviewAgentSettings>? reviewAgents = null,
+    IReviewAgentRunner? reviewers = null,
     IReviewLayerMergeAgent? overlayMergeAgent = null,
     IOptions<ReviewLayerSettings>? overlayLayers = null,
     ReviewActivationEvalGate? activation = null,
@@ -670,7 +671,8 @@ public sealed class ReviewService(
 
     internal async Task RefreshAsync(Guid id, Action<CodeHostPullRequest>? onChange, CancellationToken ct,
         Action<CodeHostPullRequest, DateTime, ReviewThreadSyncResult>? onSync = null,
-        CodeHostPullRequest? fresh = null, bool updateOnly = false, bool baseMoved = false, TimeSpan? roundStartsIn = null)
+        CodeHostPullRequest? fresh = null, bool updateOnly = false, bool baseMoved = false, TimeSpan? roundStartsIn = null,
+        string? refusal = null)
     {
         var run = await store.FindRunAsync(Scope, id, ReviewRunGraph.Walk, tracked: true, ct)
             ?? throw reads.RunNotFound(id);
@@ -779,13 +781,14 @@ public sealed class ReviewService(
                 // Every new head needs the pending status (a status belongs to a commit); the PR comment is
                 // posted once, when the run first falls behind, so a busy PR is not flooded with one per push.
                 // CARD-2410: an open bot-round-limit gate keeps its own text. A recheck comment would be a lie,
-                // because POST /rounds stays review_run_at_gate.
+                // because POST /rounds stays review_run_at_gate. GitHub #277: the comment names the rule that refused an
+                // automatic round when the poller knows it, and the next round's intake edits it.
                 if (held)
                     await AnnounceBotRoundLimitHoldAsync(run, pr.HeadSha, comment: !wasBehind, ct);
                 else if (roundComing)
                     await AnnounceRoundComingAsync(run, pr.HeadSha, roundStartsIn, ct);
                 else
-                    await AnnounceBehindAsync(run, pr.HeadSha, comment: !wasBehind, ct);
+                    await AnnounceBehindAsync(run, pr.HeadSha, comment: !wasBehind, refusal, ct);
             }
             await PublishAsync(id, ct);
             return;
@@ -843,6 +846,8 @@ public sealed class ReviewService(
         }
 
         var trigger = moved ? "push" : fresh is null && run.Status == ReviewRunStatus.Failed ? "recheck" : null;
+        string? behindNotice = null;
+        List<(Guid Execution, string Handle)> stopping = [];
         await using var iterationWrite = trigger is null ? null : await unit.BeginAsync(ct, joinExisting: false);
         if (trigger is not null)
         {
@@ -867,6 +872,8 @@ public sealed class ReviewService(
             }
 
             var number = Math.Max(run.Nodes.Select(n => n.Iteration).DefaultIfEmpty(0).Max(), current.Iteration) + 1;
+            // GitHub #279: the reviewer calls the retirement supersedes are stopped once it commits, and what they spent is kept.
+            stopping = ReviewerHandles(await work.OpenReviewersAsync(id, number, ct));
             await work.RetireAgentItemsBeforeAsync(id, number, now, kafkaEvents?.Value.Enabled == true, ct);
 
             // GH-62 S4: only a push starts the next round here; a failed run's recheck is the same round and keeps its graph.
@@ -876,6 +883,7 @@ public sealed class ReviewService(
             var intakeNode = PendingIntake(run.Id, number, NextSequence(run));
             run.BehindHeadSha = null;
             run.BehindSince = null;
+            (behindNotice, run.BehindNoticeCommentId) = (run.BehindNoticeCommentId, null);
             ReviewIntake.Apply(run.Subject, iteration, intakeNode, snapshot!, now,
                 moved ? $"head moved {ReviewIntake.Short(previousHead)} -> {ReviewIntake.Short(pr.HeadSha)}" : "recheck after a failure");
             run.BaseTipSha = pr.BaseSha;
@@ -891,6 +899,7 @@ public sealed class ReviewService(
         if (iterationWrite is not null)
             await iterationWrite.CommitAsync(ct);
         ReportSync();
+        await EditBehindNoticeAsync(run, behindNotice, ct);
         if (moved)
             onChange?.Invoke(pr);
         await PublishAsync(id, ct);
@@ -898,7 +907,84 @@ public sealed class ReviewService(
         {
             executor.Wake();
             await reviewTasks.ReconcileSupersededAsync(id, ct);
+            await StopReviewersAsync(id, stopping, ct);
         }
+    }
+
+    /// <summary>GitHub #279: the runner handles stored on open reviewer fan-out items (a pending call's output holds its handle).</summary>
+    private static List<(Guid Execution, string Handle)> ReviewerHandles(IEnumerable<ReviewOpenReviewerRow> rows)
+    {
+        var handles = new List<(Guid, string)>();
+        foreach (var row in rows)
+        {
+            try
+            {
+                if (row.OutputJson is { Length: > 0 } json && JsonSerializer.Deserialize<ReviewerOutput>(json, ReviewWalk.Json)?.Handle is { Length: > 0 } handle)
+                    handles.Add((row.Id, handle));
+            }
+            catch (JsonException)
+            {
+                // An output that is not a reviewer's holds no handle.
+            }
+        }
+
+        return handles;
+    }
+
+    /// <summary>
+    /// GitHub #279: stops the reviewer calls behind <paramref name="stopping"/>, whose executions a push superseded (or a close
+    /// retired), and adds what each spent so far to its execution and the run. Each call's usage is what its stream reported, priced
+    /// like a capped call; tokens with no price take the rate of a recent priced call of the same model and are flagged as an
+    /// estimate. A call that had not started its model call spent nothing. Failing to record is logged; the round goes on.
+    /// </summary>
+    private async Task StopReviewersAsync(Guid runId, IReadOnlyList<(Guid Execution, string Handle)> stopping, CancellationToken ct)
+    {
+        if (stopping.Count == 0 || reviewers is null)
+            return;
+        var stopped = await Task.WhenAll(stopping.Select(async call => (call.Execution, Usage: await StopQuietlyAsync(call.Handle, ct))));
+        var spent = stopped.Where(call => call.Usage is { } usage && (usage.InputTokens > 0 || usage.OutputTokens > 0 || usage.CostUsd > 0)).ToList();
+        if (spent.Count == 0)
+            return;
+        try
+        {
+            await using (var write = await unit.BeginAsync(ct, joinExisting: false))
+            {
+                await work.LockRunWriteAsync(runId, ct);
+                foreach (var (execution, usage) in spent)
+                    await work.AddStoppedUsageAsync(runId, execution, await PricedAsync(runId, usage!, ct), kafkaEvents?.Value.Enabled == true, ct);
+                await unit.SaveAsync(ct);
+                await write.CommitAsync(ct);
+            }
+
+            logger?.LogInformation("Review run {RunId}: recorded the usage of {Count} stopped reviewer call(s)", runId, spent.Count);
+            await PublishAsync(runId, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger?.LogWarning(ex, "Review run {RunId}: the usage of {Count} stopped reviewer call(s) was not recorded", runId, spent.Count);
+        }
+    }
+
+    private async Task<ReviewAgentUsage?> StopQuietlyAsync(string handle, CancellationToken ct)
+    {
+        try
+        {
+            return await reviewers!.StopAsync(handle, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger?.LogWarning(ex, "Reviewer {Handle} could not be stopped; its usage is not recorded", handle);
+            return null;
+        }
+    }
+
+    /// <summary>GitHub #279: a stopped call's tokens with no price, priced at a recent priced call's rate (<see cref="ReviewModelPricing.EstimateCost"/>).</summary>
+    private async Task<ReviewAgentUsage> PricedAsync(Guid runId, ReviewAgentUsage usage, CancellationToken ct)
+    {
+        if (usage.CostUsd > 0 || usage.Model is not { Length: > 0 } model)
+            return usage;
+        var cost = await work.LatestPricedCallAsync(runId, model, ct) is { } sample ? ReviewModelPricing.EstimateCost(sample, usage) : 0m;
+        return cost > 0 ? usage with { CostUsd = cost, CostSource = ReviewModelPricing.Estimate, CostTable = null } : usage;
     }
 
     /// <summary>
@@ -938,7 +1024,7 @@ public sealed class ReviewService(
         if (held)
             await AnnounceBotRoundLimitHoldAsync(run, head, comment: !wasBehind, ct);
         else
-            await AnnounceBehindAsync(run, head, comment: !wasBehind, ct);
+            await AnnounceBehindAsync(run, head, comment: !wasBehind, ReviewBehindNotice.RoundFailed, ct);
         await PublishAsync(id, ct);
     }
 
@@ -1101,6 +1187,8 @@ public sealed class ReviewService(
         work.AddNodeExecution(intakeNode);
         run.BehindHeadSha = null;
         run.BehindSince = null;
+        var behindNotice = run.BehindNoticeCommentId;
+        run.BehindNoticeCommentId = null;
         run.SteerPrompt = steer;
         run.BotOnlyRounds = 0;
         run.Status = ReviewRunStatus.Queued;
@@ -1108,6 +1196,7 @@ public sealed class ReviewService(
         run.WaitingOn = ReviewWaitingOn.Bot;
         run.UpdatedAt = now;
         await unit.SaveAsync(ct);
+        await EditBehindNoticeAsync(run, behindNotice, ct);
         if (approved)
             await WithdrawApprovalAsync(run, who, ct);
         if (reopen)
@@ -1141,6 +1230,7 @@ public sealed class ReviewService(
             throw reads.RunNotFound(id);
 
         var now = Now();
+        List<(Guid Execution, string Handle)> stopping;
         await using (var transaction = await unit.BeginAsync(ct, joinExisting: false))
         {
             await work.LockRunWriteAsync(id, ct);
@@ -1162,6 +1252,8 @@ public sealed class ReviewService(
             }
 
             var closed = $"closed: {why}";
+            // GitHub #279: the close stops the running reviewer calls too, and keeps what they spent.
+            stopping = ReviewerHandles(await work.OpenReviewersAsync(id, null, ct));
             await work.RetireOpenNodesAsync(id, now, closed, kafkaEvents?.Value.Enabled == true, ct);
             var sequence = await work.MaxNodeSequenceAsync(id, ct);
             work.AddNodeExecution(new ReviewNodeExecution
@@ -1190,6 +1282,7 @@ public sealed class ReviewService(
         triggerSnapshot?.TrackingChanged();
         await PublishAsync(id, ct);
         await reviewTasks.ReconcileSupersededAsync(id, ct);
+        await StopReviewersAsync(id, stopping, ct);
         return await GetRunAsync(id, ct);
     }
 
@@ -2176,7 +2269,33 @@ public sealed class ReviewService(
         }
     }
 
-    private async Task AnnounceBehindAsync(ReviewRun run, string head, bool comment, CancellationToken ct)
+    /// <summary>
+    /// The behind status on the new head and, when <paramref name="comment"/>, the PR comment asking for a recheck. With
+    /// <paramref name="refusal"/> the comment says why no round starts by itself; its id is kept so the next round's intake can
+    /// edit it (GitHub #277).
+    /// </summary>
+    /// <summary>
+    /// GitHub #277: a round the service starts for the new commits (a push round, a recheck, a manual round) edits the "behind" notice
+    /// the run posted while it waited to name that round. The caller cleared <see cref="ReviewRun.BehindNoticeCommentId"/> in its save.
+    /// A round the executor starts after a wait does this in its intake (ReviewIntakeSteps). A failed edit is logged and not retried.
+    /// </summary>
+    private async Task EditBehindNoticeAsync(ReviewRun run, string? notice, CancellationToken ct)
+    {
+        if (notice is null)
+            return;
+        var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, run.Subject.HeadSha);
+        try
+        {
+            if (!await binding.Host.EditConversationCommentAsync(binding.Target, notice, ReviewBehindNotice.CaughtUp(run.Round, run.Subject.HeadSha), ct))
+                logger?.LogInformation("The code host cannot edit the behind notice {CommentId} of review run {RunId}", notice, run.Id);
+        }
+        catch (CodeHostException ex)
+        {
+            logger?.LogWarning(ex, "Could not edit the behind notice {CommentId} of review run {RunId}", notice, run.Id);
+        }
+    }
+
+    private async Task AnnounceBehindAsync(ReviewRun run, string head, bool comment, string? refusal, CancellationToken ct)
     {
         var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, head);
         if (binding.Host.Capabilities.SupportsCommitStatuses)
@@ -2196,8 +2315,12 @@ public sealed class ReviewService(
         {
             try
             {
-                await binding.Host.PostConversationCommentAsync(binding.Target,
-                    $"**Antiphon review is behind**\n\nNew commits since the review; comment `/antiphon recheck` to review them.", ct);
+                var posted = await binding.Host.PostConversationCommentAsync(binding.Target, ReviewBehindNotice.Comment(head, refusal), ct);
+                if (posted.CommentId.Length is > 0 and <= 100)
+                {
+                    run.BehindNoticeCommentId = posted.CommentId;
+                    await unit.SaveAsync(ct);
+                }
             }
             catch (CodeHostException ex)
             {
@@ -3476,14 +3599,17 @@ public sealed class ReviewService(
         return rows.ToDictionary(r => r.RunId, r => new FindingCounts(r.Open, r.Blockers, r.BelowBar, r.Advice));
     }
 
-    /// <summary>Actual (API calls) and estimated (seat API-equivalent, D-20) cost per run, from its node executions.</summary>
-    private readonly record struct RunCosts(decimal Actual, decimal Estimated);
+    /// <summary>
+    /// Actual (API calls) and estimated (seat API-equivalent, D-20) cost per run, from its node executions; GitHub #279: and the part
+    /// of both that superseded executions spent.
+    /// </summary>
+    private readonly record struct RunCosts(decimal Actual, decimal Estimated, decimal Superseded = 0m);
 
     private async Task<Dictionary<Guid, RunCosts>> CostsAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct)
     {
         var rows = await work.RunCostsAsync(runIds, ct);
         return rows.GroupBy(r => r.RunId).ToDictionary(g => g.Key, g => new RunCosts(
-            g.Where(r => !r.Estimated).Sum(r => r.Cost), g.Where(r => r.Estimated).Sum(r => r.Cost)));
+            g.Where(r => !r.Estimated).Sum(r => r.Cost), g.Where(r => r.Estimated).Sum(r => r.Cost), g.Where(r => r.Superseded).Sum(r => r.Cost)));
     }
 
     private async Task<List<ReviewRunSummaryDto>> SummariesAsync(List<ReviewRun> runs, CancellationToken ct)
@@ -3623,6 +3749,7 @@ public sealed class ReviewService(
         CostUsd = costs.Actual + costs.Estimated,
         CostActualUsd = costs.Actual,
         CostEstimatedUsd = costs.Estimated,
+        CostSupersededUsd = costs.Superseded,
         BlastRadius = run.BlastReach is { } reach
             ? new BlastRadiusDto(reach, run.BlastExternalContract ?? 1, run.BlastData ?? 1, run.BlastRollbackAtRelease ?? 1,
                 run.BlastReversalAfterMonths ?? 1, run.BlastExposure ?? 1)
@@ -3665,6 +3792,7 @@ public sealed class ReviewService(
             CostUsd = summary.CostUsd,
             CostActualUsd = summary.CostActualUsd,
             CostEstimatedUsd = summary.CostEstimatedUsd,
+            CostSupersededUsd = summary.CostSupersededUsd,
             BlastRadius = summary.BlastRadius,
             StartedAt = summary.StartedAt,
             UpdatedAt = summary.UpdatedAt,

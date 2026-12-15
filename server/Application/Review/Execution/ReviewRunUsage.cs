@@ -496,6 +496,20 @@ internal sealed record ReviewRunUsage(
     }
 
     /// <summary>
+    /// GitHub #278: the footer and its collapsed block alone, for the <c>cost.footer</c> and <c>cost.details</c> template slots, whatever
+    /// the default bodies do: they render when ShowCost renders usage slots (summary or footer), else both are null.
+    /// </summary>
+    public static (string Footer, string Details)? FooterSlots(ReviewWalk walk, ReviewPolicySettings policy, string point, string newline = "\n")
+    {
+        var display = ReviewCostDisplay.For(policy);
+        if (!display.ShowsSlots)
+            return null;
+        var usage = From(walk);
+        var parts = usage.FooterParts(display, point, walk.Run.Round, usage.RunUrl, usage.RunUrl, newline, MaxFooterCharacters);
+        return (Markdown(parts, newline), DetailsMarkdown(parts, newline));
+    }
+
+    /// <summary>
     /// GitHub #233: the run page's footer: the same headline, round bullets and run totals as the posted footer, whatever ShowCost is,
     /// with no round left out. The headline has no run link (it is the run page) and the transcript links are relative.
     /// </summary>
@@ -549,9 +563,13 @@ internal sealed record ReviewRunUsage(
     }
 
     /// <summary>GitHub #233: the footer as Markdown: the headline, then the collapsed block (blank lines around its list, so it renders).</summary>
-    internal static string Markdown(ReviewCostFooterDto parts, string newline)
+    internal static string Markdown(ReviewCostFooterDto parts, string newline) =>
+        new StringBuilder(parts.Headline).Append(newline).Append(newline).Append(DetailsMarkdown(parts, newline)).ToString();
+
+    /// <summary>GitHub #278: the footer's collapsed block alone (the <c>cost.details</c> slot), without the headline.</summary>
+    internal static string DetailsMarkdown(ReviewCostFooterDto parts, string newline)
     {
-        var text = new StringBuilder(parts.Headline).Append(newline).Append(newline)
+        var text = new StringBuilder()
             .Append("<details><summary>").Append(DetailsSummary).Append("</summary>").Append(newline).Append(newline);
         foreach (var line in parts.Rounds)
             text.Append("- ").Append(line).Append(newline);

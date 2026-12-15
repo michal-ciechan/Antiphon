@@ -120,22 +120,24 @@ public sealed class ReviewLayerEvidenceMigrationTests
             Id = Guid.NewGuid(), Host = ReviewHost.GitHub, Repo = "acme/payments", Title = "Predecessor PR", PrNumber = 17,
             BaseRef = "main", HeadRef = "change", BaseSha = new string('a', 40), HeadSha = new string('b', 40), CreatedAt = At,
         };
-        db.ReviewRuns.Add(new ReviewRun
-        {
-            Id = id, Subject = subject, SubjectId = subject.Id, DryRun = true, Status = ReviewRunStatus.Closed,
-            EvalId = "prior1234567", EvalSuite = "golden", EvalCase = "lease", EvalVariant = "candidate", EvalRepeat = 1,
-            StartedAt = At, UpdatedAt = At,
-        });
-        db.ReviewSourcePinEvents.Add(new ReviewSourcePinEvent
-        {
-            Id = id, SourceName = "prior-watched-source", ConfigSha = subject.BaseSha, FromSha = subject.BaseSha, ToSha = subject.HeadSha,
-            Action = "Accepted", Actor = "ops", At = At, ChangedPaths = ["policy.yaml"],
-        });
-        db.ReviewOutboxEvents.Add(new ReviewOutboxEvent
-        {
-            Id = id, RunId = id, Type = "review.run.closed", OccurredAt = At, Data = """{"prior":true}""",
-        });
-        await db.SaveChangesAsync(ct);
+        // Plain INSERTs: the predecessor lacks the columns later migrations add to these tables.
+        await MigrationDatabase.InsertAsync(db, ct,
+            subject,
+            new ReviewRun
+            {
+                Id = id, SubjectId = subject.Id, DryRun = true, Status = ReviewRunStatus.Closed,
+                EvalId = "prior1234567", EvalSuite = "golden", EvalCase = "lease", EvalVariant = "candidate", EvalRepeat = 1,
+                StartedAt = At, UpdatedAt = At,
+            },
+            new ReviewSourcePinEvent
+            {
+                Id = id, SourceName = "prior-watched-source", ConfigSha = subject.BaseSha, FromSha = subject.BaseSha, ToSha = subject.HeadSha,
+                Action = "Accepted", Actor = "ops", At = At, ChangedPaths = ["policy.yaml"],
+            },
+            new ReviewOutboxEvent
+            {
+                Id = id, RunId = id, Type = "review.run.closed", OccurredAt = At, Data = """{"prior":true}""",
+            });
         return id;
     }
 

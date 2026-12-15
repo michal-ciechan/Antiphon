@@ -9984,6 +9984,77 @@ namespace Antiphon.Server.Migrations
                     b.ToTable("ReviewContextPacks", (string)null);
                 });
 
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewContextPrefetch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("By")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<bool>("Cited")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Decision")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("GroupKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("Iteration")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("Opened")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Path")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Placement")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Repo")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Tokens")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("Used")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Repo", "CreatedAt");
+
+                    b.HasIndex("RunId", "Iteration");
+
+                    b.ToTable("ReviewContextPrefetches", (string)null);
+                });
+
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewContextRead", b =>
                 {
                     b.Property<Guid>("Id")
@@ -11757,6 +11828,10 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("behind_head_sha");
+
+                    b.Property<string>("BehindNoticeCommentId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<DateTime?>("BehindSince")
                         .HasColumnType("timestamp with time zone")
@@ -18085,6 +18160,15 @@ namespace Antiphon.Server.Migrations
                 });
 
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewContextPack", b =>
+                {
+                    b.HasOne("Antiphon.Server.Domain.Entities.ReviewRun", null)
+                        .WithMany()
+                        .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewContextPrefetch", b =>
                 {
                     b.HasOne("Antiphon.Server.Domain.Entities.ReviewRun", null)
                         .WithMany()

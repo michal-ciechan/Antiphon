@@ -481,6 +481,100 @@ public partial class ReviewPollingApiTests
         }
     }
 
+    /// <summary>
+    /// GitHub #277: a push the trigger policy refuses (updates: command) posts one "behind" notice that names the rule, the author's
+    /// review comment afterwards does not repeat it, and the next round's intake edits it to name that round. (A debounced round that
+    /// starts by itself posts no notice: ReviewPollingApiTests.RoundComing.)
+    /// </summary>
+    [Test]
+    public async Task C277_a_refused_push_names_the_rule_in_one_behind_notice_and_the_next_round_edits_it()
+    {
+        const int number = 337;
+        factory.Host.ContainsPullRequest = (target, candidate) => target.Repo == Repo && candidate is number;
+        var pr = factory.Host.Open(number, "Flush before release", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Decisions.Categorise(externalContract: 0.2);
+        factory.Decisions.Yes("applies_seed_0001", 0.9).Yes("applies_seed_0002", 0.6).Yes("applies_seed_0003", 0.05)
+            .Yes("applies_seed_0004", 0.8).Yes("applies_seed_0005", 0.2).Yes("applies_seed_0006", 0.7).Yes("applies_seed_0007", 0.1);
+        factory.Reviewer.Script(number, 1, MixedGroup,
+            new ScriptedFinding("SEED-0004", "major", 0.9, "src/Lease.cs", LeaseAnchor, "The lock is released before the flush completes",
+                "The release runs while the save's flush is still pending."));
+        using var client = factory.CreateClient();
+        var services = factory.Services;
+        var scopes = services.GetRequiredService<IServiceScopeFactory>();
+        var polling = services.GetRequiredService<IOptions<ReviewPollingSettings>>();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        using var snapshot = new ReviewTriggerSnapshot(scopes, polling, Options.Create(new ReviewTriggerRuleSettings()),
+            clock, NullLogger<ReviewTriggerSnapshot>.Instance);
+        using var poller = new ReviewPoller(scopes, new ReviewPollingState(), polling, clock, NullLogger<ReviewPoller>.Instance, policy: snapshot);
+        var health = services.GetRequiredService<ReviewTriggerHealth>();
+        var actions = new ReviewTriggerActions(poller, snapshot, services.GetRequiredService<IOptions<ReviewCodeHostSettings>>());
+        var dispatcher = new ReviewTriggerDispatcher(actions, health, NullLogger<ReviewTriggerDispatcher>.Instance);
+        await using var policyScope = scopes.CreateAsyncScope();
+        var store = policyScope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
+        string[] Notices() => pr.Read(x => x.ConversationReplies.Where(body => body.Contains("Antiphon review is behind")).ToArray());
+        string? id = null;
+        try
+        {
+            snapshot.Identify(new ReviewPollingRepo { Repo = Repo }, DefaultIdentity.Key);
+            (await dispatcher.HandleAsync(Synchronize(Repo, DefaultIdentity.Id, number, HeadSha, "c277-sync-1"), default)).ShouldBeTrue();
+            id = (await RunsByPrAsync(client, number))[number];
+            await WaitForAsync(client, id, "AwaitingFixes", iterations: 1);
+
+            // Updates by command only: the push is refused, and one notice names the rule; a later review comment does not repeat it.
+            await store.WriteRuleAsync(ReviewTriggerScope.Repo, DefaultIdentity.Key,
+                new() { Updates = ReviewUpdateMode.Command }, "ops", clock.GetUtcNow(), default);
+            await snapshot.ReloadAsync(default);
+            pr.Push(FixedHeadSha, FixFiles, FixDiff);
+            await SendAsync("pull_request", "synchronize", "c277-sync-2");
+            await SendAsync("pull_request_review_comment", "created", "c277-comment-1");
+            var notice = Notices().ShouldHaveSingleItem();
+            notice.ShouldContain($"New commits since the review (`{FixedHeadSha[..7]}`). No round starts by itself: New commits update the tracked run");
+            notice.ShouldContain("; updates: Command. Comment `/antiphon recheck` to review them.");
+            pr.Status("antiphon/approval", FixedHeadSha).ShouldNotBeNull().Description.ShouldBe(ReviewService.BehindDescription);
+            var runId = Guid.Parse(id);
+            string commentId;
+            await using (var scope = services.CreateAsyncScope())
+                commentId = (await scope.ServiceProvider.GetRequiredService<AppDbContext>().ReviewRuns.SingleAsync(r => r.Id == runId))
+                    .BehindNoticeCommentId.ShouldNotBeNull();
+
+            // A round requested by hand: its intake edits the notice to name the round, and clears the id.
+            factory.Decisions.Yes("still_present_f1", 0.9);
+            (await client.PostAsJsonAsync($"/api/review-runs/{id}/rounds", new { })).EnsureSuccessStatusCode();
+            await WaitForAsync(client, id, "AwaitingFixes", iterations: 2);
+            var caughtUp = $"~~**Antiphon review is behind**~~\n\nRound 2 is reviewing the new commits (`{FixedHeadSha[..7]}`)";
+            pr.Read(x => x.ConversationEdits.ToArray()).ShouldContain(e => e.CommentId == commentId && e.Body.StartsWith(caughtUp));
+            Notices().ShouldHaveSingleItem().ShouldStartWith(caughtUp);
+            await using (var scope = services.CreateAsyncScope())
+                (await scope.ServiceProvider.GetRequiredService<AppDbContext>().ReviewRuns.SingleAsync(r => r.Id == runId))
+                    .BehindNoticeCommentId.ShouldBeNull();
+        }
+        finally
+        {
+            await store.WriteRuleAsync(ReviewTriggerScope.Repo, DefaultIdentity.Key, null, "ops", clock.GetUtcNow(), default);
+            factory.Host.ContainsPullRequest = null;
+            if (id is not null)
+            {
+                using var closed = await client.PostAsJsonAsync($"/api/review-runs/{id}/close", new { reason = "test done" });
+                closed.EnsureSuccessStatusCode();
+            }
+        }
+
+        // As the Kafka consumer sends it: the action with its webhook event.
+        async Task SendAsync(string type, string action, string delivery)
+        {
+            var payload = new
+            {
+                action,
+                repository = new { id = DefaultIdentity.Id, full_name = Repo },
+                number,
+                pull_request = new { number, state = "open", head = new { sha = FixedHeadSha } },
+                comment = new { id = 7001, body = "Thanks, fixed.", user = new { login = "dana" } },
+            };
+            var evt = new ReviewWebhookEvent(type, action, JsonSerializer.SerializeToElement(payload), delivery, false);
+            (await dispatcher.HandleAsync(ReviewWebhookEvents.Map(evt, "/antiphon"), default, evt)).ShouldBeTrue();
+        }
+    }
+
     private static ReviewTriggerAction Synchronize(string repo, long repositoryId, int number, string head, string delivery)
     {
         var body = JsonSerializer.Serialize(new

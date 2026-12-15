@@ -137,8 +137,12 @@ internal sealed partial class ReviewSummaryTemplate
         // GitHub #135: the round's outcome, the gate's kind, team and link are server-written and escaped.
         ReviewSummaryTemplateKind.Gate => name is "run.title" or "run.subject" or "round" or "iteration" or "runLink"
             or "round.outcome" or "gate.kind" or "gate.team" or "gate.link",
-        ReviewSummaryTemplateKind.Approval => name is "run.title" or "run.subject" or "round" or "iteration" or "runLink",
+        // GitHub #278: the verdict, its emoji, the open count and the bare run URL (escaped for an attribute).
+        ReviewSummaryTemplateKind.Approval => name is "run.title" or "run.subject" or "round" or "iteration" or "runLink"
+            or "verdict" or "verdict.emoji" or "counts.open" or "runUrl",
         _ => name is "run.title" or "run.subject" or "round" or "iteration"
+            // GitHub #278: the round's verdict and emoji, the open findings by severity and the bare run URL (escaped for an attribute).
+            or "verdict" or "verdict.emoji" or "counts.blocker" or "counts.major" or "counts.minor" or "counts.nit" or "counts.open" or "runUrl"
             or "cost.total" or "cost.actual" or "cost.estimated" or "cost.round" or "cost.iteration"
             or "tokens.input" or "tokens.output" or "calls" or "models" or "duration.run" or "duration.iteration" or "runLink"
             // GitHub #194: the run's time split into work, model calls, waits (by who was waited on) and the wall clock.
@@ -163,7 +167,7 @@ internal sealed partial class ReviewSummaryTemplate
     private static bool IsSection(string name, ReviewPublishConfiguration? configuration, ReviewSummaryTemplateKind kind) => kind switch
     {
         ReviewSummaryTemplateKind.Gate => name is "defaultBody" or "gate.reasons",
-        ReviewSummaryTemplateKind.Approval => name is "defaultBody" or "approval.rationale",
+        ReviewSummaryTemplateKind.Approval => name is "defaultBody" or "approval.rationale" or "cost.footer" or "cost.details",
         _ => IsPublishSection(name, configuration),
     };
 
@@ -174,6 +178,8 @@ internal sealed partial class ReviewSummaryTemplate
         "cost.byStage" or "cost.byModel" or "decisions.escalations" => true,
         // GitHub #201: the reviewer calls to look at, one entry each.
         "reviewers.callouts" => true,
+        // GitHub #278: the fix check, the findings carried from earlier rounds, and the ShowCost footer whole or its collapsed block alone.
+        "fixCheck" or "carried" or "cost.footer" or "cost.details" => true,
         "categorisation" => configuration?.Categorise is not null,
         "selectedChecks" => configuration?.Select is not null,
         "composedText" => configuration?.Prompt is not null,

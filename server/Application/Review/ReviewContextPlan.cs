@@ -48,6 +48,9 @@ public static class ReviewContextPlanRoles
 
     /// <summary>GitHub #211: holds a throw site that can reach a failure handler a delta round changed.</summary>
     public const string ThrowSite = "throw-site";
+
+    /// <summary>GitHub #275: prefetched for a reviewer group from the repository's context map (or by the decision model).</summary>
+    public const string Prefetch = "prefetch";
 }
 
 /// <summary>GitHub #172: one unit a snippet holds (its id is the unit id the splitters give: <c>path:start-end</c>).</summary>
@@ -161,6 +164,16 @@ public sealed record ReviewContextPlanOutput(string Mode, int BudgetTokens, int 
     /// </summary>
     public ReviewContextPlanFailurePaths? FailurePaths { get; init; }
 
+    /// <summary>
+    /// GitHub #275: the per-group prefetch (<c>Review:ContextPlan:Prefetch</c>); null when it is off (or in outputs stored before it). With
+    /// <see cref="Mode"/> <c>off</c> the plan holds only the prefetch: no shared section.
+    /// </summary>
+    public Execution.ReviewContextPrefetchOutput? Prefetch { get; init; }
+
+    /// <summary>GitHub #275: the plan holds only the prefetch (<c>Review:ContextPlan:Mode</c> off).</summary>
+    [JsonIgnore]
+    public bool PrefetchOnly => Mode == "off";
+
     public int Count(ReviewContextPlanDecision decision) => PlanLedger.Count(e => e.Decision == decision);
 
     /// <summary>
@@ -169,6 +182,8 @@ public sealed record ReviewContextPlanOutput(string Mode, int BudgetTokens, int 
     /// </summary>
     public string Describe()
     {
+        if (PrefetchOnly)
+            return "Context plan off (Review:ContextPlan:Mode): no shared section\n" + (Prefetch?.Describe() ?? "Prefetch off");
         var text = new StringBuilder().Append("Context plan (").Append(Mode).Append("): ")
             .Append(Count(ReviewContextPlanDecision.Full)).Append(" full, ").Append(Count(ReviewContextPlanDecision.Snippet)).Append(" snippet, ")
             .Append(Count(ReviewContextPlanDecision.Summary)).Append(" summary, ").Append(Count(ReviewContextPlanDecision.Skip)).Append(" skip; shared ")
@@ -187,6 +202,8 @@ public sealed record ReviewContextPlanOutput(string Mode, int BudgetTokens, int 
             text.Append("\nFailure classification changed: ").Append(failure.Describe());
         if (Chain is not null)
             text.Append("\nModel (chain ").Append(Chain).Append("): ").Append(ModelNote ?? $"adjusted {ModelAdjusted} files");
+        if (Prefetch is { } prefetch)
+            text.Append('\n').Append(prefetch.Describe());
         foreach (var entry in PlanLedger.Where(e => e.Decision is ReviewContextPlanDecision.Full or ReviewContextPlanDecision.Snippet).Take(12))
             text.Append("\n- ").Append(entry.DecisionName).Append(' ').Append(entry.Path).Append(": ").Append(entry.Reason);
         return text.ToString();
@@ -761,6 +778,48 @@ public static class ReviewContextPlanText
         var text = new StringBuilder().Append("\n## Context for these checks (context plan)\n");
         foreach (var entry in entries)
             AppendFile(text, entry, content(entry));
+        return text.ToString();
+    }
+
+    /// <summary>
+    /// GitHub #275: the prefetched files picked for most reviewer groups, after the shared section (the same bytes for every group);
+    /// empty when there are none.
+    /// </summary>
+    public static string PrefetchShared(IReadOnlyList<Execution.ReviewContextPrefetchItem> items, Func<Execution.ReviewContextPrefetchItem, string?> content)
+    {
+        if (items.Count == 0)
+            return "";
+        var text = new StringBuilder().Append("\n## Prefetched for most reviewer groups (context plan)\n")
+            .Append("Unchanged files reviewers of this repository keep opening, at the head, so you need not open them.\n");
+        foreach (var item in items)
+            AppendFile(text, item.Entry(), content(item));
+        return text.ToString();
+    }
+
+    /// <summary>
+    /// GitHub #275: one group's prefetched files (in its tail, after its declared files), and the files it opened before that are only
+    /// listed (over its budget, or summarised); empty when it has none.
+    /// </summary>
+    public static string PrefetchTail(Execution.ReviewContextPrefetchGroup group, Func<Execution.ReviewContextPrefetchItem, string?> content)
+    {
+        if (group.Items.Count == 0 && group.Listed.Count == 0)
+            return "";
+        var text = new StringBuilder();
+        if (group.Items.Count > 0)
+        {
+            text.Append("\n## Prefetched for these checks (context plan)\n")
+                .Append("Unchanged files reviewers of these checks opened in earlier pull requests or rounds, at the head, so you need not open them.\n");
+            foreach (var item in group.Items)
+                AppendFile(text, item.Entry(), content(item));
+        }
+
+        if (group.Listed.Count > 0)
+        {
+            text.Append("\n### Also opened by reviewers of these checks before (not held; open them if you need them)\n");
+            foreach (var item in group.Listed.Take(MaxSummaryLines))
+                text.Append("- ").Append(item.Path).Append(": ").Append(item.Reason).Append('\n');
+        }
+
         return text.ToString();
     }
 

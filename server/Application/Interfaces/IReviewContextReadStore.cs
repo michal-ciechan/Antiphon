@@ -25,6 +25,10 @@ public sealed record ReviewContextMapRead(Guid RunId, int Iteration, string Grou
     bool InPack, string? PlanDecision, DateTime CreatedAt);
 
 /// <summary>GitHub #274: one stored search of a reviewer group (a <see cref="ReviewContextLookup"/> with a pattern), with its run's pull request.</summary>
+/// <summary>GitHub #275: a stored prefetch outcome for the context map, with its run's pull request.</summary>
+public sealed record ReviewContextMapPrefetch(Guid RunId, int Iteration, string GroupKey, string Repo, int? PrNumber, string Path, bool Used,
+    DateTime CreatedAt);
+
 public sealed record ReviewContextMapSearch(Guid RunId, int Iteration, string GroupKey, string Repo, int? PrNumber, string Tool, string? SearchPath,
     string Pattern, DateTime CreatedAt);
 
@@ -62,6 +66,16 @@ public interface IReviewContextReadStore
 
     /// <summary>GitHub #274: every lookup of a run, by iteration, group and call order.</summary>
     Task<IReadOnlyList<ReviewContextLookup>> LookupsAsync(Guid runId, CancellationToken ct);
+
+    /// <summary>GitHub #275: replaces an iteration's prefetch outcomes (saved with the caller's unit of work).</summary>
+    Task ReplacePrefetchesAsync(Guid runId, int iteration, IReadOnlyList<ReviewContextPrefetch> rows, CancellationToken ct);
+
+    /// <summary>GitHub #275: a run's prefetch outcomes, by iteration and group.</summary>
+    Task<IReadOnlyList<ReviewContextPrefetch>> PrefetchesAsync(Guid runId, CancellationToken ct);
+
+    /// <summary>GitHub #275: the newest prefetch outcomes of the repositories (lower-case names) since a time, at most <paramref name="max"/>.</summary>
+    Task<(IReadOnlyList<ReviewContextMapPrefetch> Rows, bool Truncated)> MapPrefetchesAsync(IReadOnlyCollection<string> repos, DateTime since,
+        int max, CancellationToken ct);
 
     /// <summary>Every row of the given runs, for the eval's reads columns.</summary>
     Task<IReadOnlyList<ReviewContextRead>> ForRunsAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct);

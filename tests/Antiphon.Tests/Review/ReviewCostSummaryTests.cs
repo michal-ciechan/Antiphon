@@ -432,6 +432,48 @@ public class ReviewCostSummaryTests
     }
 
     /// <summary>
+    /// GitHub #278 point 5: an author's own shape. The verdict, counts, bare run URL, fix check, carried and cost slots render in an
+    /// authored Publish summary and an authored approval body; the cost slots need ShowCost.
+    /// </summary>
+    [Test]
+    public void The_verdict_count_run_url_and_cost_slots_render_in_an_authored_summary_and_approval()
+    {
+        const string template = """
+            {{verdict.emoji}} {{verdict}} · {{counts.blocker}}/{{counts.major}}/{{counts.minor}}/{{counts.nit}} ({{counts.open}} open) · <a href="{{runUrl}}">run</a>
+
+            {{findings}}
+
+            {{fixCheck}}
+
+            {{carried}}
+
+            {{cost.details}}
+            """;
+        ReviewSummaryTemplate.TryParse(template, null, out _).ShouldBeTrue();
+        var walk = Walk(new() { ShowCost = "summary" });
+        var body = Render(walk, template);
+        body.ShouldStartWith($"⚠️ majors · 0/1/0/0 (1 open) · <a href=\"{PublicBaseUrl}/reviews/{walk.Run.Id}\">run</a>\n\nFindings:\n- **F1** major");
+        body.ShouldContain("<details><summary>Cost and cache details</summary>");
+        body.ShouldNotContain("Cost up to publish", Case.Sensitive, "cost.details is the collapsed block alone");
+        walk.Warnings.ShouldBeEmpty();
+
+        var hidden = Walk(new());
+        Render(hidden, template).ShouldNotContain("Cost and cache details");
+        hidden.Warnings.ShouldContain(w => w.Contains("ShowCost is off"));
+
+        const string approval = "{{verdict.emoji}} <a href=\"{{runUrl}}\">Antiphon review</a> · {{verdict}} · {{counts.open}} open\n\n{{defaultBody}}\n\n{{cost.details}}\n";
+        var warnings = new List<string>();
+        ReviewGateSummary.RenderApproval(approval, 2, 3, "Lease fix", "acme/widgets #7", "https://a.test/reviews/1?x=1&y=2", "Approved by Antiphon.", null,
+                warnings, 1, ("Cost: x\n\n<details>d</details>", "<details>d</details>"))
+            .ShouldBe("✅ <a href=\"https://a.test/reviews/1?x=1&amp;y=2\">Antiphon review</a> · approved · 1 open\n\nApproved by Antiphon.\n\n<details>d</details>\n");
+        warnings.ShouldBeEmpty();
+        var off = ReviewGateSummary.RenderApproval("{{defaultBody}}\n\n{{cost.footer}}\n", 2, 3, "t", "s", null, "Approved.", null, warnings)
+            .ShouldNotBeNull();
+        off.ShouldStartWith("Approved.");
+        off.ShouldNotContain("Cost", Case.Sensitive, "ShowCost off: the cost slots are empty");
+    }
+
+    /// <summary>
     /// A round-2 run in its third iteration: iteration 1 (round 1) categorised and reviewed, iteration 2 reviewed again,
     /// iteration 3 verified and took one reviewer answer from the model-call cache (not a call). Started 3m12s ago; the
     /// current iteration 45s ago.

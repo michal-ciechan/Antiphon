@@ -2714,7 +2714,7 @@ or removed entry, a key listed twice, a quoting-only change, a version that is n
 digits, `.`, `_`, `-` or `+`, and a key absent from `Repos` give none. Nothing in the file, a
 chart's `repository:` URL included, is requested; the bump resolves through the same compare. A key
 that contains `:` (a registry port) cannot be written as a configuration key. Not built yet:
-resolvers from OCI image labels, and deployment-specific checks.
+deployment-specific checks.
 
 When the tag is a build number rather than a ref, `Workflow` on a `ShippedSources` entry names the
 CI workflow that builds it, as its file name (`release.yml`) or numeric id:
@@ -2730,6 +2730,32 @@ SHAs, and the section names the workflow and both SHAs. A version with no such r
 fails, leaves the range unresolved (`no workflow run named 1.2.150 in release.yml`); the
 `RefTemplate` refs are not compared instead. No artifact or log is downloaded, and a host other than
 GitHub has no workflow runs, so every range of such an entry stays unresolved there.
+
+When the image carries the commit it was built from as its `org.opencontainers.image.revision`
+label, `ImageRegistry` and `ImageRepository` on a `ShippedSources` entry name where to read it:
+
+```json
+{ "Files": ["tenants/**/values.yaml"], "Keys": ["**.image.tag"], "SourceRepo": "owner/orders", "RefTemplate": "v{version}",
+  "ImageRegistry": "https://ghcr.io", "ImageRepository": "owner/orders" }
+```
+
+and the server allows that registry, with its pull token kept in user secrets or the environment:
+
+```json
+"Review": { "Oci": { "AllowHosts": ["ghcr.io"], "Registries": { "ghcr.io": { "Token": "<pull token>" } } } }
+```
+
+Each version is read as a tag of that image: the
+manifest, and its config blob when the manifest carries no revision annotation. No layer is read.
+Two labels that are full commit SHAs are the compared range, and the section names both. A tag
+with no such label falls back to the `RefTemplate` refs, and so does a registry that is not an
+`https` URI whose host is in `AllowHosts` (it is never requested). A read that fails (no answer
+within 10 seconds, a non-success status, a redirect off the registry host, a body over 1 MiB, a
+config blob that does not match its digest) leaves the range unresolved, and the `RefTemplate` refs
+are not compared instead. The registry written in the values file is never called. The token is sent
+only to its own host; a `401` whose bearer realm is on that host is exchanged once for a pull token,
+and a realm elsewhere is a failure. A failure names its kind or HTTP status, never the token or the
+request. `Workflow` wins over the image when both are set.
 
 ### Dependency graph (GitHub #222)
 
@@ -4557,6 +4583,15 @@ Review:
     ProducerMaxFiles: 4        # GitHub #211: files writing a key a changed reader parses; 0 turns the search off
     ProducerScanFiles: 200     # GitHub #211: source files at the head the producer search reads, nearest to the readers first
     Chain: null                # the model mode's decision chain; null uses the node's (decisions-default)
+    Prefetch:                  # GitHub #275: each reviewer group's own files, with the plan on or off
+      Mode: off                # off (default) | rules | model
+      GroupTokenBudget: 12000  # the most a group's prefetched files take (its tail, plus the shared ones it picked)
+      MinPullRequests: 2       # pull requests in which a group opened a file before the rules prefetch it for that group
+      Placement: auto          # auto | group (always the tails) | shared (always the shared section)
+      SharedGroupShare: 0.6    # auto: a file picked for at least this share of the groups (and two) goes in the shared section once
+      MaxItemsPerGroup: 8
+      ModelCandidates: 30      # model mode: the weaker candidates the one decision call sees; 0 asks nothing
+      Chain: null              # model mode's decision chain; null: ContextPlan:Chain, then the node's
 ```
 
 - **Candidates.** The changed files with their class (#161) and size; the tests, callers and consumers of the changed
@@ -4643,6 +4678,29 @@ Review:
       - { Alias: acme/widgets-eval, Repo: acme/widgets }
 ```
 
+- **Per-group prefetch (GitHub #275).** With `Prefetch:Mode` `rules` or `model` each reviewer group gets, in its own tail, the unchanged
+  files it is likely to open, so a group does not spend turns opening them and other groups do not pay a cache write for them. A
+  group's evidence is the context map's reads by groups with the same key (before a route `@...`, replica `-replica-N` or split `-N`
+  suffix): by rule it gets a file it opened in an earlier iteration of the run, or in at least `MinPullRequests` pull requests, unless
+  the file was prefetched for it at least twice and never used. Changed files, files the shared section already holds and excluded
+  files (map pins) are never prefetched. In `model` mode one decision call (the decisions chain, for example System One) then sees
+  the weaker candidates (map files a group opened in fewer pull requests, and the callers, tests, producers and declared files the
+  shared section summarised, skipped or did not consider, with the units naming the changed symbols) and answers, per file, what to
+  hold (`full`, `snippet`, `summary`, `skip`) and for which group (or all). Each group fills its own `GroupTokenBudget`, the rules'
+  picks first, so changed files and tests do not crowd these out; a file over the budget, past `MaxItemsPerGroup` or summarised by
+  the model is listed by name. With `Placement` `auto` a file picked for most groups goes in the shared section once (one cache
+  write for the run) and counts against each group that picked it. The node output has `prefetch` (per group its files, the shared
+  files it picked and those listed, each with `by` `rule` or `model`, the reason and the evidence: pull requests, score, an earlier
+  iteration, earlier prefetches and how many were ignored) and its summary a `Prefetch (rules, auto): 5 files for 3 of 4 groups (1
+  in the shared section), +14.2k tokens` line; the packs ledger has one `context-prefetch` row per group and file. At collate each
+  group's files are recorded as opened (a read or a search hit although the pack held it), cited (a finding in the file) or ignored
+  (`ReviewContextPrefetches`); the map divides a file's score by one plus its decayed ignored prefetches and shows `prefetched` and
+  `prefetchUsed`, and a used one is a held-and-used read, so it keeps its place. `GET /api/review-runs/{id}/context-reads` lists each
+  group's `prefetched` files with `opened`, `cited` and `used`, the run page's Lookups tab shows them, and the context metrics add
+  `prefetchMode`, `prefetchItems`, `prefetchUsed` and `prefetchTokens` (the expected extra prompt tokens; the cache columns are
+  measured). With the prefetch on, the shared section's history (`HistoryMaxFiles`) holds only pinned files: the map's other files
+  go to the groups that opened them, and to the shared section once through `auto` placement when most groups did. With
+  `Review:ContextPlan:Mode` `off` the plan holds only the prefetch: no shared section, no coverage check.
 - **Lookups (GitHub #274).** Collate also stores every call itself (`ReviewContextLookups`), in order per group: a Read with its
   line range when partial, a Grep with its pattern, file filter (`type:cs` for a type filter) and the files its result named (up
   to 20), a Glob with its pattern, searches of a directory or the whole repo included. Each call has its turn (one model message
@@ -4681,6 +4739,11 @@ Review:
   calls, their model turns and tool calls, how many ran the tool loop, and their tokens split into uncached input, cache write, cache
   read and output, and cost. The N-way comparison has them per column and per cell (`reviewers`, mean and range), beside cost,
   findings, missed must-finds, noise and latency. Each model call's own record (GitHub #171) keeps the same split per call.
+- **Prefetch A/B (GitHub #275).** Variant fields `contextPrefetchMode` (`off`, `rules`, `model`), `contextPrefetchGroupTokens`,
+  `contextPrefetchMinPullRequests`, `contextPrefetchPlacement` (`auto`, `group`, `shared`) and `contextPlanSharedTokens` (the shared
+  budget) override the settings per case run, so arms can isolate each: prefetch on against off, rules against rules plus model,
+  per-group against shared placement. Compare reviewer turns, tool calls, must-finds and cost per column; each case run's
+  `context-reads` shows which prefetched files were used.
 - **One resumed session against one call per group (GitHub #270).** Two variants that differ only in `reviewerSession`: `per-group` and
   `shared` (with `reviewerTransport` `cli` on the `claude-code` profile). The fan-out's `groups` carry each group's cost, turns, tool
   calls, prompt cache read and write and its `session`, so the arms compare per group as well as per case.
@@ -4754,6 +4817,35 @@ Review:
   stores, the dated path, retention, the gzip cap, redaction, the listing route and run ZIP, eval replay, and Kafka
   artifact links. See "Model call artifacts (GitHub #110)". Cache entries stay in `ReviewModelCacheEntries`.
 
+
+### Review rounds and cost per author, team and repo (GitHub #276)
+
+The **Costs** page (`/reviews/costs`, linked from the runs list) totals review rounds and cost for the runs started in a
+window (7, 30 or 90 days), one row per PR author, team or repository, so an operator can see who triggers many paid
+rounds: a PR opened in rough shape and followed by many small pushes, each starting a round. Dry runs and eval runs are
+left out, and the runs are those the viewer may read (the runs list's scope).
+
+- A **round** is an iteration of the run. Its kind comes from the trigger: `push`; a command (`manual`, `another-round`,
+  `recheck`); or other (`opened`, `base-moved`). Its cost is the iteration's node executions, the reviewer fan-out items
+  included. The findings it raised and fixed are those created, and those whose last Fixed event falls, before the next
+  round starts (external threads not counted). It is **bot-only** when no person (a login without `[bot]`) responded to a
+  finding before the next round. It is a **rapid follow-up** when it is a push within `rapidMinutes` (default 10) of the
+  previous round's start. It is **at the limit** when its route went to `bot-round-limit`.
+- Each row has its PRs, rounds, rounds per PR (median, max and a sparkline, oldest first), cost and cost per PR and per
+  round, push/command/other rounds, rapid follow-ups, bot-only rounds, findings raised and fixed per round, and rounds at
+  the limit. A row's cost is the sum of its runs' stored costs, and every run is in exactly one row, so each view adds up
+  to the same total.
+- A run's **team** is the author's first team by key (effective memberships, `teamBy=author`, the default) or the
+  subject's first code-owner team (`teamBy=owner`); with neither it is `(no team)`. Bot authors (logins ending `[bot]`)
+  are rows of their own and marked; `bots=false` leaves their runs out.
+- Expanding a row lists its pull requests; **Show rounds** opens a PR's rounds (trigger, cost, time since the previous
+  round, findings raised and fixed, and the bot-only, rapid and limit marks).
+- `GET /api/review-costs/{authors|teams|repos}?days=&since=&team=&repo=&bots=&teamBy=&rapidMinutes=&format=json|csv`
+  returns the same numbers (CSV: one line per row, then the total), and `GET /api/review-costs/runs/{runId}` one PR's
+  rounds, with `otherCostUsd`, any run cost outside every round. A window holds at most the newest 5,000 runs
+  (`truncated`).
+
+The optional nudges of #276 (a per-author push debounce and a weekly team summary) are not built yet.
 
 ## 10. Changing the workflow
 
@@ -5032,6 +5124,11 @@ for this iteration.
 | `{{duration.waited}}` | GitHub #194. The time spent in wait nodes and gates, all parties together. An open wait or gate counts up to now |
 | `{{duration.waited.author}}`, `{{duration.waited.human}}`, `{{duration.waited.ci}}`, `{{duration.waited.base}}` | GitHub #194. The waited time by who was waited on: a gate waits on a person (`human`); a wait node on its `waitsOn` param, else on the author (`await-fixes` and `await-merge`). Nothing in the default workflow waits on CI or the base, so those are `0s` unless a wait node says `waitsOn: ci` or `waitsOn: base` |
 | `{{runLink}}` | The run link (`Review:PublicBaseUrl`); a template that places it gets no second link appended. Empty without a public URL |
+| `{{verdict}}`, `{{verdict.emoji}}` | GitHub #278. The round's verdict and its emoji as the compact summary line shows them (`majors` and ⚠️, `no open findings` and ✅); server-written |
+| `{{counts.blocker}}`, `{{counts.major}}`, `{{counts.minor}}`, `{{counts.nit}}`, `{{counts.open}}` | GitHub #278. The open findings by severity: this round's posted ones and the ones still open from earlier rounds |
+| `{{runUrl}}` | GitHub #278. The run page's bare URL, escaped for an HTML attribute, for a linked line such as `<a href="{{runUrl}}">Antiphon review</a>` (a Markdown link does not render inside `<summary>`). Empty without a public URL |
+| `{{fixCheck}}`, `{{carried}}` | GitHub #278. Section slots: the fix check's verdicts (GitHub #115) and the findings still open from earlier rounds (GitHub #200), which before only `{{defaultBody}}` carried. Empty when there are none |
+| `{{cost.footer}}`, `{{cost.details}}` | GitHub #278. Section slots: the `ShowCost` footer (its headline and the collapsed Cost and cache details, GitHub #233), or the collapsed block alone, for an authored body, which otherwise gets no footer. Need `ShowCost` `summary` or `footer` |
 | `{{reviewers.calls}}`, `{{reviewers.turns}}`, `{{reviewers.toolCalls}}`, `{{reviewers.activity}}` | GitHub #201. The reviewer calls that counted their agent turns and tool calls (one-shot `cli` and `api` reviewers), their turns and tool calls, and the footer's one-line summary (`3 calls, 41 turns (max 27: correctness), 38 tool calls (Read 22, Grep 14, Glob 2)`, or `none`). Needs `ShowCost` |
 | `{{reviewers.prefixHits}}` | GitHub #162 follow-up. Per reviewer call, the part of the shared prompt prefix its first turn read from the provider's cache and that turn's cache read and write (`security 0 of 14.5k tokens (first turn 0 read, 36.8k written); data-loss 14.5k of 14.5k tokens (...)`, or `none`). Needs `ShowCost` |
 | `{{reviewers.context}}` | GitHub #172 follow-up. The latest iteration's context metrics from its collate: the context plan's mode and shared section over the groups, the packs' tokens, the reviewers' prompt-cache read and write and prefix hit, and their reads with the reads the plan avoided (`plan rules: shared 9.9k x 4 groups = 39.6k extra; packs 120.0k tokens; prompt cache 80.0k read, 160.0k written; reads 6 (1 of files the pack held, 5 outside it), 9 avoided`, or `none`). Needs `ShowCost` |
@@ -5127,8 +5224,10 @@ node's `summaryTemplate` replaces the approval body, with exactly one standalone
 (the fixed first line `Approved by Antiphon: round N is clean and no rule needs a human.`, the
 GitHub #198 structured rationale block unless `Approval:RationaleDetail` is `minimal`, and any
 advice list) and the section slot `{{approval.rationale}}` (empty when no rationale is configured),
-plus `{{run.title}}`, `{{run.subject}}`, `{{round}}`, `{{iteration}}` and `{{runLink}}`. An authored
-approval body gets no `ShowCost` footer. Workflow validation rejects an invalid gate or approval
+plus `{{run.title}}`, `{{run.subject}}`, `{{round}}`, `{{iteration}}` and `{{runLink}}`. GitHub #278 adds
+`{{verdict}}` (always `approved`), `{{verdict.emoji}}` (✅), `{{counts.open}}` (the advice it approved over), `{{runUrl}}`
+and the section slots `{{cost.footer}}` and `{{cost.details}}` (empty unless `ShowCost` is `summary` or `footer`). An authored
+approval body gets no `ShowCost` footer unless it places one of those. Workflow validation rejects an invalid gate or approval
 template (`invalid-summary-template`); at run time an invalid or empty one falls back to the
 default with a warning on the execution.
 

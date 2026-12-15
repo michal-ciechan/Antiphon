@@ -1,7 +1,7 @@
 import { Accordion, Alert, Badge, Code, Group, SegmentedControl, Skeleton, Stack, Switch, Table, Text, Tooltip } from '@mantine/core'
 import { useState } from 'react'
 import { getApiErrorMessage } from '../../../api/client'
-import type { ContextLookupDto, ContextLookupKind, ContextLookupsDto, ContextRepeatDto } from '../../../api/reviewEngine'
+import type { ContextLookupDto, ContextLookupKind, ContextLookupsDto, ContextPrefetchDto, ContextRepeatDto } from '../../../api/reviewEngine'
 import { useContextLookups } from '../useReview'
 
 const KIND_LABEL: Record<ContextLookupKind, string> = { held: 'held by the pack', changed: 'changed, diff not in pack', unchanged: 'unchanged file' }
@@ -65,11 +65,49 @@ function Repeats({ repeats }: { repeats: ContextRepeatDto[] }) {
   )
 }
 
+/** GitHub #275: what the group did with a prefetched file. */
+export function prefetchOutcome(p: Pick<ContextPrefetchDto, 'opened' | 'cited'>) {
+  if (p.opened && p.cited) return 'opened and cited'
+  if (p.cited) return 'cited in a finding'
+  if (p.opened) return 'opened'
+  return 'ignored'
+}
+
+function Prefetched({ group, items }: { group: string; items: ContextPrefetchDto[] }) {
+  return (
+    <Table fz="xs" aria-label={`Prefetched for ${group}`} mb="sm">
+      <Table.Thead>
+        <Table.Tr>
+          <Table.Th>Prefetched file</Table.Th>
+          <Table.Th>Where</Table.Th>
+          <Table.Th>Held</Table.Th>
+          <Table.Th>Why</Table.Th>
+          <Table.Th>Used</Table.Th>
+        </Table.Tr>
+      </Table.Thead>
+      <Table.Tbody>
+        {items.map((p) => (
+          <Table.Tr key={p.path}>
+            <Table.Td><Code>{p.path}</Code></Table.Td>
+            <Table.Td>{p.placement === 'shared' ? 'shared section' : 'group tail'}</Table.Td>
+            <Table.Td>{p.decision} ({p.tokens} tokens)</Table.Td>
+            <Table.Td><Text size="xs">{p.by}: {p.reason}</Text></Table.Td>
+            <Table.Td>
+              <Badge size="xs" variant="light" color={p.used ? 'green' : 'gray'}>{prefetchOutcome(p)}</Badge>
+            </Table.Td>
+          </Table.Tr>
+        ))}
+      </Table.Tbody>
+    </Table>
+  )
+}
+
 /** The summary line for a run's lookups. */
 export function lookupSummary(s: ContextLookupsDto['summary']) {
   const missed = s.changedReads + s.unchangedReads
   return `${s.lookups} lookups: ${s.reads} reads (${s.heldReads} held by the pack, ${missed} not: ${s.changedReads} changed, ${s.unchangedReads} unchanged), `
     + `${s.greps} greps, ${s.globs} globs; ${s.repeated} repeated another group's lookup`
+    + (s.prefetched ? `; prefetched ${s.prefetched} files, ${s.prefetchUsed ?? 0} used` : '')
 }
 
 /**
@@ -108,10 +146,12 @@ export function LookupsTab({ runId }: { runId: string }) {
                 <Text fw={600} size="sm">{g.group}</Text>
                 <Text size="xs" c="dimmed">
                   {g.lookups} lookups, {g.outsidePack} outside the pack, {g.turns} {g.turns === 1 ? 'turn' : 'turns'}
+                  {g.prefetched && g.prefetched.length > 0 ? `; ${g.prefetched.length} prefetched, ${g.prefetched.filter((p) => p.used).length} used` : ''}
                 </Text>
               </Group>
             </Accordion.Control>
             <Accordion.Panel>
+              {g.prefetched && g.prefetched.length > 0 && <Prefetched group={g.group} items={g.prefetched} />}
               <Table fz="xs" aria-label={`Lookups of ${g.group}`}>
                 <Table.Thead>
                   <Table.Tr>

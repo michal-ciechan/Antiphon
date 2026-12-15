@@ -9,7 +9,7 @@ import { OwnerChips } from '../components/OwnerChips'
 import { PersonChip } from '../components/PersonChip'
 import { ModelBadges, RunStatusBadge, StageText } from '../components/ReviewBadges'
 import { RoundPips } from '../components/RoundPips'
-import { fmtAgo, runCostSplit, shortSha } from '../reviewFormat'
+import { fmtAgo, fmtCost, runCostSplit, shortSha } from '../reviewFormat'
 import { displayedRunStatus, WAITING_ON_META } from '../reviewMeta'
 import { FINISHED_STATUSES } from '../runs/runFilters'
 import { useReconcileReviewRun } from '../useReview'
@@ -304,6 +304,11 @@ export function RunHeader({
                 Cost
               </Text>
               <CostText usd={run.costUsd} split={runCostSplit(run)} size="md" />
+              {(run.costSupersededUsd ?? 0) > 0 && (
+                <Text size="10px" c="orange" data-testid="review-run-superseded-cost">
+                  {fmtCost(run.costSupersededUsd ?? 0)} on superseded rounds
+                </Text>
+              )}
             </Box>
             <Box maw={220}>
               <Text size="10px" c="dimmed" tt="uppercase" fw={700} mb={2}>

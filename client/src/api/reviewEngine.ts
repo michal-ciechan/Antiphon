@@ -141,6 +141,8 @@ export interface ReviewRunSummaryDto {
   costActualUsd: number
   /** seat API-equivalent (not billed) */
   costEstimatedUsd: number
+  /** GitHub #279: what reviewer calls a push superseded (or a close stopped) spent; part of costUsd */
+  costSupersededUsd?: number
   blastRadius: BlastRadiusDto | null
   startedAt: string
   updatedAt: string
@@ -1020,12 +1022,29 @@ export interface ContextLookupDto {
   alsoBy: string[]
 }
 
+/** GitHub #275: a file prefetched for a reviewer group, and whether the group used it (opened it, or cited it in a finding). */
+export interface ContextPrefetchDto {
+  path: string
+  /** `group` (its tail) or `shared` (the shared section) */
+  placement: string
+  decision: string
+  /** `rule` or `model` */
+  by: string
+  tokens: number
+  reason: string
+  opened: boolean
+  cited: boolean
+  used: boolean
+}
+
 export interface ContextGroupDto {
   group: string
   lookups: number
   outsidePack: number
   turns: number
   items: ContextLookupDto[]
+  /** GitHub #275 */
+  prefetched?: ContextPrefetchDto[]
 }
 
 export interface ContextRepeatDto {
@@ -1051,6 +1070,9 @@ export interface ContextLookupsDto {
     greps: number
     globs: number
     repeated: number
+    /** GitHub #275: group and file pairs prefetched, and of them those used */
+    prefetched?: number
+    prefetchUsed?: number
   }
   iterations: { iteration: number; groups: ContextGroupDto[]; repeats: ContextRepeatDto[] }[]
 }

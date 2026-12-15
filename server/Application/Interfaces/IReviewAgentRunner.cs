@@ -16,6 +16,13 @@ public interface IReviewAgentRunner
     /// already started has finished. Throws <see cref="ReviewAgentRunnerException"/> when it cannot run.
     /// </summary>
     Task<ReviewAgentResult> RunAsync(ReviewAgentRequest request, CancellationToken ct);
+
+    /// <summary>
+    /// GitHub #279: a push superseded the round, so the reviewer behind <paramref name="handle"/> is stopped, and the usage it spent so
+    /// far (measured from its stream and priced like a capped call) is returned for the retired execution. Null when the handle is
+    /// unknown, already stopped, never started a model call, or its transport cannot say. A stopped handle never completes a poll.
+    /// </summary>
+    Task<ReviewAgentUsage?> StopAsync(string handle, CancellationToken ct) => Task.FromResult<ReviewAgentUsage?>(null);
 }
 
 /// <summary>

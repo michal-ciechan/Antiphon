@@ -1253,6 +1253,14 @@ public sealed class GitHubCodeHost(
         return new CodeHostThreadReply(doc.RootElement.TryGetProperty("id", out var id) ? id.ToString() : "", Text(doc.RootElement, "html_url"));
     }
 
+    /// <summary>GitHub #277: <c>PATCH issues/comments/{id}</c>.</summary>
+    public async Task<bool> EditConversationCommentAsync(CodeHostTarget target, string commentId, string body, CancellationToken ct)
+    {
+        await SendAsync(RequireCapturedRepository(target), HttpMethod.Patch, $"{RepoPath(target)}/issues/comments/{Uri.EscapeDataString(commentId)}",
+            new { body }, ct);
+        return true;
+    }
+
     /// <summary><c>POST issues/comments/{id}/reactions</c>.</summary>
     public async Task AddCommentReactionAsync(CodeHostTarget target, string commentId, string reaction, CancellationToken ct) =>
         await SendAsync(RequireCapturedRepository(target), HttpMethod.Post, $"{RepoPath(target)}/issues/comments/{Uri.EscapeDataString(commentId)}/reactions",

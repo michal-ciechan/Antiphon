@@ -33,6 +33,7 @@ export function CostText({ usd, split, size = 'xs', dimmed = false }: { usd: num
               <SplitRow label="Actual: metered API calls" usd={split.actual} />
               <SplitRow label="Estimated: seat API-equivalent, not billed" usd={split.estimate} approx />
               <SplitRow label="Total" usd={usd} approx={estimated} />
+              {(split.superseded ?? 0) > 0 && <SplitRow label="Of which superseded: calls a push stopped" usd={split.superseded ?? 0} />}
             </>
           ) : (
             <>

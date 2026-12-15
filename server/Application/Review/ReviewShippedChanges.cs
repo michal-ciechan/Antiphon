@@ -18,6 +18,15 @@ public sealed record ShippedBump(string File, string Key, string From, string To
     /// commit it was built from; null resolves <see cref="FromRef"/>..<see cref="ToRef"/>.
     /// </summary>
     public string? Workflow { get; init; }
+
+    /// <summary>
+    /// CARD-2418 (D-7): the configured registry (<see cref="ReviewShippedSource.ImageRegistry"/>) whose image tags carry the commit each
+    /// version was built from; null, or with <see cref="Workflow"/> set, resolves <see cref="FromRef"/>..<see cref="ToRef"/>.
+    /// </summary>
+    public string? ImageRegistry { get; init; }
+
+    /// <summary>CARD-2418 (D-7): the image repository on <see cref="ImageRegistry"/> whose tags are the versions.</summary>
+    public string? ImageRepository { get; init; }
 }
 
 /// <summary>What the shipped-changes step read for one bump: the comparison and diff, or why the range was not resolved.</summary>
@@ -36,8 +45,9 @@ public sealed record ShippedRange(ShippedBump Bump, CodeHostComparison? Comparis
     public string? CommitListFailure { get; init; }
 
     /// <summary>
-    /// CARD-2418 (D-6): the head SHAs <see cref="ShippedBump.Workflow"/>'s runs built <see cref="ShippedBump.From"/> and
-    /// <see cref="ShippedBump.To"/> from, which the range compared instead of the template refs; null without a workflow.
+    /// CARD-2418 (D-6, D-7): the head SHAs <see cref="ShippedBump.Workflow"/>'s runs built <see cref="ShippedBump.From"/> and
+    /// <see cref="ShippedBump.To"/> from, or (D-7) the two image tags' revision labels, which the range compared instead of the
+    /// template refs; null without a workflow or a found pair of labels.
     /// </summary>
     public string? FromSha { get; init; }
 
@@ -124,6 +134,10 @@ public static class ReviewShippedChanges
                         template.Replace("{version}", from, StringComparison.Ordinal), template.Replace("{version}", to, StringComparison.Ordinal))
                     {
                         Workflow = string.IsNullOrWhiteSpace(source.Workflow) ? null : source.Workflow.Trim(),
+                        ImageRegistry = string.IsNullOrWhiteSpace(source.ImageRegistry) || string.IsNullOrWhiteSpace(source.ImageRepository)
+                            ? null : source.ImageRegistry.Trim(),
+                        ImageRepository = string.IsNullOrWhiteSpace(source.ImageRegistry) || string.IsNullOrWhiteSpace(source.ImageRepository)
+                            ? null : source.ImageRepository.Trim(),
                     });
                 }
             }
@@ -278,10 +292,11 @@ public static class ReviewShippedChanges
 
     /// <summary>
     /// The compare range and diff of each bump, through the code host the source repo is bound to. Bumps past
-    /// <see cref="MaxResolvedBumps"/> are not read: each comes back <see cref="ShippedRange.OverCap"/>.
+    /// <see cref="MaxResolvedBumps"/> are not read: each comes back <see cref="ShippedRange.OverCap"/>. <paramref name="images"/> reads a
+    /// bump's image revision labels (CARD-2418 D-7); null (no registry reader) compares the template refs.
     /// </summary>
     public static async Task<IReadOnlyList<ShippedRange>> ResolveAsync(CodeHostRouter router, ReviewHost hostKind,
-        IReadOnlyList<ShippedBump> bumps, CancellationToken ct)
+        IReadOnlyList<ShippedBump> bumps, CancellationToken ct, IImageRevisionReader? images = null)
     {
         var ranges = new List<ShippedRange>();
         foreach (var bump in bumps)
@@ -332,6 +347,23 @@ public static class ReviewShippedChanges
 
                     (fromRef, toRef) = (fromSha!, toSha!);
                 }
+                else if (images is not null && bump.ImageRegistry is { } registry && bump.ImageRepository is { } image)
+                {
+                    // CARD-2418 (D-7): each version's image revision label is the commit it was built from. A missing label, or a registry
+                    // that is not allowlisted, keeps the template refs; a failed read is an unresolved range and never falls back to them.
+                    var (fromLabel, failure) = await ImageRevisionAsync(images, registry, image, bump.From, ct);
+                    string? toLabel = null;
+                    if (failure is null)
+                        (toLabel, failure) = await ImageRevisionAsync(images, registry, image, bump.To, ct);
+                    if (failure is not null)
+                    {
+                        ranges.Add(new ShippedRange(bump, null, null, failure));
+                        continue;
+                    }
+
+                    if (fromLabel is not null && toLabel is not null)
+                        (fromSha, toSha, fromRef, toRef) = (fromLabel, toLabel, fromLabel, toLabel);
+                }
 
                 var comparison = await binding.Host.CompareAsync(binding.Target, fromRef, toRef, ct);
                 string? diff = null;
@@ -370,6 +402,28 @@ public static class ReviewShippedChanges
         return ranges;
     }
 
+    /// <summary>
+    /// CARD-2418 (D-7): one tag's revision label: the SHA when found and a full lowercase commit SHA, null (template refs) when missing
+    /// or not allowlisted, or a failure that names the version and the reader's failure kind, never a token or request URL.
+    /// </summary>
+    private static async Task<(string? Sha, string? Failure)> ImageRevisionAsync(IImageRevisionReader images, string registry, string image,
+        string version, CancellationToken ct)
+    {
+        var revision = await images.ReadRevisionAsync(registry, image, version, ct);
+        return revision.Status switch
+        {
+            ImageRevisionStatus.Found when revision.Sha is { } sha && IsLowerCommitSha(sha) => (sha, null),
+            ImageRevisionStatus.Found => (null, $"the image revision label of {version} is not a full commit SHA"),
+            ImageRevisionStatus.Failed => (null, $"the image revision label of {version} was not read ({Cut(revision.Failure ?? "failed", MaxImageFailureChars)})"),
+            _ => (null, null),
+        };
+    }
+
+    private const int MaxImageFailureChars = 200;
+
+    /// <summary>Exactly 40 lowercase hex characters (D-7: <c>^[0-9a-f]{40}$</c>).</summary>
+    private static bool IsLowerCommitSha(string sha) => sha.Length == 40 && sha.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
+
     /// <summary>The pack section: per bump, the range, its files (migrations and schema first) and the diff within the budget.</summary>
     public static string Section(IReadOnlyList<ShippedRange> ranges, int diffBudget)
     {
@@ -398,6 +452,11 @@ public static class ReviewShippedChanges
             {
                 text.Append("Built by workflow ").Append(workflow).Append(": ").Append(bump.From).Append(" at ").Append(fromSha).Append(", ")
                     .Append(bump.To).Append(" at ").Append(toSha).AppendLine(".");
+            }
+            else if (bump.ImageRepository is { } image && range.FromSha is { } fromLabel && range.ToSha is { } toLabel)
+            {
+                text.Append("Image ").Append(image).Append(" revision labels: ").Append(bump.From).Append(" at ").Append(fromLabel).Append(", ")
+                    .Append(bump.To).Append(" at ").Append(toLabel).AppendLine(".");
             }
             AppendCommits(text, range, comparison.AheadBy);
             var risky = comparison.Files.Where(f => IsSchemaOrMigration(f.Path)).ToList();

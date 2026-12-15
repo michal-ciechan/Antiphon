@@ -90,6 +90,9 @@ public static class ReviewContextReadRecorder
         known.UnionWith(inDiff);
         if (plan is not null)
             known.UnionWith(plan.PlanLedger.Select(e => e.Path));
+        // GitHub #275: the prefetched files, so a read of one is matched.
+        if (plan?.Prefetch is { } prefetch)
+            known.UnionWith(prefetch.Shared.Concat(prefetch.Groups.SelectMany(g => g.Items.Concat(g.Listed))).Select(i => i.Path));
 
         var now = walk.Now();
         var rows = Rows(walk.Run.Id, iteration, walk.Run.Subject.Repo, now, transcripts, known, inDiff, plan);
@@ -100,7 +103,14 @@ public static class ReviewContextReadRecorder
         var changed = scope.Files.Select(f => f.Path).ToHashSet(StringComparer.Ordinal);
         await walk.Store.ContextReads.ReplaceLookupsAsync(walk.Run.Id, iteration,
             Lookups(walk.Run.Id, iteration, walk.Run.Subject.Repo, now, transcripts, known, inDiff, changed, plan), ct);
-        return new ReviewContextReadCapture(rows, transcripts.Select(t => t.Group).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList());
+        var groups = transcripts.Select(t => t.Group).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+        // GitHub #275: what each group did with the files prefetched for it (opened, cited in a finding, or neither); replaced even when
+        // empty. The context map lowers a file a group keeps ignoring.
+        var cited = children.ToDictionary(c => c.ItemKey!, c => (ReviewWalk.Output<ReviewerOutput>(c)?.Findings ?? []).Select(f => f.File)
+            .ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
+        var prefetches = Prefetches(walk.Run.Id, iteration, walk.Run.Subject.Repo, now, plan?.Prefetch, groups, rows, cited);
+        await walk.Store.ContextReads.ReplacePrefetchesAsync(walk.Run.Id, iteration, prefetches, ct);
+        return new ReviewContextReadCapture(rows, groups) { Prefetches = prefetches };
     }
 
     /// <summary>
@@ -114,6 +124,8 @@ public static class ReviewContextReadRecorder
         var rows = new List<ReviewContextRead>();
         foreach (var group in transcripts.GroupBy(t => t.Group, StringComparer.Ordinal))
         {
+            // GitHub #275: the group's pack also held the files prefetched for it.
+            var prefetched = plan?.Prefetch?.HeldFor(group.Key) ?? new HashSet<string>(StringComparer.Ordinal);
             var reads = group.SelectMany(t => ReviewTranscriptReads.Parse(t.Text, known)).ToList();
             foreach (var file in reads.GroupBy(r => r.Path, StringComparer.Ordinal))
             {
@@ -129,8 +141,8 @@ public static class ReviewContextReadRecorder
                     Path = Cut(file.Key, 1000),
                     Reads = file.Count(r => r.Tool == ReviewTranscriptRead.Read),
                     Greps = file.Count(r => r.Tool == ReviewTranscriptRead.Grep),
-                    InPack = inDiff.Contains(file.Key) || held,
-                    PlanDecision = entry?.DecisionName,
+                    InPack = inDiff.Contains(file.Key) || held || prefetched.Contains(file.Key),
+                    PlanDecision = entry?.DecisionName ?? (prefetched.Contains(file.Key) ? ReviewContextPlanRoles.Prefetch : null),
                     CreatedAt = now,
                 });
             }
@@ -157,6 +169,7 @@ public static class ReviewContextReadRecorder
         foreach (var group in transcripts.GroupBy(t => t.Group, StringComparer.Ordinal))
         {
             var sequence = 0;
+            var prefetched = plan?.Prefetch?.HeldFor(group.Key) ?? new HashSet<string>(StringComparer.Ordinal);
             foreach (var (text, part) in group.Select((t, i) => (t.Text, i)))
             {
                 foreach (var lookup in ReviewTranscriptLookups.Parse(text, known))
@@ -182,7 +195,7 @@ public static class ReviewContextReadRecorder
                         LineEnd = lookup.LineEnd,
                         Files = [.. lookup.Files],
                         Kind = lookup.Path is not { } path ? null
-                            : held.Contains(path) ? ReviewContextLookup.Held
+                            : held.Contains(path) || prefetched.Contains(path) ? ReviewContextLookup.Held
                             : changed.Contains(path) ? ReviewContextLookup.Changed
                             : ReviewContextLookup.Unchanged,
                         CreatedAt = now,
@@ -192,6 +205,50 @@ public static class ReviewContextReadRecorder
         }
 
         return rows;
+    }
+
+    /// <summary>
+    /// GitHub #275: one row per file prefetched for a group whose transcripts were read (its tail, and the shared files it picked): whether
+    /// the group opened it (a read or a search hit) or cited it in a finding.
+    /// </summary>
+    internal static List<ReviewContextPrefetch> Prefetches(Guid runId, int iteration, string repo, DateTime now, ReviewContextPrefetchOutput? prefetch,
+        IReadOnlyList<string> groups, IReadOnlyList<ReviewContextRead> rows, IReadOnlyDictionary<string, HashSet<string>> cited)
+    {
+        if (prefetch is null)
+            return [];
+        var opened = rows.Where(r => r.Reads + r.Greps > 0).GroupBy(r => r.GroupKey, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Select(r => r.Path).ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
+        var result = new List<ReviewContextPrefetch>();
+        foreach (var group in groups)
+        {
+            var seen = opened.GetValueOrDefault(group) ?? [];
+            var findings = cited.GetValueOrDefault(group) ?? [];
+            foreach (var (item, placement) in prefetch.PlacedFor(group).DistinctBy(p => p.Item.Path, StringComparer.Ordinal))
+            {
+                var wasOpened = seen.Contains(item.Path);
+                var wasCited = findings.Contains(item.Path);
+                result.Add(new ReviewContextPrefetch
+                {
+                    Id = Guid.NewGuid(),
+                    RunId = runId,
+                    Iteration = iteration,
+                    Repo = Cut(repo, 256),
+                    GroupKey = Cut(group, 200),
+                    Path = Cut(item.Path, 1000),
+                    Placement = placement,
+                    Decision = item.DecisionName,
+                    By = item.By,
+                    Reason = Cut(item.Reason, 1000),
+                    Tokens = item.Tokens,
+                    Opened = wasOpened,
+                    Cited = wasCited,
+                    Used = wasOpened || wasCited,
+                    CreatedAt = now,
+                });
+            }
+        }
+
+        return result;
     }
 
     /// <summary>Per attempt, the one-shot stream in preference to the CLI's native file (the same run), plus every delegated range.</summary>
@@ -219,4 +276,7 @@ public sealed record ReviewGroupReads(string Group, int Reads, int OutsidePack, 
 public sealed record ReviewContextReadCapture(IReadOnlyList<ReviewContextRead> Rows, IReadOnlyList<string> Groups)
 {
     public static readonly ReviewContextReadCapture None = new([], []);
+
+    /// <summary>GitHub #275: what each group did with the files prefetched for it.</summary>
+    public IReadOnlyList<ReviewContextPrefetch> Prefetches { get; init; } = [];
 }

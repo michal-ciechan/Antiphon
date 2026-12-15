@@ -24,6 +24,30 @@ public sealed class ReviewContextReadStore(AppDbContext db) : IReviewContextRead
         await db.ReviewContextLookups.AsNoTracking().Where(r => r.RunId == runId)
             .OrderBy(r => r.Iteration).ThenBy(r => r.GroupKey).ThenBy(r => r.Sequence).ToListAsync(ct);
 
+    public async Task ReplacePrefetchesAsync(Guid runId, int iteration, IReadOnlyList<ReviewContextPrefetch> rows, CancellationToken ct)
+    {
+        await db.ReviewContextPrefetches.Where(r => r.RunId == runId && r.Iteration == iteration).ExecuteDeleteAsync(ct);
+        db.ReviewContextPrefetches.AddRange(rows);
+    }
+
+    public async Task<IReadOnlyList<ReviewContextPrefetch>> PrefetchesAsync(Guid runId, CancellationToken ct) =>
+        await db.ReviewContextPrefetches.AsNoTracking().Where(r => r.RunId == runId)
+            .OrderBy(r => r.Iteration).ThenBy(r => r.GroupKey).ThenBy(r => r.Path).ToListAsync(ct);
+
+    public async Task<(IReadOnlyList<ReviewContextMapPrefetch> Rows, bool Truncated)> MapPrefetchesAsync(IReadOnlyCollection<string> repos,
+        DateTime since, int max, CancellationToken ct)
+    {
+        var names = repos.ToList();
+        var rows = await (
+                from p in db.ReviewContextPrefetches.AsNoTracking()
+                join run in db.ReviewRuns on p.RunId equals run.Id
+                where names.Contains(p.Repo.ToLower()) && p.CreatedAt >= since
+                orderby p.CreatedAt descending
+                select new ReviewContextMapPrefetch(p.RunId, p.Iteration, p.GroupKey, p.Repo, run.Subject.PrNumber, p.Path, p.Used, p.CreatedAt))
+            .Take(max + 1).ToListAsync(ct);
+        return rows.Count > max ? (rows.Take(max).ToList(), true) : (rows, false);
+    }
+
     public async Task<(IReadOnlyList<ReviewContextMapRead> Rows, bool Truncated)> MapReadsAsync(IReadOnlyCollection<string> repos, DateTime since,
         int max, CancellationToken ct)
     {

@@ -104,6 +104,11 @@ export function ReviewContextMapPage() {
                       <Code>{i.key}</Code>
                       {i.repoWide && <Badge size="xs" variant="light">repo-wide</Badge>}
                       {i.pin && <Badge size="xs" color={i.pin === 'pin' ? 'blue' : 'gray'}>{i.pin === 'pin' ? 'pinned' : 'excluded'}</Badge>}
+                      {!!i.prefetched && (
+                        <Badge size="xs" variant="outline" color={i.prefetchUsed ? 'green' : 'gray'}>
+                          prefetched {i.prefetched}, used {i.prefetchUsed ?? 0}
+                        </Badge>
+                      )}
                     </Group>
                   </Table.Td>
                   <Table.Td>{i.score.toFixed(2)}</Table.Td>

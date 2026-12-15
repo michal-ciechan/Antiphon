@@ -103,4 +103,53 @@ public sealed class ReviewContextLookupSchemaTests
         (await store.RemovePinAsync("acme/widgets", "file", "src/Cache/Hydrator.cs", CancellationToken.None)).ShouldBeFalse();
         (await store.PinsAsync("acme/widgets", CancellationToken.None)).ShouldBeEmpty();
     }
+    /// <summary>
+    /// GitHub #275: the prefetch outcomes table exists after the migration, replaces one iteration's rows, returns a run's rows, gives the
+    /// context map each outcome with its run's pull request (alias names included, case ignored) and goes with its run.
+    /// </summary>
+    [Test]
+    public async Task C275_prefetch_outcomes_replace_per_iteration_carry_the_pull_request_and_go_with_the_run()
+    {
+        await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(isolated.ConnectionString));
+        (await db.Database.GetAppliedMigrationsAsync()).ShouldContain("20261215025555_AddReviewContextPrefetches");
+        var indexes = await db.Database.SqlQueryRaw<string>("""
+            SELECT indexname AS "Value" FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'ReviewContextPrefetches' ORDER BY indexname
+            """).ToListAsync();
+        indexes.ShouldBe(["IX_ReviewContextPrefetches_Repo_CreatedAt", "IX_ReviewContextPrefetches_RunId_Iteration", "PK_ReviewContextPrefetches"]);
+
+        var now = DateTime.UtcNow;
+        var run = new ReviewRun
+        {
+            Id = Guid.NewGuid(), Subject = new ReviewSubject { Id = Guid.NewGuid(), Repo = "Acme/Widgets", PrNumber = 12, CreatedAt = now },
+            StartedAt = now, UpdatedAt = now,
+        };
+        db.ReviewRuns.Add(run);
+        await db.SaveChangesAsync();
+        ReviewContextPrefetch Row(int iteration, string group, string path, bool used) => new()
+        {
+            Id = Guid.NewGuid(), RunId = run.Id, Iteration = iteration, Repo = "Acme/Widgets", GroupKey = group, Path = path,
+            Placement = ReviewContextPrefetch.GroupPlacement, Decision = "full", By = "rule", Reason = "opened by this group in 2 pull requests",
+            Tokens = 400, Opened = used, Used = used, CreatedAt = now,
+        };
+        var store = new ReviewContextReadStore(db);
+        await store.ReplacePrefetchesAsync(run.Id, 1, [Row(1, "deep", "src/Old.cs", false)], CancellationToken.None);
+        await db.SaveChangesAsync();
+        await store.ReplacePrefetchesAsync(run.Id, 1, [Row(1, "security", "src/Auth.cs", true), Row(1, "deep", "src/Cache.cs", false)], CancellationToken.None);
+        await store.ReplacePrefetchesAsync(run.Id, 2, [Row(2, "deep", "src/Cache.cs", true)], CancellationToken.None);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        (await store.PrefetchesAsync(run.Id, CancellationToken.None)).Select(r => (r.Iteration, r.GroupKey, r.Path, r.Used)).ShouldBe(
+            [(1, "deep", "src/Cache.cs", false), (1, "security", "src/Auth.cs", true), (2, "deep", "src/Cache.cs", true)]);
+        var (outcomes, truncated) = await store.MapPrefetchesAsync(["acme/widgets"], now.AddDays(-1), 2, CancellationToken.None);
+        truncated.ShouldBeTrue("three rows over a maximum of two");
+        outcomes.Count.ShouldBe(2);
+        outcomes.ShouldAllBe(o => o.PrNumber == 12 && o.Repo == "Acme/Widgets");
+        (await store.MapPrefetchesAsync(["acme/other"], now.AddDays(-1), 10, CancellationToken.None)).Rows.ShouldBeEmpty();
+
+        db.ReviewRuns.Remove(await db.ReviewRuns.SingleAsync(r => r.Id == run.Id));
+        await db.SaveChangesAsync();
+        (await db.ReviewContextPrefetches.CountAsync(r => r.RunId == run.Id)).ShouldBe(0, "a run's prefetch outcomes go with it");
+    }
 }

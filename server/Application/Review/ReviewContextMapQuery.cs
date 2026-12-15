@@ -42,7 +42,11 @@ public sealed class ReviewContextMapQuery(ReviewReadScope reads, ReviewViewer vi
         var (searches, searchesTruncated) = kind == ReviewContextMap.File
             ? ([], false)
             : await store.MapSearchesAsync(names, since, map.MaxRows, ct);
-        var items = ReviewContextMap.Items(fileReads, searches, await store.PinsAsync(canonical, ct), map, now)
+        // GitHub #275: the prefetch outcomes lower the files their groups ignored.
+        var (prefetches, _) = kind == ReviewContextMap.Pattern
+            ? ([], false)
+            : await store.MapPrefetchesAsync(names, since, map.MaxRows, ct);
+        var items = ReviewContextMap.Items(fileReads, searches, await store.PinsAsync(canonical, ct), map, now, prefetches)
             .Where(i => kind is null || i.Kind == kind).Take(limit ?? DefaultLimit).ToList();
         return new ReviewContextMapDto(canonical, names, map.HalfLifeDays, map.MinPullRequests, since, readsTruncated || searchesTruncated, items);
     }

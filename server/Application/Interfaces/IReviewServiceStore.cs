@@ -42,7 +42,32 @@ public sealed record ReviewOpenFindingCounts(Guid RunId, int Open, int Blockers,
 }
 
 /// <summary>One run's actual or estimated node cost.</summary>
-public sealed record ReviewRunCostPart(Guid RunId, bool Estimated, decimal Cost);
+public sealed record ReviewRunCostPart(Guid RunId, bool Estimated, decimal Cost)
+{
+    /// <summary>GitHub #279: spent by executions a push superseded (or a close stopped).</summary>
+    public bool Superseded { get; init; }
+}
+
+/// <summary>
+/// The cost sources the data layer writes (it cannot see <c>ReviewModelPricing</c>, which names the rest): <see cref="Mixed"/> when two
+/// figures priced differently are added, <see cref="Unpriced"/> for no figure, GitHub #279 <see cref="Estimate"/> for a stopped call's estimate.
+/// </summary>
+public static class ReviewCostSources
+{
+    public const string Mixed = "mixed";
+    public const string Unpriced = "unpriced";
+    public const string Estimate = "estimate";
+}
+
+/// <summary>GitHub #279: a reviewer fan-out item still pending, running or waiting, with its stored output (where its runner handle is).</summary>
+public sealed record ReviewOpenReviewerRow(Guid Id, string? OutputJson);
+
+/// <summary>
+/// GitHub #279: a recent priced call of one model, to price a stopped call's tokens at the same rate: its cost and its tokens (the
+/// prompt-cache split null when it recorded none).
+/// </summary>
+public sealed record ReviewPricedCallSample(decimal CostUsd, long InputTokens, long OutputTokens, long? CacheReadTokens, long? CacheWriteTokens,
+    long? UncachedInputTokens);
 
 /// <summary>A model a run's node executions recorded.</summary>
 public sealed record ReviewRunModel(Guid RunId, string? Model);
@@ -113,6 +138,21 @@ public interface IReviewServiceStore
     /// superseded. The outbox capture runs when <paramref name="captureOutbox"/> (the same update the refresh used).
     /// </summary>
     Task RetireAgentItemsBeforeAsync(Guid runId, int number, DateTime now, bool captureOutbox, CancellationToken ct);
+
+    /// <summary>
+    /// GitHub #279: the run's agent fan-out items still pending, running or waiting (of iterations before <paramref name="before"/>
+    /// when given), as the retirement that follows will select them.
+    /// </summary>
+    Task<List<ReviewOpenReviewerRow>> OpenReviewersAsync(Guid runId, int? before, CancellationToken ct);
+
+    /// <summary>
+    /// GitHub #279: adds a stopped reviewer call's usage to its retired execution and its cost to the run, in place (the caller holds the
+    /// run write lock). The outbox capture runs when <paramref name="captureOutbox"/>.
+    /// </summary>
+    Task AddStoppedUsageAsync(Guid runId, Guid executionId, ReviewAgentUsage usage, bool captureOutbox, CancellationToken ct);
+
+    /// <summary>GitHub #279: the latest measured, priced call of <paramref name="model"/> (the run's own first); null when there is none.</summary>
+    Task<ReviewPricedCallSample?> LatestPricedCallAsync(Guid runId, string model, CancellationToken ct);
 
     /// <summary>The run's gates that are not Done, tracked.</summary>
     Task<List<ReviewGate>> OpenGatesTrackedAsync(Guid runId, CancellationToken ct);

@@ -92,6 +92,9 @@ const MyReviewSettingsPage = lazy(() =>
 const ReviewContextMapPage = lazy(() =>
   import('./features/review/contextMap/ReviewContextMapPage').then((m) => ({ default: m.ReviewContextMapPage })),
 )
+const ReviewCostsPage = lazy(() =>
+  import('./features/review/costs/ReviewCostsPage').then((m) => ({ default: m.ReviewCostsPage })),
+)
 const ReviewTriggerCoveragePage = lazy(() =>
   import('./features/review/triggers/ReviewTriggerPages').then((m) => ({ default: m.ReviewTriggerCoveragePage })),
 )
@@ -429,6 +432,16 @@ export default function App() {
                     <ErrorBoundary fallbackTitle="Review trigger settings error">
                       <SuspenseBoundary variant="page">
                         <MyReviewSettingsPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
+                  path="reviews/costs"
+                  element={
+                    <ErrorBoundary fallbackTitle="Review costs error">
+                      <SuspenseBoundary variant="page">
+                        <ReviewCostsPage />
                       </SuspenseBoundary>
                     </ErrorBoundary>
                   }

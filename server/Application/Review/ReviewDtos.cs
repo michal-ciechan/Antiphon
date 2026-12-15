@@ -80,6 +80,12 @@ public class ReviewRunSummaryDto
     /// <summary>Seat API-equivalent (cost basis <c>api-equivalent</c>, D-20).</summary>
     public required decimal CostEstimatedUsd { get; init; }
 
+    /// <summary>
+    /// GitHub #279: what reviewer calls a push superseded (or a close stopped) spent before they were stopped; part of
+    /// <see cref="CostUsd"/>, shown apart so rapid-push waste is its own figure.
+    /// </summary>
+    public decimal CostSupersededUsd { get; init; }
+
     public required BlastRadiusDto? BlastRadius { get; init; }
     public required DateTime StartedAt { get; init; }
     public required DateTime UpdatedAt { get; init; }

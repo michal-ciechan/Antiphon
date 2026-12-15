@@ -118,6 +118,11 @@ internal sealed class ReviewAuditedCodeHost(
         WriteAsync(target, "comment_posted", headSha ?? target.HeadRef, intent => inner.PostConversationCommentAsync(target, intent.MarkBody(body), ct),
             comment => new { comment.CommentId, comment.Url }, ct);
 
+    public Task<bool> EditConversationCommentAsync(CodeHostTarget target, string commentId, string body, CancellationToken ct) =>
+        WriteAsync(target, "comment_edited", headSha ?? target.HeadRef,
+            intent => inner.EditConversationCommentAsync(target, commentId, intent.MarkBody(body), ct),
+            edited => new { commentId, edited }, ct, accepted: edited => edited, resourceId: commentId);
+
     public Task AddCommentReactionAsync(CodeHostTarget target, string commentId, string reaction, CancellationToken ct) =>
         WriteAsync(target, "reaction_added", headSha ?? target.HeadRef, _ => inner.AddCommentReactionAsync(target, commentId, reaction, ct), ct,
             new { commentId, reaction }, resourceId: commentId, matchValue: reaction);

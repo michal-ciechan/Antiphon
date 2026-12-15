@@ -1168,6 +1168,18 @@ public sealed class ReviewShippedSource
     /// <see cref="RefTemplate"/>.
     /// </summary>
     public string? Workflow { get; set; }
+
+    /// <summary>
+    /// CARD-2418 (D-7): the OCI registry the image is pushed to, as an <c>https</c> URI (<c>https://ghcr.io</c>), from configuration only;
+    /// the registry written in the deployment file is never called. With <see cref="ImageRepository"/> set too, and the host in
+    /// <c>Review:Oci:AllowHosts</c>, each version is read as a tag of that image and its <c>org.opencontainers.image.revision</c> label
+    /// is the commit compared. A missing label (or a host that is not allowlisted) compares the <see cref="RefTemplate"/> refs; a failed
+    /// read leaves the range unresolved. Ignored when <see cref="Workflow"/> is set.
+    /// </summary>
+    public string? ImageRegistry { get; set; }
+
+    /// <summary>CARD-2418 (D-7): the image's repository on <see cref="ImageRegistry"/>, for example <c>acme/orders</c>.</summary>
+    public string? ImageRepository { get; set; }
 }
 
 /// <summary>

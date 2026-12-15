@@ -167,6 +167,12 @@ public sealed class ReviewDryRunCodeHost(ICodeHost inner, ReviewRun run, Func<Da
         return Task.FromResult(new CodeHostThreadReply("dry-run", null));
     }
 
+    public Task<bool> EditConversationCommentAsync(CodeHostTarget target, string commentId, string body, CancellationToken ct)
+    {
+        Record(new(now(), "comment", null, $"Edit of PR conversation comment {commentId}", body));
+        return Task.FromResult(true);
+    }
+
     public Task AddCommentReactionAsync(CodeHostTarget target, string commentId, string reaction, CancellationToken ct)
     {
         Record(new(now(), "reaction", null, $"{reaction} on comment {commentId}"));

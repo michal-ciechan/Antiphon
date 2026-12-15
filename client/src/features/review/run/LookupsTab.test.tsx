@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ContextLookupsDto } from '../../../api/reviewEngine'
 import { renderWithProviders, screen, userEvent, within } from '../../../test/utils'
-import { LookupsTab, lookupSummary, lookupTarget } from './LookupsTab'
+import { LookupsTab, lookupSummary, lookupTarget, prefetchOutcome } from './LookupsTab'
 
 /** GitHub #274: the run page's Lookups tab: each group's calls in order, outside the pack by default, and repeats across groups. */
 
@@ -22,6 +22,10 @@ const data: ContextLookupsDto = {
         },
         {
           group: 'security', lookups: 1, outsidePack: 1, turns: 1,
+          prefetched: [
+            { path: 'src/Auth/Tokens.cs', placement: 'group', decision: 'full', by: 'rule', tokens: 900, reason: 'opened by this group in 3 pull requests', opened: false, cited: true, used: true },
+            { path: 'src/Clock.cs', placement: 'shared', decision: 'full', by: 'model', tokens: 300, reason: 'model chose full for every group', opened: false, cited: false, used: false },
+          ],
           items: [
             { part: 0, turn: 1, sequence: 1, tool: 'grep', path: null, searchPath: 'src', pattern: 'ReleaseAsync', glob: '*.cs', lineStart: null, lineEnd: null, files: [], kind: null, outsidePack: true, alsoBy: ['correctness'] },
           ],
@@ -56,6 +60,17 @@ describe('LookupsTab', () => {
     expect(within(correctness).getByText('"ReleaseAsync" in src [*.cs]')).toBeInTheDocument()
     expect(within(correctness).getByText('2 files')).toBeInTheDocument()
     expect(within(correctness).getByText('security')).toBeInTheDocument()
+
+    // GitHub #275: the files prefetched for the group and what it did with them.
+    const prefetched = screen.getByRole('table', { name: 'Prefetched for security' })
+    expect(within(prefetched).getByText('src/Auth/Tokens.cs')).toBeInTheDocument()
+    expect(within(prefetched).getByText('cited in a finding')).toBeInTheDocument()
+    expect(within(prefetched).getByText('shared section')).toBeInTheDocument()
+    expect(within(prefetched).getByText('ignored')).toBeInTheDocument()
+    expect(screen.getByText(/2 prefetched, 1 used/)).toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: 'Prefetched for correctness' })).toBeNull()
+    expect(prefetchOutcome({ opened: true, cited: true })).toBe('opened and cited')
+    expect(prefetchOutcome({ opened: true, cited: false })).toBe('opened')
 
     await user.click(screen.getByRole('switch', { name: 'Only lookups outside the pack' }))
     expect(within(screen.getByRole('table', { name: 'Lookups of correctness' })).getByText('src/Lease.cs')).toBeInTheDocument()

@@ -143,7 +143,7 @@ internal static partial class ReviewGateSummary
     /// the template does not parse or renders empty; the caller then uses the default body.
     /// </summary>
     public static string? RenderApproval(object? template, int round, int iteration, string title, string subject, string? url,
-        string defaultBody, string? rationale, ICollection<string> warnings)
+        string defaultBody, string? rationale, ICollection<string> warnings, int open = 0, (string Footer, string Details)? cost = null)
     {
         if (ReviewSummaryTemplate.TryParse(template, null, out var parsed, ReviewSummaryTemplateKind.Approval)
             && parsed!.TryRender(Slot, ReviewSummaryRenderer.MaxCustomBodyBytes, out var rendered)
@@ -161,6 +161,14 @@ internal static partial class ReviewGateSummary
             "runLink" => RunLink(url),
             "defaultBody" => defaultBody.TrimEnd(),
             "approval.rationale" => rationale?.Trim() ?? "",
+            // GitHub #278 point 5: an approval's verdict is always approved; the open count is the advice it approved over; the cost
+            // slots are the ShowCost footer whole or its collapsed block alone (empty with ShowCost off).
+            "verdict" => "approved",
+            "verdict.emoji" => "✅",
+            "counts.open" => open.ToString(CultureInfo.InvariantCulture),
+            "runUrl" => ReviewCompactSummary.AttributeUrl(url),
+            "cost.footer" => cost?.Footer ?? "",
+            "cost.details" => cost?.Details ?? "",
             _ => throw new InvalidOperationException("Unrecognised approval summary slot."),
         };
     }

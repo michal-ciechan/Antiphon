@@ -25,6 +25,7 @@ public partial class AppDbContext
     public DbSet<ReviewContextRead> ReviewContextReads => Set<ReviewContextRead>();
     public DbSet<ReviewContextLookup> ReviewContextLookups => Set<ReviewContextLookup>();
     public DbSet<ReviewContextMapPin> ReviewContextMapPins => Set<ReviewContextMapPin>();
+    public DbSet<ReviewContextPrefetch> ReviewContextPrefetches => Set<ReviewContextPrefetch>();
     public DbSet<ReviewSourcePinEvent> ReviewSourcePinEvents => Set<ReviewSourcePinEvent>();
     public DbSet<ReviewLayerEvidenceRecord> ReviewLayerEvidence => Set<ReviewLayerEvidenceRecord>();
     public DbSet<ReviewModelCacheEntry> ReviewModelCacheEntries => Set<ReviewModelCacheEntry>();
@@ -434,6 +435,7 @@ public partial class AppDbContext
             e.Property(r => r.BaseTipSha).HasMaxLength(64);
             e.Property(r => r.BehindHeadSha).HasMaxLength(64).HasColumnName("behind_head_sha");
             e.Property(r => r.BehindSince).HasColumnName("behind_since");
+            e.Property(r => r.BehindNoticeCommentId).HasMaxLength(100);
             e.Property(r => r.CliProfile).HasMaxLength(64);
             e.Property(r => r.ModelCache).HasMaxLength(16);
             e.Property(r => r.CredentialProfile).HasMaxLength(64);
@@ -578,6 +580,22 @@ public partial class AppDbContext
             e.Property(p => p.Action).HasMaxLength(16);
             e.Property(p => p.SetBy).HasMaxLength(200);
             e.HasIndex(p => new { p.Repo, p.Kind, p.Key }).IsUnique();
+        });
+
+        model.Entity<ReviewContextPrefetch>(e =>
+        {
+            e.ToTable("ReviewContextPrefetches");
+            e.HasKey(p => p.Id);
+            e.Property(p => p.Repo).HasMaxLength(256);
+            e.Property(p => p.GroupKey).HasMaxLength(200);
+            e.Property(p => p.Path).HasMaxLength(1000);
+            e.Property(p => p.Placement).HasMaxLength(16);
+            e.Property(p => p.Decision).HasMaxLength(16);
+            e.Property(p => p.By).HasMaxLength(16);
+            e.Property(p => p.Reason).HasMaxLength(1000);
+            e.HasOne<ReviewRun>().WithMany().HasForeignKey(p => p.RunId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(p => new { p.RunId, p.Iteration });
+            e.HasIndex(p => new { p.Repo, p.CreatedAt });
         });
 
         model.Entity<ReviewFinding>(e =>
