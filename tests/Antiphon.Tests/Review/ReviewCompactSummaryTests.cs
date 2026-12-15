@@ -246,6 +246,12 @@ public class ReviewCompactSummaryTests
             "the fence line is HTML, so no fence is added after the body");
         compact.Split("```").Length.ShouldBe(2, "only the model's own fence line");
 
+        // The scan reads the lines as shown: an inert <details> line is text, not an HTML block, so the fence after it is closed.
+        var inertFirst = Render(Walk(new() { ShowCost = "footer", SummaryShape = "compact" }), [],
+            summaryOnly: [Finding("F3", ReviewSeverity.Major, body: "<details>\n```\nvar lease = Take();")]);
+        ShouldBeOneFoldedBlock(inertFirst);
+        inertFirst.ShouldContain($"  <{Zw}details>{nl}  ```{nl}  var lease = Take();{nl}  ```{nl}", Case.Sensitive);
+
         ReviewCompactSummary.UnclosedFence(["<div>", "```", "x"]).ShouldBeNull("a fence line inside an HTML block is HTML");
         ReviewCompactSummary.UnclosedFence(["<div>", "", "```", "x"]).ShouldBe("```", "a blank line ends the HTML block");
         ReviewCompactSummary.UnclosedFence(["<span class=\"a\">", "~~~~", "x"]).ShouldBeNull("a lone complete tag opens an HTML block");
