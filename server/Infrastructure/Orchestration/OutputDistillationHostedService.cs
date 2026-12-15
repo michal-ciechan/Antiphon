@@ -16,7 +16,8 @@ public sealed class OutputDistillationHostedService : BackgroundService
 {
     private readonly OutputDistillationQueue _queue;
     private readonly IServiceScopeFactory _scopeFactory;
-    private readonly DelegationSettings _settings;
+    private readonly IOptions<DelegationSettings> _settingsOptions;
+    private DelegationSettings _settings => _settingsOptions.Value;
     private readonly ILogger<OutputDistillationHostedService> _logger;
 
     public OutputDistillationHostedService(
@@ -27,7 +28,7 @@ public sealed class OutputDistillationHostedService : BackgroundService
     {
         _queue = queue;
         _scopeFactory = scopeFactory;
-        _settings = settings.Value;
+        _settingsOptions = settings;
         _logger = logger;
     }
 

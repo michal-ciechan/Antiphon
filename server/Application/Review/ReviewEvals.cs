@@ -420,6 +420,9 @@ public sealed record ReviewEvalCheck(string Expectation, bool Passed, string Det
     public bool Soft { get; init; }
 }
 
+/// <summary>GitHub #286: the pull request (or commit pair) an eval case reviews, and its link on the code host when known.</summary>
+public sealed record ReviewEvalCasePullDto(string Repo, int? PrNumber, string? BaseSha, string? HeadSha, string? Url);
+
 public sealed record ReviewEvalCaseScore(
     string Case,
     Guid? RunId,
@@ -434,6 +437,10 @@ public sealed record ReviewEvalCaseScore(
 
     /// <summary>GitHub #207: soft checks that failed (reported, not counted in <see cref="Passed"/>).</summary>
     public int SoftFailed => Checks.Count(c => c.Soft && !c.Passed);
+
+    /// <summary>GitHub #286: the case's pull request or commit pair, with its link; null when the case names no repo.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewEvalCasePullDto? Pull { get; init; }
 
     public string? PackMode { get; init; }
 
@@ -1087,8 +1094,27 @@ public static partial class ReviewEvals
     }
 
     /// <summary>GitHub #206: a case's score labelled with the expectations it was scored against.</summary>
-    public static ReviewEvalCaseScore Labelled(ReviewEvalCaseScore score, ReviewEvalScoredCase scored) =>
-        score with { Expectations = scored.Source, CaseHash = scored.Hash, CaseChanged = scored.Changed };
+    public static ReviewEvalCaseScore Labelled(ReviewEvalCaseScore score, ReviewEvalScoredCase scored, Func<string, string?>? repoWeb = null) =>
+        score with { Expectations = scored.Source, CaseHash = scored.Hash, CaseChanged = scored.Changed, Pull = PullOf(scored.Case, repoWeb) };
+
+    /// <summary>
+    /// GitHub #286: what the case reviews, for its row's link: the pull request's page, or for a commit pair with no pull request the
+    /// compare view; no link on a local host or when the repo's web page is not known.
+    /// </summary>
+    public static ReviewEvalCasePullDto? PullOf(ReviewEvalCase c, Func<string, string?>? repoWeb)
+    {
+        if (string.IsNullOrWhiteSpace(c.Repo))
+            return null;
+        var web = c.Host == ReviewHost.GitHub ? repoWeb?.Invoke(c.Repo) : null;
+        var (baseSha, headSha) = (Blank(c.BaseSha), Blank(c.HeadSha));
+        var url = web is null ? null
+            : c.PrNumber is { } number ? $"{web}/pull/{number}"
+            : baseSha is not null && headSha is not null ? $"{web}/compare/{baseSha}...{headSha}"
+            : null;
+        return new(c.Repo.Trim(), c.PrNumber, baseSha, headSha, url);
+
+        static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    }
 
     private static readonly ISerializer YamlOut = new SerializerBuilder()
         .WithNamingConvention(CamelCaseNamingConvention.Instance)

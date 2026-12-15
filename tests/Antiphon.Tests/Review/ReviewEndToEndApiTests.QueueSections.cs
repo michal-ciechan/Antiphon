@@ -54,8 +54,10 @@ public partial class ReviewEndToEndApiTests
                     .Select(s => (s.GetProperty("key").GetString(), s.GetProperty("name").GetString(), s.GetProperty("collapsed").GetBoolean())).ToList();
                 listed.ShouldBe(
                 [
-                    ("me", "Mine first", false), ("teams", "Waiting for my teams", false), ("anyone", "Waiting for anyone", false),
-                    ("s:service accounts", "Service accounts", true), ("rest", "Everything else", true),
+                    ("me", "Mine first", false), ("teams", "Waiting for my teams", false), ("other-teams", "Waiting for other teams", true),
+                    ("anyone", "Waiting for anyone", false), ("fixes", "Awaiting fixes", true), ("running", "Running", true), ("queued", "Queued", true),
+                    ("failed", "Failed", false), ("evals", "Evals and dry runs", true), ("s:service accounts", "Service accounts", true),
+                    ("rest", "Everything else", true), ("finished", "Finished", true),
                 ]);
             }
 
@@ -65,7 +67,8 @@ public partial class ReviewEndToEndApiTests
 
             var groups = await GroupsAsync(client, null);
             groups["s:service accounts"].ShouldBe([botRun]);
-            groups["rest"].ShouldBe([humanRun], "the person's run waits on its author: everything else; the bot's run left it for its section");
+            groups["fixes"].ShouldBe([humanRun], "the person's run waits on its author: awaiting fixes (GitHub #285); the bot's run left it for its section");
+            groups["rest"].ShouldBeEmpty();
 
             using (var refused = await client.GetAsync($"/api/review-runs?repo={QueueSectionRepo}&groupBy=teams"))
                 refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
@@ -97,7 +100,7 @@ public partial class ReviewEndToEndApiTests
 
             var theirs = await GroupsAsync(client, "pat");
             theirs["my:dana"].ShouldBe([humanRun], "the viewer's own section takes the person's run");
-            theirs["rest"].ShouldBeEmpty();
+            theirs["fixes"].ShouldBeEmpty();
             theirs["s:service accounts"].ShouldBe([botRun], "a hidden section keeps its runs");
             (await GroupHiddenAsync(client, "pat", "s:service accounts")).ShouldBeTrue();
 

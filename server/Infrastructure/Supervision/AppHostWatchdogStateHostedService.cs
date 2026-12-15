@@ -11,7 +11,8 @@ namespace Antiphon.Server.Infrastructure.Supervision;
 public sealed class AppHostWatchdogStateHostedService : BackgroundService
 {
     private readonly IServiceScopeFactory _scopeFactory;
-    private readonly AppHostWatchdogStateSettings _settings;
+    private readonly IOptions<SupervisionSettings> _supervision;
+    private AppHostWatchdogStateSettings _settings => _supervision.Value.AppHostWatchdogState;
     private readonly ILogger<AppHostWatchdogStateHostedService> _logger;
 
     public AppHostWatchdogStateHostedService(
@@ -20,7 +21,7 @@ public sealed class AppHostWatchdogStateHostedService : BackgroundService
         ILogger<AppHostWatchdogStateHostedService> logger)
     {
         _scopeFactory = scopeFactory;
-        _settings = settings.Value.AppHostWatchdogState;
+        _supervision = settings;
         _logger = logger;
     }
 

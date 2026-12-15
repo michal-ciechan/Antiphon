@@ -1,4 +1,5 @@
 import { Anchor, Badge, Group, List, Paper, Stack, Table, Text, Title } from '@mantine/core'
+import { prLabel } from '../../../shared/prLinks'
 import hljs from 'highlight.js/lib/common'
 import 'highlight.js/styles/github-dark.css'
 import type { ReactNode } from 'react'
@@ -313,7 +314,7 @@ export function PrTable({ title, rows, moved }: { title?: string | null; rows: D
       <Table fz="xs" verticalSpacing={2}>
         <Table.Tbody>
           {rows.map((row) => {
-            const label = `${row.repo}#${row.number ?? ''}`
+            const label = prLabel(row.repo, row.number, false)
             const isMoved = moved?.has(label.toLowerCase()) ?? false
             return (
               <Table.Tr key={label} data-testid="deck-pr-row">

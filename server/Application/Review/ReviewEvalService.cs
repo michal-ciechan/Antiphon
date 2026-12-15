@@ -60,7 +60,8 @@ public sealed class ReviewEvalService(
     IOptions<ReviewDecisionSettings>? decisionSettings = null,
     IOptions<ReviewCompletionSettings>? completionSettings = null,
     IOptions<ReviewAgentSettings>? agentSettings = null,
-    TimeProvider? time = null)
+    TimeProvider? time = null,
+    IOptions<ReviewCodeHostSettings>? codeHosts = null)
 {
     /// <summary>GitHub #165: the most repeats of each case one eval start makes.</summary>
     public const int MaxRepeats = 10;
@@ -538,7 +539,7 @@ public sealed class ReviewEvalService(
                 caseNames.UnionWith(importCases.Select(c => c.Case.Name));
                 inputs.Add(new ReviewEvalComparisonInput(id, import.Variant, true, import.Source,
                     importCases.Select(c => new ReviewEvalScoredRun(c.Case.Name, 1,
-                        ReviewEvals.Labelled(ReviewEvals.Score(c.Case, states.GetValueOrDefault(c.Case.Name)), c))).ToList()));
+                        Labelled(ReviewEvals.Score(c.Case, states.GetValueOrDefault(c.Case.Name)), c))).ToList()));
                 continue;
             }
 
@@ -550,9 +551,9 @@ public sealed class ReviewEvalService(
             var pairs = tagged.Where(t => byName.ContainsKey(t.Case)).Select(t => (t.RunId, Case: byName[t.Case].Case)).ToList();
             var scores = await ScoreRunsAsync(pairs, ct);
             var runs = tagged.Where(t => byName.ContainsKey(t.Case))
-                .Select(t => new ReviewEvalScoredRun(t.Case, t.Repeat, ReviewEvals.Labelled(scores[t.RunId], byName[t.Case]))).ToList();
+                .Select(t => new ReviewEvalScoredRun(t.Case, t.Repeat, Labelled(scores[t.RunId], byName[t.Case]))).ToList();
             runs.AddRange(cases.Where(c => runs.All(r => r.Case != c.Case.Name))
-                .Select(c => new ReviewEvalScoredRun(c.Case.Name, 1, ReviewEvals.Labelled(ReviewEvals.Score(c.Case, null), c))));
+                .Select(c => new ReviewEvalScoredRun(c.Case.Name, 1, Labelled(ReviewEvals.Score(c.Case, null), c))));
             inputs.Add(new ReviewEvalComparisonInput(id, tagged.Select(t => t.Variant).FirstOrDefault(v => v is not null), false, null, runs));
         }
 
@@ -674,7 +675,7 @@ public sealed class ReviewEvalService(
         var cases = ImportCases(import, bundle, useCurrent);
         var states = bundle.Cases.ToDictionary(entry => entry.Case, entry => entry.State, StringComparer.Ordinal);
         return ReviewEvals.Summarise(import.EvalId, bundle.Suite,
-                cases.Select(c => ReviewEvals.Labelled(ReviewEvals.Score(c.Case, states.GetValueOrDefault(c.Case.Name)), c)).ToList())
+                cases.Select(c => Labelled(ReviewEvals.Score(c.Case, states.GetValueOrDefault(c.Case.Name)), c)).ToList())
             with { Expectations = SourceOf(cases, useCurrent) };
     }
 
@@ -920,6 +921,10 @@ public sealed class ReviewEvalService(
         return nodes.Any(node => node.Warnings!.Any(warning => warning.StartsWith(marker, StringComparison.Ordinal)));
     }
 
+    /// <summary>GitHub #286: a case's score labelled with its source and its pull request's link on the code host.</summary>
+    private ReviewEvalCaseScore Labelled(ReviewEvalCaseScore score, ReviewEvalScoredCase scored) =>
+        ReviewEvals.Labelled(score, scored, codeHosts is null ? null : codeHosts.Value.RepoWebUrl);
+
     private async Task<ReviewEvalScore> ScoreOneAsync(string evalId, bool useCurrent, CancellationToken ct)
     {
         // GitHub #165: an imported eval is graded from its bundle.
@@ -941,7 +946,7 @@ public sealed class ReviewEvalService(
         var first = CaseRuns(tagged);
         var cases = CasesToScore(suite, Snapshots(tagged), first.Keys.ToList(), useCurrent);
         var scored = await ScoreRunsAsync(cases.Where(c => first.ContainsKey(c.Case.Name)).Select(c => (first[c.Case.Name], c.Case)).ToList(), ct);
-        var scores = cases.Select(c => ReviewEvals.Labelled(first.TryGetValue(c.Case.Name, out var runId) ? scored[runId] : ReviewEvals.Score(c.Case, null), c))
+        var scores = cases.Select(c => Labelled(first.TryGetValue(c.Case.Name, out var runId) ? scored[runId] : ReviewEvals.Score(c.Case, null), c))
             .ToList();
 
         // GitHub #136: the eval's cache misses by reason (what each miss kept when its step ran).

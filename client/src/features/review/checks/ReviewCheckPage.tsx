@@ -1,4 +1,5 @@
 import { Alert, Anchor, Badge, Box, Button, Code, CopyButton, Group, Paper, SimpleGrid, Skeleton, Stack, Table, Text, Title } from '@mantine/core'
+import { PrRef } from '../../../shared/PrRef'
 import { TbArrowLeft, TbCheck, TbLink } from 'react-icons/tb'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { ApiError, getApiErrorMessage } from '../../../api/client'
@@ -249,10 +250,7 @@ function RecentRuns({ detail }: { detail: CheckDetail }) {
         {detail.recentRuns.map((r) => (
           <Table.Tr key={r.runId}>
             <Table.Td>
-              <Anchor component={Link} to={`/reviews/${encodeURIComponent(r.runId)}`} size="xs">
-                {r.repo}
-                {r.prNumber ? ` #${r.prNumber}` : ''}
-              </Anchor>{' '}
+              <PrRef repo={r.repo} number={r.prNumber} url={r.url} runId={r.runId} full dimmed={false} />{' '}
               <Text span size="xs" c="dimmed">
                 {r.title} · {r.status}
               </Text>

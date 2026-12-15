@@ -77,14 +77,15 @@ public sealed class AreaMapLoader
         AllowTrailingCommas = true,
     };
 
-    private readonly DelegationSettings _settings;
+    private readonly IOptions<DelegationSettings> _settingsOptions;
+    private DelegationSettings _settings => _settingsOptions.Value;
     private readonly ILogger<AreaMapLoader> _logger;
     private readonly ConcurrentDictionary<string, CacheEntry> _cache =
         new(StringComparer.OrdinalIgnoreCase);
 
     public AreaMapLoader(IOptions<DelegationSettings> settings, ILogger<AreaMapLoader> logger)
     {
-        _settings = settings.Value;
+        _settingsOptions = settings;
         _logger = logger;
     }
 

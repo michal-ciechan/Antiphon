@@ -51,13 +51,18 @@ internal static class SettingOverridesComposition
         builder.Services.AddLiveOptions<ReviewTraceOtlpSettings>();
         // CARD-2495: the orchestration sections whose every reader takes .Value per call, per scope or per job run. The keys a hosted
         // loop or a startup job registration reads once are SettingKeys.RestartKeys; StaleWorkingTranscript (its recovery singleton
-        // copies the value at construction), Delegation and Supervision stay restart-only.
+        // copies the value at construction) stays restart-only.
         builder.Services.AddLiveOptions<BlockedTaskParkingOptions>();
         builder.Services.AddLiveOptions<WorkspaceAdmissionSettings>();
         builder.Services.AddLiveOptions<AttentionSettings>();
         builder.Services.AddLiveOptions<ExpectationWatchdogSettings>();
         builder.Services.AddLiveOptions<WatchdogSettings>();
         builder.Services.AddLiveOptions<LandingSettings>();
+        // CARD-2495 slice 2: every scoped reader copies .Value per scope, and the singletons, hosted loops and session adapters keep the
+        // IOptions and read it per use. What a hosted loop reads once before it starts (its switch or interval), the distiller channel's
+        // capacity and the boot clock's catch-up window are SettingKeys.RestartKeys.
+        builder.Services.AddLiveOptions<DelegationSettings>();
+        builder.Services.AddLiveOptions<SupervisionSettings>();
         // CARD-2494: the file classifier is rebuilt when Review:Files changes (ReviewFileClassifierSource); the artifact stores and the
         // pruner read the Review:Artifacts size and retention limits per use. The storage itself is composed once (SettingKeys.RestartKeys).
         builder.Services.AddLiveOptions<ReviewFileSettings>();

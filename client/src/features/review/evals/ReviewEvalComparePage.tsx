@@ -1,3 +1,4 @@
+import { EvalCasePull } from './EvalCasePull'
 import { Fragment, useState } from 'react'
 import { Anchor, Badge, Group, Paper, Skeleton, Stack, Switch, Table, Text, Title, UnstyledButton } from '@mantine/core'
 import { useQuery } from '@tanstack/react-query'
@@ -193,6 +194,7 @@ export function EvalComparisonTable({ comparison }: { comparison: ReviewEvalComp
                           </Text>
                         </Group>
                       </UnstyledButton>
+                      <EvalCasePull pull={row.pull} />
                     </Table.Td>
                     {row.cells.map((cell) => (
                       <Table.Td key={cell.evalId}>

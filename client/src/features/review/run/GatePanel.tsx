@@ -1,4 +1,5 @@
 import { Alert, Box, Button, Group, Paper, Radio, Stack, Text, Textarea, Tooltip } from '@mantine/core'
+import { prLabel } from '../../../shared/prLinks'
 import { notifications } from '@mantine/notifications'
 import { useState } from 'react'
 import { TbCircleCheck, TbLock } from 'react-icons/tb'
@@ -91,7 +92,7 @@ export function GatePanel({
       { gateId: gate.id, request: { decision, ...(decision === 'AnotherRound' && steer.trim() ? { steerPrompt: steer.trim() } : {}) } },
       {
         onSuccess: () => {
-          notifications.show({ color: 'success', title: `${copy[decision].label}: recorded`, message: `Gate on ${run.subject.repo}#${run.subject.prNumber ?? ''} decided as ${viewerName}.` })
+          notifications.show({ color: 'success', title: `${copy[decision].label}: recorded`, message: `Gate on ${prLabel(run.subject.repo, run.subject.prNumber, false)} decided as ${viewerName}.` })
           setDecision(null)
           setSteer('')
         },

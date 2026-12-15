@@ -19,6 +19,8 @@ export interface CheckFinding {
 /** GitHub #202: a recent run where the check was weighed by the select step or raised findings. */
 export interface CheckRecentRun {
   runId: string
+  /** GitHub #286: the pull request on the code host */
+  url?: string | null
   repo: string
   prNumber?: number | null
   title: string

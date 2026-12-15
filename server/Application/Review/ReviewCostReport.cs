@@ -20,7 +20,7 @@ public sealed record ReviewCostRoundDto(int Iteration, int Round, string Trigger
 
 /// <summary>A run (pull request review) of the report: its author, team (by the report's <c>teamBy</c>), rounds and stored cost.</summary>
 public sealed record ReviewCostRunDto(Guid RunId, string Repo, int? PrNumber, string Title, string Author, bool Bot, string Team,
-    DateTime StartedAt, int Rounds, decimal CostUsd);
+    DateTime StartedAt, int Rounds, decimal CostUsd, string? Url = null);
 
 /// <summary>
 /// GitHub #276: <c>GET /api/review-costs/runs/{runId}</c>: one pull request's rounds. <see cref="OtherCostUsd"/> is the run's stored cost
@@ -152,7 +152,7 @@ public static class ReviewCostReport
                 continue;
             var rounds = Rounds(iterations[row.RunId], nodes[row.RunId], findings[row.RunId], events[row.RunId], rapidMinutes);
             runs.Add(new Run(new ReviewCostRunDto(row.RunId, row.Repo, row.PrNumber, row.Title, author, bot, runTeam, row.StartedAt, rounds.Count,
-                row.CostUsd), rounds));
+                row.CostUsd, row.Url), rounds));
         }
 
         return runs;

@@ -34,6 +34,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         problems.AddRange(ReviewChecksWait.Problems(root, options.WaitForChecks, options.ChecksTimeoutMinutes, options.RequiredChecks, options.IgnoreChecks));
         problems.AddRange(QueueFilterProblems($"{root}:QueueFilters", options.QueueFilters));
         problems.AddRange(QueueSectionProblems($"{root}:QueueSections", options.QueueSections));
+        problems.AddRange(Chasers.ReviewChasers.Problems($"{root}:Chasers", options.Chasers));
         RationaleDetail(problems, root, options.Approval);
         RoutedGrouping(problems, root, options.RoutedGrouping);
         BaseMovedScope(problems, root, options.BaseMovedScope);

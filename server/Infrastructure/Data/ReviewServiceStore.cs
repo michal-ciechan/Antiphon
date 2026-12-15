@@ -408,6 +408,11 @@ public sealed class ReviewServiceStore(AppDbContext db) : IReviewServiceStore
                 .Where(n => !db.Set<ReviewIteration>().Any(i => i.RunId == n.RunId && i.Iteration > n.Iteration))
                 .ToListAsync(ct);
 
+    public Task<List<ReviewNodeExecution>> FailedNodesAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct) =>
+        runIds.Count == 0
+            ? Task.FromResult(new List<ReviewNodeExecution>())
+            : db.ReviewNodeExecutions.AsNoTracking().Where(n => runIds.Contains(n.RunId) && n.Status == ReviewNodeStatus.Failed).ToListAsync(ct);
+
     public async Task<List<ReviewLiveTaskRow>> LiveTasksAsync(IReadOnlyCollection<Guid> taskIds, CancellationToken ct)
     {
         if (taskIds.Count == 0)

@@ -27,8 +27,9 @@ public sealed class ApiErrorRecoveryService
 
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IRecoveryDelivery _delivery;
-    private readonly SupervisionSettings _supervision;
-    private readonly ApiErrorRecoverySettings _settings;
+    private readonly IOptions<SupervisionSettings> _supervisionOptions;
+    private SupervisionSettings _supervision => _supervisionOptions.Value;
+    private ApiErrorRecoverySettings _settings => _supervision.ApiErrorRecovery;
     private readonly TimeProvider _time;
     private readonly ILogger<ApiErrorRecoveryService> _logger;
 
@@ -52,8 +53,7 @@ public sealed class ApiErrorRecoveryService
     {
         _scopeFactory = scopeFactory;
         _delivery = delivery;
-        _supervision = settings.Value;
-        _settings = settings.Value.ApiErrorRecovery;
+        _supervisionOptions = settings;
         _time = time;
         _logger = logger;
     }

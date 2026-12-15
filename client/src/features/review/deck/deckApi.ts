@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { prLabel } from '../../../shared/prLinks'
 import { apiGet, apiPost, apiPut } from '../../../api/client'
 
 /** GitHub #217: a prose field and where its claim comes from. */
@@ -182,6 +183,8 @@ export interface DeckSummary {
   members?: DeckMember[] | null
 }
 export interface DeckMember {
+  /** GitHub #286: the pull request on the code host */
+  url?: string | null
   repo: string
   prNumber: number
   title: string
@@ -377,7 +380,7 @@ export function parsePrList(text: string): string[] {
 export function movedMembers(deck: DeckSummary): string[] {
   return (deck.members ?? [])
     .filter((m) => m.moved)
-    .map((m) => `${m.repo}#${m.prNumber} ${m.headSha.slice(0, 7)} → ${(m.currentHeadSha ?? '').slice(0, 7)}`)
+    .map((m) => `${prLabel(m.repo, m.prNumber, false)} ${m.headSha.slice(0, 7)} → ${(m.currentHeadSha ?? '').slice(0, 7)}`)
 }
 
 /** GitHub #218: regenerates one slide (1-based); the deck's other slides stay and the earlier versions are kept. */

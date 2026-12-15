@@ -9,6 +9,7 @@ using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Review.Deck;
+using Antiphon.Server.Application.Review.Chasers;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.Options;
@@ -686,6 +687,26 @@ public static class ReviewRunEndpoints
         review.MapPut("/api/review-queue-sections", async (ReviewQueueSectionPreferencesUpdate update, ReviewQueueSectionService sections,
                 CancellationToken ct) => Results.Ok(await sections.SetAsync(update, ct)))
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(64 * 1024)).AllowRepositoryReview();
+
+        // GitHub #284: the digest a review chaser would send now, not sent: ?team=org/team, or ?login= (default the viewer). A team the
+        // viewer is not in, or another person's digest, needs instance-wide access.
+        review.MapGet("/api/review-chasers/preview", async (string? team, string? login, ReviewChaserService chasers, ReviewReadScope reads,
+            ReviewViewer viewer, HttpContext http, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            if (!string.IsNullOrWhiteSpace(team))
+            {
+                var key = ReviewTriggerSnapshot.NormalizeTeam(team) ?? throw new BadRequestException("team is org/team.");
+                if (!viewer.Teams.Any(t => ReviewTriggerSnapshot.NormalizeTeam(t) == key))
+                    RequireInstance(reads, viewer, "Another team's review chaser");
+                return Results.Ok(await chasers.PreviewTeamAsync(key, ct));
+            }
+
+            var who = login?.Trim().TrimStart('@') is { Length: > 0 } named && !named.Equals("me", StringComparison.OrdinalIgnoreCase) ? named : viewer.Login;
+            if (!who.Equals(viewer.Login, StringComparison.OrdinalIgnoreCase))
+                RequireInstance(reads, viewer, "Another person's review chaser");
+            return Results.Ok(await chasers.PreviewPersonalAsync(who, ct));
+        }).AllowRepositoryReview();
 
         var gates = review.MapGroup("/api/review-gates/{id:guid}");
         gates.MapPost("/assign", async (Guid id, GateAssignRequest? request, ReviewService service, CancellationToken ct) =>

@@ -49,6 +49,9 @@ public partial class AppDbContext
 
     public DbSet<ReviewOutboxEvent> ReviewOutboxEvents => Set<ReviewOutboxEvent>();
 
+    /// <summary>GitHub #284: where each review chaser stands (last slot, last digest sent).</summary>
+    public DbSet<ReviewChaserState> ReviewChaserStates => Set<ReviewChaserState>();
+
     public DbSet<ReviewConfigObservation> ReviewConfigObservations => Set<ReviewConfigObservation>();
 
     public DbSet<ReviewTriggerCoverageEntry> ReviewTriggerCoverageNotes => Set<ReviewTriggerCoverageEntry>();
@@ -314,6 +317,15 @@ public partial class AppDbContext
             e.Property(m => m.Title).HasMaxLength(512);
             e.HasOne<ReviewDeck>().WithMany().HasForeignKey(m => m.DeckId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(m => new { m.Repo, m.PrNumber });
+        });
+
+        model.Entity<ReviewChaserState>(e =>
+        {
+            e.ToTable("ReviewChaserStates");
+            e.HasKey(row => new { row.Kind, row.Target });
+            e.Property(row => row.Kind).HasMaxLength(16);
+            e.Property(row => row.Target).HasMaxLength(200);
+            e.Property(row => row.LastHash).HasMaxLength(64);
         });
 
         model.Entity<ReviewUserPreference>(e =>

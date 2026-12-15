@@ -1,4 +1,5 @@
 import { Stack, Table, Text, Title } from '@mantine/core'
+import { PrRef } from '../../../shared/PrRef'
 import type { TriggerOverride } from '../../../api/reviewEngine'
 import { ruleOrigin, triggerDate } from './useTriggerPolicy'
 
@@ -17,7 +18,7 @@ export function TriggerOverridesTable({ overrides }: { overrides: TriggerOverrid
               <Table.Tr key={override.id}>
                 <Table.Td>{override.pr == null
                   ? `User ${override.userLogin} · ${override.repo}`
-                  : `PR ${override.repo} #${override.pr}`}</Table.Td>
+                  : <>PR <PrRef repo={override.repo} number={override.pr} full dimmed={false} /></>}</Table.Td>
                 <Table.Td>{override.fields.join(', ')}</Table.Td>
                 <Table.Td>{ruleOrigin(override.rule)}</Table.Td>
                 <Table.Td>{override.actor}</Table.Td>

@@ -362,6 +362,48 @@ public class PtyDeliveryCeilingsTests
         downgraded.Reason.ShouldContain("session runner");
     }
 
+    /// <summary>
+    /// CARD-2495 slice 2 (Review 3924a055 D-1): Delegation is served live, so an operator override of a ceiling key applies to
+    /// the next read of <see cref="PtyDeliveryProfile.Ceilings"/> with no restart and no re-probe. The profile caches only the
+    /// backend verdict (backend, markers, reason); the numbers come from the options in force at each read. Off Windows the
+    /// profile resolves UnixPty (the production server on server2, which never probes); on Windows it is the inbox conhost of
+    /// a build that does not forward the markers (no probe either), and the modern pair when the redistributable is present.
+    /// </summary>
+    [Test]
+    public async Task C2495_the_ceilings_follow_a_delegation_override_made_after_construction()
+    {
+        var windows = OperatingSystem.IsWindows();
+        var options = new SwappableOptions(new DelegationSettings());
+        await using var local = BuildProfile(windows ? "inbox" : null, PtyBackend.ModernConPty, options: options);
+        var before = local.Value.Ceilings;
+        before.Backend.ShouldBe(windows ? DeliveryBackend.InboxConhost : DeliveryBackend.UnixPty);
+        before.ReplyInlineMaxChars.ShouldBe(windows ? 3_000 : 14_400, "the shipped default before the override");
+
+        options.Value = new DelegationSettings
+        {
+            UnixPtyBriefInlineMaxBytes = 1_111, UnixPtyReplyInlineMaxChars = 1_234, UnixPtySingleWriteMaxBytes = 2_222,
+            BriefInlineMaxBytes = 811, ReplyInlineMaxChars = 2_345, PtySingleChunkBytes = 999,
+            ModernPtyBriefInlineMaxBytes = 3_333, ModernPtyReplyInlineMaxChars = 4_444, ModernPtySingleWriteMaxBytes = 5_555,
+        };
+
+        var after = local.Value.Ceilings;
+        after.Backend.ShouldBe(before.Backend, "an override changes the numbers, never the backend verdict");
+        (after.BriefInlineMaxBytes, after.ReplyInlineMaxChars, after.SingleWriteMaxBytes)
+            .ShouldBe(windows ? (811, 2_345, 999) : (1_111, 1_234, 2_222), "the ceilings in force are the overridden keys");
+        (await local.Value.RefreshAsync(CancellationToken.None)).ShouldBe(after, "a refresh reads the same live options");
+
+        if (!windows || !ConPtyRedistributable.TryLocate(out _, out _))
+            return;
+        var modernOptions = new SwappableOptions(new DelegationSettings());
+        await using var modern = BuildProfile("modern", PtyBackend.ModernConPty, options: modernOptions);
+        (await modern.Value.RefreshAsync(CancellationToken.None)).ReplyInlineMaxChars.ShouldBe(14_400);
+        modernOptions.Value = options.Value;
+        var modernAfter = modern.Value.Ceilings;
+        modernAfter.Backend.ShouldBe(DeliveryBackend.ModernConPty);
+        (modernAfter.BriefInlineMaxBytes, modernAfter.ReplyInlineMaxChars, modernAfter.SingleWriteMaxBytes)
+            .ShouldBe((3_333, 4_444, 5_555), "the modern keys apply at the next read, not at the next re-probe");
+    }
+
     [Test]
     [Arguments(PtyBackend.ModernConPty, 19041, true)]
     [Arguments(PtyBackend.ModernConPty, null, true)]
@@ -392,8 +434,8 @@ public class PtyDeliveryCeilingsTests
     }
 
     /// <summary>A profile whose runner answers <paramref name="reported"/> (null = cannot say).</summary>
-    private static Owned BuildProfile(string backendOverride, PtyBackend? reported, int windowsBuild = 19041,
-        bool? runnerForwards = null)
+    private static Owned BuildProfile(string? backendOverride, PtyBackend? reported, int windowsBuild = 19041,
+        bool? runnerForwards = null, IOptions<DelegationSettings>? options = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton<ISessionRunnerClient>(new StubRunnerClient(reported, runnerForwards));
@@ -402,10 +444,16 @@ public class PtyDeliveryCeilingsTests
         return new Owned(provider, new PtyDeliveryProfile(
             provider.GetRequiredService<IServiceScopeFactory>(),
             NullLogger<PtyDeliveryProfile>.Instance,
-            Options.Create(new DelegationSettings()),
+            options ?? Options.Create(new DelegationSettings()),
             TimeProvider.System,
             backendOverride,
             windowsBuild: windowsBuild));
+    }
+
+    /// <summary>An options instance whose value an operator override replaces after the profile is built.</summary>
+    private sealed class SwappableOptions(DelegationSettings value) : IOptions<DelegationSettings>
+    {
+        public DelegationSettings Value { get; set; } = value;
     }
 
     private sealed record Owned(ServiceProvider Provider, PtyDeliveryProfile Value) : IAsyncDisposable

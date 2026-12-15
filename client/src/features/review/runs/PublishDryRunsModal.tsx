@@ -1,8 +1,8 @@
-import { Alert, Anchor, Badge, Button, Checkbox, Group, Modal, NumberInput, ScrollArea, SegmentedControl, Select, Stack, Table, Text } from '@mantine/core'
+import { Alert, Badge, Button, Checkbox, Group, Modal, NumberInput, ScrollArea, SegmentedControl, Select, Stack, Table, Text } from '@mantine/core'
+import { PrRef } from '../../../shared/PrRef'
 import { notifications } from '@mantine/notifications'
 import { useState } from 'react'
 import { TbEye, TbSend } from 'react-icons/tb'
-import { Link } from 'react-router'
 import type { DryRunBulkPublishDto, DryRunBulkPublishRequest, DryRunBulkResult, DryRunOutcomeFilter } from '../../../api/reviewEngine'
 import { ReviewProblemText } from '../components/ReviewProblem'
 import { reviewProblem } from '../reviewErrors'
@@ -47,9 +47,7 @@ function Report({ report }: { report: DryRunBulkPublishDto }) {
             {report.items.map((item) => (
               <Table.Tr key={item.runId} data-testid={`publish-dry-runs-row-${item.runId}`}>
                 <Table.Td>
-                  <Anchor component={Link} to={`/reviews/${item.runId}`} size="xs">
-                    {item.repo}#{item.prNumber}
-                  </Anchor>
+                  <PrRef repo={item.repo} number={item.prNumber} url={item.url} runId={item.runId} full dimmed={false} />
                   <Text size="xs" c="dimmed" lineClamp={1}>
                     {item.title}
                   </Text>

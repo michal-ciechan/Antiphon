@@ -1,4 +1,5 @@
-import { Anchor, Badge, Group, Text } from '@mantine/core'
+import { Anchor, Badge, Group } from '@mantine/core'
+import { PrRef } from '../../shared/PrRef'
 import { TbGitPullRequest } from 'react-icons/tb'
 import { Link } from 'react-router'
 import { useChangeLinks } from '../../api/changes'
@@ -14,15 +15,7 @@ export function ChangeLinksLine({ taskId, cardId }: { taskId?: string | null; ca
       <TbGitPullRequest size={14} />
       {items.map((link) => (
         <Group key={`${link.repo}#${link.prNumber}`} gap={4} wrap="nowrap">
-          {link.url ? (
-            <Anchor href={link.url} target="_blank" rel="noreferrer" size="xs">
-              {link.repo}#{link.prNumber}
-            </Anchor>
-          ) : (
-            <Text size="xs">
-              {link.repo}#{link.prNumber}
-            </Text>
-          )}
+          <PrRef repo={link.repo} number={link.prNumber} url={link.url} full dimmed={false} />
           {link.runId ? (
             <Anchor component={Link} to={`/reviews/${link.runId}`} size="xs">
               <Badge size="xs" variant="light" color="blue" style={{ cursor: 'pointer' }}>

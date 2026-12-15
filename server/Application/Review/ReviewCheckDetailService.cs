@@ -21,7 +21,7 @@ public sealed record ReviewCheckDetailFinding(Guid RunId, string Key, string Tit
 /// check was selected and why (<see cref="Reason"/>, the select step's reason), and how many findings it raised there.
 /// </summary>
 public sealed record ReviewCheckRecentRun(Guid RunId, string Repo, int? PrNumber, string Title, string Status, DateTime? At, bool? Selected,
-    string? Reason, int Findings, int Dismissed, bool? ShadowSelected = null);
+    string? Reason, int Findings, int Dismissed, bool? ShadowSelected = null, string? Url = null);
 
 /// <summary>
 /// GitHub #202: a check's rates over the recent window (<see cref="WindowDays"/>) in the runs the viewer may read: the runs it was
@@ -313,7 +313,7 @@ public static class ReviewCheckDetails
                 shadowSelected = flag.ShadowSelected;
             return new ReviewCheckRecentRun(runId, run.Subject.Repo, run.Subject.PrNumber, run.Subject.Title, run.Status.ToString(), at ?? run.UpdatedAt,
                 picked ? selectedAnywhere.Contains(runId) : null, picked ? selection.Candidate.Reason : null, raised.Count,
-                raised.Count(f => f.Status == ReviewFindingStatus.Dismissed), shadowSelected);
+                raised.Count(f => f.Status == ReviewFindingStatus.Dismissed), shadowSelected, run.Subject.Url);
         }).ToList();
 
         var runsSelected = selectedAnywhere.Count;

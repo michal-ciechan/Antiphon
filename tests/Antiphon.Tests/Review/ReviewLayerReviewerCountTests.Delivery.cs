@@ -285,7 +285,12 @@ public partial class ReviewLayerReviewerCountTests
             HeadSha = head;
             RuntimeRoot = Path.Combine(repo.WorktreeRoot, "pty");
             Directory.CreateDirectory(RuntimeRoot);
-            Runner = new DirectSessionRunnerClient(RuntimeRoot, ptyBackend: RemoteControlPtyLane.PinnedBackend);
+            // Windows uses the bundled modern ConPTY. Before build 26300 the inbox conhost narrows
+            // non-ASCII typed input to one byte for a .NET peer (FakeClaudeContractTests), so the
+            // dispatch pointer's em dashes reached the fake as NUL. Postgres refuses NUL (22021),
+            // the recipient's UserPrompt never reached the transcript and delivery never confirmed.
+            Runner = new DirectSessionRunnerClient(RuntimeRoot,
+                ptyBackend: OperatingSystem.IsWindows() ? "modern" : RemoteControlPtyLane.PinnedBackend);
             Code.Capabilities = Code.Capabilities with { CanReadFiles = true, SupportsCommitStatuses = false, CanPostReviews = false };
             Code.FileContents[(BaseSha, ".antiphon/review/models.yaml")] = "reviewerCounts: { deep: 2 }";
         }

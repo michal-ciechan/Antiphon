@@ -70,6 +70,7 @@ namespace Antiphon.Nightly
                 "src/Antiphon.PtyHost",
                 "src/Antiphon.PtyHost.Client",
                 "src/Antiphon.PtyHost.Protocol",
+                "src/Antiphon.RepoCommands",
             }, "scripts/antiphon restart-session-runner"),
             new DaemonBuildTarget("fake-gateway", 17208, new[] { "src/Antiphon.Messaging.FakeGateway", "src/Antiphon.Messaging.Gateway", "src/Antiphon.Messaging" },
                 "restart the fake-gateway daemon through its AppHost supervisor"),

@@ -1,4 +1,5 @@
 import { Anchor, Badge, Group, Paper, Skeleton, Stack, Text, Tooltip } from '@mantine/core'
+import { PrRef } from '../../shared/PrRef'
 import { TbGitPullRequest, TbRobot, TbRoute } from 'react-icons/tb'
 import { Link } from 'react-router'
 import { useMyChanges, type MyChangeDto } from '../../api/changes'
@@ -73,9 +74,9 @@ export function MyChangeRow({ item, now }: { item: MyChangeDto; now: number }) {
   return (
     <Stack gap={2} data-testid="my-change-row" style={{ borderBottom: '1px solid var(--mantine-color-default-border)', paddingBottom: 6 }}>
       <Group gap={6} wrap="nowrap" align="baseline" style={{ minWidth: 0 }}>
-        <Text size="xs" c="dimmed" ff="monospace" style={{ flexShrink: 0 }}>
-          {item.prNumber ? `${item.repo.split('/').pop()}#${item.prNumber}` : item.repo}
-        </Text>
+        <span style={{ flexShrink: 0 }}>
+          <PrRef repo={item.repo} number={item.prNumber} url={item.url} runId={item.runId} />
+        </span>
         {title}
         {item.prNumber && (
           <Tooltip label="Open the change page">

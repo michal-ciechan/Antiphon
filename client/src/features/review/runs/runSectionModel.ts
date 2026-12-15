@@ -7,18 +7,35 @@ import type { ReviewRunSummaryDto } from '../../../api/reviewEngine'
  *   their own PR that waits on its author (findings to fix, a question to answer);
  * - **teams**: one group per team of theirs that owns the change (the run's resolved code owners): runs that wait on a human and
  *   that no one has claimed yet, plus runs another person claimed, shown as claimed. A run owned by two of their teams is in both;
- * - **anyone**: runs that wait on a human with no owner team of theirs (the fallback queue);
- * - **rest**: runs waiting on the bot or an author who is not them, running, or finished.
+ * - **otherTeams** (GitHub #285): one group per owner team that is not theirs, for runs that wait on a human and that none of their
+ *   teams owns;
+ * - **anyone**: runs that wait on a human with no owner team at all (the fallback queue);
+ * - GitHub #285 splits what is left by state: **fixes** (waiting for its author's push or recheck), **running**, **queued**, **failed**,
+ *   **finished** (merged, closed or skipped) and **rest** (waiting on the bot otherwise, waiting for checks, approved);
+ * - **evals** (GitHub #285): eval case runs and dry runs, before anything else, so no live section shows them.
  *
- * Every run is in exactly one of me, teams (one or more groups), anyone and rest. The run's `viewerTeams` (from the server: the
- * viewer's configured teams, else the code host's team membership) says which owner teams are theirs; without it the viewer's
- * `teams` are matched here, and with no membership known at all the team groups are every team owner, without the filter.
+ * Every run is in exactly one of these (a run in two of the viewer's or two other teams is in both team groups). The run's `viewerTeams`
+ * (from the server: the viewer's configured teams, else the code host's team membership) says which owner teams are theirs; without it
+ * the viewer's `teams` are matched here, and with no membership known at all the team groups are every team owner, without the filter.
+ * The server's `groupBy=sections` places runs the same way (ReviewRunSections).
  */
 export interface RunSections {
   me: ReviewRunSummaryDto[]
   teams: TeamSection[]
+  otherTeams: TeamSection[]
   anyone: ReviewRunSummaryDto[]
+  fixes: ReviewRunSummaryDto[]
+  running: ReviewRunSummaryDto[]
+  queued: ReviewRunSummaryDto[]
+  failed: ReviewRunSummaryDto[]
+  evals: ReviewRunSummaryDto[]
   rest: ReviewRunSummaryDto[]
+  finished: ReviewRunSummaryDto[]
+}
+
+/** GitHub #285: `eval` (an eval case run), `dry-run` (a dry run that is not an eval) or `live`, as the `kind:` qualifier reads it. */
+export function runKind(run: ReviewRunSummaryDto): 'eval' | 'dry-run' | 'live' {
+  return run.eval ? 'eval' : run.dryRun ? 'dry-run' : 'live'
 }
 
 export interface TeamSection {
@@ -33,6 +50,7 @@ export interface RunSectionsViewer {
 }
 
 const FINISHED = new Set(['Merged', 'Closed', 'SkippedBudget', 'Failed'])
+const DONE = new Set(['Merged', 'Closed', 'SkippedBudget'])
 
 const same = (a: string | null | undefined, b: string | null | undefined) =>
   !!a && !!b && a.replace(/^@/, '').toLowerCase() === b.replace(/^@/, '').toLowerCase()
@@ -61,40 +79,81 @@ function forMe(run: ReviewRunSummaryDto, me: string): boolean {
   return run.waitingOn === 'Author' && same(run.subject.authorLogin, me)
 }
 
+type Simple = 'me' | 'anyone' | 'fixes' | 'running' | 'queued' | 'failed' | 'evals' | 'rest' | 'finished'
+
+/** The section a run takes before the team sections, or null when it waits on a person (GitHub #226, #285). */
+function simpleSection(run: ReviewRunSummaryDto, me: string): Simple | null {
+  if (runKind(run) !== 'live') return 'evals'
+  if (forMe(run, me)) return 'me'
+  if (run.status === 'Failed') return 'failed'
+  if (DONE.has(run.status)) return 'finished'
+  if (waitsOnHuman(run)) return null
+  if (run.status === 'AwaitingFixes') return 'fixes'
+  if (run.status === 'Running') return 'running'
+  if (run.status === 'Queued') return 'queued'
+  return run.waitingOn === 'Author' ? 'fixes' : 'rest'
+}
+
 export function sectionRuns(runs: ReviewRunSummaryDto[], viewer: RunSectionsViewer): RunSections {
-  const me: ReviewRunSummaryDto[] = []
-  const anyone: ReviewRunSummaryDto[] = []
-  const rest: ReviewRunSummaryDto[] = []
+  const simple: Record<Simple, ReviewRunSummaryDto[]> = {
+    me: [], anyone: [], fixes: [], running: [], queued: [], failed: [], evals: [], rest: [], finished: [],
+  }
   const teams = new Map<string, TeamSection>()
+  const otherTeams = new Map<string, TeamSection>()
   const membershipKnown = viewer.teams.length > 0
   for (const run of runs) {
-    if (forMe(run, viewer.login)) {
-      me.push(run)
-      continue
-    }
-    if (!waitsOnHuman(run)) {
-      rest.push(run)
+    const section = simpleSection(run, viewer.login)
+    if (section) {
+      simple[section].push(run)
       continue
     }
     const owners = run.subject.owners.filter((o) => o.kind === 'Team').map((o) => o.name)
     // The server says which owner teams are the viewer's (configured teams, else the code host's membership); else match here.
     const mine = run.viewerTeams ?? (membershipKnown ? owners.filter((o) => viewer.teams.some((t) => teamMatches(o, t))) : owners)
-    if (mine.length === 0) {
-      anyone.push(run)
+    if (mine.length === 0 && owners.length === 0) {
+      simple.anyone.push(run)
       continue
     }
-    for (const owner of mine) {
+    // GitHub #285: a run waiting on an owner team the viewer is not in goes under that team's name, not "Waiting for anyone".
+    const into = mine.length > 0 ? teams : otherTeams
+    for (const owner of mine.length > 0 ? mine : owners) {
       const key = owner.replace(/^@/, '').toLowerCase()
-      const section = teams.get(key) ?? { team: owner, runs: [] }
-      section.runs.push(run)
-      teams.set(key, section)
+      const group = into.get(key) ?? { team: owner, runs: [] }
+      group.runs.push(run)
+      into.set(key, group)
     }
   }
-  // Unclaimed first in each team; teams by name.
-  const sorted = [...teams.values()]
-    .map((t) => ({ ...t, runs: [...t.runs].sort((a, b) => Number(!!claimedBy(a)) - Number(!!claimedBy(b))) }))
-    .sort((a, b) => a.team.localeCompare(b.team))
-  return { me, teams: sorted, anyone, rest }
+  // Unclaimed first in each team; teams by name. Awaiting fixes by author (GitHub #285), then the oldest first.
+  const sorted = (groups: Map<string, TeamSection>) =>
+    [...groups.values()]
+      .map((t) => ({ ...t, runs: [...t.runs].sort((a, b) => Number(!!claimedBy(a)) - Number(!!claimedBy(b))) }))
+      .sort((a, b) => a.team.localeCompare(b.team))
+  const fixes = [...simple.fixes].sort(
+    (a, b) => a.subject.authorLogin.localeCompare(b.subject.authorLogin) || (a.updatedAt ?? '').localeCompare(b.updatedAt ?? ''),
+  )
+  return { ...simple, fixes, teams: sorted(teams), otherTeams: sorted(otherTeams) }
+}
+
+/** GitHub #285: the eval and dry runs grouped by eval (suite) and variant, each with its run count and total cost; dry runs last. */
+export interface EvalGroup {
+  key: string
+  title: string
+  runs: ReviewRunSummaryDto[]
+  costUsd: number
+}
+
+export function evalGroups(runs: ReviewRunSummaryDto[]): EvalGroup[] {
+  const groups = new Map<string, EvalGroup>()
+  for (const run of runs) {
+    const e = run.eval
+    const key = e ? `${e.evalId}|${e.variant ?? ''}` : 'dry-run'
+    const title = e ? `${e.suite || 'Eval'} · eval ${e.evalId}${e.variant ? ` · ${e.variant}` : ''}` : 'Dry runs'
+    const group = groups.get(key) ?? { key, title, runs: [], costUsd: 0 }
+    group.runs.push(run)
+    group.costUsd += run.costUsd ?? 0
+    groups.set(key, group)
+  }
+  return [...groups.values()].sort((a, b) => Number(a.key === 'dry-run') - Number(b.key === 'dry-run') || a.title.localeCompare(b.title))
 }
 
 /**

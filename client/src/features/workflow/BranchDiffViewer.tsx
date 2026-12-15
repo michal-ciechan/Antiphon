@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { prLabel } from '../../shared/prLinks'
 import { Box, Stack, Text, Group, Badge, Collapse, UnstyledButton, Loader, Alert, Anchor, Button } from '@mantine/core'
 import { VscChevronDown, VscChevronRight, VscDiff, VscAdd, VscRemove } from 'react-icons/vsc'
 import { TbAlertCircle, TbCheck, TbGitPullRequest, TbRefresh } from 'react-icons/tb'
@@ -291,7 +292,7 @@ export function BranchDiffViewer({ workflowId }: BranchDiffViewerProps) {
                 variant="light"
                 leftSection={<TbGitPullRequest size={10} />}
               >
-                PR #{data.prNumber}
+                PR {prLabel('', data.prNumber)}
               </Badge>
             </Anchor>
           )}

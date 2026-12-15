@@ -1,3 +1,4 @@
+import { prLabel } from '../../../../shared/prLinks'
 import type {
   DismissScope,
   FindingAction,
@@ -97,7 +98,7 @@ export function ruleFor(f: ReviewFindingDto, subject: ReviewSubjectDto, reason: 
         ? '.antiphon/review/suppressions.yaml'
         : '.antiphon/review/context/notes.md'
   const note = text.trim() || f.title
-  const source = `${repo}#${subject.prNumber ?? '?'} · ${f.key} · thread (${actor})`
+  const source = `${subject.prNumber == null ? `${repo}#?` : prLabel(repo, subject.prNumber, false)} · ${f.key} · thread (${actor})`
   const lines = suppress
     ? [`- check: ${check}`, ...(scope === 'Path' ? [`  paths: ["${dir}"]`] : []), `  reason: ${reason}`, `  note: "${note}"`, ...(steer?.trim() ? [`  when: "${steer.trim()}"`] : []), `  source: ${source}`]
     : [`## ${check} · ${f.title}`, ...(scope === 'Path' ? [`Applies to ${dir} only.`] : []), note, ...(steer?.trim() ? [`Scope, from the steer: ${steer.trim()}`] : []), `<!-- source: ${source} -->`]

@@ -24,6 +24,8 @@ export interface CostRound {
 
 export interface CostRun {
   runId: string
+  /** GitHub #286: the pull request on the code host */
+  url?: string | null
   repo: string
   prNumber: number | null
   title: string

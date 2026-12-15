@@ -118,16 +118,65 @@ public sealed class SettingOverridesTests
             ("Attention:SeatWatchEnabled", "the occupancy loop returns at startup when it is off"),
             ("Attention:OccupancySampleIntervalSeconds", "the occupancy loop's timer is built once"),
             ("ExpectationWatchdog:Enabled", "the Hangfire job is registered at startup only while it is on"),
-            ("ExpectationWatchdog:Timing:QueuedMinutes", "the timing singleton is built once"),
             ("Watchdog:Enabled", "the scan loop returns at startup when it is off"),
             ("Watchdog:ScanIntervalMs", "the scan loop's timer is built once"),
             ("Landing:DeleteSourceBranchAfterPublication", "the deletion job is registered at startup only while it is on"),
             ("Landing:SourceBranchDeletionCron", "the deletion job is registered at startup"),
             ("Landing:SourceBranchDeletionJobId", "the deletion job is registered at startup"),
             ("StaleWorkingTranscript:PollSeconds", "the recovery singleton copies its settings at construction"),
-            ("Delegation:WorkspaceSlotRoles", "not audited yet"),
             ("Supervision:ServerOutageCatchUpMinutes", "the boot clock singleton reads it once"),
             ("WatchdogX:Enabled", "a section prefix is matched on a whole segment"),
+        })
+            SettingKeys.IsLive(key).ShouldBeFalse($"{key}: {reason}");
+    }
+
+    /// <summary>
+    /// CARD-2495 slice 2: Delegation and Supervision are live (every scoped reader copies the value per scope; the singletons and
+    /// hosted loops read it per use), and so is ExpectationWatchdog:Timing (resolved per scope). The keys a hosted loop reads once
+    /// before it starts, a timer interval, a channel capacity or the boot clock stay flagged for a restart.
+    /// </summary>
+    [Test]
+    public void C2495_delegation_supervision_and_expectation_timing_are_live_and_their_startup_keys_need_a_restart()
+    {
+        foreach (var key in new[]
+        {
+            "Delegation:MaxConcurrentTasks", "Delegation:MaxOpenTasks", "Delegation:WorkspaceSlotRoles", "Delegation:WorkspaceSlotsEnabled",
+            "Delegation:ReplyInlineMaxChars", "Delegation:FinalMessageGraceSeconds", "Delegation:LandWarningSeconds",
+            "Delegation:RemotePrepBackoffBaseSeconds", "Delegation:AreasFileName", "Delegation:BootModelWaitDeadlineMinutes",
+            "Delegation:Pricing:CacheReadMultiplier", "Delegation:StallDetection:Enabled", "Delegation:RolePolicy:Code:Level",
+            "Delegation:OrchestratorInstructions:Enabled", "Delegation:OrchestratorInstructions:SweepSeconds",
+            "Supervision:HerdrFailureLimit", "Supervision:BackoffMaxSeconds", "Supervision:DeliveryVerification:MaxDeliveryAttempts",
+            "Supervision:ApiErrorRecovery:Enabled", "Supervision:ApiErrorRecovery:SweepPeriodSeconds", "Supervision:CapacityRecovery:Enabled",
+            "Supervision:HerdrCorroboration:MinSustainedMinutes", "Supervision:PolicyRefresh:IdleMinutes",
+            "Supervision:QueuedInputWatch:StuckMinutes", "Supervision:OrchestratorInvestigation:Enabled",
+            "Supervision:RcWatch:IdleQuietMinutes", "Supervision:AppHostWatchdogState:StateDocumentPath",
+            "ExpectationWatchdog:Timing:QueuedMinutes",
+        })
+            SettingKeys.IsLive(key).ShouldBeTrue(key);
+
+        foreach (var (key, reason) in new[]
+        {
+            ("Delegation:Enabled", "the dispatcher, check worker and land sweep loops return at startup while it is off"),
+            ("Delegation:PollIntervalSeconds", "the dispatcher loops take their interval once"),
+            ("Delegation:CheckEnabled", "the check worker returns at startup while it is off"),
+            ("Delegation:CheckInterpreterEnabled", "the check worker provisions the interpreter once, at startup"),
+            ("Delegation:LandSweepSeconds", "the land sweep's timer is built once"),
+            ("Delegation:DiagnoseEnabled", "the diagnose worker and sweep return at startup while it is off"),
+            ("Delegation:DiagnoseSweepEnabled", "the diagnose sweep returns at startup while it is off"),
+            ("Delegation:DiagnoseSweepMinutes", "the diagnose sweep's timer is built once"),
+            ("Delegation:OutputDistillerEnabled", "the distiller worker completes its queue at startup while it is off"),
+            ("Delegation:OutputDistillerQueueCapacity", "the distiller channel is built once"),
+            ("Supervision:Enabled", "the supervisor and session health loops return at startup while it is off"),
+            ("Supervision:TickSeconds", "the supervisor's timer is built once"),
+            ("Supervision:ServerOutageCatchUpMinutes", "the boot clock singleton reads it once"),
+            ("Supervision:AppHostWatchdogState:Enabled", "the AppHost watchdog state loop returns at startup while it is off"),
+            ("Supervision:AppHostWatchdogState:PollSeconds", "the AppHost watchdog state loop's timer is built once"),
+            ("Supervision:RcWatch:Enabled", "the session health loop returns at startup while both watches are off, and sizes its timer from them"),
+            ("Supervision:RcWatch:ProbeIntervalSeconds", "the session health loop's timer is built once"),
+            ("Supervision:RcModalWatch:Enabled", "the session health loop returns at startup while both watches are off, and sizes its timer from them"),
+            ("Supervision:RcModalWatch:ProbeIntervalSeconds", "the session health loop's timer is built once"),
+            ("StaleWorkingTranscript:PollSeconds", "the recovery singleton copies its settings at construction"),
+            ("DelegationX:Enabled", "a section prefix is matched on a whole segment"),
         })
             SettingKeys.IsLive(key).ShouldBeFalse($"{key}: {reason}");
     }

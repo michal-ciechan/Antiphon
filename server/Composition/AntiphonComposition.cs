@@ -458,7 +458,7 @@ internal static class AntiphonComposition
             Log.Warning("Supervision:FreshAfterResumeFailures is deprecated and ignored; only explicit Fresh replaces a conversation.");
         builder.Services.AddSingleton<IValidateOptions<SupervisionSettings>, SupervisionSettingsValidator>();
         builder.Services.AddOptions<SupervisionSettings>()
-            .Bind(builder.Configuration.GetSection("Supervision"))
+            .Bind(builder.Configuration.GetSection(SupervisionSettings.SectionName))
             .ValidateOnStart();
         // GitHub #188: this process's start, so an attempt that ended while the server was down is not a Herdr failure.
         builder.Services.AddSingleton(sp => new Antiphon.Server.Application.Core.ServerBootClock(
@@ -479,7 +479,8 @@ internal static class AntiphonComposition
         builder.Services.AddOptions<ExpectationWatchdogSettings>()
             .Bind(builder.Configuration.GetSection(ExpectationWatchdogSettings.SectionName))
             .ValidateOnStart();
-        builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<ExpectationWatchdogSettings>>().Value.Timing);
+        // CARD-2495 (Review 841e5401 A-1): per scope from the live options, as the job and the status service read it; every consumer is scoped.
+        builder.Services.AddScoped(sp => sp.GetRequiredService<IOptions<ExpectationWatchdogSettings>>().Value.Timing);
         builder.Services.Configure<TranscriptBindingSettings>(builder.Configuration.GetSection("TranscriptBinding"));
         builder.Services.Configure<ContextWindowSettings>(builder.Configuration.GetSection("ContextWindow"));
         builder.Services.Configure<CardsSettings>(builder.Configuration.GetSection("Cards"));
@@ -1809,6 +1810,11 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Learn.ReviewLearnService>();
         builder.Services.AddScoped<IReviewLearnAgent, Antiphon.Server.Application.Review.Learn.CompletionReviewLearnAgent>();
         builder.Services.AddHostedService<Antiphon.Server.Application.Review.Learn.ReviewLearnScheduler>();
+        // GitHub #284: the review chasers (a team digest of clean PRs waiting for an approval or a merge, a personal digest of the PRs each
+        // author must act on), on once Review:Policy:Chasers (or a layer's chasers) is set; a pass every minute.
+        builder.Services.AddScoped<IReviewChaserStore, ReviewChaserStore>();
+        builder.Services.AddScoped<Antiphon.Server.Application.Review.Chasers.ReviewChaserService>();
+        builder.Services.AddHostedService<Antiphon.Server.Application.Review.Chasers.ReviewChaserScheduler>();
         // GitHub #192: the A/B eval gate on learn proposals (Review:Learn:Eval, on by default since GitHub #204) and the learn cases it replays.
         builder.Services.AddScoped<IReviewLearnCaseReadStore, ReviewLearnCaseReadStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Learn.ReviewLearnCaseStore>();

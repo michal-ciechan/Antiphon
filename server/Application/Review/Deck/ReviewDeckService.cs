@@ -27,7 +27,8 @@ public sealed record ReviewDeckSummaryDto(Guid Id, Guid RunId, string Repo, int?
 /// GitHub #219: one pull request of a deck over several: the head SHA the deck pinned, its head now (the newest review run's latest
 /// iteration; null when Antiphon has no run of it) and whether it moved (a push since the deck was written).
 /// </summary>
-public sealed record ReviewDeckMemberDto(string Repo, int PrNumber, string Title, Guid? RunId, string HeadSha, string? CurrentHeadSha, bool Moved);
+public sealed record ReviewDeckMemberDto(string Repo, int PrNumber, string Title, Guid? RunId, string HeadSha, string? CurrentHeadSha, bool Moved,
+    string? Url = null);
 
 /// <summary>
 /// GitHub #219: one deck kind on the run page: its outline, its generation setting for this viewer, whether a deck of it is ready (at
@@ -168,11 +169,14 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         var rows = await decks.ListMembersAsync(ids, ct);
         var runs = await decks.FindPrRunsAsync(rows.Select(m => (m.Repo, m.PrNumber)).Distinct().ToList(), ct);
         var now = runs.GroupBy(r => (Repo: r.Repo.ToLowerInvariant(), r.PrNumber)).ToDictionary(g => g.Key, g => g.First().HeadSha);
+        // GitHub #286: the PR's link on the code host, for the pinned-member chips.
+        var urls = runs.Where(r => r.Url is not null).GroupBy(r => (Repo: r.Repo.ToLowerInvariant(), r.PrNumber)).ToDictionary(g => g.Key, g => g.First().Url);
         return rows.GroupBy(m => m.DeckId).ToDictionary(g => g.Key, g => (IReadOnlyList<ReviewDeckMemberDto>)g.OrderBy(m => m.Ordinal).Select(m =>
         {
             var current = now.GetValueOrDefault((m.Repo.ToLowerInvariant(), m.PrNumber));
             return new ReviewDeckMemberDto(m.Repo, m.PrNumber, m.Title, m.RunId, m.HeadSha, current,
-                m.HeadSha.Length > 0 && current is { Length: > 0 } && !string.Equals(current, m.HeadSha, StringComparison.OrdinalIgnoreCase));
+                m.HeadSha.Length > 0 && current is { Length: > 0 } && !string.Equals(current, m.HeadSha, StringComparison.OrdinalIgnoreCase),
+                urls.GetValueOrDefault((m.Repo.ToLowerInvariant(), m.PrNumber)));
         }).ToList());
     }
 

@@ -152,6 +152,8 @@ export interface AskPreferencesDto {
   ownFindingMaxPerRound?: number | null
   defaultFindingMinSeverity?: string
   defaultFindingMaxPerRound?: number
+  /** GitHub #284: the personal review chaser (a scheduled list of the PRs the person must act on); false opted out. */
+  chasers?: boolean
 }
 
 export type FindingDelivery = 'each' | 'digest'
@@ -166,6 +168,8 @@ export interface AskPreferencesUpdate {
   findingMaxPerRound?: number
   /** Nit, Minor, Major or Blocker; empty goes back to the default. */
   findingMinSeverity?: string
+  /** GitHub #284: get (true) or opt out of (false) the personal review chaser. */
+  chasers?: boolean
 }
 
 const preferenceKeys = ['asks', 'preferences'] as const

@@ -1,7 +1,8 @@
 import { useRef, useCallback } from 'react'
-import { Box, Tabs, Text, Stack, Badge, Group, UnstyledButton, Loader, Table, Tooltip, Anchor } from '@mantine/core'
+import { PrRef } from '../../shared/PrRef'
+import { Box, Tabs, Text, Stack, Badge, Group, UnstyledButton, Loader, Table, Tooltip } from '@mantine/core'
 import { VscFile, VscInfo, VscComment, VscDiff, VscHistory } from 'react-icons/vsc'
-import { TbLayoutSidebarLeftCollapse, TbLayoutSidebarRightCollapse, TbColumns2, TbGitBranch, TbExternalLink } from 'react-icons/tb'
+import { TbLayoutSidebarLeftCollapse, TbLayoutSidebarRightCollapse, TbColumns2, TbGitBranch } from 'react-icons/tb'
 import { WorkflowOutputsTab } from './WorkflowOutputsTab'
 import { BranchDiffViewer } from './BranchDiffViewer'
 import { ArtifactDiffViewer } from '../artifact'
@@ -209,14 +210,7 @@ function StageInfoTab({
                   >
                     {branchDiff.prState ?? 'unknown'}
                   </Badge>
-                  {branchDiff.prUrl ? (
-                    <Anchor href={branchDiff.prUrl} target="_blank" size="xs" style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                      #{branchDiff.prNumber}
-                      <TbExternalLink size={11} />
-                    </Anchor>
-                  ) : (
-                    <Text size="xs">#{branchDiff.prNumber}</Text>
-                  )}
+                  <PrRef repo="" number={branchDiff.prNumber} url={branchDiff.prUrl} dimmed={false} />
                 </Group>
                 {branchDiff.prTitle && (
                   <Text size="xs" c="dimmed" lineClamp={2} style={{ paddingLeft: 42 }}>

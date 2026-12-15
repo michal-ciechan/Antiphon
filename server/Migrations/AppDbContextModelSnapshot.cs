@@ -3862,6 +3862,9 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<bool>("Chasers")
+                        .HasColumnType("boolean");
+
                     b.Property<int>("DigestMinutes")
                         .HasColumnType("integer");
 
@@ -9790,6 +9793,37 @@ namespace Antiphon.Server.Migrations
                     b.HasIndex("LastWrittenAt");
 
                     b.ToTable("ReviewArtifactBlobs", (string)null);
+                });
+
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewChaserState", b =>
+                {
+                    b.Property<string>("Kind")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Target")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("LastCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("LastHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("LastSentAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("LastSlotAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Kind", "Target");
+
+                    b.ToTable("ReviewChaserStates", (string)null);
                 });
 
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewComment", b =>

@@ -4,6 +4,7 @@ import { TbChevronDown, TbChevronRight, TbCloudOff, TbExternalLink, TbFileCode, 
 import { PlacementScores, VerificationDetails } from './VerificationDetails'
 import type { FindingEventDto, ReviewFindingDto, ReviewSubjectDto } from '../../../../api/reviewEngine'
 import { RenderedMarkdown } from '../../../../shared/RenderedMarkdown'
+import { linkifyPrRefs } from '../../../../shared/prLinks'
 import { CheckLink } from '../../checks/CheckLink'
 import { DiffHunk } from '../../components/DiffHunk'
 import { PersonChip } from '../../components/PersonChip'
@@ -188,7 +189,8 @@ export function FindingDetail({
         )
       )}
       <Box fz="sm">
-        <RenderedMarkdown>{f.body}</RenderedMarkdown>
+        {/* GitHub #286: repo#12 and #12 in the body link to the pull requests, on this one's host. */}
+        <RenderedMarkdown>{linkifyPrRefs(f.body, subject.url)}</RenderedMarkdown>
         <VerificationDetails verification={f.verification} />
       </Box>
       {f.suggestion && (

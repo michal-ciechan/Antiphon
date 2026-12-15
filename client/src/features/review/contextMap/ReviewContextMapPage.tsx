@@ -1,4 +1,5 @@
 import { Alert, Anchor, Badge, Button, Code, Group, Loader, SegmentedControl, Stack, Switch, Table, Text, TextInput, Title, Tooltip } from '@mantine/core'
+import { PrRef } from '../../../shared/PrRef'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
@@ -19,7 +20,7 @@ function Evidence({ item }: { item: ContextMapItem }) {
         <Stack gap={0}>
           {item.evidence.map((e) => (
             <Text key={e.runId} size="xs">
-              {e.repo}{e.prNumber != null ? ` #${e.prNumber}` : ''} · {day(e.at)}
+              <PrRef repo={e.repo} number={e.prNumber} full dimmed={false} /> · {day(e.at)}
             </Text>
           ))}
         </Stack>

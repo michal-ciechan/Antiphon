@@ -16,7 +16,8 @@ public sealed class AgentTaskLandSweepHostedService : BackgroundService
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly AgentTaskLandQueue _queue;
-    private readonly DelegationSettings _settings;
+    private readonly IOptions<DelegationSettings> _settingsOptions;
+    private DelegationSettings _settings => _settingsOptions.Value;
     private readonly ILogger<AgentTaskLandSweepHostedService> _logger;
 
     public AgentTaskLandSweepHostedService(
@@ -27,7 +28,7 @@ public sealed class AgentTaskLandSweepHostedService : BackgroundService
     {
         _scopeFactory = scopeFactory;
         _queue = queue;
-        _settings = settings.Value;
+        _settingsOptions = settings;
         _logger = logger;
     }
 

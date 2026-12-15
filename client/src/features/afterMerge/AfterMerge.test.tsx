@@ -106,7 +106,9 @@ describe('GitHub #239: environments', () => {
       </Routes>,
     )
     expect(await screen.findByText('production: bbbbbbb')).toBeInTheDocument()
-    expect(within(screen.getByTestId('release-changes')).getByText('#23901 Add the badge')).toBeInTheDocument()
+    // GitHub #286: the reference is its own element (a link to the PR when the change's URL is known); the title links to the change.
+    expect(within(screen.getByTestId('release-changes')).getByText('Add the badge')).toBeInTheDocument()
+    expect(within(screen.getByTestId('release-changes')).getByTestId('pr-ref')).toHaveTextContent(/#23901$/)
     expect(screen.getByTestId('release-deck')).toBeInTheDocument()
     await userEvent.click(screen.getByTestId('release-rollback'))
     await waitFor(() => expect(confirmed).toBe(true))

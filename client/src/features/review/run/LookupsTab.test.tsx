@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ContextLookupsDto } from '../../../api/reviewEngine'
 import { renderWithProviders, screen, userEvent, within } from '../../../test/utils'
-import { LookupsTab, lookupSummary, lookupTarget, prefetchOutcome } from './LookupsTab'
+import { LookupsTab } from './LookupsTab'
+import { lookupSummary, lookupTarget, prefetchOutcome } from './lookupsFormat'
 
 /** GitHub #274: the run page's Lookups tab: each group's calls in order, outside the pack by default, and repeats across groups. */
 

@@ -1,0 +1,347 @@
+using System.Text.Json.Nodes;
+using Antiphon.Messaging;
+using Antiphon.Messaging.Client;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace Antiphon.Server.Application.Review.Chasers;
+
+/// <summary>GitHub #284: one PR in a digest, as the preview and the <c>review.digest.ready</c> event carry it.</summary>
+public sealed record ReviewChaserItemDto(Guid RunId, string Repo, int? PrNumber, string Title, string Author, DateTime Since, double WaitingHours,
+    string Action, string Link);
+
+/// <summary>
+/// GitHub #284: <c>GET /api/review-chasers/preview</c>: the digest the chaser would send now, without sending it: the exact message, its
+/// items, the link, where it would go, and why it would not be sent (off, opted out, nothing to list, the same list sent recently).
+/// </summary>
+public sealed record ReviewChaserPreviewDto(string Kind, string Target, bool On, string Text, IReadOnlyList<ReviewChaserItemDto> Items, int Total,
+    string Query, string Link, IReadOnlyList<string> SendsTo, bool WouldSend, string? Reason, DateTime? NextAt, DateTime? LastSentAt, string TimeZone);
+
+/// <summary>GitHub #284: what one scheduled pass did for one chaser: sent, empty, unchanged or missed.</summary>
+public sealed record ReviewChaserTickResult(string Kind, string Target, string Outcome, DateTime Slot, IReadOnlyList<string> SentTo);
+
+/// <summary>
+/// GitHub #284: the review chasers. Each pass reads the active runs once (as the system, instance-wide), works out which team and personal
+/// digests are due (their latest scheduled time is newer than the last one considered and at most <see cref="ReviewChasers.Grace"/> ago),
+/// and sends each to its chat channel or to the author's linked chat accounts, with a <c>review.digest.ready</c> event. Chasers are on
+/// once <c>Review:Policy:Chasers</c> is set, or an org or team layer sets <c>chasers</c> (that team's digest only).
+/// </summary>
+public sealed class ReviewChaserService(
+    IServiceScopeFactory scopes,
+    IOptions<ReviewPolicySettings> policy,
+    IOptions<ReviewSettings> settings,
+    IReviewChaserStore store,
+    IAskStore asks,
+    IAskChatStore chat,
+    IAntiphonMessagingProducer producer,
+    TimeProvider time,
+    ILogger<ReviewChaserService> logger,
+    IReviewPolicyStore? layers = null,
+    IChatChannelStore? channels = null)
+{
+    public const string Actor = "system:chasers";
+    private const int MaxChatText = 3800;
+
+    private sealed record Context(IReadOnlyList<ReviewRunSummaryDto> Runs, IReadOnlyList<ReviewPolicyLayer> Layers, DateTime Now);
+
+    /// <summary>One scheduled pass at <paramref name="nowUtc"/>: every due digest, sent and recorded.</summary>
+    public async Task<IReadOnlyList<ReviewChaserTickResult>> TickAsync(DateTime nowUtc, CancellationToken ct)
+    {
+        var stored = layers is null ? [] : await layers.ListAsync(ct);
+        if (policy.Value.Chasers is null && !stored.Any(HasChasers))
+            return [];
+        var context = new Context(await ActiveRunsAsync(ct), stored, nowUtc);
+        var results = new List<ReviewChaserTickResult>();
+        foreach (var team in Teams(context))
+        {
+            if (TeamConfig(team, context) is { } config && config.Enabled)
+                results.AddRange(await DueAsync(ReviewChasers.TeamKind, team, config, config.TimeZone, context, ct));
+        }
+
+        var personal = ReviewChasers.ForPersonal(policy.Value.Chasers);
+        if (policy.Value.Chasers is not null && personal.Enabled)
+        {
+            foreach (var login in context.Runs.Select(r => r.Subject.AuthorLogin).Where(l => !string.IsNullOrWhiteSpace(l)).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (personal.ExcludeAuthors.Any(glob => ReviewChasers.Matches(glob, login)))
+                    continue;
+                var preference = await asks.FindPreferenceAsync(login, ct);
+                if (preference is { Chasers: false })
+                    continue;
+                results.AddRange(await DueAsync(ReviewChasers.PersonalKind, login.ToLowerInvariant(), personal, preference?.TimeZone ?? personal.TimeZone, context, ct));
+            }
+        }
+
+        return results;
+    }
+
+    /// <summary>The team's digest as it would go out now. <paramref name="team"/> is <c>org/team</c>.</summary>
+    public async Task<ReviewChaserPreviewDto> PreviewTeamAsync(string team, CancellationToken ct)
+    {
+        var key = ReviewTriggerSnapshot.NormalizeTeam(team) ?? throw new Exceptions.BadRequestException("A team is org/team.");
+        var stored = layers is null ? [] : await layers.ListAsync(ct);
+        var context = new Context(await ActiveRunsAsync(ct), stored, time.GetUtcNow().UtcDateTime);
+        var config = TeamConfig(key, context);
+        var off = config is null ? "Chasers are off: Review:Policy:Chasers is not set, and no org or team layer sets chasers."
+            : !config.Enabled ? "The team digest is off for this team." : null;
+        config ??= ReviewChasers.ForTeam(null, key, null, null);
+        return await PreviewAsync(ReviewChasers.TeamKind, key, config, off, config.TimeZone, context, ct);
+    }
+
+    /// <summary>The author's digest as it would go out now.</summary>
+    public async Task<ReviewChaserPreviewDto> PreviewPersonalAsync(string login, CancellationToken ct)
+    {
+        var context = new Context(await ActiveRunsAsync(ct), [], time.GetUtcNow().UtcDateTime);
+        var config = ReviewChasers.ForPersonal(policy.Value.Chasers);
+        var preference = await asks.FindPreferenceAsync(login, ct);
+        var off = policy.Value.Chasers is null ? "Chasers are off: Review:Policy:Chasers is not set."
+            : !config.Enabled ? "The personal digest is off (Review:Policy:Chasers:Personal:Enabled)."
+            : preference is { Chasers: false } ? "You opted out of the personal digest (Inbox preferences)."
+            : config.ExcludeAuthors.Any(glob => ReviewChasers.Matches(glob, login)) ? "Your PRs are excluded (ExcludeAuthors)." : null;
+        return await PreviewAsync(ReviewChasers.PersonalKind, login.ToLowerInvariant(), config, off, preference?.TimeZone ?? config.TimeZone, context, ct);
+    }
+
+    // ---- the pass ----
+
+    private async Task<IReadOnlyList<ReviewChaserTickResult>> DueAsync(string kind, string target, ReviewChasers.Config config, string zoneId,
+        Context context, CancellationToken ct)
+    {
+        var zone = ScheduleRecurrence.TryGetTimeZone(zoneId, out var found) ? found : TimeZoneInfo.Utc;
+        if (ReviewChasers.LatestSlot(config, zone, context.Now) is not { } slot)
+            return [];
+        var state = await store.FindAsync(kind, target, ct);
+        if (state?.LastSlotAt is { } last && last >= slot)
+            return [];
+        var next = new ReviewChaserState
+        {
+            Kind = kind, Target = target, LastSlotAt = slot, LastSentAt = state?.LastSentAt, LastHash = state?.LastHash, LastCount = state?.LastCount ?? 0,
+            UpdatedAt = context.Now,
+        };
+        if (context.Now - slot > ReviewChasers.Grace)
+        {
+            await store.SaveAsync(next, null, ct);
+            return [new(kind, target, "missed", slot, [])];
+        }
+
+        var digest = Build(kind, target, config, context);
+        if (digest.Total == 0 && config.QuietWhenEmpty)
+        {
+            next.LastHash = digest.Hash;
+            next.LastCount = 0;
+            await store.SaveAsync(next, null, ct);
+            return [new(kind, target, "empty", slot, [])];
+        }
+
+        if (Unchanged(state, digest, config, context.Now))
+        {
+            await store.SaveAsync(next, null, ct);
+            return [new(kind, target, "unchanged", slot, [])];
+        }
+
+        var sentTo = await DeliverAsync(kind, target, config, digest.Text, ct);
+        next.LastSentAt = context.Now;
+        next.LastHash = digest.Hash;
+        next.LastCount = digest.Total;
+        await store.SaveAsync(next, Event(digest, sentTo, context.Now), ct);
+        logger.LogInformation("Review chaser {Kind} {Target}: {Count} PRs, sent to {SentTo}", kind, target, digest.Total,
+            sentTo.Count == 0 ? "no chat (event only)" : string.Join(", ", sentTo));
+        return [new(kind, target, "sent", slot, sentTo)];
+    }
+
+    private static bool Unchanged(ReviewChaserState? state, ReviewChasers.Digest digest, ReviewChasers.Config config, DateTime now) =>
+        state is { LastSentAt: { } sent } && state.LastHash == digest.Hash && now - sent < TimeSpan.FromHours(config.RepeatAfterHours);
+
+    private async Task<ReviewChaserPreviewDto> PreviewAsync(string kind, string target, ReviewChasers.Config config, string? off, string zoneId,
+        Context context, CancellationToken ct)
+    {
+        var digest = Build(kind, target, config, context);
+        var state = await store.FindAsync(kind, target, ct);
+        var zone = ScheduleRecurrence.TryGetTimeZone(zoneId, out var found) ? found : TimeZoneInfo.Utc;
+        var sendsTo = await DestinationsAsync(kind, target, config, ct);
+        var reason = off
+                     ?? (digest.Total == 0 && config.QuietWhenEmpty ? "Nothing to list, and QuietWhenEmpty is on." : null)
+                     ?? (Unchanged(state, digest, config, context.Now) ? $"The same list was sent within {config.RepeatAfterHours} hours (RepeatAfterHours)." : null);
+        var note = reason is null && sendsTo.Count == 0
+            ? kind == ReviewChasers.TeamKind
+                ? "No chat channel is set for this team (Channel or Channels); only the review.digest.ready event carries it."
+                : "No linked chat account (Inbox > Chat accounts); only the review.digest.ready event carries it."
+            : null;
+        return new ReviewChaserPreviewDto(kind, target, off is null, digest.Text, Items(digest, context.Now), digest.Total, digest.Query, digest.Link,
+            sendsTo, off is null && reason is null, reason ?? note, off is null ? ReviewChasers.NextSlot(config, zone, context.Now) : null, state?.LastSentAt,
+            zone.Id);
+    }
+
+    private ReviewChasers.Digest Build(string kind, string target, ReviewChasers.Config config, Context context)
+    {
+        var baseUrl = settings.Value.PublicBaseUrl?.TrimEnd('/') ?? "";
+        var query = kind == ReviewChasers.TeamKind ? ReviewChasers.TeamQuery(target, config) : ReviewChasers.PersonalQuery(config);
+        var parsed = ReviewRunQuery.Parse(query);
+        var queryContext = new ReviewQueryContext(kind == ReviewChasers.PersonalKind ? target : null, [],
+            new Dictionary<string, IReadOnlySet<string>>(), settings.Value.RunsList.EffectiveServiceAccounts, context.Now);
+        var matching = context.Runs.Where(run => parsed.Matches(run, queryContext)).ToList();
+        var items = kind == ReviewChasers.TeamKind
+            ? ReviewChasers.TeamItems(matching, target, config, context.Now, baseUrl)
+            : ReviewChasers.PersonalItems(matching, target, config, context.Now, baseUrl);
+        return ReviewChasers.Render(kind, target, items, config, query, context.Now, baseUrl);
+    }
+
+    private static List<ReviewChaserItemDto> Items(ReviewChasers.Digest digest, DateTime now) =>
+        digest.Items.Select(i => new ReviewChaserItemDto(i.RunId, i.Repo, i.PrNumber, i.Title, i.Author, i.Since,
+            Math.Round(Math.Max(0, (now - i.Since).TotalHours), 1), i.Action, i.Link)).ToList();
+
+    private static object Event(ReviewChasers.Digest digest, IReadOnlyList<string> sentTo, DateTime now) => new
+    {
+        kind = digest.Kind, target = digest.Target, at = now, total = digest.Total, query = digest.Query, link = digest.Link,
+        items = Items(digest, now), text = digest.Text, sentTo,
+    };
+
+    // ---- delivery ----
+
+    private async Task<IReadOnlyList<string>> DestinationsAsync(string kind, string target, ReviewChasers.Config config, CancellationToken ct)
+    {
+        if (kind == ReviewChasers.TeamKind)
+            return config.Channel is { } channel && await TeamChannelAsync(channel, ct) is { } found ? [$"{found.Provider}:{found.Conversation}"] : [];
+        return (await chat.ListActiveLinksAsync([target], ct)).Where(l => l.Enabled).Select(l => $"{l.Provider}:{l.ConversationId}").Distinct().ToList();
+    }
+
+    private async Task<IReadOnlyList<string>> DeliverAsync(string kind, string target, ReviewChasers.Config config, string text, CancellationToken ct)
+    {
+        var sent = new List<string>();
+        if (kind == ReviewChasers.TeamKind)
+        {
+            if (config.Channel is { } channel && await TeamChannelAsync(channel, ct) is { } found
+                && await SendAsync(new ChannelReply { Channel = found.Provider, ConversationId = found.Conversation, ReplyHandle = found.ReplyHandle, Text = Cap(text) }, ct))
+                sent.Add($"{found.Provider}:{found.Conversation}");
+            return sent;
+        }
+
+        foreach (var link in (await chat.ListActiveLinksAsync([target], ct)).Where(l => l.Enabled).GroupBy(l => (l.Provider, l.ConversationId)).Select(g => g.First()))
+        {
+            if (await SendAsync(new ChannelReply { Channel = link.Provider, ConversationId = link.ConversationId, ReplyHandle = link.ConversationId, Text = Cap(text) }, ct))
+                sent.Add($"{link.Provider}:{link.ConversationId}");
+        }
+
+        return sent;
+    }
+
+    /// <summary><c>provider:conversationId</c>, unless it names a registered channel that is turned off.</summary>
+    private async Task<(string Provider, string Conversation, string? ReplyHandle)?> TeamChannelAsync(string channel, CancellationToken ct)
+    {
+        var at = channel.IndexOf(':');
+        if (at <= 0 || at == channel.Length - 1)
+            return null;
+        var provider = channel[..at].Trim().ToLowerInvariant();
+        var conversation = channel[(at + 1)..].Trim();
+        var registered = channels is null ? null : await channels.FindByConversationAsync(provider, conversation, ct);
+        if (registered is { Enabled: false })
+        {
+            logger.LogWarning("The review chaser channel {Channel} is turned off; the team digest is not posted there", channel);
+            return null;
+        }
+
+        return (provider, conversation, registered?.ReplyHandle);
+    }
+
+    private async Task<bool> SendAsync(ChannelReply reply, CancellationToken ct)
+    {
+        try
+        {
+            await producer.SendAsync(reply, ct);
+            return true;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger.LogWarning(e, "A review chaser message to {Provider} could not be sent", reply.Channel);
+            return false;
+        }
+    }
+
+    // ---- inputs ----
+
+    private async Task<IReadOnlyList<ReviewRunSummaryDto>> ActiveRunsAsync(CancellationToken ct)
+    {
+        await using var scope = ReviewSystemViewer.CreateScope(scopes, Actor);
+        var service = scope.ServiceProvider.GetRequiredService<ReviewService>();
+        return (await service.ListRunsAsync(null, null, null, null, null, activeOnly: true, ct)).Items;
+    }
+
+    /// <summary>The teams to consider: the owner teams of the active runs, the teams with a channel, and the teams whose layer sets chasers.</summary>
+    private IEnumerable<string> Teams(Context context) =>
+        context.Runs.SelectMany(r => r.Subject.Owners).Where(o => o.Kind == "Team").Select(o => ReviewTriggerSnapshot.NormalizeTeam(o.Name))
+            .Concat(policy.Value.Chasers?.Team?.Channels?.Keys.Select(ReviewTriggerSnapshot.NormalizeTeam) ?? [])
+            .Concat(context.Layers.Where(l => l.Scope == ReviewPolicyLayering.TeamLayer && HasChasers(l)).Select(l => ReviewTriggerSnapshot.NormalizeTeam(l.Key)))
+            .OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
+
+    /// <summary>The team's settings, or null when chasers are off for it (no instance setting and no layer of its org or team sets them).</summary>
+    private ReviewChasers.Config? TeamConfig(string team, Context context)
+    {
+        var org = team.Split('/')[0];
+        var orgLayer = Chasers(context.Layers.FirstOrDefault(l => l.Scope == ReviewPolicyLayering.OrgLayer && string.Equals(l.Key, org, StringComparison.OrdinalIgnoreCase)));
+        var teamLayer = Chasers(context.Layers.FirstOrDefault(l => l.Scope == ReviewPolicyLayering.TeamLayer
+                                                                    && string.Equals(ReviewTriggerSnapshot.NormalizeTeam(l.Key), team, StringComparison.Ordinal)));
+        if (policy.Value.Chasers is null && orgLayer is null && teamLayer is null)
+            return null;
+        return ReviewChasers.ForTeam(policy.Value.Chasers, team, orgLayer, teamLayer);
+    }
+
+    private JsonNode? Chasers(ReviewPolicyLayer? layer)
+    {
+        if (layer is null)
+            return null;
+        try
+        {
+            return JsonNode.Parse(layer.PolicyJson) is JsonObject root
+                ? root.FirstOrDefault(p => string.Equals(p.Key, "chasers", StringComparison.OrdinalIgnoreCase)).Value
+                : null;
+        }
+        catch (System.Text.Json.JsonException ex)
+        {
+            logger.LogWarning(ex, "The {Scope} layer {Key} does not hold readable JSON; its chasers are skipped", layer.Scope, layer.Key);
+            return null;
+        }
+    }
+
+    private bool HasChasers(ReviewPolicyLayer layer) => Chasers(layer) is not null;
+
+    private static string Cap(string text) => text.Length <= MaxChatText ? text : text[..MaxChatText];
+}
+
+/// <summary>GitHub #284: runs the review chasers once a minute.</summary>
+public sealed class ReviewChaserScheduler(IServiceScopeFactory scopes, TimeProvider time, ILogger<ReviewChaserScheduler> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await using var scope = scopes.CreateAsyncScope();
+                await scope.ServiceProvider.GetRequiredService<ReviewChaserService>().TickAsync(time.GetUtcNow().UtcDateTime, stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "A review chaser pass failed; the next pass tries again");
+            }
+
+            try
+            {
+                await Task.Delay(TimeSpan.FromMinutes(1), time, stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                // Stopped on its own (not by the host's shutdown): end cleanly, or the host reads it as a fault and stops the application.
+                return;
+            }
+        }
+    }
+}

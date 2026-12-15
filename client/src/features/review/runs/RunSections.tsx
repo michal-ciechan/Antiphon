@@ -24,10 +24,11 @@ import { OwnerChips } from '../components/OwnerChips'
 import { GateKindBadge, RunStatusBadge } from '../components/ReviewBadges'
 import { invalidQueryMessage } from '../queue/queueFilters'
 import type { QueueSectionDto, SectionView } from '../queue/queueSections'
-import { prRef } from '../reviewFormat'
+import { RunPrRef } from '../components/RunPrRef'
 import { useAssignGate } from '../useReview'
-import { claimedBy, type RunSections } from './runSectionModel'
+import { claimedBy, evalGroups, type RunSections, type TeamSection } from './runSectionModel'
 import { RunHealthBadge } from '../components/RunHealthBadge'
+import { CostText } from '../components/CostText'
 
 /** One section on screen: its key (in the URL and the remembered choices), title, count and body. */
 export interface SectionBlock {
@@ -45,10 +46,12 @@ export interface SectionBlock {
 }
 
 /**
- * GitHub #226, #281: the runs list in sections, in the configured order: the configured and own sections (GitHub #281), "Waiting for me",
- * one "Waiting for <team>" per team of the viewer's (with Pick up), "Waiting for anyone", and "Everything else" (the grid, collapsed by
- * default). A run is in the first section it matches, or every one that repeats; only runs no section took reach the built-in ones. Each
- * section shows its count, collapses, and can be hidden with its runs; the hidden ones are listed at the bottom to show again.
+ * GitHub #226, #281, #285: the runs list in sections, in the configured order: the configured and own sections (GitHub #281), "Waiting for
+ * me", one "Waiting for <team>" per team of the viewer's (with Pick up), one per other owner team (collapsed), "Waiting for anyone" (no
+ * owner team), then by state: "Awaiting fixes" (by author), "Running" (with the current step), "Queued", "Failed" (with the reason),
+ * "Evals and dry runs" (by eval and variant, with their cost), "Everything else" (the grid) and "Finished". A run is in the first section
+ * it matches, or every one that repeats; only runs no section took reach the built-in ones. Each section shows its count, collapses, and
+ * can be hidden with its runs; the hidden ones are listed at the bottom to show again.
  */
 export function RunSectionsView({
   builtIn,
@@ -64,28 +67,40 @@ export function RunSectionsView({
   /** The "Everything else" body: the runs grid (table or board) over `builtIn.rest`. */
   rest: ReactNode
 }) {
+  const teamBlocks = (teams: TeamSection[], prefix: string, color: string, testId: string, hint?: string) =>
+    teams.map((team) => ({
+      key: `${prefix}:${team.team.replace(/^@/, '').toLowerCase()}`, title: `Waiting for ${team.team}`, count: team.runs.length, color, testId,
+      hint, body: <SectionRows runs={team.runs} login={login} pickUp empty="" />,
+    }))
+  const simple = (key: Exclude<keyof RunSections, 'teams' | 'otherTeams'>, color: string, body: ReactNode, hint?: string): SectionBlock[] => [
+    { key, title: view.sections.find((s) => s.builtIn === key)?.name ?? key, count: builtIn[key].length, color,
+      testId: `review-run-section-${key}`, body, hint },
+  ]
   const blocks: SectionBlock[] = view.sections.flatMap((section): SectionBlock[] => {
     switch (section.builtIn) {
       case 'me':
-        return [
-          { key: 'me', title: section.name, count: builtIn.me.length, color: 'pink', testId: 'review-run-section-me',
-            body: <SectionRows runs={builtIn.me} login={login} empty="Nothing waits on you." /> },
-        ]
+        return simple('me', 'pink', <SectionRows runs={builtIn.me} login={login} empty="Nothing waits on you." />)
       case 'teams':
-        return builtIn.teams.map((team) => ({
-          key: `team:${team.team.toLowerCase()}`, title: `Waiting for ${team.team}`, count: team.runs.length, color: 'orange',
-          testId: 'review-run-section-team', body: <SectionRows runs={team.runs} login={login} pickUp empty="" />,
-        }))
+        return teamBlocks(builtIn.teams, 'team', 'orange', 'review-run-section-team')
+      case 'other-teams':
+        return teamBlocks(builtIn.otherTeams, 'other-team', 'grape', 'review-run-section-other-team', 'an owner team you are not in')
       case 'anyone':
-        return [
-          { key: 'anyone', title: section.name, count: builtIn.anyone.length, color: 'yellow', testId: 'review-run-section-anyone',
-            body: <SectionRows runs={builtIn.anyone} login={login} pickUp empty="No run waits on a person outside your teams." /> },
-        ]
+        return simple('anyone', 'yellow', <SectionRows runs={builtIn.anyone} login={login} pickUp empty="No run waits on a person without an owner team." />)
+      case 'fixes':
+        return simple('fixes', 'violet', <SectionRows runs={builtIn.fixes} login={login} empty="" detail={(run) => `by ${run.subject.authorLogin}`} />,
+          'Waiting for the author to push or recheck, by author')
+      case 'running':
+        return simple('running', 'blue', <SectionRows runs={builtIn.running} login={login} empty="" detail={currentStep} />)
+      case 'queued':
+        return simple('queued', 'gray', <SectionRows runs={builtIn.queued} login={login} empty="" />)
+      case 'failed':
+        return simple('failed', 'red', <SectionRows runs={builtIn.failed} login={login} empty="" detail={(run) => run.failureReason ?? 'no reason recorded'} />)
+      case 'evals':
+        return simple('evals', 'cyan', <EvalRows runs={builtIn.evals} login={login} />, 'By eval and variant; never in the live sections')
+      case 'finished':
+        return simple('finished', 'gray', <SectionRows runs={builtIn.finished} login={login} empty="" />, 'Merged, closed or skipped')
       case 'rest':
-        return [
-          { key: 'rest', title: section.name, count: builtIn.rest.length, color: 'gray', testId: 'review-run-section-rest', body: rest,
-            hint: 'Waiting on the bot or an author, running, or finished' },
-        ]
+        return simple('rest', 'gray', rest, 'Waiting on the bot, for checks, or approved')
       default: {
         const runs = custom.get(section.key) ?? []
         return [
@@ -263,7 +278,50 @@ export function AddSectionButton({ view, suggestedQuery }: { view: SectionView; 
   )
 }
 
-function SectionRows({ runs, login, pickUp = false, empty }: { runs: ReviewRunSummaryDto[]; login: string; pickUp?: boolean; empty: string }) {
+/** GitHub #285: what a running run is doing: its live steps (node, and item for a fan-out), else its stage. */
+function currentStep(run: ReviewRunSummaryDto): string {
+  const steps = (run.activeExecutions ?? []).map((e) => (e.itemKey ? `${e.nodeId} (${e.itemKey})` : e.nodeId))
+  return steps.length > 0 ? steps.join(', ') : run.stage.toLowerCase()
+}
+
+/** GitHub #285: the eval and dry runs by eval (suite) and variant, each with its count and total cost. */
+function EvalRows({ runs, login }: { runs: ReviewRunSummaryDto[]; login: string }) {
+  if (runs.length === 0) return null
+  return (
+    <Stack gap="xs">
+      {evalGroups(runs).map((group) => (
+        <Box key={group.key} data-testid="review-run-eval-group" data-key={group.key}>
+          <Group gap="xs">
+            <Text size="xs" fw={600}>
+              {group.title}
+            </Text>
+            <Text size="xs" c="dimmed">
+              {group.runs.length} {group.runs.length === 1 ? 'run' : 'runs'} ·
+            </Text>
+            <CostText usd={group.costUsd} dimmed />
+          </Group>
+          <SectionRows runs={group.runs} login={login} empty=""
+            detail={(run) => (run.eval ? `${run.eval.case}${run.eval.repeat > 1 ? ` #${run.eval.repeat}` : ''}` : (run.subject.authorLogin ?? ''))} />
+        </Box>
+      ))}
+    </Stack>
+  )
+}
+
+function SectionRows({
+  runs,
+  login,
+  pickUp = false,
+  empty,
+  detail,
+}: {
+  runs: ReviewRunSummaryDto[]
+  login: string
+  pickUp?: boolean
+  empty: string
+  /** GitHub #285: one more cell, before the owners (the current step, the failure reason, the author or the eval case) */
+  detail?: (run: ReviewRunSummaryDto) => ReactNode
+}) {
   const assign = useAssignGate()
   if (runs.length === 0)
     return empty ? (
@@ -280,19 +338,25 @@ function SectionRows({ runs, login, pickUp = false, empty }: { runs: ReviewRunSu
           return (
             <Table.Tr key={run.id} data-testid="review-run-section-row" data-run={run.id} style={claimer && pickUp ? { opacity: 0.7 } : undefined}>
               <Table.Td w={140}>
-                <Anchor component={Link} to={`/reviews/${encodeURIComponent(run.id)}`} size="sm" ff="monospace">
-                  {prRef(run.subject)}
-                </Anchor>
+                <RunPrRef run={run} size="sm" dimmed={false} />
               </Table.Td>
               <Table.Td>
                 <Group gap={6} wrap="nowrap">
-                  <Text size="sm" lineClamp={1}>
+                  {/* GitHub #286: the title opens the run; the PR reference beside it opens the pull request. */}
+                  <Anchor component={Link} to={`/reviews/${encodeURIComponent(run.id)}`} size="sm" c="gray.1" lineClamp={1}>
                     {run.subject.title}
-                  </Text>
+                  </Anchor>
                   <RunHealthBadge run={run} />
                 </Group>
               </Table.Td>
               <Table.Td w={170}>{gate ? <GateKindBadge kind={gate.kind} title={gate.title} /> : <RunStatusBadge status={run.status} size="xs" />}</Table.Td>
+              {detail && (
+                <Table.Td maw={320}>
+                  <Text size="xs" c="dimmed" lineClamp={1} data-testid="review-run-section-detail">
+                    {detail(run)}
+                  </Text>
+                </Table.Td>
+              )}
               <Table.Td w={200}>
                 <OwnerChips owners={run.subject.owners} max={2} />
               </Table.Td>

@@ -41,7 +41,8 @@ public readonly record struct RemotePrepProgress(DateTime Since, RemotePrepPhase
 public sealed class RemoteWorkspacePreparer : IAsyncDisposable
 {
     private readonly IServiceScopeFactory _scopes;
-    private readonly DelegationSettings _settings;
+    private readonly IOptions<DelegationSettings> _settingsOptions;
+    private DelegationSettings _settings => _settingsOptions.Value;
     private readonly TimeProvider _clock;
     private readonly ILogger<RemoteWorkspacePreparer> _logger;
     private readonly CancellationTokenSource _stopping;
@@ -88,7 +89,7 @@ public sealed class RemoteWorkspacePreparer : IAsyncDisposable
         IHostApplicationLifetime? lifetime = null)
     {
         _scopes = scopes;
-        _settings = settings.Value;
+        _settingsOptions = settings;
         _clock = clock;
         _logger = logger;
         _stopping = lifetime is null

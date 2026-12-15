@@ -48,9 +48,9 @@
   "cappedPaths": [
     {
       "path": ".claude/skills/antiphon-delegate/SKILL.md",
-      "classes": 212,
+      "classes": 213,
       "reason": "cap",
-      "owed": 187,
+      "owed": 188,
       "first": [
         "AgentTaskInputSpillTests",
         "AgentTaskInternalDecisionLifecycleTests",
@@ -228,6 +228,7 @@
         "SessionRuntimeActionDeferralTests",
         "SessionRuntimeActionRoutingTests",
         "SessionTerminationSourcePersistenceTests",
+        "SettingOverridesApiTests",
         "SpecialistHealthAttentionTests",
         "SpecialistQualificationTests",
         "StandingBootAttentionTests",
@@ -529,9 +530,9 @@
     },
     {
       "path": "AGENTS.md",
-      "classes": 264,
+      "classes": 265,
       "reason": "cap",
-      "owed": 239,
+      "owed": 240,
       "first": [
         "StableBuildOutputDocumentationTests",
         "StandingSessionSelectionTests",
@@ -758,6 +759,7 @@
         "SessionRuntimeActionDeferralTests",
         "SessionRuntimeActionRoutingTests",
         "SessionTerminationSourcePersistenceTests",
+        "SettingOverridesApiTests",
         "SpecialistHealthAttentionTests",
         "SpecialistQualificationTests",
         "StableBuildOutputDocumentationTests",
@@ -786,14 +788,14 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 423,
+      "classes": 425,
       "reason": "allowlist"
     },
     {
       "path": "CLAUDE.md",
-      "classes": 237,
+      "classes": 238,
       "reason": "cap",
-      "owed": 212,
+      "owed": 213,
       "first": [
         "AgentSupervisionTests",
         "AgentSystemPromptLaunchTests",
@@ -994,6 +996,7 @@
         "SessionRuntimeActionDeferralTests",
         "SessionRuntimeActionRoutingTests",
         "SessionTerminationSourcePersistenceTests",
+        "SettingOverridesApiTests",
         "SpecialistHealthAttentionTests",
         "SpecialistQualificationTests",
         "StandingBootAttentionTests",
@@ -1181,9 +1184,9 @@
     },
     {
       "path": "antiphon.areas.json",
-      "classes": 401,
+      "classes": 402,
       "reason": "cap",
-      "owed": 376,
+      "owed": 377,
       "first": [
         "AgentTaskConcurrencyLimitTests",
         "AgentTaskDeadSessionReconciliationTests",
@@ -1517,6 +1520,7 @@
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionMessageQueuePtyIntegrationTests",
         "SessionRunnerCatalogueUnitTests",
+        "SettingOverridesApiTests",
         "SettlementSyncDebtAttentionTests",
         "SettlementSyncDebtPolicyTests",
         "SettlementSyncRecoveryTests",
@@ -1589,9 +1593,9 @@
     },
     {
       "path": "docs/agent-card-lifecycle.md",
-      "classes": 207,
+      "classes": 208,
       "reason": "cap",
-      "owed": 182,
+      "owed": 183,
       "first": [
         "AgentTaskLandMonitoringTests",
         "AgentTaskMidTurnRefineTests",
@@ -1764,6 +1768,7 @@
         "SessionRuntimeActionDeferralTests",
         "SessionRuntimeActionRoutingTests",
         "SessionTerminationSourcePersistenceTests",
+        "SettingOverridesApiTests",
         "SpecialistHealthAttentionTests",
         "SpecialistQualificationTests",
         "StandingBootAttentionTests",
@@ -1789,9 +1794,9 @@
     },
     {
       "path": "docs/ops-http.md",
-      "classes": 210,
+      "classes": 211,
       "reason": "cap",
-      "owed": 185,
+      "owed": 186,
       "first": [
         "AgentTaskInternalDecisionLifecycleTests",
         "AgentTaskLandActiveSourceClaimTests",
@@ -1967,6 +1972,7 @@
         "SessionRuntimeActionDeferralTests",
         "SessionRuntimeActionRoutingTests",
         "SessionTerminationSourcePersistenceTests",
+        "SettingOverridesApiTests",
         "SpecialistHealthAttentionTests",
         "SpecialistQualificationTests",
         "StandingBootAttentionTests",
@@ -1992,9 +1998,9 @@
     },
     {
       "path": "docs/orchestration-loop.md",
-      "classes": 222,
+      "classes": 223,
       "reason": "cap",
-      "owed": 197,
+      "owed": 198,
       "first": [
         "AgentSessionLaunchFailureTests",
         "AgentSessionServiceIntegrationTests",
@@ -2182,6 +2188,7 @@
         "SessionRuntimeActionDeferralTests",
         "SessionRuntimeActionRoutingTests",
         "SessionTerminationSourcePersistenceTests",
+        "SettingOverridesApiTests",
         "SpecialistHealthAttentionTests",
         "SpecialistQualificationTests",
         "StandingBootAttentionTests",
@@ -5659,9 +5666,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskReplyService.CeilingHold.cs",
-      "classes": 68,
+      "classes": 69,
       "reason": "cap",
-      "owed": 43,
+      "owed": 44,
       "first": [
         "GrokDelegateEndToEndTests",
         "OutputDistillationProducerTests",
@@ -5710,6 +5717,7 @@
         "SessionRuntimeActionRecoveryTests",
         "SessionRuntimeActionRoutingTests",
         "SessionRuntimeActionTests",
+        "SettingOverridesApiTests",
         "TaskProgressStallSweepTests",
         "TaskSupervisionReceiptTests",
         "TaskSupervisionVisibilityTests",
@@ -5720,9 +5728,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskReplyService.cs",
-      "classes": 71,
+      "classes": 72,
       "reason": "cap",
-      "owed": 46,
+      "owed": 47,
       "first": [
         "GrokDelegateEndToEndTests",
         "OutputDistillationProducerTests",
@@ -5774,6 +5782,7 @@
         "SessionRuntimeActionRecoveryTests",
         "SessionRuntimeActionRoutingTests",
         "SessionRuntimeActionTests",
+        "SettingOverridesApiTests",
         "TaskProgressStallSweepTests",
         "TaskSupervisionReceiptTests",
         "TaskSupervisionVisibilityTests",
@@ -8821,9 +8830,9 @@
     },
     {
       "path": "server/Application/Settings/DelegationSettings.cs",
-      "classes": 400,
+      "classes": 401,
       "reason": "cap",
-      "owed": 375,
+      "owed": 376,
       "first": [
         "InstructionBundleTests",
         "PostLandMutationWorktreeTests",
@@ -9159,6 +9168,7 @@
         "SessionMessageQueuePtyIntegrationTests",
         "SessionRunnerAbsenceEvidenceDocumentationTests",
         "SessionRunnerCatalogueUnitTests",
+        "SettingOverridesApiTests",
         "SettlementSyncDebtAttentionTests",
         "SettlementSyncRecoveryUnitTests",
         "SpecialistExecutionIdentityTests",
@@ -9639,18 +9649,18 @@
     },
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
-      "classes": 77,
+      "classes": 78,
       "reason": "cap",
-      "owed": 52,
+      "owed": 53,
       "first": [
+        "ReviewCredentialProfileTests",
         "ReviewFactsBlockTests",
         "ReviewPolicyLayeringTests",
         "ReviewQueueSectionServiceTests",
         "ReviewPackageSourcesTests",
         "ReviewPolicyBundleEditTests",
         "ReviewRepoPolicyTests",
-        "ReviewReviewerActivityTests",
-        "ReviewApprovalDetailTests"
+        "ReviewReviewerActivityTests"
       ],
       "owedClasses": [
         "ConfigCheckTests",
@@ -9666,6 +9676,7 @@
         "ReviewCompactSummaryWiringTests",
         "ReviewConfigBaselineTests",
         "ReviewContextPlanTests",
+        "ReviewCredentialProfileTests",
         "ReviewDeckTests",
         "ReviewDeltaReviewedHeadTests",
         "ReviewDisputesTests",
@@ -9709,9 +9720,9 @@
     },
     {
       "path": "server/Application/Settings/SupervisionSettings.cs",
-      "classes": 203,
+      "classes": 204,
       "reason": "cap",
-      "owed": 178,
+      "owed": 179,
       "first": [
         "AgentTaskDeliveryWatchdogTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -9883,6 +9894,7 @@
         "SessionRuntimeActionDeferralTests",
         "SessionRuntimeActionRoutingTests",
         "SessionTerminationSourcePersistenceTests",
+        "SettingOverridesApiTests",
         "SpecialistHealthAttentionTests",
         "SpecialistQualificationTests",
         "StandingBootAttentionTests",
@@ -12199,9 +12211,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 187,
+      "classes": 188,
       "reason": "cap",
-      "owed": 162,
+      "owed": 163,
       "first": [
         "ReviewTraceOtlpExporterTests",
         "ReviewWorkflowApiTests",
@@ -12342,6 +12354,7 @@
         "ReviewRunCloseApiTests",
         "ReviewRunConfigBundlesSchemaTests",
         "ReviewRunIntakeApiTests",
+        "ReviewRunSectionsTests",
         "ReviewRunTemplateSnapshotSchemaTests",
         "ReviewRunsListApiTests",
         "ReviewShippedDeltaDetectionTests",
@@ -32271,6 +32284,19 @@
       ]
     },
     {
+      "path": "server/Application/Review/Chasers/ReviewChaserService.cs",
+      "classes": [
+        "ReviewEndToEndApiTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/Chasers/ReviewChasers.cs",
+      "classes": [
+        "ReviewChasersTests",
+        "ReviewEndToEndApiTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/Checks/ReviewCheck.cs",
       "classes": [
         "ReviewCheckLayersTests",
@@ -33471,6 +33497,7 @@
         "ChangeApiTests",
         "ChangeUnitTests",
         "ReviewBackgroundLiveSettingsTests",
+        "ReviewChasersTests",
         "ReviewChecksWaitTests",
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
@@ -33481,6 +33508,7 @@
         "ReviewReviewerActivityTests",
         "ReviewRunIntakeApiTests",
         "ReviewRunQueryTests",
+        "ReviewRunSectionsTests",
         "ReviewSignInApiTests",
         "ReviewWorkflowApiTests",
         "TeamHomeUnitTests"
@@ -33727,6 +33755,7 @@
     {
       "path": "server/Application/Review/ReviewGateReasons.cs",
       "classes": [
+        "ReviewChasersTests",
         "ReviewDisputesTests",
         "ReviewGateReasonsTests"
       ]
@@ -34051,7 +34080,8 @@
     {
       "path": "server/Application/Review/ReviewQueueSectionService.cs",
       "classes": [
-        "ReviewQueueSectionServiceTests"
+        "ReviewQueueSectionServiceTests",
+        "ReviewRunSectionsTests"
       ]
     },
     {
@@ -34169,10 +34199,12 @@
       "classes": [
         "DelegateBranchNameTests",
         "ImpactedClassesSelectorTests",
+        "ReviewChasersTests",
         "ReviewChecksWaitTests",
         "ReviewEndToEndApiTests",
         "ReviewQueueFilterServiceTests",
-        "ReviewRunQueryTests"
+        "ReviewRunQueryTests",
+        "ReviewRunSectionsTests"
       ]
     },
     {
@@ -34212,6 +34244,7 @@
         "ReviewReviewerActivityTests",
         "ReviewRoundComingBehindTests",
         "ReviewRunIntakeApiTests",
+        "ReviewRunSectionsTests",
         "ReviewSignInApiTests",
         "ReviewSizeTests",
         "ReviewWorkflowOverlayReMergeTests"
@@ -39101,6 +39134,7 @@
         "OutputDistillationDeliveryTests",
         "OutputDistillationProducerTests",
         "OutputDistillationQueueTests",
+        "SettingOverridesApiTests",
         "VerificationRoundDeliveryTests"
       ]
     },
@@ -39348,6 +39382,7 @@
         "PtyDeliveryCeilingsTests",
         "SessionDeliveryProfileUnitTests",
         "SessionRuntimeActionRoutingTests",
+        "SettingOverridesApiTests",
         "SpecialistExecutionIdentityTests",
         "SpecialistToolPolicyTests"
       ]
@@ -39889,6 +39924,7 @@
     {
       "path": "server/Application/Services/ScheduleRecurrence.cs",
       "classes": [
+        "ReviewChasersTests",
         "ScheduleCardActionTests",
         "ScheduleRecurrenceTests",
         "ScheduleSweepTests"
@@ -42020,6 +42056,7 @@
         "CodexCliObservationGapTests",
         "CodexCliObservationTests",
         "GrokDeliveryShapeTests",
+        "SettingOverridesApiTests",
         "TypedBodySpillTests"
       ]
     },
@@ -42284,6 +42321,7 @@
       "path": "server/Application/Settings/ReviewKafkaEventSettings.cs",
       "classes": [
         "AskTopicPublisherTests",
+        "ReviewEndToEndApiTests",
         "ReviewEventWireTests",
         "ReviewGateAskIdentityDeliveryTests",
         "ReviewOidcSignInApiTests",
@@ -42353,11 +42391,11 @@
         "ReviewApprovalRationaleTests",
         "ReviewBaseMovedScopeTests",
         "ReviewCarryForwardTests",
+        "ReviewChasersTests",
         "ReviewCompactSummaryTests",
         "ReviewConversationRepliesTests",
         "ReviewCostFooterTests",
         "ReviewCostSummaryTests",
-        "ReviewCredentialProfileTests",
         "ReviewDeckGenerationTests",
         "ReviewDeckKindsTests",
         "ReviewEndToEndApiTests",
@@ -45629,7 +45667,8 @@
         "RunnerClaudeAdapterEffortPromptTests",
         "RunnerClaudeAdapterTrustPromptTests",
         "RunnerClaudeAdapterVerifiedPromptTests",
-        "RunnerStartupStaleObservationTests"
+        "RunnerStartupStaleObservationTests",
+        "SettingOverridesApiTests"
       ]
     },
     {
@@ -50447,7 +50486,8 @@
     {
       "path": "server/Infrastructure/Supervision/AgentSupervisorHostedService.cs",
       "classes": [
-        "HostedPumpCancellationGuardTests"
+        "HostedPumpCancellationGuardTests",
+        "SettingOverridesApiTests"
       ]
     },
     {
@@ -61120,8 +61160,10 @@
     {
       "path": "tests/Antiphon.Tests/Review/ReviewRunQueryTests.cs",
       "classes": [
+        "ReviewChasersTests",
         "ReviewChecksWaitTests",
-        "ReviewQueueSectionServiceTests"
+        "ReviewQueueSectionServiceTests",
+        "ReviewRunSectionsTests"
       ]
     },
     {

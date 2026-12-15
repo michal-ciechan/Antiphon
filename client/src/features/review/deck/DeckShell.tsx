@@ -1,4 +1,5 @@
 import { ActionIcon, Badge, Box, Drawer, Group, Kbd, Modal, SimpleGrid, Stack, Table, Text, Title } from '@mantine/core'
+import { PrRef } from '../../../shared/PrRef'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { TbChevronLeft, TbChevronRight, TbHelp } from 'react-icons/tb'
 import { useLocation, useNavigate } from 'react-router'
@@ -199,8 +200,7 @@ export function DeckShell({
       <Group justify="space-between" wrap="wrap" gap="xs">
         <Group gap={6} wrap="wrap">
           <Text size="sm" fw={600}>
-            {story.pr.repo}
-            {story.pr.number ? ` #${story.pr.number}` : ''}: {story.pr.title}
+            <PrRef repo={story.pr.repo} number={story.pr.number} url={story.pr.url} full size="sm" dimmed={false} />: {story.pr.title}
           </Text>
           {story.pr.chips.map((chip, i) => (
             <Badge key={i} size="xs" variant="light" color={{ ok: 'teal', info: 'blue', warn: 'yellow', risk: 'red' }[chip.tone]} tt="none">

@@ -1,3 +1,4 @@
+import { PrRef } from '../../../shared/PrRef'
 import {
   Alert,
   Anchor,
@@ -150,7 +151,10 @@ function facts(result: ReviewIntakeResolutionDto): [string, ReactNode][] {
         ) : null,
       ],
       ['Repository', repo],
-      ['Pull request', prNumber ? `#${prNumber}` : null],
+      // GitHub #286: the pull request as a link, on the host the link or the repo resolved to.
+      ['Pull request', prNumber && repo ? (
+        <PrRef repo={repo} number={prNumber} url={result.hostUrl ? `${result.hostUrl.replace(/\/$/, '')}/${repo}/pull/${prNumber}` : null} full dimmed={false} />
+      ) : null],
       ['Author', result.authorLogin],
       [
         'State',

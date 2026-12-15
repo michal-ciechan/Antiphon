@@ -75,7 +75,12 @@ public sealed record ReviewEvalComparisonCell(string EvalId, IReadOnlyList<Revie
 }
 
 public sealed record ReviewEvalComparisonCase(string Case, IReadOnlyList<ReviewEvalComparisonCell> Cells,
-    IReadOnlyList<ReviewEvalComparisonExpectation> Expectations);
+    IReadOnlyList<ReviewEvalComparisonExpectation> Expectations)
+{
+    /// <summary>GitHub #286: the pull request (or commit pair) the case reviews, with its link; null when the case names no repo.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewEvalCasePullDto? Pull { get; init; }
+}
 
 /// <summary>
 /// GitHub #165: one eval (a variant, or an import) as a comparison column. Each repeat is summarised over the suite (mean recall,
@@ -166,7 +171,10 @@ public static class ReviewEvalComparisons
                     var hits = p.Runs.SelectMany(r => r.Score.Checks.Where(c => c.Expectation == expectation).Take(1)
                         .Select(c => new ReviewEvalComparisonHit(r.Score.RunId, r.Repeat, c.Passed, c.Detail, c.FindingKey))).ToList();
                     return new ReviewEvalComparisonOutcome(p.Eval.EvalId, hits.Count(h => h.Passed), hits.Count, hits);
-                }).ToList())).ToList()));
+                }).ToList())).ToList())
+            {
+                Pull = perEval.SelectMany(p => p.Runs).Select(r => r.Score.Pull).FirstOrDefault(pull => pull is not null),
+            });
         }
 
         // GitHub #172: reads avoided against the first column (the baseline) that measured reads.

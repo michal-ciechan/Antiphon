@@ -1731,7 +1731,7 @@ public sealed class ReviewService(
                 if (pending.Count == 0 || (outcome != "any" && outcome != kind) || (since is { } from && run.StartedAt < from))
                     continue;
                 var item = new ReviewDryRunPublishItemDto(run.Id, run.Subject.Repo, run.Subject.PrNumber!.Value, run.Subject.Title, sha, run.StartedAt,
-                    kind, findings, pending, null, null);
+                    kind, findings, pending, null, null, run.Subject.Url);
                 items.Add(run == latest ? item : item with { Result = BulkSkippedSuperseded, Detail = $"dry run {latest.Id} is newer on this PR" });
             }
         }
@@ -3718,8 +3718,11 @@ public sealed class ReviewService(
         var executingIds = runs.Where(IsExecuting).Select(r => r.Id).ToList();
         var liveNodes = await work.LiveNodesAsync(executingIds, ct);
         var activity = (await ReadLiveExecutionsAsync(liveNodes, includeUsage: false, ct)).Values.ToLookup(n => n.RunId);
+        // GitHub #285: why each failed run failed, for the runs list's "Failed" section.
+        var failedIds = runs.Where(r => r.Status == ReviewRunStatus.Failed).Select(r => r.Id).ToList();
+        var failures = (await work.FailedNodesAsync(failedIds, ct)).ToLookup(n => n.RunId);
         return runs.Select(r => ToSummary(r, counts.GetValueOrDefault(r.Id), costs.GetValueOrDefault(r.Id), models.GetValueOrDefault(r.Id) ?? [],
-                gates.GetValueOrDefault(r.Id), ActiveExecutions(activity[r.Id])))
+                gates.GetValueOrDefault(r.Id), ActiveExecutions(activity[r.Id]), r.Status == ReviewRunStatus.Failed ? FailureReason(failures[r.Id]) : null))
             .ToList();
     }
 
@@ -3801,8 +3804,24 @@ public sealed class ReviewService(
             .OrderBy(n => n.StartedAt).ThenBy(n => n.NodeId, StringComparer.Ordinal).ThenBy(n => n.ItemKey, StringComparer.Ordinal)
             .Select(n => new ReviewActiveExecutionDto(n.NodeId, n.ItemKey, n.StartedAt)).ToList();
 
+    /// <summary>
+    /// GitHub #285: a failed run's reason in one line: the latest failed node and the first line of what it reported, at most 200
+    /// characters; null when no node failed (the run failed between nodes).
+    /// </summary>
+    internal static string? FailureReason(IEnumerable<ReviewNodeExecution> nodes)
+    {
+        var failed = nodes.Where(n => n.Status == ReviewNodeStatus.Failed)
+            .OrderByDescending(n => n.CompletedAt ?? n.StartedAt ?? DateTime.MinValue).ThenByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence)
+            .FirstOrDefault();
+        if (failed is null)
+            return null;
+        var line = (failed.Summary ?? "").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        var text = string.IsNullOrEmpty(line) ? failed.NodeId : $"{failed.NodeId}: {line}";
+        return text.Length <= 200 ? text : text[..199] + "\u2026";
+    }
+
     private static ReviewRunSummaryDto ToSummary(ReviewRun run, FindingCounts counts, RunCosts costs, IReadOnlyList<string> models,
-        ReviewOpenGateDto? openGate, IReadOnlyList<ReviewActiveExecutionDto> activeExecutions) => new()
+        ReviewOpenGateDto? openGate, IReadOnlyList<ReviewActiveExecutionDto> activeExecutions, string? failureReason) => new()
     {
         Id = run.Id,
         Subject = ToDto(run.Subject) with { OwnersSource = ReviewIntake.OwnersSource(run.Nodes) },
@@ -3836,6 +3855,7 @@ public sealed class ReviewService(
         ModelCache = run.ModelCache,
         CredentialProfile = run.CredentialProfile,
         Eval = ReviewRunEvalDto.Of(run),
+        FailureReason = failureReason,
         BehindHeadSha = run.BehindHeadSha,
         BehindSince = run.BehindSince,
         TriggerPolicyReason = run.TriggerPolicyReason,
@@ -3847,7 +3867,8 @@ public sealed class ReviewService(
         IReadOnlyDictionary<Guid, LiveExecution> live, int foundByOthers)
     {
         var models = run.Nodes.Where(n => n.Model != null).Select(n => n.Model!).Distinct().Order(StringComparer.Ordinal).ToList();
-        var summary = ToSummary(run, counts, costs, models, ReviewOpenGateDto.From(run.Gates, workflow), ActiveExecutions(live.Values));
+        var summary = ToSummary(run, counts, costs, models, ReviewOpenGateDto.From(run.Gates, workflow), ActiveExecutions(live.Values),
+            run.Status == ReviewRunStatus.Failed ? FailureReason(run.Nodes) : null);
         var shadow = Execution.ReviewShadowReview.Of(run);
         return new ReviewRunDetailDto
         {
@@ -3877,9 +3898,12 @@ public sealed class ReviewService(
             ModelCache = summary.ModelCache,
             CredentialProfile = summary.CredentialProfile,
             Eval = summary.Eval,
+            FailureReason = summary.FailureReason,
             BehindHeadSha = summary.BehindHeadSha,
             BehindSince = summary.BehindSince,
             TriggerPolicyReason = summary.TriggerPolicyReason,
+            // GitHub #283 (found by #284's test): the run page reads the checks too.
+            Checks = summary.Checks,
             CacheSavedUsd = run.Nodes.Sum(n => n.CacheSavedUsd),
             ConfigBundles = Layers.ReviewConfigBundleStamp.Read(run.ConfigBundles),
             WorkflowHash = run.WorkflowHash,

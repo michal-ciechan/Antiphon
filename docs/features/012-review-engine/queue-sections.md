@@ -1,8 +1,23 @@
 # Queue and runs list sections (GitHub #281)
 
-The runs list (`/reviews`, sections view) and the review queue (`/review-queue`) group their rows into sections. Four are built
-in: **Waiting for me**, **Waiting for my teams** (one section per team), **Waiting for anyone** and **Everything else**. Any number
-more can be defined by a query in the review list query syntax ([queue-filters.md](queue-filters.md)), so a team can move bot
+The runs list (`/reviews`, sections view) and the review queue (`/review-queue`) group their rows into sections. These are built
+in (GitHub #226, #285):
+
+| Key | Section | Order | Default | Holds |
+| --- | --- | --- | --- | --- |
+| `me` | Waiting for me | 10 | open | Gates assigned or addressed to the viewer, and the viewer's own PRs waiting on them. |
+| `teams` | Waiting for my teams | 30 | open | One section per team of the viewer's that owns the change, for runs that wait on a person. |
+| `other-teams` | Waiting for @org/team | 35 | folded | One section per owner team the viewer is not in, for runs that wait on a person and that none of their teams owns. |
+| `anyone` | Waiting for anyone | 40 | open | Runs that wait on a person and have no owner team at all. |
+| `fixes` | Awaiting fixes | 70 | folded | Runs waiting for their author's push or recheck, by author. |
+| `running` | Running | 72 | folded | Running runs, with the current step (the node, and the item of a fan-out). |
+| `queued` | Queued | 74 | folded | Queued runs. |
+| `failed` | Failed | 76 | open | Failed runs, with the reason: the failed node and the first line of what it reported. |
+| `evals` | Evals and dry runs | 90 | folded | Eval case runs and dry runs, by eval (suite) and variant, each with its run count and cost; no other built-in section shows them. |
+| `rest` | Everything else | 100 | folded | What is left: waiting on the bot, waiting for the required checks, approved. |
+| `finished` | Finished | 110 | folded | Merged, closed and skipped runs, when **Show finished** is on (it is off by default). |
+
+Any number more can be defined by a query in the review list query syntax ([queue-filters.md](queue-filters.md)), so a team can move bot
 PRs, large PRs, a repo's deploys or old runs out of the way, or bring them to the top.
 
 ## Defining sections
@@ -46,8 +61,8 @@ Each section has:
 | --- | --- |
 | `name` | Shown as the section's title. Unique (case is ignored), no commas, at most 60 characters. |
 | `query` | The runs it holds, in the review list query syntax. Required unless `builtIn` is set; at most 1,000 characters. |
-| `builtIn` | `me`, `teams`, `anyone` or `rest`: this row sets that built-in section's name, order, folding and hiding. It takes no `query` and no `repeat`, and each built-in can be listed once. |
-| `order` | Where it sits, -1,000 to 1,000, lowest first; equal orders keep the listed order. Unset is 60. The built-in sections are 10 (me), 30 (teams), 40 (anyone) and 100 (rest). |
+| `builtIn` | A built-in section's key (`me`, `teams`, `other-teams`, `anyone`, `fixes`, `running`, `queued`, `failed`, `evals`, `rest` or `finished`): this row sets that section's name, order, folding and hiding. It takes no `query` and no `repeat`, and each built-in can be listed once. |
+| `order` | Where it sits, -1,000 to 1,000, lowest first; equal orders keep the listed order, built-in sections first. Unset is 60. The built-in sections' orders are in the table above. |
 | `collapsed` | Starts folded. **Everything else** starts folded unless a row says otherwise. |
 | `hidden` | Starts hidden: listed only in the "hidden sections" line under the list. |
 | `repeat` | A run in this section is also placed in the sections after it. |
@@ -61,13 +76,23 @@ work refuses startup in the instance list and is skipped, with a warning, in a l
 ## Where a run is placed
 
 Sections are tried in order. A run goes to the first section whose query matches it; a `repeat` section keeps it and lets it go
-on to the next match. A run no section took goes to the built-in sections: **Waiting for me** when it waits on the viewer,
-**Waiting for my teams** (the team's section) when it waits on one of their teams, **Waiting for anyone** when it waits on a
-person, and **Everything else** otherwise. A hidden section keeps its runs: they are not shown elsewhere.
+on to the next match. A run no section took goes to the first built-in section that fits, in this order:
+
+1. **Evals and dry runs** for an eval case run or a dry run (`kind:eval` or `kind:dry-run`), so no live section shows them;
+2. **Waiting for me** when it waits on the viewer;
+3. **Failed**, then **Finished** (merged, closed or skipped);
+4. for a run that waits on a person: the section of each of the viewer's teams that owns it; else the section of each owner team
+   (**Waiting for @org/team**, folded: the viewer is not in it); else **Waiting for anyone** (no owner team);
+5. **Awaiting fixes** (it waits on its author), **Running**, **Queued**, or **Everything else**.
+
+A hidden section keeps its runs: they are not shown elsewhere. A built-in section with a query to match is the same runs as a list
+filter: `waiting:@org/team` (a person on that owner team), `status:awaiting-fixes`, `status:running`, `status:queued`,
+`status:failed`, and `kind:live`, `kind:eval` or `kind:dry-run`.
 
 Each run on `GET /api/review-runs` and `GET /api/review-queue` carries `sections`: the keys of every section whose query matches
 it, in section order. A section's key is `s:<name>` for a configured section, `my:<name>` for a viewer's own, the built-in's name
-(`me`, `teams`, `anyone`, `rest`) and `team:<org/team>` for one team's section, all lower case.
+(`me`, `teams`, `fixes`, ...), `team:<org/team>` for one of the viewer's teams and `other-team:<org/team>` for another owner team,
+all lower case.
 
 On the queue page the configured sections are listed above the queue table when their order is below **Everything else**'s, and
 below it otherwise; the table holds the items no section took.
@@ -78,7 +103,7 @@ Each section's header folds it, and its eye button hides it; the "hidden section
 choices are kept for the viewer, so they survive a reload and another browser. The URL holds them too, while they differ from the
 configured defaults: `?collapsed=me,s:service accounts` and `?hidden=rest` (`none` for none), so a link opens the same view. A
 page opened without them takes the viewer's remembered choices. A team's section that has no choice of its own takes the
-**Waiting for my teams** one.
+**Waiting for my teams** one, and another team's section the `other-teams` one.
 
 **Add section**, next to the view switch on the runs list and under the filter bar on the queue, saves a section of the viewer's
 own: a name, a query (it starts with the page's search box) and whether it repeats. Each viewer may keep 30. They are listed after
@@ -87,7 +112,8 @@ the configured sections of the same order, marked "yours", and can be deleted fr
 ## API
 
 - `GET /api/review-runs?groupBy=sections`: the usual list, plus `groups: [{ key, name, kind, team, order, collapsed, hidden,
-  runIds }]` in section order. `kind` is `section`, `me`, `team`, `anyone` or `rest`; `collapsed` and `hidden` are the viewer's
+  runIds }]` in section order. `kind` is `section`, `team`, `other-team` or a built-in's key (`me`, `anyone`, `fixes`, `running`,
+  `queued`, `failed`, `evals`, `rest`, `finished`); `collapsed` and `hidden` are the viewer's
   choice, else the configured default. Any other `groupBy` is a 400.
 - `GET /api/review-queue-sections`: `{ sections: [{ key, name, query, builtIn, order, collapsed, hidden, repeat, source }],
   state: { key: { collapsed, hidden } } }`. `source` is `built-in`, `instance`, `org:<org>`, `team:<org/team>` or `mine`.

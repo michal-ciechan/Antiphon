@@ -292,11 +292,15 @@ public sealed partial class AfterMergeService
         {
             var reach = reaches.First(r => r.ShippedChangeId == change.Id);
             FlowStripDto? strip = null;
+            string? url = null;
             if (await flowStore.ForPrAsync(change.Repo, change.PrNumber, ct) is { } row)
+            {
                 strip = await flows.StripAsync(row, save: false, ct);
+                url = row.Url;
+            }
             deckRun ??= (await flowStore.RunStateAsync(change.Repo, change.PrNumber, ct))?.RunId;
             changes.Add(new ReleaseChangeDto(change.Repo, change.PrNumber, change.Title, change.Author, change.MergeSha, change.MergedAt, reach.State,
-                $"/changes?repo={Uri.EscapeDataString(change.Repo)}&pr={change.PrNumber}", strip));
+                $"/changes?repo={Uri.EscapeDataString(change.Repo)}&pr={change.PrNumber}", strip, url));
         }
 
         var watch = await store.WatchForDeploymentAsync(deployment.Id, ct);

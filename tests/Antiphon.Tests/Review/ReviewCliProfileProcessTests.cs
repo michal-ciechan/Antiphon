@@ -132,35 +132,7 @@ public sealed class ReviewCliProfileProcessTests
         if (OperatingSystem.IsWindows())
         {
             var batch = Path.Combine(directory, "fake-grok.cmd");
-            // No parenthesized if. cmd.exe expands %1 when the block is parsed, and a ) in a
-            // temp path closes the block, so the loop stops before --no-subagents and --disable-web-search.
-            File.WriteAllText(batch, string.Join("\r\n",
-                "@echo off",
-                "setlocal EnableExtensions DisableDelayedExpansion",
-                "if \"%~1\"==\"--version\" goto version",
-                "break>\"%~dp0argv.txt\"",
-                "set \"NEXTPROMPT=\"",
-                ":loop",
-                "if \"%~1\"==\"\" goto done",
-                ">>\"%~dp0argv.txt\" echo(%~1",
-                "if not defined NEXTPROMPT goto flag",
-                "copy /y \"%~1\" \"%~dp0prompt-copy.txt\" >nul",
-                "set \"NEXTPROMPT=\"",
-                "goto advance",
-                ":flag",
-                "if not \"%~1\"==\"--prompt-file\" goto advance",
-                "set \"NEXTPROMPT=1\"",
-                ":advance",
-                "shift",
-                "goto loop",
-                ":version",
-                "echo version>>\"%~dp0calls.txt\"",
-                "echo grok 1.0.41 (4220f3b224a6) [stable]",
-                "exit /b 0",
-                ":done",
-                "type \"%~dp0events.jsonl\"",
-                "exit /b 0",
-                ""));
+            File.WriteAllText(batch, FakeGrokBatch());
             return batch;
         }
 
@@ -181,6 +153,55 @@ public sealed class ReviewCliProfileProcessTests
         File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return script;
     }
+
+    /// <summary>
+    /// rc 10c0fae6 (group 132): cmd.exe's <c>shift</c> also shifts <c>%0</c>, so a <c>%~dp0</c> read in or after the
+    /// <c>shift</c> loop is the folder of the previous argument, not the batch file's. The prompt file path sent the
+    /// <c>--output-format</c> line to %TEMP% and the <c>--cwd</c> value sent <c>--permission-mode</c> to its parent.
+    /// Runs on every platform because the batch file itself only runs on Windows.
+    /// </summary>
+    [Test]
+    public void The_windows_fake_grok_reads_its_own_folder_only_before_its_shift_loop()
+    {
+        var lines = FakeGrokBatch().Split("\r\n");
+        var loop = Array.IndexOf(lines, ":loop");
+        loop.ShouldBeGreaterThan(0);
+        lines.ShouldContain("shift");
+        lines.Skip(loop).Where(l => System.Text.RegularExpressions.Regex.IsMatch(l, "%~?[a-z]*0")).ShouldBeEmpty(
+            "after a shift %0 names the previous argument, so the batch file's folder must be captured before the loop");
+    }
+
+    // No parenthesized if. cmd.exe expands %1 when the block is parsed, and a ) in a
+    // temp path closes the block, so the loop stops before --no-subagents and --disable-web-search.
+    // HERE is read before the loop: each shift also shifts %0, so a later %~dp0 is the previous argument's folder.
+    private static string FakeGrokBatch() => string.Join("\r\n",
+        "@echo off",
+        "setlocal EnableExtensions DisableDelayedExpansion",
+        "set \"HERE=%~dp0\"",
+        "if \"%~1\"==\"--version\" goto version",
+        "break>\"%HERE%argv.txt\"",
+        "set \"NEXTPROMPT=\"",
+        ":loop",
+        "if \"%~1\"==\"\" goto done",
+        ">>\"%HERE%argv.txt\" echo(%~1",
+        "if not defined NEXTPROMPT goto flag",
+        "copy /y \"%~1\" \"%HERE%prompt-copy.txt\" >nul",
+        "set \"NEXTPROMPT=\"",
+        "goto advance",
+        ":flag",
+        "if not \"%~1\"==\"--prompt-file\" goto advance",
+        "set \"NEXTPROMPT=1\"",
+        ":advance",
+        "shift",
+        "goto loop",
+        ":version",
+        "echo version>>\"%HERE%calls.txt\"",
+        "echo grok 1.0.41 (4220f3b224a6) [stable]",
+        "exit /b 0",
+        ":done",
+        "type \"%HERE%events.jsonl\"",
+        "exit /b 0",
+        "");
 
     private static string WriteFakeCodex(string directory)
     {

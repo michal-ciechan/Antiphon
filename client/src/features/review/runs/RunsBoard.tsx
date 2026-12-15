@@ -1,11 +1,12 @@
-import { Badge, Box, Group, Paper, ScrollArea, Stack, Text, UnstyledButton } from '@mantine/core'
-import { useNavigate } from 'react-router'
+import { Anchor, Badge, Box, Group, Paper, ScrollArea, Stack, Text } from '@mantine/core'
+import { Link, useNavigate } from 'react-router'
 import type { ReviewRunSummaryDto } from '../../../api/reviewEngine'
 import { CostText } from '../components/CostText'
 import { ModelBadges, StageText } from '../components/ReviewBadges'
 import { RoundPips } from '../components/RoundPips'
 import { RunActivity } from '../components/RunActivity'
-import { fmtAgo, prRef, runCostSplit } from '../reviewFormat'
+import { fmtAgo, runCostSplit } from '../reviewFormat'
+import { RunPrRef } from '../components/RunPrRef'
 import { displayedRunStatus, RUN_STATUS_META } from '../reviewMeta'
 import { AuthorLine, OpenFindingsCell } from './RunsTable'
 import { BOARD_COLUMNS, FINISHED_STATUSES } from './runFilters'
@@ -14,42 +15,41 @@ import { RunHealthBadge } from '../components/RunHealthBadge'
 function BoardCard({ run, now }: { run: ReviewRunSummaryDto; now: number }) {
   const navigate = useNavigate()
   return (
-    <UnstyledButton onClick={() => navigate(`/reviews/${run.id}`)} aria-label={`Open ${prRef(run.subject)}`}>
-      <Paper withBorder radius="sm" p={8} style={{ opacity: FINISHED_STATUSES.includes(run.status) ? 0.6 : 1 }}>
-        <Group justify="space-between" gap={4} wrap="nowrap">
-          <Text size="xs" ff="monospace" c="dimmed">
-            {prRef(run.subject)}
-          </Text>
-          <RoundPips round={run.round} botOnly={run.botOnlyRounds} compact />
-        </Group>
-        <Text size="sm" fw={500} lineClamp={2} mt={2} lh={1.3}>
-          {run.subject.title}
-        </Text>
-        <Box mt={4}>
-          <AuthorLine run={run} />
-        </Box>
-        <Group gap={6} mt={4} wrap="nowrap">
-          <StageText stage={run.stage} openGate={run.openGate} />
-          {run.status === 'Failed' && (
-            <Badge size="xs" color="danger" variant="light">
-              failed
-            </Badge>
-          )}
-        </Group>
-        <Box mt={4}>
-          <RunActivity run={run} now={now} />
-          <OpenFindingsCell run={run} />
-          <RunHealthBadge run={run} />
-        </Box>
-        <Group justify="space-between" mt={6} wrap="nowrap" gap={4}>
-          <ModelBadges models={run.models} max={3} />
-          <CostText usd={run.costUsd} split={runCostSplit(run)} />
-        </Group>
-        <Text size="xs" c="dimmed" mt={2}>
-          {fmtAgo(run.updatedAt, now)}
-        </Text>
-      </Paper>
-    </UnstyledButton>
+    // GitHub #286: the card opens the run (its title is the keyboard link); the PR reference is a link of its own to the code host.
+    <Paper withBorder radius="sm" p={8} onClick={() => navigate(`/reviews/${run.id}`)} data-testid="review-board-card"
+      style={{ opacity: FINISHED_STATUSES.includes(run.status) ? 0.6 : 1, cursor: 'pointer' }}>
+      <Group justify="space-between" gap={4} wrap="nowrap">
+        <RunPrRef run={run} />
+        <RoundPips round={run.round} botOnly={run.botOnlyRounds} compact />
+      </Group>
+      <Anchor component={Link} to={`/reviews/${run.id}`} size="sm" fw={500} c="gray.1" lineClamp={2} mt={2} lh={1.3} display="block"
+        onClick={(e) => e.stopPropagation()}>
+        {run.subject.title}
+      </Anchor>
+      <Box mt={4}>
+        <AuthorLine run={run} />
+      </Box>
+      <Group gap={6} mt={4} wrap="nowrap">
+        <StageText stage={run.stage} openGate={run.openGate} />
+        {run.status === 'Failed' && (
+          <Badge size="xs" color="danger" variant="light">
+            failed
+          </Badge>
+        )}
+      </Group>
+      <Box mt={4}>
+        <RunActivity run={run} now={now} />
+        <OpenFindingsCell run={run} />
+        <RunHealthBadge run={run} />
+      </Box>
+      <Group justify="space-between" mt={6} wrap="nowrap" gap={4}>
+        <ModelBadges models={run.models} max={3} />
+        <CostText usd={run.costUsd} split={runCostSplit(run)} />
+      </Group>
+      <Text size="xs" c="dimmed" mt={2}>
+        {fmtAgo(run.updatedAt, now)}
+      </Text>
+    </Paper>
   )
 }
 

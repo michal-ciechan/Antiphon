@@ -53,8 +53,10 @@ public sealed class ReviewRunQuery
         new("status", "open, queued, running, awaiting-fixes, at-gate, approved, awaiting-merge, awaiting-checks, merged, closed, failed, skipped-budget",
             "status:at-gate", "The run's status; open is any status that is not finished."),
         new("gate", "approval, human-review, merge, disputed, learn or any", "gate:merge", "The kind of the run's open gate."),
-        new("waiting", "me, my-team, anyone, author or bot", "waiting:me",
-            "Who the run waits for: me (its gate is assigned to you, asks you, or you are the author it waits for), my-team (a person, on an owner team you are in), anyone (a person), author, or bot."),
+        new("waiting", "me, my-team, anyone, author, bot or @org/team", "waiting:me",
+            "Who the run waits for: me (its gate is assigned to you, asks you, or you are the author it waits for), my-team (a person, on an owner team you are in), anyone (a person), author, bot, or @org/team (a person, on that owner team)."),
+        new("kind", "live, eval or dry-run", "-kind:eval,dry-run",
+            "What the run is: live (a review of a pull request that posts), eval (an eval case run) or dry-run (a dry run that is not an eval)."),
         new("severity", "blocker, major, minor or nit", "severity:blocker,major", "The run has an open finding of this severity."),
         new("open", "a number: N, >N, >=N, <N, <=N or N..M", "open:>0", "The number of open findings."),
         new("blocker", "a number, as open:", "blocker:>0", "The number of open blockers."),
@@ -67,6 +69,7 @@ public sealed class ReviewRunQuery
         new("checks", "passed, pending, failed, none, off or unknown", "checks:failed",
             "The required checks on the head, as the run last read them (GitHub #282): none is nothing required, off is WaitForChecks off, unknown is not read yet."),
         new("clean", "true or false", "clean:true", "No open finding above the bar and every required check passed on the head."),
+        new("behind", "true or false", "behind:true", "The pull request moved on past the reviewed head, and the review has not caught up (a push or a recheck is due)."),
     ];
 
     /// <summary>Every qualifier, in <see cref="Reference"/> order.</summary>
@@ -99,7 +102,8 @@ public sealed class ReviewRunQuery
         ["any"] = null,
     };
 
-    private static readonly string[] Waiting = ["me", "my-team", "anyone", "author", "bot"];
+    private static readonly string[] Waiting = ["me", "my-team", "anyone", "author", "bot", "@org/team"];
+    private static readonly string[] Kinds = ["live", "eval", "dry-run"];
     private static readonly string[] Severities = ["blocker", "major", "minor", "nit"];
     private static readonly string[] Sizes = ["XS", "S", "M", "L", "XL"];
     private static readonly string[] ChecksStates = ["passed", "pending", "failed", "none", "off", "unknown"];
@@ -355,6 +359,14 @@ public sealed class ReviewRunQuery
                 ? throw new FormatException($"use {string.Join(", ", Gates.Keys)}.")
                 : kind is { } k ? new Test((run, _) => run.OpenGate?.Kind == k) : new Test((run, _) => run.OpenGate is not null)),
             "waiting" => AnyOf(values, WaitingOn),
+            // GitHub #285: eval case runs and dry runs apart from live reviews.
+            "kind" => AnyOf(values, v => v.ToLowerInvariant() switch
+            {
+                "live" => new Test((run, _) => RunKind(run) == "live"),
+                "eval" => new Test((run, _) => RunKind(run) == "eval"),
+                "dry-run" => new Test((run, _) => RunKind(run) == "dry-run"),
+                _ => throw new FormatException($"use {string.Join(", ", Kinds)}."),
+            }),
             "severity" => AnyOf(values, v => v.ToLowerInvariant() switch
             {
                 "blocker" => new Test((run, _) => run.OpenBlockers > 0),
@@ -375,6 +387,8 @@ public sealed class ReviewRunQuery
                 ? new Test((run, _) => (run.Checks?.State ?? "unknown") == state)
                 : throw new FormatException($"use {string.Join(", ", ChecksStates)}.")),
             "clean" => Flag(value, (run, _) => run.Clean),
+            // GitHub #284: the personal chaser's "push or recheck" lines.
+            "behind" => Flag(value, (run, _) => run.BehindHeadSha is not null),
             "size" => AnyOf(values, v => Sizes.FirstOrDefault(s => s.Equals(v, StringComparison.OrdinalIgnoreCase)) is { } size
                 ? new Test((run, _) => string.Equals(run.Subject.Size, size, StringComparison.OrdinalIgnoreCase))
                 : throw new FormatException($"use {string.Join(", ", Sizes)}.")),
@@ -429,7 +443,14 @@ public sealed class ReviewRunQuery
         return new Test((run, _) => run.Subject.Owners.Any(o => o.Kind == "Team" && SameTeam(o.Name, team)));
     }
 
-    private static Node WaitingOn(string value) => value.ToLowerInvariant() switch
+    /// <summary>GitHub #285: <c>eval</c> (an eval case run), <c>dry-run</c> (a dry run that is not an eval) or <c>live</c>.</summary>
+    public static string RunKind(ReviewRunSummaryDto run) => run.Eval is not null ? "eval" : run.DryRun ? "dry-run" : "live";
+
+    private static Node WaitingOn(string value) => value.StartsWith('@') && value.Length > 1
+        // GitHub #285: a person on that owner team (the queue's "Waiting for @org/team" sections).
+        ? new Test((run, _) => (run.WaitingOn == ReviewWaitingOn.Humans || run.OpenGate is not null)
+            && run.Subject.Owners.Any(o => o.Kind == "Team" && SameTeam(o.Name, value[1..])))
+        : value.ToLowerInvariant() switch
     {
         "me" => new Test((run, context) => context.ViewerLogin is { } me
             && ((run.OpenGate is { } gate && (string.Equals(gate.AssigneeLogin, me, StringComparison.OrdinalIgnoreCase)

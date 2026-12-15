@@ -147,6 +147,12 @@ describe('AsksPage', () => {
     await userEvent.type(screen.getByLabelText('Time zone'), 'Europe/London')
     await userEvent.click(screen.getByRole('button', { name: 'Save quiet hours' }))
     await waitFor(() => expect(puts[2]).toMatchObject({ quietHours: '22:00-07:00', timeZone: 'Europe/London', digestMinutes: 0 }))
+
+    // GitHub #284: the person opts out of the personal review chaser.
+    const chasers = screen.getByTestId('ask-preferences-chasers')
+    expect(chasers).toBeChecked()
+    await userEvent.click(chasers)
+    await waitFor(() => expect(puts[3]).toEqual({ chasers: false }))
   })
 
   it('saves how findings arrive: a digest only, an own per-round cap and an own lowest severity (grill Q5)', async () => {
