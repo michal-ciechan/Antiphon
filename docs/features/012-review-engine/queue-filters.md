@@ -1,0 +1,89 @@
+# Queue filters and the review list query (GitHub #280)
+
+The review queue (`/review-queue`) and the runs list (`/reviews`) take one query language, GitHub-search style. Type it in the
+search box, or turn on a named filter chip; the chips and the box are combined into one query that the server reads
+(`q=` on `GET /api/review-runs` and `GET /api/review-queue`), so a link, a reload and the API return the same rows.
+
+## Syntax
+
+- Terms are ANDed: `author:dana label:bug` is both.
+- `OR` (in capitals) between terms is either: `author:dana OR author:lee`.
+- Parentheses group: `(author:dana OR author:lee) blocker:>0`.
+- A leading `-` negates a term or a group: `-author:*[bot]`, `-(status:merged OR status:closed)`.
+- A comma-separated value is any of them: `size:L,XL`, `status:at-gate,awaiting-merge`.
+- `*` is any run of characters and `?` one character, in logins, repos, orgs and labels: `repo:acme/*`, `label:needs-*`.
+- `"double quotes"` keep spaces: `"lease timeout"`.
+- Any other word is free text: it matches the title, the head branch, the repo or the author, and `#123` (or `123`) the PR
+  number.
+- Qualifier names ignore case; values ignore case.
+
+A query that does not read is refused with a 400 (`code: invalid_query`) naming what is wrong and where, for example
+`Unknown qualifier 'nope:'. Use one of: author:, repo:, ... (at character 1)`. The UI shows it under the search box. An unknown
+qualifier or value is an error, never free text, so a typo cannot silently match everything.
+
+## Qualifiers
+
+| Qualifier | Values | Example | Matches |
+|---|---|---|---|
+| `author:` | a login (`*` and `?` are wildcards), `@org/team`, `@my-teams` or `@me` | `-author:*[bot]` | The pull request's author. `@org/team` is the team's members (the GitHub org sync, with manual overrides); `@my-teams` the members of your teams. |
+| `repo:` | `owner/name` or a name, wildcards allowed | `repo:acme/*` | The repository; a value without `/` matches the name under any owner. |
+| `org:` | an owner, wildcards allowed | `org:acme` | The repository's owner (organization or user). |
+| `owner:` | a login, `@org/team` or `@my-teams` | `owner:@acme/payments` | A code owner of the changed paths. A bare team slug (`@payments`) matches that slug in any org. |
+| `label:` | a label, wildcards allowed | `label:needs-*` | A label on the pull request, as intake last read it. |
+| `status:` | `open`, `queued`, `running`, `awaiting-fixes`, `at-gate`, `approved`, `awaiting-merge`, `merged`, `closed`, `failed`, `skipped-budget` | `status:at-gate` | The run's status; `open` is any status that is not finished. |
+| `gate:` | `approval`, `human-review`, `merge`, `disputed`, `learn` or `any` | `gate:merge` | The kind of the run's open gate. |
+| `waiting:` | `me`, `my-team`, `anyone`, `author` or `bot` | `waiting:me` | Who the run waits for: `me` (its gate is assigned to you, asks you, or you are the author it waits for), `my-team` (a person, on an owner team you are in), `anyone` (a person), `author`, or `bot`. |
+| `severity:` | `blocker`, `major`, `minor` or `nit` | `severity:blocker,major` | The run has an open finding of this severity. |
+| `open:` | a number: `N`, `>N`, `>=N`, `<N`, `<=N` or `N..M` (both ends included) | `open:>0` | The number of open findings. |
+| `blocker:` | a number, as `open:` | `blocker:>0` | The number of open blockers. |
+| `round:` | a number, as `open:` | `round:>3` | The review round. |
+| `cost:` | dollars, as `open:` (`$` optional) | `cost:>5` | What the run has spent, in USD (actual plus estimated). |
+| `age:` | a duration with a unit (`m`, `h`, `d` or `w`), as `open:` | `age:<7d` | The time since the run started. |
+| `draft:` | `true` or `false` | `draft:false` | The pull request is a draft (as intake last read it). |
+| `bot:` | `true` or `false` | `bot:true` | The author is a service account: a login matching `Review:RunsList:ServiceAccounts` (GitHub apps, `*[bot]`, by default). |
+| `size:` | `XS`, `S`, `M`, `L` or `XL` | `size:L,XL` | The size bucket of the counted changed lines (GitHub #137: XS under 10, S under 50, M under 250, L under 1000, XL above). |
+
+Labels, the draft flag and the size are stored on the run's subject by intake (each round re-reads them); a run from before
+GitHub #280 has no labels and no size until its next round.
+
+## Named filter chips
+
+`Review:Policy:QueueFilters` lists chips the UI offers above the queue and the runs list:
+
+```yaml
+Review:
+  Policy:
+    QueueFilters:
+      - name: Hide bots
+        query: "-author:*[bot]"
+        default: on        # on or off: whether the chip starts on
+        icon: robot        # optional: robot, user, users, alert, clock, star, flag, filter
+      - name: Blockers
+        query: "blocker:>0"
+```
+
+The org and team policy layers (GitHub #160) add chips with a `queueFilters` list of the same shape. A viewer is offered the
+instance's chips, then those of the org layer of each org they have a team in, then those of each of their team layers. A
+row replaces an earlier one of the same name; `{ name: Stale, $delete: true }` removes one; `queueFilters: { $replace: [...] }`
+starts the list over. Each chip needs a unique name (no commas: the URL keeps the chips that are on, comma-separated), a
+query that reads, and `on` or `off`; a layer row that does not is skipped with a warning, and the instance list refuses
+startup.
+
+Each viewer may also save their own filters (the bookmark button next to the search box saves the box's query under a name),
+and the chips they turned on or off are remembered for them. The URL holds the chips that are on (`?chips=Hide bots,Blockers`,
+`?chips=none` for none) while they differ from the configured defaults; a page opened without it takes the viewer's remembered
+choice. The search box is `?q=` on both pages.
+
+## Service accounts
+
+`Review:RunsList:ServiceAccounts` (a list of login globs) is what `bot:true` matches. Unset, it is GitHub apps (`*[bot]`). A
+blank entry refuses startup.
+
+## API
+
+- `GET /api/review-runs?q=<query>` and `GET /api/review-queue?scope=Mine|Teams|All&q=<query>`: the rows the query matches. With
+  `active=true`, the runs list's `finished` count counts the finished runs the query matches.
+- `GET /api/review-queue-filters`: `{ filters: [{ name, query, defaultOn, icon, source }], saved: [...], on: { name: bool },
+  qualifiers: [{ qualifier, values, example, meaning }] }`. `source` is `instance`, `org:<org>`, `team:<org/team>` or `mine`.
+- `PUT /api/review-queue-filters` with `{ saved?: [{ name, query, default }], on?: { name: bool } }`: the viewer's own filters
+  (at most 50) and toggles; a part left out keeps what is stored. A filter that would not work is a 400 naming it.

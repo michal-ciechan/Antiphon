@@ -34,6 +34,11 @@ public sealed record ReviewRunPolicyHeader(Guid? WorkflowRevisionId, string? Eff
 /// </summary>
 public sealed record ReviewOpenFindingCounts(Guid RunId, int Open, int Blockers, int BelowBar = 0, int Advice = 0)
 {
+    /// <summary>GitHub #280: the open majors, minors and nits.</summary>
+    public int Majors { get; init; }
+    public int Minors { get; init; }
+    public int Nits { get; init; }
+
     /// <summary>The stored placement of a finding below its round's bar (<c>ReviewPlacementNames.BelowBar</c>).</summary>
     public const string BelowBarPlacement = "below-bar";
 

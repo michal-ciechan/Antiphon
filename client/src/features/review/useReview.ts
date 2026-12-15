@@ -98,10 +98,11 @@ export function useContextLookups(runId: string | undefined, enabled: boolean) {
   })
 }
 
-export function useReviewQueue(scope: QueueScope, login: string | undefined) {
+/** GitHub #280: `q` is a review list query (the chips and the search box combined); blank is the whole queue. */
+export function useReviewQueue(scope: QueueScope, login: string | undefined, q?: string) {
   return useQuery({
-    queryKey: reviewEngineKeys.queueScope(scope, login),
-    queryFn: () => reviewApi().getQueue(scope, login),
+    queryKey: reviewEngineKeys.queueScope(scope, login, q),
+    queryFn: () => reviewApi().getQueue(scope, login, q),
     placeholderData: keepPreviousData,
     ...live(),
   })

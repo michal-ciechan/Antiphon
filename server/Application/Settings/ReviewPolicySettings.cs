@@ -265,6 +265,15 @@ public sealed class ReviewPolicySettings
     public ReviewSummaryLayoutSettings? SummaryLayout { get; set; }
 
     /// <summary>
+    /// GitHub #280: named filters the review queue and runs list offer as toggle chips, each a query in the review list query syntax
+    /// (<c>docs/features/012-review-engine/queue-filters.md</c>), on or off by default. The instance, then the viewer's org and team
+    /// layers, add rows; a layer's row replaces an earlier one of the same name, and a row with <c>$delete: true</c> removes it. Unset, it
+    /// is left out of the policy tree.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<ReviewQueueFilterSettings>? QueueFilters { get; set; }
+
+    /// <summary>
     /// GitHub #91: the approval bar, separate from the posting bar. Null (the default) keeps the legacy rule: every open
     /// finding above the round's posting bar blocks bot approval. With <c>BlockAtLeast</c> set, an open finding below it
     /// (or below <c>BlockMinConfidence</c>) is posted as advice and does not block; blockers and bypass findings always block.
@@ -1584,6 +1593,26 @@ public sealed class ReviewApprovalSettings
     /// <c>standard</c> (counts and the notable items) or <c>full</c> (every check, rule and fact). Null is <c>standard</c>.
     /// </summary>
     public string? RationaleDetail { get; set; }
+}
+
+/// <summary>
+/// <summary>GitHub #280: one named filter of <c>Review:Policy:QueueFilters</c> (or a viewer's own saved filter).</summary>
+public sealed class ReviewQueueFilterSettings
+{
+    public const string On = "on";
+    public const string Off = "off";
+
+    /// <summary>The chip's label, unique within the list (case ignored).</summary>
+    public string Name { get; set; } = "";
+
+    /// <summary>The filter, in the review list query syntax, e.g. <c>-author:*[bot]</c>.</summary>
+    public string Query { get; set; } = "";
+
+    /// <summary><c>on</c> or <c>off</c>: whether the chip starts toggled on.</summary>
+    public string Default { get; set; } = Off;
+
+    /// <summary>An optional icon name the UI shows on the chip (robot, user, users, alert, clock, star, filter, flag).</summary>
+    public string? Icon { get; set; }
 }
 
 /// <summary>

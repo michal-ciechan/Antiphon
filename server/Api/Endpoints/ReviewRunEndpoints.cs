@@ -257,13 +257,15 @@ public static class ReviewRunEndpoints
         // GitHub #116: `status` is one status or a list (comma-separated or repeated); `active=true` leaves finished runs out.
         // GitHub #165: `eval`, `suite`, `case` and `variant` keep the list to eval case runs with those labels.
         // GitHub #236: `author` keeps PRs by that login; `author=me` is the viewer.
+        // GitHub #280: `q` is a review list query (qualifiers, OR, parentheses, negation, free text); one that does not read is a 400.
         runs.MapGet("/", async (string[]? status, string? repo, string? stage, string? q, string? gate, string? active,
                 [Microsoft.AspNetCore.Mvc.FromQuery(Name = "eval")] string? evalId, string? suite,
                 [Microsoft.AspNetCore.Mvc.FromQuery(Name = "case")] string? evalCase, string? variant, string? author, ReviewService service,
-                CancellationToken ct) =>
-            Results.Ok(await service.ListRunsAsync(ParseStatuses(status), repo, ParseEnum<ReviewStage>("stage", stage), q,
+                ReviewRunQueryService queries, CancellationToken ct) =>
+            Results.Ok(await service.ListRunsAsync(ParseStatuses(status), repo, ParseEnum<ReviewStage>("stage", stage), null,
                 ParseEnum<ReviewGateKind>("gate", gate), ParseBool("active", active), ct,
-                new ReviewRunEvalFilter(evalId, suite, evalCase, variant) is { Any: true } eval ? eval : null, author)))
+                new ReviewRunEvalFilter(evalId, suite, evalCase, variant) is { Any: true } eval ? eval : null, author,
+                await queries.MatcherAsync(q, ct))))
             .AllowRepositoryReview();
 
         runs.MapGet("/kpis", async (ReviewService service, CancellationToken ct) => Results.Ok(await service.GetKpisAsync(ct)))
@@ -641,9 +643,22 @@ public static class ReviewRunEndpoints
                     Results.Ok(await service.CorrectReplyIntentAsync(id, eventId, request, ct)))
             .AllowRepositoryReview();
 
-        review.MapGet("/api/review-queue", async (string? scope, string? login, ReviewService service, CancellationToken ct) =>
-            Results.Ok(await service.GetQueueAsync(scope, login, ct)))
+        // GitHub #280: `q` filters the queue with the review list query syntax, as on the runs list.
+        review.MapGet("/api/review-queue", async (string? scope, string? login, string? q, ReviewService service, ReviewRunQueryService queries,
+                CancellationToken ct) =>
+            Results.Ok(await service.GetQueueAsync(scope, login, ct, await queries.MatcherAsync(q, ct))))
             .AllowRepositoryReview();
+
+        // GitHub #280: the named filter chips (instance, org and team layers), the viewer's own saved filters and toggles, and the
+        // query syntax's qualifiers for the "?" help.
+        review.MapGet("/api/review-queue-filters", async (HttpContext http, ReviewQueueFilterService filters, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await filters.GetAsync(ct));
+        }).AllowRepositoryReview();
+        review.MapPut("/api/review-queue-filters", async (ReviewQueueFilterPreferencesUpdate update, ReviewQueueFilterService filters,
+                CancellationToken ct) => Results.Ok(await filters.SetAsync(update, ct)))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(64 * 1024)).AllowRepositoryReview();
 
         var gates = review.MapGroup("/api/review-gates/{id:guid}");
         gates.MapPost("/assign", async (Guid id, GateAssignRequest? request, ReviewService service, CancellationToken ct) =>

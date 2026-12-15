@@ -295,5 +295,8 @@ public sealed class ReviewDeckTests
 
         public Task<ReviewUserPreference> SetSummaryLayoutAsync(string login, string? summaryLayout, DateTime now, CancellationToken ct) =>
             Task.FromResult(new ReviewUserPreference { Login = login, SummaryLayout = summaryLayout, UpdatedAt = now });
+
+        public Task<ReviewUserPreference> SetQueueFiltersAsync(string login, string? queueFilters, DateTime now, CancellationToken ct) =>
+            Task.FromResult(new ReviewUserPreference { Login = login, QueueFilters = queueFilters, UpdatedAt = now });
     }
 }

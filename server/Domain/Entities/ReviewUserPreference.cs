@@ -15,5 +15,11 @@ public sealed class ReviewUserPreference
     /// Antiphon UI's summary preview; what is posted on the code host follows the policy. Null previews the policy's layout.
     /// </summary>
     public string? SummaryLayout { get; set; }
+
+    /// <summary>
+    /// GitHub #280: this viewer's own saved queue filters and which named filters they toggled on or off, as JSON
+    /// (<c>{"saved":[{"name","query","default"}],"on":{"name":true}}</c>). Null: none saved, every chip at its default.
+    /// </summary>
+    public string? QueueFilters { get; set; }
     public DateTime UpdatedAt { get; set; }
 }

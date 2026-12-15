@@ -279,6 +279,9 @@ public class ReviewSummaryLayoutTests
             Saved = summaryLayout;
             return Task.FromResult(new ReviewUserPreference { Login = login, SummaryLayout = summaryLayout, UpdatedAt = now });
         }
+
+        public Task<ReviewUserPreference> SetQueueFiltersAsync(string login, string? queueFilters, DateTime now, CancellationToken ct) =>
+            throw new NotSupportedException();
     }
 
     private static ReviewFinding Finding(string key, ReviewSeverity severity, string title = "kept", string path = "path") =>

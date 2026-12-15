@@ -41,7 +41,17 @@ public sealed record ReviewSubjectDto(
     string BaseSha,
     string HeadSha,
     IReadOnlyList<ReviewOwnerDto> Owners,
-    string? OwnersSource = null);
+    string? OwnersSource = null)
+{
+    /// <summary>GitHub #280: the pull request's labels as intake last read them.</summary>
+    public IReadOnlyList<string> Labels { get; init; } = [];
+
+    /// <summary>GitHub #280: the pull request was a draft when intake last read it.</summary>
+    public bool IsDraft { get; init; }
+
+    /// <summary>GitHub #280: the size bucket of the counted changed lines (XS, S, M, L, XL); null before intake measured it.</summary>
+    public string? Size { get; init; }
+}
 
 /// <summary>A code owner: <c>Kind</c> is <c>Team</c> or <c>User</c>.</summary>
 public sealed record ReviewOwnerDto(string Kind, string Name);
@@ -69,6 +79,11 @@ public class ReviewRunSummaryDto
 
     /// <summary>GitHub #267: the open worth-advice majors (<c>WorthAdviceBelow</c>): advice, not blocking; part of <see cref="OpenFindings"/>.</summary>
     public int OpenAdvice { get; init; }
+
+    /// <summary>GitHub #280: the open majors, minors and nits (with <see cref="OpenBlockers"/>, the open findings by severity).</summary>
+    public int OpenMajors { get; init; }
+    public int OpenMinors { get; init; }
+    public int OpenNits { get; init; }
     public required IReadOnlyList<string> Models { get; init; }
 
     /// <summary>Actual plus estimated.</summary>

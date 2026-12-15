@@ -21,6 +21,8 @@ import { NewReviewModal } from './runs/NewReviewModal'
 import { ReviewExtensionsModal } from './runs/ReviewExtensionsModal'
 import { PublishDryRunsModal } from './runs/PublishDryRunsModal'
 import { PollingStrip } from './runs/PollingStrip'
+import { QueueFilterBar } from './queue/QueueFilterBar'
+import { combineQueries, invalidQueryMessage, useQueueChips } from './queue/queueFilters'
 import { RunsBoard } from './runs/RunsBoard'
 import { RunsKpiStrip } from './runs/RunsKpiStrip'
 import { RunsTable } from './runs/RunsTable'
@@ -173,7 +175,11 @@ export function ReviewRunsPage() {
   const [showFinished, setShowFinished] = useShowFinished()
   const active = showFinished || evalFiltered ? undefined : true
   const all = useReviewRuns({ active })
-  const searched = useReviewRuns({ q: q.trim() || undefined, repo: filters.repo ?? undefined, gate: gate ?? undefined, active, ...evalFilter })
+  // GitHub #280: the named filter chips and the search box are one review list query, read by the server.
+  const queueChips = useQueueChips()
+  const serverQuery = combineQueries([queueChips.query, q])
+  const searched = useReviewRuns({ q: serverQuery || undefined, repo: filters.repo ?? undefined, gate: gate ?? undefined, active, ...evalFilter })
+  const invalidQuery = invalidQueryMessage(searched.error)
   const kpis = useReviewKpis()
   const toggleFinished = (show: boolean) => {
     // Hiding finished runs drops a Merged or Closed status chip, which would otherwise match nothing.
@@ -200,7 +206,7 @@ export function ReviewRunsPage() {
 
   const inReview = allRuns.filter((r) => IN_REVIEW_STATUSES.includes(r.status)).length
   const atGate = allRuns.filter((r) => r.status === 'AtGate').length
-  const error = all.error ?? searched.error
+  const error = all.error ?? (invalidQuery ? null : searched.error)
   const allFinishedHidden = all.data?.finishedHidden ?? 0
   const empty = !!all.data && allRuns.length === 0 && allFinishedHidden === 0
   const retry = () => {
@@ -266,8 +272,9 @@ export function ReviewRunsPage() {
           </Button>
           <TextInput
             size="xs"
-            placeholder="Search PR, title, author, branch"
+            placeholder="Search or filter: author:me label:bug"
             aria-label="Search runs"
+            error={!!invalidQuery}
             leftSection={searched.isFetching && filters.q ? <Loader size={10} /> : <TbSearch size={12} />}
             value={filters.q}
             onChange={(e) => patch({ q: e.currentTarget.value })}
@@ -359,6 +366,18 @@ export function ReviewRunsPage() {
           />
         </Group>
       </Group>
+
+      <QueueFilterBar
+        chips={queueChips.chips}
+        onToggle={queueChips.toggle}
+        onRemove={queueChips.removeFilter}
+        search={filters.q}
+        onSave={queueChips.saveFilter}
+        saving={queueChips.saving}
+        saveError={queueChips.saveError}
+        qualifiers={queueChips.qualifiers}
+        invalid={invalidQuery}
+      />
 
       <PollingStrip now={now} />
 

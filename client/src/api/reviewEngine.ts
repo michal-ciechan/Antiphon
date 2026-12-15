@@ -102,6 +102,12 @@ export interface ReviewSubjectDto {
    * does not send it yet (GH-62 S2 follow-up); without it only the instance scope can be saved.
    */
   repositoryKey?: string | null
+  /** GitHub #280: the PR's labels as intake last read them. Absent from an older server. */
+  labels?: string[]
+  /** GitHub #280: the PR was a draft when intake last read it. */
+  isDraft?: boolean
+  /** GitHub #280: the size bucket of the counted changed lines (XS, S, M, L, XL); null before intake measured it. */
+  size?: string | null
 }
 
 export interface CodeOwnerDto {
@@ -133,6 +139,10 @@ export interface ReviewRunSummaryDto {
   openBelowBar?: number
   /** GitHub #267: open worth-advice majors (WorthAdviceBelow), not blocking; part of openFindings. Absent from an older server. */
   openAdvice?: number
+  /** GitHub #280: open majors, minors and nits (with openBlockers, the open findings by severity). Absent from an older server. */
+  openMajors?: number
+  openMinors?: number
+  openNits?: number
   /** distinct resolved models used, e.g. 'jev-1.14.0', 'gpt-5.6-luna' */
   models: string[]
   /** actual + estimated */
@@ -1605,7 +1615,8 @@ export interface ReviewApi {
   /** GitHub #190: corrects a classified reply; the correction is recorded as a learn signal. */
   correctReplyIntent(findingId: string, eventId: string, request: ReplyIntentCorrectionRequest): Promise<ReviewFindingDto>
   respondToRun(runId: string, responses: RunFindingResponse[]): Promise<{ items: ReviewFindingDto[] }>
-  getQueue(scope: QueueScope, login?: string): Promise<ListResult<QueueItemDto>>
+  /** GitHub #280: `q` is a review list query (docs/features/012-review-engine/queue-filters.md). */
+  getQueue(scope: QueueScope, login?: string, q?: string): Promise<ListResult<QueueItemDto>>
   assignGate(gateId: string, login?: string): Promise<ReviewGateDto>
   passGate(gateId: string, reason: string): Promise<ReviewGateDto>
   decideGate(gateId: string, request: GateDecisionRequest): Promise<ReviewRunDetailDto>
@@ -1706,7 +1717,7 @@ export const httpReviewApi: ReviewApi = {
   correctReplyIntent: (findingId, eventId, request) =>
     apiPost(`/review-findings/${enc(findingId)}/events/${enc(eventId)}/intent`, request),
   respondToRun: (runId, responses) => apiPost(`/review-runs/${enc(runId)}/responses`, { responses }),
-  getQueue: (scope, login) => apiGet(`/review-queue${query({ scope, login })}`),
+  getQueue: (scope, login, q) => apiGet(`/review-queue${query({ scope, login, q: q || undefined })}`),
   assignGate: (gateId, login) => apiPost(`/review-gates/${enc(gateId)}/assign`, login ? { login } : {}),
   passGate: (gateId, reason) => apiPost(`/review-gates/${enc(gateId)}/pass`, { reason }),
   decideGate: (gateId, request) => apiPost(`/review-gates/${enc(gateId)}/decision`, request),
@@ -1777,7 +1788,7 @@ export const reviewEngineKeys = {
   droppedFindings: (runId: string) => [...reviewRunDetailsKey, runId, 'findings', 'dropped'] as const,
   contextLookups: (runId: string) => [...reviewRunDetailsKey, runId, 'context-reads'] as const,
   queue: ['reviewQueue'] as const,
-  queueScope: (scope: QueueScope, login: string | undefined) => ['reviewQueue', scope, login ?? null] as const,
+  queueScope: (scope: QueueScope, login: string | undefined, q?: string) => ['reviewQueue', scope, login ?? null, q ?? ''] as const,
   kpis: ['reviewKpis'] as const,
   defaultWorkflow: ['reviewWorkflows', 'default'] as const,
   workflowRevision: (revisionId: string) => ['reviewWorkflows', 'revisions', revisionId] as const,
