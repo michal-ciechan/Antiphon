@@ -145,13 +145,27 @@ public sealed partial class CheckpointNativeIo : ICheckpointCleanupIo, ICheckpoi
             return FilesystemIdentityReader.Read(this, path);
         }
 
+        CheckpointStat stat;
         using (stream)
         {
             stream.Write(bytes);
             stream.Flush();
-            var stat = WindowsCustodyOf(stream.SafeFileHandle);
-            return stat.Kind == "file" && stat.Inode != 0 ? new FilesystemIdentity(stat.Device, stat.Inode, stat.Created) : default;
+            stat = WindowsCustodyOf(stream.SafeFileHandle);
         }
+        // An unreadable handle answer takes the old read of the path, with its sharing-violation retries.
+        return stat.Kind == "file" && stat.Inode != 0
+            ? new FilesystemIdentity(stat.Device, stat.Inode, stat.Created)
+            : FilesystemIdentityReader.Read(this, path);
+    }
+
+    // The shape a content read would refuse on (kind, link count, size), from a no-follow open that asks only for
+    // attributes and the security descriptor: unlike CustodyStat it reads no data, so it neither waits for a scan of new
+    // content nor meets a sharing mode. Windows only; elsewhere the interface default (Stat).
+    public CheckpointStat ShapeStat(string path)
+    {
+        if (!OperatingSystem.IsWindows())
+            return Stat(path);
+        return ReadWindowsCustody(path, out _, 0x80 | 0x20000); // FILE_READ_ATTRIBUTES | READ_CONTROL
     }
     public void AppendText(string path, string text) => File.AppendAllText(path, text);
     public void Copy(string source, string destination, bool overwrite) => File.Copy(source, destination, overwrite);
@@ -367,14 +381,14 @@ public sealed partial class CheckpointNativeIo : ICheckpointCleanupIo, ICheckpoi
         }
     }
 
-    private CheckpointStat ReadWindowsCustody(string path, out bool sharingViolation)
+    private CheckpointStat ReadWindowsCustody(string path, out bool sharingViolation, uint access = 0x80000000)
     {
         sharingViolation = false;
         try
         {
             // BACKUP_SEMANTICS opens a directory. OPEN_REPARSE_POINT keeps a junction from looking like its target.
             const uint flags = 0x02000000 | 0x00200000;
-            var handle = CreateFile(path, 0x80000000, 7, IntPtr.Zero, 3, flags, IntPtr.Zero);
+            var handle = CreateFile(path, access, 7, IntPtr.Zero, 3, flags, IntPtr.Zero);
             if (handle.IsInvalid)
             {
                 var error = Marshal.GetLastPInvokeError();

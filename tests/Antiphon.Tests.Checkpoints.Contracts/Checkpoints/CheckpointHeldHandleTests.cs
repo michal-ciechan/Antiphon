@@ -1,6 +1,7 @@
 using Antiphon.Checkpoints;
 using Antiphon.HostCleanup.Checkpoints;
 using Antiphon.Tests.TestHelpers;
+using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 using Shouldly;
 using TUnit.Core;
@@ -108,13 +109,15 @@ public sealed class CheckpointHeldHandleTests : CheckpointTestBase
         write.Text(path, "first", write.Under(root)).ShouldBeNull();
         var identity = context.Registry.Identity(path).ShouldNotBeNull();
         var content = write.CreationRecord(path).ShouldNotBeNull();
-        io.PathProbes.ShouldBe(1);
+        // Identity read of the published file (plus, on Linux, the content read's own Stat); never zero.
+        var probes = io.PathProbes;
+        probes.ShouldBeGreaterThan(0);
         var reads = io.PathReads; // the publication's verification read and the content record's hash
 
         write.Text(path, "second", write.Under(root)).ShouldBeNull();
         write.Append(path, " third", write.Under(root)).ShouldBeNull();
 
-        io.PathProbes.ShouldBe(1, "a recorded identity is not read again");
+        io.PathProbes.ShouldBe(probes, "a recorded identity is not read again");
         io.PathReads.ShouldBe(reads + 1, "only the second publication's verification reads it; a recorded content is not hashed again");
         context.Registry.Identity(path).ShouldBe(identity);
         write.CreationRecord(path).ShouldBe(content);
@@ -140,7 +143,47 @@ public sealed class CheckpointHeldHandleTests : CheckpointTestBase
             if (target == path) PathReads++;
             return base.OpenRead(target, request);
         }
+        // The recorded-content shape check (RequireDescribable) is not an identity probe: answered natively, uncounted.
+        CheckpointStat ICheckpointCleanupIo.ShapeStat(string target) => Native.ShapeStat(target);
+        private static readonly CheckpointNativeIo Native = new();
     }
+
+    // The skipped hash of a recorded destination still refuses a destination that is no longer a single-link regular
+    // file: an append onto a journal swapped to a hard link to a foreign file, and an overwrite that wrote through a
+    // hard-linked destination (group-110 round 24 review B1).
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void recorded_destination_swapped_to_a_hard_link_is_refused(bool copy)
+    {
+        var root = TempDir();
+        var outside = TempDir();
+        var foreign = Path.Combine(outside, "foreign.txt");
+        File.WriteAllText(foreign, "foreign");
+        var path = Path.Combine(root, copy ? "report.md" : "state.history.jsonl");
+        var source = Path.Combine(root, "source.md");
+        File.WriteAllText(source, "copied");
+        var context = new CheckpointCleanupContext(new CheckpointNativeIo(), CheckpointCleanupDefaults.Context.Git);
+        var write = new CheckpointWrite(context);
+        write.Text(path, "first\n", write.Under(root)).ShouldBeNull();
+        write.CreationRecord(path).ShouldNotBeNull();
+
+        File.Delete(path);
+        if (OperatingSystem.IsWindows()) CreateHardLink(path, foreign, IntPtr.Zero).ShouldBeTrue(Marshal.GetLastPInvokeError().ToString());
+        else HardLinkUnix(foreign, path).ShouldBe(0, Marshal.GetLastPInvokeError().ToString());
+
+        var refused = Should.Throw<IOException>(() => copy
+            ? write.CopyOverwrite(source, path, write.Under(root))
+            : write.Append(path, "second\n", write.Under(root)));
+        refused.Message.ShouldBe("receipt-read-refused: " + path + ": selected file has multiple links");
+    }
+
+    [DllImport("kernel32.dll", EntryPoint = "CreateHardLinkW", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CreateHardLink(string link, string existing, IntPtr security);
+
+    [DllImport("libc", EntryPoint = "link", SetLastError = true)]
+    private static extern int HardLinkUnix(string existing, string link);
 
     private sealed class ThrowingHandleIo(string path) : ForwardingNativeIo
     {

@@ -154,10 +154,13 @@ public interface ICheckpointCleanupIo
     bool PlainlyNotReparsePoint(string path) => false;
     // WriteBytes, then the identity FilesystemIdentityReader.Read gives for the path. An implementation may instead
     // answer from the handle it wrote through, but only when that handle provably names the entry at the path (it
-    // created a new entry there, which no link can redirect); anything else must take this default.
+    // created a new entry there, so there is no link at the final component); anything else must take this default.
     FilesystemIdentity WriteBytesAndIdentity(string path, ReadOnlySpan<byte> bytes)
     {
         WriteBytes(path, bytes);
         return FilesystemIdentityReader.Read(this, path);
     }
+    // A no-follow observation of the entry itself with Kind, Links and Size bound (the custody read on Windows, Stat
+    // elsewhere). An implementation may read it without opening the content for data; it must not follow the entry.
+    CheckpointStat ShapeStat(string path) => Platform == CheckpointPlatform.Windows ? CustodyStat(path) : Stat(path);
 }

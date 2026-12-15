@@ -87,11 +87,28 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
     // The context owns append-only creation records; disk ledgers never populate them.
     // The first content record and the first bound identity win (CheckpointCreationRegistry), so a path that already
     // holds them (a rewritten state file, an appended journal) is not read or hashed again for records it cannot change.
+    // The skipped hash still refuses what it would have refused: a rewritten or appended destination that is no longer
+    // a single-link regular file within the content bound (a journal swapped to a hard link to a foreign file).
     private void RecordContent(string path)
     {
         if (context.Registry.Content(path) is null)
             context.Registry.RecordContent(path, Describe(path));
+        else
+            RequireDescribable(path);
         RecordIdentity(path);
+    }
+    // What Describe would refuse, from metadata only (ShapeStat, no data read). Same message as ReceiptFile.Digest.
+    private void RequireDescribable(string path)
+    {
+        if (Io.DirectoryExists(path)) return;
+        var stat = Io.ShapeStat(path);
+        var reason = stat.Kind is "unknown" or "absent" ? "opened-handle verification failed"
+            : stat.Kind != "file" ? "selected file is not regular"
+            : stat.Links != 1 ? "selected file has multiple links"
+            : stat.Size > CheckpointFileReader.ContentLimit ? "selected file exceeds size limit"
+            : null;
+        if (reason is not null)
+            throw new IOException("receipt-read-refused: " + path + ": " + reason);
     }
     private void Remember(string path)
     {
