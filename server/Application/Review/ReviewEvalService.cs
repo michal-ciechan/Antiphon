@@ -1042,6 +1042,9 @@ public sealed class ReviewEvalService(
             scores[runId] = ReviewEvals.Score(c, state) with
             {
                 Groups = fanOuts.GetValueOrDefault(runId),
+                // CARD-2522: when shared reviewer sessions did not actually share (from the fan-out's group records).
+                SessionResumed = ReviewReviewerSessions.Counts(fanOuts.GetValueOrDefault(runId)?.Select(g => g.Session))?.Resumed,
+                SessionFallbacks = ReviewReviewerSessions.Counts(fanOuts.GetValueOrDefault(runId)?.Select(g => g.Session))?.Fallbacks,
                 Capped = capped.GetValueOrDefault(runId),
                 Context = state is null ? null : context.GetValueOrDefault(runId),
                 // GitHub #173 follow-up: the reviewer calls' split usage, turns and tool-loop calls, so the CLI-vs-API A/B repeats here.

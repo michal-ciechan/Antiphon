@@ -77,10 +77,16 @@ public sealed record ReviewerSessionUse(string Id, bool Resumed, string? After =
 {
     public string? Note { get; init; }
 
-    /// <summary>CARD-2522 (GitHub #292): red scaffold; the fan-out does not set it yet.</summary>
+    /// <summary>
+    /// CARD-2522 (GitHub #292): true when the run found Claude Code could not resume a session (no conversation found: it keeps no session
+    /// store), so this group ran on its own one-shot call, as <c>per-group</c> does, instead of waiting for and resuming another; else null.
+    /// </summary>
     public bool? StoreUnusable { get; init; }
 
     public static ReviewerSessionUse Start(string? note = null) => new(Guid.NewGuid().ToString(), Resumed: false) { Note = note };
+
+    /// <summary>CARD-2522: a chained group that runs on its own because the run's session store is not usable.</summary>
+    public static ReviewerSessionUse OnItsOwn(string note) => Start(note) with { StoreUnusable = true };
 }
 
 /// <summary>
@@ -137,10 +143,13 @@ public sealed record ReviewGroupRecord(string Key, int Checks, IReadOnlyList<str
 /// <summary>GitHub #153: the fan-out's output: one record per reviewer group, in group order.</summary>
 public sealed record FanOutOutput(IReadOnlyList<ReviewGroupRecord> Groups)
 {
-    /// <summary>CARD-2522: red scaffold; not counted yet.</summary>
+    /// <summary>CARD-2522 (GitHub #292): how many groups resumed a shared reviewer session; null when no group ran in one.</summary>
     public int? SessionResumed { get; init; }
 
-    /// <summary>CARD-2522: red scaffold; not counted yet.</summary>
+    /// <summary>
+    /// CARD-2522: how many groups meant to share a session ran without it (started a new one, or ran on their own); null when no group
+    /// ran in a shared session. An A/B reads it to tell when <c>shared</c> did not actually share.
+    /// </summary>
     public int? SessionFallbacks { get; init; }
 }
 
@@ -383,6 +392,8 @@ public static class ReviewReviewSteps
         var sessionPlan = ReviewReviewerSessions.For(groups, walk.Overrides?.ReviewerSession ?? reviewerSettings?.Session,
             reviewerSettings?.FreshSessionForOwn ?? false,
             g => ReviewReviewerSessions.ChainKey(g, agentSettings, walk.Run.CliProfile, subject.Repo, runTransport));
+        // CARD-2522 (GitHub #292): once a resume found no conversation, the CLI keeps no session store: no group of this run chains any more.
+        var storeUnusable = groups.Any(g => SessionOf(walk.Latest(childNodeId, g.Key))?.StoreUnusable == true);
         foreach (var group in sessionPlan.Order)
         {
             var child = walk.Latest(childNodeId, group.Key) ?? walk.NewExecution(childNodeId, childKind, group.Key);
@@ -399,7 +410,12 @@ public static class ReviewReviewSteps
             var sessionUse = ReviewWalk.Output<ReviewerOutput>(child)?.Session;
             if (sessionUse is null && sessionPlan.Links.TryGetValue(group.Key, out var link))
             {
-                if (link.After is { } after)
+                if (storeUnusable)
+                {
+                    // CARD-2522: it neither waits nor resumes; it runs now, on its own, as per-group does.
+                    sessionUse = ReviewerSessionUse.OnItsOwn(StoreUnusableNote);
+                }
+                else if (link.After is { } after)
                 {
                     var before = walk.Latest(childNodeId, after);
                     if (before?.Status is not (ReviewNodeStatus.Succeeded or ReviewNodeStatus.Failed))
@@ -460,7 +476,10 @@ public static class ReviewReviewSteps
                             {
                                 OriginalGroupKey = group.OriginalGroupKey,
                                 PackageCheckouts = packageCheckouts.Count == 0 ? null : packageCheckouts,
-                                Session = sessionUse is null ? null : new ReviewAgentSession(sessionUse.Id, sessionUse.Resumed),
+                                // CARD-2522: a group on its own after an unusable session store sends no session (no persistence).
+                                Session = sessionUse is null || sessionUse.StoreUnusable == true
+                                    ? null
+                                    : new ReviewAgentSession(sessionUse.Id, sessionUse.Resumed),
                             },
                             resumeFallback: model.ChainFallback is not null, ct);
                     }
@@ -471,18 +490,32 @@ public static class ReviewReviewSteps
                         logger.LogWarning("Review run {RunId} reviewer {Group}: call {Handle} was lost (most likely a server restart); starting it again",
                             walk.Run.Id, group.Key, previous?.Handle);
                         previous = null;
-                        if (sessionUse is not null)
+                        if (sessionUse is { StoreUnusable: not true })
                             sessionUse = ReviewerSessionUse.Start("the call was lost, so it started again in a new session");
                         continue;
                     }
                     catch (ReviewAgentRunnerException ex) when (!ex.Lost && sessionUse is { Resumed: true })
                     {
+                        previous = null;
+                        if (ReviewReviewerSessions.IsNoConversation(ex.Message))
+                        {
+                            // CARD-2522 (GitHub #292): the CLI found no conversation, so it keeps no session store: this group runs on its
+                            // own with the whole pack, and so does every group of the run not yet started. One warning per run.
+                            if (!storeUnusable)
+                                logger.LogWarning("Review run {RunId}: reviewer {Group} could not resume session {Session} ({Reason}); Claude Code keeps no "
+                                    + "session store (set CLAUDE_CONFIG_DIR or Review:Reviewers:SessionConfigDirectory to a writable folder), so the "
+                                    + "run's remaining reviewer groups run on their own", walk.Run.Id, group.Key, sessionUse.Id, ex.Message);
+                            storeUnusable = true;
+                            sessionUse = ReviewerSessionUse.OnItsOwn(
+                                $"resuming reviewer {sessionUse.After}'s session found no conversation, so this group ran on its own");
+                            continue;
+                        }
+
                         // GitHub #270: a session that cannot be resumed (gone, or the CLI refused it) is not a failed review: this group
                         // starts a new session with the whole pack, once.
                         logger.LogWarning("Review run {RunId} reviewer {Group}: resuming session {Session} failed ({Reason}); starting a new one",
                             walk.Run.Id, group.Key, sessionUse.Id, ex.Message);
                         sessionUse = ReviewerSessionUse.Start($"resuming reviewer {sessionUse.After}'s session failed, so this group started a new one");
-                        previous = null;
                         continue;
                     }
 
@@ -580,7 +613,7 @@ public static class ReviewReviewSteps
                             attempt++;
                             previous = null;
                             // GitHub #270: the session holds the answer that did not parse; ask again in a new one with the whole pack.
-                            if (sessionUse is not null)
+                            if (sessionUse is { StoreUnusable: not true })
                                 sessionUse = ReviewerSessionUse.Start("asked again in a new session after an answer that did not parse");
                             continue;
                         }
@@ -630,7 +663,16 @@ public static class ReviewReviewSteps
 
         var children = groups.Select(g => (Group: g, Child: walk.Latest(childNodeId, g.Key)!)).ToList();
         // GitHub #153: one record per group (routed-from categories, resolved and used model, cost), kept on the fan-out.
-        var record = new FanOutOutput(children.Select(c => GroupRecord(c.Group, c.Child, agentSettings, walk.Run.CliProfile, subject.Repo, runTransport)).ToList());
+        var groupRecords = children.Select(c => GroupRecord(c.Group, c.Child, agentSettings, walk.Run.CliProfile, subject.Repo, runTransport)).ToList();
+        // CARD-2522 (GitHub #292): how many groups resumed the shared session and how many fell back, so an A/B sees when shared did not share.
+        var sessionCounts = ReviewReviewerSessions.Counts(groupRecords.Select(g => g.Session));
+        var record = new FanOutOutput(groupRecords)
+        {
+            SessionResumed = sessionCounts?.Resumed, SessionFallbacks = sessionCounts?.Fallbacks,
+        };
+        // CARD-2522: an unusable session store is one run warning, however many groups it sent on their own.
+        if (groupRecords.Any(g => g.Session?.StoreUnusable == true))
+            walk.Warnings.Add(StoreUnusableWarning);
         // GitHub #164: every capped reviewer is a run warning on the fan-out (each pass rebuilds the step's warnings).
         foreach (var (group, child) in children.Where(c => c.Child.Outcome == ReviewNodeExecution.CappedOutcome))
             walk.Warnings.Add(child.Warnings?.FirstOrDefault() ?? $"Reviewer {group.Key} was capped");
@@ -643,6 +685,28 @@ public static class ReviewReviewSteps
             return NodeResult.Poll($"{children.Count(c => c.Child.Status == ReviewNodeStatus.Succeeded)}/{children.Count} reviewers done");
         return NodeResult.Ok(null, $"{children.Count} reviewers done: "
             + string.Join(", ", children.Select(c => $"{c.Group.Key} {ReviewWalk.Output<ReviewerOutput>(c.Child)?.Findings.Count ?? 0}")), record);
+    }
+
+    /// <summary>CARD-2522: the note on a chained group that ran on its own because the run's session store is not usable.</summary>
+    internal const string StoreUnusableNote = "the shared reviewer session could not be resumed in this run (no conversation found), so this group ran on its own";
+
+    /// <summary>CARD-2522: the fan-out's one warning for a run whose shared reviewer session could not be resumed.</summary>
+    internal const string StoreUnusableWarning = "Shared reviewer session: Claude Code found no conversation to resume (it keeps no session store; set "
+        + "CLAUDE_CONFIG_DIR or Review:Reviewers:SessionConfigDirectory to a writable folder), so the remaining reviewer groups ran on their own";
+
+    /// <summary>CARD-2522: the shared session a reviewer execution recorded; null for none, no execution, or an output that does not read.</summary>
+    private static ReviewerSessionUse? SessionOf(ReviewNodeExecution? execution)
+    {
+        if (execution is null)
+            return null;
+        try
+        {
+            return ReviewWalk.Output<ReviewerOutput>(execution)?.Session;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

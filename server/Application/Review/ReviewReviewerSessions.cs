@@ -82,7 +82,18 @@ public static class ReviewReviewerSessions
     /// written, and it holds no <c>.credentials.json</c> sign-in a moved directory would lose. Credentials from the environment are unaffected.
     /// </summary>
     public static string? ConfigDirectory(string? configured, string root, string home, Func<string, string?> environment,
-        Func<string, bool> writable, Func<string, bool> fileExists) => null; // CARD-2522 red scaffold: the CLI always keeps its own.
+        Func<string, bool> writable, Func<string, bool> fileExists)
+    {
+        if (!string.IsNullOrWhiteSpace(configured))
+            return configured.Trim();
+        if (!string.IsNullOrWhiteSpace(environment(ConfigDirectoryVariable)) || string.IsNullOrWhiteSpace(home))
+            return null;
+        var own = Path.Combine(home, ".claude");
+        var probe = Directory.Exists(own) ? own : home;
+        if (writable(probe) || fileExists(Path.Combine(own, ".credentials.json")))
+            return null;
+        return Path.Combine(root, "claude-config");
+    }
 
     /// <summary>
     /// CARD-2522: how many groups resumed a shared session and how many were meant to share one but ran without it (a session started

@@ -439,6 +439,9 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
             return "CLI backend connection failed";
         if (reason.Groups["unknownOption"].Success)
             return "CLI reported an unknown option";
+        // CARD-2522: a resume that found no conversation (the CLI kept no session store); the fan-out stops chaining on it.
+        if (reason.Groups["noConversation"].Success)
+            return Antiphon.Server.Application.Review.ReviewReviewerSessions.NoConversationDiagnostic;
         return "CLI output contained no recognized public diagnostic.";
     }
 
@@ -476,7 +479,7 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
     [GeneratedRegex(
         @"\b(?:(?<overload>(?:529|overloaded))|(?<rateLimit>(?:429|rate[ -]limit(?:ed)?))|"
         + @"(?<network>(?:ECONNREFUSED|ECONNRESET|ENOTFOUND|connection (?:refused|reset)))|"
-        + @"(?<unknownOption>unknown option))\b",
+        + @"(?<unknownOption>unknown option)|(?<noConversation>no conversation found))\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex PublicDiagnosticReason();
 
