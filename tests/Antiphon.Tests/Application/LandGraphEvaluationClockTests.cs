@@ -37,6 +37,56 @@ public sealed partial class LandGraphEvaluationTests
         observed.Pass2Ran.ShouldBeFalse();
     }
 
+    // CARD-2498: the refusal states how long the phase ran and its budget, so a loaded-host timeout reads as a measurement.
+    [Test]
+    public void PhaseTimeoutStatesElapsedAndBudget()
+    {
+        var observed = RunTimedPhases(pass1: TimeSpan.FromMilliseconds(11_400), copy: TimeSpan.FromSeconds(1), pass2: TimeSpan.FromSeconds(1));
+        observed.Code.ShouldBe(2);
+        observed.Text.ShouldContain("evaluation-failed: evaluating Antiphon.sln pass 1 exceeded 10 s (elapsed 11.4 s)", Case.Sensitive);
+        observed.Text.ShouldNotContain("approved", Case.Sensitive);
+    }
+
+    // CARD-2498: an approved run records each phase's elapsed time against its budget (the Windows pass floor is
+    // provisional until such a duration is recorded), and the timing lines never replace the single approval.
+    [Test]
+    public void ApprovedRunStatesEachPhaseElapsedAndBudget()
+    {
+        var clock = new ManualPhaseClock();
+        var output = new StringWriter();
+        var code = AuditPhases.Run("Antiphon.sln", output, clock, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(5),
+            () => { clock.Advance(TimeSpan.FromMilliseconds(7_260)); return 0; },
+            () => { clock.Advance(TimeSpan.FromSeconds(3)); return 0; },
+            () => { clock.Advance(TimeSpan.FromMilliseconds(8_040)); return 0; });
+        code.ShouldBe(0, output.ToString());
+        var lines = output.ToString().Split('\n').Select(line => line.TrimEnd('\r')).Where(line => line.Length > 0).ToArray();
+        lines.ShouldBe([
+            "timing: Antiphon.sln pass 1 elapsed 7.3 s of 10 s",
+            "timing: Antiphon.sln copy elapsed 3.0 s of 5 s",
+            "timing: Antiphon.sln pass 2 elapsed 8.0 s of 10 s",
+            "approved",
+        ]);
+    }
+
+    // CARD-2498: on the production clock the stated elapsed time is the wait itself, not a constant or the budget text.
+    [Test]
+    public void WallClockTimeoutStatesTheMeasuredWait()
+    {
+        var output = new StringWriter();
+        var code = PhaseClock.Bound(new WallClock(), TimeSpan.FromMilliseconds(400), "Antiphon.sln", "pass 1",
+            () =>
+            {
+                Thread.Sleep(3000);
+                return 0;
+            }, output);
+        code.ShouldBe(PhaseClock.Refusal);
+        var match = Regex.Match(output.ToString(), @"pass 1 exceeded 0 s \(elapsed (\d+\.\d) s\)");
+        match.Success.ShouldBeTrue(output.ToString());
+        var elapsed = double.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        elapsed.ShouldBeGreaterThanOrEqualTo(0.4, output.ToString());
+        elapsed.ShouldBeLessThan(3.0, output.ToString());
+    }
+
     [Test]
     public void Pass2TimeoutExits2NamesThePassAndRemovesCanary()
     {
@@ -251,6 +301,8 @@ public sealed partial class LandGraphEvaluationTests
     private sealed class SkippingClock : IPhaseClock
     {
         public bool TryComplete(TimeSpan budget, Action work) => true;
+
+        public TimeSpan Elapsed => TimeSpan.Zero;
     }
 
     /// <summary>Elapsed time moves only when the fake evaluator advances it. This clock cannot approve.</summary>
@@ -259,6 +311,8 @@ public sealed partial class LandGraphEvaluationTests
         private TimeSpan _elapsed;
 
         public void Advance(TimeSpan by) => _elapsed += by;
+
+        public TimeSpan Elapsed => _elapsed;
 
         public bool TryComplete(TimeSpan budget, Action work)
         {
