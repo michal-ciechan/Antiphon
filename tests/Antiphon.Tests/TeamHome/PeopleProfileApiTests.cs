@@ -158,6 +158,7 @@ public sealed class PeopleProfileApiTests(PeopleProfileApiTests.Factory factory)
 }
 
 /// <summary>GitHub #289 (CARD-2517): the alias, display name, service-account and edit rules without a host.</summary>
+[Category("Unit")]
 public sealed class PersonProfilesTests
 {
     [Test]
