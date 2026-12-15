@@ -87,7 +87,7 @@ public sealed class C2497SettingsCatalogDefaultsTests
         [
             new BoundSettingsSection("Defaults", typeof(DefaultsProbe)),
             new BoundSettingsSection("Resilience:Inner", typeof(LiveProbe)),
-            new BoundSettingsSection("Elsewhere", typeof(LiveProbe)),
+            new BoundSettingsSection("Elsewhere", typeof(LiveProbe), "named"),
         ], ignoreOrder: true, "an options type configured in code only binds no section");
     }
 
