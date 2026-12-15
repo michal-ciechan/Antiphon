@@ -20,8 +20,11 @@ public sealed class PostgresReviewArtifactStore(Func<NpgsqlConnection> createCon
         """;
 
     public bool Enabled => true;
-    public int MaxBytes => Math.Min(settings.EffectiveMaxBytes, 256 * 1024);
-    private DateTimeOffset Cutoff => time.GetUtcNow().AddDays(-settings.EffectiveRetentionDays);
+    public int MaxBytes => Math.Min(Limits.EffectiveMaxBytes, 256 * 1024);
+    private DateTimeOffset Cutoff => time.GetUtcNow().AddDays(-Limits.EffectiveRetentionDays);
+
+    /// <summary>CARD-2494: the size and retention limits come from the live settings when given, read per use.</summary>
+    private ReviewArtifactSettings Limits => current?.Invoke() ?? settings;
 
     public async Task WriteAsync(ReviewArtifactLocation location, int attempt, string part, string text, CancellationToken ct)
     {

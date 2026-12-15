@@ -41,6 +41,8 @@ public static class SettingKeys
         "Review:Executor", "Review:Polling", "Review:Triggers", "Review:Trace:Otlp",
         // CARD-2495: the orchestration sections whose readers take .Value per call, per scope or per job run.
         "BlockedTaskParking", "WorkspaceAdmission", "Attention", "ExpectationWatchdog", "Watchdog", "Landing",
+        // CARD-2494: the file classifier is rebuilt when its globs change; the artifact size and retention limits are read per use.
+        "Review:Files", "Review:Artifacts",
     ];
 
     /// <summary>Keys inside a <see cref="LiveSections"/> section that are still read once at startup (a worker count).</summary>
@@ -61,6 +63,10 @@ public static class SettingKeys
         "Watchdog:Enabled", "Watchdog:ScanIntervalMs",
         // CARD-2495: the branch deletion job is registered at startup only while deletion is on, under this id and schedule.
         "Landing:DeleteSourceBranchAfterPublication", "Landing:SourceBranchDeletionJobId", "Landing:SourceBranchDeletionCron",
+        // CARD-2494: the artifact storage is composed once: which store, its path or bucket and client, whether the sweeper and the
+        // pruner run (and the pruner's interval), and the agent runners' copy of ExcludePullRequestText taken when they are built.
+        "Review:Artifacts:Store", "Review:Artifacts:Path", "Review:Artifacts:S3", "Review:Artifacts:SweepEnabled", "Review:Artifacts:Prune",
+        "Review:Artifacts:ExcludePullRequestText",
     ];
 
     /// <summary>

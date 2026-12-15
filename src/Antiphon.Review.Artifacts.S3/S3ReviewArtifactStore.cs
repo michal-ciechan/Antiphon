@@ -21,8 +21,14 @@ public sealed class S3ReviewArtifactStore(
     private readonly ServerSideEncryptionMethod? _encryption = ParseEncryption(settings.S3.ServerSideEncryption);
 
     public bool Enabled => true;
-    public int MaxBytes => settings.EffectiveMaxBytes;
-    private DateTime Cutoff => time.GetUtcNow().UtcDateTime.AddDays(-settings.EffectiveRetentionDays);
+    public int MaxBytes => Limits.EffectiveMaxBytes;
+    private DateTime Cutoff => time.GetUtcNow().UtcDateTime.AddDays(-Limits.EffectiveRetentionDays);
+
+    /// <summary>
+    /// CARD-2494: the size and retention limits come from the live settings when given, read per use; the bucket, prefix, encryption and
+    /// client the store was created with stay until a restart.
+    /// </summary>
+    private ReviewArtifactSettings Limits => current?.Invoke() ?? settings;
 
     public static S3ReviewArtifactStore Create(ReviewArtifactSettings settings, TimeProvider time,
         ILogger<S3ReviewArtifactStore> logger, Func<ReviewArtifactSettings>? current = null)

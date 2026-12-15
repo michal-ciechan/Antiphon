@@ -58,6 +58,10 @@ internal static class SettingOverridesComposition
         builder.Services.AddLiveOptions<ExpectationWatchdogSettings>();
         builder.Services.AddLiveOptions<WatchdogSettings>();
         builder.Services.AddLiveOptions<LandingSettings>();
+        // CARD-2494: the file classifier is rebuilt when Review:Files changes (ReviewFileClassifierSource); the artifact stores and the
+        // pruner read the Review:Artifacts size and retention limits per use. The storage itself is composed once (SettingKeys.RestartKeys).
+        builder.Services.AddLiveOptions<ReviewFileSettings>();
+        builder.Services.AddLiveOptions<ReviewArtifactSettings>();
         builder.Services.AddScoped<ISettingOverrideStore>(sp =>
             sp.GetService<AppDbContext>() is { } db ? new SettingOverrideStore(db) : null!);
     }
