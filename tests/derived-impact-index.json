@@ -253,18 +253,18 @@
     },
     {
       "path": ".gitattributes",
-      "classes": 100,
+      "classes": 102,
       "reason": "cap",
-      "owed": 75,
+      "owed": 77,
       "first": [
+        "LibGit2VsGitInspectionTests",
         "LibGit2VsGitWorktreeListTests",
         "AdvisoryChangePolicyTests",
         "AgentTaskDispatchBaseGuardTests",
         "AgentTaskLandCheckpointMatrixTests",
         "AgentTaskLandCheckpointWorkerTests",
         "AgentTaskLandRecoveryTests",
-        "AgentTaskLandRegistrationSafetyTests",
-        "AgentTaskLandRemovalMatrixTests"
+        "AgentTaskLandRegistrationSafetyTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -285,6 +285,7 @@
         "C0824PublishedBranchDeletionTests",
         "C0824RefOnlyCleanupTests",
         "C1708ReflogSalvageTests",
+        "C1722GitTimeoutBudgetTests",
         "CardFileBoardLookupTests",
         "CardReviewServiceIntegrationTests",
         "DefaultRunnerPinTests",
@@ -314,6 +315,7 @@
         "LibGit2FetchVsGitTests",
         "LibGit2PushVsGitTests",
         "LibGit2VsGitDifferentialTests",
+        "LibGit2VsGitInspectionTests",
         "LibGit2VsGitJunctionTests",
         "LibGit2VsGitWorktreeListTests",
         "PhoneHomeTaskDispatchProjectionTests",
@@ -350,14 +352,14 @@
       "reason": "cap",
       "owed": 159,
       "first": [
+        "DelegationWorktreeTests",
         "LibGit2VsGitInspectionTests",
         "QualificationCheckoutSourceTests",
         "RunnerInProcessGitTests",
         "VolumeRetirementContentTests",
         "CardFilePrivacyOwnershipTests",
         "CardFilePrivacyPersistenceTests",
-        "CheckpointConfinementLedgerTests",
-        "CheckpointLargeStampTests"
+        "CheckpointConfinementLedgerTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -392,7 +394,6 @@
         "C0824WorkspaceSlotOverflowTests",
         "C0824WorkspaceSlotProcessScanTests",
         "C0824WorkspaceSlotRehomeTests",
-        "C0824WorkspaceSlotResetTests",
         "C0824WorkspaceSlotRoleGateTests",
         "C0824WorkspaceSlotServerTests",
         "C1677RetentionEngineTests",
@@ -433,6 +434,7 @@
         "CompletedCardWorkspaceRemovalTests",
         "DelegateCheckProbeTests",
         "DelegationTestServicesTests",
+        "DelegationWorktreeTests",
         "DeliverableBundleServiceTests",
         "DispatchBaseWarningDeliveryE2ETests",
         "ExpectedPlatformSkipRosterInvariantTests",
@@ -1029,14 +1031,14 @@
       "reason": "cap",
       "owed": 132,
       "first": [
+        "WorktreeDefaultCallerTests",
         "AgentContextContractTests",
         "AgentSessionServiceIntegrationTests",
         "AgentTaskStandingAgentDispatchTests",
         "AppHostWorktreeGuardTests",
         "ChannelE2ETests",
         "InterimVerificationPolicyTests",
-        "PostLandEarlyWarningTests",
-        "ReviewShippedRangeSelectionTests"
+        "PostLandEarlyWarningTests"
       ],
       "owedClasses": [
         "AgentContextContractTests",
@@ -1056,7 +1058,6 @@
         "C0824WorkspaceSlotCustodyTests",
         "C0824WorkspaceSlotOverflowTests",
         "C0824WorkspaceSlotProcessScanTests",
-        "C0824WorkspaceSlotResetTests",
         "C0824WorkspaceSlotRoleGateTests",
         "C0824WorkspaceSlotServerTests",
         "C1677RetentionServerTests",
@@ -1164,6 +1165,7 @@
         "VerificationRoundSettlementTests",
         "WorkflowOutputTests",
         "WorktreeDefaultAdmissionTests",
+        "WorktreeDefaultCallerTests",
         "WorktreeDefaultContinuationTests",
         "WorktreeManagerFilterChildTests",
         "WorktreeManagerStartRefLocalOnlyTests",
@@ -25936,6 +25938,7 @@
         "AgentTaskInternalDecisionLifecycleTests",
         "AgentTaskReplyIntegrationTests",
         "C0824RefOnlyConsumerTests",
+        "C0824WorkspaceSlotResetTests",
         "CardTaskFilePostgresTests",
         "CheckpointHeadSourceInProcessTests",
         "CompletedCardWorkspaceRemovalTests",
@@ -25943,7 +25946,6 @@
         "LandGraphEvaluationTests",
         "LandNonCodeSkipTests",
         "LandRecoveryCheckoutTests",
-        "LibGit2VsGitInspectionTests",
         "LibGit2VsGitWorkingTreeVerdictTests",
         "LibGit2WorktreeAddVsGitTests",
         "NightlyScriptsTests",
@@ -25970,6 +25972,7 @@
         "AgentReportStoreTests",
         "AgentTaskCommitEndpointTests",
         "AgentTaskReplyIntegrationTests",
+        "C0824WorkspaceSlotResetTests",
         "CardFileIgnoreAcceptanceTests",
         "CardFileIgnoreTests",
         "CardFilePrivacyGitTests",
@@ -25984,7 +25987,6 @@
         "CheckpointSourceStateTests",
         "CheckpointTrackedBaselineTests",
         "CheckpointWarmBuildTests",
-        "DelegationWorktreeTests",
         "GatedCommitServiceTests",
         "GitIgnorePreviewTests",
         "LandGraphEvaluationTests",
@@ -26134,6 +26136,7 @@
         "AgentTaskWorktreeContinuityTests",
         "BoardE2ETests",
         "C0824WorkspaceSlotRehomeTests",
+        "C0824WorkspaceSlotResetTests",
         "CapacityAdmissionLifecycleTests",
         "CardReviewServiceIntegrationTests",
         "CheckpointTaskScriptTests",
@@ -26148,7 +26151,6 @@
         "RunnerSettlementSyncTests",
         "TaskProgressGitTests",
         "WorktreeBaseSelectionTests",
-        "WorktreeDefaultCallerTests",
         "WorktreeManagerGitIntegrationTests"
       ]
     },
@@ -55055,6 +55057,21 @@
       "path": "src/Antiphon.SessionRunner/WorkspaceSlotFence.cs",
       "classes": [
         "C0824WorkspaceSlotColdResetTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner/WorkspaceSlotNestedRepositories.cs",
+      "classes": [
+        "BlockedParkWireTests",
+        "CheckpointWarmBuildTests",
+        "LandGraphEvaluationTests",
+        "LandNonCodeSkipTests",
+        "RcProjectSelectionTests",
+        "ReleaseImpactEnvelopeTests",
+        "ReleaseImpactEvaluationTests",
+        "RunnerSettlementSyncTests",
+        "TaskParkPublicationTests",
+        "WorkspaceParkPublicationTests"
       ]
     },
     {
