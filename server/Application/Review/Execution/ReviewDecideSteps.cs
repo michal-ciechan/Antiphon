@@ -420,15 +420,6 @@ public static class ReviewDecideSteps
     }
 
     /// <summary>
-    /// The approval review body; GitHub #91: it names the open advice findings the bot approved over. GitHub #117: a configured
-    /// rationale follows the fixed first line; with none the body is unchanged. GitHub #114: a ShowCost footer line ends the
-    /// body; with none (ShowCost off or summary) the body is unchanged. GitHub #197: <paramref name="policyPaths"/> (the named
-    /// policyPaths entries that applied) follows the rationale; with none the body is unchanged. GitHub #198: <paramref name="detail"/>
-    /// (the folded structured rationale, <see cref="ReviewApprovalDetail"/>) follows the configured rationale; with none (RationaleDetail
-    /// minimal) the body is unchanged. GitHub #249: with <paramref name="noBlock"/> (<c>approval.blockAtLeast: none</c>) the open findings
-    /// it approved over are listed under a line saying no finding blocks approval here.
-    /// </summary>
-    /// <summary>
     /// The default bot approval body for the walk's run: <see cref="ApprovalBody"/> with the ShowCost footer. GitHub #278: with
     /// <c>SummaryShape</c> <c>compact</c> it is one <c>&lt;details&gt;</c> block (a ✅ line, the body inside, the cost details nested last).
     /// </summary>
@@ -440,15 +431,28 @@ public static class ReviewDecideSteps
             return ApprovalBody(walk.Run.Round, advice, rationale, footer, policyPaths, detail, adviceWhy, noBlock);
         var line = ReviewCompactSummary.Line(("✅", "approved"), walk.Run.Round, ReviewCompactSummary.Counts.Of(advice.Select(f => f.Severity)),
             ReviewRunUsage.From(walk).RunUrl, ReviewCompactSummary.Cost(walk, policy));
-        return ReviewCompactSummary.Wrap(line, ApprovalBody(walk.Run.Round, advice, rationale, null, policyPaths, detail, adviceWhy, noBlock), footer, "\n");
+        return ReviewCompactSummary.Wrap(line, ApprovalBody(walk.Run.Round, advice, rationale, null, policyPaths, detail, adviceWhy, noBlock,
+            inert: true), footer, "\n");
     }
 
+    /// <summary>
+    /// The approval review body; GitHub #91: it names the open advice findings the bot approved over. GitHub #117: a configured
+    /// rationale follows the fixed first line; with none the body is unchanged. GitHub #114: a ShowCost footer line ends the
+    /// body; with none (ShowCost off or summary) the body is unchanged. GitHub #197: <paramref name="policyPaths"/> (the named
+    /// policyPaths entries that applied) follows the rationale; with none the body is unchanged. GitHub #198: <paramref name="detail"/>
+    /// (the folded structured rationale, <see cref="ReviewApprovalDetail"/>) follows the configured rationale; with none (RationaleDetail
+    /// minimal) the body is unchanged. GitHub #249: with <paramref name="noBlock"/> (<c>approval.blockAtLeast: none</c>) the open findings
+    /// it approved over are listed under a line saying no finding blocks approval here. CARD-2487 review D-1: with <paramref name="inert"/>
+    /// (the compact shape) a details tag in the model-written rationale, advice titles and paths is inert (<see cref="ReviewCompactSummary.Inert"/>).
+    /// </summary>
     public static string ApprovalBody(int round, IReadOnlyList<ReviewFinding> advice, string? rationale = null, string? costFooter = null,
-        string? policyPaths = null, string? detail = null, IReadOnlyDictionary<string, string>? adviceWhy = null, bool noBlock = false)
+        string? policyPaths = null, string? detail = null, IReadOnlyDictionary<string, string>? adviceWhy = null, bool noBlock = false,
+        bool inert = false)
     {
+        Func<string?, string?> text = inert ? ReviewCompactSummary.Inert : value => value;
         var body = $"Approved by Antiphon: round {round} is clean and no rule needs a human.";
         if (!string.IsNullOrWhiteSpace(rationale))
-            body += $"\n\n{rationale.Trim()}";
+            body += $"\n\n{text(rationale.Trim())}";
         if (!string.IsNullOrWhiteSpace(detail))
             body += $"\n\n{detail.Trim()}";
         if (!string.IsNullOrWhiteSpace(policyPaths))
@@ -459,7 +463,7 @@ public static class ReviewDecideSteps
             body += (noBlock ? "\n\nNo finding blocks approval here (approval.blockAtLeast: none). Approved over these open findings (advice):\n"
                     : held ? "\n\nApproved over these open findings, which do not block (advice):\n"
                     : "\n\nApproved over these open findings, below the approval bar (advice, not blocking):\n")
-                + string.Join("\n", advice.Select(f => $"- {f.Key} {f.Severity.ToString().ToLowerInvariant()} · `{f.FilePath}:{f.LineStart}`: {f.Title}"
+                + string.Join("\n", advice.Select(f => $"- {f.Key} {f.Severity.ToString().ToLowerInvariant()} · `{text(f.FilePath)}:{f.LineStart}`: {text(f.Title)}"
                     + (adviceWhy?.GetValueOrDefault(f.Key) is { } why ? $" ({why})" : "")));
         return costFooter is null ? body : $"{body}\n\n{costFooter}";
     }
