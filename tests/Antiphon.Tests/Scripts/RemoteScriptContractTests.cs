@@ -7358,11 +7358,12 @@ public sealed class RemoteScriptContractTests
     // The npm content review budget is 4 GiB (docs/docker-stack.md). The 2 GiB budget refused the
     // staged server2 rollout at deploy-temp with CacheBudgetExceeded when the shared npm cache held
     // 2,359,095,296 bytes (2026-12-15). Every observation passes the same literal; the gate accepts
-    // that measured size, accepts exactly 4 GiB with the 80% warning, and refuses one byte more.
+    // that measured size, accepts exactly 4 GiB with the 80% warning, and refuses one byte more
+    // (the refusal exits before the warning line is written).
     [Test]
     [Arguments("2359095296", 0, "", false)]
     [Arguments("4294967296", 0, "", true)]
-    [Arguments("4294967297", 2, "CacheBudgetExceeded", true)]
+    [Arguments("4294967297", 2, "CacheBudgetExceeded", false)]
     [ParallelLimiter<ProcessSpawnLimit>]
     public void Npm_cache_budget_is_4_GiB_at_every_observation(string npmBytes, int expectedCode, string expectedDiagnosis, bool expectedWarning)
     {
