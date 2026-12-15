@@ -18,9 +18,10 @@ No Plan stage ran; this file is the Code stage's own plan and checkpoint list.
   `FailedChecksBlock`), else `pending`, else `green`. No readable checks, or `off`: `green` with `Read: false` (CI stays not checked,
   as before). Summary `CI: 3/4 passed, lint failed; required check failed: lint (<link>)`.
 - **Graph.** `needs-human-approval[no] -> await-checks` (code, `AwaitChecks`, outputs green, pending, failed, timed-out);
-  `await-checks[green] -> bot-approve -> merge-gate`; `await-checks[pending|failed] -> checks-wait` (wait on `checks`, `push`,
-  `close`); `checks-wait[checks] -> await-checks`; `checks-wait[push] -> intake` (maxIterations 20); `await-checks[timed-out] ->
-  await-fixes`. The step posts `antiphon/approval` pending ("Waiting on CI: build") or failure ("Required check failed: lint").
+  `await-checks[green] -> bot-approve -> merge-gate`; `await-checks[pending|failed|timed-out] -> checks-wait` (wait on `checks`,
+  `push`, `close`); `checks-wait[checks] -> await-checks`; `checks-wait[push] -> intake` (maxIterations 20). Timed out, the run
+  reports the checks still pending and stays parked without approving; a check that then finishes, or a push, moves it on (no route
+  to `await-fixes`, so an overlay that removes `await-fixes` stays valid). The step posts `antiphon/approval` pending ("Waiting on CI: build") or failure ("Required check failed: lint").
   The human-approval path is unchanged (deferred: the card's "or the merge gate" for human approvals).
 - **Events, no poll.** `check_run`/`check_suite` `completed` and `status` map to a refresh of the tracked run: by the payload's PR
   number when listed, else by the head SHA (fork PRs, statuses). `antiphon/*` statuses are ignored at mapping. A check event never
@@ -37,6 +38,8 @@ rulesets (only classic branch protection is read), human-path await.
 
 - S1 (red): tests plus the API skeleton with the gate, wake, GitHub read and event mapping stubbed. Commit `e9599f5d71cab0606aadd53320610ac423b0c70f`.
 - S2 (green): the implementation, the default graph and the operator-guide example that mirrors it.
+- Merge of origin/master 415b894cba (`1a4e119b4c769f6f2c24bb0ddfb3c657ba8ca791`, conflict in ReviewPolicySettingsValidator.cs kept both sides) and the regenerated derived impact index (`e5b9b589e98676826b33c98d7a13d9975447c2c2`).
+- S3 (red `3399be0b46153499c4d1dffa5ec889189f2a51e4`, then the fix): CP-6 at e5b9b589 showed that `await-checks[timed-out] -> await-fixes` makes an overlay that removes `await-fixes` invalid (the topology tests fell back to the default graph); timed-out now stays at `checks-wait`. The simple-change sequence pin takes ten entries.
 
 ### Checkpoints
 
@@ -47,8 +50,8 @@ One isolated build per After group and one exact filter per row. `Min` is the TU
 | CP-1 | RED | `tests/Antiphon.Tests -> bin-c2512-red/` | red | `/*/*/(C2512ReviewChecksGateTests*)\|(GitHubCodeHostTests*)\|(ReviewPollingApiTests*)/C2512_*` | V-1..V-7 | red at S1 | 12 | 8 | false |
 | CP-2 | RED | CP-1 | red-graph | `/*/*/(ReviewWorkflowValidatorTests*)\|(ReviewWorkflowApiTests*)/(The_default_pr_review_workflow_loads_and_is_valid*)\|(C62S3_*)` | V-8 | red at S1 | 2 | 2 | false |
 | CP-3 | S2 | `tests/Antiphon.Tests -> bin-c2512-tests/` | gate | `/*/*/C2512ReviewChecksGateTests/*` | V-1, V-2, V-3, V-4 | 0 failed | 9 | 2 | false |
-| CP-4 | S2 | CP-3 | github | `/*/*/GitHubCodeHostTests/*` | V-5, R-1 | 0 failed | 30 | 2 | false |
-| CP-5 | S2 | CP-3 | polling | `/*/*/ReviewPollingApiTests/*` | V-6, V-7, R-2 | 0 failed | 40 | 15 | false |
+| CP-4 | S2 | CP-3 | github | `/*/*/GitHubCodeHostTests/*` | V-5, R-1 | 0 failed | 28 | 2 | false |
+| CP-5 | S2 | CP-3 | polling | `/*/*/ReviewPollingApiTests/*` | V-6, V-7, R-2 | 0 failed | 29 | 15 | false |
 | CP-6 | S2 | CP-3 | e2e | `/*/*/ReviewEndToEndApiTests/*` | R-3 | 0 failed | 150 | 30 | false |
 | CP-7 | S2 | CP-3 | graph | `/*/*/(ReviewWorkflowValidatorTests*)\|(ReviewWorkflowApiTests*)\|(ReviewWorkflowOverlayTests*)\|(ReviewWorkflowOverlayReMergeTests*)/*` | V-8, R-4 | 0 failed | 81 | 3 | false |
 | CP-8 | S2 | CP-3 | consumers | `/*/*/(ReviewKafkaTriggerTests*)\|(ReviewPolicyLayeringTests*)\|(ReviewExecutorApiTests*)\|(ReviewEvalCaseFormatTests*)\|(C2272HistoricalLocalEvalTests*)/*` | R-5 | 0 failed | 40 | 10 | false |
