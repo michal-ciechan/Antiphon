@@ -1180,6 +1180,14 @@ public sealed class ReviewShippedSource
 
     /// <summary>CARD-2418 (D-7): the image's repository on <see cref="ImageRegistry"/>, for example <c>acme/orders</c>.</summary>
     public string? ImageRepository { get; set; }
+
+    /// <summary>
+    /// CARD-2418 (D-9): the lower environment (a GitHub deployment environment name, such as <c>staging</c>) a build is soaked in
+    /// before it ships. Set: each resolved range reads that environment's newest 20 deployments on the source repo, with the code
+    /// host's token and timeout, and the section says whether the range's head commit was deployed there successfully. Empty (the
+    /// default): nothing is requested and the section says no lower environment is configured.
+    /// </summary>
+    public string? SoakEnvironment { get; set; }
 }
 
 /// <summary>
