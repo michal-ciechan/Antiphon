@@ -95,6 +95,15 @@ internal static class WorkspaceSlotNestedRepositories
             .Select(group => group.OrderBy(repository => repository.Kind).First()).ToList();
         if (distinct.Count > Limit)
             return OverLimit + ": " + distinct.Count + " repositories (limit " + Limit + ")";
+        // D-1 (Review c19d28dd): status runs the clean/smudge/process filter drivers a repository configures for
+        // itself, and recurses into submodules, which run theirs. A config read runs nothing and follows includes,
+        // so every signature (submodule work trees and gitdirs included) is read before any status runs, and a
+        // repository that defines any filter driver quarantines without a status.
+        foreach (var repository in distinct)
+        {
+            if (await FilterDriversAsync(git, slotRoot, repository, ct) is { } refusal)
+                return refusal;
+        }
         foreach (var repository in distinct)
         {
             if (await CustodyAsync(git, slotRoot, repository, ct) is { } refusal)
@@ -103,16 +112,42 @@ internal static class WorkspaceSlotNestedRepositories
         return null;
     }
 
+    /// <summary>Config keys whose value is a command Git runs for a path: filter clean, smudge and process.</summary>
+    internal const string FilterDriverPattern = @"^filter\..*\.(clean|smudge|process)$";
+
+    private static async Task<string?> FilterDriversAsync(GitRunner git, string slotRoot, Signature repository,
+        CancellationToken ct)
+    {
+        var relative = Path.GetRelativePath(slotRoot, repository.Directory);
+        try
+        {
+            var drivers = await git(slotRoot, ct, [.. Location(repository), "config", "--get-regexp", FilterDriverPattern]);
+            // config --get-regexp exits 0 when a key matches and 1 when none does; anything else is unreadable.
+            if (drivers.ExitCode == 1 && drivers.Stdout.Trim().Length == 0)
+                return null;
+            if (drivers.ExitCode == 0)
+                return Unknown + ": " + relative + " filter driver " + Bound(drivers.Stdout.Trim().Split('\n')[0].Split(' ')[0]);
+            return Unknown + ": " + relative + " " + Bound(drivers.Stderr);
+        }
+        catch (Exception ex) when (ex is PhoneHomeAdmissionException or IOException or Win32Exception
+                                       or InvalidOperationException)
+        {
+            return Unknown + ": " + relative + " " + Bound(ex.Message);
+        }
+    }
+
+    // Explicit --git-dir: discovery (-C) would walk up to the slot repository when a bare signature lacks refs.
+    // The leading -c pair keeps the read in a git child, never an in-process answer about the working directory.
+    private static string[] Location(Signature repository) => repository.Kind == Kind.WorkTree
+        ? ["-c", "core.fsmonitor=false", "--git-dir", Path.Combine(repository.Directory, ".git"),
+            "--work-tree", repository.Directory]
+        : ["-c", "core.fsmonitor=false", "--git-dir", repository.Directory];
+
     private static async Task<string?> CustodyAsync(GitRunner git, string slotRoot, Signature repository,
         CancellationToken ct)
     {
         var relative = Path.GetRelativePath(slotRoot, repository.Directory);
-        // Explicit --git-dir: discovery (-C) would walk up to the slot repository when a bare signature lacks refs.
-        // The leading -c pair keeps the read in a git child, never an in-process answer about the working directory.
-        string[] location = repository.Kind == Kind.WorkTree
-            ? ["-c", "core.fsmonitor=false", "--git-dir", Path.Combine(repository.Directory, ".git"),
-                "--work-tree", repository.Directory]
-            : ["-c", "core.fsmonitor=false", "--git-dir", repository.Directory];
+        var location = Location(repository);
         try
         {
             var history = await git(slotRoot, ct, [.. location, "rev-list", "--max-count=1", "--all", "--not", "--remotes"]);
