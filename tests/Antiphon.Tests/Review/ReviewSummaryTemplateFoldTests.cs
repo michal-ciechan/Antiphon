@@ -78,7 +78,7 @@ public class ReviewSummaryTemplateFoldTests
 
             </details>
 
-            """.ReplaceLineEndings("\n"), Case.Sensitive);
+            """.ReplaceLineEndings("\n"));
         ReviewCompactSummaryTests.ShouldBeOneFoldedBlock(body);
         walk.Warnings.ShouldBeEmpty();
     }
@@ -112,7 +112,7 @@ public class ReviewSummaryTemplateFoldTests
 
             </details>
 
-            """.ReplaceLineEndings("\n"), Case.Sensitive, "the server's balanced cost block stays a block; the model's lone tag is inert");
+            """.ReplaceLineEndings("\n"), "the server's balanced cost block stays a block; the model's lone tag is inert");
         ReviewCompactSummaryTests.ShouldBeOneFoldedBlock(body);
         warnings.ShouldBeEmpty();
     }
@@ -188,7 +188,7 @@ public class ReviewSummaryTemplateFoldTests
             OutputJson = ReviewWalk.ToJson(new ApprovalVerdict(true, ["the PR is large (size L, LargeSizes)"], [])),
         });
 
-        Render(walk, template).ShouldBe("Findings:\n- **F1** major · path: kept\n\n\n", Case.Sensitive);
+        Render(walk, template).ShouldBe("Findings:\n- **F1** major · path: kept\n\n\n");
     }
 
     [Test]
@@ -200,9 +200,9 @@ public class ReviewSummaryTemplateFoldTests
         var warnings = new List<string>();
         ReviewGateSummary.RenderApproval(template, 2, 3, "t", "s", null, "Approved.", null, warnings,
                 humanReasons: ["the PR is large (size L, LargeSizes)", "check sql-safety requires a human"])
-            .ShouldBe("Approved.\n\n- the PR is large &#40;size L&#44; LargeSizes&#41;\n- check sql&#45;safety requires a human\n", Case.Sensitive);
+            .ShouldBe("Approved.\n\n- the PR is large &#40;size L&#44; LargeSizes&#41;\n- check sql&#45;safety requires a human\n");
         ReviewGateSummary.RenderApproval(template, 2, 3, "t", "s", null, "Approved.", null, warnings)
-            .ShouldBe("Approved.\n\n\n", Case.Sensitive, "absent-safe: no recorded reasons leave the slot empty");
+            .ShouldBe("Approved.\n\n\n", "absent-safe: no recorded reasons leave the slot empty");
         warnings.ShouldBeEmpty();
     }
 
