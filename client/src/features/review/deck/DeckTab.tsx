@@ -4,7 +4,9 @@ import { TbDownload, TbExternalLink, TbPresentation, TbRefresh, TbStack2 } from 
 import { Link, useLocation, useSearchParams } from 'react-router'
 import { getApiErrorMessage } from '../../../api/client'
 import { PrRef } from '../components/PrRef'
+import type { PrRefTarget } from '../components/prLinks'
 import { DeckView } from './DeckView'
+import { deckMemberUrl } from './deckLinks'
 import {
   deckCostLabel,
   deckDownloadUrl,
@@ -13,6 +15,7 @@ import {
   focusFromLocation,
   movedMembers,
   parsePrList,
+  useDeck,
   useDeckList,
   useGenerateDeck,
   useMultiDeck,
@@ -20,6 +23,7 @@ import {
   useReviewPreferences,
   useSetReviewPreferences,
   type DeckList,
+  type DeckMember,
   type DeckSummary,
 } from './deckApi'
 
@@ -142,6 +146,16 @@ export function DeckTab({ runId }: { runId: string }) {
     ofKind[0] ??
     (kind === 'reviewer' ? (decks.find((d) => d.currentRun) ?? decks[0]) : null) ??
     null
+  // CARD-2520 Review 5f88ef92 D-2: the deck's story (the same query DeckView reads) gives the pinned members their code host.
+  const chosenDetail = useDeck(runId, chosen?.members?.length ? chosen.id : null)
+  const story = chosenDetail.data?.story
+  const memberPr = (m: DeckMember): PrRefTarget => ({
+    repo: m.repo,
+    prNumber: m.prNumber,
+    title: m.title,
+    url: deckMemberUrl(story, m.repo, m.prNumber),
+    host: story?.pr.host === 'Local' ? 'Local' : undefined,
+  })
 
   const choose = (id: string | null) =>
     setParams(
@@ -345,7 +359,7 @@ export function DeckTab({ runId }: { runId: string }) {
           </Text>
           {chosen.members.map((m) => (
             <Badge key={`${m.repo}#${m.prNumber}`} size="sm" variant="light" color={m.moved ? 'orange' : 'gray'} tt="none" data-testid="deck-member">
-              <PrRef pr={{ repo: m.repo, prNumber: m.prNumber, title: m.title }} runId={m.runId} full c="inherit" /> @ {m.headSha ? m.headSha.slice(0, 7) : 'no review run'}
+              <PrRef pr={memberPr(m)} runId={m.runId} full c="inherit" /> @ {m.headSha ? m.headSha.slice(0, 7) : 'no review run'}
               {m.moved && m.currentHeadSha ? ` → ${m.currentHeadSha.slice(0, 7)}` : ''}
             </Badge>
           ))}

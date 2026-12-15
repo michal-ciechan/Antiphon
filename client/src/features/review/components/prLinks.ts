@@ -1,5 +1,4 @@
 import type { ReviewHost, ReviewRunStatus } from '../../../api/reviewEngine'
-import { repoWebUrl } from '../deck/deckLinks'
 import { prRef, shortSha } from '../reviewFormat'
 
 /** GitHub #286: what a `repo#number` reference needs to link to its pull request (or, with no PR, to the commit range). */
@@ -20,23 +19,55 @@ export interface PrRefTarget {
 
 export type PrState = 'open' | 'draft' | 'merged' | 'closed'
 
-/** The repository's web root: from the subject's URL when it has one (GitHub Enterprise too), else github.com for an owner/name repo. */
+/**
+ * CARD-2520 Review 5f88ef92 D-1: the stored subject URL, parsed, when it is https and its path is this repo (`/<owner>/<name>`, any
+ * case), with what follows it. Null for any other scheme, an unparsable URL, or a path that names another repo; a bare-name repo never
+ * matches. The host is kept as given, so a GitHub Enterprise host keeps working.
+ */
+function checkedRepoUrl(pr: PrRefTarget): { root: string; rest: string[] } | null {
+  if (!pr.url || !pr.repo.includes('/')) return null
+  let parsed: URL
+  try {
+    parsed = new URL(pr.url)
+  } catch {
+    return null
+  }
+  if (parsed.protocol !== 'https:') return null
+  const segments = parsed.pathname.split('/').filter((p) => p !== '')
+  const repo = pr.repo.split('/')
+  if (repo.length !== 2 || segments.length < 2) return null
+  let owner: string
+  let name: string
+  try {
+    owner = decodeURIComponent(segments[0])
+    name = decodeURIComponent(segments[1])
+  } catch {
+    return null
+  }
+  if (owner.toLowerCase() !== repo[0].toLowerCase() || name.toLowerCase() !== repo[1].toLowerCase()) return null
+  return { root: `${parsed.origin}/${segments[0]}/${segments[1]}`, rest: segments.slice(2) }
+}
+
+/** The repository's web root: from the checked subject URL when it has one (GitHub Enterprise too), else github.com for an owner/name repo. */
 function repoRoot(pr: PrRefTarget): string | null {
   if (pr.host === 'Local') return null
-  if (pr.url) return repoWebUrl(pr.url).replace(/\/compare\/.*$/, '')
+  const checked = checkedRepoUrl(pr)
+  if (checked) return checked.root
   return pr.repo.includes('/') ? `https://github.com/${pr.repo}` : null
 }
 
 /**
  * The code-host link for a reference: the pull request, or, for a pinned commit pair with no PR, the compare view of the range.
- * Null for a Local subject and for a repo without its owner (no URL can be built).
+ * Null for a Local subject and for a repo without its owner (no URL can be built). The stored URL is used only when it is https and
+ * names this repo's pull request (D-1); any other stored URL is ignored and the github.com link rebuilt.
  */
 export function prUrlOf(pr: PrRefTarget): string | null {
   if (pr.host === 'Local') return null
   if (pr.prNumber !== null) {
-    if (pr.url) return pr.url
-    const root = repoRoot(pr)
-    return root ? `${root}/pull/${pr.prNumber}` : null
+    const checked = checkedRepoUrl(pr)
+    if (checked && checked.rest.length === 2 && checked.rest[0] === 'pull' && checked.rest[1] === String(pr.prNumber))
+      return `${checked.root}/pull/${pr.prNumber}`
+    return pr.repo.includes('/') ? `https://github.com/${pr.repo}/pull/${pr.prNumber}` : null
   }
   const root = repoRoot(pr)
   return root && pr.baseSha && pr.headSha ? `${root}/compare/${pr.baseSha}...${pr.headSha}` : null

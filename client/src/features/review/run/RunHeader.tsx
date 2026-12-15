@@ -8,6 +8,7 @@ import { CostText } from '../components/CostText'
 import { OwnerChips } from '../components/OwnerChips'
 import { PersonChip } from '../components/PersonChip'
 import { PrRef } from '../components/PrRef'
+import { prUrlOf } from '../components/prLinks'
 import { ModelBadges, RunStatusBadge, StageText } from '../components/ReviewBadges'
 import { RoundPips } from '../components/RoundPips'
 import { fmtAgo, fmtCost, runCostSplit, shortSha } from '../reviewFormat'
@@ -181,6 +182,8 @@ export function RunHeader({
   onCloseRun?: () => void
 }) {
   const s = run.subject
+  // CARD-2520 Review 5f88ef92 D-1: the host link takes the same checked URL as the reference, never the stored one as given.
+  const hostUrl = s.url ? prUrlOf(s) : null
   const openedByOther = s.openedByLogin !== s.authorLogin
   const failed = run.status === 'Failed' ? failedExecution(run) : undefined
   return (
@@ -197,8 +200,8 @@ export function RunHeader({
           <Group gap={8} wrap="wrap">
             {/* GitHub #286: the reference links to the PR (or the compare view of a pinned commit pair), with a hover card. */}
             <PrRef pr={s} status={run.status} full />
-            {s.url && (
-              <Anchor href={s.url} target="_blank" rel="noreferrer" size="xs">
+            {hostUrl && (
+              <Anchor href={hostUrl} target="_blank" rel="noopener noreferrer" size="xs">
                 <Group gap={2} wrap="nowrap">
                   {s.host} <TbExternalLink size={11} />
                 </Group>
