@@ -33,11 +33,16 @@ One isolated build per After group. Class operands are unique prefixes (both cla
 |---|---|---|---|---|---|---|---:|---:|---|
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2495-s1/` | s1-red | `/*/*/(SettingOverridesTests*)\|(SettingOverridesApiTests*)/(C2495_*)\|(C2496_*)` | V-1, V-2, R-1 | 3 executed; 2 failed (both C2495 methods); C2496 guard passes | 3 | 14 | false |
 | CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2495-s2/` | s2-green | `/*/*/(SettingOverridesTests*)\|(SettingOverridesApiTests*)/*` | V-1, V-2, R-1 | 31 executed, 0 failed | 31 | 14 | false |
+| CP-3 | S2 | CP-2 | s2-green | `/*/*/(AgentSessionRuntimeBoundedReadTests*)\|(C0824PublishedBranchDeletionTests*)\|(C1729LayeringGuardTests*)\|(Card1761RunnerReadPollTests*)\|(ClaudeDialogDeliveryTests*)\|(LandNonCodeSkipTests*)\|(LandVerificationBuildSlotTests*)\|(LandWarmArtifactsTests*)\|(TestLaneCategoryGuardTests*)\|(TrustedProxyCurrentUserTests*)\|(WatchdogServiceTests*)\|(WatchdogServiceUnitTests*)/*` | R-2 | 0 failed | 197 | 20 | false |
+| CP-4 | S2 | `tests/Antiphon.Tests.Invariants -> bin-c2495-inv/` | s2-green | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | 0 failed | 1 | 10 | false |
 
 - V-1: the six sections' keys are live; the startup-read keys and the unconverted sections are not (`SettingKeys.IsLive`).
 - V-2: the server serves the six sections' `IOptions<T>` as `LiveOptions<T>` and keeps `StaleWorkingTranscript` on the plain cache.
 - R-1: the CARD-2496 guard (`C2496_every_live_options_registration_is_a_listed_live_section...`) holds: every `AddLiveOptions`
   type declares a `SectionName` listed in `LiveSections`, and every listed section is registered.
+- R-2: the `scripts/antiphon impacted-classes --range e52aeddba8..HEAD` selection for the diff (the layering, lane-category and
+  fixture-cleanup guards, and the readers of `AntiphonComposition.cs`, `LandingSettings` and `WatchdogSettings`) stays green. Min is
+  the method count (each method runs at least one case).
 
 PCs (pending for method-scoped SourceLanding Mutation):
 
