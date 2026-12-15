@@ -291,6 +291,41 @@ public class ReviewCompactSummaryTests
         }
     }
 
+    /// <summary>
+    /// CARD-2508 review D-1: the A-5 scan reads the lines as shown. In compact mode an inert <c>&lt;details&gt;</c> line is text, so an
+    /// unclosed comment after it opens a raw comment; in both shapes a comment (or other type 1 to 5 start) inside an open raw HTML block
+    /// (<c>&lt;div&gt;</c>, a real <c>&lt;details&gt;</c>, a closed <c>&lt;pre&gt;</c>, or later on the block's own line) is raw HTML to
+    /// the browser. Each one the body never closes gets a zero-width space after its <c>&lt;</c>; a comment the body closes stays.
+    /// </summary>
+    [Test]
+    public void An_unclosed_comment_after_a_details_line_or_inside_an_html_block_cannot_hide_the_rest_in_either_shape()
+    {
+        var nl = Environment.NewLine;
+        var summaryOnly = new[]
+        {
+            Finding("F2", ReviewSeverity.Major, body: "<details>\n<!-- after details\nStill shown."),
+            Finding("F3", ReviewSeverity.Major, body: "<div>\n<!-- after div\nStill shown."),
+            Finding("F4", ReviewSeverity.Minor, body: "<pre>\n<!-- in pre\n</pre>\nAfter pre."),
+            Finding("F5", ReviewSeverity.Minor, body: "<div><!-- same line\nkept"),
+            Finding("F6", ReviewSeverity.Minor, body: "<div>\n<!-- closed -->\nkept"),
+        };
+
+        foreach (var policy in new ReviewPolicySettings[] { new() { ShowCost = "footer" }, new() { ShowCost = "footer", SummaryShape = "compact" } })
+        {
+            var compact = policy.SummaryShape is "compact";
+            var body = Render(Walk(policy), [], summaryOnly: summaryOnly);
+            var details = compact ? $"<{Zw}details>" : "<details>";
+            body.ShouldContain($"  {details}{nl}  <{Zw}!-- after details{nl}  Still shown.{nl}", Case.Sensitive);
+            body.ShouldContain($"  <div>{nl}  <{Zw}!-- after div{nl}  Still shown.{nl}", Case.Sensitive);
+            body.ShouldContain($"  <pre>{nl}  <{Zw}!-- in pre{nl}  </pre>{nl}  After pre.{nl}", Case.Sensitive);
+            body.ShouldContain($"  <div><{Zw}!-- same line{nl}  kept{nl}", Case.Sensitive);
+            body.ShouldContain($"  <div>{nl}  <!-- closed -->{nl}  kept{nl}", Case.Sensitive, "a comment the body closes stays as written");
+            body.Split(Zw).Length.ShouldBe(compact ? 6 : 5, "only the four unclosed comments, and in compact the inert details tag");
+            if (compact)
+                ShouldBeOneFoldedBlock(body);
+        }
+    }
+
     [Test]
     public void The_setting_resolves_through_repo_entries_and_policy_layers_and_an_unknown_value_is_refused()
     {
