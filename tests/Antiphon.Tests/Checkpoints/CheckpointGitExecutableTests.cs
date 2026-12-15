@@ -14,10 +14,17 @@ public sealed class CheckpointGitExecutableTests
     private static readonly string Mingw = Install + @"\mingw64\bin\git.exe";
     private static readonly string[] Before = [@"C:\Program Files\dotnet", @"C:\work", @"C:\Windows\system32", @"C:\Windows\System", @"C:\Windows"];
 
+    // The launcher layout and CreateProcess's search are Windows' (these rows use Windows paths). Off Windows the class
+    // runs too (its impact row is not Windows-only): there the adapter must always start plain "git", checked instead.
+    private static bool OffWindowsStartsPlainGit()
+    {
+        if (OperatingSystem.IsWindows()) return false;
+        CheckpointGitExecutable.Current().ShouldBe("git");
+        return true;
+    }
+
     private static string Resolve(string? path, IEnumerable<string> files, IReadOnlyList<string>? before = null)
     {
-        // The launcher layout and CreateProcess's search are Windows'; elsewhere the adapter always starts "git".
-        if (!OperatingSystem.IsWindows()) Skip.Test("Git for Windows launcher resolution");
         var set = new HashSet<string>(files, StringComparer.OrdinalIgnoreCase);
         return CheckpointGitExecutable.Resolve(path, before ?? Before, set.Contains);
     }
@@ -25,6 +32,7 @@ public sealed class CheckpointGitExecutableTests
     [Test]
     public void launcher_first_on_path_resolves_to_the_git_beside_it()
     {
+        if (OffWindowsStartsPlainGit()) return;
         Resolve(@"C:\Windows\system32;C:\tools;" + Install + @"\cmd", [Launcher, Mingw]).ShouldBe(Mingw);
         Resolve(Install + @"\cmd\", [Launcher, Mingw]).ShouldBe(Mingw, "a trailing separator names the same folder");
         var ucrt = Install + @"\ucrt64\bin\git.exe";
@@ -34,6 +42,7 @@ public sealed class CheckpointGitExecutableTests
     [Test]
     public void any_doubt_keeps_git()
     {
+        if (OffWindowsStartsPlainGit()) return;
         Resolve(null, [Launcher, Mingw]).ShouldBe("git", "no PATH");
         Resolve(Install + @"\cmd", [Launcher]).ShouldBe("git", "no inner git.exe");
         Resolve(Install + @"\cmd", [Launcher, Mingw, Install + @"\ucrt64\bin\git.exe"]).ShouldBe("git", "two inner git.exe");
@@ -47,6 +56,7 @@ public sealed class CheckpointGitExecutableTests
     [Test]
     public void a_git_exe_windows_finds_before_path_keeps_git()
     {
+        if (OffWindowsStartsPlainGit()) return;
         foreach (var folder in Before)
             Resolve(Install + @"\cmd", [Launcher, Mingw, folder + @"\git.exe"]).ShouldBe("git", folder);
         Resolve(Install + @"\cmd", [Launcher, Mingw], [""]).ShouldBe("git", "an unknown folder before PATH");
@@ -55,6 +65,7 @@ public sealed class CheckpointGitExecutableTests
     [Test]
     public void empty_path_entries_are_skipped()
     {
+        if (OffWindowsStartsPlainGit()) return;
         Resolve(";;" + Install + @"\cmd;", [Launcher, Mingw]).ShouldBe(Mingw);
     }
 
