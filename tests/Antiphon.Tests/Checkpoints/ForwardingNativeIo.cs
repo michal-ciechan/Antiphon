@@ -49,3 +49,27 @@ internal class ForwardingNativeIo : ICheckpointCleanupIo
     // Subclasses may model paths, so tracked-path checks stay with git unless one opts in.
     public virtual bool ReadsRealFileSystem => false;
 }
+
+// A Windows-shaped IO that records the stream it opened exclusively on one path and counts the custody probes of that
+// path while the stream is held. Shared by CheckpointWarmBuildTests and CheckpointHeldHandleTests (contracts suite,
+// group-110 round 21).
+internal sealed class ExclusiveOpenIo(string protectedPath) : ForwardingNativeIo, ICheckpointCleanupIo
+{
+    private Stream? _exclusive;
+    internal int ExclusivePathProbes { get; private set; }
+    CheckpointPlatform ICheckpointCleanupIo.Platform => CheckpointPlatform.Windows;
+    public override Stream Open(string path, FileMode mode, FileAccess access, FileShare share)
+    {
+        var opened = CheckpointCleanupDefaults.Context.Io.Open(path, mode, access, share);
+        if (path == protectedPath && share == FileShare.None)
+            _exclusive = opened;
+        return opened;
+    }
+    CheckpointStat ICheckpointCleanupIo.CustodyStat(string path)
+    {
+        if (path != protectedPath || _exclusive?.CanWrite != true)
+            return base.CustodyStat(path);
+        ExclusivePathProbes++;
+        return new CheckpointStat("unknown", 0, 0, 0, 0, 0);
+    }
+}

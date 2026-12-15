@@ -66,8 +66,8 @@ public sealed partial class ReleaseGatePlatformTests
         [
             ("antiphon", "ClaudeDialogWatchdogCanaryTests", "C680_LiveNudgeRefusesPermissionAndQuestionDialogs"),
             ("antiphon", "OutputCleanupTests", "parent_symlink_does_not_delete_a_tracked_stamp"),
-            ("checkpoints", "CheckpointOwnedOutputTests", "changed_inventory_is_refused"),
-            ("checkpoints", "CheckpointLargeStampTests", "C1363_unprovable_entry_is_unreadable_apart_from_tampered"),
+            ("checkpoint-contracts", "CheckpointOwnedOutputTests", "changed_inventory_is_refused"),
+            ("checkpoint-contracts", "CheckpointLargeStampTests", "C1363_unprovable_entry_is_unreadable_apart_from_tampered"),
             ("session-runner", "CompletedCardWorkspaceRemovalTests", "C1032_InspectionHoldShapes"),
             ("checkpoints", "CheckpointShapeConflictTests", "shape_directory_on_file"),
             ("checkpoints", "CheckpointTrackedBaselineTests", "local_output_property_tampering_is_reported"),

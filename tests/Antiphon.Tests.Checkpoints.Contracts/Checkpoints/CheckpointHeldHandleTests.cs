@@ -98,24 +98,3 @@ public sealed class CheckpointHeldHandleTests : CheckpointTestBase
         public override SafeFileHandle SafeFileHandle => throw fault;
     }
 }
-
-internal sealed class ExclusiveOpenIo(string protectedPath) : ForwardingNativeIo, ICheckpointCleanupIo
-{
-    private Stream? _exclusive;
-    internal int ExclusivePathProbes { get; private set; }
-    CheckpointPlatform ICheckpointCleanupIo.Platform => CheckpointPlatform.Windows;
-    public override Stream Open(string path, FileMode mode, FileAccess access, FileShare share)
-    {
-        var opened = CheckpointCleanupDefaults.Context.Io.Open(path, mode, access, share);
-        if (path == protectedPath && share == FileShare.None)
-            _exclusive = opened;
-        return opened;
-    }
-    CheckpointStat ICheckpointCleanupIo.CustodyStat(string path)
-    {
-        if (path != protectedPath || _exclusive?.CanWrite != true)
-            return base.CustodyStat(path);
-        ExclusivePathProbes++;
-        return new CheckpointStat("unknown", 0, 0, 0, 0, 0);
-    }
-}

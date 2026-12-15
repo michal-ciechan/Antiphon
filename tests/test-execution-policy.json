@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "9123a2ff31c118c10d5370958958e3ec457aaa7c467ac0cfa655e069b10bda54",
+  "policyHash": "1a3e1f0385e9fab5851b1904dca60b56aa356a616664569cfac12d4c9fae9ade",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -887,7 +887,7 @@
           "owner": "CARD-0590"
         },
         {
-          "suite": "checkpoints",
+          "suite": "checkpoint-contracts",
           "class": "CheckpointBoundedReaderTests",
           "platform": "windows",
           "reason": "Linux-only by construction: Linux FIFO and process-group qualification. The case remains required on Linux.",
@@ -915,28 +915,28 @@
           "owner": "CARD-2368"
         },
         {
-          "suite": "checkpoints",
+          "suite": "checkpoint-contracts",
           "class": "CheckpointSourceGitBoundsTests",
           "platform": "windows",
           "reason": "Linux-only by construction: Linux inherited-pipe custody proof. The case remains required on Linux.",
           "owner": "CARD-0590"
         },
         {
-          "suite": "checkpoints",
+          "suite": "checkpoint-contracts",
           "class": "CheckpointFixtureProcessTests",
           "platform": "windows",
           "reason": "Linux-only by construction: Linux FIFO and process-group qualification. The case remains required on Linux.",
           "owner": "CARD-0590"
         },
         {
-          "suite": "checkpoints",
+          "suite": "checkpoint-contracts",
           "class": "DetachedLauncherTests",
           "platform": "windows",
           "reason": "Linux-only by construction: setsid proof. The case remains required on Linux.",
           "owner": "CARD-0590"
         },
         {
-          "suite": "checkpoints",
+          "suite": "checkpoint-contracts",
           "class": "SafeDeleteProcessBoundaryTests",
           "platform": "windows",
           "reason": "Linux-only by construction: FIFO-held monitor and process-group qualification. The case remains required on Linux.",
@@ -1027,14 +1027,14 @@
           "owner": "CARD-1050"
         },
         {
-          "suite": "checkpoints",
+          "suite": "checkpoint-contracts",
           "class": "CheckpointRecoveryLinuxTests",
           "platform": "windows",
           "reason": "Linux-only by construction: native Linux custody proof. The case remains required on Linux.",
           "owner": "CARD-0590"
         },
         {
-          "suite": "checkpoints",
+          "suite": "checkpoint-contracts",
           "class": "CheckpointTerminalReceiptTests",
           "platform": "windows",
           "reason": "Linux-only by construction: native SIGINT, shell and executor/waiter receipt witnesses. The class remains required on Linux.",
@@ -1424,7 +1424,7 @@
           "owner": "CARD-0590"
         },
         {
-          "suite": "checkpoints",
+          "suite": "checkpoint-contracts",
           "class": "AnchoredPathDeleteWitnessTests",
           "methods": [
             "linux_colon_in_a_file_name_stays_deletable",
@@ -1786,7 +1786,7 @@
           "owner": "CARD-1614"
         },
         {
-          "suite": "checkpoints",
+          "suite": "checkpoint-contracts",
           "class": "TempRootSweepAnchoredDeleteTests",
           "platform": "windows",
           "reason": "Linux-only by construction: Linux symlink, FIFO, socket, link(2), unlinkat and device-boundary witnesses.",
@@ -2070,7 +2070,7 @@
           "owner": "CARD-1514"
         },
         {
-          "suite": "checkpoints",
+          "suite": "checkpoint-contracts",
           "class": "C1981LeaseTempDriverTests",
           "methods": [
             "C1981_dotnet_child_tmpdir_is_removed_with_the_lease",

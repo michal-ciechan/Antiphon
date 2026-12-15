@@ -825,6 +825,148 @@
         "LinuxSharedCompilerPolicyTests"
       ],
       "windows": "required"
+    },
+    {
+      "id": "checkpoint-custody-contracts",
+      "globs": [
+        "src/Antiphon.HostCleanup/Checkpoints/**",
+        "src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj",
+        "tools/Antiphon.Checkpoints/BuildConfinement.cs",
+        "tools/Antiphon.Checkpoints/Cleanup/**",
+        "tools/Antiphon.Checkpoints/Evidence/ReceiptFile.cs",
+        "tools/Antiphon.Checkpoints/State/**",
+        "tools/Antiphon.Checkpoints/Execution/ShadowCopy.cs",
+        "tools/Antiphon.Checkpoints/Execution/CheckpointIntermediateCache.cs",
+        "tools/Antiphon.Checkpoints/Commands/WaitCommand.cs",
+        "tools/Antiphon.Checkpoints/Coverage/ConfinedFileReader.cs",
+        "tools/Antiphon.Checkpoints/Report/ReceiptQualification.cs",
+        "tools/Antiphon.Checkpoints/ProjectWriteRoots.cs",
+        "tools/Antiphon.Checkpoints/RepoPaths.cs",
+        "tests/Antiphon.Tests/Checkpoints/ForwardingNativeIo.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs"
+      ],
+      "classes": [
+        "CheckpointLargeStampTests",
+        "CheckpointStatePublicationTests",
+        "AnchoredPathDeleteWitnessTests",
+        "UnsafeDeleteRecoveryTests",
+        "CheckpointHeldHandleTests",
+        "CheckpointOwnedOutputTests",
+        "CheckpointWindowsReadModeTests",
+        "CheckpointShadowCustodyTests"
+      ],
+      "windows": "required"
+    },
+    {
+      "id": "checkpoint-process-contracts",
+      "globs": [
+        "tools/Antiphon.Checkpoints/**",
+        "tools/Antiphon.Checkpoints.Driver/**",
+        "tools/Antiphon.Checkpoints.Git/**",
+        "scripts/lib/CheckpointProcessRunner.cs",
+        "src/Antiphon.HostCleanup/Checkpoints/**",
+        "tests/Antiphon.Checkpoints.LifecycleHost/**",
+        "tests/Antiphon.Checkpoints.FilterHost/**",
+        "tests/Antiphon.Checkpoints.RepeatHost/**",
+        "tests/Antiphon.Checkpoints.GitFixture/**",
+        "tests/Antiphon.ScriptHarnessHost/**",
+        "tests/Shared/StagedHelpers.targets",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointFixtureProcess.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointFixtureGitEnvironment.cs",
+        "tests/Antiphon.Tests/Checkpoints/FixtureGitInProcess.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTempRootSweep.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointBoundedProbe.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointStepDeadline.cs"
+      ],
+      "classes": [
+        "CheckpointTempLifecycleTests",
+        "CheckpointRepeatHostTests",
+        "RerunFilterHostTests",
+        "CheckpointFixtureGitEnvironmentTests",
+        "CheckpointShadowCustodyTests",
+        "CheckpointRecoveryFixtureTests"
+      ],
+      "windows": "required"
+    },
+    {
+      "id": "checkpoint-windows-custody-contracts",
+      "globs": [
+        "src/Antiphon.HostCleanup/Checkpoints/**",
+        "src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj",
+        "tools/Antiphon.Checkpoints/BuildConfinement.cs",
+        "tools/Antiphon.Checkpoints/Cleanup/**",
+        "tools/Antiphon.Checkpoints/Evidence/ReceiptFile.cs",
+        "tools/Antiphon.Checkpoints/State/**",
+        "tools/Antiphon.Checkpoints/Execution/ShadowCopy.cs",
+        "tools/Antiphon.Checkpoints/Execution/CheckpointIntermediateCache.cs",
+        "tools/Antiphon.Checkpoints/Commands/WaitCommand.cs",
+        "tools/Antiphon.Checkpoints/Coverage/ConfinedFileReader.cs",
+        "tools/Antiphon.Checkpoints/Report/ReceiptQualification.cs",
+        "tools/Antiphon.Checkpoints/ProjectWriteRoots.cs",
+        "tools/Antiphon.Checkpoints/RepoPaths.cs",
+        "tests/Antiphon.Tests/Checkpoints/ForwardingNativeIo.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs",
+        "tools/Antiphon.Checkpoints/**",
+        "tools/Antiphon.Checkpoints.Driver/**",
+        "tools/Antiphon.Checkpoints.Git/**",
+        "scripts/lib/CheckpointProcessRunner.cs",
+        "tests/Antiphon.Checkpoints.LifecycleHost/**",
+        "tests/Antiphon.Checkpoints.FilterHost/**",
+        "tests/Antiphon.Checkpoints.RepeatHost/**",
+        "tests/Antiphon.Checkpoints.GitFixture/**",
+        "tests/Antiphon.ScriptHarnessHost/**",
+        "tests/Shared/StagedHelpers.targets",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointFixtureProcess.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointFixtureGitEnvironment.cs",
+        "tests/Antiphon.Tests/Checkpoints/FixtureGitInProcess.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTempRootSweep.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointBoundedProbe.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointStepDeadline.cs"
+      ],
+      "classes": [
+        "CheckpointWindowsAnchoredDeleteTests",
+        "CheckpointWindowsAnchoredPathDeleteWitnessTests",
+        "CheckpointRecoveryWindowsTests"
+      ],
+      "windows": "only"
+    },
+    {
+      "id": "checkpoint-linux-process-contracts",
+      "globs": [
+        "tools/Antiphon.Checkpoints/**",
+        "tools/Antiphon.Checkpoints.Driver/**",
+        "tools/Antiphon.Checkpoints.Git/**",
+        "scripts/lib/CheckpointProcessRunner.cs",
+        "src/Antiphon.HostCleanup/Checkpoints/**",
+        "tests/Antiphon.Checkpoints.LifecycleHost/**",
+        "tests/Antiphon.Checkpoints.FilterHost/**",
+        "tests/Antiphon.Checkpoints.RepeatHost/**",
+        "tests/Antiphon.Checkpoints.GitFixture/**",
+        "tests/Antiphon.ScriptHarnessHost/**",
+        "tests/Shared/StagedHelpers.targets",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointFixtureProcess.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointFixtureGitEnvironment.cs",
+        "tests/Antiphon.Tests/Checkpoints/FixtureGitInProcess.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTempRootSweep.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointBoundedProbe.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointStepDeadline.cs"
+      ],
+      "classes": [
+        "CheckpointTerminalReceiptTests",
+        "CheckpointRecoveryLinuxTests",
+        "SafeDeleteProcessBoundaryTests",
+        "DetachedLauncherTests",
+        "CheckpointBoundedReaderTests",
+        "CheckpointFixtureProcessTests",
+        "CheckpointSourceGitBoundsTests",
+        "C1981LeaseTempDriverTests",
+        "TempRootSweepAnchoredDeleteTests"
+      ]
     }
   ]
 }

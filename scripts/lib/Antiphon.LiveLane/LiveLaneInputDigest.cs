@@ -179,8 +179,10 @@ namespace Antiphon.LiveLane
         /// Group-110 round 16 moved it from 500408de to cb9676af: the new checkpoint-contracts suite (rc required suites,
         /// project, suite, watchdog and disposition rows, and the helper-host consumers) and its review fix to the
         /// disposition reason; the catalog hash and the policy hash were resealed.
+        /// Group-110 round 21 moved it from cb9676af to 1729ee66: the Linux-only rc rows of ten custody and process-boundary
+        /// classes moved to the checkpoint-contracts suite name that suite, and the policy hash was resealed.
         /// </summary>
-        public const string Pinned = "cb9676aff5bfb78e509348352c9fd409b6a69e7adbf205c3747736e8b339429e";
+        public const string Pinned = "1729ee66ab0a10dd2d781f022e59b9b776644a458b65a233d203de0d6fe7976d";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

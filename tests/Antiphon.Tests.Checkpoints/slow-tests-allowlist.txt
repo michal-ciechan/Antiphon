@@ -1,16 +1,4 @@
-# CARD-1734: real executor/observer processes, joined stop barrier and one existing one-minute row deadline; fresh startup/teardown is the subject.
-Antiphon.Tests.Checkpoints.CheckpointTerminalReceiptTests
-# CARD-0804: lifecycle host launches verify real TUnit teardown across failure paths.
-Antiphon.Tests.Checkpoints.CheckpointTempLifecycleTests
-# CARD-0804: native child processes exercise checkpoint recovery and root vetoes.
-Antiphon.Tests.Checkpoints.CheckpointRecoveryLinuxTests
-# CARD-0805: native Windows child and sharing-violation recovery matrix.
-Antiphon.Tests.Checkpoints.CheckpointRecoveryWindowsTests
 # CARD-0835: source-bound executor reports with process fixtures.
 Antiphon.Tests.Checkpoints.CheckpointSourceExecutionTests
 # CARD-1297: two real scratch Git commits, executor publication and output cleanup measured 5.25s in CP-1.
 Antiphon.Tests.Checkpoints.CheckpointSelectedOutputTests
-# CARD-1370: real Git/process fixtures and receipt publication contention.
-Antiphon.Tests.Checkpoints.CheckpointStatePublicationTests
-# CARD-1233 S2: real Git source capture controls and a 30 s inherited-pipe deadline.
-Antiphon.Tests.Checkpoints.CheckpointSourceGitBoundsTests
