@@ -36,6 +36,8 @@ export function OwnerChips({
   size?: 'xs' | 'sm'
   max?: number
   source?: string | null
+  /** GitHub #287 scaffold: the team the gate waits on (not yet rendered). */
+  gateTeam?: string | null
 }) {
   if (owners.length === 0)
     return (
