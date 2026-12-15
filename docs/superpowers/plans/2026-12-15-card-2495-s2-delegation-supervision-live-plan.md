@@ -130,7 +130,7 @@ One isolated build per After group. Class operands are unique prefixes (both cla
 | CP-9 | S2 | `tests/Antiphon.Server.Core.Tests -> bin-c2495b-core/` | s2-green | `/*/*/(DelegationLeaseSettingsTests*)/*` | R-2 | 0 failed | 5 | 10 | false |
 | CP-10 | S2 | `tests/Antiphon.SessionRunner.Tests -> bin-c2495b-sr/` | s2-green | `/*/*/(HostStatsEndpointTests*)/*` | R-2 | 0 failed | 4 | 10 | false |
 | CP-11 | S3 | `tests/Antiphon.Tests -> bin-c2495b-d1r/` | d1-red | `/*/*/PtyDeliveryCeilingsTests/C2495_the_ceilings_follow_a_delegation_override_made_after_construction` | V-4 | 1 executed; 1 failed | 1 | 10 | false |
-| CP-12 | S4 | `tests/Antiphon.Tests -> bin-c2495b-d1/` | d1-green | `/*/*/(PtyDeliveryCeilingsTests*)\|(SessionDeliveryProfileUnitTests*)\|(SettingOverridesTests*)\|(SettingOverridesApiTests*)/*` | V-3, V-4 | 0 failed (Windows-only PtyDeliveryCeilingsTests methods skip off Windows) | 60 | 14 | false |
+| CP-12 | S4 | `tests/Antiphon.Tests -> bin-c2495b-d1/` | d1-green | `/*/*/(PtyDeliveryCeilingsTests*)\|(SessionDeliveryProfileUnitTests*)\|(SettingOverridesTests*)\|(SettingOverridesApiTests*)/*` | V-3, V-4 | 66 cases, 0 failed; off Windows 57 executed and 9 skipped (the Windows-only `PtyDeliveryCeilingsTests` and `SessionDeliveryProfileUnitTests` methods; a skip fails a receipt row, so the Linux run is a build-slot run) | 57 | 14 | false |
 
 - V-1: Delegation, Supervision and `ExpectationWatchdog:Timing` keys are live; the startup keys above are not (`SettingKeys.IsLive`).
 - V-2: the server serves `IOptions<DelegationSettings>` and `IOptions<SupervisionSettings>` as `LiveOptions<T>`;
