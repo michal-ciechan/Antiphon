@@ -86,11 +86,10 @@ public sealed class C2368CheckpointSlotLayoutTests
         var gitDll = Path.Combine(output, GitAssembly + ".dll");
         File.Exists(gitDll).ShouldBeTrue("prerequisite: the Git layer assembly in the test output");
         const string root = "tests/Antiphon.Tests/bin-c2368-fallback/artifacts/obj/";
-        var legacyRefusal = "clean: protected_repository: artifacts/obj/" + LegacyGitProject;
         var cases = new (string Name, string Relative, string Source, string? Refusal)[]
         {
-            ("legacy-project", root + LegacyGitProject + "/debug/" + GitAssembly + ".dll", gitDll, legacyRefusal),
-            ("legacy-composite", root + LegacyGitProject + "/debug/refs/" + Path.GetFileName(reference.Source), reference.Source, legacyRefusal),
+            ("legacy-project", root + LegacyGitProject + "/debug/" + GitAssembly + ".dll", gitDll, null),
+            ("legacy-composite", root + LegacyGitProject + "/debug/refs/" + Path.GetFileName(reference.Source), reference.Source, null),
             ("candidate-project", root + evaluated["ArtifactsProjectName"] + "/debug/" + GitAssembly + ".dll", gitDll, null),
             ("candidate-composite", root + evaluated["ArtifactsProjectName"] + "/debug/" + reference.Leaf + "/" + Path.GetFileName(reference.Source), reference.Source, null),
         };
