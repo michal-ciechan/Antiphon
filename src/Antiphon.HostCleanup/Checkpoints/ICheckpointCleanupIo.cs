@@ -149,5 +149,7 @@ public interface ICheckpointCleanupIo
     // True only when one direct attribute read of the entry itself (not following it) succeeded and showed no
     // reparse point: LinkTarget would answer null and Attributes would show no ReparsePoint, so a link check may stop
     // there. False (the default, and any failure or doubt) leaves the caller to ask LinkTarget and Attributes.
+    // Security: a true answer skips every link refusal for that entry. Only an implementation backed by a real,
+    // direct, no-follow read of the file system may ever return true; fakes and wrappers must keep the default.
     bool PlainlyNotReparsePoint(string path) => false;
 }
