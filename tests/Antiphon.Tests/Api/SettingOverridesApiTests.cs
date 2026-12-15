@@ -154,6 +154,26 @@ public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory fa
     }
 
     /// <summary>
+    /// CARD-2495: the orchestration sections whose readers take <c>.Value</c> per use are served live; StaleWorkingTranscript, whose
+    /// recovery singleton copies its settings at construction, is not.
+    /// </summary>
+    [Test]
+    public void C2495_the_orchestration_sections_read_per_use_are_served_live()
+    {
+        void Live<T>() where T : class =>
+            factory.Services.GetRequiredService<IOptions<T>>().ShouldBeOfType<LiveOptions<T>>(typeof(T).Name);
+
+        Live<BlockedTaskParkingOptions>();
+        Live<WorkspaceAdmissionSettings>();
+        Live<AttentionSettings>();
+        Live<ExpectationWatchdogSettings>();
+        Live<WatchdogSettings>();
+        Live<LandingSettings>();
+        factory.Services.GetRequiredService<IOptions<StaleWorkingTranscriptSettings>>()
+            .ShouldNotBeOfType<LiveOptions<StaleWorkingTranscriptSettings>>("the stale Working recovery copies its settings once");
+    }
+
+    /// <summary>
     /// CARD-2496: the sections registered with <c>AddLiveOptions</c> and <see cref="SettingKeys.LiveSections"/> cannot drift apart. A
     /// section served live but not listed would show "needs a restart" in the catalog while it applies at once; a listed section that is
     /// served from the plain options cache would claim to apply at once while its readers keep the startup value. Listed sections whose
