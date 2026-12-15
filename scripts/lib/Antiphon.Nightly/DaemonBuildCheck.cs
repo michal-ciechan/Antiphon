@@ -66,6 +66,7 @@ namespace Antiphon.Nightly
                 "src/Antiphon.Observability",
                 "src/Antiphon.GitInProcess",
                 "src/Antiphon.GitApi",
+                "src/Antiphon.RepoCommands",
                 "src/Antiphon.Agents.Pty",
                 "src/Antiphon.PtyHost",
                 "src/Antiphon.PtyHost.Client",
