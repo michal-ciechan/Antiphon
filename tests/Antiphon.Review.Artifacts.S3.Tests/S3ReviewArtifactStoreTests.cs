@@ -141,6 +141,36 @@ public sealed class S3ReviewArtifactStoreTests : ReviewArtifactStoreContract
         (await store.DeleteRunsAsync([Guid.NewGuid()], ct)).ShouldHaveSingleItem().Files.ShouldBe(0);
     }
 
+    /// <summary>
+    /// CARD-2494: the size and retention limits are read from the live settings per use; the bucket and prefix the store was created
+    /// with stay.
+    /// </summary>
+    [Test]
+    public async Task C2494_the_store_takes_its_size_and_retention_limits_live_and_keeps_its_bucket()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 15, 9, 0, 0, TimeSpan.Zero));
+        var client = new MemoryS3(clock);
+        var started = new ReviewArtifactSettings { MaxBytes = 8192, RetentionDays = 30, S3 = new() { Bucket = "reviews", Prefix = "live" } };
+        var live = new ReviewArtifactSettings { MaxBytes = 8192, RetentionDays = 30, S3 = new() { Bucket = "elsewhere", Prefix = "moved" } };
+        using var store = new S3ReviewArtifactStore(client, started, clock, NullLogger<S3ReviewArtifactStore>.Instance, () => live);
+        var location = new ReviewArtifactLocation(Guid.NewGuid(), Guid.NewGuid(), 1, clock.GetUtcNow().UtcDateTime);
+        var ct = CancellationToken.None;
+        var text = new string('x', 3000);
+
+        await store.WriteAsync(location, 1, "input", text, ct);
+        (await store.ReadAsync(location, 1, "input", ct)).ShouldBe(text);
+        live.MaxBytes = 1024;
+        store.MaxBytes.ShouldBe(1024);
+        await store.WriteAsync(location, 2, "input", text, ct);
+        (await store.ReadAsync(location, 2, "input", ct)).ShouldNotBeNull().ShouldEndWith("[artifact truncated]");
+        client.Objects.Keys.ShouldAllBe(key => key.StartsWith("live/"), "the bucket and prefix stay the ones the store was created with");
+
+        clock.Advance(TimeSpan.FromDays(2));
+        (await store.ReadAsync(location, 1, "input", ct)).ShouldBe(text, "within 30 days");
+        live.RetentionDays = 1;
+        (await store.ReadAsync(location, 1, "input", ct)).ShouldBeNull("Review:Artifacts:RetentionDays is read per use");
+    }
+
     private sealed record StoredObject(byte[] Body, DateTime Written, string ETag);
 
     private sealed class MemoryS3(FakeTimeProvider clock) : AmazonS3Client(

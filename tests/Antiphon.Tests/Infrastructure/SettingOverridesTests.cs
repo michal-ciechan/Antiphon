@@ -63,7 +63,6 @@ public sealed class SettingOverridesTests
         SettingKeys.IsLive("Review:Reviewers:MaxTurns").ShouldBeTrue();
         SettingKeys.IsLive("Review:Decisions:Chains:default:0:Provider").ShouldBeTrue();
         SettingKeys.IsLive("Review:ContextSelection:Splitters:TreeSitterEnabled").ShouldBeFalse("registers the splitter at startup");
-        SettingKeys.IsLive("Review:Files:Generated:0").ShouldBeFalse("the file classifier is built once");
         SettingKeys.IsLive("Review:CommandIsolation").ShouldBeTrue("the command node reads it from the options monitor");
         SettingKeys.IsLive("Review:CommandNodesEnabled").ShouldBeTrue();
         SettingKeys.IsLive("Review:CommandTimeoutSeconds").ShouldBeTrue();
@@ -89,6 +88,30 @@ public sealed class SettingOverridesTests
         SettingKeys.IsLive("Review:Trace:Otlp:StartupLookbackMinutes").ShouldBeFalse("read once, by the first scan after startup");
         SettingKeys.IsLive("Review:Triggers:Defaults:MaxRunsPerDay").ShouldBeFalse("the trigger rule defaults are served from the plain options cache");
         SettingKeys.IsLive("Review:Trace:ViewerUrl").ShouldBeFalse("the viewer section is not converted");
+    }
+
+    /// <summary>
+    /// CARD-2494: the file classifier is rebuilt when Review:Files changes, and the artifact stores and pruner read the Review:Artifacts
+    /// size and retention limits per use. What the server composes at startup stays flagged for a restart: the store and its path or
+    /// bucket, the sweeper, the pruner's switch and interval, and the agent runners' copy of ExcludePullRequestText.
+    /// </summary>
+    [Test]
+    public void C2494_review_files_and_the_artifact_limits_are_live_and_the_artifact_storage_needs_a_restart()
+    {
+        foreach (var key in new[]
+        {
+            "Review:Files:Classes:Generated:ExtraGlobs:0", "Review:Files:Classes:Production:Globs:0", "Review:Files:Classes:Snapshot:Summarise",
+            "Review:Artifacts:MaxBytes", "Review:Artifacts:RetentionDays", "Review:Artifacts:MaxTotalBytes", "Review:Artifacts:LowSpaceFreeBytes",
+        })
+            SettingKeys.IsLive(key).ShouldBeTrue(key);
+
+        foreach (var key in new[]
+        {
+            "Review:Artifacts:Path", "Review:Artifacts:Store", "Review:Artifacts:S3:Bucket", "Review:Artifacts:S3:Prefix",
+            "Review:Artifacts:SweepEnabled", "Review:Artifacts:Prune:Enabled", "Review:Artifacts:Prune:Interval",
+            "Review:Artifacts:ExcludePullRequestText",
+        })
+            SettingKeys.IsLive(key).ShouldBeFalse(key);
     }
 
     [Test]

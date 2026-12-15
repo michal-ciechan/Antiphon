@@ -136,8 +136,21 @@ public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory fa
         Live<ReviewCompletionSettings>();
         Live<ReviewModelCacheSettings>();
         Live<ReviewIntakeSettings>();
-        factory.Services.GetRequiredService<IOptions<ReviewFileSettings>>().ShouldNotBeOfType<LiveOptions<ReviewFileSettings>>(
-            "the file classifier is built once, so Review:Files stays restart-only");
+    }
+
+    /// <summary>
+    /// CARD-2494: Review:Files and Review:Artifacts are served live, and the file classifier the review steps resolve is the one built
+    /// from the current Review:Files.
+    /// </summary>
+    [Test]
+    public void C2494_review_files_and_review_artifacts_are_served_live_and_the_classifier_follows_them()
+    {
+        factory.Services.GetRequiredService<IOptions<ReviewFileSettings>>().ShouldBeOfType<LiveOptions<ReviewFileSettings>>();
+        factory.Services.GetRequiredService<IOptions<ReviewArtifactSettings>>().ShouldBeOfType<LiveOptions<ReviewArtifactSettings>>();
+        var source = factory.Services.GetRequiredService<Antiphon.Server.Application.Review.ReviewFileClassifierSource>();
+        using var scope = factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<Antiphon.Server.Application.Review.ReviewFileClassifier>().ShouldBeSameAs(source.Current,
+            "the review steps resolve the classifier through the live source");
     }
 
     /// <summary>CARD-2493: the review background services' sections are served live; the trigger rule defaults are not.</summary>
