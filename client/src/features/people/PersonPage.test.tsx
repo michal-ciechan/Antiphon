@@ -23,11 +23,13 @@ function renderAt(login: string) {
 describe('PersonPage', () => {
   it('shows the person and lets them set their alias and display name', async () => {
     let sent: unknown = null
+    let current = base
     server.use(
-      http.get('/api/people/first-last', () => HttpResponse.json(base)),
+      http.get('/api/people/first-last', () => HttpResponse.json(current)),
       http.put('/api/people/first-last/profile', async ({ request }) => {
         sent = await request.json()
-        return HttpResponse.json({ ...base, displayName: 'Fi Last', shortAlias: 'FIL' })
+        current = { ...base, displayName: 'Fi Last', shortAlias: 'FIL' }
+        return HttpResponse.json(current)
       }),
     )
     const user = userEvent.setup()
