@@ -72,8 +72,10 @@ public class ReviewCompactSummaryWiringTests
 
         using var off = World(new() { ShowCost = "footer" }, []);
         await BotApproveAsync(off.Walk);
-        off.Host.Pr(PrNumber).Read(p => p.ApprovalBodies.ShouldHaveSingleItem())
-            .ShouldStartWith("Approved by Antiphon: round 2 is clean and no rule needs a human.\n\nCost up to approval: ", Case.Sensitive);
+        var plain = off.Host.Pr(PrNumber).Read(p => p.ApprovalBodies.ShouldHaveSingleItem());
+        plain.ShouldStartWith("Approved by Antiphon: round 2 is clean and no rule needs a human.\n\n<details>\n<summary>Why Antiphon approved: ",
+            Case.Sensitive, "off, the body is the plain approval with the default structured rationale");
+        plain.ShouldContain("\n\nCost up to approval: &#36;0.44", Case.Sensitive);
     }
 
     private static async Task<NodeResult> BotApproveAsync(ReviewWalk walk)
