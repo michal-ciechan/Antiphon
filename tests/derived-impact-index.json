@@ -51664,6 +51664,7 @@
       "classes": [
         "AnchoredPathDeleteWitnessTests",
         "CheckpointAdmissionGitContractTests",
+        "CheckpointHeldHandleTests",
         "CheckpointReadStallWitnessTests",
         "CheckpointStatePublicationTests",
         "CheckpointWindowsAnchoredDeleteTests",
@@ -51681,6 +51682,7 @@
       "classes": [
         "AnchoredPathDeleteWitnessTests",
         "CheckpointAdmissionGitContractTests",
+        "CheckpointHeldHandleTests",
         "CheckpointReadStallWitnessTests",
         "CheckpointStatePublicationTests",
         "CheckpointWindowsAnchoredDeleteTests",
@@ -51698,6 +51700,7 @@
       "classes": [
         "AnchoredPathDeleteWitnessTests",
         "CheckpointAdmissionGitContractTests",
+        "CheckpointHeldHandleTests",
         "CheckpointReadStallWitnessTests",
         "CheckpointStatePublicationTests",
         "CheckpointWindowsAnchoredDeleteTests",
