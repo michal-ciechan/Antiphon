@@ -1,0 +1,70 @@
+using Antiphon.Checkpoints;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Checkpoints;
+
+// The adapter starts Git for Windows' real git.exe beside the cmd\git.exe launcher Windows would start for "git", and
+// "git" on any doubt (CheckpointGitExecutable). Pure resolution over a made-up file set: no process, no disk.
+[Category("Unit")]
+public sealed class CheckpointGitExecutableTests
+{
+    private const string Install = @"C:\Program Files\Git";
+    private static readonly string Launcher = Install + @"\cmd\git.exe";
+    private static readonly string Mingw = Install + @"\mingw64\bin\git.exe";
+    private static readonly string[] Before = [@"C:\Program Files\dotnet", @"C:\work", @"C:\Windows\system32", @"C:\Windows\System", @"C:\Windows"];
+
+    private static string Resolve(string? path, IEnumerable<string> files, IReadOnlyList<string>? before = null)
+    {
+        // The launcher layout and CreateProcess's search are Windows'; elsewhere the adapter always starts "git".
+        if (!OperatingSystem.IsWindows()) Skip.Test("Git for Windows launcher resolution");
+        var set = new HashSet<string>(files, StringComparer.OrdinalIgnoreCase);
+        return CheckpointGitExecutable.Resolve(path, before ?? Before, set.Contains);
+    }
+
+    [Test]
+    public void launcher_first_on_path_resolves_to_the_git_beside_it()
+    {
+        Resolve(@"C:\Windows\system32;C:\tools;" + Install + @"\cmd", [Launcher, Mingw]).ShouldBe(Mingw);
+        Resolve(Install + @"\cmd\", [Launcher, Mingw]).ShouldBe(Mingw, "a trailing separator names the same folder");
+        var ucrt = Install + @"\ucrt64\bin\git.exe";
+        Resolve(Install + @"\cmd", [Launcher, ucrt]).ShouldBe(ucrt);
+    }
+
+    [Test]
+    public void any_doubt_keeps_git()
+    {
+        Resolve(null, [Launcher, Mingw]).ShouldBe("git", "no PATH");
+        Resolve(Install + @"\cmd", [Launcher]).ShouldBe("git", "no inner git.exe");
+        Resolve(Install + @"\cmd", [Launcher, Mingw, Install + @"\ucrt64\bin\git.exe"]).ShouldBe("git", "two inner git.exe");
+        Resolve(@"C:\other;" + Install + @"\cmd", [@"C:\other\git.exe", Launcher, Mingw]).ShouldBe("git", "the first git on PATH is not the launcher");
+        Resolve(Install + @"\bin", [Install + @"\bin\git.exe", Mingw]).ShouldBe("git", "Git\\bin is another launcher, not cmd");
+        Resolve(@"relative;" + Install + @"\cmd", [Launcher, Mingw]).ShouldBe("git", "a relative entry ahead is CreateProcess's to resolve");
+        Resolve("\"" + Install + "\\cmd\"", [Launcher, Mingw]).ShouldBe("git", "a quoted entry");
+        Resolve(" " + Install + @"\cmd", [Launcher, Mingw]).ShouldBe("git", "a padded entry");
+    }
+
+    [Test]
+    public void a_git_exe_windows_finds_before_path_keeps_git()
+    {
+        foreach (var folder in Before)
+            Resolve(Install + @"\cmd", [Launcher, Mingw, folder + @"\git.exe"]).ShouldBe("git", folder);
+        Resolve(Install + @"\cmd", [Launcher, Mingw], [""]).ShouldBe("git", "an unknown folder before PATH");
+    }
+
+    [Test]
+    public void empty_path_entries_are_skipped()
+    {
+        Resolve(";;" + Install + @"\cmd;", [Launcher, Mingw]).ShouldBe(Mingw);
+    }
+
+    [Test]
+    public void this_host_resolves_to_git_or_an_existing_git_exe()
+    {
+        var program = CheckpointGitExecutable.Current();
+        if (program == "git") return;
+        Path.IsPathFullyQualified(program).ShouldBeTrue(program);
+        Path.GetFileName(program).ShouldBe("git.exe");
+        File.Exists(program).ShouldBeTrue(program);
+    }
+}

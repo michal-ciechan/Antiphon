@@ -122,7 +122,7 @@ internal static class ConfinementGitReads
         foreach (var name in new[] { "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE" })
             psi.Environment.Remove(name);
         CheckpointProcessRunner.BytesResult result;
-        try { result = CheckpointProcessRunner.RunBytes(psi, 30_000, true); }
+        try { result = CheckpointProcessRunner.RunBytes(psi, 30_000, true, CheckpointGitExecutable.Current); }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
         { return new GitResult(128, "", "git-unavailable"); }
         if (result.TimedOut) return new GitResult(128, "", "git-timeout");

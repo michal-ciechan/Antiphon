@@ -56,6 +56,21 @@ namespace Antiphon.Checkpoints
             return new BytesResult { Exit = result.Exit, Stdout = result.Stdout ?? Array.Empty<byte>(), Stderr = result.Stderr, TimedOut = result.TimedOut };
         }
 
+        // RunBytes, except that each child started as a bare "git" (the read and its driver lookup) starts the program
+        // launchAs names instead, chosen at launch. Every decision before the launch (hardening, the driver lookup,
+        // its files-only answer and cache key) still sees "git"; off Windows the launch goes through setsid and is
+        // left alone. The checkpoint git adapter uses it to skip Git for Windows' cmd\git.exe launcher.
+        public static BytesResult RunBytes(ProcessStartInfo start, int timeoutMs, bool git, Func<string> launchAs,
+            CancellationToken cancellationToken = default)
+        {
+            Action<ProcessStartInfo> beforeStart = launching =>
+            {
+                if (string.Equals(launching.FileName, "git", StringComparison.Ordinal)) launching.FileName = launchAs();
+            };
+            var result = RunCaptured(start, timeoutMs, git, ReadBytesAsync, cancellationToken, beforeStart);
+            return new BytesResult { Exit = result.Exit, Stdout = result.Stdout ?? Array.Empty<byte>(), Stderr = result.Stderr, TimedOut = result.TimedOut };
+        }
+
         private sealed class Captured<T>
         {
             public int Exit { get; set; }
