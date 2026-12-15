@@ -202,9 +202,12 @@
         "tools/Antiphon.Checkpoints.Driver/ICheckpointGit.cs",
         "scripts/lib/CheckpointProcessRunner.cs",
         "scripts/lib/GitIndexFlags.cs",
+        "src/Antiphon.GitInProcess/**",
+        "src/Antiphon.HostCleanup/Checkpoints/SafeDelete.cs",
+        "src/Antiphon.HostCleanup/Checkpoints/CheckpointCleanupContext.cs",
         "tests/Antiphon.Tests/Checkpoints/InMemoryCheckpointGit.cs",
         "tests/Antiphon.Tests/TestHelpers/InMemoryGitRepository.cs",
-        "tests/Antiphon.Tests/Checkpoints/CheckpointGitFidelityTests.cs",
+        "tests/Antiphon.Tests.Checkpoints.Contracts/**",
         "tests/Antiphon.ScriptHarnessHost/CheckpointProbes.cs"
       ],
       "classes": [
@@ -212,7 +215,32 @@
         "CheckpointGitExecutableTests",
         "CheckpointSourceStateTests",
         "CheckpointHeadSourceInProcessTests",
-        "CheckpointGitEncodingScriptTests"
+        "CheckpointGitEncodingScriptTests",
+        "CheckpointAdmissionGitContractTests",
+        "SafeDeleteTrackedPathDifferentialTests"
+      ]
+    },
+    {
+      "id": "checkpoint-build-contracts",
+      "globs": [
+        "tools/Antiphon.Checkpoints.Driver/**",
+        "tools/Antiphon.Checkpoints/Execution/ProcessDriver.cs",
+        "tools/Antiphon.Checkpoints/Execution/BuildStep.cs",
+        "tools/Antiphon.Checkpoints/BuildConfinement.cs",
+        "scripts/lib/CheckpointProcessRunner.cs",
+        "tests/Antiphon.Tests/Checkpoints/ScriptedBuildProcessFactory.cs",
+        "tests/Antiphon.Tests/Checkpoints/ScriptedGraphs.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointWarmCompiler.cs",
+        "tests/Antiphon.Tests.Checkpoints.Contracts/**"
+      ],
+      "classes": [
+        "CheckpointScriptedBuildFidelityTests",
+        "CheckpointCrossShaParityTests",
+        "CheckpointOutputConfinementTests",
+        "CheckpointRepeatBuildIsolationTests",
+        "CheckpointTrackedBaselineBuildContractTests",
+        "CheckpointCleanSourceBuildContractTests",
+        "CheckpointWarmBuildContractTests"
       ]
     },
     {
@@ -444,6 +472,7 @@
         "tests/Antiphon.Tests/TestHelpers/*SpawnLimit.cs",
         "tests/Antiphon.Tests/TestHelpers/SharedCheckoutChildAttribute.cs",
         "tests/Antiphon.Tests/Checkpoints/**",
+        "tests/Antiphon.Tests.Checkpoints.Contracts/**",
         "Directory.Build.targets"
       ],
       "added": {

@@ -6,6 +6,7 @@ using System.Text.Json;
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Antiphon.Tests")]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Antiphon.Tests.Support.Core")]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Antiphon.Tests.Checkpoints")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Antiphon.Tests.Checkpoints.Contracts")]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Antiphon.Checkpoints")]
 
 namespace Antiphon.Checkpoints;

@@ -6,6 +6,7 @@
       "antiphon",
       "tui",
       "checkpoints",
+      "checkpoint-contracts",
       "antiphon-scripts",
       "session-runner",
       "pty-host",

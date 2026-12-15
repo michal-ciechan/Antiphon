@@ -71,7 +71,7 @@ public sealed partial class ReleaseGatePlatformTests
             ("session-runner", "CompletedCardWorkspaceRemovalTests", "C1032_InspectionHoldShapes"),
             ("checkpoints", "CheckpointShapeConflictTests", "shape_directory_on_file"),
             ("checkpoints", "CheckpointTrackedBaselineTests", "local_output_property_tampering_is_reported"),
-            ("checkpoints", "CheckpointOutputConfinementTests", "imported_props_build_preserves_the_tracked_dependency"),
+            ("checkpoint-contracts", "CheckpointOutputConfinementTests", "imported_props_build_preserves_the_tracked_dependency"),
             ("session-runner", "RunnerWorkspaceBindingTests", "C1032_StoreIdentityRefused"),
         ];
         foreach (var g in gaps) nodes.Add((g.Suite, g.Class, g.Method, g.Class + "." + g.Method, true));

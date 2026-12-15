@@ -334,6 +334,9 @@
     <Compile Remove="Infrastructure/DockerStackDocuments.cs" />
     <ProjectReference Include="../Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj" ReferenceOutputAssembly="false" Private="false" />
     <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj" Folder="ref-checkpoint-census" Glob="**/*" />
+    <!-- Group-110 round 16: the checkpoint contracts split (real git, real builds) is part of the same census. -->
+    <ProjectReference Include="../Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj" Folder="ref-checkpoint-contracts-census" Glob="**/*" />
     <!-- CARD-2082 follow-up: the roster audit and the historical case check list the server-free invariants and the
          Persistence migration checks from staged copies, as they list the Checkpoints split. -->
     <ProjectReference Include="../Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj" ReferenceOutputAssembly="false" Private="false" />

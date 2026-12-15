@@ -11,16 +11,13 @@ namespace Antiphon.Tests.Checkpoints;
 // resulting user bytes and index. Group-110 (2026-12-14): the tool-logic cases script the build below ProcessDriver
 // (ScriptedBuildProcessFactory: Prepare, Settle and the receipts still run) and perform the build's effect in C#;
 // fresh_checkout_run_executes_a_test (the strict-mode SDK and TUnit row) and transitive_reference_tampering_is_reported
-// (a real referenced-project OutputPath escape) keep real builds as the MSBuild contracts.
+// (a real referenced-project OutputPath escape) keep real builds as the MSBuild contracts, in
+// CheckpointTrackedBaselineBuildContractTests (the checkpoint contracts suite, group-110 round 16).
 [Category("Unit")]
 [Category("Slow")]
 [ParallelLimiter<CheckpointToolSpawnLimit>]
-public sealed class CheckpointTrackedBaselineTests : CheckpointTestBase
+public sealed class CheckpointTrackedBaselineTests : CheckpointTrackedBaselineFixture
 {
-    private const string OutputPath = "bin-probe/";
-    private const string OriginalText = "TRACKED-ORIGINAL";
-    private CheckpointFixtureGitEnvironment _git = null!;
-
     [Test]
     [Timeout(300_000)]
     public async Task local_output_property_tampering_is_reported(CancellationToken cancellationToken)
@@ -134,45 +131,6 @@ public sealed class CheckpointTrackedBaselineTests : CheckpointTestBase
     }
 
     [Test]
-    [Timeout(300_000)]
-    public async Task transitive_reference_tampering_is_reported(CancellationToken cancellationToken)
-    {
-        var root = BeginRepo();
-        Write(root, "Lib/Lib.csproj", """
-            <Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="OutputPath">
-              <PropertyGroup>
-                <TargetFramework>net9.0</TargetFramework>
-                <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-                <OutputPath>legacy/</OutputPath>
-              </PropertyGroup>
-            </Project>
-            """);
-        Write(root, "Lib/Marker.cs", "namespace Lib; public static class Marker { public static int Value => 7; }\n");
-        Write(root, "Mid/Mid.csproj", """
-            <Project Sdk="Microsoft.NET.Sdk">
-              <PropertyGroup>
-                <TargetFramework>net9.0</TargetFramework>
-                <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-              </PropertyGroup>
-              <ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup>
-            </Project>
-            """);
-        Write(root, "Mid/M.cs", "namespace Mid; public static class M { public static int Use() => Lib.Marker.Value; }\n");
-        Write(root, "App/App.csproj", """
-            <Project Sdk="Microsoft.NET.Sdk">
-              <PropertyGroup>
-                <TargetFramework>net9.0</TargetFramework>
-                <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-              </PropertyGroup>
-              <ItemGroup><ProjectReference Include="../Mid/Mid.csproj" /></ItemGroup>
-            </Project>
-            """);
-        Write(root, "App/Marker.cs", "namespace App; public static class Marker { public static int Use() => Mid.M.Use(); }\n");
-        var victim = Plant(root, "Lib/legacy/Lib.dll");
-        await AssertDetectedAsync(root, "transitive", victim, cancellationToken);
-    }
-
-    [Test]
     [Timeout(180_000)]
     public async Task dirty_tracked_tree_is_refused_and_unmodified(CancellationToken cancellationToken)
     {
@@ -232,34 +190,6 @@ public sealed class CheckpointTrackedBaselineTests : CheckpointTestBase
         tool.Output.ShouldContain("Build succeeded", Case.Sensitive, "the build's own output reaches the row's console");
     }
 
-    [Test]
-    [Timeout(420_000)]
-    public async Task fresh_checkout_run_executes_a_test(CancellationToken cancellationToken)
-    {
-        var root = BeginRepo();
-        Write(root, "App/App.csproj", """
-            <Project Sdk="Microsoft.NET.Sdk">
-              <PropertyGroup>
-                <TargetFramework>net9.0</TargetFramework>
-                <ImplicitUsings>disable</ImplicitUsings>
-                <Nullable>disable</Nullable>
-              </PropertyGroup>
-              <ItemGroup>
-                <PackageReference Include="TUnit" Version="1.44.0" />
-              </ItemGroup>
-            </Project>
-            """);
-        Write(root, "App/FreshProbe.cs", "public sealed class FreshProbe { [TUnit.Core.Test] public void one() { } }");
-        Commit(root);
-        Directory.Exists(Path.Combine(root, "App", "obj")).ShouldBeFalse("a fresh checkout has no normal obj cache");
-
-        var tool = await RunToolAsync(root, "fresh-tool", "/*/*/FreshProbe/*", "1", cancellationToken);
-        tool.Exit.ShouldBe(0, tool.Output);
-        tool.Output.ShouldContain("executed=1", Case.Sensitive);
-        tool.Output.ShouldContain("buildSource=verified", Case.Sensitive);
-        var report = Directory.GetFiles(Path.Combine(root, ".antiphon", "tool-results"), "report.json", SearchOption.AllDirectories).Single();
-        (await ValidateReceiptAsync(report, GitOut(root, "rev-parse", "HEAD").Trim())).Exit.ShouldBe(0, "a fresh green row qualifies");
-    }
 
     // The confined build's baseline is the whole tracked set, not the project's folder (BuildConfinement.Prepare).
     [Test]
@@ -412,21 +342,6 @@ public sealed class CheckpointTrackedBaselineTests : CheckpointTestBase
             .Replace("<", "&lt;", StringComparison.Ordinal);
 
 
-    // The five historical MSBuild routes retain detection/receipt/path assertions.
-    // Automatic worktree/index restoration assertions are deliberately retired.
-    // A null factory is a real build (the kept transitive contract).
-    private async Task AssertDetectedAsync(string root, string name, Victim victim, CancellationToken cancellationToken,
-        ScriptedBuildProcessFactory? factory = null, IProjectGraphEvaluator? evaluator = null)
-    {
-        Commit(root);
-        var head = GitOut(root, "rev-parse", "HEAD").Trim();
-        var tool = await RunToolAsync(root, name + "-tool", cancellationToken, factory, evaluator);
-        if (factory is not null)
-            factory.Builds.Count.ShouldBe(1, tool.Output);
-        AssertDetected(tool, victim, head);
-        var report = Directory.GetFiles(Path.Combine(root, ".antiphon", "tool-results"), "report.json", SearchOption.AllDirectories).Single();
-        (await ValidateReceiptAsync(report, head)).Exit.ShouldBe(2);
-    }
 
     // What a real build of the project writes over the tracked victim: an assembly (MZ header).
     private static ScriptedBuildProcessFactory WritesAssembly(Victim victim) => new()
@@ -438,19 +353,6 @@ public sealed class CheckpointTrackedBaselineTests : CheckpointTestBase
         },
     };
 
-    private static void AssertDetected(RunResult result, Victim victim, string head)
-    {
-        result.Exit.ShouldBe(2, result.Output);
-        result.Output.ShouldContain("refused: tampered", Case.Sensitive);
-        result.Output.ShouldContain("TAMPERED " + victim.Relative, Case.Sensitive);
-        result.Output.ShouldContain("manual command:", Case.Sensitive);
-        result.Output.ShouldContain(head, Case.Sensitive);
-        result.Output.ShouldNotContain("buildSource=verified", Case.Sensitive);
-        var bytes = File.ReadAllBytes(victim.FullPath);
-        bytes.ShouldNotBe(victim.Bytes, "the tool must leave the build-result bytes in place");
-        if (victim.Relative.EndsWith(".dll")) { bytes[0].ShouldBe((byte)'M'); bytes[1].ShouldBe((byte)'Z'); }
-        else System.Text.Encoding.UTF8.GetString(bytes).ShouldContain(victim.Relative.EndsWith(".txt") ? "generated version 1" : "AssemblyVersion");
-    }
 
     // case: report.json collides with a directory made during a passing build;
     // mutation: log receipt failure but preserve exit 0; red: missing receipt reports green.
@@ -498,84 +400,4 @@ public sealed class CheckpointTrackedBaselineTests : CheckpointTestBase
         output.ShouldNotContain("buildSource=verified", Case.Sensitive);
     }
 
-    // The validate verb, validate-checkpoint-receipt.ps1's body since unit 20, in process.
-    private static async Task<RunResult> ValidateReceiptAsync(string receipt, string head)
-    {
-        var output = new StringWriter();
-        var exit = await Antiphon.Checkpoints.Program.RunAsync(["validate", "--evidence", receipt, "--expected-source-sha", head],
-            new Antiphon.Checkpoints.CheckpointApp.Runtime { Output = output });
-        return new RunResult(exit, output.ToString());
-    }
-    private Victim Plant(string root, string relative)
-    {
-        var bytes = Encoding.ASCII.GetBytes(OriginalText);
-        var path = WriteBytes(root, relative, bytes);
-        return new Victim(relative.Replace('\\', '/'), path, bytes);
-    }
-
-    private string BeginRepo()
-    {
-        var scope = TempDir();
-        var root = Path.Combine(scope, "repo");
-        Directory.CreateDirectory(root);
-        _git = CheckpointFixtureGitEnvironment.Create(Path.Combine(scope, "git-isolation"));
-        Git(root, "init", "-b", "card1199");
-        Write(root, ".gitignore", "bin-*/\nobj/\n.antiphon/\n.checkpoint-test-root.json\n");
-        return root;
-    }
-
-    private void Commit(string root)
-    {
-        Git(root, "add", "-A");
-        Git(root, "-c", "user.email=card-1199@example.invalid", "-c", "user.name=card-1199",
-            "-c", "commit.gpgsign=false", "commit", "-m", "fixture", "--no-verify");
-    }
-
-    private async Task<RunResult> RunToolAsync(string root, string name, CancellationToken cancellationToken,
-        ScriptedBuildProcessFactory? factory = null, IProjectGraphEvaluator? evaluator = null) =>
-        await RunToolAsync(root, name, "/*/*/Unused/*", "1", cancellationToken, factory: factory, evaluator: evaluator);
-
-    // A null factory runs real builds on the session's warm compiler.
-    private async Task<RunResult> RunToolAsync(string root, string name, string filter, string minExecuted, CancellationToken cancellationToken,
-        string? stamp = null, ScriptedBuildProcessFactory? factory = null, IProjectGraphEvaluator? evaluator = null)
-    {
-        using var phase = TestTiming.BeginPhase(TestPhaseKind.OurCode, "checkpoint-tool");
-        var output = new StringWriter();
-        var runtime = factory is null ? CheckpointWarmCompiler.ToolRuntime(_git, output) : factory.ToolRuntime(_git, output, evaluator);
-        var exit = await Antiphon.Checkpoints.Program.RunAsync(
-        [
-            "row", "--repo-root", root, "--slots", "off", "--strict-source",
-            "--name", name, "--project", "App/App.csproj",
-            "--output-path", OutputPath, "--filter", filter,
-            "--results-root", ".antiphon/tool-results", "--min-executed", minExecuted,
-        ], stamp is null ? runtime : new Antiphon.Checkpoints.CheckpointApp.Runtime { Output = output, Driver = runtime.Driver, RowStamp = () => stamp });
-        cancellationToken.ThrowIfCancellationRequested();
-        return new RunResult(exit, output.ToString());
-    }
-
-    private static string WriteBytes(string root, string relative, byte[] bytes)
-    {
-        var path = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllBytes(path, bytes);
-        return path;
-    }
-
-    private static void Write(string root, string relative, string content)
-    {
-        if (relative.EndsWith(".csproj", StringComparison.Ordinal)) content = content.Replace("<PropertyGroup>", "<PropertyGroup><DefaultItemExcludes>$(DefaultItemExcludes);bin-*/**</DefaultItemExcludes>", StringComparison.Ordinal);
-        WriteBytes(root, relative, Encoding.UTF8.GetBytes(content));
-    }
-
-    private string GitOut(string root, params string[] args) => _git.Git(root, args);
-
-    private void Git(string root, params string[] args)
-    {
-        _ = GitOut(root, args);
-    }
-
-
-    private sealed record Victim(string Relative, string FullPath, byte[] Bytes);
-
-    internal sealed record RunResult(int Exit, string Output);
 }

@@ -155,7 +155,7 @@ namespace Antiphon.Nightly
         // The scanned projects, in scan order.
         private static readonly string[] Projects =
         {
-            "Antiphon.Tests", "Antiphon.Tests.Checkpoints", "Antiphon.Agents.Pty.Tests", CodexProject, HerdrProject,
+            "Antiphon.Tests", "Antiphon.Tests.Checkpoints", "Antiphon.Tests.Checkpoints.Contracts", "Antiphon.Agents.Pty.Tests", CodexProject, HerdrProject,
             LiveLaneRoster.LiveClaudeProject,
         };
         // Herdr/Codex extraction slices 1 and 2: the opt-in assemblies that hold the real-Codex canaries and the headed
@@ -262,6 +262,8 @@ namespace Antiphon.Nightly
             if ((checkpointsCarvedOut && normalized.Contains("/Antiphon.Tests/Checkpoints/", StringComparison.OrdinalIgnoreCase))
                 || normalized.Contains("/Antiphon.Tests.Checkpoints/", StringComparison.OrdinalIgnoreCase))
                 project = "Antiphon.Tests.Checkpoints";
+            if (normalized.Contains("/Antiphon.Tests.Checkpoints.Contracts/", StringComparison.OrdinalIgnoreCase))
+                project = "Antiphon.Tests.Checkpoints.Contracts";
             if (PtyName.IsMatch(path)) project = "Antiphon.Agents.Pty.Tests";
             if (CodexName.IsMatch(path)) project = CodexProject;
             if (HerdrName.IsMatch(path)) project = HerdrProject;

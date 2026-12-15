@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "e4f950858e4aa1ead9b7a2d78d63aaae6bb1ba97435e0b33a8225b039f9f4053",
+  "policyHash": "43cb4a78d6d590d5be2f0815c2fb7a5dd594a4ef8e138d8c262052c65a7d6eed",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -65,6 +65,7 @@
         "antiphon",
         "tui",
         "checkpoints",
+        "checkpoint-contracts",
         "antiphon-scripts",
         "session-runner",
         "pty-host",
@@ -2112,6 +2113,7 @@
     "tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj",
     "tests/Antiphon.Tests/Antiphon.Tests.csproj",
     "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj",
+    "tests/Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj",
     "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
     "tests/Antiphon.MarkdownPdf.Tests/Antiphon.MarkdownPdf.Tests.csproj",
     "tests/Antiphon.Observability.Tests/Antiphon.Observability.Tests.csproj",
@@ -2146,6 +2148,14 @@
       "mode": "unattended",
       "processGroup": "native-dotnet",
       "slowRegistry": "tests/Antiphon.Tests.Checkpoints/slow-tests-allowlist.txt"
+    },
+    "checkpoint-contracts": {
+      "name": "Antiphon.Tests.Checkpoints.Contracts",
+      "project": "tests/Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj",
+      "assembly": "Antiphon.Tests.Checkpoints.Contracts",
+      "mode": "unattended",
+      "processGroup": "native-dotnet",
+      "slowRegistry": "tests/Antiphon.Tests.Checkpoints.Contracts/slow-tests-allowlist.txt"
     },
     "antiphon-scripts": {
       "project": "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
@@ -2374,6 +2384,7 @@
     "dotnet-build": 1200000,
     "antiphon": 3600000,
     "checkpoints": 3600000,
+    "checkpoint-contracts": 3600000,
     "session-runner": 1800000,
     "pty-host": 1200000,
     "agents-pty": 1200000,
@@ -2431,6 +2442,12 @@
     {
       "role": "primary",
       "consumers": [],
+      "project": "tests/Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj",
+      "reason": "Group-110 round 16: the checkpoint tool's real-git and real-build contract classes (the git adapter and the build driver against real git and a real SDK). Namespaces stay Antiphon.Tests.Checkpoints and the shared fixtures compile in place from tests/Antiphon.Tests/Checkpoints. Its suite checkpoint-contracts is required by rc Full (a host git or SDK upgrade changes behaviour with no repository diff) and left out of the master nightly profile; Merge and rc Impact select its classes by change (impacted-classes row checkpoint-contracts)."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
       "project": "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
       "reason": "CARD-1729 phase 4 server-free scripts test assembly: the Scripts classes that compile without the server or Antiphon.Tests.Support. Namespaces stay. It is its own nightly and rc suite (antiphon-scripts: the id scripts is the scripts process group suite)."
     },
@@ -2460,7 +2477,8 @@
       "reason": "Explicit child host launched and reconciled by main script/checkpoint tests.",
       "consumers": [
         "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-        "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj"
+        "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj",
+        "tests/Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj"
       ],
       "role": "child",
       "project": "tests/Antiphon.Checkpoints.FilterHost/Antiphon.Checkpoints.FilterHost.csproj"
@@ -2469,7 +2487,8 @@
       "reason": "Explicit child host launched and reconciled by main script/checkpoint tests.",
       "consumers": [
         "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-        "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj"
+        "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj",
+        "tests/Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj"
       ],
       "role": "child",
       "project": "tests/Antiphon.Checkpoints.LifecycleHost/Antiphon.Checkpoints.LifecycleHost.csproj"
@@ -2478,7 +2497,8 @@
       "reason": "Explicit child host launched and reconciled by main script/checkpoint tests.",
       "consumers": [
         "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-        "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj"
+        "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj",
+        "tests/Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj"
       ],
       "role": "child",
       "project": "tests/Antiphon.Checkpoints.RepeatHost/Antiphon.Checkpoints.RepeatHost.csproj"
@@ -2633,7 +2653,7 @@
     }
   ],
   "selectionCatalog": {
-    "hash": "91e832a37bacc7db0441afa389a5620ea1fd9f3cdab385830b3cb0b804589bd2",
+    "hash": "bc264b34cd30d42d73a59dd6854d5be62b93a66e15a1ea9aa8443a2a8c260174",
     "path": "tests/test-selection-policy.json"
   }
 }

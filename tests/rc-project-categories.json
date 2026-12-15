@@ -289,6 +289,10 @@
       "git-operations",
       "tooling"
     ],
+    "tests/Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj": [
+      "git-operations",
+      "tooling"
+    ],
     "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj": [
       "tooling"
     ],
@@ -345,7 +349,8 @@
     "tests/Antiphon.PtyHost.Tests/Antiphon.PtyHost.Tests.csproj",
     "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj",
     "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-    "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj"
+    "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj",
+    "tests/Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj"
   ],
   "nonQualificationTests": {
     "scripts/fixtures/nightly/c1375-probe/Probe.csproj": "Harness-only executable fixture, invoked by its owning test suite; not a standalone RC qualification suite.",

@@ -26,11 +26,24 @@ internal static class SharedCheckoutSourceCensus
 {
     private const string CheckpointsNamespace = "Antiphon.Tests.Checkpoints";
 
-    internal static IReadOnlyList<string> ClassesStartingInSharedCheckout(string directory)
+    internal static IReadOnlyList<string> ClassesStartingInSharedCheckout(string directory) =>
+        ClassesStartingInSharedCheckout([directory]);
+
+    // Group-110 round 16: the namespace compiles from more than one folder (the checkpoint contracts project keeps its
+    // classes in its own Checkpoints folder and links the shared helpers), so one walk reads every folder: a contract
+    // class that calls a helper declared in the other folder is still counted.
+    internal static IReadOnlyList<string> ClassesStartingInSharedCheckout(IEnumerable<string> directories)
     {
         var units = new List<CompilationUnitSyntax>();
-        foreach (var path in CensusFiles(directory))
-            units.Add(Parse(File.ReadAllText(path)).GetCompilationUnitRoot());
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var directory in directories)
+        {
+            foreach (var path in CensusFiles(directory))
+            {
+                if (seen.Add(path))
+                    units.Add(Parse(File.ReadAllText(path)).GetCompilationUnitRoot());
+            }
+        }
 
         var found = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var name in ClassesInRoots(units))

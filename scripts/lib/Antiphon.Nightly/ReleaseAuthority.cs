@@ -279,6 +279,7 @@ namespace Antiphon.Nightly
             ("tests/Antiphon.GitInProcess.Tests/Antiphon.GitInProcess.Tests.csproj", "git-in-process"),
             ("tests/Antiphon.Migrations.Tests/Antiphon.Migrations.Tests.csproj", "migrations"),
             ("tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj", "checkpoints"),
+            ("tests/Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj", "checkpoint-contracts"),
             ("tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj", "server-core"),
             ("tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj", "server-persistence"),
             ("tests/Antiphon.Server.Integrations.Tests/Antiphon.Server.Integrations.Tests.csproj", "server-integrations"),

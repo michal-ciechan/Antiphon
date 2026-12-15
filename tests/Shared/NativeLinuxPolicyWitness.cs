@@ -167,6 +167,7 @@ public static class NativeLinuxPolicyWitness
     [
         "antiphon",
         "checkpoints",
+        "checkpoint-contracts",
         "session-runner",
         "pty-host",
         "agents-pty",
@@ -176,6 +177,7 @@ public static class NativeLinuxPolicyWitness
     {
         "Antiphon.Tests" => "antiphon",
         "Antiphon.Tests.Checkpoints" => "checkpoints",
+        "Antiphon.Tests.Checkpoints.Contracts" => "checkpoint-contracts",
         "Antiphon.SessionRunner.Tests" => "session-runner",
         "Antiphon.PtyHost.Tests" => "pty-host",
         "Antiphon.Agents.Pty.Tests" => "agents-pty",
@@ -674,7 +676,7 @@ public static class NativeLinuxPolicyWitness
     }
 
     static Type? PolicyAttribute(Assembly assembly) =>
-        KnownSuite(assembly) == "checkpoints"
+        KnownSuite(assembly) is "checkpoints" or "checkpoint-contracts"
             ? assembly.GetType(typeof(NativeLinuxOnlyAttribute).FullName!)
             : typeof(NativeLinuxOnlyAttribute);
 

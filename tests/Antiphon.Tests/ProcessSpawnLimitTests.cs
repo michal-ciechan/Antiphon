@@ -320,7 +320,7 @@ public class ProcessSpawnLimitTests
     [Test]
     public void Checkpoint_tool_classes_carry_their_own_limiter()
     {
-        var misses = CheckpointLimiterMisses(LoadableTypes(CheckpointCensusAssembly.Value), out var limited);
+        var misses = CheckpointLimiterMisses(CheckpointCensusAssembly.All.SelectMany(LoadableTypes), out var limited);
         limited.ShouldBeGreaterThan(0, "the Checkpoints namespace has process-limited classes");
         SharedCheckoutCheckpointClasses().ShouldNotBeEmpty("Checkpoints classes that start a child in the shared checkout carry [SharedCheckoutChild]");
         misses.ShouldBeEmpty(string.Join(Environment.NewLine, misses));
@@ -454,15 +454,14 @@ public class ProcessSpawnLimitTests
     [Test]
     public void C1810_shared_checkout_source_keeps_marker_and_strict_limiter()
     {
-        var directory = Path.Combine(CheckpointFixtures.RepoRoot, "tests", "Antiphon.Tests", "Checkpoints");
-        var starters = SharedCheckoutSourceCensus.ClassesStartingInSharedCheckout(directory);
+        // Group-110 round 16: the contract classes of the namespace compile from the contracts project's own folder.
+        var starters = SharedCheckoutSourceCensus.ClassesStartingInSharedCheckout(CheckpointSourceDirectories);
         foreach (var name in SharedCheckoutFloor)
             starters.ShouldContain(name);
-        var assembly = CheckpointCensusAssembly.Value;
         var misses = new List<string>();
         foreach (var name in starters)
         {
-            var type = assembly.GetType(name);
+            var type = CheckpointCensusAssembly.All.Select(assembly => assembly.GetType(name)).FirstOrDefault(found => found is not null);
             if (type is null
                 || !IsSharedCheckoutChild(type)
                 || !HasSpawnLimiter(type, typeof(ProcessSpawnLimit))
@@ -944,9 +943,15 @@ public class ProcessSpawnLimitTests
             || (ns is not null && ns.StartsWith(CheckpointsNamespace + ".", StringComparison.Ordinal));
     }
 
+    private static readonly string[] CheckpointSourceDirectories =
+    [
+        Path.Combine(CheckpointFixtures.RepoRoot, "tests", "Antiphon.Tests", "Checkpoints"),
+        Path.Combine(CheckpointFixtures.RepoRoot, "tests", "Antiphon.Tests.Checkpoints.Contracts", "Checkpoints"),
+    ];
+
     private static IEnumerable<Type> CheckpointCandidateTypes()
     {
-        foreach (var type in LoadableTypes(CheckpointCensusAssembly.Value))
+        foreach (var type in CheckpointCensusAssembly.All.SelectMany(LoadableTypes))
         {
             if (!IsCheckpointsCensusType(type))
                 continue;

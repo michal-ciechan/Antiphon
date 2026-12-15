@@ -177,7 +177,7 @@ namespace Antiphon.LiveLane
         /// native-Linux methods (Protected_targets_refuse_postgres_volumes, Accept_listed_loss_still_refuses_an_unknown_audit),
         /// and the policy hash was resealed.
         /// </summary>
-        public const string Pinned = "500408de96420c1790263be054e713e0a7716c90024391e4b95fbe648eb44664";
+        public const string Pinned = "ad0d62830ff68abbfe576536962642738c44f561af64ee48e06978edfb334428";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

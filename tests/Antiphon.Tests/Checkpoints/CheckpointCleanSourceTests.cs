@@ -10,67 +10,14 @@ namespace Antiphon.Tests.Checkpoints;
 
 [Category("Unit")]
 [ParallelLimiter<CheckpointToolSpawnLimit>]
-public sealed class CheckpointCleanSourceTests : CheckpointTestBase
+public sealed class CheckpointCleanSourceTests : CheckpointCleanSourceFixture
 {
-    private const string Project = "App/App.csproj";
     private static readonly string[] BuildArgs = ["build", Project, "--property:OutputPath=bin-clean-source/"];
-
-    // One real head-mode build carries both the source-inventory bypass (ignored, untracked and hard-linked
-    // inputs stay unread) and the default no-clean outcome (the row output and the warm folders stay).
-    [Test]
-    public async Task C2274_head_row_does_not_read_ignored_or_untracked_source_files_and_keeps_outputs_by_default()
-    {
-        var (repo, _) = CreateRepository();
-        WriteSdkProject(repo, "");
-        File.AppendAllText(Path.Combine(repo, ".gitignore"), "bin/\nobj/\n");
-        var sha = Commit(repo);
-        foreach (var folder in WarmFolders)
-            File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(repo, "App", folder)).FullName, "kept.txt"), "warm");
-        var cache = Directory.CreateDirectory(Path.Combine(repo, "bin")).FullName;
-        for (var i = 0; i < 2048; i++)
-            File.WriteAllText(Path.Combine(cache, $"cache-{i}.txt"), "warm build output");
-        File.WriteAllText(Path.Combine(repo, "local.txt"), "untracked input");
-        var outside = Path.Combine(TempDir(), "cache");
-        File.WriteAllText(outside, "external bytes");
-        var alias = Path.Combine(Directory.CreateDirectory(Path.Combine(repo, "App", "bin-earlier")).FullName, "payload");
-        CreateHardLink(outside, alias);
-        var originalOutside = NativeHardLink.Observe(outside);
-        var originalAlias = NativeHardLink.Observe(alias);
-        originalAlias.ShouldBe(originalOutside);
-        originalOutside.Links.ShouldBe(2u);
-        var stamped = new List<string>();
-        var driver = new ProcessDriver
-        {
-            StandaloneStamp = path =>
-            {
-                stamped.Add(path);
-                return BuildConfinement.Stamp(path);
-            },
-            TestStartOverride = CheckpointWarmCompiler.ApplyAsync,
-        };
-
-        var result = await RealRow(repo, sha, driver);
-
-        stamped.ShouldBeEmpty("head mode must bypass the source inventory");
-        result.Exit.ShouldBe(0, result.Output);
-        result.Report.Worktree.ShouldBe(repo);
-        result.Report.Source.SourceMode.ShouldBe("head");
-        result.Report.Source.Start.DirtyFiles.ShouldBe(0);
-        ReportValidator.Validate(result.Report, sha).ShouldBeNull(result.Output);
-        Directory.GetFiles(cache).Length.ShouldBe(2048);
-        File.ReadAllText(alias).ShouldBe("external bytes");
-        File.ReadAllText(outside).ShouldBe("external bytes");
-        NativeHardLink.Observe(alias).ShouldBe(originalAlias, "the earlier output alias must retain its identity and link count");
-        NativeHardLink.Observe(outside).ShouldBe(originalOutside, "the external file must retain its identity and link count");
-        AssertCleanedOnlyWhenRequested(repo, result.Report, cleanOutputs: false);
-        var (exit, output) = await ValidateRow(repo, sha);
-        exit.ShouldBe(0, output);
-        output.ShouldContain("sourceMode=head");
-    }
 
     // One head-mode row carries the deprecated no-op alias with an ordinary MSBuild construct and the requested
     // output clean (the row output goes, the warm folders stay). The build is scripted (group-110): the tool never
-    // reads the construct, which only the build would run; the real head-mode SDK row is the test above.
+    // reads the construct, which only the build would run; the real head-mode SDK row is
+    // CheckpointCleanSourceBuildContractTests (the checkpoint contracts suite, group-110 round 16).
     [Test]
     public async Task C2274_deprecated_alias_runs_project_with_ordinary_msbuild_construct_and_cleans_when_requested()
     {
@@ -161,16 +108,6 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         driver.Calls.ShouldBeEmpty();
     }
 
-    private static readonly string[] WarmFolders = ["bin", "obj", "bin-foreign"];
-
-    // The --clean-outputs contract: only the row's own output folder goes, and only when requested.
-    private static void AssertCleanedOnlyWhenRequested(string repo, ReportModel report, bool cleanOutputs)
-    {
-        report.CleanedOutputs.ShouldBe(cleanOutputs);
-        Directory.Exists(Path.Combine(repo, "App/bin-clean-source")).ShouldBe(!cleanOutputs);
-        foreach (var folder in WarmFolders)
-            File.ReadAllText(Path.Combine(repo, "App", folder, "kept.txt")).ShouldBe("warm");
-    }
 
     [Test]
     public void C2122_external_output_alias_refuses_with_path_and_remedy()
@@ -389,58 +326,6 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         return driver;
     }
 
-    // LF on every platform, as a Linux checkout of this file already writes it: under a Windows CRLF checkout the raw
-    // strings held CR, so every head-mode source read of a fresh (racy) fixture commit declined to five git children.
-    // The racy CR decline itself is CheckpointHeadSourceInProcessTests' autocrlf-racy and ident-racy scenarios.
-    private static void WriteSdkProject(string repo, string body)
-    {
-        File.WriteAllText(Path.Combine(repo, Project), $"""
-            <Project Sdk="Microsoft.NET.Sdk">
-              <PropertyGroup>
-                <TargetFramework>net9.0</TargetFramework>
-                <OutputType>Exe</OutputType>
-              </PropertyGroup>
-              <ItemGroup><PackageReference Include="TUnit" Version="1.44.0" /></ItemGroup>
-              {body}
-            </Project>
-            """.ReplaceLineEndings("\n"));
-        File.WriteAllText(Path.Combine(repo, "App/Fixture.cs"), """
-            public class CustodyWitness
-            {
-                [TUnit.Core.Test]
-                public void Passes() { }
-            }
-            """.ReplaceLineEndings("\n"));
-    }
-
-    private static async Task<(int Exit, string Output, ReportModel Report)> RealRow(
-        string repo, string? sha, IDriver? driver, params string[] flags)
-    {
-        using var output = new StringWriter();
-        var results = Path.Combine(repo, ".antiphon/real-row");
-        var exit = await Antiphon.Checkpoints.Program.RunAsync(RowArguments(repo, sha, results, flags),
-            new CheckpointApp.Runtime { Driver = driver, Output = output });
-        var report = Directory.GetFiles(results, "report.json", SearchOption.AllDirectories).Single();
-        return (exit, output.ToString(), JsonSerializer.Deserialize<ReportModel>(File.ReadAllText(report), CheckpointApp.Json)!);
-    }
-
-    private static async Task<(int Exit, string Output)> ValidateRow(string repo, string sha)
-    {
-        using var output = new StringWriter();
-        var report = Directory.GetFiles(Path.Combine(repo, ".antiphon/real-row"), "report.json", SearchOption.AllDirectories).Single();
-        var exit = await Antiphon.Checkpoints.Program.RunAsync(
-            ["validate", "--repo-root", repo, "--evidence", report, "--expected-source-sha", sha],
-            new CheckpointApp.Runtime { Output = output });
-        return (exit, output.ToString());
-    }
-
-    private static string[] RowArguments(string repo, string? sha, string results, params string[] flags) =>
-        [
-            "row", "--repo-root", repo, "--name", "CP-real", "--project", Project, "--output-path", "bin-clean-source/",
-            "--filter", "/*/*/CustodyWitness/Passes", "--results-root", results,
-            ..(sha is null ? Array.Empty<string>() : new[] { "--expected-source-sha", sha }),
-            "--slots", "off", "--row-timeout", "45s", ..flags,
-        ];
 
     private sealed class DelayedCacheRead(byte[] bytes, ControlledTimeProvider clock) : MemoryStream(bytes, writable: false)
     {
@@ -451,39 +336,4 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         }
     }
 
-    private (string Root, string Sha) CreateRepository()
-    {
-        var root = TempDir();
-        Directory.CreateDirectory(Path.Combine(root, "App"));
-        File.WriteAllText(Path.Combine(root, Project),
-            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net9.0</TargetFramework></PropertyGroup></Project>");
-        File.WriteAllText(Path.Combine(root, ".gitignore"), ".antiphon/\nclient/node_modules/\nbin-*/\n");
-        CheckpointFixtureProcess.Git(root, "init");
-        return (root, Commit(root));
-    }
-
-    private static string Commit(string root)
-    {
-        CheckpointFixtureProcess.Git(root, "add", ".");
-        CheckpointFixtureProcess.Git(root, "-c", "user.name=checkpoint", "-c", "user.email=checkpoint@example.invalid",
-            "-c", "commit.gpgsign=false", "commit", "--no-verify", "-m", "fixture");
-        return CheckpointFixtureProcess.Git(root, "rev-parse", "HEAD").Trim();
-    }
-
-    [DllImport("libc", EntryPoint = "link", SetLastError = true)]
-    private static extern int LinkUnix(string existing, string alias);
-
-    [DllImport("kernel32.dll", EntryPoint = "CreateHardLinkW", CharSet = CharSet.Unicode, SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool LinkWindows(string alias, string existing, IntPtr reserved);
-
-    private static void CreateHardLink(string existing, string alias)
-    {
-        if (OperatingSystem.IsWindows())
-            LinkWindows(alias, existing, IntPtr.Zero).ShouldBeTrue(Marshal.GetLastPInvokeError().ToString());
-        else if (OperatingSystem.IsLinux())
-            LinkUnix(existing, alias).ShouldBe(0, Marshal.GetLastPInvokeError().ToString());
-        else
-            Skip.Test("hard-link custody qualification requires Linux or Windows");
-    }
 }

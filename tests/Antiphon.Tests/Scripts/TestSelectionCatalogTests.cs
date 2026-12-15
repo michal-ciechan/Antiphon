@@ -75,10 +75,26 @@ public sealed class TestSelectionCatalogTests
                 && roles.Count(r => r.Project == project && r.Role == "primary" && r.Consumers is { Length: 0 }) == 1)
                 .ShouldBeTrue("C1313 " + suiteId + "-opt-in");
         }
-        roles.Count(r => string.Equals(r.Role, "primary", StringComparison.OrdinalIgnoreCase)).ShouldBe(10 + extra + optIn, "C1313 primary-count");
+        // Group-110 round 16: the checkpoint contracts assembly (real git, real builds) is a primary project whose suite rc
+        // Full requires and the master nightly profile and default selection leave out; Merge and rc Impact select it by change.
+        var rcOnlySuites = new[]
+        {
+            (Suite: "checkpoint-contracts", Project: "tests/Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj"),
+        }.Where(entry => File.Exists(Path.Combine(Repo, entry.Project))).ToArray();
+        var rcOnly = rcOnlySuites.Length;
+        foreach (var (suiteId, project) in rcOnlySuites)
+        {
+            policy.Object.Suites.TryGetValue(suiteId, out var suite).ShouldBeTrue("C1313 " + suiteId + "-suite");
+            (string.Equals(suite!.Mode, "unattended", StringComparison.Ordinal) && suite.Project == project
+                && rc.Contains(suiteId) && !nightly.Contains(suiteId) && !(policy.Object.DefaultSuites ?? []).Contains(suiteId)
+                && authority.RequiredSuites.Contains(suiteId)
+                && roles.Count(r => r.Project == project && r.Role == "primary" && !string.IsNullOrEmpty(r.Reason) && r.Consumers is { Length: 0 }) == 1)
+                .ShouldBeTrue("C1313 " + suiteId + "-rc-only");
+        }
+        roles.Count(r => string.Equals(r.Role, "primary", StringComparison.OrdinalIgnoreCase)).ShouldBe(10 + extra + optIn + rcOnly, "C1313 primary-count");
         assembliesOwned.ShouldBeTrue("C1313 standalone-assembly-ownership");
         ownedProbes.Count.ShouldBe(2, "C1313 probe-ownership");
-        authority.RequiredSuites.Length.ShouldBe(12 + extra, "C1313 release-authority-suites");
+        authority.RequiredSuites.Length.ShouldBe(12 + extra + rcOnly, "C1313 release-authority-suites");
         authority.RequiredSuites.ShouldContain("markdown-pdf", "C1313 release-authority-markdown-pdf");
         nightly.Length.ShouldBe(10 + extra, "C1313 nightly-suites");
         var catalog = Catalog(policy);

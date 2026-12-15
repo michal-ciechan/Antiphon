@@ -233,16 +233,3 @@ public sealed class CheckpointScriptedBuildFidelityTests : CheckpointTestBase
         File.WriteAllBytes(path, Encoding.UTF8.GetBytes(content.ReplaceLineEndings("\n")));
     }
 }
-
-// The graph answers converted tests declare, shared with the fidelity contract that checks them against msbuild.
-internal static class ScriptedGraphs
-{
-    // App/App.csproj imports App/References.props, which references ../Lib/Lib.csproj.
-    public static ScriptedGraphEvaluator ImportedPropsReference(string root) =>
-        new ScriptedGraphEvaluator().References(Path.Combine(root, "App", "App.csproj"), Path.Combine(root, "Lib", "Lib.csproj"));
-
-    // CheckpointWarmBuildTests' seal fixture: App/Graph.props references App/Absent.csproj while the toggle file exists.
-    public static ScriptedGraphEvaluator SealToggle(string root, string toggle) =>
-        new ScriptedGraphEvaluator().Answer(Path.Combine(root, "App", "App.csproj"), _ =>
-            new ProjectGraphEvaluation(File.Exists(toggle) ? [Path.Combine(root, "App", "Absent.csproj")] : [], null));
-}

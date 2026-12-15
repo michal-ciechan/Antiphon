@@ -72,9 +72,9 @@ public sealed partial class ReleaseGatePlatformTests
         var expectedSuites = new List<string> { "antiphon", "session-runner", "pty-host", "agents-pty", "messaging", "client", "scripts", "e2e", "markdown-pdf" };
         var suites = policy["suites"]!.AsObject();
         bool HasSuite(string id) => suites.Any(p => string.Equals(p.Key, id, StringComparison.OrdinalIgnoreCase) && p.Value != null);
-        foreach (var id in new[] { "observability", "server-git", "resilience", "git-in-process", "migrations", "checkpoints", "server-core", "server-persistence", "server-integrations", "server-runners", "tui", "antiphon-scripts", "invariants", "review-artifacts-s3", "review-events-messagepack", "review-extensions-mcp", "review-extensions-scripts", "review-splitters-tree-sitter" })
+        foreach (var id in new[] { "observability", "server-git", "resilience", "git-in-process", "migrations", "checkpoints", "checkpoint-contracts", "server-core", "server-persistence", "server-integrations", "server-runners", "tui", "antiphon-scripts", "invariants", "review-artifacts-s3", "review-events-messagepack", "review-extensions-mcp", "review-extensions-scripts", "review-splitters-tree-sitter" })
             if (HasSuite(id)) expectedSuites.Add(id);
-        var dispositionSuitesRequired = new[] { "observability", "checkpoints" }.Where(HasSuite).All(id =>
+        var dispositionSuitesRequired = new[] { "observability", "checkpoints", "checkpoint-contracts" }.Where(HasSuite).All(id =>
         {
             var missing = policy.DeepClone().AsObject();
             var rc = missing["profiles"]!["rc"]!.AsObject();
@@ -538,12 +538,15 @@ public sealed partial class ReleaseGatePlatformTests
         {
             "Antiphon.Tests.Checkpoints.CheckpointShapeConflictTests",
             "Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineTests",
+            "Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineBuildContractTests",
             "Antiphon.Tests.Checkpoints.CheckpointOutputConfinementTests",
         };
         const string sibling =
             "Antiphon.Tests.Checkpoints.CheckpointOutputConfinementTests.windows_confined_build_leaves_use_app_host_unset";
-        // The compiled S/T/O identities; test source is never scanned for this roster.
-        var roster = CheckpointRoster.CompiledCases(Antiphon.Tests.TestHelpers.CheckpointCensusAssembly.Value, "Antiphon.Tests.Checkpoints")
+        // The compiled S/T/O identities; test source is never scanned for this roster. Group-110 round 16: the real-build
+        // halves (OutputConfinement, the TrackedBaseline build contract) compile in the checkpoint-contracts suite.
+        var roster = Antiphon.Tests.TestHelpers.CheckpointCensusAssembly.All
+            .SelectMany(assembly => CheckpointRoster.CompiledCases(assembly, "Antiphon.Tests.Checkpoints"))
             .Where(row => classes.Contains(row.ClassName))
             .Select(row => row.ClassName + "." + row.Method)
             .Where(name => !string.Equals(name, sibling, StringComparison.Ordinal))
@@ -559,7 +562,8 @@ public sealed partial class ReleaseGatePlatformTests
             var dot = id.LastIndexOf('.');
             var cls = id.Substring(0, dot);
             var probe = new PlainObject(("ClassName", cls), ("Type", cls), ("Method", id.Substring(dot + 1)));
-            return NightlyPolicy.NodeExcluded(probe, Exclusions(shipped, "rc", "checkpoints", platform));
+            return NightlyPolicy.NodeExcluded(probe, Exclusions(shipped, "rc", "checkpoints", platform))
+                || NightlyPolicy.NodeExcluded(probe, Exclusions(shipped, "rc", "checkpoint-contracts", platform));
         }
         var windowsMiss = ExpectedC1199Roster.Where(id => Excluded(id, "windows")).ToArray();
         var linuxMiss = ExpectedC1199Roster.Where(id => Excluded(id, "linux")).ToArray();
@@ -606,10 +610,10 @@ public sealed partial class ReleaseGatePlatformTests
         "Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineTests.intermediate_output_path_tampering_is_reported",
         "Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineTests.generated_target_file_tampering_is_reported",
         "Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineTests.imported_props_reference_tampering_is_reported",
-        "Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineTests.transitive_reference_tampering_is_reported",
+        "Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineBuildContractTests.transitive_reference_tampering_is_reported",
         "Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineTests.dirty_tracked_tree_is_refused_and_unmodified",
         "Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineTests.clean_untracked_output_build_exits_zero",
-        "Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineTests.fresh_checkout_run_executes_a_test",
+        "Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineBuildContractTests.fresh_checkout_run_executes_a_test",
         "Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineTests.tracked_snapshot_contains_committed_files",
         "Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineTests.staged_untracked_file_is_kept_and_indexed",
         "Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineTests.staged_ignored_file_is_kept_and_indexed",

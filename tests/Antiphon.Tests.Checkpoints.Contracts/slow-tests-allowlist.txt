@@ -1,0 +1,9 @@
+# Group-110 round 16: the real-git and real-build contracts of the checkpoint tool (Antiphon.Tests.Checkpoints.Contracts).
+# CARD-2006: the strict-mode SDK and TUnit fresh-checkout row and the real transitive OutputPath escape, two real SDK builds on the warm compiler (300-420 s timeouts).
+Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineBuildContractTests
+# CARD-1620: real Git, a seed dotnet build per import variant, then tool and script builds; Linux measured 13-72s per case (CP-43 5 cases 273s).
+Antiphon.Tests.Checkpoints.CheckpointOutputConfinementTests
+# CARD-2378: three serial real SDK builds (A, warm B, fresh B) and three probe launches; Linux prototype ~35 s of builds. Provisional 120 s Linux / 180 s Windows inner deadline.
+Antiphon.Tests.Checkpoints.CheckpointCrossShaParityTests
+# Group-110 2026-12-14: real Git fixture repos, one real SDK build and real msbuild evaluations keep the scripted build equal to MSBuild (300 s timeout).
+Antiphon.Tests.Checkpoints.CheckpointScriptedBuildFidelityTests

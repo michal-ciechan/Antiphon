@@ -21,7 +21,8 @@ public sealed class HistoricalCheckpointCaseSelectionTests
     {
         var root = DockerStackDocuments.RepoRoot;
         var failures = PlanCheckpointClassAudit.CheckHistoricalCases(root,
-            [.. CompiledCheckoutCases.Main, .. CompiledCheckoutCases.Checkpoints, .. CompiledCheckoutCases.Invariants]);
+            [.. CompiledCheckoutCases.Main, .. CompiledCheckoutCases.Checkpoints, .. CompiledCheckoutCases.CheckpointContracts,
+             .. CompiledCheckoutCases.Invariants]);
         failures.ShouldBeEmpty(string.Join('\n', failures));
     }
 }
@@ -32,6 +33,9 @@ internal static class CompiledCheckoutCases
         Discover(typeof(HistoricalCheckpointCaseSelectionTests).Assembly.Location));
     private static readonly Lazy<IReadOnlyList<LiveLaneNode>> CurrentCheckpoints = new(() =>
         Discover(CheckpointCensusAssembly.StagedPath, isolate: true));
+    // Group-110 round 16: the checkpoint real-git and real-build contract classes, staged beside this host.
+    private static readonly Lazy<IReadOnlyList<LiveLaneNode>> CurrentCheckpointContracts = new(() =>
+        Discover(CheckpointCensusAssembly.ContractsStagedPath, isolate: true));
     // CARD-2082 follow-up: the server-free invariants and the Persistence migration checks, staged beside this host.
     private static readonly Lazy<IReadOnlyList<LiveLaneNode>> CurrentInvariants = new(() =>
         Discover(StagedPath("ref-invariant-census", RepositoryInvariantRosterAudit.InvariantProject), isolate: true));
@@ -40,6 +44,7 @@ internal static class CompiledCheckoutCases
 
     internal static IReadOnlyList<LiveLaneNode> Main => CurrentMain.Value;
     internal static IReadOnlyList<LiveLaneNode> Checkpoints => CurrentCheckpoints.Value;
+    internal static IReadOnlyList<LiveLaneNode> CheckpointContracts => CurrentCheckpointContracts.Value;
     internal static IReadOnlyList<LiveLaneNode> Invariants => CurrentInvariants.Value;
     internal static IReadOnlyList<LiveLaneNode> Persistence => CurrentPersistence.Value;
 
@@ -92,7 +97,14 @@ internal static partial class PlanCheckpointClassAudit
 
         // CARD-2082 follow-up: historical Antiphon.Tests rows bound invariants that now compile, with unchanged types,
         // in Antiphon.Tests.Invariants. Those cases still answer for the build the rows recorded.
-        string Owner(LiveLaneNode node) => node.Project == RepositoryInvariantRosterAudit.InvariantProject ? "Antiphon.Tests" : node.Project;
+        // Group-110 round 16: likewise, the checkpoint contract classes moved out of Antiphon.Tests.Checkpoints keep their
+        // namespace in Antiphon.Tests.Checkpoints.Contracts and answer for the Checkpoints rows recorded before the split.
+        string Owner(LiveLaneNode node) => node.Project switch
+        {
+            RepositoryInvariantRosterAudit.InvariantProject => "Antiphon.Tests",
+            CheckpointCensusAssembly.ContractsProject => CheckpointCensusAssembly.Project,
+            _ => node.Project,
+        };
         var cases = discovered.Select(node => (
             Project: Owner(node), node.Uid,
             Path: "/" + string.Join('/', new[] { Owner(node), node.Namespace, node.TypeOrClass, node.Method }.Select(Uri.EscapeDataString)),

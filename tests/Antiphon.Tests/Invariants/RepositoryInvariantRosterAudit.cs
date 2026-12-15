@@ -120,9 +120,11 @@ internal static class RepositoryInvariantRosterAudit
         {
             var original = byOwner[assembly + "/" + owner];
             // CARD-1729 moved the linked Checkpoints fixtures out of Antiphon.Tests without
-            // renaming their types. The roster records the assembly at the original census pin.
+            // renaming their types. The roster records the assembly at the original census pin. Group-110 round 16 moved
+            // the real-git and real-build contract classes on to Antiphon.Tests.Checkpoints.Contracts, same namespace.
             return assembly == "Antiphon.Tests" && owner?.StartsWith(CheckpointCensusAssembly.Project + ".", StringComparison.Ordinal) == true
                 ? original.Concat(byOwner[CheckpointCensusAssembly.Project + "/" + owner])
+                    .Concat(byOwner[CheckpointCensusAssembly.ContractsProject + "/" + owner])
                 : original;
         }
     }
