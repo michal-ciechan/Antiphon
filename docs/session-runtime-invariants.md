@@ -465,7 +465,9 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   survives a warm reset; an untracked file planted inside a kept `bin/` survives too (Q-3, accepted).
   The slot's previous state is never a base: the server resolves the SHA as before.
 - A release runs only when the task is terminal, its session holds no seat, no sync debt is Pending or
-  Held and no live task follows up on it (`WorkspaceSlotReleaseService`); a Blocked task keeps its slot
+  Held and no live task follows up on it (`WorkspaceSlotReleaseService`). A debt Held
+  `settlement_sync_episode_changed` is never fast-forwarded or re-observed, so it does not hold the slot
+  (CARD-2451); the debt row and its attention warning stay. A Blocked task keeps its slot
   with no deadline while parking is off. The path is cleared only after the runner's reply; the slot id
   and generation stay on the task.
 - A lingering process defers the release (1, 2, 4 min), then quarantines the directory. Unpushed commits
