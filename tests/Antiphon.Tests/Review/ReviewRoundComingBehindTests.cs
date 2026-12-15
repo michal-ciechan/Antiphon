@@ -80,6 +80,42 @@ public sealed class ReviewRoundComingBehindTests(ReviewRoundComingBehindTests.Fa
             .Description.ShouldBe(ReviewService.BehindDescription);
     }
 
+    /// <summary>Review D-1: the poller's debounced round failed. The head is announced as behind once, however often it is told.</summary>
+    [Test]
+    public async Task A_missed_debounced_round_announces_the_head_as_behind_once(CancellationToken ct)
+    {
+        var seeded = await SeedAsync(Shape.Parked, ct);
+        seeded.Pr.Push(PushedHead, [], "");
+
+        await AnnounceMissedRoundAsync(seeded, ct);
+        await AnnounceMissedRoundAsync(seeded, ct);
+
+        seeded.Pr.Read(pr => pr.ConversationReplies.Count(reply => reply.Contains("/antiphon recheck", StringComparison.Ordinal))).ShouldBe(1);
+        (await RunAsync(seeded.RunId, ct)).BehindHeadSha.ShouldBe(PushedHead);
+        seeded.Pr.Status(ReviewWalk.ApprovalStatusContext, PushedHead).ShouldNotBeNull()
+            .Description.ShouldBe(ReviewService.BehindDescription);
+    }
+
+    /// <summary>Review D-1: a failed refresh after the round got under way (the wait took the push) announces nothing.</summary>
+    [Test]
+    public async Task A_missed_debounced_round_whose_round_is_under_way_announces_nothing(CancellationToken ct)
+    {
+        var seeded = await SeedAsync(Shape.WaitTookPush, ct);
+        seeded.Pr.Push(PushedHead, [], "");
+
+        await AnnounceMissedRoundAsync(seeded, ct);
+
+        AnnouncesBehind(seeded.Pr).ShouldBeFalse();
+        (await RunAsync(seeded.RunId, ct)).BehindHeadSha.ShouldBeNull();
+        seeded.Pr.Status(ReviewWalk.ApprovalStatusContext, PushedHead).ShouldBeNull();
+    }
+
+    private async Task AnnounceMissedRoundAsync(Seeded seeded, CancellationToken ct)
+    {
+        await using var scope = ReviewSystemViewer.CreateScope(factory.Services.GetRequiredService<IServiceScopeFactory>(), "antiphon");
+        await scope.ServiceProvider.GetRequiredService<ReviewService>().AnnounceMissedRoundAsync(seeded.RunId, PushedHead, ct);
+    }
+
     private static bool AnnouncesBehind(ScriptedPr pr) => pr.Read(item => item.ConversationReplies.Any(reply =>
         reply.Contains("review is behind", StringComparison.Ordinal) || reply.Contains("/antiphon recheck", StringComparison.Ordinal)));
 
