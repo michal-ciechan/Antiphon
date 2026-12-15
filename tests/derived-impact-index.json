@@ -48,9 +48,9 @@
   "cappedPaths": [
     {
       "path": ".claude/skills/antiphon-delegate/SKILL.md",
-      "classes": 212,
+      "classes": 213,
       "reason": "cap",
-      "owed": 187,
+      "owed": 188,
       "first": [
         "AgentTaskInputSpillTests",
         "AgentTaskInternalDecisionLifecycleTests",
@@ -228,6 +228,7 @@
         "SessionRuntimeActionDeferralTests",
         "SessionRuntimeActionRoutingTests",
         "SessionTerminationSourcePersistenceTests",
+        "SettingOverridesApiTests",
         "SpecialistHealthAttentionTests",
         "SpecialistQualificationTests",
         "StandingBootAttentionTests",
@@ -529,9 +530,9 @@
     },
     {
       "path": "AGENTS.md",
-      "classes": 264,
+      "classes": 265,
       "reason": "cap",
-      "owed": 239,
+      "owed": 240,
       "first": [
         "StableBuildOutputDocumentationTests",
         "StandingSessionSelectionTests",
@@ -758,6 +759,7 @@
         "SessionRuntimeActionDeferralTests",
         "SessionRuntimeActionRoutingTests",
         "SessionTerminationSourcePersistenceTests",
+        "SettingOverridesApiTests",
         "SpecialistHealthAttentionTests",
         "SpecialistQualificationTests",
         "StableBuildOutputDocumentationTests",
@@ -791,9 +793,9 @@
     },
     {
       "path": "CLAUDE.md",
-      "classes": 237,
+      "classes": 238,
       "reason": "cap",
-      "owed": 212,
+      "owed": 213,
       "first": [
         "AgentSupervisionTests",
         "AgentSystemPromptLaunchTests",
@@ -994,6 +996,7 @@
         "SessionRuntimeActionDeferralTests",
         "SessionRuntimeActionRoutingTests",
         "SessionTerminationSourcePersistenceTests",
+        "SettingOverridesApiTests",
         "SpecialistHealthAttentionTests",
         "SpecialistQualificationTests",
         "StandingBootAttentionTests",
@@ -1181,9 +1184,9 @@
     },
     {
       "path": "antiphon.areas.json",
-      "classes": 401,
+      "classes": 402,
       "reason": "cap",
-      "owed": 376,
+      "owed": 377,
       "first": [
         "AgentTaskConcurrencyLimitTests",
         "AgentTaskDeadSessionReconciliationTests",
@@ -1517,6 +1520,7 @@
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionMessageQueuePtyIntegrationTests",
         "SessionRunnerCatalogueUnitTests",
+        "SettingOverridesApiTests",
         "SettlementSyncDebtAttentionTests",
         "SettlementSyncDebtPolicyTests",
         "SettlementSyncRecoveryTests",
@@ -1589,9 +1593,9 @@
     },
     {
       "path": "docs/agent-card-lifecycle.md",
-      "classes": 207,
+      "classes": 208,
       "reason": "cap",
-      "owed": 182,
+      "owed": 183,
       "first": [
         "AgentTaskLandMonitoringTests",
         "AgentTaskMidTurnRefineTests",
@@ -1764,6 +1768,7 @@
         "SessionRuntimeActionDeferralTests",
         "SessionRuntimeActionRoutingTests",
         "SessionTerminationSourcePersistenceTests",
+        "SettingOverridesApiTests",
         "SpecialistHealthAttentionTests",
         "SpecialistQualificationTests",
         "StandingBootAttentionTests",
@@ -1789,9 +1794,9 @@
     },
     {
       "path": "docs/ops-http.md",
-      "classes": 210,
+      "classes": 211,
       "reason": "cap",
-      "owed": 185,
+      "owed": 186,
       "first": [
         "AgentTaskInternalDecisionLifecycleTests",
         "AgentTaskLandActiveSourceClaimTests",
@@ -1967,6 +1972,7 @@
         "SessionRuntimeActionDeferralTests",
         "SessionRuntimeActionRoutingTests",
         "SessionTerminationSourcePersistenceTests",
+        "SettingOverridesApiTests",
         "SpecialistHealthAttentionTests",
         "SpecialistQualificationTests",
         "StandingBootAttentionTests",
@@ -1992,9 +1998,9 @@
     },
     {
       "path": "docs/orchestration-loop.md",
-      "classes": 222,
+      "classes": 223,
       "reason": "cap",
-      "owed": 197,
+      "owed": 198,
       "first": [
         "AgentSessionLaunchFailureTests",
         "AgentSessionServiceIntegrationTests",
@@ -2182,6 +2188,7 @@
         "SessionRuntimeActionDeferralTests",
         "SessionRuntimeActionRoutingTests",
         "SessionTerminationSourcePersistenceTests",
+        "SettingOverridesApiTests",
         "SpecialistHealthAttentionTests",
         "SpecialistQualificationTests",
         "StandingBootAttentionTests",
@@ -5646,9 +5653,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskReplyService.CeilingHold.cs",
-      "classes": 68,
+      "classes": 69,
       "reason": "cap",
-      "owed": 43,
+      "owed": 44,
       "first": [
         "GrokDelegateEndToEndTests",
         "OutputDistillationProducerTests",
@@ -5697,6 +5704,7 @@
         "SessionRuntimeActionRecoveryTests",
         "SessionRuntimeActionRoutingTests",
         "SessionRuntimeActionTests",
+        "SettingOverridesApiTests",
         "TaskProgressStallSweepTests",
         "TaskSupervisionReceiptTests",
         "TaskSupervisionVisibilityTests",
@@ -5707,9 +5715,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskReplyService.cs",
-      "classes": 71,
+      "classes": 72,
       "reason": "cap",
-      "owed": 46,
+      "owed": 47,
       "first": [
         "GrokDelegateEndToEndTests",
         "OutputDistillationProducerTests",
@@ -5761,6 +5769,7 @@
         "SessionRuntimeActionRecoveryTests",
         "SessionRuntimeActionRoutingTests",
         "SessionRuntimeActionTests",
+        "SettingOverridesApiTests",
         "TaskProgressStallSweepTests",
         "TaskSupervisionReceiptTests",
         "TaskSupervisionVisibilityTests",
@@ -8808,9 +8817,9 @@
     },
     {
       "path": "server/Application/Settings/DelegationSettings.cs",
-      "classes": 400,
+      "classes": 401,
       "reason": "cap",
-      "owed": 375,
+      "owed": 376,
       "first": [
         "InstructionBundleTests",
         "PostLandMutationWorktreeTests",
@@ -9146,6 +9155,7 @@
         "SessionMessageQueuePtyIntegrationTests",
         "SessionRunnerAbsenceEvidenceDocumentationTests",
         "SessionRunnerCatalogueUnitTests",
+        "SettingOverridesApiTests",
         "SettlementSyncDebtAttentionTests",
         "SettlementSyncRecoveryUnitTests",
         "SpecialistExecutionIdentityTests",
@@ -9687,9 +9697,9 @@
     },
     {
       "path": "server/Application/Settings/SupervisionSettings.cs",
-      "classes": 203,
+      "classes": 204,
       "reason": "cap",
-      "owed": 178,
+      "owed": 179,
       "first": [
         "AgentTaskDeliveryWatchdogTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -9861,6 +9871,7 @@
         "SessionRuntimeActionDeferralTests",
         "SessionRuntimeActionRoutingTests",
         "SessionTerminationSourcePersistenceTests",
+        "SettingOverridesApiTests",
         "SpecialistHealthAttentionTests",
         "SpecialistQualificationTests",
         "StandingBootAttentionTests",
@@ -39008,6 +39019,7 @@
         "OutputDistillationDeliveryTests",
         "OutputDistillationProducerTests",
         "OutputDistillationQueueTests",
+        "SettingOverridesApiTests",
         "VerificationRoundDeliveryTests"
       ]
     },
@@ -45531,7 +45543,8 @@
         "RunnerClaudeAdapterEffortPromptTests",
         "RunnerClaudeAdapterTrustPromptTests",
         "RunnerClaudeAdapterVerifiedPromptTests",
-        "RunnerStartupStaleObservationTests"
+        "RunnerStartupStaleObservationTests",
+        "SettingOverridesApiTests"
       ]
     },
     {
@@ -50349,7 +50362,8 @@
     {
       "path": "server/Infrastructure/Supervision/AgentSupervisorHostedService.cs",
       "classes": [
-        "HostedPumpCancellationGuardTests"
+        "HostedPumpCancellationGuardTests",
+        "SettingOverridesApiTests"
       ]
     },
     {
