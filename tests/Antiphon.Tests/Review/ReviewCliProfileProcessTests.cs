@@ -173,17 +173,19 @@ public sealed class ReviewCliProfileProcessTests
 
     // No parenthesized if. cmd.exe expands %1 when the block is parsed, and a ) in a
     // temp path closes the block, so the loop stops before --no-subagents and --disable-web-search.
+    // HERE is read before the loop: each shift also shifts %0, so a later %~dp0 is the previous argument's folder.
     private static string FakeGrokBatch() => string.Join("\r\n",
         "@echo off",
         "setlocal EnableExtensions DisableDelayedExpansion",
+        "set \"HERE=%~dp0\"",
         "if \"%~1\"==\"--version\" goto version",
-        "break>\"%~dp0argv.txt\"",
+        "break>\"%HERE%argv.txt\"",
         "set \"NEXTPROMPT=\"",
         ":loop",
         "if \"%~1\"==\"\" goto done",
-        ">>\"%~dp0argv.txt\" echo(%~1",
+        ">>\"%HERE%argv.txt\" echo(%~1",
         "if not defined NEXTPROMPT goto flag",
-        "copy /y \"%~1\" \"%~dp0prompt-copy.txt\" >nul",
+        "copy /y \"%~1\" \"%HERE%prompt-copy.txt\" >nul",
         "set \"NEXTPROMPT=\"",
         "goto advance",
         ":flag",
@@ -193,11 +195,11 @@ public sealed class ReviewCliProfileProcessTests
         "shift",
         "goto loop",
         ":version",
-        "echo version>>\"%~dp0calls.txt\"",
+        "echo version>>\"%HERE%calls.txt\"",
         "echo grok 1.0.41 (4220f3b224a6) [stable]",
         "exit /b 0",
         ":done",
-        "type \"%~dp0events.jsonl\"",
+        "type \"%HERE%events.jsonl\"",
         "exit /b 0",
         "");
 
