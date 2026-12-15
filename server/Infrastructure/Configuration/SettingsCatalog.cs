@@ -33,7 +33,7 @@ public sealed record SettingCatalogEntry(
     string? Refused);
 
 /// <summary>CARD-2497: an options type bound to a configuration section (<c>Configure&lt;T&gt;(section)</c> or <c>AddOptions&lt;T&gt;().Bind(section)</c>).</summary>
-public sealed record BoundSettingsSection(string Path, Type OptionsType);
+public sealed record BoundSettingsSection(string Path, Type OptionsType, string Name = "");
 
 public sealed record SettingsCatalogView(bool OverridesEnabled, DateTime? LoadedAt, string? Error, IReadOnlyList<SettingCatalogEntry> Entries);
 
@@ -59,7 +59,8 @@ public sealed class SettingsCatalog
     {
     }
 
-    public SettingsCatalog(IConfiguration configuration, DatabaseSettingsSource database, Func<IReadOnlyList<BoundSettingsSection>> bound)
+    public SettingsCatalog(IConfiguration configuration, DatabaseSettingsSource database, Func<IReadOnlyList<BoundSettingsSection>> bound,
+        ILogger? logger = null)
     {
         root = configuration as IConfigurationRoot
             ?? throw new InvalidOperationException("The settings catalog needs the configuration root.");
@@ -83,6 +84,13 @@ public sealed class SettingsCatalog
             .OfType<BoundSettingsSection>()
             .Distinct()
             .ToList();
+
+    /// <summary>CARD-2499 red seam: the logger and the field lookup are not used yet.</summary>
+    public static IReadOnlyList<BoundSettingsSection> BoundSections(IServiceCollection collection, ILogger logger) => BoundSections(collection);
+
+    /// <summary>CARD-2499 red seam: the logger and the field lookup are not used yet.</summary>
+    internal static IReadOnlyList<BoundSettingsSection> BoundSections(IServiceCollection collection, ILogger logger, Func<Type, FieldInfo?> field) =>
+        BoundSections(collection);
 
     public SettingsCatalogView Read(IReadOnlyList<SettingOverride> overrides)
     {
