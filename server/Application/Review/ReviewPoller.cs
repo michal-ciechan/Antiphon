@@ -101,7 +101,7 @@ public sealed partial class ReviewPoller(
                 else
                     await Task.Delay(IntervalRecheck, time, stoppingToken);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 return;
             }

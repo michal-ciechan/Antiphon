@@ -170,8 +170,11 @@ public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory fa
             ["Review:CommandIsolation"] = "the command step and runner read IOptionsMonitor<ReviewSettings>",
             ["Review:CommandTimeoutSeconds"] = "the command step and runner read IOptionsMonitor<ReviewSettings>",
         };
+        foreach (var (exempt, reason) in monitorRead)
+            SettingKeys.LiveSections.ShouldContain(exempt, $"{exempt} has a monitor-read exemption ({reason}) but is missing from SettingKeys.LiveSections");
+
         factory.Services.ShouldNotBeNull();
-        var registered = factory.Collection.ShouldNotBeNull().Select(d => d.ServiceType)
+        var registered =factory.Collection.ShouldNotBeNull().Select(d => d.ServiceType)
             .Where(t => t.IsGenericType && t.GetGenericTypeDefinition() == typeof(LiveOptions<>))
             .Select(t => t.GetGenericArguments()[0])
             .Distinct()
