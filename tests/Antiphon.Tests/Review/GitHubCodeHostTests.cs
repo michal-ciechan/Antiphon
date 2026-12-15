@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Review;
@@ -81,12 +82,14 @@ public class GitHubCodeHostTests
 
     /// <summary>
     /// GitHub #282: the checks on a head (check runs over statuses of the same name) and the base branch's required checks from its
-    /// protection and its rulesets; a 403 on both leaves them unknown, a 404 on the protection is none.
+    /// protection and its rulesets; a 403 on both leaves them unknown, a 404 on the protection is none only when GitHub says the branch is
+    /// not protected (CARD-2534).
     /// </summary>
     [Test]
     public async Task C282_checks_read_check_runs_and_statuses_and_the_branch_required_checks()
     {
         var protection = HttpStatusCode.OK;
+        var protectionMessage = "x";
         var handler = new FakeHandler(r => r.RequestUri!.PathAndQuery switch
         {
             "/api/v3/repos/acme/widgets/commits/head1/check-runs?per_page=100" => Json(HttpStatusCode.OK, """
@@ -104,7 +107,7 @@ public class GitHubCodeHostTests
                 """),
             "/api/v3/repos/acme/widgets/branches/release/v2/protection/required_status_checks" => protection == HttpStatusCode.OK
                 ? Json(HttpStatusCode.OK, """{"contexts":["build","legacy-ci"],"checks":[{"context":"build","app_id":null}]}""")
-                : Json(protection, """{"message":"x"}"""),
+                : Json(protection, $$"""{"message":"{{protectionMessage}}"}"""),
             "/api/v3/repos/acme/widgets/rules/branches/release/v2?per_page=100" => protection == HttpStatusCode.Forbidden
                 ? Json(HttpStatusCode.Forbidden, """{"message":"x"}""")
                 : Json(HttpStatusCode.OK, """
@@ -128,10 +131,68 @@ public class GitHubCodeHostTests
         ], "the check run named lint wins over the status of the same name");
         read.Required.ShouldBe(["build", "e2e", "legacy-ci"]);
 
+        read.RequiredIncomplete.ShouldBeNull();
+
         protection = HttpStatusCode.NotFound;
-        (await host.GetChecksAsync(Target, "release/v2", "head1", CancellationToken.None))!.Required.ShouldBe(["e2e"], "no protection: the rulesets only");
+        protectionMessage = "Branch not protected";
+        var unprotected = await host.GetChecksAsync(Target, "release/v2", "head1", CancellationToken.None);
+        unprotected!.Required.ShouldBe(["e2e"], "no protection: the rulesets only");
+        unprotected.RequiredIncomplete.ShouldBeNull("GitHub says the branch is not protected");
+        protectionMessage = "Required status checks not enabled";
+        (await host.GetChecksAsync(Target, "release/v2", "head1", CancellationToken.None))!.RequiredIncomplete.ShouldBeNull("protected, no required checks");
         protection = HttpStatusCode.Forbidden;
-        (await host.GetChecksAsync(Target, "release/v2", "head1", CancellationToken.None))!.Required.ShouldBeNull("neither could be read");
+        var neither = await host.GetChecksAsync(Target, "release/v2", "head1", CancellationToken.None);
+        neither!.Required.ShouldBeNull("neither could be read");
+        neither.RequiredIncomplete.ShouldNotBeNull();
+    }
+
+    /// <summary>
+    /// CARD-2534: a check read GitHub refuses (403) or hides (404) is a failure, never "no checks"; a protection 403, or a 404 GitHub does
+    /// not explain as an unprotected branch, leaves the required list incomplete even when the rulesets were read.
+    /// </summary>
+    [Test]
+    public async Task C2534_unreadable_checks_throw_and_an_unproven_protection_leaves_the_required_list_incomplete()
+    {
+        var runs = HttpStatusCode.Forbidden;
+        var statuses = HttpStatusCode.OK;
+        var protection = HttpStatusCode.Forbidden;
+        var protectionMessage = "Resource not accessible by integration";
+        var handler = new FakeHandler(r => r.RequestUri!.PathAndQuery switch
+        {
+            "/api/v3/repos/acme/widgets/commits/head1/check-runs?per_page=100" => runs == HttpStatusCode.OK
+                ? Json(HttpStatusCode.OK, """{"check_runs":[{"name":"build","status":"completed","conclusion":"failure"}]}""")
+                : Json(runs, """{"message":"Resource not accessible by integration"}"""),
+            "/api/v3/repos/acme/widgets/commits/head1/status?per_page=100" => statuses == HttpStatusCode.OK
+                ? Json(HttpStatusCode.OK, """{"state":"pending","statuses":[]}""")
+                : Json(statuses, """{"message":"Resource not accessible by integration"}"""),
+            "/api/v3/repos/acme/widgets/branches/main/protection/required_status_checks" => Json(protection, $$"""{"message":"{{protectionMessage}}"}"""),
+            "/api/v3/repos/acme/widgets/rules/branches/main?per_page=100" => Json(HttpStatusCode.OK, "[]"),
+            var other => throw new InvalidOperationException($"Unexpected request {other}"),
+        });
+        var host = Host(handler);
+
+        (await Should.ThrowAsync<CodeHostException>(() => host.GetChecksAsync(Target, "main", "head1", CancellationToken.None)))
+            .StatusCode.ShouldBe(403, "check-runs 403 is not read as no checks");
+        runs = HttpStatusCode.NotFound;
+        (await Should.ThrowAsync<CodeHostException>(() => host.GetChecksAsync(Target, "main", "head1", CancellationToken.None))).StatusCode.ShouldBe(404);
+        runs = HttpStatusCode.OK;
+        statuses = HttpStatusCode.Forbidden;
+        (await Should.ThrowAsync<CodeHostException>(() => host.GetChecksAsync(Target, "main", "head1", CancellationToken.None)))
+            .StatusCode.ShouldBe(403, "a failed build already read is not discarded as no checks");
+        statuses = HttpStatusCode.OK;
+
+        var forbidden = await host.GetChecksAsync(Target, "main", "head1", CancellationToken.None);
+        forbidden!.Required.ShouldBe([], "the rulesets were read");
+        forbidden.RequiredIncomplete.ShouldNotBeNull("protection 403: classic-protection checks are invisible");
+        forbidden.RequiredIncomplete.ShouldContain("HTTP 403");
+        ReviewChecksWait.Evaluate(forbidden, ReviewChecksWait.For(new())).Verdict.ShouldBe(ReviewChecksWait.Verdict.Pending,
+            "the failed build may be required: never passed");
+
+        protection = HttpStatusCode.NotFound;
+        protectionMessage = "Not Found";
+        var hidden = await host.GetChecksAsync(Target, "main", "head1", CancellationToken.None);
+        hidden!.RequiredIncomplete.ShouldNotBeNull("a bare 404 may hide a permission problem");
+        hidden.RequiredIncomplete.ShouldContain("HTTP 404");
     }
 
     /// <summary>

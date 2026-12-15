@@ -163,4 +163,43 @@ public partial class ReviewPollingApiTests
             }
         }
     }
+
+    /// <summary>
+    /// CARD-2534 through the API: the branch protection cannot be read (the required list is unknown), RequiredChecks is unset and the
+    /// build failed: the run parks at await-checks (AwaitingChecks, on the bot, "CI unknown") and the bot does not approve.
+    /// </summary>
+    [Test]
+    public async Task C2534_a_failed_build_with_an_unknown_required_list_awaits_checks_with_no_approval()
+    {
+        const int number = 2534;
+        factory.Host.ContainsPullRequest = (target, candidate) => target.Repo == Repo && candidate == number;
+        var pr = factory.Host.Open(number, "Tidy the lease names", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Decisions.Categorise(externalContract: 0.1);
+        factory.Decisions.Yes("applies_seed_0001", 0.9).Yes("applies_seed_0002", 0.1).Yes("applies_seed_0003", 0.05)
+            .Yes("applies_seed_0004", 0.1).Yes("applies_seed_0005", 0.1).Yes("applies_seed_0006", 0.2).Yes("applies_seed_0007", 0.1);
+        using var client = factory.CreateClient();
+        string? id = null;
+        try
+        {
+            factory.Host.RequiredChecks = null;
+            factory.Host.Checks[HeadSha] = [new CodeHostCheck("build", CodeHostCheckState.Failed, "https://ci.example/build/9", "failure")];
+            using (var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = Repo, prNumber = number }))
+            {
+                created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+                id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+            }
+
+            var run = await WaitForAsync(client, id, "AwaitingChecks", iterations: 1);
+            run.GetProperty("waitingOn").GetString().ShouldBe("Bot");
+            Node(run, 1, "await-checks").GetProperty("summary").GetString()!.ShouldStartWith("CI unknown: cannot read the required checks");
+            pr.Read(p => p.Approvals.Count).ShouldBe(0, "an unknown required list never approves");
+        }
+        finally
+        {
+            factory.Host.Checks.Clear();
+            factory.Host.ContainsPullRequest = null;
+            if (id is not null)
+                (await client.PostAsJsonAsync($"/api/review-runs/{id}/close", new { reason = "test done" })).EnsureSuccessStatusCode();
+        }
+    }
 }
