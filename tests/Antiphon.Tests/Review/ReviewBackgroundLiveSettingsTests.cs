@@ -1,5 +1,6 @@
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Infrastructure.Configuration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -111,6 +112,58 @@ public sealed class ReviewBackgroundLiveSettingsTests
         {
             await consumer.StopAsync(CancellationToken.None);
             consumer.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// CARD-2493 Review D-2: an override that cannot bind (Review:Polling:Enabled=yes; the settings API accepts it when no other source
+    /// sets the key) makes the options monitor throw from the per-tick read. The running poller must survive it on the last good value
+    /// and take the next valid value on a later tick, instead of faulting ExecuteAsync and stopping the host.
+    /// </summary>
+    [Test]
+    public async Task C2493_a_running_poller_survives_an_override_that_cannot_bind_and_takes_the_next_valid_value()
+    {
+        var source = new DatabaseSettingsSource(enabled: false);
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Review:Polling:Repos:0:Repo"] = "example-org/example-repo" })
+            .Add(source)
+            .Build();
+        var services = new ServiceCollection().AddLogging();
+        services.Configure<ReviewPollingSettings>(configuration.GetSection(ReviewPollingSettings.SectionName));
+        services.AddLiveOptions<ReviewPollingSettings>();
+        await using var provider = services.BuildServiceProvider();
+        var live = provider.GetRequiredService<IOptions<ReviewPollingSettings>>();
+        var state = new ReviewPollingState();
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 15, 9, 0, 0, TimeSpan.Zero));
+        var scopes = new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+        using var poller = new ReviewPoller(scopes, state, live, clock, NullLogger<ReviewPoller>.Instance);
+        using var stop = new CancellationTokenSource(Wait * 2);
+
+        await poller.StartAsync(stop.Token);
+        try
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(50));
+            source.Provider.Apply([new SettingOverrideRow("Review:Polling:Enabled", "yes")]).ShouldBeTrue();
+            for (var i = 0; i < 3; i++)
+            {
+                clock.Advance(ReviewPoller.IntervalRecheck);
+                await Task.Delay(TimeSpan.FromMilliseconds(50));
+            }
+            await Task.Delay(TimeSpan.FromMilliseconds(100));
+            poller.ExecuteTask.ShouldNotBeNull();
+            poller.ExecuteTask.IsCompleted.ShouldBeFalse(
+                $"an override that cannot bind must not end the loop: {poller.ExecuteTask.Exception?.GetBaseException().Message}");
+            live.Value.Enabled.ShouldBeFalse("the last good value stays in use");
+            state.ToDto(live.Value).LastPass.ShouldBeNull();
+
+            source.Provider.Apply([new SettingOverrideRow("Review:Polling:Enabled", "true")]).ShouldBeTrue();
+            await Until(() => state.ToDto(live.Value).LastPass is not null, () => clock.Advance(ReviewPoller.IntervalRecheck));
+            state.ToDto(live.Value).LastPass.ShouldNotBeNull("the next valid value applies on a later tick");
+            poller.ExecuteTask.IsCompleted.ShouldBeFalse();
+        }
+        finally
+        {
+            await poller.StopAsync(CancellationToken.None);
         }
     }
 

@@ -146,6 +146,39 @@ public sealed class SettingOverridesTests
         live.Value.Mode.ShouldBe("file", "and the next valid one applies");
     }
 
+    /// <summary>
+    /// CARD-2493 Review D-2: a value that cannot bind (the settings API stores it when no other source sets the key) makes the options
+    /// monitor throw rather than fail validation. Live options keep the last good value for it as well, and with no good value yet (the
+    /// first read after a start) serve the type's defaults, so a per-tick read in a hosted loop never throws.
+    /// </summary>
+    [Test]
+    public void C2493_live_options_keep_the_last_good_value_when_an_override_cannot_bind_and_start_from_defaults()
+    {
+        var (configuration, source) = Configuration(new() { ["Probe:Mode"] = "file" });
+        var services = new ServiceCollection().AddLogging();
+        services.AddOptions<Probe>().Bind(configuration.GetSection("Probe"));
+        services.AddLiveOptions<Probe>();
+        using var provider = services.BuildServiceProvider();
+        var live = provider.GetRequiredService<IOptions<Probe>>();
+
+        source.Provider.Apply([new SettingOverrideRow("Probe:Count", "many")]).ShouldBeTrue();
+        Should.Throw<InvalidOperationException>(() => provider.GetRequiredService<IOptionsMonitor<Probe>>().CurrentValue);
+        var first = live.Value;
+        first.Count.ShouldBe(0, "with no good value yet the type's defaults apply");
+        first.Mode.ShouldBe("");
+
+        source.Provider.Apply([new SettingOverrideRow("Probe:Count", "3")]).ShouldBeTrue();
+        live.Value.Count.ShouldBe(3);
+        live.Value.Mode.ShouldBe("file");
+
+        source.Provider.Apply([new SettingOverrideRow("Probe:Count", "3x")]).ShouldBeTrue();
+        live.Value.Count.ShouldBe(3, "a value that cannot bind keeps the last good value");
+        live.Value.Count.ShouldBe(3);
+
+        source.Provider.Apply([new SettingOverrideRow("Probe:Count", "4")]).ShouldBeTrue();
+        live.Value.Count.ShouldBe(4, "and the next valid one applies");
+    }
+
     [Test]
     public void A_failed_read_keeps_the_last_good_set_and_is_reported_until_the_next_good_read()
     {
