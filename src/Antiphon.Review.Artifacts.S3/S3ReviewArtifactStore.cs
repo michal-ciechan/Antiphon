@@ -12,7 +12,8 @@ using Microsoft.Extensions.Logging;
 namespace Antiphon.Review.Artifacts.S3;
 
 public sealed class S3ReviewArtifactStore(
-    IAmazonS3 client, ReviewArtifactSettings settings, TimeProvider time, ILogger<S3ReviewArtifactStore> logger)
+    IAmazonS3 client, ReviewArtifactSettings settings, TimeProvider time, ILogger<S3ReviewArtifactStore> logger,
+    Func<ReviewArtifactSettings>? current = null)
     : IReviewArtifactStore, IDisposable
 {
     private readonly string _bucket = settings.S3.Bucket ?? throw new ArgumentException("Review:Artifacts:S3:Bucket is required.");
@@ -24,7 +25,7 @@ public sealed class S3ReviewArtifactStore(
     private DateTime Cutoff => time.GetUtcNow().UtcDateTime.AddDays(-settings.EffectiveRetentionDays);
 
     public static S3ReviewArtifactStore Create(ReviewArtifactSettings settings, TimeProvider time,
-        ILogger<S3ReviewArtifactStore> logger)
+        ILogger<S3ReviewArtifactStore> logger, Func<ReviewArtifactSettings>? current = null)
     {
         var s3 = settings.S3;
         if (string.IsNullOrWhiteSpace(s3.Bucket) || string.IsNullOrWhiteSpace(s3.Region))
@@ -50,7 +51,7 @@ public sealed class S3ReviewArtifactStore(
             : new AmazonS3Client(string.IsNullOrWhiteSpace(s3.SessionToken)
                 ? new BasicAWSCredentials(s3.AccessKeyId, s3.SecretAccessKey)
                 : new SessionAWSCredentials(s3.AccessKeyId, s3.SecretAccessKey, s3.SessionToken), config);
-        return new(client, settings, time, logger);
+        return new(client, settings, time, logger, current);
     }
 
     private static ServerSideEncryptionMethod? ParseEncryption(string? value) => value switch

@@ -7,7 +7,7 @@ using Npgsql;
 namespace Antiphon.Review.Artifacts.Postgres;
 
 public sealed class PostgresReviewArtifactStore(Func<NpgsqlConnection> createConnection, ReviewArtifactSettings settings,
-    TimeProvider time, ILogger<PostgresReviewArtifactStore> logger) : IReviewArtifactStore
+    TimeProvider time, ILogger<PostgresReviewArtifactStore> logger, Func<ReviewArtifactSettings>? current = null) : IReviewArtifactStore
 {
     private const string Scope = """
         "RunId" = @run AND "ExecutionId" = @execution AND "Iteration" = @iteration
