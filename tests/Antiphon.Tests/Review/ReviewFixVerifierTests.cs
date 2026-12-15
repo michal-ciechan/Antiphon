@@ -625,6 +625,72 @@ public class ReviewFixVerifierTests
             .ShouldBe((false, true), "a later check that leans not fixed takes the advice back");
     }
 
+    /// <summary>
+    /// GitHub #266 point 5, the negative cases with <c>FixVerify:OutdatedLeanAdvice</c> on: an outdated lean on a line that moved but is
+    /// still there, a lean below <c>ReplyMinConfidence</c>, a bypass finding and a person's unconfirmed Fixed are never flagged; and a check
+    /// where the author changed nothing, or the model gave no answer, keeps a flag already set.
+    /// </summary>
+    [Test]
+    public async Task C266_outdated_lean_advice_is_not_set_on_a_moved_line_a_low_lean_a_bypass_or_a_claim_and_an_unanswered_check_keeps_it()
+    {
+        var (host, pr) = Host();
+        pr.Commits.AddRange([Commit(A), Commit(L, A), Commit(F, L)]);
+        pr.Ranges[(L, F)] = ([], LeaseFix);
+        var policy = new ReviewPolicySettings();
+        var files = new Dictionary<string, string?>(LeaseAtHead) { ["src/Other.cs"] = "var x = 1;\n" };
+        ProviderDecisions Lean(string verdict) => new ProviderDecisions()
+            .Answer("cheap", "fix_f1", verdict, 0.4).Answer("strong", "fix_f1", verdict, 0.55).Answer("strong", "fix_cite_f1", "src/Lease.cs:20", 0.9);
+        async Task<FixVerdict> Check(ReviewFinding finding, ProviderDecisions model, double replyMinConfidence = 0.3)
+        {
+            var result = await Verifier(model, replyMinConfidence: replyMinConfidence, outdatedLeanAdvice: true).VerifyAsync(host, Target, Scope(),
+                [finding], p => Task.FromResult(files[p]), (_, _) => { }, null, CancellationToken.None);
+            return result.Report.Verdicts.ShouldHaveSingleItem();
+        }
+
+        // gone: the flagged line moved from 9 to 13 but is still in the file.
+        var moved = Finding("F1", "src/Lease.cs", "finally { _lock.Release(); }", 9, "c1");
+        var movedVerdict = await Check(moved, Lean("outdated"));
+        (movedVerdict.Verdict, movedVerdict.Leaning, movedVerdict.Evidence!.Anchor.State).ShouldBe(("unverified", "outdated", "moved"));
+        (ReviewRoundsPolicy.IsOutdatedLean(moved), ReviewRoundsPolicy.IsBlocking(moved, 2, policy))
+            .ShouldBe((false, true), "a moved line that is still there is not gone: the lean stays blocking");
+
+        // ReplyMinConfidence: the 0.55 lean is below a 0.6 floor.
+        var low = Finding("F1", "src/Lease.cs", "_released = true;", 20, "c1");
+        var lowVerdict = await Check(low, Lean("outdated"), replyMinConfidence: 0.6);
+        (lowVerdict.Verdict, lowVerdict.Leaning, lowVerdict.Confidence, lowVerdict.Evidence!.Anchor.State).ShouldBe(("unverified", "outdated", (double?)0.55, "gone"));
+        (ReviewRoundsPolicy.IsOutdatedLean(low), ReviewRoundsPolicy.IsBlocking(low, 2, policy))
+            .ShouldBe((false, true), "a lean below ReplyMinConfidence is not advice");
+
+        // BypassesRoundBar: a bypass finding is never advice.
+        var bypass = Finding("F1", "src/Lease.cs", "_released = true;", 20, "c1");
+        bypass.BypassesRoundBar = true;
+        var bypassVerdict = await Check(bypass, Lean("outdated"));
+        (bypassVerdict.Verdict, bypassVerdict.Leaning, bypassVerdict.Evidence!.Anchor.State).ShouldBe(("unverified", "outdated", "gone"));
+        (ReviewRoundsPolicy.IsOutdatedLean(bypass), ReviewRoundsPolicy.IsBlocking(bypass, 2, policy)).ShouldBe((false, true), "a bypass finding is never advice");
+
+        // claim: a person's unconfirmed Fixed on a gone line is confirmed by rule (GitHub #146), never flagged.
+        var claimed = Claimed(Finding("F1", "src/Lease.cs", "_released = true;", 20, "c1"));
+        var claimVerdict = await Check(claimed, Lean("outdated"));
+        (claimVerdict.Verdict, claimed.Status, ReviewRoundsPolicy.IsOutdatedLean(claimed)).ShouldBe(("fixed", ReviewFindingStatus.Fixed, false),
+            "a person's claim is never outdated-lean advice");
+
+        // A check where the author changed nothing (untouched, no confidence) keeps the flag.
+        var untouched = Finding("F1", "src/Other.cs", "var x = 1;", 1, "c1");
+        untouched.Flags = [ReviewRoundsPolicy.OutdatedLeanFlag];
+        (await Check(untouched, Lean("not-fixed"))).Verdict.ShouldBe("untouched");
+        (ReviewRoundsPolicy.IsOutdatedLean(untouched), ReviewRoundsPolicy.IsBlocking(untouched, 2, policy))
+            .ShouldBe((true, false), "an untouched check keeps the advice");
+
+        // A check the model gave no answer for (unverified, no confidence) keeps the flag.
+        var flagged = Finding("F1", "src/Lease.cs", "_released = true;", 20, "c1");
+        await Check(flagged, Lean("outdated"));
+        ReviewRoundsPolicy.IsOutdatedLean(flagged).ShouldBeTrue("the opted-in outdated lean on a gone line set the flag");
+        var unanswered = await Check(flagged, new ProviderDecisions());
+        (unanswered.Verdict, unanswered.Confidence).ShouldBe(("unverified", (double?)null));
+        (ReviewRoundsPolicy.IsOutdatedLean(flagged), ReviewRoundsPolicy.IsBlocking(flagged, 2, policy))
+            .ShouldBe((true, false), "a check with no answer keeps the advice");
+    }
+
     [Test]
     public async Task With_trust_author_on_a_persons_fixed_is_not_rechecked()
     {
