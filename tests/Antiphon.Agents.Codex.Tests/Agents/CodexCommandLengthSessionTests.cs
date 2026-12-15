@@ -202,7 +202,7 @@ public sealed class CodexCommandLengthSessionTests
                 e.Text != null && e.Text.Contains(reply, StringComparison.Ordinal)).ShouldBeTrue();
 
             chatHit!.Headers["Authorization"].ShouldBe([$"Bearer {syntheticKey}"]);
-            stub.Requests.All.ShouldContain(r => r.Method == "GET" && r.Path == "/v1/models");
+            CodexRealCliStubProxyCanaryTests.RecordModelListReads(stub, syntheticKey);
 
             var strings = WalkStrings(JsonDocument.Parse(chatHit.Body).RootElement).ToList();
             strings.Count(s => s.Contains(fixture, StringComparison.Ordinal)).ShouldBe(1);

@@ -119,9 +119,10 @@ internal sealed class Rollout : IDisposable
 }
 
 /// <summary>
-/// The Responses-API provider calls real Codex makes with <c>wire_api="responses"</c>: <c>GET {base}/models</c> once at
-/// startup and a streaming <c>POST {base}/responses</c> per turn, both with the provider's Bearer. The reply is the
-/// <c>response.output_text</c> text the provider streamed (FakeLlmApiServer's OpenAiResponsesSse).
+/// The Responses-API provider calls with <c>wire_api="responses"</c>: <c>GET {base}/models</c> once at startup and a
+/// streaming <c>POST {base}/responses</c> per turn, both with the provider's Bearer. The reply is the
+/// <c>response.output_text</c> text the provider streamed (FakeLlmApiServer's OpenAiResponsesSse). Real codex-cli 0.170.0
+/// and 0.177.4 make only the POST (CARD-2502); the startup read is a fake-only difference no test may require.
 /// </summary>
 internal sealed class ModelClient
 {

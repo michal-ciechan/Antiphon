@@ -79,10 +79,7 @@ public class CodexRealCliStubProxyCanaryTests
         chatHit!.Headers.ShouldContainKey("Authorization");
         chatHit.Headers["Authorization"].ShouldBe([$"Bearer {syntheticKey}"]);
 
-        var models = stub.Requests.All.FirstOrDefault(r =>
-            r.Method == "GET" && r.Path == "/v1/models");
-        models.ShouldNotBeNull("Codex should probe GET /v1/models before the turn.");
-        models!.Headers["Authorization"].ShouldBe([$"Bearer {syntheticKey}"]);
+        RecordModelListReads(stub, syntheticKey);
 
         result.ExitCode.ShouldBe(0, result.Combined);
         result.Combined.ShouldContain(reply);
@@ -101,6 +98,22 @@ public class CodexRealCliStubProxyCanaryTests
 
     internal static void CleanupExecFixture(RealCliStubEnv.CodexLaunchOverlay? overlay) => overlay?.Dispose();
 
+    /// <summary>
+    /// CARD-2502: the provider model list is recorded, not required. codex-cli 0.170.0 and 0.177.4 read no
+    /// <c>GET /v1/models</c> from the provider (measured 2026-12-15: <c>codex exec</c> and an interactive turn on Linux,
+    /// the interactive TUI on Windows in Review 925f943b); the nonce on <c>POST /v1/responses</c> proves the redirect.
+    /// Any read a CLI does make must still carry the synthetic Bearer.
+    /// </summary>
+    internal static void RecordModelListReads(FakeLlmApiServer stub, string syntheticKey)
+    {
+        var models = stub.Requests.All.Where(r => r.Method == "GET" && r.Path == "/v1/models").ToList();
+        Console.WriteLine($"GET /v1/models seen {models.Count} time(s) (recorded, not asserted)");
+        models.ShouldAllBe(
+            r => r.Headers.ContainsKey("Authorization")
+                 && r.Headers["Authorization"].SequenceEqual(new[] { $"Bearer {syntheticKey}" }),
+            "a model-list read carries the synthetic Bearer");
+    }
+
     [Test]
     [Timeout(PerTestBudgetSeconds * 1000)]
     public async Task Scripted_400_on_models_fails_closed_and_reconnect_loop_is_bounded(
@@ -112,8 +125,9 @@ public class CodexRealCliStubProxyCanaryTests
         var nonce = $"STUBCANARY-{Guid.NewGuid():N}";
         var syntheticKey = $"stub-codex-{Guid.NewGuid():N}";
         await using var stub = await FakeLlmApiServer.StartAsync(new FakeLlmApiOptions { Codex = true });
-        // Probe-observed: models 400 → reconnect-looping POST /v1/responses. Keep responses as
-        // error too so a loop cannot "succeed" into a real-looking turn.
+        // Probe-observed on an older CLI: models 400 → reconnect-looping POST /v1/responses. codex-cli 0.170.0 and
+        // 0.177.4 read no provider model list (CARD-2502), so the models 400 only answers a read a later CLI may make;
+        // the fail-closed subject is the 400 on the turn itself, so a loop cannot "succeed" into a real-looking turn.
         stub.Script.SetDefault(StubEndpointKeys.CodexModels, new ScriptedError(400));
         stub.Script.SetDefault(StubEndpointKeys.CodexResponses, new ScriptedError(400));
 
@@ -127,17 +141,20 @@ public class CodexRealCliStubProxyCanaryTests
         var result = await RealCliStubProcess.RunAsync(
             app, args, overlay.Env, TimeSpan.FromSeconds(PerTestBudgetSeconds - 10));
 
-        // Models probe must have hit the stub (redirect proven) before we talk about fail-closed.
-        var modelsHit = await stub.Requests.WaitForAsync(
-            r => r.Method == "GET" && r.Path == "/v1/models",
+        // The turn must have hit the stub with its nonce (redirect proven) before we talk about fail-closed.
+        var turnHit = await stub.Requests.WaitForAsync(
+            r => r.Method == "POST"
+                 && r.Path == "/v1/responses"
+                 && r.Body.Contains(nonce, StringComparison.Ordinal),
             TimeSpan.FromSeconds(5));
-        modelsHit.ShouldNotBeNull(
-            "Fail-closed pin requires the stub to SEE GET /v1/models — otherwise redirect is unproven.");
-        modelsHit!.Headers["Authorization"].ShouldBe([$"Bearer {syntheticKey}"]);
+        turnHit.ShouldNotBeNull(
+            "Fail-closed pin requires the stub to SEE the nonce on POST /v1/responses — otherwise redirect is unproven.");
+        turnHit!.Headers["Authorization"].ShouldBe([$"Bearer {syntheticKey}"]);
+        RecordModelListReads(stub, syntheticKey);
 
         result.ExitCode.ShouldNotBe(0, result.Combined);
 
-        // Bounded reconnect loop: investigation saw looping /v1/responses after models 400.
+        // Bounded reconnect loop: investigation saw looping /v1/responses after models 400 on an older CLI.
         // Assert it stops (process exited) and the attempt count stays within budget.
         var responseHits = stub.Requests.All
             .Where(r => r.Method == "POST" && r.Path == "/v1/responses")
@@ -221,10 +238,7 @@ public class CodexRealCliStubProxyCanaryTests
             chatHit!.Headers.ShouldContainKey("Authorization");
             chatHit.Headers["Authorization"].ShouldBe([$"Bearer {syntheticKey}"]);
 
-            var models = stub.Requests.All.FirstOrDefault(r =>
-                r.Method == "GET" && r.Path == "/v1/models");
-            models.ShouldNotBeNull("Codex B-runner should probe GET /v1/models before the turn.");
-            models!.Headers["Authorization"].ShouldBe([$"Bearer {syntheticKey}"]);
+            RecordModelListReads(stub, syntheticKey);
 
             stub.Requests.All.ShouldAllBe(r => r.ListenPort == stub.ListenPort);
 

@@ -166,10 +166,14 @@ public class CodexHerdrRealCliStubProxyCanaryTests
             chatHit.Headers.ShouldContainKey("Authorization");
             chatHit.Headers["Authorization"].ShouldBe([$"Bearer {syntheticKey}"]);
 
-            var models = stub.Requests.All.FirstOrDefault(r =>
-                r.Method == "GET" && r.Path == "/v1/models");
-            models.ShouldNotBeNull("Codex B-runner should probe GET /v1/models before the turn.");
-            models!.Headers["Authorization"].ShouldBe([$"Bearer {syntheticKey}"]);
+            // CARD-2502: recorded, not required. codex-cli 0.170.0 and 0.177.4 read no provider model list (measured
+            // 2026-12-15); the nonce on POST /v1/responses proves the redirect. Any read must carry the synthetic Bearer.
+            var models = stub.Requests.All.Where(r => r.Method == "GET" && r.Path == "/v1/models").ToList();
+            Console.WriteLine($"GET /v1/models seen {models.Count} time(s) (recorded, not asserted)");
+            models.ShouldAllBe(
+                r => r.Headers.ContainsKey("Authorization")
+                     && r.Headers["Authorization"].SequenceEqual(new[] { $"Bearer {syntheticKey}" }),
+                "a model-list read carries the synthetic Bearer");
             stub.Requests.All.ShouldAllBe(r => r.ListenPort == stub.ListenPort);
 
             await WaitForUserPromptAsync(runtime, sessionId, nonce, TimeSpan.FromSeconds(45), cancellationToken);
