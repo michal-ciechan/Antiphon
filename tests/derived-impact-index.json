@@ -3650,18 +3650,18 @@
     },
     {
       "path": "server/Application/Review/CodeHostRouter.cs",
-      "classes": 57,
+      "classes": 58,
       "reason": "cap",
-      "owed": 32,
+      "owed": 33,
       "first": [
+        "ReviewIntakeResolverTests",
         "ReviewLayerReviewerCountTests",
         "ReviewLearnBackfillServiceUnitTests",
         "ReviewLearnSelfLearningTests",
         "ReviewLearnServiceUnitTests",
         "ReviewPackDiffTests",
         "ReviewParsedDataProducerTests",
-        "ReviewPolicyPathLabelTests",
-        "ReviewPromptChangeServiceUnitTests"
+        "ReviewPolicyPathLabelTests"
       ],
       "owedClasses": [
         "AgentTaskInputFallbackTests",
@@ -3670,6 +3670,7 @@
         "ReviewCallCapWorkflowTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewCodeOwnersTests",
+        "ReviewIntakeResolverTests",
         "ReviewLayerReMergeTests",
         "ReviewLayerReviewerCountTests",
         "ReviewLearnBackfillServiceUnitTests",
@@ -9431,23 +9432,24 @@
     },
     {
       "path": "server/Application/Settings/ReviewCodeHostSettings.cs",
-      "classes": 71,
+      "classes": 72,
       "reason": "cap",
-      "owed": 46,
+      "owed": 47,
       "first": [
+        "ReviewCodeOwnersTests",
         "ReviewCommandNodeTests",
         "ReviewCompactSummaryWiringTests",
         "ReviewConfigBaselineTests",
         "ReviewContextPlanTests",
         "ReviewDeckTests",
         "ReviewEvalBudgetTests",
-        "ReviewFileConventionsTests",
-        "ReviewFinalPromptCacheHitTests"
+        "ReviewFileConventionsTests"
       ],
       "owedClasses": [
         "AgentTaskAssignmentEndpointTests",
         "C2272HistoricalLocalEvalTests",
         "ReviewBotRoundLimitGateHoldTests",
+        "ReviewCodeOwnersTests",
         "ReviewCommandNodeTests",
         "ReviewCompactSummaryWiringTests",
         "ReviewConfigBaselineTests",
@@ -9619,11 +9621,11 @@
       "reason": "cap",
       "owed": 45,
       "first": [
+        "ReviewShippedChangesTests",
         "ReviewPackageSourcesTests",
         "ReviewPolicyBundleEditTests",
         "ReviewRepoPolicyTests",
         "ReviewReviewerActivityTests",
-        "ReviewShippedChangesTests",
         "ReviewApprovalDetailTests",
         "ReviewCategoriseSamplingTests",
         "ReviewDisputesTests"
@@ -22483,9 +22485,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Review/ReviewEndToEndFakes.cs",
-      "classes": 64,
+      "classes": 65,
       "reason": "cap",
-      "owed": 39,
+      "owed": 40,
       "first": [
         "ReviewReviewerInstructionsTests",
         "ReviewShippedRangeSelectionTests",
@@ -22516,6 +22518,7 @@
         "ReviewFinalPromptTests",
         "ReviewFindingSyncUnitTests",
         "ReviewGateAskIdentityDeliveryTests",
+        "ReviewImageRevisionReaderTests",
         "ReviewIntakeResolverTests",
         "ReviewLearnSelfLearningTests",
         "ReviewPackComparisonTests",
@@ -23393,9 +23396,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 799,
+      "classes": 800,
       "reason": "cap",
-      "owed": 774,
+      "owed": 775,
       "first": [
         "DelegationWorktreeTests",
         "PtyHostAdoptionTests",
@@ -23967,6 +23970,7 @@
         "ReviewGateAskIdentityDeliveryTests",
         "ReviewGateAskIdentityTests",
         "ReviewGuardTests",
+        "ReviewImageRevisionReaderTests",
         "ReviewIntakeGitTests",
         "ReviewIntakeResolutionServiceUnitTests",
         "ReviewIntakeResolverTests",
@@ -29754,22 +29758,10 @@
       "path": "server/Application/Dtos/LocalCommandPoll.cs",
       "classes": [
         "C2446RetainedPackTrxTests",
-        "ChannelReplyLateConfirmDispatchTests",
-        "CompletionModelTests",
         "ExpectationDirectDeliveryTests",
-        "ExpectationEscalationTests",
-        "ExpectationWatchdogJobTests",
-        "ExpectationWatchdogScenarioTests",
-        "InboundUnconsumedMonitorTests",
-        "PtyConditionalReadClientTests",
-        "ReleaseGateRegistrationTests",
-        "ReviewCredentialProfileTests",
         "SessionMessageQueueDeliveryVerificationTests",
-        "SessionRuntimeActionRecoveryTests",
-        "SessionRuntimeActionRoutingTests",
         "StandingResumeReceiptReadinessTests",
-        "SubscriptionUsageMonitorTests",
-        "TranscriptSinceClientTests"
+        "SubscriptionUsageMonitorTests"
       ]
     },
     {
@@ -31289,6 +31281,13 @@
       ]
     },
     {
+      "path": "server/Application/Interfaces/IImageRevisionReader.cs",
+      "classes": [
+        "ReviewImageRevisionReaderTests",
+        "ReviewShippedChangesTests"
+      ]
+    },
+    {
       "path": "server/Application/Interfaces/IIncidentPageStore.cs",
       "classes": [
         "IncidentPageNotifierUnitTests",
@@ -32332,8 +32331,8 @@
         "ReviewFinalPromptTests",
         "ReviewFindingSyncUnitTests",
         "ReviewGuardTests",
+        "ReviewImageRevisionReaderTests",
         "ReviewIntakeGitTests",
-        "ReviewIntakeResolverTests",
         "ReviewLayerBundleTests",
         "ReviewLayerDriftTests",
         "ReviewLayerSelectionTests",
@@ -34073,6 +34072,7 @@
     {
       "path": "server/Application/Review/ReviewShippedChanges.cs",
       "classes": [
+        "ReviewImageRevisionReaderTests",
         "ReviewShippedChangesTests",
         "ReviewShippedLinksTests",
         "ReviewShippedRangeSelectionTests"
@@ -41847,6 +41847,7 @@
     {
       "path": "server/Application/Settings/PostgresSettings.cs",
       "classes": [
+        "ReviewImageRevisionReaderTests",
         "ReviewOnlyStartupCompositionTests"
       ]
     },
@@ -41995,9 +41996,9 @@
         "ReviewBaseMovedScopeTests",
         "ReviewCallCapWorkflowTests",
         "ReviewCliFailureWorkflowTests",
-        "ReviewCodeOwnersTests",
         "ReviewConversationRepliesTests",
         "ReviewFindingSyncUnitTests",
+        "ReviewImageRevisionReaderTests",
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
         "ReviewLayerBundleTests",
@@ -42169,6 +42170,12 @@
         "ReviewModelCacheTests",
         "ReviewVerifyUnitsTests",
         "SettingOverridesApiTests"
+      ]
+    },
+    {
+      "path": "server/Application/Settings/ReviewOciSettings.cs",
+      "classes": [
+        "ReviewImageRevisionReaderTests"
       ]
     },
     {
@@ -45651,6 +45658,7 @@
       "path": "server/Infrastructure/Configuration/DatabaseSettings.cs",
       "classes": [
         "C2497SettingsCatalogDefaultsTests",
+        "C2499SettingsCatalogFollowUpTests",
         "SettingOverridesTests"
       ]
     },
@@ -45665,6 +45673,7 @@
       "path": "server/Infrastructure/Configuration/SettingsCatalog.cs",
       "classes": [
         "C2497SettingsCatalogDefaultsTests",
+        "C2499SettingsCatalogFollowUpTests",
         "SettingOverridesTests"
       ]
     },
@@ -50109,6 +50118,25 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Review/OciImageRevisionReader.cs",
+      "classes": [
+        "AttentionServiceTests",
+        "BlockedParkWireTests",
+        "BootReplyWatchPolicyTests",
+        "CallerWakePolicyTests",
+        "ChannelOutboundTerminalTranscriptUnitTests",
+        "ClaudeDialogInputGuardTests",
+        "HerdrPaneDisposalGuardedLiveTests",
+        "HerdrPaneDisposalIdentityTests",
+        "RetirementCoordinatorDrainTests",
+        "ReviewImageRevisionReaderTests",
+        "ServerOutageRecoveryUnitTests",
+        "TerminalSeatReleaseTests",
+        "VerificationExecutionUnitTests",
+        "VolumeRetirementHostProofTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Review/OidcActivationStore.cs",
       "classes": [
         "OidcActivationBoundaryTests",
@@ -52311,6 +52339,7 @@
         "MessagingPostgresPolicyTests",
         "PostgresIdleTransactionTests",
         "PostgresStartupSafetyTests",
+        "ReviewImageRevisionReaderTests",
         "ReviewOnlyStartupCompositionTests"
       ]
     },
@@ -60533,6 +60562,12 @@
       "path": "tests/Antiphon.Tests/Infrastructure/C2368CheckpointSlotLayoutTests.cs",
       "classes": [
         "ReleaseImpactEnvelopeTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Infrastructure/C2497SettingsCatalogDefaultsTests.cs",
+      "classes": [
+        "C2499SettingsCatalogFollowUpTests"
       ]
     },
     {
