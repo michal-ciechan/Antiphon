@@ -78,9 +78,33 @@ public class ReviewCompactSummaryWiringTests
         plain.ShouldContain("\n\nCost up to approval: &#36;0.44", Case.Sensitive);
     }
 
-    private static async Task<NodeResult> BotApproveAsync(ReviewWalk walk)
+    /// <summary>
+    /// CARD-2501: an authored approval body's <c>{{human.reasons}}</c> lists the reasons this iteration's needs-human question recorded,
+    /// read by the real BotApprove step and posted to the code host.
+    /// </summary>
+    [Test]
+    public async Task Bot_approve_places_the_recorded_human_reasons_in_an_authored_approval_body()
+    {
+        using var world = World(new(), []);
+        world.Walk.Run.Nodes.Add(new()
+        {
+            Id = Guid.NewGuid(), NodeId = "needs-human-approval", Iteration = 3, Sequence = 5, Status = ReviewNodeStatus.Succeeded, Outcome = "yes",
+            OutputJson = ReviewWalk.ToJson(new ApprovalVerdict(true, ["the PR is large (size L, LargeSizes)"], [])),
+        });
+
+        await BotApproveAsync(world.Walk, "{{defaultBody}}\n\n{{human.reasons}}\n");
+
+        var body = world.Host.Pr(PrNumber).Read(p => p.ApprovalBodies.ShouldHaveSingleItem());
+        body.ShouldStartWith("Approved by Antiphon: round 2 is clean and no rule needs a human.", Case.Sensitive);
+        body.ShouldEndWith("\n\n- the PR is large &#40;size L&#44; LargeSizes&#41;\n", Case.Sensitive, body);
+        world.Walk.Warnings.ShouldBeEmpty();
+    }
+
+    private static async Task<NodeResult> BotApproveAsync(ReviewWalk walk, string? template = null)
     {
         var node = walk.Workflow.Nodes.Single(n => n.Run == "BotApprove");
+        if (template is not null)
+            node = node with { Params = new Dictionary<string, object?> { [ReviewGateSummary.TemplateField] = template } };
         return await ReviewDecideSteps.BotApproveAsync(walk, node, new ReviewNodeExecution { NodeId = node.Id, Iteration = 3 },
             CancellationToken.None);
     }
