@@ -38,7 +38,8 @@ internal static class DelegationTestServices
 {
     /// <summary>
     /// CARD-1729 Phase 9: <see cref="AgentTaskDispatcherStore"/> over one context, as production composes it. Lives
-    /// here, not only in <c>Phase9DispatcherStore</c>, because this file is also linked into the LiveClaude lane.
+    /// here as well as in <c>Phase9DispatcherStore</c>: this file is linked into the LiveClaude and Tui lanes, that one into
+    /// ChannelOutbound.Probe, and neither lane has the other. A constructor change breaks both at compile time.
     /// </summary>
     internal static AgentTaskDispatcherStore CreateDispatcherStore(AppDbContext db) => new(
         db,
