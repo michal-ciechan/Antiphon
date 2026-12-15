@@ -63,11 +63,32 @@ public sealed class SettingOverridesTests
         SettingKeys.IsLive("Review:Reviewers:MaxTurns").ShouldBeTrue();
         SettingKeys.IsLive("Review:Decisions:Chains:default:0:Provider").ShouldBeTrue();
         SettingKeys.IsLive("Review:ContextSelection:Splitters:TreeSitterEnabled").ShouldBeFalse("registers the splitter at startup");
-        SettingKeys.IsLive("Review:Executor:PollSeconds").ShouldBeFalse("hosted services still read their intervals once");
         SettingKeys.IsLive("Review:Files:Generated:0").ShouldBeFalse("the file classifier is built once");
         SettingKeys.IsLive("Review:CommandIsolation").ShouldBeTrue("the command node reads it from the options monitor");
         SettingKeys.IsLive("Review:CommandNodesEnabled").ShouldBeTrue();
         SettingKeys.IsLive("Review:CommandTimeoutSeconds").ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// CARD-2493: the review background services read their settings every tick, so Review:Executor, Review:Polling, Review:Triggers and
+    /// Review:Trace:Otlp are live; the keys still read once (the startup lookback, the trigger rule defaults kept by the plain options
+    /// cache) stay flagged for a restart, and the sibling Review:Trace viewer section is unchanged.
+    /// </summary>
+    [Test]
+    public void C2493_the_review_background_services_are_live_and_their_startup_keys_need_a_restart()
+    {
+        foreach (var key in new[]
+        {
+            "Review:Executor:Enabled", "Review:Executor:PollSeconds", "Review:Executor:LeaseSeconds",
+            "Review:Polling:Enabled", "Review:Polling:IntervalSeconds", "Review:Polling:Repos:0:Repo",
+            "Review:Triggers:Kafka:Enabled", "Review:Triggers:Kafka:BootstrapServers", "Review:Triggers:Kafka:MissGraceSeconds",
+            "Review:Trace:Otlp:Enabled", "Review:Trace:Otlp:PollSeconds", "Review:Trace:Otlp:MaxNodesPerPass",
+        })
+            SettingKeys.IsLive(key).ShouldBeTrue(key);
+
+        SettingKeys.IsLive("Review:Trace:Otlp:StartupLookbackMinutes").ShouldBeFalse("read once, by the first scan after startup");
+        SettingKeys.IsLive("Review:Triggers:Defaults:MaxRunsPerDay").ShouldBeFalse("the trigger rule defaults are served from the plain options cache");
+        SettingKeys.IsLive("Review:Trace:ViewerUrl").ShouldBeFalse("the viewer section is not converted");
     }
 
     [Test]

@@ -190,6 +190,48 @@ public sealed class ReviewTraceOtlpExporterTests
         harness.Feed.Reads.ShouldBe(0);
     }
 
+    /// <summary>
+    /// CARD-2493: Review:Trace:Otlp is live. An exporter started while it is off keeps its loop, reads Enabled and PollSeconds every
+    /// tick, and exports on the next tick once Enabled is turned on, with no restart.
+    /// </summary>
+    [Test]
+    public async Task C2493_an_exporter_started_off_exports_on_the_next_tick_once_enabled()
+    {
+        var (run, _) = SampleRun();
+        var settings = Enabled();
+        settings.Enabled = false;
+        settings.PollSeconds = 5;
+        settings.StartupLookbackMinutes = 60;
+        var harness = new Harness(run, settings);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+
+        await harness.Exporter.StartAsync(stop.Token);
+        try
+        {
+            for (var i = 0; i < 3; i++)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(50));
+                harness.Clock.Advance(TimeSpan.FromSeconds(5));
+            }
+            await Task.Delay(TimeSpan.FromMilliseconds(100));
+            harness.Handler.Requests.ShouldBeEmpty("while Review:Trace:Otlp:Enabled is off nothing is read or sent");
+            harness.Feed.Reads.ShouldBe(0);
+
+            settings.Enabled = true;
+            var deadline = DateTime.UtcNow.AddSeconds(20);
+            while (harness.Handler.Requests.Count == 0 && DateTime.UtcNow < deadline)
+            {
+                harness.Clock.Advance(TimeSpan.FromSeconds(5));
+                await Task.Delay(TimeSpan.FromMilliseconds(50));
+            }
+            harness.Handler.Requests.ShouldNotBeEmpty("the next tick after Enabled is turned on exports the completed node");
+        }
+        finally
+        {
+            await harness.Exporter.StopAsync(CancellationToken.None);
+        }
+    }
+
     [Test]
     public async Task A_completed_node_is_posted_as_the_mappers_spans_for_it_without_content_by_default()
     {
@@ -439,7 +481,7 @@ public sealed class ReviewTraceOtlpExporterTests
             var logger = new ListLogger(Logs);
             Exporter = new ReviewTraceOtlpExporter(services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
                 new HandlerFactory(Handler), Options.Create(settings), Options.Create(DecisionSettings), Options.Create(CompletionSettings),
-                new FakeTimeProvider(new DateTimeOffset(Now)), logger)
+                Clock, logger)
             {
                 Delay = (delay, _) =>
                 {
@@ -450,6 +492,7 @@ public sealed class ReviewTraceOtlpExporterTests
         }
 
         public ReviewTraceOtlpExporter Exporter { get; }
+        public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(Now));
         public StoreFeed Feed { get; }
         public RecordingHandler Handler { get; }
         public List<TimeSpan> Delays { get; } = [];

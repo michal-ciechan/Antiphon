@@ -137,6 +137,19 @@ public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory fa
             "the file classifier is built once, so Review:Files stays restart-only");
     }
 
+    /// <summary>CARD-2493: the review background services' sections are served live; the trigger rule defaults are not.</summary>
+    [Test]
+    public void C2493_the_review_executor_polling_triggers_and_trace_export_are_served_live()
+    {
+        void Live<T>() where T : class =>
+            factory.Services.GetRequiredService<IOptions<T>>().ShouldBeOfType<LiveOptions<T>>(typeof(T).Name);
+
+        Live<ReviewExecutorSettings>();
+        Live<ReviewPollingSettings>();
+        Live<ReviewTriggerSettings>();
+        Live<ReviewTraceOtlpSettings>();
+    }
+
     /// <summary>
     /// CARD-2496: the sections registered with <c>AddLiveOptions</c> and <see cref="SettingKeys.LiveSections"/> cannot drift apart. A
     /// section served live but not listed would show "needs a restart" in the catalog while it applies at once; a listed section that is

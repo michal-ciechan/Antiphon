@@ -65,15 +65,59 @@ public sealed class ReviewWorkflowExecutorUnitTests
         store.Enqueued.ShouldBe([(node.RunId, "review.needs_human.decided")]);
     }
 
-    private static ReviewWorkflowExecutor Executor(FakeStore store, RecordingWork work, bool events)
+    /// <summary>
+    /// CARD-2493: Review:Executor is live. An executor started while it is off keeps its loop and takes up work on the next tick once
+    /// Enabled is turned on, with no restart (the options object stands in for the live options: the executor reads it every tick).
+    /// </summary>
+    [Test]
+    public async Task C2493_an_executor_started_off_takes_up_work_on_the_next_tick_once_enabled()
+    {
+        var store = new FakeStore([]);
+        var settings = new ReviewExecutorSettings { Enabled = false, PollSeconds = 1 };
+        var signal = new ReviewExecutorSignal();
+        using var executor = Executor(store, new RecordingWork(), events: false, settings, signal);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+        await executor.StartAsync(stop.Token);
+        try
+        {
+            signal.Wake();
+            await Task.Delay(TimeSpan.FromMilliseconds(300));
+            Calls(store).ShouldBeEmpty("while Review:Executor:Enabled is off a tick claims nothing");
+
+            settings.Enabled = true;
+            signal.Wake();
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (Calls(store).Length == 0 && DateTime.UtcNow < deadline)
+                await Task.Delay(TimeSpan.FromMilliseconds(20));
+            Calls(store).ShouldNotBeEmpty("the next tick after Enabled is turned on runs a pass");
+            Calls(store)[0].ShouldStartWith("candidates ");
+        }
+        finally
+        {
+            await executor.StopAsync(CancellationToken.None);
+        }
+    }
+
+    private static string[] Calls(FakeStore store)
+    {
+        lock (store.Calls)
+            return store.Calls.ToArray();
+    }
+
+    private static ReviewWorkflowExecutor Executor(FakeStore store, RecordingWork work, bool events) =>
+        Executor(store, work, events, new ReviewExecutorSettings { LeaseSeconds = 300 }, new ReviewExecutorSignal());
+
+    private static ReviewWorkflowExecutor Executor(FakeStore store, RecordingWork work, bool events, ReviewExecutorSettings settings,
+        ReviewExecutorSignal signal)
     {
         var services = new ServiceCollection();
         services.AddScoped<IReviewWorkflowExecutorStore>(_ => store);
         services.AddScoped<IUnitOfWork>(_ => work);
         services.AddSingleton(Options.Create(new ReviewKafkaEventSettings { Enabled = events }));
         var provider = services.BuildServiceProvider();
-        return new ReviewWorkflowExecutor(provider.GetRequiredService<IServiceScopeFactory>(), new ReviewExecutorSignal(),
-            Options.Create(new ReviewExecutorSettings { LeaseSeconds = 300 }), new FakeTimeProvider(Now), NullLogger<ReviewWorkflowExecutor>.Instance);
+        return new ReviewWorkflowExecutor(provider.GetRequiredService<IServiceScopeFactory>(), signal,
+            Options.Create(settings), new FakeTimeProvider(Now), NullLogger<ReviewWorkflowExecutor>.Instance);
     }
 
     private sealed class FakeStore(List<Guid> candidates) : IReviewWorkflowExecutorStore
@@ -85,7 +129,8 @@ public sealed class ReviewWorkflowExecutorUnitTests
 
         public Task<List<Guid>> ClaimableRunIdsAsync(DateTime staleBefore, CancellationToken ct)
         {
-            Calls.Add($"candidates {staleBefore:O}");
+            lock (Calls)
+                Calls.Add($"candidates {staleBefore:O}");
             return Task.FromResult(candidates.ToList());
         }
 
