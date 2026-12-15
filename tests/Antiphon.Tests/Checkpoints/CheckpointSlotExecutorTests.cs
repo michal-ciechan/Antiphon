@@ -17,7 +17,7 @@ public sealed class CheckpointSlotExecutorTests : CheckpointTestBase
 {
     // About 2x the 94.8s max from run 28bbb58e. This class is on
     // CheckpointToolSpawnLimit (width 2). The same chunk includes
-    // OutputCleanupTests (49 rows) and CheckpointTaskOwnershipTests (24),
+    // OutputCleanupTests (45 rows) and CheckpointTaskOwnershipTests (24),
     // which have no class limiter. One hung wait is 190s, under the 900s launch target.
     private static readonly TimeSpan SeatExecutorWallCap = TimeSpan.FromSeconds(190);
 
