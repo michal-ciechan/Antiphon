@@ -987,7 +987,7 @@ public static class ReviewSelectionSteps
         text.AppendLine().Append("Author: ").AppendLine(subject.AuthorLogin)
             .Append("Base: ").Append(subject.BaseRef).Append(' ').Append(walk.Iteration.BaseSha).Append("; head: ").Append(subject.HeadRef).Append(' ')
             .AppendLine(walk.Iteration.HeadSha)
-            .Append("Round ").Append(run.Round).Append(", iteration ").Append(walk.Iteration.Iteration).Append(" (").Append(walk.Iteration.Trigger)
+            .Append("Round ").Append(run.Round).Append(", iteration ").Append(walk.Iteration.Iteration).Append(" (").Append(ReviewEvals.PackTrigger(walk.Iteration.Trigger))
             .Append("); scope: ").AppendLine(scope.Description)
             .Append("Categories: ").AppendLine(string.Join(", ", run.Categories));
         if (run.BlastReach is { } reach)
