@@ -22173,18 +22173,18 @@
       "reason": "cap",
       "owed": 68,
       "first": [
-        "CheckpointLaunchCleanupTests",
-        "CheckpointManifestTests",
         "CheckpointOrFilterTests",
         "CheckpointOutputConfinementTests",
-        "CheckpointOwnedOutputTests",
         "CheckpointProcessIdentityTests",
         "CheckpointReceiptSafetyTests",
-        "CheckpointReceiptStallBudgetTests"
+        "CheckpointReceiptStallBudgetTests",
+        "CheckpointRecoveryFixtureTests",
+        "CheckpointRecoveryLinuxTests",
+        "CheckpointRecoveryWindowsTests"
       ],
       "owedClasses": [
-        "CheckpointLaunchCleanupTests",
-        "CheckpointManifestTests",
+        "CheckpointHeldHandleTests",
+        "CheckpointLargeStampTests",
         "CheckpointOrFilterTests",
         "CheckpointOutputConfinementTests",
         "CheckpointOwnedOutputTests",
@@ -22348,17 +22348,16 @@
       "reason": "cap",
       "owed": 40,
       "first": [
-        "BuildSlotClientTests",
         "TimingJournalTests",
         "CheckpointCleanSourceTests",
         "PlanCoverageCommandTests",
         "RowStreamingTests",
         "RunCheckpointSourceScriptTests",
         "CheckpointLaunchCleanupTests",
-        "PlanCoverageCensusTests"
+        "PlanCoverageCensusTests",
+        "CheckpointToolCopyCleanupTests"
       ],
       "owedClasses": [
-        "BuildSlotClientTests",
         "C2368CheckpointSlotLayoutTests",
         "CheckpointAppTests",
         "CheckpointBoundedReaderTests",
@@ -22380,6 +22379,7 @@
         "CheckpointRepeatHostTests",
         "CheckpointRunOwnershipTests",
         "CheckpointShadowCustodyTests",
+        "CheckpointStatePublicationTests",
         "CheckpointTerminalReceiptTests",
         "CheckpointToolCopyCleanupTests",
         "CheckpointWarmBuildContractTests",
@@ -60295,9 +60295,9 @@
         "CheckpointFixtureProcessTests",
         "CheckpointGitEncodingScriptTests",
         "CheckpointGitFidelityTests",
-        "CheckpointHeldHandleTests",
         "CheckpointImportTests",
-        "CheckpointLargeStampTests",
+        "CheckpointLaunchCleanupTests",
+        "CheckpointManifestTests",
         "CheckpointTempScopeTests"
       ]
     },
@@ -60336,6 +60336,7 @@
       "classes": [
         "AgentTaskPoolTests",
         "BaselineComparerTests",
+        "BuildSlotClientTests",
         "C1307CliCancellationTests",
         "CheckpointAdmissionBudgetTests",
         "CheckpointAdmissionContractTests",
@@ -60348,7 +60349,6 @@
         "CheckpointSlotContractTests",
         "CheckpointSlotExecutorTests",
         "CheckpointSourceExecutionTests",
-        "CheckpointStatePublicationTests",
         "CheckpointTaskOwnershipTests",
         "CheckpointWarmBuildTests",
         "OutputCleanupTests",
