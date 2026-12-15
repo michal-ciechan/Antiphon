@@ -154,6 +154,45 @@ public class CodexReadyWaitTests
         writes.ShouldBe(["\r"]);
     }
 
+    /// <summary>
+    /// CARD-2500: codex-cli 0.177.4 on Windows lost the gate's one trust Enter in 2 of 12 real contract launches; the
+    /// dialog was drawn once, never cleared, and the gate waited out its 60 s with the accept option still highlighted.
+    /// While that same frame stays on screen the gate presses Enter again after the retry interval, never sooner and
+    /// never more than three times in all.
+    /// </summary>
+    [Test]
+    public async Task Trust_still_on_screen_after_Enter_is_pressed_again_after_the_retry_interval_at_most_three_times()
+    {
+        var time = new FakeTimeProvider();
+        var origin = time.GetUtcNow();
+        var writes = new List<(string Input, TimeSpan At)>();
+        var trust = Snap(CodexStartupFixtures.InsertBeforeComposer(
+            CodexStartupFixtures.P3, "Do you trust the contents of this directory? Yes, continue"));
+        var gate = CodexReadyWait.WaitAsync(
+            _ => Task.FromResult<CodexStartupSnapshot?>(trust),
+            Options(time, settleMs: 1000, maxMs: 10_000),
+            (input, _) =>
+            {
+                lock (writes)
+                    writes.Add((input, time.GetUtcNow() - origin));
+                return Task.CompletedTask;
+            });
+        int Count()
+        {
+            lock (writes)
+                return writes.Count;
+        }
+
+        await WaitUntilAsync(() => Count() == 1, "first trust Enter");
+        await AdvanceUntilAsync(time, () => Count() == 2, 60, "second trust Enter");
+        await AdvanceUntilAsync(time, () => Count() == 3, 60, "third trust Enter");
+        await AdvanceUntilAsync(time, () => gate.IsCompleted, 200, "deadline with the dialog still on screen");
+        (await gate.WaitAsync(RealTimeout)).ShouldBeFalse("a dialog that never clears is never ready");
+        writes.Select(w => w.Input).ShouldBe(["\r", "\r", "\r"], "three Enters in all, each only while accept is highlighted");
+        (writes[1].At - writes[0].At).ShouldBeGreaterThanOrEqualTo(TimeSpan.FromSeconds(2), "retry interval");
+        (writes[2].At - writes[1].At).ShouldBeGreaterThanOrEqualTo(TimeSpan.FromSeconds(2), "retry interval");
+    }
+
     [Test]
     public async Task A_stalled_snapshot_finishes_at_the_gate_deadline()
     {
