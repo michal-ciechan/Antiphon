@@ -1,11 +1,17 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using Antiphon.Postgres;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Composition;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Review;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
@@ -232,5 +238,45 @@ public class ReviewImageRevisionReaderTests
         range.Failure.ShouldNotContain("https://", Case.Insensitive);
         range.Failure.ShouldNotContain(EndsEarly.Secret);
         host.SourceReads.ShouldBeEmpty("a failed read compares nothing, not even the template refs");
+    }
+
+    [Test]
+    [Timeout(60_000)]
+    public async Task The_composed_reader_client_does_not_follow_redirects(CancellationToken ct)
+    {
+        // CARD-2418 S7 Review 7325f447 A-5 (D-7): the reader follows one redirect itself, only on the registry host. A handler that
+        // followed redirects would send the request wherever the registry pointed. Composed as Program does; nothing is opened.
+        var root = Directory.CreateTempSubdirectory("antiphon-oci-reader-composition-");
+        IServiceCollection services;
+        try
+        {
+            var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+            {
+                EnvironmentName = Environments.Production,
+                ContentRootPath = root.FullName,
+            });
+            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                // Never opened: the test only builds the registrations.
+                ["ConnectionStrings:DefaultConnection"] = "Host=127.0.0.1;Port=1;Database=antiphon;Username=antiphon;Password=unused",
+            });
+            var postgres = builder.Configuration.GetSection(PostgresSettings.SectionName).Get<PostgresConnectionSettings>()
+                ?? new PostgresConnectionSettings();
+            builder.AddAntiphonServices(builder.Configuration.GetConnectionString("DefaultConnection"), postgres);
+            services = builder.Services;
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+
+        await using var provider = services.BuildServiceProvider();
+        using var handler = provider.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler(nameof(IImageRevisionReader));
+        HttpMessageHandler primary = handler;
+        while (primary is DelegatingHandler { InnerHandler: { } inner })
+            primary = inner;
+        primary.ShouldBeOfType<SocketsHttpHandler>("the primary handler of the reader client").AllowAutoRedirect
+            .ShouldBeFalse("the handler never follows a registry redirect; the reader decides");
+        ct.ThrowIfCancellationRequested();
     }
 }
