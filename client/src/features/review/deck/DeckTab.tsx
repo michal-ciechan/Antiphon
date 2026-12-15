@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { TbDownload, TbExternalLink, TbPresentation, TbRefresh, TbStack2 } from 'react-icons/tb'
 import { Link, useLocation, useSearchParams } from 'react-router'
 import { getApiErrorMessage } from '../../../api/client'
+import { PrRef } from '../components/PrRef'
 import { DeckView } from './DeckView'
 import {
   deckCostLabel,
@@ -344,7 +345,7 @@ export function DeckTab({ runId }: { runId: string }) {
           </Text>
           {chosen.members.map((m) => (
             <Badge key={`${m.repo}#${m.prNumber}`} size="sm" variant="light" color={m.moved ? 'orange' : 'gray'} tt="none" data-testid="deck-member">
-              {m.repo}#{m.prNumber} @ {m.headSha ? m.headSha.slice(0, 7) : 'no review run'}
+              <PrRef pr={{ repo: m.repo, prNumber: m.prNumber, title: m.title }} runId={m.runId} full c="inherit" /> @ {m.headSha ? m.headSha.slice(0, 7) : 'no review run'}
               {m.moved && m.currentHeadSha ? ` → ${m.currentHeadSha.slice(0, 7)}` : ''}
             </Badge>
           ))}

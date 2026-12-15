@@ -3,7 +3,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import { renderWithProviders, screen, userEvent, within } from '../../../test/utils'
-import { PrRef, prRefPlain, prUrlOf, type PrRefTarget } from './PrRef'
+import { PrRef } from './PrRef'
+import { prRefPlain, prUrlOf, type PrRefTarget } from './prLinks'
 
 // GitHub #286: one shared PrRef component, so every `repo#number` is a link to its pull request with a hover card.
 const PR: PrRefTarget = {
@@ -43,7 +44,7 @@ describe('GH286 PrRef link', () => {
     expect(prUrlOf({ repo: 'payments-api', prNumber: 7 })).toBeNull()
     renderWithProviders(<PrRef pr={{ repo: 'antiphon', prNumber: null, host: 'Local', baseSha: 'a'.repeat(40), headSha: 'b'.repeat(40) }} />)
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
-    expect(screen.getByText('antiphon')).toBeInTheDocument()
+    expect(screen.getByText('antiphon aaaaaaa..bbbbbbb')).toBeInTheDocument()
   })
 
   it('GH286_pinned_commit_pair_without_a_pr_links_to_the_compare_view', () => {
@@ -118,10 +119,15 @@ const PLAIN_PATTERNS: [string, RegExp][] = [
   ['#{...prNumber} JSX text', /#\{[\w.?]*(prNumber|pr\.number)\}/],
   ['#${...prNumber} template text', /#\$\{[\w.?]*(prNumber|pr\.number)( \?\? '')?\}/],
 ]
+/** Lines that build lookup keys, never shown: a React key, and the deck's set of moved members matched against its PR table. */
+const NOT_DISPLAYED = /\bkey=\{|moved: new Set\(/
 
 describe('GH286 no plain repo#number left on the converted surfaces', () => {
   it.each(SURFACES)('GH286_surface_%s_uses_PrRef', (file) => {
     const source = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', file), 'utf8')
+      .split(/\r?\n/)
+      .filter((line) => !NOT_DISPLAYED.test(line))
+      .join('\n')
     const hits = PLAIN_PATTERNS.filter(([, re]) => re.test(source)).map(([name]) => name)
     expect(hits, `${file} still renders a plain repo#number`).toEqual([])
   })

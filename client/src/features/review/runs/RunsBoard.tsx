@@ -6,6 +6,7 @@ import { ModelBadges, StageText } from '../components/ReviewBadges'
 import { RoundPips } from '../components/RoundPips'
 import { RunActivity } from '../components/RunActivity'
 import { fmtAgo, prRef, runCostSplit } from '../reviewFormat'
+import { PrRef } from '../components/PrRef'
 import { displayedRunStatus, RUN_STATUS_META } from '../reviewMeta'
 import { AuthorLine, OpenFindingsCell } from './RunsTable'
 import { BOARD_COLUMNS, FINISHED_STATUSES } from './runFilters'
@@ -14,12 +15,23 @@ import { RunHealthBadge } from '../components/RunHealthBadge'
 function BoardCard({ run, now }: { run: ReviewRunSummaryDto; now: number }) {
   const navigate = useNavigate()
   return (
-    <UnstyledButton onClick={() => navigate(`/reviews/${run.id}`)} aria-label={`Open ${prRef(run.subject)}`}>
+    // GitHub #286: a div with the button role, so the PR link inside is not an anchor nested in a <button>.
+    <UnstyledButton
+      component="div"
+      role="button"
+      tabIndex={0}
+      onClick={() => navigate(`/reviews/${run.id}`)}
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault()
+          navigate(`/reviews/${run.id}`)
+        }
+      }}
+      aria-label={`Open ${prRef(run.subject)}`}
+    >
       <Paper withBorder radius="sm" p={8} style={{ opacity: FINISHED_STATUSES.includes(run.status) ? 0.6 : 1 }}>
         <Group justify="space-between" gap={4} wrap="nowrap">
-          <Text size="xs" ff="monospace" c="dimmed">
-            {prRef(run.subject)}
-          </Text>
+          <PrRef pr={run.subject} runId={run.id} status={run.status} />
           <RoundPips round={run.round} botOnly={run.botOnlyRounds} compact />
         </Group>
         <Text size="sm" fw={500} lineClamp={2} mt={2} lh={1.3}>

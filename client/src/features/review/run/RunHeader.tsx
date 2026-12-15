@@ -7,6 +7,7 @@ import { BlastMini } from '../components/Blast'
 import { CostText } from '../components/CostText'
 import { OwnerChips } from '../components/OwnerChips'
 import { PersonChip } from '../components/PersonChip'
+import { PrRef } from '../components/PrRef'
 import { ModelBadges, RunStatusBadge, StageText } from '../components/ReviewBadges'
 import { RoundPips } from '../components/RoundPips'
 import { fmtAgo, fmtCost, runCostSplit, shortSha } from '../reviewFormat'
@@ -194,10 +195,8 @@ export function RunHeader({
       <Group justify="space-between" align="flex-start" wrap="wrap" gap="md">
         <Box style={{ minWidth: 0, flex: '1 1 420px' }}>
           <Group gap={8} wrap="wrap">
-            <Text size="xs" ff="monospace" c="dimmed">
-              {s.repo}
-              {s.prNumber !== null && `#${s.prNumber}`}
-            </Text>
+            {/* GitHub #286: the reference links to the PR (or the compare view of a pinned commit pair), with a hover card. */}
+            <PrRef pr={s} status={run.status} full />
             {s.url && (
               <Anchor href={s.url} target="_blank" rel="noreferrer" size="xs">
                 <Group gap={2} wrap="nowrap">

@@ -8,7 +8,8 @@ import { ModelBadges, RunStatusBadge, StageText } from '../components/ReviewBadg
 import { RoundPips } from '../components/RoundPips'
 import { RunActivity } from '../components/RunActivity'
 import { BOT_ROUND_LIMIT, displayedRunStatus, WAITING_ON_META } from '../reviewMeta'
-import { fmtAgo, prRef, runCostSplit } from '../reviewFormat'
+import { fmtAgo, runCostSplit } from '../reviewFormat'
+import { PrRef } from '../components/PrRef'
 import { FINISHED_STATUSES } from './runFilters'
 import { nonBlockingText } from './openCounts'
 import { RunHealthBadge } from '../components/RunHealthBadge'
@@ -116,9 +117,7 @@ export function RunsTable({ runs, now }: { runs: ReviewRunSummaryDto[]; now: num
               >
                 <Table.Td maw={460}>
                   <Group gap={6} wrap="nowrap">
-                    <Text size="xs" ff="monospace" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
-                      {prRef(r.subject)}
-                    </Text>
+                    <PrRef pr={r.subject} runId={r.id} status={r.status} />
                     <Anchor component={Link} to={`/reviews/${r.id}`} size="sm" fw={500} c="gray.1" truncate onClick={(e) => e.stopPropagation()}>
                       {r.subject.title}
                     </Anchor>

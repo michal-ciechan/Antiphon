@@ -10,6 +10,7 @@ import { GatePasses } from '../components/GatePasses'
 import { PersonChip } from '../components/PersonChip'
 import { GateKindBadge, QueueStatusBadge } from '../components/ReviewBadges'
 import { SectionLabel } from '../components/SectionLabel'
+import { prRefPlain } from '../components/prLinks'
 import { fmtAgo, personLabel, shortSha } from '../reviewFormat'
 import { useGateDecision } from '../useReview'
 import { ViaByoaMark } from '../../byoa/ViaByoaMark'
@@ -91,7 +92,7 @@ export function GatePanel({
       { gateId: gate.id, request: { decision, ...(decision === 'AnotherRound' && steer.trim() ? { steerPrompt: steer.trim() } : {}) } },
       {
         onSuccess: () => {
-          notifications.show({ color: 'success', title: `${copy[decision].label}: recorded`, message: `Gate on ${run.subject.repo}#${run.subject.prNumber ?? ''} decided as ${viewerName}.` })
+          notifications.show({ color: 'success', title: `${copy[decision].label}: recorded`, message: `Gate on ${prRefPlain(run.subject, true)} decided as ${viewerName}.` })
           setDecision(null)
           setSteer('')
         },

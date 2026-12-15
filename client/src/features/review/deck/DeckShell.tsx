@@ -19,6 +19,7 @@ import { deckSlideIndex, type DeckBlock, type DeckDetail, type DeckFlowNode, typ
 import { FlowDiagram } from './FlowDiagram'
 import { slideForKey } from './deckNav'
 import { deckFileKey } from './deckLinks'
+import { PrRef } from '../components/PrRef'
 
 const KEYS: [string, string][] = [
   ['→ PgDn Space', 'Next slide'],
@@ -199,8 +200,22 @@ export function DeckShell({
       <Group justify="space-between" wrap="wrap" gap="xs">
         <Group gap={6} wrap="wrap">
           <Text size="sm" fw={600}>
-            {story.pr.repo}
-            {story.pr.number ? ` #${story.pr.number}` : ''}: {story.pr.title}
+            <PrRef
+              pr={{
+                repo: story.pr.repo,
+                prNumber: story.pr.number ?? null,
+                url: story.pr.url,
+                host: story.pr.host === 'Local' ? 'Local' : 'GitHub',
+                title: story.pr.title,
+                authorLogin: story.pr.author,
+                baseSha: story.pr.baseSha,
+                headSha: story.pr.headSha,
+              }}
+              full
+              size="sm"
+              c="inherit"
+            />
+            : {story.pr.title}
           </Text>
           {story.pr.chips.map((chip, i) => (
             <Badge key={i} size="xs" variant="light" color={{ ok: 'teal', info: 'blue', warn: 'yellow', risk: 'red' }[chip.tone]} tt="none">

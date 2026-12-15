@@ -24,7 +24,8 @@ import { AddSectionButton, SectionBlocks, type SectionBlock } from './runs/RunSe
 import { useSetUrlParam } from '../../shared/useUrlState'
 import { useReviewLiveUpdates } from './reviewApi'
 import { GATE_KIND_META, SLA_META } from './reviewMeta'
-import { fmtWorkingMinutes, personLabel, prRef, slaPressure } from './reviewFormat'
+import { fmtWorkingMinutes, personLabel, slaPressure } from './reviewFormat'
+import { PrRef } from './components/PrRef'
 import { useNow } from './useNow'
 import { useAssignGate, usePassGate, useReviewMe, useReviewQueue } from './useReview'
 import { useReviewUiStore } from './useReviewUiStore'
@@ -83,7 +84,7 @@ function QueueRow({ item, viewer, now }: { item: QueueItemDto; viewer: ReviewVie
         </Anchor>
         <Group gap={6} wrap="nowrap">
           <Text size="xs" ff="monospace" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
-            {prRef(run.subject)} · R{run.round}
+            <PrRef pr={run.subject} runId={run.id} status={run.status} /> · R{run.round}
           </Text>
           <RunHealthBadge run={run} />
         </Group>

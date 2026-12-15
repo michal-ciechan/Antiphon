@@ -9,6 +9,7 @@ import { useByoaPageContext } from '../byoa/byoaContext'
 import { executionTranscriptContribution } from '../byoa/pageContexts'
 import { TraceViewer } from '../trace-viewer/TraceViewer'
 import { FakeApiBanner } from './components/FakeApiBanner'
+import { PrRef } from './components/PrRef'
 import { QueryErrorAlert } from './components/ReviewProblem'
 import { reviewApi, useReviewLiveUpdates } from './reviewApi'
 import { parseAttempt } from './transcriptLink'
@@ -108,8 +109,7 @@ export function ExecutionTranscriptPage() {
       <Group justify="space-between" align="flex-start" wrap="wrap" gap="xs">
         <Stack gap={2} miw={0}>
           <Text size="xs" c="dimmed">
-            {subject.repo}
-            {subject.prNumber ? ` #${subject.prNumber}` : ''}: {subject.title}
+            <PrRef pr={subject} runId={run.data.id} status={run.data.status} full />: {subject.title}
           </Text>
           <Group gap="xs" wrap="wrap">
             <Title order={3}>
