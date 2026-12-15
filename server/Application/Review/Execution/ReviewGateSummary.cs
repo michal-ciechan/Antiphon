@@ -143,7 +143,8 @@ internal static partial class ReviewGateSummary
     /// the template does not parse or renders empty; the caller then uses the default body.
     /// </summary>
     public static string? RenderApproval(object? template, int round, int iteration, string title, string subject, string? url,
-        string defaultBody, string? rationale, ICollection<string> warnings, int open = 0, (string Footer, string Details)? cost = null)
+        string defaultBody, string? rationale, ICollection<string> warnings, int open = 0, (string Footer, string Details)? cost = null,
+        IReadOnlyList<string>? humanReasons = null, ReviewCheckLinks? checks = null)
     {
         if (ReviewSummaryTemplate.TryParse(template, null, out var parsed, ReviewSummaryTemplateKind.Approval)
             && parsed!.TryRender(Slot, ReviewSummaryRenderer.MaxCustomBodyBytes, out var rendered)
