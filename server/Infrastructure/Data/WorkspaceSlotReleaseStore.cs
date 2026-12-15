@@ -35,9 +35,10 @@ public sealed class WorkspaceSlotReleaseStore(AppDbContext db) : IWorkspaceSlotR
         db.AgentSessions.AsNoTracking().AnyAsync(s => s.Id == sessionId
             && s.Status != SessionStatus.Stopped && s.Status != SessionStatus.Failed, ct);
 
-    public Task<bool> HasPendingDebtAsync(Guid taskId, CancellationToken ct) =>
-        db.AgentTaskSyncDebts.AsNoTracking().AnyAsync(d => d.TaskId == taskId
-            && (d.State == AgentTaskSyncDebtState.Pending || d.State == AgentTaskSyncDebtState.Held), ct);
+    public Task<List<OpenSyncDebt>> ListOpenDebtsAsync(Guid taskId, CancellationToken ct) =>
+        db.AgentTaskSyncDebts.AsNoTracking().Where(d => d.TaskId == taskId
+                && (d.State == AgentTaskSyncDebtState.Pending || d.State == AgentTaskSyncDebtState.Held))
+            .Select(d => new OpenSyncDebt(d.State, d.ReasonCode)).ToListAsync(ct);
 
     public Task<bool> HasFollowUpAsync(Guid taskId, AgentTaskStatus[] statuses, CancellationToken ct) =>
         db.AgentTasks.AsNoTracking().AnyAsync(t => t.FollowUpOfTaskId == taskId && statuses.Contains(t.Status), ct);

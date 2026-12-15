@@ -13,6 +13,24 @@ import { apiDelete, apiGet, apiPost, apiPut } from './client'
 
 // ---------------------------------------------------------------- enums
 
+/** GitHub #283: one awaited check on the head. */
+export interface ReviewRunCheckDto {
+  name: string
+  state: 'passed' | 'failed' | 'pending' | 'expected'
+  url: string | null
+}
+
+/** GitHub #283: a run's required checks as last read: passed, pending, failed, none (nothing required) or off (WaitForChecks off). */
+export interface ReviewRunChecksDto {
+  headSha: string
+  state: 'passed' | 'pending' | 'failed' | 'none' | 'off'
+  passed: number
+  total: number
+  summary: string
+  readAt: string
+  checks: ReviewRunCheckDto[]
+}
+
 export type ReviewHost = 'GitHub' | 'Local'
 export type ReviewRunStatus =
   | 'Queued'
@@ -21,6 +39,8 @@ export type ReviewRunStatus =
   | 'AtGate'
   | 'Approved'
   | 'AwaitingMerge'
+  /** GitHub #282: a clean round waits for the PR's required status checks before bot approval. */
+  | 'AwaitingChecks'
   | 'Merged'
   | 'Closed'
   | 'SkippedBudget'
@@ -162,6 +182,12 @@ export interface ReviewRunSummaryDto {
   openGate?: ReviewOpenGateDto | null
   /** GitHub #226: the run's owner teams the viewer belongs to; absent when unknown (every owner team is shown). */
   viewerTeams?: string[] | null
+  /** GitHub #281: the keys of the viewer's configured and own sections the run matches, in order; absent when the viewer has none. */
+  sections?: string[] | null
+  /** GitHub #283: the required checks on the head as the await-checks wait last read them (GitHub #282). */
+  checks?: ReviewRunChecksDto | null
+  /** GitHub #283: no open finding above the bar and every required check passed on the head. */
+  clean?: boolean
   /** GitHub #88: a dry run sends nothing to the code host */
   dryRun?: boolean
   behindHeadSha?: string | null

@@ -553,6 +553,110 @@ public sealed class GitHubCodeHost(
     }
 
     /// <summary>
+    /// GitHub #282: <c>GET commits/{sha}/check-runs</c> (the latest run per name) and <c>GET commits/{sha}/status</c> (the latest status
+    /// per context), and the base branch's required checks from its protection and its rulesets. A check run's success, neutral or
+    /// skipped conclusion passes; any other conclusion fails; one not completed is pending. A status's pending is pending, success
+    /// passes, failure and error fail. A check run wins over a status of the same name.
+    /// </summary>
+    public async Task<CodeHostChecks?> GetChecksAsync(CodeHostTarget target, string baseRef, string sha, CancellationToken ct)
+    {
+        var repo = RepoPath(target);
+        var commit = EscapeRef(sha);
+        var checks = new Dictionary<string, CodeHostCheck>(StringComparer.Ordinal);
+        try
+        {
+            using (var runs = Parse(await GetAsync(target, $"{repo}/commits/{commit}/check-runs?per_page={PageSize}", JsonMediaType, ct), "check runs"))
+            {
+                if (runs.RootElement.TryGetProperty("check_runs", out var list) && list.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var item in list.EnumerateArray())
+                    {
+                        if (Text(item, "name") is not { Length: > 0 } name)
+                            continue;
+                        var conclusion = Text(item, "conclusion");
+                        var state = Text(item, "status") != "completed" || conclusion is null ? CodeHostCheckState.Pending
+                            : conclusion is "success" or "neutral" or "skipped" ? CodeHostCheckState.Passed : CodeHostCheckState.Failed;
+                        checks.TryAdd(name, new CodeHostCheck(name, state, Text(item, "html_url") ?? Text(item, "details_url"),
+                            conclusion ?? Text(item, "status")));
+                    }
+                }
+            }
+
+            using var combined = Parse(await GetAsync(target, $"{repo}/commits/{commit}/status?per_page={PageSize}", JsonMediaType, ct), "statuses");
+            if (combined.RootElement.TryGetProperty("statuses", out var statuses) && statuses.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in statuses.EnumerateArray())
+                {
+                    if (Text(item, "context") is not { Length: > 0 } context)
+                        continue;
+                    var word = Text(item, "state");
+                    var state = word switch
+                    {
+                        "success" => CodeHostCheckState.Passed,
+                        "failure" or "error" => CodeHostCheckState.Failed,
+                        _ => CodeHostCheckState.Pending,
+                    };
+                    checks.TryAdd(context, new CodeHostCheck(context, state, Text(item, "target_url"), word));
+                }
+            }
+        }
+        catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.Rejected)
+        {
+            return null;
+        }
+
+        return new CodeHostChecks(checks.Values.ToList(), await RequiredChecksAsync(target, repo, baseRef, ct));
+    }
+
+    /// <summary>
+    /// GitHub #282: the check names <paramref name="baseRef"/> requires: its protection's required status checks (a 404 is none) and
+    /// every <c>required_status_checks</c> rule of the rulesets that apply to it. Null when neither could be read (403: no permission).
+    /// </summary>
+    private async Task<IReadOnlyList<string>?> RequiredChecksAsync(CodeHostTarget target, string repo, string baseRef, CancellationToken ct)
+    {
+        var names = new SortedSet<string>(StringComparer.Ordinal);
+        var readable = false;
+        var branch = EscapeRef(baseRef);
+        try
+        {
+            using var protection = Parse(await GetAsync(target, $"{repo}/branches/{branch}/protection/required_status_checks", JsonMediaType, ct),
+                "required status checks");
+            readable = true;
+            if (protection.RootElement.TryGetProperty("contexts", out var contexts) && contexts.ValueKind == JsonValueKind.Array)
+                names.UnionWith(contexts.EnumerateArray().Where(c => c.ValueKind == JsonValueKind.String).Select(c => c.GetString()!));
+            if (protection.RootElement.TryGetProperty("checks", out var required) && required.ValueKind == JsonValueKind.Array)
+                names.UnionWith(required.EnumerateArray().Select(c => Text(c, "context")).OfType<string>());
+        }
+        catch (CodeHostException ex) when (ex.Kind == CodeHostFailureKind.NotFound)
+        {
+            readable = true;
+        }
+        catch (CodeHostException ex) when (ex.Kind == CodeHostFailureKind.Rejected)
+        {
+            // No permission to read the protection: the rulesets may still say.
+        }
+
+        try
+        {
+            using var rules = ParseArray(await GetAsync(target, $"{repo}/rules/branches/{branch}?per_page={PageSize}", JsonMediaType, ct), "branch rules");
+            readable = true;
+            foreach (var rule in rules.RootElement.EnumerateArray())
+            {
+                if (Text(rule, "type") != "required_status_checks" || !rule.TryGetProperty("parameters", out var parameters)
+                    || !parameters.TryGetProperty("required_status_checks", out var required) || required.ValueKind != JsonValueKind.Array)
+                    continue;
+                names.UnionWith(required.EnumerateArray().Select(c => Text(c, "context")).OfType<string>());
+            }
+        }
+        catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.Rejected)
+        {
+            // An older GitHub Enterprise without rulesets, or no permission.
+        }
+
+        return readable ? names.Where(n => n.Length > 0).ToList() : null;
+    }
+
+    /// <summary>
     /// <c>POST pulls/{n}/reviews</c> with event <c>COMMENT</c>, then <c>GET pulls/{n}/reviews/{id}/comments</c>
     /// for the comment ids (the create response does not carry them), matched by path and line in order.
     /// </summary>

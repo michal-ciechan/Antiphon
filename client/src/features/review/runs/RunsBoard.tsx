@@ -8,7 +8,8 @@ import { RunActivity } from '../components/RunActivity'
 import { fmtAgo, prRef, runCostSplit } from '../reviewFormat'
 import { displayedRunStatus, RUN_STATUS_META } from '../reviewMeta'
 import { AuthorLine, OpenFindingsCell } from './RunsTable'
-import { BOARD_COLUMNS, FINISHED_STATUSES } from './runFilters'
+import { BOARD_COLUMNS, FINISHED_STATUSES } from './runFilters'
+import { RunHealthBadge } from '../components/RunHealthBadge'
 
 function BoardCard({ run, now }: { run: ReviewRunSummaryDto; now: number }) {
   const navigate = useNavigate()
@@ -38,6 +39,7 @@ function BoardCard({ run, now }: { run: ReviewRunSummaryDto; now: number }) {
         <Box mt={4}>
           <RunActivity run={run} now={now} />
           <OpenFindingsCell run={run} />
+          <RunHealthBadge run={run} />
         </Box>
         <Group justify="space-between" mt={6} wrap="nowrap" gap={4}>
           <ModelBadges models={run.models} max={3} />

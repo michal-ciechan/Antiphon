@@ -31,7 +31,9 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             problems.Add($"{root}:ReplyIntent:StandingThreshold must be between 0 and 1.");
         CostDisplay(problems, root, options.ShowCost, options.CostCurrencySymbol, options.CostLayout, options.CostTurnsWarnAt);
         SummaryShape(problems, root, options.SummaryShape, options.SummaryLayout);
+        problems.AddRange(ReviewChecksWait.Problems(root, options.WaitForChecks, options.ChecksTimeoutMinutes, options.RequiredChecks, options.IgnoreChecks));
         problems.AddRange(QueueFilterProblems($"{root}:QueueFilters", options.QueueFilters));
+        problems.AddRange(QueueSectionProblems($"{root}:QueueSections", options.QueueSections));
         RationaleDetail(problems, root, options.Approval);
         RoutedGrouping(problems, root, options.RoutedGrouping);
         BaseMovedScope(problems, root, options.BaseMovedScope);
@@ -82,6 +84,8 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             VerifyThresholds(problems, $"{root}:Repos:{repo}", entry.FactsDropBelow, entry.WorthSummaryBelow, entry.WorthAdviceBelow);
             CostDisplay(problems, $"{root}:Repos:{repo}", entry.ShowCost, entry.CostCurrencySymbol, entry.CostLayout, entry.CostTurnsWarnAt);
             SummaryShape(problems, $"{root}:Repos:{repo}", entry.SummaryShape, entry.SummaryLayout);
+            problems.AddRange(ReviewChecksWait.Problems($"{root}:Repos:{repo}", entry.WaitForChecks, entry.ChecksTimeoutMinutes, entry.RequiredChecks,
+                entry.IgnoreChecks));
             RationaleDetail(problems, $"{root}:Repos:{repo}", entry.Approval);
             RoutedGrouping(problems, $"{root}:Repos:{repo}", entry.RoutedGrouping);
             BaseMovedScope(problems, $"{root}:Repos:{repo}", entry.BaseMovedScope);
@@ -257,6 +261,56 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
                 yield return $"{at}:Default '{filter.Default}' is not on or off.";
             if (filter.Icon is { } icon && (icon.Length > 30 || !icon.All(c => char.IsAsciiLetterOrDigit(c) || c == '-')))
                 yield return $"{at}:Icon '{icon}' is not a short icon name (letters, digits and -).";
+        }
+    }
+
+    /// <summary>
+    /// GitHub #281: each queue section has a short, unique name and either a query that reads or a known built-in (listed once), and an
+    /// order between -1000 and 1000. A viewer's own sections (<paramref name="personal"/>) cannot name a built-in.
+    /// </summary>
+    public static IEnumerable<string> QueueSectionProblems(string prefix, IReadOnlyList<ReviewQueueSectionSettings>? sections, bool personal = false)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var builtIns = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < (sections?.Count ?? 0); i++)
+        {
+            var section = sections![i];
+            var at = $"{prefix}:{i}";
+            if (section is null)
+            {
+                yield return $"{at} is empty.";
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(section.Name))
+                yield return $"{at}:Name is required.";
+            else if (section.Name.Trim().Length > 60)
+                yield return $"{at}:Name '{section.Name}' is longer than 60 characters.";
+            else if (section.Name.Contains(','))
+                yield return $"{at}:Name '{section.Name}' has a comma; the UI keeps collapsed and hidden sections in the URL, comma-separated.";
+            else if (!names.Add(section.Name.Trim()))
+                yield return $"{at}:Name '{section.Name}' is used by an earlier section.";
+            if (section.BuiltIn is { } builtIn)
+            {
+                if (personal)
+                    yield return $"{at}:BuiltIn is set; a person's own section is a query.";
+                else if (!ReviewQueueSectionSettings.BuiltIns.Contains(builtIn))
+                    yield return $"{at}:BuiltIn '{builtIn}' is not {string.Join(", ", ReviewQueueSectionSettings.BuiltIns)}.";
+                else if (!builtIns.Add(builtIn))
+                    yield return $"{at}:BuiltIn '{builtIn}' is set by an earlier section.";
+                if (!string.IsNullOrWhiteSpace(section.Query))
+                    yield return $"{at} sets both BuiltIn and Query; a built-in section takes the runs no other section took.";
+                if (section.Repeat)
+                    yield return $"{at}:Repeat is set on a built-in section, which takes only the runs left over.";
+            }
+            else if (string.IsNullOrWhiteSpace(section.Query))
+                yield return $"{at}:Query is required (or BuiltIn: {string.Join(", ", ReviewQueueSectionSettings.BuiltIns)}).";
+            else if (section.Query.Length > 1000)
+                yield return $"{at}:Query is longer than 1000 characters.";
+            else if (ReviewRunQuery.Problem(section.Query) is { } problem)
+                yield return $"{at}:Query '{section.Query}': {problem}";
+            if (section.Order is < -1000 or > 1000)
+                yield return $"{at}:Order {section.Order} is not between -1000 and 1000.";
         }
     }
 

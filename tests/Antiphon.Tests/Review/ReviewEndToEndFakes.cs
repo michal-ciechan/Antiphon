@@ -393,6 +393,21 @@ public sealed class ScriptedCodeHost : ICodeHost
     public Task<CodeHostPullRequestSignals?> GetPullRequestSignalsAsync(CodeHostTarget target, string sha, CancellationToken ct) =>
         Task.FromResult(Of(target).Signals);
 
+    /// <summary>GitHub #282: the checks on a head SHA (a host that reads none when unset) and the names the base branch requires.</summary>
+    public ConcurrentDictionary<string, IReadOnlyList<CodeHostCheck>> Checks { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>GitHub #282: the base branch's required check names (null: the protection could not be read).</summary>
+    public IReadOnlyList<string>? RequiredChecks { get; set; }
+
+    /// <summary>GitHub #282: how many times the checks were read.</summary>
+    public int ChecksReads;
+
+    public Task<CodeHostChecks?> GetChecksAsync(CodeHostTarget target, string baseRef, string sha, CancellationToken ct)
+    {
+        Interlocked.Increment(ref ChecksReads);
+        return Task.FromResult(Checks.TryGetValue(sha, out var checks) ? new CodeHostChecks(checks, RequiredChecks) : null);
+    }
+
     /// <summary>GitHub #238: a file not in <see cref="FileContents"/> reads as null (missing), like a real host, instead of refusing.</summary>
     public bool MissingFilesReadAsNull { get; set; }
 

@@ -80,6 +80,12 @@ public sealed class ReviewRun
     /// fall-behind; the next round's intake edits it to say the round started, and clears this.
     /// </summary>
     public string? BehindNoticeCommentId { get; set; }
+
+    /// <summary>
+    /// GitHub #283: the required checks as the await-checks wait last read them (GitHub #282): the head they were read on, where they
+    /// stood and each check with its link, as JSON. The runs list shows them while the head is unchanged.
+    /// </summary>
+    public string? ChecksJson { get; set; }
     public string? TriggerPolicyReason { get; set; }
 
     public string? GitHubRepositoryKey { get; set; }

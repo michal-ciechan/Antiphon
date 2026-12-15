@@ -15,7 +15,22 @@ public sealed record ReviewListDto<T>(IReadOnlyList<T> Items, int Total);
 /// <see cref="FinishedHidden"/> is that count (otherwise 0). <see cref="FailedActiveDays"/> is the window in force.
 /// </summary>
 public sealed record ReviewRunListDto(
-    IReadOnlyList<ReviewRunSummaryDto> Items, int Total, bool ActiveOnly, int Finished, int FinishedHidden, int FailedActiveDays);
+    IReadOnlyList<ReviewRunSummaryDto> Items, int Total, bool ActiveOnly, int Finished, int FinishedHidden, int FailedActiveDays)
+{
+    /// <summary>
+    /// GitHub #281, with <c>groupBy=sections</c>: the listed runs placed in the viewer's sections, in order (configured and own sections,
+    /// then the built-in ones, one per team); null otherwise.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ReviewRunGroupDto>? Groups { get; init; }
+}
+
+/// <summary>
+/// GitHub #281: one section of the runs list with the runs placed in it. <c>Kind</c> is <c>section</c> (a configured or own section),
+/// <c>me</c>, <c>team</c> (one per team, with <c>Team</c>), <c>anyone</c> or <c>rest</c>. <c>Collapsed</c> and <c>Hidden</c> are the viewer's.
+/// </summary>
+public sealed record ReviewRunGroupDto(string Key, string Name, string Kind, string? Team, int Order, bool Collapsed, bool Hidden,
+    IReadOnlyList<Guid> RunIds);
 
 public sealed record ReviewItemsDto<T>(IReadOnlyList<T> Items);
 
@@ -58,8 +73,28 @@ public sealed record ReviewOwnerDto(string Kind, string Name);
 
 public sealed record BlastRadiusDto(int Reach, int ExternalContract, int Data, int RollbackAtRelease, int ReversalAfterMonths, int Exposure);
 
+/// <summary>
+/// GitHub #283: a run's required checks as the await-checks wait last read them on its head: <c>passed</c>, <c>pending</c>, <c>failed</c>,
+/// <c>none</c> (nothing awaited) or <c>off</c> (WaitForChecks off), the counts, and each awaited check with its link.
+/// </summary>
+public sealed record ReviewRunChecksDto(string HeadSha, string State, int Passed, int Total, string Summary, DateTime ReadAt,
+    IReadOnlyList<ReviewRunCheckDto> Checks);
+
+/// <summary>GitHub #283: one awaited check: <c>passed</c>, <c>failed</c>, <c>pending</c> or <c>expected</c> (not reported yet).</summary>
+public sealed record ReviewRunCheckDto(string Name, string State, string? Url);
+
 public class ReviewRunSummaryDto
 {
+    /// <summary>GitHub #283: the required checks on the current head, when the await-checks wait has read them.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewRunChecksDto? Checks { get; init; }
+
+    /// <summary>
+    /// GitHub #283: no open finding above the bar (below-bar and advice findings left out) and every required check passed on the current
+    /// head (or none is required): what the row's clean mark shows. False while the checks have not been read on this head.
+    /// </summary>
+    public bool Clean => Checks is { State: "passed" or "none" or "off" } && OpenFindings - OpenBelowBar - OpenAdvice <= 0;
+
     public string? BehindHeadSha { get; init; }
     public DateTime? BehindSince { get; init; }
     public string? TriggerPolicyReason { get; init; }
@@ -115,6 +150,13 @@ public class ReviewRunSummaryDto
     /// a person, or the viewer's membership cannot be known (the page then shows every owner team).
     /// </summary>
     public IReadOnlyList<string>? ViewerTeams { get; set; }
+
+    /// <summary>
+    /// GitHub #281: the keys of the viewer's configured and own sections whose query the run matches, in section order; null when the
+    /// viewer has none. Where the run is placed (first match, or every <c>repeat</c> one) is the list's to decide.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Sections { get; set; }
 
     public IReadOnlyList<ReviewActiveExecutionDto> ActiveExecutions { get; init; } = [];
 

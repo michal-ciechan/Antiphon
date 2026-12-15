@@ -47,10 +47,10 @@ public partial class ReviewEndToEndApiTests
         var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
 
         var run = await WaitForGateAsync(client, id, "MergeGate");
-        Outcomes(run, 1).Take(9).ShouldBe(
+        Outcomes(run, 1).Take(10).ShouldBe(
         [
             ("intake", "Succeeded", null), ("delta", "Succeeded", "full"), ("fix-verify", "Skipped", null), ("thread-verdicts", "Skipped", null), ("conventions", "Succeeded", null), ("regex-checks", "Succeeded", null), ("simple-change", "Succeeded", "simple"),
-            ("needs-human-approval", "Succeeded", "no"), ("bot-approve", "Succeeded", null),
+            ("needs-human-approval", "Succeeded", "no"), ("await-checks", "Succeeded", "checks-passed"), ("bot-approve", "Succeeded", null),
         ]);
         Node(run, 1, "simple-change").GetProperty("summary").GetString()!
             .ShouldStartWith($"simple-change: release-image-bump (1 files; policy: Review:Policy:Repos:{DeploymentsRepo})");

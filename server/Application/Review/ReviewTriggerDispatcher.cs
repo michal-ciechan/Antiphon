@@ -327,7 +327,7 @@ public sealed class ReviewTriggerActions(ReviewPoller poller, ReviewTriggerSnaps
             current = await snapshot.ObserveMetadataAsync(current, new(ReviewHost.GitHub, id, observedName, owner, false,
                 Metadata: ReviewWebhookEvents.Metadata(evt)), ct);
         }
-        var tracked = current.RelevantRuns(id, action.PrNumber, action.Branch);
+        var tracked = current.RelevantRuns(id, action.PrNumber, action.Branch, action.HeadSha);
         var enrolled = snapshot.IsEventEnrolled(current, id);
         var name = tracked.FirstOrDefault()?.Repo ?? current.ById(id)?.FullName ?? snapshot.ConfiguredName(id) ?? action.Repo;
         if (action.EventType == "push" && evt is not null

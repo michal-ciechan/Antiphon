@@ -1666,6 +1666,7 @@ internal static class AntiphonComposition
         // GitHub #280: the review list query (q=) and the named queue filter chips.
         builder.Services.AddScoped<ReviewRunQueryService>();
         builder.Services.AddScoped<ReviewQueueFilterService>();
+        builder.Services.AddScoped<ReviewQueueSectionService>();
         // GitHub #136: why an execution hit or missed the model-call cache.
         builder.Services.AddScoped<IReviewModelCacheReadStore, ReviewModelCacheReadStore>();
         builder.Services.AddScoped<ReviewModelCacheReadService>();

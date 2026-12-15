@@ -50,7 +50,7 @@ public sealed class ReviewRunQuery
         new("org", "an owner, wildcards allowed", "org:acme", "The repository's owner (organization or user)."),
         new("owner", "a login, @org/team or @my-teams", "owner:@acme/payments", "A code owner of the changed paths."),
         new("label", "a label, wildcards allowed", "label:needs-*", "A label on the pull request, as intake last read it."),
-        new("status", "open, queued, running, awaiting-fixes, at-gate, approved, awaiting-merge, merged, closed, failed, skipped-budget",
+        new("status", "open, queued, running, awaiting-fixes, at-gate, approved, awaiting-merge, awaiting-checks, merged, closed, failed, skipped-budget",
             "status:at-gate", "The run's status; open is any status that is not finished."),
         new("gate", "approval, human-review, merge, disputed, learn or any", "gate:merge", "The kind of the run's open gate."),
         new("waiting", "me, my-team, anyone, author or bot", "waiting:me",
@@ -64,6 +64,9 @@ public sealed class ReviewRunQuery
         new("draft", "true or false", "draft:false", "The pull request is a draft (as intake last read it)."),
         new("bot", "true or false", "bot:true", "The author is a service account (Review:RunsList:ServiceAccounts; GitHub apps, *[bot], by default)."),
         new("size", "XS, S, M, L or XL", "size:L,XL", "The size bucket of the counted changed lines."),
+        new("checks", "passed, pending, failed, none, off or unknown", "checks:failed",
+            "The required checks on the head, as the run last read them (GitHub #282): none is nothing required, off is WaitForChecks off, unknown is not read yet."),
+        new("clean", "true or false", "clean:true", "No open finding above the bar and every required check passed on the head."),
     ];
 
     /// <summary>Every qualifier, in <see cref="Reference"/> order.</summary>
@@ -72,13 +75,14 @@ public sealed class ReviewRunQuery
     private static readonly IReadOnlyDictionary<string, ReviewRunStatus[]> Statuses = new Dictionary<string, ReviewRunStatus[]>(StringComparer.OrdinalIgnoreCase)
     {
         ["open"] = [ReviewRunStatus.Queued, ReviewRunStatus.Running, ReviewRunStatus.AwaitingFixes, ReviewRunStatus.AtGate, ReviewRunStatus.Approved,
-            ReviewRunStatus.AwaitingMerge],
+            ReviewRunStatus.AwaitingMerge, ReviewRunStatus.AwaitingChecks],
         ["queued"] = [ReviewRunStatus.Queued],
         ["running"] = [ReviewRunStatus.Running],
         ["awaiting-fixes"] = [ReviewRunStatus.AwaitingFixes],
         ["at-gate"] = [ReviewRunStatus.AtGate],
         ["approved"] = [ReviewRunStatus.Approved],
         ["awaiting-merge"] = [ReviewRunStatus.AwaitingMerge],
+        ["awaiting-checks"] = [ReviewRunStatus.AwaitingChecks],
         ["merged"] = [ReviewRunStatus.Merged],
         ["closed"] = [ReviewRunStatus.Closed],
         ["failed"] = [ReviewRunStatus.Failed],
@@ -98,6 +102,7 @@ public sealed class ReviewRunQuery
     private static readonly string[] Waiting = ["me", "my-team", "anyone", "author", "bot"];
     private static readonly string[] Severities = ["blocker", "major", "minor", "nit"];
     private static readonly string[] Sizes = ["XS", "S", "M", "L", "XL"];
+    private static readonly string[] ChecksStates = ["passed", "pending", "failed", "none", "off", "unknown"];
 
     private readonly Node? _root;
 
@@ -365,6 +370,11 @@ public sealed class ReviewRunQuery
             "age" => Compare(value, Minutes, (run, context) => (decimal)Math.Max(0, (context.Now - run.StartedAt).TotalMinutes), " with a unit (m, h, d or w)"),
             "draft" => Flag(value, (run, _) => run.Subject.IsDraft),
             "bot" => Flag(value, (run, context) => IsServiceAccount(run.Subject.AuthorLogin, context)),
+            // GitHub #283: the required checks' state and the clean mark.
+            "checks" => AnyOf(values, v => ChecksStates.FirstOrDefault(s => s.Equals(v, StringComparison.OrdinalIgnoreCase)) is { } state
+                ? new Test((run, _) => (run.Checks?.State ?? "unknown") == state)
+                : throw new FormatException($"use {string.Join(", ", ChecksStates)}.")),
+            "clean" => Flag(value, (run, _) => run.Clean),
             "size" => AnyOf(values, v => Sizes.FirstOrDefault(s => s.Equals(v, StringComparison.OrdinalIgnoreCase)) is { } size
                 ? new Test((run, _) => string.Equals(run.Subject.Size, size, StringComparison.OrdinalIgnoreCase))
                 : throw new FormatException($"use {string.Join(", ", Sizes)}.")),

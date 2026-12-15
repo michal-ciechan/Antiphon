@@ -790,6 +790,8 @@ public sealed class ReviewWorkflowExecutor(
     {
         Park(walk.Run, node.Kind == ReviewNodeKind.Gate
             ? new ParkState(ReviewRunStatus.AtGate, ReviewStage.HumanGate, ReviewWaitingOn.Humans)
+            : ReviewChecksWait.IsChecksWait(node.ListParam("on"))
+                ? new ParkState(ReviewRunStatus.AwaitingChecks, ReviewStage.Approval, walk.Run.WaitingOn ?? ReviewWaitingOn.Bot)
             : node.ListParam("on").Contains("merge")
                 ? new ParkState(ReviewRunStatus.AwaitingMerge, ReviewStage.BranchMaintenance, ReviewWaitingOn.Author)
                 : new ParkState(ReviewRunStatus.AwaitingFixes, ReviewStage.AwaitingFixes, ReviewWaitingOn.Author));

@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
@@ -54,6 +55,51 @@ public sealed class WorkspaceSlotReleaseEligibilityTests
         store.Tasks.FirstOrDefault(row => row.Id == task.Id)!.RemoteWorktreePath.ShouldBe("/work/worktrees/ws-02");
     }
 
+    /// <summary>
+    /// CARD-2451. A Held <c>settlement_sync_episode_changed</c> debt is never fast-forwarded or re-observed, so it
+    /// does not keep a finished task's slot leased (Succeeded and Canceled, the two shapes found on server2). Every
+    /// other open debt still does: Pending, the re-observed <c>settlement_sync_attempts_exhausted</c> and the other
+    /// Held reasons, each beside the same episode-changed row so the exemption is per row, not per task.
+    /// </summary>
+    [Test]
+    [Arguments("succeeded", null, true)]
+    [Arguments("canceled", null, true)]
+    [Arguments("succeeded", "Pending:runner_sync_lease_busy", false)]
+    [Arguments("canceled", "Held:settlement_sync_attempts_exhausted", false)]
+    [Arguments("succeeded", "Held:runner_sync_dirty", false)]
+    public async Task C2451_HeldEpisodeChangedDebtDoesNotHoldTheSlot(string status, string? other, bool eligible)
+    {
+        var database = new InMemoryDatabase();
+        var unitOfWork = database.OpenUnitOfWork();
+        var store = new CustodyStore(database);
+        var task = new AgentTask
+        {
+            Id = Guid.NewGuid(), AgentSessionId = Guid.NewGuid(), RunnerId = "runner",
+            RemoteWorkspaceSlotId = "ws-01", RemoteWorkspaceSlotGeneration = 4,
+            RemoteWorktreePath = "/work/worktrees/ws-01",
+            Status = status == "canceled" ? AgentTaskStatus.Canceled : AgentTaskStatus.Succeeded,
+        };
+        store.Tasks.Insert(task);
+        store.Sessions.Insert(new AgentSession { Id = task.AgentSessionId.Value, Status = SessionStatus.Stopped });
+        store.Debts.Insert(new AgentTaskSyncDebt
+        {
+            Id = Guid.NewGuid(), TaskId = task.Id, State = AgentTaskSyncDebtState.Held,
+            ReasonCode = RemoteSettlementSyncReasons.SettlementSyncEpisodeChanged,
+        });
+        if (other is not null)
+        {
+            var parts = other.Split(':');
+            store.Debts.Insert(new AgentTaskSyncDebt
+            {
+                Id = Guid.NewGuid(), TaskId = task.Id, State = Enum.Parse<AgentTaskSyncDebtState>(parts[0]), ReasonCode = parts[1],
+            });
+        }
+
+        var service = new WorkspaceSlotReleaseService(store, unitOfWork, remote: null!, TimeProvider.System,
+            NullLogger<WorkspaceSlotReleaseService>.Instance);
+        (await service.EligibleAsync(task, default)).ShouldBe(eligible);
+    }
+
     private sealed class CustodyStore(InMemoryDatabase database) : IWorkspaceSlotReleaseStore
     {
         public InMemoryRows<AgentTask> Tasks { get; } = database.Table(new InMemoryRows<AgentTask>(t => t.Id), t => t.Id);
@@ -63,8 +109,9 @@ public sealed class WorkspaceSlotReleaseEligibilityTests
         public Task<bool> SessionHoldsSeatAsync(Guid sessionId, CancellationToken ct) =>
             Task.FromResult(Sessions.Any(s => s.Id == sessionId && s.Status is not (SessionStatus.Stopped or SessionStatus.Failed)));
 
-        public Task<bool> HasPendingDebtAsync(Guid taskId, CancellationToken ct) =>
-            Task.FromResult(Debts.Any(d => d.TaskId == taskId && d.State is AgentTaskSyncDebtState.Pending or AgentTaskSyncDebtState.Held));
+        public Task<List<OpenSyncDebt>> ListOpenDebtsAsync(Guid taskId, CancellationToken ct) =>
+            Task.FromResult(Debts.Snapshot().Where(d => d.TaskId == taskId && d.State is AgentTaskSyncDebtState.Pending or AgentTaskSyncDebtState.Held)
+                .Select(d => new OpenSyncDebt(d.State, d.ReasonCode)).ToList());
 
         public Task<bool> HasFollowUpAsync(Guid taskId, AgentTaskStatus[] statuses, CancellationToken ct) =>
             Task.FromResult(Tasks.Any(t => t.FollowUpOfTaskId == taskId && statuses.Contains(t.Status)));

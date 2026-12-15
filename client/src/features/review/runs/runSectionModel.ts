@@ -97,20 +97,22 @@ export function sectionRuns(runs: ReviewRunSummaryDto[], viewer: RunSectionsView
   return { me, teams: sorted, anyone, rest }
 }
 
-/** GitHub #226: the runs list's view (sections or the flat grid) and collapsed sections, kept per person in this browser. */
+/**
+ * GitHub #226: the runs list's view (sections or the flat grid), kept per person in this browser. GitHub #281: which sections are collapsed
+ * or hidden is kept per person on the server and in the URL (queue/queueSections.ts).
+ */
 export interface RunSectionsPrefs {
   flat: boolean
-  collapsed: Record<string, boolean>
 }
 
 export const RUN_SECTIONS_STORAGE_KEY = 'antiphon.review.runs.sections'
-const DEFAULT_PREFS: RunSectionsPrefs = { flat: false, collapsed: { rest: true } }
+const DEFAULT_PREFS: RunSectionsPrefs = { flat: false }
 
 export function readSectionsPrefs(login: string): RunSectionsPrefs {
   try {
     const all = JSON.parse(window.localStorage.getItem(RUN_SECTIONS_STORAGE_KEY) ?? '{}') as Record<string, RunSectionsPrefs>
     const mine = all[login.toLowerCase()]
-    return mine ? { flat: !!mine.flat, collapsed: { ...DEFAULT_PREFS.collapsed, ...(mine.collapsed ?? {}) } } : DEFAULT_PREFS
+    return mine ? { flat: !!mine.flat } : DEFAULT_PREFS
   } catch {
     return DEFAULT_PREFS
   }

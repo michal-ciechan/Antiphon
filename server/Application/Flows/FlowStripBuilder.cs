@@ -239,6 +239,8 @@ public static class FlowStripBuilder
             ReviewRunStatus.AwaitingFixes => Stage(stage, FlowStageStates.Failed,
                 state.OpenFindings == 1 ? "1 open finding" : $"{state.OpenFindings} open findings"),
             ReviewRunStatus.AtGate => Stage(stage, FlowStageStates.Waiting, "at a review gate", state.GateWaitingOn ?? "a reviewer"),
+            // GitHub #282: clean, waiting for the PR's required status checks before the bot approves.
+            ReviewRunStatus.AwaitingChecks => Stage(stage, FlowStageStates.Waiting, "waiting for the required checks", "CI"),
             ReviewRunStatus.Approved or ReviewRunStatus.AwaitingMerge or ReviewRunStatus.Merged => Stage(stage, FlowStageStates.Done, "approved"),
             ReviewRunStatus.Closed => Stage(stage, FlowStageStates.Failed, "the review was closed"),
             ReviewRunStatus.SkippedBudget => Stage(stage, FlowStageStates.Skipped, "the review was skipped (budget)"),

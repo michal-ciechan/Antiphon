@@ -24,6 +24,12 @@ public enum ReviewRunStatus
 
     /// <summary>GitHub #94: a queued eval case was not claimed because its suite was already at the spend ceiling.</summary>
     SkippedBudget,
+
+    /// <summary>
+    /// GitHub #282: a clean round waits for the PR's required status checks before bot approval (waiting on the bot while they run,
+    /// on the author once one failed).
+    /// </summary>
+    AwaitingChecks,
 }
 
 public enum ReviewStage

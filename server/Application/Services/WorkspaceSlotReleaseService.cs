@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -16,7 +17,8 @@ namespace Antiphon.Server.Application.Services;
 /// <summary>
 /// CARD-0824 S1 D-B/D-10. The server owns the release decision for a runner workspace slot. A slot is
 /// released only when its task is terminal, its runner session holds no seat, no settlement sync debt is
-/// Pending or Held, and no live task follows up on it. The path is cleared only after the runner's reply
+/// Pending or Held (CARD-2451: a Held <c>settlement_sync_episode_changed</c> debt does not count, see
+/// <see cref="DebtHoldsSlot"/>), and no live task follows up on it. The path is cleared only after the runner's reply
 /// (released, already free or quarantined); the slot id and generation stay on the task as history.
 /// A refused or lost reply leaves the task owed for the next pass. Blocked tasks are never released.
 /// A runner that does not know the slot (<c>slot_unknown</c>) is asked at most <see cref="UnknownSlotAttempts"/>
@@ -234,6 +236,19 @@ public sealed class WorkspaceSlotReleaseService(
         await transaction.CommitAsync(ct);
     }
 
+    /// <summary>
+    /// CARD-2451. Whether an open settlement sync debt keeps a terminal task's workspace slot leased. Pending does:
+    /// its sync compares the task's <see cref="AgentTask.RemoteWorktreePath"/>, which a release clears. So does every
+    /// Held reason but one. A debt Held <see cref="RemoteSettlementSyncReasons.SettlementSyncEpisodeChanged"/> is never
+    /// fast-forwarded and never re-observed (<see cref="SettlementSyncRecoveryService"/> only restamps it), so holding
+    /// the slot for it kept finished tasks' slots leased for weeks and starved the pool. The runner's release still
+    /// quarantines a slot with unpushed work or dirt, and the debt row and its attention warning are unchanged.
+    /// </summary>
+    internal static bool DebtHoldsSlot(AgentTaskSyncDebtState state, string reasonCode) =>
+        state == AgentTaskSyncDebtState.Pending
+        || (state == AgentTaskSyncDebtState.Held
+            && !string.Equals(reasonCode, RemoteSettlementSyncReasons.SettlementSyncEpisodeChanged, StringComparison.Ordinal));
+
     internal async Task<bool> EligibleAsync(AgentTask task, CancellationToken ct)
     {
         if (!Terminal.Contains(task.Status))
@@ -241,7 +256,7 @@ public sealed class WorkspaceSlotReleaseService(
         if (task.AgentSessionId is Guid sessionId
             && await store.SessionHoldsSeatAsync(sessionId, ct))
             return false;
-        if (await store.HasPendingDebtAsync(task.Id, ct))
+        if ((await store.ListOpenDebtsAsync(task.Id, ct)).Any(debt => DebtHoldsSlot(debt.State, debt.ReasonCode)))
             return false;
         return !await store.HasFollowUpAsync(task.Id, Live, ct);
     }

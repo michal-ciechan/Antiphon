@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
@@ -36,7 +37,17 @@ public sealed class Phase9WorkspaceSlotReleaseStoreTests
             new AgentTaskSyncDebt
             {
                 Id = Guid.NewGuid(), TaskId = taskId, Attempt = 2, SettlementEventId = Guid.NewGuid(),
-                State = AgentTaskSyncDebtState.Held, CreatedAt = now, UpdatedAt = now,
+                State = AgentTaskSyncDebtState.Held, ReasonCode = "settlement_sync_episode_changed", CreatedAt = now, UpdatedAt = now,
+            },
+            new AgentTaskSyncDebt
+            {
+                Id = Guid.NewGuid(), TaskId = taskId, Attempt = 1, SettlementEventId = Guid.NewGuid(),
+                State = AgentTaskSyncDebtState.Pending, CreatedAt = now, UpdatedAt = now,
+            },
+            new AgentTaskSyncDebt
+            {
+                Id = Guid.NewGuid(), TaskId = taskId, Attempt = 3, SettlementEventId = Guid.NewGuid(),
+                State = AgentTaskSyncDebtState.Ready, CreatedAt = now, UpdatedAt = now,
             },
             new AgentTaskEvent
             {
@@ -54,7 +65,10 @@ public sealed class Phase9WorkspaceSlotReleaseStoreTests
         (await store.ListOwedAsync(default)).Select(task => task.Id).ShouldBe([taskId]);
         (await store.ReadStatusAsync(taskId, default)).ShouldBe(AgentTaskStatus.Failed);
         (await store.SessionHoldsSeatAsync(sessionId, default)).ShouldBeTrue();
-        (await store.HasPendingDebtAsync(taskId, default)).ShouldBeTrue();
+        // CARD-2451: the open (Pending or Held) debts with their reasons; Ready is paid and not read.
+        (await store.ListOpenDebtsAsync(taskId, default)).OrderBy(debt => debt.State).ShouldBe(
+            [new OpenSyncDebt(AgentTaskSyncDebtState.Pending, "runner_sync_lease_busy"),
+             new OpenSyncDebt(AgentTaskSyncDebtState.Held, "settlement_sync_episode_changed")]);
         (await store.HasFollowUpAsync(taskId, [AgentTaskStatus.Queued], default)).ShouldBeTrue();
         (await store.HasWarningAsync(taskId, prefix, default)).ShouldBeTrue();
         (await store.CountWarningsAsync(taskId, prefix, default)).ShouldBe(1);

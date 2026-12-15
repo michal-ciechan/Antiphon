@@ -35,7 +35,7 @@ public sealed partial class ReviewPoller
                 route = route with
                 {
                     Enrolled = policy.IsEventEnrolled(current, route.RepositoryId),
-                    Tracked = current.RelevantRuns(route.RepositoryId, action.PrNumber, action.Branch),
+                    Tracked = current.RelevantRuns(route.RepositoryId, action.PrNumber, action.Branch, action.HeadSha),
                 };
             }
             var tally = new Tally(route.Repo.Repo, "event", ledger);
@@ -54,6 +54,19 @@ public sealed partial class ReviewPoller
     private async Task ApplyPrEventAsync(ReviewTriggerRoute route, int number, ReviewTrackedPr? tracked,
         ReviewTriggerAction action, ReviewWebhookEvent? evt, Tally tally, CancellationToken ct, bool afterDebounce = false)
     {
+        // GitHub #282: a finished check never starts a run; a tracked run reads its checks again (its await-checks wait goes on when they
+        // passed). Any other run takes the refresh as a no-op.
+        if (action.EventType is "check_run" or "check_suite" or "status")
+        {
+            if (tracked is { State: ReviewTrackedState.Open })
+                await WithServiceAsync(PollerActor, async service =>
+                {
+                    await service.RefreshAsync(tracked.RunId, latest => ObserveChange(tally, number, latest), ct);
+                    return true;
+                });
+            return;
+        }
+
         await using var scope = scopes.CreateAsyncScope();
         var services = scope.ServiceProvider;
         var decisions = services.GetRequiredService<IReviewTriggerStore>();

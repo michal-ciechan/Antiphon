@@ -298,5 +298,8 @@ public sealed class ReviewDeckTests
 
         public Task<ReviewUserPreference> SetQueueFiltersAsync(string login, string? queueFilters, DateTime now, CancellationToken ct) =>
             Task.FromResult(new ReviewUserPreference { Login = login, QueueFilters = queueFilters, UpdatedAt = now });
+
+        public Task<ReviewUserPreference> SetQueueSectionsAsync(string login, string? queueSections, DateTime now, CancellationToken ct) =>
+            Task.FromResult(new ReviewUserPreference { Login = login, QueueSections = queueSections, UpdatedAt = now });
     }
 }

@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
@@ -48,8 +47,19 @@ public sealed class ReviewRunQueryService(
         var query = Read(q);
         if (query.IsEmpty)
             return null;
-        var context = await ContextAsync(query, ct);
+        var context = await ContextAsync(query.NeedsTeamMembers, ct);
         return run => query.Matches(run, context);
+    }
+
+    /// <summary>
+    /// GitHub #281: several stored queries (checked when they were saved) read under one context, so team members are looked up once; a
+    /// query that no longer reads matches no run.
+    /// </summary>
+    public async Task<IReadOnlyList<Func<ReviewRunSummaryDto, bool>>> MatchersAsync(IReadOnlyList<string> texts, CancellationToken ct)
+    {
+        var parsed = texts.Select(text => ReviewRunQuery.Problem(text) is null ? ReviewRunQuery.Parse(text) : null).ToList();
+        var context = await ContextAsync(parsed.Any(query => query?.NeedsTeamMembers == true), ct);
+        return parsed.Select(query => query is null ? (Func<ReviewRunSummaryDto, bool>)(_ => false) : run => query.Matches(run, context)).ToList();
     }
 
     public static ReviewRunQuery Read(string? q)
@@ -66,10 +76,10 @@ public sealed class ReviewRunQueryService(
         }
     }
 
-    private async Task<ReviewQueryContext> ContextAsync(ReviewRunQuery query, CancellationToken ct)
+    private async Task<ReviewQueryContext> ContextAsync(bool needsTeamMembers, CancellationToken ct)
     {
         var members = new Dictionary<string, IReadOnlySet<string>>(StringComparer.OrdinalIgnoreCase);
-        if (query.NeedsTeamMembers && teams is not null)
+        if (needsTeamMembers && teams is not null)
         {
             foreach (var team in (await teams.TeamMembersAsync(ct)).GroupBy(m => ReviewRunQuery.TeamKey(m.TeamKey)))
                 members[team.Key] = team.Select(m => m.Login).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -128,82 +138,10 @@ public sealed class ReviewQueueFilterService(
     }
 
     /// <summary>The configured chips for the viewer, narrowest layer last.</summary>
-    public async Task<IReadOnlyList<ReviewQueueFilterDto>> ConfiguredAsync(CancellationToken ct)
-    {
-        var rows = new List<ReviewQueueFilterDto>();
-        Add(rows, policy.Value.QueueFilters is { } instance ? JsonSerializer.SerializeToNode(instance, Json) : null, ReviewPolicyLayering.InstanceLayer);
-        var teams = viewer.Teams.Select(t => ReviewTriggerSnapshot.NormalizeTeam(t)).OfType<string>().Distinct().ToList();
-        if (layers is null || teams.Count == 0)
-            return rows;
-        var stored = await layers.ListAsync(ct);
-        foreach (var org in teams.Select(t => t.Split('/')[0]).Distinct())
-            AddLayer(rows, stored, ReviewPolicyLayering.OrgLayer, org);
-        foreach (var team in teams)
-            AddLayer(rows, stored, ReviewPolicyLayering.TeamLayer, team);
-        return rows;
-    }
-
-    private void AddLayer(List<ReviewQueueFilterDto> rows, IReadOnlyList<Domain.Entities.ReviewPolicyLayer> stored, string scope, string key)
-    {
-        var layer = stored.FirstOrDefault(l => l.Scope == scope && string.Equals(l.Key, key, StringComparison.OrdinalIgnoreCase));
-        if (layer is null)
-            return;
-        try
-        {
-            Add(rows, JsonNode.Parse(layer.PolicyJson)?["queueFilters"], $"{scope}:{layer.Key}");
-        }
-        catch (JsonException ex)
-        {
-            logger?.LogWarning(ex, "The {Scope} layer {Key} does not hold readable JSON; its queue filters are skipped", scope, layer.Key);
-        }
-    }
-
-    private void Add(List<ReviewQueueFilterDto> rows, JsonNode? node, string source)
-    {
-        var items = node;
-        if (node is JsonObject directive)
-        {
-            if (directive["$replace"] is JsonArray replace)
-            {
-                rows.Clear();
-                items = replace;
-            }
-            else
-            {
-                items = directive["$merge"] ?? directive["items"];
-            }
-        }
-
-        if (items is not JsonArray array)
-            return;
-        foreach (var item in array.OfType<JsonObject>())
-        {
-            var name = item["name"]?.GetValueKind() == JsonValueKind.String ? item["name"]!.GetValue<string>().Trim() : "";
-            if (name.Length == 0)
-                continue;
-            rows.RemoveAll(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-            if (item["$delete"]?.GetValueKind() == JsonValueKind.True)
-                continue;
-            ReviewQueueFilterSettings? filter;
-            try
-            {
-                filter = item.Deserialize<ReviewQueueFilterSettings>(Json);
-            }
-            catch (JsonException)
-            {
-                filter = null;
-            }
-
-            var problem = filter is null ? "empty" : ReviewPolicySettingsValidator.QueueFilterProblems(source, [filter]).FirstOrDefault();
-            if (filter is null || problem is not null)
-            {
-                logger?.LogWarning("The queue filter {Name} from {Source} is skipped: {Problem}", name, source, problem);
-                continue;
-            }
-
-            rows.Add(ToDto(filter, source));
-        }
-    }
+    public async Task<IReadOnlyList<ReviewQueueFilterDto>> ConfiguredAsync(CancellationToken ct) =>
+        (await ReviewViewerLayerRows.CollectAsync<ReviewQueueFilterSettings>(policy.Value.QueueFilters, "queueFilters", viewer, layers,
+            (source, filter) => ReviewPolicySettingsValidator.QueueFilterProblems(source, [filter]).FirstOrDefault(), logger, ct))
+        .Select(row => ToDto(row.Row, row.Source)).ToList();
 
     private static ReviewQueueFiltersDto Dto(IReadOnlyList<ReviewQueueFilterDto> configured, StoredFilters stored) =>
         new(configured, stored.Saved.Select(f => ToDto(f, "mine")).ToList(), stored.On, ReviewRunQuery.Reference);

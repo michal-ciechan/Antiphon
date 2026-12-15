@@ -256,6 +256,30 @@ public sealed class ReviewPolicySettings
     public string? SummaryShape { get; set; }
 
     /// <summary>
+    /// GitHub #282: whether bot approval waits for the PR's status checks: <c>required</c> (the base branch's required checks and
+    /// <see cref="RequiredChecks"/>), <c>all</c> (every check reported on the head) or <c>off</c>. Unset is <c>required</c>. Unset values
+    /// of the five checks keys are left out of the policy tree, so no policy hash moves.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? WaitForChecks { get; set; }
+
+    /// <summary>GitHub #282: a failed awaited check keeps the bot from approving (unset: true); false approves over it, naming it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? FailedChecksBlock { get; set; }
+
+    /// <summary>GitHub #282: minutes a run waits for pending checks before it carries on to a person's approval (unset: 120).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? ChecksTimeoutMinutes { get; set; }
+
+    /// <summary>GitHub #282: check names (<c>*</c> matches any run of characters) awaited besides the branch protection's.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? RequiredChecks { get; set; }
+
+    /// <summary>GitHub #282: check names (<c>*</c> globs) never awaited; Antiphon's own <c>antiphon/*</c> statuses always are not.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? IgnoreChecks { get; set; }
+
+    /// <summary>
     /// GitHub #278 (operator follow-up): the layout <c>SummaryShape</c> <c>layout</c> posts: whether the body is folded, the title template
     /// (placeholders and <c>{{#if x}}...{{/if}}</c>), which sections show and in what order, which nest as their own folded block, the
     /// verdict emoji, and the approval and gate comments' own title and sections. Each layer (instance, org, team, repo) overrides it key
@@ -272,6 +296,15 @@ public sealed class ReviewPolicySettings
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public List<ReviewQueueFilterSettings>? QueueFilters { get; set; }
+
+    /// <summary>
+    /// GitHub #281: the runs list's and review queue's sections, each a query in the review list query syntax, collapsed or shown by default.
+    /// A run goes to the first matching section, or to every matching one that sets <c>Repeat</c>; runs no section takes stay in the
+    /// built-in sections (waiting for me, my teams, anyone, everything else), which a row with <c>BuiltIn</c> reorders, renames, collapses
+    /// or hides. Layered like <see cref="QueueFilters"/>. Unset, it is left out of the policy tree.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<ReviewQueueSectionSettings>? QueueSections { get; set; }
 
     /// <summary>
     /// GitHub #91: the approval bar, separate from the posting bar. Null (the default) keeps the legacy rule: every open
@@ -500,6 +533,11 @@ public sealed class ReviewPolicySettings
         policy.ExternalTwin = entry.ExternalTwin ?? ExternalTwin;
         policy.SummaryOnlyDetails = entry.SummaryOnlyDetails ?? SummaryOnlyDetails;
         policy.SummaryShape = entry.SummaryShape ?? SummaryShape;
+        policy.WaitForChecks = entry.WaitForChecks ?? WaitForChecks;
+        policy.FailedChecksBlock = entry.FailedChecksBlock ?? FailedChecksBlock;
+        policy.ChecksTimeoutMinutes = entry.ChecksTimeoutMinutes ?? ChecksTimeoutMinutes;
+        policy.RequiredChecks = entry.RequiredChecks ?? RequiredChecks;
+        policy.IgnoreChecks = entry.IgnoreChecks ?? IgnoreChecks;
         policy.SummaryLayout = entry.SummaryLayout ?? SummaryLayout;
         policy.Approval = entry.Approval ?? Approval;
         policy.CrossCheckDedupeLines = entry.CrossCheckDedupeLines ?? CrossCheckDedupeLines;
@@ -626,6 +664,21 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #278: this repo's <see cref="ReviewPolicySettings.SummaryShape"/>.</summary>
     public string? SummaryShape { get; set; }
+
+    /// <summary>GitHub #282: this repo's <see cref="ReviewPolicySettings.WaitForChecks"/>.</summary>
+    public string? WaitForChecks { get; set; }
+
+    /// <summary>GitHub #282: this repo's <see cref="ReviewPolicySettings.FailedChecksBlock"/>.</summary>
+    public bool? FailedChecksBlock { get; set; }
+
+    /// <summary>GitHub #282: this repo's <see cref="ReviewPolicySettings.ChecksTimeoutMinutes"/>.</summary>
+    public int? ChecksTimeoutMinutes { get; set; }
+
+    /// <summary>GitHub #282: this repo's <see cref="ReviewPolicySettings.RequiredChecks"/>, whole.</summary>
+    public List<string>? RequiredChecks { get; set; }
+
+    /// <summary>GitHub #282: this repo's <see cref="ReviewPolicySettings.IgnoreChecks"/>, whole.</summary>
+    public List<string>? IgnoreChecks { get; set; }
 
     /// <summary>GitHub #278: this repo's <see cref="ReviewPolicySettings.SummaryLayout"/>, whole.</summary>
     public ReviewSummaryLayoutSettings? SummaryLayout { get; set; }
@@ -1613,6 +1666,41 @@ public sealed class ReviewQueueFilterSettings
 
     /// <summary>An optional icon name the UI shows on the chip (robot, user, users, alert, clock, star, filter, flag).</summary>
     public string? Icon { get; set; }
+}
+
+/// <summary>
+/// GitHub #281: one section of <c>Review:Policy:QueueSections</c> (or a viewer's own section): a query, or one of the built-in sections.
+/// Unset <see cref="Order"/>, <see cref="Collapsed"/> and <see cref="Hidden"/> keep the defaults (a built-in's own, else order 60, open and
+/// shown).
+/// </summary>
+public sealed class ReviewQueueSectionSettings
+{
+    /// <summary>The built-in sections, by key: waiting for me, one per team of the viewer's, waiting for anyone, everything else.</summary>
+    public static readonly IReadOnlyList<string> BuiltIns = ["me", "teams", "anyone", "rest"];
+
+    /// <summary>The order a section without one takes: after the built-in waiting sections, before everything else.</summary>
+    public const int DefaultOrder = 60;
+
+    /// <summary>The section's title, unique within the list (case ignored); a later layer's row of the same name replaces it.</summary>
+    public string Name { get; set; } = "";
+
+    /// <summary>The runs the section takes, in the review list query syntax, e.g. <c>bot:true</c>. Not set on a built-in row.</summary>
+    public string? Query { get; set; }
+
+    /// <summary><c>me</c>, <c>teams</c>, <c>anyone</c> or <c>rest</c>: this row sets that built-in section's title, order and defaults.</summary>
+    public string? BuiltIn { get; set; }
+
+    /// <summary>Lower first. Built-ins: me 10, teams 30, anyone 40, rest 100; a section without an order takes 60.</summary>
+    public int? Order { get; set; }
+
+    /// <summary>Whether the section starts collapsed (a viewer can open it). Everything else starts collapsed; the rest open.</summary>
+    public bool? Collapsed { get; set; }
+
+    /// <summary>Whether the section starts hidden, with its runs (a viewer can show it).</summary>
+    public bool? Hidden { get; set; }
+
+    /// <summary>The run also stays in the next sections, built-in ones included, instead of leaving them.</summary>
+    public bool Repeat { get; set; }
 }
 
 /// <summary>

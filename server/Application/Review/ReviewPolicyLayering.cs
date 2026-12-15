@@ -128,6 +128,7 @@ public static class ReviewPolicyLayering
         ["tiers"] = "name",
         // GitHub #280: queue filters merge by name.
         ["queueFilters"] = "name",
+        ["queueSections"] = "name",
     };
 
     private static readonly string[] Severities = ["nit", "minor", "major", "blocker"];

@@ -23,10 +23,11 @@ import { PublishDryRunsModal } from './runs/PublishDryRunsModal'
 import { PollingStrip } from './runs/PollingStrip'
 import { QueueFilterBar } from './queue/QueueFilterBar'
 import { combineQueries, invalidQueryMessage, useQueueChips } from './queue/queueFilters'
+import { placeInSections, useSectionView } from './queue/queueSections'
 import { RunsBoard } from './runs/RunsBoard'
 import { RunsKpiStrip } from './runs/RunsKpiStrip'
 import { RunsTable } from './runs/RunsTable'
-import { RunSectionsView } from './runs/RunSections'
+import { AddSectionButton, RunSectionsView } from './runs/RunSections'
 import { readSectionsPrefs, sectionRuns, storeSectionsPrefs, type RunSectionsPrefs } from './runs/runSectionModel'
 import { useNow } from './useNow'
 import { useReviewKpis, useReviewMe, useReviewRuns, useSeedReviewDemo } from './useReview'
@@ -455,7 +456,11 @@ function RunsList({
     setPrefs(next)
     if (login) storeSectionsPrefs(login, next)
   }
-  const sections = useMemo(() => (me ? sectionRuns(rows, { login: me.login, teams: me.teams ?? [] }) : null), [rows, me])
+  // GitHub #281: the configured and own sections take their runs first (the first match, or every one that repeats); the rest go to the
+  // built-in sections.
+  const sectionView = useSectionView()
+  const placement = useMemo(() => placeInSections(rows, (run) => run, sectionView.custom), [rows, sectionView.custom])
+  const sections = useMemo(() => (me ? sectionRuns(placement.rest, { login: me.login, teams: me.teams ?? [] }) : null), [placement, me])
   // GitHub #265: `group=flat` or `group=sections` in the URL beats the stored choice, so a shared link shows the same layout.
   const [urlParams] = useSearchParams()
   const setUrlParam = useSetUrlParam()
@@ -508,7 +513,9 @@ function RunsList({
       <Group justify="space-between" gap="xs">
         <ActiveFilters shown={rows.length} total={base.length} />
         {sections && prefs && (
-          <SegmentedControl
+          <Group gap="xs">
+            {!flat && <AddSectionButton view={sectionView} suggestedQuery={filters.q} />}
+            <SegmentedControl
             size="xs"
             value={flat ? 'flat' : 'sections'}
             onChange={(v) => {
@@ -520,18 +527,13 @@ function RunsList({
               { value: 'flat', label: 'Flat list' },
             ]}
             data-testid="review-runs-sections-toggle"
-          />
+            />
+          </Group>
         )}
       </Group>
 
       {sectioned ? (
-        <RunSectionsView
-          sections={sections}
-          login={login}
-          collapsed={prefs.collapsed}
-          onCollapse={(key, closed) => updatePrefs({ ...prefs, collapsed: { ...prefs.collapsed, [key]: closed } })}
-          rest={grid(sections.rest)}
-        />
+        <RunSectionsView builtIn={sections} custom={placement.sections} view={sectionView} login={login} rest={grid(sections.rest)} />
       ) : (
         grid(rows)
       )}

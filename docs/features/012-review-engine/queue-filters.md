@@ -30,7 +30,7 @@ qualifier or value is an error, never free text, so a typo cannot silently match
 | `org:` | an owner, wildcards allowed | `org:acme` | The repository's owner (organization or user). |
 | `owner:` | a login, `@org/team` or `@my-teams` | `owner:@acme/payments` | A code owner of the changed paths. A bare team slug (`@payments`) matches that slug in any org. |
 | `label:` | a label, wildcards allowed | `label:needs-*` | A label on the pull request, as intake last read it. |
-| `status:` | `open`, `queued`, `running`, `awaiting-fixes`, `at-gate`, `approved`, `awaiting-merge`, `merged`, `closed`, `failed`, `skipped-budget` | `status:at-gate` | The run's status; `open` is any status that is not finished. |
+| `status:` | `open`, `queued`, `running`, `awaiting-fixes`, `at-gate`, `approved`, `awaiting-merge`, `awaiting-checks`, `merged`, `closed`, `failed`, `skipped-budget` | `status:at-gate` | The run's status; `open` is any status that is not finished. |
 | `gate:` | `approval`, `human-review`, `merge`, `disputed`, `learn` or `any` | `gate:merge` | The kind of the run's open gate. |
 | `waiting:` | `me`, `my-team`, `anyone`, `author` or `bot` | `waiting:me` | Who the run waits for: `me` (its gate is assigned to you, asks you, or you are the author it waits for), `my-team` (a person, on an owner team you are in), `anyone` (a person), `author`, or `bot`. |
 | `severity:` | `blocker`, `major`, `minor` or `nit` | `severity:blocker,major` | The run has an open finding of this severity. |
@@ -42,6 +42,8 @@ qualifier or value is an error, never free text, so a typo cannot silently match
 | `draft:` | `true` or `false` | `draft:false` | The pull request is a draft (as intake last read it). |
 | `bot:` | `true` or `false` | `bot:true` | The author is a service account: a login matching `Review:RunsList:ServiceAccounts` (GitHub apps, `*[bot]`, by default). |
 | `size:` | `XS`, `S`, `M`, `L` or `XL` | `size:L,XL` | The size bucket of the counted changed lines (GitHub #137: XS under 10, S under 50, M under 250, L under 1000, XL above). |
+| `checks:` | `passed`, `pending`, `failed`, `none`, `off` or `unknown` | `checks:failed` | GitHub #283: the required checks on the head as the run last read them at `await-checks` (GitHub #282). `none`: nothing is required; `off`: `WaitForChecks` is off; `unknown`: not read on this head yet (the run has not reached the wait, or a push moved the head). |
+| `clean:` | `true` or `false` | `clean:true` | GitHub #283: no open finding above the bar (below-bar and advice findings left out) and every required check passed on the head; the row's ✅ clean mark. |
 
 Labels, the draft flag and the size are stored on the run's subject by intake (each round re-reads them); a run from before
 GitHub #280 has no labels and no size until its next round.

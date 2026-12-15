@@ -16,12 +16,12 @@ export function isFinishedRun(run: Pick<ReviewRunSummaryDto, 'status' | 'updated
   return run.status === 'Failed' && Date.parse(run.updatedAt) < now - failedActiveDays * 24 * 60 * 60_000
 }
 
-export const STATUS_ORDER: ReviewRunStatus[] = ['Queued', 'Running', 'AwaitingFixes', 'AtGate', 'Approved', 'AwaitingMerge', 'Merged', 'Closed', 'SkippedBudget', 'Failed']
+export const STATUS_ORDER: ReviewRunStatus[] = ['Queued', 'Running', 'AwaitingFixes', 'AwaitingChecks', 'AtGate', 'Approved', 'AwaitingMerge', 'Merged', 'Closed', 'SkippedBudget', 'Failed']
 
 /** The board's columns: statuses grouped by whose move it is. */
 export const BOARD_COLUMNS: { key: string; title: string; statuses: ReviewRunStatus[]; color: string }[] = [
   { key: 'queued', title: 'Queued', statuses: ['Queued'], color: 'gray' },
-  { key: 'running', title: 'Antiphon working', statuses: ['Running'], color: 'active' },
+  { key: 'running', title: 'Antiphon working', statuses: ['Running', 'AwaitingChecks'], color: 'active' },
   { key: 'author', title: 'Awaiting fixes', statuses: ['AwaitingFixes'], color: 'warning' },
   { key: 'gate', title: 'At a human gate', statuses: ['AtGate'], color: 'pink' },
   { key: 'approved', title: 'Approved', statuses: ['Approved', 'AwaitingMerge'], color: 'success' },
