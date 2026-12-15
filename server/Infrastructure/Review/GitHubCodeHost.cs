@@ -633,33 +633,33 @@ public sealed class GitHubCodeHost(
     /// GitHub #282: <c>GET commits/{sha}/check-runs</c> (the latest run per name) and <c>GET commits/{sha}/status</c> (the latest status
     /// per context), and the base branch's required checks from its protection and its rulesets. A check run's success, neutral or
     /// skipped conclusion passes; any other conclusion fails; one not completed is pending. A status's pending is pending, success
-    /// passes, failure and error fail. A check run wins over a status of the same name.
+    /// passes, failure and error fail. A check run wins over a status of the same name. CARD-2534: a check read GitHub refuses or hides
+    /// (403/404) throws, never reads as no checks.
     /// </summary>
     public async Task<CodeHostChecks?> GetChecksAsync(CodeHostTarget target, string baseRef, string sha, CancellationToken ct)
     {
         var repo = RepoPath(target);
         var commit = EscapeRef(sha);
         var checks = new Dictionary<string, CodeHostCheck>(StringComparer.Ordinal);
-        try
+        using (var runs = Parse(await GetAsync(target, $"{repo}/commits/{commit}/check-runs?per_page={PageSize}", JsonMediaType, ct), "check runs"))
         {
-            using (var runs = Parse(await GetAsync(target, $"{repo}/commits/{commit}/check-runs?per_page={PageSize}", JsonMediaType, ct), "check runs"))
+            if (runs.RootElement.TryGetProperty("check_runs", out var list) && list.ValueKind == JsonValueKind.Array)
             {
-                if (runs.RootElement.TryGetProperty("check_runs", out var list) && list.ValueKind == JsonValueKind.Array)
+                foreach (var item in list.EnumerateArray())
                 {
-                    foreach (var item in list.EnumerateArray())
-                    {
-                        if (Text(item, "name") is not { Length: > 0 } name)
-                            continue;
-                        var conclusion = Text(item, "conclusion");
-                        var state = Text(item, "status") != "completed" || conclusion is null ? CodeHostCheckState.Pending
-                            : conclusion is "success" or "neutral" or "skipped" ? CodeHostCheckState.Passed : CodeHostCheckState.Failed;
-                        checks.TryAdd(name, new CodeHostCheck(name, state, Text(item, "html_url") ?? Text(item, "details_url"),
-                            conclusion ?? Text(item, "status")));
-                    }
+                    if (Text(item, "name") is not { Length: > 0 } name)
+                        continue;
+                    var conclusion = Text(item, "conclusion");
+                    var state = Text(item, "status") != "completed" || conclusion is null ? CodeHostCheckState.Pending
+                        : conclusion is "success" or "neutral" or "skipped" ? CodeHostCheckState.Passed : CodeHostCheckState.Failed;
+                    checks.TryAdd(name, new CodeHostCheck(name, state, Text(item, "html_url") ?? Text(item, "details_url"),
+                        conclusion ?? Text(item, "status")));
                 }
             }
+        }
 
-            using var combined = Parse(await GetAsync(target, $"{repo}/commits/{commit}/status?per_page={PageSize}", JsonMediaType, ct), "statuses");
+        using (var combined = Parse(await GetAsync(target, $"{repo}/commits/{commit}/status?per_page={PageSize}", JsonMediaType, ct), "statuses"))
+        {
             if (combined.RootElement.TryGetProperty("statuses", out var statuses) && statuses.ValueKind == JsonValueKind.Array)
             {
                 foreach (var item in statuses.EnumerateArray())
@@ -677,22 +677,23 @@ public sealed class GitHubCodeHost(
                 }
             }
         }
-        catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.Rejected)
-        {
-            return null;
-        }
 
-        return new CodeHostChecks(checks.Values.ToList(), await RequiredChecksAsync(target, repo, baseRef, ct));
+        var (required, incomplete) = await RequiredChecksAsync(target, repo, baseRef, ct);
+        return new CodeHostChecks(checks.Values.ToList(), required, incomplete);
     }
 
     /// <summary>
-    /// GitHub #282: the check names <paramref name="baseRef"/> requires: its protection's required status checks (a 404 is none) and
-    /// every <c>required_status_checks</c> rule of the rulesets that apply to it. Null when neither could be read (403: no permission).
+    /// GitHub #282: the check names <paramref name="baseRef"/> requires: its protection's required status checks and every
+    /// <c>required_status_checks</c> rule of the rulesets that apply to it. Null when neither could be read. CARD-2534: a protection 404
+    /// is none only when GitHub says so (<see cref="ProvesNoRequiredChecks"/>); a 403 (no Administration: read) or any other 404 may hide
+    /// required checks, and so does a ruleset 403: the list is then incomplete, with the reason.
     /// </summary>
-    private async Task<IReadOnlyList<string>?> RequiredChecksAsync(CodeHostTarget target, string repo, string baseRef, CancellationToken ct)
+    private async Task<(IReadOnlyList<string>? Names, string? Incomplete)> RequiredChecksAsync(CodeHostTarget target, string repo, string baseRef,
+        CancellationToken ct)
     {
         var names = new SortedSet<string>(StringComparer.Ordinal);
         var readable = false;
+        string? incomplete = null;
         var branch = EscapeRef(baseRef);
         try
         {
@@ -704,13 +705,14 @@ public sealed class GitHubCodeHost(
             if (protection.RootElement.TryGetProperty("checks", out var required) && required.ValueKind == JsonValueKind.Array)
                 names.UnionWith(required.EnumerateArray().Select(c => Text(c, "context")).OfType<string>());
         }
-        catch (CodeHostException ex) when (ex.Kind == CodeHostFailureKind.NotFound)
+        catch (CodeHostException ex) when (ex.Kind == CodeHostFailureKind.NotFound && ProvesNoRequiredChecks(ex))
         {
             readable = true;
         }
-        catch (CodeHostException ex) when (ex.Kind == CodeHostFailureKind.Rejected)
+        catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.Rejected)
         {
-            // No permission to read the protection: the rulesets may still say.
+            // No permission to read the protection, or a 404 that may hide one: the rulesets may still say, but not all.
+            incomplete = $"the branch protection of {baseRef} could not be read: HTTP {ex.StatusCode}";
         }
 
         try
@@ -725,13 +727,25 @@ public sealed class GitHubCodeHost(
                 names.UnionWith(required.EnumerateArray().Select(c => Text(c, "context")).OfType<string>());
             }
         }
-        catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.Rejected)
+        catch (CodeHostException ex) when (ex.Kind == CodeHostFailureKind.NotFound)
         {
-            // An older GitHub Enterprise without rulesets, or no permission.
+            // An older GitHub Enterprise without rulesets.
+        }
+        catch (CodeHostException ex) when (ex.Kind == CodeHostFailureKind.Rejected)
+        {
+            incomplete ??= $"the rulesets of {baseRef} could not be read: HTTP {ex.StatusCode}";
         }
 
-        return readable ? names.Where(n => n.Length > 0).ToList() : null;
+        return (readable ? names.Where(n => n.Length > 0).ToList() : null, incomplete);
     }
+
+    /// <summary>
+    /// CARD-2534: the protection 404s that mean no protection requires a check: an unprotected branch, or one whose protection has no
+    /// required status checks. Any other 404 may hide a missing permission.
+    /// </summary>
+    private static bool ProvesNoRequiredChecks(CodeHostException ex) =>
+        ex.Message.EndsWith("HTTP 404: Branch not protected", StringComparison.Ordinal)
+        || ex.Message.EndsWith("HTTP 404: Required status checks not enabled", StringComparison.Ordinal);
 
     /// <summary>
     /// <c>POST pulls/{n}/reviews</c> with event <c>COMMENT</c>, then <c>GET pulls/{n}/reviews/{id}/comments</c>
