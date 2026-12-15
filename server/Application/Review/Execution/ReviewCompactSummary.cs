@@ -144,8 +144,11 @@ internal static partial class ReviewCompactSummary
     /// CARD-2508 A-5, both shapes: a body line that opens a raw HTML block of CommonMark types 1 to 5 (<c>&lt;pre</c>, <c>&lt;script</c>,
     /// <c>&lt;style</c>, <c>&lt;textarea</c>, <c>&lt;!--</c>, <c>&lt;?</c>, <c>&lt;!X</c>, <c>&lt;![CDATA[</c>) that no line of the body
     /// closes would be raw HTML to the end of the finding's list item, hiding the rest of the summary. Such a line gets a zero-width space
-    /// after its <c>&lt;</c>, so it is text that reads as written. A block the body closes, a line inside a fence and every other line
-    /// are left as written.
+    /// after its <c>&lt;</c>, so it is text that reads as written. CARD-2508 review D-1: a line of a raw HTML block (any type, the line
+    /// that opens it included) is HTML to the browser, so a type 1 to 5 start anywhere in it whose end marker the rest of the body never
+    /// holds gets the same zero-width space. The caller passes the lines as shown (compact mode: after <see cref="Inert"/>), so an
+    /// inert <c>&lt;details&gt;</c> line is read as the text it is. A block the body closes, a line inside a fence and every other
+    /// line are left as written.
     /// </summary>
     public static IReadOnlyList<string> Unhide(IReadOnlyList<string> lines)
     {
@@ -154,13 +157,21 @@ internal static partial class ReviewCompactSummary
         for (var i = 0; i < shown.Length; i++)
         {
             if (scan.Raw(shown[i]) is { } end && !shown.Skip(i).Any(end))
+                shown[i] = Break(shown[i], shown[i].IndexOf('<'));
+            if (scan.Html(shown[i]))
             {
-                var at = shown[i].IndexOf('<');
-                shown[i] = shown[i][..(at + 1)] + ZeroWidthSpace + shown[i][(at + 1)..];
+                // Right to left, so a break does not move the starts still to check.
+                for (var at = shown[i].LastIndexOf('<'); at >= 0; at = at == 0 ? -1 : shown[i].LastIndexOf('<', at - 1))
+                {
+                    if (BlockScan.RawStart(shown[i][at..]) is { } inner && !inner(shown[i][at..]) && !shown.Skip(i + 1).Any(inner))
+                        shown[i] = Break(shown[i], at);
+                }
             }
             scan.Next(shown[i]);
         }
         return shown;
+
+        static string Break(string line, int at) => line[..(at + 1)] + ZeroWidthSpace + line[(at + 1)..];
     }
 
     /// <summary>
@@ -179,6 +190,13 @@ internal static partial class ReviewCompactSummary
         /// <summary>The end condition of a type 1 to 5 HTML block <paramref name="line"/> would open here, or null.</summary>
         public Func<string, bool>? Raw(string line) =>
             Fence is null && html is null && Indent(line) <= 3 && Start(line.TrimStart(' '), paragraph) is { Raw: true } start ? start.End : null;
+
+        /// <summary>Whether <paramref name="line"/> is a line of a raw HTML block here: inside an open one, or opening one.</summary>
+        public bool Html(string line) =>
+            Fence is null && (html is not null || (Indent(line) <= 3 && Start(line.TrimStart(' '), paragraph) is not null));
+
+        /// <summary>The end condition of a type 1 to 5 HTML start at the head of <paramref name="text"/>, or null.</summary>
+        public static Func<string, bool>? RawStart(string text) => Start(text, paragraph: true) is { Raw: true } start ? start.End : null;
 
         public void Next(string line)
         {

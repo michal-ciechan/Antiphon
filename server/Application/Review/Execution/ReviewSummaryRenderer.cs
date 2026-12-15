@@ -341,8 +341,10 @@ internal static class ReviewSummaryRenderer
                 .Append(newline).Append(newline);
             var lines = (finding.Body ?? "").Trim().ReplaceLineEndings("\n").Split('\n');
             // CARD-2508 A-5: an HTML comment, pre or textarea the body opens and never closes is kept text, in both shapes, so it
-            // cannot hide the rest of the summary. Literal text has no raw HTML to unhide.
-            var shown = (literal ? lines : ReviewCompactSummary.Unhide(lines)).Select(Display).ToList();
+            // cannot hide the rest of the summary. Literal text has no raw HTML to unhide. Review D-1: the scan reads the lines as
+            // shown, so in compact mode an inert <details> line is text and an unclosed comment after it is still caught.
+            var displayed = lines.Select(Display).ToList();
+            var shown = literal ? displayed : ReviewCompactSummary.Unhide(displayed);
             foreach (var line in shown)
                 block.Append("  ").Append(line).Append(newline);
             // CARD-2487 review D-1: in compact mode a fence the body never closes is closed here, before the suggestion and the
