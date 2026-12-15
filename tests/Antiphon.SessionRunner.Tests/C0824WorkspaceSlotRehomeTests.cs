@@ -201,8 +201,35 @@ public sealed class C0824WorkspaceSlotRehomeTests
         Directory.Exists(lease.Path).ShouldBeTrue("automatic recheck has no authority over this tree");
         var held = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
         held.IsOpen.ShouldBeTrue();
-        held.Outcome.ShouldBe(execute ? "automatic: protected_repository" : "automatic: scheduled_execution_disabled");
+        held.Outcome.ShouldBe(execute ? "automatic: nested_dirty" : "automatic: scheduled_execution_disabled");
     }
+
+    [Test]
+    public async Task C2505_SettledQuarantineWithBuildGitNamesAutoReleases(CancellationToken ct)
+    {
+        // CARD-2505 D-1: disposal of a settled quarantine no longer refuses build output named refs or *.Git.
+        using var scratch = Create();
+        var pool = scratch.Pool(Settings(settings =>
+        {
+            settings.LingerRetries = 0;
+            settings.ScheduledExecute = true;
+        }));
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        Plant(lease.Path, "tests/P/bin/Debug/net9.0/refs/x.dll", "dll");
+        Plant(lease.Path, "bin-launcher/obj/Antiphon.Checkpoints.Git/a.dll", "dll");
+        scratch.Processes.Holders = path => path == lease.Path ? [new(4242, "fixture", "cwd")] : [];
+        (await pool.ReleaseAsync(new(lease.SlotId, lease.Generation, TaskA) { TaskSettled = true }, ct))
+            .Outcome.ShouldBe("quarantined");
+        scratch.Processes.Holders = _ => [];
+
+        await pool.MaintainAsync(ct);
+
+        var held = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        held.Outcome.ShouldNotBe("automatic: protected_repository");
+        held.IsOpen.ShouldBeFalse(held.Outcome);
+        Directory.Exists(lease.Path).ShouldBeFalse("the settled quarantine's worktree is disposed");
+    }
+
 
     [Test]
     [Arguments(false)]

@@ -19,8 +19,10 @@ namespace Antiphon.SessionRunner.Tests;
 public sealed class C0824WorkspaceSlotResetTests
 {
     [Test]
-    public async Task C2126_Release_preserves_standalone_git_alternate_used_by_an_external_tag(CancellationToken ct)
+    public async Task C2505_StandaloneAlternateStoreIsDeleted(CancellationToken ct)
     {
+        // CARD-2505 (operator F5): a standalone object store with no repository signature is build-shaped output.
+        // Only a work tree (.git) or bare (HEAD + objects) signature is custody; this store is deleted.
         using var scratch = Create();
         var pool = scratch.Pool();
         var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
@@ -42,11 +44,27 @@ public sealed class C0824WorkspaceSlotResetTests
 
         var outcome = await Release(pool, lease, TaskA);
 
-        var after = GitExit(external, "cat-file", "-p", tag);
-        after.Exit.ShouldBe(0, "the external tag must still resolve its only copy after slot release");
-        after.Stdout.ShouldBe(content);
-        outcome.Outcome.ShouldBe("quarantined");
-        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Error.ShouldContain("protected_repository");
+        outcome.Outcome.ShouldBe("released", OpenRows(pool));
+        pool.Ledger().QuarantinedDirectories.Count(entry => entry.IsOpen).ShouldBe(0);
+        Path.Exists(Path.Combine(lease.Path, "nested")).ShouldBeFalse("the standalone store is deleted");
+        GitExit(external, "cat-file", "-p", tag).Exit.ShouldNotBe(0, "the external tag lost its borrowed object");
+    }
+
+    /// <summary>A real unpushed commit on refs/heads/main of the bare repository at <paramref name="bare"/>.</summary>
+    private static string PlantUnpushedRef(string bare)
+    {
+        var tree = Git(bare, "hash-object", "-t", "tree", "-w", "/dev/null").Trim();
+        var commit = Git(bare, "-c", "user.name=c2505", "-c", "user.email=c2505@localhost",
+            "commit-tree", tree, "-m", "unpushed").Trim();
+        Git(bare, "update-ref", "refs/heads/main", commit);
+        return commit;
+    }
+
+    private static void AssertNestedCustody(RunnerWorkspaceSlotPool pool, string reason)
+    {
+        var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        entry.Class.ShouldBe("custody", entry.Error);
+        entry.Reason.ShouldBe(reason, entry.Error);
     }
 
     [Test]
@@ -69,6 +87,8 @@ public sealed class C0824WorkspaceSlotResetTests
         File.WriteAllText(onlyCopy, "unpublished Git object");
         var objectId = Git(bare, "hash-object", "-w", onlyCopy).Trim();
         File.Delete(onlyCopy);
+        // CARD-2505 D-9: an unreferenced object alone is deletable; an unpushed ref makes this real custody.
+        var commit = PlantUnpushedRef(bare);
         Git(lease.Path, "status", "--porcelain", "-z").ShouldBeEmpty();
         Git(lease.Path, "status", "--porcelain", "-z", "--ignored=matching")
             .ShouldContain("!! nested/objects/");
@@ -79,7 +99,9 @@ public sealed class C0824WorkspaceSlotResetTests
         File.Exists(objectPath).ShouldBeTrue("the only copy of the Git object must survive");
         File.ReadAllText(Path.Combine(bare, "HEAD")).ShouldBe("ref: refs/heads/main\n");
         Git(bare, "cat-file", "-p", objectId).ShouldBe("unpublished Git object");
+        Git(bare, "rev-parse", "refs/heads/main").Trim().ShouldBe(commit);
         outcome.Outcome.ShouldBe("quarantined");
+        AssertNestedCustody(pool, "nested_unpushed");
     }
 
     [Test]
@@ -103,6 +125,7 @@ public sealed class C0824WorkspaceSlotResetTests
         File.ReadAllText(Path.Combine(nested, "unpublished.txt")).ShouldBe("only copy");
         Directory.Exists(Path.Combine(nested, ".git")).ShouldBeTrue();
         outcome.Outcome.ShouldBe("quarantined");
+        AssertNestedCustody(pool, "nested_dirty");
     }
 
     [Test]
@@ -146,8 +169,9 @@ public sealed class C0824WorkspaceSlotResetTests
         var pool = scratch.Pool();
         var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
         var nested = Directory.CreateDirectory(Path.Combine(lease.Path, "nested")).FullName;
-        Git(nested, "init", "--bare", "-q");
+        Git(nested, "init", "--bare", "-q", "--initial-branch=main");
         Plant(nested, "unpublished.txt", "only copy");
+        var commit = PlantUnpushedRef(nested);
         Git(lease.Path, "status", "--porcelain", "-z").ShouldBeEmpty();
 
         Plant(scratch.Origin, "nested", "published file");
@@ -160,7 +184,9 @@ public sealed class C0824WorkspaceSlotResetTests
         File.ReadAllText(Path.Combine(nested, "unpublished.txt")).ShouldBe("only copy");
         File.Exists(Path.Combine(nested, "HEAD")).ShouldBeTrue();
         Directory.Exists(Path.Combine(nested, "objects")).ShouldBeTrue();
+        Git(nested, "rev-parse", "refs/heads/main").Trim().ShouldBe(commit);
         outcome.Outcome.ShouldBe("quarantined");
+        AssertNestedCustody(pool, "nested_unpushed");
     }
 
     private static async Task RawFileAsync(string fixture, string script, CancellationToken ct)
@@ -526,14 +552,17 @@ public sealed class C0824WorkspaceSlotResetTests
         File.ReadAllText(Path.Combine(nested, "unpublished.txt")).ShouldBe("only copy");
         Git(nested, "rev-parse", "HEAD").Trim().ShouldBe(nestedHead);
         outcome.Outcome.ShouldBe("quarantined");
-        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Error.ShouldContain("protected_repository");
+        var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        entry.Error.ShouldContain("nested_unpushed");
+        entry.Error.ShouldContain(nestedHead);
     }
 
     [Test]
     [Arguments(false)]
     [Arguments(true)]
-    public async Task C2368_LegacyArtifactsKeepExternalAlternate(bool linkedFanout, CancellationToken ct)
+    public async Task C2505_LegacyArtifactsAlternateIsDeleted(bool linkedFanout, CancellationToken ct)
     {
+        // CARD-2505 (operator F5): an object store under build output is deleted; a linked fanout loses only its link.
         using var scratch = Create();
         var pool = scratch.Pool();
         var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
@@ -568,39 +597,32 @@ public sealed class C0824WorkspaceSlotResetTests
 
         var outcome = await Release(pool, lease, TaskA);
 
-        var after = GitExit(external, "cat-file", "-p", tag);
-        after.Exit.ShouldBe(0, "the external tag must still resolve its only copy after slot release");
-        after.Stdout.ShouldBe(content);
+        outcome.Outcome.ShouldBe("released", OpenRows(pool));
+        pool.Ledger().QuarantinedDirectories.Count(entry => entry.IsOpen).ShouldBe(0);
+        Path.Exists(Path.Combine(lease.Path, "bin-c2368")).ShouldBeFalse("the legacy artifacts tree is deleted");
         if (linkedFanout)
-            new FileInfo(fanout).LinkTarget.ShouldNotBeNull("the two-hex fanout link is intact");
-        outcome.Outcome.ShouldBe("quarantined");
-        var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
-        entry.Class.ShouldBe("filesystem");
-        entry.Reason.ShouldBe("reset");
-        entry.Error.ShouldBe("clean: protected_repository: artifacts/obj/Antiphon.Server.Git");
+        {
+            var store = Path.Combine(scratch.Root, "fanout-store", objectId[..2]);
+            Directory.Exists(store).ShouldBeTrue("only the link was unlinked, never its outside target");
+            File.Exists(Path.Combine(store, objectId[2..])).ShouldBeTrue("the outside object file is untouched");
+        }
     }
 
     [Test]
-    public async Task C2368_LegacyRefsStayProtected(CancellationToken ct)
+    public async Task C2505_LegacyRefsStoreIsDeleted(CancellationToken ct)
     {
+        // CARD-2505: a refs-only store has no repository signature and is deleted.
         using var scratch = Create();
         var pool = scratch.Pool();
         var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
-        var reference = Path.Combine(lease.Path, "bin-c2368", "refs", "heads", "keep");
         Plant(lease.Path, "bin-c2368/refs/heads/keep", scratch.ShaA + "\n");
-        var referenceBytes = File.ReadAllBytes(reference);
         Git(lease.Path, "status", "--porcelain", "-z", "--ignored=matching").ShouldContain("!! bin-c2368/\0");
 
         var outcome = await Release(pool, lease, TaskA);
 
-        File.Exists(reference).ShouldBeTrue("the original refs directory is preserved");
-        File.ReadAllBytes(reference).ShouldBe(referenceBytes);
-        outcome.Outcome.ShouldBe("quarantined");
-        var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
-        entry.Class.ShouldBe("filesystem");
-        entry.Reason.ShouldBe("reset");
-        entry.Error.ShouldBe("clean: protected_repository: .");
-        entry.Path.ShouldBe(lease.Path);
+        outcome.Outcome.ShouldBe("released", OpenRows(pool));
+        pool.Ledger().QuarantinedDirectories.Count(entry => entry.IsOpen).ShouldBe(0);
+        Path.Exists(Path.Combine(lease.Path, "bin-c2368")).ShouldBeFalse("the refs-only store is deleted");
     }
 
     [Test]
@@ -652,7 +674,7 @@ public sealed class C0824WorkspaceSlotResetTests
         File.ReadAllText(Path.Combine(nested, "unpublished.txt")).ShouldBe("only copy");
         Directory.Exists(Path.Combine(nested, ".git")).ShouldBeTrue();
         outcome.Outcome.ShouldBe("quarantined");
-        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Error.ShouldContain("protected_repository");
+        AssertNestedCustody(pool, "nested_dirty");
     }
 
     private static async Task AssertBareRepositoryStaysProtected(CancellationToken ct)
@@ -661,8 +683,9 @@ public sealed class C0824WorkspaceSlotResetTests
         var pool = scratch.Pool();
         var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
         var bare = Directory.CreateDirectory(Path.Combine(lease.Path, "nested")).FullName;
-        Git(bare, "init", "--bare", "-q");
+        Git(bare, "init", "--bare", "-q", "--initial-branch=main");
         Plant(bare, "unpublished.txt", "only copy");
+        var commit = PlantUnpushedRef(bare);
         Git(lease.Path, "status", "--porcelain", "-z", "--ignored=matching").ShouldContain("!! nested/\0");
 
         var outcome = await Release(pool, lease, TaskA);
@@ -671,8 +694,9 @@ public sealed class C0824WorkspaceSlotResetTests
         File.Exists(Path.Combine(bare, "HEAD")).ShouldBeTrue();
         Directory.Exists(Path.Combine(bare, "objects")).ShouldBeTrue();
         Directory.Exists(Path.Combine(bare, "refs")).ShouldBeTrue();
+        Git(bare, "rev-parse", "refs/heads/main").Trim().ShouldBe(commit);
         outcome.Outcome.ShouldBe("quarantined");
-        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Error.ShouldContain("protected_repository");
+        AssertNestedCustody(pool, "nested_unpushed");
     }
 
     // CARD-2420 round 2. The shapes that quarantined server2 slots on 2026-12-15 (rc30 cold reset): npm ci writes
@@ -743,9 +767,10 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
-    public async Task C2420_SlotRootUnderBinClassifiesOnlySegmentsBelowIt(CancellationToken ct)
+    public async Task C2505_SlotRootUnderBinDeletesBinLabelRefs(CancellationToken ct)
     {
-        // Review 07e26040: only path segments below the slot root may mark refs as package or SDK output.
+        // Review 07e26040, inverted by CARD-2505: a slot root under a bin segment cleans package and SDK refs,
+        // and a refs-only bin-c2368 store below it is not a repository signature, so it is deleted too.
         using var scratch = Create(parentSegment: "bin");
         var pool = scratch.Pool();
         var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
@@ -757,22 +782,210 @@ public sealed class C0824WorkspaceSlotResetTests
         (await Release(pool, lease, TaskA)).Outcome.ShouldBe("released", OpenRows(pool));
         PackageAndSdkRefsAbsent(lease.Path);
 
-        // The ancestor bin segment exempts nothing: a refs-only store below the root stays custody.
         var again = await pool.LeaseAsync(scratch.RequestB(), ct);
         again.Path.ShouldBe(lease.Path, OpenRows(pool));
-        var reference = Path.Combine(again.Path, "bin-c2368", "refs", "heads", "keep");
         Plant(again.Path, "bin-c2368/refs/heads/keep", scratch.ShaA + "\n");
-        var referenceBytes = File.ReadAllBytes(reference);
         Git(again.Path, "status", "--porcelain", "-z", "--ignored=matching").ShouldContain("!! bin-c2368/\0");
 
         var outcome = await Release(pool, again, TaskB);
 
-        File.ReadAllBytes(reference).ShouldBe(referenceBytes, "the refs-only store is preserved");
+        outcome.Outcome.ShouldBe("released", OpenRows(pool));
+        pool.Ledger().QuarantinedDirectories.Count(entry => entry.IsOpen).ShouldBe(0);
+        Path.Exists(Path.Combine(again.Path, "bin-c2368")).ShouldBeFalse("the refs-only store is deleted");
+    }
+
+    // CARD-2505 nested custody. A real nested repository (a .git with HEAD, a gitdir: file, or HEAD + objects)
+    // is deleted only when every ref is pushed to its own remote-tracking refs and its status is clean.
+
+    private const string NestedIdentityName = "user.name=c2505";
+    private const string NestedIdentityEmail = "user.email=c2505@localhost";
+
+    private static string NestedGit(string directory, params string[] args) =>
+        Git(directory, ["-c", NestedIdentityName, "-c", NestedIdentityEmail, .. args]);
+
+    /// <summary>F1/F2: lease/nested/repo with one commit pushed to scratch-local nested-origin.git.</summary>
+    private static (string Repo, string Origin, string Sha) PushedNestedRepository(C0824SlotScratch scratch, string slot)
+    {
+        var origin = Path.Combine(scratch.Root, "nested-origin.git");
+        Git(scratch.Root, "init", "--bare", "-q", "--initial-branch=main", origin);
+        var repo = Directory.CreateDirectory(Path.Combine(slot, "nested", "repo")).FullName;
+        Git(repo, "init", "-q", "--initial-branch=main");
+        Plant(repo, "README.md", "nested");
+        Plant(repo, ".gitignore", "*.ignored\n");
+        NestedGit(repo, "add", "README.md", ".gitignore");
+        NestedGit(repo, "commit", "-q", "-m", "pushed");
+        Git(repo, "remote", "add", "origin", origin);
+        Git(repo, "push", "-q", "origin", "main");
+        Git(slot, "status", "--porcelain", "-z", "--ignored=matching").ShouldContain("!! nested/\0");
+        return (repo, origin, Git(repo, "rev-parse", "HEAD").Trim());
+    }
+
+    [Test]
+    public async Task C2505_NestedRepositoryWithUnpushedCommitQuarantines(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var (repo, _, pushed) = PushedNestedRepository(scratch, lease.Path);
+        Plant(repo, "second.txt", "only copy");
+        NestedGit(repo, "add", "second.txt");
+        NestedGit(repo, "commit", "-q", "-m", "not pushed");
+        var unpushed = Git(repo, "rev-parse", "HEAD").Trim();
+
+        var outcome = await Release(pool, lease, TaskA);
+
         outcome.Outcome.ShouldBe("quarantined");
-        var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
-        entry.Reason.ShouldBe("reset");
-        entry.Error.ShouldBe("clean: protected_repository: .");
-        entry.Path.ShouldBe(again.Path);
+        AssertNestedCustody(pool, "nested_unpushed");
+        var error = pool.Ledger().QuarantinedDirectories.Single().Error;
+        error.ShouldContain("nested/repo");
+        error.ShouldContain(unpushed);
+        Git(repo, "cat-file", "-t", unpushed).Trim().ShouldBe("commit");
+        Git(repo, "cat-file", "-t", pushed).Trim().ShouldBe("commit");
+    }
+
+    [Test]
+    public async Task C2505_PushedCleanNestedRepositoryIsDeleted(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var (repo, origin, pushed) = PushedNestedRepository(scratch, lease.Path);
+        Plant(repo, "build.ignored", "ignored output");
+        Git(repo, "status", "--porcelain").ShouldBeEmpty();
+
+        var outcome = await Release(pool, lease, TaskA);
+
+        outcome.Outcome.ShouldBe("released", OpenRows(pool));
+        pool.Ledger().QuarantinedDirectories.Count(entry => entry.IsOpen).ShouldBe(0);
+        Path.Exists(Path.Combine(lease.Path, "nested")).ShouldBeFalse("a pushed and clean nested repository is deleted");
+        Git(origin, "rev-parse", "refs/heads/main").Trim().ShouldBe(pushed, "the nested remote is never touched");
+        (await pool.LeaseAsync(scratch.RequestB(), ct)).Path.ShouldBe(lease.Path, OpenRows(pool));
+    }
+
+    [Test]
+    public async Task C2505_NestedRepositoryWithoutRemoteQuarantines(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var repo = Directory.CreateDirectory(Path.Combine(lease.Path, "nested", "repo")).FullName;
+        Git(repo, "init", "-q", "--initial-branch=main");
+        Plant(repo, "only.txt", "only copy");
+        NestedGit(repo, "add", "only.txt");
+        NestedGit(repo, "commit", "-q", "-m", "no remote");
+        var head = Git(repo, "rev-parse", "HEAD").Trim();
+
+        var outcome = await Release(pool, lease, TaskA);
+
+        outcome.Outcome.ShouldBe("quarantined");
+        AssertNestedCustody(pool, "nested_unpushed");
+        Git(repo, "rev-parse", "HEAD").Trim().ShouldBe(head);
+        File.ReadAllText(Path.Combine(repo, "only.txt")).ShouldBe("only copy");
+    }
+
+    [Test]
+    public async Task C2505_CleanLinkedWorktreeOfPushedRepositoryIsDeleted(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var origin = Path.Combine(scratch.Root, "nested-origin.git");
+        Git(scratch.Root, "init", "--bare", "-q", "--initial-branch=main", origin);
+        var ext = Path.Combine(scratch.Root, "ext");
+        Git(scratch.Root, "clone", "-q", origin, ext);
+        Plant(ext, "README.md", "ext");
+        NestedGit(ext, "add", "README.md");
+        NestedGit(ext, "commit", "-q", "-m", "pushed");
+        Git(ext, "push", "-q", "origin", "HEAD:refs/heads/main");
+        var head = Git(ext, "rev-parse", "HEAD").Trim();
+        var main = Git(ext, "rev-parse", "refs/heads/main").Trim();
+        var worktree = Path.Combine(lease.Path, "nested", "wt");
+        Directory.CreateDirectory(Path.Combine(lease.Path, "nested"));
+        Git(ext, "worktree", "add", "-q", "--detach", worktree, "HEAD");
+        File.Exists(Path.Combine(worktree, ".git")).ShouldBeTrue("the linked worktree's .git is a gitdir: file");
+
+        var outcome = await Release(pool, lease, TaskA);
+
+        outcome.Outcome.ShouldBe("released", OpenRows(pool));
+        Path.Exists(worktree).ShouldBeFalse("a clean linked worktree of a pushed repository is deleted");
+        Git(ext, "rev-parse", "HEAD").Trim().ShouldBe(head);
+        Git(ext, "rev-parse", "refs/heads/main").Trim().ShouldBe(main);
+    }
+
+    [Test]
+    public async Task C2505_UnreadableNestedRepositoryQuarantines(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        Plant(lease.Path, "nested/broken/.git", "gitdir: /nonexistent-c2505\n");
+        Plant(lease.Path, "nested/broken/data.txt", "only copy");
+        var gitFile = Path.Combine(lease.Path, "nested", "broken", ".git");
+        var gitFileBytes = File.ReadAllBytes(gitFile);
+
+        var outcome = await Release(pool, lease, TaskA);
+
+        outcome.Outcome.ShouldBe("quarantined");
+        AssertNestedCustody(pool, "nested_unknown");
+        File.ReadAllBytes(gitFile).ShouldBe(gitFileBytes);
+        File.ReadAllText(Path.Combine(lease.Path, "nested", "broken", "data.txt")).ShouldBe("only copy");
+    }
+
+    [Test]
+    public async Task C2505_BuildAndPackageGitNamesAreDeleted(CancellationToken ct)
+    {
+        // The names the removed rule refused (refs, packed-refs, objects, *.git, pack, info/alternates, a lone HEAD)
+        // are build and package output without a repository signature, so a warm release deletes them.
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        string[] planted =
+        [
+            "bin-c2505/refs/heads/keep",
+            "bin-c2505/packed-refs",
+            "bin-c2505/Debug/net9.0/refs/System.Runtime.dll",
+            "bin-c2505/node_modules/ajv/lib/refs/data.json",
+            "bin-c2505/node_modules/pkg/lib/objects/index.js",
+            "bin-c2505/cache/x.pack",
+            "bin-c2505/info/alternates",
+            "bin-c2505/Foo.git/x",
+            "bin-c2505/HEAD",
+            ".antiphon/checkpoint-obj/p/Antiphon.Checkpoints.Git/a.dll",
+            "bin-launcher/obj/Antiphon.Checkpoints.Git/a.dll",
+        ];
+        foreach (var path in planted)
+            Plant(lease.Path, path, path == "bin-c2505/refs/heads/keep" ? scratch.ShaA + "\n" : "output");
+        var status = Git(lease.Path, "status", "--porcelain", "-z", "--ignored=matching");
+        foreach (var top in new[] { "bin-c2505/", ".antiphon/", "bin-launcher/" })
+            status.ShouldContain("!! " + top + "\0");
+
+        var outcome = await Release(pool, lease, TaskA);
+
+        outcome.Outcome.ShouldBe("released", OpenRows(pool));
+        pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
+        foreach (var top in new[] { "bin-c2505", ".antiphon", "bin-launcher" })
+            Path.Exists(Path.Combine(lease.Path, top)).ShouldBeFalse(top + " is deleted");
+        (await pool.LeaseAsync(scratch.RequestB(), ct)).Path.ShouldBe(lease.Path, OpenRows(pool));
+    }
+
+    [Test]
+    public async Task C2505_NestedCustodyIgnoresRepositoryFsmonitor(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var (repo, _, _) = PushedNestedRepository(scratch, lease.Path);
+        var marker = Path.Combine(scratch.Root, "fsmonitor-ran");
+        var monitor = Path.Combine(scratch.Root, "fsmonitor.sh");
+        File.WriteAllText(monitor, "#!/bin/sh\ntouch '" + marker + "'\nexit 1\n");
+        File.SetUnixFileMode(monitor, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        // Last git call in the nested repository: any later status there would run the monitor.
+        Git(repo, "config", "core.fsmonitor", monitor);
+
+        var outcome = await Release(pool, lease, TaskA);
+
+        outcome.Outcome.ShouldBe("released", OpenRows(pool));
+        File.Exists(marker).ShouldBeFalse("custody runs in the isolated inspection child, never the repository's fsmonitor");
     }
 
     [Test]
