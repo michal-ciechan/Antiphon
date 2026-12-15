@@ -4,7 +4,8 @@ namespace Antiphon.Server.Application.Settings;
 
 public sealed class ReviewArtifactSettings
 {
-    public const string Section = "Review:Artifacts";
+    public const string SectionName = "Review:Artifacts";
+    public const string Section = SectionName;
 
     public string Store { get; set; } = "File";
     public bool ExcludePullRequestText { get; set; }
