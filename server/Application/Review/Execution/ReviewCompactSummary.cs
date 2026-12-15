@@ -145,10 +145,10 @@ internal static partial class ReviewCompactSummary
     /// <c>&lt;style</c>, <c>&lt;textarea</c>, <c>&lt;!--</c>, <c>&lt;?</c>, <c>&lt;!X</c>, <c>&lt;![CDATA[</c>) that no line of the body
     /// closes would be raw HTML to the end of the finding's list item, hiding the rest of the summary. Such a line gets a zero-width space
     /// after its <c>&lt;</c>, so it is text that reads as written. CARD-2508 review D-1: a line of a raw HTML block (any type, the line
-    /// that opens it included) is HTML to the browser, so a type 1 to 5 start anywhere in it whose end marker the rest of the body never
-    /// holds gets the same zero-width space. The caller passes the lines as shown (compact mode: after <see cref="Inert"/>), so an
-    /// inert <c>&lt;details&gt;</c> line is read as the text it is. A block the body closes, a line inside a fence and every other
-    /// line are left as written.
+    /// that opens it included) is HTML to the browser, so a type 1 to 5 start anywhere in it whose end marker the rest of that block never
+    /// holds gets the same zero-width space (round 2: after the block ends, an end marker is escaped Markdown and closes nothing). The
+    /// caller passes the lines as shown (compact mode: after <see cref="Inert"/>), so an inert <c>&lt;details&gt;</c> line is read as the
+    /// text it is. A block the body closes, a line inside a fence and every other line are left as written.
     /// </summary>
     public static IReadOnlyList<string> Unhide(IReadOnlyList<string> lines)
     {
@@ -160,10 +160,13 @@ internal static partial class ReviewCompactSummary
                 shown[i] = Break(shown[i], shown[i].IndexOf('<'));
             if (scan.Html(shown[i]))
             {
+                // Round-2 D-1: only the lines still inside the enclosing block can close a start in it; after it, an end marker is
+                // escaped Markdown or code.
+                var block = scan.Through(shown[i]) is { } blockEnd ? Inside(shown.Skip(i + 1), blockEnd) : [];
                 // Right to left, so a break does not move the starts still to check.
                 for (var at = shown[i].LastIndexOf('<'); at >= 0; at = at == 0 ? -1 : shown[i].LastIndexOf('<', at - 1))
                 {
-                    if (BlockScan.RawStart(shown[i][at..]) is { } inner && !inner(shown[i][at..]) && !shown.Skip(i + 1).Any(inner))
+                    if (BlockScan.RawStart(shown[i][at..]) is { } inner && !inner(shown[i][at..]) && !block.Any(inner))
                         shown[i] = Break(shown[i], at);
                 }
             }
@@ -172,6 +175,18 @@ internal static partial class ReviewCompactSummary
         return shown;
 
         static string Break(string line, int at) => line[..(at + 1)] + ZeroWidthSpace + line[(at + 1)..];
+
+        static List<string> Inside(IEnumerable<string> later, Func<string, bool> blockEnd)
+        {
+            var inside = new List<string>();
+            foreach (var line in later)
+            {
+                inside.Add(line);
+                if (blockEnd(line))
+                    break;
+            }
+            return inside;
+        }
     }
 
     /// <summary>
@@ -194,6 +209,17 @@ internal static partial class ReviewCompactSummary
         /// <summary>Whether <paramref name="line"/> is a line of a raw HTML block here: inside an open one, or opening one.</summary>
         public bool Html(string line) =>
             Fence is null && (html is not null || (Indent(line) <= 3 && Start(line.TrimStart(' '), paragraph) is not null));
+
+        /// <summary>
+        /// The end condition of the raw HTML block <paramref name="line"/> is a line of (an open one, or the one it opens), when that block
+        /// runs past the line; null when the line is in none or ends it.
+        /// </summary>
+        public Func<string, bool>? Through(string line)
+        {
+            var end = Fence is not null ? null
+                : html ?? (Indent(line) <= 3 && Start(line.TrimStart(' '), paragraph) is { } start ? start.End : null);
+            return end is not null && !end(line) ? end : null;
+        }
 
         /// <summary>The end condition of a type 1 to 5 HTML start at the head of <paramref name="text"/>, or null.</summary>
         public static Func<string, bool>? RawStart(string text) => Start(text, paragraph: true) is { Raw: true } start ? start.End : null;
