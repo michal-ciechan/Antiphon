@@ -346,18 +346,18 @@
     },
     {
       "path": ".gitignore",
-      "classes": 184,
+      "classes": 185,
       "reason": "cap",
-      "owed": 159,
+      "owed": 160,
       "first": [
+        "CheckpointOutputConfinementTests",
+        "CheckpointSourceStateTests",
+        "DelegationWorktreeTests",
         "LibGit2VsGitInspectionTests",
         "QualificationCheckoutSourceTests",
         "RunnerInProcessGitTests",
         "VolumeRetirementContentTests",
-        "CardFilePrivacyOwnershipTests",
-        "CardFilePrivacyPersistenceTests",
-        "CheckpointConfinementLedgerTests",
-        "CheckpointLargeStampTests"
+        "CardFilePrivacyOwnershipTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -422,17 +422,18 @@
         "ChannelOutboundUnifiedPathTests",
         "ChannelOutboundUnifiedTransportTests",
         "CheckpointColdBuildTests",
-        "CheckpointConfinementLedgerTests",
         "CheckpointCrossShaParityTests",
-        "CheckpointLargeStampTests",
+        "CheckpointOutputConfinementTests",
         "CheckpointScriptedBuildFidelityTests",
         "CheckpointSelectedOutputTests",
         "CheckpointShapeConflictTests",
+        "CheckpointSourceStateTests",
         "CheckpointTerminalReceiptTests",
         "ClosingReportNudgeLifecycleTests",
         "CompletedCardWorkspaceRemovalTests",
         "DelegateCheckProbeTests",
         "DelegationTestServicesTests",
+        "DelegationWorktreeTests",
         "DeliverableBundleServiceTests",
         "DispatchBaseWarningDeliveryE2ETests",
         "ExpectedPlatformSkipRosterInvariantTests",
@@ -22105,36 +22106,33 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointFixtureProcess.cs",
-      "classes": 28,
+      "classes": 26,
       "reason": "cap",
-      "owed": 3,
+      "owed": 1,
       "first": [
-        "CheckpointTerminalReceiptTests",
-        "CheckpointWindowsAnchoredDeleteTests",
         "ReportBudgetWorkspacePortabilityTests"
       ],
       "owedClasses": [
-        "CheckpointTerminalReceiptTests",
-        "CheckpointWindowsAnchoredDeleteTests",
         "ReportBudgetWorkspacePortabilityTests"
       ]
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestBase.Diagnostics.cs",
-      "classes": 92,
+      "classes": 93,
       "reason": "cap",
-      "owed": 67,
+      "owed": 68,
       "first": [
+        "CheckpointLaunchCleanupTests",
         "CheckpointManifestTests",
         "CheckpointOrFilterTests",
         "CheckpointOutputConfinementTests",
         "CheckpointOwnedOutputTests",
         "CheckpointProcessIdentityTests",
         "CheckpointReceiptSafetyTests",
-        "CheckpointReceiptStallBudgetTests",
-        "CheckpointRecoveryFixtureTests"
+        "CheckpointReceiptStallBudgetTests"
       ],
       "owedClasses": [
+        "CheckpointLaunchCleanupTests",
         "CheckpointManifestTests",
         "CheckpointOrFilterTests",
         "CheckpointOutputConfinementTests",
@@ -22206,21 +22204,22 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs",
-      "classes": 95,
+      "classes": 96,
       "reason": "cap",
-      "owed": 70,
+      "owed": 71,
       "first": [
         "CheckpointGitEncodingScriptTests",
+        "CheckpointGitFidelityTests",
         "CheckpointHeldHandleTests",
         "CheckpointImportTests",
         "CheckpointLargeStampTests",
         "CheckpointLaunchCleanupTests",
         "CheckpointManifestTests",
-        "CheckpointOrFilterTests",
-        "CheckpointOutputConfinementTests"
+        "CheckpointOrFilterTests"
       ],
       "owedClasses": [
         "CheckpointGitEncodingScriptTests",
+        "CheckpointGitFidelityTests",
         "CheckpointHeldHandleTests",
         "CheckpointImportTests",
         "CheckpointLargeStampTests",
@@ -23031,21 +23030,20 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/CheckpointToolSpawnLimit.cs",
-      "classes": 51,
+      "classes": 50,
       "reason": "cap",
-      "owed": 26,
+      "owed": 25,
       "first": [
-        "CheckpointRecoveryLinuxTests",
         "CheckpointRecoveryWindowsTests",
         "CheckpointScriptedBuildFidelityTests",
         "CheckpointSelectedOutputTests",
         "CheckpointShadowCustodyTests",
         "CheckpointShapeConflictTests",
         "CheckpointSlotExecutorTests",
-        "CheckpointSourceGitBoundsTests"
+        "CheckpointSourceGitBoundsTests",
+        "CheckpointSourceStateTests"
       ],
       "owedClasses": [
-        "CheckpointRecoveryLinuxTests",
         "CheckpointRecoveryWindowsTests",
         "CheckpointScriptedBuildFidelityTests",
         "CheckpointSelectedOutputTests",
@@ -25992,13 +25990,13 @@
         "CardFilePrivacySyncTests",
         "CardTaskFileServiceTests",
         "CheckpointCleanSourceTests",
+        "CheckpointConfinementLedgerTests",
         "CheckpointFixtureGitEnvironmentTests",
+        "CheckpointGitFidelityTests",
         "CheckpointHeadSourceInProcessTests",
-        "CheckpointOutputConfinementTests",
-        "CheckpointSourceStateTests",
+        "CheckpointLargeStampTests",
         "CheckpointTrackedBaselineTests",
         "CheckpointWarmBuildTests",
-        "DelegationWorktreeTests",
         "GatedCommitServiceTests",
         "GitIgnorePreviewTests",
         "LandGraphEvaluationTests",
@@ -59934,6 +59932,7 @@
       "classes": [
         "CheckpointColdBuildTests",
         "CheckpointFixtureGitEnvironmentTests",
+        "CheckpointGitFidelityTests",
         "CheckpointOutputConfinementTests",
         "CheckpointScriptedBuildFidelityTests",
         "CheckpointShapeConflictTests",
@@ -59948,13 +59947,11 @@
         "CheckpointAdmissionContractTests",
         "CheckpointCleanSourceTests",
         "CheckpointColdBuildTests",
-        "CheckpointConfinementLedgerTests",
         "CheckpointCrossShaParityTests",
         "CheckpointFixtureGitEncodingTests",
         "CheckpointFixtureGitEnvironmentTests",
         "CheckpointFixtureProcessTests",
         "CheckpointHeadSourceInProcessTests",
-        "CheckpointLargeStampTests",
         "CheckpointOutputConfinementTests",
         "CheckpointOwnedOutputTests",
         "CheckpointSelectedOutputTests",
@@ -59965,7 +59962,9 @@
         "CheckpointStatePublicationTests",
         "CheckpointStepDeadlineTests",
         "CheckpointTaskOwnershipTests",
+        "CheckpointTerminalReceiptTests",
         "CheckpointWarmBuildTests",
+        "CheckpointWindowsAnchoredDeleteTests",
         "EvidenceFolderTests",
         "OutputCleanupTests",
         "SafeDeleteTrackedPathDifferentialTests"
@@ -59975,7 +59974,6 @@
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointFixtureRepoTemplate.cs",
       "classes": [
         "CheckpointHeadSourceInProcessTests",
-        "CheckpointLargeStampTests",
         "CheckpointSourceStateTests"
       ]
     },
@@ -60091,10 +60089,10 @@
         "CheckpointFixtureGitEnvironmentTests",
         "CheckpointFixtureProcessTests",
         "CheckpointGitEncodingScriptTests",
+        "CheckpointGitFidelityTests",
         "CheckpointHeldHandleTests",
         "CheckpointImportTests",
         "CheckpointLargeStampTests",
-        "CheckpointLaunchCleanupTests",
         "CheckpointTempScopeTests"
       ]
     },
@@ -60191,7 +60189,6 @@
     {
       "path": "tests/Antiphon.Tests/Checkpoints/FixtureGitInProcess.cs",
       "classes": [
-        "CheckpointConfinementLedgerTests",
         "OutputCleanupTests"
       ]
     },
@@ -60199,6 +60196,14 @@
       "path": "tests/Antiphon.Tests/Checkpoints/Fixtures/PlanCoverage/CheckpointNamespaceCensusUsageTests.cs.txt",
       "classes": [
         "PlanCoverageBindingInvariantTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Checkpoints/InMemoryCheckpointGit.cs",
+      "classes": [
+        "CheckpointConfinementLedgerTests",
+        "CheckpointGitFidelityTests",
+        "CheckpointLargeStampTests"
       ]
     },
     {
@@ -62343,21 +62348,21 @@
         "CheckpointBoundedReaderTests",
         "CheckpointCleanSourceTests",
         "CheckpointColdBuildTests",
-        "CheckpointConfinementLedgerTests",
         "CheckpointCrossShaParityTests",
         "CheckpointExecutorLogTests",
         "CheckpointFixtureGitEncodingTests",
         "CheckpointFixtureGitEnvironmentTests",
         "CheckpointFixtureProcessTests",
         "CheckpointGitEncodingScriptTests",
+        "CheckpointGitFidelityTests",
         "CheckpointHeadSourceInProcessTests",
         "CheckpointHeldHandleTests",
-        "CheckpointLargeStampTests",
         "CheckpointOutputConfinementTests",
         "CheckpointOwnedOutputTests",
         "CheckpointReceiptSafetyTests",
         "CheckpointReceiptStallBudgetTests",
         "CheckpointRecoveryFixtureTests",
+        "CheckpointRecoveryLinuxTests",
         "TimingJournalTests"
       ]
     },
@@ -65463,6 +65468,12 @@
     },
     {
       "path": "tools/Antiphon.Checkpoints.Driver/Antiphon.Checkpoints.Driver.csproj",
+      "classes": [
+        "CheckpointToolProjectContractTests"
+      ]
+    },
+    {
+      "path": "tools/Antiphon.Checkpoints.Git/Antiphon.Checkpoints.Git.csproj",
       "classes": [
         "CheckpointToolProjectContractTests"
       ]
