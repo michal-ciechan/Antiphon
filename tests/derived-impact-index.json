@@ -3520,23 +3520,24 @@
     },
     {
       "path": "server/Application/Interfaces/IReviewAgentRunner.cs",
-      "classes": 39,
+      "classes": 40,
       "reason": "cap",
-      "owed": 14,
+      "owed": 15,
       "first": [
+        "ReviewDelegationRunnerApiTests",
         "ReviewLearnProposalTests",
         "ReviewPackDispatchApiTests",
         "ReviewPromptPatchTests",
         "ReviewVerifyUnitsTests",
         "DelegationReviewAgentRunnerUnitTests",
         "ReviewTraceCostTests",
-        "C2272HistoricalLocalEvalTests",
-        "ReviewCostFooterTests"
+        "C2272HistoricalLocalEvalTests"
       ],
       "owedClasses": [
         "C2272HistoricalLocalEvalTests",
         "DelegationReviewAgentRunnerUnitTests",
         "ReviewCostFooterTests",
+        "ReviewDelegationRunnerApiTests",
         "ReviewLayerReviewerCountTests",
         "ReviewLearnProposalTests",
         "ReviewMirrorCheckoutTests",
@@ -9383,9 +9384,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewAgentSettings.cs",
-      "classes": 39,
+      "classes": 40,
       "reason": "cap",
-      "owed": 14,
+      "owed": 15,
       "first": [
         "ClaudeCliFailureTests",
         "ClaudeCliLiveTests",
@@ -9409,6 +9410,7 @@
         "ReviewPackDispatchApiTests",
         "ReviewReviewerActivityTests",
         "ReviewSignInServiceUnitTests",
+        "ReviewSupersededUsageTests",
         "ReviewVerifyUnitsTests",
         "SettingOverridesApiTests"
       ]
@@ -9579,6 +9581,7 @@
         "ReviewSignInServiceUnitTests",
         "ReviewSourceWatcherTests",
         "ReviewStoredCredentialTests",
+        "ReviewSupersededUsageTests",
         "ReviewThreadRulesTests",
         "ReviewThreadVerdictTests",
         "ReviewTraceOtlpExporterTests",
@@ -23988,6 +23991,7 @@
         "ReviewSourceWatcherTests",
         "ReviewStoredCredentialTests",
         "ReviewSummaryDetailsTests",
+        "ReviewSupersededUsageTests",
         "ReviewThreadRulesTests",
         "ReviewThreadVerdictTests",
         "ReviewTraceExportTests",
@@ -31028,6 +31032,7 @@
         "ReviewPromptPrefixCacheTests",
         "ReviewReviewerActivityTests",
         "ReviewReviewerSessionTests",
+        "ReviewSupersededUsageTests",
         "ReviewTracePropagationTests",
         "ReviewVerifyUnitsTests"
       ]
@@ -31462,7 +31467,6 @@
         "ReviewCommandNodeTests",
         "ReviewContextPlanTests",
         "ReviewCredentialProfileTests",
-        "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
         "ReviewFinalPromptCacheHitTests",
         "ReviewFinalPromptTests",
@@ -31477,7 +31481,8 @@
         "ReviewReviewerActivityTests",
         "ReviewReviewerSessionTests",
         "ReviewRoutedGroupingTests",
-        "ReviewSignInApiTests"
+        "ReviewSignInApiTests",
+        "ReviewSupersededUsageTests"
       ]
     },
     {
@@ -31656,6 +31661,12 @@
       "path": "server/Application/Interfaces/IReviewRoundReader.cs",
       "classes": [
         "ReviewRoundReaderTests"
+      ]
+    },
+    {
+      "path": "server/Application/Interfaces/IReviewServiceStore.cs",
+      "classes": [
+        "ReviewSupersededUsageTests"
       ]
     },
     {
@@ -32261,6 +32272,7 @@
         "ReviewPromptPrefixCacheTests",
         "ReviewReviewerActivityTests",
         "ReviewReviewerSessionTests",
+        "ReviewSupersededUsageTests",
         "ReviewTracePropagationTests",
         "StartupEndpointTests"
       ]
@@ -33659,7 +33671,9 @@
       "classes": [
         "ClaudeCliTransportTests",
         "ReviewCliProfileTests",
+        "ReviewEndToEndApiTests",
         "ReviewModelPricingTests",
+        "ReviewSupersededUsageTests",
         "ReviewTraceCostTests"
       ]
     },
@@ -42170,6 +42184,7 @@
       "classes": [
         "ReviewModelPricingTests",
         "ReviewRoutedGroupingTests",
+        "ReviewSupersededUsageTests",
         "ReviewTraceCostTests"
       ]
     },
@@ -42190,6 +42205,7 @@
         "ReviewPromptPrefixCacheTests",
         "ReviewReviewerSessionTests",
         "ReviewRoutedGroupingTests",
+        "ReviewSupersededUsageTests",
         "ReviewTracePropagationTests",
         "SettingOverridesApiTests"
       ]
