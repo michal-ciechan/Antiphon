@@ -94,7 +94,7 @@ describe('GH287 queue row', () => {
       ...i,
       gate: { ...i.gate, teamKey: 'payments-core', assigneeLogin: null, assigneeDisplayName: null, status: 'Unassigned' },
       run: { ...i.run, subject: { ...i.run.subject, owners: OWNERS } },
-      ageWorkingMinutes: 300,
+      ageWorkingMinutes: 400,
       slaWorkingMinutes: 480,
     }))
     expect(within(row).getAllByText(/^payments-core$/i)).toHaveLength(1)
@@ -104,7 +104,7 @@ describe('GH287 queue row', () => {
     expect(within(owners).queryByText('—')).not.toBeInTheDocument()
     const sla = within(row).getByTestId('review-queue-sla')
     expect(within(sla).getByTestId('review-queue-sla-bar')).toBeInTheDocument()
-    expect(sla).toHaveTextContent('5.0 wh / 8.0 wh · near')
+    expect(sla).toHaveTextContent('6.7 wh / 8.0 wh · near')
   })
 
   it('GH287_row_without_a_gate_team_shows_a_dash_and_the_owner_chips', async () => {
