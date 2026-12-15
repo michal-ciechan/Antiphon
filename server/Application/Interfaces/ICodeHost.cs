@@ -85,7 +85,8 @@ public interface ICodeHost
 
     /// <summary>
     /// GitHub #282: the check runs and commit statuses on <paramref name="sha"/>, and the checks <paramref name="baseRef"/>'s protection
-    /// and rulesets require; null when the host cannot read checks. Read only.
+    /// and rulesets require; null when the host has no checks (a local repository). CARD-2534: a host that has checks but cannot read
+    /// them throws <see cref="CodeHostException"/>, never null. Read only.
     /// </summary>
     Task<CodeHostChecks?> GetChecksAsync(CodeHostTarget target, string baseRef, string sha, CancellationToken ct) =>
         Task.FromResult<CodeHostChecks?>(null);

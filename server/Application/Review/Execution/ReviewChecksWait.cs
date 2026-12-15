@@ -94,14 +94,18 @@ public static class ReviewChecksWait
     /// Where the awaited checks stand. <c>required</c> awaits the branch's required checks and <see cref="Spec.Required"/> (a name not
     /// reported yet is expected, so pending); <c>all</c> awaits every reported check too. Ignored names and Antiphon's own statuses are
     /// never awaited. A failed check fails the wait when <see cref="Spec.FailedBlock"/> (even while others run); otherwise it is named and
-    /// passed over.
+    /// passed over. CARD-2534: an unknown result never passes: a host that reads no checks while <see cref="Spec.Required"/> names some,
+    /// and a required list the host could not read (or read only in part) while <see cref="Spec.Required"/> is unset, keep the wait
+    /// pending (<c>CI unknown</c>), so it times out to a person.
     /// </summary>
     public static State Evaluate(CodeHostChecks? read, Spec spec)
     {
         if (spec.Mode == Off)
             return new(Verdict.Passed, [], "Not waiting for checks (WaitForChecks off)");
         if (read is null)
-            return new(Verdict.Passed, [], "The code host reports no checks");
+            return spec.Required.Count == 0
+                ? new(Verdict.Passed, [], "The code host reports no checks")
+                : new(Verdict.Pending, [], $"CI unknown: the code host reports no checks, and RequiredChecks names {string.Join(", ", spec.Required)}");
 
         var reported = read.Checks.Where(c => !Ignored(c.Name, spec)).ToList();
         var awaited = new List<Line>();
@@ -127,17 +131,22 @@ public static class ReviewChecksWait
         if (spec.Mode == All)
             reported.ForEach(Add);
 
-        if (awaited.Count == 0)
-            return new(Verdict.Passed, [], read.Required is null && spec.Required.Count == 0 && spec.Mode == Required
-                ? "No required checks are configured, and the branch protection could not be read"
-                : "No checks are required");
-
+        // CARD-2534: without RequiredChecks, a required list that could not be read (or only in part) may leave out the very check that
+        // failed or has not reported yet.
+        var unknown = spec.Required.Count == 0 && (read.Required is null || read.RequiredIncomplete is not null)
+            ? read.RequiredIncomplete ?? "the branch protection and rulesets could not be read"
+            : null;
         var failed = awaited.Where(c => c.State == "failed").ToList();
         var waiting = awaited.Where(c => c.State is "pending" or "expected").ToList();
         var passed = awaited.Count(c => c.State == "passed");
         var counts = $"CI: {passed}/{awaited.Count} passed";
         if (failed.Count > 0 && spec.FailedBlock)
             return new(Verdict.Failed, awaited, $"{counts}, {Names(failed)} failed" + (waiting.Count > 0 ? $", {Names(waiting)} still running" : ""));
+        if (unknown is not null)
+            return new(Verdict.Pending, awaited,
+                $"CI unknown: cannot read the required checks ({unknown}); set RequiredChecks, or WaitForChecks off for a repo without CI");
+        if (awaited.Count == 0)
+            return new(Verdict.Passed, [], "No checks are required");
         if (waiting.Count > 0)
             return new(Verdict.Pending, awaited, $"Waiting on CI: {Names(waiting)}" + (failed.Count > 0 ? $" ({Names(failed)} failed; FailedChecksBlock off)" : ""));
         return new(Verdict.Passed, awaited, failed.Count > 0 ? $"{counts}, {Names(failed)} failed (FailedChecksBlock off)" : counts);
@@ -184,8 +193,8 @@ public static class ReviewChecksWait
         }
     }
 
-    /// <summary>The state when the checks could not be read: pending, so the wait reads them again.</summary>
-    public static State Unreadable(string problem) => new(Verdict.Pending, [], $"The checks could not be read: {problem}");
+    /// <summary>The state when the checks could not be read: pending (CARD-2534: never passed), so the wait reads them again.</summary>
+    public static State Unreadable(string problem) => new(Verdict.Pending, [], $"CI unknown: cannot read the checks ({problem})");
 
     /// <summary>The PR comment for failed checks: each named with its link, and how the run goes on.</summary>
     public static string FailureComment(State state, string headSha) =>
