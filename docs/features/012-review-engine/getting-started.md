@@ -2769,8 +2769,10 @@ Each resolved range also carries deployment notes, after its range line (and com
   environment (`"SoakEnvironment": "staging"`): one read of that environment's newest 20 deployments
   on the source repo, with the code host's token and timeout, says whether the range's head commit
   was deployed there successfully. A read that fails names its kind and HTTP status, not the request,
-  and keeps the range resolved. Empty (the default) requests nothing and says
-  `Soak: no lower environment is configured.`
+  and keeps the range resolved. A code host with no deployments API (a non-GitHub source) keeps it
+  resolved too and says `Soak: {environment} was not read (the host has no deployments API).`, which
+  is not the empty-list line `Soak: {environment} has no successful deployment of {sha}.` Empty (the
+  default) requests nothing and says `Soak: no lower environment is configured.`
 
 The notes are pack lines for the reviewers. They do not change which checks run, and they do not
 make a simple change take the normal review; only a migration or schema path does that.

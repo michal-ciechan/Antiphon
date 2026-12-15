@@ -89,7 +89,7 @@ public sealed record ShippedRange(ShippedBump Bump, CodeHostComparison? Comparis
 
     /// <summary>
     /// CARD-2418 (D-9): the newest deployments to <see cref="ShippedBump.SoakEnvironment"/> on the source repo, read after the compare
-    /// succeeded; null when no environment is configured, the read failed, or the host lists no deployments.
+    /// succeeded; null when no environment is configured, the read failed, or the host has no deployments API.
     /// </summary>
     public IReadOnlyList<CodeHostDeployment>? SoakDeployments { get; init; }
 
@@ -490,7 +490,7 @@ public static class ReviewShippedChanges
                     try
                     {
                         soak = await binding.Host.ListDeploymentsAsync(binding.Target, environment.Trim(), MaxSoakDeployments, ct);
-                        soakFailure = soak is null ? "the host lists no deployments" : null;
+                        soakFailure = soak is null ? "the host has no deployments API" : null;
                     }
                     catch (CodeHostException ex)
                     {
