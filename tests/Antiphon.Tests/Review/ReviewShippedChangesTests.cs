@@ -77,7 +77,7 @@ public class ReviewShippedChangesTests
         return host;
     }
 
-    private static CodeHostRouter Router(ScriptedCodeHost host, bool configured = true)
+    private static CodeHostRouter Router(ICodeHost host, bool configured = true)
     {
         var settings = new ReviewCodeHostSettings();
         if (configured)
@@ -600,5 +600,160 @@ public class ReviewShippedChangesTests
         source.ImageRepository = " ";
         (await ReviewShippedChanges.DetectAsync(host, Deployments, new CodeHostRange(Base, Head),
             [new(path, CodeHostFileStatus.Modified, 1, 1)], [source], ct)).ShouldHaveSingleItem().ImageRegistry.ShouldBeNull();
+    }
+
+    /// <summary>Forwards the scripted host and counts the deployment lists the soak note asks for (SourceReads does not record them).</summary>
+    private sealed class CountingDeployments(ScriptedCodeHost inner) : ICodeHost
+    {
+        public int DeploymentLists { get; private set; }
+
+        public CodeHostException? DeploymentsFailure { get; set; }
+
+        public Task<IReadOnlyList<CodeHostDeployment>?> ListDeploymentsAsync(CodeHostTarget target, string environment, int max, CancellationToken ct)
+        {
+            DeploymentLists++;
+            return DeploymentsFailure is { } failure ? throw failure : inner.ListDeploymentsAsync(target, environment, max, ct);
+        }
+
+        public bool Serves(ReviewHost kind) => inner.Serves(kind);
+
+        public CodeHostCapabilities Capabilities => inner.Capabilities;
+
+        public Task<CodeHostPullRequest> GetPullRequestAsync(CodeHostTarget target, CancellationToken ct) => inner.GetPullRequestAsync(target, ct);
+
+        public Task<IReadOnlyList<CodeHostChangedFile>> ListChangedFilesAsync(CodeHostTarget target, CodeHostRange range, CancellationToken ct) =>
+            inner.ListChangedFilesAsync(target, range, ct);
+
+        public Task<string> GetDiffAsync(CodeHostTarget target, CodeHostRange range, CancellationToken ct) => inner.GetDiffAsync(target, range, ct);
+
+        public Task<CodeHostComparison> CompareAsync(CodeHostTarget target, string fromRef, string toRef, CancellationToken ct) =>
+            inner.CompareAsync(target, fromRef, toRef, ct);
+
+        public Task<CodeHostBranchState> GetBranchStateAsync(CodeHostTarget target, string baseRef, string headSha, CancellationToken ct) =>
+            inner.GetBranchStateAsync(target, baseRef, headSha, ct);
+
+        public Task<IReadOnlyList<string>> ListFilesAsync(CodeHostTarget target, string sha, string directory, CancellationToken ct) =>
+            inner.ListFilesAsync(target, sha, directory, ct);
+
+        public Task<string?> ReadFileAsync(CodeHostTarget target, string sha, string path, CancellationToken ct) => inner.ReadFileAsync(target, sha, path, ct);
+
+        public Task<CodeHostPostedReview> PostReviewAsync(CodeHostTarget target, CodeHostReview review, CancellationToken ct) =>
+            inner.PostReviewAsync(target, review, ct);
+
+        public Task<CodeHostThreadReply> ReplyToThreadAsync(CodeHostTarget target, string commentId, string body, CancellationToken ct) =>
+            inner.ReplyToThreadAsync(target, commentId, body, ct);
+
+        public Task ResolveThreadAsync(CodeHostTarget target, string threadId, CancellationToken ct) => inner.ResolveThreadAsync(target, threadId, ct);
+
+        public Task SetCommitStatusAsync(CodeHostTarget target, string sha, CodeHostCommitStatus status, CancellationToken ct) =>
+            inner.SetCommitStatusAsync(target, sha, status, ct);
+
+        public Task ApproveAsync(CodeHostTarget target, string headSha, string body, CancellationToken ct) => inner.ApproveAsync(target, headSha, body, ct);
+
+        public Task<CodeHostBranchUpdate> UpdateBranchAsync(CodeHostTarget target, string expectedHeadSha, CancellationToken ct) =>
+            inner.UpdateBranchAsync(target, expectedHeadSha, ct);
+
+        public Task<CodeHostMerge> MergeAsync(CodeHostTarget target, string expectedHeadSha, string method, CancellationToken ct) =>
+            inner.MergeAsync(target, expectedHeadSha, method, ct);
+
+        public Task<IReadOnlyList<CodeHostOpenPullRequest>> ListOpenPullRequestsAsync(CodeHostTarget target, CancellationToken ct) =>
+            inner.ListOpenPullRequestsAsync(target, ct);
+
+        public Task<IReadOnlyList<CodeHostConversationComment>> ListConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct) =>
+            inner.ListConversationCommentsAsync(target, since, ct);
+
+        public Task<CodeHostThreadReply> PostConversationCommentAsync(CodeHostTarget target, string body, CancellationToken ct) =>
+            inner.PostConversationCommentAsync(target, body, ct);
+
+        public Task AddCommentReactionAsync(CodeHostTarget target, string commentId, string reaction, CancellationToken ct) =>
+            inner.AddCommentReactionAsync(target, commentId, reaction, ct);
+
+        public Task<IReadOnlyList<CodeHostCommit>?> ListCommitsAsync(CodeHostTarget target, string baseSha, string headSha, CancellationToken ct) =>
+            inner.ListCommitsAsync(target, baseSha, headSha, ct);
+    }
+
+    [Test]
+    [Timeout(20_000)]
+    public async Task The_section_names_rollback_and_the_other_deployment_notes(CancellationToken ct)
+    {
+        // CARD-2418 S9 (GitHub #95, D-9): deployment notes on a resolved range. Rollback, config keys, same build, rollout strategy and
+        // soak are pack lines; IsSchemaOrMigration and NormalReason are unchanged.
+        const string migration = "src/Orders/Migrations/20261101_AddOutbox.cs";
+        const string toSha = "dddddddddddddddddddddddddddddddddddddddd";
+        var bump = Bump("1.2.100", "1.2.150", "v{version}");
+        var comparison = new CodeHostComparison("cccccccccccccccccccccccccccccccccccccccc", toSha, "", 2, 0,
+        [
+            new("src/Orders/Publisher.cs", CodeHostFileStatus.Modified, 20, 5),
+            new(migration, CodeHostFileStatus.Added, 80, 0),
+            new("src/Orders/Migrations/20261102_IndexOutbox.cs", CodeHostFileStatus.Added, 10, 0),
+        ]);
+        var section = ReviewShippedChanges.Section([new ShippedRange(bump, comparison, null, null)], 24_000);
+
+        section.ShouldContain($"Rollback: {migration} is in the range; a rollback has to undo that migration.", Case.Sensitive);
+        section.ShouldNotContain("20261102_IndexOutbox.cs is in the range", Case.Sensitive, "only the first migration path is named");
+        section.ShouldContain("Soak: no lower environment is configured.", Case.Sensitive);
+        section.ShouldContain("Deployment strategy: not named in tenants/orders/values.yaml.", Case.Sensitive);
+        section.ShouldNotContain("Config keys", Case.Sensitive, "a bump that read no keys names none");
+        section.ShouldNotContain("Same build", Case.Sensitive, "no other bump ships 1.2.150");
+        section.IndexOf("Rollback:", StringComparison.Ordinal).ShouldBeLessThan(section.IndexOf("Migrations and schema files:", StringComparison.Ordinal),
+            "the notes follow the range line, before the file list");
+        ReviewShippedChanges.Section([new ShippedRange(bump, comparison with { Files = [new("src/Orders/Publisher.cs", CodeHostFileStatus.Modified, 1, 1)] },
+            null, null)], 24_000).ShouldNotContain("Rollback:", Case.Sensitive, "a range with no migration path has no rollback line");
+
+        // An empty SoakEnvironment is never read.
+        var host = new ScriptedCodeHost();
+        var counting = new CountingDeployments(host);
+        host.SourceComparisons[(bump.SourceRepo, bump.FromRef, bump.ToRef)] = comparison;
+        var unsoaked = (await ReviewShippedChanges.ResolveAsync(Router(counting), ReviewHost.GitHub, [bump], ct)).ShouldHaveSingleItem();
+        counting.DeploymentLists.ShouldBe(0, "no lower environment is configured");
+        unsoaked.Failure.ShouldBeNull();
+        ReviewShippedChanges.Section([unsoaked], 24_000).ShouldContain("Soak: no lower environment is configured.", Case.Sensitive);
+
+        // Config keys and rollout keys come from the deployment file at detect.
+        var reading = ReadingHost();
+        const string path = "tenants/orders/prod/values.yaml";
+        reading.FileContents[(Base, path)] = "image:\n  tag: 1.2.100\nreplicas: 2\nstrategy:\n  type: RollingUpdate\nlegacyQueue: orders-v1\nblank: x\n";
+        reading.FileContents[(Head, path)] = "image:\n  tag: 1.2.150\nreplicas: 3\nstrategy:\n  type: Recreate\noutbox:\n  enabled: true\nblank: \"\"\n";
+        var source = new ReviewShippedSource
+        {
+            Files = ["tenants/**/values.yaml"], Keys = ["**.image.tag"], SourceRepo = "acme/orders", RefTemplate = "v{version}", SoakEnvironment = "staging",
+        };
+        var detected = (await ReviewShippedChanges.DetectAsync(reading, Deployments, new CodeHostRange(Base, Head),
+            [new(path, CodeHostFileStatus.Modified, 4, 4)], [source], ct)).ShouldHaveSingleItem();
+        detected.ShouldBe(new ShippedBump(path, "image.tag", "1.2.100", "1.2.150", "acme/orders", "v1.2.100", "v1.2.150") { SoakEnvironment = "staging" },
+            "the notes read from the file are not part of the bump's identity");
+        detected.KeysAdded.ShouldBe(["outbox.enabled"]);
+        detected.KeysRemoved.ShouldBe(["blank", "legacyQueue"]);
+        detected.RolloutChanges.ShouldBe(["replicas=3", "strategy.type=Recreate"]);
+
+        // A set SoakEnvironment reads it once; another bump to the same build is named.
+        host.Deployments[("acme/orders", "staging")] =
+        [
+            new("41", toSha, "v1.2.150", "staging", "ci", new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc), "success", null, null, null, null),
+        ];
+        var billing = new ShippedBump("tenants/billing/values.yaml", "image.tag", "1.2.140", "1.2.150", "acme/billing", "v1.2.140", "v1.2.150");
+        var ranges = await ReviewShippedChanges.ResolveAsync(Router(counting), ReviewHost.GitHub, [detected, billing], ct);
+        counting.DeploymentLists.ShouldBe(1, "one list for the soaked bump; the billing bump has no environment and did not resolve");
+        ranges[0].Failure.ShouldBeNull();
+        var notes = ReviewShippedChanges.Section(ranges, 24_000);
+        notes.ShouldContain("Config keys added: outbox.enabled.", Case.Sensitive);
+        notes.ShouldContain("Config keys removed: blank, legacyQueue.", Case.Sensitive);
+        notes.ShouldContain("Same build 1.2.150 also changes image.tag in tenants/billing/values.yaml.", Case.Sensitive);
+        notes.ShouldContain("Deployment: replicas=3.", Case.Sensitive);
+        notes.ShouldContain("Deployment: strategy.type=Recreate.", Case.Sensitive);
+        notes.ShouldNotContain("Deployment strategy: not named", Case.Sensitive);
+        notes.ShouldContain($"Soak: staging has {toSha} (success).", Case.Sensitive);
+
+        // A deployment that did not succeed, and a failed read, keep the range resolved.
+        host.Deployments[("acme/orders", "staging")][0] = host.Deployments[("acme/orders", "staging")][0] with { State = "failure" };
+        var failedDeploy = (await ReviewShippedChanges.ResolveAsync(Router(counting), ReviewHost.GitHub, [detected], ct)).ShouldHaveSingleItem();
+        ReviewShippedChanges.Section([failedDeploy], 24_000).ShouldContain($"Soak: staging has no successful deployment of {toSha}.", Case.Sensitive);
+        counting.DeploymentsFailure = new CodeHostException(CodeHostFailureKind.Unavailable, "GET https://api.github.com/repos/acme/orders/deployments failed", 502);
+        var unread = (await ReviewShippedChanges.ResolveAsync(Router(counting), ReviewHost.GitHub, [detected], ct)).ShouldHaveSingleItem();
+        unread.Failure.ShouldBeNull("a soak read that fails leaves the range resolved");
+        var unreadSection = ReviewShippedChanges.Section([unread], 24_000);
+        unreadSection.ShouldContain("Soak: staging was not read (Unavailable, HTTP 502).", Case.Sensitive);
+        unreadSection.ShouldNotContain("api.github.com", Case.Sensitive, "the request is not named");
+        counting.DeploymentLists.ShouldBe(3);
     }
 }

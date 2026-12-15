@@ -27,6 +27,21 @@ public sealed record ShippedBump(string File, string Key, string From, string To
 
     /// <summary>CARD-2418 (D-7): the image repository on <see cref="ImageRegistry"/> whose tags are the versions.</summary>
     public string? ImageRepository { get; init; }
+
+    /// <summary>CARD-2418 (D-9): the configured lower environment (<see cref="ReviewShippedSource.SoakEnvironment"/>); null reads none.</summary>
+    public string? SoakEnvironment { get; init; }
+
+    /// <summary>CARD-2418 (D-9): keys of the bump's file set at the head and not at the base, at most 20; null when none were read.</summary>
+    public IReadOnlyList<string>? KeysAdded { get; init; }
+
+    /// <summary>CARD-2418 (D-9): keys of the bump's file set at the base and not at the head, at most 20; null when none were read.</summary>
+    public IReadOnlyList<string>? KeysRemoved { get; init; }
+
+    /// <summary>
+    /// CARD-2418 (D-9): the changed rollout keys of the bump's file (<c>**.strategy.type</c>, <c>**.maxUnavailable</c>,
+    /// <c>**.replicas</c>) as <c>key=value</c>, at most 5; null when none changed.
+    /// </summary>
+    public IReadOnlyList<string>? RolloutChanges { get; init; }
 }
 
 /// <summary>What the shipped-changes step read for one bump: the comparison and diff, or why the range was not resolved.</summary>
@@ -59,6 +74,15 @@ public sealed record ShippedRange(ShippedBump Bump, CodeHostComparison? Comparis
 
     /// <inheritdoc cref="ComparedFrom"/>
     public string ComparedTo => FromSha is not null && ToSha is not null ? ToSha : Bump.ToRef;
+
+    /// <summary>
+    /// CARD-2418 (D-9): the newest deployments to <see cref="ShippedBump.SoakEnvironment"/> on the source repo, read after the compare
+    /// succeeded; null when no environment is configured, the read failed, or the host lists no deployments.
+    /// </summary>
+    public IReadOnlyList<CodeHostDeployment>? SoakDeployments { get; init; }
+
+    /// <summary>CARD-2418 (D-9): why the soak environment's deployments were not read (a failure kind and status, never a request).</summary>
+    public string? SoakFailure { get; init; }
 
     public string Note => Failure is null
         ? $"reviewed bump {Bump.From} -> {Bump.To} = {Bump.SourceRepo} {ComparedFrom}..{ComparedTo} ({Comparison!.AheadBy} commits, {Comparison.Files.Count} files)"
