@@ -1548,7 +1548,7 @@ public sealed class RemoteScriptContractTests
         {
             "c849_fixture_assign_budget C849_FIXTURE_PACKAGES_BUDGET \"$C849_PACKAGES\" nuget-packages 10737418240",
             "c849_fixture_assign_budget C849_FIXTURE_SCRATCH_BUDGET \"$C849_SCRATCH\" nuget-scratch 268435456",
-            "c849_fixture_assign_budget C849_FIXTURE_NPM_BUDGET \"$C849_NPM\" npm-content 2147483648"
+            "c849_fixture_assign_budget C849_FIXTURE_NPM_BUDGET \"$C849_NPM\" npm-content 4294967296"
         })
             prune.ShouldContain(call);
         prune.Contains("$(c849_observe_volume", StringComparison.Ordinal).ShouldBeFalse(
@@ -7353,6 +7353,58 @@ public sealed class RemoteScriptContractTests
             Field(output, "C997_FREE").ShouldBe(expectedBytes, "C997-SHELL-BYTES" + label);
             Field(output, "C997_CONTINUATION").ShouldBe("1", "C997-SHELL-BYTES" + label);
         }
+    }
+
+    // The npm content review budget is 4 GiB (docs/docker-stack.md). The 2 GiB budget refused the
+    // staged server2 rollout at deploy-temp with CacheBudgetExceeded when the shared npm cache held
+    // 2,359,095,296 bytes (2026-12-15). Every observation passes the same literal; the gate accepts
+    // that measured size, accepts exactly 4 GiB with the 80% warning, and refuses one byte more.
+    [Test]
+    [Arguments("2359095296", 0, "", false)]
+    [Arguments("4294967296", 0, "", true)]
+    [Arguments("4294967297", 2, "CacheBudgetExceeded", true)]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public void Npm_cache_budget_is_4_GiB_at_every_observation(string npmBytes, int expectedCode, string expectedDiagnosis, bool expectedWarning)
+    {
+        var remote = Remote();
+        Regex.Matches(remote, @"npm-content (\d+)").Select(m => m.Groups[1].Value)
+            .ShouldBe(Enumerable.Repeat("4294967296", 5), "every npm-content budget literal in c590-remote.sh");
+        var output = LinuxShell(Block(remote, "c849_budget_gate") + "\n" + ControlledCacheDf("docker_root", "41943040") + "\n" + """
+            set -u
+            root="$(mktemp -d)"
+            trap 'rm -rf "$root"' EXIT
+            docker_root="$root/docker root"
+            mkdir -p "$docker_root" "$root/case"
+            CASE_DIR="$root/case"
+            : > "$CASE_DIR/cache-warnings.txt"
+            c997_df_log="$root/df.log"
+            : > "$c997_df_log"
+            C849_PACKAGES=packages
+            C849_SCRATCH=scratch
+            C849_NPM=npm
+            """ + "\nNPM_BYTES=" + npmBytes + "\n" + """
+            docker() {
+                if [ "$1" = info ]; then printf '%s\n' "$docker_root"; return 0; fi
+                return 1
+            }
+            c849_observe_volume() {
+                local bytes=100
+                if [ "$2" = npm-content ]; then bytes="$NPM_BYTES"; fi
+                printf '%s %s /vol/%s 1654:1654:700 %s %s\n' "$1" "$2" "$2" "$bytes" "$3"
+            }
+            write_result() { printf '%s\n' "$2"; exit "$3"; }
+            diagnosis="$(c849_budget_gate)"
+            code=$?
+            printf 'NPM_CODE=%s\n' "$code"
+            printf 'NPM_DIAG=%s\n' "$diagnosis"
+            printf 'NPM_BUDGET=%s\n' "$(awk '$2 == "npm-content" {print $6}' "$CASE_DIR/cache-budget.txt")"
+            printf 'NPM_WARN=%s\n' "$(grep -c 'WARN CacheBudget80 role=npm-content' "$CASE_DIR/cache-warnings.txt" 2>/dev/null || true)"
+            """);
+        var label = " npm-bytes=" + npmBytes;
+        Field(output, "NPM_BUDGET").ShouldBe("4294967296", "budget gate npm observation" + label);
+        Field(output, "NPM_CODE").ShouldBe(expectedCode.ToString(), "budget gate exit" + label);
+        Field(output, "NPM_DIAG").ShouldBe(expectedDiagnosis, "budget gate diagnosis" + label);
+        Field(output, "NPM_WARN").ShouldBe(expectedWarning ? "1" : "0", "80% warning" + label);
     }
 
     // Unit 68: C997_Saved_donor_space_gate_preserves_headroom_and_payload_allowance and C997_Saved_donor_probe_failure_refuses_before_copy
