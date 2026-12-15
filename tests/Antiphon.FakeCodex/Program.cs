@@ -49,6 +49,15 @@ namespace Antiphon.FakeCodex;
 /// <c>POST {base_url}/responses</c> per turn (Bearer from the provider's env_key, the user prompt as an
 /// <c>input_text</c>), and the reply is the text the provider streamed back (FakeLlmApiServer's Responses SSE). With no
 /// provider the reply is <c>ANTIPHON_FAKE_CODEX_REPLY</c> or <c>ok</c>, so the fake is scriptable without any model.
+///
+/// Known differences from real codex-cli 0.177.4 (CARD-2502; no test may require the fake-only side of any of them):
+///  * Model list: the fake reads <c>GET {base_url}/models</c> at startup; the real CLI reads no provider model list
+///    (0.170.0 and 0.177.4, measured 2026-12-15 on Linux for <c>codex exec</c> and an interactive turn, and on Windows
+///    for the interactive TUI in Review 925f943b). The stub-proxy rows record the read and only check its Bearer.
+///  * Trust dialog: the fake shows it on every cwd CODEX_HOME/config.toml does not trust; the real CLI shows none for a
+///    bare non-git folder (CARD-2500), so the contract target's cwd is a git repository.
+///  * Composer rules: the fake always draws the two full-width rules; real 0.177.4 on Windows draws them or blank rows
+///    depending on the environment the launching shell passes down (Review 925f943b, CARD-2500).
 /// </summary>
 internal static class Program
 {

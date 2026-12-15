@@ -92,9 +92,12 @@ public class CodexProviderEndpointProjectionTests
             chat.ShouldNotBeNull("the agent turn must reach the stub with its nonce");
             (chat!.Headers.TryGetValue("Authorization", out var bearer)
                 && bearer.SequenceEqual(new[] { $"Bearer {syntheticKey}" })).ShouldBeTrue("synthetic bearer on chat");
-            stub.Requests.All.Any(r => r.Method == "GET" && r.Path == "/v1/models"
-                && r.Headers.TryGetValue("Authorization", out var key)
-                && key.SequenceEqual(new[] { $"Bearer {syntheticKey}" })).ShouldBeTrue("synthetic bearer on models");
+            // CARD-2502: the model-list read is recorded, not required. FakeCodex reads it at startup but codex-cli
+            // 0.170.0 and 0.177.4 do not, so requiring it would pin a fake-only behaviour; any read carries the Bearer.
+            var models = stub.Requests.All.Where(r => r.Method == "GET" && r.Path == "/v1/models").ToList();
+            Console.WriteLine($"GET /v1/models seen {models.Count} time(s) (recorded, not asserted)");
+            models.ShouldAllBe(r => r.Headers.ContainsKey("Authorization")
+                && r.Headers["Authorization"].SequenceEqual(new[] { $"Bearer {syntheticKey}" }), "synthetic bearer on models");
             stub.Requests.All.ShouldAllBe(r => r.ListenPort == stub.ListenPort);
             await runtime.CatchUpTranscriptAsync(Guid.Parse(started.PersistentSessionId!), cancellationToken);
             await harness.Control.StopAsync(agentId, cancellationToken);
