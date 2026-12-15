@@ -1159,6 +1159,15 @@ public static partial class ReviewEvals
 
     public static string Trigger(string evalId, string suite, string caseName) => $"{TriggerPrefix}{evalId}:{suite}/{caseName}";
 
+    /// <summary>
+    /// GitHub #294 (CARD-2525): the trigger as a reviewer pack shows it. An eval trigger drops its eval id
+    /// (<c>eval:&lt;suite&gt;/&lt;case&gt;</c>): every run of an eval has a new id, which would make the pack, and with it the
+    /// reviewer's model-call cache key, differ in each run, so a later run of the eval could never replay its reviewer calls.
+    /// Any other trigger is shown as it is.
+    /// </summary>
+    public static string? PackTrigger(string? trigger) =>
+        ParseTrigger(trigger) is { } eval ? $"{TriggerPrefix}{eval.Suite}/{eval.Case}" : trigger;
+
     /// <summary>The eval id, suite and case of an eval trigger, or null.</summary>
     public static (string EvalId, string Suite, string Case)? ParseTrigger(string? trigger)
     {

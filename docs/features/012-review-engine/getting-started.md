@@ -4832,7 +4832,8 @@ Review:
   content. Timeouts, prices, confidence thresholds, run ids and timestamps do not enter the key, and neither does any
   credential: an API key is never hashed or stored. An eval run's repeat past the first (GitHub #294, CARD-2525) is in the
   key as `evalRepeat`, the way a decision sample carries its index: repeat 1 keeps the usual key, so under `use` an eval
-  with `repeats: n` pays for n real samples of each cached call once, and a later run of the same eval replays all n.
+  with `repeats: n` pays for n real samples of each cached call once, and a later run of the same eval replays all n (a
+  reviewer pack names an eval run's trigger as `eval:<suite>/<case>`, without the eval id, so its key is the same in every run).
   Reviewer calls in a shared session (`reviewerSession: shared`, GitHub #270) are the exception: they are never read from
   or written to the cache, so every repeat and every re-run calls them again. A variant hits only where its change leaves
   a key alone. Every reviewer key carries `config.checks`, one hash over every check file of every bundle, so a variant
