@@ -196,6 +196,25 @@
       ]
     },
     {
+      "id": "checkpoint-git-contracts",
+      "globs": [
+        "tools/Antiphon.Checkpoints.Git/**",
+        "tools/Antiphon.Checkpoints.Driver/ICheckpointGit.cs",
+        "scripts/lib/CheckpointProcessRunner.cs",
+        "scripts/lib/GitIndexFlags.cs",
+        "tests/Antiphon.Tests/Checkpoints/InMemoryCheckpointGit.cs",
+        "tests/Antiphon.Tests/Checkpoints/CheckpointGitFidelityTests.cs",
+        "tests/Antiphon.ScriptHarnessHost/CheckpointProbes.cs"
+      ],
+      "classes": [
+        "CheckpointGitFidelityTests",
+        "CheckpointGitExecutableTests",
+        "CheckpointSourceStateTests",
+        "CheckpointHeadSourceInProcessTests",
+        "CheckpointGitEncodingScriptTests"
+      ]
+    },
+    {
       "id": "apphost-graceful-stop",
       "globs": [
         "scripts/restart-apphost.ps1",
