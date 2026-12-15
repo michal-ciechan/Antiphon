@@ -4792,6 +4792,35 @@ Review:
   artifact links. See "Model call artifacts (GitHub #110)". Cache entries stay in `ReviewModelCacheEntries`.
 
 
+### Review rounds and cost per author, team and repo (GitHub #276)
+
+The **Costs** page (`/reviews/costs`, linked from the runs list) totals review rounds and cost for the runs started in a
+window (7, 30 or 90 days), one row per PR author, team or repository, so an operator can see who triggers many paid
+rounds: a PR opened in rough shape and followed by many small pushes, each starting a round. Dry runs and eval runs are
+left out, and the runs are those the viewer may read (the runs list's scope).
+
+- A **round** is an iteration of the run. Its kind comes from the trigger: `push`; a command (`manual`, `another-round`,
+  `recheck`); or other (`opened`, `base-moved`). Its cost is the iteration's node executions, the reviewer fan-out items
+  included. The findings it raised and fixed are those created, and those whose last Fixed event falls, before the next
+  round starts (external threads not counted). It is **bot-only** when no person (a login without `[bot]`) responded to a
+  finding before the next round. It is a **rapid follow-up** when it is a push within `rapidMinutes` (default 10) of the
+  previous round's start. It is **at the limit** when its route went to `bot-round-limit`.
+- Each row has its PRs, rounds, rounds per PR (median, max and a sparkline, oldest first), cost and cost per PR and per
+  round, push/command/other rounds, rapid follow-ups, bot-only rounds, findings raised and fixed per round, and rounds at
+  the limit. A row's cost is the sum of its runs' stored costs, and every run is in exactly one row, so each view adds up
+  to the same total.
+- A run's **team** is the author's first team by key (effective memberships, `teamBy=author`, the default) or the
+  subject's first code-owner team (`teamBy=owner`); with neither it is `(no team)`. Bot authors (logins ending `[bot]`)
+  are rows of their own and marked; `bots=false` leaves their runs out.
+- Expanding a row lists its pull requests; **Show rounds** opens a PR's rounds (trigger, cost, time since the previous
+  round, findings raised and fixed, and the bot-only, rapid and limit marks).
+- `GET /api/review-costs/{authors|teams|repos}?days=&since=&team=&repo=&bots=&teamBy=&rapidMinutes=&format=json|csv`
+  returns the same numbers (CSV: one line per row, then the total), and `GET /api/review-costs/runs/{runId}` one PR's
+  rounds, with `otherCostUsd`, any run cost outside every round. A window holds at most the newest 5,000 runs
+  (`truncated`).
+
+The optional nudges of #276 (a per-author push debounce and a weekly team summary) are not built yet.
+
 ## 10. Changing the workflow
 
 The workflow is `server/Application/Review/Workflows/pr-review.yaml`. It is compiled into the server,

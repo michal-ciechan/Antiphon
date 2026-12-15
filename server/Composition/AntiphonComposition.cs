@@ -1608,6 +1608,9 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IReviewContextReadStore, ReviewContextReadStore>();
         builder.Services.AddScoped<ReviewContextLookupQuery>();
         builder.Services.AddScoped<ReviewContextMapQuery>();
+        // GitHub #276: review rounds and cost per author, team and repository.
+        builder.Services.AddScoped<IReviewCostReportStore, ReviewCostReportStore>();
+        builder.Services.AddScoped<ReviewCostReportQuery>();
         builder.Services.AddHttpClient(ReviewIdentityMapper.ResolverClient);
         builder.Services.AddSingleton<IReviewExtensionRegistry, HttpReviewExtensionRegistry>();
         // CARD-2424: command nodes (Review:CommandNodesEnabled, CommandIsolation, CommandTimeoutSeconds); off by default.
