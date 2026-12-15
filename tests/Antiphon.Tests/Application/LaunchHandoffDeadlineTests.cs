@@ -274,6 +274,8 @@ public class LaunchHandoffDeadlineTests
             services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
             services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddSingleton<AgentSessionRuntime>();
+            services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+            services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
             services.AddSingleton<SessionMessageQueueService>();
             services.AddSingleton<IDelegateSessionStopper>(new RecordingSessionStopper
             {
@@ -290,7 +292,9 @@ public class LaunchHandoffDeadlineTests
             services.AddSingleton(adapters);
             services.AddSingleton<IAgentTaskLaunchSink>(sp => new StuckLaunchSink(
                 sp, sp.GetRequiredService<ConcurrentDictionary<Guid, StuckAdapter>>()));
+            services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
             services.AddScoped<AgentTaskService>();
+            services.AddPhase9DispatcherStore();
             services.AddScoped<AgentTaskDispatcher>();
 
             return new HandoffHarness(
