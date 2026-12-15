@@ -257,13 +257,16 @@ meet `Min`.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---|---|---|
-| CP-1 | S2 | tests/Antiphon.SessionRunner.Tests -> bin-c2505/ | slot-clean | `/*/*/(C0824WorkspaceSlotResetTests*)\|(C0824WorkspaceSlotRehomeTests*)\|(C1722GitTimeoutBudgetTests*)/*` | V-1 to V-14, R-1 to R-5, C1722 budget table | all listed, 0 failed | 224 | 12 | true |
+| CP-1 | S2 | tests/Antiphon.SessionRunner.Tests -> bin-c2505/ | slot-clean | `/*/*/(C0824WorkspaceSlotResetTests*)\|(C0824WorkspaceSlotRehomeTests*)\|(C1722GitTimeoutBudgetTests*)/*` | V-1 to V-14, R-1 to R-5, D-1 filter witness, C1722 budget table | all listed, 0 failed | 228 | 12 | true |
 
 - **Min arithmetic:**
   - Reset is 45: 34 existing cases (3 renamed), 4 from f464ec2b and 7 new.
   - Rehome is 33: 32 existing and 1 new.
   - C1722 is 146: 132 existing rows plus 12 new rows, plus `Budget_table_covers_every_git_method` and
     `Pure_retention_methods_keep_their_original_budget`.
+  - Review c19d28dd D-1 repair (Debug 17d8943f) adds 4: Reset gains `C2505_NestedCustodyNeverRunsRepositoryFilters`
+    (3 cases: gitattributes, info-attributes, submodule), so Reset is 48, and C1722 gains its budget row, so C1722 is
+    147. Total 228.
   - If Code's count differs, it states the corrected arithmetic. It never lowers `Min` to fit a run.
 - **Suffix check:** no other class in the assembly starts with `C0824WorkspaceSlotResetTests`,
   `C0824WorkspaceSlotRehomeTests` or `C1722GitTimeoutBudgetTests` (roster: ColdReset, Custody, NativeRehome, Overflow,
