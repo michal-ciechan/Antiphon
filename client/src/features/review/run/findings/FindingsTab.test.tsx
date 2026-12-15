@@ -1,7 +1,7 @@
 import { HttpResponse, http } from 'msw'
 import { Route, Routes } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { renderWithProviders, screen, settleQueries } from '../../../../test/utils'
+import { renderWithProviders, screen, settleQueries, userEvent } from '../../../../test/utils'
 import { server } from '../../../../test/mocks/server'
 import { createSeed } from '../../fake/seed'
 import { ReviewRunPage } from '../../ReviewRunPage'
@@ -43,4 +43,44 @@ test('GH59_finding_query_selects_that_finding', async () => {
   expect(item).toHaveAttribute('aria-current', 'true')
   expect(screen.getByTestId(`review-finding-${defaultKey}`)).toHaveAttribute('aria-current', 'false')
   expect(scrolled.mock.contexts).toContain(item)
+})
+
+test('GH265_selecting_a_finding_writes_it_to_the_url', async () => {
+  const defaultKey = groupFindings(run.items, run.r.subject.host === 'Local')[0].items[0].key
+  const others = run.items.filter((f) => f.key !== defaultKey)
+  expect(others.length).toBeGreaterThan(0)
+  const [linked, picked] = [others[0], others[1] ?? run.items.find((f) => f.key === defaultKey)!]
+  server.use(
+    http.get('/api/review-me', () => HttpResponse.json({ login: 'asmith', displayName: 'A Smith', teams: [] })),
+    http.get('/api/review-runs/:id', () => HttpResponse.json(run.r)),
+    http.get('/api/review-runs/:id/findings', () => HttpResponse.json({ items: run.items, total: run.items.length })),
+  )
+  const page = (
+    <Routes>
+      <Route path="/reviews/:runId" element={<ReviewRunPage />} />
+    </Routes>
+  )
+  window.history.replaceState(null, '', `/reviews/${run.r.id}?tab=findings`)
+  const first = renderWithProviders(page)
+  await settleQueries(first.queryClient)
+  const historyLength = window.history.length
+
+  // Selecting a finding writes its key to the address, replacing the history entry and keeping the other parameters.
+  await userEvent.click(screen.getByTestId(`review-finding-${linked.key}`))
+  const params = new URLSearchParams(window.location.search)
+  expect(params.get('finding')).toBe(linked.key)
+  expect(params.get('tab')).toBe('findings')
+  expect(window.history.length).toBe(historyLength)
+  first.unmount()
+
+  // A reload of that address shows the same finding; picking another from a linked page selects it without scrolling to it.
+  const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
+  const second = renderWithProviders(page)
+  await settleQueries(second.queryClient)
+  expect(screen.getByTestId(`review-finding-${linked.key}`)).toHaveAttribute('aria-current', 'true')
+  const scrolls = scrolled.mock.calls.length
+  await userEvent.click(screen.getByTestId(`review-finding-${picked.key}`))
+  expect(new URLSearchParams(window.location.search).get('finding')).toBe(picked.key)
+  expect(screen.getByTestId(`review-finding-${picked.key}`)).toHaveAttribute('aria-current', 'true')
+  expect(scrolled.mock.calls.length).toBe(scrolls)
 })
