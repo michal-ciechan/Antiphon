@@ -212,9 +212,7 @@
         "CheckpointGitExecutableTests",
         "CheckpointSourceStateTests",
         "CheckpointHeadSourceInProcessTests",
-        "CheckpointGitEncodingScriptTests",
-        "CheckpointLargeStampTests",
-        "CheckpointConfinementLedgerTests"
+        "CheckpointGitEncodingScriptTests"
       ]
     },
     {
@@ -767,6 +765,18 @@
         "AgentTaskLandDeliveryE2ETests/C488_ReviewDeliveryCrashMatrix_Batch4"
       ],
       "windows": "only"
+    },
+    {
+      "id": "checkpoint-git-model-consumers",
+      "globs": [
+        "tests/Antiphon.Tests/Checkpoints/InMemoryCheckpointGit.cs",
+        "tests/Antiphon.Tests/TestHelpers/InMemoryGitRepository.cs"
+      ],
+      "classes": [
+        "CheckpointLargeStampTests",
+        "CheckpointConfinementLedgerTests"
+      ],
+      "windows": "required"
     },
     {
       "id": "linux-shared-compiler-policy",
