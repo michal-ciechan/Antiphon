@@ -42,6 +42,18 @@ public sealed record ShippedBump(string File, string Key, string From, string To
     /// <c>**.replicas</c>) as <c>key=value</c>, at most 5; null when none changed.
     /// </summary>
     public IReadOnlyList<string>? RolloutChanges { get; init; }
+
+    /// <summary>
+    /// A bump is its file, key, versions, refs and configured lookups. The notes read from the file (<see cref="KeysAdded"/>,
+    /// <see cref="KeysRemoved"/>, <see cref="RolloutChanges"/>) describe it and are not part of its identity.
+    /// </summary>
+    public bool Equals(ShippedBump? other) =>
+        other is not null
+        && (File, Key, From, To, SourceRepo, FromRef, ToRef) == (other.File, other.Key, other.From, other.To, other.SourceRepo, other.FromRef, other.ToRef)
+        && (Workflow, ImageRegistry, ImageRepository, SoakEnvironment) == (other.Workflow, other.ImageRegistry, other.ImageRepository, other.SoakEnvironment);
+
+    public override int GetHashCode() =>
+        HashCode.Combine(HashCode.Combine(File, Key, From, To, SourceRepo, FromRef, ToRef), Workflow, ImageRegistry, ImageRepository, SoakEnvironment);
 }
 
 /// <summary>What the shipped-changes step read for one bump: the comparison and diff, or why the range was not resolved.</summary>
@@ -124,13 +136,14 @@ public static class ReviewShippedChanges
                 {
                     foreach (var source in matching)
                         bumps.Add(new ShippedBump(file.Path, GitLinkKey, file.GitLinkFromSha!, file.GitLinkToSha!, source.SourceRepo.Trim(),
-                            file.GitLinkFromSha!, file.GitLinkToSha!));
+                            file.GitLinkFromSha!, file.GitLinkToSha!) { SoakEnvironment = Soak(source) });
                 }
 
                 continue;
             }
 
             IReadOnlyList<(string Path, string? Before, string? After)> changed;
+            FileNotes notes;
             try
             {
                 var before = await host.ReadFileAsync(target, range.BaseSha, file.Path, ct);
@@ -138,8 +151,9 @@ public static class ReviewShippedChanges
                 if (before is null || after is null)
                     continue;
                 changed = matching.Count > 0 ? ReviewSimpleChange.ChangedValues(before, after) : [];
+                notes = matching.Count > 0 ? NotesOf(changed) : TryNotesOf(before, after);
                 foreach (var source in named)
-                    bumps.AddRange(NamedBumps(file.Path, before, after, source));
+                    bumps.AddRange(NamedBumps(file.Path, before, after, source).Select(b => notes.Apply(b)));
             }
             catch (Exception ex) when (ex is CodeHostException or YamlException)
             {
@@ -154,7 +168,7 @@ public static class ReviewShippedChanges
                 foreach (var source in matching.Where(s => s.Keys.Any(k => ReviewSimpleChange.KeyMatches(k, path))))
                 {
                     var template = string.IsNullOrWhiteSpace(source.RefTemplate) ? "{version}" : source.RefTemplate;
-                    bumps.Add(new ShippedBump(file.Path, path, from, to, source.SourceRepo.Trim(),
+                    bumps.Add(notes.Apply(new ShippedBump(file.Path, path, from, to, source.SourceRepo.Trim(),
                         template.Replace("{version}", from, StringComparison.Ordinal), template.Replace("{version}", to, StringComparison.Ordinal))
                     {
                         Workflow = string.IsNullOrWhiteSpace(source.Workflow) ? null : source.Workflow.Trim(),
@@ -162,7 +176,8 @@ public static class ReviewShippedChanges
                             ? null : source.ImageRegistry.Trim(),
                         ImageRepository = string.IsNullOrWhiteSpace(source.ImageRegistry) || string.IsNullOrWhiteSpace(source.ImageRepository)
                             ? null : source.ImageRepository.Trim(),
-                    });
+                        SoakEnvironment = Soak(source),
+                    }));
                 }
             }
         }
@@ -278,6 +293,60 @@ public static class ReviewShippedChanges
 
     /// <summary>A configured field or sequence name: one plain YAML key, bounded, with no whitespace or control characters.</summary>
     private static bool IsFieldName(string? name) => name is { Length: > 0 and <= 64 } && name.All(c => !char.IsWhiteSpace(c) && !char.IsControl(c));
+
+    /// <summary>CARD-2418 (D-9): the configured soak environment, trimmed, or null when it is empty.</summary>
+    private static string? Soak(ReviewShippedSource source) =>
+        string.IsNullOrWhiteSpace(source.SoakEnvironment) ? null : source.SoakEnvironment.Trim();
+
+    /// <summary>Most added or removed config key names kept per bump.</summary>
+    private const int MaxNotedKeys = 20;
+
+    /// <summary>Most changed rollout keys kept per bump.</summary>
+    private const int MaxRolloutChanges = 5;
+
+    /// <summary>Longest config key, rollout key or rollout value text kept in a note.</summary>
+    private const int MaxNoteText = 200;
+
+    /// <summary>CARD-2418 (D-9): the keys of a deployment file that say how it rolls out.</summary>
+    private static readonly string[] RolloutKeys = ["**.strategy.type", "**.maxUnavailable", "**.replicas"];
+
+    /// <summary>CARD-2418 (D-9): what the deployment file's changed leaves say beyond the version: keys added or removed, and rollout keys.</summary>
+    private sealed record FileNotes(IReadOnlyList<string>? Added, IReadOnlyList<string>? Removed, IReadOnlyList<string>? Rollout)
+    {
+        public static readonly FileNotes None = new(null, null, null);
+
+        public ShippedBump Apply(ShippedBump bump) => bump with { KeysAdded = Added, KeysRemoved = Removed, RolloutChanges = Rollout };
+    }
+
+    /// <summary>
+    /// CARD-2418 (D-9): leaves set on one side only (the other side absent, empty or whitespace), at most
+    /// <see cref="MaxNotedKeys"/> each, and changed rollout keys as <c>key=value</c> (the head value), at most
+    /// <see cref="MaxRolloutChanges"/>. Lists with nothing in them are null.
+    /// </summary>
+    private static FileNotes NotesOf(IReadOnlyList<(string Path, string? Before, string? After)> changed)
+    {
+        var added = changed.Where(c => string.IsNullOrWhiteSpace(c.Before) && !string.IsNullOrWhiteSpace(c.After))
+            .Select(c => Cut(c.Path, MaxNoteText)).Distinct(StringComparer.Ordinal).Take(MaxNotedKeys).ToList();
+        var removed = changed.Where(c => !string.IsNullOrWhiteSpace(c.Before) && string.IsNullOrWhiteSpace(c.After))
+            .Select(c => Cut(c.Path, MaxNoteText)).Distinct(StringComparer.Ordinal).Take(MaxNotedKeys).ToList();
+        var rollout = changed.Where(c => RolloutKeys.Any(k => ReviewSimpleChange.KeyMatches(k, c.Path)))
+            .Select(c => $"{Cut(c.Path, MaxNoteText)}={(string.IsNullOrWhiteSpace(c.After) ? "(removed)" : Cut(c.After.Trim(), MaxNoteText))}")
+            .Distinct(StringComparer.Ordinal).Take(MaxRolloutChanges).ToList();
+        return new FileNotes(added.Count > 0 ? added : null, removed.Count > 0 ? removed : null, rollout.Count > 0 ? rollout : null);
+    }
+
+    /// <summary>The notes of a file that only a named source reads: a file the value walk refuses keeps its bumps and has no notes.</summary>
+    private static FileNotes TryNotesOf(string before, string after)
+    {
+        try
+        {
+            return NotesOf(ReviewSimpleChange.ChangedValues(before, after));
+        }
+        catch (YamlException)
+        {
+            return FileNotes.None;
+        }
+    }
 
     /// <summary>CARD-2418 (D-4): the <see cref="ShippedBump.Key"/> of a submodule gitlink bump.</summary>
     public const string GitLinkKey = "gitlink";
@@ -412,9 +481,27 @@ public static class ReviewShippedChanges
                     commitListFailure = ex.Message;
                 }
 
+                IReadOnlyList<CodeHostDeployment>? soak = null;
+                string? soakFailure = null;
+                if (bump.SoakEnvironment is { } environment && !string.IsNullOrWhiteSpace(environment))
+                {
+                    // CARD-2418 (D-9): one deployments list of the lower environment. A failed read keeps the range resolved, and its
+                    // note names the failure kind and status only: the host's message names the request.
+                    try
+                    {
+                        soak = await binding.Host.ListDeploymentsAsync(binding.Target, environment.Trim(), MaxSoakDeployments, ct);
+                        soakFailure = soak is null ? "the host lists no deployments" : null;
+                    }
+                    catch (CodeHostException ex)
+                    {
+                        soakFailure = $"{ex.Kind}{(ex.StatusCode is { } status ? $", HTTP {status}" : "")}";
+                    }
+                }
+
                 ranges.Add(new ShippedRange(bump, comparison, diff, null)
                 {
                     Commits = commits, CommitListFailure = commitListFailure, FromSha = fromSha, ToSha = toSha,
+                    SoakDeployments = soak, SoakFailure = soakFailure,
                 });
             }
             catch (Exception ex) when (ex is CodeHostException or InvalidOperationException or ArgumentException)
@@ -483,6 +570,7 @@ public static class ReviewShippedChanges
                     .Append(bump.To).Append(" at ").Append(toLabel).AppendLine(".");
             }
             AppendCommits(text, range, comparison.AheadBy);
+            AppendDeploymentNotes(text, range, comparison, ranges);
             var risky = comparison.Files.Where(f => IsSchemaOrMigration(f.Path)).ToList();
             if (risky.Count > 0)
                 text.AppendLine("Migrations and schema files: " + string.Join(", ", risky.Select(f => f.Path)));
@@ -560,6 +648,77 @@ public static class ReviewShippedChanges
         if (merges > 0)
             text.Append("Merge commits omitted: ").Append(merges).AppendLine(".");
     }
+
+    /// <summary>Most deployments of the soak environment read per resolved range.</summary>
+    private const int MaxSoakDeployments = 20;
+
+    /// <summary>Most other bumps a same-build line names.</summary>
+    private const int MaxSameBuild = 20;
+
+    /// <summary>
+    /// CARD-2418 (D-9): the deployment notes of a resolved range, in this order: rollback (the first path with a <c>/migrations/</c>
+    /// segment), config keys added and removed in the deployment file, other bumps to the same build, the rollout keys that changed (or
+    /// that none did), and whether the soak environment deployed the range's head commit successfully. Notes only: nothing here changes
+    /// <see cref="NormalReason"/> or check selection.
+    /// </summary>
+    private static void AppendDeploymentNotes(StringBuilder text, ShippedRange range, CodeHostComparison comparison, IReadOnlyList<ShippedRange> ranges)
+    {
+        var bump = range.Bump;
+        if (comparison.Files.FirstOrDefault(f => ("/" + f.Path).Contains("/migrations/", StringComparison.OrdinalIgnoreCase)) is { } migration)
+            text.Append("Rollback: ").Append(migration.Path).AppendLine(" is in the range; a rollback has to undo that migration.");
+        if (bump.KeysAdded is { Count: > 0 } added)
+            text.Append("Config keys added: ").Append(string.Join(", ", added)).AppendLine(".");
+        if (bump.KeysRemoved is { Count: > 0 } removed)
+            text.Append("Config keys removed: ").Append(string.Join(", ", removed)).AppendLine(".");
+
+        var sameBuild = ranges
+            .Where(r => !ReferenceEquals(r, range) && string.Equals(r.Bump.To, bump.To, StringComparison.Ordinal)
+                && !(string.Equals(r.Bump.File, bump.File, StringComparison.Ordinal) && string.Equals(r.Bump.Key, bump.Key, StringComparison.Ordinal)))
+            .Select(r => $"{r.Bump.Key} in {r.Bump.File}")
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (sameBuild.Count > 0)
+        {
+            text.Append("Same build ").Append(bump.To).Append(" also changes ").Append(string.Join(", ", sameBuild.Take(MaxSameBuild)));
+            if (sameBuild.Count > MaxSameBuild)
+                text.Append(" and ").Append(sameBuild.Count - MaxSameBuild).Append(" more");
+            text.AppendLine(".");
+        }
+
+        if (bump.RolloutChanges is { Count: > 0 } rollout)
+        {
+            foreach (var change in rollout)
+                text.Append("Deployment: ").Append(change).AppendLine(".");
+        }
+        else
+        {
+            text.Append("Deployment strategy: not named in ").Append(bump.File).AppendLine(".");
+        }
+
+        if (bump.SoakEnvironment is not { } environment || string.IsNullOrWhiteSpace(environment))
+        {
+            text.AppendLine("Soak: no lower environment is configured.");
+            return;
+        }
+
+        environment = environment.Trim();
+        if (range.SoakFailure is not null || range.SoakDeployments is null)
+        {
+            text.Append("Soak: ").Append(environment).Append(" was not read (")
+                .Append(Cut(range.SoakFailure ?? "not requested", MaxSoakFailureChars)).AppendLine(").");
+            return;
+        }
+
+        var sha = string.IsNullOrEmpty(comparison.ToSha) ? range.ComparedTo : comparison.ToSha;
+        var soaked = range.SoakDeployments.FirstOrDefault(d => string.Equals(d.Sha, sha, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(d.State, "success", StringComparison.OrdinalIgnoreCase));
+        if (soaked is not null)
+            text.Append("Soak: ").Append(environment).Append(" has ").Append(sha).Append(" (").Append(soaked.State).AppendLine(").");
+        else
+            text.Append("Soak: ").Append(environment).Append(" has no successful deployment of ").Append(sha).AppendLine(".");
+    }
+
+    private const int MaxSoakFailureChars = 200;
 
     private static string Cut(string value, int max) => value.Length <= max ? value : value[..max];
 
