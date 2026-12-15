@@ -18,7 +18,7 @@ One isolated build and one exact filter per row. CP-2, CP-3 and CP-4 reuse CP-1:
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2508-tests/` | compact | `/*/*/ReviewCompactSummaryTests/*` | V-1, V-2, V-3, V-4, R-1 | 0 failed | 13 | 12 | false |
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2508-tests/` | compact | `/*/*/ReviewCompactSummaryTests/*` | V-1, V-2, V-3, V-4, R-1 | 0 failed | 14 | 12 | false |
 | CP-2 | S1 | CP-1 | renderer-adjacent | `/*/*/(ReviewSummaryDetailsTests*)\|(ReviewCompactSummaryWiringTests*)/*` | R-2 | 0 failed | 9 | 2 | false |
 | CP-3 | S1 | CP-1 | e2e-summary | `/*/*/ReviewEndToEndApiTests/(A_compact_round_summary*)\|(A_major_outside_the_diff*)\|(A_major_in_a_file*)\|(An_in_diff_minor*)\|(With_worth_demoted*)\|(C267_a_major*)` | R-2 | 0 failed | 6 | 5 | false |
 | CP-4 | S1 | CP-1 | lane-category | `/*/*/TestLaneCategoryGuardTests/*` | R-3 | 0 failed | 2 | 2 | false |
