@@ -15,9 +15,11 @@ internal static class SettingOverridesComposition
     {
         var source = DatabaseSettingsSource.AddTo(builder.Configuration);
         builder.Services.AddSingleton(source);
-        builder.Services.AddSingleton<SettingsCatalog>();
-        // Slice 2: the validated options types are read from the collection when first asked, after every registration.
         var collection = builder.Services;
+        // CARD-2497: the catalog lists each bound section's code defaults, read from the collection when first asked.
+        builder.Services.AddSingleton(sp => new SettingsCatalog(sp.GetRequiredService<IConfiguration>(), source,
+            () => SettingsCatalog.BoundSections(collection)));
+        // Slice 2: the validated options types are read from the collection when first asked, after every registration.
         builder.Services.AddSingleton(sp => new SettingsValidation(sp, source, () => SettingsValidation.ValidatedTypes(collection),
             sp.GetRequiredService<ILogger<SettingsValidation>>()));
         builder.Services.AddSingleton<DatabaseSettingsReloadService>();
