@@ -344,6 +344,8 @@ public sealed partial class ReviewTriggerSnapshot(
         {
             if (branch is not null)
                 return _trackedBases[(id, branch)].ToArray();
+            if (pr is null && headSha is { Length: > 0 })
+                return TrackedRuns.Where(r => r.RepositoryId == id && string.Equals(r.HeadSha, headSha, StringComparison.OrdinalIgnoreCase)).ToArray();
             return pr is { } number && _trackedPrs.TryGetValue((id, number), out var run) ? [run] : [];
         }
     }

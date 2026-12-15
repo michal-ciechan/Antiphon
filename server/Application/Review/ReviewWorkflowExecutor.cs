@@ -611,6 +611,9 @@ public sealed class ReviewWorkflowExecutor(
         }
 
         await SaveAndPublishAsync(walk, ct);
+        // CARD-2512: intake pins the head; check events with no PR number reach a tracked run by its head, so the snapshot reloads.
+        if (node.Run == ReviewWalk.EntryRun && result.Kind == NodeResultKind.Succeeded)
+            triggers?.TrackingChanged();
         return proceed;
     }
 
@@ -870,7 +873,7 @@ public sealed class ReviewWorkflowExecutor(
         (_, "CollateFindings") => ReviewStage.Collate,
         (_, "VerifyFindings") => ReviewStage.Verify,
         (ReviewNodeKind.Prompt, _) or (_, "Publish" or "RouteAfterRound") => ReviewStage.Publish,
-        (_, "NeedsHumanApproval" or "BotApprove") => ReviewStage.Approval,
+        (_, "NeedsHumanApproval" or "BotApprove" or ReviewChecksSteps.Step) => ReviewStage.Approval,
         (ReviewNodeKind.Gate, _) => ReviewStage.HumanGate,
         (_, "RecordBaseDrift") => ReviewStage.AwaitingFixes,
         (_, "CheckBaseMoved" or "BaseDriftCheck" or "UpdateBranch" or "Merge") => ReviewStage.BranchMaintenance,

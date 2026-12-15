@@ -137,6 +137,10 @@ public static class ReviewWebhookEvents
         ["push"] = [],
         ["repository"] = [],
         ["custom_property_values"] = [],
+        // CARD-2512: a check finishing (or a status changing) moves a run waiting on checks; requests to run one do not.
+        ["check_run"] = ["created", "rerequested", "requested_action"],
+        ["check_suite"] = ["requested", "rerequested"],
+        ["status"] = [],
     };
 
     /// <summary>The action an event asks for, including deliberate ignores and unrecognised messages.</summary>
@@ -250,6 +254,32 @@ public static class ReviewWebhookEvents
             case "custom_property_values":
                 return Act(ReviewTriggerKind.RepositoryMetadataChanged, null, null, "repository selectors refreshed",
                     Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(p.GetRawText()))));
+            case "check_run" or "check_suite":
+            {
+                if (evt.Action != "completed")
+                    return Unknown("unknown action");
+                var name = Str(p, evt.EventType, "name") ?? Str(p, evt.EventType, "app", "slug") ?? "";
+                if (ReviewChecksGate.IsOwn(name))
+                    return Ignore("Antiphon's own check");
+                if (Str(p, evt.EventType, "head_sha") is not { Length: > 0 } sha)
+                    return Unknown("no head SHA");
+                // A same-repo PR is named in pull_requests; a fork PR is found by its head.
+                int? listed = p.TryGetProperty(evt.EventType, out var check) && check.ValueKind == JsonValueKind.Object
+                    && check.TryGetProperty("pull_requests", out var prs) && prs.ValueKind == JsonValueKind.Array
+                    ? prs.EnumerateArray().Select(item => Int(item, "number")).FirstOrDefault(n => n is not null) : null;
+                return Act(ReviewTriggerKind.RefreshPullRequest, listed, null, $"{evt.EventType} completed: {name}",
+                    $"{sha}|{Str(p, evt.EventType, "id")}|{Str(p, evt.EventType, "conclusion")}") with { HeadSha = sha };
+            }
+            case "status":
+            {
+                var context = Str(p, "context") ?? "";
+                if (ReviewChecksGate.IsOwn(context))
+                    return Ignore("Antiphon's own status");
+                if (Str(p, "sha") is not { Length: > 0 } sha)
+                    return Unknown("no SHA");
+                return Act(ReviewTriggerKind.RefreshPullRequest, null, null, $"status {context}: {Str(p, "state")}",
+                    $"{sha}|{context}|{Str(p, "state")}|{Str(p, "updated_at")}") with { HeadSha = sha };
+            }
             case "push":
             {
                 if (evt.Action is not null)
@@ -286,7 +316,7 @@ public static class ReviewWebhookEvents
     };
 
     /// <summary>CARD-2512: a check event only moves tracked runs: it never starts a run or records a decision for an untracked PR.</summary>
-    internal static bool IsCheckEvent(string eventType) => false; // CARD-2512 red: not implemented yet
+    internal static bool IsCheckEvent(string eventType) => eventType is "check_run" or "check_suite" or "status";
 
     internal static bool CanStart(ReviewTriggerEvent trigger) =>
         trigger is ReviewTriggerEvent.Opened or ReviewTriggerEvent.Reopened or ReviewTriggerEvent.ReadyForReview

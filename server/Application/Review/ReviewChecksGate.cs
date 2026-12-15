@@ -60,8 +60,40 @@ public static class ReviewChecksGate
         || string.Equals(name, ReviewWalk.ReviewStatusContext, StringComparison.OrdinalIgnoreCase)
         || string.Equals(name, ReviewWalk.ApprovalStatusContext, StringComparison.OrdinalIgnoreCase);
 
-    public static ReviewChecksVerdict Evaluate(CodeHostChecks? host, ReviewPolicySettings policy) =>
-        new(Green, false, ModeOf(policy), "none", [], ""); // CARD-2512 red: not implemented yet
+    public static ReviewChecksVerdict Evaluate(CodeHostChecks? host, ReviewPolicySettings policy)
+    {
+        var mode = ModeOf(policy);
+        if (mode == Off)
+            return new(Green, false, mode, "none", [], "CI checks are not awaited (waitForChecks: off)");
+        if (host is null)
+            return new(Green, false, mode, "none", [], "CI checks could not be read from the code host; not checked");
+
+        var ignored = new HashSet<string>(policy.IgnoreChecks ?? [], StringComparer.OrdinalIgnoreCase);
+        bool Counts(string name) => name.Length > 0 && !IsOwn(name) && !ignored.Contains(name);
+        var configured = policy.RequiredChecks?.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()).ToList();
+        var (names, source) = configured is { Count: > 0 } ? (configured, "policy")
+            : host.Required is { Count: > 0 } protection ? (protection.ToList(), "branch protection")
+            : ([], "none");
+        if (mode == All)
+        {
+            names = names.Concat(host.Checks.Select(c => c.Name)).ToList();
+            source = "all";
+        }
+
+        var awaited = names.Where(Counts).Distinct(StringComparer.OrdinalIgnoreCase).Select(name => Judge(name, host.Checks)).ToList();
+        if (awaited.Count == 0)
+            return new(Green, true, mode, source, [], mode == All ? "CI: no checks on the head" : "CI: no required checks");
+
+        var failBlocks = policy.FailedChecksBlock ?? true;
+        var failed = awaited.Where(c => c.State == Failure).ToList();
+        var pending = awaited.Where(c => c.State == Pending).ToList();
+        var outcome = failed.Count > 0 && failBlocks ? Failed : pending.Count > 0 ? PendingOutcome : Green;
+        var summary = $"CI: {awaited.Count(c => c.State == Success)}/{awaited.Count} passed"
+            + (failed.Count > 0 ? $", {string.Join(", ", failed.Select(c => c.Name))} failed" + (failBlocks ? "" : " (failedChecksBlock: false)") : "")
+            + (pending.Count > 0 ? $"; waiting on CI: {string.Join(", ", pending.Select(c => c.Name))}" : "")
+            + (outcome == Failed ? "; " + string.Join("; ", failed.Select(GateReason)) : "");
+        return new(outcome, true, mode, source, awaited, summary);
+    }
 
     /// <summary>The gate reason a failed check gives: <c>required check failed: build (https://...)</c>.</summary>
     public static string GateReason(ReviewAwaitedCheck check) =>

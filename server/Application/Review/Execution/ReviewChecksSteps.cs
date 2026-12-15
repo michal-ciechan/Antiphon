@@ -65,14 +65,38 @@ public static class ReviewChecksSteps
     /// When the checks have been pending: the start of the run of consecutive <c>pending</c> executions of this node in its iteration
     /// that ends at <paramref name="execution"/> (a failure that went back to pending starts the clock again).
     /// </summary>
-    public static DateTime PendingSince(IEnumerable<ReviewNodeExecution> executions, ReviewNodeExecution execution, DateTime now) =>
-        execution.StartedAt ?? now; // CARD-2512 red: not implemented yet
+    public static DateTime PendingSince(IEnumerable<ReviewNodeExecution> executions, ReviewNodeExecution execution, DateTime now)
+    {
+        var since = execution.StartedAt ?? now;
+        foreach (var earlier in executions
+                     .Where(n => n.NodeId == execution.NodeId && n.Iteration == execution.Iteration && n.ItemKey == null
+                         && n.Sequence < execution.Sequence)
+                     .OrderByDescending(n => n.Sequence))
+        {
+            if (earlier.Outcome != ReviewChecksGate.PendingOutcome)
+                break;
+            since = earlier.StartedAt ?? since;
+        }
+
+        return since;
+    }
 
     /// <summary>
     /// Whether a wait on <see cref="WaitEvent"/> takes the event, and why: the head's check state (<paramref name="fresh"/>) differs from
     /// the verdict of the execution that routed into the wait (any settled state when there is none), or the checks have been pending
     /// past the timeout. Null leaves the run parked.
     /// </summary>
-    public static string? Wake(ReviewRun run, ReviewNodeExecution wait, ReviewChecksVerdict fresh, DateTime now, TimeSpan timeout) =>
-        null; // CARD-2512 red: not implemented yet
+    public static string? Wake(ReviewRun run, ReviewNodeExecution wait, ReviewChecksVerdict fresh, DateTime now, TimeSpan timeout)
+    {
+        var before = run.Nodes.Where(n => n.Iteration == wait.Iteration && n.ItemKey == null && n.Sequence < wait.Sequence)
+            .OrderByDescending(n => n.Sequence).FirstOrDefault();
+        var last = before is null ? null : ReviewWalk.Output<ReviewChecksVerdict>(before);
+        if (last is null)
+            return fresh.Outcome == ReviewChecksGate.PendingOutcome ? null : $"checks {fresh.Outcome}: {fresh.Summary}";
+        if (fresh.Outcome != last.Outcome)
+            return $"checks {last.Outcome} -> {fresh.Outcome}: {fresh.Summary}";
+        if (last.Outcome == ReviewChecksGate.PendingOutcome && now - PendingSince(run.Nodes, before!, now) >= timeout)
+            return $"checks still pending past {timeout.TotalMinutes:0} minutes";
+        return null;
+    }
 }

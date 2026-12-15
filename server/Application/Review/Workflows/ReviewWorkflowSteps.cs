@@ -94,6 +94,8 @@ internal static class ReviewWorkflowSteps
             new(ReviewChainFamily.Completion, ReviewCompletionSettings.DefaultChain), RequiredSteps: [CollateFindings]), Deck.ReviewDeckSteps.DeckAsync),
         ["RouteAfterRound"] = new(new(ReviewNodeKind.Code, ["bot-round-limit", "findings", "clean"]), ReviewDecideSteps.RouteAsync),
         ["NeedsHumanApproval"] = new(new(ReviewNodeKind.Code, ["yes", "no"]), ReviewDecideSteps.NeedsHumanApprovalAsync),
+        // CARD-2512: waits for the PR's required status checks before bot approval; a failed one holds it.
+        [ReviewChecksSteps.Step] = new(new(ReviewNodeKind.Code, ReviewChecksGate.Outcomes), ReviewChecksSteps.AwaitChecksAsync),
         ["BotApprove"] = new(new(ReviewNodeKind.Code, []), ReviewDecideSteps.BotApproveAsync),
         ["RecordBaseDrift"] = new(new(ReviewNodeKind.Code, []), ReviewDecideSteps.RecordBaseDriftAsync),
         ["CheckBaseMoved"] = new(new(ReviewNodeKind.Code, ["unchanged", "moved", "behind"]), ReviewBranchSteps.CheckBaseMovedAsync),

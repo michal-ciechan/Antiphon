@@ -739,6 +739,21 @@ public sealed class ReviewService(
         var previousHead = run.Subject.HeadSha.Length > 0 ? run.Subject.HeadSha : current.HeadSha ?? "";
         var moved = !string.Equals(pr.HeadSha, previousHead, StringComparison.OrdinalIgnoreCase);
 
+        // CARD-2512: a wait on checks takes the checks event when the head's check state changed since await-checks last read it (a
+        // check_run, check_suite or status event refreshes the run; so does any other refresh), whether or not this refresh starts a round.
+        if (!moved && Parked(run, current) is { Kind: ReviewNodeKind.Wait } checksWait
+            && await ChecksWakeAsync(run, current, checksWait, now, ct) is { } checksDetail)
+        {
+            Complete(checksWait, ReviewChecksSteps.WaitEvent, checksDetail, now);
+            run.Status = ReviewRunStatus.Queued;
+            run.WaitingOn = ReviewWaitingOn.Bot;
+            await unit.SaveAsync(ct);
+            await PublishAsync(id, ct);
+            executor.Wake();
+            ReportSync();
+            return;
+        }
+
         if (updateOnly)
         {
             var retargeted = run.Subject.BaseRef != pr.BaseRef;
@@ -2461,6 +2476,30 @@ public sealed class ReviewService(
     }
 
     /// <summary>A code host failure during a request becomes the API's error (404, 422 or 503).</summary>
+    /// <summary>
+    /// CARD-2512: why a parked wait that listens for <c>checks</c> takes it now (<see cref="ReviewChecksSteps.Wake"/>), or null. A code
+    /// host that fails the read leaves the run parked; the next event or refresh reads again.
+    /// </summary>
+    private async Task<string?> ChecksWakeAsync(ReviewRun run, ReviewIteration current, ReviewNodeExecution wait, DateTime now, CancellationToken ct)
+    {
+        var awaits = (await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct)).Node(wait.NodeId)?.ListParam("on") ?? [];
+        if (!awaits.Contains(ReviewChecksSteps.WaitEvent))
+            return null;
+        var policy = PolicyFor(run).ForRepo(run.Subject.Repo).Policy;
+        try
+        {
+            var binding = router.Resolve(run.Subject);
+            var fresh = await ReviewChecksSteps.ReadAsync(binding.Host, binding.Target, run.Subject.BaseRef, current.HeadSha ?? run.Subject.HeadSha,
+                policy, ct);
+            return ReviewChecksSteps.Wake(run, wait, fresh, now, ReviewChecksGate.TimeoutOf(policy));
+        }
+        catch (CodeHostException ex)
+        {
+            logger?.LogWarning(ex, "Review run {RunId}: the head's checks could not be read: {Message}", run.Id, ex.Message);
+            return null;
+        }
+    }
+
     private static async Task<T> ReadIntakeAsync<T>(Func<Task<T>> read)
     {
         try

@@ -557,8 +557,54 @@ public sealed class GitHubCodeHost(
     /// (latest per context), first page each, and the required status checks of <c>branches/{base}</c>'s protection (readable without
     /// admin rights; an unprotected or missing branch requires none). Null when the checks cannot be read (not found or not permitted).
     /// </summary>
-    public Task<CodeHostChecks?> GetChecksAsync(CodeHostTarget target, string baseRef, string sha, CancellationToken ct) =>
-        Task.FromResult<CodeHostChecks?>(null); // CARD-2512 red: not implemented yet
+    public async Task<CodeHostChecks?> GetChecksAsync(CodeHostTarget target, string baseRef, string sha, CancellationToken ct)
+    {
+        var repo = RepoPath(target);
+        var checks = new List<CodeHostCheck>();
+        try
+        {
+            using var runs = Parse(await GetAsync(target, $"{repo}/commits/{Uri.EscapeDataString(sha)}/check-runs?per_page={PageSize}",
+                JsonMediaType, ct), "check runs");
+            if (runs.RootElement.TryGetProperty("check_runs", out var list) && list.ValueKind == JsonValueKind.Array)
+                checks.AddRange(list.EnumerateArray().Select(item => new CodeHostCheck(Text(item, "name") ?? "",
+                    CheckRunState(Text(item, "status"), Text(item, "conclusion")), Text(item, "html_url") ?? Text(item, "details_url"))));
+            using var statuses = Parse(await GetAsync(target, $"{repo}/commits/{Uri.EscapeDataString(sha)}/status?per_page={PageSize}",
+                JsonMediaType, ct), "statuses");
+            if (statuses.RootElement.TryGetProperty("statuses", out var items) && items.ValueKind == JsonValueKind.Array)
+                checks.AddRange(items.EnumerateArray().Select(item => new CodeHostCheck(Text(item, "context") ?? "",
+                    Text(item, "state") switch
+                    {
+                        "success" => CodeHostCheckState.Success,
+                        "failure" or "error" => CodeHostCheckState.Failure,
+                        _ => CodeHostCheckState.Pending,
+                    }, Text(item, "target_url"))));
+        }
+        catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.Rejected)
+        {
+            return null;
+        }
+
+        IReadOnlyList<string>? required = null;
+        try
+        {
+            using var branch = Parse(await GetAsync(target, $"{repo}/branches/{Uri.EscapeDataString(baseRef)}", JsonMediaType, ct), "branch");
+            if (branch.RootElement.TryGetProperty("protection", out var protection) && protection.ValueKind == JsonValueKind.Object
+                && protection.TryGetProperty("required_status_checks", out var rules) && rules.ValueKind == JsonValueKind.Object)
+            {
+                var names = new List<string>();
+                if (rules.TryGetProperty("contexts", out var contexts) && contexts.ValueKind == JsonValueKind.Array)
+                    names.AddRange(contexts.EnumerateArray().Where(c => c.ValueKind == JsonValueKind.String).Select(c => c.GetString()!));
+                if (rules.TryGetProperty("checks", out var named) && named.ValueKind == JsonValueKind.Array)
+                    names.AddRange(named.EnumerateArray().Select(c => Text(c, "context")).OfType<string>());
+                required = names.Where(n => n.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+            }
+        }
+        catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.Rejected)
+        {
+        }
+
+        return new CodeHostChecks(required, checks.Where(c => c.Name.Length > 0).ToList());
+    }
 
     /// <summary>CARD-2512: a check run is pending until it completes; then success, neutral and skipped pass and every other conclusion fails.</summary>
     internal static CodeHostCheckState CheckRunState(string? status, string? conclusion) =>

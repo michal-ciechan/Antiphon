@@ -10,7 +10,7 @@ version: 1
 sections:
   intake:  { title: Intake, nodes: [intake, delta, fix-verify, thread-verdicts, conventions, regex-checks, simple-change, categorise, select, context-plan, group, packs] }
   review:  { title: Review, nodes: [review, reviewer, collate, verify, publish], collapsed: true }
-  decide:  { title: Decide, nodes: [route, await-fixes, record-drift, needs-human-approval, bot-approve, human-approve, human-review] }
+  decide:  { title: Decide, nodes: [route, await-fixes, record-drift, needs-human-approval, await-checks, checks-wait, bot-approve, human-approve, human-review] }
   branch:  { title: Branch maintenance, nodes: [merge-gate, base-moved, base-drift, update-branch, merge, await-merge], collapsed: true }
 nodes:
   intake:        { kind: code, run: Intake, description: "Pins the base and head SHAs, fetches the mirror and reads policy, checks and workflow at the base." }
@@ -35,6 +35,8 @@ nodes:
   record-drift:  { kind: code, run: RecordBaseDrift, description: "Notes that the base moved while fixes are awaited. No model call, no re-review and no branch update; the next push re-runs the drift check." }
   base-drift:    { kind: decision, run: BaseDriftCheck, chain: decisions-default, outputs: [affected, unaffected], onFailure: continue, fallback: affected, description: "Decides whether base commits the approved PR is missing could affect it." }
   needs-human-approval: { kind: code, run: NeedsHumanApproval, outputs: ["yes", "no"], description: "Answers one question: must a human approve this PR?" }
+  await-checks:  { kind: code, run: AwaitChecks, outputs: [green, pending, failed, timed-out], description: "Reads the head's status checks and the base branch protection's required ones (Review:Policy:RequiredChecks for a repo without protection; WaitForChecks required, all or off). Green goes on to bot approval; pending or a failed required check waits; still pending after ChecksTimeoutMinutes goes on without approving. Antiphon's own statuses never count." }
+  checks-wait:   { kind: wait, on: [checks, push, close], description: "Parks the run, with no seat held, until a check event changes the head's check state, or the author pushes." }
   bot-approve:   { kind: code, run: BotApprove, onFailure: continue, description: "Approves when no blocker or finding is open, every check is accounted for and CI is green." }
   human-approve: { kind: gate, queue: owning-team, decisions: [approve, another-round, close], description: "The owning team approves, asks for another round with a steer, or closes the review." }
   human-review:  { kind: gate, queue: owning-team, decisions: [approve, another-round, close], description: "Opens after the bot-only round limit, or when a loop's iteration limit is exceeded." }
@@ -50,7 +52,13 @@ edges:
   - route[findings] -> await-fixes
   - route[clean] -> needs-human-approval
   - { edge: "simple-change[simple] -> needs-human-approval", description: "A simple change (GitHub #86): no model review; the approval rules still apply." }
-  - needs-human-approval[no] -> bot-approve -> merge-gate
+  - needs-human-approval[no] -> await-checks
+  - { edge: "await-checks[green] -> bot-approve", description: "CARD-2512: every awaited check passed, or none is required." }
+  - bot-approve -> merge-gate
+  - await-checks[pending|failed] -> checks-wait
+  - { edge: "checks-wait[checks] -> await-checks", description: "A check event changed the head's check state." }
+  - { edge: "checks-wait[push] -> intake", maxIterations: 20, description: "A push re-reviews; the checks are read again for the new head." }
+  - { edge: "await-checks[timed-out] -> await-fixes", description: "Checks still pending past ChecksTimeoutMinutes: no approval; a push or recheck resumes." }
   - needs-human-approval[yes] -> human-approve
   - human-approve[approve] -> merge-gate
   - { edge: "merge-gate[approve] -> base-moved", description: "Merge: bring the branch up to date, then merge." }

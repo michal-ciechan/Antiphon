@@ -34,6 +34,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         RationaleDetail(problems, root, options.Approval);
         RoutedGrouping(problems, root, options.RoutedGrouping);
         BaseMovedScope(problems, root, options.BaseMovedScope);
+        Checks(problems, root, options.WaitForChecks, options.ChecksTimeoutMinutes);
         // CARD-2154: the reply audience is one of the known values; an empty or unknown one refuses startup.
         if (!ReviewOthersReplyAudience.Values.Contains(options.OthersReplyAudience ?? "", StringComparer.Ordinal))
             problems.Add($"{root}:OthersReplyAudience '{options.OthersReplyAudience}' is not {string.Join(", ", ReviewOthersReplyAudience.Values)}.");
@@ -84,6 +85,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             RationaleDetail(problems, $"{root}:Repos:{repo}", entry.Approval);
             RoutedGrouping(problems, $"{root}:Repos:{repo}", entry.RoutedGrouping);
             BaseMovedScope(problems, $"{root}:Repos:{repo}", entry.BaseMovedScope);
+            Checks(problems, $"{root}:Repos:{repo}", entry.WaitForChecks, entry.ChecksTimeoutMinutes);
             Size(problems, $"{root}:Repos:{repo}", entry.LargeSizes, entry.SizeExclude);
             CarryForward(problems, $"{root}:Repos:{repo}", entry.Rounds);
             DeckGeneration(problems, $"{root}:Repos:{repo}", entry.Deck);
@@ -219,6 +221,15 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
     {
         if (value is not null && ReviewBaseMovedScope.Parse(value) is null)
             problems.Add($"{prefix}:BaseMovedScope '{value}' is not {string.Join(", ", ReviewBaseMovedScope.All)}.");
+    }
+
+    /// <summary>CARD-2512: WaitForChecks is required, all or off, and ChecksTimeoutMinutes is at least 1; null (unset) passes.</summary>
+    private static void Checks(List<string> problems, string prefix, string? wait, int? timeoutMinutes)
+    {
+        if (wait is not null && ReviewChecksGate.ParseMode(wait) is null)
+            problems.Add($"{prefix}:WaitForChecks '{wait}' is not {string.Join(", ", ReviewChecksGate.Modes)}.");
+        if (timeoutMinutes is < 1)
+            problems.Add($"{prefix}:ChecksTimeoutMinutes must be at least 1.");
     }
 
     /// <summary>GitHub #278: SummaryShape is default or compact; null (unset, or a repo that leaves it unset) passes.</summary>

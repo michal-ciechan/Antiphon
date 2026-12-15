@@ -315,7 +315,15 @@ public static class ReviewDecideSteps
         // GitHub #155 follow-up: advice shown on its facts score that the round row's FactsBlock rule keeps from blocking, and why.
         var adviceWhy = advice.Select(f => (f.Key, Why: ReviewRoundsPolicy.FactsBlockHold(f, run.Round, policy)))
             .Where(a => a.Why is not null).ToDictionary(a => a.Key, a => a.Why!, StringComparer.Ordinal);
-        var notChecked = new List<string> { "ci-green", "no-open-human-threads" };
+        // CARD-2512: the await-checks verdict this iteration; read and green, CI is checked. A failed one refuses (a custom graph may skip
+        // the routing that holds it).
+        var ci = ReviewWalk.Output<ReviewChecksVerdict>(walk.LatestOf(ReviewChecksSteps.Step) is { } checksRun
+            && checksRun.Iteration == walk.Iteration.Iteration ? checksRun : null);
+        if (ci is { Outcome: ReviewChecksGate.Failed or ReviewChecksGate.PendingOutcome or ReviewChecksGate.TimedOut })
+            return NodeResult.Fail($"Bot approval refused: {ci.Summary}.");
+        var notChecked = ci is { Read: true, Outcome: ReviewChecksGate.Green }
+            ? new List<string> { "no-open-human-threads" }
+            : new List<string> { "ci-green", "no-open-human-threads" };
         // GitHub #117: the rationale the approval question recorded for this iteration, when it said no person is needed.
         var verdict = ReviewWalk.Output<ApprovalVerdict>(walk.LatestOf("NeedsHumanApproval")) is { Required: false } noHuman ? noHuman : null;
         var rationale = verdict?.Rationale;
@@ -574,7 +582,8 @@ public static class ReviewDecideSteps
     internal static IReadOnlyList<string> WaitOutcomes(WorkflowNode node) => node.ListParam("on");
 
     /// <summary>The events a wait may list in <c>on</c>: Refresh, RequestRound and the code host deliver these.</summary>
-    internal static IReadOnlyList<string> WaitEvents { get; } = ["push", "merge", "close", "base-moved", "recheck", "update-requested"];
+    internal static IReadOnlyList<string> WaitEvents { get; } =
+        ["push", "merge", "close", "base-moved", "recheck", "update-requested", ReviewChecksSteps.WaitEvent];
 
     /// <summary>
     /// A wait (design 3.1): parks the run, with no seat held, on the events in <c>on</c>. Refresh turns
