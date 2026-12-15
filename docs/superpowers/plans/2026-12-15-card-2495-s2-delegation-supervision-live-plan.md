@@ -49,7 +49,7 @@ live.
 | `AgentTaskReplyService` | singleton | `DelegationSettings` | keeps the `IOptions`, reads `.Value` per use |
 | `AreaMapLoader` | singleton | `DelegationSettings` (`AreasFileName`) | same; the cache is keyed by the resolved file path |
 | `BootReplyWatchdogService` | singleton | `DelegationSettings` | same |
-| `PtyDeliveryProfile` | singleton | `DelegationSettings` (ceilings) | same; the cached ceilings are recomputed at each re-probe (`ProbeTtl`) |
+| `PtyDeliveryProfile` | singleton | `DelegationSettings` (ceilings) | same; caches only the probe verdict (backend, markers, reason) and builds the ceilings from `.Value` at every read, on every backend (Review 3924a055 D-1: the ceilings were built once in the constructor and only a ModernPty re-probe rebuilt them, so UnixPty and the inbox conhost kept the startup numbers) |
 | `RemoteWorkspacePreparer` | singleton | `DelegationSettings` (backoff) | same |
 | `SessionDeliveryProfile` | singleton | `DelegationSettings` (ceilings) | same |
 | `SessionMessageQueueService` | singleton | `DelegationSettings`, `DeliveryVerification`, `ApiErrorRecovery` | same |
@@ -103,6 +103,14 @@ scoped (`ExpectationWatchdogService` factory, `ExpectationNudgeDeliveryService`,
   test drops its `Delegation:WorkspaceSlotRoles` and `ExpectationWatchdog:Timing:QueuedMinutes` rows (now live by design).
 - S2: `SectionName` on both settings types, `AddLiveOptions<DelegationSettings>()` and `AddLiveOptions<SupervisionSettings>()`,
   `LiveSections`/`RestartKeys`, the scoped timing registration, the reader conversions above, docs/settings-overrides.md.
+- S3 (red, Review 3924a055 D-1): `PtyDeliveryCeilingsTests.C2495_the_ceilings_follow_a_delegation_override_made_after_construction`
+  builds the profile over a swappable `IOptions<DelegationSettings>`, replaces the value after construction (the `UnixPty*`, inbox
+  and `ModernPty*` keys) and asserts `Ceilings` follows. Red at `3d0501821` (UnixPty kept 43 200 / 14 400 / 86 400).
+- S4: `PtyDeliveryProfile` caches only the probe verdict and builds the ceilings from `.Value` at every read; the V-3 guard also
+  flags a field holding a value the sections compute (the settings-namespace return type of a public member, such as
+  `PtyDeliveryCeilings`) and a readonly `int`/`long`/`double`/`bool`/`TimeSpan` field unless named with its reason
+  (`PtyDeliveryProfile._localForwardsMarkers`: from the process backend, not the settings); its limits are in the test and in
+  docs/settings-overrides.md.
 
 ### Checkpoints
 
@@ -121,12 +129,16 @@ One isolated build per After group. Class operands are unique prefixes (both cla
 | CP-8 | S2 | `tests/Antiphon.Tests.Tui -> bin-c2495b-tui/` | s2-green | `/*/*/(RunnerClaudeAdapterTrustPromptTests*)\|(RunnerClaudeAdapterVerifiedPromptTests*)\|(RunnerStartupStaleObservationTests*)/*` | R-2 | 0 failed | 28 | 10 | false |
 | CP-9 | S2 | `tests/Antiphon.Server.Core.Tests -> bin-c2495b-core/` | s2-green | `/*/*/(DelegationLeaseSettingsTests*)/*` | R-2 | 0 failed | 5 | 10 | false |
 | CP-10 | S2 | `tests/Antiphon.SessionRunner.Tests -> bin-c2495b-sr/` | s2-green | `/*/*/(HostStatsEndpointTests*)/*` | R-2 | 0 failed | 4 | 10 | false |
+| CP-11 | S3 | `tests/Antiphon.Tests -> bin-c2495b-d1r/` | d1-red | `/*/*/PtyDeliveryCeilingsTests/C2495_the_ceilings_follow_a_delegation_override_made_after_construction` | V-4 | 1 executed; 1 failed | 1 | 10 | false |
+| CP-12 | S4 | `tests/Antiphon.Tests -> bin-c2495b-d1/` | d1-green | `/*/*/(PtyDeliveryCeilingsTests*)\|(SessionDeliveryProfileUnitTests*)\|(SettingOverridesTests*)\|(SettingOverridesApiTests*)/*` | V-3, V-4 | 0 failed (Windows-only PtyDeliveryCeilingsTests methods skip off Windows) | 60 | 14 | false |
 
 - V-1: Delegation, Supervision and `ExpectationWatchdog:Timing` keys are live; the startup keys above are not (`SettingKeys.IsLive`).
 - V-2: the server serves `IOptions<DelegationSettings>` and `IOptions<SupervisionSettings>` as `LiveOptions<T>`;
   `ExpectationTimingSettings` is registered scoped and is the live options' `Timing`.
 - V-3: no singleton, hosted service or hand-built long-lived reader that takes these options keeps a copy of them or of a
   sub-section (exemption: `OutputDistillationQueue`, a restart key).
+- V-4: an override of a pty ceiling key (`UnixPty*`, `BriefInlineMaxBytes`, `ReplyInlineMaxChars`, `PtySingleChunkBytes`,
+  `ModernPty*`) changes `PtyDeliveryProfile.Ceilings` at the next read, with no restart and no re-probe (Review 3924a055 D-1).
 - R-1: the CARD-2496 guard holds (`SectionName` on both types, listed in `LiveSections`).
 - R-2: `scripts/antiphon impacted-classes --range 36531fc2c..HEAD` after S2. Its table rows (kinds `layering-guard`,
   `test-lane-category`, `test-fixture-cleanup`, `statement-budgets`, `server-git-start-sites`, `codex-real-cli-boot`,
@@ -149,3 +161,8 @@ PCs (pending for method-scoped SourceLanding Mutation):
 - PC-3: drop the `Supervision:TickSeconds` `RestartKeys` entry -> `C2495_delegation_supervision_and_expectation_timing...` red.
 - PC-4: register `ExpectationTimingSettings` as a singleton again -> `C2495_delegation_and_supervision_are_served_live...` red.
 - PC-5: keep only `_desktopCapacity` (no `IOptions<DelegationSettings>` field) in `HostStatsPollService` -> the guard red.
+- PC-6 (D-1): restore the constructor-only ceilings in `PtyDeliveryProfile` (a `PtyDeliveryCeilings _ceilings` field set once in
+  the constructor and only by `ProbeAsync`, returned by `Ceilings`) ->
+  `/*/*/PtyDeliveryCeilingsTests/C2495_the_ceilings_follow_a_delegation_override_made_after_construction` red, and
+  `/*/*/SettingOverridesApiTests/C2495_no_long_lived_reader_keeps_a_copy_of_the_delegation_or_supervision_settings` red
+  (`PtyDeliveryProfile._ceilings keeps a PtyDeliveryCeilings derived from the settings`).
