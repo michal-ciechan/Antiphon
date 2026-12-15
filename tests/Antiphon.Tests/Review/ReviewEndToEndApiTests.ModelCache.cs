@@ -97,6 +97,98 @@ public partial class ReviewEndToEndApiTests
         }
     }
 
+    /// <summary>
+    /// GitHub #294 (CARD-2525): an eval with <c>repeats: 2</c> under <c>use</c> samples each repeat: from eval start through the
+    /// executor's node step, repeat 2's calls miss with keys of their own that carry an <c>evalRepeat</c> component, and a second
+    /// run of the same eval replays both repeats from the cache.
+    /// </summary>
+    [Test]
+    public async Task Each_eval_repeat_past_the_first_misses_with_its_own_key_and_a_rerun_of_the_eval_replays_every_repeat()
+    {
+        const int number = 2945;
+        // A title of its own keeps this case's keys apart from another case's run of the same diff (see the replay test above).
+        factory.Host.Open(number, "Release the lease after the save (eval repeat samples)", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Decisions.Categorise(externalContract: 0.1);
+        Applies(seed0001: 0.9, seed0002: 0.1, seed0004: 0.1, seed0006: 0.2);
+        factory.Reviewer.Script(number, 1, "correctness",
+            new ScriptedFinding("SEED-0001", "major", 0.9, "src/Lease.cs", LeaseAnchor, "Released before the save", "The lease is released early."));
+        var settings = factory.Services.GetRequiredService<IOptions<ReviewModelCacheSettings>>().Value;
+        using var client = factory.CreateClient();
+        using var root = new EvalRoot(EvalSettings);
+        root.Write("repeats", "lease", $"""
+            host: GitHub
+            repo: acme/widgets
+            prNumber: {number}
+            expect:
+              mustFind:
+                - file: src/Lease.cs
+                  phrases: [released before the save]
+                  minSeverity: major
+            """);
+
+        async Task<Dictionary<int, JsonElement>> EvalAsync()
+        {
+            using var started = await client.PostAsJsonAsync("/api/review-evals/runs", new { suite = "repeats", modelCache = "use", repeats = 2 });
+            started.StatusCode.ShouldBe(HttpStatusCode.Accepted, await started.Content.ReadAsStringAsync());
+            var runs = new Dictionary<int, JsonElement>();
+            foreach (var c in (await started.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("cases").EnumerateArray())
+                runs[c.GetProperty("repeat").GetInt32()] = await WaitForAsync(client, c.GetProperty("runId").GetString()!, "Closed");
+            runs.Keys.Order().ShouldBe([1, 2]);
+            return runs;
+        }
+
+        static JsonElement Reviewer(JsonElement run) => run.GetProperty("nodes").EnumerateArray()
+            .Last(n => n.GetProperty("nodeId").GetString() == "reviewer" && n.GetProperty("itemKey").GetString() == "correctness");
+        static string? Key(JsonElement node) => node.GetProperty("cacheKey").GetString();
+        async Task<List<(string? Name, string? Label)>> ManifestAsync(JsonElement run, JsonElement node) =>
+            (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{run.GetProperty("id").GetString()}/nodes/{node.GetProperty("id").GetString()}/cache"))
+            .GetProperty("manifest").EnumerateArray().Select(c => (c.GetProperty("name").GetString(), c.GetProperty("label").GetString())).ToList();
+
+        try
+        {
+            settings.Mode = ReviewModelCacheModes.Eval;
+            settings.Epoch = "e2e-" + Guid.NewGuid().ToString("N");
+
+            var first = await EvalAsync();
+            foreach (var (repeat, run) in first)
+            {
+                run.GetProperty("eval").GetProperty("repeat").GetInt32().ShouldBe(repeat);
+                Node(run, 1, "categorise").GetProperty("cacheStatus").GetString().ShouldBe("miss", $"repeat {repeat} samples categorise");
+                Reviewer(run).GetProperty("cacheStatus").GetString().ShouldBe("miss", $"repeat {repeat} runs its own reviewer session");
+            }
+
+            foreach (var (name, pick) in new (string, Func<JsonElement, JsonElement>)[] { ("categorise", r => Node(r, 1, "categorise")), ("reviewer", Reviewer) })
+            {
+                var one = pick(first[1]);
+                var two = pick(first[2]);
+                Key(one)!.Length.ShouldBe(64);
+                Key(two).ShouldNotBe(Key(one), $"repeat 2's {name} call is its own cache entry, not repeat 1's");
+                (await ManifestAsync(first[1], one)).ShouldNotContain(c => c.Name == "evalRepeat", $"repeat 1's {name} key is the usual one");
+                (await ManifestAsync(first[2], two)).ShouldContain(c => c.Name == "evalRepeat" && c.Label == "2", $"repeat 2's {name} key names its repeat");
+            }
+
+            var reviewerCalls = factory.Reviewer.Requests.Count;
+            var again = await EvalAsync();
+            foreach (var repeat in new[] { 1, 2 })
+            {
+                var categorise = Node(again[repeat], 1, "categorise");
+                categorise.GetProperty("cacheStatus").GetString().ShouldBe("hit", $"a rerun of the eval replays repeat {repeat}'s categorise");
+                Key(categorise).ShouldBe(Key(Node(first[repeat], 1, "categorise")));
+                categorise.GetProperty("costUsd").GetDecimal().ShouldBe(0m);
+                var reviewer = Reviewer(again[repeat]);
+                reviewer.GetProperty("cacheStatus").GetString().ShouldBe("hit", $"a rerun of the eval replays repeat {repeat}'s reviewer");
+                Key(reviewer).ShouldBe(Key(Reviewer(first[repeat])));
+            }
+
+            factory.Reviewer.Requests.Count.ShouldBe(reviewerCalls, "the rerun of the eval ran no reviewer session");
+        }
+        finally
+        {
+            settings.Mode = ReviewModelCacheModes.Off;
+            settings.Epoch = "1";
+        }
+    }
+
     private static async Task<JsonElement> DryRunAsync(HttpClient client, int number, string? modelCache)
     {
         // GitHub #209: the replays are repeated dry runs on the same head, so each one asks for a new run explicitly.
