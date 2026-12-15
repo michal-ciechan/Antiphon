@@ -87,54 +87,99 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
                 "source.state", "source.buildSource", "source.start.captureStatus", "source.end.captureStatus",
                 "builds.0.id", "builds.0.state", "builds.0.slot", "rows.0.id", "rows.0.state", "rows.0.slot"],
         };
+        // Group-110 round 20 (option c): every shape is read by the shared receipt reader that report, report --json,
+        // stop and status all call (SharedReceiptRefusal: RunStateStore.TryRead, then ReportWriter.RequiredReceiptRefusal),
+        // and the named refusal is asserted exactly. One shape per receipt file (EndToEndShapes) also runs each of the
+        // four verbs in-process: 8 Program.RunAsync runs prove each verb reaches that reader, prints "refused: " plus its
+        // exact refusal and exits 2. This test ran about 600 verbs (15 s); the four verbs print one identical line per
+        // shape (probe over the whole matrix, round 20), so the reader decides the outcome.
         foreach (var pair in fields)
         foreach (var field in pair.Value)
         foreach (var shape in new[] { "null", "wrong-type", "missing", "empty-required-string" })
-        foreach (var verb in new[] { "report", "report-json", "stop", "status" })
         {
             if (shape == "empty-required-string" && field is not ("runId" or "toolOwner" or "phase" or "verdict" or "markdownSha256" or "source.state" or "source.buildSource" or "source.start.captureStatus" or "source.end.captureStatus")) continue;
-            Restore(run, snapshot);
             var path = Path.Combine(run, pair.Key);
-            var json = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+            var json = JsonNode.Parse(snapshot[pair.Key])!.AsObject();
             var parts = field.Split('.');
             JsonNode parent = json;
             foreach (var part in parts[..^1]) parent = int.TryParse(part, out var index) ? parent[index]! : parent[part]!;
             if (shape == "missing") parent.AsObject().Remove(parts[^1]);
             else parent[parts[^1]] = shape == "null" ? null : shape == "empty-required-string" ? JsonValue.Create("") : JsonValue.Create(42);
             File.WriteAllText(path, json.ToJsonString());
-            var before = File.ReadAllBytes(Path.Combine(run, "state.json"));
-            var output = new StringWriter();
-            try
-            {
-                var code = await Antiphon.Checkpoints.Program.RunAsync(Args(root, run, verb), new CheckpointApp.Runtime { Output = output });
-                if (code != 2 || !output.ToString().Contains("refused:", StringComparison.Ordinal))
-                    failures.Add($"{pair.Key}/{field}/{shape}/{verb}: exit={code} {output}");
-            }
-            catch (Exception ex) { failures.Add($"{pair.Key}/{field}/{shape}/{verb}: {ex.GetType().Name}: {ex.Message}"); }
-            if (!File.ReadAllBytes(Path.Combine(run, "state.json")).SequenceEqual(before))
-                failures.Add($"{pair.Key}/{field}/{shape}/{verb}: state changed");
+            var label = $"{pair.Key}/{field}/{shape}";
+            var refusal = ExpectNamedRefusal(failures, label, run, pair.Key);
+            if (EndToEndShapes.Contains((pair.Key, field, shape)))
+                foreach (var verb in new[] { "report", "report-json", "stop", "status" })
+                    await ExpectVerbPrints(failures, label + "/" + verb, root, run, verb, refusal);
+            File.WriteAllBytes(path, snapshot[pair.Key]);
         }
         foreach (var field in new[] { "outputPaths", "builds", "rows", "unlisted", "cleanupRefusals", "outputNames" })
         foreach (var variant in new[] { "null-element", "empty-element", "required-empty" })
-        foreach (var verb in new[] { "report", "report-json", "stop" })
         {
+            // report, report --json and stop read these through the same reader (the end-to-end report.json shape above).
             if (variant != "null-element" && field != "outputPaths") continue;
-            Restore(run, snapshot);
             var path = Path.Combine(run, "report.json");
-            var json = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+            var json = JsonNode.Parse(snapshot["report.json"])!.AsObject();
             json[field] = variant == "null-element" ? new JsonArray((JsonNode?)null)
                 : variant == "empty-element" ? new JsonArray(JsonValue.Create("")) : new JsonArray();
             if (variant == "required-empty") json["outputNames"] = new JsonArray(JsonValue.Create("owned/"));
             File.WriteAllText(path, json.ToJsonString());
-            var output = new StringWriter();
-            try
-            {
-                var code = await Antiphon.Checkpoints.Program.RunAsync(Args(root, run, verb), new CheckpointApp.Runtime { Output = output });
-                if (code != 2 || !output.ToString().Contains("refused:", StringComparison.Ordinal)) failures.Add($"{field}/{variant}/{verb}: exit={code} {output}");
-            }
-            catch (Exception ex) { failures.Add($"{field}/{variant}/{verb}: {ex.GetType().Name}"); }
+            ExpectNamedRefusal(failures, $"{field}/{variant}", run, "report.json");
+            File.WriteAllBytes(path, snapshot["report.json"]);
         }
         failures.ShouldBeEmpty(string.Join('\n', failures));
+    }
+
+    // The shapes that also run each receipt verb end to end: one string field of report.json, one collection of state.json.
+    private static readonly HashSet<(string File, string Field, string Shape)> EndToEndShapes =
+        [("report.json", "runId", "null"), ("state.json", "rows", "null")];
+
+    // The refusal the receipt verbs (report, report --json, report --merge, status, stop) print for a done run: a
+    // state.json the state reader cannot read is state-receipt-unreadable; otherwise the required-receipt check's
+    // refusal. Null when both accept the pair.
+    private static string? SharedReceiptRefusal(string run)
+    {
+        var context = CheckpointCleanupDefaults.Context;
+        var state = new RunStateStore(context).TryRead(Path.Combine(run, "state.json"), out _, CancellationToken.None);
+        return state is null ? "state-receipt-unreadable: " + run : ReportWriter.RequiredReceiptRefusal(context, run, state);
+    }
+
+    // A malformed state.json is the state reader's refusal; a malformed report.json is the report parser's JsonException.
+    // The state bytes stay as they were (the reader writes nothing).
+    private static string? ExpectNamedRefusal(List<string> failures, string label, string run, string file)
+    {
+        var statePath = Path.Combine(run, "state.json");
+        var before = File.ReadAllBytes(statePath);
+        string? refusal;
+        try { refusal = SharedReceiptRefusal(run); }
+        catch (Exception ex) { failures.Add($"{label}: {ex.GetType().Name}: {ex.Message}"); return null; }
+        var named = file == "state.json"
+            ? refusal == "state-receipt-unreadable: " + run
+            : refusal?.StartsWith("receipt-unreadable: JsonException: ", StringComparison.Ordinal) == true;
+        if (!named) failures.Add($"{label}: reader refusal={refusal ?? "<accepted>"}");
+        if (!File.ReadAllBytes(statePath).SequenceEqual(before)) failures.Add($"{label}: state changed");
+        return refusal;
+    }
+
+    // The verb, run in-process over the same malformed pair, prints the reader's refusal as one "refused: " line, exits 2
+    // and leaves state.json unchanged. A reader that accepted the shape (refusal null) still expects the verb to refuse.
+    private static async Task ExpectVerbPrints(List<string> failures, string label, string root, string run, string verb, string? refusal)
+    {
+        var statePath = Path.Combine(run, "state.json");
+        var before = File.ReadAllBytes(statePath);
+        var output = new StringWriter();
+        try
+        {
+            var code = await Antiphon.Checkpoints.Program.RunAsync(Args(root, run, verb), new CheckpointApp.Runtime { Output = output });
+            var lines = output.ToString().Split('\n').Select(line => line.TrimEnd('\r'));
+            var printed = refusal is null
+                ? lines.Any(line => line.StartsWith("refused: ", StringComparison.Ordinal))
+                : lines.Contains("refused: " + refusal, StringComparer.Ordinal);
+            if (code != 2 || !printed)
+                failures.Add($"{label}: expected exit=2 \"refused: {refusal ?? "<any>"}\", exit={code} {output}");
+        }
+        catch (Exception ex) { failures.Add($"{label}: {ex.GetType().Name}: {ex.Message}"); }
+        if (!File.ReadAllBytes(statePath).SequenceEqual(before)) failures.Add($"{label}: state changed");
     }
 
     [Test]
@@ -272,12 +317,11 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
         var failures = new List<string>();
         var (root, run) = Fixture();
         var snapshot = Snapshot(run);
+        var path = Path.Combine(run, "state.json");
         foreach (var collection in new[] { "rows", "builds" })
         foreach (var shape in new[] { "null", "missing", "wrong-type", "null-element", "blank-identity" })
-        foreach (var verb in new[] { "report", "report-json", "report-merge", "report-merge-json", "status", "stop", "wait", "clean", "validate" })
         {
             Restore(run, snapshot);
-            var path = Path.Combine(run, "state.json");
             var json = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
             if (shape == "missing") json.Remove(collection);
             else if (shape == "null") json[collection] = null;
@@ -285,22 +329,41 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
             else if (shape == "null-element") json[collection] = new JsonArray((JsonNode?)null);
             else json[collection]![0]!["id"] = " ";
             File.WriteAllText(path, json.ToJsonString());
-            var before = Directory.GetFiles(run).ToDictionary(p => p, File.ReadAllBytes);
-            // Exercise each native verb on one malformed state, including the rows/missing
-            // report-merge-json case. The rest of the matrix uses the same CLI dispatch
-            // with a fresh custody context and keeps the full exit and byte assertions.
-            var result = collection == "rows" && shape == "missing"
-                ? await Child(root, run, verb)
-                : await RunReceiptCommandAsync(root, run, verb);
-            // validate accepts report only; malformed-state wait retains the documented dead-executor exit 6.
-            var expected = verb == "validate" ? 0 : verb == "wait" && shape != "blank-identity" ? 6 : 2;
-            var reason = verb == "validate" ? "CHECKPOINT SOURCE VALID" : expected == 6 ? "executor died without phase=done" : "refused:";
-            if (result.Exit != expected || !result.Output.Contains(reason, StringComparison.Ordinal))
-                failures.Add($"{collection}/{shape}/{verb}: expected={expected} reason={reason}, exit={result.Exit} {result.Output}");
-            if (expected == 2 && verb == "clean" && !result.Output.Contains("receipt-", StringComparison.Ordinal))
-                failures.Add($"{collection}/{shape}/{verb}: missing receipt refusal");
-            foreach (var pair in before)
-                if (!File.Exists(pair.Key) || !File.ReadAllBytes(pair.Key).SequenceEqual(pair.Value)) failures.Add($"{collection}/{shape}/{verb}: bytes changed");
+            // Group-110 round 20 (option c): every shape is read by the state reader each verb calls first
+            // (RunStateStore.TryRead). A verb's outcome depends only on whether that reader refuses and on whether the
+            // refusal is an identity refusal (wait reports receipt-identity: itself and the rest as a dead executor), so
+            // each shape asserts both directly. Two shapes run all nine verbs with the full exit, reason and byte
+            // assertions: rows/missing as a native child per verb (the out-of-process contract for each verb) and
+            // rows/blank-identity in-process (the identity refusal). This test ran 90 verbs.
+            var state = new RunStateStore(CheckpointCleanupDefaults.Context).TryRead(path, out var refusal, CancellationToken.None);
+            var identity = refusal?.Contains("receipt-identity:", StringComparison.Ordinal) == true;
+            if (state is not null || refusal is null)
+                failures.Add($"{collection}/{shape}: state reader accepted the shape (refusal={refusal ?? "<none>"})");
+            if (identity != (shape == "blank-identity"))
+                failures.Add($"{collection}/{shape}: identity refusal={identity}: {refusal}");
+            if (collection != "rows" || shape is not ("missing" or "blank-identity")) continue;
+            foreach (var verb in new[] { "report", "report-json", "report-merge", "report-merge-json", "status", "stop", "wait", "clean", "validate" })
+            {
+                Restore(run, snapshot);
+                File.WriteAllText(path, json.ToJsonString());
+                var before = Directory.GetFiles(run).ToDictionary(p => p, File.ReadAllBytes);
+                var result = shape == "missing"
+                    ? await Child(root, run, verb)
+                    : await RunReceiptCommandAsync(root, run, verb);
+                // validate accepts report only; malformed-state wait retains the documented dead-executor exit 6.
+                var expected = verb == "validate" ? 0 : verb == "wait" && !identity ? 6 : 2;
+                var reason = verb == "validate" ? "CHECKPOINT SOURCE VALID"
+                    : expected == 6 ? "executor died without phase=done"
+                    : verb == "wait" ? "refused: " + refusal
+                    : verb == "clean" ? "refused: state-receipt-unreadable"
+                    : "refused: state-receipt-unreadable: " + run;
+                if (result.Exit != expected || !result.Output.Contains(reason, StringComparison.Ordinal))
+                    failures.Add($"{collection}/{shape}/{verb}: expected={expected} reason={reason}, exit={result.Exit} {result.Output}");
+                if (expected == 2 && verb == "clean" && !result.Output.Contains("receipt-", StringComparison.Ordinal))
+                    failures.Add($"{collection}/{shape}/{verb}: missing receipt refusal");
+                foreach (var pair in before)
+                    if (!File.Exists(pair.Key) || !File.ReadAllBytes(pair.Key).SequenceEqual(pair.Value)) failures.Add($"{collection}/{shape}/{verb}: bytes changed");
+            }
         }
         failures.ShouldBeEmpty(string.Join('\n', failures));
     }
