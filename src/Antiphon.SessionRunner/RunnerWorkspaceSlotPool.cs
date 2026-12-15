@@ -558,7 +558,11 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
         if (error is not null)
         {
-            await QuarantineAndRehomeAsync(slot, "filesystem", "reset", error, ct);
+            // CARD-2505 D-7: nested repository custody is at-risk work, not a filesystem refusal.
+            if (WorkspaceSlotNestedRepositories.Reason(error) is { } custody)
+                await QuarantineAndRehomeAsync(slot, "custody", custody, error, ct);
+            else
+                await QuarantineAndRehomeAsync(slot, "filesystem", "reset", error, ct);
             return quarantined;
         }
 
@@ -994,12 +998,31 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 for (var parent = Path.GetDirectoryName(candidate); parent != path; parent = Path.GetDirectoryName(parent!))
                     if (RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(parent!).Kind != 0x4000)
                         return "clean: invalid parent";
-                RunnerWorkspaceNoFollowDelete.RequireNoLinuxRepositoryAncestors(candidate, path);
+                RunnerWorkspaceNoFollowDelete.RequireInsideWorktree(candidate, path);
                 var entries = leaf.Kind == 0x4000
                     ? await RunnerWorkspaceNoFollowDelete.InventoryAsync(candidate, leaf.Identity, ct,
-                        allowLinks: true, metadataOnly: true, refuseEntry: Protected, protectRepositoriesUnder: path)
+                        allowLinks: true, metadataOnly: true, protectRepositoriesUnder: path)
                     : [];
                 inventory.Add((candidate, leaf, entries));
+            }
+
+            // CARD-2505: custody of every nested repository between the inventory and the delete. The delete
+            // re-inventories, so a repository or commit that appears after custody refuses changed_since_inventory.
+            var repositories = inventory.SelectMany(candidate =>
+                    WorkspaceSlotNestedRepositories.Signatures(candidate.Entries, skipRoot: false)
+                        .Select(signature => signature with { Directory = Path.Combine(candidate.Path, signature.Directory) })
+                        .Concat(WorkspaceSlotNestedRepositories.AncestorSignatures(candidate.Path, path)))
+                .ToList();
+            if (await WorkspaceSlotNestedRepositories.CustodyAsync(_service.InspectionGitAsync, path, repositories, ct)
+                is { } custody)
+                return custody;
+            var custodied = repositories.Select(repository => repository.Directory).ToHashSet(StringComparer.Ordinal);
+            void RequireCustodiedAncestors(string candidate)
+            {
+                RunnerWorkspaceNoFollowDelete.RequireInsideWorktree(candidate, path);
+                if (WorkspaceSlotNestedRepositories.AncestorSignatures(candidate, path)
+                        .FirstOrDefault(repository => !custodied.Contains(repository.Directory)) is { } unproven)
+                    throw new RunnerWorkspaceNoFollowDelete.Refusal("changed_since_inventory", unproven.Directory);
             }
 
             void RequireNoHolder()
@@ -1017,14 +1040,15 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                         candidate.Entries, null, null, ct, allowLinks: true, metadataOnly: true,
                         beforeDisposition: _ =>
                         {
+                            RequireCustodiedAncestors(candidate.Path);
                             RequireNoHolder();
                             return Task.CompletedTask;
-                        }, expectedLeaf: candidate.Leaf, refuseEntry: Protected, protectRepositoriesUnder: path);
+                        }, expectedLeaf: candidate.Leaf, protectRepositoriesUnder: path);
                 else
                 {
                     RequireNoHolder();
                     RunnerWorkspaceNoFollowDelete.DeleteLinuxLeaf(candidate.Path, candidate.Leaf,
-                        confirmBeforeUnlink: () => RunnerWorkspaceNoFollowDelete.RequireNoLinuxRepositoryAncestors(candidate.Path, path));
+                        confirmBeforeUnlink: () => RequireCustodiedAncestors(candidate.Path));
                 }
             }
         }
@@ -1705,6 +1729,12 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             if (await UnpushedAsync(owned.Path, quarantine?.Branch, ct, fetch: false,
                     quarantineHead: quarantine?.Head) is not null)
                 return "unpushed_or_history_unknown";
+            // CARD-2505: nested repositories inside the worktree (never its own root .git) need their own custody.
+            if (await WorkspaceSlotNestedRepositories.CustodyAsync(_service.InspectionGitAsync, owned.Path,
+                    WorkspaceSlotNestedRepositories.Signatures(entries, skipRoot: true)
+                        .Select(signature => signature with { Directory = Path.Combine(owned.Path, signature.Directory) }),
+                    ct) is { } nested)
+                return WorkspaceSlotNestedRepositories.Reason(nested);
 
             var adminLeaf = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(owned.AdminDir);
             var adminEntries = await RunnerWorkspaceNoFollowDelete.InventoryAsync(owned.AdminDir, adminLeaf.Identity, ct,
@@ -2012,9 +2042,11 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         var clean = owned.Owned is { } proven
             ? await CleanSlotAsync(proven.Path, cold: true, ct)
             : "clean: " + owned.Failure!.Detail;
-        failure = clean is not null
-            ? new Failure("filesystem", "cold-reset", clean)
-            : await CheckFreeAsync(slot, ct);
+        failure = clean is null
+            ? await CheckFreeAsync(slot, ct)
+            : WorkspaceSlotNestedRepositories.Reason(clean) is { } custody
+                ? new Failure("custody", custody, clean)
+                : new Failure("filesystem", "cold-reset", clean);
         return (failure, false);
     }
 
