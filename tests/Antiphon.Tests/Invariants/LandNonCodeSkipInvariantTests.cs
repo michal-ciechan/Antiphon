@@ -62,8 +62,14 @@ public sealed class LandNonCodeSkipInvariantTests
         int.Parse(manifestLines[1], CultureInfo.InvariantCulture).ShouldBe(selected.Count);
 
         // The land-graph-audit command in process, on the staged tool as given (the tool and the evaluator are real children).
+        // CARD-2498: a refusal names how long the audit ran and the per-pass and tool budgets it ran under.
+        var clock = Stopwatch.StartNew();
         var audit = await LandGraphEvaluationTests.RunGraphScriptAsync(root, ["--check", "--tool-path", LandGraphEvaluationTests.ToolDll()]);
-        audit.ExitCode.ShouldBe(0, audit.Text);
+        clock.Stop();
+        audit.ExitCode.ShouldBe(0,
+            $"audit elapsed {clock.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture)} s; " +
+            $"pass budget {EvaluationBudget.PassTimeout.TotalSeconds.ToString("0", CultureInfo.InvariantCulture)} s, " +
+            $"tool ceiling {EvaluationBudget.ToolCeilingSeconds.ToString(CultureInfo.InvariantCulture)} s\n{audit.Text}");
         audit.StandardOutput.ShouldContain("digest=" + digest);
         audit.StandardOutput.ShouldContain("count=" + selected.Count.ToString(CultureInfo.InvariantCulture));
     }

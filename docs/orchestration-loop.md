@@ -2865,7 +2865,9 @@ measured on server2 at `8004259c` (22.328 s to the first `not-built` line under 
 burners, so 45 s), and on Windows at least the 120 s one-pass floor from qualification
 `28bbb58e`, which finished a pass and then refused because both passes and the canary copy
 shared one 120 s wait. That Windows 120 s floor is provisional until a Windows pass
-duration is recorded. The canary uses a byte copy. Its 77 s Linux budget is twice the
+duration is recorded. Every finished phase prints `timing: Antiphon.sln <phase> elapsed <s> s of <budget> s`,
+and a timeout prints `exceeded <budget> s (elapsed <s> s)` (CARD-2498), so a Windows `--check` log records
+the pass duration that floor is waiting for. The canary uses a byte copy. Its 77 s Linux budget is twice the
 copy-phase p95 rounded up. Debug task `9695a5d3` measured the copy inside `--check`
 on server2 at `77ba2e55` on 2026-11-26, with one-minute start loads of 19.62 to 68.19.
 Of 21 samples, 20 completed and one hit the 90 s diagnostic cutoff. Counting that

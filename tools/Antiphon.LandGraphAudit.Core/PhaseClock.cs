@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Antiphon.LandGraphAudit;
 
 /// <summary>
@@ -22,7 +24,18 @@ internal static class PhaseClock
         TextWriter output, Action? onTimeout = null)
     {
         var result = Refusal;
-        if (clock.TryComplete(budget, () => result = work())) return result;
+        var start = clock.Elapsed;
+        var completed = clock.TryComplete(budget, () => result = work());
+        var elapsed = Seconds(clock.Elapsed - start);
+        if (completed)
+        {
+            // CARD-2498: every finished phase records its duration against its budget, so a host's
+            // measured pass time (the Windows floor is provisional until one is recorded) reaches the log.
+            output.WriteLine($"timing: {solution} {phase} elapsed {elapsed} s of {budget.TotalSeconds:0} s");
+            output.Flush();
+            return result;
+        }
+
         try
         {
             onTimeout?.Invoke();
@@ -32,10 +45,12 @@ internal static class PhaseClock
             Console.Error.WriteLine($"canary delete failed: {ex.GetType().Name}: {ex.Message}");
         }
 
-        output.WriteLine($"evaluation-failed: evaluating {solution} {phase} exceeded {budget.TotalSeconds:0} s");
+        output.WriteLine($"evaluation-failed: evaluating {solution} {phase} exceeded {budget.TotalSeconds:0} s (elapsed {elapsed} s)");
         output.Flush();
         return Refusal;
     }
+
+    private static string Seconds(TimeSpan elapsed) => elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture);
 }
 
 /// <summary>
