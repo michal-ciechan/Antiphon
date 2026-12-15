@@ -29942,7 +29942,8 @@
         "SettlementSyncDebtPolicyTests",
         "SettlementSyncRecoveryTests",
         "SettlementSyncRecoveryUnitTests",
-        "TaskCompletionProgressPolicyTests"
+        "TaskCompletionProgressPolicyTests",
+        "WorkspaceSlotReleaseEligibilityTests"
       ]
     },
     {
@@ -32081,6 +32082,13 @@
       "classes": [
         "AgentSessionCancelledTurnTests",
         "WorkspaceHookRunnerTests"
+      ]
+    },
+    {
+      "path": "server/Application/Interfaces/IWorkspaceSlotReleaseStore.cs",
+      "classes": [
+        "Phase9WorkspaceSlotReleaseStoreTests",
+        "WorkspaceSlotReleaseEligibilityTests"
       ]
     },
     {
