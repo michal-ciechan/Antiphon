@@ -66,11 +66,51 @@ public sealed class ReviewChecksWaitTests
         var read = new CodeHostChecks([Check("build", CodeHostCheckState.Passed), Check("Codecov/patch", CodeHostCheckState.Failed),
             Check("antiphon/approval", CodeHostCheckState.Pending)], null);
 
-        ReviewChecksWait.Evaluate(read, Spec(ReviewChecksWait.All, ignore: ["codecov/*"])).Summary.ShouldBe("CI: 1/1 passed");
-        ReviewChecksWait.Evaluate(read, Spec(ReviewChecksWait.All)).Verdict.ShouldBe(ReviewChecksWait.Verdict.Failed);
+        var known = read with { Required = [] };
+        ReviewChecksWait.Evaluate(known, Spec(ReviewChecksWait.All, ignore: ["codecov/*"])).Summary.ShouldBe("CI: 1/1 passed");
+        ReviewChecksWait.Evaluate(known, Spec(ReviewChecksWait.All)).Verdict.ShouldBe(ReviewChecksWait.Verdict.Failed);
+        ReviewChecksWait.Evaluate(read, Spec(ReviewChecksWait.All)).Verdict.ShouldBe(ReviewChecksWait.Verdict.Failed, "a failed awaited check still fails");
         ReviewChecksWait.Evaluate(read, Spec(ReviewChecksWait.Off)).Summary.ShouldBe("Not waiting for checks (WaitForChecks off)");
-        ReviewChecksWait.Evaluate(read, Spec()).Summary.ShouldBe("No required checks are configured, and the branch protection could not be read");
-        ReviewChecksWait.Evaluate(null, Spec(required: ["build"])).Verdict.ShouldBe(ReviewChecksWait.Verdict.Passed, "a host that reads no checks");
+        ReviewChecksWait.Evaluate(null, Spec()).Verdict.ShouldBe(ReviewChecksWait.Verdict.Passed, "a host with no checks (a local repository)");
+    }
+
+    /// <summary>
+    /// CARD-2534: an unknown result never approves. A host that reads no checks while policy RequiredChecks names some, and a required
+    /// list that could not be read (null, or incomplete: protection 403, or a 404 not proven to mean unprotected) with RequiredChecks
+    /// unset, leave the wait pending with a visible reason, so it times out to a person; a declared RequiredChecks list is evaluated.
+    /// </summary>
+    [Test]
+    public void C2534_an_unknown_result_is_pending_never_passed()
+    {
+        var none = ReviewChecksWait.Evaluate(null, Spec(required: ["build"]));
+        none.Verdict.ShouldBe(ReviewChecksWait.Verdict.Pending, "RequiredChecks names build, and the host reads no checks");
+        none.Summary.ShouldStartWith("CI unknown:");
+
+        var failedBuild = new CodeHostChecks([Check("build", CodeHostCheckState.Failed)], null);
+        var unknown = ReviewChecksWait.Evaluate(failedBuild, Spec());
+        unknown.Verdict.ShouldBe(ReviewChecksWait.Verdict.Pending, "the required list is unknown: build may be required");
+        unknown.Summary.ShouldStartWith("CI unknown: cannot read the required checks");
+        ReviewChecksWait.Park(unknown).WaitingOn.ShouldBe(ReviewWaitingOn.Bot);
+        ReviewChecksWait.Evaluate(new CodeHostChecks([Check("build", CodeHostCheckState.Passed)], null), Spec()).Verdict
+            .ShouldBe(ReviewChecksWait.Verdict.Pending, "a passing check that may not be the required one");
+        ReviewChecksWait.Evaluate(new CodeHostChecks([Check("build", CodeHostCheckState.Passed)], null), Spec(ReviewChecksWait.All)).Verdict
+            .ShouldBe(ReviewChecksWait.Verdict.Pending, "all mode cannot see a required check that has not reported yet");
+
+        var incomplete = new CodeHostChecks([Check("build", CodeHostCheckState.Failed), Check("e2e", CodeHostCheckState.Passed)], ["e2e"],
+            "branch protection of main: HTTP 403");
+        var partial = ReviewChecksWait.Evaluate(incomplete, Spec());
+        partial.Verdict.ShouldBe(ReviewChecksWait.Verdict.Pending, "protection 403 with readable rulesets: the classic-protection checks are unknown");
+        partial.Summary.ShouldContain("branch protection of main: HTTP 403");
+        partial.Checks.Select(c => c.Name).ShouldBe(["e2e"], "the ruleset-required checks are still awaited");
+
+        var declared = ReviewChecksWait.Evaluate(incomplete, Spec(required: ["build"]));
+        declared.Verdict.ShouldBe(ReviewChecksWait.Verdict.Failed, "RequiredChecks declares the list: the failed build fails the wait");
+        ReviewChecksWait.Evaluate(incomplete with { Checks = [Check("build", CodeHostCheckState.Passed), Check("e2e", CodeHostCheckState.Passed)] },
+            Spec(required: ["build"])).Verdict.ShouldBe(ReviewChecksWait.Verdict.Passed);
+
+        ReviewChecksWait.Unreadable("GitHub GET check-runs: HTTP 403").Verdict.ShouldBe(ReviewChecksWait.Verdict.Pending);
+        ReviewChecksWait.Unreadable("GitHub GET check-runs: HTTP 403").Summary.ShouldStartWith("CI unknown: cannot read the checks");
+        ReviewChecksWait.Evaluate(failedBuild, Spec(ReviewChecksWait.Off)).Verdict.ShouldBe(ReviewChecksWait.Verdict.Passed, "a repo with no CI opts out");
     }
 
     [Test]
