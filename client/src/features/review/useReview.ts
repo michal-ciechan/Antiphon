@@ -89,6 +89,15 @@ export function useDroppedFindings(runId: string | undefined, enabled: boolean) 
   })
 }
 
+/** GitHub #274: the reviewers' lookups; read only while the tab is open. */
+export function useContextLookups(runId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: reviewEngineKeys.contextLookups(runId ?? ''),
+    queryFn: () => reviewApi().getContextLookups(runId!),
+    enabled: !!runId && enabled,
+  })
+}
+
 export function useReviewQueue(scope: QueueScope, login: string | undefined) {
   return useQuery({
     queryKey: reviewEngineKeys.queueScope(scope, login),

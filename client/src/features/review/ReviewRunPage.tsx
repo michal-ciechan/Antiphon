@@ -1,7 +1,7 @@
 import { Anchor, Badge, Button, Group, Paper, Skeleton, Stack, Tabs, Text, Tooltip } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
 import { useState } from 'react'
-import { TbAdjustments, TbArrowLeft, TbGitPullRequest, TbHierarchy3, TbListTree, TbPresentation, TbTimeline } from 'react-icons/tb'
+import { TbAdjustments, TbArrowLeft, TbFileSearch, TbGitPullRequest, TbHierarchy3, TbListTree, TbPresentation, TbTimeline } from 'react-icons/tb'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { ApiError, getApiErrorMessage } from '../../api/client'
 import { useByoaPageContext } from '../byoa/byoaContext'
@@ -20,6 +20,7 @@ import { RunHeader } from './run/RunHeader'
 import { RunActivity } from './components/RunActivity'
 import { RunChangePanel } from '../teamHome/RunChangePanel'
 import { ConfigTab } from './run/ConfigTab'
+import { LookupsTab } from './run/LookupsTab'
 import { DeckTab } from './deck/DeckTab'
 import { TimelineTab } from './run/TimelineTab'
 import { TraceTab } from './run/trace/TraceTab'
@@ -28,7 +29,7 @@ import { useNow } from './useNow'
 import { personLabel } from './reviewFormat'
 import { useRefreshReviewRun, useReviewFindings, useReviewMe, useReviewRun } from './useReview'
 
-const TABS = ['findings', 'workflow', 'timeline', 'trace', 'deck', 'config'] as const
+const TABS = ['findings', 'workflow', 'timeline', 'trace', 'deck', 'lookups', 'config'] as const
 type Tab = (typeof TABS)[number]
 
 const PULSE_CSS = '@keyframes reviewPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(59,123,245,0.55); } 50% { box-shadow: 0 0 0 5px rgba(59,123,245,0); } }'
@@ -187,6 +188,9 @@ export function ReviewRunPage() {
           <Tabs.Tab value="deck" leftSection={<TbPresentation size={14} />}>
             Deck
           </Tabs.Tab>
+          <Tabs.Tab value="lookups" leftSection={<TbFileSearch size={14} />}>
+            Lookups
+          </Tabs.Tab>
           <Tabs.Tab value="config" leftSection={<TbAdjustments size={14} />}>
             Effective config
           </Tabs.Tab>
@@ -227,6 +231,10 @@ export function ReviewRunPage() {
         </Tabs.Panel>
         <Tabs.Panel value="deck" pt="sm">
           {tab === 'deck' && <DeckTab runId={r.id} />}
+        </Tabs.Panel>
+        <Tabs.Panel value="lookups" pt="sm">
+          {/* GitHub #274: what the reviewers looked up beyond their packs, per group, with repeats across groups */}
+          {tab === 'lookups' && <LookupsTab runId={r.id} />}
         </Tabs.Panel>
         <Tabs.Panel value="config" pt="sm">
           {/* GitHub #178: the effective configuration of every kind, each value with the layer that set it (#160's policy is one section) */}

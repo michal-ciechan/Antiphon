@@ -1600,6 +1600,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IReviewWalkStore, ReviewWalkStore>();
         builder.Services.AddScoped<IReviewWorkflowExecutorStore, ReviewWorkflowExecutorStore>();
         builder.Services.AddScoped<ReviewReadScope>();
+        builder.Services.AddScoped<IReviewContextReadStore, ReviewContextReadStore>();
+        builder.Services.AddScoped<ReviewContextLookupQuery>();
         builder.Services.AddHttpClient(ReviewIdentityMapper.ResolverClient);
         builder.Services.AddSingleton<IReviewExtensionRegistry, HttpReviewExtensionRegistry>();
         // CARD-2424: command nodes (Review:CommandNodesEnabled, CommandIsolation, CommandTimeoutSeconds); off by default.

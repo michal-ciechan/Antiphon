@@ -91,9 +91,15 @@ public static class ReviewContextReadRecorder
         if (plan is not null)
             known.UnionWith(plan.PlanLedger.Select(e => e.Path));
 
-        var rows = Rows(walk.Run.Id, iteration, walk.Run.Subject.Repo, walk.Now(), transcripts, known, inDiff, plan);
+        var now = walk.Now();
+        var rows = Rows(walk.Run.Id, iteration, walk.Run.Subject.Repo, now, transcripts, known, inDiff, plan);
         if (rows.Count > 0)
             await walk.Store.ContextReads.ReplaceAsync(walk.Run.Id, iteration, rows, ct);
+        // GitHub #274: every call, with its pattern, turn and whether the pack held the file; replaced even when empty, so a re-run of
+        // the iteration does not keep the old calls.
+        var changed = scope.Files.Select(f => f.Path).ToHashSet(StringComparer.Ordinal);
+        await walk.Store.ContextReads.ReplaceLookupsAsync(walk.Run.Id, iteration,
+            Lookups(walk.Run.Id, iteration, walk.Run.Subject.Repo, now, transcripts, known, inDiff, changed, plan), ct);
         return new ReviewContextReadCapture(rows, transcripts.Select(t => t.Group).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList());
     }
 
@@ -127,6 +133,61 @@ public static class ReviewContextReadRecorder
                     PlanDecision = entry?.DecisionName,
                     CreatedAt = now,
                 });
+            }
+        }
+
+        return rows;
+    }
+
+    /// <summary>The most lookups stored per run iteration (a runaway transcript must not flood the table).</summary>
+    internal const int MaxLookups = 5000;
+
+    /// <summary>
+    /// GitHub #274: one row per lookup of each group, in call order across its transcripts, with the file's kind: held by the pack (its
+    /// diff, or the plan's full file or snippet), a changed file whose diff it did not hold, or an unchanged file.
+    /// </summary>
+    internal static List<ReviewContextLookup> Lookups(Guid runId, int iteration, string repo, DateTime now,
+        IEnumerable<(string Group, string Text)> transcripts, IReadOnlySet<string> known, IReadOnlySet<string> inDiff,
+        IReadOnlySet<string> changed, ReviewContextPlanOutput? plan)
+    {
+        var held = (plan?.PlanLedger ?? []).Where(e => e.Decision is ReviewContextPlanDecision.Full or ReviewContextPlanDecision.Snippet)
+            .Select(e => e.Path).ToHashSet(StringComparer.Ordinal);
+        held.UnionWith(inDiff);
+        var rows = new List<ReviewContextLookup>();
+        foreach (var group in transcripts.GroupBy(t => t.Group, StringComparer.Ordinal))
+        {
+            var sequence = 0;
+            foreach (var (text, part) in group.Select((t, i) => (t.Text, i)))
+            {
+                foreach (var lookup in ReviewTranscriptLookups.Parse(text, known))
+                {
+                    if (rows.Count >= MaxLookups)
+                        return rows;
+                    rows.Add(new ReviewContextLookup
+                    {
+                        Id = Guid.NewGuid(),
+                        RunId = runId,
+                        Iteration = iteration,
+                        Repo = Cut(repo, 256),
+                        GroupKey = Cut(group.Key, 200),
+                        Part = part,
+                        Turn = lookup.Turn,
+                        Sequence = ++sequence,
+                        Tool = lookup.Tool,
+                        Path = lookup.Path is { } p ? Cut(p, 1000) : null,
+                        SearchPath = lookup.SearchPath,
+                        Pattern = lookup.Pattern,
+                        Glob = lookup.Glob,
+                        LineStart = lookup.LineStart,
+                        LineEnd = lookup.LineEnd,
+                        Files = [.. lookup.Files],
+                        Kind = lookup.Path is not { } path ? null
+                            : held.Contains(path) ? ReviewContextLookup.Held
+                            : changed.Contains(path) ? ReviewContextLookup.Changed
+                            : ReviewContextLookup.Unchanged,
+                        CreatedAt = now,
+                    });
+                }
             }
         }
 

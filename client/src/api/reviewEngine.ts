@@ -997,6 +997,64 @@ export interface ReviewFindingDto {
   events: FindingEventDto[]
 }
 
+/** GitHub #274: what kind of file a lookup named: held by the pack, a changed file whose diff it did not hold, or an unchanged file. */
+export type ContextLookupKind = 'held' | 'changed' | 'unchanged'
+
+/** GitHub #274: one reviewer call: a Read (with its line range when partial), a Grep (pattern, filter, result files) or a Glob. */
+export interface ContextLookupDto {
+  part: number
+  turn: number
+  sequence: number
+  tool: 'read' | 'grep' | 'glob' | string
+  path: string | null
+  searchPath: string | null
+  pattern: string | null
+  glob: string | null
+  lineStart: number | null
+  lineEnd: number | null
+  files: string[]
+  kind: ContextLookupKind | null
+  /** False only for a file the pack held. */
+  outsidePack: boolean
+  /** The other groups of the iteration that made the same lookup. */
+  alsoBy: string[]
+}
+
+export interface ContextGroupDto {
+  group: string
+  lookups: number
+  outsidePack: number
+  turns: number
+  items: ContextLookupDto[]
+}
+
+export interface ContextRepeatDto {
+  tool: string
+  path: string | null
+  searchPath: string | null
+  pattern: string | null
+  glob: string | null
+  kind: ContextLookupKind | null
+  groups: string[]
+  calls: number
+}
+
+/** GitHub #274: `GET /api/review-runs/{id}/context-reads`. */
+export interface ContextLookupsDto {
+  runId: string
+  summary: {
+    lookups: number
+    reads: number
+    heldReads: number
+    changedReads: number
+    unchangedReads: number
+    greps: number
+    globs: number
+    repeated: number
+  }
+  iterations: { iteration: number; groups: ContextGroupDto[]; repeats: ContextRepeatDto[] }[]
+}
+
 /** A candidate dropped before publishing (GitHub #79): by collate (duplicate, anchor not found) or the verifier. */
 export interface DroppedFindingDto {
   verification?: ReviewVerification | null
@@ -1482,6 +1540,8 @@ export interface ReviewApi {
   listFindings(runId: string, status?: FindingStatus): Promise<ListResult<ReviewFindingDto>>
   /** Candidates collate and the verifier dropped, newest iteration first. */
   listDroppedFindings(runId: string): Promise<{ items: DroppedFindingDto[] }>
+  /** GitHub #274: every lookup the reviewers made, per iteration and group, with repeats across groups. */
+  getContextLookups(runId: string): Promise<ContextLookupsDto>
   refreshRun(runId: string): Promise<void>
   /** GitHub #66: close out the PR's review conversations (also on a merged or closed run). */
   reconcileRun(runId: string): Promise<{ verdicts: { key: string; verdict: string; detail: string }[] }>
@@ -1599,6 +1659,7 @@ export const httpReviewApi: ReviewApi = {
       query({ format: 'otlp', attempt: attempt?.toString(), part, content: content ? 'true' : undefined })}`),
   listFindings: (runId, status) => apiGet(`/review-runs/${enc(runId)}/findings${query({ status })}`),
   listDroppedFindings: (runId) => apiGet(`/review-runs/${enc(runId)}/findings/dropped`),
+  getContextLookups: (runId) => apiGet(`/review-runs/${enc(runId)}/context-reads`),
   refreshRun: (runId) => apiPost(`/review-runs/${enc(runId)}/refresh`, {}),
   reconcileRun: (runId) => apiPost(`/review-runs/${enc(runId)}/reconcile`, {}),
   requestRound: (runId, request) => apiPost(`/review-runs/${enc(runId)}/rounds`, request),
@@ -1692,6 +1753,7 @@ export const reviewEngineKeys = {
   run: (runId: string) => [...reviewRunDetailsKey, runId] as const,
   findings: (runId: string) => [...reviewRunDetailsKey, runId, 'findings'] as const,
   droppedFindings: (runId: string) => [...reviewRunDetailsKey, runId, 'findings', 'dropped'] as const,
+  contextLookups: (runId: string) => [...reviewRunDetailsKey, runId, 'context-reads'] as const,
   queue: ['reviewQueue'] as const,
   queueScope: (scope: QueueScope, login: string | undefined) => ['reviewQueue', scope, login ?? null] as const,
   kpis: ['reviewKpis'] as const,

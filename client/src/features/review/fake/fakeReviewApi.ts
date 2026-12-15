@@ -790,6 +790,16 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         return { items: [] }
       }),
 
+    getContextLookups: (runId) =>
+      respond(() => {
+        requireRun(runId)
+        return {
+          runId,
+          summary: { lookups: 0, reads: 0, heldReads: 0, changedReads: 0, unchangedReads: 0, greps: 0, globs: 0, repeated: 0 },
+          iterations: [],
+        }
+      }),
+
     reconcileRun: (runId) =>
       respond(() => {
         requireRun(runId)

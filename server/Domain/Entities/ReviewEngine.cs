@@ -478,6 +478,64 @@ public sealed class ReviewContextRead
     public DateTime CreatedAt { get; set; }
 }
 
+/// <summary>
+/// GitHub #274: one lookup a reviewer group made in one run iteration, in call order: a Read (with its line range when partial), a Grep
+/// (its pattern, file filter and the files its result named) or a Glob, the turn of the call, and whether the file was held by the
+/// pack (<see cref="Kind"/>). <see cref="ReviewContextRead"/> keeps the per-file counts; these rows keep each call.
+/// </summary>
+public sealed class ReviewContextLookup
+{
+    /// <summary>The pack held the file (its whole diff, or the context plan's full file or snippet).</summary>
+    public const string Held = "held";
+
+    /// <summary>A changed file whose diff the pack did not hold.</summary>
+    public const string Changed = "changed";
+
+    /// <summary>A file the change did not touch.</summary>
+    public const string Unchanged = "unchanged";
+
+    public Guid Id { get; set; }
+    public Guid RunId { get; set; }
+    public int Iteration { get; set; }
+    public string Repo { get; set; } = "";
+    public string GroupKey { get; set; } = "";
+
+    /// <summary>Which of the group's retained transcripts (attempts, delegated ranges) the call is in, from 0.</summary>
+    public int Part { get; set; }
+
+    /// <summary>The model's tool-calling turn in that transcript, from 1.</summary>
+    public int Turn { get; set; }
+
+    /// <summary>The call's order in the group's lookups for the iteration, from 1.</summary>
+    public int Sequence { get; set; }
+
+    /// <summary><c>read</c>, <c>grep</c> or <c>glob</c>.</summary>
+    public string Tool { get; set; } = "";
+
+    /// <summary>The repo file the call names (a Read's, or a search scoped to one file); null for a search of a directory or the repo.</summary>
+    public string? Path { get; set; }
+
+    /// <summary>A search's directory, repo-relative, when it names no single file.</summary>
+    public string? SearchPath { get; set; }
+
+    /// <summary>A grep's pattern or a glob's.</summary>
+    public string? Pattern { get; set; }
+
+    /// <summary>A grep's file filter.</summary>
+    public string? Glob { get; set; }
+
+    public int? LineStart { get; set; }
+    public int? LineEnd { get; set; }
+
+    /// <summary>The repo files a search's result named (at most 20).</summary>
+    public List<string> Files { get; set; } = [];
+
+    /// <summary><see cref="Held"/>, <see cref="Changed"/> or <see cref="Unchanged"/> for a call naming a file; null otherwise.</summary>
+    public string? Kind { get; set; }
+
+    public DateTime CreatedAt { get; set; }
+}
+
 /// <summary>A finding raised by a reviewer (design 4.7, ABF review-findings/1).</summary>
 public sealed class ReviewFinding
 {

@@ -30,6 +30,12 @@ public interface IReviewContextReadStore
     /// </summary>
     Task<IReadOnlyList<ReviewContextReadHistory>> MissedAsync(string repo, Guid runId, int iteration, int limit, CancellationToken ct);
 
+    /// <summary>GitHub #274: replaces one run iteration's lookups, as <see cref="ReplaceAsync"/> does its reads.</summary>
+    Task ReplaceLookupsAsync(Guid runId, int iteration, IReadOnlyList<ReviewContextLookup> rows, CancellationToken ct);
+
+    /// <summary>GitHub #274: every lookup of a run, by iteration, group and call order.</summary>
+    Task<IReadOnlyList<ReviewContextLookup>> LookupsAsync(Guid runId, CancellationToken ct);
+
     /// <summary>Every row of the given runs, for the eval's reads columns.</summary>
     Task<IReadOnlyList<ReviewContextRead>> ForRunsAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct);
 

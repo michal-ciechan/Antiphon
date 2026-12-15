@@ -16,6 +16,16 @@ public sealed class ReviewContextReadStore(AppDbContext db) : IReviewContextRead
         db.ReviewContextReads.AddRange(rows);
     }
 
+    public async Task ReplaceLookupsAsync(Guid runId, int iteration, IReadOnlyList<ReviewContextLookup> rows, CancellationToken ct)
+    {
+        await db.ReviewContextLookups.Where(r => r.RunId == runId && r.Iteration == iteration).ExecuteDeleteAsync(ct);
+        db.ReviewContextLookups.AddRange(rows);
+    }
+
+    public async Task<IReadOnlyList<ReviewContextLookup>> LookupsAsync(Guid runId, CancellationToken ct) =>
+        await db.ReviewContextLookups.AsNoTracking().Where(r => r.RunId == runId)
+            .OrderBy(r => r.Iteration).ThenBy(r => r.GroupKey).ThenBy(r => r.Sequence).ToListAsync(ct);
+
     public async Task<IReadOnlyList<ReviewContextReadHistory>> MissedAsync(string repo, Guid runId, int iteration, int limit,
         CancellationToken ct)
     {

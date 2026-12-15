@@ -23,6 +23,7 @@ public partial class AppDbContext
 
     /// <summary>GitHub #172: files reviewers opened or searched, per run iteration and group, from their transcripts.</summary>
     public DbSet<ReviewContextRead> ReviewContextReads => Set<ReviewContextRead>();
+    public DbSet<ReviewContextLookup> ReviewContextLookups => Set<ReviewContextLookup>();
     public DbSet<ReviewSourcePinEvent> ReviewSourcePinEvents => Set<ReviewSourcePinEvent>();
     public DbSet<ReviewLayerEvidenceRecord> ReviewLayerEvidence => Set<ReviewLayerEvidenceRecord>();
     public DbSet<ReviewModelCacheEntry> ReviewModelCacheEntries => Set<ReviewModelCacheEntry>();
@@ -544,6 +545,23 @@ public partial class AppDbContext
             e.Property(r => r.GroupKey).HasMaxLength(200);
             e.Property(r => r.Path).HasMaxLength(1000);
             e.Property(r => r.PlanDecision).HasMaxLength(16);
+            e.HasOne<ReviewRun>().WithMany().HasForeignKey(r => r.RunId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(r => new { r.RunId, r.Iteration });
+            e.HasIndex(r => new { r.Repo, r.CreatedAt });
+        });
+
+        model.Entity<ReviewContextLookup>(e =>
+        {
+            e.ToTable("ReviewContextLookups");
+            e.HasKey(r => r.Id);
+            e.Property(r => r.Repo).HasMaxLength(256);
+            e.Property(r => r.GroupKey).HasMaxLength(200);
+            e.Property(r => r.Tool).HasMaxLength(16);
+            e.Property(r => r.Path).HasMaxLength(1000);
+            e.Property(r => r.SearchPath).HasMaxLength(1000);
+            e.Property(r => r.Pattern).HasMaxLength(500);
+            e.Property(r => r.Glob).HasMaxLength(300);
+            e.Property(r => r.Kind).HasMaxLength(16);
             e.HasOne<ReviewRun>().WithMany().HasForeignKey(r => r.RunId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(r => new { r.RunId, r.Iteration });
             e.HasIndex(r => new { r.Repo, r.CreatedAt });

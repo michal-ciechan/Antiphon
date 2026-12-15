@@ -535,6 +535,11 @@ public static class ReviewRunEndpoints
             Results.Ok(await service.ListFindingsAsync(id, ParseEnum<ReviewFindingStatus>("status", status), ct)))
             .AllowRepositoryReview();
 
+        // GitHub #274: every lookup the reviewers made (reads, greps with patterns, globs), per iteration and group, with repeats across groups.
+        runs.MapGet("/{id:guid}/context-reads", async (Guid id, ReviewContextLookupQuery query, CancellationToken ct) =>
+            Results.Ok(await query.ForRunAsync(id, ct)))
+            .AllowRepositoryReview();
+
         // GitHub #79: candidates collate and the verifier dropped, and a JSON export of all three kinds.
         runs.MapGet("/{id:guid}/findings/dropped", async (Guid id, ReviewService service, CancellationToken ct) =>
             Results.Ok(await service.ListDroppedFindingsAsync(id, ct)))

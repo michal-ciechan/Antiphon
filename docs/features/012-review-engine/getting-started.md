@@ -4612,6 +4612,15 @@ Review:
 - **Reads.** After the reviewers finish, collate reads each group's retained transcripts and stores every file it opened or
   searched (`ReviewContextReads`: run, iteration, group, path, reads, greps, whether the pack held it, the plan's decision).
   Without retained transcripts (`Review:Artifacts`) nothing is recorded.
+- **Lookups (GitHub #274).** Collate also stores every call itself (`ReviewContextLookups`), in order per group: a Read with its
+  line range when partial, a Grep with its pattern, file filter (`type:cs` for a type filter) and the files its result named (up
+  to 20), a Glob with its pattern, searches of a directory or the whole repo included. Each call has its turn (one model message
+  of Claude Code, or Codex's shell calls between two reasoning steps) and, for a file, whether the pack held it (`held`), it was a
+  changed file whose diff the pack did not hold (`changed`) or it was unchanged (`unchanged`). Codex shell commands count too
+  (`sed -n '10,40p'`, `head -n 30`, `rg -g`, `rg --files` as a glob). `GET /api/review-runs/{id}/context-reads` returns them per
+  iteration and group, each with the other groups that made the same lookup (same tool, file or directory, pattern and filter),
+  the iteration's repeats across groups, and the run's numbers (reads held and not held, greps, globs, repeated calls) for live
+  and dry runs as well as eval cases. The run page's **Lookups** tab shows them, outside the pack by default.
 - **Context metrics on every run (GitHub #172 follow-up).** Collate records the iteration's metrics on every run, whoever started
   it (the API, a webhook or an eval), with the plan on or off. So the trade-off can be measured on live dry runs by comparing a
   plan-off run with a plan-on run of the same change. The metrics are the plan's mode, the reviewer groups, the plan's shared
