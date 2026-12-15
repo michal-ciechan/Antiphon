@@ -1,0 +1,222 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using Antiphon.Server.Application.Core;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Enums;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Review;
+
+/// <summary>
+/// CARD-2479 Review D-1: an update-only refresh inside the debounce posts only a "round starts in" status, trusting the
+/// debounced round. When that round does not run, the head must still end with the recheck notice and the behind status.
+/// </summary>
+public partial class ReviewPollingApiTests
+{
+    /// <summary>The debounced refresh throws (a code host read fails): the poller announces the head as behind, once.</summary>
+    [Test]
+    public async Task A_failed_debounced_round_posts_one_recheck_notice_and_the_behind_status()
+    {
+        const int number = 2480;
+        await RoundComingAsync(number, "card-2479-failed", async world =>
+        {
+            factory.Host.BeforeGetPullRequest = (target, _) => target.PrNumber == number
+                ? throw new CodeHostException(CodeHostFailureKind.Unavailable, "GitHub is down for this read")
+                : Task.CompletedTask;
+            world.Clock.Advance(TimeSpan.FromSeconds(90));
+            await UntilAsync(() => world.BehindNotices() > 0, "the recheck notice after the failed debounced refresh");
+            factory.Host.BeforeGetPullRequest = null;
+
+            world.BehindNotices().ShouldBe(1);
+            world.Pr.Status(ReviewWalk.ApprovalStatusContext, FixedHeadSha).ShouldNotBeNull()
+                .Description.ShouldBe(ReviewService.BehindDescription);
+            (await world.IterationsAsync()).ShouldBe(1);
+
+            // Later events for the same head add nothing: the notice was posted once.
+            await world.SendAsync("pull_request_review_comment", "created", "card-2479-failed-reply-2");
+            world.BehindNotices().ShouldBe(1);
+            world.Pr.Status(ReviewWalk.ApprovalStatusContext, FixedHeadSha).ShouldNotBeNull()
+                .Description.ShouldBe(ReviewService.BehindDescription);
+        });
+    }
+
+    /// <summary>
+    /// The server stops inside the debounce: the cancelled refresh posts nothing, and the first pass of the restarted poller
+    /// (the startup pass) starts the decided round by itself, still with no recheck notice.
+    /// </summary>
+    [Test]
+    public async Task A_debounced_round_cancelled_at_shutdown_posts_nothing_and_the_restarted_poller_starts_it()
+    {
+        const int number = 2481;
+        await RoundComingAsync(number, "card-2479-shutdown", async world =>
+        {
+            world.Poller.Dispose();
+            world.Clock.Advance(TimeSpan.FromSeconds(90));
+            await Task.Delay(TimeSpan.FromMilliseconds(500));
+            world.BehindNotices().ShouldBe(0);
+            (await world.IterationsAsync()).ShouldBe(1);
+
+            using var restarted = new ReviewPoller(world.Scopes, new ReviewPollingState(), world.Polling, world.Clock,
+                NullLogger<ReviewPoller>.Instance, policy: world.Snapshot);
+            var pass = await restarted.PollRepositoryAsync(new ReviewPollingRepo { Repo = Repo }, "timer", default);
+            pass.Error.ShouldBeNull();
+            // A pass inside a fresh debounce queues it again; let it fall due.
+            world.Clock.Advance(TimeSpan.FromSeconds(130));
+            var run = await WaitForAsync(world.Client, world.Id, "AwaitingFixes", iterations: 2);
+            var second = Iteration(run, 2);
+            (second.GetProperty("trigger").GetString(), second.GetProperty("headSha").GetString()).ShouldBe(("push", FixedHeadSha));
+            world.BehindNotices().ShouldBe(0);
+        });
+    }
+
+    /// <summary>
+    /// Review A-1: at expiry the debounced refresh no longer starts the round (updates were paused on the PR inside the window).
+    /// The refused round posts the recheck notice and the behind status, once.
+    /// </summary>
+    [Test]
+    public async Task A_debounced_round_refused_at_expiry_posts_the_recheck_notice()
+    {
+        const int number = 2482;
+        await RoundComingAsync(number, "card-2479-refused", async world =>
+        {
+            var origin = new ReviewRuleOrigin(ReviewTriggerScope.Repo, DefaultIdentity.Key, "rule");
+            await world.Store.ChangePrOverrideAsync(DefaultIdentity.Key, number, "updates",
+                new ReviewTriggerOverride(Guid.NewGuid(), DefaultIdentity.Key, Repo, number, null, origin, ["updates"],
+                    "Updates paused by PR command", "dana", world.Clock.GetUtcNow()), "dana", world.Clock.GetUtcNow(), default);
+            try
+            {
+                world.Clock.Advance(TimeSpan.FromSeconds(90));
+                await UntilAsync(() => world.BehindNotices() > 0, "the recheck notice after the refused debounced round");
+
+                world.BehindNotices().ShouldBe(1);
+                world.Pr.Status(ReviewWalk.ApprovalStatusContext, FixedHeadSha).ShouldNotBeNull()
+                    .Description.ShouldBe(ReviewService.BehindDescription);
+                (await world.IterationsAsync()).ShouldBe(1);
+            }
+            finally
+            {
+                await world.Store.ChangePrOverrideAsync(DefaultIdentity.Key, number, "updates", null, "dana", world.Clock.GetUtcNow(), default);
+            }
+        });
+    }
+
+    private sealed class RoundComingWorld
+    {
+        public required HttpClient Client { get; init; }
+        public required FakeTimeProvider Clock { get; init; }
+        public required ScriptedPr Pr { get; init; }
+        public required string Id { get; init; }
+        public required IServiceScopeFactory Scopes { get; init; }
+        public required IOptions<ReviewPollingSettings> Polling { get; init; }
+        public required ReviewTriggerSnapshot Snapshot { get; init; }
+        public required ReviewPoller Poller { get; init; }
+        public required IReviewTriggerStore Store { get; init; }
+        public required Func<string, string, string, Task> SendAsync { get; init; }
+
+        public int BehindNotices() => Pr.Read(x => x.ConversationReplies.Count(body => body.Contains("review is behind", StringComparison.Ordinal)
+            || body.Contains("/antiphon recheck", StringComparison.Ordinal)));
+
+        public async Task<int> IterationsAsync() =>
+            (await Client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{Id}")).GetProperty("iterations").GetArrayLength();
+    }
+
+    /// <summary>
+    /// A webhook-driven run parked at await-fixes, a debounced push (120 s) and an author reply inside the window, which leaves
+    /// the pushed head with the "round starts in" status and no notice. Then <paramref name="act"/>; the run is closed after.
+    /// </summary>
+    private async Task RoundComingAsync(int number, string tag, Func<RoundComingWorld, Task> act)
+    {
+        factory.Host.ContainsPullRequest = (target, candidate) => target.Repo == Repo && candidate == number;
+        var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Decisions.Categorise(externalContract: 0.2);
+        factory.Decisions.Yes("applies_seed_0001", 0.9).Yes("applies_seed_0002", 0.6).Yes("applies_seed_0003", 0.05)
+            .Yes("applies_seed_0004", 0.8).Yes("applies_seed_0005", 0.2).Yes("applies_seed_0006", 0.7).Yes("applies_seed_0007", 0.1);
+        factory.Reviewer.Script(number, 1, MixedGroup,
+            new ScriptedFinding("SEED-0004", "major", 0.9, "src/Lease.cs", LeaseAnchor, "The lock is released before the flush completes",
+                "The release runs while the save's flush is still pending."));
+        using var client = factory.CreateClient();
+        var services = factory.Services;
+        var scopes = services.GetRequiredService<IServiceScopeFactory>();
+        var polling = services.GetRequiredService<IOptions<ReviewPollingSettings>>();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        using var snapshot = new ReviewTriggerSnapshot(scopes, polling, Options.Create(new ReviewTriggerRuleSettings()),
+            clock, NullLogger<ReviewTriggerSnapshot>.Instance);
+        var poller = new ReviewPoller(scopes, new ReviewPollingState(), polling, clock, NullLogger<ReviewPoller>.Instance, policy: snapshot);
+        var actions = new ReviewTriggerActions(poller, snapshot, services.GetRequiredService<IOptions<ReviewCodeHostSettings>>());
+        var dispatcher = new ReviewTriggerDispatcher(actions, services.GetRequiredService<ReviewTriggerHealth>(),
+            NullLogger<ReviewTriggerDispatcher>.Instance);
+        await using var policyScope = scopes.CreateAsyncScope();
+        var store = policyScope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
+        string? id = null;
+        try
+        {
+            await store.WriteRuleAsync(ReviewTriggerScope.Repo, DefaultIdentity.Key,
+                new() { Updates = ReviewUpdateMode.Auto, UpdateDebounceSeconds = 120 }, "ops", clock.GetUtcNow(), default);
+            snapshot.Identify(new ReviewPollingRepo { Repo = Repo }, DefaultIdentity.Key);
+            (await dispatcher.HandleAsync(Synchronize(Repo, DefaultIdentity.Id, number, HeadSha, $"{tag}-sync-1"), default)).ShouldBeTrue();
+            id = (await RunsByPrAsync(client, number))[number];
+            await WaitForAsync(client, id, "AwaitingFixes", iterations: 1);
+
+            factory.Decisions.Yes("still_present_f1", 0.9);
+            pr.Push(FixedHeadSha, FixFiles, FixDiff);
+            await SendAsync("pull_request", "synchronize", $"{tag}-sync-2");
+            clock.Advance(TimeSpan.FromSeconds(10));
+            await SendAsync("pull_request_review_comment", "created", $"{tag}-reply-1");
+
+            var world = new RoundComingWorld
+            {
+                Client = client, Clock = clock, Pr = pr, Id = id, Scopes = scopes, Polling = polling, Snapshot = snapshot,
+                Poller = poller, Store = store, SendAsync = SendAsync,
+            };
+            world.BehindNotices().ShouldBe(0);
+            pr.Status(ReviewWalk.ApprovalStatusContext, FixedHeadSha).ShouldNotBeNull()
+                .Description.ShouldStartWith("New commits; the next review round");
+            await act(world);
+        }
+        finally
+        {
+            factory.Host.BeforeGetPullRequest = null;
+            poller.Dispose();
+            await store.WriteRuleAsync(ReviewTriggerScope.Repo, DefaultIdentity.Key, null, "ops", clock.GetUtcNow(), default);
+            factory.Host.ContainsPullRequest = null;
+            // The class shares one database: close the run so later passes in other tests do not refresh it.
+            if (id is not null)
+            {
+                using var closed = await client.PostAsJsonAsync($"/api/review-runs/{id}/close", new { reason = "test done" });
+                closed.EnsureSuccessStatusCode();
+            }
+        }
+
+        async Task SendAsync(string type, string action, string delivery)
+        {
+            var payload = new
+            {
+                action,
+                repository = new { id = DefaultIdentity.Id, full_name = Repo },
+                number,
+                pull_request = new { number, state = "open", head = new { sha = FixedHeadSha } },
+            };
+            var evt = new ReviewWebhookEvent(type, action, JsonSerializer.SerializeToElement(payload), delivery, false);
+            (await dispatcher.HandleAsync(ReviewWebhookEvents.Map(evt, "/antiphon"), default, evt)).ShouldBeTrue();
+        }
+    }
+
+    private static async Task UntilAsync(Func<bool> done, string what)
+    {
+        var deadline = DateTime.UtcNow + StepTimeout;
+        while (!done())
+        {
+            if (DateTime.UtcNow > deadline)
+                throw new TimeoutException($"Timed out waiting for {what}.");
+            await Task.Delay(TimeSpan.FromMilliseconds(50));
+        }
+    }
+}
