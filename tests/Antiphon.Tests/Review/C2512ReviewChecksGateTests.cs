@@ -123,6 +123,12 @@ public class C2512ReviewChecksGateTests
         ReviewChecksSteps.Wake(run, wait, failed, start.AddMinutes(5), hour)!.ShouldStartWith("checks pending -> failed: ");
         ReviewChecksSteps.Wake(run, wait, pending, start.AddMinutes(61), hour).ShouldBe("checks still pending past 60 minutes");
 
+        // Timed out, the run stays parked: still pending is no change; a check finishing is.
+        checks.Outcome = "timed-out";
+        checks.OutputJson = ReviewWalk.ToJson(pending with { Outcome = "timed-out" });
+        ReviewChecksSteps.Wake(run, wait, pending, start.AddMinutes(500), hour).ShouldBeNull("still pending after the timeout is not a change");
+        ReviewChecksSteps.Wake(run, wait, green, start.AddMinutes(500), hour)!.ShouldStartWith("checks timed-out -> green: ");
+
         checks.Outcome = "failed";
         checks.OutputJson = ReviewWalk.ToJson(failed);
         ReviewChecksSteps.Wake(run, wait, failed, start.AddMinutes(500), hour).ShouldBeNull("a failed check waits for a change, not a timeout");

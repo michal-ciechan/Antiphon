@@ -194,7 +194,9 @@ public partial class ReviewWorkflowValidatorTests
         // CARD-2512: the bot approves only after await-checks; pending or failed checks park at checks-wait until a check event.
         workflow.Edges.ShouldContain(e => e.From == "needs-human-approval" && e.To == "await-checks" && e.Label == "no");
         workflow.Edges.ShouldContain(e => e.From == "await-checks" && e.To == "bot-approve" && e.Label == "green");
-        workflow.Edges.ShouldContain(e => e.From == "await-checks" && e.To == "checks-wait" && e.Label == "pending|failed");
+        workflow.Edges.ShouldContain(e => e.From == "await-checks" && e.To == "checks-wait" && e.Label == "pending|failed|timed-out");
+        // An overlay that removes await-fixes (the operator guide's await-author example) keeps a valid graph.
+        workflow.Edges.ShouldNotContain(e => e.From == "await-checks" && e.To == "await-fixes");
         workflow.Edges.ShouldContain(e => e.From == "checks-wait" && e.To == "await-checks" && e.Label == "checks");
         workflow.Edges.ShouldNotContain(e => e.From == "needs-human-approval" && e.To == "bot-approve");
         workflow.Edges.ShouldContain(e => e.From == "base-moved" && e.To == "base-drift" && e.Label == "moved|behind");

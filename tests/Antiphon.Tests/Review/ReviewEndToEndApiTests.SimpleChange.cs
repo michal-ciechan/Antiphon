@@ -47,7 +47,7 @@ public partial class ReviewEndToEndApiTests
         var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
 
         var run = await WaitForGateAsync(client, id, "MergeGate");
-        Outcomes(run, 1).Take(9).ShouldBe(
+        Outcomes(run, 1).Take(10).ShouldBe(
         [
             ("intake", "Succeeded", null), ("delta", "Succeeded", "full"), ("fix-verify", "Skipped", null), ("thread-verdicts", "Skipped", null), ("conventions", "Succeeded", null), ("regex-checks", "Succeeded", null), ("simple-change", "Succeeded", "simple"),
             ("needs-human-approval", "Succeeded", "no"), ("await-checks", "Succeeded", "green"), ("bot-approve", "Succeeded", null),
