@@ -798,8 +798,31 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
             previous.BaseSha, since, WholeRange.HeadSha, 10, [], ct);
     }
 
-    private ReviewIteration? PreviousReviewedIteration() =>
-        Run.Iterations.Where(i => i.Iteration < Iteration.Iteration && i.HeadSha != null).MaxBy(i => i.Iteration);
+    private ReviewIteration? PreviousReviewedIteration()
+    {
+        var reviewed = ReviewedIterations();
+        return Run.Iterations.Where(i => i.Iteration < Iteration.Iteration && i.HeadSha != null && reviewed.Contains(i.Iteration))
+            .MaxBy(i => i.Iteration);
+    }
+
+    /// <summary>
+    /// CARD-2523: the steps that end the review of a round's change. Publish posts the reviewers' findings at the round's head;
+    /// needs-human-approval follows a clean route, or a simple change its rules fully explained (GitHub #86).
+    /// </summary>
+    private static readonly string[] ReviewedSteps = ["Publish", "NeedsHumanApproval"];
+
+    /// <summary>
+    /// CARD-2523: the iterations whose change was reviewed: a top-level <see cref="ReviewedSteps"/> execution in them succeeded (or
+    /// failed and continued). An iteration that only intook its head (a round still queued when the head moved again) is not one,
+    /// so the next round's delta never treats its head as reviewed.
+    /// </summary>
+    private HashSet<int> ReviewedIterations()
+    {
+        var ids = ReviewedSteps.SelectMany(NodesOf).ToHashSet(StringComparer.Ordinal);
+        return Run.Nodes.Where(n => n.ItemKey == null && ids.Contains(n.NodeId)
+                && n.Status is ReviewNodeStatus.Succeeded or ReviewNodeStatus.FailedContinued)
+            .Select(n => n.Iteration).ToHashSet();
+    }
 
     /// <summary>The unified diff over <paramref name="range"/>, or null when the host will not render it (too large).</summary>
     public async Task<string?> DiffAsync(CodeHostRange range, CancellationToken ct)
@@ -860,9 +883,9 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
     public const string ApprovalStatusContext = "antiphon/approval";
 
     /// <summary>
-    /// Delta (design 4.2): the whole change on the first iteration, else the change since the last
-    /// iteration's pinned head. An unreachable earlier head (force push) or an unchanged head falls
-    /// back to the whole change and says so. GitHub #163: after the base moved, the files whose PR diff
+    /// Delta (design 4.2): the whole change on the first iteration, else the change since the head of the last
+    /// iteration that was reviewed (CARD-2523: one that only intook its head reviewed nothing; with none, the whole change). An
+    /// unreachable earlier head (force push) or an unchanged head falls back to the whole change and says so. GitHub #163: after the base moved, the files whose PR diff
     /// changed against the previous round's (an interdiff by patch id), unless Review:Policy:BaseMovedScope is full.
     /// Computed once per walk, again after a restart.
     /// </summary>
@@ -911,6 +934,11 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
         else if (since is not null)
         {
             note = "The head has not moved since the last iteration; reviewing the whole change.";
+        }
+        else if (Run.Iterations.Any(i => i.Iteration < Iteration.Iteration && i.HeadSha != null))
+        {
+            // CARD-2523: an earlier round that stopped before its review (still queued when the head moved) reviewed nothing.
+            note = "No earlier round reached its review; reviewing the whole change.";
         }
 
         var whole = new CodeHostRange(baseSha, headSha);

@@ -220,8 +220,8 @@ public sealed class ReviewIteration
     public string? BaseSha { get; set; }
 
     /// <summary>
-    /// The head SHA intake pinned for this iteration. The next iteration's delta reviews the change
-    /// since this head (design 4.2). Null until intake ran through a code host.
+    /// The head SHA intake pinned for this iteration. Once this iteration is reviewed, a later iteration's delta reviews the
+    /// change since this head (design 4.2, CARD-2523). Null until intake ran through a code host.
     /// </summary>
     public string? HeadSha { get; set; }
 
