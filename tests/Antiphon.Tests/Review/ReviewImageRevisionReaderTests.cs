@@ -51,9 +51,10 @@ public class ReviewImageRevisionReaderTests
     {
         // CARD-2418 S7 (D-7, D-10): only an https registry whose host is in Review:Oci:AllowHosts is requested, its token goes to that
         // host only, and no failure (nor the range failure built from it) carries the token, a header or the request URL.
-        var labelled = $$"""{"architecture":"amd64","config":{"Labels":{"{{OciImageRevisionReader.RevisionLabel}}":"{{Sha}}"}}}""";
+        var labelled = """{"architecture":"amd64","config":{"Labels":{""" + $"\"{OciImageRevisionReader.RevisionLabel}\":\"{Sha}\"" + "}}}";
         var unlabelled = """{"architecture":"amd64","config":{"Labels":{"org.opencontainers.image.revision":"v1.2.170"}}}""";
-        var annotatedIndex = $$"""{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[],"annotations":{"{{OciImageRevisionReader.RevisionLabel}}":"{{Sha}}"}}""";
+        var annotatedIndex = """{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[],"annotations":{"""
+            + $"\"{OciImageRevisionReader.RevisionLabel}\":\"{Sha}\"" + "}}";
         var handler = new ScriptedRegistry(request =>
         {
             var uri = request.RequestUri!;
@@ -91,7 +92,7 @@ public class ReviewImageRevisionReaderTests
 
         (await reader.ReadRevisionAsync(registry, "acme/orders", "1.2.150", ct)).ShouldBe(ImageRevision.Found(Sha));
         handler.Requests.Select(r => r.Uri.Host).ShouldContain("registry.example");
-        handler.Requests.Select(r => r.Uri.AbsolutePath).ShouldBe(["/v2/acme/orders/manifests/1.2.150", $"/v2/acme/orders/blobs/{Digest(labelled)}"],
+        handler.Requests.Select(r => r.Uri.AbsolutePath).ToList().ShouldBe(["/v2/acme/orders/manifests/1.2.150", $"/v2/acme/orders/blobs/{Digest(labelled)}"],
             "the manifest, then its config blob; no layer");
 
         // A registry outside the allowlist, a plain-http one and one with user info are not requested.
@@ -99,7 +100,7 @@ public class ReviewImageRevisionReaderTests
         foreach (var refused in new[] { "https://other.example", "http://registry.example", "https://user:pw@registry.example", "registry.example", "" })
             refusals.Add((refused, await reader.ReadRevisionAsync(refused, "acme/orders", "1.2.150", ct)));
         handler.Requests.Select(r => r.Uri.Host).ShouldNotContain("other.example", "a host outside Review:Oci:AllowHosts is never requested");
-        refusals.ShouldAllBe(r => r.Revision.Status == ImageRevisionStatus.NotAllowed);
+        refusals.Select(r => r.Revision.Status).ShouldAllBe(status => status == ImageRevisionStatus.NotAllowed);
         handler.Requests.Count.ShouldBe(2);
 
         var failures = new List<string>();
