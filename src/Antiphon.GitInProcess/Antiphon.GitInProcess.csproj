@@ -15,8 +15,8 @@
     <InternalsVisibleTo Include="Antiphon.SessionRunner.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests" />
     <InternalsVisibleTo Include="Antiphon.GitInProcess.Tests" />
-    <!-- The checkpoint tool's source identity reads the checkout through WorkTreeIdentity. -->
-    <InternalsVisibleTo Include="Antiphon.Checkpoints" />
+    <!-- The checkpoint tool's git adapter reads the checkout through WorkTreeIdentity, WorkTreeHeadState and InProcessGitStatus. -->
+    <InternalsVisibleTo Include="Antiphon.Checkpoints.Git" />
     <!-- SafeDelete's tracked-path checks read IndexListing. -->
     <InternalsVisibleTo Include="Antiphon.HostCleanup" />
   </ItemGroup>

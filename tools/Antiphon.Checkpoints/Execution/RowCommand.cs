@@ -143,8 +143,7 @@ internal static class RowCommand
         var results = row.Results!;
 
         // (3) Source identity (CARD-0835).
-        var capture = runtime.SourceCapture ?? (input.SourceMode == SourceEvidence.HeadMode
-            ? SourceSnapshot.CaptureHead : new SourceSnapshot().Capture);
+        var capture = runtime.SourceCapture ?? SourceSnapshot.CaptureFor(input.SourceMode == SourceEvidence.HeadMode, runtime.Git);
         var start = capture(repo);
         var source = new SourceEvidence { Start = start, SourceMode = input.SourceMode };
         row.Source = source;
@@ -253,7 +252,7 @@ internal static class RowCommand
                 ChildOutput = console.WriteLine,
                 ClearedEnvironmentPrefixes = [PhaseEnvironmentPrefix],
             };
-            var runner = new RowRunner(runtime.Driver ?? new ProcessDriver { DotnetShim = input.DotnetShim },
+            var runner = new RowRunner(runtime.Driver ?? new ProcessDriver { DotnetShim = input.DotnetShim, Git = runtime.Git },
                 platform, time, runtime.CleanupContext);
             RowRunResult result;
             try

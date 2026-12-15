@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The checkpoint tool's real git adapter: ICheckpointGit (declared in Antiphon.Checkpoints.Driver) answered by
+    libgit2 in process where the layout allows it, else by a hardened git child (CheckpointProcessRunner). Every git
+    read the tool makes goes through it, so logic tests can use an in-memory fake and only the contract tests run
+    real git. A change under this directory means "the real git adapter changed". Namespaces stay
+    Antiphon.Checkpoints, as with the Driver project.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Antiphon.Checkpoints</RootNamespace>
+    <AssemblyName>Antiphon.Checkpoints.Git</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../../scripts/lib/GitIndexFlags.cs" Link="GitIndexFlags.cs" />
+    <!-- The interface and its records. -->
+    <ProjectReference Include="../Antiphon.Checkpoints.Driver/Antiphon.Checkpoints.Driver.csproj" />
+    <!-- CheckpointProcessRunner (the hardened git child). -->
+    <ProjectReference Include="../../src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj" />
+    <!-- libgit2 answers (InProcessGitReads, InProcessGitStatus, WorkTreeHeadState, WorkTreeIdentity). -->
+    <ProjectReference Include="../../src/Antiphon.GitInProcess/Antiphon.GitInProcess.csproj" />
+  </ItemGroup>
+
+</Project>

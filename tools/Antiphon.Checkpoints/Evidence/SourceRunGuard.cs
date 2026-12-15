@@ -12,10 +12,15 @@ public sealed class SourceRunGuard
     private string? _reason;
 
     public SourceRunGuard(string repository, SourceEvidence evidence,
-        Func<string, SourceObservation>? capture = null)
+        Func<string, SourceObservation>? capture = null) : this(repository, evidence, capture, null)
+    {
+    }
+
+    internal SourceRunGuard(string repository, SourceEvidence evidence,
+        Func<string, SourceObservation>? capture, ICheckpointGit? git)
     {
         _repository = repository;
-        _capture = capture ?? (evidence.UsesHead ? SourceSnapshot.CaptureHead : new SourceSnapshot().Capture);
+        _capture = capture ?? SourceSnapshot.CaptureFor(evidence.UsesHead, git);
         _evidence = evidence;
     }
 

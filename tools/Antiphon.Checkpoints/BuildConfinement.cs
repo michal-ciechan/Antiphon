@@ -26,7 +26,11 @@ public static class BuildConfinement
         Dictionary<string, string> Entries,
         Dictionary<string, string> Untracked,
         Dictionary<string, string> Content,
-        IReadOnlyDictionary<string, string>? Covered = null);
+        IReadOnlyDictionary<string, string>? Covered = null)
+    {
+        // The git the baseline was read through; Settle reads the after-build state through the same one.
+        internal ICheckpointGit Git { get; init; } = CheckpointGitAdapter.Instance;
+    }
 
     // CARD-1241: tracked, untracked and ignored files outside the row's write roots, stamped before
     // the build slot is taken, re-checked by AdmitLedger once it is granted and verified by VerifyLedger
@@ -95,29 +99,27 @@ public static class BuildConfinement
     }
 
     public static LedgerCapture CaptureLedger(string workingDirectory, IReadOnlyList<string> arguments, Func<string, LedgerStat>? stat = null,
-        Func<string, string>? stamp = null)
+        Func<string, string>? stamp = null, ICheckpointGit? git = null)
     {
         stat ??= LedgerStat.Of;
         stamp ??= Stamp;
+        git ??= CheckpointGitAdapter.Instance;
         if (!TryFindOutput(arguments, out var outputValue) || !TryFindProject(arguments, out var project))
             return LedgerCapture.None;
-        // Only git reads and file stamps run here: one driver lookup for all of them (DriverSettingsScope).
-        using var drivers = CheckpointProcessRunner.DriverSettingsScope();
-        var repo = Git(workingDirectory, ["rev-parse", "--show-toplevel"]);
-        if (repo.Error is not null || repo.Exit != 0 || string.IsNullOrWhiteSpace(repo.Stdout))
+        // Only git reads and file stamps run here: one driver lookup for all of them (ReadBatch).
+        using var drivers = git.ReadBatch();
+        var repo = git.TopLevel(workingDirectory);
+        if (repo.Error is not null || repo.Value is null)
             return RefuseLedger(repo.Error ?? "git-toplevel");
-        var repository = repo.Stdout.Trim();
-        var head = Git(repository, ["rev-parse", "HEAD"]);
-        if (head.Error is not null || head.Exit != 0 || string.IsNullOrWhiteSpace(head.Stdout))
+        var repository = repo.Value;
+        var head = git.Head(repository);
+        if (head.Error is not null || head.Value is null)
             return RefuseLedger(head.Error ?? "git-head");
         var racyFrom = LedgerStat.Now() - RacyWindow;
-        var listed = Git(repository, ["ls-files", "-z", "-s"]);
-        if (listed.Error is not null || listed.Exit != 0)
-            return RefuseLedger(listed.Error ?? "git-ls-files");
-        var entries = ParseIndex(listed.Stdout);
+        var entries = git.IndexEntries(repository);
         if (entries.Error is not null || entries.Value is null)
-            return RefuseLedger(entries.Error ?? "index-record");
-        var untracked = ListUntracked(repository);
+            return RefuseLedger(entries.Error ?? "git-ls-files");
+        var untracked = ListUntracked(git, repository);
         if (untracked.Error is not null || untracked.Value is null)
             return RefuseLedger(untracked.Error ?? "git-ls-files");
 
@@ -140,10 +142,10 @@ public static class BuildConfinement
             files[path] = stamp(Combine(repository, path));
             // Stop when the first read deadline expires. A partial ledger cannot admit a build.
             if (ReadDeadlineExpired(files[path]))
-                return new LedgerCapture(null, "unreadable", CapturedUnreadable(repository, head.Stdout.Trim(), files).Detail);
+                return new LedgerCapture(null, "unreadable", CapturedUnreadable(repository, head.Value, files).Detail);
         }
         var tracked = new HashSet<string>(entries.Value.Keys, StringComparer.Ordinal);
-        return new LedgerCapture(new Ledger(repository, head.Stdout.Trim(), roots, tracked, files, stats, racyFrom, stat, stamp), null, "");
+        return new LedgerCapture(new Ledger(repository, head.Value, roots, tracked, files, stats, racyFrom, stat, stamp), null, "");
     }
 
     // Review 06ff09f8 D1: the scheduler calls this once the build slot is granted, before the build starts.
@@ -268,14 +270,15 @@ public static class BuildConfinement
         int graphEvaluationParallelism = 1,
         Func<string, string>? stamp = null,
         CheckpointCleanupContext? outputContext = null,
-        IProjectGraphEvaluator? graphEvaluator = null) =>
+        IProjectGraphEvaluator? graphEvaluator = null,
+        ICheckpointGit? git = null) =>
         Prepare(workingDirectory, arguments, environment, cancellationToken, ledger, graphEvaluationParallelism, stamp, outputContext,
-            headSource: false, graphEvaluator);
+            headSource: false, graphEvaluator, git);
 
     internal static Prepared Prepare(string workingDirectory, IReadOnlyList<string> arguments,
         IReadOnlyDictionary<string, string>? environment, CancellationToken cancellationToken, Ledger? ledger,
         int graphEvaluationParallelism, Func<string, string>? stamp, CheckpointCleanupContext? outputContext,
-        bool headSource, IProjectGraphEvaluator? graphEvaluator = null)
+        bool headSource, IProjectGraphEvaluator? graphEvaluator = null, ICheckpointGit? git = null)
     {
         if (!TryFindOutput(arguments, out var outputValue))
             return new Prepared(null, "", arguments, null);
@@ -290,7 +293,7 @@ public static class BuildConfinement
         Baseline? baseline = null;
         if (!headSource)
         {
-            var proof = PrepareStrictSource(workingDirectory, ledger, stamp ?? Stamp);
+            var proof = PrepareStrictSource(workingDirectory, ledger, stamp ?? Stamp, git ?? CheckpointGitAdapter.Instance);
             if (proof.Refusal is not null) return proof;
             baseline = proof.Baseline;
         }
@@ -324,21 +327,21 @@ public static class BuildConfinement
         return new Prepared(null, "", rewritten, baseline) { EvaluatedProjects = walked.Projects };
     }
 
-    private static Prepared PrepareStrictSource(string workingDirectory, Ledger? ledger, Func<string, string> stamp)
+    private static Prepared PrepareStrictSource(string workingDirectory, Ledger? ledger, Func<string, string> stamp, ICheckpointGit git)
     {
         // Scope the Git driver lookup to the proof, before graph evaluation starts MSBuild.
-        using var drivers = CheckpointProcessRunner.DriverSettingsScope();
-        var repo = Git(workingDirectory, ["rev-parse", "--show-toplevel"]);
-        if (repo.Error is not null || repo.Exit != 0 || string.IsNullOrWhiteSpace(repo.Stdout))
+        using var drivers = git.ReadBatch();
+        var repo = git.TopLevel(workingDirectory);
+        if (repo.Error is not null || repo.Value is null)
             return Refuse("tracked-snapshot", repo.Error ?? "git-toplevel");
-        var repository = repo.Stdout.Trim();
-        var status = ReadStatus(repository);
-        if (status.Error is not null)
-            return Refuse("tracked-snapshot", status.Error);
-        if (status.Paths.Count > 0)
-            return new Prepared("dirty-tracked", DirtyText(status.Paths), [], null);
+        var repository = repo.Value;
+        var status = git.DirtyTrackedPaths(repository);
+        if (status.Error is not null || status.Value is null)
+            return Refuse("tracked-snapshot", status.Error ?? "git-status");
+        if (status.Value.Count > 0)
+            return new Prepared("dirty-tracked", DirtyText(status.Value), [], null);
 
-        var captured = Capture(repository, ledger, stamp);
+        var captured = Capture(git, repository, ledger, stamp);
         if (captured.Refusal is { } readRefusal)
             return new Prepared(readRefusal.Kind, readRefusal.Detail, [], null);
         if (captured.Error is not null || captured.Value is not { } baseline)
@@ -355,12 +358,13 @@ public static class BuildConfinement
     public static Settlement Settle(Baseline baseline, Func<string, string>? stamp = null)
     {
         stamp ??= Stamp;
-        // Only git reads and file stamps run here: one driver lookup for all of them (DriverSettingsScope).
-        using var drivers = CheckpointProcessRunner.DriverSettingsScope();
-        var status = ReadStatus(baseline.Repository);
-        if (status.Error is not null)
-            return new Settlement("tracked-snapshot", "refused: tracked-snapshot\n" + status.Error + "\nBuild-result bytes and index entries were left in place; no source recovery was attempted.\n", []);
-        var paths = new HashSet<string>(status.Paths, StringComparer.Ordinal);
+        var git = baseline.Git;
+        // Only git reads and file stamps run here: one driver lookup for all of them (ReadBatch).
+        using var drivers = git.ReadBatch();
+        var status = git.DirtyTrackedPaths(baseline.Repository);
+        if (status.Error is not null || status.Value is null)
+            return new Settlement("tracked-snapshot", "refused: tracked-snapshot\n" + (status.Error ?? "git-status") + "\nBuild-result bytes and index entries were left in place; no source recovery was attempted.\n", []);
+        var paths = new HashSet<string>(status.Value, StringComparer.Ordinal);
         var unreadable = new Dictionary<string, string>(StringComparer.Ordinal);
         var staged = new HashSet<string>(StringComparer.Ordinal);
         foreach (var pair in baseline.Content.Concat(baseline.Untracked))
@@ -370,22 +374,22 @@ public static class BuildConfinement
             else
                 Compare(pair.Key, pair.Value, stamp(Combine(baseline.Repository, pair.Key)), paths, unreadable);
         }
-        if (!IndexMatches(baseline, out var error))
+        if (!IndexMatches(git, baseline, out var error))
         {
             if (error is not null)
                 return new Settlement("tracked-snapshot", "refused: tracked-snapshot\n" + error + "\n", []);
-            var listed = Git(baseline.Repository, ["ls-files", "-z", "-s"]);
-            if (listed.Error is not null) return new Settlement("tracked-snapshot", "refused: " + listed.Error, []);
-            var current = ParseIndex(listed.Stdout);
-            if (current.Value is null) return new Settlement("tracked-snapshot", "refused: index-record", []);
+            var current = git.IndexEntries(baseline.Repository);
+            if (current.Error is not null || current.Value is null)
+                return new Settlement("tracked-snapshot", "refused: " + (current.Error ?? "index-record"), []);
             foreach (var key in current.Value.Keys) if (!baseline.Entries.ContainsKey(key)) staged.Add(key);
             foreach (var key in baseline.Entries.Keys.Union(current.Value.Keys))
                 if (!baseline.Entries.TryGetValue(key, out var old) || !current.Value.TryGetValue(key, out var now) || old != now)
                     paths.Add(key);
         }
-        var ordinary = Git(baseline.Repository, ["ls-files", "-z", "--others", "--exclude-standard"]);
-        if (ordinary.Error is not null) return new Settlement("tracked-snapshot", "refused: " + ordinary.Error, []);
-        foreach (var path in ordinary.Stdout.Split('\0', StringSplitOptions.RemoveEmptyEntries))
+        var ordinary = git.OtherPaths(baseline.Repository, ignored: false);
+        if (ordinary.Error is not null || ordinary.Value is null)
+            return new Settlement("tracked-snapshot", "refused: " + (ordinary.Error ?? "git-ls-files"), []);
+        foreach (var path in ordinary.Value)
             if (!path.StartsWith(".antiphon/", StringComparison.Ordinal) && !baseline.Untracked.ContainsKey(path)
                 && baseline.Covered?.ContainsKey(path) != true) paths.Add(path);
         return Classify(baseline.Repository, baseline.Head, paths, unreadable, baseline.Entries.ContainsKey, staged.Contains);
@@ -462,15 +466,15 @@ public static class BuildConfinement
 
     private readonly record struct ListResult(List<string>? Value, string? Error);
 
-    private static ListResult ListUntracked(string repository)
+    private static ListResult ListUntracked(ICheckpointGit git, string repository)
     {
-        var ordinary = Git(repository, ["ls-files", "-z", "--others", "--exclude-standard"]);
-        if (ordinary.Error is not null) return new ListResult(null, ordinary.Error);
-        var listed = Git(repository, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard"]);
-        if (listed.Error is not null || listed.Exit != 0)
+        var ordinary = git.OtherPaths(repository, ignored: false);
+        if (ordinary.Error is not null || ordinary.Value is null) return new ListResult(null, ordinary.Error ?? "git-ls-files");
+        var listed = git.OtherPaths(repository, ignored: true);
+        if (listed.Error is not null || listed.Value is null)
             return new ListResult(null, listed.Error ?? "git-ls-files");
         var paths = new List<string>();
-        foreach (var relative in (ordinary.Stdout + listed.Stdout).Split('\0', StringSplitOptions.RemoveEmptyEntries))
+        foreach (var relative in ordinary.Value.Concat(listed.Value))
         {
             // Evidence is written by the checkpoint process while the build is observed.
             if (!relative.StartsWith(".antiphon/", StringComparison.Ordinal))
@@ -480,10 +484,10 @@ public static class BuildConfinement
     }
 
     // Paths the ledger covers were stamped before the slot; the other listed paths are stamped here.
-    private static ManifestResult CaptureUntracked(string repository, IReadOnlyDictionary<string, string>? covered,
+    private static ManifestResult CaptureUntracked(ICheckpointGit git, string repository, IReadOnlyDictionary<string, string>? covered,
         Func<string, string> stamp)
     {
-        var listed = ListUntracked(repository);
+        var listed = ListUntracked(git, repository);
         if (listed.Error is not null || listed.Value is null) return new ManifestResult(null, listed.Error ?? "git-ls-files");
         var files = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var relative in listed.Value)
@@ -838,64 +842,39 @@ public static class BuildConfinement
 
     private readonly record struct CaptureResult(Baseline? Value, string? Error, Settlement? Refusal = null);
 
-    private static CaptureResult Capture(string repository, Ledger? ledger, Func<string, string> stamp)
+    private static CaptureResult Capture(ICheckpointGit git, string repository, Ledger? ledger, Func<string, string> stamp)
     {
         var covered = ledger is not null && SameRepository(ledger.Repository, repository) ? ledger.Files : null;
-        var head = Git(repository, ["rev-parse", "HEAD"]);
-        if (head.Error is not null || head.Exit != 0 || string.IsNullOrWhiteSpace(head.Stdout))
+        var head = git.Head(repository);
+        if (head.Error is not null || head.Value is null)
             return new CaptureResult(null, head.Error ?? "git-head");
-        var listed = Git(repository, ["ls-files", "-z", "-s"]);
-        if (listed.Error is not null || listed.Exit != 0)
-            return new CaptureResult(null, listed.Error ?? "git-ls-files");
-        var entries = ParseIndex(listed.Stdout);
+        var entries = git.IndexEntries(repository);
         if (entries.Error is not null || entries.Value is null)
-            return new CaptureResult(null, entries.Error ?? "index-record");
-        var untracked = CaptureUntracked(repository, covered, stamp);
+            return new CaptureResult(null, entries.Error ?? "git-ls-files");
+        var untracked = CaptureUntracked(git, repository, covered, stamp);
         if (untracked.Error is not null || untracked.Value is null)
             return new CaptureResult(null, untracked.Error ?? "git-ls-files");
         if (untracked.Value.Values.Any(ReadDeadlineExpired))
-            return new CaptureResult(null, null, CapturedUnreadable(repository, head.Stdout.Trim(), untracked.Value));
+            return new CaptureResult(null, null, CapturedUnreadable(repository, head.Value, untracked.Value));
         var content = entries.Value.Keys.Where(path => covered?.ContainsKey(path) != true)
             .ToDictionary(path => path, path => stamp(Combine(repository, path)), StringComparer.Ordinal);
         var unreadable = content.Where(pair => IsUnreadable(pair.Value)).OrderBy(pair => pair.Key, StringComparer.Ordinal).ToList();
         if (unreadable.Count > 0)
             return new CaptureResult(null, "tracked-unreadable\n" + string.Join("\n", unreadable.Select(pair => UnreadableLine(pair.Key, ReasonOf(pair.Value)))));
-        return new CaptureResult(new Baseline(head.Stdout.Trim(), repository, entries.Value, untracked.Value, content, covered), null);
+        return new CaptureResult(new Baseline(head.Value, repository, new Dictionary<string, string>(entries.Value, StringComparer.Ordinal),
+            untracked.Value, content, covered) { Git = git }, null);
     }
 
     private static bool SameRepository(string left, string right) =>
         string.Equals(Path.GetFullPath(left).Replace('\\', '/').TrimEnd('/'), Path.GetFullPath(right).Replace('\\', '/').TrimEnd('/'),
             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
-    private readonly record struct IndexResult(Dictionary<string, string>? Value, string? Error);
-
-    private static IndexResult ParseIndex(string text)
+    private static bool IndexMatches(ICheckpointGit git, Baseline baseline, out string? error)
     {
-        var entries = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var record in text.Split('\0', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var tab = record.IndexOf('\t');
-            if (tab < 1 || tab >= record.Length - 1)
-                return new IndexResult(null, "index-record");
-            entries[record[(tab + 1)..]] = record[..tab];
-        }
-
-        return new IndexResult(entries, null);
-    }
-
-    private static bool IndexMatches(Baseline baseline, out string? error)
-    {
-        var listed = Git(baseline.Repository, ["ls-files", "-z", "-s"]);
-        if (listed.Error is not null || listed.Exit != 0)
-        {
-            error = listed.Error ?? "git-ls-files";
-            return false;
-        }
-
-        var parsed = ParseIndex(listed.Stdout);
+        var parsed = git.IndexEntries(baseline.Repository);
         if (parsed.Error is not null || parsed.Value is null)
         {
-            error = parsed.Error ?? "index-record";
+            error = parsed.Error ?? "git-ls-files";
             return false;
         }
 
@@ -910,145 +889,6 @@ public static class BuildConfinement
 
         return true;
     }
-
-    private readonly record struct StatusResult(List<string> Paths, string? Error);
-
-    private static List<string>? InProcessStatus(string repository)
-    {
-        // The tracked paths status lists (renames as both paths, conflicts included), read in process; null for a
-        // layout GitInProcess declines.
-        if (!ToolLibGit2.Available) return null;
-        try
-        {
-            return Antiphon.GitInProcess.InProcessGitStatus.StatusPaths(repository, untracked: false, agrees: AgreesWithGitChild)
-                is { } dirty && !AnyLossyName(dirty) ? dirty.Order(StringComparer.Ordinal).ToList() : null;
-        }
-        catch (Exception ex) when (ex is LibGit2Sharp.LibGit2SharpException or IOException or UnauthorizedAccessException || ToolLibGit2.IsNativeUnavailable(ex))
-        {
-            return null;
-        }
-    }
-
-    private static StatusResult ReadStatus(string repository)
-    {
-        // In process, or git for a layout GitInProcess declines.
-        if (InProcessStatus(repository) is { } dirty)
-            return new StatusResult(dirty, null);
-        var status = Git(repository, ["status", "--porcelain=v2", "-z", "--untracked-files=no"]);
-        if (status.Error is not null || status.Exit != 0)
-            return new StatusResult([], status.Error ?? "git-status");
-        return ParseStatus(status.Stdout);
-    }
-
-    private static StatusResult ParseStatus(string text)
-    {
-        var parts = text.Split('\0', StringSplitOptions.RemoveEmptyEntries);
-        var paths = new List<string>();
-        for (var i = 0; i < parts.Length; i++)
-        {
-            var entry = parts[i];
-            var count = entry[0] switch { '1' => 9, '2' => 10, 'u' => 11, _ => 0 };
-            if (count == 0) return new StatusResult([], "status-record");
-            var fields = entry.Split(' ', count);
-            if (fields.Length != count || fields[^1].Length == 0) return new StatusResult([], "status-record");
-            paths.Add(fields[^1]);
-            if (entry[0] == '2')
-            {
-                if (++i >= parts.Length) return new StatusResult([], "status-rename");
-                paths.Add(parts[i]);
-            }
-        }
-        // Ordinal order, as the in-process answer lists them.
-        return new StatusResult(paths.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList(), null);
-    }
-
-    private readonly record struct GitResult(int Exit, string Stdout, string? Error);
-
-    private static GitResult Git(string workingDirectory, IReadOnlyList<string> args)
-    {
-        if (InProcessRead(workingDirectory, args) is { } answered)
-            return answered;
-        var psi = new ProcessStartInfo("git")
-        {
-            WorkingDirectory = string.IsNullOrWhiteSpace(workingDirectory) ? Environment.CurrentDirectory : workingDirectory,
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true,
-        };
-        foreach (var arg in args)
-            psi.ArgumentList.Add(arg);
-        foreach (var name in new[] { "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE" })
-            psi.Environment.Remove(name);
-        CheckpointProcessRunner.BytesResult result;
-        try { result = CheckpointProcessRunner.RunBytes(psi, 30_000, true); }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
-        { return new GitResult(128, "", "git-unavailable"); }
-        if (result.TimedOut) return new GitResult(128, "", "git-timeout");
-        if (result.Exit != 0) return new GitResult(result.Exit, "", "git-failed");
-        // CARD-1608: -z paths are raw UTF-8 bytes, read whatever the console code page. A replacement character would
-        // rename a path and its content stamp would miss it, so invalid bytes fail closed (run-checkpoint.ps1's wording).
-        try { return new GitResult(0, StrictUtf8.GetString(result.Stdout), null); }
-        catch (System.Text.DecoderFallbackException)
-        {
-            return new GitResult(128, "", args.Count > 0 && args[0] == "ls-files"
-                ? "git-ls-files git output is not valid UTF-8 (a non-UTF-8 file name?)" : "git-encoding");
-        }
-    }
-
-    private static readonly System.Text.UTF8Encoding StrictUtf8 = new(false, true);
-
-    /// <summary>
-    /// The confinement's git reads answered in process by libgit2 (GitInProcess), so a confined build starts no
-    /// git child for them: toplevel and HEAD as git prints them, the stage listing byte for byte, and the
-    /// untracked and ignored path sets (each pinned against git by the LibGit2VsGit verdict tests; callers parse
-    /// them into sets). Null for a layout GitInProcess declines (shallow, sparse, gitlinks, a split or version 3+
-    /// index, per-worktree config, a subdirectory for toplevel), or when the user's default ignore file applies
-    /// (<see cref="AgreesWithGitChild"/>): git answers those.
-    /// </summary>
-    private static GitResult? InProcessRead(string workingDirectory, IReadOnlyList<string> args)
-    {
-        if (string.IsNullOrWhiteSpace(workingDirectory)) return null;
-        if (!ToolLibGit2.Available) return null;
-        try
-        {
-            switch (args)
-            {
-                case ["rev-parse", "--show-toplevel"] or ["rev-parse", "HEAD"]:
-                    return Antiphon.GitInProcess.InProcessGitReads.TryAnswer(workingDirectory, args) is { ExitCode: 0 } exact
-                        ? new GitResult(0, exact.Output, null) : null;
-                case ["ls-files", "-z", "-s"]:
-                    return Antiphon.GitInProcess.InProcessGitStatus.IndexListing(workingDirectory, stage: true) is { } listing
-                        ? new GitResult(0, listing, null) : null;
-                case ["ls-files", "-z", "--others", "--exclude-standard"]:
-                case ["ls-files", "-z", "--others", "--ignored", "--exclude-standard"]:
-                    return Antiphon.GitInProcess.InProcessGitStatus.OtherPaths(workingDirectory, ignored: args.Count == 5, agrees: AgreesWithGitChild) is { } paths
-                        && !AnyLossyName(paths)
-                        ? new GitResult(0, string.Concat(paths.Order(StringComparer.Ordinal).Select(path => path + "\0")), null) : null;
-                default:
-                    return null;
-            }
-        }
-        catch (Exception ex) when (ex is LibGit2Sharp.LibGit2SharpException or IOException or UnauthorizedAccessException || ToolLibGit2.IsNativeUnavailable(ex))
-        {
-            return null;
-        }
-    }
-
-    /// <summary>
-    /// libgit2's status names a path its bytes do not decode as UTF-8 with U+FFFD in it (CARD-1608): such a listing
-    /// is not read in process, so git answers and its strict decode fails closed (git-encoding) instead of a renamed
-    /// path being stamped absent. A real name containing U+FFFD goes to git too, which reads it correctly.
-    /// </summary>
-    private static bool AnyLossyName(IEnumerable<string> paths) => paths.Any(path => path.Contains((char)0xFFFD));
-
-    /// <summary>
-    /// The untracked, ignored and tracked-dirty path sets depend on ignore rules. libgit2 here reads only the
-    /// repository's config, as the hardened git child does, but the child also reads the user's default ignore
-    /// file: when that applies, git answers instead.
-    /// </summary>
-    private static bool AgreesWithGitChild(LibGit2Sharp.Configuration repositoryConfig) =>
-        !Antiphon.GitInProcess.WorkTreeIdentity.UserDefaultIgnoreApplies(repositoryConfig);
 
     private static bool TryReadProperty(string token, out string key, out string value)
     {

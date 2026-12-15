@@ -315,6 +315,10 @@
     "tools/Antiphon.Checkpoints.Driver/Antiphon.Checkpoints.Driver.csproj": [
       "tooling"
     ],
+    "tools/Antiphon.Checkpoints.Git/Antiphon.Checkpoints.Git.csproj": [
+      "git-operations",
+      "tooling"
+    ],
     "tools/Antiphon.Checkpoints/Antiphon.Checkpoints.csproj": [
       "tooling"
     ],

@@ -53,7 +53,7 @@ public static class ReceiptQualification
 
     internal static string? Validate(string raw, string expectedSha, IReadOnlyList<string> rows, int expectedRepeat,
         string repository, out string sourceMode, CancellationToken cancellationToken = default, bool requireWindowsHost = false,
-        string? requiredInvariantCases = null, string? packRoot = null)
+        string? requiredInvariantCases = null, string? packRoot = null, ICheckpointGit? git = null)
     {
         sourceMode = "unknown";
         if (!FullObjectId.IsMatch(expectedSha)) return "expected_sha_invalid";
@@ -71,7 +71,7 @@ public static class ReceiptQualification
             if (requireWindowsHost && !WindowsHost.IsMatch(report.Model.Host?.Os ?? ""))
                 return "receipt_host_not_windows";
             return ReportValidator.Validate(report.Model, expectedSha, rows, expectedRepeat,
-                row => PlacementSkips(report.Model, row, expectedSha, expectedRepeat, repository, cancellationToken, packRoot))
+                row => PlacementSkips(report.Model, row, expectedSha, expectedRepeat, repository, cancellationToken, packRoot, git))
                 ?? MergeInvariantCases.Validate(report.Model, expectedSha, rows, expectedRepeat, requiredInvariantCases);
         }
         sourceMode = SourceEvidence.StrictMode;
@@ -109,14 +109,14 @@ public static class ReceiptQualification
     /// only the fallback.
     /// </summary>
     public static string? PlacementSkips(ReportModel report, ReportRow row, string expectedSha, int expectedRepeat,
-        string repository, CancellationToken cancellationToken = default, string? packRoot = null)
+        string repository, CancellationToken cancellationToken = default, string? packRoot = null, ICheckpointGit? git = null)
     {
         if (!NonWindowsHost.IsMatch(report.Host?.Os ?? "")) return "skip_host_ineligible";
         if (expectedRepeat != 1) return "skip_repeat_ineligible";
         if (string.IsNullOrWhiteSpace(row.Trx)) return "skip_trx_missing";
         var allowed = new Dictionary<string, int>(StringComparer.Ordinal);
         string roster;
-        try { roster = new UTF8Encoding(false, true).GetString(GitShow(repository, expectedSha + ":" + SkipRoster)); }
+        try { roster = new UTF8Encoding(false, true).GetString((git ?? CheckpointGitAdapter.Instance).ReadCommittedFile(repository, expectedSha, SkipRoster)); }
         catch (Exception ex) when (ex is IOException or DecoderFallbackException or System.ComponentModel.Win32Exception)
         { return "skip_roster_unreadable"; }
         var arrays = RosterArray.Matches(roster);
@@ -282,16 +282,6 @@ public static class ReceiptQualification
         if (fingerprint is null || !Fingerprint.IsMatch(fingerprint) || fingerprint != Text(end, "fingerprint")) return false;
         var build = Text(evidence, "buildSource");
         return build == "verified" || allowCommand && build == "notApplicable";
-    }
-
-    private static byte[] GitShow(string repository, string revision)
-    {
-        var start = new System.Diagnostics.ProcessStartInfo("git") { WorkingDirectory = repository };
-        foreach (var argument in new[] { "show", revision })
-            start.ArgumentList.Add(argument);
-        var result = CheckpointProcessRunner.RunBytes(start, 30_000, git: true);
-        if (result.TimedOut || result.Exit != 0) throw new IOException("git show " + revision + " failed");
-        return result.Stdout;
     }
 
     private static void AssertUnique(JsonElement element)

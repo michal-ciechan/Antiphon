@@ -31,7 +31,7 @@ internal static class TerminalReceipt
         var selected = manifest.Checkpoints.Where(row => request.Rows.Count == 0 || request.Rows.Contains(row.Id)).ToList();
         var previousSourceState = state.Source.State;
         var previouslyObservedEnd = state.Source.End is not null;
-        var source = new SourceRunGuard(request.RepoRoot, state.Source, runtime.SourceCapture);
+        var source = new SourceRunGuard(request.RepoRoot, state.Source, runtime.SourceCapture, runtime.Git);
         try { source.Observe(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

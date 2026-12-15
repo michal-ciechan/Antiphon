@@ -18,7 +18,6 @@
 
   <ItemGroup>
     <Compile Include="../../scripts/lib/BuildDriverEnvironment.cs" Link="BuildDriverEnvironment.cs" />
-    <Compile Include="../../scripts/lib/GitIndexFlags.cs" Link="GitIndexFlags.cs" />
     <Compile Include="../../scripts/lib/LeaseTempDirectory.cs" Link="LeaseTempDirectory.cs" />
     <Compile Include="../../scripts/lib/PhaseJournalDiagnostic.cs" Link="PhaseJournalDiagnostic.cs" />
     <!-- CARD-1793: the tool's ProcessDriver .ps1 shims start pwsh; give them a process-private cache. -->
@@ -26,8 +25,8 @@
     <ProjectReference Include="../../src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj" />
     <!-- The process seams (IDriver, IProcessHandleFactory, IProjectGraphEvaluator) tests replace. -->
     <ProjectReference Include="../Antiphon.Checkpoints.Driver/Antiphon.Checkpoints.Driver.csproj" />
-    <!-- Source identity (SourceSnapshot) reads the checkout with libgit2 instead of eleven git processes. -->
-    <ProjectReference Include="../../src/Antiphon.GitInProcess/Antiphon.GitInProcess.csproj" />
+    <!-- Every git read goes through ICheckpointGit; this is the real adapter (libgit2 first, hardened git otherwise). -->
+    <ProjectReference Include="../Antiphon.Checkpoints.Git/Antiphon.Checkpoints.Git.csproj" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
     <PackageReference Include="System.IO.Hashing" Version="9.0.4" />
     <PackageReference Include="YamlDotNet" Version="16.3.0" />

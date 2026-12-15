@@ -54,6 +54,9 @@ public static class CheckpointApp
         internal BuildObservationPublication BuildObservationPublication { get; init; } = new();
         internal string? HostSnapshotText { get; init; }
         internal string? GitSnapshotText { get; init; }
+        // Every git read of the run (source capture, git.txt, branch and HEAD, the default driver's confinement).
+        // Unset, the real adapter (CheckpointGitAdapter); tests pass the in-memory fake.
+        internal ICheckpointGit? Git { get; init; }
     }
 
     public static string ToolSource(Runtime? runtime = null) => runtime?.ToolDirectory ?? (runtime?.CleanupContext ?? CheckpointCleanupDefaults.Context).Io.ImageDirectory;
@@ -130,7 +133,7 @@ public static class CheckpointApp
         var repo = request.RepoRoot;
         var manifest = ManifestLoader.LoadFile(Path.Combine(runDirectory, "manifest.resolved.yaml"), repo, context: context, cancellationToken: cancellationToken);
         var source = request.Source;
-        var sourceGuard = new SourceRunGuard(repo, source, runtime.SourceCapture);
+        var sourceGuard = new SourceRunGuard(repo, source, runtime.SourceCapture, runtime.Git);
         var selected = manifest.Checkpoints.Where(row => request.Rows.Count == 0 || request.Rows.Contains(row.Id)).ToList();
         var log = Path.Combine(runDirectory, "executor.log");
         await using var logWriter = new ExecutorLogWriter(runtime.LogSinkFactory?.Invoke(log) ?? new FileExecutorLogSink(log));
@@ -148,7 +151,7 @@ public static class CheckpointApp
         {
             WriteRunText(context, runDirectory, "host.txt", runtime.HostSnapshotText
                 ?? HostSnapshot.Capture(BuildSlotClient.DefaultEndpoint(OperatingSystem.IsWindows())));
-            WriteRunText(context, runDirectory, "git.txt", runtime.GitSnapshotText ?? GitSnapshot.Capture(repo, trackedOnly: source.UsesHead));
+            WriteRunText(context, runDirectory, "git.txt", runtime.GitSnapshotText ?? (runtime.Git ?? CheckpointGitAdapter.Instance).DiagnosticSnapshot(repo, trackedOnly: source.UsesHead));
         }
         var store = new RunStateStore(context);
         var state = new RunState
@@ -189,7 +192,7 @@ public static class CheckpointApp
             ?? RowTimeout.DeriveTotalMinutes(selected.Select(row => row.EstimatedMinutes ?? 0), null);
         state.TotalTimeoutAt = state.StartedAt.AddMinutes(totalMinutes);
         Note($"execute rows={selected.Count} width={width} total={totalMinutes}m");
-        var driver = runtime.Driver ?? new ProcessDriver();
+        var driver = runtime.Driver ?? new ProcessDriver { Git = runtime.Git };
         var executionLimit = TimeSpan.FromMinutes(totalMinutes);
         var wallLimit = request.HardWallTimeoutMinutes ?? manifest.Timeouts.HardWallMinutes;
         var admissionLimit = TimeSpan.FromMinutes(manifest.Build.SlotWaitMinutes);
@@ -653,7 +656,7 @@ public static class CheckpointApp
             WriteRunText(context, runDirectory, "manifest.resolved.yaml", ManifestLoader.ToYaml(manifest));
             request.RepoRoot = repo;
             request.Rows = selected.Select(row => row.Id).ToList();
-            var capture = runtime.SourceCapture ?? (request.Source.UsesHead ? SourceSnapshot.CaptureHead : new SourceSnapshot().Capture);
+            var capture = runtime.SourceCapture ?? SourceSnapshot.CaptureFor(request.Source.UsesHead, runtime.Git);
             request.Source = new SourceEvidence { Start = capture(repo), SourceMode = request.Source.SourceMode };
             if (request.ExpectedSourceSha is not null)
             {
@@ -664,9 +667,9 @@ public static class CheckpointApp
                     throw new ManifestValidationException("source", "source_mismatch or source_dirty");
             }
             if (string.IsNullOrWhiteSpace(request.Commit))
-                request.Commit = request.Source.Start.Commit ?? GitSnapshot.Head(repo);
+                request.Commit = request.Source.Start.Commit ?? (runtime.Git ?? CheckpointGitAdapter.Instance).DescribeHead(repo);
             if (string.IsNullOrWhiteSpace(request.Branch))
-                request.Branch = runtime.SourceBranch ?? GitSnapshot.Branch(repo);
+                request.Branch = runtime.SourceBranch ?? (runtime.Git ?? CheckpointGitAdapter.Instance).DescribeBranch(repo);
             WriteRunText(context, runDirectory, "request.json", JsonSerializer.Serialize(request, Json));
             return runDirectory;
         }

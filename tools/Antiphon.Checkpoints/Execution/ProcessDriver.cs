@@ -23,9 +23,13 @@ public sealed class ProcessDriver : IConfinedDriver
     // a test passes a fake (internal; the tool never sets it).
     internal IProjectGraphEvaluator? GraphEvaluator { get; init; }
 
+    // The confinement's git. Unset, BuildConfinement reads through the real adapter (CheckpointGitAdapter); a test
+    // passes the in-memory fake (internal; the tool never sets it). Settle reads through the baseline's own git.
+    internal ICheckpointGit? Git { get; init; }
+
     public BuildConfinement.LedgerCapture CaptureLedger(DriverRequest request) =>
         Confines(request)
-            ? BuildConfinement.CaptureLedger(WorkingDirectoryOf(request), request.Arguments)
+            ? BuildConfinement.CaptureLedger(WorkingDirectoryOf(request), request.Arguments, git: Git)
             : BuildConfinement.LedgerCapture.None;
 
     private bool Confines(DriverRequest request) =>
@@ -76,7 +80,7 @@ public sealed class ProcessDriver : IConfinedDriver
         {
             var confined = BuildConfinement.Prepare(workingDirectory, request.Arguments, request.Environment, cancellationToken,
                 (BuildConfinement.Ledger?)request.Ledger, request.GraphEvaluationParallelism, StandaloneStamp, request.OutputContext,
-                request.HeadSource, GraphEvaluator);
+                request.HeadSource, GraphEvaluator, Git);
             if (confined.Refusal is not null)
             {
                 AppendLog(request.LogPath, confined.Detail);

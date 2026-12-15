@@ -11,6 +11,7 @@ public sealed class CheckpointToolProjectContractTests
 {
     private const string ToolProject = "tools/Antiphon.Checkpoints/Antiphon.Checkpoints.csproj";
     private const string DriverProject = "tools/Antiphon.Checkpoints.Driver/Antiphon.Checkpoints.Driver.csproj";
+    private const string GitAdapterProject = "tools/Antiphon.Checkpoints.Git/Antiphon.Checkpoints.Git.csproj";
     private const string HostCleanupProject = "src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj";
     private const string GitInProcessProject = "src/Antiphon.GitInProcess/Antiphon.GitInProcess.csproj";
     private const string GitApiProject = "src/Antiphon.GitApi/Antiphon.GitApi.csproj";
@@ -28,13 +29,27 @@ public sealed class CheckpointToolProjectContractTests
     [Test]
     public void csproj_references_only_isolated_libraries()
     {
-        // The tool uses HostCleanup for custody, GitInProcess for source identity and the Driver project for the
-        // process seams tests replace.
+        // The tool uses HostCleanup for custody, the Driver project for the process and git seams tests replace, and
+        // the Git project for the real git adapter. It reads git only through ICheckpointGit, so it has no direct
+        // GitInProcess reference.
         References(ToolProject, "ProjectReference").ShouldBe([
+            "../../src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj",
+            "../Antiphon.Checkpoints.Driver/Antiphon.Checkpoints.Driver.csproj",
+            "../Antiphon.Checkpoints.Git/Antiphon.Checkpoints.Git.csproj",
+        ]);
+    }
+
+    [Test]
+    public void git_adapter_references_only_the_seam_custody_and_libgit2_projects()
+    {
+        // The real git adapter: ICheckpointGit from the Driver project, the hardened git child from HostCleanup and
+        // libgit2 from GitInProcess; never the tool itself, and no package of its own.
+        References(GitAdapterProject, "ProjectReference").ShouldBe([
             "../../src/Antiphon.GitInProcess/Antiphon.GitInProcess.csproj",
             "../../src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj",
             "../Antiphon.Checkpoints.Driver/Antiphon.Checkpoints.Driver.csproj",
         ]);
+        References(GitAdapterProject, "PackageReference").ShouldBeEmpty();
     }
 
     [Test]
@@ -73,6 +88,7 @@ public sealed class CheckpointToolProjectContractTests
     {
         DockerStackDocuments.Read("Antiphon.sln").ShouldContain("tools\\Antiphon.Checkpoints\\Antiphon.Checkpoints.csproj");
         DockerStackDocuments.Read("Antiphon.sln").ShouldContain("tools\\Antiphon.Checkpoints.Driver\\Antiphon.Checkpoints.Driver.csproj");
+        DockerStackDocuments.Read("Antiphon.sln").ShouldContain("tools\\Antiphon.Checkpoints.Git\\Antiphon.Checkpoints.Git.csproj");
     }
 
     [Test]
