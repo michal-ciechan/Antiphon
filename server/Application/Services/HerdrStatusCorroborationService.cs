@@ -22,7 +22,8 @@ public sealed class HerdrStatusCorroborationService : IHerdrStatusCorroboration
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly AgentSessionRuntime _runtime;
     private readonly ISessionRunnerClient _runner;
-    private readonly HerdrCorroborationSettings _settings;
+    private readonly IOptions<SupervisionSettings> _supervision;
+    private HerdrCorroborationSettings _settings => _supervision.Value.HerdrCorroboration;
     private readonly ILogger<HerdrStatusCorroborationService> _logger;
 
     public HerdrStatusCorroborationService(
@@ -35,7 +36,7 @@ public sealed class HerdrStatusCorroborationService : IHerdrStatusCorroboration
         _scopeFactory = scopeFactory;
         _runtime = runtime;
         _runner = runner;
-        _settings = settings.Value.HerdrCorroboration;
+        _supervision = settings;
         _logger = logger;
     }
 

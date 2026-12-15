@@ -19,7 +19,8 @@ public sealed class SessionDeliveryProfile
     private static readonly TimeSpan CapabilityProbeTimeout = TimeSpan.FromSeconds(5);
 
     private readonly PtyDeliveryProfile _ptyProfile;
-    private readonly DelegationSettings _settings;
+    private readonly IOptions<DelegationSettings> _settingsOptions;
+    private DelegationSettings _settings => _settingsOptions.Value;
     private readonly ISessionRunnerClient _runner;
     private readonly TimeProvider _time;
     private readonly ILogger<SessionDeliveryProfile> _logger;
@@ -40,7 +41,7 @@ public sealed class SessionDeliveryProfile
         ISessionRunnerDirectory? runners = null)
     {
         _ptyProfile = ptyProfile;
-        _settings = settings.Value;
+        _settingsOptions = settings;
         _runner = runner;
         _time = time;
         _logger = logger;

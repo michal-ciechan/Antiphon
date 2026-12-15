@@ -18,7 +18,8 @@ public sealed class RunnerClaudeAdapter : IAgentProtocolAdapter, IAttachableProt
     private readonly RunnerTerminalSession _terminal;
     private readonly ISessionRunnerClient _client;
     private readonly AgentRegistrySettings _settings;
-    private readonly DeliveryVerificationSettings _verification;
+    private readonly IOptions<SupervisionSettings> _supervision;
+    private DeliveryVerificationSettings _verification => _supervision.Value.DeliveryVerification;
     private readonly ILogger? _logger;
     private readonly TimeProvider? _time;
     private long _promptStartSequence;
@@ -39,7 +40,7 @@ public sealed class RunnerClaudeAdapter : IAgentProtocolAdapter, IAttachableProt
         _client = client;
         _terminal = new RunnerTerminalSession(client);
         _settings = options.Value;
-        _verification = (supervisionSettings?.Value ?? new SupervisionSettings()).DeliveryVerification;
+        _supervision = supervisionSettings ?? Microsoft.Extensions.Options.Options.Create(new SupervisionSettings());
         _logger = logger;
         _time = time;
     }

@@ -19,7 +19,10 @@ public sealed class HostStatsPollService : BackgroundService
     private readonly HostStatsSettings _settings;
     private readonly TimeProvider _time;
     private readonly ILogger<HostStatsPollService> _logger;
-    private readonly int _desktopCapacity;
+    private readonly IOptions<DelegationSettings>? _delegation;
+
+    /// <summary>CARD-2495: read per poll, so a Delegation:MaxConcurrentTasks override applies at once.</summary>
+    private int _desktopCapacity => _delegation?.Value.MaxConcurrentTasks ?? new DelegationSettings().MaxConcurrentTasks;
     private readonly HostLoadCounterCache? _historyCounters;
     private readonly Dictionary<string, HostPollState> _polls = new(StringComparer.Ordinal);
     private readonly WorkspaceDiskPressure? _diskPressure;
@@ -45,7 +48,7 @@ public sealed class HostStatsPollService : BackgroundService
         _settings = settings.Value;
         _time = time;
         _logger = logger;
-        _desktopCapacity = delegation?.Value.MaxConcurrentTasks ?? new DelegationSettings().MaxConcurrentTasks;
+        _delegation = delegation;
         _historyCounters = historyCounters;
         _diskPressure = diskPressure;
         _scopes = scopes;

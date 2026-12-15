@@ -63,10 +63,12 @@ public sealed partial class SessionMessageQueueService
     private readonly AgentSessionRuntime _runtime;
     private readonly IEventBus _eventBus;
     private readonly TimeProvider _timeProvider;
-    private readonly DeliveryVerificationSettings _verification;
-    private readonly ApiErrorRecoverySettings _apiErrorRecovery;
+    private readonly IOptions<SupervisionSettings> _supervision;
+    private DeliveryVerificationSettings _verification => _supervision.Value.DeliveryVerification;
+    private ApiErrorRecoverySettings _apiErrorRecovery => _supervision.Value.ApiErrorRecovery;
     private readonly Settings.ChannelBridgeSettings _bridgeSettings;
-    private readonly DelegationSettings _delegationSettings;
+    private readonly IOptions<DelegationSettings> _delegationOptions;
+    private DelegationSettings _delegationSettings => _delegationOptions.Value;
     private readonly PtyDeliveryProfile? _ptyProfile;
     private readonly RemoteSpillCourier? _remoteSpills;
     private readonly SessionDeliveryProfile? _sessionProfile;
@@ -120,10 +122,9 @@ public sealed partial class SessionMessageQueueService
         _runtime = runtime;
         _eventBus = eventBus;
         _timeProvider = timeProvider;
-        _verification = (supervisionSettings?.Value ?? new SupervisionSettings()).DeliveryVerification;
-        _apiErrorRecovery = (supervisionSettings?.Value ?? new SupervisionSettings()).ApiErrorRecovery;
+        _supervision = supervisionSettings ?? Microsoft.Extensions.Options.Options.Create(new SupervisionSettings());
         _bridgeSettings = bridgeSettings?.Value ?? new Settings.ChannelBridgeSettings();
-        _delegationSettings = delegationSettings?.Value ?? new DelegationSettings();
+        _delegationOptions = delegationSettings ?? Microsoft.Extensions.Options.Options.Create(new DelegationSettings());
         _logger = logger;
         _capacityRecovery = capacityRecovery;
         _completionNotes = completionNotes;

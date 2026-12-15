@@ -55,7 +55,8 @@ public sealed class AgentSupervisorHostedService : BackgroundService
     private readonly OrchestratorInvestigationSweepService _investigation;
     private readonly QueuedInputWatchdogService _queuedInput;
     private readonly BootReplyWatchdogService _bootReply;
-    private readonly SupervisionSettings _settings;
+    private readonly IOptions<SupervisionSettings> _settingsOptions;
+    private SupervisionSettings _settings => _settingsOptions.Value;
     private readonly ILogger<AgentSupervisorHostedService> _logger;
     private DateTime _lastPruneUtc = DateTime.MinValue;
     private DateTime _lastChannelSweepUtc = DateTime.MinValue;
@@ -89,7 +90,7 @@ public sealed class AgentSupervisorHostedService : BackgroundService
         _investigation = investigation;
         _queuedInput = queuedInput;
         _bootReply = bootReply;
-        _settings = settings.Value;
+        _settingsOptions = settings;
         _logger = logger;
     }
 

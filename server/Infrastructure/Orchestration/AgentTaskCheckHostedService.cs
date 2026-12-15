@@ -22,7 +22,8 @@ public sealed class AgentTaskCheckHostedService : BackgroundService
 {
     private readonly AgentTaskCheckQueue _queue;
     private readonly IServiceScopeFactory _scopeFactory;
-    private readonly DelegationSettings _settings;
+    private readonly IOptions<DelegationSettings> _settingsOptions;
+    private DelegationSettings _settings => _settingsOptions.Value;
     private readonly ILogger<AgentTaskCheckHostedService> _logger;
 
     public AgentTaskCheckHostedService(
@@ -33,7 +34,7 @@ public sealed class AgentTaskCheckHostedService : BackgroundService
     {
         _queue = queue;
         _scopeFactory = scopeFactory;
-        _settings = settings.Value;
+        _settingsOptions = settings;
         _logger = logger;
     }
 

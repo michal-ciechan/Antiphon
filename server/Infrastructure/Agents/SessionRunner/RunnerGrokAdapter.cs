@@ -35,7 +35,8 @@ public sealed class RunnerGrokAdapter : IAgentProtocolAdapter, IAttachableProtoc
     private readonly RunnerTerminalSession _terminal;
     private readonly ISessionRunnerClient _client;
     private readonly AgentRegistrySettings _settings;
-    private readonly DeliveryVerificationSettings _verification;
+    private readonly IOptions<SupervisionSettings> _supervision;
+    private DeliveryVerificationSettings _verification => _supervision.Value.DeliveryVerification;
     private readonly ILogger? _logger;
     private readonly GrokRulesSettings _rulesSettings;
     private readonly TimeProvider _time;
@@ -60,7 +61,7 @@ public sealed class RunnerGrokAdapter : IAgentProtocolAdapter, IAttachableProtoc
         _client = client;
         _terminal = new RunnerTerminalSession(client, logger: logger);
         _settings = options.Value;
-        _verification = (supervisionSettings?.Value ?? new SupervisionSettings()).DeliveryVerification;
+        _supervision = supervisionSettings ?? Microsoft.Extensions.Options.Options.Create(new SupervisionSettings());
         _logger = logger;
         _rulesSettings = rulesSettings?.Value ?? new();
         _time = time ?? TimeProvider.System;
