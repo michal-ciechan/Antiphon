@@ -96,7 +96,7 @@ public sealed class C1722GitTimeoutBudgetTests
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2126_Release_preserves_split_bare_repository), 0.332)]
     // CARD-2126 final repair: five mixed-UID Linux samples per case at b1de9977d821e896ce011f57b99123a8e73d9e60.
     // Final-runner-timing2-20261130-074346-129b, server2 load 9.76/20.93/28.04.
-    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2126_Release_preserves_standalone_git_alternate_used_by_an_external_tag), 1.490)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2505_StandaloneAlternateStoreIsDeleted), 1.490)]
     // CARD-2370: five Linux samples per method at 22b7b6c1c8f2c97e97b80056e229ef7e4699dbe5.
     // /tmp/c2370-p95 run1-run5. Load at the start was 4.68 4.68 7.81 (15-minute 16.90).
     // Nearest-rank p95 (n=5) is the longest sample, rounded up to milliseconds. The 60s class floor stands.
@@ -109,8 +109,21 @@ public sealed class C1722GitTimeoutBudgetTests
     // Load at the build start was 14.48 14.48 9.94. Nearest-rank p95 (n=5) is the longest sample.
     // LegacyArtifacts has two argument cases; the row is the larger case max. The 60s floor stands.
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2368_NestedGitFilePreservesOnlyCopy), 1.235)]
-    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2368_LegacyArtifactsKeepExternalAlternate), 1.063)]
-    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2368_LegacyRefsStayProtected), 1.268)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2505_LegacyArtifactsAlternateIsDeleted), 1.063)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2505_LegacyRefsStoreIsDeleted), 1.268)]
+    // CARD-2505: provisional, one Linux sample class (plan 2026-12-15); re-measure in the next CARD-1722 rc.
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2420_BuildOutputRefsCleanWhileRealRepositoriesStayProtected), 1.600)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2420_DirectColdResetDeletesPackageAndSdkRefs), 1.600)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2420_PendingColdResetReleaseDeletesPackageAndSdkRefs), 1.600)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2505_SlotRootUnderBinDeletesBinLabelRefs), 1.600)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2505_NestedRepositoryWithUnpushedCommitQuarantines), 1.600)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2505_PushedCleanNestedRepositoryIsDeleted), 1.600)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2505_NestedRepositoryWithoutRemoteQuarantines), 1.600)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2505_CleanLinkedWorktreeOfPushedRepositoryIsDeleted), 1.600)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2505_UnreadableNestedRepositoryQuarantines), 1.600)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2505_BuildAndPackageGitNamesAreDeleted), 1.600)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2505_NestedCustodyIgnoresRepositoryFsmonitor), 1.600)]
+    [Arguments(typeof(C0824WorkspaceSlotRehomeTests), nameof(C0824WorkspaceSlotRehomeTests.C2505_SettledQuarantineWithBuildGitNamesAutoReleases), 1.600)]
     // CARD-2403: five Linux samples per method at e16613617fb6c6cd9199de841fd898bc3c7a8f08.
     // /tmp/c9534242-p95 run1-run5. One-minute load at each start was 3.13-8.29, under the gate of 16.
     // Nearest-rank p95 (n=5) is the longest sample, rounded up to milliseconds. The 60s class floor stands.
