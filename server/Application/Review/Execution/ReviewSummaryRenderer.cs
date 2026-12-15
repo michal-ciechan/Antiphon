@@ -340,11 +340,15 @@ internal static class ReviewSummaryRenderer
                 .Append("  <details><summary>Not inline: ").Append(reason).Append("</summary>")
                 .Append(newline).Append(newline);
             var lines = (finding.Body ?? "").Trim().ReplaceLineEndings("\n").Split('\n');
-            foreach (var line in lines)
-                block.Append("  ").Append(Display(line)).Append(newline);
+            // CARD-2508 A-5: an HTML comment, pre or textarea the body opens and never closes is kept text, in both shapes, so it
+            // cannot hide the rest of the summary. Literal text has no raw HTML to unhide.
+            var shown = (literal ? lines : ReviewCompactSummary.Unhide(lines)).Select(Display).ToList();
+            foreach (var line in shown)
+                block.Append("  ").Append(line).Append(newline);
             // CARD-2487 review D-1: in compact mode a fence the body never closes is closed here, before the suggestion and the
-            // block's own </details>, so the rest of the summary is not read as code.
-            if (inert && ReviewCompactSummary.UnclosedFence(lines) is { } unclosed)
+            // block's own </details>, so the rest of the summary is not read as code. CARD-2508 A-3: the lines as shown, so a fence
+            // line inside a raw HTML block is not counted.
+            if (inert && ReviewCompactSummary.UnclosedFence(shown) is { } unclosed)
                 block.Append("  ").Append(unclosed).Append(newline);
             if (!string.IsNullOrWhiteSpace(finding.Suggestion))
             {
