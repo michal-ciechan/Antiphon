@@ -7,7 +7,7 @@ Client only. No server file, route, DTO or setting changes. No session or releas
 ## Decisions
 
 - **D-1. One component, one helper module.** `client/src/features/review/components/PrRef.tsx` renders the link and hover card; `prLinks.ts` holds `prUrlOf`, `prRefText`, `prRefPlain`, `prStateOf` (split for `react-refresh/only-export-components`).
-- **D-2. URL.** The subject's `url` when present (keeps GitHub Enterprise). Otherwise `https://github.com/<owner/name>/pull/<n>` for an owner/name repo. A subject with no PR but a base/head pair links to `<root>/compare/<base>...<head>`. `host: 'Local'` and owner-less repos get no link (text only).
+- **D-2. URL.** The subject's `url` only when it parses, is `https:` and its path is `/<owner>/<name>/pull/<n>` matching the repo and number case-insensitively (keeps GitHub Enterprise; Review 5f88ef92 D-1); the compare root takes the same check on `/<owner>/<name>`. The run header's host link uses the same checked URL. Deck pinned members take their URL from the deck story's PR rows, else the deck PR's host (Review 5f88ef92 D-2). Otherwise `https://github.com/<owner/name>/pull/<n>` for an owner/name repo. A subject with no PR but a base/head pair links to `<root>/compare/<base>...<head>`. `host: 'Local'` and owner-less repos get no link (text only).
 - **D-3. Row click.** The anchor stops click and aux-click propagation, and the hover card dropdown stops click propagation (React events bubble through portals), so a clickable row still opens the run and the reference opens the PR. The runs board card becomes `UnstyledButton component="div" role="button"` with Enter/Space so the anchor is not nested in a `<button>`.
 - **D-4. State.** `Merged`/`Closed` run status give merged/closed; `isDraft` gives draft; otherwise open. The run does not carry a live PR state; this is the run's last view.
 - **D-5. Plain text.** `prRefPlain` gives `name#n (url)`; the gate-decided notification uses it.
@@ -32,6 +32,9 @@ Queue row, runs table, run sections (the title is now the run link), runs board,
 | V-5 | Hover card: title, author, state, base/head, run link. | `GH286_hover_card_shows_title_author_state_base_head_and_the_run_link`, `GH286_hover_card_state_is_draft_open_or_closed`, `GH286_run_header_links_the_pr_with_a_hover_card` |
 | V-6 | Plain text carries the URL. | `GH286_plain_text_carries_the_full_url_next_to_the_reference` |
 | V-7 | Grep-style: the nine converted files render no plain `repo#number`. | `GH286_surface_<file>_uses_PrRef` (9 cases) |
+| V-8 | A stored URL that is not https, does not parse, or names another repo or number is ignored and the github.com URL rebuilt (null for an owner-less repo); a matching Enterprise URL is kept; the compare root and the run header host link take the same check. | `GH286_D1_http_url_is_rebuilt_on_github`, `GH286_D1_javascript_url_is_rebuilt_on_github`, `GH286_D1_url_whose_path_is_not_this_repo_and_number_is_rebuilt`, `GH286_D1_matching_enterprise_url_is_kept_case_insensitively`, `GH286_D1_compare_root_takes_only_a_checked_url`, `GH286_D1_run_header_host_link_takes_only_a_checked_url` |
+| V-9 | Pinned members of an Enterprise deck link on the deck's host. | `GH286_D2_enterprise_deck_members_link_to_the_deck_host` (CP-2) |
+| V-10 | A click on the hover card's run link does not fire the row click. | `GH286_hover_card_run_link_click_does_not_trigger_the_row_click` |
 | R-1 | Existing tests of the touched surfaces stay green. | CP-2 |
 
 ### Checkpoints
@@ -40,8 +43,8 @@ Closed list. Run through `scripts/antiphon checkpoints run --plan docs/superpowe
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---|---|---|
-| CP-1 | S1 | n/a | c2520-prref | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review/components src/features/review/components/PrRef.test.tsx src/features/review/PrRefSurfaces.test.tsx` | V-1, V-2, V-3, V-4, V-5, V-6, V-7 | `CLIENT TESTS EXIT CODE: 0`; 22 passed, 0 failed | n/a | 6 | true |
-| CP-2 | S1 | n/a | c2520-surfaces | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review/runs src/features/review/ExecutionTranscriptPage.test.tsx src/features/review/OpenGateSurfaces.test.tsx src/features/review/QueueRowOwners.test.tsx src/features/review/deck src/features/review/queue/queueSections.test.tsx src/features/review/run src/features/review/runs src/features/review/evals/ReviewEvalsPage.test.tsx src/features/review/triggers/ReviewTriggers.test.tsx` | R-1 | `CLIENT TESTS EXIT CODE: 0`; 239 passed, 0 failed | n/a | 8 | true |
+| CP-1 | S1 | n/a | c2520-prref | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review/components src/features/review/components/PrRef.test.tsx src/features/review/PrRefSurfaces.test.tsx` | V-1, V-2, V-3, V-4, V-5, V-6, V-7, V-8, V-10 | `CLIENT TESTS EXIT CODE: 0`; 29 passed, 0 failed | n/a | 6 | true |
+| CP-2 | S1 | n/a | c2520-surfaces | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review/runs src/features/review/ExecutionTranscriptPage.test.tsx src/features/review/OpenGateSurfaces.test.tsx src/features/review/QueueRowOwners.test.tsx src/features/review/deck src/features/review/queue/queueSections.test.tsx src/features/review/run src/features/review/runs src/features/review/evals/ReviewEvalsPage.test.tsx src/features/review/triggers/ReviewTriggers.test.tsx` | R-1, V-9 | `CLIENT TESTS EXIT CODE: 0`; 240 passed, 0 failed | n/a | 8 | true |
 
 ## Pending positive controls (SourceLanding Mutation)
 
@@ -54,4 +57,11 @@ Closed list. Run through `scripts/antiphon checkpoints run --plan docs/superpowe
 | PC-5 | `prStateOf` returns `open` for `Merged`/`Closed`, or ignores `isDraft`. | `GH286_hover_card_*` state assertions |
 | PC-6 | Omit the run link in the hover card. | `GH286_hover_card_shows_title_author_state_base_head_and_the_run_link` |
 | PC-7 | Revert one surface to `{prRef(...)}` text. | that file's `GH286_surface_*` case and its surface test |
-| PC-8 | Drop `onClick={stop}` on the hover card dropdown. | no current witness: a click on "Open the review run" inside a row card is not tested (missing control for Mutation) |
+| PC-8 | Drop `onClick={stop}` on the hover card dropdown. | `GH286_hover_card_run_link_click_does_not_trigger_the_row_click` (proven red by the Debug task for Review 5f88ef92 D-3: `rowClick` called once with the stop removed) |
+| PC-9 | `checkedRepoUrl` accepts any scheme, or skips the owner/name or number match. | the `GH286_D1_*` cases |
+| PC-10 | `DeckTab` passes no `url` for a pinned member. | `GH286_D2_enterprise_deck_members_link_to_the_deck_host` |
+
+## Follow-up (Review 5f88ef92 advisories, out of scope here)
+
+- A-1: `RunsBoard.tsx` nests the PR link inside a `role="button"` card whose `aria-label` hides the link's name; make the title the run link as `RunsTable` does.
+- A-2: the hover card opens on mouse hover only; keyboard users reach the link but not the card's details or run link.
