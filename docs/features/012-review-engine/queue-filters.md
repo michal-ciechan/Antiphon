@@ -32,7 +32,8 @@ qualifier or value is an error, never free text, so a typo cannot silently match
 | `label:` | a label, wildcards allowed | `label:needs-*` | A label on the pull request, as intake last read it. |
 | `status:` | `open`, `queued`, `running`, `awaiting-fixes`, `at-gate`, `approved`, `awaiting-merge`, `awaiting-checks`, `merged`, `closed`, `failed`, `skipped-budget` | `status:at-gate` | The run's status; `open` is any status that is not finished. |
 | `gate:` | `approval`, `human-review`, `merge`, `disputed`, `learn` or `any` | `gate:merge` | The kind of the run's open gate. |
-| `waiting:` | `me`, `my-team`, `anyone`, `author` or `bot` | `waiting:me` | Who the run waits for: `me` (its gate is assigned to you, asks you, or you are the author it waits for), `my-team` (a person, on an owner team you are in), `anyone` (a person), `author`, or `bot`. |
+| `waiting:` | `me`, `my-team`, `anyone`, `author`, `bot` or `@org/team` | `waiting:me` | Who the run waits for: `me` (its gate is assigned to you, asks you, or you are the author it waits for), `my-team` (a person, on an owner team you are in), `anyone` (a person), `author`, `bot`, or `@org/team` (GitHub #285: a person, on that owner team; a short `@team` name matches too). |
+| `kind:` | `live`, `eval` or `dry-run` | `-kind:eval,dry-run` | GitHub #285: what the run is: `live` (a review of a pull request that posts), `eval` (an eval case run) or `dry-run` (a dry run that is not an eval). The runs list keeps eval and dry runs in their own section. |
 | `severity:` | `blocker`, `major`, `minor` or `nit` | `severity:blocker,major` | The run has an open finding of this severity. |
 | `open:` | a number: `N`, `>N`, `>=N`, `<N`, `<=N` or `N..M` (both ends included) | `open:>0` | The number of open findings. |
 | `blocker:` | a number, as `open:` | `blocker:>0` | The number of open blockers. |

@@ -199,6 +199,8 @@ export interface ReviewRunSummaryDto {
   credentialProfile?: string | null
   /** GitHub #165: the eval this run is a case run of; absent or null for any other run */
   eval?: ReviewRunEvalDto | null
+  /** GitHub #285: a failed run's reason (the failed node and the first line of what it reported). */
+  failureReason?: string | null
 }
 
 /** GitHub #165: a case run's eval labels. */

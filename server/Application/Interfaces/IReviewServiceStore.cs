@@ -293,6 +293,9 @@ public interface IReviewServiceStore
     /// </summary>
     Task<List<ReviewNodeExecution>> LiveNodesAsync(IReadOnlyCollection<Guid> executingIds, CancellationToken ct);
 
+    /// <summary>GitHub #285: the failed nodes of the runs (for a failed run's reason in the runs list). Untracked; an empty list returns nothing.</summary>
+    Task<List<ReviewNodeExecution>> FailedNodesAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct);
+
     /// <summary>The tasks, untracked, with their summed input tokens. An empty list returns nothing.</summary>
     Task<List<ReviewLiveTaskRow>> LiveTasksAsync(IReadOnlyCollection<Guid> taskIds, CancellationToken ct);
 

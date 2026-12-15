@@ -171,6 +171,10 @@ public class ReviewRunSummaryDto
 
     /// <summary>GitHub #165: the eval this run is a case run of (eval id, suite, case, variant, repeat); null for any other run.</summary>
     public ReviewRunEvalDto? Eval { get; init; }
+
+    /// <summary>GitHub #285: a failed run's reason (the failed node and the first line of what it reported); null otherwise.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? FailureReason { get; init; }
 }
 
 /// <summary>GitHub #165: a case run's eval labels.</summary>

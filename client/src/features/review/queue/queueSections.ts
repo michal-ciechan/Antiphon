@@ -12,10 +12,11 @@ import { currentReviewApiMode } from '../reviewApi'
  * (`sections` on the run), and the list places the run in the first one, or in every one that repeats. Collapsed and hidden choices are
  * kept per person and in the URL.
  */
-export type BuiltInSection = 'me' | 'teams' | 'anyone' | 'rest'
+/** GitHub #285 added the other owner teams, the rest split by state (awaiting fixes, running, queued, failed, finished) and evals. */
+export type BuiltInSection = 'me' | 'teams' | 'other-teams' | 'anyone' | 'fixes' | 'running' | 'queued' | 'failed' | 'evals' | 'rest' | 'finished'
 
 export interface QueueSectionDto {
-  /** `me`, `teams`, `anyone`, `rest`, `s:<name>` (configured) or `my:<name>` (the viewer's own), names lower-cased */
+  /** a built-in's name (`me`, `teams`, `rest`, ...), `s:<name>` (configured) or `my:<name>` (the viewer's own), names lower-cased */
   key: string
   name: string
   query?: string | null
@@ -63,8 +64,15 @@ const MINE = 'mine'
 export const BUILT_IN_SECTIONS: QueueSectionDto[] = [
   { key: 'me', name: 'Waiting for me', builtIn: 'me', order: 10, collapsed: false, hidden: false, repeat: false, source: 'built-in' },
   { key: 'teams', name: 'Waiting for my teams', builtIn: 'teams', order: 30, collapsed: false, hidden: false, repeat: false, source: 'built-in' },
+  { key: 'other-teams', name: 'Waiting for other teams', builtIn: 'other-teams', order: 35, collapsed: true, hidden: false, repeat: false, source: 'built-in' },
   { key: 'anyone', name: 'Waiting for anyone', builtIn: 'anyone', order: 40, collapsed: false, hidden: false, repeat: false, source: 'built-in' },
+  { key: 'fixes', name: 'Awaiting fixes', builtIn: 'fixes', order: 70, collapsed: true, hidden: false, repeat: false, source: 'built-in' },
+  { key: 'running', name: 'Running', builtIn: 'running', order: 72, collapsed: true, hidden: false, repeat: false, source: 'built-in' },
+  { key: 'queued', name: 'Queued', builtIn: 'queued', order: 74, collapsed: true, hidden: false, repeat: false, source: 'built-in' },
+  { key: 'failed', name: 'Failed', builtIn: 'failed', order: 76, collapsed: false, hidden: false, repeat: false, source: 'built-in' },
+  { key: 'evals', name: 'Evals and dry runs', builtIn: 'evals', order: 90, collapsed: true, hidden: false, repeat: false, source: 'built-in' },
   { key: 'rest', name: 'Everything else', builtIn: 'rest', order: 100, collapsed: true, hidden: false, repeat: false, source: 'built-in' },
+  { key: 'finished', name: 'Finished', builtIn: 'finished', order: 110, collapsed: true, hidden: false, repeat: false, source: 'built-in' },
 ]
 
 const ownSection = (s: OwnQueueSection): QueueSectionDto => ({
@@ -183,7 +191,8 @@ export function placeInSections<T>(items: T[], runOf: (item: T) => ReviewRunSumm
 }
 
 /** A team's own section (`team:<org/team>`) falls back to the built-in `teams` section's default and choice. */
-const fallbackOf = (key: string) => (key.startsWith('team:') ? 'teams' : null)
+// A team section's choices fall back to its built-in's: `team:<team>` to `teams`, `other-team:<team>` to `other-teams` (GitHub #285).
+const fallbackOf = (key: string) => (key.startsWith('team:') ? 'teams' : key.startsWith('other-team:') ? 'other-teams' : null)
 
 /**
  * The viewer's sections in order, with what is collapsed and hidden: the URL's `collapsed` and `hidden` win; a bare URL takes the

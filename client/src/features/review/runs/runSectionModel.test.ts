@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ReviewRunSummaryDto } from '../../../api/reviewEngine'
-import { sectionRuns, teamMatches } from './runSectionModel'
+import { evalGroups, sectionRuns, teamMatches } from './runSectionModel'
 
 type Opts = {
   status?: ReviewRunSummaryDto['status']
@@ -10,6 +10,10 @@ type Opts = {
   assignee?: string | null
   addressedTo?: string[]
   gate?: boolean
+  eval?: { evalId: string; suite: string; case: string; variant: string | null; repeat: number }
+  dryRun?: boolean
+  cost?: number
+  updatedAt?: string
 }
 
 const run = (id: string, o: Opts = {}): ReviewRunSummaryDto =>
@@ -18,6 +22,10 @@ const run = (id: string, o: Opts = {}): ReviewRunSummaryDto =>
     status: o.status ?? 'AtGate',
     waitingOn: o.waitingOn === undefined ? 'Humans' : o.waitingOn,
     subject: { authorLogin: o.author ?? 'dana', owners: (o.teams ?? []).map((name) => ({ kind: 'Team', name })) },
+    eval: o.eval ?? null,
+    dryRun: !!o.dryRun || !!o.eval,
+    costUsd: o.cost ?? 0,
+    updatedAt: o.updatedAt ?? '2026-12-15T09:00:00Z',
     openGate:
       o.gate === false
         ? null
@@ -56,23 +64,59 @@ describe('sectionRuns', () => {
     ])
   })
 
-  it('puts a human-waiting run with no owner team of the viewer under "Waiting for anyone"', () => {
-    const s = sectionRuns([run('e', { teams: ['@org/billing'] }), run('f')], lee)
-    expect(ids(s.anyone)).toEqual(['e', 'f'])
+  it('GH285_names_the_other_team_a_run_waits_on_and_keeps_only_runs_with_no_owner_team_under_waiting_for_anyone', () => {
+    const s = sectionRuns([run('e', { teams: ['@org/billing'] }), run('f'), run('e2', { teams: ['@org/billing', '@org/risk'] })], lee)
+    expect(s.otherTeams.map((t) => [t.team, ids(t.runs)])).toEqual([
+      ['@org/billing', ['e', 'e2']],
+      ['@org/risk', ['e2']],
+    ])
+    expect(ids(s.anyone)).toEqual(['f'])
+    expect(s.teams).toEqual([])
   })
 
-  it('keeps bot-waiting, running and finished runs in "Everything else" only', () => {
+  it('GH285_splits_what_is_left_by_state_and_lists_awaiting_fixes_by_author', () => {
     const s = sectionRuns(
       [
         run('g', { status: 'Running', waitingOn: 'Bot', gate: false, teams: ['@org/platform'] }),
+        run('q', { status: 'Queued', waitingOn: 'Bot', gate: false }),
         run('h', { status: 'Merged', waitingOn: null, gate: false, author: 'lee' }),
         run('s', { status: 'SkippedBudget', waitingOn: null, gate: false, author: 'lee' }),
-        run('i', { status: 'AwaitingFixes', waitingOn: 'Author', gate: false, author: 'dana' }),
+        run('x', { status: 'Failed', waitingOn: null, gate: false, author: 'lee' }),
+        run('i', { status: 'AwaitingFixes', waitingOn: 'Author', gate: false, author: 'zed' }),
+        run('i2', { status: 'AwaitingFixes', waitingOn: 'Author', gate: false, author: 'amy' }),
+        run('c', { status: 'AwaitingChecks', waitingOn: 'Bot', gate: false }),
       ],
       lee,
     )
-    expect(ids(s.rest)).toEqual(['g', 'h', 's', 'i'])
-    expect(s.me.length + s.teams.length + s.anyone.length).toBe(0)
+    expect(ids(s.running)).toEqual(['g'])
+    expect(ids(s.queued)).toEqual(['q'])
+    expect(ids(s.finished)).toEqual(['h', 's'])
+    expect(ids(s.failed)).toEqual(['x'])
+    expect(ids(s.fixes)).toEqual(['i2', 'i'])
+    expect(ids(s.rest)).toEqual(['c'])
+    expect(s.me.length + s.teams.length + s.otherTeams.length + s.anyone.length).toBe(0)
+  })
+
+  it('GH285_puts_eval_and_dry_runs_only_in_evals_grouped_by_eval_and_variant_with_their_cost', () => {
+    const e = (variant: string | null, c: string) => ({ evalId: 'ab12', suite: 'golden', case: c, variant, repeat: 1 })
+    const s = sectionRuns(
+      [
+        run('a', { eval: e('baseline', 'one'), cost: 0.5, assignee: 'lee' }),
+        run('b', { eval: e('candidate', 'one'), cost: 0.25, teams: ['@org/platform'] }),
+        run('c', { eval: e('candidate', 'two'), cost: 0.75, status: 'Running', waitingOn: 'Bot', gate: false }),
+        run('d', { dryRun: true, cost: 1, status: 'Failed', waitingOn: null, gate: false }),
+        run('live'),
+      ],
+      lee,
+    )
+    expect(ids(s.evals)).toEqual(['a', 'b', 'c', 'd'])
+    expect(ids(s.anyone)).toEqual(['live'])
+    expect(s.me.length + s.teams.length + s.running.length + s.failed.length).toBe(0)
+    expect(evalGroups(s.evals).map((g) => [g.title, ids(g.runs), g.costUsd])).toEqual([
+      ['golden · eval ab12 · baseline', ['a'], 0.5],
+      ['golden · eval ab12 · candidate', ['b', 'c'], 1],
+      ['Dry runs', ['d'], 1],
+    ])
   })
 
   it('puts a run on the viewer\'s own PR waiting on its author under "Waiting for me"', () => {
@@ -87,9 +131,13 @@ describe('sectionRuns', () => {
   })
 
   it('section counts equal the rows: each run is counted once per section it is shown in', () => {
-    const runs = [run('a', { assignee: 'lee' }), run('b', { teams: ['@org/platform'] }), run('c'), run('d', { status: 'Running', waitingOn: 'Bot', gate: false })]
+    const runs = [run('a', { assignee: 'lee' }), run('b', { teams: ['@org/platform'] }), run('c'), run('d', { status: 'Running', waitingOn: 'Bot', gate: false }),
+      run('e', { teams: ['@org/billing'] }), run('f', { status: 'Failed', waitingOn: null, gate: false }), run('g', { dryRun: true })]
     const s = sectionRuns(runs, lee)
-    expect(s.me.length + s.teams.reduce((n, t) => n + t.runs.length, 0) + s.anyone.length + s.rest.length).toBe(runs.length)
+    const teamRuns = [...s.teams, ...s.otherTeams].reduce((n, t) => n + t.runs.length, 0)
+    const flat = s.me.length + s.anyone.length + s.fixes.length + s.running.length + s.queued.length + s.failed.length + s.evals.length
+      + s.rest.length + s.finished.length
+    expect(teamRuns + flat).toBe(runs.length)
   })
 })
 
@@ -107,6 +155,8 @@ describe('server membership', () => {
     const r = { ...run('m', { teams: ['@org/platform', '@org/billing'] }), viewerTeams: ['@org/billing'] } as ReviewRunSummaryDto
     const s = sectionRuns([r, { ...run('n', { teams: ['@org/platform'] }), viewerTeams: [] } as ReviewRunSummaryDto], { login: 'lee', teams: [] })
     expect(s.teams.map((t) => [t.team, ids(t.runs)])).toEqual([['@org/billing', ['m']]])
-    expect(ids(s.anyone)).toEqual(['n'])
+    // GitHub #285: none of the viewer's teams owns `n`, so it waits under its owner team's name, not "Waiting for anyone".
+    expect(s.otherTeams.map((t) => [t.team, ids(t.runs)])).toEqual([['@org/platform', ['n']]])
+    expect(s.anyone).toEqual([])
   })
 })

@@ -1683,8 +1683,12 @@ public sealed class ReviewQueueFilterSettings
 /// </summary>
 public sealed class ReviewQueueSectionSettings
 {
-    /// <summary>The built-in sections, by key: waiting for me, one per team of the viewer's, waiting for anyone, everything else.</summary>
-    public static readonly IReadOnlyList<string> BuiltIns = ["me", "teams", "anyone", "rest"];
+    /// <summary>
+    /// The built-in sections, by key: waiting for me, one per team of the viewer's, one per other owner team (GitHub #285), waiting for
+    /// anyone, awaiting fixes, running, queued, failed, evals and dry runs, everything else, finished.
+    /// </summary>
+    public static readonly IReadOnlyList<string> BuiltIns =
+        ["me", "teams", "other-teams", "anyone", "fixes", "running", "queued", "failed", "evals", "rest", "finished"];
 
     /// <summary>The order a section without one takes: after the built-in waiting sections, before everything else.</summary>
     public const int DefaultOrder = 60;

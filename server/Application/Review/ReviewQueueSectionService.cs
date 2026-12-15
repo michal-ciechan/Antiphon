@@ -55,8 +55,16 @@ public sealed class ReviewQueueSectionService(
     [
         new("me", "Waiting for me", null, "me", 10, false, false, false, "built-in"),
         new("teams", "Waiting for my teams", null, "teams", 30, false, false, false, "built-in"),
+        // GitHub #285: owner teams the viewer is not in (one section each, collapsed), the rest split by state, and evals apart.
+        new("other-teams", "Waiting for other teams", null, "other-teams", 35, true, false, false, "built-in"),
         new("anyone", "Waiting for anyone", null, "anyone", 40, false, false, false, "built-in"),
+        new("fixes", "Awaiting fixes", null, "fixes", 70, true, false, false, "built-in"),
+        new("running", "Running", null, "running", 72, true, false, false, "built-in"),
+        new("queued", "Queued", null, "queued", 74, true, false, false, "built-in"),
+        new("failed", "Failed", null, "failed", 76, false, false, false, "built-in"),
+        new("evals", "Evals and dry runs", null, "evals", 90, true, false, false, "built-in"),
         new("rest", "Everything else", null, "rest", 100, true, false, false, "built-in"),
+        new("finished", "Finished", null, "finished", 110, true, false, false, "built-in"),
     ];
 
     public async Task<ReviewQueueSectionsDto> GetAsync(CancellationToken ct)
@@ -193,23 +201,25 @@ public sealed class ReviewQueueSectionService(
 /// <summary>
 /// GitHub #281: places runs in sections, as the runs list does (client/src/features/review/runs/runSectionModel.ts, which this mirrors).
 /// The configured and own sections come first, in order: a run goes to the first whose query it matches (its tags) and stops there,
-/// unless that section repeats. A run no section took goes to a built-in one (GitHub #226): waiting for me (a gate assigned or addressed to
-/// the viewer, or their own PR waiting on its author), one per team of the viewer's that owns the change and waits on a person, waiting for
-/// anyone (waits on a person, no team of theirs), or everything else. A hidden section keeps its runs: hiding it hides them.
+/// unless that section repeats. A run no section took goes to a built-in one (GitHub #226, #285), the first that fits of: evals and dry runs
+/// (an eval case run or a dry run: no live section shows them), waiting for me (a gate assigned or addressed to the viewer, or their own PR
+/// waiting on its author), failed, finished (merged, closed or skipped), then for a run that waits on a person: one section per team of the
+/// viewer's that owns the change, else one per owner team (the viewer is not in it), else waiting for anyone (no owner team); else awaiting
+/// fixes (waits on its author), running, queued, or everything else. A hidden section keeps its runs: hiding it hides them.
 /// </summary>
 public static class ReviewRunSections
 {
     private static readonly ReviewRunStatus[] Finished = [ReviewRunStatus.Merged, ReviewRunStatus.Closed, ReviewRunStatus.SkippedBudget, ReviewRunStatus.Failed];
+    private static readonly ReviewRunStatus[] Done = [ReviewRunStatus.Merged, ReviewRunStatus.Closed, ReviewRunStatus.SkippedBudget];
 
     public static IReadOnlyList<ReviewRunGroupDto> Group(IReadOnlyList<ReviewRunSummaryDto> runs, IReadOnlyList<ReviewQueueSectionDto> sections,
         IReadOnlyDictionary<string, ReviewQueueSectionStateDto> state, string login, IReadOnlyList<string> viewerTeams)
     {
         var custom = sections.Where(s => s.BuiltIn is null).ToList();
         var placed = custom.ToDictionary(s => s.Key, _ => new List<Guid>());
-        var me = new List<Guid>();
-        var anyone = new List<Guid>();
-        var rest = new List<Guid>();
+        var simple = ReviewQueueSectionSettings.BuiltIns.Where(b => b is not ("teams" or "other-teams")).ToDictionary(b => b, _ => new List<Guid>());
         var teams = new SortedDictionary<string, (string Team, List<Guid> Runs)>(StringComparer.Ordinal);
+        var otherTeams = new SortedDictionary<string, (string Team, List<Guid> Runs)>(StringComparer.Ordinal);
         foreach (var run in runs)
         {
             var taken = false;
@@ -225,31 +235,27 @@ public static class ReviewRunSections
 
             if (taken)
                 continue;
-            if (ForMe(run, login))
+            if (BuiltInOf(run, login) is { } builtIn)
             {
-                me.Add(run.Id);
-                continue;
-            }
-
-            if (!WaitsOnHuman(run))
-            {
-                rest.Add(run.Id);
+                simple[builtIn].Add(run.Id);
                 continue;
             }
 
             var owners = run.Subject.Owners.Where(o => o.Kind == "Team").Select(o => o.Name).ToList();
             var mine = run.ViewerTeams ?? (viewerTeams.Count > 0 ? owners.Where(o => viewerTeams.Any(t => TeamMatches(o, t))).ToList() : owners);
-            if (mine.Count == 0)
+            if (mine.Count == 0 && owners.Count == 0)
             {
-                anyone.Add(run.Id);
+                simple["anyone"].Add(run.Id);
                 continue;
             }
 
-            foreach (var owner in mine)
+            // GitHub #285: a run waiting on an owner team the viewer is not in goes under that team's name, not "Waiting for anyone".
+            foreach (var owner in mine.Count > 0 ? mine : owners)
             {
+                var into = mine.Count > 0 ? teams : otherTeams;
                 var key = owner.TrimStart('@').ToLowerInvariant();
-                if (!teams.TryGetValue(key, out var group))
-                    teams[key] = group = (owner, []);
+                if (!into.TryGetValue(key, out var group))
+                    into[key] = group = (owner, []);
                 group.Runs.Add(run.Id);
             }
         }
@@ -262,18 +268,16 @@ public static class ReviewRunSections
                 case null:
                     groups.Add(Of(section, section.Key, section.Name, "section", null, placed[section.Key]));
                     break;
-                case "me":
-                    groups.Add(Of(section, "me", section.Name, "me", null, me));
-                    break;
-                case "anyone":
-                    groups.Add(Of(section, "anyone", section.Name, "anyone", null, anyone));
-                    break;
-                case "rest":
-                    groups.Add(Of(section, "rest", section.Name, "rest", null, rest));
-                    break;
-                default:
+                case "teams":
                     foreach (var (key, (team, ids)) in teams)
                         groups.Add(Of(section, "team:" + key, $"Waiting for {team}", "team", team, ids));
+                    break;
+                case "other-teams":
+                    foreach (var (key, (team, ids)) in otherTeams)
+                        groups.Add(Of(section, "other-team:" + key, $"Waiting for {team}", "other-team", team, ids));
+                    break;
+                case { } builtIn:
+                    groups.Add(Of(section, builtIn, section.Name, builtIn, null, simple.GetValueOrDefault(builtIn) ?? []));
                     break;
             }
         }
@@ -290,6 +294,32 @@ public static class ReviewRunSections
     /// <summary>A team owner (<c>@org/platform</c>) matches a viewer team written <c>org/platform</c>, <c>@org/platform</c> or <c>platform</c>.</summary>
     public static bool TeamMatches(string owner, string viewerTeam) =>
         Same(owner, viewerTeam) || Same(owner.TrimStart('@').Split('/')[^1], viewerTeam);
+
+    /// <summary>
+    /// The built-in section a run takes before the team sections (GitHub #226, #285), or null when it waits on a person: evals, me, failed,
+    /// finished; a run that does not wait on a person goes to awaiting fixes, running, queued or everything else.
+    /// </summary>
+    private static string? BuiltInOf(ReviewRunSummaryDto run, string login)
+    {
+        if (ReviewRunQuery.RunKind(run) != "live")
+            return "evals";
+        if (ForMe(run, login))
+            return "me";
+        if (run.Status == ReviewRunStatus.Failed)
+            return "failed";
+        if (Done.Contains(run.Status))
+            return "finished";
+        if (WaitsOnHuman(run))
+            return null;
+        return run.Status switch
+        {
+            ReviewRunStatus.AwaitingFixes => "fixes",
+            ReviewRunStatus.Running => "running",
+            ReviewRunStatus.Queued => "queued",
+            _ when run.WaitingOn == ReviewWaitingOn.Author => "fixes",
+            _ => "rest",
+        };
+    }
 
     private static bool WaitsOnHuman(ReviewRunSummaryDto run) =>
         !Finished.Contains(run.Status) && (run.Status == ReviewRunStatus.AtGate || run.WaitingOn == ReviewWaitingOn.Humans || run.OpenGate is not null);

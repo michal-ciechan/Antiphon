@@ -786,7 +786,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 424,
+      "classes": 425,
       "reason": "allowlist"
     },
     {
@@ -12200,9 +12200,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 187,
+      "classes": 188,
       "reason": "cap",
-      "owed": 162,
+      "owed": 163,
       "first": [
         "ReviewTraceOtlpExporterTests",
         "ReviewWorkflowApiTests",
@@ -12343,6 +12343,7 @@
         "ReviewRunCloseApiTests",
         "ReviewRunConfigBundlesSchemaTests",
         "ReviewRunIntakeApiTests",
+        "ReviewRunSectionsTests",
         "ReviewRunTemplateSnapshotSchemaTests",
         "ReviewRunsListApiTests",
         "ReviewShippedDeltaDetectionTests",
@@ -33496,6 +33497,7 @@
         "ReviewReviewerActivityTests",
         "ReviewRunIntakeApiTests",
         "ReviewRunQueryTests",
+        "ReviewRunSectionsTests",
         "ReviewSignInApiTests",
         "ReviewWorkflowApiTests",
         "TeamHomeUnitTests"
@@ -34067,7 +34069,8 @@
     {
       "path": "server/Application/Review/ReviewQueueSectionService.cs",
       "classes": [
-        "ReviewQueueSectionServiceTests"
+        "ReviewQueueSectionServiceTests",
+        "ReviewRunSectionsTests"
       ]
     },
     {
@@ -34189,7 +34192,8 @@
         "ReviewChecksWaitTests",
         "ReviewEndToEndApiTests",
         "ReviewQueueFilterServiceTests",
-        "ReviewRunQueryTests"
+        "ReviewRunQueryTests",
+        "ReviewRunSectionsTests"
       ]
     },
     {
@@ -34229,6 +34233,7 @@
         "ReviewReviewerActivityTests",
         "ReviewRoundComingBehindTests",
         "ReviewRunIntakeApiTests",
+        "ReviewRunSectionsTests",
         "ReviewSignInApiTests",
         "ReviewSizeTests",
         "ReviewWorkflowOverlayReMergeTests"
@@ -61141,7 +61146,8 @@
       "classes": [
         "ReviewChasersTests",
         "ReviewChecksWaitTests",
-        "ReviewQueueSectionServiceTests"
+        "ReviewQueueSectionServiceTests",
+        "ReviewRunSectionsTests"
       ]
     },
     {
