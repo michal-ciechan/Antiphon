@@ -27,7 +27,7 @@ import { GATE_KIND_META, SLA_META } from './reviewMeta'
 import { fmtWorkingMinutes, personLabel, prRef, slaPressure } from './reviewFormat'
 import { useNow } from './useNow'
 import { useAssignGate, usePassGate, useReviewMe, useReviewQueue } from './useReview'
-import { useReviewUiStore } from './useReviewUiStore'
+import { useReviewUiStore } from './useReviewUiStore'
 import { RunHealthBadge } from './components/RunHealthBadge'
 
 const SCOPES: { value: QueueScope; label: string }[] = [
