@@ -146,9 +146,15 @@ internal static class DelegationTestServices
         services.TryAddScoped<ITaskWorktreeRetirementStore, TaskWorktreeRetirementStore>();
         services.TryAddScoped<ITaskWorkspaceContextReader, TaskWorkspaceContextResolver>();
         services.TryAddScoped<TaskWorktreeRetirementService>();
-        // CARD-1729 Phase 9: every dispatcher harness comes through here (DelegationHarnessCensusTests RuleB), and the
-        // dispatcher takes its partial files' store over the same scoped context.
-        services.TryAddScoped<IAgentTaskDispatcherPartialsStore, AgentTaskDispatcherPartialsStore>();
+        // CARD-1729 Phase 9: every dispatcher harness comes through here (DelegationHarnessCensusTests RuleB), so this
+        // owns the Phase 9 stores of the dispatcher graph: the dispatcher's store and its partial files' store over the
+        // same scoped context (RemoteWarnAsync and the incident writes resolve the store again from a fresh scope), and
+        // the task, session-runtime and message-queue stores its services take. A harness that forgot one went red at
+        // activation or lost a write inside a logged catch (rc/2026-12-07.30 groups 42, 102 and 104).
+        services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
+        services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
+        services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
+        services.AddPhase9DispatcherStore();
         return services;
     }
 
