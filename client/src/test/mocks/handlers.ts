@@ -60,6 +60,9 @@ export const handlers: HttpHandler[] = [
   http.get('/api/me', () =>
     HttpResponse.json({ login: 'admin', displayName: null, isOperator: true, teams: [], isBootstrapAdmin: true })),
   http.get('/api/push/config', () => HttpResponse.json({ enabled: false, publicKey: null })),
+  // GitHub #289 (CARD-2517): the people directory every UserAvatar reads (empty: avatars fall back to initials).
+  http.get('/api/people', () => HttpResponse.json([])),
+  http.get('/api/people/:login', () => HttpResponse.json({ status: 404, title: 'Not found' }, { status: 404 })),
   // GitHub #236: no changes, links or fixes unless a test says otherwise.
   http.get('/api/my-changes', () => HttpResponse.json({ login: 'admin', items: [], generatedAt: '2026-12-12T00:00:00Z' })),
   http.get('/api/changes/links', () => HttpResponse.json([])),
