@@ -91,7 +91,7 @@ per runner, what it applied, refused and waits to restart for. A refused save sh
 
 | Route | What it does |
 |---|---|
-| `GET /api/settings/catalog` | Every key any source sets: `value`, `runningValue`, `secret`, `source` (`database`, the appsettings file name, `environment`, `command line`, `memory`, `default`), `live`, `pendingRestart`, `override` and `refused`. |
+| `GET /api/settings/catalog` | Every key any source sets and every key of a bound settings section (see [Code defaults](#code-defaults)): `value`, `runningValue`, `secret`, `source` (`database`, the appsettings file name, `environment`, `command line`, `memory`, `default`), `live`, `pendingRestart`, `override` and `refused`. |
 | `PUT /api/settings/overrides` | `{key, value, reason, scope}`; `scope` is `server` (the default), `runner:*` or `runner:<id>`. Server keys are refused when secret or bootstrap, spelled other than configuration spells them, a section, or a value of another kind than the current one (flag, whole number, number, time span); runner keys by the runner rules above. Answers the catalog entry (server) or the runner view (runner scopes, after pushing). |
 | `DELETE /api/settings/overrides?key=&scope=&reason=` | Clears the override; 404 when there is none. |
 | `GET /api/settings/overrides/history?key=&scope=` | The key's revisions, newest first. |
@@ -99,8 +99,19 @@ per runner, what it applied, refused and waits to restart for. A refused save sh
 
 An operator has instance scope, is a workflow editor (or the list is empty) and is not using a repository-scoped BYOA key.
 
+## Code defaults
+
+CARD-2497: the catalog lists every key of a bound settings section, not only the keys some source sets. A section is bound
+when an options type is registered with `Configure<T>(section)` or `AddOptions<T>().Bind(section)`
+(`SettingsCatalog.BoundSections`). A key no source sets shows its code default, the value a fresh instance of the options type
+holds, with the source `default`; it is also the key's `runningValue`, so an override of a restart-only default key is
+`pendingRestart`. The keys follow the binder's rules: a public property with a public setter whose type converts from a
+string (a `[ConfigurationKeyName]` renames it), and the keys of a nested settings class (set, or get-only and not null).
+Collections and dictionaries have no default keys; a key with no default value is listed with no value. Secret defaults are
+hidden like any other secret. A section read straight from configuration (`GetSection(...).Get<T>()`) is not bound and lists
+only the keys some source sets.
+
 ## Not yet
 
-- Code defaults of keys no source sets: the catalog lists only keys some source sets, plus overrides.
 - Keys read while the server composes its services (before the database is read) take no override, and the catalog cannot
   tell them apart yet.
