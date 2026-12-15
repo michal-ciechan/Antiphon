@@ -3406,9 +3406,9 @@
     },
     {
       "path": "server/Application/Interfaces/ICodeHost.cs",
-      "classes": 71,
+      "classes": 72,
       "reason": "cap",
-      "owed": 46,
+      "owed": 47,
       "first": [
         "ReviewReplyIntentsTests",
         "ReviewSourceConversionTests",
@@ -3422,6 +3422,7 @@
       "owedClasses": [
         "AfterMergeApiTests",
         "AfterMergeUnitTests",
+        "C2512ReviewChecksGateTests",
         "CardGrillUpstreamWatchTests",
         "FlowApiTests",
         "GuidesApiTests",
@@ -3739,9 +3740,9 @@
     },
     {
       "path": "server/Application/Review/Execution/ReviewWalk.cs",
-      "classes": 69,
+      "classes": 70,
       "reason": "cap",
-      "owed": 44,
+      "owed": 45,
       "first": [
         "ReviewFactsBlockTests",
         "ReviewFileConventionsTests",
@@ -3755,6 +3756,7 @@
       "owedClasses": [
         "ByoaKeyApiTests",
         "C2272HistoricalLocalEvalTests",
+        "C2512ReviewChecksGateTests",
         "Card2180NodeVerdictProjectionTests",
         "NodeDecisionCallsTests",
         "ReviewBotRoundLimitGateHoldTests",
@@ -9632,18 +9634,18 @@
     },
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
-      "classes": 73,
+      "classes": 75,
       "reason": "cap",
-      "owed": 48,
+      "owed": 50,
       "first": [
+        "ReviewCredentialProfileTests",
         "ReviewFactsBlockTests",
         "ReviewPolicyLayeringTests",
         "ReviewPackageSourcesTests",
         "ReviewPolicyBundleEditTests",
         "ReviewRepoPolicyTests",
         "ReviewReviewerActivityTests",
-        "ReviewApprovalDetailTests",
-        "ReviewCategoriseSamplingTests"
+        "ReviewApprovalDetailTests"
       ],
       "owedClasses": [
         "ConfigCheckTests",
@@ -9658,6 +9660,7 @@
         "ReviewCompactSummaryWiringTests",
         "ReviewConfigBaselineTests",
         "ReviewContextPlanTests",
+        "ReviewCredentialProfileTests",
         "ReviewDeckTests",
         "ReviewDisputesTests",
         "ReviewExtensionTests",
@@ -9675,6 +9678,7 @@
         "ReviewPolicyBundleEditTests",
         "ReviewPolicyLayeringTests",
         "ReviewPolicyPathLabelTests",
+        "ReviewPollingApiTests",
         "ReviewPromptNodeTests",
         "ReviewPromptPrefixCacheTests",
         "ReviewQueueFilterServiceTests",
@@ -12188,9 +12192,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 186,
+      "classes": 187,
       "reason": "cap",
-      "owed": 161,
+      "owed": 162,
       "first": [
         "ReviewTraceOtlpExporterTests",
         "ReviewWorkflowApiTests",
@@ -12208,6 +12212,7 @@
         "BaselineEquivalenceTests",
         "ByoaBearerAndHistoryTests",
         "ByoaKeyApiTests",
+        "C2512ReviewChecksGateTests",
         "Card2180NodeVerdictProjectionTests",
         "ChangeApiTests",
         "ChangeSchemaTests",
@@ -28988,6 +28993,7 @@
     {
       "path": "server/Application/Core/ReviewTriggerPolicy.cs",
       "classes": [
+        "C2512ReviewChecksGateTests",
         "ReviewBehindNoticeTests",
         "ReviewCodeOwnersTests",
         "ReviewKafkaTriggerTests",
@@ -32602,6 +32608,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/Execution/ReviewChecksSteps.cs",
+      "classes": [
+        "C2512ReviewChecksGateTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/Execution/ReviewCommandSteps.cs",
       "classes": [
         "ReviewCommandNodeTests"
@@ -33295,6 +33307,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewChecksGate.cs",
+      "classes": [
+        "C2512ReviewChecksGateTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewCliLiveUsage.cs",
       "classes": [
         "ReviewReviewerActivityTests",
@@ -33909,6 +33927,7 @@
     {
       "path": "server/Application/Review/ReviewPolicySettingsValidator.cs",
       "classes": [
+        "C2512ReviewChecksGateTests",
         "ReviewApprovalDetailTests",
         "ReviewApprovalRationaleTests",
         "ReviewBaseMovedScopeTests",
@@ -34647,6 +34666,7 @@
     {
       "path": "server/Application/Review/ReviewWebhookEvents.cs",
       "classes": [
+        "C2512ReviewChecksGateTests",
         "ReviewBackgroundLiveSettingsTests",
         "ReviewKafkaTriggerTests",
         "ReviewPollingApiTests",
@@ -42307,6 +42327,7 @@
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
       "classes": [
+        "C2512ReviewChecksGateTests",
         "ReviewApprovalBarTests",
         "ReviewApprovalRationaleTests",
         "ReviewBaseMovedScopeTests",
@@ -42315,7 +42336,6 @@
         "ReviewConversationRepliesTests",
         "ReviewCostFooterTests",
         "ReviewCostSummaryTests",
-        "ReviewCredentialProfileTests",
         "ReviewDeckGenerationTests",
         "ReviewDeckKindsTests",
         "ReviewEndToEndApiTests",
