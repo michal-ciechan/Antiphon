@@ -18,6 +18,8 @@ export interface CostRound {
   botOnly: boolean
   hitLimit: boolean
   rapidFollowUp: boolean
+  /** GitHub #279: the part of costUsd that reviewer calls a later push superseded spent */
+  supersededCostUsd?: number
 }
 
 export interface CostRun {
@@ -53,6 +55,8 @@ export interface CostRow {
   findingsRaisedPerRound: number
   findingsFixedPerRound: number
   limitRounds: number
+  /** GitHub #279: what superseded reviewer calls spent; part of costUsd */
+  supersededCostUsd?: number
   /** Rounds per pull request, oldest run first. */
   roundsPerPr: number[]
   runs: CostRun[]

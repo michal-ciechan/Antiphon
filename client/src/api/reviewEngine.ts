@@ -141,6 +141,8 @@ export interface ReviewRunSummaryDto {
   costActualUsd: number
   /** seat API-equivalent (not billed) */
   costEstimatedUsd: number
+  /** GitHub #279: what reviewer calls a push superseded (or a close stopped) spent; part of costUsd */
+  costSupersededUsd?: number
   blastRadius: BlastRadiusDto | null
   startedAt: string
   updatedAt: string

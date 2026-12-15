@@ -74,11 +74,13 @@ export function shortSha(sha: string): string {
 export interface CostSplit {
   actual: number
   estimate: number
+  /** GitHub #279: the part of the total that superseded reviewer calls spent (already in actual/estimate) */
+  superseded?: number
 }
 
-/** The split a run summary carries (`costActualUsd` / `costEstimatedUsd`, contract v0.1). */
-export function runCostSplit(run: { costActualUsd: number; costEstimatedUsd: number }): CostSplit {
-  return { actual: run.costActualUsd, estimate: run.costEstimatedUsd }
+/** The split a run summary carries (`costActualUsd` / `costEstimatedUsd`, contract v0.1; `costSupersededUsd`, GitHub #279). */
+export function runCostSplit(run: { costActualUsd: number; costEstimatedUsd: number; costSupersededUsd?: number }): CostSplit {
+  return { actual: run.costActualUsd, estimate: run.costEstimatedUsd, superseded: run.costSupersededUsd ?? 0 }
 }
 
 /**

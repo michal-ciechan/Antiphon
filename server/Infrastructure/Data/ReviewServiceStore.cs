@@ -83,6 +83,57 @@ public sealed class ReviewServiceStore(AppDbContext db) : IReviewServiceStore
                 .SetProperty(node => node.Summary, summary), ct), ct);
     }
 
+    public Task<List<ReviewOpenReviewerRow>> OpenReviewersAsync(Guid runId, int? before, CancellationToken ct) =>
+        db.ReviewNodeExecutions.AsNoTracking()
+            .Where(node => node.RunId == runId && (before == null || node.Iteration < before)
+                && node.Kind == ReviewNodeKind.Agent && node.ItemKey != null
+                && (node.Status == ReviewNodeStatus.Pending || node.Status == ReviewNodeStatus.Running
+                    || node.Status == ReviewNodeStatus.Waiting))
+            .Select(node => new ReviewOpenReviewerRow(node.Id, node.OutputJson))
+            .ToListAsync(ct);
+
+    public async Task AddStoppedUsageAsync(Guid runId, Guid executionId, ReviewAgentUsage usage, bool captureOutbox, CancellationToken ct)
+    {
+        var (input, output, cost) = (usage.InputTokens, usage.OutputTokens, usage.CostUsd);
+        var (read, write, uncached) = (usage.CacheReadTokens, usage.CacheWriteTokens, usage.UncachedInputTokens);
+        var (source, estimate, mixed) = (usage.CostSource, ReviewCostSources.Estimate, ReviewCostSources.Mixed);
+        await ReviewOutboxCapture.UpdateNodesAsync(db, db.ReviewNodeExecutions.Where(node => node.Id == executionId && node.RunId == runId),
+            captureOutbox, nodes => nodes.ExecuteUpdateAsync(update => update
+                .SetProperty(node => node.Provider, node => node.Provider ?? usage.Provider)
+                .SetProperty(node => node.Model, node => node.Model ?? usage.Model)
+                .SetProperty(node => node.Transport, node => node.Transport ?? (ReviewTransport?)usage.Transport)
+                .SetProperty(node => node.InputTokens, node => node.InputTokens + input)
+                .SetProperty(node => node.OutputTokens, node => node.OutputTokens + output)
+                .SetProperty(node => node.PromptCacheReadTokens, node => read == null ? node.PromptCacheReadTokens : (node.PromptCacheReadTokens ?? 0) + read)
+                .SetProperty(node => node.PromptCacheWriteTokens, node => write == null ? node.PromptCacheWriteTokens : (node.PromptCacheWriteTokens ?? 0) + write)
+                .SetProperty(node => node.UncachedInputTokens, node => uncached == null ? node.UncachedInputTokens : (node.UncachedInputTokens ?? 0) + uncached)
+                .SetProperty(node => node.CostUsd, node => node.CostUsd + cost)
+                .SetProperty(node => node.CostBasis, usage.CostBasis)
+                // An estimated part makes the whole figure an estimate; else the sources combine as ReviewModelPricing.Combine does.
+                .SetProperty(node => node.CostSource, node => source == estimate ? estimate
+                    : node.CostSource == null || node.CostSource == source ? source : mixed)
+                .SetProperty(node => node.CostTable, node => node.CostTable ?? usage.CostTable)
+                .SetProperty(node => node.CliName, node => usage.CliName ?? node.CliName)
+                .SetProperty(node => node.CliVersion, node => usage.CliName == null ? node.CliVersion : usage.CliVersion), ct), ct);
+        if (cost != 0)
+            await db.ReviewRuns.Where(run => run.Id == runId).ExecuteUpdateAsync(update => update
+                .SetProperty(run => run.CostUsd, run => run.CostUsd + cost), ct);
+    }
+
+    public async Task<ReviewPricedCallSample?> LatestPricedCallAsync(Guid runId, string model, CancellationToken ct) =>
+        // The run's own calls first (its index), then any run's.
+        await LatestPriced(db.ReviewNodeExecutions.Where(node => node.RunId == runId), model).FirstOrDefaultAsync(ct)
+        ?? await LatestPriced(db.ReviewNodeExecutions, model).FirstOrDefaultAsync(ct);
+
+    private static IQueryable<ReviewPricedCallSample> LatestPriced(IQueryable<ReviewNodeExecution> nodes, string model) =>
+        nodes.AsNoTracking()
+            .Where(node => node.Model == model && node.CostUsd > 0 && (node.InputTokens > 0 || node.OutputTokens > 0) && node.CompletedAt != null
+                && node.CostSource != null && node.CostSource != ReviewCostSources.Estimate && node.CostSource != ReviewCostSources.Unpriced
+                && (node.CacheStatus == null || node.CacheStatus != "hit"))
+            .OrderByDescending(node => node.CompletedAt)
+            .Select(node => new ReviewPricedCallSample(node.CostUsd, node.InputTokens, node.OutputTokens, node.PromptCacheReadTokens,
+                node.PromptCacheWriteTokens, node.UncachedInputTokens));
+
     public Task<List<ReviewGate>> OpenGatesTrackedAsync(Guid runId, CancellationToken ct) =>
         db.ReviewGates.Where(g => g.RunId == runId && g.Status != ReviewQueueItemStatus.Done).ToListAsync(ct);
 
@@ -317,10 +368,17 @@ public sealed class ReviewServiceStore(AppDbContext db) : IReviewServiceStore
     {
         var rows = await db.ReviewNodeExecutions.AsNoTracking()
             .Where(n => runIds.Contains(n.RunId) && n.CostUsd != 0)
-            .GroupBy(n => new { n.RunId, Estimated = n.CostBasis == "api-equivalent" })
-            .Select(g => new { g.Key.RunId, g.Key.Estimated, Cost = g.Sum(n => n.CostUsd) })
+            .GroupBy(n => new
+            {
+                n.RunId,
+                Estimated = n.CostBasis == "api-equivalent",
+                // GitHub #279: ReviewNodeExecution.IsSuperseded.
+                Superseded = n.Status == ReviewNodeStatus.Superseded
+                    || n.Status == ReviewNodeStatus.Skipped && n.Outcome == ReviewNodeExecution.SupersededOutcome,
+            })
+            .Select(g => new { g.Key.RunId, g.Key.Estimated, g.Key.Superseded, Cost = g.Sum(n => n.CostUsd) })
             .ToListAsync(ct);
-        return rows.Select(r => new ReviewRunCostPart(r.RunId, r.Estimated, r.Cost)).ToList();
+        return rows.Select(r => new ReviewRunCostPart(r.RunId, r.Estimated, r.Cost) { Superseded = r.Superseded }).ToList();
     }
 
     public async Task<List<ReviewRunModel>> RunModelsAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct)

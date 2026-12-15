@@ -873,6 +873,8 @@ public sealed class ScriptedReviewer : IReviewAgentRunner
         BeforeRun = null;
         Answer = null;
         Respond = null;
+        Stop = null;
+        Stopped.Clear();
     }
 
     public void Script(int pr, int round, string group, params ScriptedFinding[] findings) => _scripts[(pr, round, group)] = findings;
@@ -885,6 +887,17 @@ public sealed class ScriptedReviewer : IReviewAgentRunner
 
     /// <summary>GitHub #247: the whole result for a request when it returns non-null (a pending handle, or a throw); else the scripted answer.</summary>
     public Func<ReviewAgentRequest, ReviewAgentResult?>? Respond { get; set; }
+
+    /// <summary>GitHub #279: what a stopped handle spent (null: nothing); every handle asked to stop is in <see cref="Stopped"/>.</summary>
+    public Func<string, ReviewAgentUsage?>? Stop { get; set; }
+
+    public ConcurrentQueue<string> Stopped { get; } = new();
+
+    public Task<ReviewAgentUsage?> StopAsync(string handle, CancellationToken ct)
+    {
+        Stopped.Enqueue(handle);
+        return Task.FromResult(Stop?.Invoke(handle));
+    }
 
     public async Task<ReviewAgentResult> RunAsync(ReviewAgentRequest request, CancellationToken ct)
     {

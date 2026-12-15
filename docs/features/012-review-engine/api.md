@@ -81,6 +81,7 @@ interface ReviewRunSummaryDto {
   openAdvice: number /* GitHub #267: open worth-advice majors (WorthAdviceBelow); part of openFindings, none blocks */
   models: string[] /* distinct resolved models used, e.g. 'jev-1.14.0', 'gpt-5.6-luna' */
   costUsd: number /* actual + estimated */; costActualUsd: number /* API calls */; costEstimatedUsd: number /* seat API-equivalent */
+  costSupersededUsd: number /* GitHub #279: what reviewer calls a push superseded (or a close stopped) spent before they were stopped; part of costUsd */
   blastRadius: BlastRadiusDto | null
   dryRun: boolean /* GitHub #88: the run sends nothing to the code host; see dryRunWrites */
   startedAt: string; updatedAt: string
@@ -98,7 +99,7 @@ interface NodeExecutionDto {
   cacheKey?: string | null /* GitHub #118: the first cached call's key (SHA-256 hex) */; cacheSavedUsd?: number /* GitHub #118: what the hits cost when first made */
   cacheReason?: string | null /* GitHub #136: the one-line reason for the cache status, kept when the step ran; details at GET .../nodes/{executionId}/cache */
   inputTokens: number; outputTokens: number; costUsd: number
-  costSource?: string | null /* GitHub #152: 'cli', 'price-table', 'mixed' or 'unpriced'; null when not recorded */
+  costSource?: string | null /* GitHub #152: 'cli', 'price-table', 'mixed' or 'unpriced'; GitHub #279: 'estimate' for a stopped call's estimated usage; null when not recorded */
   costTable?: string | null /* GitHub #152 follow-up: the table that priced costUsd: a Review:Providers table's Name, the CLI and version whose built-in table did ('claude-code 2.1.261'), or both */
   startedAt: string | null; completedAt: string | null; summary: string | null
   warnings?: string[] | null

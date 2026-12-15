@@ -16,8 +16,11 @@ public sealed record ReviewCostRunRow(Guid RunId, string Repo, int? PrNumber, st
 /// <summary>One iteration (a round) of a run: what started it and when.</summary>
 public sealed record ReviewCostIterationRow(Guid RunId, int Iteration, int Round, string Trigger, DateTime StartedAt);
 
-/// <summary>A run iteration's node executions: their summed cost (reviewer fan-out items included) and whether one routed to the limit.</summary>
-public sealed record ReviewCostNodeRow(Guid RunId, int Iteration, decimal CostUsd, bool HitLimit);
+/// <summary>
+/// A run iteration's node executions: their summed cost (reviewer fan-out items included) and whether one routed to the limit; GitHub
+/// #279: and the part of the cost that superseded executions (reviewer calls a push stopped) spent.
+/// </summary>
+public sealed record ReviewCostNodeRow(Guid RunId, int Iteration, decimal CostUsd, bool HitLimit, decimal SupersededCostUsd = 0m);
 
 /// <summary>A finding of a run: when it was raised, its status, its flags, and its last Fixed event (or last update, when Fixed).</summary>
 public sealed record ReviewCostFindingRow(Guid RunId, DateTime CreatedAt, ReviewFindingStatus Status, IReadOnlyList<string> Flags,

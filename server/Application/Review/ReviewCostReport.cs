@@ -12,7 +12,11 @@ namespace Antiphon.Server.Application.Review;
 /// whether it was a push within the rapid follow-up minutes of the previous round's start.
 /// </summary>
 public sealed record ReviewCostRoundDto(int Iteration, int Round, string Trigger, string Kind, DateTime StartedAt, double? MinutesSincePrevious,
-    decimal CostUsd, int FindingsRaised, int FindingsFixed, bool BotOnly, bool HitLimit, bool RapidFollowUp);
+    decimal CostUsd, int FindingsRaised, int FindingsFixed, bool BotOnly, bool HitLimit, bool RapidFollowUp)
+{
+    /// <summary>GitHub #279: the part of <see cref="CostUsd"/> that reviewer calls a later push superseded spent before they were stopped.</summary>
+    public decimal SupersededCostUsd { get; init; }
+}
 
 /// <summary>A run (pull request review) of the report: its author, team (by the report's <c>teamBy</c>), rounds and stored cost.</summary>
 public sealed record ReviewCostRunDto(Guid RunId, string Repo, int? PrNumber, string Title, string Author, bool Bot, string Team,
@@ -45,6 +49,9 @@ public sealed record ReviewCostRowDto(string Key)
     public double FindingsRaisedPerRound { get; init; }
     public double FindingsFixedPerRound { get; init; }
     public int LimitRounds { get; init; }
+
+    /// <summary>GitHub #279: what superseded reviewer calls spent; part of <see cref="CostUsd"/>.</summary>
+    public decimal SupersededCostUsd { get; init; }
 
     /// <summary>Rounds per pull request, oldest run first (the sparkline).</summary>
     public IReadOnlyList<int> RoundsPerPr { get; init; } = [];
@@ -90,7 +97,8 @@ public static class ReviewCostReport
         IEnumerable<ReviewCostFindingRow> findings, IEnumerable<ReviewCostHumanEventRow> humanEvents, int rapidMinutes)
     {
         var ordered = iterations.OrderBy(i => i.Iteration).ToList();
-        var byIteration = nodes.GroupBy(n => n.Iteration).ToDictionary(g => g.Key, g => (Cost: g.Sum(n => n.CostUsd), Limit: g.Any(n => n.HitLimit)));
+        var byIteration = nodes.GroupBy(n => n.Iteration).ToDictionary(g => g.Key,
+            g => (Cost: g.Sum(n => n.CostUsd), Limit: g.Any(n => n.HitLimit), Superseded: g.Sum(n => n.SupersededCostUsd)));
         var own = findings.Where(f => !f.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase)).ToList();
         var responses = humanEvents.Select(e => e.At).ToList();
         var rounds = new List<ReviewCostRoundDto>(ordered.Count);
@@ -105,7 +113,7 @@ public static class ReviewCostReport
             byIteration.TryGetValue(iteration.Iteration, out var node);
             rounds.Add(new ReviewCostRoundDto(iteration.Iteration, iteration.Round, iteration.Trigger, kind, iteration.StartedAt, since,
                 node.Cost, own.Count(f => In(f.CreatedAt)), own.Count(f => f.FixedAt is { } at && In(at)), !responses.Any(In), node.Limit,
-                kind == Push && since is { } minutes && minutes <= rapidMinutes));
+                kind == Push && since is { } minutes && minutes <= rapidMinutes) { SupersededCostUsd = node.Superseded });
         }
 
         return rounds;
@@ -178,6 +186,7 @@ public static class ReviewCostReport
             FindingsRaisedPerRound = rounds.Count == 0 ? 0 : Math.Round((double)raised / rounds.Count, 2),
             FindingsFixedPerRound = rounds.Count == 0 ? 0 : Math.Round((double)fixedCount / rounds.Count, 2),
             LimitRounds = rounds.Count(r => r.HitLimit),
+            SupersededCostUsd = rounds.Sum(r => r.SupersededCostUsd),
             RoundsPerPr = withRuns ? runs.OrderBy(r => r.Dto.StartedAt).Select(r => r.Dto.Rounds).ToList() : [],
             Runs = withRuns ? runs.OrderByDescending(r => r.Dto.StartedAt).Select(r => r.Dto).ToList() : [],
         };
@@ -212,7 +221,7 @@ public static class ReviewCostReport
     [
         "key", "bot", "pullRequests", "rounds", "roundsPerPrMedian", "roundsPerPrMax", "costUsd", "costPerPr", "costPerRound", "botOnlyRounds",
         "pushRounds", "commandRounds", "otherRounds", "rapidFollowUps", "findingsRaised", "findingsFixed", "findingsRaisedPerRound",
-        "findingsFixedPerRound", "limitRounds",
+        "findingsFixedPerRound", "limitRounds", "supersededCostUsd",
     ];
 
     /// <summary>The view as CSV: one line per row, then the total.</summary>
@@ -225,7 +234,7 @@ public static class ReviewCostReport
             [
                 row.Key, row.Bot, row.PullRequests, row.Rounds, row.RoundsPerPrMedian, row.RoundsPerPrMax, row.CostUsd, row.CostPerPr,
                 row.CostPerRound, row.BotOnlyRounds, row.PushRounds, row.CommandRounds, row.OtherRounds, row.RapidFollowUps, row.FindingsRaised,
-                row.FindingsFixed, row.FindingsRaisedPerRound, row.FindingsFixedPerRound, row.LimitRounds,
+                row.FindingsFixed, row.FindingsRaisedPerRound, row.FindingsFixedPerRound, row.LimitRounds, row.SupersededCostUsd,
             ];
             text.AppendJoin(',', values.Select(Cell)).Append('\n');
         }

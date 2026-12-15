@@ -15,7 +15,7 @@ const row = (key: string, rounds: number, costUsd: number, extra: Partial<CostRo
 const report: CostReport = {
   by: 'authors', since: '2026-11-15T12:00:00Z', until: '2026-12-15T12:00:00Z', teamBy: 'author', rapidMinutes: 10, bots: true, team: null,
   repo: null, truncated: false,
-  total: row('(total)', 7, 1.6, { pullRequests: 3, rapidFollowUps: 1, roundsPerPr: [] }),
+  total: row('(total)', 7, 1.6, { pullRequests: 3, rapidFollowUps: 1, roundsPerPr: [], supersededCostUsd: 0.25 }),
   rows: [
     row('dana', 4, 1.2, {
       rapidFollowUps: 1, limitRounds: 1, roundsPerPr: [2, 4],
@@ -33,7 +33,7 @@ const detail: CostRunDetail = {
     { iteration: 1, round: 1, trigger: 'opened', kind: 'other', startedAt: '2026-12-12T12:00:00Z', minutesSincePrevious: null, costUsd: 0.5,
       findingsRaised: 2, findingsFixed: 0, botOnly: true, hitLimit: false, rapidFollowUp: false },
     { iteration: 2, round: 2, trigger: 'push', kind: 'push', startedAt: '2026-12-12T12:04:00Z', minutesSincePrevious: 4, costUsd: 0.3,
-      findingsRaised: 1, findingsFixed: 1, botOnly: true, hitLimit: true, rapidFollowUp: true },
+      findingsRaised: 1, findingsFixed: 1, botOnly: true, hitLimit: true, rapidFollowUp: true, supersededCostUsd: 0.12 },
   ],
 }
 
@@ -52,6 +52,7 @@ describe('ReviewCostsPage', () => {
     const keys = () => within(table).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[0].textContent)
     expect(keys()).toEqual(['dana', 'ellis', 'dependabot[bot]bot'])
     expect(screen.getByTestId('review-costs-total')).toHaveTextContent('3 PRs, 7 rounds, $1.6000')
+    expect(screen.getByTestId('review-costs-total')).toHaveTextContent('$0.2500 spent on superseded rounds')
     expect(screen.getByRole('img', { name: 'Rounds per PR: 2, 4' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Export CSV' })).toHaveAttribute('href', '/api/review-costs/authors?days=30&format=csv')
     expect(api.report).toHaveBeenCalledWith('authors', { days: 30, bots: true, teamBy: 'author', repo: undefined })
@@ -71,6 +72,7 @@ describe('ReviewCostsPage', () => {
     expect(within(rounds).getByText('4 min')).toBeInTheDocument()
     expect(within(rounds).getByText('rapid push')).toBeInTheDocument()
     expect(within(rounds).getByText('bot-round limit')).toBeInTheDocument()
+    expect(within(rounds).getByText('($0.1200 superseded)')).toBeInTheDocument()
     expect(within(rounds).getByText('Cost outside every round: $0.0500')).toBeInTheDocument()
     expect(api.run).toHaveBeenCalledWith('r1', 'author')
 

@@ -8,7 +8,7 @@ import { reviewCostsApi, type CostFilter, type CostRow, type CostTeamBy, type Co
 const usd = (value: number) => `$${value.toFixed(value >= 10 ? 2 : 4)}`
 const day = (iso: string) => iso.slice(0, 10)
 
-type SortKey = 'key' | 'pullRequests' | 'rounds' | 'roundsPerPrMedian' | 'costUsd' | 'costPerPr' | 'costPerRound' | 'rapidFollowUps' | 'botOnlyRounds' | 'limitRounds'
+type SortKey = 'key' | 'pullRequests' | 'rounds' | 'roundsPerPrMedian' | 'costUsd' | 'costPerPr' | 'costPerRound' | 'supersededCostUsd' | 'rapidFollowUps' | 'botOnlyRounds' | 'limitRounds'
 
 const COLUMNS: { key: SortKey; label: string }[] = [
   { key: 'pullRequests', label: 'PRs' },
@@ -17,6 +17,7 @@ const COLUMNS: { key: SortKey; label: string }[] = [
   { key: 'costUsd', label: 'Cost' },
   { key: 'costPerPr', label: 'Per PR' },
   { key: 'costPerRound', label: 'Per round' },
+  { key: 'supersededCostUsd', label: 'Superseded' },
   { key: 'rapidFollowUps', label: 'Rapid pushes' },
   { key: 'botOnlyRounds', label: 'Bot-only' },
   { key: 'limitRounds', label: 'At limit' },
@@ -55,7 +56,10 @@ function RunRounds({ runId, teamBy }: { runId: string; teamBy: CostTeamBy }) {
             <Table.Td>{r.trigger} ({r.kind})</Table.Td>
             <Table.Td>{r.startedAt.slice(0, 16).replace('T', ' ')}</Table.Td>
             <Table.Td>{r.minutesSincePrevious == null ? '' : `${r.minutesSincePrevious} min`}</Table.Td>
-            <Table.Td>{usd(r.costUsd)}</Table.Td>
+            <Table.Td>
+              {usd(r.costUsd)}
+              {(r.supersededCostUsd ?? 0) > 0 && <Text span size="xs" c="orange"> ({usd(r.supersededCostUsd ?? 0)} superseded)</Text>}
+            </Table.Td>
             <Table.Td>{r.findingsRaised}</Table.Td>
             <Table.Td>{r.findingsFixed}</Table.Td>
             <Table.Td>
@@ -112,7 +116,7 @@ export function ReviewCostsPage() {
   const filter: CostFilter = { days: Number(days), bots, teamBy, repo: repo || undefined }
   const report = useQuery({ queryKey: ['reviewCosts', view, filter], queryFn: () => reviewCostsApi.report(view, filter), retry: false })
   const rows = [...(report.data?.rows ?? [])].sort((a, b) => {
-    const order = sort.key === 'key' ? a.key.localeCompare(b.key) : a[sort.key] - b[sort.key]
+    const order = sort.key === 'key' ? a.key.localeCompare(b.key) : (a[sort.key] ?? 0) - (b[sort.key] ?? 0)
     return sort.desc ? -order : order
   })
   const header = (key: SortKey, label: string) => (
@@ -151,6 +155,7 @@ export function ReviewCostsPage() {
         <Text size="sm" data-testid="review-costs-total">
           {total.pullRequests} PRs, {total.rounds} rounds, {usd(total.costUsd)} ({usd(total.costPerPr)} per PR, {usd(total.costPerRound)} per round);
           {' '}{total.rapidFollowUps} rapid pushes, {total.botOnlyRounds} bot-only rounds, {total.limitRounds} at the bot-round limit
+          {(total.supersededCostUsd ?? 0) > 0 && `; ${usd(total.supersededCostUsd ?? 0)} spent on superseded rounds`}
         </Text>
       )}
       {report.data && (
@@ -186,6 +191,7 @@ export function ReviewCostsPage() {
                   <Table.Td>{usd(row.costUsd)}</Table.Td>
                   <Table.Td>{usd(row.costPerPr)}</Table.Td>
                   <Table.Td>{usd(row.costPerRound)}</Table.Td>
+                  <Table.Td>{usd(row.supersededCostUsd ?? 0)}</Table.Td>
                   <Table.Td>{row.rapidFollowUps}</Table.Td>
                   <Table.Td>{row.botOnlyRounds}</Table.Td>
                   <Table.Td>{row.limitRounds}</Table.Td>

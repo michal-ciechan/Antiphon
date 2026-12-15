@@ -20,6 +20,14 @@ public sealed class SelectedReviewAgentRunner(IServiceProvider services, IOption
     public Task<ReviewAgentResult> RunAsync(ReviewAgentRequest request, CancellationToken ct) =>
         Selected(request).RunAsync(request, ct);
 
+    /// <summary>GitHub #279: the runner whose handle it is stops it; a delegated task's handle has no stream to read here.</summary>
+    public Task<ReviewAgentUsage?> StopAsync(string handle, CancellationToken ct) =>
+        handle.StartsWith(CliReviewAgentRunner.HandlePrefix, StringComparison.Ordinal)
+            ? services.GetRequiredService<CliReviewAgentRunner>().StopAsync(handle, ct)
+            : handle.StartsWith(ApiReviewAgentRunner.HandlePrefix, StringComparison.Ordinal)
+                ? ((IReviewAgentRunner)services.GetRequiredService<ApiReviewAgentRunner>()).StopAsync(handle, ct)
+                : Task.FromResult<ReviewAgentUsage?>(null);
+
     private IReviewAgentRunner Selected(ReviewAgentRequest request)
     {
         if (request.Handle is { Length: > 0 } handle)

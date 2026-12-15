@@ -231,6 +231,9 @@ public sealed record ReviewCallLimits(int? MaxTurns, long? MaxInputTokens, decim
     public const string CostUsd = "MaxCostUsd";
     public const string Minutes = "MaxMinutes";
 
+    /// <summary>GitHub #279: not a cap. A push superseded the round, so the call was stopped and its usage so far kept.</summary>
+    public const string Superseded = "Superseded";
+
     public static readonly ReviewCallLimits None = new(null, null, null, null);
 
     /// <summary><c>MaxTurns 100 reached</c>: the cap <paramref name="limit"/> and its value.</summary>
@@ -240,6 +243,7 @@ public sealed record ReviewCallLimits(int? MaxTurns, long? MaxInputTokens, decim
         InputTokens => FormattableString.Invariant($"{InputTokens} {MaxInputTokens:N0} reached"),
         CostUsd => FormattableString.Invariant($"{CostUsd} ${MaxCostUsd:0.####} reached"),
         Minutes => FormattableString.Invariant($"{Minutes} {MaxMinutes:0.#} reached"),
+        Superseded => "superseded by a push",
         _ => $"{limit} reached",
     };
 }

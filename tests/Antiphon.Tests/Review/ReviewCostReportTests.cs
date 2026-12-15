@@ -37,7 +37,7 @@ public class ReviewCostReportTests
             new(Bot, 1, 1, "opened", Now.AddDays(-1)),
         ],
         [
-            new(Rough, 1, 0.50m, false), new(Rough, 2, 0.30m, false), new(Rough, 3, 0.25m, true), new(Rough, 4, 0.10m, false),
+            new(Rough, 1, 0.50m, false, 0.12m), new(Rough, 2, 0.30m, false), new(Rough, 3, 0.25m, true), new(Rough, 4, 0.10m, false),
             new(Tidy, 1, 0.20m, false), new(Tidy, 2, 0.10m, false),
             new(Bot, 1, 0.10m, false),
         ],
@@ -106,6 +106,9 @@ public class ReviewCostReportTests
             .ShouldBe((2, 1, 1, 1, 1, 4));
         (dana.FindingsRaised, dana.FindingsFixed, dana.CostPerRound, dana.RoundsPerPrMedian, dana.RoundsPerPrMax).ShouldBe((3, 2, 0.30m, 4.0, 4));
         dana.Runs.Single().Team.ShouldBe("payments-core", "the author's first team by key");
+        dana.SupersededCostUsd.ShouldBe(0.12m, "GitHub #279: what superseded reviewer calls spent, part of the cost");
+        runs.Single(r => r.Dto.RunId == Rough).Rounds[0].SupersededCostUsd.ShouldBe(0.12m);
+        authors[1].SupersededCostUsd.ShouldBe(0m);
 
         ReviewCostReport.Rows(ReviewCostReport.Teams, runs).Select(r => r.Key).ShouldBe(["payments-core", "web", ReviewCostReport.NoTeam]);
         ReviewCostReport.Rows(ReviewCostReport.Repos, runs).Select(r => (r.Key, r.PullRequests)).ShouldBe([("Acme/Widgets", 2), ("Acme/Infra", 1)],
@@ -133,6 +136,7 @@ public class ReviewCostReportTests
 
         var csv = ReviewCostReport.Csv(report).Split('\n', StringSplitOptions.RemoveEmptyEntries);
         csv[0].ShouldStartWith("key,bot,pullRequests,rounds,");
+        csv[0].ShouldEndWith(",limitRounds,supersededCostUsd");
         csv[1].ShouldStartWith("dana,false,1,4,4,4,1.20,");
         csv[^1].ShouldStartWith("(total),false,2,6,");
 

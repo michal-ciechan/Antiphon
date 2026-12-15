@@ -45,7 +45,13 @@ public sealed class ReviewCostReportStore(AppDbContext db) : IReviewCostReportSt
         var limit = query.LimitOutcome;
         var nodes = await db.ReviewNodeExecutions.AsNoTracking().Where(n => ids.Contains(n.RunId))
             .GroupBy(n => new { n.RunId, n.Iteration })
-            .Select(g => new { g.Key.RunId, g.Key.Iteration, Cost = g.Sum(n => n.CostUsd), Limit = g.Sum(n => n.Outcome == limit ? 1 : 0) })
+            .Select(g => new
+            {
+                g.Key.RunId, g.Key.Iteration, Cost = g.Sum(n => n.CostUsd), Limit = g.Sum(n => n.Outcome == limit ? 1 : 0),
+                // GitHub #279: ReviewNodeExecution.IsSuperseded.
+                Superseded = g.Sum(n => n.Status == ReviewNodeStatus.Superseded
+                    || n.Status == ReviewNodeStatus.Skipped && n.Outcome == ReviewNodeExecution.SupersededOutcome ? n.CostUsd : 0m),
+            })
             .ToListAsync(ct);
         var findings = await db.ReviewFindings.AsNoTracking().Where(f => ids.Contains(f.RunId))
             .Select(f => new
@@ -62,7 +68,7 @@ public sealed class ReviewCostReportStore(AppDbContext db) : IReviewCostReportSt
         return new(
             rows,
             iterations,
-            nodes.Select(n => new ReviewCostNodeRow(n.RunId, n.Iteration, n.Cost, n.Limit > 0)).ToList(),
+            nodes.Select(n => new ReviewCostNodeRow(n.RunId, n.Iteration, n.Cost, n.Limit > 0, n.Superseded)).ToList(),
             findings.Select(f => new ReviewCostFindingRow(f.RunId, f.CreatedAt, f.Status, f.Flags,
                 f.Status == ReviewFindingStatus.Fixed ? f.LastFixed ?? f.UpdatedAt : null)).ToList(),
             human,

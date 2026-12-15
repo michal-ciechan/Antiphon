@@ -23,10 +23,16 @@ public static class ReviewModelPricing
     public const string PriceTable = "price-table";
 
     /// <summary>Some models were priced from the table, the rest kept the CLI's figure (or none).</summary>
-    public const string Mixed = "mixed";
+    public const string Mixed = ReviewCostSources.Mixed;
 
     /// <summary>The CLI reports no cost and no price row matched: the recorded cost is 0, not a real figure.</summary>
-    public const string Unpriced = "unpriced";
+    public const string Unpriced = ReviewCostSources.Unpriced;
+
+    /// <summary>
+    /// GitHub #279: estimated, not measured: a reviewer call stopped when a push superseded its round, before its stream reported the
+    /// tokens (estimated from the prompt's length) or with no price for them (priced at the rate of a recent call of the same model).
+    /// </summary>
+    public const string Estimate = ReviewCostSources.Estimate;
 
     /// <summary>GitHub #214: the call cost something but recorded no source (an eval's pricing block lists it so its rows sum to the cost).</summary>
     public const string Unrecorded = ReviewEvalPricingRow.Unrecorded;
@@ -74,6 +80,25 @@ public static class ReviewModelPricing
             : new ReviewPricedCost(total, Mixed, profile.ReportsCost ? CombineTable(label, cliTable) : label);
     }
 
+    /// <summary>
+    /// GitHub #279: what <paramref name="usage"/> costs at the rate <paramref name="sample"/> paid, both weighed the way Claude prices
+    /// its tokens (fresh input 1, cache write 1.25, cache read 0.1, output 5). An estimate; 0 when the sample weighs nothing.
+    /// </summary>
+    public static decimal EstimateCost(ReviewPricedCallSample sample, ReviewAgentUsage usage)
+    {
+        var rate = Weight(sample.InputTokens, sample.OutputTokens, sample.CacheReadTokens, sample.CacheWriteTokens, sample.UncachedInputTokens);
+        if (rate <= 0m)
+            return 0m;
+        var weight = Weight(usage.InputTokens, usage.OutputTokens, usage.CacheReadTokens, usage.CacheWriteTokens, usage.UncachedInputTokens);
+        return Math.Round(sample.CostUsd * weight / rate, 6, MidpointRounding.AwayFromZero);
+    }
+
+    private static decimal Weight(long input, long output, long? read, long? write, long? uncached)
+    {
+        var fresh = uncached ?? Math.Max(0, input - (read ?? 0) - (write ?? 0));
+        return fresh + 1.25m * (write ?? 0) + 0.1m * (read ?? 0) + 5m * output;
+    }
+
     /// <summary>The source of two figures added together: either alone, the same one, or <see cref="Mixed"/>.</summary>
     public static string? Combine(string? first, string? second) =>
         first is null ? second
@@ -107,6 +132,7 @@ public static class ReviewModelPricing
         (Mixed, "mixed"),
         (Cli, "CLI"),
         (Unpriced, "unpriced"),
+        (Estimate, "estimated"),
         (Unrecorded, "no recorded source"),
     ];
 
