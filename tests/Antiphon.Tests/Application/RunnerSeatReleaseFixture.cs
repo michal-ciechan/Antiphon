@@ -187,6 +187,10 @@ internal sealed partial class RunnerSeatReleaseFixture : IAsyncDisposable
                     services.AddLogging(b => b.AddProvider(wire.Logs));
                     services.AddScoped<ITaskWorkspaceContextStore, TaskWorkspaceContextStore>();
                     services.AddScoped<TaskWorkspaceContextResolver>();
+                    // The dispatcher's out-of-claim writes (RemoteWarnAsync's park_resume_refused warning among them)
+                    // resolve IAgentTaskDispatcherStore from a fresh scope since CARD-1729 Phase 9, as production
+                    // registers it; without it the resolve throws inside a logged catch and the warning is lost.
+                    services.AddPhase9DispatcherStore();
                     if (launchPolicy is not null) services.AddSingleton(launchPolicy);
                     services.AddSingleton<RemoteSpillCourier>();
                     services.AddSingleton<ISessionRunnerDirectory>(directory);
