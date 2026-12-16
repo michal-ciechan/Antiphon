@@ -31,6 +31,7 @@ import { useNow } from './useNow'
 import { useAssignGate, useGateDecision, useNudgeGate, usePassGate, useReviewMe, useReviewQueue } from './useReview'
 import { useReviewUiStore } from './useReviewUiStore'
 import { RunHealthBadge } from './components/RunHealthBadge'
+import { PausedBadge } from './triggers/RunTriggerDetails'
 
 const SCOPES: { value: QueueScope; label: string }[] = [
   { value: 'Mine', label: 'Mine' },
@@ -99,6 +100,8 @@ function QueueRow({ item, viewer, now }: { item: QueueItemDto; viewer: ReviewVie
             · R{run.round}
           </Text>
           <RunHealthBadge run={run} />
+          {/* CARD-2540 (GitHub #297): automatic rounds on the PR are paused. */}
+          <PausedBadge run={run} />
         </Group>
         {gate.reasons.length > 0 && <GateReasonList reasons={gateReasonsOf(gate.reasons, gate.reasonDetails)} runId={run.id} color="pink.4" />}
         <GatePasses passes={gate.passes} now={now} note={false} />

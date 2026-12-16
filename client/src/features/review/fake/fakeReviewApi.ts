@@ -873,6 +873,27 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         return viewRun(run)
       }),
 
+    // CARD-2540: the fake keeps the pause on the run; it starts no automatic rounds either way.
+    pauseRun: (runId, request) =>
+      respond(() => {
+        const run = requireRun(runId)
+        if (run.dryRun) throw problem(409, `Review run ${runId} is a dry run; it takes no automatic rounds to pause.`)
+        if (run.status === 'Closed' || run.status === 'Merged' || run.status === 'SkippedBudget') throw problem(409, `Review run ${runId} is ${run.status}; it takes no more rounds.`)
+        run.paused = { by: actor(), at: isoNow(), reason: request.reason?.trim() || null }
+        touch(run)
+        emit(runId)
+        return viewRun(run)
+      }),
+
+    resumeRun: (runId) =>
+      respond(() => {
+        const run = requireRun(runId)
+        run.paused = null
+        touch(run)
+        emit(runId)
+        return viewRun(run)
+      }),
+
     closeRun: (runId, request: CloseReviewRunRequest) =>
       respond(() => {
         const why = request.reason?.trim() || `closed by ${actor()}`

@@ -299,6 +299,28 @@ export function useRequestReviewRound(runId: string) {
   })
 }
 
+/** CARD-2540 (GitHub #297): pause automatic rounds on the run's PR, with an optional reason. */
+export function usePauseReviewRun(runId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (reason: string | null) => reviewApi().pauseRun(runId, { reason }),
+    onSuccess: (run) => queryClient.setQueryData(reviewEngineKeys.run(runId), run),
+    onError: (error) => notifyReviewError('Pause failed', error),
+    onSettled: () => invalidateRun(queryClient, runId),
+  })
+}
+
+/** CARD-2540 (GitHub #297): resume automatic rounds on the run's PR. */
+export function useResumeReviewRun(runId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => reviewApi().resumeRun(runId),
+    onSuccess: (run) => queryClient.setQueryData(reviewEngineKeys.run(runId), run),
+    onError: (error) => notifyReviewError('Resume failed', error),
+    onSettled: () => invalidateRun(queryClient, runId),
+  })
+}
+
 /**
  * Closes a run (`POST /api/review-runs/{id}/close`). No notification on failure: the close modal
  * shows the refusal (409 merged, 404 gone) where it was asked.

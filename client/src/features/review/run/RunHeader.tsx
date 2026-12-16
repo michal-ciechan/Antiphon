@@ -36,6 +36,7 @@ import { canPromoteDryRun } from './dryRunPromote'
 import { GateReason } from '../checks/GateReasons'
 import { gateReasonsOf } from '../checks/gateReasonsOf'
 import { PromoteDryRunModal } from './PromoteDryRunModal'
+import { PausedBanner, PauseButton, ReviewLatestButton } from './RunPauseControls'
 
 /** GitHub #145 item 3: "Promote to live" on a dry run that stopped at a gate, a wait or branch maintenance. */
 function PromoteDryRunButton({ run }: { run: ReviewRunDetailDto }) {
@@ -162,8 +163,10 @@ export function ReviewerActivity({ run }: { run: ReviewRunDetailDto }) {
 }
 
 /**
- * Subject, status, round, blast radius, owners and cost; Refresh asks the code host for new events,
- * "Request review round" (when given) opens the round modal, and "Close run" (when given) the close
+ * Subject, status, round, blast radius, owners and cost. "Sync from code host" asks the code host for new events (it re-reviews
+ * only when automatic updates start a round); "Review latest changes" (when the head moved past the last review) starts a round on
+ * the current head; "Pause auto re-review" and the paused banner's Resume hold and bring back automatic rounds (CARD-2540).
+ * "Request review round" (when given) opens the round modal for a custom round, and "Close run" (when given) the close
  * confirmation; both hide on a Closed, Merged, or spend-skipped run.
  */
 export function RunHeader({
@@ -318,9 +321,13 @@ export function RunHeader({
             </Box>
             <ReviewerActivity run={run} />
             <ConfigHashes run={run} />
-            <Button size="xs" variant="default" leftSection={<TbRefresh size={14} />} loading={refreshing} onClick={onRefresh} data-testid="review-run-refresh">
-              Refresh
-            </Button>
+            <ReviewLatestButton run={run} />
+            <Tooltip multiline w={300} withArrow openDelay={300}
+              label="Asks the code host for new commits, comments and checks. It does not re-review by itself unless automatic updates start a round.">
+              <Button size="xs" variant="default" leftSection={<TbRefresh size={14} />} loading={refreshing} onClick={onRefresh} data-testid="review-run-refresh">
+                Sync from code host
+              </Button>
+            </Tooltip>
             <Button component="a" href={`/api/review-runs/${encodeURIComponent(run.id)}/artifacts.zip`} download
               size="xs" variant="default" leftSection={<TbDownload size={14} />}>
               Download artifacts
@@ -333,6 +340,7 @@ export function RunHeader({
                 Request review round
               </Button>
             )}
+            <PauseButton run={run} />
             {onCloseRun && !FINISHED_STATUSES.includes(run.status) && (
               <Button size="xs" variant="default" color="danger" leftSection={<TbX size={14} />} onClick={onCloseRun} data-testid="review-run-close">
                 Close run
@@ -343,9 +351,10 @@ export function RunHeader({
       </Group>
       {run.status === 'Failed' && (
         <Alert color="danger" variant="light" p={8} icon={<TbAlertTriangle size={16} />} title={<Text size="xs" fw={700}>Run failed{failed ? ` at ${failed.nodeId} (it${failed.iteration})` : ''}</Text>}>
-          <Text size="xs">{failed?.summary ?? 'No failed step reported a reason.'} Refresh rechecks the same head.</Text>
+          <Text size="xs">{failed?.summary ?? 'No failed step reported a reason.'} Sync from code host rechecks the same head.</Text>
         </Alert>
       )}
+      <PausedBanner run={run} now={now} />
       <Group gap={4} wrap="wrap">
         <Text size="xs" c="dimmed">
           Owners:
