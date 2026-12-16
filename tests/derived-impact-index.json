@@ -13244,9 +13244,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 938,
+      "classes": 939,
       "reason": "cap",
-      "owed": 913,
+      "owed": 914,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -14095,6 +14095,7 @@
         "SessionTerminationSourcePersistenceTests",
         "SessionTranscriptSummaryAppendTests",
         "SessionTranscriptSummaryMigrationInvariantTests",
+        "SettingOverridesApiTests",
         "SettlementSyncDebtLandingTests",
         "SettlementSyncDebtSchemaTests",
         "SmokeTests",
@@ -14253,9 +14254,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 937,
+      "classes": 938,
       "reason": "cap",
-      "owed": 912,
+      "owed": 913,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -15103,6 +15104,7 @@
         "SessionTerminationSourcePersistenceTests",
         "SessionTranscriptSummaryAppendTests",
         "SessionTranscriptSummaryMigrationInvariantTests",
+        "SettingOverridesApiTests",
         "SettlementSyncDebtLandingTests",
         "SettlementSyncDebtSchemaTests",
         "SmokeTests",
@@ -15647,9 +15649,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 937,
+      "classes": 938,
       "reason": "cap",
-      "owed": 912,
+      "owed": 913,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -16497,6 +16499,7 @@
         "SessionTerminationSourcePersistenceTests",
         "SessionTranscriptSummaryAppendTests",
         "SessionTranscriptSummaryMigrationInvariantTests",
+        "SettingOverridesApiTests",
         "SettlementSyncDebtLandingTests",
         "SettlementSyncDebtSchemaTests",
         "SmokeTests",
@@ -16622,9 +16625,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 938,
+      "classes": 939,
       "reason": "cap",
-      "owed": 913,
+      "owed": 914,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -17473,6 +17476,7 @@
         "SessionTerminationSourcePersistenceTests",
         "SessionTranscriptSummaryAppendTests",
         "SessionTranscriptSummaryMigrationInvariantTests",
+        "SettingOverridesApiTests",
         "SettlementSyncDebtLandingTests",
         "SettlementSyncDebtSchemaTests",
         "SmokeTests",
@@ -17553,9 +17557,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 937,
+      "classes": 938,
       "reason": "cap",
-      "owed": 912,
+      "owed": 913,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -18403,6 +18407,7 @@
         "SessionTerminationSourcePersistenceTests",
         "SessionTranscriptSummaryAppendTests",
         "SessionTranscriptSummaryMigrationInvariantTests",
+        "SettingOverridesApiTests",
         "SettlementSyncDebtLandingTests",
         "SettlementSyncDebtSchemaTests",
         "SmokeTests",
@@ -18813,9 +18818,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 937,
+      "classes": 938,
       "reason": "cap",
-      "owed": 912,
+      "owed": 913,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -19663,6 +19668,7 @@
         "SessionTerminationSourcePersistenceTests",
         "SessionTranscriptSummaryAppendTests",
         "SessionTranscriptSummaryMigrationInvariantTests",
+        "SettingOverridesApiTests",
         "SettlementSyncDebtLandingTests",
         "SettlementSyncDebtSchemaTests",
         "SmokeTests",
@@ -28391,6 +28397,12 @@
       "path": "server/Api/Endpoints/SessionEndpoints.cs",
       "classes": [
         "ImpactedClassesSelectorTests"
+      ]
+    },
+    {
+      "path": "server/Api/Endpoints/SettingOverrideEndpoints.cs",
+      "classes": [
+        "SettingOverridesApiTests"
       ]
     },
     {
@@ -44966,6 +44978,7 @@
       "classes": [
         "C2497SettingsCatalogDefaultsTests",
         "RunnerSettingsPushTests",
+        "SettingOverridesApiTests",
         "SettingOverridesTests"
       ]
     },
