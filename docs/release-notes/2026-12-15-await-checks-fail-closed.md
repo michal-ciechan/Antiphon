@@ -1,10 +1,13 @@
 # await-checks fails closed (CARD-2534)
 
-Bot approval no longer passes `await-checks` on a result it could not read. A check read the code host refuses (403) or hides (404),
-or, with `Review:Policy:RequiredChecks` unset, a required list it cannot read in full (branch protection 403, a protection 404 other
-than GitHub's `Branch not protected` / `Required status checks not enabled`, or a ruleset 403) now keeps the wait pending with a
-`CI unknown:` summary (AwaitingChecks, no approval) instead of approving. A `RequiredChecks` list that names only ignored checks
-(Antiphon's own `antiphon/*` statuses, or names matching `IgnoreChecks`) counts as unset.
+Bot approval waits at `await-checks` with a `CI unknown:` summary when the code host refuses (403) or hides (404) the check runs
+or commit statuses. An incomplete required list also blocks approval unless `Review:Policy:RequiredChecks` declares at least
+one awaited check. Antiphon's own `antiphon/*` statuses and names matching `IgnoreChecks` do not count.
+
+**CARD-2557** lets a GitHub App without **Administration: read** recover required checks from the branch with **Contents: read**.
+After a protection 403 or ambiguous 404, Antiphon combines the protected branch's `contexts` and `checks[].context` names with
+ruleset requirements. A complete list lets green CI proceed without an override. GitHub's explicit 404 messages
+`Branch not protected` and `Required status checks not enabled` still skip the fallback.
 
 The `ChecksTimeoutMinutes` deadline is checked only when the wait is refreshed: a poll pass, a later check event, or a manual
 `POST /api/review-polling/poll` (a push starts a new iteration instead). Poll passes run only with `Review:Polling:Enabled`, which is off by default, so on a webhook-only
@@ -12,7 +15,7 @@ install a `CI unknown` run has no automatic deadline: it stays in AwaitingChecks
 deadline (then it goes to the owning team's approval gate) or the checks become readable. CARD-2535 tracks a deadline that does not
 depend on polling.
 
-Action for installs whose GitHub App lacks **Administration: read**: every PR parks at `CI unknown` until you grant that permission,
-set `RequiredChecks` for the repo, or set `WaitForChecks: off` for a repo that deliberately has no CI.
+If the branch read cannot confirm protection and a valid nonempty list, or the rulesets return 403, the list stays incomplete.
+Grant the missing read permission or set `RequiredChecks` for the repo. Use `WaitForChecks: off` only for a repo that deliberately has no CI.
 
 See [required-checks.md](../features/012-review-engine/required-checks.md#an-unknown-result-never-approves-card-2534).
