@@ -2,6 +2,7 @@ import { HttpResponse, http } from 'msw'
 import { describe, expect, test, vi } from 'vitest'
 import { server } from '../../../test/mocks/server'
 import { renderWithProviders, screen, settleQueries, userEvent, waitFor } from '../../../test/utils'
+import { useRequestReviewRound } from '../useReview'
 import { DeckTab } from './DeckTab'
 import { storyAtVersions, type DeckDetail } from './deckApi'
 
@@ -30,6 +31,69 @@ const kindRow = (kind: string, label: string, scope: string, state: string, curr
   ({ kind, label, scope, outline: ['The change'], description: label, state, currentDeckId, generation, promptVersion: 'v1', openPath: null })
 
 describe('the Deck tab (GitHub #218)', () => {
+  test('an open tab drops implicit selection during a same-head round, retries, and can still select history', async () => {
+    function RunWithDeck() {
+      const round = useRequestReviewRound(runId)
+      return <><button onClick={() => round.mutate({})}>Another round</button><DeckTab runId={runId} /></>
+    }
+
+    const next = { ...summary, id: '55555555-5555-5555-5555-555555555555', iteration: 2, source: 'on-demand' }
+    const prior = { ...summary, stale: true }
+    let iteration = 1
+    let opens = 0
+    let resume!: () => void
+    const refreshing = new Promise<void>((resolve) => { resume = resolve })
+    server.use(
+      http.get('/api/review-preferences', () => HttpResponse.json({ login: 'dana', deckGeneration: null })),
+      http.post('/api/review-runs/:id/rounds', () => {
+        iteration = 2
+        return HttpResponse.json({ id: runId, stage: 'Intake', iterations: [1, 2].map((i) => ({ iteration: i, headSha: summary.headSha })) })
+      }),
+      http.get('/api/review-runs/:id/decks', async () => {
+        const list = { runId, generation, headSha: summary.headSha, iteration }
+        if (iteration === 1) return HttpResponse.json({ ...list, decks: [summary], state: 'ready', currentDeckId: deckId })
+        await refreshing
+        return HttpResponse.json(opens < 2
+          ? { ...list, decks: [prior], state: 'stale', currentDeckId: null }
+          : { ...list, decks: [next, prior], state: 'ready', currentDeckId: next.id })
+      }),
+      http.post('/api/review-runs/:id/decks/open', () => ++opens === 1
+        ? HttpResponse.json({ code: 'review_deck_inputs_pending', iteration, detail: 'Waiting for iteration 2.' }, { status: 409 })
+        : HttpResponse.json({ deck: next, cached: false, modelCalls: 1 })),
+      http.get('/api/review-runs/:id/decks/:deckId', ({ params }) => HttpResponse.json(params.deckId === next.id
+        ? { ...detail, deck: next, story: { ...detail.story, slides: [card('The change', 'Second round')] } } : detail)),
+    )
+    window.history.replaceState(null, '', `/reviews/${runId}?tab=deck`)
+    const { queryClient } = renderWithProviders(<RunWithDeck />)
+    await settleQueries(queryClient)
+    expect(screen.getByRole('heading', { name: 'First take' })).toBeInTheDocument()
+    expect(opens).toBe(0)
+    try {
+      await userEvent.click(screen.getByRole('button', { name: 'Another round' }))
+      await waitFor(() => {
+        expect(iteration).toBe(2)
+        expect(screen.queryByRole('heading', { name: 'First take' })).not.toBeInTheDocument()
+      })
+    } finally {
+      resume()
+      await settleQueries(queryClient)
+    }
+    expect(opens).toBe(1)
+    expect(screen.getByText('Waiting for iteration 2.')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'First take' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /bbbbbbb/ })).toHaveAttribute('href', summary.standalonePath)
+    await userEvent.click(screen.getByRole('button', { name: 'Retry opening deck' }))
+    await settleQueries(queryClient)
+    expect(opens).toBe(2)
+    expect(screen.getByRole('heading', { name: 'Second round' })).toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('deck-picker'))
+    await userEvent.click(screen.getByRole('option', { name: /bbbbbbb · lazy/ }))
+    await settleQueries(queryClient)
+    expect(screen.getByRole('heading', { name: 'First take' })).toBeInTheDocument()
+    expect(screen.getByTestId('deck-stale')).toBeInTheDocument()
+    expect(opens).toBe(2)
+  })
+
   test('switching between two waiting kinds leaves a working retry for the displayed kind', async () => {
     const opens: string[] = []
     server.use(
