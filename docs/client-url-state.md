@@ -22,6 +22,7 @@ The helpers are in `client/src/shared/useUrlState.ts`: `useUrlFlag` (written `1`
 | | `search` | Trace tree: the span search text |
 | | `errors=1` | Trace tree: Errors only |
 | | `span` | Trace tree: the selected span (its span id); an id the trace does not have selects the first span |
+| | `collapsed` | Trace tree and waterfall share a comma-separated list of collapsed parent span IDs. `all` collapses every parent. IDs after `all,` identify reopened parents. |
 | `/reviews/{id}/deck` | `#/N` | the deck slide (#221) |
 | `/reviews/{id}/executions/{e}/transcript` | `attempt`, `content=true` | the attempt and its content (#199) |
 | `/reviews` (runs list) | `status` | status chips, comma-separated |
@@ -36,6 +37,9 @@ The helpers are in `client/src/shared/useUrlState.ts`: `useUrlFlag` (written `1`
 | | `project` | Concurrency: the project scope |
 | | `scope`, `q`, `overridden=1` | Configuration: the override scope (`runner:*`, `runner:<id>`), filter, overridden only (#264) |
 
+The run trace starts fully expanded. Expanding the last closed parent or choosing **Expand all** removes `collapsed`.
+Both views ignore unknown IDs, duplicate entries and spans without children.
+
 The runs list's filters also live in the review UI store, so they survive opening a run and coming back: an address that
 changes from outside (a link, back or forward) fills the store, and a filter changed on the page is written to the address.
 
@@ -43,5 +47,4 @@ changes from outside (a link, back or forward) fills the store, and a filter cha
 
 - Expanded and collapsed sections (board columns and bands, the runs list's section collapse, workflow sections) stay in
   the page or this browser.
-- The trace tree's collapsed spans and the waterfall's collapsed spans stay in the page.
 - Pages not listed here keep only the parameters they had before #265.

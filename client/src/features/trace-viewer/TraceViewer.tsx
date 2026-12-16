@@ -31,6 +31,7 @@ import {
   type TranscriptSpan,
 } from './traceModel'
 import { TraceTreeView } from './TraceTreeView'
+import { useSpanCollapse, type SpanCollapse } from './useSpanCollapse'
 
 function SummaryBar({ summary }: { summary: TraceSummary }) {
   const tokens = summary.inputTokens !== null || summary.outputTokens !== null
@@ -116,6 +117,7 @@ function LoadedTrace({
   layout,
   filters,
   selection,
+  collapse,
 }: {
   document: OpenTelemetryDocument
   content: boolean
@@ -125,6 +127,7 @@ function LoadedTrace({
   layout: TraceLayout
   filters?: TraceFilters
   selection?: TraceSelection
+  collapse?: SpanCollapse
 }) {
   const trace = useMemo(() => buildTranscriptTrace(document), [document])
   // GitHub #199: each span's parent, so a caller's extras can read the attributes of the spans above the selected one.
@@ -142,7 +145,6 @@ function LoadedTrace({
     }
     return chain
   }
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
   // GitHub #265: a caller that keeps the selected span (the run trace keeps it in the URL as `span=`) owns it; otherwise it is local
   const [localSelectedId, setLocalSelectedId] = useState<string | null>(null)
   const selectedId = selection ? selection.spanId : localSelectedId
@@ -156,6 +158,7 @@ function LoadedTrace({
   const setErrorsOnly = filters ? filters.onErrorsOnlyChange : setLocalErrorsOnly
 
   const allExpandable = useMemo(() => expandableIds(trace.roots), [trace])
+  const { collapsed, toggle, expandAll, collapseAll } = useSpanCollapse(allExpandable, collapse)
   const axisSpans = useMemo(() => transcriptAxisSpans(trace.spans), [trace])
   // GitHub #216: in cost mode bars follow each span's share of the run's cost, costliest first among siblings
   const cost = useMemo(() => (layout === 'cost' ? costLayout(axisSpans) : null), [axisSpans, layout])
@@ -191,13 +194,6 @@ function LoadedTrace({
   }
 
   const selected: TranscriptSpan | undefined = (selectedId ? trace.byId.get(selectedId) : undefined) ?? trace.roots[0]
-  const toggle = (span: TranscriptSpan) =>
-    setCollapsed((current) => {
-      const next = new Set(current)
-      if (next.has(span.id)) next.delete(span.id)
-      else next.add(span.id)
-      return next
-    })
 
   if (trace.spans.length === 0)
     return (
@@ -230,10 +226,10 @@ function LoadedTrace({
           style={{ flexGrow: 1, minWidth: 160 }}
         />
         <Switch size="xs" label="Errors only" checked={errorsOnly} onChange={(event) => setErrorsOnly(event.currentTarget.checked)} />
-        <Button size="compact-xs" variant="subtle" onClick={() => setCollapsed(new Set())}>
+        <Button size="compact-xs" variant="subtle" onClick={expandAll}>
           Expand all
         </Button>
-        <Button size="compact-xs" variant="subtle" onClick={() => setCollapsed(new Set(allExpandable))}>
+        <Button size="compact-xs" variant="subtle" onClick={collapseAll}>
           Collapse all
         </Button>
       </Group>
@@ -249,7 +245,7 @@ function LoadedTrace({
               selectedId={selected?.id ?? null}
               place={place}
               onSelect={(span) => setSelectedId(span.id)}
-              onToggle={toggle}
+              onToggle={(span) => toggle(span.id)}
               height={treeHeight}
             />
           )}
@@ -292,8 +288,8 @@ export type TraceSelection = {
  * it on asks the caller to refetch with `content=true` (`onContentChange`). `toolbar` adds the caller's own controls
  * (the run trace's "Include sessions"). GitHub #169: `spanExtras` adds the caller's own content to a selected span's In/Out
  * tab (the run trace's retained request and response of a model call); it returns null for spans it has nothing for.
- * GitHub #265: `filters` hands the span search and "Errors only" to the caller, and `selection` the selected span; without
- * them they are the viewer's own.
+ * GitHub #265: the caller can control the search and "Errors only" (`filters`), selected span (`selection`) and
+ * collapsed parents (`collapse`). Each defaults to local state.
  */
 export function TraceViewer({
   document,
@@ -310,6 +306,7 @@ export function TraceViewer({
   layout = 'time',
   filters,
   selection,
+  collapse,
 }: {
   document: OpenTelemetryDocument | undefined
   loading: boolean
@@ -327,6 +324,7 @@ export function TraceViewer({
   layout?: TraceLayout
   filters?: TraceFilters
   selection?: TraceSelection
+  collapse?: SpanCollapse
 }) {
   return (
     <Stack gap="xs" data-testid="trace-viewer" miw={0}>
@@ -365,7 +363,17 @@ export function TraceViewer({
           </Alert>
         )
       ) : document ? (
-        <LoadedTrace document={document} content={content} treeHeight={treeHeight} spanExtras={spanExtras} hideWaits={hideWaits} layout={layout} filters={filters} selection={selection} />
+        <LoadedTrace
+          document={document}
+          content={content}
+          treeHeight={treeHeight}
+          spanExtras={spanExtras}
+          hideWaits={hideWaits}
+          layout={layout}
+          filters={filters}
+          selection={selection}
+          collapse={collapse}
+        />
       ) : (
         <Text size="sm" c="dimmed">
           {emptyText}

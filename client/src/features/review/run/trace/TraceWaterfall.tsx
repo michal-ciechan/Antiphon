@@ -10,6 +10,7 @@ import { AxisTotals, CostScale, HATCH, WaitMarkerMark, WaitMarkersStrip } from '
 import { traceAxis, waitLabel, waitTitle, type TraceAxis } from '../../../trace-viewer/traceAxis'
 import { costLayout, type TraceLayout } from '../../../trace-viewer/traceCost'
 import { formatInputTokens } from '../../../trace-viewer/traceFormat'
+import { useSpanCollapse, type SpanCollapse } from '../../../trace-viewer/useSpanCollapse'
 import { fmtCost, fmtCostExact, fmtTokens } from '../../reviewFormat'
 import { buildTraceTree, fmtLatency, jsonlAxisSpans, parentSpanIds, TRACE_ROW_PAGE, visibleRows, type TraceRow, type TraceTaskRef } from './traceModel'
 
@@ -273,8 +274,10 @@ export function TraceWaterfall({
   viewerUrlTemplate,
   hideWaits = false,
   layout = 'time',
+  collapse,
 }: {
   trace: ReviewTraceDocument
+  collapse?: SpanCollapse
   viewerUrlTemplate?: string | null
   /** GitHub #215: collapse gate and wait time out of the axis (time layout only). */
   hideWaits?: boolean
@@ -287,19 +290,13 @@ export function TraceWaterfall({
   // in cost mode gates and waits have no cost: they show as uncosted markers, so there is nothing to collapse
   const hidingWaits = hideWaits && !cost
   const axis = useMemo(() => traceAxis(axisSpans, hidingWaits), [axisSpans, hidingWaits])
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
+  const parentIds = useMemo(() => parentSpanIds(tree), [tree])
+  const { collapsed, toggle, expandAll, collapseAll } = useSpanCollapse(parentIds, collapse)
   const [limit, setLimit] = useState(TRACE_ROW_PAGE)
   const [session, setSession] = useState<{ task: TraceTaskRef; label: string } | null>(null)
   const rows = useMemo(() => visibleRows(tree, collapsed, axis, cost), [tree, collapsed, axis, cost])
   const traceId = trace.header?.traceId ?? trace.spans[0]?.traceId ?? null
   const viewerHref = traceId ? traceViewerHref(viewerUrlTemplate, traceId) : null
-
-  const toggle = (spanId: string) =>
-    setCollapsed((current) => {
-      const next = new Set(current)
-      if (!next.delete(spanId)) next.add(spanId)
-      return next
-    })
 
   const shown = rows.slice(0, limit)
   const hidden = rows.length - shown.length
@@ -327,10 +324,10 @@ export function TraceWaterfall({
           )}
         </Group>
         <Group gap={6} wrap="wrap">
-          <Button size="compact-xs" variant="subtle" onClick={() => setCollapsed(new Set())} disabled={collapsed.size === 0}>
+          <Button size="compact-xs" variant="subtle" onClick={expandAll} disabled={collapsed.size === 0}>
             Expand all
           </Button>
-          <Button size="compact-xs" variant="subtle" onClick={() => setCollapsed(new Set(parentSpanIds(tree)))}>
+          <Button size="compact-xs" variant="subtle" onClick={collapseAll}>
             Collapse all
           </Button>
           {viewerHref && (
