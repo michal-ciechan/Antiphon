@@ -24,7 +24,8 @@ import {
  */
 export function ConfigurationSettingsTab() {
   const [params, setParams] = useSearchParams()
-  const scope = params.get('scope') || SERVER_SCOPE
+  // Match the API's .NET whitespace rules before choosing the catalog and the scope for writes.
+  const scope = params.get('scope')?.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '') || SERVER_SCOPE
   const runners = useRunnerSettings()
   const catalogue = useSessionRunners()
   const [editing, setEditing] = useState<{ key: string; value: string; isNew: boolean } | null>(null)
