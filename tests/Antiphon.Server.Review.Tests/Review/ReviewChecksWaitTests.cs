@@ -123,13 +123,18 @@ public sealed class ReviewChecksWaitTests
     {
         var read = new CodeHostChecks([Check("build", CodeHostCheckState.Failed)], [], "the branch protection of main could not be read: HTTP 403");
 
-        foreach (var spec in new[] { Spec(required: ["antiphon/review"]), Spec(required: ["codecov/patch"], ignore: ["codecov/*"]),
-                     Spec(ReviewChecksWait.All, required: ["antiphon/review"]) })
+        foreach (var spec in new[] { Spec(required: ["antiphon/review"]), Spec(required: ["codecov/patch"], ignore: ["codecov/*"]) })
         {
             var state = ReviewChecksWait.Evaluate(read, spec);
-            state.Verdict.ShouldBe(ReviewChecksWait.Verdict.Pending, $"RequiredChecks [{string.Join(", ", spec.Required)}] awaits nothing ({spec.Mode})");
+            state.Verdict.ShouldBe(ReviewChecksWait.Verdict.Pending, $"RequiredChecks [{string.Join(", ", spec.Required)}] awaits nothing");
             state.Summary.ShouldStartWith("CI unknown: cannot read the required checks (the branch protection of main could not be read: HTTP 403)");
         }
+
+        ReviewChecksWait.Evaluate(read, Spec(ReviewChecksWait.All, required: ["antiphon/review"])).Verdict
+            .ShouldBe(ReviewChecksWait.Verdict.Failed, "all mode awaits the reported build itself, and it failed");
+        var passedBuild = read with { Checks = [Check("build", CodeHostCheckState.Passed)] };
+        ReviewChecksWait.Evaluate(passedBuild, Spec(ReviewChecksWait.All, required: ["antiphon/review"])).Verdict
+            .ShouldBe(ReviewChecksWait.Verdict.Pending, "all mode cannot see a required check that has not reported: still unknown");
 
         ReviewChecksWait.Evaluate(read, Spec(required: ["codecov/patch", "build"], ignore: ["codecov/*"])).Verdict
             .ShouldBe(ReviewChecksWait.Verdict.Failed, "build is declared and not ignored: the list is declared and build failed");
