@@ -390,6 +390,33 @@ public class GitHubCodeHostTests
     }
 
     /// <summary>
+    /// GitHub #306 (the #299 follow-up): a ruleset-only branch, read with a token without Administration: read. The protection endpoint
+    /// answers 404, the branch says protected with its classic required status checks off, and the ruleset names the required check: the
+    /// list is the ruleset's and complete, so no hand-written RequiredChecks row is needed.
+    /// </summary>
+    [Test]
+    public async Task C306_a_ruleset_only_branch_behind_a_protection_404_has_a_complete_required_list_from_the_ruleset()
+    {
+        var handler = new FakeHandler(r => r.RequestUri!.PathAndQuery switch
+        {
+            "/api/v3/repos/acme/widgets/commits/head1/check-runs?per_page=100" => Json(HttpStatusCode.OK,
+                """{"check_runs":[{"name":"build","status":"completed","conclusion":"success"}]}"""),
+            "/api/v3/repos/acme/widgets/commits/head1/status?per_page=100" => Json(HttpStatusCode.OK, """{"state":"success","statuses":[]}"""),
+            "/api/v3/repos/acme/widgets/branches/main/protection/required_status_checks" => Json(HttpStatusCode.NotFound, """{"message":"Not Found"}"""),
+            "/api/v3/repos/acme/widgets/branches/main" => Json(HttpStatusCode.OK,
+                """{"name":"main","protected":true,"protection":{"enabled":false,"required_status_checks":{"enforcement_level":"off","contexts":[],"checks":[]}}}"""),
+            "/api/v3/repos/acme/widgets/rules/branches/main?per_page=100" => Json(HttpStatusCode.OK,
+                """[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"build"}]}}]"""),
+            var other => throw new InvalidOperationException($"Unexpected request {other}"),
+        });
+
+        var read = await Host(handler).GetChecksAsync(Target, "main", "head1", CancellationToken.None);
+        read!.Required.ShouldBe(["build"]);
+        read.RequiredIncomplete.ShouldBeNull("the branch read stands in for the refused protection read");
+        ReviewChecksWait.Evaluate(read, ReviewChecksWait.For(new())).Verdict.ShouldBe(ReviewChecksWait.Verdict.Passed, "the required build passed");
+    }
+
+    /// <summary>
     /// GitHub #296: when GitHub refuses a pull request's diff, the run can rebuild it from <c>pulls/{n}/files</c>: each file's patch
     /// becomes a section, and a changed file GitHub sent no patch for (too large) is named as missing; a binary file (no lines) is not.
     /// </summary>
