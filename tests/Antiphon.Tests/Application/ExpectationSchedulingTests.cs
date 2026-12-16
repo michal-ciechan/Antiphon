@@ -56,6 +56,9 @@ public sealed class ExpectationSchedulingTests
         var settings = new DelegationSettings { PtySingleChunkBytes = 80 };
         var pty = new PtyDeliveryProfile(provider.GetRequiredService<IServiceScopeFactory>(),
             NullLogger<PtyDeliveryProfile>.Instance, Options.Create(settings), clock, "inbox", windowsBuild: 19041);
+        // A Linux host resolves UnixPty whatever the override, whose single-write ceiling ignores PtySingleChunkBytes; pin
+        // the pre-26300 inbox conhost verdict so the 80-byte ceiling is the one in force on every host.
+        pty.PinVerdict(Antiphon.Agents.Pty.PtyBackend.InboxConhost, forwardsMarkers: false, "inbox conhost on build 19041");
         var profile = new SessionDeliveryProfile(pty, Options.Create(settings),
             new RefusingSessionRunnerClient(), clock, NullLogger<SessionDeliveryProfile>.Instance);
         await using (var db = world.Db())
