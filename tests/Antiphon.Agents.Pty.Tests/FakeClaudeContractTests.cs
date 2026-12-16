@@ -99,25 +99,100 @@ public class FakeClaudeContractTests
             "these tests pin inbox-conhost facts and must declare that backend — an inherited "
             + "ANTIPHON_PTY_BACKEND must not be able to change what this suite means");
 
+    /// <summary>
+    /// The burst window for the one-write (paste) arm, in ms. The inbox conhost hands a one-write
+    /// <c>"body\r"</c> to the fake as two reads, the body and then the CR alone, so the arm is only
+    /// as strong as the gap between those reads staying inside the window. The 12 ms default is
+    /// tuned for the two-write arm and a loaded host exceeds it (rc run 10c0fae6). Nothing follows
+    /// the write in these tests, so a wide window costs nothing; it stays well above the 30 ms
+    /// reader lag the witness below injects.
+    /// </summary>
+    private const string PasteArmBurstMs = "150";
+
+    /// <summary>The fake for the one-write arm: <see cref="PasteArmBurstMs"/> and the READS stamps on.</summary>
+    private static Task<PtyAgentRunner> LaunchPasteArmFakeAsync(
+        IDictionary<string, string>? extraEnv = null)
+    {
+        var env = new Dictionary<string, string>
+        {
+            ["ANTIPHON_FAKE_BURST_MS"] = PasteArmBurstMs,
+            ["ANTIPHON_FAKE_DEBUG_INPUT"] = "1",
+        };
+        if (extraEnv is not null)
+            foreach (var (k, v) in extraEnv) env[k] = v;
+        return LaunchReadyFakeAsync(env);
+    }
+
     // The BUG path: text and the submitting CR in a SINGLE write. The TUI reads it as a paste — the CR
     // collapses to a literal newline and the line is NOT submitted. This is exactly what the old
     // DeliverAsync did (`body.TrimEnd() + "\r"` in one SendInputAsync), so the message was stranded.
-    // CARD-0050 S3: the one-write (paste) arm stays time-based — a single write can only be split,
-    // never merged, so it does not have the body→CR burst-gap race the echo-gated helper fixes.
+    // CARD-0050 S3: the one-write (paste) arm stays time-based. A single write is never merged with
+    // another, but it IS split (the CR arrives as its own read), so it runs at PasteArmBurstMs, not
+    // the 12 ms default the echo-gated two-write helper is tuned for.
     [Test]
     public async Task Text_and_CR_in_one_write_does_NOT_submit()
     {
         SkipIfUnavailable();
-        await using var runner = await LaunchReadyFakeAsync();
+        await using var runner = await LaunchPasteArmFakeAsync();
 
         await runner.WriteAsync("queued message\r");
 
         var submitted = await runner.WaitForOutputAsync(
             s => s.Contains("SUBMITTED:queued message"), TimeSpan.FromSeconds(2));
-        submitted.ShouldBeFalse("text+CR in one write must be treated as a paste, not a submit");
+        submitted.ShouldBeFalse(
+            "text+CR in one write must be treated as a paste, not a submit; raw: " + runner.SnapshotText());
 
         await runner.KillAsync(TimeSpan.FromSeconds(2));
     }
+
+    // rc run 10c0fae6 (agents-pty-ordinary-all-group-1) failed the arm above on a loaded host.
+    // Measured with ANTIPHON_FAKE_DEBUG_INPUT=1: the inbox conhost usually hands "queued message\r"
+    // to the fake as TWO reads — the 14-byte body, then the CR alone — normally 0-2 ms apart. The
+    // one-write arm therefore holds only while that inter-read gap stays inside the burst window; a
+    // reader descheduled between the two reads (heavy host load) turns the CR into its own burst, a
+    // lone Enter, and the paste submits; hence PasteArmBurstMs. ANTIPHON_FAKE_STDIN_READ_DELAY_MS
+    // stands in for that descheduled reader. Whether the conhost splits the write is its own choice, so the witness
+    // retries until an attempt shows the split, and skips (never passes) if none does.
+    [Test]
+    public async Task Text_and_CR_in_one_write_does_NOT_submit_when_the_reader_lags_between_reads()
+    {
+        SkipIfUnavailable();
+        const int maxAttempts = 6;
+        var attempts = new StringBuilder();
+        for (var attempt = 1; attempt <= maxAttempts; attempt++)
+        {
+            await using var runner = await LaunchPasteArmFakeAsync(new Dictionary<string, string>
+            {
+                ["ANTIPHON_FAKE_STDIN_READ_DELAY_MS"] = "30",
+            });
+            // Past the reader's first delayed read, so the write wakes a reader already waiting.
+            await Task.Delay(TimeSpan.FromMilliseconds(150));
+
+            await runner.WriteAsync("queued message\r");
+
+            var submitted = await runner.WaitForOutputAsync(
+                s => s.Contains("SUBMITTED:queued message"), TimeSpan.FromSeconds(2));
+            var raw = runner.SnapshotText();
+            var reads = ReadCountIn(raw);
+            attempts.Append($"attempt {attempt}: reads={reads} submitted={submitted}; ");
+            submitted.ShouldBeFalse(
+                "one write is one paste even when the reader lags between the body read and the CR "
+                + "read; " + attempts + "raw: " + raw);
+            await runner.KillAsync(TimeSpan.FromSeconds(2));
+
+            if (reads >= 2) return;
+        }
+
+        throw new SkipTestException(
+            "the inbox conhost delivered the write as one read in every attempt, so the lagging "
+            + "reader path was not exercised: " + attempts);
+    }
+
+    /// <summary>How many stdin reads the fake reported in its <c>READS:</c> debug lines.</summary>
+    private static int ReadCountIn(string raw) =>
+        System.Text.RegularExpressions.Regex
+            .Matches(raw, @"stamps=\[([^\]]*)\]")
+            .Sum(m => m.Groups[1].Value.Split(',', StringSplitOptions.RemoveEmptyEntries).Length);
 
     // The FIX path: body, then the CR as a SEPARATE write — the two-write shape DeliverAsync now uses
     // (two SendInputAsync calls). The lone CR is a discrete Enter and submits the buffered line.

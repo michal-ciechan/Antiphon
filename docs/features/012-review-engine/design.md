@@ -828,12 +828,19 @@ answers one question: must a human approve? `yes` goes to the `human-approve` ga
 - the author is new to the repo
 - two or more disputes were conceded by the bot
 - a high-severity check was marked `unverified`
+- no reviewer that is not a shadow one reviewed the change (GitHub #291). A round's own change is
+  reviewed when a non-shadow reviewer group's findings were collated, or when simple-change rules
+  explained it. A delta relative to an earlier reviewed head (incremental, or an interdiff after the
+  base moved) leans on that head for the rest, which must be reviewed the same way; a delta of 0
+  files (the same diff after a base merge) reviews nothing itself. Workflows with no `group` step
+  are not checked. `bot-approve` also refuses such a change, for graphs that skip this question.
 
 **The bot approves only when all of these hold:**
 - no open blocker. This rule is not configurable (D-21). A blocker is closed only when it is fixed,
   or cleared by a human under 11.6. A clear still waiting for a second person keeps it open.
 - no open findings
 - every check given to a reviewer is accounted for
+- a non-shadow reviewer (or a simple-change rule) covered the change (GitHub #291)
 - head = reviewed SHA
 - CI is green
 - no human threads are open
@@ -1013,8 +1020,10 @@ approval:
 afterApproval: { mode: leave-to-author, keepUpToDate: true, updateMethod: rebase, resolveConflicts: ai }
 ```
 
-- **Rounds and the counter.** The round number only goes up. The bot-only counter resets on any human
-  involvement:
+- **Rounds and the counter.** The round number only goes up. A round that never started (still
+  queued with only its intake done when the head moved again) reviewed nothing, so the new head is
+  reviewed as that same round, and intake says so (GitHub #291). The bot-only counter counts only
+  rounds that reached `route`, and resets on any human involvement:
   - a review submission
   - a comment in a thread
   - resolving or dismissing a finding

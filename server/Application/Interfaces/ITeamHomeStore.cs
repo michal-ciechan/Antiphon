@@ -5,8 +5,15 @@ namespace Antiphon.Server.Application.Interfaces;
 /// <summary>GitHub #235: a person seen on a request (upserted into <c>Users</c>).</summary>
 public sealed record PersonSeen(Guid Id, string Login, string? DisplayName, string Source, DateTime Now);
 
-/// <summary>GitHub #289: a profile edit; a null display name, alias or icon clears it (the display name refills from the next sign-in).</summary>
-public sealed record PersonProfileChange(Guid Id, string Login, string? DisplayName, string? ShortAlias, string? AvatarIcon, DateTime Now);
+/// <summary>
+/// GitHub #289: a profile edit; a null display name or alias clears it (the display name refills from the next sign-in). GitHub #290:
+/// the avatar icon and its source (<c>AvatarSources</c>) replace the stored ones; <paramref name="ClearUpload"/> drops the uploaded picture.
+/// </summary>
+public sealed record PersonProfileChange(Guid Id, string Login, string? DisplayName, string? ShortAlias, string? AvatarIcon, string AvatarSource,
+    bool ClearUpload, DateTime Now);
+
+/// <summary>GitHub #290: an uploaded avatar picture without its bytes, for the operators' list.</summary>
+public sealed record AvatarUploadRow(Guid UserId, string Login, string Sha256, int Size, string Status, string UploadedBy, DateTime UploadedAt);
 
 /// <summary>GitHub #235: one GitHub team as listed by the code host, with its members.</summary>
 public sealed record SyncedTeam(string Slug, string Name, string? ParentSlug, IReadOnlyList<SyncedMember> Members);
@@ -39,6 +46,35 @@ public interface ITeamHomeStore
 
     /// <summary>GitHub #289: sets the person's display name, short alias and avatar icon, adding the person when unknown (a bot, say).</summary>
     Task<User> SaveProfileAsync(PersonProfileChange change, CancellationToken ct);
+
+    /// <summary>GitHub #290: the person (keyed by login), added with a placeholder email when unknown.</summary>
+    Task<User> GetOrAddUserAsync(Guid id, string login, DateTime now, CancellationToken ct);
+
+    /// <summary>
+    /// GitHub #290: sets the avatar icon and source (and the shown upload's hash). With <paramref name="onlyIf"/> the row changes only while its
+    /// source is still that value (null: never assigned), so a random pick never overwrites a choice made meanwhile. False when nothing changed.
+    /// </summary>
+    Task<bool> SetAvatarAsync(string login, string? icon, string source, string? uploadSha, bool conditional, string? onlyIf, CancellationToken ct);
+
+    Task<IReadOnlyList<AvatarIconReservation>> ListAvatarReservationsAsync(CancellationToken ct);
+
+    /// <summary>GitHub #290: reserves the icon (or updates the note of an existing reservation).</summary>
+    Task<AvatarIconReservation> ReserveAvatarIconAsync(AvatarIconReservation reservation, CancellationToken ct);
+
+    /// <summary>False when the icon was not reserved.</summary>
+    Task<bool> UnreserveAvatarIconAsync(string key, CancellationToken ct);
+
+    /// <summary>GitHub #290: stores the person's uploaded picture, replacing an earlier one.</summary>
+    Task SaveAvatarUploadAsync(UserAvatarUpload upload, CancellationToken ct);
+
+    Task<UserAvatarUpload?> FindAvatarUploadAsync(Guid userId, CancellationToken ct);
+
+    Task<IReadOnlyList<AvatarUploadRow>> ListAvatarUploadsAsync(string? status, CancellationToken ct);
+
+    /// <summary>GitHub #290: marks the upload approved (who, when). False when there is none.</summary>
+    Task<bool> ApproveAvatarUploadAsync(Guid userId, string by, DateTime now, CancellationToken ct);
+
+    Task DeleteAvatarUploadAsync(Guid userId, CancellationToken ct);
 
     /// <summary>False when no such person exists.</summary>
     Task<bool> SetOperatorAsync(string login, bool isOperator, CancellationToken ct);

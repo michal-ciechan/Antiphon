@@ -200,6 +200,16 @@ public sealed class PtyDeliveryProfile
             _logger.LogInformation("PTY delivery ceilings confirmed: {Ceilings}", resolved);
     }
 
+    /// <summary>
+    /// Tests: pin the verdict a probe would reach, for an attached fake runner that cannot report one (it has no Windows ConPTY
+    /// binary). Only the verdict is pinned; the ceilings still come from the live settings at every read, as in production.
+    /// </summary>
+    internal void PinVerdict(PtyBackend backend, bool forwardsMarkers, string reason)
+    {
+        lock (_gate)
+            _verdict = new Verdict(backend, forwardsMarkers, reason);
+    }
+
     private Verdict CurrentVerdict()
     {
         lock (_gate) return _verdict;

@@ -45,7 +45,7 @@ public sealed class ReviewRunQuery
     public static readonly IReadOnlyList<QualifierHelp> Reference =
     [
         new("author", "a login (* and ? are wildcards), @org/team, @my-teams or @me", "-author:*[bot]",
-            "The pull request's author. @org/team is the team's members (the GitHub org sync, with manual overrides)."),
+            "The pull request's author. @org/team is the team's members (the GitHub org sync, with manual overrides); @name with no org is a known team's slug, else the login."),
         new("repo", "owner/name or a name, wildcards allowed", "repo:acme/*", "The repository; a value without / matches the name under any owner."),
         new("org", "an owner, wildcards allowed", "org:acme", "The repository's owner (organization or user)."),
         new("owner", "a login, @org/team or @my-teams", "owner:@acme/payments", "A code owner of the changed paths."),
@@ -426,8 +426,21 @@ public sealed class ReviewRunQuery
             return new Test((run, context) => context.ViewerLogin is { } me && run.Subject.AuthorLogin.Equals(me, StringComparison.OrdinalIgnoreCase));
         if (team.Equals("my-teams", StringComparison.OrdinalIgnoreCase))
             return new Test((run, context) => context.ViewerTeams.Any(t => Members(context, t).Contains(run.Subject.AuthorLogin)));
+        if (!team.Contains('/'))
+        {
+            // GitHub #280 follow-up: @name with no org is a team's slug when a known team has it, else a login with a stray @ (which
+            // used to match nothing).
+            var login = Glob(team);
+            return new Test((run, context) => KnownTeam(context, team)
+                ? Members(context, team).Contains(run.Subject.AuthorLogin)
+                : login.IsMatch(run.Subject.AuthorLogin));
+        }
+
         return new Test((run, context) => Members(context, team).Contains(run.Subject.AuthorLogin));
     }
+
+    private static bool KnownTeam(ReviewQueryContext context, string team) =>
+        context.TeamMembers.ContainsKey(TeamKey(team)) || context.TeamMembers.Keys.Any(key => SameTeam(key, team));
 
     private static Node Owner(string value)
     {

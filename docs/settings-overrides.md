@@ -22,8 +22,8 @@ environment variables.
 ## Live or restart
 
 A key is **live** when every reader takes it per use from an options monitor; the catalog lists these sections in
-`SettingKeys.LiveSections` (today `Resilience`, `Review:Credentials`, `Review:Policy`, `Schedules`, the review engine's knobs and eight orchestration sections, each checked reader by
-reader). Every other key applies at the next restart: the catalog marks it `pendingRestart` when its value now differs from
+`SettingKeys.LiveSections` (today `Resilience`, `Review:Credentials`, `Review:Policy`, `Schedules`, the review engine's knobs, eight orchestration sections and
+`People:Avatars`, each checked reader by reader). Every other key applies at the next restart: the catalog marks it `pendingRestart` when its value now differs from
 the value the process started with (`runningValue`). Sections move to the live list as their readers are converted.
 
 Slice 4 converts a section without touching its readers when they already read `IOptions<T>.Value` per use:
@@ -94,6 +94,9 @@ that is still read once is listed in `SettingKeys.RestartKeys`:
   keys: `Review:Artifacts:Store`, `Path` and `S3` (the store and its client are composed once), `SweepEnabled` and `Prune`
   (whether the sweeper and the pruner run, and the pruner's interval, are decided at startup) and `ExcludePullRequestText`
   (the agent runners take their copy when they are built).
+- `People:Avatars` (GitHub #290): the avatar style (`Style`: `Icon`, or `IconWithAlias` for the alias as a small badge),
+  `UploadsNeedApproval`, `MaxUploadBytes`, `MaxUploadPixels` and `ServiceAccountIcon` are read per request (the avatar config,
+  profile, upload and first-sight assignment), so every key applies at once.
 - Restart-only, by design for now: the other root `Review` keys (sign-in, cookie, key ring, layers and sources are read when the
   server composes its services), and every other section.
 

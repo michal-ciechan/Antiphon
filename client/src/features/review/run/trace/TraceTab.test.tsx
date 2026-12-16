@@ -2,7 +2,7 @@ import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { server } from '../../../../test/mocks/server'
 import { renderWithProviders, screen, settleQueries, userEvent, within } from '../../../../test/utils'
-import { fixtureAxisSpans, otlpDocument, threeRoundRunSpans, type FixtureSpan } from '../../../trace-viewer/traceFixtures'
+import { fixtureAxisSpans, fixtureSpanId, otlpDocument, threeRoundRunSpans, type FixtureSpan } from '../../../trace-viewer/traceFixtures'
 import { createSeed } from '../../fake/seed'
 import { forceReviewApiMode } from '../../reviewApi'
 import { TraceTab } from './TraceTab'
@@ -97,6 +97,33 @@ describe("the Trace tab opens a span's transcript in a new tab (GitHub #199)", (
     expect(window.location.search).not.toContain('errors=')
     expect(window.location.search).not.toContain('search=')
     expect(window.location.search).toContain('tab=trace')
+  })
+
+  test('the selected span lives in the URL: a reload selects it again and an unknown id falls back to the first span (GitHub #265)', async () => {
+    window.history.replaceState(null, '', '/reviews/x?tab=trace')
+    const first = renderWithProviders(<TraceTab run={run} />)
+    await settleQueries(first.queryClient)
+    expect(window.location.search).not.toContain('span=')
+    await userEvent.click(within(screen.getByRole('tree', { name: 'Trace spans' })).getByRole('treeitem', { name: 'chat claude-opus' }))
+    const written = new URLSearchParams(window.location.search).get('span')
+    expect(written).toBe(fixtureSpanId('turn'))
+    expect(window.location.search).toContain('tab=trace')
+    first.unmount()
+
+    // A reload of the same address (or the link opened elsewhere) selects the same span.
+    const second = renderWithProviders(<TraceTab run={run} />)
+    await settleQueries(second.queryClient)
+    const tree = screen.getByRole('tree', { name: 'Trace spans' })
+    expect(within(tree).getByRole('treeitem', { name: 'chat claude-opus' })).toHaveAttribute('aria-selected', 'true')
+    expect(within(screen.getByTestId('trace-details')).getByRole('link', { name: 'Open transcript in a new tab' }))
+      .toHaveAttribute('href', `/reviews/${run.id}/executions/exec-1/transcript?attempt=2`)
+    second.unmount()
+
+    // An id the trace does not have (an old or hand-edited link) reads as the default: the first span.
+    window.history.replaceState(null, '', '/reviews/x?tab=trace&span=ffffffffffffffff')
+    const third = renderWithProviders(<TraceTab run={run} />)
+    await settleQueries(third.queryClient)
+    expect(within(screen.getByRole('tree', { name: 'Trace spans' })).getByRole('treeitem', { name: 'review octo/repo#7' })).toHaveAttribute('aria-selected', 'true')
   })
 })
 

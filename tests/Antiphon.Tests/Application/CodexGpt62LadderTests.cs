@@ -9,15 +9,18 @@ using TUnit.Core;
 namespace Antiphon.Tests.Application;
 
 /// <summary>
-/// Frontier uses <c>gpt-6.2-astra</c>. High and Medium use <c>gpt-6.2-sol</c>.
-/// The runner image pin must clear the documented 0.169.1 floor of both models (and, since
-/// CARD-2437, the 0.177.3 floor of the explicit <c>gpt-6.3-astra</c>; see CodexGpt63AstraTests).
+/// High and Medium use <c>gpt-6.2-sol</c>. Frontier used <c>gpt-6.2-astra</c> until the operator
+/// promoted it to <c>gpt-6.3-astra</c> (2026-12-15/16); <c>gpt-6.2-astra</c> stays an explicit alias.
+/// The runner image pin must clear the documented 0.169.1 floor of both 6.2 models and the 0.177.3
+/// floor of <c>gpt-6.3-astra</c> (CARD-2437; see CodexGpt63AstraTests).
 /// </summary>
 [Category("Unit")]
 public sealed class CodexGpt62LadderTests
 {
     private const string Sol62 = "gpt-6.2-sol";
     private const string Astra62 = "gpt-6.2-astra";
+    private const string Astra63 = "gpt-6.3-astra";
+    private const string Floor63 = "0.177.3";
     private const string Sol61 = "gpt-6.1-sol";
     private const string Floor62 = "0.169.1";
     private const string Floor61 = "0.159.1";
@@ -34,7 +37,7 @@ public sealed class CodexGpt62LadderTests
         CodexModelLadder.ModelFor(AgentModelLevel.High).ShouldBe(Sol62);
         CodexModelLadder.ModelFor(AgentModelLevel.Medium).ShouldBe(Sol62);
         CodexModelLadder.ModelFor((AgentModelLevel)999).ShouldBe(Sol62);
-        CodexModelLadder.ModelFor(AgentModelLevel.Frontier).ShouldBe(Astra62);
+        CodexModelLadder.ModelFor(AgentModelLevel.Frontier).ShouldBe(Astra63);
         CodexModelLadder.ModelFor(AgentModelLevel.Low).ShouldBe(ModelAlias.Gpt56Luna);
         ModelLevelAliases.ForLaunch(AgentKind.Codex, AgentModelLevel.High).ShouldBe(Sol62);
         ModelLevelAliases.ForLaunch(AgentKind.Codex, AgentModelLevel.Medium).ShouldBe(Sol62);
@@ -61,14 +64,14 @@ public sealed class CodexGpt62LadderTests
         Floor("GPT-6.1-SOL").ShouldBe(Floor61);
 
         (CodexModelLadder.For(AgentModelLevel.Frontier).MinimumCliVersion?.ToString())
-            .ShouldBe(Floor62);
+            .ShouldBe(Floor63);
         Floor(ModelAlias.Gpt6Astra).ShouldBeNull();
         CodexModelLadder.For(AgentModelLevel.Low).MinimumCliVersion.ShouldBeNull();
         Floor(ModelAlias.Gpt56Luna).ShouldBeNull();
 
         var kinds = DockerStackDocuments.Read("docs/agent-kinds.md").Replace("\r\n", "\n");
         kinds.ShouldContain(DocumentedAstraFloor);
-        kinds.ShouldContain("Frontier requires codex-cli " + Floor62);
+        kinds.ShouldContain("Frontier requires codex-cli " + Floor63);
         kinds.ShouldContain(Sol62);
         kinds.ShouldContain(Floor62);
         kinds.ShouldNotContain("High and Medium both pin `gpt-6.1-sol`");

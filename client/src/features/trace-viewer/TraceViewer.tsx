@@ -115,6 +115,7 @@ function LoadedTrace({
   hideWaits,
   layout,
   filters,
+  selection,
 }: {
   document: OpenTelemetryDocument
   content: boolean
@@ -123,6 +124,7 @@ function LoadedTrace({
   hideWaits: boolean
   layout: TraceLayout
   filters?: TraceFilters
+  selection?: TraceSelection
 }) {
   const trace = useMemo(() => buildTranscriptTrace(document), [document])
   // GitHub #199: each span's parent, so a caller's extras can read the attributes of the spans above the selected one.
@@ -141,7 +143,10 @@ function LoadedTrace({
     return chain
   }
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  // GitHub #265: a caller that keeps the selected span (the run trace keeps it in the URL as `span=`) owns it; otherwise it is local
+  const [localSelectedId, setLocalSelectedId] = useState<string | null>(null)
+  const selectedId = selection ? selection.spanId : localSelectedId
+  const setSelectedId = selection ? selection.onSpanChange : setLocalSelectedId
   // GitHub #265: a caller that keeps the search and "Errors only" (the run trace keeps them in the URL) owns them; otherwise they are local
   const [localSearch, setLocalSearch] = useState('')
   const [localErrorsOnly, setLocalErrorsOnly] = useState(false)
@@ -274,11 +279,21 @@ export type TraceFilters = {
 }
 
 /**
+ * GitHub #265: the selected span when the caller keeps it (the run trace keeps it in the URL). Null, or an id the trace
+ * does not have, selects the first span.
+ */
+export type TraceSelection = {
+  spanId: string | null
+  onSpanChange: (spanId: string) => void
+}
+
+/**
  * One OTLP trace as a span tree with a details pane. `content` is the caller's flag: it is off by default, and turning
  * it on asks the caller to refetch with `content=true` (`onContentChange`). `toolbar` adds the caller's own controls
  * (the run trace's "Include sessions"). GitHub #169: `spanExtras` adds the caller's own content to a selected span's In/Out
  * tab (the run trace's retained request and response of a model call); it returns null for spans it has nothing for.
- * GitHub #265: `filters` hands the span search and "Errors only" to the caller; without it they are the viewer's own.
+ * GitHub #265: `filters` hands the span search and "Errors only" to the caller, and `selection` the selected span; without
+ * them they are the viewer's own.
  */
 export function TraceViewer({
   document,
@@ -294,6 +309,7 @@ export function TraceViewer({
   hideWaits = false,
   layout = 'time',
   filters,
+  selection,
 }: {
   document: OpenTelemetryDocument | undefined
   loading: boolean
@@ -310,6 +326,7 @@ export function TraceViewer({
   /** GitHub #216: `cost` sizes and orders spans by their share of the run's cost instead of by time. */
   layout?: TraceLayout
   filters?: TraceFilters
+  selection?: TraceSelection
 }) {
   return (
     <Stack gap="xs" data-testid="trace-viewer" miw={0}>
@@ -348,7 +365,7 @@ export function TraceViewer({
           </Alert>
         )
       ) : document ? (
-        <LoadedTrace document={document} content={content} treeHeight={treeHeight} spanExtras={spanExtras} hideWaits={hideWaits} layout={layout} filters={filters} />
+        <LoadedTrace document={document} content={content} treeHeight={treeHeight} spanExtras={spanExtras} hideWaits={hideWaits} layout={layout} filters={filters} selection={selection} />
       ) : (
         <Text size="sm" c="dimmed">
           {emptyText}

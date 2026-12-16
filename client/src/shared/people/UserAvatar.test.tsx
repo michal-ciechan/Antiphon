@@ -46,7 +46,8 @@ describe('GH289 UserAvatar', () => {
     expect(mary).not.toHaveTextContent('mchan')
     const mark = await screen.findByRole('link', { name: 'Mark Cole (@mcole)' })
     expect(within(mark).queryByText('MC')).toBeNull()
-    expect(mark.querySelector('svg')).not.toBeNull()
+    // GitHub #290: an icon is the shipped picture on the person's colour.
+    expect(mark.querySelector('img')).toHaveAttribute('src', '/avatars/icons/cat.svg')
     // Same alias, different colours.
     const discs = screen.getAllByTestId('user-avatar-disc')
     expect(discs[0].className).not.toBe('')
@@ -63,7 +64,7 @@ describe('GH289 UserAvatar', () => {
         <UserAvatar login="mchan" displayName="Mary Chan" withName />
       </>,
     )
-    expect(screen.getByRole('link', { name: '@renovate[bot]' }).querySelector('svg')).not.toBeNull()
+    expect(screen.getByRole('link', { name: '@renovate[bot]' }).querySelector('img')).toHaveAttribute('src', '/avatars/icons/robot.svg')
     expect(screen.getByRole('link', { name: 'Mary Chan (@mchan)' })).toHaveTextContent('Mary Chan')
   })
 

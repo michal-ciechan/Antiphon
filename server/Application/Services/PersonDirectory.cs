@@ -65,6 +65,9 @@ public sealed class PersonDirectory(
             await using var scope = scopes.CreateAsyncScope();
             var store = scope.ServiceProvider.GetRequiredService<ITeamHomeStore>();
             var user = await store.EnsureUserAsync(new PersonSeen(IdFor(trimmed), trimmed, Blank(displayName), source, now), ct);
+            // GitHub #290: a person seen for the first time (or before avatars were assigned) gets their icon now.
+            if (user.AvatarSource is null)
+                await scope.ServiceProvider.GetRequiredService<AvatarAssigner>().AssignIfUnsetAsync(user, ct);
             person = new PersonRecord(user.Id, user.UserName, user.DisplayName ?? Blank(displayName),
                 user.IsOperator || IsConfiguredOperator(trimmed));
         }

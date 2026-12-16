@@ -483,9 +483,8 @@ public class SpecialistExecutionIdentityTests
         {
             var profile = new PtyDeliveryProfile(sp.GetRequiredService<IServiceScopeFactory>(),
                 NullLogger<PtyDeliveryProfile>.Instance, Options.Create(settings), backendOverride: "modern");
-            typeof(PtyDeliveryProfile).GetField("_ceilings",
-                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-                .SetValue(profile, settings.CeilingsFor(PtyBackend.ModernConPty, "synthetic attached adapter"));
+            // CARD-2495 slice 2: the profile caches a verdict, not ceilings; a modern verdict gives the modern ceilings.
+            profile.PinVerdict(PtyBackend.ModernConPty, forwardsMarkers: false, "synthetic attached adapter");
             return profile;
         }
 

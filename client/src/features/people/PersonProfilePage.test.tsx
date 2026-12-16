@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { PersonProfileDto, PersonProfileUpdate } from '../../api/people'
+import type { AvatarConfigDto, PersonProfileDto, PersonProfileUpdate } from '../../api/people'
 import { server } from '../../test/mocks/server'
 import { renderWithProviders } from '../../test/utils'
 import { PersonProfilePage } from './PersonProfilePage'
@@ -22,6 +22,17 @@ const base: PersonProfileDto = {
   reviewing: [gate(7, 'gina')], prsWaiting: [gate(8, 'hal')], canEdit: true,
 }
 
+const avatars: AvatarConfigDto = {
+  style: 'Icon', uploadsNeedApproval: true, maxUploadBytes: 262144, maxUploadPixels: 512, serviceAccountIcon: 'robot',
+  icons: [
+    { key: 'robot', name: 'Robot', tags: ['bot'] },
+    { key: 'cat', name: 'Cat', tags: ['animal'] },
+    { key: 'owl', name: 'Owl', tags: ['animal', 'bird'] },
+    { key: 'teapot', name: 'Teapot', tags: ['drink'] },
+  ],
+  reserved: [{ key: 'owl', note: 'for the night bot', reservedBy: 'admin', reservedAt: '2026-12-16T00:00:00Z' }],
+}
+
 function serve(profile: PersonProfileDto, saved: PersonProfileUpdate[] = []) {
   server.use(
     http.get('/api/people/gina', () => HttpResponse.json(profile)),
@@ -31,6 +42,7 @@ function serve(profile: PersonProfileDto, saved: PersonProfileUpdate[] = []) {
       return HttpResponse.json({ ...profile, displayName: body.displayName, chosenAlias: body.shortAlias, shortAlias: body.shortAlias ?? 'GL', avatarIcon: body.avatarIcon })
     }),
     http.get('/api/review-runs', () => HttpResponse.json({ items: [], total: 0 })),
+    http.get('/api/avatars', () => HttpResponse.json(avatars)),
     http.get('/api/review-costs/authors', () =>
       HttpResponse.json({
         by: 'authors', since: '', until: '', teamBy: 'author', rapidMinutes: 10, bots: true, team: null, repo: null, truncated: false,
@@ -76,13 +88,52 @@ describe('GH289 profile page', () => {
     expect(within(editor).getByTestId('person-profile-save')).toBeDisabled()
     await userEvent.clear(alias)
     await userEvent.type(alias, 'gl')
-    await userEvent.click(within(editor).getByRole('button', { name: 'Icon cat' }))
+    // GitHub #290: the icon comes from the shipped set, found by search.
+    await userEvent.click(within(editor).getByRole('radio', { name: 'Icon' }))
+    await userEvent.type(await within(editor).findByTestId('person-icon-search'), 'animal')
+    expect(within(editor).queryByRole('button', { name: 'Icon Teapot' })).toBeNull()
+    await userEvent.click(within(editor).getByRole('button', { name: 'Icon Cat' }))
     const name = within(editor).getByLabelText(/Display name/)
     await userEvent.clear(name)
     await userEvent.type(name, 'Gina L.')
     await userEvent.click(within(editor).getByTestId('person-profile-save'))
     expect(await within(editor).findByText('Saved')).toBeInTheDocument()
-    expect(saved).toEqual([{ displayName: 'Gina L.', shortAlias: 'gl', avatarIcon: 'cat' }])
+    expect(saved).toEqual([{ displayName: 'Gina L.', shortAlias: 'gl', avatarIcon: 'cat', avatarKind: 'icon' }])
+  })
+
+  it('GH290_a_reserved_icon_is_locked_for_the_person_and_a_new_picture_waits_for_approval', async () => {
+    serve({ ...base, pendingUploadUrl: '/api/people/gina/avatar?v=abc&pending=true', avatar: { kind: 'icon', icon: 'cat', url: null, source: 'auto' }, avatarIcon: 'cat' })
+    server.use(http.get('/api/me', () => HttpResponse.json({ login: 'gina', displayName: 'Gina Lee', isOperator: false, teams: [], isBootstrapAdmin: false })))
+    renderPage()
+    const pending = await screen.findByTestId('person-pending-picture')
+    expect(within(pending).getByRole('img', { name: 'Picture uploaded for @gina' })).toHaveAttribute('src', '/api/people/gina/avatar?v=abc&pending=true')
+    expect(within(pending).queryByRole('button', { name: 'Approve' })).toBeNull()
+    const editor = screen.getByTestId('person-profile-editor')
+    expect(within(editor).getByRole('radio', { name: 'Icon' })).toBeChecked()
+    expect(await within(editor).findByRole('button', { name: 'Icon Owl' })).toBeDisabled()
+    expect(within(editor).getByRole('button', { name: 'Icon Cat' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(editor).queryByTestId('person-avatar-reset')).toBeNull()
+    await userEvent.click(within(editor).getByRole('radio', { name: 'Picture' }))
+    expect(within(editor).getByText('An operator approves a new picture before others see it.')).toBeInTheDocument()
+    // No approved picture yet: nothing to keep showing.
+    expect(within(editor).getByTestId('person-profile-save')).toBeDisabled()
+  })
+
+  it('GH290_an_operator_approves_the_waiting_picture_and_resets_the_avatar', async () => {
+    serve({ ...base, pendingUploadUrl: '/api/people/gina/avatar?v=abc&pending=true' })
+    const calls: string[] = []
+    server.use(
+      http.post('/api/people/gina/avatar/:action', ({ params }) => {
+        calls.push(String(params.action))
+        return HttpResponse.json({ ...base, avatar: { kind: 'upload', icon: null, url: '/api/people/gina/avatar?v=abc', source: 'upload' } })
+      }),
+    )
+    renderPage()
+    const pending = await screen.findByTestId('person-pending-picture')
+    await userEvent.click(within(pending).getByRole('button', { name: 'Approve' }))
+    await userEvent.click(await screen.findByTestId('person-avatar-reset'))
+    await screen.findByTestId('person-profile-editor')
+    expect(calls).toEqual(['approve', 'reset'])
   })
 
   it('GH289_someone_else_sees_no_editor', async () => {

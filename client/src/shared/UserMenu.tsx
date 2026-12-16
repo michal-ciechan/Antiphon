@@ -1,7 +1,7 @@
 import { Button, Menu, Stack, Text, TextInput, UnstyledButton } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
-import { TbBrandGithub, TbKey, TbLogout, TbUser } from 'react-icons/tb'
+import { TbBrandGithub, TbKey, TbLogout, TbUser, TbUsers } from 'react-icons/tb'
 import { Link } from 'react-router'
 import { reviewEngineKeys, type ReviewViewerDto } from '../api/reviewEngine'
 import { getReviewAuthStatus, reviewAuthKeys, signOut } from '../api/reviewAuth'
@@ -146,6 +146,9 @@ export function UserMenu({ fallback }: { fallback: ReactNode }) {
         <Menu.Item component={Link} to={`/people/${encodeURIComponent(data.login)}`} leftSection={<TbUser size={14} />}
           data-testid="user-menu-profile">
           Your profile
+        </Menu.Item>
+        <Menu.Item component={Link} to="/people" leftSection={<TbUsers size={14} />} data-testid="user-menu-people">
+          People
         </Menu.Item>
         <Menu.Divider />
         <ByoaKeysItem />

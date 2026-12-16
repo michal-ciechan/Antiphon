@@ -1,19 +1,29 @@
-import { ActionIcon, Alert, Anchor, Badge, Button, Card, Group, Loader, SimpleGrid, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core'
+import { Alert, Anchor, Badge, Button, Card, Group, Image, Loader, SegmentedControl, SimpleGrid, Stack, Table, Text, TextInput, Title } from '@mantine/core'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { TbX } from 'react-icons/tb'
 import { Link, useParams } from 'react-router'
-import { usePersonProfile, useSavePersonProfile, type PersonGateDto, type PersonProfileDto } from '../../api/people'
+import {
+  useAvatarConfig,
+  useAvatarDecision,
+  usePersonProfile,
+  useSavePersonProfile,
+  type AvatarConfigDto,
+  type PersonGateDto,
+  type PersonProfileDto,
+} from '../../api/people'
+import { useMe } from '../../api/teamHome'
 import { reviewCostsApi } from '../../api/reviewCosts'
 import type { GateKind } from '../../api/reviewEngine'
 import { PrRef } from '../../shared/PrRef'
-import { AVATAR_ICONS, defaultAlias, hashedColor, isServiceLogin, type AvatarLook } from '../../shared/people/avatars'
+import { avatarIconUrl, defaultAlias, isServiceLogin, type AvatarLook } from '../../shared/people/avatars'
 import { AvatarDisc, UserAvatar } from '../../shared/people/UserAvatar'
 import { usePersonLook } from '../../shared/people/usePersonLook'
 import { GateKindBadge, RunStatusBadge } from '../review/components/ReviewBadges'
 import { RunPrRef } from '../review/components/RunPrRef'
 import { fmtCost, fmtWorkingShort } from '../review/reviewFormat'
 import { useReviewRuns } from '../review/useReview'
+import { AvatarUploader } from './AvatarUploader'
+import { IconPicker } from './IconPicker'
 import { aliasError } from './profileForm'
 
 /**
@@ -26,6 +36,9 @@ export function PersonProfilePage() {
   const profile = usePersonProfile(login)
   // Here rather than in the editor: a save remounts the editor (keyed below), and "Saved" must outlive it.
   const save = useSavePersonProfile(login)
+  const config = useAvatarConfig()
+  const me = useMe()
+  const isOperator = me.data?.isOperator ?? false
   if (profile.isLoading) return <Loader m="xl" />
   if (profile.isError || !profile.data)
     return (
@@ -38,7 +51,11 @@ export function PersonProfilePage() {
     <Stack gap="lg" p="md" maw={1100} data-testid="person-profile">
       <ProfileHeader profile={p} />
       {/* Keyed on the stored values: a save (or another tab's) starts the form from what was stored. */}
-      {p.canEdit && <ProfileEditor key={`${p.displayName}|${p.chosenAlias}|${p.avatarIcon}`} profile={p} save={save} />}
+      {p.pendingUploadUrl && <PendingPicture profile={p} isOperator={isOperator} />}
+      {p.canEdit && (
+        <ProfileEditor key={`${p.displayName}|${p.chosenAlias}|${p.avatarIcon}|${p.avatar?.kind}|${p.avatar?.url}`} profile={p} save={save}
+          config={config.data} isOperator={isOperator} />
+      )}
       <GateList id="queue" title="Waiting on them" empty="Nothing is assigned to them." gates={p.reviewing} who="author" />
       <GateList id="prs" title="Their PRs waiting" empty="None of their pull requests waits on anyone." gates={p.prsWaiting} who="assignee" />
       <OpenRuns login={p.login} />
@@ -105,23 +122,47 @@ function ProfileHeader({ profile: p }: { profile: PersonProfileDto }) {
   )
 }
 
-function ProfileEditor({ profile: p, save }: { profile: PersonProfileDto; save: ReturnType<typeof useSavePersonProfile> }) {
+type AvatarKind = 'icon' | 'alias' | 'upload'
+
+/**
+ * GitHub #289: the person's (or, for an operator, anyone's) display name, alias and avatar. GitHub #290: the avatar is an icon from the
+ * shipped set, the alias, or an uploaded picture; an operator may also reset it (a new random icon, as on first sight).
+ */
+function ProfileEditor({
+  profile: p,
+  save,
+  config,
+  isOperator,
+}: {
+  profile: PersonProfileDto
+  save: ReturnType<typeof useSavePersonProfile>
+  config: AvatarConfigDto | undefined
+  isOperator: boolean
+}) {
+  const look = usePersonLook(p.login, p.displayName)
   const [displayName, setDisplayName] = useState(p.displayName ?? '')
   const [alias, setAlias] = useState(p.chosenAlias ?? '')
-  const [icon, setIcon] = useState<string | null>(p.avatarIcon)
+  const [kind, setKind] = useState<AvatarKind>(p.avatar?.kind ?? (p.avatarIcon ? 'icon' : 'alias'))
+  const [icon, setIcon] = useState<string | null>(p.avatar?.icon ?? p.avatarIcon)
+  const decision = useAvatarDecision()
   const error = aliasError(alias)
-  const preview: AvatarLook = {
-    alias: alias.trim().toUpperCase() || defaultAlias(displayName, p.login),
-    color: hashedColor(p.login),
-    icon: icon ? (AVATAR_ICONS[icon] ?? null) : null,
-    displayName: displayName || null,
-  }
+  const shownAlias = alias.trim().toUpperCase() || defaultAlias(displayName, p.login)
+  const hasPicture = p.avatar?.kind === 'upload' && !!p.avatar.url
+  const badge = config?.style === 'IconWithAlias'
+  const preview: AvatarLook =
+    kind === 'upload' && hasPicture
+      ? { alias: shownAlias, color: look.color, kind: 'upload', icon, imageUrl: p.avatar?.url ?? null, displayName: displayName || null, badge }
+      : kind === 'icon' && icon
+        ? { alias: shownAlias, color: look.color, kind: 'icon', icon, imageUrl: avatarIconUrl(icon), displayName: displayName || null, badge }
+        : { alias: shownAlias, color: look.color, kind: 'alias', icon: null, imageUrl: null, displayName: displayName || null, badge: false }
+  const reserved = new Set((config?.reserved ?? []).map((r) => r.key))
+  const blocked = !!error || (kind === 'icon' && !icon) || (kind === 'upload' && !hasPicture)
   return (
     <Card withBorder data-testid="person-profile-editor">
       <Stack gap="sm">
         <Group justify="space-between">
           <Title order={4}>Avatar and name</Title>
-          <AvatarDisc look={preview} size={40} />
+          <AvatarDisc look={preview} size={48} />
         </Group>
         <Group align="flex-start" grow>
           <TextInput label="Display name" description="Blank: the name the sign-in reports" value={displayName} maxLength={100}
@@ -129,31 +170,55 @@ function ProfileEditor({ profile: p, save }: { profile: PersonProfileDto; save: 
           <TextInput label="Short alias" description={`Up to 3 characters; blank: initials (${defaultAlias(displayName, p.login)})`}
             value={alias} onChange={(e) => setAlias(e.currentTarget.value)} error={error} data-testid="person-alias" />
         </Group>
-        <Text size="sm" fw={500}>
-          Icon
-        </Text>
-        <SimpleGrid cols={{ base: 8, sm: 13 }} spacing={4} data-testid="person-icon-picker">
-          <Tooltip label="No icon: show the alias">
-            <ActionIcon variant={icon === null ? 'filled' : 'default'} size="lg" aria-label="No icon" aria-pressed={icon === null}
-              onClick={() => setIcon(null)}>
-              <TbX />
-            </ActionIcon>
-          </Tooltip>
-          {Object.entries(AVATAR_ICONS).map(([key, Icon]) => (
-            <ActionIcon key={key} variant={icon === key ? 'filled' : 'default'} size="lg" aria-label={`Icon ${key}`} aria-pressed={icon === key}
-              onClick={() => setIcon(key)}>
-              <Icon />
-            </ActionIcon>
+        <SegmentedControl value={kind} onChange={(v) => setKind(v as AvatarKind)} data-testid="person-avatar-kind" w="fit-content"
+          data={[
+            { value: 'icon', label: 'Icon' },
+            { value: 'alias', label: 'Alias' },
+            { value: 'upload', label: 'Picture' },
+          ]} />
+        {kind === 'icon' &&
+          (config ? (
+            <IconPicker icons={config.icons} reserved={reserved} value={icon} color={look.color} canUseReserved={isOperator} onChange={setIcon} />
+          ) : (
+            <Loader size="sm" />
           ))}
-        </SimpleGrid>
+        {kind === 'alias' && (
+          <Text size="sm" c="dimmed">
+            The avatar shows the alias on {p.login}'s colour.
+          </Text>
+        )}
+        {kind === 'upload' && (
+          <Stack gap="xs">
+            <Text size="sm" c="dimmed">
+              {hasPicture ? 'Showing the uploaded picture. Upload another to replace it.' : 'Upload a picture to show it.'}
+            </Text>
+            {config && <AvatarUploader login={p.login} config={config} isOperator={isOperator} />}
+          </Stack>
+        )}
         {save.isError && (
           <Alert color="red">{save.error instanceof Error ? save.error.message : 'Could not save the profile'}</Alert>
         )}
+        {decision.isError && (
+          <Alert color="red">{decision.error instanceof Error ? decision.error.message : 'Could not reset the avatar'}</Alert>
+        )}
         <Group>
-          <Button loading={save.isPending} disabled={!!error} data-testid="person-profile-save"
-            onClick={() => save.mutate({ displayName: displayName.trim() || null, shortAlias: alias.trim() || null, avatarIcon: icon })}>
+          <Button loading={save.isPending} disabled={blocked} data-testid="person-profile-save"
+            onClick={() =>
+              save.mutate({
+                displayName: displayName.trim() || null,
+                shortAlias: alias.trim() || null,
+                avatarIcon: kind === 'alias' ? null : icon,
+                avatarKind: kind,
+              })
+            }>
             Save
           </Button>
+          {isOperator && (
+            <Button variant="default" color="red" loading={decision.isPending} data-testid="person-avatar-reset"
+              onClick={() => decision.mutate({ login: p.login, action: 'reset' })}>
+              Reset avatar
+            </Button>
+          )}
           {save.isSuccess && (
             <Text size="sm" c="dimmed">
               Saved
@@ -162,6 +227,31 @@ function ProfileEditor({ profile: p, save }: { profile: PersonProfileDto; save: 
         </Group>
       </Stack>
     </Card>
+  )
+}
+
+/** GitHub #290: an uploaded picture waiting for an operator; an operator approves or rejects it here. */
+function PendingPicture({ profile: p, isOperator }: { profile: PersonProfileDto; isOperator: boolean }) {
+  const decision = useAvatarDecision()
+  return (
+    <Alert color="yellow" title="New picture waiting for approval" data-testid="person-pending-picture">
+      <Group gap="md">
+        <Image src={p.pendingUploadUrl} alt={`Picture uploaded for @${p.login}`} w={64} h={64} radius="xl" />
+        {isOperator ? (
+          <Group gap="xs">
+            <Button size="xs" loading={decision.isPending} onClick={() => decision.mutate({ login: p.login, action: 'approve' })}>
+              Approve
+            </Button>
+            <Button size="xs" variant="default" color="red" loading={decision.isPending}
+              onClick={() => decision.mutate({ login: p.login, action: 'reject' })}>
+              Reject
+            </Button>
+          </Group>
+        ) : (
+          <Text size="sm">Others see it once an operator approves it.</Text>
+        )}
+      </Group>
+    </Alert>
   )
 }
 

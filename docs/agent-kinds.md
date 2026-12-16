@@ -216,7 +216,7 @@ Antiphon dispatches at a *tier* (`Frontier` / `High` / `Medium` / `Low`), not a 
 
 | Tier | Claude | Grok | Codex |
 |---|---|---|---|
-| `Frontier` | `fable` | `grok-4.7` | `gpt-6.2-astra` |
+| `Frontier` | `fable` | `grok-4.7` | `gpt-6.3-astra` |
 | `High` (default) | `opus` | `grok-4.7` | `gpt-6.2-sol` |
 | `Medium` | `sonnet` | `grok-4.7` | `gpt-6.2-sol` |
 | `Low` | `haiku` | `grok-4.7` | `gpt-5.6-luna` |
@@ -264,7 +264,7 @@ Three things worth knowing about that table:
 - **Codex pins full slugs and needs a deliberate bump.** Measured against codex-cli 0.147.0:
   `-m luna` is rejected locally ("Model metadata for `luna` not found") *and* by the service
   (HTTP 400). Bare `-m astra` 400s the same way. There are no unversioned aliases in Codex's
-  catalogue. Frontier runs `gpt-6.2-astra` at `xhigh` and Low runs `gpt-5.6-luna`.
+  catalogue. Frontier runs `gpt-6.3-astra` at `xhigh` and Low runs `gpt-5.6-luna`.
   High and Medium both pin `gpt-6.2-sol` (operator 2026-11-19), with explicit
   `high` and `medium` reasoning effort respectively. The 0.170.0 bundled catalog supports both
   and still defaults those slugs to `low`. Medium→High is a same-model fresh-context escalation
@@ -279,15 +279,17 @@ Three things worth knowing about that table:
   Codex Frontier and promoted it for Frontier, including Review when routed to Codex Frontier.
   The GPT-6.2 system card records a Blocker Deception regression of 22.28% for GPT-6.2 Astra
   against 11.09% for GPT-6 Astra.
-  GPT-6.2 Astra and Sol require codex-cli 0.169.1+. Frontier requires codex-cli 0.169.1+.
+  On 2026-12-15/16, after explicit `--model gpt-6.3-astra` canaries succeeded on the desktop
+  and server2 (codex-cli 0.177.4), the operator promoted Frontier to `gpt-6.3-astra`.
+  `gpt-6.2-astra` stays an explicit alias (`--model gpt-6.2-astra`, create field `model`).
+  GPT-6.2 Astra and Sol require codex-cli 0.169.1+. Frontier requires codex-cli 0.177.3+.
   GPT-6.3 Astra requires codex-cli 0.177.3+, the first linux-x64 binary whose bundled catalog
   lists `gpt-6.3-astra` (CARD-2437; 0.177.1 does not, although OpenAI names it as the
-  ChatGPT-auth floor). It is an explicit alias only, selected with `--model gpt-6.3-astra`
-  (create field `model`); no tier resolves to it until the operator routes after both host
-  smokes. The runner image pins codex-cli 0.177.4.
+  ChatGPT-auth floor). It can also be selected explicitly with `--model gpt-6.3-astra`
+  (create field `model`). The runner image pins codex-cli 0.177.4.
   A fresh runner-local version for the matching launcher can refuse a cold launch below
-  that floor with `codex_cli_model_unsupported`, and refuses `gpt-6.3-astra` below 0.177.3 the
-  same way. The documented floor for explicit `gpt-6-astra` is
+  that floor with `codex_cli_model_unsupported`, and refuses `gpt-6.3-astra` (so a Codex
+  Frontier launch) below 0.177.3 the same way. The documented floor for explicit `gpt-6-astra` is
   0.153.4+ and `gpt-6.1-sol` keeps its 0.159.1 metadata.
   CARD-0959 runner observations remain advisory for task create, retry, dispatch, and
   warm reuse. The cold-launch check uses the runner's cached observation and verifies

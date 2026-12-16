@@ -1796,10 +1796,13 @@ public class AgentTaskPoolTests
     [Arguments(false, null, null, false)]
     [Arguments(false, "gpt-6-astra", null, false)]
     [Arguments(true, "gpt-6-astra", null, false)]
-    [Arguments(false, "gpt-6.2-astra", null, true)]
-    [Arguments(true, "gpt-6.2-astra", null, true)]
-    [Arguments(false, "gpt-6.2-astra", "gpt-6.2-astra", false)]
-    [Arguments(true, "gpt-6.2-astra", "gpt-6.2-astra", false)]
+    // A warm process stamped with the previous Frontier slug is not reused after the 6.3 promotion.
+    [Arguments(false, "gpt-6.2-astra", null, false)]
+    [Arguments(true, "gpt-6.2-astra", null, false)]
+    [Arguments(false, "gpt-6.3-astra", null, true)]
+    [Arguments(true, "gpt-6.3-astra", null, true)]
+    [Arguments(false, "gpt-6.3-astra", "gpt-6.3-astra", false)]
+    [Arguments(true, "gpt-6.3-astra", "gpt-6.3-astra", false)]
     public async Task Frontier_Codex_reuse_requires_the_current_launch_model(
         bool pinned, string? launchedModel, string? requestedAlias, bool reuse)
     {
@@ -1830,11 +1833,11 @@ public class AgentTaskPoolTests
         await using var ownedProvider = provider;
         var (agentId, sessionId) = await SeedWarmAgentAsync(
             workspace.Path, AgentModelLevel.Frontier, idleMinutes: 10,
-            kind: AgentKind.Codex, connectionString: cs, effectiveModelId: ModelAlias.Gpt62Astra);
+            kind: AgentKind.Codex, connectionString: cs, effectiveModelId: ModelAlias.Gpt63Astra);
         await SeedTaskOnDelegateAsync(
             cs, agentId, sessionId, workspace.Path, AgentTaskStatus.Succeeded,
             DateTime.UtcNow.AddMinutes(-30), kind: AgentKind.Codex,
-            level: AgentModelLevel.Frontier, requestedModelAlias: ModelAlias.Gpt62Astra);
+            level: AgentModelLevel.Frontier, requestedModelAlias: ModelAlias.Gpt63Astra);
         var ladder = await SeedQueuedTaskAsync(
             workspace.Path, AgentModelLevel.Frontier, kind: AgentKind.Codex, connectionString: cs);
 
@@ -1917,11 +1920,11 @@ public class AgentTaskPoolTests
         await using var ownedProvider = provider;
         var (agentId, sessionId) = await SeedWarmAgentAsync(
             workspace.Path, AgentModelLevel.Frontier, idleMinutes: 10,
-            kind: AgentKind.Codex, connectionString: cs, effectiveModelId: ModelAlias.Gpt62Astra);
+            kind: AgentKind.Codex, connectionString: cs, effectiveModelId: ModelAlias.Gpt63Astra);
         await SeedTaskOnDelegateAsync(
             cs, agentId, sessionId, workspace.Path, AgentTaskStatus.Succeeded,
             DateTime.UtcNow.AddMinutes(-30), kind: AgentKind.Codex,
-            level: AgentModelLevel.Frontier, requestedModelAlias: ModelAlias.Gpt62Astra);
+            level: AgentModelLevel.Frontier, requestedModelAlias: ModelAlias.Gpt63Astra);
         var ladder = await SeedQueuedTaskAsync(
             workspace.Path, AgentModelLevel.Frontier, pinnedAgentId: agentId,
             kind: AgentKind.Codex, connectionString: cs);

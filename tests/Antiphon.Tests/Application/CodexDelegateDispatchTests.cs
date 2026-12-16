@@ -89,7 +89,7 @@ public class CodexDelegateDispatchTests
     }
 
     [Test]
-    [Arguments(AgentModelLevel.Frontier, "gpt-6.2-astra", "xhigh")]
+    [Arguments(AgentModelLevel.Frontier, "gpt-6.3-astra", "xhigh")]
     [Arguments(AgentModelLevel.High, "gpt-6.2-sol", "high")]
     [Arguments(AgentModelLevel.Medium, "gpt-6.2-sol", "medium")]
     [Arguments(AgentModelLevel.Low, "gpt-5.6-luna", "low")]
@@ -98,7 +98,7 @@ public class CodexDelegateDispatchTests
     {
         // The slug half: there are no unversioned aliases in Codex's catalog — a bare `-m luna` is
         // rejected locally AND with an HTTP 400, so a "family alias" here never starts a session.
-        // The effort half: gpt-6.2-astra's own default is `low`, and the operator's ~/.codex/config.toml
+        // The effort half: the Astra slugs' own default is `low`, and the operator's ~/.codex/config.toml
         // says xhigh globally, so leaving it unset makes the tier mean whatever a file nothing in
         // this repo owns happens to say.
         var (dispatcher, _) = CreateHarness();
@@ -118,8 +118,9 @@ public class CodexDelegateDispatchTests
     public async Task explicit_gpt_6_2_astra_is_recorded_and_uses_the_selected_effort(
         AgentModelLevel level, string effort)
     {
+        // gpt-6.2-astra stays an explicit alias after Frontier moved to gpt-6.3-astra (2026-12-15/16).
         CodexModelLadder.ModelFor(AgentModelLevel.High).ShouldBe("gpt-6.2-sol");
-        CodexModelLadder.ModelFor(AgentModelLevel.Frontier).ShouldBe("gpt-6.2-astra");
+        CodexModelLadder.ModelFor(AgentModelLevel.Frontier).ShouldBe("gpt-6.3-astra");
         ModelLevelAliases.MinimumCodexCliVersion(AgentKind.Codex, ModelAlias.Gpt62Astra)!
             .ToString().ShouldBe("0.169.1");
         ModelAlias.CanonicalHoldAlias("astra").ShouldBeNull();
@@ -146,12 +147,12 @@ public class CodexDelegateDispatchTests
     [Test]
     [Arguments(AgentModelLevel.High, "gpt-6.3-astra", "high")]
     [Arguments(AgentModelLevel.Frontier, "GPT-6.3-Astra", "xhigh")]
-    public async Task explicit_gpt_6_3_astra_is_accepted_recorded_and_launched_without_moving_the_ladder(
+    public async Task explicit_gpt_6_3_astra_is_accepted_recorded_and_launched_at_the_selected_effort(
         AgentModelLevel level, string requested, string effort)
     {
         // CARD-2437: an explicit --model gpt-6.3-astra was 422 model_alias_unknown before the slug
-        // was delegatable. The ladder stays on the 6.2 slugs until the operator routes.
-        CodexModelLadder.ModelFor(AgentModelLevel.Frontier).ShouldBe("gpt-6.2-astra");
+        // was delegatable. Frontier now resolves to it (2026-12-15/16); High stays on 6.2 Sol.
+        CodexModelLadder.ModelFor(AgentModelLevel.Frontier).ShouldBe("gpt-6.3-astra");
         CodexModelLadder.ModelFor(AgentModelLevel.High).ShouldBe("gpt-6.2-sol");
 
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -276,7 +277,7 @@ public class CodexDelegateDispatchTests
     }
 
     [Test]
-    public async Task the_astra_6_2_hold_applies_to_explicit_and_ladder_launches_of_that_slug()
+    public async Task the_astra_6_2_hold_applies_to_explicit_launches_and_the_6_3_hold_to_the_frontier_rung()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
@@ -303,10 +304,25 @@ public class CodexDelegateDispatchTests
 
         var sol = await service.CreateAsync(CodexRequest(AgentModelLevel.High, model: null), caller, CancellationToken.None);
         sol.Status.ShouldBe(AgentTaskStatus.Queued);
+        // Frontier runs gpt-6.3-astra since 2026-12-15/16, so a 6.2 hold no longer stops the rung.
+        var frontierOn63 = await service.CreateAsync(CodexRequest(AgentModelLevel.Frontier, model: null), caller, CancellationToken.None);
+        frontierOn63.Status.ShouldBe(AgentTaskStatus.Queued);
+
+        db.ModelAvailabilityHolds.Add(new ModelAvailabilityHold
+        {
+            Id = Guid.NewGuid(),
+            Kind = AgentKind.Codex,
+            ModelAlias = ModelAlias.Gpt63Astra,
+            Source = ModelAvailabilitySource.Manual,
+            DisabledUntil = DateTime.UtcNow.AddHours(1),
+            HitAt = DateTime.UtcNow,
+            Reason = "manual hold",
+        });
+        await db.SaveChangesAsync();
         var frontier = await Should.ThrowAsync<ModelDisabledException>(() =>
             service.CreateAsync(CodexRequest(AgentModelLevel.Frontier, model: null), caller, CancellationToken.None));
         frontier.StatusCode.ShouldBe(409);
-        frontier.Message.ShouldContain("gpt-6.2-astra is disabled");
+        frontier.Message.ShouldContain("gpt-6.3-astra is disabled");
 
         var legacy = await service.CreateAsync(
             CodexRequest(AgentModelLevel.Frontier, ModelAlias.Gpt6Astra), caller, CancellationToken.None);
@@ -512,7 +528,7 @@ public class CodexDelegateDispatchTests
 
         var detail = await LatestEscalationDetailAsync(task.Id);
         // High Sol -> Frontier Astra.
-        detail.ShouldStartWith("Escalated gpt-6.2-sol -> gpt-6.2-astra.");
+        detail.ShouldStartWith("Escalated gpt-6.2-sol -> gpt-6.3-astra.");
         detail.ShouldNotContain("FRESH CONTEXT");
         detail.ShouldNotContain("opus", customMessage: "a Codex task never runs a Claude model");
         detail.ShouldNotContain("grok");
@@ -590,7 +606,7 @@ public class CodexDelegateDispatchTests
 
     [Test]
     [Arguments(AgentModelLevel.Medium, null)]
-    [Arguments(AgentModelLevel.Frontier, "gpt-6.2-astra")]
+    [Arguments(AgentModelLevel.Frontier, "gpt-6.3-astra")]
     public async Task dispatching_a_codex_task_writes_a_codex_session_and_a_codex_pool_row(
         AgentModelLevel level, string? expectedModelId)
     {

@@ -411,6 +411,9 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
                 for (var i = 0; i < parts.Length - 1; i++)
                 {
                     parent = Path.Combine(parent, parts[i]);
+                    // True only from one direct no-follow read showing an existing entry with no reparse point:
+                    // what the two checks below conclude for it (continue), in one read instead of two.
+                    if (Io.PlainlyNotReparsePoint(parent)) continue;
                     if (!Io.DirectoryExists(parent) && !Io.FileExists(parent)) break;
                     if ((File.GetAttributes(parent) & FileAttributes.ReparsePoint) != 0)
                     {

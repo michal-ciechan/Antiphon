@@ -213,6 +213,12 @@ export async function apiPut<T>(path: string, body: unknown): Promise<T> {
   return handleResponse<T>(response)
 }
 
+/** A PUT whose body is sent as is (an uploaded picture, say) with its content type. */
+export async function apiPutBody<T>(path: string, body: Blob, contentType: string): Promise<T> {
+  const response = await apiFetch(path, { method: 'PUT', headers: { 'Content-Type': contentType }, body })
+  return handleResponse<T>(response)
+}
+
 export async function apiPatch<T>(path: string, body: unknown): Promise<T> {
   const response = await apiFetch(path, {
     method: 'PATCH',

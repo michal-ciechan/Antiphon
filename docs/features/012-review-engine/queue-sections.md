@@ -21,6 +21,10 @@ in (GitHub #226, #285):
 Any number more can be defined by a query in the review list query syntax ([queue-filters.md](queue-filters.md)), so a team can move bot
 PRs, large PRs, a repo's deploys or old runs out of the way, or bring them to the top.
 
+Filter chips apply first: the list is filtered by the chips that are on, then split into sections. A chip that is on by default and
+leaves out the same runs as a section (for example `-bot:true` beside a `bot:true` section) leaves that section empty. To fold such runs
+away rather than hide them, keep the chip off by default and let the section collect them (GitHub #281).
+
 ## Defining sections
 
 `Review:Policy:QueueSections` lists them. It is a live setting: a change applies without a restart.

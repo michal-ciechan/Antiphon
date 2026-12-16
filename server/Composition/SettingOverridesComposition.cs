@@ -65,6 +65,8 @@ internal static class SettingOverridesComposition
         builder.Services.AddLiveOptions<SupervisionSettings>();
         // CARD-2494: the file classifier is rebuilt when Review:Files changes (ReviewFileClassifierSource); the artifact stores and the
         // pruner read the Review:Artifacts size and retention limits per use. The storage itself is composed once (SettingKeys.RestartKeys).
+        // GitHub #290: the avatar settings are read per request (profile, upload and config endpoints, the first-sight assignment).
+        builder.Services.AddLiveOptions<PeopleAvatarSettings>();
         builder.Services.AddLiveOptions<ReviewFileSettings>();
         builder.Services.AddLiveOptions<ReviewArtifactSettings>();
         builder.Services.AddScoped<ISettingOverrideStore>(sp =>

@@ -27,8 +27,18 @@ public class User
     /// <summary>GitHub #289: up to 3 characters the avatar shows; null means initials of the display name or login.</summary>
     public string? ShortAlias { get; set; }
 
-    /// <summary>GitHub #289: the chosen avatar icon's key (<c>PersonAvatars.Icons</c>); null shows the alias on the person's colour.</summary>
+    /// <summary>GitHub #289/#290: the avatar icon's key (<c>AvatarIconSet</c>); null with no <see cref="AvatarSource"/> shows the hash fallback.</summary>
     public string? AvatarIcon { get; set; }
+
+    /// <summary>
+    /// GitHub #290: how the avatar was set (<see cref="AvatarSources"/>): <c>auto</c> (assigned at random on first sight; moved when a
+    /// teammate has the same icon), <c>chosen</c> (by the person), <c>admin</c> (by an operator), <c>alias</c> (the person shows their
+    /// alias, no icon) or <c>upload</c> (their approved picture, <see cref="AvatarUploadSha"/>). Null: never assigned.
+    /// </summary>
+    public string? AvatarSource { get; set; }
+
+    /// <summary>GitHub #290: the SHA-256 (hex) of the approved uploaded picture shown, or null.</summary>
+    public string? AvatarUploadSha { get; set; }
 
     /// <summary>How the person was last recognised: code-host sign-in, proxy header, BYOA, default.</summary>
     public string? IdentitySource { get; set; }

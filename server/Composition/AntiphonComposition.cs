@@ -294,6 +294,8 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<IValidateOptions<ReviewPolicySettings>, ReviewPolicySettingsValidator>();
         // GitHub #200: Post rows that compare different PlacementScore values are logged as a warning at startup.
         builder.Services.AddHostedService<ReviewPolicyStartupWarnings>();
+        // GitHub #292: shared reviewer sessions whose Claude Code config directory cannot be written are logged at startup.
+        builder.Services.AddHostedService<ReviewReviewerStartupWarnings>();
         builder.Services.AddOptions<ReviewContextSelectionSettings>()
             .Bind(builder.Configuration.GetSection(ReviewContextSelectionSettings.SectionName))
             .Validate(s => Enum.IsDefined(s.Verify.Mode)
@@ -1021,6 +1023,8 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<PersonDirectory>();
         builder.Services.AddScoped<NeedsMeService>();
         builder.Services.AddScoped<PersonProfileService>();
+        builder.Services.AddScoped<AvatarAssigner>();
+        builder.Services.Configure<PeopleAvatarSettings>(builder.Configuration.GetSection(PeopleAvatarSettings.SectionName));
         builder.Services.AddSingleton<Antiphon.Server.Infrastructure.Orchestration.TeamSyncHostedService>();
         builder.Services.AddSingleton<ITeamSyncTrigger>(sp => sp.GetRequiredService<Antiphon.Server.Infrastructure.Orchestration.TeamSyncHostedService>());
         builder.Services.AddHostedService(sp => sp.GetRequiredService<Antiphon.Server.Infrastructure.Orchestration.TeamSyncHostedService>());

@@ -9,27 +9,48 @@ const SIZES = { xs: 18, sm: 22, md: 28, lg: 72 } as const
 
 export type UserAvatarSize = keyof typeof SIZES
 
-/** The avatar disc alone: the chosen icon, or the alias on the person's colour. */
+/**
+ * The avatar disc alone: the person's picture, their icon on their colour, or their alias on their colour. GitHub #290: with the
+ * instance's `IconWithAlias` style, a picture or icon carries the alias as a small badge (from 22 pixels up).
+ */
 export function AvatarDisc({ look, size, faded = false }: { look: AvatarLook; size: number; faded?: boolean }) {
-  const Icon = look.icon
-  return (
-    <Avatar component="span" size={size} radius="xl" color={look.color} variant="filled" autoContrast
-      style={faded ? { opacity: 0.55 } : undefined} data-testid="user-avatar-disc">
-      {Icon ? (
-        <Icon size={Math.round(size * 0.6)} />
-      ) : (
+  const style = faded ? { opacity: 0.55 } : undefined
+  const disc =
+    look.kind === 'upload' && look.imageUrl ? (
+      <Avatar component="span" size={size} radius="xl" src={look.imageUrl} alt="" style={style} data-testid="user-avatar-disc"
+        data-kind="upload" />
+    ) : look.kind === 'icon' && look.imageUrl ? (
+      <Avatar component="span" size={size} radius="xl" color={look.color} variant="light" style={style} data-testid="user-avatar-disc"
+        data-kind="icon" data-icon={look.icon}>
+        <img src={look.imageUrl} alt="" width={Math.round(size * 0.72)} height={Math.round(size * 0.72)} draggable={false} />
+      </Avatar>
+    ) : (
+      <Avatar component="span" size={size} radius="xl" color={look.color} variant="filled" autoContrast style={style}
+        data-testid="user-avatar-disc" data-kind="alias">
         <Text span fz={Math.max(8, Math.round(size * (look.alias.length > 2 ? 0.34 : 0.42)))} fw={700} lh={1}>
           {look.alias}
         </Text>
-      )}
-    </Avatar>
+      </Avatar>
+    )
+  if (!look.badge || look.kind === 'alias' || size < 22) return disc
+  const badge = Math.max(10, Math.round(size * 0.42))
+  return (
+    <span style={{ position: 'relative', display: 'inline-flex', flex: 'none' }}>
+      {disc}
+      <Text span fz={Math.max(7, Math.round(badge * 0.62))} fw={700} lh={`${badge}px`} data-testid="user-avatar-badge"
+        bg={`var(--mantine-color-${look.color}-filled)`} c="white"
+        style={{ position: 'absolute', right: -3, bottom: -3, minWidth: badge, height: badge, padding: '0 2px', borderRadius: badge, textAlign: 'center',
+          boxShadow: '0 0 0 1px var(--mantine-color-body)' }}>
+        {look.alias}
+      </Text>
+    </span>
   )
 }
 
 /**
- * GitHub #289: a person, as a compact avatar: the chosen icon (a robot for a service account) or a short alias of up to 3 characters on a
- * colour of their own. The full name is the accessible name and the hover card's title; hovering shows their details, a click opens
- * `/people/<login>` (without reaching a clickable row). `withName` adds the name beside it, for places with room.
+ * GitHub #289: a person, as a compact avatar: their icon (a robot for a service account), picture (GitHub #290) or a short alias of up
+ * to 3 characters, on a colour of their own. The full name is the accessible name and the hover card's title; hovering shows their
+ * details, a click opens `/people/<login>` (without reaching a clickable row). `withName` adds the name beside it, for places with room.
  */
 export function UserAvatar({
   login,

@@ -109,9 +109,17 @@ public sealed record TeamsDto(IReadOnlyList<TeamDto> Teams, string? Organization
 public sealed record TeamOverrideRequest(string? Override, string? Reason);
 
 /// <param name="ShortAlias">GitHub #289: the avatar's alias, chosen or else initials (<see cref="Services.PersonAvatars.DefaultAlias"/>).</param>
-/// <param name="AvatarIcon">GitHub #289: the chosen icon's key, or null.</param>
+/// <param name="AvatarIcon">GitHub #289: the stored icon's key, or null.</param>
+/// <param name="Avatar">GitHub #290: what the avatar shows (an icon, the alias, or the approved picture).</param>
 public sealed record PersonDto(string Login, string? DisplayName, bool IsOperator, string? IdentitySource, DateTime? LastSeenAt,
-    string? ShortAlias = null, string? AvatarIcon = null);
+    string? ShortAlias = null, string? AvatarIcon = null, PersonAvatarDto? Avatar = null);
+
+/// <summary>
+/// GitHub #290: what a person's avatar shows. <c>Kind</c> is <c>icon</c> (<c>Icon</c> is the key: stored, or the hash fallback),
+/// <c>alias</c> (the person chose to show their alias) or <c>upload</c> (<c>Url</c> is their approved picture). <c>Source</c> is how it was
+/// set (auto, chosen, admin, alias, upload; null: never).
+/// </summary>
+public sealed record PersonAvatarDto(string Kind, string? Icon, string? Url, string? Source);
 
 public sealed record SetOperatorRequest(bool IsOperator);
 

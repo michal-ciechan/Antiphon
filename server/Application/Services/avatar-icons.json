@@ -1,0 +1,5018 @@
+{
+ "source": "Fluent Emoji Flat (Microsoft Corporation, MIT): https://github.com/microsoft/fluentui-emoji",
+ "icons": [
+  {
+   "key": "robot",
+   "name": "Robot",
+   "tags": [
+    "bot",
+    "machine",
+    "object",
+    "robot"
+   ]
+  },
+  {
+   "key": "heart",
+   "name": "Red heart",
+   "tags": [
+    "heart",
+    "love",
+    "object",
+    "red"
+   ]
+  },
+  {
+   "key": "ghost",
+   "name": "Ghost",
+   "tags": [
+    "ghost",
+    "object"
+   ]
+  },
+  {
+   "key": "alien",
+   "name": "Alien",
+   "tags": [
+    "alien",
+    "object"
+   ]
+  },
+  {
+   "key": "ant",
+   "name": "Ant",
+   "tags": [
+    "animal",
+    "ant",
+    "nature"
+   ]
+  },
+  {
+   "key": "baby-chick",
+   "name": "Baby chick",
+   "tags": [
+    "animal",
+    "baby",
+    "chick",
+    "nature"
+   ]
+  },
+  {
+   "key": "badger",
+   "name": "Badger",
+   "tags": [
+    "animal",
+    "badger",
+    "nature"
+   ]
+  },
+  {
+   "key": "bat",
+   "name": "Bat",
+   "tags": [
+    "animal",
+    "bat",
+    "nature"
+   ]
+  },
+  {
+   "key": "bear",
+   "name": "Bear",
+   "tags": [
+    "animal",
+    "bear",
+    "nature"
+   ]
+  },
+  {
+   "key": "beaver",
+   "name": "Beaver",
+   "tags": [
+    "animal",
+    "beaver",
+    "nature"
+   ]
+  },
+  {
+   "key": "beetle",
+   "name": "Beetle",
+   "tags": [
+    "animal",
+    "beetle",
+    "nature"
+   ]
+  },
+  {
+   "key": "bird",
+   "name": "Bird",
+   "tags": [
+    "animal",
+    "bird",
+    "nature"
+   ]
+  },
+  {
+   "key": "bison",
+   "name": "Bison",
+   "tags": [
+    "animal",
+    "bison",
+    "nature"
+   ]
+  },
+  {
+   "key": "black-cat",
+   "name": "Black cat",
+   "tags": [
+    "animal",
+    "black",
+    "cat",
+    "nature"
+   ]
+  },
+  {
+   "key": "blackbird",
+   "name": "Blackbird",
+   "tags": [
+    "animal",
+    "blackbird",
+    "nature"
+   ]
+  },
+  {
+   "key": "blossom",
+   "name": "Blossom",
+   "tags": [
+    "animal",
+    "blossom",
+    "nature"
+   ]
+  },
+  {
+   "key": "blowfish",
+   "name": "Blowfish",
+   "tags": [
+    "animal",
+    "blowfish",
+    "nature"
+   ]
+  },
+  {
+   "key": "boar",
+   "name": "Boar",
+   "tags": [
+    "animal",
+    "boar",
+    "nature"
+   ]
+  },
+  {
+   "key": "bouquet",
+   "name": "Bouquet",
+   "tags": [
+    "animal",
+    "bouquet",
+    "nature"
+   ]
+  },
+  {
+   "key": "bug",
+   "name": "Bug",
+   "tags": [
+    "animal",
+    "bug",
+    "nature"
+   ]
+  },
+  {
+   "key": "butterfly",
+   "name": "Butterfly",
+   "tags": [
+    "animal",
+    "butterfly",
+    "nature"
+   ]
+  },
+  {
+   "key": "cactus",
+   "name": "Cactus",
+   "tags": [
+    "animal",
+    "cactus",
+    "nature"
+   ]
+  },
+  {
+   "key": "camel",
+   "name": "Camel",
+   "tags": [
+    "animal",
+    "camel",
+    "nature"
+   ]
+  },
+  {
+   "key": "cat",
+   "name": "Cat",
+   "tags": [
+    "animal",
+    "cat",
+    "nature"
+   ]
+  },
+  {
+   "key": "cherry-blossom",
+   "name": "Cherry blossom",
+   "tags": [
+    "animal",
+    "blossom",
+    "cherry",
+    "nature"
+   ]
+  },
+  {
+   "key": "chicken",
+   "name": "Chicken",
+   "tags": [
+    "animal",
+    "chicken",
+    "nature"
+   ]
+  },
+  {
+   "key": "chipmunk",
+   "name": "Chipmunk",
+   "tags": [
+    "animal",
+    "chipmunk",
+    "nature"
+   ]
+  },
+  {
+   "key": "coral",
+   "name": "Coral",
+   "tags": [
+    "animal",
+    "coral",
+    "nature"
+   ]
+  },
+  {
+   "key": "cow",
+   "name": "Cow",
+   "tags": [
+    "animal",
+    "cow",
+    "nature"
+   ]
+  },
+  {
+   "key": "cow-face",
+   "name": "Cow face",
+   "tags": [
+    "animal",
+    "cow",
+    "nature"
+   ]
+  },
+  {
+   "key": "cricket",
+   "name": "Cricket",
+   "tags": [
+    "animal",
+    "cricket",
+    "nature"
+   ]
+  },
+  {
+   "key": "crocodile",
+   "name": "Crocodile",
+   "tags": [
+    "animal",
+    "crocodile",
+    "nature"
+   ]
+  },
+  {
+   "key": "tree",
+   "name": "Deciduous tree",
+   "tags": [
+    "animal",
+    "deciduous",
+    "nature",
+    "tree"
+   ]
+  },
+  {
+   "key": "deer",
+   "name": "Deer",
+   "tags": [
+    "animal",
+    "deer",
+    "nature"
+   ]
+  },
+  {
+   "key": "dodo",
+   "name": "Dodo",
+   "tags": [
+    "animal",
+    "dodo",
+    "nature"
+   ]
+  },
+  {
+   "key": "dog",
+   "name": "Dog",
+   "tags": [
+    "animal",
+    "dog",
+    "nature"
+   ]
+  },
+  {
+   "key": "dolphin",
+   "name": "Dolphin",
+   "tags": [
+    "animal",
+    "dolphin",
+    "nature"
+   ]
+  },
+  {
+   "key": "donkey",
+   "name": "Donkey",
+   "tags": [
+    "animal",
+    "donkey",
+    "nature"
+   ]
+  },
+  {
+   "key": "dove",
+   "name": "Dove",
+   "tags": [
+    "animal",
+    "dove",
+    "nature"
+   ]
+  },
+  {
+   "key": "dragon",
+   "name": "Dragon",
+   "tags": [
+    "animal",
+    "dragon",
+    "nature"
+   ]
+  },
+  {
+   "key": "dragon-face",
+   "name": "Dragon face",
+   "tags": [
+    "animal",
+    "dragon",
+    "nature"
+   ]
+  },
+  {
+   "key": "duck",
+   "name": "Duck",
+   "tags": [
+    "animal",
+    "duck",
+    "nature"
+   ]
+  },
+  {
+   "key": "eagle",
+   "name": "Eagle",
+   "tags": [
+    "animal",
+    "eagle",
+    "nature"
+   ]
+  },
+  {
+   "key": "elephant",
+   "name": "Elephant",
+   "tags": [
+    "animal",
+    "elephant",
+    "nature"
+   ]
+  },
+  {
+   "key": "empty-nest",
+   "name": "Empty nest",
+   "tags": [
+    "animal",
+    "empty",
+    "nature",
+    "nest"
+   ]
+  },
+  {
+   "key": "evergreen-tree",
+   "name": "Evergreen tree",
+   "tags": [
+    "animal",
+    "evergreen",
+    "nature",
+    "tree"
+   ]
+  },
+  {
+   "key": "ewe",
+   "name": "Ewe",
+   "tags": [
+    "animal",
+    "ewe",
+    "nature"
+   ]
+  },
+  {
+   "key": "fallen-leaf",
+   "name": "Fallen leaf",
+   "tags": [
+    "animal",
+    "fallen",
+    "leaf",
+    "nature"
+   ]
+  },
+  {
+   "key": "feather",
+   "name": "Feather",
+   "tags": [
+    "animal",
+    "feather",
+    "nature"
+   ]
+  },
+  {
+   "key": "fish",
+   "name": "Fish",
+   "tags": [
+    "animal",
+    "fish",
+    "nature"
+   ]
+  },
+  {
+   "key": "flamingo",
+   "name": "Flamingo",
+   "tags": [
+    "animal",
+    "flamingo",
+    "nature"
+   ]
+  },
+  {
+   "key": "four-leaf-clover",
+   "name": "Four leaf clover",
+   "tags": [
+    "animal",
+    "clover",
+    "four",
+    "leaf",
+    "nature"
+   ]
+  },
+  {
+   "key": "fox",
+   "name": "Fox",
+   "tags": [
+    "animal",
+    "fox",
+    "nature"
+   ]
+  },
+  {
+   "key": "frog",
+   "name": "Frog",
+   "tags": [
+    "animal",
+    "frog",
+    "nature"
+   ]
+  },
+  {
+   "key": "front-facing-baby-chick",
+   "name": "Front facing baby chick",
+   "tags": [
+    "animal",
+    "baby",
+    "chick",
+    "facing",
+    "front",
+    "nature"
+   ]
+  },
+  {
+   "key": "giraffe",
+   "name": "Giraffe",
+   "tags": [
+    "animal",
+    "giraffe",
+    "nature"
+   ]
+  },
+  {
+   "key": "goat",
+   "name": "Goat",
+   "tags": [
+    "animal",
+    "goat",
+    "nature"
+   ]
+  },
+  {
+   "key": "goose",
+   "name": "Goose",
+   "tags": [
+    "animal",
+    "goose",
+    "nature"
+   ]
+  },
+  {
+   "key": "gorilla",
+   "name": "Gorilla",
+   "tags": [
+    "animal",
+    "gorilla",
+    "nature"
+   ]
+  },
+  {
+   "key": "guide-dog",
+   "name": "Guide dog",
+   "tags": [
+    "animal",
+    "dog",
+    "guide",
+    "nature"
+   ]
+  },
+  {
+   "key": "hamster",
+   "name": "Hamster",
+   "tags": [
+    "animal",
+    "hamster",
+    "nature"
+   ]
+  },
+  {
+   "key": "hatching-chick",
+   "name": "Hatching chick",
+   "tags": [
+    "animal",
+    "chick",
+    "hatching",
+    "nature"
+   ]
+  },
+  {
+   "key": "hedgehog",
+   "name": "Hedgehog",
+   "tags": [
+    "animal",
+    "hedgehog",
+    "nature"
+   ]
+  },
+  {
+   "key": "herb",
+   "name": "Herb",
+   "tags": [
+    "animal",
+    "herb",
+    "nature"
+   ]
+  },
+  {
+   "key": "hibiscus",
+   "name": "Hibiscus",
+   "tags": [
+    "animal",
+    "hibiscus",
+    "nature"
+   ]
+  },
+  {
+   "key": "hippopotamus",
+   "name": "Hippopotamus",
+   "tags": [
+    "animal",
+    "hippopotamus",
+    "nature"
+   ]
+  },
+  {
+   "key": "honeybee",
+   "name": "Honeybee",
+   "tags": [
+    "animal",
+    "honeybee",
+    "nature"
+   ]
+  },
+  {
+   "key": "horse",
+   "name": "Horse",
+   "tags": [
+    "animal",
+    "horse",
+    "nature"
+   ]
+  },
+  {
+   "key": "horse-face",
+   "name": "Horse face",
+   "tags": [
+    "animal",
+    "horse",
+    "nature"
+   ]
+  },
+  {
+   "key": "hyacinth",
+   "name": "Hyacinth",
+   "tags": [
+    "animal",
+    "hyacinth",
+    "nature"
+   ]
+  },
+  {
+   "key": "jellyfish",
+   "name": "Jellyfish",
+   "tags": [
+    "animal",
+    "jellyfish",
+    "nature"
+   ]
+  },
+  {
+   "key": "kangaroo",
+   "name": "Kangaroo",
+   "tags": [
+    "animal",
+    "kangaroo",
+    "nature"
+   ]
+  },
+  {
+   "key": "koala",
+   "name": "Koala",
+   "tags": [
+    "animal",
+    "koala",
+    "nature"
+   ]
+  },
+  {
+   "key": "lady-beetle",
+   "name": "Lady beetle",
+   "tags": [
+    "animal",
+    "beetle",
+    "lady",
+    "nature"
+   ]
+  },
+  {
+   "key": "leaf",
+   "name": "Leaf fluttering in wind",
+   "tags": [
+    "animal",
+    "fluttering",
+    "leaf",
+    "nature",
+    "wind"
+   ]
+  },
+  {
+   "key": "leopard",
+   "name": "Leopard",
+   "tags": [
+    "animal",
+    "leopard",
+    "nature"
+   ]
+  },
+  {
+   "key": "lion",
+   "name": "Lion",
+   "tags": [
+    "animal",
+    "lion",
+    "nature"
+   ]
+  },
+  {
+   "key": "lizard",
+   "name": "Lizard",
+   "tags": [
+    "animal",
+    "lizard",
+    "nature"
+   ]
+  },
+  {
+   "key": "llama",
+   "name": "Llama",
+   "tags": [
+    "animal",
+    "llama",
+    "nature"
+   ]
+  },
+  {
+   "key": "lotus",
+   "name": "Lotus",
+   "tags": [
+    "animal",
+    "lotus",
+    "nature"
+   ]
+  },
+  {
+   "key": "mammoth",
+   "name": "Mammoth",
+   "tags": [
+    "animal",
+    "mammoth",
+    "nature"
+   ]
+  },
+  {
+   "key": "maple-leaf",
+   "name": "Maple leaf",
+   "tags": [
+    "animal",
+    "leaf",
+    "maple",
+    "nature"
+   ]
+  },
+  {
+   "key": "monkey",
+   "name": "Monkey",
+   "tags": [
+    "animal",
+    "monkey",
+    "nature"
+   ]
+  },
+  {
+   "key": "monkey-face",
+   "name": "Monkey face",
+   "tags": [
+    "animal",
+    "monkey",
+    "nature"
+   ]
+  },
+  {
+   "key": "moose",
+   "name": "Moose",
+   "tags": [
+    "animal",
+    "moose",
+    "nature"
+   ]
+  },
+  {
+   "key": "mouse",
+   "name": "Mouse",
+   "tags": [
+    "animal",
+    "mouse",
+    "nature"
+   ]
+  },
+  {
+   "key": "mouse-face",
+   "name": "Mouse face",
+   "tags": [
+    "animal",
+    "mouse",
+    "nature"
+   ]
+  },
+  {
+   "key": "nest-with-eggs",
+   "name": "Nest with eggs",
+   "tags": [
+    "animal",
+    "eggs",
+    "nature",
+    "nest"
+   ]
+  },
+  {
+   "key": "octopus",
+   "name": "Octopus",
+   "tags": [
+    "animal",
+    "nature",
+    "octopus"
+   ]
+  },
+  {
+   "key": "orangutan",
+   "name": "Orangutan",
+   "tags": [
+    "animal",
+    "nature",
+    "orangutan"
+   ]
+  },
+  {
+   "key": "otter",
+   "name": "Otter",
+   "tags": [
+    "animal",
+    "nature",
+    "otter"
+   ]
+  },
+  {
+   "key": "owl",
+   "name": "Owl",
+   "tags": [
+    "animal",
+    "nature",
+    "owl"
+   ]
+  },
+  {
+   "key": "ox",
+   "name": "Ox",
+   "tags": [
+    "animal",
+    "nature",
+    "ox"
+   ]
+  },
+  {
+   "key": "palm-tree",
+   "name": "Palm tree",
+   "tags": [
+    "animal",
+    "nature",
+    "palm",
+    "tree"
+   ]
+  },
+  {
+   "key": "panda",
+   "name": "Panda",
+   "tags": [
+    "animal",
+    "nature",
+    "panda"
+   ]
+  },
+  {
+   "key": "parrot",
+   "name": "Parrot",
+   "tags": [
+    "animal",
+    "nature",
+    "parrot"
+   ]
+  },
+  {
+   "key": "paw",
+   "name": "Paw prints",
+   "tags": [
+    "animal",
+    "nature",
+    "paw",
+    "pet",
+    "prints"
+   ]
+  },
+  {
+   "key": "peacock",
+   "name": "Peacock",
+   "tags": [
+    "animal",
+    "nature",
+    "peacock"
+   ]
+  },
+  {
+   "key": "penguin",
+   "name": "Penguin",
+   "tags": [
+    "animal",
+    "nature",
+    "penguin"
+   ]
+  },
+  {
+   "key": "phoenix-bird",
+   "name": "Phoenix bird",
+   "tags": [
+    "animal",
+    "bird",
+    "nature",
+    "phoenix"
+   ]
+  },
+  {
+   "key": "pig",
+   "name": "Pig",
+   "tags": [
+    "animal",
+    "nature",
+    "pig"
+   ]
+  },
+  {
+   "key": "pig-face",
+   "name": "Pig face",
+   "tags": [
+    "animal",
+    "nature",
+    "pig"
+   ]
+  },
+  {
+   "key": "pig-nose",
+   "name": "Pig nose",
+   "tags": [
+    "animal",
+    "nature",
+    "nose",
+    "pig"
+   ]
+  },
+  {
+   "key": "polar-bear",
+   "name": "Polar bear",
+   "tags": [
+    "animal",
+    "bear",
+    "nature",
+    "polar"
+   ]
+  },
+  {
+   "key": "poodle",
+   "name": "Poodle",
+   "tags": [
+    "animal",
+    "nature",
+    "poodle"
+   ]
+  },
+  {
+   "key": "plant",
+   "name": "Potted plant",
+   "tags": [
+    "animal",
+    "nature",
+    "plant",
+    "pot",
+    "potted"
+   ]
+  },
+  {
+   "key": "rabbit",
+   "name": "Rabbit",
+   "tags": [
+    "animal",
+    "nature",
+    "rabbit"
+   ]
+  },
+  {
+   "key": "rabbit-face",
+   "name": "Rabbit face",
+   "tags": [
+    "animal",
+    "nature",
+    "rabbit"
+   ]
+  },
+  {
+   "key": "raccoon",
+   "name": "Raccoon",
+   "tags": [
+    "animal",
+    "nature",
+    "raccoon"
+   ]
+  },
+  {
+   "key": "ram",
+   "name": "Ram",
+   "tags": [
+    "animal",
+    "nature",
+    "ram"
+   ]
+  },
+  {
+   "key": "rat",
+   "name": "Rat",
+   "tags": [
+    "animal",
+    "nature",
+    "rat"
+   ]
+  },
+  {
+   "key": "rhinoceros",
+   "name": "Rhinoceros",
+   "tags": [
+    "animal",
+    "nature",
+    "rhinoceros"
+   ]
+  },
+  {
+   "key": "rooster",
+   "name": "Rooster",
+   "tags": [
+    "animal",
+    "nature",
+    "rooster"
+   ]
+  },
+  {
+   "key": "rose",
+   "name": "Rose",
+   "tags": [
+    "animal",
+    "nature",
+    "rose"
+   ]
+  },
+  {
+   "key": "rosette",
+   "name": "Rosette",
+   "tags": [
+    "animal",
+    "nature",
+    "rosette"
+   ]
+  },
+  {
+   "key": "sauropod",
+   "name": "Sauropod",
+   "tags": [
+    "animal",
+    "nature",
+    "sauropod"
+   ]
+  },
+  {
+   "key": "scorpion",
+   "name": "Scorpion",
+   "tags": [
+    "animal",
+    "nature",
+    "scorpion"
+   ]
+  },
+  {
+   "key": "seal",
+   "name": "Seal",
+   "tags": [
+    "animal",
+    "nature",
+    "seal"
+   ]
+  },
+  {
+   "key": "seedling",
+   "name": "Seedling",
+   "tags": [
+    "animal",
+    "nature",
+    "seedling"
+   ]
+  },
+  {
+   "key": "service-dog",
+   "name": "Service dog",
+   "tags": [
+    "animal",
+    "dog",
+    "nature",
+    "service"
+   ]
+  },
+  {
+   "key": "shamrock",
+   "name": "Shamrock",
+   "tags": [
+    "animal",
+    "nature",
+    "shamrock"
+   ]
+  },
+  {
+   "key": "shark",
+   "name": "Shark",
+   "tags": [
+    "animal",
+    "nature",
+    "shark"
+   ]
+  },
+  {
+   "key": "sheaf-of-rice",
+   "name": "Sheaf of rice",
+   "tags": [
+    "animal",
+    "nature",
+    "rice",
+    "sheaf"
+   ]
+  },
+  {
+   "key": "skunk",
+   "name": "Skunk",
+   "tags": [
+    "animal",
+    "nature",
+    "skunk"
+   ]
+  },
+  {
+   "key": "sloth",
+   "name": "Sloth",
+   "tags": [
+    "animal",
+    "nature",
+    "sloth"
+   ]
+  },
+  {
+   "key": "snail",
+   "name": "Snail",
+   "tags": [
+    "animal",
+    "nature",
+    "snail"
+   ]
+  },
+  {
+   "key": "snake",
+   "name": "Snake",
+   "tags": [
+    "animal",
+    "nature",
+    "snake"
+   ]
+  },
+  {
+   "key": "spider",
+   "name": "Spider",
+   "tags": [
+    "animal",
+    "nature",
+    "spider"
+   ]
+  },
+  {
+   "key": "spider-web",
+   "name": "Spider web",
+   "tags": [
+    "animal",
+    "nature",
+    "spider",
+    "web"
+   ]
+  },
+  {
+   "key": "spiral-shell",
+   "name": "Spiral shell",
+   "tags": [
+    "animal",
+    "nature",
+    "shell",
+    "spiral"
+   ]
+  },
+  {
+   "key": "spouting-whale",
+   "name": "Spouting whale",
+   "tags": [
+    "animal",
+    "nature",
+    "spouting",
+    "whale"
+   ]
+  },
+  {
+   "key": "sunflower",
+   "name": "Sunflower",
+   "tags": [
+    "animal",
+    "nature",
+    "sunflower"
+   ]
+  },
+  {
+   "key": "swan",
+   "name": "Swan",
+   "tags": [
+    "animal",
+    "nature",
+    "swan"
+   ]
+  },
+  {
+   "key": "t-rex",
+   "name": "T rex",
+   "tags": [
+    "animal",
+    "nature",
+    "rex",
+    "t"
+   ]
+  },
+  {
+   "key": "tiger",
+   "name": "Tiger",
+   "tags": [
+    "animal",
+    "nature",
+    "tiger"
+   ]
+  },
+  {
+   "key": "tiger-face",
+   "name": "Tiger face",
+   "tags": [
+    "animal",
+    "nature",
+    "tiger"
+   ]
+  },
+  {
+   "key": "tropical-fish",
+   "name": "Tropical fish",
+   "tags": [
+    "animal",
+    "fish",
+    "nature",
+    "tropical"
+   ]
+  },
+  {
+   "key": "tulip",
+   "name": "Tulip",
+   "tags": [
+    "animal",
+    "nature",
+    "tulip"
+   ]
+  },
+  {
+   "key": "turkey",
+   "name": "Turkey",
+   "tags": [
+    "animal",
+    "nature",
+    "turkey"
+   ]
+  },
+  {
+   "key": "turtle",
+   "name": "Turtle",
+   "tags": [
+    "animal",
+    "nature",
+    "turtle"
+   ]
+  },
+  {
+   "key": "two-hump-camel",
+   "name": "Two hump camel",
+   "tags": [
+    "animal",
+    "camel",
+    "hump",
+    "nature",
+    "two"
+   ]
+  },
+  {
+   "key": "unicorn",
+   "name": "Unicorn",
+   "tags": [
+    "animal",
+    "nature",
+    "unicorn"
+   ]
+  },
+  {
+   "key": "water-buffalo",
+   "name": "Water buffalo",
+   "tags": [
+    "animal",
+    "buffalo",
+    "nature",
+    "water"
+   ]
+  },
+  {
+   "key": "whale",
+   "name": "Whale",
+   "tags": [
+    "animal",
+    "nature",
+    "whale"
+   ]
+  },
+  {
+   "key": "white-flower",
+   "name": "White flower",
+   "tags": [
+    "animal",
+    "flower",
+    "nature",
+    "white"
+   ]
+  },
+  {
+   "key": "wing",
+   "name": "Wing",
+   "tags": [
+    "animal",
+    "nature",
+    "wing"
+   ]
+  },
+  {
+   "key": "wolf",
+   "name": "Wolf",
+   "tags": [
+    "animal",
+    "nature",
+    "wolf"
+   ]
+  },
+  {
+   "key": "worm",
+   "name": "Worm",
+   "tags": [
+    "animal",
+    "nature",
+    "worm"
+   ]
+  },
+  {
+   "key": "zebra",
+   "name": "Zebra",
+   "tags": [
+    "animal",
+    "nature",
+    "zebra"
+   ]
+  },
+  {
+   "key": "amphora",
+   "name": "Amphora",
+   "tags": [
+    "amphora",
+    "food"
+   ]
+  },
+  {
+   "key": "avocado",
+   "name": "Avocado",
+   "tags": [
+    "avocado",
+    "food"
+   ]
+  },
+  {
+   "key": "bacon",
+   "name": "Bacon",
+   "tags": [
+    "bacon",
+    "food"
+   ]
+  },
+  {
+   "key": "bagel",
+   "name": "Bagel",
+   "tags": [
+    "bagel",
+    "food"
+   ]
+  },
+  {
+   "key": "baguette-bread",
+   "name": "Baguette bread",
+   "tags": [
+    "baguette",
+    "bread",
+    "food"
+   ]
+  },
+  {
+   "key": "banana",
+   "name": "Banana",
+   "tags": [
+    "banana",
+    "food"
+   ]
+  },
+  {
+   "key": "beans",
+   "name": "Beans",
+   "tags": [
+    "beans",
+    "food"
+   ]
+  },
+  {
+   "key": "bell-pepper",
+   "name": "Bell pepper",
+   "tags": [
+    "bell",
+    "food",
+    "pepper"
+   ]
+  },
+  {
+   "key": "bento-box",
+   "name": "Bento box",
+   "tags": [
+    "bento",
+    "box",
+    "food"
+   ]
+  },
+  {
+   "key": "beverage-box",
+   "name": "Beverage box",
+   "tags": [
+    "beverage",
+    "box",
+    "drink",
+    "food"
+   ]
+  },
+  {
+   "key": "birthday-cake",
+   "name": "Birthday cake",
+   "tags": [
+    "birthday",
+    "cake",
+    "food"
+   ]
+  },
+  {
+   "key": "blueberries",
+   "name": "Blueberries",
+   "tags": [
+    "blueberries",
+    "food"
+   ]
+  },
+  {
+   "key": "bowl-with-spoon",
+   "name": "Bowl with spoon",
+   "tags": [
+    "bowl",
+    "food",
+    "spoon"
+   ]
+  },
+  {
+   "key": "bread",
+   "name": "Bread",
+   "tags": [
+    "bread",
+    "food"
+   ]
+  },
+  {
+   "key": "broccoli",
+   "name": "Broccoli",
+   "tags": [
+    "broccoli",
+    "food"
+   ]
+  },
+  {
+   "key": "brown-mushroom",
+   "name": "Brown mushroom",
+   "tags": [
+    "brown",
+    "food",
+    "mushroom"
+   ]
+  },
+  {
+   "key": "bubble-tea",
+   "name": "Bubble tea",
+   "tags": [
+    "bubble",
+    "drink",
+    "food",
+    "tea"
+   ]
+  },
+  {
+   "key": "burrito",
+   "name": "Burrito",
+   "tags": [
+    "burrito",
+    "food"
+   ]
+  },
+  {
+   "key": "butter",
+   "name": "Butter",
+   "tags": [
+    "butter",
+    "food"
+   ]
+  },
+  {
+   "key": "candy",
+   "name": "Candy",
+   "tags": [
+    "candy",
+    "food"
+   ]
+  },
+  {
+   "key": "canned-food",
+   "name": "Canned food",
+   "tags": [
+    "canned",
+    "food"
+   ]
+  },
+  {
+   "key": "carrot",
+   "name": "Carrot",
+   "tags": [
+    "carrot",
+    "food"
+   ]
+  },
+  {
+   "key": "cheese-wedge",
+   "name": "Cheese wedge",
+   "tags": [
+    "cheese",
+    "food",
+    "wedge"
+   ]
+  },
+  {
+   "key": "cherries",
+   "name": "Cherries",
+   "tags": [
+    "cherries",
+    "food"
+   ]
+  },
+  {
+   "key": "chestnut",
+   "name": "Chestnut",
+   "tags": [
+    "chestnut",
+    "food"
+   ]
+  },
+  {
+   "key": "chocolate-bar",
+   "name": "Chocolate bar",
+   "tags": [
+    "bar",
+    "chocolate",
+    "food"
+   ]
+  },
+  {
+   "key": "chopsticks",
+   "name": "Chopsticks",
+   "tags": [
+    "chopsticks",
+    "food"
+   ]
+  },
+  {
+   "key": "coconut",
+   "name": "Coconut",
+   "tags": [
+    "coconut",
+    "food"
+   ]
+  },
+  {
+   "key": "cooked-rice",
+   "name": "Cooked rice",
+   "tags": [
+    "cooked",
+    "food",
+    "rice"
+   ]
+  },
+  {
+   "key": "cookie",
+   "name": "Cookie",
+   "tags": [
+    "cookie",
+    "food"
+   ]
+  },
+  {
+   "key": "cooking",
+   "name": "Cooking",
+   "tags": [
+    "cooking",
+    "food"
+   ]
+  },
+  {
+   "key": "crab",
+   "name": "Crab",
+   "tags": [
+    "crab",
+    "food"
+   ]
+  },
+  {
+   "key": "croissant",
+   "name": "Croissant",
+   "tags": [
+    "croissant",
+    "food"
+   ]
+  },
+  {
+   "key": "cucumber",
+   "name": "Cucumber",
+   "tags": [
+    "cucumber",
+    "food"
+   ]
+  },
+  {
+   "key": "cup-with-straw",
+   "name": "Cup with straw",
+   "tags": [
+    "cup",
+    "drink",
+    "food",
+    "straw"
+   ]
+  },
+  {
+   "key": "cupcake",
+   "name": "Cupcake",
+   "tags": [
+    "cupcake",
+    "drink",
+    "food"
+   ]
+  },
+  {
+   "key": "curry-rice",
+   "name": "Curry rice",
+   "tags": [
+    "curry",
+    "food",
+    "rice"
+   ]
+  },
+  {
+   "key": "custard",
+   "name": "Custard",
+   "tags": [
+    "custard",
+    "food"
+   ]
+  },
+  {
+   "key": "cut-of-meat",
+   "name": "Cut of meat",
+   "tags": [
+    "cut",
+    "food",
+    "meat"
+   ]
+  },
+  {
+   "key": "dango",
+   "name": "Dango",
+   "tags": [
+    "dango",
+    "food"
+   ]
+  },
+  {
+   "key": "doughnut",
+   "name": "Doughnut",
+   "tags": [
+    "doughnut",
+    "food"
+   ]
+  },
+  {
+   "key": "dumpling",
+   "name": "Dumpling",
+   "tags": [
+    "dumpling",
+    "food"
+   ]
+  },
+  {
+   "key": "ear-of-corn",
+   "name": "Ear of corn",
+   "tags": [
+    "corn",
+    "ear",
+    "food"
+   ]
+  },
+  {
+   "key": "egg",
+   "name": "Egg",
+   "tags": [
+    "egg",
+    "food"
+   ]
+  },
+  {
+   "key": "eggplant",
+   "name": "Eggplant",
+   "tags": [
+    "eggplant",
+    "food"
+   ]
+  },
+  {
+   "key": "falafel",
+   "name": "Falafel",
+   "tags": [
+    "falafel",
+    "food"
+   ]
+  },
+  {
+   "key": "fish-cake-with-swirl",
+   "name": "Fish cake with swirl",
+   "tags": [
+    "cake",
+    "fish",
+    "food",
+    "swirl"
+   ]
+  },
+  {
+   "key": "flatbread",
+   "name": "Flatbread",
+   "tags": [
+    "flatbread",
+    "food"
+   ]
+  },
+  {
+   "key": "fondue",
+   "name": "Fondue",
+   "tags": [
+    "fondue",
+    "food"
+   ]
+  },
+  {
+   "key": "fork-and-knife",
+   "name": "Fork and knife",
+   "tags": [
+    "food",
+    "fork",
+    "knife"
+   ]
+  },
+  {
+   "key": "fork-and-knife-with-plate",
+   "name": "Fork and knife with plate",
+   "tags": [
+    "food",
+    "fork",
+    "knife",
+    "plate"
+   ]
+  },
+  {
+   "key": "fortune-cookie",
+   "name": "Fortune cookie",
+   "tags": [
+    "cookie",
+    "food",
+    "fortune"
+   ]
+  },
+  {
+   "key": "french-fries",
+   "name": "French fries",
+   "tags": [
+    "food",
+    "french",
+    "fries"
+   ]
+  },
+  {
+   "key": "fried-shrimp",
+   "name": "Fried shrimp",
+   "tags": [
+    "food",
+    "fried",
+    "shrimp"
+   ]
+  },
+  {
+   "key": "garlic",
+   "name": "Garlic",
+   "tags": [
+    "food",
+    "garlic"
+   ]
+  },
+  {
+   "key": "ginger-root",
+   "name": "Ginger root",
+   "tags": [
+    "food",
+    "ginger",
+    "root"
+   ]
+  },
+  {
+   "key": "glass-of-milk",
+   "name": "Glass of milk",
+   "tags": [
+    "drink",
+    "food",
+    "glass",
+    "milk"
+   ]
+  },
+  {
+   "key": "grapes",
+   "name": "Grapes",
+   "tags": [
+    "food",
+    "grapes"
+   ]
+  },
+  {
+   "key": "green-apple",
+   "name": "Green apple",
+   "tags": [
+    "apple",
+    "food",
+    "green"
+   ]
+  },
+  {
+   "key": "green-salad",
+   "name": "Green salad",
+   "tags": [
+    "food",
+    "green",
+    "salad"
+   ]
+  },
+  {
+   "key": "hamburger",
+   "name": "Hamburger",
+   "tags": [
+    "food",
+    "hamburger"
+   ]
+  },
+  {
+   "key": "honey-pot",
+   "name": "Honey pot",
+   "tags": [
+    "food",
+    "honey",
+    "pot"
+   ]
+  },
+  {
+   "key": "coffee",
+   "name": "Hot beverage",
+   "tags": [
+    "beverage",
+    "coffee",
+    "drink",
+    "food",
+    "hot",
+    "mug",
+    "tea"
+   ]
+  },
+  {
+   "key": "hot-dog",
+   "name": "Hot dog",
+   "tags": [
+    "dog",
+    "food",
+    "hot"
+   ]
+  },
+  {
+   "key": "hot-pepper",
+   "name": "Hot pepper",
+   "tags": [
+    "food",
+    "hot",
+    "pepper"
+   ]
+  },
+  {
+   "key": "ice",
+   "name": "Ice",
+   "tags": [
+    "food",
+    "ice"
+   ]
+  },
+  {
+   "key": "ice-cream",
+   "name": "Ice cream",
+   "tags": [
+    "cream",
+    "food",
+    "ice"
+   ]
+  },
+  {
+   "key": "jar",
+   "name": "Jar",
+   "tags": [
+    "food",
+    "jar"
+   ]
+  },
+  {
+   "key": "kiwi-fruit",
+   "name": "Kiwi fruit",
+   "tags": [
+    "food",
+    "fruit",
+    "kiwi"
+   ]
+  },
+  {
+   "key": "leafy-green",
+   "name": "Leafy green",
+   "tags": [
+    "food",
+    "green",
+    "leafy"
+   ]
+  },
+  {
+   "key": "lemon",
+   "name": "Lemon",
+   "tags": [
+    "food",
+    "lemon"
+   ]
+  },
+  {
+   "key": "lime",
+   "name": "Lime",
+   "tags": [
+    "food",
+    "lime"
+   ]
+  },
+  {
+   "key": "lobster",
+   "name": "Lobster",
+   "tags": [
+    "food",
+    "lobster"
+   ]
+  },
+  {
+   "key": "lollipop",
+   "name": "Lollipop",
+   "tags": [
+    "food",
+    "lollipop"
+   ]
+  },
+  {
+   "key": "mango",
+   "name": "Mango",
+   "tags": [
+    "food",
+    "mango"
+   ]
+  },
+  {
+   "key": "mate",
+   "name": "Mate",
+   "tags": [
+    "drink",
+    "food",
+    "mate"
+   ]
+  },
+  {
+   "key": "meat-on-bone",
+   "name": "Meat on bone",
+   "tags": [
+    "bone",
+    "food",
+    "meat"
+   ]
+  },
+  {
+   "key": "melon",
+   "name": "Melon",
+   "tags": [
+    "food",
+    "melon"
+   ]
+  },
+  {
+   "key": "moon-cake",
+   "name": "Moon cake",
+   "tags": [
+    "cake",
+    "food",
+    "moon"
+   ]
+  },
+  {
+   "key": "mushroom",
+   "name": "Mushroom",
+   "tags": [
+    "food",
+    "mushroom"
+   ]
+  },
+  {
+   "key": "oden",
+   "name": "Oden",
+   "tags": [
+    "food",
+    "oden"
+   ]
+  },
+  {
+   "key": "olive",
+   "name": "Olive",
+   "tags": [
+    "food",
+    "olive"
+   ]
+  },
+  {
+   "key": "onion",
+   "name": "Onion",
+   "tags": [
+    "food",
+    "onion"
+   ]
+  },
+  {
+   "key": "oyster",
+   "name": "Oyster",
+   "tags": [
+    "food",
+    "oyster"
+   ]
+  },
+  {
+   "key": "pancakes",
+   "name": "Pancakes",
+   "tags": [
+    "food",
+    "pancakes"
+   ]
+  },
+  {
+   "key": "pea-pod",
+   "name": "Pea pod",
+   "tags": [
+    "food",
+    "pea",
+    "pod"
+   ]
+  },
+  {
+   "key": "peach",
+   "name": "Peach",
+   "tags": [
+    "food",
+    "peach"
+   ]
+  },
+  {
+   "key": "peanuts",
+   "name": "Peanuts",
+   "tags": [
+    "food",
+    "peanuts"
+   ]
+  },
+  {
+   "key": "pear",
+   "name": "Pear",
+   "tags": [
+    "food",
+    "pear"
+   ]
+  },
+  {
+   "key": "pie",
+   "name": "Pie",
+   "tags": [
+    "food",
+    "pie"
+   ]
+  },
+  {
+   "key": "pineapple",
+   "name": "Pineapple",
+   "tags": [
+    "food",
+    "pineapple"
+   ]
+  },
+  {
+   "key": "pizza",
+   "name": "Pizza",
+   "tags": [
+    "food",
+    "pizza"
+   ]
+  },
+  {
+   "key": "popcorn",
+   "name": "Popcorn",
+   "tags": [
+    "food",
+    "popcorn"
+   ]
+  },
+  {
+   "key": "pot-of-food",
+   "name": "Pot of food",
+   "tags": [
+    "food",
+    "pot"
+   ]
+  },
+  {
+   "key": "potato",
+   "name": "Potato",
+   "tags": [
+    "food",
+    "potato"
+   ]
+  },
+  {
+   "key": "poultry-leg",
+   "name": "Poultry leg",
+   "tags": [
+    "food",
+    "leg",
+    "poultry"
+   ]
+  },
+  {
+   "key": "pouring-liquid",
+   "name": "Pouring liquid",
+   "tags": [
+    "food",
+    "liquid",
+    "pouring"
+   ]
+  },
+  {
+   "key": "pretzel",
+   "name": "Pretzel",
+   "tags": [
+    "food",
+    "pretzel"
+   ]
+  },
+  {
+   "key": "apple",
+   "name": "Red apple",
+   "tags": [
+    "apple",
+    "food",
+    "fruit",
+    "red"
+   ]
+  },
+  {
+   "key": "rice-ball",
+   "name": "Rice ball",
+   "tags": [
+    "ball",
+    "food",
+    "rice"
+   ]
+  },
+  {
+   "key": "rice-cracker",
+   "name": "Rice cracker",
+   "tags": [
+    "cracker",
+    "food",
+    "rice"
+   ]
+  },
+  {
+   "key": "roasted-sweet-potato",
+   "name": "Roasted sweet potato",
+   "tags": [
+    "food",
+    "potato",
+    "roasted",
+    "sweet"
+   ]
+  },
+  {
+   "key": "salt",
+   "name": "Salt",
+   "tags": [
+    "food",
+    "salt"
+   ]
+  },
+  {
+   "key": "sandwich",
+   "name": "Sandwich",
+   "tags": [
+    "food",
+    "sandwich"
+   ]
+  },
+  {
+   "key": "shallow-pan-of-food",
+   "name": "Shallow pan of food",
+   "tags": [
+    "food",
+    "pan",
+    "shallow"
+   ]
+  },
+  {
+   "key": "shaved-ice",
+   "name": "Shaved ice",
+   "tags": [
+    "food",
+    "ice",
+    "shaved"
+   ]
+  },
+  {
+   "key": "shortcake",
+   "name": "Shortcake",
+   "tags": [
+    "food",
+    "shortcake"
+   ]
+  },
+  {
+   "key": "shrimp",
+   "name": "Shrimp",
+   "tags": [
+    "food",
+    "shrimp"
+   ]
+  },
+  {
+   "key": "soft-ice-cream",
+   "name": "Soft ice cream",
+   "tags": [
+    "cream",
+    "food",
+    "ice",
+    "soft"
+   ]
+  },
+  {
+   "key": "spaghetti",
+   "name": "Spaghetti",
+   "tags": [
+    "food",
+    "spaghetti"
+   ]
+  },
+  {
+   "key": "spoon",
+   "name": "Spoon",
+   "tags": [
+    "food",
+    "spoon"
+   ]
+  },
+  {
+   "key": "squid",
+   "name": "Squid",
+   "tags": [
+    "food",
+    "squid"
+   ]
+  },
+  {
+   "key": "steaming-bowl",
+   "name": "Steaming bowl",
+   "tags": [
+    "bowl",
+    "drink",
+    "food",
+    "steaming"
+   ]
+  },
+  {
+   "key": "strawberry",
+   "name": "Strawberry",
+   "tags": [
+    "food",
+    "strawberry"
+   ]
+  },
+  {
+   "key": "stuffed-flatbread",
+   "name": "Stuffed flatbread",
+   "tags": [
+    "flatbread",
+    "food",
+    "stuffed"
+   ]
+  },
+  {
+   "key": "sushi",
+   "name": "Sushi",
+   "tags": [
+    "food",
+    "sushi"
+   ]
+  },
+  {
+   "key": "taco",
+   "name": "Taco",
+   "tags": [
+    "food",
+    "taco"
+   ]
+  },
+  {
+   "key": "takeout-box",
+   "name": "Takeout box",
+   "tags": [
+    "box",
+    "food",
+    "takeout"
+   ]
+  },
+  {
+   "key": "tamale",
+   "name": "Tamale",
+   "tags": [
+    "food",
+    "tamale"
+   ]
+  },
+  {
+   "key": "tangerine",
+   "name": "Tangerine",
+   "tags": [
+    "food",
+    "tangerine"
+   ]
+  },
+  {
+   "key": "teacup-without-handle",
+   "name": "Teacup without handle",
+   "tags": [
+    "drink",
+    "food",
+    "handle",
+    "teacup",
+    "without"
+   ]
+  },
+  {
+   "key": "teapot",
+   "name": "Teapot",
+   "tags": [
+    "drink",
+    "food",
+    "tea",
+    "teapot"
+   ]
+  },
+  {
+   "key": "tomato",
+   "name": "Tomato",
+   "tags": [
+    "food",
+    "tomato"
+   ]
+  },
+  {
+   "key": "waffle",
+   "name": "Waffle",
+   "tags": [
+    "food",
+    "waffle"
+   ]
+  },
+  {
+   "key": "watermelon",
+   "name": "Watermelon",
+   "tags": [
+    "food",
+    "watermelon"
+   ]
+  },
+  {
+   "key": "abacus",
+   "name": "Abacus",
+   "tags": [
+    "abacus",
+    "object",
+    "tool"
+   ]
+  },
+  {
+   "key": "accordion",
+   "name": "Accordion",
+   "tags": [
+    "accordion",
+    "object"
+   ]
+  },
+  {
+   "key": "adhesive-bandage",
+   "name": "Adhesive bandage",
+   "tags": [
+    "adhesive",
+    "bandage",
+    "object"
+   ]
+  },
+  {
+   "key": "alembic",
+   "name": "Alembic",
+   "tags": [
+    "alembic",
+    "object",
+    "tool"
+   ]
+  },
+  {
+   "key": "axe",
+   "name": "Axe",
+   "tags": [
+    "axe",
+    "object",
+    "tool"
+   ]
+  },
+  {
+   "key": "backpack",
+   "name": "Backpack",
+   "tags": [
+    "backpack",
+    "object"
+   ]
+  },
+  {
+   "key": "balance-scale",
+   "name": "Balance scale",
+   "tags": [
+    "balance",
+    "object",
+    "scale",
+    "tool"
+   ]
+  },
+  {
+   "key": "banjo",
+   "name": "Banjo",
+   "tags": [
+    "banjo",
+    "object"
+   ]
+  },
+  {
+   "key": "bar-chart",
+   "name": "Bar chart",
+   "tags": [
+    "bar",
+    "chart",
+    "object"
+   ]
+  },
+  {
+   "key": "basket",
+   "name": "Basket",
+   "tags": [
+    "basket",
+    "object"
+   ]
+  },
+  {
+   "key": "battery",
+   "name": "Battery",
+   "tags": [
+    "battery",
+    "object",
+    "tool"
+   ]
+  },
+  {
+   "key": "bell",
+   "name": "Bell",
+   "tags": [
+    "bell",
+    "object"
+   ]
+  },
+  {
+   "key": "billed-cap",
+   "name": "Billed cap",
+   "tags": [
+    "billed",
+    "cap",
+    "object"
+   ]
+  },
+  {
+   "key": "books",
+   "name": "Books",
+   "tags": [
+    "books",
+    "object"
+   ]
+  },
+  {
+   "key": "boomerang",
+   "name": "Boomerang",
+   "tags": [
+    "boomerang",
+    "object"
+   ]
+  },
+  {
+   "key": "briefcase",
+   "name": "Briefcase",
+   "tags": [
+    "briefcase",
+    "object"
+   ]
+  },
+  {
+   "key": "broom",
+   "name": "Broom",
+   "tags": [
+    "broom",
+    "object",
+    "tool"
+   ]
+  },
+  {
+   "key": "bubbles",
+   "name": "Bubbles",
+   "tags": [
+    "bubbles",
+    "object"
+   ]
+  },
+  {
+   "key": "bucket",
+   "name": "Bucket",
+   "tags": [
+    "bucket",
+    "object",
+    "tool"
+   ]
+  },
+  {
+   "key": "calendar",
+   "name": "Calendar",
+   "tags": [
+    "calendar",
+    "object"
+   ]
+  },
+  {
+   "key": "camera",
+   "name": "Camera",
+   "tags": [
+    "camera",
+    "object"
+   ]
+  },
+  {
+   "key": "candle",
+   "name": "Candle",
+   "tags": [
+    "candle",
+    "object",
+    "tool"
+   ]
+  },
+  {
+   "key": "carpentry-saw",
+   "name": "Carpentry saw",
+   "tags": [
+    "carpentry",
+    "object",
+    "saw",
+    "tool"
+   ]
+  },
+  {
+   "key": "chair",
+   "name": "Chair",
+   "tags": [
+    "chair",
+    "object"
+   ]
+  },
+  {
+   "key": "clamp",
+   "name": "Clamp",
+   "tags": [
+    "clamp",
+    "object",
+    "tool"
+   ]
+  },
+  {
+   "key": "clapper-board",
+   "name": "Clapper board",
+   "tags": [
+    "board",
+    "clapper",
+    "object"
+   ]
+  },
+  {
+   "key": "clipboard",
+   "name": "Clipboard",
+   "tags": [
+    "clipboard",
+    "object"
+   ]
+  },
+  {
+   "key": "coin",
+   "name": "Coin",
+   "tags": [
+    "coin",
+    "object"
+   ]
+  },
+  {
+   "key": "computer-mouse",
+   "name": "Computer mouse",
+   "tags": [
+    "computer",
+    "mouse",
+    "object"
+   ]
+  },
+  {
+   "key": "crayon",
+   "name": "Crayon",
+   "tags": [
+    "crayon",
+    "object"
+   ]
+  },
+  {
+   "key": "crown",
+   "name": "Crown",
+   "tags": [
+    "crown",
+    "object"
+   ]
+  },
+  {
+   "key": "dna",
+   "name": "Dna",
+   "tags": [
+    "dna",
+    "object",
+    "tool"
+   ]
+  },
+  {
+   "key": "drum",
+   "name": "Drum",
+   "tags": [
+    "drum",
+    "object"
+   ]
+  },
+  {
+   "key": "electric-plug",
+   "name": "Electric plug",
+   "tags": [
+    "electric",
+    "object",
+    "plug",
+    "tool"
+   ]
+  },
+  {
+   "key": "file-folder",
+   "name": "File folder",
+   "tags": [
+    "file",
+    "folder",
+    "object"
+   ]
+  },
+  {
+   "key": "fire-extinguisher",
+   "name": "Fire extinguisher",
+   "tags": [
+    "extinguisher",
+    "fire",
+    "object",
+    "tool"
+   ]
+  },
+  {
+   "key": "flashlight",
+   "name": "Flashlight",
+   "tags": [
+    "flashlight",
+    "object",
+    "tool"
+   ]
+  },
+  {
+   "key": "floppy-disk",
+   "name": "Floppy disk",
+   "tags": [
+    "disk",
+    "floppy",
+    "object"
+   ]
+  },
+  {
+   "key": "flute",
+   "name": "Flute",
+   "tags": [
+    "flute",
+    "object"
+   ]
+  },
+  {
+   "key": "gear",
+   "name": "Gear",
+   "tags": [
+    "gear",
+    "object",
+    "tool"
+   ]
+  },
+  {
+   "key": "diamond",
+   "name": "Gem stone",
+   "tags": [
+    "diamond",
+    "gem",
+    "jewel",
+    "object",
+    "stone"
+   ]
+  },
+  {
+   "key": "glasses",
+   "name": "Glasses",
+   "tags": [
+    "glasses",
+    "object"
+   ]
+  },
+  {
+   "key": "goggles",
+   "name": "Goggles",
+   "tags": [
+    "goggles",
+    "object"
+   ]
+  },
+  {
+   "key": "graduation-cap",
+   "name": "Graduation cap",
+   "tags": [
+    "cap",
+    "graduation",
+    "object"
+   ]
+  },
+  {
+   "key": "guitar",
+   "name": "Guitar",
+   "tags": [
+    "guitar",
+    "object"
+   ]
+  },
+  {
+   "key": "hammer",
+   "name": "Hammer",
+   "tags": [
+    "hammer",
+    "object",
+    "tool"
+   ]
+  },
+  {
+   "key": "tool",
+   "name": "Hammer and wrench",
+   "tags": [
+    "fix",
+    "hammer",
+    "object",
+    "tool",
+    "tools",
+    "wrench"
+   ]
+  },
+  {
+   "key": "headphone",
+   "name": "Headphone",
+   "tags": [
+    "headphone",
+    "object"
+   ]
+  },
+  {
+   "key": "hiking-boot",
+   "name": "Hiking boot",
+   "tags": [
+    "boot",
+    "hiking",
+    "object"
+   ]
+  },
+  {
+   "key": "hook",
+   "name": "Hook",
+   "tags": [
+    "hook",
+    "object",
+    "tool"
+   ]
+  },
+  {
+   "key": "key",
+   "name": "Key",
+   "tags": [
+    "key",
+    "object",
+    "tool"
+   ]
+  },
+  {
+   "key": "keyboard",
+   "name": "Keyboard",
+   "tags": [
+    "keyboard",
+    "object"
+   ]
+  },
+  {
+   "key": "ladder",
+   "name": "Ladder",
+   "tags": [
+    "ladder",
+    "object",
+    "tool"
+   ]
+  },
+  {
+   "key": "laptop",
+   "name": "Laptop",
+   "tags": [
+    "laptop",
+    "object"
+   ]
+  },
+  {
+   "key": "light-bulb",
+   "name": "Light bulb",
+   "tags": [
+    "bulb",
+    "light",
+    "object",
+    "tool"
+   ]
+  },
+  {
+   "key": "link",
+   "name": "Link",
+   "tags": [
+    "link",
+    "object",
+    "tool"
+   ]
+  },
+  {
+   "key": "locked",
+   "name": "Locked",
+   "tags": [
+    "locked",
+    "object",
+    "tool"
+   ]
+  },
+  {
+   "key": "long-drum",
+   "name": "Long drum",
+   "tags": [
+    "drum",
+    "long",
+    "object"
+   ]
+  },
+  {
+   "key": "magnet",
+   "name": "Magnet",
+   "tags": [
+    "magnet",
+    "object",
+    "tool"
+   ]
+  },
+  {
+   "key": "magnifying-glass-tilted-left",
+   "name": "Magnifying glass tilted left",
+   "tags": [
+    "glass",
+    "left",
+    "magnifying",
+    "object",
+    "tilted"
+   ]
+  },
+  {
+   "key": "maracas",
+   "name": "Maracas",
+   "tags": [
+    "maracas",
+    "object"
+   ]
+  },
+  {
+   "key": "megaphone",
+   "name": "Megaphone",
+   "tags": [
+    "megaphone",
+    "object"
+   ]
+  },
+  {
+   "key": "microphone",
+   "name": "Microphone",
+   "tags": [
+    "microphone",
+    "object"
+   ]
+  },
+  {
+   "key": "microscope",
+   "name": "Microscope",
+   "tags": [
+    "microscope",
+    "object",
+    "tool"
+   ]
+  },
+  {
+   "key": "moai",
+   "name": "Moai",
+   "tags": [
+    "moai",
+    "object"
+   ]
+  },
+  {
+   "key": "mobile-phone",
+   "name": "Mobile phone",
+   "tags": [
+    "mobile",
+    "object",
+    "phone"
+   ]
+  },
+  {
+   "key": "money-bag",
+   "name": "Money bag",
+   "tags": [
+    "bag",
+    "money",
+    "object"
+   ]
+  },
+  {
+   "key": "movie-camera",
+   "name": "Movie camera",
+   "tags": [
+    "camera",
+    "movie",
+    "object"
+   ]
+  },
+  {
+   "key": "musical-keyboard",
+   "name": "Musical keyboard",
+   "tags": [
+    "keyboard",
+    "musical",
+    "object"
+   ]
+  },
+  {
+   "key": "music",
+   "name": "Musical note",
+   "tags": [
+    "music",
+    "musical",
+    "note",
+    "object"
+   ]
+  },
+  {
+   "key": "musical-notes",
+   "name": "Musical notes",
+   "tags": [
+    "musical",
+    "notes",
+    "object"
+   ]
+  },
+  {
+   "key": "musical-score",
+   "name": "Musical score",
+   "tags": [
+    "musical",
+    "object",
+    "score"
+   ]
+  },
+  {
+   "key": "newspaper",
+   "name": "Newspaper",
+   "tags": [
+    "newspaper",
+    "object"
+   ]
+  },
+  {
+   "key": "nut-and-bolt",
+   "name": "Nut and bolt",
+   "tags": [
+    "bolt",
+    "nut",
+    "object",
+    "tool"
+   ]
+  },
+  {
+   "key": "old-key",
+   "name": "Old key",
+   "tags": [
+    "key",
+    "object",
+    "old",
+    "tool"
+   ]
+  },
+  {
+   "key": "book",
+   "name": "Open book",
+   "tags": [
+    "book",
+    "object",
+    "open",
+    "read"
+   ]
+  },
+  {
+   "key": "package",
+   "name": "Package",
+   "tags": [
+    "object",
+    "package"
+   ]
+  },
+  {
+   "key": "paintbrush",
+   "name": "Paintbrush",
+   "tags": [
+    "object",
+    "paintbrush"
+   ]
+  },
+  {
+   "key": "paperclip",
+   "name": "Paperclip",
+   "tags": [
+    "object",
+    "paperclip",
+    "tool"
+   ]
+  },
+  {
+   "key": "pen",
+   "name": "Pen",
+   "tags": [
+    "object",
+    "pen"
+   ]
+  },
+  {
+   "key": "pencil",
+   "name": "Pencil",
+   "tags": [
+    "object",
+    "pencil"
+   ]
+  },
+  {
+   "key": "petri-dish",
+   "name": "Petri dish",
+   "tags": [
+    "dish",
+    "object",
+    "petri",
+    "tool"
+   ]
+  },
+  {
+   "key": "pick",
+   "name": "Pick",
+   "tags": [
+    "object",
+    "pick",
+    "tool"
+   ]
+  },
+  {
+   "key": "postbox",
+   "name": "Postbox",
+   "tags": [
+    "object",
+    "postbox"
+   ]
+  },
+  {
+   "key": "printer",
+   "name": "Printer",
+   "tags": [
+    "object",
+    "printer"
+   ]
+  },
+  {
+   "key": "pushpin",
+   "name": "Pushpin",
+   "tags": [
+    "object",
+    "pushpin"
+   ]
+  },
+  {
+   "key": "radio",
+   "name": "Radio",
+   "tags": [
+    "object",
+    "radio"
+   ]
+  },
+  {
+   "key": "red-paper-lantern",
+   "name": "Red paper lantern",
+   "tags": [
+    "lantern",
+    "object",
+    "paper",
+    "red"
+   ]
+  },
+  {
+   "key": "rescue-workers-helmet",
+   "name": "Rescue workers helmet",
+   "tags": [
+    "helmet",
+    "object",
+    "rescue",
+    "workers"
+   ]
+  },
+  {
+   "key": "running-shoe",
+   "name": "Running shoe",
+   "tags": [
+    "object",
+    "running",
+    "shoe"
+   ]
+  },
+  {
+   "key": "safety-pin",
+   "name": "Safety pin",
+   "tags": [
+    "object",
+    "pin",
+    "safety",
+    "tool"
+   ]
+  },
+  {
+   "key": "satellite-antenna",
+   "name": "Satellite antenna",
+   "tags": [
+    "antenna",
+    "object",
+    "satellite"
+   ]
+  },
+  {
+   "key": "saxophone",
+   "name": "Saxophone",
+   "tags": [
+    "object",
+    "saxophone"
+   ]
+  },
+  {
+   "key": "scissors",
+   "name": "Scissors",
+   "tags": [
+    "object",
+    "scissors",
+    "tool"
+   ]
+  },
+  {
+   "key": "screwdriver",
+   "name": "Screwdriver",
+   "tags": [
+    "object",
+    "screwdriver",
+    "tool"
+   ]
+  },
+  {
+   "key": "scroll",
+   "name": "Scroll",
+   "tags": [
+    "object",
+    "scroll"
+   ]
+  },
+  {
+   "key": "shield",
+   "name": "Shield",
+   "tags": [
+    "object",
+    "shield"
+   ]
+  },
+  {
+   "key": "shopping-cart",
+   "name": "Shopping cart",
+   "tags": [
+    "cart",
+    "object",
+    "shopping"
+   ]
+  },
+  {
+   "key": "sponge",
+   "name": "Sponge",
+   "tags": [
+    "object",
+    "sponge",
+    "tool"
+   ]
+  },
+  {
+   "key": "stethoscope",
+   "name": "Stethoscope",
+   "tags": [
+    "object",
+    "stethoscope",
+    "tool"
+   ]
+  },
+  {
+   "key": "straight-ruler",
+   "name": "Straight ruler",
+   "tags": [
+    "object",
+    "ruler",
+    "straight",
+    "tool"
+   ]
+  },
+  {
+   "key": "sunglasses",
+   "name": "Sunglasses",
+   "tags": [
+    "object",
+    "sunglasses"
+   ]
+  },
+  {
+   "key": "t-shirt",
+   "name": "T shirt",
+   "tags": [
+    "object",
+    "shirt",
+    "t"
+   ]
+  },
+  {
+   "key": "telephone",
+   "name": "Telephone",
+   "tags": [
+    "object",
+    "telephone"
+   ]
+  },
+  {
+   "key": "telescope",
+   "name": "Telescope",
+   "tags": [
+    "object",
+    "telescope",
+    "tool"
+   ]
+  },
+  {
+   "key": "television",
+   "name": "Television",
+   "tags": [
+    "object",
+    "television"
+   ]
+  },
+  {
+   "key": "flask",
+   "name": "Test tube",
+   "tags": [
+    "flask",
+    "lab",
+    "object",
+    "science",
+    "test",
+    "tool",
+    "tube"
+   ]
+  },
+  {
+   "key": "toolbox",
+   "name": "Toolbox",
+   "tags": [
+    "object",
+    "tool",
+    "toolbox"
+   ]
+  },
+  {
+   "key": "top-hat",
+   "name": "Top hat",
+   "tags": [
+    "hat",
+    "object",
+    "top"
+   ]
+  },
+  {
+   "key": "trumpet",
+   "name": "Trumpet",
+   "tags": [
+    "object",
+    "trumpet"
+   ]
+  },
+  {
+   "key": "unlocked",
+   "name": "Unlocked",
+   "tags": [
+    "object",
+    "tool",
+    "unlocked"
+   ]
+  },
+  {
+   "key": "video-camera",
+   "name": "Video camera",
+   "tags": [
+    "camera",
+    "object",
+    "video"
+   ]
+  },
+  {
+   "key": "violin",
+   "name": "Violin",
+   "tags": [
+    "object",
+    "violin"
+   ]
+  },
+  {
+   "key": "wrench",
+   "name": "Wrench",
+   "tags": [
+    "automation",
+    "object",
+    "spanner",
+    "tool",
+    "wrench"
+   ]
+  },
+  {
+   "key": "1st-place-medal",
+   "name": "1st place medal",
+   "tags": [
+    "1st",
+    "activity",
+    "medal",
+    "place"
+   ]
+  },
+  {
+   "key": "admission-tickets",
+   "name": "Admission tickets",
+   "tags": [
+    "activity",
+    "admission",
+    "tickets"
+   ]
+  },
+  {
+   "key": "american-football",
+   "name": "American football",
+   "tags": [
+    "activity",
+    "american",
+    "football"
+   ]
+  },
+  {
+   "key": "palette",
+   "name": "Artist palette",
+   "tags": [
+    "activity",
+    "art",
+    "artist",
+    "paint",
+    "palette"
+   ]
+  },
+  {
+   "key": "badminton",
+   "name": "Badminton",
+   "tags": [
+    "activity",
+    "badminton"
+   ]
+  },
+  {
+   "key": "balloon",
+   "name": "Balloon",
+   "tags": [
+    "activity",
+    "balloon"
+   ]
+  },
+  {
+   "key": "baseball",
+   "name": "Baseball",
+   "tags": [
+    "activity",
+    "baseball"
+   ]
+  },
+  {
+   "key": "basketball",
+   "name": "Basketball",
+   "tags": [
+    "activity",
+    "basketball"
+   ]
+  },
+  {
+   "key": "bowling",
+   "name": "Bowling",
+   "tags": [
+    "activity",
+    "bowling"
+   ]
+  },
+  {
+   "key": "boxing-glove",
+   "name": "Boxing glove",
+   "tags": [
+    "activity",
+    "boxing",
+    "glove"
+   ]
+  },
+  {
+   "key": "bullseye",
+   "name": "Bullseye",
+   "tags": [
+    "activity",
+    "bullseye"
+   ]
+  },
+  {
+   "key": "chess-pawn",
+   "name": "Chess pawn",
+   "tags": [
+    "activity",
+    "chess",
+    "pawn"
+   ]
+  },
+  {
+   "key": "christmas-tree",
+   "name": "Christmas tree",
+   "tags": [
+    "activity",
+    "christmas",
+    "tree"
+   ]
+  },
+  {
+   "key": "confetti-ball",
+   "name": "Confetti ball",
+   "tags": [
+    "activity",
+    "ball",
+    "confetti"
+   ]
+  },
+  {
+   "key": "cricket-game",
+   "name": "Cricket game",
+   "tags": [
+    "activity",
+    "cricket",
+    "game"
+   ]
+  },
+  {
+   "key": "crystal-ball",
+   "name": "Crystal ball",
+   "tags": [
+    "activity",
+    "ball",
+    "crystal"
+   ]
+  },
+  {
+   "key": "curling-stone",
+   "name": "Curling stone",
+   "tags": [
+    "activity",
+    "curling",
+    "stone"
+   ]
+  },
+  {
+   "key": "diving-mask",
+   "name": "Diving mask",
+   "tags": [
+    "activity",
+    "diving",
+    "mask"
+   ]
+  },
+  {
+   "key": "field-hockey",
+   "name": "Field hockey",
+   "tags": [
+    "activity",
+    "field",
+    "hockey"
+   ]
+  },
+  {
+   "key": "firecracker",
+   "name": "Firecracker",
+   "tags": [
+    "activity",
+    "firecracker"
+   ]
+  },
+  {
+   "key": "fireworks",
+   "name": "Fireworks",
+   "tags": [
+    "activity",
+    "fireworks"
+   ]
+  },
+  {
+   "key": "fishing-pole",
+   "name": "Fishing pole",
+   "tags": [
+    "activity",
+    "fishing",
+    "pole"
+   ]
+  },
+  {
+   "key": "flag-in-hole",
+   "name": "Flag in hole",
+   "tags": [
+    "activity",
+    "flag",
+    "hole"
+   ]
+  },
+  {
+   "key": "flying-disc",
+   "name": "Flying disc",
+   "tags": [
+    "activity",
+    "disc",
+    "flying"
+   ]
+  },
+  {
+   "key": "framed-picture",
+   "name": "Framed picture",
+   "tags": [
+    "activity",
+    "framed",
+    "picture"
+   ]
+  },
+  {
+   "key": "game-die",
+   "name": "Game die",
+   "tags": [
+    "activity",
+    "die",
+    "game"
+   ]
+  },
+  {
+   "key": "goal-net",
+   "name": "Goal net",
+   "tags": [
+    "activity",
+    "goal",
+    "net"
+   ]
+  },
+  {
+   "key": "ice-hockey",
+   "name": "Ice hockey",
+   "tags": [
+    "activity",
+    "hockey",
+    "ice"
+   ]
+  },
+  {
+   "key": "ice-skate",
+   "name": "Ice skate",
+   "tags": [
+    "activity",
+    "ice",
+    "skate"
+   ]
+  },
+  {
+   "key": "jack-o-lantern",
+   "name": "Jack o lantern",
+   "tags": [
+    "activity",
+    "jack",
+    "lantern",
+    "o"
+   ]
+  },
+  {
+   "key": "joker",
+   "name": "Joker",
+   "tags": [
+    "activity",
+    "joker"
+   ]
+  },
+  {
+   "key": "joystick",
+   "name": "Joystick",
+   "tags": [
+    "activity",
+    "joystick"
+   ]
+  },
+  {
+   "key": "kite",
+   "name": "Kite",
+   "tags": [
+    "activity",
+    "kite"
+   ]
+  },
+  {
+   "key": "knot",
+   "name": "Knot",
+   "tags": [
+    "activity",
+    "knot"
+   ]
+  },
+  {
+   "key": "lacrosse",
+   "name": "Lacrosse",
+   "tags": [
+    "activity",
+    "lacrosse"
+   ]
+  },
+  {
+   "key": "magic-wand",
+   "name": "Magic wand",
+   "tags": [
+    "activity",
+    "magic",
+    "wand"
+   ]
+  },
+  {
+   "key": "martial-arts-uniform",
+   "name": "Martial arts uniform",
+   "tags": [
+    "activity",
+    "arts",
+    "martial",
+    "uniform"
+   ]
+  },
+  {
+   "key": "mirror-ball",
+   "name": "Mirror ball",
+   "tags": [
+    "activity",
+    "ball",
+    "mirror"
+   ]
+  },
+  {
+   "key": "nesting-dolls",
+   "name": "Nesting dolls",
+   "tags": [
+    "activity",
+    "dolls",
+    "nesting"
+   ]
+  },
+  {
+   "key": "party-popper",
+   "name": "Party popper",
+   "tags": [
+    "activity",
+    "party",
+    "popper"
+   ]
+  },
+  {
+   "key": "performing-arts",
+   "name": "Performing arts",
+   "tags": [
+    "activity",
+    "arts",
+    "performing"
+   ]
+  },
+  {
+   "key": "piata",
+   "name": "Piata",
+   "tags": [
+    "activity",
+    "piata"
+   ]
+  },
+  {
+   "key": "ping-pong",
+   "name": "Ping pong",
+   "tags": [
+    "activity",
+    "ping",
+    "pong"
+   ]
+  },
+  {
+   "key": "pool-8-ball",
+   "name": "Pool 8 ball",
+   "tags": [
+    "8",
+    "activity",
+    "ball",
+    "pool"
+   ]
+  },
+  {
+   "key": "puzzle",
+   "name": "Puzzle piece",
+   "tags": [
+    "activity",
+    "piece",
+    "puzzle"
+   ]
+  },
+  {
+   "key": "ribbon",
+   "name": "Ribbon",
+   "tags": [
+    "activity",
+    "ribbon"
+   ]
+  },
+  {
+   "key": "rugby-football",
+   "name": "Rugby football",
+   "tags": [
+    "activity",
+    "football",
+    "rugby"
+   ]
+  },
+  {
+   "key": "running-shirt",
+   "name": "Running shirt",
+   "tags": [
+    "activity",
+    "running",
+    "shirt"
+   ]
+  },
+  {
+   "key": "sewing-needle",
+   "name": "Sewing needle",
+   "tags": [
+    "activity",
+    "needle",
+    "sewing"
+   ]
+  },
+  {
+   "key": "skis",
+   "name": "Skis",
+   "tags": [
+    "activity",
+    "skis"
+   ]
+  },
+  {
+   "key": "sled",
+   "name": "Sled",
+   "tags": [
+    "activity",
+    "sled"
+   ]
+  },
+  {
+   "key": "soccer-ball",
+   "name": "Soccer ball",
+   "tags": [
+    "activity",
+    "ball",
+    "soccer"
+   ]
+  },
+  {
+   "key": "softball",
+   "name": "Softball",
+   "tags": [
+    "activity",
+    "softball"
+   ]
+  },
+  {
+   "key": "sparkler",
+   "name": "Sparkler",
+   "tags": [
+    "activity",
+    "sparkler"
+   ]
+  },
+  {
+   "key": "sparkles",
+   "name": "Sparkles",
+   "tags": [
+    "activity",
+    "sparkles"
+   ]
+  },
+  {
+   "key": "sports-medal",
+   "name": "Sports medal",
+   "tags": [
+    "activity",
+    "medal",
+    "sports"
+   ]
+  },
+  {
+   "key": "teddy-bear",
+   "name": "Teddy bear",
+   "tags": [
+    "activity",
+    "bear",
+    "teddy"
+   ]
+  },
+  {
+   "key": "tennis",
+   "name": "Tennis",
+   "tags": [
+    "activity",
+    "tennis"
+   ]
+  },
+  {
+   "key": "thread",
+   "name": "Thread",
+   "tags": [
+    "activity",
+    "thread"
+   ]
+  },
+  {
+   "key": "ticket",
+   "name": "Ticket",
+   "tags": [
+    "activity",
+    "ticket"
+   ]
+  },
+  {
+   "key": "trophy",
+   "name": "Trophy",
+   "tags": [
+    "activity",
+    "trophy"
+   ]
+  },
+  {
+   "key": "video-game",
+   "name": "Video game",
+   "tags": [
+    "activity",
+    "game",
+    "video"
+   ]
+  },
+  {
+   "key": "volleyball",
+   "name": "Volleyball",
+   "tags": [
+    "activity",
+    "volleyball"
+   ]
+  },
+  {
+   "key": "wind-chime",
+   "name": "Wind chime",
+   "tags": [
+    "activity",
+    "chime",
+    "wind"
+   ]
+  },
+  {
+   "key": "gift",
+   "name": "Wrapped gift",
+   "tags": [
+    "activity",
+    "gift",
+    "present",
+    "wrapped"
+   ]
+  },
+  {
+   "key": "yarn",
+   "name": "Yarn",
+   "tags": [
+    "activity",
+    "yarn"
+   ]
+  },
+  {
+   "key": "yo-yo",
+   "name": "Yo yo",
+   "tags": [
+    "activity",
+    "yo"
+   ]
+  },
+  {
+   "key": "aerial-tramway",
+   "name": "Aerial tramway",
+   "tags": [
+    "aerial",
+    "place",
+    "tramway",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "plane",
+   "name": "Airplane",
+   "tags": [
+    "airplane",
+    "flight",
+    "place",
+    "plane",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "ambulance",
+   "name": "Ambulance",
+   "tags": [
+    "ambulance",
+    "place",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "anchor",
+   "name": "Anchor",
+   "tags": [
+    "anchor",
+    "place"
+   ]
+  },
+  {
+   "key": "articulated-lorry",
+   "name": "Articulated lorry",
+   "tags": [
+    "articulated",
+    "lorry",
+    "place",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "auto-rickshaw",
+   "name": "Auto rickshaw",
+   "tags": [
+    "auto",
+    "place",
+    "rickshaw",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "car",
+   "name": "Automobile",
+   "tags": [
+    "auto",
+    "automobile",
+    "car",
+    "place",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "beach-with-umbrella",
+   "name": "Beach with umbrella",
+   "tags": [
+    "beach",
+    "place",
+    "umbrella"
+   ]
+  },
+  {
+   "key": "bellhop-bell",
+   "name": "Bellhop bell",
+   "tags": [
+    "bell",
+    "bellhop",
+    "place"
+   ]
+  },
+  {
+   "key": "bike",
+   "name": "Bicycle",
+   "tags": [
+    "bicycle",
+    "bike",
+    "cycle",
+    "place",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "brick",
+   "name": "Brick",
+   "tags": [
+    "brick",
+    "place"
+   ]
+  },
+  {
+   "key": "bullet-train",
+   "name": "Bullet train",
+   "tags": [
+    "bullet",
+    "place",
+    "train",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "bus",
+   "name": "Bus",
+   "tags": [
+    "bus",
+    "place",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "camping",
+   "name": "Camping",
+   "tags": [
+    "camping",
+    "place"
+   ]
+  },
+  {
+   "key": "canoe",
+   "name": "Canoe",
+   "tags": [
+    "canoe",
+    "place",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "carousel-horse",
+   "name": "Carousel horse",
+   "tags": [
+    "carousel",
+    "horse",
+    "place"
+   ]
+  },
+  {
+   "key": "castle",
+   "name": "Castle",
+   "tags": [
+    "castle",
+    "place"
+   ]
+  },
+  {
+   "key": "circus-tent",
+   "name": "Circus tent",
+   "tags": [
+    "circus",
+    "place",
+    "tent"
+   ]
+  },
+  {
+   "key": "cloud",
+   "name": "Cloud",
+   "tags": [
+    "cloud",
+    "place",
+    "sky",
+    "weather"
+   ]
+  },
+  {
+   "key": "cloud-with-lightning",
+   "name": "Cloud with lightning",
+   "tags": [
+    "cloud",
+    "lightning",
+    "place",
+    "sky",
+    "weather"
+   ]
+  },
+  {
+   "key": "cloud-with-snow",
+   "name": "Cloud with snow",
+   "tags": [
+    "cloud",
+    "place",
+    "sky",
+    "snow",
+    "weather"
+   ]
+  },
+  {
+   "key": "comet",
+   "name": "Comet",
+   "tags": [
+    "comet",
+    "place",
+    "sky",
+    "weather"
+   ]
+  },
+  {
+   "key": "compass",
+   "name": "Compass",
+   "tags": [
+    "compass",
+    "place",
+    "tool"
+   ]
+  },
+  {
+   "key": "construction",
+   "name": "Construction",
+   "tags": [
+    "construction",
+    "place"
+   ]
+  },
+  {
+   "key": "moon",
+   "name": "Crescent moon",
+   "tags": [
+    "crescent",
+    "moon",
+    "night",
+    "place",
+    "sky",
+    "weather"
+   ]
+  },
+  {
+   "key": "delivery-truck",
+   "name": "Delivery truck",
+   "tags": [
+    "delivery",
+    "place",
+    "transport",
+    "truck",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "desert-island",
+   "name": "Desert island",
+   "tags": [
+    "desert",
+    "island",
+    "place"
+   ]
+  },
+  {
+   "key": "droplet",
+   "name": "Droplet",
+   "tags": [
+    "droplet",
+    "place",
+    "sky",
+    "weather"
+   ]
+  },
+  {
+   "key": "ferris-wheel",
+   "name": "Ferris wheel",
+   "tags": [
+    "ferris",
+    "place",
+    "wheel"
+   ]
+  },
+  {
+   "key": "ferry",
+   "name": "Ferry",
+   "tags": [
+    "ferry",
+    "place",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "flame",
+   "name": "Fire",
+   "tags": [
+    "fire",
+    "flame",
+    "hot",
+    "place",
+    "sky",
+    "weather"
+   ]
+  },
+  {
+   "key": "fire-engine",
+   "name": "Fire engine",
+   "tags": [
+    "engine",
+    "fire",
+    "place",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "flying-saucer",
+   "name": "Flying saucer",
+   "tags": [
+    "flying",
+    "place",
+    "saucer",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "fountain",
+   "name": "Fountain",
+   "tags": [
+    "fountain",
+    "place"
+   ]
+  },
+  {
+   "key": "fuel-pump",
+   "name": "Fuel pump",
+   "tags": [
+    "fuel",
+    "place",
+    "pump"
+   ]
+  },
+  {
+   "key": "full-moon-face",
+   "name": "Full moon face",
+   "tags": [
+    "full",
+    "moon",
+    "place",
+    "sky",
+    "weather"
+   ]
+  },
+  {
+   "key": "globe-showing-europe-africa",
+   "name": "Globe showing europe africa",
+   "tags": [
+    "africa",
+    "europe",
+    "globe",
+    "place",
+    "showing"
+   ]
+  },
+  {
+   "key": "world",
+   "name": "Globe with meridians",
+   "tags": [
+    "earth",
+    "globe",
+    "meridians",
+    "place",
+    "world"
+   ]
+  },
+  {
+   "key": "helicopter",
+   "name": "Helicopter",
+   "tags": [
+    "helicopter",
+    "place",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "high-speed-train",
+   "name": "High speed train",
+   "tags": [
+    "high",
+    "place",
+    "speed",
+    "train",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "bolt",
+   "name": "High voltage",
+   "tags": [
+    "bolt",
+    "electric",
+    "high",
+    "lightning",
+    "place",
+    "sky",
+    "voltage",
+    "weather"
+   ]
+  },
+  {
+   "key": "hourglass-done",
+   "name": "Hourglass done",
+   "tags": [
+    "done",
+    "hourglass",
+    "place"
+   ]
+  },
+  {
+   "key": "house",
+   "name": "House",
+   "tags": [
+    "house",
+    "place"
+   ]
+  },
+  {
+   "key": "house-with-garden",
+   "name": "House with garden",
+   "tags": [
+    "garden",
+    "house",
+    "place"
+   ]
+  },
+  {
+   "key": "kick-scooter",
+   "name": "Kick scooter",
+   "tags": [
+    "kick",
+    "place",
+    "scooter",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "locomotive",
+   "name": "Locomotive",
+   "tags": [
+    "locomotive",
+    "place",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "luggage",
+   "name": "Luggage",
+   "tags": [
+    "luggage",
+    "place"
+   ]
+  },
+  {
+   "key": "minibus",
+   "name": "Minibus",
+   "tags": [
+    "minibus",
+    "place",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "motor-boat",
+   "name": "Motor boat",
+   "tags": [
+    "boat",
+    "motor",
+    "place",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "motor-scooter",
+   "name": "Motor scooter",
+   "tags": [
+    "motor",
+    "place",
+    "scooter",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "motorcycle",
+   "name": "Motorcycle",
+   "tags": [
+    "motorcycle",
+    "place",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "mountain",
+   "name": "Mountain",
+   "tags": [
+    "mountain",
+    "place"
+   ]
+  },
+  {
+   "key": "mountain-cableway",
+   "name": "Mountain cableway",
+   "tags": [
+    "cableway",
+    "mountain",
+    "place",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "national-park",
+   "name": "National park",
+   "tags": [
+    "national",
+    "park",
+    "place"
+   ]
+  },
+  {
+   "key": "parachute",
+   "name": "Parachute",
+   "tags": [
+    "parachute",
+    "place",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "passenger-ship",
+   "name": "Passenger ship",
+   "tags": [
+    "passenger",
+    "place",
+    "ship",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "pickup-truck",
+   "name": "Pickup truck",
+   "tags": [
+    "pickup",
+    "place",
+    "transport",
+    "truck",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "playground-slide",
+   "name": "Playground slide",
+   "tags": [
+    "place",
+    "playground",
+    "slide"
+   ]
+  },
+  {
+   "key": "police-car",
+   "name": "Police car",
+   "tags": [
+    "car",
+    "place",
+    "police",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "racing-car",
+   "name": "Racing car",
+   "tags": [
+    "car",
+    "place",
+    "racing",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "rainbow",
+   "name": "Rainbow",
+   "tags": [
+    "place",
+    "rainbow",
+    "sky",
+    "weather"
+   ]
+  },
+  {
+   "key": "ring-buoy",
+   "name": "Ring buoy",
+   "tags": [
+    "buoy",
+    "place",
+    "ring"
+   ]
+  },
+  {
+   "key": "ringed-planet",
+   "name": "Ringed planet",
+   "tags": [
+    "place",
+    "planet",
+    "ringed",
+    "sky",
+    "weather"
+   ]
+  },
+  {
+   "key": "rock",
+   "name": "Rock",
+   "tags": [
+    "place",
+    "rock"
+   ]
+  },
+  {
+   "key": "rocket",
+   "name": "Rocket",
+   "tags": [
+    "place",
+    "rocket",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "roller-coaster",
+   "name": "Roller coaster",
+   "tags": [
+    "coaster",
+    "place",
+    "roller"
+   ]
+  },
+  {
+   "key": "roller-skate",
+   "name": "Roller skate",
+   "tags": [
+    "place",
+    "roller",
+    "skate",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "sailboat",
+   "name": "Sailboat",
+   "tags": [
+    "place",
+    "sailboat",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "satellite",
+   "name": "Satellite",
+   "tags": [
+    "place",
+    "satellite",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "ship",
+   "name": "Ship",
+   "tags": [
+    "place",
+    "ship",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "shooting-star",
+   "name": "Shooting star",
+   "tags": [
+    "place",
+    "shooting",
+    "sky",
+    "star",
+    "weather"
+   ]
+  },
+  {
+   "key": "skateboard",
+   "name": "Skateboard",
+   "tags": [
+    "place",
+    "skateboard",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "small-airplane",
+   "name": "Small airplane",
+   "tags": [
+    "airplane",
+    "place",
+    "small",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "snow-capped-mountain",
+   "name": "Snow capped mountain",
+   "tags": [
+    "capped",
+    "mountain",
+    "place",
+    "snow"
+   ]
+  },
+  {
+   "key": "snowflake",
+   "name": "Snowflake",
+   "tags": [
+    "place",
+    "sky",
+    "snowflake",
+    "weather"
+   ]
+  },
+  {
+   "key": "snowman",
+   "name": "Snowman",
+   "tags": [
+    "place",
+    "sky",
+    "snowman",
+    "weather"
+   ]
+  },
+  {
+   "key": "speedboat",
+   "name": "Speedboat",
+   "tags": [
+    "place",
+    "speedboat",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "sport-utility-vehicle",
+   "name": "Sport utility vehicle",
+   "tags": [
+    "place",
+    "sport",
+    "transport",
+    "utility",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "star",
+   "name": "Star",
+   "tags": [
+    "place",
+    "sky",
+    "star",
+    "weather"
+   ]
+  },
+  {
+   "key": "statue-of-liberty",
+   "name": "Statue of liberty",
+   "tags": [
+    "liberty",
+    "place",
+    "statue"
+   ]
+  },
+  {
+   "key": "stop-sign",
+   "name": "Stop sign",
+   "tags": [
+    "place",
+    "sign",
+    "stop"
+   ]
+  },
+  {
+   "key": "stopwatch",
+   "name": "Stopwatch",
+   "tags": [
+    "place",
+    "stopwatch"
+   ]
+  },
+  {
+   "key": "sun",
+   "name": "Sun",
+   "tags": [
+    "place",
+    "sky",
+    "sun",
+    "weather"
+   ]
+  },
+  {
+   "key": "sun-with-face",
+   "name": "Sun with face",
+   "tags": [
+    "place",
+    "sky",
+    "sun",
+    "weather"
+   ]
+  },
+  {
+   "key": "taxi",
+   "name": "Taxi",
+   "tags": [
+    "place",
+    "taxi",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "tent",
+   "name": "Tent",
+   "tags": [
+    "place",
+    "tent"
+   ]
+  },
+  {
+   "key": "thermometer",
+   "name": "Thermometer",
+   "tags": [
+    "place",
+    "sky",
+    "thermometer",
+    "weather"
+   ]
+  },
+  {
+   "key": "tractor",
+   "name": "Tractor",
+   "tags": [
+    "place",
+    "tractor",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "train",
+   "name": "Train",
+   "tags": [
+    "place",
+    "train",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "tram",
+   "name": "Tram",
+   "tags": [
+    "place",
+    "tram",
+    "transport",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "trolleybus",
+   "name": "Trolleybus",
+   "tags": [
+    "place",
+    "transport",
+    "trolleybus",
+    "vehicle"
+   ]
+  },
+  {
+   "key": "umbrella",
+   "name": "Umbrella",
+   "tags": [
+    "place",
+    "sky",
+    "umbrella",
+    "weather"
+   ]
+  },
+  {
+   "key": "volcano",
+   "name": "Volcano",
+   "tags": [
+    "place",
+    "sky",
+    "volcano",
+    "weather"
+   ]
+  },
+  {
+   "key": "watch",
+   "name": "Watch",
+   "tags": [
+    "place",
+    "watch"
+   ]
+  },
+  {
+   "key": "water-wave",
+   "name": "Water wave",
+   "tags": [
+    "place",
+    "sky",
+    "water",
+    "wave",
+    "weather"
+   ]
+  },
+  {
+   "key": "wheel",
+   "name": "Wheel",
+   "tags": [
+    "place",
+    "wheel"
+   ]
+  },
+  {
+   "key": "wood",
+   "name": "Wood",
+   "tags": [
+    "place",
+    "wood"
+   ]
+  },
+  {
+   "key": "world-map",
+   "name": "World map",
+   "tags": [
+    "map",
+    "place",
+    "world"
+   ]
+  }
+ ]
+}

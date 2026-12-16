@@ -62,6 +62,10 @@ export const handlers: HttpHandler[] = [
   http.get('/api/push/config', () => HttpResponse.json({ enabled: false, publicKey: null })),
   // GitHub #289: avatars read the people list; the hover card reads one profile.
   http.get('/api/people', () => HttpResponse.json([])),
+  // GitHub #290: no icons (avatars of unknown logins show initials) and no uploads unless a test says so.
+  http.get('/api/avatars', () =>
+    HttpResponse.json({ style: 'Icon', uploadsNeedApproval: false, maxUploadBytes: 262144, maxUploadPixels: 512, serviceAccountIcon: 'robot', icons: [], reserved: [] })),
+  http.get('/api/avatars/uploads', () => HttpResponse.json([])),
   http.get('/api/people/:login', ({ params }) =>
     HttpResponse.json({
       login: String(params.login), displayName: null, shortAlias: '', chosenAlias: null, avatarIcon: null, known: false, isOperator: false,

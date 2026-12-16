@@ -65,7 +65,7 @@ public static class ReviewReviewerSessions
     /// CARD-2522 (GitHub #292): the public reason a <c>claude -p --resume</c> failure carries when Claude Code found no conversation with the
     /// session id (<c>No conversation found with session ID</c>): it kept no session store, so no later group can resume either.
     /// </summary>
-    public const string NoConversationDiagnostic = "CLI found no conversation to resume";
+    public const string NoConversationDiagnostic = ReviewAgentDiagnostics.NoConversation;
 
     /// <summary>CARD-2522: whether a reviewer failure says the CLI found no conversation to resume (<see cref="NoConversationDiagnostic"/>).</summary>
     public static bool IsNoConversation(string? failure) =>
@@ -93,6 +93,33 @@ public static class ReviewReviewerSessions
         if (writable(probe) || fileExists(Path.Combine(own, ".credentials.json")))
             return null;
         return Path.Combine(root, "claude-config");
+    }
+
+    /// <summary>
+    /// GitHub #292 (ask 4): a start-up warning when the instance shares reviewer sessions (<c>Session: shared</c>) but follow-up groups
+    /// could not resume one: the configured or the environment's config directory cannot be written, or the default one cannot be
+    /// written and holds a sign-in, so <see cref="ConfigDirectory"/> keeps it. Null when sessions are not shared or can be resumed (an
+    /// unwritable default directory with no sign-in is replaced by a private one, which needs no warning).
+    /// </summary>
+    public static string? StartupWarning(string? session, string? configured, string home, Func<string, string?> environment,
+        Func<string, bool> writable, Func<string, bool> fileExists)
+    {
+        if (ReviewReviewerSettings.ParseSession(session) != ReviewReviewerSettings.SessionShared)
+            return null;
+        const string Shared = $"{ReviewReviewerSettings.SectionName}:Session is shared, but";
+        const string Effect = "so follow-up reviewer groups cannot resume the shared session and each runs on its own";
+        if (!string.IsNullOrWhiteSpace(configured))
+            return writable(configured.Trim()) ? null : $"{Shared} SessionConfigDirectory '{configured.Trim()}' cannot be written, {Effect}.";
+        if (environment(ConfigDirectoryVariable) is { } variable && !string.IsNullOrWhiteSpace(variable))
+            return writable(variable.Trim()) ? null
+                : $"{Shared} {ConfigDirectoryVariable} '{variable.Trim()}' cannot be written, {Effect}; set {ReviewReviewerSettings.SectionName}:SessionConfigDirectory to a writable folder.";
+        if (string.IsNullOrWhiteSpace(home))
+            return null;
+        var own = Path.Combine(home, ".claude");
+        if (writable(Directory.Exists(own) ? own : home) || !fileExists(Path.Combine(own, ".credentials.json")))
+            return null;
+        return $"{Shared} {own} cannot be written and holds a Claude Code sign-in (.credentials.json) a moved config directory would lose, "
+            + $"{Effect}; set {ReviewReviewerSettings.SectionName}:SessionConfigDirectory or {ConfigDirectoryVariable} to a writable folder.";
     }
 
     /// <summary>

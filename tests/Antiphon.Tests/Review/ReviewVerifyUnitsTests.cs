@@ -1563,6 +1563,7 @@ public class ReviewVerifyUnitsTests
         public ScriptedCompletions Model { get; } = new();
         public ScriptedCodeHost Host { get; } = new();
         public ScriptedPr PullRequest { get; }
+        /// <summary>The last reviewed iteration: its publish succeeded (CARD-2523 counts only reviewed heads as the delta's start).</summary>
         public ReviewIteration? PreviousIteration { get; set; }
         /// <summary>The model cache the completion chain goes through (mode <c>always</c>), when a store was given.</summary>
         public ReviewModelCache? Cache { get; }
@@ -1642,10 +1643,17 @@ public class ReviewVerifyUnitsTests
                 OutputJson = ReviewWalk.ToJson(new CollateOutput(secondFinding
                     ? [candidate, candidate with { Cid = "C2", Line = 3 }] : [candidate], [], [])),
             };
+            List<ReviewNodeExecution> nodes = [collate];
+            if (PreviousIteration is { } reviewed)
+                nodes.Add(new ReviewNodeExecution
+                {
+                    NodeId = workflow.Nodes.Single(node => node.Run == "Publish").Id, Sequence = 0, Iteration = reviewed.Iteration,
+                    Status = ReviewNodeStatus.Succeeded,
+                });
             var run = new ReviewRun
             {
                 Id = Guid.NewGuid(),
-                Nodes = [collate],
+                Nodes = nodes,
                 Iterations = PreviousIteration is { } previous ? [previous] : [],
                 Subject = new ReviewSubject { Host = ReviewHost.GitHub, Repo = "acme/widgets", PrNumber = 1, BaseSha = "base", HeadSha = "moved" },
             };

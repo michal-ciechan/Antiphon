@@ -324,6 +324,16 @@ public sealed record ReviewModelCacheComponent(string Name, string Hash, string?
 /// <summary>GitHub #136: one keyed model call of a step: its kind, what the cache did, its key and its key manifest.</summary>
 public sealed record ReviewModelCacheLookup(string Kind, string Status, string Key, IReadOnlyList<ReviewModelCacheComponent> Manifest);
 
+/// <summary>Public failure reasons a reviewer runner reports and the engine acts on (kept in the core so runners need no engine type).</summary>
+public static class ReviewAgentDiagnostics
+{
+    /// <summary>
+    /// CARD-2522 (GitHub #292): a <c>claude -p --resume</c> failure where Claude Code found no conversation with the session id
+    /// (<c>No conversation found with session ID</c>): it kept no session store, so no later group can resume either.
+    /// </summary>
+    public const string NoConversation = "CLI found no conversation to resume";
+}
+
 public sealed class ReviewAgentRunnerException(string message) : Exception(message)
 {
     /// <summary>

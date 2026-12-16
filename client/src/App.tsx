@@ -83,6 +83,9 @@ const ReviewReposPage = lazy(() =>
 const PersonProfilePage = lazy(() =>
   import('./features/people/PersonProfilePage').then((m) => ({ default: m.PersonProfilePage })),
 )
+const PeoplePage = lazy(() =>
+  import('./features/people/PeoplePage').then((m) => ({ default: m.PeoplePage })),
+)
 const ReviewTeamPage = lazy(() =>
   import('./features/review/triggers/ReviewTriggerPages').then((m) => ({ default: m.ReviewTeamPage })),
 )
@@ -495,6 +498,16 @@ export default function App() {
                     <ErrorBoundary fallbackTitle="Review check error">
                       <SuspenseBoundary variant="page">
                         <ReviewCheckPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
+                  path="people"
+                  element={
+                    <ErrorBoundary fallbackTitle="People error">
+                      <SuspenseBoundary variant="page">
+                        <PeoplePage />
                       </SuspenseBoundary>
                     </ErrorBoundary>
                   }
