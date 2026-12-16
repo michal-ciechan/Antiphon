@@ -4556,6 +4556,13 @@ softExpect:                  # any expectation, all soft (for fields with no ite
   estimated) and `nodes` (per node: its directive, steps, hits, misses and cost). A step whose input the start changes (a
   variant's check, prompt, threshold or model) misses although the estimate counts it as a hit. The 202 of a real start
   carries the same `cache`.
+  Each run records the review engine build that made it (`engineVersion`: 12 hex digits of the review engine assembly's
+  module version id, which changes when the engine's code or templates change, not on every commit). A step of an earlier run
+  made by another build, or before builds were recorded, is counted as a miss (GitHub #294 follow-up: right after an upgrade the
+  preview estimated 261 hits and $0, and the run missed 152 calls for $34.02, because a new pack layout and request text change
+  every reviewer key). `cache` then carries `engineVersion` (this server's), `runsByOtherEngine`, `stepsByOtherEngine`,
+  `otherEngineUsd` (what those steps add to `estimatedUsd`; the run costs that much less if the change left the request text
+  alone) and a `warning` sentence naming the builds.
 - A soft expectation (GitHub #207: `soft: true` on a `mustFind`, `mustNotPost`, `mustNotSuggest` or `verify` item, or any
   field under `softExpect`) is scored and listed with its check labelled `soft: `, but it does not fail the case and does
   not count in recall, placement accuracy or the learn and layer-candidate A/B gates; each case counts `softFailed`.

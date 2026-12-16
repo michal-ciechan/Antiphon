@@ -146,6 +146,13 @@ public sealed class ReviewRun
     public string? ModelCache { get; set; }
 
     /// <summary>
+    /// GitHub #294 follow-up: the review engine build that made the run (<c>ReviewEngineVersion</c>, 12 hex digits), stamped when it
+    /// is created. Null on runs made before builds were recorded. An eval start's cache preview counts the steps of a run made by
+    /// another build as misses.
+    /// </summary>
+    public string? EngineVersion { get; set; }
+
+    /// <summary>
     /// GitHub #157: the credential profile (<c>Review:Credentials:Profiles</c>) the run's model calls use, chosen at intake
     /// (the request, eval start, trigger source, repo or instance policy). Null: <c>Default</c>, each provider's own key.
     /// </summary>

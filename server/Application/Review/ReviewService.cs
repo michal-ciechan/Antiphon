@@ -516,6 +516,8 @@ public sealed class ReviewService(
             DryRun = dryRun,
             CliProfile = cliProfile,
             ModelCache = modelCache,
+            // GitHub #294 follow-up: the engine build, for an eval start's cache preview.
+            EngineVersion = Cache.ReviewEngineVersion.Current,
             CredentialProfile = credentialProfile,
             StartedBy = startedBy,
             PolicyHash = resolvedPolicy?.Hash,

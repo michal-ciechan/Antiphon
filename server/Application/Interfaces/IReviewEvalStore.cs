@@ -28,8 +28,12 @@ public sealed record ReviewEvalRunRow(
 /// </summary>
 public sealed record ReviewEvalCacheStep(string NodeId, string? CacheKey, bool Usable, decimal CostUsd, decimal CacheSavedUsd);
 
-/// <summary>GitHub #294: the latest earlier run of one case and repeat of a suite, and its model steps.</summary>
-public sealed record ReviewEvalCaseHistory(string Case, int Repeat, Guid RunId, string? Variant, IReadOnlyList<ReviewEvalCacheStep> Steps);
+/// <summary>
+/// GitHub #294: the latest earlier run of one case and repeat of a suite, and its model steps; <paramref name="EngineVersion"/> is the
+/// review engine build that made it (null before builds were recorded).
+/// </summary>
+public sealed record ReviewEvalCaseHistory(string Case, int Repeat, Guid RunId, string? Variant, IReadOnlyList<ReviewEvalCacheStep> Steps,
+    string? EngineVersion = null);
 
 /// <summary>
 /// GitHub #165: named eval variants (a simple versioned row each), the runs of evals by their labels, and runs imported into

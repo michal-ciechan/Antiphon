@@ -11957,6 +11957,10 @@ namespace Antiphon.Server.Migrations
                     b.Property<string>("EffectivePolicy")
                         .HasColumnType("jsonb");
 
+                    b.Property<string>("EngineVersion")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<string>("EvalCase")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");

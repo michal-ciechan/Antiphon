@@ -11,6 +11,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Antiphon.Server.Review</AssemblyName>
     <RootNamespace>Antiphon.Server</RootNamespace>
+    <!--
+      GitHub #294 follow-up: ReviewEngineVersion is this assembly's module version id, which a deterministic build derives from
+      its content. A deployed build's SourceRevisionId would change it on every commit, so it stays out of this assembly's
+      informational version (nothing reads it; AntiphonVersion reads the server's).
+    -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 
   <ItemGroup>

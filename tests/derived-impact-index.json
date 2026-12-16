@@ -32410,6 +32410,13 @@
       ]
     },
     {
+      "path": "server/Application/Review/Cache/ReviewEngineVersion.cs",
+      "classes": [
+        "ReviewEndToEndApiTests",
+        "ReviewEvalCachePreviewTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/Cache/ReviewModelCache.cs",
       "classes": [
         "ReviewModelCacheTests",

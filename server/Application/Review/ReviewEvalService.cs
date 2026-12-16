@@ -247,7 +247,7 @@ public sealed class ReviewEvalService(
         var history = await Evals.LatestCaseRunsAsync(suite, cases.Select(c => c.Name).ToList(), variantLabel, cacheOptions.NormalizedEpoch,
             Cache.ReviewModelCacheKey.SchemaVersion, Now(), ct);
         var cachePreview = ReviewEvalCachePreviews.Estimate(planned, history, cacheOptions.NormalizedMode != ReviewModelCacheModes.Off,
-            modelCache ?? ReviewModelCacheDirectives.Use, refreshNodes);
+            modelCache ?? ReviewModelCacheDirectives.Use, refreshNodes, Cache.ReviewEngineVersion.Current);
         var previewed = new ReviewEvalPreview(suite, variantLabel, planned.Select(p => new ReviewEvalPreviewRun(p.Name, p.r)).ToList(), cachePreview);
         if (preview)
             return (null, previewed);
