@@ -2492,7 +2492,6 @@ public sealed class ReviewService(
         return true;
     }
 
-    /// <summary>Best-effort pending status and one comment for an open bot-round-limit hold (CARD-2410).</summary>
     /// <summary>
     /// GitHub #297: "N new commits since the last review": the commits <paramref name="head"/> adds to the reviewed head, from the code
     /// host's compare, recorded while it is still the behind head. Best effort: a failed read leaves the count unknown.
@@ -2513,6 +2512,7 @@ public sealed class ReviewService(
         }
     }
 
+    /// <summary>Best-effort pending status and one comment for an open bot-round-limit hold (CARD-2410).</summary>
     private async Task AnnounceBotRoundLimitHoldAsync(ReviewRun run, string head, bool comment, CancellationToken ct)
     {
         var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, head);
