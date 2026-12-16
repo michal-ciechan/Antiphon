@@ -686,34 +686,57 @@ public static class ReviewDeckSteps
                 || result.Assessments?.GetValueOrDefault(c.Cid)?.Facts is not null)).ToList();
     }
 
+    // Publish deduplicates within a round by fingerprint and case-insensitive check ID.
+    private static (int Round, string Print, string Check) Identity(int round, string file, string anchor, string check) =>
+        (round, ReviewReviewSteps.Fingerprint(file, anchor), check.ToUpperInvariant());
+
+    private static Dictionary<(int Round, string Print, string Check), IReadOnlyList<string>> FoldedChecks(
+        ReviewWalk walk, IReadOnlyList<ReviewFinding> stored)
+    {
+        var folded = new Dictionary<(int, string, string), IReadOnlyList<string>>();
+        var raised = stored.Where(f => ReviewRoundsPolicy.OpenStatuses.Contains(f.Status)).Select(f => f.RoundRaised).ToHashSet();
+        var rounds = walk.Run.Iterations.Where(i => i.Iteration <= walk.Iteration.Iteration && raised.Contains(i.Round))
+            .ToDictionary(i => i.Iteration, i => i.Round);
+        // Rechecks can share a round. Prefer a verifier's post-fold survivor to the original join.
+        // This lookup only enriches existing rows. It cannot introduce a finding into the deck.
+        foreach (var row in walk.Run.Nodes.Where(n => rounds.ContainsKey(n.Iteration) && n.ItemKey is null && !n.IsSuperseded
+                     && n.Kind is ReviewNodeKind.Join or ReviewNodeKind.Completion)
+                 .OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence))
+        {
+            var candidates = row.Kind == ReviewNodeKind.Join
+                ? ReviewInputResolver.Read<CollateOutput>(row)?.Candidates
+                : ReviewInputResolver.Read<VerifyOutput>(row)?.Candidates;
+            foreach (var c in candidates ?? [])
+                if (c is { File: not null, Anchor: not null, Check: not null, AlsoChecks.Count: > 0 })
+                    folded.TryAdd(Identity(rounds[row.Iteration], c.File, c.Anchor, c.Check), c.AlsoChecks);
+        }
+        return folded;
+    }
+
     private static async Task<IReadOnlyList<FindingCandidate>> FindingsAsync(ReviewWalk walk, CancellationToken ct)
     {
-        // Publish deduplicates within a round by fingerprint and case-insensitive check ID.
-        static (string Print, string Check) Identity(string file, string anchor, string check) =>
-            (ReviewReviewSteps.Fingerprint(file, anchor), check.ToUpperInvariant());
-
         var published = walk.LatestOf("Publish")?.Status == ReviewNodeStatus.Succeeded;
         var stored = published ? await ReviewIntakeSteps.OpenFindingsAsync(walk, ct) : await walk.Store.TrackedFindingsAsync(walk.Run, ct);
-        var pending = new Dictionary<(string Print, string Check), FindingCandidate>();
-        foreach (var c in VerifiedCandidates(walk.LatestOf(ReviewWorkflowSteps.CollateFindings), walk.LatestOf("VerifyFindings")))
-            pending.TryAdd(Identity(c.File, c.Anchor, c.Check), c);
+        var folded = FoldedChecks(walk, stored);
+        var pending = new Dictionary<(int Round, string Print, string Check), FindingCandidate>();
+        if (!published)
+            foreach (var c in VerifiedCandidates(walk.LatestOf(ReviewWorkflowSteps.CollateFindings), walk.LatestOf("VerifyFindings")))
+                pending.TryAdd(Identity(walk.Iteration.Round, c.File, c.Anchor, c.Check), c);
 
         var findings = new List<FindingCandidate>();
         foreach (var row in stored.Where(f => f.RoundRaised <= walk.Iteration.Round).OrderBy(f => f.CreatedAt).ThenBy(f => f.Key, StringComparer.Ordinal))
         {
             // Stored status and location win, but only the candidate carries folded check IDs.
             var check = row.CheckId ?? "none";
-            FindingCandidate? match = null;
-            if (row.RoundRaised == walk.Iteration.Round)
-                pending.Remove(Identity(row.FilePath, row.Anchor, check), out match);
+            var identity = Identity(row.RoundRaised, row.FilePath, row.Anchor, check);
+            pending.Remove(identity, out var match);
             if (ReviewRoundsPolicy.OpenStatuses.Contains(row.Status))
                 findings.Add(new(row.Key, "", check, row.Severity, row.Confidence, row.FilePath, row.LineStart ?? 0, row.LineEnd,
-                    false, row.Anchor, row.Title, row.Body, row.Suggestion, row.Flags, row.Hunk, match?.AlsoChecks));
+                    false, row.Anchor, row.Title, row.Body, row.Suggestion, row.Flags, row.Hunk, match?.AlsoChecks ?? folded.GetValueOrDefault(identity)));
         }
 
         // The workflow node can precede Publish, and auto generation runs before Publish's unit of work is saved.
-        if (!published)
-            findings.AddRange(pending.Values);
+        findings.AddRange(pending.Values);
         return findings;
     }
 
