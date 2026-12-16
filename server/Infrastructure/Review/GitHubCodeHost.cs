@@ -916,7 +916,7 @@ public sealed class GitHubCodeHost(
     private const string ThreadDetail = """
         nodes {
           id isResolved isOutdated path line originalLine
-          comments(first: 50) { nodes { databaseId body createdAt url authorAssociation author { login } } }
+          comments(first: 50) { totalCount nodes { databaseId body createdAt url authorAssociation author { login } } }
         }
         """;
 
@@ -1039,7 +1039,11 @@ public sealed class GitHubCodeHost(
                 list.Add(new CodeHostReviewThread(nodeId,
                     node.TryGetProperty("isResolved", out var r) && r.ValueKind == JsonValueKind.True,
                     node.TryGetProperty("isOutdated", out var o) && o.ValueKind == JsonValueKind.True,
-                    Text(node, "path"), Line("line") ?? Line("originalLine"), comments));
+                    Text(node, "path"), Line("line") ?? Line("originalLine"), comments)
+                {
+                    CommentsIncomplete = c.ValueKind != JsonValueKind.Object || !c.TryGetProperty("totalCount", out var total)
+                        || total.GetInt32() != comments.Count,
+                });
             }
 
             var info = threads.GetProperty("pageInfo");
