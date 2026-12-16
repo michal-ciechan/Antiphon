@@ -57,7 +57,8 @@ public sealed class ReviewService(
     IReviewLayerMergeAgent? overlayMergeAgent = null,
     IOptions<ReviewLayerSettings>? overlayLayers = null,
     ReviewActivationEvalGate? activation = null,
-    ReviewActivationEvalContext? activationInputs = null)
+    ReviewActivationEvalContext? activationInputs = null,
+    ReviewPoller? poller = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
@@ -695,14 +696,14 @@ public sealed class ReviewService(
     }
 
     /// <summary>
-    /// The manual Refresh (design 8.5) for one run: re-reads the PR through its code host. A moved
-    /// head starts a new iteration (trigger <c>push</c>, the next round); a failed run whose head has
+    /// Sync from code host (design 8.5) re-reads the PR. When the trigger policy permits automatic updates,
+    /// a moved head starts a new iteration (trigger <c>push</c>, the next round) and a failed run whose head has
     /// not moved is retried (trigger <c>recheck</c>, same round). An another-round iteration still
     /// waiting for intake is handed to the executor. A run never resolved through a code host (the
     /// demo data) or already finished is only re-announced. GitHub #247: a run pinned by an eval case
     /// re-reads its pinned range and is not ended by the PR being merged or closed.
     /// </summary>
-    public Task RefreshAsync(Guid id, CancellationToken ct) => RefreshAsync(id, null, ct);
+    public Task RefreshAsync(Guid id, CancellationToken ct) => RefreshAsync(id, null, ct, manualSync: true);
 
     /// <summary>
     /// GitHub #308: holds the run's next round for a push of <paramref name="head"/> under the update debounce, on the run (so a restart
@@ -765,7 +766,7 @@ public sealed class ReviewService(
     internal async Task RefreshAsync(Guid id, Action<CodeHostPullRequest>? onChange, CancellationToken ct,
         Action<CodeHostPullRequest, DateTime, ReviewThreadSyncResult>? onSync = null,
         CodeHostPullRequest? fresh = null, bool updateOnly = false, bool baseMoved = false, TimeSpan? roundStartsIn = null,
-        string? refusal = null)
+        string? refusal = null, bool manualSync = false)
     {
         var run = await store.FindRunAsync(Scope, id, ReviewRunGraph.Walk, tracked: true, ct)
             ?? throw reads.RunNotFound(id);
@@ -831,6 +832,21 @@ public sealed class ReviewService(
         // The head the run accepts: the pinned head, moved forward by a base-only branch update.
         var previousHead = run.Subject.HeadSha.Length > 0 ? run.Subject.HeadSha : current.HeadSha ?? "";
         var moved = !string.Equals(pr.HeadSha, previousHead, StringComparison.OrdinalIgnoreCase);
+
+        // CARD-2554: Sync and completed-check refreshes discover the head here. A poller supplying a
+        // fresh PR has already resolved its policy. Guard both ways to consume a push, including a parked wait.
+        using var syncGate = manualSync && poller is not null && run.GitHubRepositoryKey is { } key
+            ? await poller.EnterSyncAsync(key, ct) : null;
+        Task<string?> RefusalAsync(ReviewTriggerEvent evt, bool retry = false) =>
+            fresh is null && poller is not null && run.GitHubRepositoryKey is { } repositoryId && run.GitHubPrNumber is { } number
+                ? ReadIntakeAsync(() => poller.RefreshRefusalAsync(id, repositoryId, number, router.Resolve(run.Subject), pr, evt, retry, ct))
+                : Task.FromResult<string?>(null);
+
+        if (!updateOnly && (moved || run.Status == ReviewRunStatus.Failed))
+        {
+            refusal = await RefusalAsync(ReviewTriggerEvent.Synchronize, retry: !moved);
+            updateOnly = refusal is not null;
+        }
 
         if (updateOnly)
         {
@@ -909,7 +925,8 @@ public sealed class ReviewService(
                     var binding = router.Resolve(run.Subject);
                     return binding.Host.GetBranchStateAsync(binding.Target, run.Subject.BaseRef, previousHead, ct);
                 });
-                if (!string.Equals(state.BaseTipSha, run.BaseTipSha, StringComparison.OrdinalIgnoreCase))
+                if (!string.Equals(state.BaseTipSha, run.BaseTipSha, StringComparison.OrdinalIgnoreCase)
+                    && await RefusalAsync(ReviewTriggerEvent.BaseMoved) is null)
                 {
                     evt = "base-moved";
                     detail = $"base moved {ReviewIntake.Short(run.BaseTipSha)} -> {ReviewIntake.Short(state.BaseTipSha)}";
@@ -2529,7 +2546,7 @@ public sealed class ReviewService(
     /// True only for an open <c>human-review</c> gate whose iteration routed <c>bot-round-limit</c>.
     /// The reason string and the gate title are not the predicate (CARD-2410).
     /// </summary>
-    private static bool IsBotRoundLimitHold(ReviewRun run, ReviewGate gate) =>
+    internal static bool IsBotRoundLimitHold(ReviewRun run, ReviewGate gate) =>
         gate.Status != ReviewQueueItemStatus.Done
         && gate.Kind == ReviewGateKind.ReviewGate
         && string.Equals(gate.NodeId, "human-review", StringComparison.Ordinal)

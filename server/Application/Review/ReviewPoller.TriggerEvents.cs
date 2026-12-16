@@ -54,8 +54,7 @@ public sealed partial class ReviewPoller
     private async Task ApplyPrEventAsync(ReviewTriggerRoute route, int number, ReviewTrackedPr? tracked,
         ReviewTriggerAction action, ReviewWebhookEvent? evt, Tally tally, CancellationToken ct, bool afterDebounce = false)
     {
-        // GitHub #282: a finished check never starts a run; a tracked run reads its checks again (its await-checks wait goes on when they
-        // passed). Any other run takes the refresh as a no-op.
+        // A completed check reads the live PR. Refresh resolves the update policy if the head moved since this delivery.
         if (action.EventType is "check_run" or "check_suite" or "status")
         {
             if (tracked is { State: ReviewTrackedState.Open })
@@ -321,6 +320,42 @@ public sealed partial class ReviewPoller
         var closed = pr.State != CodeHostPullRequestState.Open;
         tally.Observe(number, closed ? ReviewTriggerChange.Close : ReviewTriggerChange.Head,
             pr.HeadSha, closed ? pr.ClosedAt ?? pr.UpdatedAt : pr.UpdatedAt ?? fallback);
+    }
+
+    // Sync joins the same critical section as a pause. Polling and check deliveries already hold this gate.
+    internal async Task<IDisposable> EnterSyncAsync(string repositoryId, CancellationToken ct)
+    {
+        var gate = state.GateForIdentity(repositoryId);
+        await gate.WaitAsync(ct);
+        return new SyncLease(gate);
+    }
+
+    private sealed class SyncLease(SemaphoreSlim gate) : IDisposable
+    {
+        public void Dispose() => gate.Release();
+    }
+
+    /// <summary>
+    /// CARD-2554: a refresh that discovers a push or base move during intake has no prior trigger decision.
+    /// Resolve the same tracked-PR rules, file facts, overrides and round budgets as a push delivery.
+    /// Retrying a failure needs automatic updates enabled but spends no new round.
+    /// </summary>
+    internal async Task<string?> RefreshRefusalAsync(Guid runId, string repositoryId, int number, CodeHostBinding binding,
+        CodeHostPullRequest pr, ReviewTriggerEvent trigger, bool retry, CancellationToken ct)
+    {
+        var repo = new ReviewPollingRepo { Host = binding.Target.Kind, Repo = binding.Target.Repo };
+        var enrolled = policy is null || policy.IsEnrolled(await policy.GetAsync(ct), repositoryId, repo);
+        var rules = await RulesAsync(repo, repositoryId, pr.AuthorLogin, ct);
+        var facts = await FileFactsAsync(binding, repositoryId, number, Facts(pr), enrolled, ReviewTrackedState.Open, rules, pr, ct);
+        await using var scope = scopes.CreateAsyncScope();
+        var decisions = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
+        var overrides = await decisions.ActiveOverridesAsync(repositoryId, number, ct);
+        var outcome = Decide(enrolled, ReviewTrackedState.Open, facts, trigger, rules, overrides: overrides);
+        if (!retry)
+            await RecordDecisionAsync(decisions, repo, repositoryId, number, pr.HeadSha, trigger, outcome, ct);
+        if (outcome.Result != ReviewTriggerResult.NewRound)
+            return ReviewBehindNotice.Refusal(outcome);
+        return retry ? null : await RoundBudgetReachedAsync(repo, repositoryId, runId, number, pr.HeadSha, pr.BaseSha, trigger, outcome, ct);
     }
 
     private async Task ApplyTrackedAsync(ReviewService service, ReviewPollingRepo repo, string repositoryId, Guid id, int number,

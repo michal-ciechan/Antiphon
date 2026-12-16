@@ -2,6 +2,7 @@ using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -10,8 +11,9 @@ namespace Antiphon.Server.Application.Review;
 
 public sealed partial class ReviewPoller
 {
-    /// <summary>The longest reason a pause from the run page keeps.</summary>
+    /// <summary>The longest pause reason accepted on the run page or in a PR command.</summary>
     public const int MaxPauseReasonLength = 500;
+    private static string PauseReasonTooLong => $"A pause reason is at most {MaxPauseReasonLength} characters.";
 
     /// <summary>GitHub #297: the most expired pauses one auto-resume pass takes; the rest wait for the next pass.</summary>
     internal const int MaxAutoResumesPerPass = 50;
@@ -35,7 +37,7 @@ public sealed partial class ReviewPoller
             throw new ConflictException($"Review run {run.Id} is not on a pull request; it has no automatic rounds.", "review_run_not_pr");
         var why = pause ? reason?.Trim() ?? "" : "";
         if (why.Length > MaxPauseReasonLength)
-            throw new BadRequestException($"A pause reason is at most {MaxPauseReasonLength} characters.");
+            throw new BadRequestException(PauseReasonTooLong);
         if (pause && until is { } at)
         {
             var now = time.GetUtcNow();
@@ -117,14 +119,7 @@ public sealed partial class ReviewPoller
             if (binding.Host.Capabilities.CanPostConversation)
                 await BestEffortAsync(() => binding.Host.PostConversationCommentAsync(binding.Target with { HeadRef = pr.HeadSha },
                     expired is null ? PauseComment(pause, actor, why, until) : AutoResumeComment(expired), ct), repo.Repo, $"pause:{run.Id}");
-            // GitHub #297: a head the review is behind shows the pause in its status while it lasts, and the plain "behind" text after.
-            if (run.BehindHeadSha is { } behind && binding.Host.Capabilities.SupportsCommitStatuses)
-            {
-                var link = ReviewRunUrl.Create(services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl, run.Id);
-                var description = pause ? ReviewPause.StatusDescription(actor) : ReviewService.BehindDescription;
-                await BestEffortAsync(() => binding.Host.SetCommitStatusAsync(binding.Target, behind, new CodeHostCommitStatus(
-                    Execution.ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Pending, description, link), ct), repo.Repo, $"pause-status:{run.Id}");
-            }
+            await UpdatePauseStatusAsync(binding, run.Id, pause, actor, ct);
         }
         finally
         {
@@ -132,7 +127,31 @@ public sealed partial class ReviewPoller
         }
     }
 
-    /// <summary>CARD-2540: the PR comment for a pause or resume from the run page; the typed reason is posted inert (review D-1).</summary>
+    // Read the committed behind head under the repository gate. A caught-up approval or a human hold owns its own status.
+    private async Task UpdatePauseStatusAsync(CodeHostBinding binding, Guid runId, bool pause, string actor, CancellationToken ct)
+    {
+        if (!binding.Host.Capabilities.SupportsCommitStatuses)
+            return;
+        await using var scope = scopes.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var store = services.GetRequiredService<IReviewStore>();
+        var run = await store.FindRunAsync(ReviewRunScope.Instance, runId, ReviewRunGraph.Run, tracked: false, ct);
+        if (run?.BehindHeadSha is not { } behind || run.DryRun || ReviewRunActivityRule.IsTerminal(run.Status))
+            return;
+        if (run.Status == ReviewRunStatus.AtGate)
+        {
+            var detail = await store.FindRunAsync(ReviewRunScope.Instance, runId, ReviewRunGraph.Detail, tracked: false, ct);
+            if (detail is null || detail.BehindHeadSha != behind || detail.Gates.Any(gate => ReviewService.IsBotRoundLimitHold(detail, gate)))
+                return;
+        }
+        var link = ReviewRunUrl.Create(services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl, runId);
+        var description = pause ? ReviewPause.StatusDescription(actor) : ReviewService.BehindDescription;
+        await BestEffortAsync(() => binding.Host.SetCommitStatusAsync(binding.Target, behind, new CodeHostCommitStatus(
+            Execution.ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Pending, description, link), ct),
+            binding.Target.Repo, $"pause-status:{runId}");
+    }
+
+    /// <summary>The shared pause announcement and run-page resume comment. Post the supplied reason as inert text.</summary>
     internal string PauseComment(bool pause, string actor, string reason, DateTimeOffset? until = null)
     {
         var prefix = options.Value.Prefix;
