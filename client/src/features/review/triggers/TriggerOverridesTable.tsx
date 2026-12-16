@@ -1,3 +1,4 @@
+import { UserAvatar } from '../../../shared/people/UserAvatar'
 import { Stack, Table, Text, Title } from '@mantine/core'
 import { PrRef } from '../../../shared/PrRef'
 import type { TriggerOverride } from '../../../api/reviewEngine'
@@ -17,11 +18,11 @@ export function TriggerOverridesTable({ overrides }: { overrides: TriggerOverrid
             <Table.Tbody>{overrides.map((override) => (
               <Table.Tr key={override.id}>
                 <Table.Td>{override.pr == null
-                  ? `User ${override.userLogin} · ${override.repo}`
+                  ? <>User <UserAvatar login={override.userLogin ?? ''} size="xs" /> · {override.repo}</>
                   : <>PR <PrRef repo={override.repo} number={override.pr} full dimmed={false} /></>}</Table.Td>
                 <Table.Td>{override.fields.join(', ')}</Table.Td>
                 <Table.Td>{ruleOrigin(override.rule)}</Table.Td>
-                <Table.Td>{override.actor}</Table.Td>
+                <Table.Td><UserAvatar login={override.actor} size="xs" /></Table.Td>
                 <Table.Td>{override.reason}</Table.Td>
                 <Table.Td>{triggerDate(override.createdAt)}</Table.Td>
                 <Table.Td>{override.removedAt

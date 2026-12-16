@@ -1,3 +1,4 @@
+import { UserAvatar } from '../../shared/people/UserAvatar'
 import {
   Alert,
   Badge,
@@ -396,7 +397,7 @@ function HistoryModal({ credential, onClose }: { credential: StoredCredentialDto
               <Table.Tr key={e.id}>
                 <Table.Td>{when(e.createdAt)}</Table.Td>
                 <Table.Td>{e.action}</Table.Td>
-                <Table.Td>{e.actor}</Table.Td>
+                <Table.Td>{e.actor ? <UserAvatar login={e.actor} size="xs" /> : ''}</Table.Td>
                 <Table.Td>{e.runId ? `run ${e.runId}` : e.detail ?? ''}</Table.Td>
               </Table.Tr>
             ))}

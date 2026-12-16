@@ -1,3 +1,4 @@
+import { UserAvatar } from '../../shared/people/UserAvatar'
 import { Badge, Box, Button, Code, Group, Paper, ScrollArea, Select, Stack, Text, Textarea } from '@mantine/core'
 import { useMemo, useState } from 'react'
 import { TbGitCommit, TbMessagePlus, TbSend } from 'react-icons/tb'
@@ -126,7 +127,7 @@ export function PlanReviewPanel({
                   {c.body}
                 </Text>
                 <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>
-                  @{c.author} · {formatRelativeAgo(c.createdAt, now)}
+                  <UserAvatar login={c.author} size="xs" /> · {formatRelativeAgo(c.createdAt, now)}
                 </Text>
               </Group>
             ))}

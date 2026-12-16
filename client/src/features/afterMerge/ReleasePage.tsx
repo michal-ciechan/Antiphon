@@ -1,3 +1,4 @@
+import { UserAvatar } from '../../shared/people/UserAvatar'
 import { Alert, Anchor, Badge, Button, Code, Group, Paper, Skeleton, Stack, Table, Text, Textarea } from '@mantine/core'
 import { PrRef } from '../../shared/PrRef'
 import { useMutation } from '@tanstack/react-query'
@@ -82,8 +83,16 @@ function PromotionPanel({ promotion }: { promotion: PromotionDto }) {
           <StatusBadge status={promotion.state} />
         </Group>
         <Text size="sm" c="dimmed">
-          Approvers: {promotion.approvers.join(', ') || 'none'}
-          {promotion.decidedBy ? ` · decided by ${promotion.decidedBy}` : ''}
+          Approvers:{' '}
+          {promotion.approvers.length === 0
+            ? 'none'
+            : promotion.approvers.map((a) => <UserAvatar key={a} login={a} size="xs" />)}
+          {promotion.decidedBy && (
+            <>
+              {' · decided by '}
+              <UserAvatar login={promotion.decidedBy} size="xs" />
+            </>
+          )}
           {promotion.soakUntil ? ` · ${promotion.soaked ? 'soak done' : `soaking until ${when(promotion.soakUntil)}`}` : ''}
         </Text>
         <Group gap={6}>
@@ -285,11 +294,7 @@ export function ReleasePage() {
                 <Anchor component={Link} to={c.link} fw={600} size="sm">
                   {c.title}
                 </Anchor>
-                {c.author && (
-                  <Text size="xs" c="dimmed">
-                    {c.author}
-                  </Text>
-                )}
+                {c.author && <UserAvatar login={c.author} size="xs" />}
                 <StatusBadge status={c.state} />
               </Group>
               {c.strip && <StageStrip strip={c.strip} compact />}

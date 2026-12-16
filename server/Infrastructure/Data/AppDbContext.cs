@@ -762,6 +762,8 @@ public partial class AppDbContext : DbContext
             entity.Property(u => u.IsAdmin).IsRequired();
             entity.Property(u => u.DisplayName).HasMaxLength(200);
             entity.Property(u => u.IdentitySource).HasMaxLength(64);
+            entity.Property(u => u.ShortAlias).HasMaxLength(16);
+            entity.Property(u => u.AvatarIcon).HasMaxLength(40);
             entity.Property(u => u.CreatedAt).IsRequired();
 
             entity.HasIndex(u => u.UserName).IsUnique();

@@ -1,3 +1,4 @@
+import { UserAvatar } from '../../shared/people/UserAvatar'
 import { useCardFileStatus, type CardFileVisibility } from '../../api/cardFiles'
 import { CardFileFields, CardFilePolicyText, PrivateNotesPanel } from './CardFilePrivacy'
 import { ActionIcon, Alert, Anchor, Badge, Box, Button, Group, Modal, ScrollArea, Select, Stack, Tabs, Text, TextInput, Textarea, Title } from '@mantine/core'
@@ -134,7 +135,7 @@ export function CardModal({ boardId, card: summaryCard, columns = [], opened, on
               )}
               {card.externalIssue?.needsHumanReview && <ReviewChip />}
               {card.externalIssue?.author && (
-                <Text size="sm" c="dimmed">raised by {card.externalIssue.author}</Text>
+                <Text size="sm" c="dimmed">raised by <UserAvatar login={card.externalIssue.author} size="xs" withName /></Text>
               )}
               <Title order={3} className="card-page__title">
                 {card.title}

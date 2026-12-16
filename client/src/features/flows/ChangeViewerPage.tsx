@@ -1,3 +1,4 @@
+import { UserAvatar } from '../../shared/people/UserAvatar'
 import { Alert, Anchor, Badge, Button, Group, Loader, Paper, Select, Stack, Tabs, Text, Textarea, Title } from '@mantine/core'
 import { PrRef } from '../../shared/PrRef'
 import { useState } from 'react'
@@ -79,9 +80,7 @@ export function ChangeView({ data, now: nowProp, initialTab }: { data: ChangeVie
             </Anchor>
           )}
           {data.ownerLogin && (
-            <Text size="sm" c="dimmed">
-              @{data.ownerLogin}
-            </Text>
+            <UserAvatar login={data.ownerLogin} size="sm" withName />
           )}
         </Group>
       </Stack>

@@ -1,0 +1,142 @@
+import { Anchor, Avatar, Group, HoverCard, Stack, Text } from '@mantine/core'
+import type { ReactNode } from 'react'
+import { Link } from 'react-router'
+import { usePersonProfile } from '../../api/people'
+import { personStatus, type AvatarLook } from './avatars'
+import { usePersonLook } from './usePersonLook'
+
+const SIZES = { xs: 18, sm: 22, md: 28, lg: 72 } as const
+
+export type UserAvatarSize = keyof typeof SIZES
+
+/** The avatar disc alone: the chosen icon, or the alias on the person's colour. */
+export function AvatarDisc({ look, size, faded = false }: { look: AvatarLook; size: number; faded?: boolean }) {
+  const Icon = look.icon
+  return (
+    <Avatar component="span" size={size} radius="xl" color={look.color} variant="filled" autoContrast
+      style={faded ? { opacity: 0.55 } : undefined} data-testid="user-avatar-disc">
+      {Icon ? (
+        <Icon size={Math.round(size * 0.6)} />
+      ) : (
+        <Text span fz={Math.max(8, Math.round(size * (look.alias.length > 2 ? 0.34 : 0.42)))} fw={700} lh={1}>
+          {look.alias}
+        </Text>
+      )}
+    </Avatar>
+  )
+}
+
+/**
+ * GitHub #289: a person, as a compact avatar: the chosen icon (a robot for a service account) or a short alias of up to 3 characters on a
+ * colour of their own. The full name is the accessible name and the hover card's title; hovering shows their details, a click opens
+ * `/people/<login>` (without reaching a clickable row). `withName` adds the name beside it, for places with room.
+ */
+export function UserAvatar({
+  login,
+  displayName,
+  size = 'sm',
+  withName = false,
+  link = true,
+  faded = false,
+  note,
+}: {
+  login: string
+  displayName?: string | null
+  size?: UserAvatarSize
+  withName?: boolean
+  link?: boolean
+  faded?: boolean
+  note?: ReactNode
+}) {
+  const look = usePersonLook(login, displayName)
+  const full = look.displayName ? `${look.displayName} (@${login})` : `@${login}`
+  const body = (
+    <Group component="span" gap={6} wrap="nowrap" style={{ minWidth: 0, display: 'inline-flex', verticalAlign: 'middle' }}>
+      <AvatarDisc look={look} size={SIZES[size]} faded={faded} />
+      {withName && (
+        <Text span size={size === 'xs' ? 'xs' : 'sm'} truncate>
+          {look.displayName ?? `@${login}`}
+        </Text>
+      )}
+      {note}
+    </Group>
+  )
+  return (
+    <HoverCard openDelay={300} closeDelay={100} shadow="md" position="bottom-start" width={290} withinPortal>
+      <HoverCard.Target>
+        {link ? (
+          <Anchor component={Link} to={`/people/${encodeURIComponent(login)}`} aria-label={full} underline="never" c="inherit"
+            data-testid="user-avatar" data-login={login} onClick={(e) => e.stopPropagation()} style={{ display: 'inline-flex', minWidth: 0 }}>
+            {body}
+          </Anchor>
+        ) : (
+          <span role="img" aria-label={full} data-testid="user-avatar" data-login={login} style={{ display: 'inline-flex', minWidth: 0 }}>
+            {body}
+          </span>
+        )}
+      </HoverCard.Target>
+      <HoverCard.Dropdown data-testid="user-avatar-card">
+        <PersonCard login={login} look={look} />
+      </HoverCard.Dropdown>
+    </HoverCard>
+  )
+}
+
+function PersonCard({ login, look }: { login: string; look: AvatarLook }) {
+  const profile = usePersonProfile(login)
+  const p = profile.data
+  const name = p?.displayName ?? look.displayName
+  const localTime = p?.timeZone ? localTimeIn(p.timeZone) : null
+  const status = p ? personStatus(p.reviewing.length, p.prsWaiting.length) : []
+  return (
+    <Stack gap={6}>
+      <Group gap="sm" wrap="nowrap">
+        <AvatarDisc look={look} size={40} />
+        <Stack gap={0} style={{ minWidth: 0 }}>
+          <Text fw={600} truncate>
+            {name ?? login}
+          </Text>
+          <Text size="xs" c="dimmed">
+            {`@${login} · ${p?.shortAlias ?? look.alias}${p?.isOperator ? ' · operator' : ''}`}
+          </Text>
+        </Stack>
+      </Group>
+      {p?.email && <Text size="xs">{p.email}</Text>}
+      {p && p.teams.length > 0 && (
+        <Text size="xs" c="dimmed">
+          Teams: {p.teams.join(', ')}
+        </Text>
+      )}
+      {localTime && (
+        <Text size="xs" c="dimmed">
+          Local time {localTime} ({p?.timeZone})
+        </Text>
+      )}
+      {status.length > 0 && <Text size="xs">{status.join(' · ')}</Text>}
+      {p && p.identities.length > 0 && (
+        <Text size="xs" c="dimmed">
+          {p.identities.map((i) => `${i.provider} ${i.handle}`).join(' · ')}
+        </Text>
+      )}
+      <Group gap="sm">
+        <Anchor component={Link} to={`/people/${encodeURIComponent(login)}`} size="xs">
+          Open profile
+        </Anchor>
+        <Anchor component={Link} to={`/reviews?q=${encodeURIComponent(`author:${login}`)}`} size="xs">
+          Their PRs
+        </Anchor>
+        <Anchor component={Link} to={`/people/${encodeURIComponent(login)}#queue`} size="xs">
+          Their queue
+        </Anchor>
+      </Group>
+    </Stack>
+  )
+}
+
+function localTimeIn(timeZone: string): string | null {
+  try {
+    return new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit', timeZone }).format(new Date())
+  } catch {
+    return null
+  }
+}

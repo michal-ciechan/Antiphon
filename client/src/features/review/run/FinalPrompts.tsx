@@ -1,3 +1,4 @@
+import { UserAvatar } from '../../../shared/people/UserAvatar'
 import { Accordion, Alert, Anchor, Badge, Box, Button, Code, Group, SegmentedControl, Select, Stack, Table, Text, TextInput, Textarea, Tooltip } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -450,7 +451,7 @@ export function FinalPromptsPanel({ run }: { run: ReviewRunDetailDto }) {
                 {shown.changeRequests.map((c) => (
                   <Table.Tr key={c.id}>
                     <Table.Td>
-                      {c.request} <Text span size="xs" c="dimmed">({c.requestedBy})</Text>
+                      {c.request} {c.requestedBy && <UserAvatar login={c.requestedBy} size="xs" />}
                     </Table.Td>
                     <Table.Td>
                       <Code>{c.target}{c.anchor ? `#${c.anchor}` : ''}</Code>

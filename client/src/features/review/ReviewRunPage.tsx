@@ -1,3 +1,4 @@
+import { UserAvatar } from '../../shared/people/UserAvatar'
 import { Anchor, Badge, Button, Group, Paper, Skeleton, Stack, Tabs, Text, Tooltip } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
 import { useState } from 'react'
@@ -27,7 +28,6 @@ import { TimelineTab } from './run/TimelineTab'
 import { TraceTab } from './run/trace/TraceTab'
 import { WorkflowTab } from './run/workflow/WorkflowTab'
 import { useNow } from './useNow'
-import { personLabel } from './reviewFormat'
 import { useRefreshReviewRun, useReviewFindings, useReviewMe, useReviewRun } from './useReview'
 
 const TABS = ['findings', 'workflow', 'timeline', 'trace', 'deck', 'lookups', 'summary', 'config'] as const
@@ -160,7 +160,14 @@ export function ReviewRunPage() {
             <Group gap={6} wrap="wrap">
               <GateKindBadge kind={gate.kind} />
               <Text size="xs">
-                open · {gate.assigneeLogin ? `assigned to ${personLabel(gate.assigneeLogin, gate.assigneeDisplayName)}` : `unassigned in ${gate.teamKey ?? 'the team queue'}`}
+                open ·{' '}
+                {gate.assigneeLogin ? (
+                  <>
+                    assigned to <UserAvatar login={gate.assigneeLogin} displayName={gate.assigneeDisplayName} size="xs" />
+                  </>
+                ) : (
+                  `unassigned in ${gate.teamKey ?? 'the team queue'}`
+                )}
               </Text>
               <Text size="xs" c="dimmed">
                 {viewerBlockReason(gate) ?? 'You can decide it.'}

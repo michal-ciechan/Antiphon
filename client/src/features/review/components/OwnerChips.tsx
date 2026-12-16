@@ -1,29 +1,34 @@
+import { UserAvatar } from '../../../shared/people/UserAvatar'
 import { Badge, Group, Text, Tooltip } from '@mantine/core'
-import { TbRobot, TbUser, TbUsers } from 'react-icons/tb'
+import { TbUsers } from 'react-icons/tb'
 import type { CodeOwnerDto } from '../../../api/reviewEngine'
 import { isServiceLogin, ownerLabel, sameOwnerKey } from '../reviewFormat'
 
 /** A bot or service-account user owner (GitHub #287): it can't approve as a team. */
 const isBotOwner = (owner: CodeOwnerDto) => owner.kind === 'User' && isServiceLogin(owner.name)
 
-/** One code owner: a team or a user, with its icon. A bot owner is faded. */
+/** One code owner: a team chip, or (GitHub #289) a user's avatar. A bot owner is faded: it can't approve. */
 export function OwnerChip({ owner, size = 'xs' }: { owner: CodeOwnerDto; size?: 'xs' | 'sm' }) {
   const team = owner.kind === 'Team'
   const bot = isBotOwner(owner)
+  if (!team)
+    return (
+      <span data-testid="owner-chip-user" data-owner={owner.name} data-bot={bot || undefined} style={{ display: 'inline-flex' }}>
+        <UserAvatar login={owner.name} size={size} faded={bot} />
+      </span>
+    )
   return (
     <Tooltip
-      label={team ? `Team ${owner.name} owns changed paths` : bot ? `@${owner.name} owns changed paths (a bot: it can't approve)` : `@${owner.name} owns changed paths`}
+      label={`Team ${owner.name} owns changed paths`}
       openDelay={300}
     >
       <Badge
         size={size}
         variant="outline"
-        color={team ? 'indigo' : bot ? 'gray' : 'teal'}
+        color="indigo"
         radius="sm"
         tt="none"
-        opacity={bot ? 0.55 : undefined}
-        data-bot={bot || undefined}
-        leftSection={team ? <TbUsers size={10} aria-label="team" /> : bot ? <TbRobot size={10} aria-label="bot" /> : <TbUser size={10} aria-label="user" />}
+        leftSection={<TbUsers size={10} aria-label="team" />}
       >
         {ownerLabel(owner)}
       </Badge>

@@ -1,3 +1,4 @@
+import { UserAvatar } from '../../shared/people/UserAvatar'
 import {
   Alert, Anchor, Badge, Button, Card, Container, Group, Image, Loader, Select, SimpleGrid, Stack, Text, TextInput, Title, Tooltip,
 } from '@mantine/core'
@@ -225,7 +226,7 @@ function OverrideForm({ shot, repo, storyId }: { shot: ScenarioShotDto; repo: st
         </Button>
         {shot.override && (
           <Text size="xs" c="dimmed">
-            {shot.override.by} {formatRelativeAgo(shot.override.updatedAt)}
+            <UserAvatar login={shot.override.by} size="xs" /> {formatRelativeAgo(shot.override.updatedAt)}
             {shot.override.note ? `: ${shot.override.note}` : ''}
           </Text>
         )}

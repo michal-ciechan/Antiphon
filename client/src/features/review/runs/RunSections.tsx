@@ -1,3 +1,4 @@
+import { UserAvatar } from '../../../shared/people/UserAvatar'
 import {
   ActionIcon,
   Anchor,
@@ -87,7 +88,15 @@ export function RunSectionsView({
             key: 'my-prs', title: section.name, count: builtIn.myPrs.length, color: 'grape', testId: 'review-run-section-my-prs',
             body: (
               <SectionRows runs={builtIn.myPrs} login={login} empty="None of your PRs waits on anyone."
-                detail={(run) => `waiting on ${run.openGate?.assignee ?? run.openGate?.teamKey ?? 'a reviewer'}`} />
+                detail={(run) =>
+                  run.openGate?.assignee ? (
+                    <>
+                      waiting on <UserAvatar login={run.openGate.assignee} size="xs" />
+                    </>
+                  ) : (
+                    `waiting on ${run.openGate?.teamKey ?? 'a reviewer'}`
+                  )
+                } />
             ),
           },
         ]
@@ -98,7 +107,11 @@ export function RunSectionsView({
       case 'anyone':
         return simple('anyone', 'yellow', <SectionRows runs={builtIn.anyone} login={login} pickUp empty="No run waits on a person without an owner team." />)
       case 'fixes':
-        return simple('fixes', 'violet', <SectionRows runs={builtIn.fixes} login={login} empty="" detail={(run) => `by ${run.subject.authorLogin}`} />,
+        return simple('fixes', 'violet', <SectionRows runs={builtIn.fixes} login={login} empty="" detail={(run) => (
+          <>
+            by <UserAvatar login={run.subject.authorLogin} displayName={run.subject.authorDisplayName} size="xs" />
+          </>
+        )} />,
           'Waiting for the author to push or recheck, by author')
       case 'running':
         return simple('running', 'blue', <SectionRows runs={builtIn.running} login={login} empty="" detail={currentStep} />)

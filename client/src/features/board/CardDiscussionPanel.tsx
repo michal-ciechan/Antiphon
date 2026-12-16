@@ -1,3 +1,4 @@
+import { UserAvatar } from '../../shared/people/UserAvatar'
 import { Alert, Badge, Box, Button, Group, Loader, Paper, Stack, Text, Textarea } from '@mantine/core'
 import { useState } from 'react'
 import { TbAlertCircle, TbMessage } from 'react-icons/tb'
@@ -101,9 +102,13 @@ function CommentRow({ comment }: { comment: CardDiscussionCommentDto }) {
     <Paper withBorder p="xs" data-testid={`discussion-comment-${comment.id}`}>
       <Group justify="space-between" mb={4} wrap="nowrap">
         <Group gap={6} wrap="nowrap">
-          <Text size="xs" fw={700}>
-            {comment.author || (external ? 'external' : 'operator')}
-          </Text>
+          {comment.author ? (
+            <UserAvatar login={comment.author} size="xs" withName />
+          ) : (
+            <Text size="xs" fw={700}>
+              {external ? 'external' : 'operator'}
+            </Text>
+          )}
           <Badge size="xs" variant="light" color={external ? 'blue' : 'gray'}>
             {external ? 'GitHub' : 'Antiphon'}
           </Badge>

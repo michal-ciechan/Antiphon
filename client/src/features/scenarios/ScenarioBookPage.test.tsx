@@ -64,7 +64,8 @@ describe('GitHub #240: the scenario book', () => {
     expect(within(step).getByText('Simple 4')).toBeInTheDocument()
     expect(within(step).getByText('Obvious 2')).toBeInTheDocument()
     expect(within(step).getByText('text "Rename the settlement job?" is squeezed to one word per line')).toBeInTheDocument()
-    expect(within(step).getByText(/dana .*: Fine on my phone/)).toBeInTheDocument()
+    expect(within(step).getByText(/: Fine on my phone/)).toBeInTheDocument()
+    expect(within(step).getByRole('link', { name: '@dana' })).toHaveAttribute('href', '/people/dana')
     expect(screen.getByText(/2 scenario steps at 4f7c2a91d0e5/)).toBeInTheDocument()
   })
 

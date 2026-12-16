@@ -21,6 +21,15 @@ public class User
 
     public string? DisplayName { get; set; }
 
+    /// <summary>GitHub #289: the person (or an operator) set <see cref="DisplayName"/>; a sign-in no longer overwrites it.</summary>
+    public bool DisplayNameEdited { get; set; }
+
+    /// <summary>GitHub #289: up to 3 characters the avatar shows; null means initials of the display name or login.</summary>
+    public string? ShortAlias { get; set; }
+
+    /// <summary>GitHub #289: the chosen avatar icon's key (<c>PersonAvatars.Icons</c>); null shows the alias on the person's colour.</summary>
+    public string? AvatarIcon { get; set; }
+
     /// <summary>How the person was last recognised: code-host sign-in, proxy header, BYOA, default.</summary>
     public string? IdentitySource { get; set; }
 

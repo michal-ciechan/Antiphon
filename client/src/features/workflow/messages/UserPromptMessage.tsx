@@ -1,3 +1,4 @@
+import { UserAvatar } from '../../../shared/people/UserAvatar'
 import { Box, Text, Group } from '@mantine/core'
 import { VscAccount } from 'react-icons/vsc'
 import type { TimelineMessage } from '../types'
@@ -19,9 +20,13 @@ export function UserPromptMessage({ message }: UserPromptMessageProps) {
     >
       <Group gap="xs" mb={4}>
         <VscAccount size={16} color="var(--mantine-color-active-4)" />
-        <Text size="xs" fw={600}>
-          {message.author ?? 'User'}
-        </Text>
+        {message.author ? (
+          <UserAvatar login={message.author} size="xs" withName />
+        ) : (
+          <Text size="xs" fw={600}>
+            User
+          </Text>
+        )}
         <Text size="xs" c="dimmed" ml="auto">
           {new Date(message.timestamp).toLocaleTimeString()}
         </Text>

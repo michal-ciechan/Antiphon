@@ -1,3 +1,4 @@
+import { UserAvatar } from '../../../shared/people/UserAvatar'
 import { Alert, Anchor, Badge, Box, Button, Group, Paper, Stack, Text, Tooltip } from '@mantine/core'
 import { useState } from 'react'
 import { TbAlertTriangle, TbArrowLeft, TbChecks, TbDownload, TbExternalLink, TbGitBranch, TbMessagePlus, TbPlayerPlay, TbRefresh, TbSend, TbX } from 'react-icons/tb'
@@ -261,7 +262,7 @@ export function RunHeader({
             <PersonChip login={s.authorLogin} displayName={s.authorDisplayName} size="xs" />
             {openedByOther ? (
               <Text size="xs" c="grape.3">
-                opened by @{s.openedByLogin}
+                opened by <UserAvatar login={s.openedByLogin} size="xs" />
                 {s.authorResolvedBy ? `, author resolved via ${s.authorResolvedBy}` : ', author resolved'}
               </Text>
             ) : (

@@ -60,6 +60,13 @@ export const handlers: HttpHandler[] = [
   http.get('/api/me', () =>
     HttpResponse.json({ login: 'admin', displayName: null, isOperator: true, teams: [], isBootstrapAdmin: true })),
   http.get('/api/push/config', () => HttpResponse.json({ enabled: false, publicKey: null })),
+  // GitHub #289: avatars read the people list; the hover card reads one profile.
+  http.get('/api/people', () => HttpResponse.json([])),
+  http.get('/api/people/:login', ({ params }) =>
+    HttpResponse.json({
+      login: String(params.login), displayName: null, shortAlias: '', chosenAlias: null, avatarIcon: null, known: false, isOperator: false,
+      email: null, teams: [], identitySource: null, lastSeenAt: null, timeZone: null, identities: [], reviewing: [], prsWaiting: [], canEdit: false,
+    })),
   // GitHub #236: no changes, links or fixes unless a test says otherwise.
   http.get('/api/my-changes', () => HttpResponse.json({ login: 'admin', items: [], generatedAt: '2026-12-12T00:00:00Z' })),
   http.get('/api/changes/links', () => HttpResponse.json([])),

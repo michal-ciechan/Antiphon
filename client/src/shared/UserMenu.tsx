@@ -1,18 +1,15 @@
-import { Avatar, Button, Menu, Stack, Text, TextInput, UnstyledButton } from '@mantine/core'
+import { Button, Menu, Stack, Text, TextInput, UnstyledButton } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
-import { TbBrandGithub, TbKey, TbLogout } from 'react-icons/tb'
+import { TbBrandGithub, TbKey, TbLogout, TbUser } from 'react-icons/tb'
 import { Link } from 'react-router'
 import { reviewEngineKeys, type ReviewViewerDto } from '../api/reviewEngine'
 import { getReviewAuthStatus, reviewAuthKeys, signOut } from '../api/reviewAuth'
 import { ByoaIcon } from '../features/byoa/ByoaIcon'
 import { reviewApi } from '../features/review/reviewApi'
 import { useReviewMe } from '../features/review/useReview'
-
-function initials(name: string): string {
-  const parts = name.trim().split(/[\s._-]+/).filter(Boolean)
-  return ((parts[0]?.[0] ?? '') + (parts[1]?.[0] ?? '')).toUpperCase() || '?'
-}
+import { AvatarDisc } from './people/UserAvatar'
+import { usePersonLook } from './people/usePersonLook'
 
 /** GitHub #113: the user menu's BYOA keys entry, in either mode. */
 function ByoaKeysItem() {
@@ -99,6 +96,8 @@ export function UserMenu({ fallback }: { fallback: ReactNode }) {
     },
   })
   const data = status.data
+  // GitHub #289: the header shows the signed-in person as their avatar (chosen icon or alias, on their colour).
+  const look = usePersonLook(data?.login ?? '', data?.displayName)
   const savedLogin = identities.data?.items[0]?.login ?? ''
   const signInMode = data?.mode === 'GitHub' || data?.mode === 'Oidc'
   if (!data || !signInMode || !data.signedIn || !data.login)
@@ -124,9 +123,7 @@ export function UserMenu({ fallback }: { fallback: ReactNode }) {
     <Menu position="bottom-end" withArrow>
       <Menu.Target>
         <UnstyledButton aria-label={`Signed in as ${data.login}`} data-testid="user-menu">
-          <Avatar radius="xl" size="sm" color="active">
-            {initials(name)}
-          </Avatar>
+          <AvatarDisc look={look} size={26} />
         </UnstyledButton>
       </Menu.Target>
       <Menu.Dropdown>
@@ -145,6 +142,10 @@ export function UserMenu({ fallback }: { fallback: ReactNode }) {
               @{data.login}
             </Text>
           )}
+        </Menu.Item>
+        <Menu.Item component={Link} to={`/people/${encodeURIComponent(data.login)}`} leftSection={<TbUser size={14} />}
+          data-testid="user-menu-profile">
+          Your profile
         </Menu.Item>
         <Menu.Divider />
         <ByoaKeysItem />

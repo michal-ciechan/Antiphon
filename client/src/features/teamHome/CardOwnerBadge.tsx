@@ -1,3 +1,4 @@
+import { UserAvatar } from '../../shared/people/UserAvatar'
 import { useState } from 'react'
 import { Badge, Button, Group, Popover, Stack, Text, TextInput, UnstyledButton } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
@@ -31,9 +32,16 @@ export function CardOwnerBadge({ cardId, ownerLogin, createdByLogin }: { cardId:
     <Popover opened={open} onChange={setOpen} position="bottom-start" withArrow shadow="md">
       <Popover.Target>
         <UnstyledButton onClick={() => { setValue(ownerLogin ?? ''); setOpen((o) => !o) }} aria-label="Card owner">
-          <Badge variant="outline" color={ownerLogin ? 'active' : 'gray'} leftSection={<TbUser size={12} />} data-testid="card-owner">
-            {ownerLogin ? `@${ownerLogin}` : 'No owner'}
-          </Badge>
+          {ownerLogin ? (
+            // GitHub #289: the owner as their avatar (the name on hover; the button still opens the owner editor).
+            <span data-testid="card-owner" data-owner={ownerLogin}>
+              <UserAvatar login={ownerLogin} size="xs" link={false} />
+            </span>
+          ) : (
+            <Badge variant="outline" color="gray" leftSection={<TbUser size={12} />} data-testid="card-owner">
+              No owner
+            </Badge>
+          )}
         </UnstyledButton>
       </Popover.Target>
       <Popover.Dropdown>
@@ -41,7 +49,7 @@ export function CardOwnerBadge({ cardId, ownerLogin, createdByLogin }: { cardId:
           <TextInput size="xs" label="Owner (code-host login)" placeholder="e.g. alice" value={value} onChange={(e) => setValue(e.currentTarget.value)} />
           {createdByLogin && (
             <Text size="xs" c="dimmed">
-              Created by @{createdByLogin}
+              Created by <UserAvatar login={createdByLogin} size="xs" withName />
             </Text>
           )}
           <Group gap={6} justify="flex-end">

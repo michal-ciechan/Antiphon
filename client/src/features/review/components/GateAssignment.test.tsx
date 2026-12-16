@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { renderWithProviders, screen } from '../../../test/utils'
+import { renderWithProviders, screen, within } from '../../../test/utils'
 import { createSeed } from '../fake/seed'
 import { RunHeader } from '../run/RunHeader'
 import { fmtWorkingLong, fmtWorkingShort, gateStatusAddsInfo, slaTooltip } from '../reviewFormat'
@@ -24,7 +24,7 @@ describe('GH287 gate assignment and working time', () => {
 
   it('GH287_assigned_shows_the_person_and_no_assigned_badge', () => {
     renderWithProviders(<GateAssignment login="hmartin" displayName="H Martin" status="Assigned" />)
-    expect(screen.getByTestId('gate-assignment')).toHaveTextContent('H Martin')
+    expect(within(screen.getByTestId('gate-assignment')).getByRole('link', { name: 'H Martin (@hmartin)' })).toBeInTheDocument()
     expect(screen.queryByText(/^assigned$/i)).not.toBeInTheDocument()
   })
 

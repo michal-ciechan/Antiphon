@@ -49,8 +49,14 @@ describe('ReviewCostsPage', () => {
     renderWithProviders(<ReviewCostsPage />)
 
     const table = await screen.findByRole('table', { name: 'Review costs' })
-    const keys = () => within(table).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[0].textContent)
+    // GitHub #289: an author is their avatar; the row's toggle is named by the login, and a bot keeps its badge.
+    const keys = () =>
+      within(table).getAllByRole('row').slice(1).map((r) => {
+        const cell = within(r).getAllByRole('cell')[0]
+        return `${within(cell).getByRole('button').getAttribute('aria-label')}${within(cell).queryByText('bot') ? 'bot' : ''}`
+      })
     expect(keys()).toEqual(['dana', 'ellis', 'dependabot[bot]bot'])
+    expect(within(table).getAllByRole('img', { name: '@dana' }).length).toBeGreaterThan(0)
     expect(screen.getByTestId('review-costs-total')).toHaveTextContent('3 PRs, 7 rounds, $1.6000')
     expect(screen.getByTestId('review-costs-total')).toHaveTextContent('$0.2500 spent on superseded rounds')
     expect(screen.getByRole('img', { name: 'Rounds per PR: 2, 4' })).toBeInTheDocument()

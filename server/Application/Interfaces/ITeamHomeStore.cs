@@ -5,6 +5,9 @@ namespace Antiphon.Server.Application.Interfaces;
 /// <summary>GitHub #235: a person seen on a request (upserted into <c>Users</c>).</summary>
 public sealed record PersonSeen(Guid Id, string Login, string? DisplayName, string Source, DateTime Now);
 
+/// <summary>GitHub #289: a profile edit; a null display name, alias or icon clears it (the display name refills from the next sign-in).</summary>
+public sealed record PersonProfileChange(Guid Id, string Login, string? DisplayName, string? ShortAlias, string? AvatarIcon, DateTime Now);
+
 /// <summary>GitHub #235: one GitHub team as listed by the code host, with its members.</summary>
 public sealed record SyncedTeam(string Slug, string Name, string? ParentSlug, IReadOnlyList<SyncedMember> Members);
 
@@ -33,6 +36,9 @@ public interface ITeamHomeStore
     Task<User> EnsureUserAsync(PersonSeen seen, CancellationToken ct);
 
     Task<IReadOnlyList<User>> ListUsersAsync(CancellationToken ct);
+
+    /// <summary>GitHub #289: sets the person's display name, short alias and avatar icon, adding the person when unknown (a bot, say).</summary>
+    Task<User> SaveProfileAsync(PersonProfileChange change, CancellationToken ct);
 
     /// <summary>False when no such person exists.</summary>
     Task<bool> SetOperatorAsync(string login, bool isOperator, CancellationToken ct);

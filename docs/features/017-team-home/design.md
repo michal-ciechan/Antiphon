@@ -345,6 +345,17 @@ and never asks the runner for its sessions. The push service is not started on s
 
 **Operators.** The seeded admin, everyone in `TeamHome:Operators`, and anyone an operator marks (`PUT /api/people/{login}/operator`).
 
+**People as avatars** (GitHub #289). Every place a person appears (queue and run lists, owner chips, gate decisions and passes,
+finding, thread and comment authors, card owners, BYOA activity, the header) shows the shared `UserAvatar`: the chosen icon (a
+robot for a service login), else a short alias of up to 3 characters on a colour of the person's own. Colours come from a hash
+of the login, moved on within an alias group so two people with the same alias never share one while colours last. The full
+name is the accessible name; hovering shows the hover card (name, logins, email, teams, role, local time, "reviewing N", "N PRs
+waiting", links to the profile, their PRs and their queue); a click opens `/people/<login>`. The profile page has the identity
+links, the avatar and alias editor (the person themselves, or an operator for anyone: service accounts get "RB" and a robot this
+way), what waits on them and on their PRs, their open runs, and the last 30 days' review stats and costs (#276). The alias,
+icon and an edited display name live on `Users` (`ShortAlias`, `AvatarIcon`, `DisplayNameEdited`); a sign-in no longer
+overwrites a display name the person chose. A client test fails when a table cell renders a login as text.
+
 **Configuration** (`TeamHome` section):
 
 | Key | Default | Meaning |

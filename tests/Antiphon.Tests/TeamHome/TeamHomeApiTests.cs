@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -233,6 +234,68 @@ public sealed class TeamHomeApiTests(TeamHomeApiTests.Factory factory)
         db.Projects.Add(project);
         await db.SaveChangesAsync();
         return await scope.ServiceProvider.GetRequiredService<BoardService>().CreateAsync(new CreateBoardRequest(project.Id, name), default);
+    }
+
+    [Test]
+    public async Task GH289_a_person_edits_their_profile_an_operator_edits_a_bot_and_a_sign_in_keeps_the_chosen_name()
+    {
+        using var admin = As(null);
+        using var gina = As("th289.gina-lee");
+        using var hal = As("th289.hal");
+        (await gina.GetFromJsonAsync<MeDto>("/api/me", Json)).ShouldNotBeNull();
+        (await hal.GetFromJsonAsync<MeDto>("/api/me", Json)).ShouldNotBeNull();
+
+        // Seen once, the profile shows initials of the login and nothing chosen; the person may edit it.
+        var seen = await gina.GetFromJsonAsync<PersonProfileDto>("/api/people/th289.gina-lee", Json);
+        (seen!.Known, seen.ShortAlias, seen.ChosenAlias, seen.AvatarIcon, seen.CanEdit, seen.Email).ShouldBe((true, "TGL", (string?)null, (string?)null, true, (string?)null));
+        seen.Identities.Select(i => $"{i.Kind}:{i.Handle}").ShouldContain("code-host:@th289.gina-lee");
+        (await hal.GetFromJsonAsync<PersonProfileDto>("/api/people/th289.gina-lee", Json))!.CanEdit.ShouldBeFalse();
+
+        using var saved = await gina.PutAsJsonAsync("/api/people/th289.gina-lee/profile", new PersonProfileUpdate(" Gina Lee ", "GL", "Cat"), Json);
+        saved.StatusCode.ShouldBe(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
+        var mine = await saved.Content.ReadFromJsonAsync<PersonProfileDto>(Json);
+        (mine!.DisplayName, mine.ShortAlias, mine.ChosenAlias, mine.AvatarIcon).ShouldBe(("Gina Lee", "GL", "GL", "cat"));
+        var listed = (await admin.GetFromJsonAsync<List<PersonDto>>("/api/people", Json))!.Single(p => p.Login == "th289.gina-lee");
+        (listed.DisplayName, listed.ShortAlias, listed.AvatarIcon).ShouldBe(("Gina Lee", "GL", "cat"));
+
+        // A sign-in that reports another name keeps the chosen one.
+        using (var scope = factory.Services.CreateScope())
+        {
+            var store = scope.ServiceProvider.GetRequiredService<ITeamHomeStore>();
+            (await store.EnsureUserAsync(new PersonSeen(Guid.NewGuid(), "th289.gina-lee", "G. Lee (GitHub)", "github", DateTime.UtcNow), CancellationToken.None))
+                .DisplayName.ShouldBe("Gina Lee");
+        }
+
+        // Someone else may not edit it; a bad alias or icon is refused.
+        using var foreign = await hal.PutAsJsonAsync("/api/people/th289.gina-lee/profile", new PersonProfileUpdate("Hacked", null, null), Json);
+        foreign.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        using var longAlias = await hal.PutAsJsonAsync("/api/people/th289.hal/profile", new PersonProfileUpdate(null, "HALX", null), Json);
+        longAlias.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        using var spaced = await hal.PutAsJsonAsync("/api/people/th289.hal/profile", new PersonProfileUpdate(null, "H L", null), Json);
+        spaced.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        using var unknownIcon = await hal.PutAsJsonAsync("/api/people/th289.hal/profile", new PersonProfileUpdate(null, null, "unicorn-rainbow"), Json);
+        unknownIcon.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+
+        // An operator sets a service account's alias and icon, even before the bot was ever seen.
+        using var bot = await admin.PutAsJsonAsync("/api/people/th289-reviewer%5Bbot%5D/profile", new PersonProfileUpdate("Review Bot", "RB", "robot"), Json);
+        bot.StatusCode.ShouldBe(HttpStatusCode.OK, await bot.Content.ReadAsStringAsync());
+        var botProfile = await hal.GetFromJsonAsync<PersonProfileDto>("/api/people/th289-reviewer%5Bbot%5D", Json);
+        (botProfile!.Known, botProfile.DisplayName, botProfile.ShortAlias, botProfile.AvatarIcon, botProfile.CanEdit).ShouldBe((true, "Review Bot", "RB", "robot", false));
+
+        // Clearing the choices goes back to initials, and the next sign-in fills the name again.
+        using var cleared = await gina.PutAsJsonAsync("/api/people/th289.gina-lee/profile", new PersonProfileUpdate(null, "", null), Json);
+        var back = await cleared.Content.ReadFromJsonAsync<PersonProfileDto>(Json);
+        (back!.DisplayName, back.ShortAlias, back.ChosenAlias, back.AvatarIcon).ShouldBe(((string?)null, "TGL", (string?)null, (string?)null));
+        using (var scope = factory.Services.CreateScope())
+        {
+            var store = scope.ServiceProvider.GetRequiredService<ITeamHomeStore>();
+            (await store.EnsureUserAsync(new PersonSeen(Guid.NewGuid(), "th289.gina-lee", "G. Lee (GitHub)", "github", DateTime.UtcNow), CancellationToken.None))
+                .DisplayName.ShouldBe("G. Lee (GitHub)");
+        }
+
+        // A login seen only in review data still has a profile (initials, nothing stored).
+        var stranger = await hal.GetFromJsonAsync<PersonProfileDto>("/api/people/th289.never-seen", Json);
+        (stranger!.Known, stranger.ShortAlias, stranger.Reviewing.Count, stranger.PrsWaiting.Count).ShouldBe((false, "TNS", 0, 0));
     }
 
     public sealed class Factory : AntiphonWebAppFactory

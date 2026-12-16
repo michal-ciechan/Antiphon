@@ -1,3 +1,4 @@
+import { UserAvatar } from '../../../shared/people/UserAvatar'
 import { Box, Text, Group, Badge } from '@mantine/core'
 import { VscComment } from 'react-icons/vsc'
 import type { TimelineMessage } from '../types'
@@ -24,9 +25,13 @@ export function UserCommentMessage({ message }: UserCommentMessageProps) {
     >
       <Group gap="xs" mb={4}>
         <VscComment size={16} color="var(--mantine-color-dark-2)" />
-        <Text size="xs" fw={600} c="dimmed">
-          {message.author ?? 'User'}
-        </Text>
+        {message.author ? (
+          <UserAvatar login={message.author} size="xs" withName />
+        ) : (
+          <Text size="xs" fw={600} c="dimmed">
+            User
+          </Text>
+        )}
         <Badge size="xs" variant="light" color="gray">
           Comment
         </Badge>

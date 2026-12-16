@@ -1,3 +1,4 @@
+import { UserAvatar } from '../../../shared/people/UserAvatar'
 import { Alert, Anchor, Badge, Group, Text, Tooltip } from '@mantine/core'
 import { Link } from 'react-router'
 import { reviewTriggerApi, type ReviewRunSummaryDto, type TriggerDecision } from '../../../api/reviewEngine'
@@ -42,7 +43,7 @@ function DecisionWhy({ decision, title }: { decision: TriggerDecision; title: st
       {decision.decidingFile && <span> · File {decision.decidingFile}</span>}
       {decision.filesCutShort && <span> · Changed-file list cut short</span>}
       {overrides?.map((override) => (
-        <span key={override.id}> · Override by {override.actor} ({override.fields.join(', ')}) · {override.reason}</span>
+        <span key={override.id}> · Override by <UserAvatar login={override.actor} size="xs" /> ({override.fields.join(', ')}) · {override.reason}</span>
       ))}
     </Text>
   )

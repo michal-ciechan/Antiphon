@@ -108,7 +108,10 @@ public sealed record TeamsDto(IReadOnlyList<TeamDto> Teams, string? Organization
 /// <summary>GitHub #235: <c>PUT /api/teams/{key}/members/{login}</c>: <c>Include</c>, <c>Exclude</c> or null (follow GitHub).</summary>
 public sealed record TeamOverrideRequest(string? Override, string? Reason);
 
-public sealed record PersonDto(string Login, string? DisplayName, bool IsOperator, string? IdentitySource, DateTime? LastSeenAt);
+/// <param name="ShortAlias">GitHub #289: the avatar's alias, chosen or else initials (<see cref="Services.PersonAvatars.DefaultAlias"/>).</param>
+/// <param name="AvatarIcon">GitHub #289: the chosen icon's key, or null.</param>
+public sealed record PersonDto(string Login, string? DisplayName, bool IsOperator, string? IdentitySource, DateTime? LastSeenAt,
+    string? ShortAlias = null, string? AvatarIcon = null);
 
 public sealed record SetOperatorRequest(bool IsOperator);
 

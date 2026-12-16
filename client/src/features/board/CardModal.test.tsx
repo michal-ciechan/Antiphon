@@ -386,7 +386,8 @@ describe('CardModal', () => {
 
     expect(await screen.findByRole('link', { name: /GH #30/ })).toBeInTheDocument()
     expect(screen.getByText('review')).toBeInTheDocument()
-    expect(screen.getByText('raised by bob')).toBeInTheDocument()
+    expect(screen.getByText(/^raised by/)).toHaveTextContent('raised by BO@bob')
+    expect(screen.getByRole('link', { name: '@bob' })).toHaveAttribute('href', '/people/bob')
     expect(screen.getAllByText('auto').length).toBeGreaterThan(0)
   })
 

@@ -1,3 +1,4 @@
+import { UserAvatar } from '../../../shared/people/UserAvatar'
 import { Alert, Anchor, Badge, Button, Group, Loader, SegmentedControl, Stack, Switch, Table, Text, TextInput, Title, UnstyledButton } from '@mantine/core'
 import { PrRef } from '../../../shared/PrRef'
 import { prLabel } from '../../../shared/prLinks'
@@ -88,7 +89,8 @@ function RowRuns({ row, teamBy }: { row: CostRow; teamBy: CostTeamBy }) {
           <Group gap="xs">
             <PrRef repo={run.repo} number={run.prNumber} url={run.url} runId={run.runId} full dimmed={false} />
             <Text size="xs">{run.title}</Text>
-            <Text size="xs" c="dimmed">{run.author} · {run.team} · {day(run.startedAt)} · {run.rounds} rounds · {usd(run.costUsd)}</Text>
+            <UserAvatar login={run.author} size="xs" />
+            <Text size="xs" c="dimmed">{run.team} · {day(run.startedAt)} · {run.rounds} rounds · {usd(run.costUsd)}</Text>
             <Button size="compact-xs" variant="subtle" onClick={() => setOpen(open === run.runId ? null : run.runId)}>
               {open === run.runId ? 'Hide rounds' : 'Show rounds'}
             </Button>
@@ -174,8 +176,9 @@ export function ReviewCostsPage() {
                 <Table.Tr>
                   <Table.Td>
                     <Group gap={4} wrap="nowrap">
-                      <UnstyledButton onClick={() => setExpanded(expanded === row.key ? null : row.key)} fz="sm" aria-expanded={expanded === row.key}>
-                        {row.key}
+                      <UnstyledButton onClick={() => setExpanded(expanded === row.key ? null : row.key)} fz="sm" aria-expanded={expanded === row.key}
+                        aria-label={row.key}>
+                        {view === 'authors' ? <UserAvatar login={row.key} size="xs" withName link={false} /> : row.key}
                       </UnstyledButton>
                       {row.bot && <Badge size="xs" variant="outline">bot</Badge>}
                     </Group>

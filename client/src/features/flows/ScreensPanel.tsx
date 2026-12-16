@@ -1,3 +1,4 @@
+import { UserAvatar } from '../../shared/people/UserAvatar'
 import {
   Alert,
   Anchor,
@@ -351,7 +352,7 @@ function StoryCard({ story, data }: { story: StoryGroup; data: ScreensViewDto })
           <Stack gap={2}>
             {comments.map((c, i) => (
               <Text key={c.id} size="xs" data-testid="screens-comment">
-                <b>{i + 1}.</b> @{c.author} ({c.side}): {c.body}{' '}
+                <b>{i + 1}.</b> <UserAvatar login={c.author} size="xs" /> ({c.side}): {c.body}{' '}
                 <Text span size="xs" c={c.state === 'sent' ? 'teal' : 'dimmed'}>
                   {c.state === 'sent' ? `sent to ${c.sentTo}` : 'open'}
                 </Text>

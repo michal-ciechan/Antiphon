@@ -1,3 +1,4 @@
+import { UserAvatar } from '../../shared/people/UserAvatar'
 import { useState } from 'react'
 import {
   Alert, Anchor, Badge, Button, Collapse, Group, Loader, Paper, SegmentedControl, Stack, Text, TextInput, Tooltip, UnstyledButton,
@@ -183,7 +184,13 @@ export function NeedsMeRow({ item, now }: { item: NeedsMeItemDto; now: number })
         </Group>
         {(item.repo || item.team || item.owner) && (
           <Text size="xs" c="dimmed" ff="monospace">
-            {[item.repo, item.team && `team ${item.team}`, item.owner && `@${item.owner}`].filter(Boolean).join(' · ')}
+            {[item.repo, item.team && `team ${item.team}`].filter(Boolean).join(' · ')}
+            {item.owner && (
+              <>
+                {item.repo || item.team ? ' · ' : ''}
+                <UserAvatar login={item.owner} size="xs" />
+              </>
+            )}
           </Text>
         )}
         {item.detail && (

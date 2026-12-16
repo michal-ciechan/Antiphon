@@ -78,7 +78,13 @@ public static class TeamHomeEndpoints
         var people = app.MapGroup("/api/people").WithTags("Team home");
         people.MapGet("/", async (ITeamHomeStore store, PersonDirectory directory, CancellationToken ct) =>
             Results.Ok((await store.ListUsersAsync(ct)).Select(u => new PersonDto(u.UserName, u.DisplayName,
-                u.IsOperator || directory.IsConfiguredOperator(u.UserName), u.IdentitySource, u.LastSeenAt)).ToList()));
+                u.IsOperator || directory.IsConfiguredOperator(u.UserName), u.IdentitySource, u.LastSeenAt,
+                u.ShortAlias ?? PersonAvatars.DefaultAlias(u.DisplayName, u.UserName), u.AvatarIcon)).ToList()));
+        // GitHub #289: a person's profile (the avatar's hover card and /people/{login}), and its edit by the person or an operator.
+        people.MapGet("/{login}", async (string login, PersonProfileService profiles, CancellationToken ct) =>
+            Results.Ok(await profiles.GetAsync(login, ct)));
+        people.MapPut("/{login}/profile", async (string login, PersonProfileUpdate update, PersonProfileService profiles, CancellationToken ct) =>
+            Results.Ok(await profiles.SaveAsync(login, update, ct)));
         people.MapPut("/{login}/operator", async (string login, SetOperatorRequest request, ICurrentUser user, ITeamHomeStore store,
             PersonDirectory directory, CancellationToken ct) =>
         {

@@ -19,6 +19,11 @@ const team = (name: string): CodeOwnerDto => ({ kind: 'Team', name })
 const user = (name: string): CodeOwnerDto => ({ kind: 'User', name })
 const OWNERS = [team('payments-core'), user('bot-account'), team('platform-sre'), user('renovate[bot]'), user('hmartin'), team('web-experience')]
 
+/** GitHub #289: user owners are avatars, in order, by login. */
+function userOwners(root: HTMLElement): string[] {
+  return [...root.querySelectorAll('[data-testid="owner-chip-user"]')].map((e) => e.getAttribute('data-owner') ?? '')
+}
+
 function chipTexts(root: HTMLElement): string[] {
   return within(root)
     .queryAllByText(/./, { selector: '.mantine-Badge-label' })
@@ -38,13 +43,14 @@ describe('GH287 owner chips with the gate team', () => {
     expect(gateChip.getAttribute('data-variant')).toBe('filled')
     const chips = chipTexts(container)
     expect(chips.filter((c) => c.toLowerCase() === 'payments-core')).toHaveLength(1)
-    expect(chips).toEqual(['Payments-Core', 'platform-sre', '@hmartin'])
+    expect(chips).toEqual(['Payments-Core', 'platform-sre'])
+    expect(userOwners(container)).toEqual(['hmartin'])
+    expect(screen.getByRole('link', { name: '@hmartin' })).toHaveAttribute('href', '/people/hmartin')
   })
 
   it('GH287_bot_owners_never_take_a_visible_slot_and_the_more_count_lists_everyone', async () => {
     const { container } = renderWithProviders(<OwnerChips owners={OWNERS} max={3} gateTeam="payments-core" />)
-    expect(chipTexts(container)).not.toContain('@bot-account')
-    expect(chipTexts(container)).not.toContain('@renovate[bot]')
+    expect(userOwners(container)).toEqual(['hmartin'])
     const more = screen.getByTestId('owner-chips-more')
     expect(more).toHaveTextContent('+3')
     await userEvent.setup().hover(more)
@@ -55,9 +61,10 @@ describe('GH287 owner chips with the gate team', () => {
 
   it('GH287_without_max_bot_owners_follow_the_people_faded', () => {
     const { container } = renderWithProviders(<OwnerChips owners={OWNERS} />)
-    expect(chipTexts(container)).toEqual(['payments-core', 'platform-sre', '@hmartin', 'web-experience', '@bot-account', '@renovate[bot]'])
+    expect(chipTexts(container)).toEqual(['payments-core', 'platform-sre', 'web-experience'])
+    expect(userOwners(container)).toEqual(['hmartin', 'bot-account', 'renovate[bot]'])
     const bots = container.querySelectorAll('[data-bot="true"]')
-    expect([...bots].map((b) => b.textContent)).toEqual(['@bot-account', '@renovate[bot]'])
+    expect([...bots].map((b) => b.getAttribute('data-owner'))).toEqual(['bot-account', 'renovate[bot]'])
     expect(screen.queryByTestId('owner-chip-gate-team')).not.toBeInTheDocument()
   })
 
@@ -126,7 +133,7 @@ describe('GH287 queue row', () => {
       gate: { ...i.gate, assigneeLogin: 'hmartin', assigneeDisplayName: 'H Martin', status: 'Assigned' },
     }))
     const cell = within(assigned).getByTestId('gate-assignment')
-    expect(cell).toHaveTextContent('H Martin')
+    expect(within(cell).getByRole('link', { name: 'H Martin (@hmartin)' })).toBeInTheDocument()
     expect(within(assigned).queryByText(/^assigned$/i)).not.toBeInTheDocument()
   })
 
@@ -136,7 +143,7 @@ describe('GH287 queue row', () => {
       gate: { ...i.gate, assigneeLogin: 'hmartin', assigneeDisplayName: 'H Martin', status: 'InProgress' },
     }))
     const cell = within(row).getByTestId('gate-assignment')
-    expect(cell).toHaveTextContent('H Martin')
+    expect(within(cell).getByRole('link', { name: 'H Martin (@hmartin)' })).toBeInTheDocument()
     expect(within(cell).getByText(/in progress/i)).toBeInTheDocument()
   })
 

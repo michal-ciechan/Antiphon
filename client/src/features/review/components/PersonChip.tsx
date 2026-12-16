@@ -1,38 +1,29 @@
-import { Avatar, Group, Text } from '@mantine/core'
+import { Text } from '@mantine/core'
 import type { ReactNode } from 'react'
-import { TbRobot } from 'react-icons/tb'
-import { isServiceLogin as isService } from '../reviewFormat'
+import { UserAvatar } from '../../../shared/people/UserAvatar'
 
-/** Avatar initials plus a name. Logins without a display name show as "@login". */
-export function PersonChip({ login, displayName, size = 'sm', note }: { login: string | null; displayName?: string | null; size?: 'xs' | 'sm'; note?: ReactNode }) {
+/**
+ * A person on the review pages. GitHub #289: the shared compact avatar (alias or icon on their colour; the full name on hover and as the
+ * accessible name; a click opens their profile). `withName` keeps the name beside it where there is room. No login reads "Unassigned".
+ */
+export function PersonChip({
+  login,
+  displayName,
+  size = 'sm',
+  note,
+  withName = false,
+}: {
+  login: string | null
+  displayName?: string | null
+  size?: 'xs' | 'sm'
+  note?: ReactNode
+  withName?: boolean
+}) {
   if (!login)
     return (
       <Text size="xs" c="dimmed" fs="italic">
         Unassigned
       </Text>
     )
-  const name = displayName ?? `@${login}`
-  const service = isService(login)
-  const initials = (displayName ?? login)
-    .split(/[\s._-]+/)
-    .map((s) => s[0]?.toUpperCase() ?? '')
-    .join('')
-    .slice(0, 2)
-  return (
-    <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
-      <Avatar size={size === 'xs' ? 18 : 22} radius="xl" color={service ? 'gray' : 'active'}>
-        {service ? (
-          <TbRobot size={12} />
-        ) : (
-          <Text size="9px" fw={700}>
-            {initials}
-          </Text>
-        )}
-      </Avatar>
-      <Text size={size === 'xs' ? 'xs' : 'sm'} truncate>
-        {name}
-      </Text>
-      {note}
-    </Group>
-  )
+  return <UserAvatar login={login} displayName={displayName} size={size} withName={withName} note={note} />
 }

@@ -142,10 +142,8 @@ export function personLabel(login: string | null, displayName?: string | null): 
  * A bot or service account: a GitHub App login ("x[bot]"), a login with a "bot" word ("bot-account", "ci-bot"),
  * a delegate, or the release train. Such a code owner can't approve for a team (GitHub #287).
  */
-export function isServiceLogin(login: string): boolean {
-  const l = login.toLowerCase()
-  return l.endsWith('[bot]') || /(^|[-_.])bot($|[-_.])/.test(l) || l.includes('delegate') || l === 'release-train'
-}
+// GitHub #289: shared with the people avatars (a service login shows a robot unless an icon was chosen).
+export { isServiceLogin } from '../../shared/people/avatars'
 
 /** A team key or owner label compared case-insensitively, without a leading "@" (GitHub #287). */
 export function sameOwnerKey(a: string, b: string): boolean {

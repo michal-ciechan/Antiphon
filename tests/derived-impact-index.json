@@ -32036,6 +32036,7 @@
     {
       "path": "server/Application/Interfaces/ITeamHomeStore.cs",
       "classes": [
+        "TeamHomeApiTests",
         "TeamHomeSchemaTests"
       ]
     },
@@ -39175,6 +39176,13 @@
       "classes": [
         "TeamHomeApiTests",
         "TeamHomeUnitTests"
+      ]
+    },
+    {
+      "path": "server/Application/Services/PersonProfiles.cs",
+      "classes": [
+        "PersonAvatarsTests",
+        "TeamHomeApiTests"
       ]
     },
     {

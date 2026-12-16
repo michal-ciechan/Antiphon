@@ -48,7 +48,8 @@ public sealed class TeamHomeStore(AppDbContext db) : ITeamHomeStore
         }
 
         user.LastSeenAt = seen.Now;
-        if (!string.IsNullOrWhiteSpace(seen.DisplayName))
+        // GitHub #289: a display name the person (or an operator) chose wins over the one the sign-in reports.
+        if (!user.DisplayNameEdited && !string.IsNullOrWhiteSpace(seen.DisplayName))
             user.DisplayName = seen.DisplayName;
         user.IdentitySource = seen.Source;
         await db.SaveChangesAsync(ct);
@@ -57,6 +58,27 @@ public sealed class TeamHomeStore(AppDbContext db) : ITeamHomeStore
 
     public async Task<IReadOnlyList<User>> ListUsersAsync(CancellationToken ct) =>
         await db.Users.AsNoTracking().OrderBy(u => u.UserName).ToListAsync(ct);
+
+    public async Task<User> SaveProfileAsync(PersonProfileChange change, CancellationToken ct)
+    {
+        var lowered = change.Login.ToLowerInvariant();
+        var user = await db.Users.FirstOrDefaultAsync(u => u.UserName.ToLower() == lowered, ct);
+        if (user is null)
+        {
+            user = new User
+            {
+                Id = change.Id, UserName = change.Login, Email = PlaceholderEmail(change.Login), IdentitySource = "profile", CreatedAt = change.Now,
+            };
+            db.Users.Add(user);
+        }
+
+        user.DisplayName = change.DisplayName;
+        user.DisplayNameEdited = change.DisplayName is not null;
+        user.ShortAlias = change.ShortAlias;
+        user.AvatarIcon = change.AvatarIcon;
+        await db.SaveChangesAsync(ct);
+        return user;
+    }
 
     public async Task<bool> SetOperatorAsync(string login, bool isOperator, CancellationToken ct)
     {
