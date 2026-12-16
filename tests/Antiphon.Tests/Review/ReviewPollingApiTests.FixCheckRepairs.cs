@@ -105,7 +105,8 @@ public partial class ReviewPollingApiTests
         factory.Host.Capabilities = capabilities with { CanReadFiles = true };
         factory.Host.FileContents[(FixedHeadSha, "src/Lease.cs")] = LeaseAnchor;
         factory.Decisions.Reset();
-        factory.Decisions.Pick("fix_f1", "not-fixed", DecisionQuestionKind.Choice);
+        factory.Decisions.Pick("fix_f1", "not-fixed", DecisionQuestionKind.Choice)
+            .Pick("fix_cite_f1", "src/Lease.cs:1", DecisionQuestionKind.Choice);
         try
         {
             var report = await RequestFixCheckAsync(client, id);
@@ -113,6 +114,7 @@ public partial class ReviewPollingApiTests
             var verdict = report.Verdicts.ShouldHaveSingleItem();
             verdict.Evidence!.Anchor.Line.ShouldBe(1);
             verdict.Verdict.ShouldBe("not-fixed");
+            verdict.Citation.ShouldBe("src/Lease.cs:1");
             factory.Decisions.Requests.ShouldHaveSingleItem().State.ShouldContain(LeaseAnchor);
             await CheckThreadAsync(client, id, pr, "Accepted", false);
             pr.Read(p => p.ConversationReplies.ShouldHaveSingleItem()).ShouldContain("F1 still present");
