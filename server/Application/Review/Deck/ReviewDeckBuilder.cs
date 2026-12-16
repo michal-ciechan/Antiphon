@@ -54,6 +54,7 @@ public static class ReviewDeckBuilder
     public const string RequestMarker = "PR explainer deck";
     private const int MaxQuestions = 8;
     private const int MaxFlowNodes = 14;
+    private const int MaxSlideContextChars = 12_000;
 
     internal static readonly JsonSerializerOptions AnswerJson = new(JsonSerializerDefaults.Web);
 
@@ -223,14 +224,37 @@ public static class ReviewDeckBuilder
     /// <summary>GitHub #218 (reopened): the placeholder text of a slide an outline-first deck has not written yet.</summary>
     public const string PendingText = "Not written yet: this slide is written the first time someone opens it.";
 
-    /// <summary>
-    /// GitHub #218 (reopened): the outline call: the PR, the files, categorise, the seeded questions and a short diff, asking only for the
-    /// headline, the flow titles and whether more questions are needed. Its answer is small, so it is fast on any model.
-    /// </summary>
+    // Share the story allowance with the same capped body, selected checks and test rows used by the whole deck.
+    // Host check runs are results, distinct from checks selected for review. Keep the ranked diff on its own budget.
+    private static List<CompletionInput> SlideContext(ReviewDeckDraft draft, DeckStory? story = null)
+    {
+        var context = draft.Request.Inputs.Where(i => i.Name is "deck.body" or "deck.checks" or "deck.tests").ToList();
+        var runs = draft.Inputs.Signals?.CheckRuns;
+        context.Add(new("deck.check-runs", runs is null ? ReviewPromptInputs.Unavailable : runs.Count == 0 ? "none"
+            : string.Join("\n", runs.Select(r => $"{r.Name}: {r.Conclusion ?? r.Status}"))));
+        if (story is not null)
+            context.Insert(0, new("deck.story", JsonSerializer.Serialize(story.WithoutCoverage(), ReviewWalk.Json)));
+
+        // Give each source an equal share, redistributing unused space from short inputs to longer ones.
+        var remaining = MaxSlideContextChars;
+        var count = context.Count;
+        foreach (var index in Enumerable.Range(0, count).OrderBy(i => context[i].Body.Length))
+        {
+            var input = context[index];
+            var body = ReviewPromptContext.CapLines(input.Body, remaining / count);
+            context[index] = input with { Body = body };
+            remaining -= body.Length;
+            count--;
+        }
+        return context;
+    }
+
+    /// <summary>Plan the headline, flow titles and questions using the PR evidence and the short ranked diff.</summary>
     public static CompletionRequest OutlineRequest(ReviewDeckDraft draft)
     {
         var full = draft.Request;
         var inputs = full.Inputs.Where(i => i.Name is "deck.pr" or "deck.files" or "deck.categorise" or "deck.seeded-questions").ToList();
+        inputs.AddRange(SlideContext(draft));
         inputs.Add(draft.SlideDiff.Input);
         var instructions = draft.Prompt is { StyleChanged: true } prompt ? ReviewDeckPrompts.WithStyle(OutlineInstructions, prompt) : OutlineInstructions;
         return new CompletionRequest(instructions, inputs, "text");
@@ -299,14 +323,12 @@ public static class ReviewDeckBuilder
     internal sealed record DeckOutlineFlow(string? Title);
 
     /// <summary>
-    /// GitHub #218: the request for one slide: the deck so far as context, the slide and the fields it is made from, the files, the
-    /// seeded questions and a shorter diff. It costs less than the whole deck and never resends the PR body. GitHub #218 (reopened):
-    /// <paramref name="first"/> writes a pending slide for the first time (an outline-first deck) rather than rewriting a written one.
+    /// GitHub #218: write or regenerate a slide with the deck so far, the outline's evidence and the short ranked diff.
+    /// <paramref name="first"/> writes a pending slide for the first time.
     /// </summary>
     public static CompletionRequest SlideRequest(ReviewDeckDraft draft, DeckStory story, int index, string section, bool first = false)
     {
         var slide = story.Slides[index];
-        var storyJson = JsonSerializer.Serialize(story.WithoutCoverage(), ReviewWalk.Json);
         var fields = section switch
         {
             "summary" => "summary",
@@ -324,9 +346,9 @@ public static class ReviewDeckBuilder
         return new CompletionRequest(instructions,
         [
             new("deck.slide", $"slide {index + 1}: {slide.Kicker} - {slide.Title}\nwrite: {fields}"),
-            new("deck.story", ReviewPromptContext.CapLines(storyJson, 12_000)),
+            .. SlideContext(draft, story),
             new("deck.files", files.Length == 0 ? ReviewPromptInputs.Unavailable : files),
-            new("deck.seeded-questions", draft.Seeds.Count == 0 ? "none" : Seeded(draft.Seeds)),
+            draft.Request.Inputs.Single(i => i.Name == "deck.seeded-questions"),
             draft.SlideDiff.Input,
         ], "text");
     }
@@ -472,7 +494,7 @@ public static class ReviewDeckBuilder
         }
 
         var answered = inputs.Findings.Select(f => f.Check).Concat(inputs.Findings.SelectMany(f => f.AlsoChecks ?? []))
-            .ToHashSet(StringComparer.Ordinal);
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var check in (inputs.Selection?.Candidates ?? []).Where(c => c.Selected && c.Severity >= ReviewSeverity.Major && !answered.Contains(c.Id))
                      .OrderByDescending(c => c.Severity).ThenByDescending(c => c.Probability ?? 0))
         {
