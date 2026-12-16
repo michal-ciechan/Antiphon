@@ -3252,6 +3252,11 @@ reaches that team's repos only, after the instance's layers.
   that breaks an instance guard or the schema is left out with a warning, like a stored layer.
   With `PolicyEdits: pull-request` (below) the bundle's `policy.yaml` is the org or team layer and the stored layer is not read.
 
+**Viewer and team keys from bundles (GitHub #302).** `queueFilters`, `queueSections` and `chasers` are read per viewer or per
+team, not per run, so they come from the org bundle's and the team bundles' top-level `policy` (after each stored layer, as a run
+reads them), kept for `Review:Layers:PolicyCacheSeconds` (default 300; 0 reads the bundle repo every time). See queue-filters.md,
+queue-sections.md and chasers.md.
+
 **Org and team policy in the bundle repo (GitHub #160 follow-up).** `Review:Layers:PolicyEdits` says where the org and team
 policy layers live. `database` (the default, today's behaviour): stored layers (`/api/review-policy/layers`), each applied
 before its bundle's `policy.yaml`. `pull-request`: the org bundle's and each team bundle's `policy.yaml` is that layer, read

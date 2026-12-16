@@ -1832,6 +1832,9 @@ internal static class AntiphonComposition
         // selection (GitHub #175: a facet applies when the PR's production files match its selectors; with no facet configured
         // there is nothing to select) and the agent that re-merges a layer when its upstream moves.
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Layers.ReviewLayerResolver>();
+        // GitHub #302: the org and team bundles' policy for the keys read per viewer or team (queue chips and sections, chasers), cached.
+        builder.Services.AddSingleton<Antiphon.Server.Application.Review.Layers.IReviewBundlePolicies,
+            Antiphon.Server.Application.Review.Layers.ReviewBundlePolicies>();
         builder.Services.AddSingleton<IReviewFacetSelector, Antiphon.Server.Application.Review.Layers.ReviewFacetSelector>();
         builder.Services.AddScoped<IReviewLayerMergeAgent, Antiphon.Server.Application.Review.Layers.CompletionReviewLayerMergeAgent>();
         // GitHub #68: Antiphon's review of a layer re-merge pull request with the merge check set.

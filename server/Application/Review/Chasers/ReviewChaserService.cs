@@ -46,7 +46,8 @@ public sealed class ReviewChaserService(
     TimeProvider time,
     ILogger<ReviewChaserService> logger,
     IReviewPolicyStore? layers = null,
-    IChatChannelStore? channels = null)
+    IChatChannelStore? channels = null,
+    Layers.IReviewBundlePolicies? bundles = null)
 {
     public const string Actor = "system:chasers";
     private const int MaxChatText = 3800;
@@ -58,15 +59,24 @@ public sealed class ReviewChaserService(
     /// <summary>GitHub #288: one nudge per gate in this long.</summary>
     public static readonly TimeSpan NudgeCooldown = TimeSpan.FromMinutes(30);
 
-    private sealed record Context(IReadOnlyList<ReviewRunSummaryDto> Runs, IReadOnlyList<ReviewPolicyLayer> Layers, DateTime Now);
+    private sealed record Context(IReadOnlyList<ReviewRunSummaryDto> Runs, IReadOnlyList<ReviewPolicyLayer> Layers, DateTime Now)
+    {
+        /// <summary>GitHub #302: the org bundle's <c>chasers</c>, read after the stored org layer.</summary>
+        public JsonNode? OrgBundle { get; init; }
+
+        /// <summary>GitHub #302: each team's bundle <c>chasers</c> (null when its bundle sets none), read after its stored layer.</summary>
+        public IReadOnlyDictionary<string, JsonNode?> TeamBundles { get; init; } = new Dictionary<string, JsonNode?>(StringComparer.Ordinal);
+    }
 
     /// <summary>One scheduled pass at <paramref name="nowUtc"/>: every due digest, sent and recorded.</summary>
     public async Task<IReadOnlyList<ReviewChaserTickResult>> TickAsync(DateTime nowUtc, CancellationToken ct)
     {
         var stored = layers is null ? [] : await layers.ListAsync(ct);
-        if (policy.Value.Chasers is null && !stored.Any(HasChasers))
+        var probe = await ContextAsync([], stored, nowUtc, bundles?.NamedTeams() ?? [], ct);
+        if (policy.Value.Chasers is null && !stored.Any(HasChasers) && probe.OrgBundle is null && probe.TeamBundles.Values.All(c => c is null))
             return [];
-        var context = new Context(await ActiveRunsAsync(ct), stored, nowUtc);
+        var context = probe with { Runs = await ActiveRunsAsync(ct) };
+        context = await WithTeamBundlesAsync(context, Teams(context), ct);
         var results = new List<ReviewChaserTickResult>();
         foreach (var team in Teams(context))
         {
@@ -96,7 +106,7 @@ public sealed class ReviewChaserService(
     {
         var key = ReviewTriggerSnapshot.NormalizeTeam(team) ?? throw new Exceptions.BadRequestException("A team is org/team.");
         var stored = layers is null ? [] : await layers.ListAsync(ct);
-        var context = new Context(await ActiveRunsAsync(ct), stored, time.GetUtcNow().UtcDateTime);
+        var context = await ContextAsync(await ActiveRunsAsync(ct), stored, time.GetUtcNow().UtcDateTime, [key], ct);
         var config = TeamConfig(key, context);
         var off = config is null ? "Chasers are off: Review:Policy:Chasers is not set, and no org or team layer sets chasers."
             : !config.Enabled ? "The team digest is off for this team." : null;
@@ -156,7 +166,7 @@ public sealed class ReviewChaserService(
             else
             {
                 var stored = layers is null ? [] : await layers.ListAsync(ct);
-                var config = TeamConfig(team, new Context([], stored, now)) ?? ReviewChasers.ForTeam(null, team, null, null);
+                var config = TeamConfig(team, await ContextAsync([], stored, now, [team], ct)) ?? ReviewChasers.ForTeam(null, team, null, null);
                 sentTo = await DeliverAsync(ReviewChasers.TeamKind, team, config, text, ct);
             }
         }
@@ -356,7 +366,31 @@ public sealed class ReviewChaserService(
         context.Runs.SelectMany(r => r.Subject.Owners).Where(o => o.Kind == "Team").Select(o => ReviewTriggerSnapshot.NormalizeTeam(o.Name))
             .Concat(policy.Value.Chasers?.Team?.Channels?.Keys.Select(ReviewTriggerSnapshot.NormalizeTeam) ?? [])
             .Concat(context.Layers.Where(l => l.Scope == ReviewPolicyLayering.TeamLayer && HasChasers(l)).Select(l => ReviewTriggerSnapshot.NormalizeTeam(l.Key)))
+            .Concat(context.TeamBundles.Where(b => b.Value is not null).Select(b => b.Key))
             .OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
+
+    /// <summary>GitHub #302: a context with the org bundle's chasers and those of the bundles of <paramref name="teams"/>.</summary>
+    private async Task<Context> ContextAsync(IReadOnlyList<ReviewRunSummaryDto> runs, IReadOnlyList<ReviewPolicyLayer> stored, DateTime now,
+        IEnumerable<string> teams, CancellationToken ct) =>
+        await WithTeamBundlesAsync(new Context(runs, stored, now) { OrgBundle = bundles is null ? null : ChasersOf(await bundles.OrgAsync(ct)) }, teams, ct);
+
+    /// <summary>GitHub #302: adds the bundle chasers of the teams not read yet.</summary>
+    private async Task<Context> WithTeamBundlesAsync(Context context, IEnumerable<string> teams, CancellationToken ct)
+    {
+        if (bundles is null)
+            return context;
+        var read = new Dictionary<string, JsonNode?>(context.TeamBundles, StringComparer.Ordinal);
+        foreach (var team in teams.Select(t => ReviewTriggerSnapshot.NormalizeTeam(t)).OfType<string>().Distinct(StringComparer.Ordinal).ToList())
+        {
+            if (!read.ContainsKey(team))
+                read[team] = ChasersOf(await bundles.TeamAsync(team, ct));
+        }
+
+        return context with { TeamBundles = read };
+    }
+
+    private static JsonNode? ChasersOf(JsonObject? policy) =>
+        policy?.FirstOrDefault(p => string.Equals(p.Key, "chasers", StringComparison.OrdinalIgnoreCase)).Value;
 
     /// <summary>The team's settings, or null when chasers are off for it (no instance setting and no layer of its org or team sets them).</summary>
     private ReviewChasers.Config? TeamConfig(string team, Context context)
@@ -365,9 +399,10 @@ public sealed class ReviewChaserService(
         var orgLayer = Chasers(context.Layers.FirstOrDefault(l => l.Scope == ReviewPolicyLayering.OrgLayer && string.Equals(l.Key, org, StringComparison.OrdinalIgnoreCase)));
         var teamLayer = Chasers(context.Layers.FirstOrDefault(l => l.Scope == ReviewPolicyLayering.TeamLayer
                                                                     && string.Equals(ReviewTriggerSnapshot.NormalizeTeam(l.Key), team, StringComparison.Ordinal)));
-        if (policy.Value.Chasers is null && orgLayer is null && teamLayer is null)
+        var teamBundle = context.TeamBundles.GetValueOrDefault(team);
+        if (policy.Value.Chasers is null && orgLayer is null && context.OrgBundle is null && teamLayer is null && teamBundle is null)
             return null;
-        return ReviewChasers.ForTeam(policy.Value.Chasers, team, orgLayer, teamLayer);
+        return ReviewChasers.ForTeamLayers(policy.Value.Chasers, team, [orgLayer, context.OrgBundle], [teamLayer, teamBundle]);
     }
 
     private JsonNode? Chasers(ReviewPolicyLayer? layer)

@@ -10,29 +10,40 @@ namespace Antiphon.Server.Application.Review;
 /// instance's, then the stored org layer of each org the viewer has a team in, then each of the viewer's team layers. A later row replaces
 /// an earlier one of the same name (case ignored), or one <paramref name="sameRow"/> says it stands for; a row with <c>$delete: true</c>
 /// removes it, and <c>$replace</c> starts the list over. A row that does not read or fails <paramref name="problem"/> is skipped with a
-/// warning.
+/// warning. GitHub #302: with <paramref name="bundles"/>, the bundle layers too, in the order a run's policy reads them: the stored org
+/// layers, then the org bundle (every viewer's, as it is every repo's), then for each team its stored layer and then its bundle.
 /// </summary>
 internal static class ReviewViewerLayerRows
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public static async Task<List<(T Row, string Source)>> CollectAsync<T>(object? instance, string property, ReviewViewer viewer,
-        IReviewPolicyStore? layers, Func<string, T, string?> problem, ILogger? logger, CancellationToken ct, Func<T, T, bool>? sameRow = null)
+        IReviewPolicyStore? layers, Func<string, T, string?> problem, ILogger? logger, CancellationToken ct, Func<T, T, bool>? sameRow = null,
+        Layers.IReviewBundlePolicies? bundles = null)
         where T : class
     {
         var rows = new List<(T Row, string Source, string Name)>();
         Add(rows, instance is null ? null : JsonSerializer.SerializeToNode(instance, Json), ReviewPolicyLayering.InstanceLayer, problem, logger, sameRow);
         var teams = viewer.Teams.Select(t => ReviewTriggerSnapshot.NormalizeTeam(t)).OfType<string>().Distinct().ToList();
-        if (layers is null || teams.Count == 0)
-            return Rows(rows);
-        var stored = await layers.ListAsync(ct);
-        var keys = teams.Select(t => t.Split('/')[0]).Distinct().Select(org => (ReviewPolicyLayering.OrgLayer, org))
-            .Concat(teams.Select(team => (ReviewPolicyLayering.TeamLayer, team)));
-        foreach (var (scope, key) in keys)
+        var stored = layers is null || teams.Count == 0 ? [] : await layers.ListAsync(ct);
+        foreach (var org in teams.Select(t => t.Split('/')[0]).Distinct())
+            AddStored(ReviewPolicyLayering.OrgLayer, org);
+        if (bundles is not null)
+            Add(rows, (await bundles.OrgAsync(ct))?[property], $"{ReviewPolicyLayering.OrgLayer} bundle", problem, logger, sameRow);
+        foreach (var team in teams)
+        {
+            AddStored(ReviewPolicyLayering.TeamLayer, team);
+            if (bundles is not null)
+                Add(rows, (await bundles.TeamAsync(team, ct))?[property], $"{ReviewPolicyLayering.TeamLayer}:{team} bundle", problem, logger, sameRow);
+        }
+
+        return Rows(rows);
+
+        void AddStored(string scope, string key)
         {
             var layer = stored.FirstOrDefault(l => l.Scope == scope && string.Equals(l.Key, key, StringComparison.OrdinalIgnoreCase));
             if (layer is null)
-                continue;
+                return;
             try
             {
                 Add(rows, JsonNode.Parse(layer.PolicyJson)?[property], $"{scope}:{layer.Key}", problem, logger, sameRow);
@@ -42,8 +53,6 @@ internal static class ReviewViewerLayerRows
                 logger?.LogWarning(ex, "The {Scope} layer {Key} does not hold readable JSON; its {Property} are skipped", scope, layer.Key, property);
             }
         }
-
-        return Rows(rows);
     }
 
     private static List<(T Row, string Source)> Rows<T>(List<(T Row, string Source, string Name)> rows) =>

@@ -47,6 +47,39 @@ public sealed class ReviewQueueFilterServiceTests
         ], "a layer replaces a row of the same name, $delete removes one, a broken row is skipped, other orgs and teams are not the viewer's");
     }
 
+    /// <summary>
+    /// GitHub #302: the org bundle and the team bundles (<c>Review:Layers</c>) add chips too, each after the stored layer at its scope, as a
+    /// run's policy reads them; a viewer with no teams still gets the org bundle's chips.
+    /// </summary>
+    [Test]
+    public async Task GH302_bundle_layers_add_chips_after_the_stored_layer_at_their_scope_and_the_org_bundle_reaches_viewers_without_teams()
+    {
+        var instance = new ReviewPolicySettings { QueueFilters = [new() { Name = "Hide bots", Query = "-author:*[bot]", Default = "on" }] };
+        var layers = new Layers(
+            Layer("org", "acme", """{ "queueFilters": [ { "name": "Stale", "query": "age:>7d" } ] }"""),
+            Layer("team", "acme/payments", """{ "queueFilters": [ { "name": "Blockers", "query": "blocker:>0" } ] }"""));
+        var bundles = new Bundles(
+            """{ "queueFilters": [ { "name": "Stale", "query": "age:>14d" }, { "name": "Drafts", "query": "draft:true" } ] }""",
+            new() { ["acme/payments"] = """{ "queueFilters": [ { "name": "Blockers", "query": "blocker:>1", "default": "on" } ] }""" });
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero));
+
+        var chips = await new ReviewQueueFilterService(Options.Create(instance), Lee, new Preferences(), time, layers, bundles: bundles)
+            .ConfiguredAsync(CancellationToken.None);
+
+        chips.Select(c => (c.Name, c.Query, c.DefaultOn, c.Source)).ShouldBe(
+        [
+            ("Hide bots", "-author:*[bot]", true, "instance"),
+            ("Stale", "age:>14d", false, "org bundle"),
+            ("Drafts", "draft:true", false, "org bundle"),
+            ("Blockers", "blocker:>1", true, "team:acme/payments bundle"),
+        ], "stored org, then the org bundle; stored team, then its bundle (acme/infra's bundle sets nothing)");
+        bundles.TeamsRead.ShouldBe(["acme/payments", "acme/infra"]);
+
+        var alone = await new ReviewQueueFilterService(Options.Create(instance), new ReviewViewer("solo", null, []), new Preferences(), time, layers,
+            bundles: bundles).ConfiguredAsync(CancellationToken.None);
+        alone.Select(c => c.Name).ShouldBe(["Hide bots", "Stale", "Drafts"], "no teams: no stored layer and no team bundle, but the org bundle applies");
+    }
+
     [Test]
     public async Task A_replace_directive_starts_the_list_over()
     {
@@ -87,6 +120,22 @@ public sealed class ReviewQueueFilterServiceTests
         new(Options.Create(policy), Lee, preferences, new FakeTimeProvider(new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero)), layers);
 
     private static ReviewPolicyLayer Layer(string scope, string key, string json) => new() { Scope = scope, Key = key, PolicyJson = json };
+
+    private sealed class Bundles(string? org, Dictionary<string, string>? teams = null) : Antiphon.Server.Application.Review.Layers.IReviewBundlePolicies
+    {
+        public List<string> TeamsRead { get; } = [];
+
+        public Task<System.Text.Json.Nodes.JsonObject?> OrgAsync(CancellationToken ct) =>
+            Task.FromResult(org is null ? null : System.Text.Json.Nodes.JsonNode.Parse(org)!.AsObject());
+
+        public Task<System.Text.Json.Nodes.JsonObject?> TeamAsync(string team, CancellationToken ct)
+        {
+            TeamsRead.Add(team);
+            return Task.FromResult(teams?.GetValueOrDefault(team) is { } json ? System.Text.Json.Nodes.JsonNode.Parse(json)!.AsObject() : null);
+        }
+
+        public IReadOnlyList<string> NamedTeams() => teams?.Keys.ToList() ?? [];
+    }
 
     private sealed class Layers(params ReviewPolicyLayer[] layers) : IReviewPolicyStore
     {

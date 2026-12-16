@@ -37,7 +37,12 @@ My actions: https://antiphon.example/reviews?q=author%3A%40me%20%28waiting%3Ame%
 ## Turning them on
 
 Chasers are off until `Review:Policy:Chasers` is set. An empty `Chasers: {}` turns both digests on with their defaults. An org or team
-policy layer that sets `chasers` turns on the team digest for its own teams only. Every key is optional:
+policy layer that sets `chasers` turns on the team digest for its own teams only. GitHub #302: that includes the bundle layers
+(`Review:Layers`, GitHub #174): the `chasers` in the top-level `policy` of the org bundle's or a team bundle's `policy.yaml`, read
+after the stored org or team layer (stored org, org bundle, stored team, team bundle; a later key wins). The digest goes to the owner
+teams of the open runs, the teams with a channel, the teams whose stored layer sets chasers and the teams `Review:Layers:Teams` names
+as `org/team` whose bundle does (a team that only the `default` template covers is reached through its runs). A bundle's policy is kept
+for `Review:Layers:PolicyCacheSeconds` (300 by default). Every key is optional:
 
 ```yaml
 Review:

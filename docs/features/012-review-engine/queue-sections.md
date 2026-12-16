@@ -78,6 +78,14 @@ an earlier one of the same name (a `builtIn` row replaces the earlier row for th
 `{ name: Stale, $delete: true }` removes one; `queueSections: { $replace: [...] }` starts the list over. A section that would not
 work refuses startup in the instance list and is skipped, with a warning, in a layer.
 
+GitHub #302: the bundle layers (`Review:Layers`, GitHub #174) count too, read from the top-level `policy` of their
+`policy.yaml` in the order a run reads them: each stored org layer, then the org bundle (every viewer gets it, as every repo
+does), then for each of the viewer's teams its stored layer and then its bundle (its `Review:Layers:Teams` entry, its slug's or
+the `default` template's). A bundle's policy is kept for `Review:Layers:PolicyCacheSeconds` (300 by default), so an edit to the
+bundle repo shows within that time. The stored org and team layers, and the team bundles, need the viewer's teams: from
+`Review:Viewers:<login>:Teams` or the GitHub org team sync (GitHub #235). With neither, a viewer gets the instance's sections and the
+org bundle's only.
+
 ## Where a run is placed
 
 Sections are tried in order. A run goes to the first section whose query matches it; a `repeat` section keeps it and lets it go

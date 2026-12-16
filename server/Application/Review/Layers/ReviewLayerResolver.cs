@@ -447,28 +447,42 @@ public sealed class ReviewLayerResolver(
     /// GitHub #179: the org bundle as a run would read it now (<c>Review:Layers:Org</c>), for checking an API write against the org's
     /// guards before any run; null when no org bundle is configured or it cannot be read (<paramref name="problems"/> says why).
     /// </summary>
-    public async Task<ReviewBundle?> OrgBundleAsync(List<string> problems, CancellationToken ct)
+    public Task<ReviewBundle?> OrgBundleAsync(List<string> problems, CancellationToken ct) =>
+        settings.Value.Layers?.Org is { } org
+            ? BundleAsync(ReviewLayerKinds.Org, ReviewLayerKinds.Org, org, ReviewBundleLayout.Root(org.Path), "the org layer", problems, ct)
+            : Task.FromResult<ReviewBundle?>(null);
+
+    /// <summary>
+    /// GitHub #302: the bundle of <paramref name="team"/> (<c>org/team</c>) as a run of that team would read it now: its
+    /// <c>Review:Layers:Teams</c> entry, its slug's or the default template's; null when it has none or it cannot be read
+    /// (<paramref name="problems"/> says why).
+    /// </summary>
+    public Task<ReviewBundle?> TeamBundleAsync(string team, List<string> problems, CancellationToken ct) =>
+        settings.Value.Layers is { } layers && ReviewTriggerSnapshot.NormalizeTeam(team) is { } key && TeamSource(layers, key) is { } source
+            ? BundleAsync(ReviewLayerKinds.Team, key, source, Template(source.Path, team: key), $"team {key}", problems, ct)
+            : Task.FromResult<ReviewBundle?>(null);
+
+    private async Task<ReviewBundle?> BundleAsync(string kind, string name, ReviewBundleSourceSettings source, string root, string selected,
+        List<string> problems, CancellationToken ct)
     {
-        if (settings.Value.Layers?.Org is not { } org)
-            return null;
-        var root = ReviewBundleLayout.Root(org.Path);
         var resolved = await ReviewSources.ResolveAsync(router, new ReviewSourceSettings
         {
-            Name = $"layer:{ReviewLayerKinds.Org}/{ReviewLayerKinds.Org}", Host = org.Host, Repo = org.Repo, Path = root, Sha = org.Sha, Ref = org.Ref,
+            Name = $"layer:{kind}/{name}", Host = source.Host, Repo = source.Repo, Path = root, Sha = source.Sha, Ref = source.Ref,
             Mode = ReviewLayerWatch.LayerMode,
         }, problems, ct);
         if (resolved is null)
             return null;
         try
         {
-            var binding = router.Resolve(org.Host, org.Repo.Trim(), null, null, null);
-            var (files, facets) = await ReviewBundleReader.ReadAsync(binding.Host, binding.Target, resolved.Sha, root, "org org", problems, ct);
-            return new ReviewBundle(ReviewLayerKinds.Org, ReviewLayerKinds.Org, org.Host, org.Repo.Trim(), root, resolved.Sha, resolved.Pinned, org.Ref, files, facets)
-                { Selected = "the org layer" };
+            var binding = router.Resolve(source.Host, source.Repo.Trim(), null, null, null);
+            var (files, facets) = await ReviewBundleReader.ReadAsync(binding.Host, binding.Target, resolved.Sha, root, $"{kind} {name}", problems, ct);
+            return new ReviewBundle(kind, name, source.Host, source.Repo.Trim(), root, resolved.Sha, resolved.Pinned, source.Ref, files, facets)
+                { Selected = selected };
         }
         catch (CodeHostException ex)
         {
-            problems.Add($"org: {org.Repo}:{root}@{ReviewBundle.Short(resolved.Sha)} could not be read ({ex.Message}).");
+            var label = kind == ReviewLayerKinds.Org ? kind : $"{kind} {name}";
+            problems.Add($"{label}: {source.Repo}:{root}@{ReviewBundle.Short(resolved.Sha)} could not be read ({ex.Message}).");
             return null;
         }
     }

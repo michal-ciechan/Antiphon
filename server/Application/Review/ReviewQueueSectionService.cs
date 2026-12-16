@@ -44,7 +44,8 @@ public sealed class ReviewQueueSectionService(
     TimeProvider time,
     ReviewRunQueryService queries,
     IReviewPolicyStore? layers = null,
-    ILogger<ReviewQueueSectionService>? logger = null)
+    ILogger<ReviewQueueSectionService>? logger = null,
+    Layers.IReviewBundlePolicies? bundles = null)
 {
     public const int MaxPersonal = 30;
     public const string Mine = "mine";
@@ -145,7 +146,7 @@ public sealed class ReviewQueueSectionService(
         var sections = BuiltInDefaults.ToList();
         var configured = await ReviewViewerLayerRows.CollectAsync<ReviewQueueSectionSettings>(policy.Value.QueueSections, "queueSections", viewer,
             layers, (source, section) => ReviewPolicySettingsValidator.QueueSectionProblems(source, [section]).FirstOrDefault(), logger, ct,
-            (earlier, later) => later.BuiltIn is not null && earlier.BuiltIn == later.BuiltIn);
+            (earlier, later) => later.BuiltIn is not null && earlier.BuiltIn == later.BuiltIn, bundles);
         foreach (var (row, source) in configured)
         {
             if (row.BuiltIn is { } builtIn)

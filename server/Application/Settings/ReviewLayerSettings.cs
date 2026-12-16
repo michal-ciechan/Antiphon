@@ -86,6 +86,13 @@ public sealed class ReviewLayerSettings
     /// </summary>
     public int MergeMaxDiffLines { get; set; }
 
+    /// <summary>
+    /// GitHub #302: how long, in seconds, the org and team bundles' <c>policy</c> is kept for the policy keys read per viewer or per team
+    /// rather than per run (<c>queueFilters</c>, <c>queueSections</c>, <c>chasers</c>), so a queue page or a chaser tick does not read the
+    /// layer repositories each time. 0 reads them every time.
+    /// </summary>
+    public int PolicyCacheSeconds { get; set; } = 300;
+
     /// <summary>How a re-merge proposal is delivered: kept as the watched source's draft for its gate (today's behaviour).</summary>
     public const string DeliverDraft = "draft";
 
@@ -243,6 +250,8 @@ public sealed class ReviewLayerSettings
             problems.Add($"{SectionName}:MergeMinConfidence is {MergeMinConfidence}; use a value from 0 to 1.");
         if (MergeMaxDiffLines < 0)
             problems.Add($"{SectionName}:MergeMaxDiffLines is {MergeMaxDiffLines}; use 0 (no limit) or more.");
+        if (PolicyCacheSeconds < 0)
+            problems.Add($"{SectionName}:PolicyCacheSeconds is {PolicyCacheSeconds}; use 0 (read every time) or more.");
         if (!string.Equals(MergeDelivery?.Trim(), DeliverDraft, StringComparison.OrdinalIgnoreCase) && !DeliversPullRequests)
             problems.Add($"{SectionName}:MergeDelivery is '{MergeDelivery}'; use {DeliverDraft} or {DeliverPullRequest}.");
         if (!IsFacetName(EffectiveEvidenceSuite) || !char.IsAsciiLetterOrDigit(EffectiveEvidenceSuite[0]))

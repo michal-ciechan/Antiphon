@@ -102,7 +102,8 @@ public sealed class ReviewQueueFilterService(
     IReviewUserPreferenceStore preferences,
     TimeProvider time,
     IReviewPolicyStore? layers = null,
-    ILogger<ReviewQueueFilterService>? logger = null)
+    ILogger<ReviewQueueFilterService>? logger = null,
+    Layers.IReviewBundlePolicies? bundles = null)
 {
     public const int MaxSaved = 50;
 
@@ -140,7 +141,7 @@ public sealed class ReviewQueueFilterService(
     /// <summary>The configured chips for the viewer, narrowest layer last.</summary>
     public async Task<IReadOnlyList<ReviewQueueFilterDto>> ConfiguredAsync(CancellationToken ct) =>
         (await ReviewViewerLayerRows.CollectAsync<ReviewQueueFilterSettings>(policy.Value.QueueFilters, "queueFilters", viewer, layers,
-            (source, filter) => ReviewPolicySettingsValidator.QueueFilterProblems(source, [filter]).FirstOrDefault(), logger, ct))
+            (source, filter) => ReviewPolicySettingsValidator.QueueFilterProblems(source, [filter]).FirstOrDefault(), logger, ct, bundles: bundles))
         .Select(row => ToDto(row.Row, row.Source)).ToList();
 
     private static ReviewQueueFiltersDto Dto(IReadOnlyList<ReviewQueueFilterDto> configured, StoredFilters stored) =>

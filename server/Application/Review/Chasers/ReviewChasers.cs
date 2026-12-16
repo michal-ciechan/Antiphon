@@ -48,11 +48,18 @@ public static class ReviewChasers
     /// The team digest's settings for <paramref name="team"/>: the instance's, then the org layer's and the team layer's <c>chasers.team</c>
     /// key by key. A layer that sets <c>channel</c> wins over the instance's <c>Channels</c> entry for the team.
     /// </summary>
-    public static Config ForTeam(ReviewChasersSettings? instance, string team, JsonNode? orgLayer, JsonNode? teamLayer)
+    public static Config ForTeam(ReviewChasersSettings? instance, string team, JsonNode? orgLayer, JsonNode? teamLayer) =>
+        ForTeamLayers(instance, team, [orgLayer], [teamLayer]);
+
+    /// <summary>
+    /// GitHub #302: as <see cref="ForTeam"/> with several org and team layers, widest first (the stored org layer, then the org bundle; the
+    /// stored team layer, then the team's bundle). A later layer's key replaces an earlier one's; a channel set by any team layer wins.
+    /// </summary>
+    public static Config ForTeamLayers(ReviewChasersSettings? instance, string team, IReadOnlyList<JsonNode?> orgLayers, IReadOnlyList<JsonNode?> teamLayers)
     {
         var merged = JsonSerializer.SerializeToNode(instance?.Team ?? new ReviewChaserSettings(), Json)!.AsObject();
         string? layerChannel = null;
-        foreach (var layer in new[] { orgLayer, teamLayer })
+        foreach (var (layer, isTeam) in orgLayers.Select(l => (l, false)).Concat(teamLayers.Select(l => (l, true))))
         {
             if (layer?["team"] is not JsonObject settings)
                 continue;
@@ -72,7 +79,7 @@ public static class ReviewChasers
                 }
 
                 merged[name] = value?.DeepClone();
-                if (name == "channel" && ReferenceEquals(layer, teamLayer))
+                if (name == "channel" && isTeam)
                     layerChannel = value?.GetValueKind() == JsonValueKind.String ? value.GetValue<string>() : null;
             }
         }

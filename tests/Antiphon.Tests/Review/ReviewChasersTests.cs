@@ -99,6 +99,29 @@ public sealed class ReviewChasersTests
         ReviewChasers.ForPersonal(null).MinWaitHours.ShouldBe(2);
     }
 
+    /// <summary>
+    /// GitHub #302: the bundle layers join the stored ones, widest first (stored org, org bundle, stored team, team bundle): a later key
+    /// wins, and only a team layer's channel beats the instance's entry for the team.
+    /// </summary>
+    [Test]
+    public void GH302_org_and_team_bundles_are_read_after_the_stored_layer_at_their_scope()
+    {
+        var instance = new ReviewChasersSettings { Team = new ReviewChaserSettings { Channels = new() { ["acme/payments"] = "slack:CPAY" } } };
+        var storedOrg = JsonNode.Parse("""{ "team": { "times": ["08:00"], "minWaitHours": 2 } }""");
+        var orgBundle = JsonNode.Parse("""{ "team": { "times": ["11:00"], "channel": "slack:CORG" } }""");
+        var storedTeam = JsonNode.Parse("""{ "team": { "timeZone": "Europe/Warsaw" } }""");
+        var teamBundle = JsonNode.Parse("""{ "team": { "timeZone": "Europe/London", "channel": "slack:CBUNDLE" } }""");
+
+        var config = ReviewChasers.ForTeamLayers(instance, "acme/payments", [storedOrg, orgBundle], [storedTeam, teamBundle]);
+        (config.Times.Single(), config.MinWaitHours, config.TimeZone, config.Channel)
+            .ShouldBe((new TimeOnly(11, 0), 2d, "Europe/London", "slack:CBUNDLE"));
+
+        ReviewChasers.ForTeamLayers(instance, "acme/payments", [storedOrg, orgBundle], [storedTeam, null]).Channel
+            .ShouldBe("slack:CPAY", "an org layer's channel is a default; the instance's entry for the team beats it");
+        ReviewChasers.ForTeamLayers(null, "acme/x", [null, JsonNode.Parse("""{ "team": { "off": true } }""")], [null, null]).Enabled
+            .ShouldBeFalse("the org bundle can opt its org out");
+    }
+
     [Test]
     public void The_team_digest_lists_the_teams_clean_prs_waiting_at_a_gate_oldest_first_with_a_link_to_the_same_list()
     {

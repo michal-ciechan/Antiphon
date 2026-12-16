@@ -73,6 +73,14 @@ starts the list over. Each chip needs a unique name (no commas: the URL keeps th
 query that reads, and `on` or `off`; a layer row that does not is skipped with a warning, and the instance list refuses
 startup.
 
+GitHub #302: the bundle layers (`Review:Layers`, GitHub #174) count too, read from the top-level `policy` of their
+`policy.yaml` in the order a run reads them: each stored org layer, then the org bundle (every viewer gets it, as every repo
+does), then for each of the viewer's teams its stored layer and then its bundle (its `Review:Layers:Teams` entry, its slug's or
+the `default` template's). A bundle's policy is kept for `Review:Layers:PolicyCacheSeconds` (300 by default), so an edit to the
+bundle repo shows within that time. The stored org and team layers, and the team bundles, need the viewer's teams: from
+`Review:Viewers:<login>:Teams` or the GitHub org team sync (GitHub #235). With neither, a viewer gets the instance's chips and the
+org bundle's only.
+
 Each viewer may also save their own filters (the bookmark button next to the search box saves the box's query under a name),
 and the chips they turned on or off are remembered for them. The URL holds the chips that are on (`?chips=Hide bots,Blockers`,
 `?chips=none` for none) while they differ from the configured defaults; a page opened without it takes the viewer's remembered
