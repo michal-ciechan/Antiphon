@@ -38,14 +38,15 @@ public sealed partial class ReviewWorkflowScopedSaveApiTests
         Pin(run).ShouldBe(pinned, "a same-round recheck keeps the pinned graph");
         Pending(run).ShouldBe(revision, "the revision waits for the next round");
 
-        // Failed again, then a push: the next round starts and pins the revision.
+        // Failed again, then a push: a new head pins the revision. GitHub #291: round 1 reviewed nothing (the executor is off here, so no
+        // step after intake ran), so the new head is reviewed as round 1 rather than round 2.
         await FailAsync(id, ct);
         factory.Host.Pr(number).Push(new string('c', 40), [], "");
         (await client.PostAsync($"/api/review-runs/{id}/refresh", null, ct)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
         run = await RunAsync(client, id, ct);
         var push = Latest(run);
         (push.GetProperty("iteration").GetInt32(), push.GetProperty("round").GetInt32(), push.GetProperty("trigger").GetString())
-            .ShouldBe((3, 2, "push"));
+            .ShouldBe((3, 1, "push"));
         Pin(run).ShouldBe(revision);
         Pending(run).ShouldBeNull();
     }
