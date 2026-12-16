@@ -8,6 +8,7 @@ import { DeckView } from './DeckView'
 import {
   deckCostLabel,
   deckDownloadUrl,
+  deckInputsPending,
   deckOptionLabel,
   deckStandaloneUrl,
   focusFromLocation,
@@ -166,13 +167,19 @@ export function DeckTab({ runId }: { runId: string }) {
 
   // GitHub #218: the first open of the tab generates the deck when none exists at the run's head and prompt version (lazy, one call).
   // GitHub #219: per kind: the first time a kind is shown its deck is opened lazily (served from the cache, else one call).
+  const kindArg = kind === 'reviewer' ? undefined : kind
+  const openCurrent = () => {
+    generate.reset()
+    open.mutate(kindArg, { onSuccess: (result) => choose(result.deck.id) })
+  }
   const started = useRef(new Set<string>())
   useEffect(() => {
-    if (started.current.has(kind) || !list.data || disabled || state === 'ready') return
-    started.current.add(kind)
-    open.mutate(kind === 'reviewer' ? undefined : kind, { onSuccess: (result) => choose(result.deck.id) })
+    const key = `${runId}/${kind}`
+    if (started.current.has(key) || !list.data || disabled || state === 'ready') return
+    started.current.add(key)
+    openCurrent()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [list.data, disabled, state, kind])
+  }, [list.data, disabled, state, kind, runId])
 
   if (list.isLoading) return <Skeleton h={360} radius="md" data-testid="deck-tab-loading" />
   if (list.error)
@@ -228,7 +235,13 @@ export function DeckTab({ runId }: { runId: string }) {
   const estimate = list.data?.estimatedCostUsd
   const incremental = list.data?.incremental ?? true
   const generating = open.isPending || generate.isPending
-  const kindArg = kind === 'reviewer' ? undefined : kind
+  const openError = open.variables === kindArg ? open.error : null
+  const error = openError ?? (generate.variables?.kind === kindArg ? generate.error : null)
+  const waiting = deckInputsPending(error)
+  const generateCurrent = (rebuild = false) => {
+    open.reset()
+    generate.mutate({ focus: focusFromLocation(location.hash, params), rebuild, kind: kindArg }, { onSuccess: (deck) => choose(deck.id) })
+  }
   const moved = chosen ? movedMembers(chosen) : []
 
   return (
@@ -302,9 +315,7 @@ export function DeckTab({ runId }: { runId: string }) {
               leftSection={<TbPresentation size={14} />}
               loading={generate.isPending && !generate.variables?.rebuild}
               disabled={open.isPending || generate.isPending}
-              onClick={() =>
-                generate.mutate({ focus: focusFromLocation(location.hash, params), kind: kindArg }, { onSuccess: (deck) => choose(deck.id) })
-              }
+              onClick={() => generateCurrent()}
               data-testid="deck-generate"
             >
               {state === 'ready' ? 'Generate again' : state === 'stale' && incremental ? 'Update deck' : 'Generate deck'}
@@ -318,12 +329,7 @@ export function DeckTab({ runId }: { runId: string }) {
                 leftSection={<TbRefresh size={14} />}
                 loading={generate.isPending && !!generate.variables?.rebuild}
                 disabled={open.isPending || generate.isPending}
-                onClick={() =>
-                  generate.mutate(
-                    { focus: focusFromLocation(location.hash, params), rebuild: true, kind: kindArg },
-                    { onSuccess: (deck) => choose(deck.id) },
-                  )
-                }
+                onClick={() => generateCurrent(true)}
                 data-testid="deck-rebuild"
               >
                 Rebuild from scratch
@@ -351,9 +357,12 @@ export function DeckTab({ runId }: { runId: string }) {
           ))}
         </Group>
       )}
-      {(open.error || generate.error) && (
-        <Alert color="red" title="The deck was not generated">
-          {getApiErrorMessage(open.error ?? generate.error, 'The deck model gave no usable answer.')}
+      {error && (
+        <Alert color={waiting ? 'blue' : 'red'} title={waiting ? 'Waiting for review results' : 'The deck was not generated'}>
+          {getApiErrorMessage(error, 'The deck model gave no usable answer.')}
+          {waiting && openError && (
+            <Button size="compact-sm" ml="xs" onClick={openCurrent}>Retry opening deck</Button>
+          )}
         </Alert>
       )}
       {decks.length > 1 && (
@@ -380,7 +389,7 @@ export function DeckTab({ runId }: { runId: string }) {
           <Skeleton h={320} radius="md" />
         </Stack>
       )}
-      {!generating &&
+      {!generating && (chosen || !waiting) &&
         (chosen ? (
           <DeckView runId={chosen.runId} deckId={chosen.id} minHeight={560} />
         ) : (

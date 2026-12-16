@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react'
 import { TbArrowLeft, TbDownload } from 'react-icons/tb'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { ApiError, getApiErrorMessage } from '../../../api/client'
-import { deckDownloadUrl, deckStandaloneUrl, useDeckList, useOpenDeck } from './deckApi'
+import { deckDownloadUrl, deckInputsPending, deckStandaloneUrl, useDeckList, useOpenDeck } from './deckApi'
 import { DeckView } from './DeckView'
 
 /**
@@ -23,16 +23,18 @@ export function DeckStandalonePage() {
   const kind = search.get('kind') ?? undefined
   const wantsCurrent = deckId === 'current'
   const disabled = list.data?.state === 'disabled'
-  const started = useRef(false)
+  const started = useRef<string | null>(null)
+  const openCurrent = () => open.mutate(kind, {
+    onSuccess: (result) => navigate({ pathname: result.deck.standalonePath, hash: window.location.hash }, { replace: true }),
+  })
 
   useEffect(() => {
-    if (!wantsCurrent || !list.data || disabled || started.current) return
-    started.current = true
-    open.mutate(kind, {
-      onSuccess: (result) => navigate({ pathname: result.deck.standalonePath, hash: window.location.hash }, { replace: true }),
-    })
+    const key = `${runId}/${kind ?? 'reviewer'}`
+    if (!wantsCurrent || !list.data || disabled || started.current === key) return
+    started.current = key
+    openCurrent()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wantsCurrent, list.data, disabled])
+  }, [wantsCurrent, list.data, disabled, runId, kind])
 
   const deck = list.data?.decks.find((d) => d.id === deckId) ?? null
   const back = (
@@ -62,12 +64,13 @@ export function DeckStandalonePage() {
   if (list.error || open.error || disabled || !deck) {
     const error = list.error ?? open.error
     const forbidden = error instanceof ApiError && error.status === 403
+    const pending = wantsCurrent && !disabled && deckInputsPending(error)
     return (
       <Stack p="md" gap="sm">
         {back}
         <Alert
           color={forbidden ? 'orange' : 'gray'}
-          title={forbidden ? 'You cannot read this review run' : disabled ? 'PR explainer decks are off' : 'No such deck'}
+          title={forbidden ? 'You cannot read this review run' : disabled ? 'PR explainer decks are off' : pending ? 'Waiting for review results' : 'No such deck'}
           data-testid="deck-page-missing"
         >
           {error
@@ -75,6 +78,7 @@ export function DeckStandalonePage() {
             : disabled
               ? `deck.generation is never (set by ${list.data?.generation?.source ?? 'the policy'}).`
               : `This run has no deck ${deckId}.`}
+          {pending && <Button size="compact-sm" ml="xs" onClick={openCurrent}>Retry opening deck</Button>}
         </Alert>
       </Stack>
     )

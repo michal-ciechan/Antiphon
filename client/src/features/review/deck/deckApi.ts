@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { prLabel } from '../../../shared/prLinks'
-import { apiGet, apiPost, apiPut } from '../../../api/client'
+import { ApiError, apiGet, apiPost, apiPut } from '../../../api/client'
 
 /** GitHub #217: a prose field and where its claim comes from. */
 export type DeckLabel = 'verified' | 'documented' | 'inferred' | 'missing'
@@ -362,6 +362,13 @@ export const deckApi = {
     apiPost<DeckSlideOpened>(`/review-runs/${enc(runId)}/decks/${enc(deckId)}/slides/${slide}/open`, {}),
   preferences: () => apiGet<ReviewPreferences>('/review-preferences'),
   setPreferences: (deckGeneration: 'never' | 'lazy' | null) => apiPut<ReviewPreferences>('/review-preferences', { deckGeneration }),
+}
+
+export function deckInputsPending(error: unknown): boolean {
+  if (!(error instanceof ApiError) || error.status !== 409) return false
+  const body = error.body
+  return typeof body === 'object' && body !== null && 'code' in body &&
+    (body.code === 'review_deck_inputs_pending' || body.code === 'review_deck_no_iteration')
 }
 
 /** GitHub #218: opens the deck lazily: the cached deck at the run's head and prompt version, else the one generation call. */
