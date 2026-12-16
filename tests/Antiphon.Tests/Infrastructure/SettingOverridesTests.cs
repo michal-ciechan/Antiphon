@@ -63,11 +63,32 @@ public sealed class SettingOverridesTests
         SettingKeys.IsLive("Review:Reviewers:MaxTurns").ShouldBeTrue();
         SettingKeys.IsLive("Review:Decisions:Chains:default:0:Provider").ShouldBeTrue();
         SettingKeys.IsLive("Review:ContextSelection:Splitters:TreeSitterEnabled").ShouldBeFalse("registers the splitter at startup");
-        SettingKeys.IsLive("Review:Executor:PollSeconds").ShouldBeFalse("hosted services still read their intervals once");
         SettingKeys.IsLive("Review:Files:Generated:0").ShouldBeFalse("the file classifier is built once");
         SettingKeys.IsLive("Review:CommandIsolation").ShouldBeTrue("the command node reads it from the options monitor");
         SettingKeys.IsLive("Review:CommandNodesEnabled").ShouldBeTrue();
         SettingKeys.IsLive("Review:CommandTimeoutSeconds").ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// CARD-2493: the review background services read their settings every tick, so Review:Executor, Review:Polling, Review:Triggers and
+    /// Review:Trace:Otlp are live; the keys still read once (the startup lookback, the trigger rule defaults kept by the plain options
+    /// cache) stay flagged for a restart, and the sibling Review:Trace viewer section is unchanged.
+    /// </summary>
+    [Test]
+    public void C2493_the_review_background_services_are_live_and_their_startup_keys_need_a_restart()
+    {
+        foreach (var key in new[]
+        {
+            "Review:Executor:Enabled", "Review:Executor:PollSeconds", "Review:Executor:LeaseSeconds",
+            "Review:Polling:Enabled", "Review:Polling:IntervalSeconds", "Review:Polling:Repos:0:Repo",
+            "Review:Triggers:Kafka:Enabled", "Review:Triggers:Kafka:BootstrapServers", "Review:Triggers:Kafka:MissGraceSeconds",
+            "Review:Trace:Otlp:Enabled", "Review:Trace:Otlp:PollSeconds", "Review:Trace:Otlp:MaxNodesPerPass",
+        })
+            SettingKeys.IsLive(key).ShouldBeTrue(key);
+
+        SettingKeys.IsLive("Review:Trace:Otlp:StartupLookbackMinutes").ShouldBeFalse("read once, by the first scan after startup");
+        SettingKeys.IsLive("Review:Triggers:Defaults:MaxRunsPerDay").ShouldBeFalse("the trigger rule defaults are served from the plain options cache");
+        SettingKeys.IsLive("Review:Trace:ViewerUrl").ShouldBeFalse("the viewer section is not converted");
     }
 
     [Test]
@@ -123,6 +144,39 @@ public sealed class SettingOverridesTests
         source.Provider.Apply([]).ShouldBeTrue();
         source.Provider.ListenerError.ShouldBeNull();
         live.Value.Mode.ShouldBe("file", "and the next valid one applies");
+    }
+
+    /// <summary>
+    /// CARD-2493 Review D-2: a value that cannot bind (the settings API stores it when no other source sets the key) makes the options
+    /// monitor throw rather than fail validation. Live options keep the last good value for it as well, and with no good value yet (the
+    /// first read after a start) serve the type's defaults, so a per-tick read in a hosted loop never throws.
+    /// </summary>
+    [Test]
+    public void C2493_live_options_keep_the_last_good_value_when_an_override_cannot_bind_and_start_from_defaults()
+    {
+        var (configuration, source) = Configuration(new() { ["Probe:Mode"] = "file" });
+        var services = new ServiceCollection().AddLogging();
+        services.AddOptions<Probe>().Bind(configuration.GetSection("Probe"));
+        services.AddLiveOptions<Probe>();
+        using var provider = services.BuildServiceProvider();
+        var live = provider.GetRequiredService<IOptions<Probe>>();
+
+        source.Provider.Apply([new SettingOverrideRow("Probe:Count", "many")]).ShouldBeTrue();
+        Should.Throw<InvalidOperationException>(() => provider.GetRequiredService<IOptionsMonitor<Probe>>().CurrentValue);
+        var first = live.Value;
+        first.Count.ShouldBe(0, "with no good value yet the type's defaults apply");
+        first.Mode.ShouldBe("");
+
+        source.Provider.Apply([new SettingOverrideRow("Probe:Count", "3")]).ShouldBeTrue();
+        live.Value.Count.ShouldBe(3);
+        live.Value.Mode.ShouldBe("file");
+
+        source.Provider.Apply([new SettingOverrideRow("Probe:Count", "3x")]).ShouldBeTrue();
+        live.Value.Count.ShouldBe(3, "a value that cannot bind keeps the last good value");
+        live.Value.Count.ShouldBe(3);
+
+        source.Provider.Apply([new SettingOverrideRow("Probe:Count", "4")]).ShouldBeTrue();
+        live.Value.Count.ShouldBe(4, "and the next valid one applies");
     }
 
     [Test]
