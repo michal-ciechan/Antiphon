@@ -2,7 +2,7 @@ import { HttpResponse, http } from 'msw'
 import { Route, Routes } from 'react-router'
 import { describe, expect, test } from 'vitest'
 import { server } from '../../../test/mocks/server'
-import { renderWithProviders, screen, settleQueries } from '../../../test/utils'
+import { renderWithProviders, screen, settleQueries, userEvent } from '../../../test/utils'
 import { focusFromLocation, slideFromHash } from './deckApi'
 import { DeckStandalonePage } from './DeckStandalonePage'
 
@@ -71,6 +71,25 @@ describe('the deck standalone page (GitHub #217)', () => {
 })
 
 describe('the current-deck sentence (GitHub #218)', () => {
+  test('retry preserves the requested kind and stops offering a retry for a disabled deck', async () => {
+    const kinds: (string | null)[] = []
+    server.use(
+      http.get('/api/review-runs/:id/decks', () => HttpResponse.json({ runId, decks: [], state: 'none' })),
+      http.post('/api/review-runs/:id/decks/open', ({ request }) => {
+        kinds.push(new URL(request.url).searchParams.get('kind'))
+        return HttpResponse.json(kinds.length === 1
+          ? { code: 'review_deck_inputs_pending', detail: 'Waiting for select.' }
+          : { code: 'review_deck_disabled', detail: 'Generation is off.' }, { status: 409 })
+      }),
+    )
+    renderAt(`/reviews/${runId}/decks/current?kind=summary`)
+    expect(await screen.findByText('Waiting for select.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Retry opening deck' }))
+    expect(await screen.findByText('Generation is off.')).toBeInTheDocument()
+    expect(kinds).toEqual(['summary', 'summary'])
+    expect(screen.queryByRole('button', { name: 'Retry opening deck' })).not.toBeInTheDocument()
+  })
+
   function holdOpen() {
     let release = () => {}
     const gate = new Promise<void>((resolve) => {

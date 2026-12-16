@@ -49,11 +49,7 @@ public partial class ReviewEndToEndApiTests
             policy.Deck = new ReviewDeckPolicySettings { PerSlide = false };
             factory.Host.Open(21801, "Release the lease after the save", "dana", BaseSha, HeadSha, DeckFiles, DeckDiff);
             var (decks, slides) = (DeckCalls(), SlideCalls());
-            var id = await WalkPublishAsync(21801, PublishGraph(new Dictionary<string, object?>()),
-            [
-                Producer("collate", ReviewNodeKind.Join, 1, new CollateOutput([candidate], [], [])),
-                Producer("verify", ReviewNodeKind.Completion, 2, new VerifyOutput([candidate.Cid], [], true)),
-            ]);
+            var id = await WalkPublishAsync(21801, PublishGraph(new Dictionary<string, object?>()), DeckPublishRows(candidate));
             DeckCalls().ShouldBe(decks, "a completed lazy run makes no deck model call");
 
             using var client = factory.CreateClient();
@@ -188,11 +184,7 @@ public partial class ReviewEndToEndApiTests
             completionSettings.Chains["deck-own"] = [new ReviewDecisionChainEntry { Provider = "scripted-deck" }];
             policy.Deck = new ReviewDeckPolicySettings { Chain = "deck-own", TimeoutSeconds = 300 };
             factory.Host.Open(21804, "Release the lease after the save", "dana", BaseSha, HeadSha, DeckFiles, DeckDiff);
-            var id = await WalkPublishAsync(21804, PublishGraph(new Dictionary<string, object?>()),
-            [
-                Producer("collate", ReviewNodeKind.Join, 1, new CollateOutput([candidate], [], [])),
-                Producer("verify", ReviewNodeKind.Completion, 2, new VerifyOutput([candidate.Cid], [], true)),
-            ]);
+            var id = await WalkPublishAsync(21804, PublishGraph(new Dictionary<string, object?>()), DeckPublishRows(candidate));
             using var client = factory.CreateClient();
             var list = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}/decks");
             list.GetProperty("perSlide").GetBoolean().ShouldBeTrue("outline-first is the default");
@@ -273,11 +265,6 @@ public partial class ReviewEndToEndApiTests
     public async Task C218_Deck_generation_auto_writes_at_publish_and_never_refuses_every_deck_route()
     {
         var candidate = PublishCandidate("A", "The lock is released before the flush", 13) with { Check = "SEED-0004" };
-        List<Antiphon.Server.Domain.Entities.ReviewNodeExecution> Rows() =>
-        [
-            Producer("collate", ReviewNodeKind.Join, 1, new CollateOutput([candidate], [], [])),
-            Producer("verify", ReviewNodeKind.Completion, 2, new VerifyOutput([candidate.Cid], [], true)),
-        ];
         int DeckCalls() => factory.Completions.Requests.Count(r => r.Instructions.Contains(ReviewDeckBuilder.RequestMarker));
         factory.Completions.Prompted = (request, options, _) => Task.FromResult<CompletionResult?>(
             request.Instructions.Contains(ReviewDeckBuilder.RequestMarker)
@@ -293,7 +280,7 @@ public partial class ReviewEndToEndApiTests
             policy.Deck = new ReviewDeckPolicySettings { Generation = ReviewDeckGenerationMode.Auto };
             factory.Host.Open(21802, "Release the lease after the save", "dana", BaseSha, HeadSha, DeckFiles, DeckDiff);
             var calls = DeckCalls();
-            var auto = await WalkPublishAsync(21802, PublishGraph(new Dictionary<string, object?>()), Rows());
+            var auto = await WalkPublishAsync(21802, PublishGraph(new Dictionary<string, object?>()), DeckPublishRows(candidate));
             DeckCalls().ShouldBe(calls + 1);
             await using (var reader = factory.Services.CreateAsyncScope())
             {
@@ -312,7 +299,7 @@ public partial class ReviewEndToEndApiTests
             // never: no call even with the deck node; open, generate and the download are refused.
             policy.Deck = new ReviewDeckPolicySettings { Generation = ReviewDeckGenerationMode.Never };
             factory.Host.Open(21803, "Release the lease after the save", "dana", BaseSha, HeadSha, DeckFiles, DeckDiff);
-            var never = await WalkPublishAsync(21803, DeckGraph(), Rows());
+            var never = await WalkPublishAsync(21803, DeckGraph(), DeckPublishRows(candidate));
             DeckCalls().ShouldBe(calls + 1, "never makes no deck call, even with the deck node");
             await using (var reader = factory.Services.CreateAsyncScope())
                 (await reader.ServiceProvider.GetRequiredService<AppDbContext>().ReviewNodeExecutions.AsNoTracking()

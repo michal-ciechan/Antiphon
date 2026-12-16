@@ -147,11 +147,7 @@ public partial class ReviewEndToEndApiTests
             var pr = factory.Host.Open(21851, "Release the lease after the save", "dana", BaseSha, HeadSha, DeckFiles, DeckDiff);
             pr.Heads[second] = (DeckFilesAtSecondHead, DeckDiffAtSecondHead);
             pr.Ranges[(HeadSha, second)] = ([new("src/Lease.cs", CodeHostFileStatus.Modified, 1, 0), new("src/Retry.cs", CodeHostFileStatus.Added, 4, 0)], DeckInterdiff);
-            var id = await WalkPublishAsync(21851, PublishGraph(new Dictionary<string, object?>()),
-            [
-                Producer("collate", ReviewNodeKind.Join, 1, new CollateOutput([candidate], [], [])),
-                Producer("verify", ReviewNodeKind.Completion, 2, new VerifyOutput([candidate.Cid], [], true)),
-            ]);
+            var id = await WalkPublishAsync(21851, PublishGraph(new Dictionary<string, object?>()), DeckPublishRows(candidate));
             using var client = factory.CreateClient();
             async Task MoveHeadAsync(string sha)
             {
