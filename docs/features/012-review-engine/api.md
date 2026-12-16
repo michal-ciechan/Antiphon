@@ -515,7 +515,7 @@ on the `kind` field. See the
 | GET | `/api/review-context/map` | `?repo=&kind=&limit=` | GitHub #274: `{ repo, repos, halfLifeDays, minPullRequests, since, truncated, items }` |
 | PUT | `/api/review-context/map/pins` | `{ repo, kind, key, action }` | GitHub #274: pin or exclude a map item |
 | DELETE | `/api/review-context/map/pins` | `?repo=&kind=&key=` | GitHub #274: remove a pin or exclude |
-| GET | `/api/review-costs/{authors\|teams\|repos}` | `?days=&since=&team=&repo=&bots=&teamBy=&rapidMinutes=&format=json\|csv` | GitHub #276: rounds and cost per author, team or repo; rows add up to `total` |
+| GET | `/api/review-costs/{view}` | Set `view` to `authors`, `teams` or `repos`. Optional query parameters include `days` or `since`, `team`, `repo`, `bots`, `teamBy`, `rapidMinutes` and `format=json\|csv`. | Review rounds and cost grouped by PR author, team or repository. Rows add up to `total` (GitHub #276). |
 | GET | `/api/review-costs/runs/{runId}` | `?teamBy=&rapidMinutes=` | GitHub #276: one pull request's rounds with trigger, cost and findings |
 | GET | `/api/review-stats/teams/{org}/{team}` | `?days=&since=&until=` | GitHub #298: a team's review stats over the period (default the 7 days to now) and the period before: `{ kind, target, current, previous, link, truncated }`; see [stats-digests.md](stats-digests.md) |
 | GET | `/api/review-stats/people/{login}` | `?days=&since=&until=` (`me` is the viewer) | GitHub #298: a person's review stats, with the gates they handled and their team's medians |
