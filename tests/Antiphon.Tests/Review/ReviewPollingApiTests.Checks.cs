@@ -202,4 +202,204 @@ public partial class ReviewPollingApiTests
                 (await client.PostAsJsonAsync($"/api/review-runs/{id}/close", new { reason = "test done" })).EnsureSuccessStatusCode();
         }
     }
+
+    /// <summary>
+    /// CARD-2534 (Review 40574444 D-2) through the API and the webhook receiver: the code host refuses the checks read (a 403
+    /// <see cref="CodeHostException"/>): the run parks at await-checks as <c>CI unknown: cannot read the checks</c>, on the bot, with no
+    /// approval; a <c>check_run</c> event reads them again and, still refused, leaves it there with no approval. Once the read answers
+    /// with the required build passed, the next event approves (the world can approve: the refusal is what holds it).
+    /// </summary>
+    [Test]
+    public async Task C2534_a_refused_checks_read_parks_the_run_as_ci_unknown_and_a_check_event_does_not_approve()
+    {
+        const int number = 25342;
+        var pr = OpenCleanPr(number);
+        using var client = factory.CreateClient();
+        using var events = new CheckEvents(factory.Services);
+        string? id = null;
+        try
+        {
+            factory.Host.RequiredChecks = ["build"];
+            factory.Host.Checks[HeadSha] = [new CodeHostCheck("build", CodeHostCheckState.Passed, "https://ci.example/build/3", "success")];
+            factory.Host.ChecksFailure = sha => string.Equals(sha, HeadSha, StringComparison.OrdinalIgnoreCase)
+                ? new CodeHostException(CodeHostFailureKind.Rejected,
+                    $"GitHub GET repos/{Repo}/commits/{sha}/check-runs: HTTP 403: Resource not accessible by integration", 403)
+                : null;
+            id = await StartRunAsync(client, number);
+
+            var run = await WaitForAsync(client, id, "AwaitingChecks", iterations: 1);
+            run.GetProperty("waitingOn").GetString().ShouldBe("Bot");
+            Node(run, 1, "await-checks").GetProperty("summary").GetString()!.ShouldStartWith("CI unknown: cannot read the checks (GitHub GET");
+            pr.Read(p => p.Approvals.Count).ShouldBe(0, "a refused checks read never approves");
+
+            var reads = factory.Host.ChecksReads;
+            await events.CheckRunAsync(number, expected: true);
+            factory.Host.ChecksReads.ShouldBeGreaterThan(reads, "the event read the checks again");
+            run = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}");
+            run.GetProperty("status").GetString().ShouldBe("AwaitingChecks", "still refused after the event: the run stays parked");
+            Node(run, 1, "await-checks").GetProperty("summary").GetString()!.ShouldStartWith("CI unknown: cannot read the checks (GitHub GET");
+            pr.Read(p => p.Approvals.Count).ShouldBe(0, "a refused refresh never approves");
+
+            factory.Host.ChecksFailure = null;
+            await events.CheckRunAsync(number, expected: true);
+            run = await UntilRunAsync(client, id, _ => pr.Read(p => p.Approvals.Contains(HeadSha)));
+            Node(run, 1, "await-checks").GetProperty("outcome").GetString().ShouldBe("checks-passed");
+        }
+        finally
+        {
+            factory.Host.ChecksFailure = null;
+            factory.Host.RequiredChecks = null;
+            factory.Host.Checks.Clear();
+            factory.Host.ContainsPullRequest = null;
+            if (id is not null)
+                (await client.PostAsJsonAsync($"/api/review-runs/{id}/close", new { reason = "test done" })).EnsureSuccessStatusCode();
+        }
+    }
+
+    /// <summary>
+    /// CARD-2534 (Review 40574444 D-1) through the API: the branch protection answers 403 and the rulesets are readable and empty, the
+    /// build failed, and policy RequiredChecks names only Antiphon's own <c>antiphon/review</c> (never awaited): that list declares
+    /// nothing, so the required list is still unknown and the run parks as <c>CI unknown</c> with no approval.
+    /// </summary>
+    [Test]
+    public async Task C2534_required_checks_naming_only_ignored_checks_do_not_approve_an_unknown_required_list()
+    {
+        const int number = 25343;
+        var pr = OpenCleanPr(number);
+        using var client = factory.CreateClient();
+        var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
+        string? id = null;
+        try
+        {
+            policy.RequiredChecks = ["antiphon/review"];
+            factory.Host.RequiredChecks = [];
+            factory.Host.RequiredIncomplete = "the branch protection of main could not be read: HTTP 403";
+            factory.Host.Checks[HeadSha] = [new CodeHostCheck("build", CodeHostCheckState.Failed, "https://ci.example/build/4", "failure")];
+            id = await StartRunAsync(client, number);
+
+            var run = await WaitForAsync(client, id, "AwaitingChecks", iterations: 1);
+            run.GetProperty("waitingOn").GetString().ShouldBe("Bot");
+            Node(run, 1, "await-checks").GetProperty("summary").GetString()!
+                .ShouldStartWith("CI unknown: cannot read the required checks (the branch protection of main could not be read: HTTP 403)");
+            pr.Read(p => p.Approvals.Count).ShouldBe(0, "RequiredChecks naming only an ignored check never approves an unknown list");
+        }
+        finally
+        {
+            policy.RequiredChecks = null;
+            factory.Host.RequiredChecks = null;
+            factory.Host.RequiredIncomplete = null;
+            factory.Host.Checks.Clear();
+            factory.Host.ContainsPullRequest = null;
+            if (id is not null)
+                (await client.PostAsJsonAsync($"/api/review-runs/{id}/close", new { reason = "test done" })).EnsureSuccessStatusCode();
+        }
+    }
+
+    /// <summary>
+    /// CARD-2534 (Review 40574444 D-4, PC-8) through the API: with FailedChecksBlock off and the only awaited check failed, the wait passes
+    /// over it and the bot approves, but CI was not seen green: the approval keeps <c>ci-green</c> in its "not checked" list.
+    /// </summary>
+    [Test]
+    public async Task C2534_bot_approval_keeps_ci_green_not_checked_when_the_only_awaited_check_failed_and_failures_do_not_block()
+    {
+        const int number = 25344;
+        var pr = OpenCleanPr(number);
+        using var client = factory.CreateClient();
+        var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
+        string? id = null;
+        try
+        {
+            policy.FailedChecksBlock = false;
+            factory.Host.RequiredChecks = ["build"];
+            factory.Host.Checks[HeadSha] = [new CodeHostCheck("build", CodeHostCheckState.Failed, "https://ci.example/build/5", "failure")];
+            id = await StartRunAsync(client, number);
+
+            var run = await UntilRunAsync(client, id, _ => pr.Read(p => p.Approvals.Contains(HeadSha)));
+            Node(run, 1, "await-checks").GetProperty("outcome").GetString().ShouldBe("checks-passed");
+            var approval = Node(run, 1, "bot-approve").GetProperty("summary").GetString()!;
+            approval.ShouldContain("not checked: ci-green, no-open-human-threads;", Case.Sensitive, "no awaited check passed: CI was not seen green");
+            approval.ShouldContain("CI: 0/1 passed, build failed (FailedChecksBlock off)");
+        }
+        finally
+        {
+            policy.FailedChecksBlock = null;
+            factory.Host.RequiredChecks = null;
+            factory.Host.Checks.Clear();
+            factory.Host.ContainsPullRequest = null;
+            if (id is not null)
+                (await client.PostAsJsonAsync($"/api/review-runs/{id}/close", new { reason = "test done" })).EnsureSuccessStatusCode();
+        }
+    }
+
+    /// <summary>CARD-2534: a PR on this test's number whose review round is clean, so the run walks to await-checks.</summary>
+    private ScriptedPr OpenCleanPr(int number)
+    {
+        factory.Host.ContainsPullRequest = (target, candidate) => target.Repo == Repo && candidate == number;
+        var pr = factory.Host.Open(number, "Tidy the lease names", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Decisions.Categorise(externalContract: 0.1);
+        factory.Decisions.Yes("applies_seed_0001", 0.9).Yes("applies_seed_0002", 0.1).Yes("applies_seed_0003", 0.05)
+            .Yes("applies_seed_0004", 0.1).Yes("applies_seed_0005", 0.1).Yes("applies_seed_0006", 0.2).Yes("applies_seed_0007", 0.1);
+        return pr;
+    }
+
+    private static async Task<string> StartRunAsync(HttpClient client, int number)
+    {
+        using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = Repo, prNumber = number });
+        created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        return (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+    }
+
+    private static async Task<JsonElement> UntilRunAsync(HttpClient client, string id, Func<JsonElement, bool> done)
+    {
+        var deadline = DateTime.UtcNow + StepTimeout;
+        while (true)
+        {
+            var current = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}");
+            if (done(current))
+                return current;
+            if (DateTime.UtcNow > deadline)
+                throw new TimeoutException($"Run {id} did not get there within {StepTimeout}: {current}");
+            await Task.Delay(100);
+        }
+    }
+
+    /// <summary>CARD-2534: the webhook receiver's dispatcher over the real services, with polling's timer off, to send check events.</summary>
+    private sealed class CheckEvents : IDisposable
+    {
+        private readonly ReviewTriggerSnapshot snapshot;
+        private readonly ReviewPoller poller;
+        private readonly ReviewTriggerDispatcher dispatcher;
+
+        public CheckEvents(IServiceProvider services)
+        {
+            var scopes = services.GetRequiredService<IServiceScopeFactory>();
+            var polling = services.GetRequiredService<IOptions<ReviewPollingSettings>>();
+            var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+            snapshot = new ReviewTriggerSnapshot(scopes, polling, Options.Create(new ReviewTriggerRuleSettings()), clock,
+                NullLogger<ReviewTriggerSnapshot>.Instance);
+            poller = new ReviewPoller(scopes, new ReviewPollingState(), polling, clock, NullLogger<ReviewPoller>.Instance, policy: snapshot);
+            dispatcher = new ReviewTriggerDispatcher(new ReviewTriggerActions(poller, snapshot, services.GetRequiredService<IOptions<ReviewCodeHostSettings>>()),
+                services.GetRequiredService<ReviewTriggerHealth>(), NullLogger<ReviewTriggerDispatcher>.Instance);
+        }
+
+        /// <summary>A <c>check_run</c> completed event for <c>build</c> on the head of PR <paramref name="number"/>.</summary>
+        public async Task CheckRunAsync(int number, bool expected)
+        {
+            snapshot.TrackingChanged();
+            var payload = new
+            {
+                action = "completed",
+                repository = new { id = DefaultIdentity.Id, full_name = Repo },
+                check_run = new { id = 92, name = "build", head_sha = HeadSha, conclusion = "success", pull_requests = new[] { new { number } } },
+            };
+            var evt = new ReviewWebhookEvent("check_run", "completed", JsonSerializer.SerializeToElement(payload), $"c2534-{Guid.NewGuid():N}", false);
+            (await dispatcher.HandleAsync(ReviewWebhookEvents.Map(evt, "/antiphon"), default, evt)).ShouldBe(expected);
+        }
+
+        public void Dispose()
+        {
+            poller.Dispose();
+            snapshot.Dispose();
+        }
+    }
 }

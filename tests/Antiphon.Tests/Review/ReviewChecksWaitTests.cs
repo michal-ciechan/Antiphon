@@ -113,6 +113,32 @@ public sealed class ReviewChecksWaitTests
         ReviewChecksWait.Evaluate(failedBuild, Spec(ReviewChecksWait.Off)).Verdict.ShouldBe(ReviewChecksWait.Verdict.Passed, "a repo with no CI opts out");
     }
 
+    /// <summary>
+    /// CARD-2534 (Review 40574444 D-1): a RequiredChecks list whose every name is ignored (Antiphon's own status, or an IgnoreChecks glob)
+    /// awaits nothing, so it does not declare the required list: with the branch protection unreadable (403) and the rulesets readable
+    /// and empty, a failed build may still be required, so the wait stays pending (never passed, so never bot-approved).
+    /// </summary>
+    [Test]
+    public void C2534_required_checks_naming_only_ignored_checks_leave_an_unknown_required_list_pending()
+    {
+        var read = new CodeHostChecks([Check("build", CodeHostCheckState.Failed)], [], "the branch protection of main could not be read: HTTP 403");
+
+        foreach (var spec in new[] { Spec(required: ["antiphon/review"]), Spec(required: ["codecov/patch"], ignore: ["codecov/*"]),
+                     Spec(ReviewChecksWait.All, required: ["antiphon/review"]) })
+        {
+            var state = ReviewChecksWait.Evaluate(read, spec);
+            state.Verdict.ShouldBe(ReviewChecksWait.Verdict.Pending, $"RequiredChecks [{string.Join(", ", spec.Required)}] awaits nothing ({spec.Mode})");
+            state.Summary.ShouldStartWith("CI unknown: cannot read the required checks (the branch protection of main could not be read: HTTP 403)");
+        }
+
+        ReviewChecksWait.Evaluate(read, Spec(required: ["codecov/patch", "build"], ignore: ["codecov/*"])).Verdict
+            .ShouldBe(ReviewChecksWait.Verdict.Failed, "build is declared and not ignored: the list is declared and build failed");
+        var local = ReviewChecksWait.Evaluate(null, Spec(required: ["antiphon/review", "codecov/patch"], ignore: ["codecov/*"]));
+        local.Verdict.ShouldBe(ReviewChecksWait.Verdict.Passed, "a host with no checks, and only ignored names: nothing is awaited");
+        ReviewChecksWait.Evaluate(null, Spec(required: ["antiphon/review", "e2e"])).Summary
+            .ShouldBe("CI unknown: the code host reports no checks, and RequiredChecks names e2e", "the ignored name is not listed as awaited");
+    }
+
     [Test]
     public void The_policy_reads_the_repo_value_and_refuses_an_unknown_mode_a_timeout_out_of_range_and_blank_names()
     {
