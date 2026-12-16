@@ -126,7 +126,7 @@ public sealed class PeopleProfileApiTests(PeopleProfileApiTests.Factory factory)
             traversalRead.StatusCode.ShouldBe(HttpStatusCode.OK, path);
             var stranger = (await traversalRead.Content.ReadFromJsonAsync<PersonProfileDto>(Json))!;
             (stranger.Known, stranger.DisplayName, stranger.CanEdit).ShouldBe((false, (string?)null, false), path);
-            stranger.Login.ShouldNotBe("pp2517.jill", StringCompareShould.IgnoreCase, path);
+            stranger.Login.ToLowerInvariant().ShouldNotBe("pp2517.jill", path);
             using var traversalEdit = await jill.PutAsJsonAsync($"/api/people/{path}/profile", new PersonProfileUpdate("Traversed", "TR", null), Json);
             traversalEdit.StatusCode.ShouldBe(HttpStatusCode.Forbidden, path);
         }
