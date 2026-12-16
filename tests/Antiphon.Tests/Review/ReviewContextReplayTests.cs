@@ -9,7 +9,7 @@ using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 
-namespace Antiphon.Tests.Infrastructure;
+namespace Antiphon.Tests.Review;
 
 /// <summary>GitHub #305: exercise the stored run identity through the map, history and per-group rules.</summary>
 [Category("Integration")]
