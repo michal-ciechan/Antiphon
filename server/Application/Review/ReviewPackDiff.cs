@@ -13,7 +13,8 @@ public enum ReviewPackDiffState
     /// <summary>Over the diff budget: only a line of counts and the hunk headers are in the pack.</summary>
     Headers,
 
-    /// <summary>Over the diff budget, with no room left even for its hunk headers: named only.</summary>
+    /// <summary>Over the diff budget, with no room left even for its hunk headers: named only. Packs before GitHub #295 only: hunk headers
+    /// sit outside the budget now, so every file not shown in full is <see cref="Headers"/>.</summary>
     LeftOut,
 
     /// <summary>A summarised class (snapshots, fixtures, generated files by default): one count line per class.</summary>
@@ -67,6 +68,8 @@ public sealed record ReviewPackDiffPart(string? Source, string Text);
 /// default) are shown as one count line per class, unless no other class changed. A production file that does not fit is shown
 /// as a line of counts and its hunk headers, from a share of the budget held for that; other classes get hunk headers when room
 /// is left. When the whole diff fits, it is shown in changed-file order, as before, so the shared prefix does not change.
+/// GitHub #295: the budget is for whole sections only. Every file not shown in whole (and not summarised) shows its counts and every
+/// hunk header, outside the budget, so no changed file is named only: on a 518-file PR the headers are about 2k tokens.
 /// </summary>
 public sealed record ReviewPackDiff(IReadOnlyList<ReviewPackDiffPart> Parts, IReadOnlyList<ReviewPackDiffFile> Files,
     IReadOnlyList<ReviewPackDiffClass> Classes)
@@ -85,14 +88,8 @@ public sealed record ReviewPackDiff(IReadOnlyList<ReviewPackDiffPart> Parts, IRe
     public IEnumerable<ReviewPackDiffFile> LeftOut =>
         Files.Where(f => f.State is ReviewPackDiffState.Headers or ReviewPackDiffState.LeftOut);
 
-    /// <summary>The most hunk headers one left-out file shows.</summary>
-    public const int MaxHunkHeaders = 12;
-
     /// <summary>The longest hunk header line shown, in characters.</summary>
     public const int MaxHeaderChars = 200;
-
-    /// <summary>The share of the budget held for the hunk headers of production files that do not fit: one in four.</summary>
-    public const int HeaderShareDivisor = 4;
 
     /// <summary>
     /// The diff section for <paramref name="paths"/> (the scope's changed files, in order) within <paramref name="budget"/>
@@ -130,77 +127,31 @@ public sealed record ReviewPackDiff(IReadOnlyList<ReviewPackDiffPart> Parts, IRe
         foreach (var file in summarised)
             states[file.Path] = ReviewPackDiffState.Summarised;
 
-        var used = summaryLines.Sum(l => l.Length);
-        var stubs = ordered.Select(Headers).ToArray();
-        // Hold room for the hunk headers of production files, so a large one that does not fit is still named with its hunks.
-        var held = new bool[ordered.Count];
-        var reserved = 0;
-        for (var i = 0; i < ordered.Count; i++)
+        // GitHub #295: whole sections fill the budget in rank order (first fit); every other file shows its hunk headers, which are
+        // outside the budget, so a file that does not fit is never named only.
+        var used = 0L;
+        foreach (var file in ordered)
         {
-            if (ordered[i].Class != ReviewFileClass.Production || reserved + stubs[i].Length > budget / HeaderShareDivisor
-                || used + reserved + stubs[i].Length > budget)
-                continue;
-            held[i] = true;
-            reserved += stubs[i].Length;
+            var whole = used + file.Text.Length <= budget;
+            states[file.Path] = whole ? ReviewPackDiffState.Full : ReviewPackDiffState.Headers;
+            if (whole)
+                used += file.Text.Length;
+            parts.Add(new("diff", whole ? file.Text : Headers(file)));
         }
 
-        for (var i = 0; i < ordered.Count; i++)
-        {
-            var hold = held[i] ? stubs[i].Length : 0;
-            reserved -= hold;
-            if (used + ordered[i].Text.Length + reserved <= budget)
-            {
-                states[ordered[i].Path] = ReviewPackDiffState.Full;
-                used += ordered[i].Text.Length;
-            }
-            else if (hold > 0)
-            {
-                states[ordered[i].Path] = ReviewPackDiffState.Headers;
-                used += hold;
-            }
-            else
-            {
-                states[ordered[i].Path] = ReviewPackDiffState.LeftOut;
-            }
-        }
-
-        // What room is left goes to the hunk headers of the other files over the budget, in rank order.
-        for (var i = 0; i < ordered.Count; i++)
-        {
-            if (states[ordered[i].Path] != ReviewPackDiffState.LeftOut || used + stubs[i].Length > budget)
-                continue;
-            states[ordered[i].Path] = ReviewPackDiffState.Headers;
-            used += stubs[i].Length;
-        }
-
-        for (var i = 0; i < ordered.Count; i++)
-        {
-            var state = states[ordered[i].Path];
-            if (state == ReviewPackDiffState.Full)
-                parts.Add(new("diff", ordered[i].Text));
-            else if (state == ReviewPackDiffState.Headers)
-                parts.Add(new("diff", stubs[i]));
-        }
-
-        var leftOut = ordered.Where(f => states[f.Path] == ReviewPackDiffState.LeftOut).Select(f => f.Path).ToList();
-        if (leftOut.Count > 0)
-            parts.Add(new(null, $"... ({leftOut.Count} more {DiffWindowClass.Noun(leftOut.Count)} over the diff budget, not shown: "
-                + string.Join(", ", leftOut.Take(8)) + (leftOut.Count > 8 ? ", ..." : "") + ")\n"));
         parts.AddRange(summaryLines.Select(line => new ReviewPackDiffPart(null, line)));
         return Result(paths, classifier, files, states, parts, ranked: true);
     }
 
-    /// <summary>A left-out file as a line of counts and its first hunk headers, so the reviewer knows what to open.</summary>
+    /// <summary>A file over the budget as a line of counts and every hunk header (GitHub #295), so the reviewer knows what to open.</summary>
     internal static string Headers(RankedDiffFile file)
     {
         var text = new StringBuilder().Append("### ").Append(file.Path).Append(": ").Append(ReviewFileClassifier.Label(file.Class))
             .Append(" file over the diff budget, +").Append(file.Added.ToString(CultureInfo.InvariantCulture)).Append(" -")
             .Append(file.Removed.ToString(CultureInfo.InvariantCulture)).Append(" lines; hunk headers only, open the file to review it\n");
         var headers = file.Text.Split('\n').Where(l => l.StartsWith("@@", StringComparison.Ordinal)).Select(l => l.TrimEnd('\r')).ToList();
-        foreach (var header in headers.Take(MaxHunkHeaders))
+        foreach (var header in headers)
             text.Append(header.Length > MaxHeaderChars ? header[..MaxHeaderChars] + " ..." : header).Append('\n');
-        if (headers.Count > MaxHunkHeaders)
-            text.Append("... (").Append((headers.Count - MaxHunkHeaders).ToString(CultureInfo.InvariantCulture)).Append(" more hunks)\n");
         return text.ToString();
     }
 

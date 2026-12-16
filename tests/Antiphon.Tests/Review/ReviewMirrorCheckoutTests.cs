@@ -186,6 +186,52 @@ public class ReviewMirrorCheckoutGitTests
         }
     }
 
+    /// <summary>
+    /// GitHub #295: the server mirror renders base...head's diff when the code host refuses it: a missing mirror is created, both commits are
+    /// fetched, and a second read needs no fetch. A range that is not two commits is refused before git runs.
+    /// </summary>
+    [Test]
+    public async Task GH295_a_missing_mirror_renders_the_range_diff_after_fetching_both_commits()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "antiphon-review-mirror-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var webRoot = Path.Combine(root, "host") + Path.DirectorySeparatorChar;
+            var work = Path.Combine(root, "author");
+            await GitAsync(root, "init", "--quiet", "-b", "main", work);
+            await File.WriteAllTextAsync(Path.Combine(work, "a.txt"), "base\n");
+            await GitAsync(work, "add", "a.txt");
+            await GitAsync(work, [.. Identity, "commit", "--quiet", "-m", "base"]);
+            await File.WriteAllTextAsync(Path.Combine(work, "a.txt"), "change\n");
+            await GitAsync(work, [.. Identity, "commit", "--quiet", "-am", "change"]);
+            var head = (await GitAsync(work, "rev-parse", "HEAD")).Trim();
+            var baseSha = (await GitAsync(work, "rev-parse", "HEAD~1")).Trim();
+            var origin = Path.Combine(webRoot, "acme", "widgets.git");
+            await GitAsync(root, "init", "--quiet", "--bare", origin);
+            await GitAsync(work, "push", "--quiet", origin, "HEAD~1:refs/heads/main", "HEAD:refs/pull/7/head");
+
+            var mirror = CliReviewAgentRunner.MirrorPath(Path.Combine(root, "mirrors"), "acme/widgets")!;
+            var credentials = new FixedCredentials(new ReviewGitCredential(new Uri(webRoot), Token));
+            var checkout = new GitReviewCheckout(NullLogger<GitReviewCheckout>.Instance, credentials);
+            var remote = new ReviewCheckoutRemote("acme/widgets", CreateMirror: true);
+
+            var diff = (await checkout.DiffAsync(mirror, remote, 7, baseSha, head, CancellationToken.None)).ShouldNotBeNull();
+
+            diff.ShouldContain("+++ b/a.txt");
+            diff.ShouldContain("-base");
+            diff.ShouldContain("+change");
+            (await GitAsync(mirror, "rev-parse", "--is-bare-repository")).Trim().ShouldBe("true");
+            credentials.Calls.ShouldBe(1, "one credential serves the create and both fetches");
+            (await checkout.DiffAsync(mirror, remote, 7, baseSha, head, CancellationToken.None)).ShouldBe(diff);
+            credentials.Calls.ShouldBe(1, "a second read fetches nothing");
+            await Should.ThrowAsync<ReviewAgentRunnerException>(() => checkout.DiffAsync(mirror, remote, 7, "main", head, CancellationToken.None));
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
     private static async Task<string> GitAsync(string workingDirectory, params string[] arguments)
     {
         Directory.CreateDirectory(workingDirectory);

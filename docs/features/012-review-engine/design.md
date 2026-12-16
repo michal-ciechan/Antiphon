@@ -682,9 +682,9 @@ caching): per check, 2 when a trigger glob matches the path, 2 when a trigger sy
 trigger language. #107's unit scoring needs head files and a model, so the shared prefix does not use it; per-check
 packs (`UnitsPerCheck`) already do. Then the larger change, then git's order. Snapshots, fixtures and generated files are
 one count line per class ("218 snapshot/fixture files changed, +218 -0 lines; summarised, not shown; see the changed files
-list"), unless no other class changed. A production file that does not fit is shown as a line of counts and its first 12
-hunk headers, from a quarter of the budget held for them; other classes get hunk headers when room is left, and the rest
-are named on one line. Each group's suffix, already per group, lists the left-out files its own checks point at. The pack
+list"), unless no other class changed. GitHub #295: the budget is for whole sections only. Every file that does not fit,
+whatever its class, is shown as a line of counts and all its hunk headers, outside the budget (on a 518-file PR every hunk
+header is about 2k tokens), so no changed file is named only. Each group's suffix, already per group, lists the left-out files its own checks point at. The pack
 ledger reason names each file's class and what happened to it, and the packs node summary says it per class: "Diff: 3 of
 3 production files, 1 of 1 test file, 0 of 218 snapshot/fixture files (summarised)".
 

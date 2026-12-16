@@ -185,6 +185,15 @@ public interface IReviewCheckout
 
     /// <summary>Removes the worktree and prunes; never throws (a failure is logged).</summary>
     Task RemoveAsync(string repoPath, string directory, CancellationToken ct);
+
+    /// <summary>
+    /// GitHub #295: the unified diff of <paramref name="fromSha"/><c>...</c><paramref name="headSha"/> read from <paramref name="repoPath"/>
+    /// (created as the server's bare mirror first when <see cref="ReviewCheckoutRemote.CreateMirror"/>), fetching a missing commit from
+    /// origin (the head by <c>refs/pull/&lt;n&gt;/head</c> when the SHA alone is refused). Null from a checkout that cannot read diffs.
+    /// Throws <see cref="ReviewAgentRunnerException"/> when a commit cannot be made reachable or git fails.
+    /// </summary>
+    Task<string?> DiffAsync(string repoPath, ReviewCheckoutRemote? remote, int? prNumber, string fromSha, string headSha, CancellationToken ct) =>
+        Task.FromResult<string?>(null);
 }
 
 /// <summary>

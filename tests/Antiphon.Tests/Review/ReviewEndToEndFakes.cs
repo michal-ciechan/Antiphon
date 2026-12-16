@@ -272,10 +272,15 @@ public sealed class ScriptedCodeHost : ICodeHost
     /// <summary>CARD-2418: a failure to throw for a commit list of the given range instead of answering it (null: none).</summary>
     public Func<CodeHostRange, CodeHostException?>? ListCommitsFailure { get; set; }
 
+    /// <summary>GitHub #295: a failure to throw for a diff read by target and range (a pull request diff refused, its compare not).</summary>
+    public Func<CodeHostTarget, CodeHostRange, CodeHostException?>? TargetDiffFailure { get; set; }
+
     public Task<string> GetDiffAsync(CodeHostTarget target, CodeHostRange range, CancellationToken ct)
     {
         if (DiffFailure?.Invoke(range) is { } failure)
             throw failure;
+        if (TargetDiffFailure?.Invoke(target, range) is { } targetFailure)
+            throw targetFailure;
         if (target.PrNumber is null)
         {
             SourceReads.Enqueue(("diff", target.Repo, range.BaseSha, range.HeadSha));

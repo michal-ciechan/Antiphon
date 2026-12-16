@@ -158,6 +158,7 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
     private CodeHostBinding? _binding;
     private ReviewCheckSet? _checks;
     private readonly Dictionary<string, string?> _diffs = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _diffSources = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Sha, string Path), string?> _reviewFiles = new();
     internal const int MaxContextFiles = 64;
     private const int MaxContextDocuments = 192;
@@ -349,6 +350,7 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
         Iteration = next;
         _scope = null;
         _diffs.Clear();
+        _diffSources.Clear();
         _reviewFiles.Clear();
         _contextDocuments.Clear();
         _relatedDiscoveries.Clear();
@@ -827,19 +829,75 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
             .Select(n => n.Iteration).ToHashSet();
     }
 
-    /// <summary>The unified diff over <paramref name="range"/>, or null when the host will not render it (too large).</summary>
+    /// <summary>
+    /// The unified diff over <paramref name="range"/>, or null when nothing will render it. GitHub #295: GitHub refuses a pull request's
+    /// diff past 300 files (406 too large) while <c>compare/{base}...{head}</c> still renders it, so a refused pull request diff is read
+    /// from compare, then from the server's git mirror (the reviewers' checkout source); <see cref="DiffSourceOf"/> says which.
+    /// </summary>
     public async Task<string?> DiffAsync(CodeHostRange range, CancellationToken ct)
     {
-        var key = $"{range.BaseSha}|{range.HeadSha}|{range.SinceSha}";
+        var key = DiffKey(range);
         if (_diffs.TryGetValue(key, out var cached))
             return cached;
+        var (diff, source) = await FetchDiffAsync(range, ct);
+        _diffSources[key] = source;
+        return _diffs[key] = diff;
+    }
+
+    /// <summary>GitHub #295: where <see cref="DiffAsync(CodeHostRange, CancellationToken)"/> read <paramref name="range"/>'s diff, once read.</summary>
+    public string? DiffSourceOf(CodeHostRange range) => _diffSources.GetValueOrDefault(DiffKey(range));
+
+    private static string DiffKey(CodeHostRange range) => $"{range.BaseSha}|{range.HeadSha}|{range.SinceSha}";
+
+    private async Task<(string? Diff, string Source)> FetchDiffAsync(CodeHostRange range, CancellationToken ct)
+    {
+        var target = Binding.Target;
+        var pullRequest = Run.Subject.Host == ReviewHost.GitHub && !range.IsIncremental && !target.PinnedRange && target.PrNumber is not null;
         try
         {
-            return _diffs[key] = await Host.GetDiffAsync(Binding.Target, range, ct);
+            return (await Host.GetDiffAsync(target, range, ct), pullRequest ? ReviewDiffSources.PullRequest : ReviewDiffSources.Host);
         }
         catch (CodeHostException ex) when (ex.Kind == CodeHostFailureKind.TooLarge)
         {
-            return _diffs[key] = null;
+        }
+
+        if (pullRequest)
+        {
+            try
+            {
+                // A pinned target reads the range's compare (GitHub #259), which GitHub renders past the pull request diff's file cap.
+                return (await Host.GetDiffAsync(target with { PinnedRange = true }, range, ct), ReviewDiffSources.Compare);
+            }
+            catch (CodeHostException ex) when (ex.Kind == CodeHostFailureKind.TooLarge)
+            {
+            }
+        }
+
+        return await MirrorDiffAsync(range, ct) is { } mirrored ? (mirrored, ReviewDiffSources.Mirror) : (null, ReviewDiffSources.None);
+    }
+
+    /// <summary>
+    /// GitHub #295: the range's diff from the repo's configured local path or the server's bare mirror (<c>Review:Agents:MirrorRoot</c>,
+    /// created and fetched as for a reviewer's checkout); null for a host or server without one, or when git cannot render it (a warning).
+    /// </summary>
+    private async Task<string?> MirrorDiffAsync(CodeHostRange range, CancellationToken ct)
+    {
+        if (Run.Subject.Host != ReviewHost.GitHub || Services.GetService<IReviewCheckout>() is not { } checkout
+            || Services.GetService<IOptions<ReviewAgentSettings>>()?.Value is not { } agents)
+            return null;
+        var mirror = ReviewAgentSettings.MirrorPath(agents.MirrorRoot, Run.Subject.Repo);
+        var path = agents.FindRepo(Run.Subject.Repo)?.LocalPath is { Length: > 0 } configured ? configured : mirror;
+        if (path is null)
+            return null;
+        try
+        {
+            return await checkout.DiffAsync(path, new ReviewCheckoutRemote(Run.Subject.Repo, CreateMirror: path == mirror), Run.Subject.PrNumber,
+                range.SinceSha ?? range.BaseSha, range.HeadSha, ct);
+        }
+        catch (ReviewAgentRunnerException ex)
+        {
+            Warnings.Add($"the git mirror could not render the diff the code host refused: {ex.Message}");
+            return null;
         }
     }
 

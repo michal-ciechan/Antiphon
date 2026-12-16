@@ -61,6 +61,31 @@ public class ReviewPackDiffTests
             .ShouldAllBe(r => !r.Included && r.Reason == "snapshot/fixture file, changed; summarised as a count");
     }
 
+    /// <summary>
+    /// GitHub #295: hunk headers sit outside the budget, so with no room for any whole section every file still shows its counts and
+    /// every hunk header (no cap of 12 per file), and none is named only.
+    /// </summary>
+    [Test]
+    public void GH295_every_file_over_the_budget_shows_all_its_hunk_headers_outside_the_budget_and_none_is_named_only()
+    {
+        var hunks = string.Concat(Enumerable.Range(1, 15).Select(i => $"@@ -{i * 10},2 +{i * 10},3 @@ void Step{i}()\n+{new string('s', 400)}\n"));
+        var big = "diff --git a/src/Big.cs b/src/Big.cs\n--- a/src/Big.cs\n+++ b/src/Big.cs\n" + hunks;
+        var paths = new[] { "src/Big.cs" }.Concat(Enumerable.Range(1, 30).Select(i => $"src/File{i:00}.cs")).ToList();
+        var sections = ReviewDiffAnchors.Sections(big + string.Concat(paths.Skip(1).Select(p => Section(p, 2_000))));
+
+        var packDiff = ReviewPackDiff.Build(paths, sections, 1_000);
+
+        packDiff.Files.ShouldAllBe(f => f.State == ReviewPackDiffState.Headers);
+        var text = string.Concat(packDiff.Parts.Select(p => p.Text));
+        foreach (var i in Enumerable.Range(1, 15))
+            text.ShouldContain($"@@ -{i * 10},2 +{i * 10},3 @@ void Step{i}()\n");
+        text.ShouldNotContain("more hunks");
+        text.ShouldNotContain("not shown");
+        foreach (var path in paths)
+            text.ShouldContain($"### {path}: production file over the diff budget");
+        packDiff.LeftOut.Count().ShouldBe(31, "each file over the budget is one a reviewer may open");
+    }
+
     [Test]
     public void A_production_file_over_the_budget_is_shown_as_its_hunk_headers()
     {

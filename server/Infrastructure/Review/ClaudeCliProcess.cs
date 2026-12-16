@@ -574,6 +574,53 @@ public sealed class GitReviewCheckout(ILogger<GitReviewCheckout> logger, IReview
         }
     }
 
+    public async Task<string?> DiffAsync(string repoPath, ReviewCheckoutRemote? remote, int? prNumber, string fromSha, string headSha,
+        CancellationToken ct)
+    {
+        if (!IsCommit(fromSha) || !IsCommit(headSha))
+            throw new ReviewAgentRunnerException($"'{fromSha}...{headSha}' is not a commit range.");
+        var gate = Gate(repoPath);
+        await gate.WaitAsync(ct);
+        try
+        {
+            ReviewGitCredential? credential = null;
+            if (remote is { CreateMirror: true } && !Directory.Exists(repoPath))
+            {
+                credential = await MirrorCredentialAsync(remote.Repo, ct);
+                await CreateMirrorAsync(repoPath, new Uri(credential.WebRoot, remote.Repo.Trim() + ".git"), ct);
+            }
+
+            foreach (var sha in new[] { fromSha, headSha }.Distinct(StringComparer.Ordinal))
+            {
+                if (await ResolvesAsync(repoPath, sha, ct))
+                    continue;
+                if (remote is null)
+                    throw new ReviewAgentRunnerException($"{sha} is not in {repoPath}, and there is no remote to fetch it from.");
+                credential ??= await CredentialAsync(remote.Repo, ct);
+                var fetched = await GitAsync(repoPath, ["fetch", "--no-tags", "origin", sha], FetchTimeout, ct, FetchEnvironment(credential));
+                if (!fetched.Succeeded && sha == headSha && prNumber is int number && number > 0)
+                    fetched = await GitAsync(repoPath, ["fetch", "--no-tags", "origin", $"+refs/pull/{number}/head:refs/antiphon/review/pull/{number}"],
+                        FetchTimeout, ct, FetchEnvironment(credential));
+                if (!fetched.Succeeded || !await ResolvesAsync(repoPath, sha, ct))
+                    throw new ReviewAgentRunnerException($"Fetching {sha} from origin into {repoPath} failed: {fetched.Diagnostic}");
+            }
+
+            var diff = await StartGitAsync(repoPath, ["diff", "--find-renames", $"{fromSha}...{headSha}", "--"], AddTimeout, ct);
+            if (diff.TimedOut || diff.ExitCode != 0)
+                throw new ReviewAgentRunnerException(diff.TimedOut
+                    ? $"git diff did not finish within {AddTimeout.TotalMinutes:0} minutes"
+                    : $"git diff {fromSha}...{headSha} in {repoPath} failed: exit {diff.ExitCode}: {ClaudeCliProcess.Excerpt(diff.StandardError)}");
+            logger.LogInformation("Read the diff {From}...{Head} from {RepoPath} ({Chars} characters)", fromSha, headSha, repoPath, diff.StandardOutput.Length);
+            return diff.StandardOutput;
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private static bool IsCommit(string sha) => sha.Length is >= 7 and <= 64 && sha.All(Uri.IsHexDigit);
+
     public async Task RemoveAsync(string repoPath, string directory, CancellationToken ct)
     {
         var gate = Gate(repoPath);
