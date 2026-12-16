@@ -20,11 +20,19 @@ public sealed class ReviewStatsStore(AppDbContext db) : IReviewStatsStore
                 .Select(f => new { f.RunId, f.Severity, f.Status, f.CheckId, f.Flags })
                 .ToListAsync(ct);
 
-        // The first round's end: the latest completion among the nodes of each run's first iteration.
+        // The first round's end (CARD-2539 Review f93836fc D-1): the latest completion among the steps of each run's first real iteration
+        // (numbered 1 or more; iteration 0 holds the close and finish-report steps) that ran to an end before the iteration's first gate
+        // or wait. A gate or wait, and the steps after it (branch update, merge), finish when a person decides or an event arrives; a
+        // reviewer retired by a push or a close is Superseded or Skipped at the retirement time.
         var firstReview = ids.Length == 0 ? []
             : await db.ReviewNodeExecutions.AsNoTracking()
-                .Where(n => ids.Contains(n.RunId) && n.CompletedAt != null
-                            && n.Iteration == db.ReviewNodeExecutions.Where(m => m.RunId == n.RunId).Min(m => m.Iteration))
+                .Where(n => ids.Contains(n.RunId) && n.CompletedAt != null && n.Iteration >= 1
+                            && n.Kind != ReviewNodeKind.Gate && n.Kind != ReviewNodeKind.Wait
+                            && (n.Status == ReviewNodeStatus.Succeeded || n.Status == ReviewNodeStatus.Failed
+                                || n.Status == ReviewNodeStatus.FailedContinued)
+                            && n.Iteration == db.ReviewNodeExecutions.Where(m => m.RunId == n.RunId && m.Iteration >= 1).Min(m => m.Iteration)
+                            && !db.ReviewNodeExecutions.Any(m => m.RunId == n.RunId && m.Iteration == n.Iteration && m.Sequence < n.Sequence
+                                                                 && (m.Kind == ReviewNodeKind.Gate || m.Kind == ReviewNodeKind.Wait)))
                 .GroupBy(n => n.RunId)
                 .Select(g => new { RunId = g.Key, At = g.Max(n => n.CompletedAt) })
                 .ToListAsync(ct);

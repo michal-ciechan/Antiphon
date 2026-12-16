@@ -344,7 +344,8 @@ public static class ReviewStats
             .OfType<double>().ToList();
         var toApproval = runs.Zip(approvals).Select(p => times.GetValueOrDefault(p.First.Dto.RunId)?.FirstReviewAt is { } first && p.Second.At is { } at
             ? Math.Max(0, (at - first).TotalHours) : (double?)null).OfType<double>().ToList();
-        var decided = waitsOn.Where(g => g.DecidedAt is { } at && at >= since && at < until).ToList();
+        // A decision, not just a DecidedAt: a push's supersede, a run close and a settled dispute close a gate with none (Review f93836fc D-2).
+        var decided = waitsOn.Where(g => g.Decision is not null && g.DecidedAt is { } at && at >= since && at < until).ToList();
         var waits = decided.Select(g => ReviewService.WorkingMinutes(g.OpenedAt, g.DecidedAt!.Value)).ToList();
         var waitingNow = waitsOn.Where(g => g.OpenedAt < until && (g.DecidedAt is null || g.DecidedAt >= until))
             .Select(g => (Gate: g, Minutes: ReviewService.WorkingMinutes(g.OpenedAt, until))).ToList();
@@ -402,7 +403,7 @@ public static class ReviewStats
         ReviewStatsHandledDto? handled = null;
         if (person is not null)
         {
-            var mine = gates.Where(g => string.Equals(g.DecidedBy, person, StringComparison.OrdinalIgnoreCase) && g.DecidedAt is { } at && at >= since && at < until)
+            var mine = gates.Where(g => g.Decision is not null && string.Equals(g.DecidedBy, person, StringComparison.OrdinalIgnoreCase) && g.DecidedAt is { } at && at >= since && at < until)
                 .ToList();
             var team = scope.TeamRuns ?? [];
             handled = new ReviewStatsHandledDto(mine.Count, mine.Count(g => g.Decision == ReviewGateDecision.Approve),
