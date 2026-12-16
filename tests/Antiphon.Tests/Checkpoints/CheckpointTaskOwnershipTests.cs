@@ -1010,7 +1010,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
                     {
                         Directory.Exists(root).ShouldBeTrue("registered-execution-retained");
                         File.Exists(Path.Combine(root, CheckpointTestScope.MarkerName)).ShouldBeTrue("registered-execution-retained");
-                        File.Exists(Path.Combine(Path.GetTempPath(), ".checkpoint-temp-roots", Path.GetFileName(root) + ".json"))
+                        File.Exists(Path.Combine(CheckpointTestTemp.Root, ".checkpoint-temp-roots", Path.GetFileName(root) + ".json"))
                             .ShouldBeTrue("registered-execution-retained");
                     }
                     disposalFailure.ShouldNotBeNull("registered-execution-retained");

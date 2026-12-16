@@ -250,7 +250,7 @@ public sealed class BaselineComparerTests : CheckpointTestBase
     }
 
     private static bool SkipsBuildOutput(string path) =>
-        Path.GetRelativePath(Path.GetTempPath(), path)
+        Path.GetRelativePath(CheckpointTestTemp.Root, path)
             .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
             .Any(part => part.Equals("bin", StringComparison.OrdinalIgnoreCase)
                 || part.Equals("obj", StringComparison.OrdinalIgnoreCase)

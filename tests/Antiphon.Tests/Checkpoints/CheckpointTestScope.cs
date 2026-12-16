@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text.Json;
 using Antiphon.Checkpoints;
 using Antiphon.HostCleanup.Checkpoints;
@@ -28,7 +31,7 @@ internal sealed class CheckpointTestScope : IAsyncDisposable
     public CheckpointTestScope(ProcessIdentityProbe? probe = null, Action<string>? beforeMarker = null,
         Action<string, IReadOnlyList<string>>? beforeReturn = null, Action<string>? beforeDelete = null,
         TimeProvider? cleanupClock = null)
-        : this(CheckpointCleanupDefaults.Context, Path.GetTempPath(), probe, beforeMarker,
+        : this(CheckpointCleanupDefaults.Context, CheckpointTestTemp.Root, probe, beforeMarker,
             beforeReturn, beforeDelete, cleanupClock) { }
 
     public CheckpointTestScope(CheckpointCleanupContext context, string temp,
@@ -266,6 +269,131 @@ internal sealed class CheckpointTestScope : IAsyncDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { return null; }
+    }
+}
+
+/// <summary>
+/// Group-110 round 30: where the default <see cref="CheckpointTestScope"/> allocates its <c>c723-</c> roots. Every
+/// custody write check walks each ancestor of its path to the drive root (a link read and a <c>.git</c> probe per
+/// level), so on Windows the roots live in <c>%SystemDrive%\antiphon-checkpoint-tests</c> (one level below the drive
+/// root) instead of the per-user %TEMP% (five levels down). The folder is shared by every checkpoint test host of
+/// this user, exactly as %TEMP% is: the same marker, index (<c>.checkpoint-temp-roots</c>) and stale sweep rules apply.
+/// <para>
+/// Admitted only when all of these hold, otherwise the roots stay in <see cref="Path.GetTempPath"/> as before:
+/// Windows; <c>ANTIPHON_CHECKPOINT_TEST_ROOT</c> is not <c>0</c>; the temp root is still the per-user default
+/// (a caller that set TEMP to a sandbox keeps it); the folder and its ancestors are plain directories (no link);
+/// the folder is owned by this user (the token user or its default owner); and no <c>.git</c> exists at the folder or
+/// any ancestor (a fixture must not discover an outer repository, round 19). The default folder is created with a
+/// protected ACL that grants only this user and SYSTEM, and an existing one must still carry such an ACL.
+/// <c>ANTIPHON_CHECKPOINT_TEST_ROOT=&lt;absolute path&gt;</c> names another folder (same link, owner and repository
+/// checks, no ACL requirement) for an A/B. Linux and macOS keep /tmp, which is already shallow.
+/// </para>
+/// </summary>
+internal static class CheckpointTestTemp
+{
+    internal const string Variable = "ANTIPHON_CHECKPOINT_TEST_ROOT";
+    internal const string ShallowName = "antiphon-checkpoint-tests";
+
+    internal sealed record Choice(string? Path, string? Declined);
+
+    private static readonly Lazy<Choice> Chosen = new(() => Choose(create: true));
+
+    /// <summary>The parent of this process's default roots: the admitted shallow folder, else the OS temp root.</summary>
+    internal static string Root => Chosen.Value.Path ?? Path.GetTempPath();
+
+    /// <summary>Why the shallow folder was not used (null when it is).</summary>
+    internal static string? Declined => Chosen.Value.Declined;
+
+    /// <summary>For the assembly sweep: the admitted folder when it already exists. Never creates it.</summary>
+    internal static string? ExistingShallowRoot() => Chosen.IsValueCreated ? Chosen.Value.Path : Choose(create: false).Path;
+
+    private static Choice Choose(bool create) => Choose(Environment.GetEnvironmentVariable(Variable), Path.GetTempPath(),
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        Environment.GetEnvironmentVariable("SystemDrive"), create);
+
+    internal static Choice Choose(string? setting, string osTemp, string? localAppData, string? systemDrive, bool create)
+    {
+        if (!OperatingSystem.IsWindows()) return new(null, "platform");
+        if (setting == "0") return new(null, "switch");
+        var explicitRoot = !string.IsNullOrEmpty(setting);
+        string candidate;
+        if (explicitRoot) candidate = setting!;
+        else
+        {
+            if (string.IsNullOrEmpty(localAppData)) return new(null, "no-local-app-data");
+            if (!string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(localAppData, "Temp"))),
+                    Path.TrimEndingDirectorySeparator(Path.GetFullPath(osTemp)), StringComparison.OrdinalIgnoreCase))
+                return new(null, "caller-temp");
+            if (systemDrive is not { Length: 2 } || systemDrive[1] != ':' || !char.IsAsciiLetter(systemDrive[0]))
+                return new(null, "no-system-drive");
+            candidate = systemDrive + "\\" + ShallowName;
+        }
+        try
+        {
+            var refused = Admit(candidate, create, ownAcl: !explicitRoot);
+            return refused is null ? new(Path.TrimEndingDirectorySeparator(Path.GetFullPath(candidate)), null) : new(null, refused);
+        }
+        catch (Exception ex)
+        {
+            // Any failure to prove the folder keeps the old location.
+            return new(null, "error " + ex.GetType().Name);
+        }
+    }
+
+    /// <summary>Null when <paramref name="candidate"/> may hold roots; otherwise the refusal.</summary>
+    [SupportedOSPlatform("windows")]
+    internal static string? Admit(string candidate, bool create, bool ownAcl)
+    {
+        if (!Path.IsPathFullyQualified(candidate) || candidate.StartsWith(@"\\", StringComparison.Ordinal)) return "not-local-absolute";
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(candidate));
+        var parent = Path.GetDirectoryName(full);
+        if (parent is null) return "drive-root";
+        for (var at = parent; at is not null; at = Path.GetDirectoryName(at))
+        {
+            var attributes = File.GetAttributes(at);
+            if ((attributes & FileAttributes.ReparsePoint) != 0 || (attributes & FileAttributes.Directory) == 0)
+                return "linked-ancestor";
+        }
+        using var identity = WindowsIdentity.GetCurrent();
+        var user = identity.User ?? throw new InvalidOperationException("no token user");
+        var tokenOwner = identity.Owner ?? user;
+        var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+        if (!Directory.Exists(full) && !File.Exists(full))
+        {
+            if (!create) return "absent";
+            if (ownAcl)
+            {
+                // Created with its ACL in one call: no window in which another user may add entries.
+                var security = new DirectorySecurity();
+                security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+                foreach (var sid in new[] { user, system })
+                    security.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl,
+                        InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None,
+                        AccessControlType.Allow));
+                new DirectoryInfo(full).Create(security);
+            }
+            else Directory.CreateDirectory(full);
+        }
+        var own = File.GetAttributes(full);
+        if ((own & FileAttributes.ReparsePoint) != 0) return "linked";
+        if ((own & FileAttributes.Directory) == 0) return "not-directory";
+        var acl = new DirectoryInfo(full).GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access);
+        var owner = acl.GetOwner(typeof(SecurityIdentifier));
+        if (owner is null || (!owner.Equals(user) && !owner.Equals(tokenOwner))) return "foreign-owner";
+        if (ownAcl)
+        {
+            if (!acl.AreAccessRulesProtected) return "inherited-acl";
+            foreach (FileSystemAccessRule rule in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+                if (rule.AccessControlType == AccessControlType.Allow && !rule.IdentityReference.Equals(user)
+                    && !rule.IdentityReference.Equals(tokenOwner) && !rule.IdentityReference.Equals(system))
+                    return "shared-acl";
+        }
+        for (var at = full; at is not null; at = Path.GetDirectoryName(at))
+        {
+            var git = Path.Combine(at, ".git");
+            if (File.Exists(git) || Directory.Exists(git)) return "inside-repository";
+        }
+        return null;
     }
 }
 

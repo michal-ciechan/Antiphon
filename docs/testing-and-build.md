@@ -2334,6 +2334,21 @@ A failed teardown is a test failure. A linked tree, live or uncertain nested exe
 or failed delete leaves the marked root visible for a later guarded retry. Do not use
 `CheckpointFixtures.TempDir()` or an unmarked test root.
 
+Where the roots live (group-110 round 30, `CheckpointTestTemp` in `CheckpointTestScope.cs`): on Windows the default
+scope puts them in `%SystemDrive%\antiphon-checkpoint-tests` (one level below the drive root) instead of the per-user
+`%TEMP%`, because every custody write check walks each ancestor to the drive root. The folder is shared by every
+checkpoint test host of the user, as `%TEMP%` is, and keeps the same marker, `.checkpoint-temp-roots` index and sweep
+rules. It is used only when the temp root is still the per-user default (a host whose TEMP names a sandbox keeps the
+sandbox), the folder and its ancestors are plain directories (no link), the folder is owned by the user (token user or
+its default owner), carries the protected owner-and-SYSTEM-only ACL it is created with, and no `.git` exists at it or
+above it. Anything else, including any error, keeps the roots in `%TEMP%` as before. Set
+`ANTIPHON_CHECKPOINT_TEST_ROOT=0` to keep `%TEMP%` (the A/B baseline), or to an absolute folder to use that folder
+(same link, owner and repository checks, no ACL check). Linux and macOS keep `/tmp`. An elevated and a non-elevated
+session have different default owners, so the folder created by one is refused (falls back to `%TEMP%`) in the other.
+The assembly startup hook sweeps both `%TEMP%` and an existing admitted folder; it never creates the folder. Inspect
+leftovers there with `inspect-temp --temp-root %SystemDrive%\antiphon-checkpoint-tests`. Other test scratch
+(`antiphon-owned-*`, `c835-*`, `c1199-*` and similar) stays in `%TEMP%`.
+
 The assembly startup hook admits a bounded sweep every five minutes. Registration
 uses one independent index file per marked root under `.checkpoint-temp-roots/`, so
 allocations do not wait for the shared sweep lock. Disposal removes its index file;
@@ -2343,7 +2358,7 @@ its veto, never a bare `Directory.Delete`, so the root's index pointer leaves wi
 (CARD-1063). The sweep checks the
 persisted interval before trying the lock. An older shared JSONL index is migrated
 under that lock, with disposed entries discarded. It considers only exact indexed direct
-children of the OS temp directory, waits ten minutes from
+children of the temp directory it sweeps (the OS temp directory or the shallow folder above), waits ten minutes from
 marker creation, and requires confirmed owner and nested executor death. Before
 taking a root lock, a validated marker excludes young roots and live or uncertain
 owners so their nested runs can register without sweep contention. This preflight

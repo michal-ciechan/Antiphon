@@ -11,6 +11,12 @@ internal static class CheckpointTempSweepAssemblyHook
     {
         if (Environment.GetEnvironmentVariable("C804_ORPHAN_SWEEP_ROOT") is not null) return;
         Sweep(CheckpointCleanupDefaults.Context, Path.GetTempPath(), Console.Out);
+        // Roots under the shallow checkpoint test folder (round 30) take the same sweep, only when that folder already
+        // exists and is admitted (owner, ACL, no link, outside any repository); the hook never creates it.
+        if (CheckpointTestTemp.ExistingShallowRoot() is { } shallow
+            && !string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath())), shallow,
+                StringComparison.OrdinalIgnoreCase))
+            Sweep(CheckpointCleanupDefaults.Context, shallow, Console.Out);
     }
 
     public static CheckpointSweepReceipt Sweep(CheckpointCleanupContext context, string temp, TextWriter? output = null) =>

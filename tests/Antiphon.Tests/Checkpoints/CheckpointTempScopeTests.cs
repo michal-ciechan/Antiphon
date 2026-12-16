@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text.Json;
 using Antiphon.Checkpoints;
 using Shouldly;
@@ -119,7 +121,7 @@ public sealed class CheckpointTempScopeTests : CheckpointTestBase
         gate.SetResult();
         await disposal;
         Directory.Exists(root).ShouldBeFalse();
-        File.Exists(Path.Combine(Path.GetTempPath(), ".checkpoint-temp-roots",
+        File.Exists(Path.Combine(CheckpointTestTemp.Root, ".checkpoint-temp-roots",
             Path.GetFileName(root) + ".json")).ShouldBeFalse();
         Should.Throw<InvalidOperationException>(() => scope.TempDir());
     }
@@ -259,7 +261,76 @@ public sealed class CheckpointTempScopeTests : CheckpointTestBase
         Directory.Exists(root).ShouldBeFalse();
     }
 
-    private static string IndexPath(string root) => Path.Combine(Path.GetTempPath(), ".checkpoint-temp-roots", Path.GetFileName(root) + ".json");
+    // Group-110 round 30: the shallow root's switch and fallbacks.
+    [Test]
+    public void shallow_root_declines_opt_out_caller_temp_and_other_platforms()
+    {
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var defaultTemp = Path.Combine(string.IsNullOrEmpty(local) ? Path.GetTempPath() : local, "Temp");
+        if (!OperatingSystem.IsWindows())
+        {
+            CheckpointTestTemp.Choose(null, Path.GetTempPath(), local, null, create: false).Declined.ShouldBe("platform");
+            return;
+        }
+        CheckpointTestTemp.Choose("0", defaultTemp, local, "C:", create: false).ShouldBe(new CheckpointTestTemp.Choice(null, "switch"));
+        CheckpointTestTemp.Choose(null, TempDir(), local, "C:", create: false).ShouldBe(new CheckpointTestTemp.Choice(null, "caller-temp"));
+        CheckpointTestTemp.Choose(null, defaultTemp, local, "", create: false).Declined.ShouldBe("no-system-drive");
+        CheckpointTestTemp.Choose("relative", defaultTemp, local, "C:", create: true).Declined.ShouldBe("not-local-absolute");
+        CheckpointTestTemp.Choose(@"\\server\share\roots", defaultTemp, local, "C:", create: true).Declined.ShouldBe("not-local-absolute");
+        CheckpointTestTemp.Choose(@"C:\", defaultTemp, local, "C:", create: true).Declined.ShouldBe("drive-root");
+        // The scope's default parent is the admitted folder or the OS temp root, never anything else.
+        var root = Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(TempDir())!);
+        root.ShouldBe(Path.TrimEndingDirectorySeparator(CheckpointTestTemp.Root), StringCompareShould.IgnoreCase);
+    }
+
+    [Test]
+    public void shallow_root_creates_an_owner_only_folder_and_admits_it_again()
+    {
+        if (!OperatingSystem.IsWindows()) { Skip.Test("Windows ACL ownership"); return; }
+        var candidate = Path.Combine(TempDir(), "shallow");
+        CheckpointTestTemp.Admit(candidate, create: false, ownAcl: true).ShouldBe("absent");
+        Directory.Exists(candidate).ShouldBeFalse();
+        CheckpointTestTemp.Admit(candidate, create: true, ownAcl: true).ShouldBeNull();
+        var acl = new DirectoryInfo(candidate).GetAccessControl();
+        acl.AreAccessRulesProtected.ShouldBeTrue();
+        using var identity = WindowsIdentity.GetCurrent();
+        var allowed = new[] { identity.User!, identity.Owner ?? identity.User!, new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null) };
+        foreach (FileSystemAccessRule rule in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+            allowed.ShouldContain((SecurityIdentifier)rule.IdentityReference);
+        CheckpointTestTemp.Admit(candidate, create: true, ownAcl: true).ShouldBeNull();
+        CheckpointTestTemp.Choose(candidate, Path.GetTempPath(), null, null, create: false)
+            .ShouldBe(new CheckpointTestTemp.Choice(candidate, null));
+    }
+
+    [Test]
+    public void shallow_root_refuses_inherited_acl_link_and_repository()
+    {
+        if (!OperatingSystem.IsWindows()) { Skip.Test("Windows ACL ownership and junctions"); return; }
+        var sandbox = TempDir();
+        var plain = Directory.CreateDirectory(Path.Combine(sandbox, "plain")).FullName;
+        CheckpointTestTemp.Admit(plain, create: false, ownAcl: true).ShouldBe("inherited-acl");
+        CheckpointTestTemp.Admit(plain, create: false, ownAcl: false).ShouldBeNull();
+        var repository = Path.Combine(sandbox, "repository");
+        Directory.CreateDirectory(Path.Combine(repository, ".git"));
+        CheckpointTestTemp.Admit(Path.Combine(repository, "inner"), create: true, ownAcl: false).ShouldBe("inside-repository");
+        CheckpointTestTemp.Admit(repository, create: false, ownAcl: false).ShouldBe("inside-repository");
+        var link = Path.Combine(sandbox, "link");
+        DirectoryLinkHelper.Create(link, plain);
+        try
+        {
+            CheckpointTestTemp.Admit(link, create: false, ownAcl: false).ShouldBe("linked");
+            CheckpointTestTemp.Admit(Path.Combine(link, "child"), create: true, ownAcl: false).ShouldBe("linked-ancestor");
+            Directory.Exists(Path.Combine(plain, "child")).ShouldBeFalse();
+            CheckpointTestTemp.Choose(link, Path.GetTempPath(), null, null, create: false).ShouldBe(new CheckpointTestTemp.Choice(null, "linked"));
+        }
+        finally
+        {
+            // The link itself, never its target; the scope's tree check refuses a root that still holds a link.
+            Directory.Delete(link);
+        }
+    }
+
+    private static string IndexPath(string root) => Path.Combine(CheckpointTestTemp.Root, ".checkpoint-temp-roots", Path.GetFileName(root) + ".json");
 
     private sealed class UnopenedProbe : CheckpointTestBase
     {
