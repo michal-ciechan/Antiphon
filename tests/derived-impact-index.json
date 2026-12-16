@@ -61189,7 +61189,8 @@
       "classes": [
         "CheckpointHeldHandleTests",
         "CheckpointRecoveryWindowsTests",
-        "CheckpointRunOwnershipTests"
+        "CheckpointRunOwnershipTests",
+        "CheckpointTempScopeTests"
       ]
     },
     {
