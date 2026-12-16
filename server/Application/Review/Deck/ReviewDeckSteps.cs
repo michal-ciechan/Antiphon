@@ -88,7 +88,7 @@ public static class ReviewDeckSteps
             ReviewDeckBuilder.RejectOutline, 0, ct);
         var head = inputs.HeadSha;
         var result = await ReviewDeckBuilder.AssembleOutlineAsync(draft, answered.Text, (path, token) => walk.ReadReviewFileAsync(head, path, token), ct);
-        var story = result.Story with { Prompts = prompt.Stamp };
+        var story = result.Story with { Prompts = prompt.Stamp, WorkflowRevisionId = walk.Run.WorkflowRevisionId };
         prompt.Record(walk);
         var deck = new ReviewDeck
         {
@@ -200,7 +200,7 @@ public static class ReviewDeckSteps
             ReviewDeckBuilder.RejectAnswerFor(kind), 0, ct);
         var head = inputs.HeadSha;
         var result = await ReviewDeckBuilder.AssembleAsync(draft, answered.Text, (path, token) => walk.ReadReviewFileAsync(head, path, token), ct);
-        var story = result.Story with { Prompts = prompt.Stamp };
+        var story = result.Story with { Prompts = prompt.Stamp, WorkflowRevisionId = walk.Run.WorkflowRevisionId };
         prompt.Record(walk);
 
         var deck = new ReviewDeck
@@ -354,6 +354,7 @@ public static class ReviewDeckSteps
             story = story with { Prompts = updatePrompt.Stamp };
             updatePrompt.Record(walk);
         }
+        story = story with { WorkflowRevisionId = walk.Run.WorkflowRevisionId };
         var problems = result.Problems.Concat(state.Problems).ToList();
 
         // Carried slides keep their version history (provenance and cost); the others start again from this deck's own version.
@@ -426,10 +427,12 @@ public static class ReviewDeckSteps
                 version = ReviewDeckKinds.PromptVersionOf(kind);
             }
 
-            var cached = await scope.ServiceProvider.GetRequiredService<IReviewDeckStore>().FindCachedAsync(walk.Run.Id, walk.Run.Subject.Repo,
+            var decks = scope.ServiceProvider.GetRequiredService<IReviewDeckStore>();
+            var cached = await decks.FindCachedAsync(walk.Run.Id, walk.Run.Subject.Repo,
                 walk.Run.Subject.PrNumber, head, kind, version, ct);
-            if (cached.Any(d => d.RunId == walk.Run.Id))
-                return result;
+            foreach (var header in cached)
+                if (header.RunId == walk.Run.Id && await ReviewDeckReadiness.CanReuseAsync(walk, decks, header, ct))
+                    return result;
         }
 
         try

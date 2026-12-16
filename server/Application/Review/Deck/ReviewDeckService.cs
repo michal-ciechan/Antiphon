@@ -125,15 +125,30 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         var workflow = await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
         var members = await MembersAsync(headers, ct);
         var versions = await PromptVersionsAsync(run, workflow, ct);
-        var inputsReady = run.Iterations.MaxBy(i => i.Iteration) is { } iteration &&
-            ReviewDeckReadiness.MissingInputs(new ReviewWalk(services, walkStore, work, run, iteration, workflow, time)).Count == 0;
-        var rows = headers.Select(h =>
+        var latest = run.Iterations.MaxBy(i => i.Iteration);
+        var walk = latest is null ? null : new ReviewWalk(services, walkStore, work, run, latest, workflow, time);
+        if (walk is not null && ReviewDeckReadiness.MissingInputs(walk).Count > 0)
+            walk = null;
+        var rows = new List<ReviewDeckSummaryDto>();
+        var readyKinds = new HashSet<string>();
+        foreach (var h in headers)
         {
             var row = Summary(h, runId, head, members.GetValueOrDefault(h.Id), versions.GetValueOrDefault(h.Kind));
-            return !inputsReady && !row.Stale && ReviewDeckKinds.IsPerPr(row.Kind)
-                ? row with { Stale = true, StaleReason = "Waiting for the current review results. Refresh the run and retry." }
-                : row;
-        }).ToList();
+            if (!row.Stale && ReviewDeckKinds.IsPerPr(row.Kind))
+            {
+                if (walk is null)
+                    row = row with { Stale = true, StaleReason = "Waiting for the current review results. Refresh the run and retry." };
+                // Newest first. Only inspect older stories while looking for a usable current ID.
+                else if (!readyKinds.Contains(row.Kind))
+                {
+                    if (await CanReuseAsync(walk, h, ct))
+                        readyKinds.Add(row.Kind);
+                    else
+                        row = row with { Stale = true, StaleReason = "The original review inputs are unavailable. Open a new deck." };
+                }
+            }
+            rows.Add(row);
+        }
 
         var node = workflow.Nodes.FirstOrDefault(n => n.Run == ReviewDeckSteps.Step)?.Id;
         var current = rows.FirstOrDefault(r => !r.Stale && r.Kind == ReviewDeckSteps.ReviewerKind);
@@ -217,7 +232,7 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         await gate.WaitAsync(ct);
         try
         {
-            if (await CachedAsync(run, head, deckKind, promptVersion, ct) is { } cached)
+            if (await CachedAsync(walk, head, deckKind, promptVersion, ct) is { } cached)
                 return new ReviewDeckOpenDto(Summary(cached, runId, head, currentPrompt: promptVersion), true, 0)
                 {
                     PendingSlides = PendingOf((await decks.FindAsync(cached.Id, ct))?.StoryJson),
@@ -273,12 +288,11 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
     {
         var (walkRun, deck) = await DeckAsync(runId, deckId, ct);
         RequireEnabled(await SettingAsync(walkRun, ct, deck.Kind));
-        var iteration = SlideIteration(walkRun, deck);
-        var workflow = await workflows.LoadPinnedAsync(store, walkRun.WorkflowRevisionId, ct);
+        var (iteration, workflow) = await SlideSourceAsync(walkRun, deck, ct);
         var walk = new ReviewWalk(services, walkStore, work, walkRun, iteration, workflow, time);
         try
         {
-            RequireSlideReady(walk, deck);
+            RequireReady(walk);
             var (updated, version) = await ReviewDeckSteps.RegenerateSlideAsync(walk, deck, slide - 1, ChainOf(walk, workflow), viewer.Login, ct);
             return new ReviewDeckSlideRegeneratedDto(Detail(updated, runId, HeadOf(walkRun), null), version);
         }
@@ -315,18 +329,21 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         return walk;
     }
 
-    private static ReviewIteration SlideIteration(ReviewRun run, ReviewDeck deck) =>
-        run.Iterations.FirstOrDefault(i => i.Iteration == deck.Iteration)
-            ?? throw new ConflictException("The deck's original iteration is unavailable.", "review_deck_no_iteration");
-
-    // Keep a slide's pinned range, but require the current decisions too when editing an older deck.
-    private void RequireSlideReady(ReviewWalk source, ReviewDeck deck)
+    private async Task<(ReviewIteration, WorkflowDefinition)> SlideSourceAsync(ReviewRun run, ReviewDeck deck, CancellationToken ct)
     {
         if (ReviewDeckKinds.IsMulti(deck.Kind))
-            return;
-        if (source.Run.Iterations.MaxBy(i => i.Iteration) is { } current && current.Iteration != source.Iteration.Iteration)
-            RequireReady(new ReviewWalk(services, walkStore, work, source.Run, current, source.Workflow, time));
-        RequireReady(source);
+            throw new ConflictException("A deck over several pull requests is regenerated whole (Update deck), not slide by slide.",
+                "review_deck_slide_code_written");
+        if (run.Iterations.MaxBy(i => i.Iteration) is { } latest && latest.Iteration == deck.Iteration)
+            return (latest, await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct));
+
+        // The current graph guards the write. Only the original graph can interpret its inputs.
+        await ReadyWalkAsync(run, ct);
+        if (run.Iterations.FirstOrDefault(i => i.Iteration == deck.Iteration) is not { } original ||
+            await ReviewDeckReadiness.OriginalWorkflowAsync(store, deck, ct) is not { } workflow)
+            throw new ConflictException("The deck's original iteration or workflow is unavailable. Open a new deck.",
+                "review_deck_no_iteration");
+        return (original, workflow);
     }
 
     private static void RequireReady(ReviewWalk walk)
@@ -417,10 +434,9 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
             if (!PendingOf(deck.StoryJson).Contains(slide))
                 return new ReviewDeckSlideOpenedDto(Detail(deck, runId, HeadOf(run), null), slide, true, 0);
 
-            var iteration = SlideIteration(run, deck);
-            var workflow = await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
+            var (iteration, workflow) = await SlideSourceAsync(run, deck, ct);
             var walk = new ReviewWalk(services, walkStore, work, run, iteration, workflow, time);
-            RequireSlideReady(walk, deck);
+            RequireReady(walk);
             var chain = ChainOf(walk, workflow);
             DeckSlide written;
             CompletionChainResult answered;
@@ -471,16 +487,32 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
     }
 
     /// <summary>The newest readable deck under the run's cache key for <paramref name="kind"/>, or null.</summary>
-    private async Task<ReviewDeckHeader?> CachedAsync(ReviewRun run, string head, string kind, string promptVersion, CancellationToken ct)
+    private async Task<ReviewDeckHeader?> CachedAsync(ReviewWalk walk, string head, string kind, string promptVersion, CancellationToken ct)
     {
-        var scope = reads.ScopeFor(viewer);
+        var run = walk.Run;
         foreach (var header in await decks.FindCachedAsync(run.Id, run.Subject.Repo, run.Subject.PrNumber, head, kind, promptVersion, ct))
         {
-            if (header.RunId == run.Id || await store.RunVisibleAsync(scope, header.RunId, ct))
+            if (await CanReuseAsync(walk, header, ct))
                 return header;
         }
 
         return null;
+    }
+
+    private async Task<bool> CanReuseAsync(ReviewWalk walk, ReviewDeckHeader header, CancellationToken ct)
+    {
+        // A deck of another readable run opens its slides through that run's own routes.
+        if (header.RunId != walk.Run.Id)
+        {
+            var owner = await store.FindRunAsync(reads.ScopeFor(viewer), header.RunId, ReviewRunGraph.Walk, tracked: false, ct);
+            if (owner?.Iterations.MaxBy(i => i.Iteration) is not { } latest)
+                return false;
+            var workflow = await workflows.LoadPinnedAsync(store, owner.WorkflowRevisionId, ct);
+            walk = new ReviewWalk(services, walkStore, work, owner, latest, workflow, time);
+            if (ReviewDeckReadiness.MissingInputs(walk).Count > 0)
+                return false;
+        }
+        return await ReviewDeckReadiness.CanReuseAsync(walk, decks, header, ct);
     }
 
     /// <summary>GitHub #218: the deck setting for this run, <paramref name="kind"/> and this viewer (their preference may only lower it).</summary>
