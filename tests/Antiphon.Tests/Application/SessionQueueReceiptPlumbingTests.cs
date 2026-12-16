@@ -626,8 +626,13 @@ public sealed class SessionQueueReceiptPlumbingTests
         private ServiceProvider _provider = null!;
         private Task? _disposing;
 
+        // FakeClaude writes its banner before painting the composer. Until that paint
+        // the queue can withhold Claude input without reaching the injected write cut.
         public static bool IsReady(SessionRunnerSnapshotDto snapshot, AgentKind kind) =>
-            snapshot.RawOutput.Contains("Fake Claude ready");
+            snapshot.RawOutput.Contains("Fake Claude ready")
+            && (kind != AgentKind.ClaudeCode
+                || snapshot.AcceptedStartedAt is { } generation
+                && ProviderDialogObservationService.Refusal(snapshot.Dialog, snapshot.SessionId, generation) is null);
 
         public static async Task<PtyWorld> StartAsync(bool overlay = false,
             Func<string, PtyWorld, Task>? checkpoint = null)
