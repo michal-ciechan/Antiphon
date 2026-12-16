@@ -10,22 +10,30 @@ the change from the previous period of the same length, and a link to the matchi
 
 ## The numbers
 
-A period's PRs are the runs started in it, read exactly as the [#276 cost report](getting-started.md) reads them (dry runs and eval
-runs left out). Each run counts under its first code-owner team, so a team's PRs, rounds and cost equal
-`GET /api/review-costs/teams?teamBy=owner&team=<org/team>&since=…` over the same window. A person's are the runs they authored
-(the `authors` view).
+A period's PRs are the runs started in it. The [#276 cost report](getting-started.md) supplies the runs, rounds and stored costs,
+excluding dry runs and evaluations. Each code-owner team and the resolved layer team see a shared run once, even when the same
+team fills both roles. The layer team comes from the intake bundle selection, then the applied team policy, then the repository's
+explicit team if neither was recorded. Team stats can overlap. Use `GET /api/review-costs/teams?teamBy=owner&since=…` for totals that
+can be added across teams. It assigns each run to its first owner. Personal stats use the runs the person authored.
+
+Changes compare equal periods. A change in a share is in percentage points (`pp`). Lists compare the same repository, check,
+person or PR across the displayed rankings, even when its position changes. A missing rank or unavailable measurement has no
+delta. Counts can change from zero. Unchanged values have no suffix.
 
 | Section | What it shows |
 | --- | --- |
-| `volume` | PRs reviewed, rounds, rounds per PR (median and p90), approvals: by the bot (a successful bot approval) or by people (a review or approval gate a person decided Approve; a person's approval wins). |
-| `speed` | Hours from the run's start to the end of its first round (the last step of the first iteration numbered 1 or more that started before the round's first gate or wait; the first iteration is the lowest one that reached a gate or wait, or the newest of a run no longer queued or running it, so a round a push retired before its gate or wait is skipped; the close and finish-report steps on iteration 0 and retired reviewers left out), and from there to the approval (median and p90); the human gates decided in the period (a gate a push superseded, or a run close or settled dispute closed with no decision, is not decided) (gate team, else the run's first code-owner team) and their median wait in working hours; how many waited past the 8 working hour SLA (decided ones, plus ones still waiting); the PRs waiting at a human gate past `WaitingHours` working hours at the end of the period. |
-| `quality` | Findings raised by severity; the share fixed, deferred, dismissed and disputed; findings people raised that Antiphon missed (imported external threads: a recall signal); candidates the verifier dropped. |
+| `volume` | PRs reviewed, rounds, rounds per PR (median and p90), and approvals by the bot or by people. A successful step that posts a bot approval or confirms one already on the same head counts once per run. A host without approval support contributes none. A person's Approve decision on a review or approval gate takes precedence. |
+| `speed` | Hours from the run's start to the end of its first round (the last step of the first iteration numbered 1 or more that started before the round's first gate or wait; the first iteration is the lowest one that reached a gate or wait, or the newest of a run no longer queued or running it, so a round a push retired before its gate or wait is skipped; the close and finish-report steps on iteration 0 and retired reviewers left out), and from there to the approval (median and p90); the human gates decided in the period (a gate a push superseded, or a run close or settled dispute closed with no decision, is not decided) and their median wait in working hours; how many waited past the 8 working hour SLA (decided ones, plus ones still waiting); the PRs waiting at a human gate past `WaitingHours` working hours at the end of the period. |
+| `quality` | Findings by severity and the shares fixed, deferred, dismissed and disputed. The missed count uses imported threads with a recorded external login, excluding `[bot]` and `system:` actors. A comment linked to an existing finding adds no miss. The section also counts candidates the verifier dropped. |
 | `cost` | Total, per PR and per round (the runs' stored costs), the three most expensive PRs, and the spend against the schedule's `CostCapUsd`. |
 | `hotspots` | (team) The repos and checks with the most findings, and the checks whose findings are often dismissed (at least 3 findings, 30% dismissed): tuning candidates. |
 | `people` | (team) The top approvers and gate pick-ups (gates decided, with the median working hours from the gate opening to the decision; no assignment time is recorded), and the authors with the most rounds per PR (at least 2 PRs, a median of 3 or more), worded neutrally. Shown in the weekly digest only unless `People` says otherwise. |
 | `handled` | (personal) The gates the person decided and their median pick-up, and their team's median rounds and cost per PR next to theirs. |
 
 Working hours are Monday to Friday 09:00-17:00 UTC, as the queue's SLA.
+
+Gate activity follows the assigned team. An unassigned gate follows the run's teams. A team can receive a digest for gates
+on older runs even when no run started during the period. For an existing bot approval, the time is when the step confirmed it.
 
 An **empty period** (no PR, no gate decided, none waiting, nothing handled) sends nothing. Authors in `ExcludeAuthors` are left out of
 every digest and of the stats pages.
@@ -37,6 +45,9 @@ every digest and of the stats pages.
 - The API is `GET /api/review-stats/teams/{org}/{team}` and `GET /api/review-stats/people/{login}` with `days`, or `since` and `until`
   (at most 92 days). They read the runs the viewer may read; the digests read instance-wide.
 - A person's profile (`/people/<login>`) links to their stats page.
+- A one-day or seven-day page uses the daily or weekly schedule's `CostCapUsd`, including when opened from a digest.
+  Team pages use the same org and team overrides for the cap and `WaitingHours` as the digest. A zero cap shows dollars spent
+  against $0 without a percentage. Other period lengths and schedules without a cap show spend alone.
 
 ## Turning them on
 
