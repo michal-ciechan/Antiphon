@@ -434,7 +434,14 @@ public sealed partial class ReviewTriggerPolicyApiTests(ReviewTriggerPolicyApiTe
             after.EnumerateArray().ShouldHaveSingleItem().GetProperty("removedBy").GetString().ShouldBe("bob");
             var run = await db.ReviewRuns.AsNoTracking().SingleAsync(run => run.GitHubRepositoryKey == identity.Key);
 
-            await CommandAsync(4, "pause");
+            await CommandAsync(4, kafka ? "pause pairing @team" : "pause");
+            var acknowledgement = subject.ConversationReplies.Single(reply => reply.Contains(ReviewCommand.AnswerTag($"{pr}4")));
+            acknowledgement.Split('\n')[0].ShouldBe(kafka
+                ? "⏸ **Automatic review rounds are paused by bob: `pairing @\u200Dteam`**"
+                : "⏸ **Automatic review rounds are paused by bob**");
+            acknowledgement.ShouldContain("`/antiphon recheck`");
+            acknowledgement.ShouldContain("`/antiphon resume`");
+            subject.ConversationReplies.Count(reply => reply.Contains("Automatic review rounds are paused")).ShouldBe(1);
             var paused = await client.PostAsJsonAsync("/api/review-triggers/explain", new { repo, pr, @event = "Synchronize" });
             paused.EnsureSuccessStatusCode();
             (await paused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("result").GetString().ShouldBe("UpdateRun");
