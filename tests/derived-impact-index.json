@@ -13267,9 +13267,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 939,
+      "classes": 940,
       "reason": "cap",
-      "owed": 914,
+      "owed": 915,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -14278,9 +14278,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 938,
+      "classes": 939,
       "reason": "cap",
-      "owed": 913,
+      "owed": 914,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -15674,9 +15674,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 938,
+      "classes": 939,
       "reason": "cap",
-      "owed": 913,
+      "owed": 914,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -16651,9 +16651,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 939,
+      "classes": 940,
       "reason": "cap",
-      "owed": 914,
+      "owed": 915,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -17584,9 +17584,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 938,
+      "classes": 939,
       "reason": "cap",
-      "owed": 913,
+      "owed": 914,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -18846,9 +18846,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 938,
+      "classes": 939,
       "reason": "cap",
-      "owed": 913,
+      "owed": 914,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
