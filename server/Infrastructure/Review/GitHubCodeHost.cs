@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -23,15 +25,18 @@ public sealed class GitHubCodeHost(
     HttpClient http,
     IOptions<ReviewCodeHostSettings> settings,
     CodeHostResponseCache cache,
-    GitHubAppTokens? appTokens = null) : ICodeHost
+    GitHubAppTokens? appTokens = null,
+    TimeProvider? time = null) : ICodeHost
 {
     private readonly GitHubAppTokens _appTokens = appTokens ?? new GitHubAppTokens();
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly ConcurrentDictionary<string, string> _postingLogins = new(StringComparer.OrdinalIgnoreCase);
 
     public const string DefaultApiRoot = "https://api.github.com";
     public const string JsonMediaType = "application/vnd.github+json";
     public const string DiffMediaType = "application/vnd.github.diff";
     public const string ApiVersion = "2022-11-28";
+    internal const string MeterName = "Antiphon.Review.CodeHost";
 
     private const int PageSize = 100;
 
@@ -1142,10 +1147,11 @@ public sealed class GitHubCodeHost(
         string body;
         try
         {
+            using var call = new HttpCall(_time, request, "graphql");
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token);
             if (target.Repository is not null && response.RequestMessage?.RequestUri != endpoint)
                 throw new CodeHostException(CodeHostFailureKind.Rejected, "GitHub GraphQL redirected away from the repository issuer.");
-            body = await response.Content.ReadAsStringAsync(budget.Token);
+            body = await call.ReadBodyAsync(response, budget.Token);
             if (!response.IsSuccessStatusCode)
                 throw Failure(response, body, "POST", "graphql");
         }
@@ -1854,13 +1860,17 @@ public sealed class GitHubCodeHost(
         budget.CancelAfter(TimeSpan.FromSeconds(seconds));
         try
         {
+            using var call = new HttpCall(_time, request, path);
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token);
             if (issuer is not null && (response.RequestMessage?.RequestUri is not { } responseUri
                     || !issuer.IsBaseOf(responseUri) || requireExactEndpoint && responseUri != uri))
                 throw new CodeHostException(CodeHostFailureKind.Rejected, "GitHub did not answer from the expected API endpoint.");
             if (response.StatusCode == HttpStatusCode.NotModified && cached is not null)
+            {
+                call.Complete(response.StatusCode, 0);
                 return cached.Body;
-            var body = await response.Content.ReadAsStringAsync(budget.Token);
+            }
+            var body = await call.ReadBodyAsync(response, budget.Token);
             if (!response.IsSuccessStatusCode)
                 throw Failure(response, body, "GET", path);
             if (response.Headers.ETag is { } etag)
@@ -1894,10 +1904,11 @@ public sealed class GitHubCodeHost(
         budget.CancelAfter(TimeSpan.FromSeconds(seconds));
         try
         {
+            using var call = new HttpCall(_time, request, path);
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token);
             if (target.Repository is not null && response.RequestMessage?.RequestUri != uri)
                 throw new CodeHostException(CodeHostFailureKind.Rejected, "GitHub redirected a repository-bound write.");
-            var body = await response.Content.ReadAsStringAsync(budget.Token);
+            var body = await call.ReadBodyAsync(response, budget.Token);
             if (!response.IsSuccessStatusCode)
                 throw Failure(response, body, method.Method, path);
             return body;
@@ -1910,6 +1921,117 @@ public sealed class GitHubCodeHost(
         {
             throw new CodeHostException(CodeHostFailureKind.Unavailable, $"GitHub {method.Method} {path}: no response within {seconds}s.");
         }
+    }
+
+    /// <summary>One adapter send through the body read, including failed sends and conditional rechecks.</summary>
+    private sealed class HttpCall(TimeProvider clock, HttpRequestMessage request, string path) : IDisposable
+    {
+        private static readonly Meter Meter = new(MeterName);
+        private static readonly Counter<long> Calls = Meter.CreateCounter<long>("review.code_host.http.calls");
+        private static readonly Counter<long> RequestBytes = Meter.CreateCounter<long>("review.code_host.http.request.size", "By");
+        private static readonly Counter<long> ResponseBytes = Meter.CreateCounter<long>("review.code_host.http.response.size", "By");
+        private static readonly Histogram<double> Duration = Meter.CreateHistogram<double>("review.code_host.http.duration", "s",
+            advice: new InstrumentAdvice<double>
+            {
+                HistogramBucketBoundaries = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 5, 7.5, 10, 15, 20, 30, 45, 60, 120],
+            });
+
+        private readonly string _method = request.Method.Method;
+        private readonly long _requestBytes = request.Content?.Headers.ContentLength ?? 0;
+        private readonly long _start = clock.GetTimestamp();
+        private bool _completed;
+
+        public async Task<string> ReadBodyAsync(HttpResponseMessage response, CancellationToken ct)
+        {
+            var body = await response.Content.ReadAsStringAsync(ct);
+            // ReadAsStringAsync has buffered the content, so even chunked responses normally have a computed byte length.
+            Complete(response.StatusCode, response.Content.Headers.ContentLength ?? System.Text.Encoding.UTF8.GetByteCount(body));
+            return body;
+        }
+
+        public void Complete(HttpStatusCode? status, long responseBytes)
+        {
+            _completed = true;
+            var seconds = clock.GetElapsedTime(_start).TotalSeconds;
+            var tags = new TagList
+            {
+                { "method", _method },
+                { "route", Route(path) },
+                { "status", status is { } code ? ((int)code).ToString(System.Globalization.CultureInfo.InvariantCulture) : "error" },
+            };
+            Calls.Add(1, tags);
+            Duration.Record(seconds, tags);
+            RequestBytes.Add(_requestBytes, tags);
+            ResponseBytes.Add(responseBytes, tags);
+        }
+
+        public void Dispose()
+        {
+            if (!_completed)
+                Complete(null, 0);
+        }
+
+        // Only literals reach the meter. Match the adapter's relative paths before any host prefix or redirect.
+        private static string Route(string path)
+        {
+            var query = path.IndexOf('?');
+            var parts = (query < 0 ? path : path[..query]).Split('/');
+            return parts switch
+            {
+                ["graphql"] => "/graphql",
+                ["user"] => "/user",
+                ["orgs", _, "teams"] => "/orgs/{org}/teams",
+                ["orgs", _, "teams", _, "members"] => "/orgs/{org}/teams/{team}/members",
+                ["orgs", _, "teams", _, "memberships", _] => "/orgs/{org}/teams/{team}/memberships/{login}",
+                ["repos", _, _, ..] => RepositoryRoute(parts.AsSpan(3)),
+                ["repositories", _, ..] => RepositoryRoute(parts.AsSpan(2)),
+                _ => "/other",
+            };
+        }
+
+        private const string Repo = "/repositories/{id}";
+
+        private static string RepositoryRoute(ReadOnlySpan<string> parts) => parts switch
+        {
+            [] => Repo,
+            ["issues", "comments"] => Repo + "/issues/comments",
+            ["issues", "comments", _] => Repo + "/issues/comments/{comment}",
+            ["issues", "comments", _, "reactions"] => Repo + "/issues/comments/{comment}/reactions",
+            ["issues", _, "comments"] => Repo + "/issues/{number}/comments",
+            ["issues", _, "labels"] => Repo + "/issues/{number}/labels",
+            ["pulls"] => Repo + "/pulls",
+            ["pulls", _] => Repo + "/pulls/{number}",
+            ["pulls", _, "files"] => Repo + "/pulls/{number}/files",
+            ["pulls", _, "reviews"] => Repo + "/pulls/{number}/reviews",
+            ["pulls", _, "reviews", _, "comments"] => Repo + "/pulls/{number}/reviews/{review}/comments",
+            ["pulls", _, "comments"] => Repo + "/pulls/{number}/comments",
+            ["pulls", _, "comments", _, "replies"] => Repo + "/pulls/{number}/comments/{comment}/replies",
+            ["pulls", _, "merge"] => Repo + "/pulls/{number}/merge",
+            ["pulls", _, "update-branch"] => Repo + "/pulls/{number}/update-branch",
+            ["contents", ..] => Repo + "/contents/{path}",
+            ["compare", ..] => Repo + "/compare/{base}...{head}",
+            ["commits", _] => Repo + "/commits/{sha}",
+            ["commits", _, "check-runs"] => Repo + "/commits/{sha}/check-runs",
+            ["commits", _, "status"] => Repo + "/commits/{sha}/status",
+            ["commits", _, "statuses"] => Repo + "/commits/{sha}/statuses",
+            ["statuses", _] => Repo + "/statuses/{sha}",
+            ["branches", .., "protection", "required_status_checks"] => Repo + "/branches/{branch}/protection/required_status_checks",
+            ["branches", ..] => Repo + "/branches/{branch}",
+            ["rules", "branches", ..] => Repo + "/rules/branches/{branch}",
+            ["git", "trees", _] => Repo + "/git/trees/{sha}",
+            ["git", "ref", "heads", ..] => Repo + "/git/ref/heads/{branch}",
+            ["git", "refs"] => Repo + "/git/refs",
+            ["collaborators", _, "permission"] => Repo + "/collaborators/{login}/permission",
+            ["code-scanning", "analyses"] => Repo + "/code-scanning/analyses",
+            ["code-scanning", "analyses", _] => Repo + "/code-scanning/analyses/{analysis}",
+            ["actions", "workflows", _, "runs"] => Repo + "/actions/workflows/{workflow}/runs",
+            ["deployments"] => Repo + "/deployments",
+            ["deployments", _, "statuses"] => Repo + "/deployments/{deployment}/statuses",
+            ["languages"] => Repo + "/languages",
+            ["tags"] => Repo + "/tags",
+            ["releases"] => Repo + "/releases",
+            _ => "/other",
+        };
     }
 
     private static CodeHostException Failure(HttpResponseMessage response, string body, string method, string path)

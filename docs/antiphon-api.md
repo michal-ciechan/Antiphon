@@ -58,6 +58,24 @@ every request reaches Kestrel as loopback (CARD-0653, CARD-0658).
 | Metrics | `GET /metrics`: Prometheus scrape of the server's meters (GitHub #203). `Observability:Metrics:Prometheus:Enabled` (default true) turns it off, and `/metrics` is then not a server prefix |
 | Real-time | SignalR at `/hubs/antiphon` |
 
+### Review code-host metrics
+
+`GET /metrics` includes the `Antiphon.Review.CodeHost` meter for REST and GraphQL calls sent by
+`GitHubCodeHost`. Each page, write and conditional recheck contributes one `review.code_host.http.calls`
+increment and a `review.code_host.http.duration` histogram sample in seconds, including the body read.
+The histogram has a one-second boundary for comparing slow calls with all calls.
+
+The `review.code_host.http.request.size` and `review.code_host.http.response.size` counters sum
+request payload bytes and completed response body bytes, excluding headers. A cached 304 adds zero
+response bytes. A send or read that fails before completion has `status="error"` and zero response
+bytes. Completed responses use their HTTP status, including errors such as 404.
+
+Group by `method`, `route` and `status`. For example, `/repositories/{id}/issues/comments` includes
+repository-wide comment pages addressed by ID or by owner and name. The separate
+`/repositories/{id}/issues/{number}/comments` group covers individual conversations. The route
+uses fixed templates, with `/other` for unknown paths. Host names, query strings and path values
+are omitted.
+
 ### Error shape
 
 ```json
