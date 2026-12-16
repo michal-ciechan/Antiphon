@@ -109,7 +109,7 @@ public sealed class CheckpointHeldHandleTests : CheckpointTestBase
         write.Text(path, "first", write.Under(root)).ShouldBeNull();
         var identity = context.Registry.Identity(path).ShouldNotBeNull();
         var content = write.CreationRecord(path).ShouldNotBeNull();
-        // Identity read of the published file (plus, on Linux, the content read's own Stat); never zero.
+        // Identity read of the published file; never zero. (A content read's own pre-open Stat on Linux is not counted.)
         var probes = io.PathProbes;
         probes.ShouldBeGreaterThan(0);
         var reads = io.PathReads; // content streams: the publication's verification read and the content record's hash
@@ -132,18 +132,24 @@ public sealed class CheckpointHeldHandleTests : CheckpointTestBase
         internal int PathOpens { get; private set; }
         CheckpointStat ICheckpointCleanupIo.CustodyStat(string target)
         {
-            if (target == path) PathProbes++;
+            if (target == path) { PathProbes++; _statBeforeOpen = false; }
             return base.CustodyStat(target);
         }
+        // On Linux a Stat is an identity probe unless the next call on the path is the content read's open: Consume
+        // stats the path just before opening it, and that check belongs to the read (counted in PathOpens), not to an
+        // identity re-read.
+        private bool _statBeforeOpen;
         CheckpointStat ICheckpointCleanupIo.Stat(string target, bool portable)
         {
-            if (target == path && !OperatingSystem.IsWindows()) PathProbes++;
+            if (target == path && !OperatingSystem.IsWindows()) { PathProbes++; _statBeforeOpen = true; }
             return base.Stat(target, portable);
         }
         public override ICheckpointReadHandle OpenRead(string target, CheckpointReadOpen request)
         {
             var handle = base.OpenRead(target, request);
             if (target != path) return handle;
+            if (_statBeforeOpen) PathProbes--;
+            _statBeforeOpen = false;
             PathOpens++;
             return new StreamCountingHandle(handle, () => PathReads++);
         }
