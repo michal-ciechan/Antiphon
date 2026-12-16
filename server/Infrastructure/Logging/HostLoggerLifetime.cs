@@ -8,7 +8,12 @@ namespace Antiphon.Server.Infrastructure.Logging;
 public sealed class HostLoggerLifetime(IDisposable logger) : IDisposable
 {
     private readonly object _gate = new();
+    private readonly TaskCompletionSource _flushed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private IDisposable? _logger = logger;
+
+    // A concurrent host Dispose can return while the first caller is still
+    // disposing services. Only the owner can attest that every sink is closed.
+    internal Task Flushed => _flushed.Task;
 
     public void Dispose()
     {
@@ -18,7 +23,9 @@ public sealed class HostLoggerLifetime(IDisposable logger) : IDisposable
         {
             var owned = _logger;
             _logger = null;
-            owned?.Dispose();
+            if (owned is null) return;
+            owned.Dispose();
+            _flushed.SetResult();
         }
     }
 }

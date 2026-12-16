@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Net;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Logging;
 using Antiphon.Server.Infrastructure.Security;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -12,6 +13,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Testcontainers.PostgreSql;
 using System.Text.Json;
 using Antiphon.Tests.TestHelpers;
@@ -90,7 +92,16 @@ public sealed class LiveStartupIntegrationTests
 
     private sealed class StartupFactory(string connection, string root, DisposalWitnessSink sink) : WebApplicationFactory<server::Program>
     {
+        private Task? _loggerFlushed;
         public RefusingSessionRunnerClient Runner { get; } = new();
+
+        protected override IHost CreateHost(IHostBuilder builder)
+        {
+            var host = base.CreateHost(builder);
+            _loggerFlushed = host.Services.GetRequiredService<HostLoggerLifetime>().Flushed;
+            return host;
+        }
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             Directory.CreateDirectory(root);
@@ -139,6 +150,16 @@ public sealed class LiveStartupIntegrationTests
             try
             {
                 await base.DisposeAsync();
+                // app.Run can win disposal of the service provider. In that case
+                // the factory returns while that thread is still closing sinks.
+                // Keep the gate held so only host disposal can satisfy this wait.
+                if (_loggerFlushed is not null)
+                {
+                    var pending = !_loggerFlushed.IsCompleted;
+                    var clock = Stopwatch.StartNew();
+                    await _loggerFlushed.WaitAsync(TimeSpan.FromSeconds(5));
+                    Console.WriteLine($"C1564 teardown logger-flushed pendingAtFactoryReturn={pending} elapsedMs={clock.Elapsed.TotalMilliseconds}");
+                }
                 sink.Events.ShouldBeGreaterThan(0, "the server logger must reach the held sink");
                 sink.Disposed.ShouldBeTrue("the host logger must be disposed before directory deletion is attempted");
                 if (Directory.Exists(root)) Directory.Delete(root, true);
