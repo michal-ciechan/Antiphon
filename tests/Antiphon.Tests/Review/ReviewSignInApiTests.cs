@@ -477,6 +477,9 @@ public partial class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         [
             ("/api/review-runs/{0}/refresh", findingRunId, missing, new { }, new { }),
             ("/api/review-runs/{0}/rounds", findingRunId, missing, new { }, new { }),
+            // CARD-2540 review D-2: Pause and Resume on a run outside the sign-in's repositories are the masked 404.
+            ("/api/review-runs/{0}/pause", findingRunId, missing, new { reason = "fixture" }, new { reason = "fixture" }),
+            ("/api/review-runs/{0}/resume", findingRunId, missing, new { }, new { }),
             ("/api/review-runs/{0}/responses", findingRunId, missing, batch, batch),
             ("/api/review-runs/{0}/responses", allowedRunId, allowedRunId, batch, missingBatch),
             ("/api/review-findings/{0}/responses", finding, missing, new { action = "Fixed" }, new { action = "Fixed" }),
