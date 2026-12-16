@@ -3535,18 +3535,18 @@
     },
     {
       "path": "server/Application/Interfaces/IReviewAgentRunner.cs",
-      "classes": 40,
+      "classes": 41,
       "reason": "cap",
-      "owed": 15,
+      "owed": 16,
       "first": [
         "ReviewDelegationRunnerApiTests",
         "ReviewLearnProposalTests",
         "ReviewPackDispatchApiTests",
+        "ReviewReviewerSlotsTests",
         "ReviewPromptPatchTests",
         "ReviewVerifyUnitsTests",
         "DelegationReviewAgentRunnerUnitTests",
-        "ReviewTraceCostTests",
-        "C2272HistoricalLocalEvalTests"
+        "ReviewTraceCostTests"
       ],
       "owedClasses": [
         "C2272HistoricalLocalEvalTests",
@@ -3561,6 +3561,7 @@
         "ReviewPackDispatchApiTests",
         "ReviewPromptPatchTests",
         "ReviewReviewerInstructionsTests",
+        "ReviewReviewerSlotsTests",
         "ReviewTraceCostTests",
         "ReviewTracePropagationTests",
         "ReviewVerifyUnitsTests"
@@ -12211,18 +12212,18 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 188,
+      "classes": 189,
       "reason": "cap",
-      "owed": 163,
+      "owed": 164,
       "first": [
         "ReviewTraceOtlpExporterTests",
         "ReviewWorkflowApiTests",
         "Phase9ReviewEvalScoreStoreTests",
+        "Phase9ReviewWorkflowExecutorStoreTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewEvalBudgetTests",
         "ReviewFinalPromptCacheHitTests",
-        "ReviewLayerReMergeTests",
-        "ReviewReplyDeferralTests"
+        "ReviewLayerReMergeTests"
       ],
       "owedClasses": [
         "AfterMergeApiTests",
@@ -12348,6 +12349,7 @@
         "ReviewRegexCheckTests",
         "ReviewReplyDeferralTests",
         "ReviewRepoLockTests",
+        "ReviewReviewerSlotsTests",
         "ReviewRoundComingBehindTests",
         "ReviewRoundsPolicyTests",
         "ReviewRoutedGroupingTests",
@@ -23470,9 +23472,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 807,
+      "classes": 806,
       "reason": "cap",
-      "owed": 782,
+      "owed": 781,
       "first": [
         "ChannelInboundRecoveryTests",
         "DelegationWorktreeTests",
@@ -24199,7 +24201,6 @@
         "SessionTerminationSourcePersistenceTests",
         "SettlementSyncRecoveryUnitTests",
         "SourceBundleManifestTests",
-        "SpecialistExecutionIdentityTests",
         "SpecialistHealthAttentionTests",
         "SpecialistQualificationTests",
         "SpecialistToolPolicyTests",
@@ -34157,6 +34158,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewReviewerSlots.cs",
+      "classes": [
+        "ReviewReviewerSlotsTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewRiskTiers.cs",
       "classes": [
         "ReviewApprovalDetailTests",
@@ -42294,7 +42301,9 @@
     {
       "path": "server/Application/Settings/ReviewEvalBudgetSettings.cs",
       "classes": [
-        "ReviewEvalBudgetTests"
+        "ClaudeCliTransportTests",
+        "ReviewEvalBudgetTests",
+        "ReviewReviewerSlotsTests"
       ]
     },
     {
@@ -65084,6 +65093,14 @@
         "SpecialistQualificationTests",
         "StandingBootQueueWitnessTests",
         "VerificationRoundDeliveryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/SyntheticPtyDeliveryProfile.cs",
+      "classes": [
+        "CodexCliObservationTests",
+        "DurableRunnerSpillReceiptTests",
+        "SpecialistExecutionIdentityTests"
       ]
     },
     {
