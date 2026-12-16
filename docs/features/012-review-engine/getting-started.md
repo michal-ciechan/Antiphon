@@ -2912,8 +2912,9 @@ What happens in a run:
 3. **Who gets it.** A package goes to the reviewer groups whose checks name it (its id, or the
    first two segments of its id as a namespace, such as `Acme.Identity.`) or whose pack references
    it. A package the pull request bumps goes to every group. Those groups' packs get a "First-party
-   package sources" section after the shared prefix, so the shared prefix and the other packs do
-   not change.
+   package sources" section after the shared prefix and any check evidence. If the group also gets
+   a diff shard, the saved prompt marks the package section as `package-sources` and the later
+   shard as `diff` (GitHub #309). The shared prefix and other groups' packs stay unchanged.
 4. **Read access.** For the `cli` reviewers, and the `api` reviewers whose tool loop is on, each
    offered package whose tag resolved is checked out read-only into the reviewer's working folder
    at `.antiphon-packages/<id>@<version>/`. It is cut from the package repo's mirror under
