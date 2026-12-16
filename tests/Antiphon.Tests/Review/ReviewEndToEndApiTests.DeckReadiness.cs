@@ -5,10 +5,13 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Deck;
 using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -57,7 +60,9 @@ public partial class ReviewEndToEndApiTests
 
     private void AnswerDeckRequests() =>
         factory.Completions.Prompted = (request, options, _) => Task.FromResult<CompletionResult?>(
-            new CompletionResult(request.Instructions.Contains(ReviewDeckBuilder.OutlineRequestMarker) ? OutlineAnswer : DeckAnswer,
+            new CompletionResult(request.Instructions.Contains(ReviewDeckBuilder.OutlineRequestMarker) ? OutlineAnswer :
+                request.Instructions.Contains(ReviewDeckBuilder.WriteSlideRequestMarker) || request.Instructions.Contains(ReviewDeckBuilder.SlideRequestMarker)
+                    ? SlideAnswer : DeckAnswer,
                 new DecisionUsage(900, 300), 0.002m, "actual", new DecisionServedBy(options.ProviderId, "Http", ScriptedCompletions.Model)));
 
     [Test]
@@ -172,6 +177,90 @@ public partial class ReviewEndToEndApiTests
         }
         finally
         {
+            factory.Completions.Prompted = null;
+        }
+    }
+
+    [Test]
+    [Arguments(25617, "open")]
+    [Arguments(25618, "regenerate")]
+    public async Task C2561Repair_Slide_writes_wait_for_the_current_iteration_and_leave_history_intact(int number, string action)
+    {
+        using var deadline = new CancellationTokenSource(StepTimeout);
+        var ct = deadline.Token;
+        factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, DeckFiles, DeckDiff);
+        var id = await WalkPublishAsync(number, PublishGraph(new Dictionary<string, object?>()),
+            DeckPublishRows(PublishCandidate("A", "Lock released too early", 13)));
+        using var client = factory.CreateClient();
+        AnswerDeckRequests();
+        try
+        {
+            var opened = await OpenAsync(client, id, null);
+            opened.GetProperty("pendingSlides").EnumerateArray().Select(s => s.GetInt32()).ShouldContain(1);
+            var deckId = opened.GetProperty("deck").GetProperty("id").GetGuid();
+            var path = $"/api/review-runs/{id}/decks/{deckId}";
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var store = scope.ServiceProvider.GetRequiredService<IReviewDeckStore>();
+            var before = (await store.FindAsync(deckId, ct)).ShouldNotBeNull();
+            var run = await db.ReviewRuns.SingleAsync(r => r.Id == id, ct);
+            run.Stage = ReviewStage.Intake;
+            db.ReviewIterations.Add(new ReviewIteration
+            {
+                Id = Guid.NewGuid(), RunId = id, Iteration = 2, Round = 2, Trigger = "recheck", BaseSha = BaseSha,
+                HeadSha = HeadSha, StartedAt = DateTime.UtcNow,
+            });
+            await db.SaveChangesAsync(ct);
+
+            var calls = factory.Completions.Requests.Count;
+            using var response = await client.PostAsync($"{path}/slides/1/{action}", null, ct);
+            await AssertPendingAsync(response, 2, "Intake", "categorise", "select");
+            factory.Completions.Requests.Count.ShouldBe(calls);
+            var after = (await store.FindAsync(deckId, ct)).ShouldNotBeNull();
+            after.StoryJson.ShouldBe(before.StoryJson);
+            after.SlideVersionsJson.ShouldBe(before.SlideVersionsJson);
+            (after.CostUsd, after.RegenerationCostUsd, after.InputTokens, after.OutputTokens)
+                .ShouldBe((before.CostUsd, before.RegenerationCostUsd, before.InputTokens, before.OutputTokens));
+            using var history = await client.GetAsync(path, ct);
+            history.StatusCode.ShouldBe(HttpStatusCode.OK);
+        }
+        finally
+        {
+            factory.Completions.Prompted = null;
+        }
+    }
+
+    [Test]
+    [Arguments(25619, true)]
+    [Arguments(25620, false)]
+    public async Task C2561Repair_A_degraded_decision_skips_deck_writes_without_failing_publish(int number, bool node)
+    {
+        var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
+        var original = policy.Deck;
+        factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, DeckFiles, DeckDiff);
+        var rows = DeckPublishRows(PublishCandidate("A", "Lock released too early", 13));
+        rows[0].Status = ReviewNodeStatus.FailedContinued;
+        rows[0].OutputJson = null;
+        AnswerDeckRequests();
+        try
+        {
+            policy.Deck = new ReviewDeckPolicySettings { Generation = ReviewDeckGenerationMode.Auto };
+            var calls = factory.Completions.Requests.Count;
+            var id = await WalkPublishAsync(number, node ? DeckGraph() : PublishGraph(new Dictionary<string, object?>()), rows);
+            using var deadline = new CancellationTokenSource(StepTimeout);
+            var run = await ReadRecoveryRunAsync(id, deadline.Token);
+            run.Nodes.Single(n => n.NodeId == "publish").Status.ShouldBe(ReviewNodeStatus.Succeeded);
+            if (node)
+                run.Nodes.Single(n => n.NodeId == "deck").Status.ShouldBe(ReviewNodeStatus.Succeeded);
+            factory.Completions.Requests.Count.ShouldBe(calls);
+            run.CostUsd.ShouldBe(0m);
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await db.ReviewDecks.AnyAsync(d => d.RunId == id, deadline.Token)).ShouldBeFalse();
+        }
+        finally
+        {
+            policy.Deck = original;
             factory.Completions.Prompted = null;
         }
     }
