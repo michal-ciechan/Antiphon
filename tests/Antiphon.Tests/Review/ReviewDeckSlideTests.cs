@@ -121,6 +121,7 @@ public sealed class ReviewDeckSlideTests
 
     [Test]
     [Arguments(ReviewNodeStatus.Failed)]
+    [Arguments(ReviewNodeStatus.FailedContinued)]
     [Arguments(ReviewNodeStatus.Succeeded)]
     public async Task Partial_verification_keeps_only_the_scored_survivor(ReviewNodeStatus status)
     {
@@ -232,6 +233,40 @@ public sealed class ReviewDeckSlideTests
         await service.OpenAsync(run, default);
         var seeds = model.Requests.Single().Inputs.Single(i => i.Name == "deck.seeded-questions").Body;
         seeds.Split('\n').ShouldBe(["q1 [major, finding] Rounding at subtotal at Invoice.cs:2", "q2 [check, check] Still unanswered"]);
+    }
+
+    [Test]
+    public async Task Same_round_recheck_leaves_checks_folded_only_in_the_failed_attempt_unanswered()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var model = new ScriptedCompletions();
+        await using var services = Services(schema.ConnectionString, new(), model);
+        await using var scope = services.CreateAsyncScope();
+        var service = scope.ServiceProvider.GetRequiredService<ReviewDeckService>();
+        var run = await SeedAsync(scope.ServiceProvider, (row, db) =>
+        {
+            row.Iterations.Add(new() { Id = Guid.NewGuid(), Iteration = 2, Round = 1, Trigger = "recheck",
+                BaseSha = "base", HeadSha = "head", StartedAt = row.StartedAt });
+            var primary = Candidate("C1", "Rounding at subtotal");
+            var folded = primary with { AlsoChecks = ["currency"] };
+            var failed = Output(1, 3, "verify", ReviewNodeKind.Completion, new VerifyOutput(["C1"], [], false));
+            failed.Status = ReviewNodeStatus.Failed;
+            row.Nodes =
+            [
+                Selection(1, 1, Check("rounding", "Rounding rule"), Check("currency", "Currency rule")),
+                Output(1, 2, "collate", ReviewNodeKind.Join, new CollateOutput([folded], [], [])),
+                failed,
+                Selection(2, 4, Check("rounding", "Rounding rule"), Check("currency", "Currency rule")),
+                Output(2, 5, "collate", ReviewNodeKind.Join, new CollateOutput([primary], [], [])),
+                Output(2, 6, "verify", ReviewNodeKind.Completion, new VerifyOutput(["C1"], [], true)),
+                Output(2, 7, "publish", ReviewNodeKind.Code, new PublishOutput(["F1"], [], [], null, null)),
+            ];
+            db.ReviewFindings.Add(OpenFinding(row, primary));
+        });
+
+        (await service.OpenAsync(run, default)).Deck.Iteration.ShouldBe(2);
+        var seeds = model.Requests.Single().Inputs.Single(i => i.Name == "deck.seeded-questions").Body;
+        seeds.Split('\n').ShouldBe(["q1 [major, finding] Rounding at subtotal at Invoice.cs:1", "q2 [check, check] Currency rule"]);
     }
 
     private static ReviewFinding OpenFinding(ReviewRun row, FindingCandidate candidate) => new()
