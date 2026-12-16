@@ -108,6 +108,13 @@ public static class SettingOverrideEndpoints
             throw new BadRequestException("A batch write needs at least one override.");
         if (items.Count > MaxBatchSize)
             throw new BadRequestException($"A batch write takes at most {MaxBatchSize} overrides.");
+        for (var i = 0; i < items.Count; i++)
+        {
+            // Review a36f95a7 D-2: a null item is a bad request, not a server fault.
+            if (items[i] is null)
+                throw new BadRequestException($"Each override of a batch is an object with a key and a value; item {i + 1} is null.");
+        }
+
         var scope = Scope(request.Scope);
         var values = items.Select(i => new KeyValuePair<string, string?>(Key(i.Key), i.Value)).ToList();
         if (values.GroupBy(v => v.Key, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } repeated)
