@@ -3420,8 +3420,8 @@
       "reason": "cap",
       "owed": 54,
       "first": [
+        "ReviewShippedDeltaDetectionTests",
         "ReviewShippedRangeSelectionTests",
-        "ReviewBotRoundLimitGateHoldTests",
         "ReviewDeckKindsTests",
         "ReviewReplyIntentsTests",
         "ReviewSourceConversionTests",
@@ -3436,7 +3436,6 @@
         "FlowApiTests",
         "GuidesApiTests",
         "ReviewBaseMovedScopeTests",
-        "ReviewBotRoundLimitGateHoldTests",
         "ReviewCheckLayersTests",
         "ReviewCodeOwnersResolveTests",
         "ReviewCodeOwnersTests",
@@ -3474,6 +3473,7 @@
         "ReviewRoundComingBehindTests",
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
+        "ReviewShippedDeltaDetectionTests",
         "ReviewShippedLinksTests",
         "ReviewShippedRangeSelectionTests",
         "ReviewSignInApiTests",
@@ -3802,7 +3802,7 @@
         "ReviewConversationRepliesTests",
         "ReviewFactsBlockTests",
         "ReviewFileConventionsTests",
-        "ReviewEndToEndApiTests"
+        "ReviewPollingApiTests"
       ],
       "owedClasses": [
         "ByoaKeyApiTests",
@@ -31369,6 +31369,7 @@
         "ChangeUnitTests",
         "GitHubCodeHostTests",
         "GitHubThreadResolutionTests",
+        "ReviewBotRoundLimitGateHoldTests",
         "ReviewChecksWaitTests",
         "ReviewCodeHostAuditTests",
         "ReviewConversationRepliesTests",
@@ -31386,7 +31387,6 @@
         "ReviewPackageSourcesTests",
         "ReviewPollingApiTests",
         "ReviewShippedChangesTests",
-        "ReviewShippedDeltaDetectionTests",
         "ReviewSizeTests",
         "ReviewThreadRulesTests",
         "ReviewThreadVerdictTests",
