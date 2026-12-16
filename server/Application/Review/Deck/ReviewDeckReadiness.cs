@@ -82,8 +82,9 @@ internal static class ReviewDeckReadiness
                 break;
             }
             reachable.Add(next.NodeId);
+            // Dry-run stops and superseded waits end this route without a merge or close edge.
             if (ReviewWorkflowRouting.NextEdge(edges[next.NodeId], next.Outcome) is not { } chosen)
-                return ReviewWorkflowRouting.TerminalStatus(next.Outcome) is null ? null : reachable;
+                return reachable;
             selected = chosen;
         }
         if (pending.Count == 0)

@@ -3,6 +3,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Deck;
 using Antiphon.Server.Application.Review.Decisions;
+using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -140,6 +141,12 @@ public sealed class ReviewDeckSlideTests
     {
         var db = services.GetRequiredService<AppDbContext>();
         var now = DateTime.UtcNow;
+        ReviewNodeExecution Decision(string id, int sequence, object output) => new()
+        {
+            Id = Guid.NewGuid(), NodeId = id, Kind = ReviewNodeKind.Decision, Iteration = 1, Sequence = sequence,
+            Status = ReviewNodeStatus.Succeeded, StartedAt = now, CompletedAt = now, OutputJson = ReviewWalk.ToJson(output),
+        };
+
         var run = new ReviewRun
         {
             Id = Guid.NewGuid(), Status = ReviewRunStatus.Closed, Stage = ReviewStage.Publish, WorkflowName = "pr-review",
@@ -150,6 +157,11 @@ public sealed class ReviewDeckSlideTests
                 OpenedByLogin = "dana", BaseRef = "main", HeadRef = "fix", BaseSha = "base", HeadSha = "head", CreatedAt = now,
             },
             Iterations = [new() { Id = Guid.NewGuid(), Iteration = 1, Round = 1, BaseSha = "base", HeadSha = "head", StartedAt = now }],
+            Nodes =
+            [
+                Decision("categorise", 1, new CategorisationOutcome("bugfix", 1, 1, 1, 1, 1, 1, ["correctness"])),
+                Decision("select", 2, new SelectOutput("fixture", [], [])),
+            ],
         };
         db.ReviewRuns.Add(run);
         await db.SaveChangesAsync();
