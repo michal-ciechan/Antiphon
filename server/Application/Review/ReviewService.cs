@@ -895,9 +895,11 @@ public sealed class ReviewService(
                 return;
             }
 
+            // GitHub #291: a round still queued when the head moved reviewed nothing; the new head is reviewed as that round.
+            string? roundNote = null;
             if (moved)
             {
-                run.Round += 1;
+                (run.Round, roundNote) = ReviewRounds.Next(run, advance: true);
                 await SupersedeGatesAsync(run, $"a push moved the head to {ReviewIntake.Short(pr.HeadSha)}", now, ct);
             }
 
@@ -915,7 +917,8 @@ public sealed class ReviewService(
             run.BehindSince = null;
             (behindNotice, run.BehindNoticeCommentId) = (run.BehindNoticeCommentId, null);
             ReviewIntake.Apply(run.Subject, iteration, intakeNode, snapshot!, now,
-                moved ? $"head moved {ReviewIntake.Short(previousHead)} -> {ReviewIntake.Short(pr.HeadSha)}" : "recheck after a failure");
+                moved ? $"head moved {ReviewIntake.Short(previousHead)} -> {ReviewIntake.Short(pr.HeadSha)}" + (roundNote is null ? "" : $"; {roundNote}")
+                    : "recheck after a failure");
             run.BaseTipSha = pr.BaseSha;
             // Added through the context: see Apply() on client-set Guid keys.
             work.AddIteration(iteration);
@@ -1240,15 +1243,17 @@ public sealed class ReviewService(
         }
 
         await SupersedeGatesAsync(run, $"a review round was {source}", now, ct);
-        if (moved || reopen)
-            run.Round += 1;
+        // GitHub #291: a round that never started reviewed nothing, so the new one keeps its number.
+        string? roundNote;
+        (run.Round, roundNote) = ReviewRounds.Next(run, advance: moved || reopen);
         var trigger = marker ?? (reopen ? "reopened" : "recheck");
         var number = Math.Max(run.Nodes.Select(n => n.Iteration).DefaultIfEmpty(0).Max(), current.Iteration) + 1;
         await SwitchToPendingRevisionAsync(run, ct);
         var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = number, Round = run.Round, Trigger = trigger, StartedAt = now };
         var intakeNode = PendingIntake(run.Id, number, NextSequence(run));
         ReviewIntake.Apply(run.Subject, iteration, intakeNode, snapshot, now,
-            $"{trigger} {source}" + (moved ? $"; head moved {ReviewIntake.Short(previousHead)} -> {ReviewIntake.Short(pr.HeadSha)}" : ""));
+            $"{trigger} {source}" + (moved ? $"; head moved {ReviewIntake.Short(previousHead)} -> {ReviewIntake.Short(pr.HeadSha)}" : "")
+            + (roundNote is null ? "" : $"; {roundNote}"));
         run.BaseTipSha = pr.BaseSha;
         // Added through the context: see Apply() on client-set Guid keys.
         work.AddIteration(iteration);

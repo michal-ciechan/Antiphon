@@ -252,6 +252,16 @@ public static class ReviewDecideSteps
         if (requiredFacts > 0)
             Passed(mark, $"{requiredFacts} required facts allowed (RequireFacts)");
 
+        // GitHub #291: a change no reviewer (other than a shadow one) saw, in this round or an earlier one the delta leans on,
+        // is never bot-approved: a person decides, and the reason says why.
+        if (ReviewCoverage.Applies(walk))
+        {
+            mark = reasons.Count;
+            if (await ReviewCoverage.UnreviewedAsync(walk, ct) is { } unreviewed)
+                reasons.Add(unreviewed);
+            Passed(mark, "a reviewer that is not a shadow one reviewed the change");
+        }
+
         var required = reasons.Count > 0;
         run.NeedsHumanApproval = required || run.NeedsHumanApproval == true;
         var rationale = required ? null
@@ -305,6 +315,9 @@ public static class ReviewDecideSteps
             return NodeResult.Fail($"Bot approval refused: blocker {blocker.Key} is open (D-21).");
         if (findings.FirstOrDefault(f => ReviewRoundsPolicy.IsBlocking(f, run.Round, policy)) is { } open)
             return NodeResult.Fail($"Bot approval refused: finding {open.Key} is open above the bar.");
+        // GitHub #291: the approval question already sends an unreviewed change to a person; this holds for any graph that skips it.
+        if (await ReviewCoverage.UnreviewedAsync(walk, ct) is { } unreviewed)
+            return NodeResult.Fail($"Bot approval refused: {unreviewed}.");
 
         var pr = await walk.Host.GetPullRequestAsync(walk.Binding.Target, ct);
         if (!string.Equals(pr.HeadSha, walk.HeadSha, StringComparison.OrdinalIgnoreCase))

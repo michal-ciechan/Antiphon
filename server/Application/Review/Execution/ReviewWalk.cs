@@ -798,10 +798,13 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
             previous.BaseSha, since, WholeRange.HeadSha, 10, [], ct);
     }
 
-    private ReviewIteration? PreviousReviewedIteration()
+    private ReviewIteration? PreviousReviewedIteration() => PreviousReviewedIteration(Iteration.Iteration);
+
+    /// <summary>The last iteration before <paramref name="before"/> whose change was reviewed (see <see cref="ReviewedIterations"/>).</summary>
+    internal ReviewIteration? PreviousReviewedIteration(int before)
     {
         var reviewed = ReviewedIterations();
-        return Run.Iterations.Where(i => i.Iteration < Iteration.Iteration && i.HeadSha != null && reviewed.Contains(i.Iteration))
+        return Run.Iterations.Where(i => i.Iteration < before && i.HeadSha != null && reviewed.Contains(i.Iteration))
             .MaxBy(i => i.Iteration);
     }
 
