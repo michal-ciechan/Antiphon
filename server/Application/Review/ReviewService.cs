@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Execution;
@@ -256,7 +257,8 @@ public sealed class ReviewService(
             : await GateSubjectAsync(run.Subject.Host, run.Subject.Repo, run.Subject.AuthorLogin, ct);
         var iteration = run.Iterations.MaxBy(i => i.Iteration)?.Iteration;
         var live = await ReadLiveExecutionsAsync(IsExecuting(run) ? run.Nodes.Where(n => n.Iteration == iteration) : [], includeUsage: true, ct);
-        var detail = ToDetail(run, counts.GetValueOrDefault(id), costs.GetValueOrDefault(id), workflow, existing, gateSubject, live, others);
+        var paused = (await PausesAsync([run], ct)).GetValueOrDefault(run.Id);
+        var detail = ToDetail(run, counts.GetValueOrDefault(id), costs.GetValueOrDefault(id), workflow, existing, gateSubject, live, others, paused);
         await SetQueueAsync([detail], ct);
         return detail;
     }
@@ -3752,8 +3754,10 @@ public sealed class ReviewService(
         // GitHub #285: why each failed run failed, for the runs list's "Failed" section.
         var failedIds = runs.Where(r => r.Status == ReviewRunStatus.Failed).Select(r => r.Id).ToList();
         var failures = (await work.FailedNodesAsync(failedIds, ct)).ToLookup(n => n.RunId);
+        var paused = await PausesAsync(runs, ct);
         var summaries = runs.Select(r => ToSummary(r, counts.GetValueOrDefault(r.Id), costs.GetValueOrDefault(r.Id), models.GetValueOrDefault(r.Id) ?? [],
-                gates.GetValueOrDefault(r.Id), ActiveExecutions(activity[r.Id]), r.Status == ReviewRunStatus.Failed ? FailureReason(failures[r.Id]) : null))
+                gates.GetValueOrDefault(r.Id), ActiveExecutions(activity[r.Id]), r.Status == ReviewRunStatus.Failed ? FailureReason(failures[r.Id]) : null,
+                paused.GetValueOrDefault(r.Id)))
             .ToList();
         await SetQueueAsync(summaries, ct);
         return summaries;
@@ -3767,6 +3771,23 @@ public sealed class ReviewService(
         var places = ReviewRunQueue.Places(await store.QueuedRunsAsync(ct));
         foreach (var summary in summaries.Where(s => s.Status == ReviewRunStatus.Queued))
             summary.Queue = places.GetValueOrDefault(summary.Id);
+    }
+
+    /// <summary>
+    /// CARD-2540 (GitHub #297): each live pull request run's pause, from its PR's active <c>updates</c> override (one query for the
+    /// page). A dry run takes no automatic rounds, so it shows none.
+    /// </summary>
+    private async Task<Dictionary<Guid, ReviewRunPauseDto>> PausesAsync(IReadOnlyCollection<ReviewRun> runs, CancellationToken ct)
+    {
+        var prs = runs.Where(r => !r.DryRun && r.GitHubRepositoryKey is not null && r.GitHubPrNumber is not null)
+            .Select(r => (RepositoryKey: r.GitHubRepositoryKey!, Pr: r.GitHubPrNumber!.Value)).Distinct().ToList();
+        if (prs.Count == 0)
+            return [];
+        var pauses = (await work.ActivePausesAsync(prs, ct)).GroupBy(p => (p.RepositoryId, Pr: p.Pr!.Value))
+            .ToDictionary(g => g.Key, g => ReviewRunPauseDto.Of(ReviewPause.Of(g)!));
+        return runs.Where(r => !r.DryRun && r.GitHubRepositoryKey is not null && r.GitHubPrNumber is not null)
+            .Select(r => (r.Id, Pause: pauses.GetValueOrDefault((r.GitHubRepositoryKey!, r.GitHubPrNumber!.Value))))
+            .Where(x => x.Pause is not null).ToDictionary(x => x.Id, x => x.Pause!);
     }
 
     private static bool IsExecuting(ReviewRun run) => run.Status is ReviewRunStatus.Queued or ReviewRunStatus.Running;
@@ -3864,7 +3885,8 @@ public sealed class ReviewService(
     }
 
     private static ReviewRunSummaryDto ToSummary(ReviewRun run, FindingCounts counts, RunCosts costs, IReadOnlyList<string> models,
-        ReviewOpenGateDto? openGate, IReadOnlyList<ReviewActiveExecutionDto> activeExecutions, string? failureReason) => new()
+        ReviewOpenGateDto? openGate, IReadOnlyList<ReviewActiveExecutionDto> activeExecutions, string? failureReason,
+        ReviewRunPauseDto? paused = null) => new()
     {
         Id = run.Id,
         Subject = ToDto(run.Subject) with { OwnersSource = ReviewIntake.OwnersSource(run.Nodes) },
@@ -3902,16 +3924,17 @@ public sealed class ReviewService(
         BehindHeadSha = run.BehindHeadSha,
         BehindSince = run.BehindSince,
         TriggerPolicyReason = run.TriggerPolicyReason,
+        Paused = paused,
         Checks = ReviewChecksWait.Snapshot(run.ChecksJson, run.Subject.HeadSha),
     };
 
     private ReviewRunDetailDto ToDetail(
         ReviewRun run, FindingCounts counts, RunCosts costs, WorkflowDefinition workflow, bool existing, GateSubject gateSubject,
-        IReadOnlyDictionary<Guid, LiveExecution> live, int foundByOthers)
+        IReadOnlyDictionary<Guid, LiveExecution> live, int foundByOthers, ReviewRunPauseDto? paused)
     {
         var models = run.Nodes.Where(n => n.Model != null).Select(n => n.Model!).Distinct().Order(StringComparer.Ordinal).ToList();
         var summary = ToSummary(run, counts, costs, models, ReviewOpenGateDto.From(run.Gates, workflow), ActiveExecutions(live.Values),
-            run.Status == ReviewRunStatus.Failed ? FailureReason(run.Nodes) : null);
+            run.Status == ReviewRunStatus.Failed ? FailureReason(run.Nodes) : null, paused);
         var shadow = Execution.ReviewShadowReview.Of(run);
         return new ReviewRunDetailDto
         {
@@ -3945,6 +3968,7 @@ public sealed class ReviewService(
             BehindHeadSha = summary.BehindHeadSha,
             BehindSince = summary.BehindSince,
             TriggerPolicyReason = summary.TriggerPolicyReason,
+            Paused = summary.Paused,
             // GitHub #283 (found by #284's test): the run page reads the checks too.
             Checks = summary.Checks,
             CacheSavedUsd = run.Nodes.Sum(n => n.CacheSavedUsd),

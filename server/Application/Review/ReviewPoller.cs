@@ -648,7 +648,7 @@ public sealed partial class ReviewPoller(
                 return new("PR trigger overrides are unavailable.", Refused: true);
             // A policy command says what it changed, which no reaction can; a skip with no reason is refused.
             var (changed, queued) = await ChangePrPolicyAsync(store, decisions, binding, repo, repositoryKey, pr, tracked, latest?.Id,
-                comment, command, enrolled, fresh, ct);
+                comment.AuthorLogin, command, enrolled, fresh, ct);
             return new(changed, queued, Refused: changed == SkipReasonRequest);
         }
         var trigger = command.Verb == ReviewCommand.Recheck ? ReviewTriggerEvent.Recheck : ReviewTriggerEvent.Review;

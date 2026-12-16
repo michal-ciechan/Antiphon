@@ -108,7 +108,7 @@ public sealed partial class ReviewTriggerStore
         RemovedAt = item.RemovedAt, RemovedBy = item.RemovedBy,
     };
 
-    private static ReviewTriggerOverride ToOverride(OverrideRow row) => new(row.Id, row.RepositoryId, row.Repo, row.Pr, row.UserLogin,
+    internal static ReviewTriggerOverride ToOverride(OverrideRow row) => new(row.Id, row.RepositoryId, row.Repo, row.Pr, row.UserLogin,
         new(row.RuleScope, row.RuleKey, row.RuleSource, row.RuleRevision), row.Fields, row.Reason, row.Actor, row.CreatedAt,
         row.RemovedAt, row.RemovedBy);
 

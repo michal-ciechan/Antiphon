@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 
@@ -286,6 +287,12 @@ public interface IReviewServiceStore
 
     /// <summary>Open (not Done) gates of the runs, untracked.</summary>
     Task<List<ReviewGate>> OpenGatesOfRunsAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct);
+
+    /// <summary>
+    /// CARD-2540 (GitHub #297): the active pauses (<see cref="ReviewPause"/>) of the pull requests in <paramref name="prs"/>, by
+    /// repository identity and PR number, oldest first.
+    /// </summary>
+    Task<IReadOnlyList<ReviewTriggerOverride>> ActivePausesAsync(IReadOnlyCollection<(string RepositoryKey, int Pr)> prs, CancellationToken ct);
 
     /// <summary>
     /// Running nodes, and waiting fan-out nodes, of the runs, whose iteration is still the latest. Untracked.
