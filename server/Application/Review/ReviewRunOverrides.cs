@@ -61,6 +61,12 @@ public sealed record ReviewRunOverrides
     /// <summary>GitHub #275: <c>auto</c>, <c>group</c> or <c>shared</c>, over <c>Review:ContextPlan:Prefetch:Placement</c>.</summary>
     public string? ContextPrefetchPlacement { get; init; }
 
+    /// <summary>GitHub #275 follow-up: <c>opened</c> or <c>used</c>, over <c>Review:ContextPlan:Prefetch:Evidence</c>.</summary>
+    public string? ContextPrefetchEvidence { get; init; }
+
+    /// <summary>GitHub #275 follow-up: the most files prefetched for one group, over <c>Review:ContextPlan:Prefetch:MaxItemsPerGroup</c>.</summary>
+    public int? ContextPrefetchMaxItemsPerGroup { get; init; }
+
     /// <summary>GitHub #275: the context plan's shared budget for this run (tokens) over <c>Review:ContextPlan:SharedTokenBudget</c>.</summary>
     public int? ContextPlanSharedTokens { get; init; }
 
@@ -114,7 +120,8 @@ public sealed record ReviewRunOverrides
     public bool IsEmpty => !ActivationEval && ActivationSourcePin is null && string.IsNullOrWhiteSpace(ChecksFolder) && CheckIds is not { Count: > 0 } && string.IsNullOrWhiteSpace(DecisionChain)
         && string.IsNullOrWhiteSpace(CompletionChain) && Reviewers is not { IsEmpty: false } && string.IsNullOrWhiteSpace(ContextPlanMode)
         && string.IsNullOrWhiteSpace(ContextPrefetchMode) && ContextPrefetchGroupTokens is null && ContextPrefetchMinPullRequests is null
-        && string.IsNullOrWhiteSpace(ContextPrefetchPlacement) && ContextPlanSharedTokens is null
+        && string.IsNullOrWhiteSpace(ContextPrefetchPlacement) && string.IsNullOrWhiteSpace(ContextPrefetchEvidence)
+        && ContextPrefetchMaxItemsPerGroup is null && ContextPlanSharedTokens is null
         && string.IsNullOrWhiteSpace(ReviewerTransport) && string.IsNullOrWhiteSpace(ReviewerToolLoop) && string.IsNullOrWhiteSpace(ReviewerSession) && Bundles is not { Count: > 0 }
         && LayerSelection is not { IsEmpty: false }
         && Files is not { Count: > 0 } && EnableChecks is not { Count: > 0 } && ModelCacheRefresh is not { Count: > 0 };

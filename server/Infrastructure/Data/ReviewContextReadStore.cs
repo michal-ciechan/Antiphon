@@ -58,7 +58,8 @@ public sealed class ReviewContextReadStore(AppDbContext db) : IReviewContextRead
                 where names.Contains(r.Repo.ToLower()) && r.CreatedAt >= since
                 orderby r.CreatedAt descending
                 select new ReviewContextMapRead(r.RunId, r.Iteration, r.GroupKey, r.Repo, run.Subject.PrNumber, r.Path, r.Reads, r.Greps, r.InPack,
-                    r.PlanDecision, r.CreatedAt, run.Subject.PrNumber == null ? new CodeHostRange(run.Subject.BaseSha, run.Subject.HeadSha, null) : null))
+                    r.PlanDecision, r.CreatedAt, run.Subject.PrNumber == null ? new CodeHostRange(run.Subject.BaseSha, run.Subject.HeadSha, null) : null,
+                    r.Cited))
             .Take(max + 1).ToListAsync(ct);
         return rows.Count > max ? (rows.Take(max).ToList(), true) : (rows, false);
     }

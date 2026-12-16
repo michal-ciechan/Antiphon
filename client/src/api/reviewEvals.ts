@@ -387,6 +387,10 @@ export interface ReviewEvalVariantDto {
   contextPrefetchGroupTokens?: number | null
   contextPrefetchMinPullRequests?: number | null
   contextPrefetchPlacement?: string | null
+  /** GitHub #275 follow-up: `opened` (default) or `used`. */
+  contextPrefetchEvidence?: string | null
+  /** GitHub #275 follow-up: the most files prefetched for one group (1 to 50). */
+  contextPrefetchMaxItemsPerGroup?: number | null
   contextPlanSharedTokens?: number | null
 }
 

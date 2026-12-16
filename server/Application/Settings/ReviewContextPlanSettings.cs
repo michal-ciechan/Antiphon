@@ -101,6 +101,18 @@ public enum ReviewContextPrefetchPlacement
 }
 
 /// <summary>
+/// GitHub #275 follow-up (the A/B): what the rules count as a group's evidence for a file. <c>Opened</c>: the distinct pull requests in
+/// which the group opened it. <c>Used</c>: a file the group opened and then cited in a finding (in any pull request), or opened in at
+/// least <see cref="ReviewContextPrefetchSettings.MinPullRequests"/> numbered pull requests (eval replays without a number count only
+/// through their citations).
+/// </summary>
+public enum ReviewContextPrefetchEvidence
+{
+    Opened,
+    Used,
+}
+
+/// <summary>
 /// GitHub #275: <c>Review:ContextPlan:Prefetch</c>. Before the reviewers start, each group gets the unchanged files it is likely to
 /// open: those its group opened in an earlier iteration of the run, or in at least <see cref="MinPullRequests"/> pull requests of the
 /// repository (the context map, #274), unless they were prefetched for it before and never opened; in <c>Model</c> mode one decision
@@ -118,6 +130,9 @@ public sealed class ReviewContextPrefetchSettings
     public int MinPullRequests { get; set; } = 2;
 
     public ReviewContextPrefetchPlacement Placement { get; set; } = ReviewContextPrefetchPlacement.Auto;
+
+    /// <summary>GitHub #275 follow-up: what the rules count as evidence (<see cref="ReviewContextPrefetchEvidence"/>).</summary>
+    public ReviewContextPrefetchEvidence Evidence { get; set; } = ReviewContextPrefetchEvidence.Opened;
 
     /// <summary><c>Auto</c> placement: the share of the run's groups a file must be picked for to go in the shared section.</summary>
     public double SharedGroupShare { get; set; } = 0.6;
@@ -149,12 +164,22 @@ public sealed class ReviewContextPrefetchSettings
             && Enum.IsDefined(placement);
     }
 
+    public static bool TryParseEvidence(string? value, out ReviewContextPrefetchEvidence evidence)
+    {
+        evidence = ReviewContextPrefetchEvidence.Opened;
+        var trimmed = (value ?? "").Trim();
+        return trimmed.Length > 0 && !char.IsDigit(trimmed[0]) && Enum.TryParse(trimmed, ignoreCase: true, out evidence)
+            && Enum.IsDefined(evidence);
+    }
+
     /// <summary>The problems with these values, each naming its key under <paramref name="section"/>.</summary>
     public List<string> Problems(string section)
     {
         var problems = new List<string>();
         if (!Enum.IsDefined(Mode))
             problems.Add($"{section}:Mode must be Off, Rules or Model.");
+        if (!Enum.IsDefined(Evidence))
+            problems.Add($"{section}:Evidence must be Opened or Used.");
         if (GroupTokenBudget is < 1_000 or > 200_000)
             problems.Add($"{section}:GroupTokenBudget must be between 1000 and 200000.");
         if (MinPullRequests is < 1 or > 100)

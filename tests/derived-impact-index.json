@@ -3414,9 +3414,9 @@
     },
     {
       "path": "server/Application/Interfaces/ICodeHost.cs",
-      "classes": 77,
+      "classes": 78,
       "reason": "cap",
-      "owed": 52,
+      "owed": 53,
       "first": [
         "ReviewShippedRangeSelectionTests",
         "ReviewBotRoundLimitGateHoldTests",
@@ -3441,6 +3441,7 @@
         "ReviewCommandNodeTests",
         "ReviewConfigBaselineTests",
         "ReviewContextPlanTests",
+        "ReviewContextPrefetchTests",
         "ReviewDeckKindsTests",
         "ReviewDeckTests",
         "ReviewDelegationRunnerApiTests",

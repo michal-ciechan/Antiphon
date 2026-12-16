@@ -502,6 +502,12 @@ public sealed class ReviewContextRead
     /// <summary>The context plan's decision for the file (<c>full</c>, <c>snippet</c>, <c>summary</c>, <c>skip</c>); null when it had none.</summary>
     public string? PlanDecision { get; set; }
 
+    /// <summary>
+    /// GitHub #275 follow-up: a finding of the group in this iteration is in the file (it opened the file and then cited it). Recorded
+    /// from this version on; older rows read false. The prefetch rules count it with <c>Evidence: Used</c>.
+    /// </summary>
+    public bool Cited { get; set; }
+
     public DateTime CreatedAt { get; set; }
 }
 

@@ -22,7 +22,7 @@ public sealed record ReviewPrefixCacheOutput(Guid RunId, int Iteration, int Sequ
 
 /// <summary>GitHub #274: a group's file read with its run's pull request number or pinned commit pair.</summary>
 public sealed record ReviewContextMapRead(Guid RunId, int Iteration, string GroupKey, string Repo, int? PrNumber, string Path, int Reads, int Greps,
-    bool InPack, string? PlanDecision, DateTime CreatedAt, CodeHostRange? Range = null);
+    bool InPack, string? PlanDecision, DateTime CreatedAt, CodeHostRange? Range = null, bool Cited = false);
 
 /// <summary>GitHub #275: a stored prefetch outcome for the context map, with its run's pull request.</summary>
 public sealed record ReviewContextMapPrefetch(Guid RunId, int Iteration, string GroupKey, string Repo, int? PrNumber, string Path, bool Used,

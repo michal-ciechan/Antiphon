@@ -25,8 +25,9 @@ public sealed class ReviewContextReadSchemaTests
             WHERE table_schema = current_schema() AND table_name = 'ReviewContextReads'
             ORDER BY column_name
             """).ToListAsync();
+        // GitHub #275 follow-up: Cited (20261216155409_AddContextReadCited).
         columns.ShouldBe([
-            "CreatedAt:timestamp with time zone:NO", "Greps:integer:NO", "GroupKey:character varying:NO", "Id:uuid:NO", "InPack:boolean:NO",
+            "Cited:boolean:NO", "CreatedAt:timestamp with time zone:NO", "Greps:integer:NO", "GroupKey:character varying:NO", "Id:uuid:NO", "InPack:boolean:NO",
             "Iteration:integer:NO", "Path:character varying:NO", "PlanDecision:character varying:YES", "Reads:integer:NO",
             "Repo:character varying:NO", "RunId:uuid:NO",
         ]);
@@ -56,8 +57,9 @@ public sealed class ReviewContextReadSchemaTests
             CancellationToken.None);
         await db.SaveChangesAsync();
         // Replacing an iteration's rows drops the old ones.
-        await store.ReplaceAsync(first.Id, 1, [Read(first.Id, "src/Cache/Hydrator.cs", false, "skip"), Read(first.Id, "src/Billing/Tax.cs", true, "full")],
-            CancellationToken.None);
+        var cited = Read(first.Id, "src/Billing/Tax.cs", true, "full");
+        cited.Cited = true;
+        await store.ReplaceAsync(first.Id, 1, [Read(first.Id, "src/Cache/Hydrator.cs", false, "skip"), cited], CancellationToken.None);
         await db.SaveChangesAsync();
         // The next run's own current iteration is not its history.
         await store.ReplaceAsync(next.Id, 1, [Read(next.Id, "src/Other.cs", false, null)], CancellationToken.None);
@@ -73,6 +75,8 @@ public sealed class ReviewContextReadSchemaTests
         truncated.ShouldBeFalse();
         mapRows.Select(r => (r.RunId, r.Path, r.InPack, r.PrNumber)).OrderBy(r => r.Path).ThenBy(r => r.RunId == next.Id)
             .ShouldBe([(first.Id, "src/Billing/Tax.cs", true, (int?)null), (first.Id, "src/Cache/Hydrator.cs", false, null), (next.Id, "src/Other.cs", false, null)]);
+        // GitHub #275 follow-up: a read the group's findings cited reaches the map (the prefetch rules' Used evidence).
+        mapRows.Where(r => r.Cited).Select(r => r.Path).ShouldBe(["src/Billing/Tax.cs"]);
         (await store.MapReadsAsync(["acme/widgets"], now.AddDays(-1), 2, CancellationToken.None)).Truncated.ShouldBeTrue();
         (await store.MapReadsAsync(["other/repo"], now.AddDays(-1), 100, CancellationToken.None)).Rows.ShouldBeEmpty();
         (await store.ForRunsAsync([first.Id, next.Id], CancellationToken.None)).Count.ShouldBe(3);

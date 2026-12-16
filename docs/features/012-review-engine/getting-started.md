@@ -4684,6 +4684,7 @@ Review:
       GroupTokenBudget: 12000  # the most a group's prefetched files take (its tail, plus the shared ones it picked)
       MinPullRequests: 2       # pull requests in which a group opened a file before the rules prefetch it for that group
       Placement: auto          # auto | group (always the tails) | shared (always the shared section)
+      Evidence: opened         # GitHub #275 follow-up: opened (opens in MinPullRequests PRs) | used (a cited open, or opens in MinPullRequests numbered PRs)
       SharedGroupShare: 0.6    # auto: a file picked for at least this share of the groups (and two) goes in the shared section once
       MaxItemsPerGroup: 8
       ModelCandidates: 30      # model mode: the weaker candidates the one decision call sees; 0 asks nothing
@@ -4781,7 +4782,11 @@ Review:
   group's evidence is the context map's reads by groups with the same key (before a route `@...`, replica `-replica-N` or split `-N`
   suffix). The rules use the map's distinct change count, so replaying one commit pair cannot meet a threshold of two.
   A group gets a file it opened in an earlier iteration of the run, or in at least `MinPullRequests` changes unless
-  the file was prefetched for it at least twice and never used. Changed files, files the shared section already holds and excluded
+  the file was prefetched for it at least twice and never used. With `Evidence: used` (GitHub #275 follow-up: in the A/B only 3.4%
+  of prefetched files were used, every one of them cited, none opened) an open counts only when the group then cited the file in a
+  finding (one such pull request is enough), or in at least `MinPullRequests` numbered pull requests; eval replays of commit pairs
+  count only through their citations. Each read records whether the group's findings cited the file (`ReviewContextReads.Cited`,
+  from this version on; older reads count as not cited). Changed files, files the shared section already holds and excluded
   files (map pins) are never prefetched. In `model` mode one decision call (the decisions chain, for example System One) then sees
   the weaker candidates (map files a group opened in fewer pull requests, and the callers, tests, producers and declared files the
   shared section summarised, skipped or did not consider, with the units naming the changed symbols) and answers, per file, what to
@@ -4839,9 +4844,10 @@ Review:
   read and output, and cost. The N-way comparison has them per column and per cell (`reviewers`, mean and range), beside cost,
   findings, missed must-finds, noise and latency. Each model call's own record (GitHub #171) keeps the same split per call.
 - **Prefetch A/B (GitHub #275).** Variant fields `contextPrefetchMode` (`off`, `rules`, `model`), `contextPrefetchGroupTokens`,
-  `contextPrefetchMinPullRequests`, `contextPrefetchPlacement` (`auto`, `group`, `shared`) and `contextPlanSharedTokens` (the shared
-  budget) override the settings per case run, so arms can isolate each: prefetch on against off, rules against rules plus model,
-  per-group against shared placement. Compare reviewer turns, tool calls, must-finds and cost per column; each case run's
+  `contextPrefetchMinPullRequests`, `contextPrefetchPlacement` (`auto`, `group`, `shared`), `contextPrefetchEvidence` (`opened`,
+  `used`), `contextPrefetchMaxItemsPerGroup` (1 to 50) and `contextPlanSharedTokens` (the shared budget) override the settings per
+  case run, so arms can isolate each: prefetch on against off, rules against rules plus model, per-group against shared placement,
+  evidence opened against used, eight files per group against fewer. Compare reviewer turns, tool calls, must-finds and cost per column; each case run's
   `context-reads` shows which prefetched files were used.
 - **One resumed session against one call per group (GitHub #270).** Two variants that differ only in `reviewerSession`: `per-group` and
   `shared` (with `reviewerTransport` `cli` on the `claude-code` profile). The fan-out's `groups` carry each group's cost, turns, tool

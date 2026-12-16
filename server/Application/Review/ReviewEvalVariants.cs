@@ -57,6 +57,12 @@ public record ReviewEvalVariantDefinition
     /// <summary>GitHub #275: where prefetched files go: <c>auto</c>, <c>group</c> (each group's tail) or <c>shared</c> (the shared section).</summary>
     public string? ContextPrefetchPlacement { get; init; }
 
+    /// <summary>GitHub #275 follow-up: what the rules count: <c>opened</c> (the default) or <c>used</c> (opened and cited, or opened in numbered PRs).</summary>
+    public string? ContextPrefetchEvidence { get; init; }
+
+    /// <summary>GitHub #275 follow-up: the most files prefetched for one group in the case runs.</summary>
+    public int? ContextPrefetchMaxItemsPerGroup { get; init; }
+
     /// <summary>GitHub #275: the context plan's shared budget (tokens) for the case runs.</summary>
     public int? ContextPlanSharedTokens { get; init; }
 
@@ -110,6 +116,7 @@ public record ReviewEvalVariantDefinition
         ReviewerSession = Session(ReviewerSession),
         ContextPrefetchMode = Blank(ContextPrefetchMode), ContextPrefetchGroupTokens = ContextPrefetchGroupTokens,
         ContextPrefetchMinPullRequests = ContextPrefetchMinPullRequests, ContextPrefetchPlacement = Blank(ContextPrefetchPlacement),
+        ContextPrefetchEvidence = Blank(ContextPrefetchEvidence), ContextPrefetchMaxItemsPerGroup = ContextPrefetchMaxItemsPerGroup,
         ContextPlanSharedTokens = ContextPlanSharedTokens,
         Bundles = Bundles is { Count: > 0 } bundles ? bundles.Where(b => !b.IsEmpty).ToList() : null,
         LayerSelection = LayerSelection?.Normalized(),
@@ -125,6 +132,7 @@ public record ReviewEvalVariantDefinition
         ReviewerSession = Session(ReviewerSession),
         ContextPrefetchMode = Blank(ContextPrefetchMode), ContextPrefetchGroupTokens = ContextPrefetchGroupTokens,
         ContextPrefetchMinPullRequests = ContextPrefetchMinPullRequests, ContextPrefetchPlacement = Blank(ContextPrefetchPlacement),
+        ContextPrefetchEvidence = Blank(ContextPrefetchEvidence), ContextPrefetchMaxItemsPerGroup = ContextPrefetchMaxItemsPerGroup,
         ContextPlanSharedTokens = ContextPlanSharedTokens,
         Bundles = Bundles is { Count: > 0 } bundles ? bundles.Where(b => !b.IsEmpty).ToList() : null,
         LayerSelection = LayerSelection?.Normalized(),
@@ -189,6 +197,7 @@ public sealed record ReviewEvalVariantDto : ReviewEvalVariantDefinition
             ReviewerTransport = d.ReviewerTransport, ReviewerToolLoop = d.ReviewerToolLoop, ReviewerSession = d.ReviewerSession,
             ContextPrefetchMode = d.ContextPrefetchMode, ContextPrefetchGroupTokens = d.ContextPrefetchGroupTokens,
             ContextPrefetchMinPullRequests = d.ContextPrefetchMinPullRequests, ContextPrefetchPlacement = d.ContextPrefetchPlacement,
+            ContextPrefetchEvidence = d.ContextPrefetchEvidence, ContextPrefetchMaxItemsPerGroup = d.ContextPrefetchMaxItemsPerGroup,
             ContextPlanSharedTokens = d.ContextPlanSharedTokens, Bundles = d.Bundles, LayerSelection = d.LayerSelection, Files = d.Files,
         };
     }
