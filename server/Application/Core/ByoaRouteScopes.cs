@@ -131,6 +131,9 @@ public static class ByoaRouteScopes
         new("POST", "/api/review-runs/{id}/reconcile", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-runs/{id}/close", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-runs/{id}/rounds", ByoaScopes.ReviewsWrite),
+        // CARD-2540 (GitHub #297): pausing or resuming automatic rounds changes the PR's trigger override and comments on the PR.
+        new("POST", "/api/review-runs/{id}/pause", ByoaScopes.ReviewsWrite),
+        new("POST", "/api/review-runs/{id}/resume", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-runs/{id}/responses", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-findings/{id}/responses", ByoaScopes.ReviewsWrite),
         // GitHub #190: correcting a reply's classification records a learn signal.

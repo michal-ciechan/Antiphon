@@ -21,9 +21,13 @@ public static class ReviewBehindNotice
     public static string CaughtUp(int round, string head) =>
         $"~~**Antiphon review is behind**~~\n\nRound {round} is reviewing the new commits (`{ReviewIntake.Short(head)}`); no recheck is needed.";
 
-    /// <summary>Why a push decision did not start a round: its reason (which names the deciding scope) and a manual update mode.</summary>
+    /// <summary>
+    /// Why a push decision did not start a round: its reason (which names the deciding scope) and a manual update mode. A skip or a
+    /// pause (CARD-2540) is its own reason: the update mode it forces says nothing more.
+    /// </summary>
     public static string Refusal(ReviewTriggerOutcome outcome) =>
         outcome.Effective.Updates is { } updates && updates != ReviewUpdateMode.Auto && !outcome.Reason.StartsWith("Review skipped", StringComparison.Ordinal)
+            && !outcome.Reason.StartsWith(ReviewPause.DescribedAs, StringComparison.Ordinal)
             ? $"{outcome.Reason}; updates: {updates}"
             : outcome.Reason;
 

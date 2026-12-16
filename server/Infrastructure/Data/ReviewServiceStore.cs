@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
@@ -394,6 +395,21 @@ public sealed class ReviewServiceStore(AppDbContext db) : IReviewServiceStore
             .Distinct()
             .ToListAsync(ct);
         return rows.Select(n => new ReviewRunModel(n.RunId, n.Model)).ToList();
+    }
+
+    public async Task<IReadOnlyList<ReviewTriggerOverride>> ActivePausesAsync(IReadOnlyCollection<(string RepositoryKey, int Pr)> prs,
+        CancellationToken ct)
+    {
+        if (prs.Count == 0)
+            return [];
+        var keys = prs.Select(pr => pr.RepositoryKey).Distinct().ToArray();
+        var numbers = prs.Select(pr => pr.Pr).Distinct().ToArray();
+        var rows = await db.Set<ReviewTriggerStore.OverrideRow>().AsNoTracking()
+            .Where(row => row.Pr != null && row.RemovedAt == null && keys.Contains(row.RepositoryId) && numbers.Contains(row.Pr.Value)
+                && row.Fields.Contains(ReviewPause.Field))
+            .OrderBy(row => row.CreatedAt).ThenBy(row => row.Id).ToListAsync(ct);
+        var wanted = prs.ToHashSet();
+        return rows.Where(row => wanted.Contains((row.RepositoryId, row.Pr!.Value))).Select(ReviewTriggerStore.ToOverride).ToArray();
     }
 
     public Task<List<ReviewGate>> OpenGatesOfRunsAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct) =>

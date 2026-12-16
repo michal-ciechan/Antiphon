@@ -211,7 +211,7 @@ public static class ReviewTriggerResolver
 
         var active = overrides?.Where(item => item.RemovedAt is null).ToArray() ?? [];
         var skipped = active.LastOrDefault(item => item.Pr is not null && item.Fields.Contains("allowSkipLabel"));
-        var paused = active.LastOrDefault(item => item.Pr is not null && item.Fields.Contains("updates"));
+        var paused = ReviewPause.Of(active);
         if (paused is not null)
         {
             effective = effective with { Updates = ReviewUpdateMode.Off };
@@ -249,6 +249,10 @@ public static class ReviewTriggerResolver
         {
             if (command || (tracked == ReviewTrackedState.ClosedWithPr && trigger == ReviewTriggerEvent.Reopened))
                 return Outcome(ReviewTriggerResult.NewRound, "Tracked review requested");
+            // CARD-2540 (GitHub #297): a paused PR names the pause (who and why), not the update mode it forces, so the "behind"
+            // notice says why no round starts.
+            if (paused is not null && trigger is ReviewTriggerEvent.Synchronize or ReviewTriggerEvent.BaseMoved)
+                return Outcome(ReviewTriggerResult.UpdateRun, ReviewPause.Describe(paused)) with { DecidingRule = paused.Rule };
             if (trigger == ReviewTriggerEvent.Synchronize)
                 return effective.Updates == ReviewUpdateMode.Auto
                     ? Outcome(ReviewTriggerResult.NewRound, "New commits start a round", "updates")

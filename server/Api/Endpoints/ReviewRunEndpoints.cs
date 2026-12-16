@@ -640,6 +640,22 @@ public static class ReviewRunEndpoints
             Results.Ok(await service.RequestRoundAsync(id, request?.SteerPrompt, viewer.Login, ct)))
             .AllowRepositoryReview();
 
+        // CARD-2540 (GitHub #297): pause or resume automatic rounds on the run's PR (as /antiphon pause and resume do), with an optional
+        // reason; answers with the run, whose `paused` says who, when and why. 404 out of scope; 409 on a dry, finished or non-PR run.
+        runs.MapPost("/{id:guid}/pause", async (Guid id, ReviewRunPauseRequest? request, ReviewService service, ReviewPoller poller,
+                ReviewViewer viewer, CancellationToken ct) =>
+            {
+                await poller.ChangePauseAsync(await service.GetRunAsync(id, ct), pause: true, request?.Reason, viewer.Login, ct);
+                return Results.Ok(await service.GetRunAsync(id, ct));
+            })
+            .AllowRepositoryReview();
+        runs.MapPost("/{id:guid}/resume", async (Guid id, ReviewService service, ReviewPoller poller, ReviewViewer viewer, CancellationToken ct) =>
+            {
+                await poller.ChangePauseAsync(await service.GetRunAsync(id, ct), pause: false, null, viewer.Login, ct);
+                return Results.Ok(await service.GetRunAsync(id, ct));
+            })
+            .AllowRepositoryReview();
+
         // GitHub #133: a dismissal or a cleared blocker made with a BYOA key answers with the approval hint.
         runs.MapPost("/{id:guid}/responses", async (Guid id, BatchFindingResponsesRequest request, HttpContext http, ReviewService service, CancellationToken ct) =>
             ByoaRequest.OkWithApprovalHint(http, await service.RespondBatchAsync(id, request, ct),
