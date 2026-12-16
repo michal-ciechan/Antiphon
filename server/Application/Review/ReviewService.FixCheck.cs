@@ -55,10 +55,18 @@ public sealed partial class ReviewService
             throw new ConflictException("This pull request is no longer open.", "review_fix_check_not_applicable");
 
         var started = Now();
+        var step = await credentialResolver.ForStepAsync(work, run, ct);
+        var credentialScope = step.Scope ?? new ReviewCredentialScope(ReviewCredentialScope.DefaultProfile);
+        if (credentialScope.Refusal is { } refusal)
+            throw new ConflictException(refusal, "review_fix_check_credential_refused");
         var findings = await work.FindingsWithEventsTrackedAsync(id, ct);
-        var result = await ReadIntakeAsync(() => FixCheckAsync(run, last.HeadSha!, pr.HeadSha, pr.BaseSha, findings,
-            binding, ReadAsync, started, ct, workflow, steer))
-            ?? throw new ConflictException("No fix verifier is available.", "review_fix_check_unavailable");
+        FixVerifyResult result;
+        using (ReviewCredentialScope.Enter(credentialScope))
+        {
+            result = await ReadIntakeAsync(() => FixCheckAsync(run, last.HeadSha!, pr.HeadSha, pr.BaseSha, findings,
+                binding, ReadAsync, started, ct, workflow, steer))
+                ?? throw new ConflictException("No fix verifier is available.", "review_fix_check_unavailable");
+        }
         var report = result.Report;
         var comment = AllowsFixSummary(run, workflow, effective) ? ReviewFixVerifySteps.SummarySection(report) : null;
 
@@ -81,7 +89,7 @@ public sealed partial class ReviewService
         {
             Id = Guid.NewGuid(),
             RunId = id,
-            NodeId = "fix-check",
+            NodeId = ReviewNodeExecution.ManualFixCheck,
             Iteration = 0,
             Sequence = run.Nodes.Select(n => n.Sequence).DefaultIfEmpty().Max() + 1,
             Kind = ReviewNodeKind.Decision,
@@ -90,6 +98,9 @@ public sealed partial class ReviewService
             CompletedAt = run.UpdatedAt,
             Summary = $"Fix check requested by {viewer.Login} at {ReviewIntake.Short(pr.HeadSha)}.\n{report.Describe()}",
             OutputJson = NodeDecisionFields.StoredOutput(ReviewNodeKind.Decision, report, usage),
+            CredentialProfile = credentialScope.AttributedProfile,
+            CredentialFingerprint = credentialScope.Fingerprints,
+            Warnings = step.Warning is { } warning ? [warning] : null,
             Provider = usage?.Provider,
             Model = usage?.Model,
             Transport = usage?.Transport,
