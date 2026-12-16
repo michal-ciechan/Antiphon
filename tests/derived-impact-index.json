@@ -33427,7 +33427,8 @@
     {
       "path": "server/Application/Review/ReviewBehindNotice.cs",
       "classes": [
-        "ReviewBehindNoticeTests"
+        "ReviewBehindNoticeTests",
+        "ReviewTriggerResolverTests"
       ]
     },
     {
@@ -34144,6 +34145,18 @@
         "ReviewSummaryLayoutTests",
         "ReviewThreadVerdictTests",
         "ReviewVerificationTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewPoller.Pause.cs",
+      "classes": [
+        "ReviewBackgroundLiveSettingsTests",
+        "ReviewEvalsTests",
+        "ReviewKafkaTriggerTests",
+        "ReviewPollingApiTests",
+        "ReviewPollingPathMatchTests",
+        "ReviewSignInApiTests",
+        "ReviewTriggerPolicyApiTests"
       ]
     },
     {
