@@ -36,12 +36,27 @@ test times in the checkpoint directory. Treat unmeasured external phases as unkn
   context cap), PC-3 (reuse the old prompt hash), PC-4 (use only the latest selection),
   PC-5 (drop carried findings or revive resolved findings). All variants remain pending.
 
+## Round 1 repairs after Review 8ef9b928
+
+Run CP-2 once for the four test commits together, then the complete table on the fixes
+with fresh output paths. These filters also cover CARD-2569. The same shared fixtures,
+provisional budget and unchanged timeouts apply. Review measured 138 s, 515 s and 39 s
+for the three builds and 3.1 s for the service cases. Inspect both new reports and TRX.
+
+- D1 covers a failed or degraded partial verdict and a missing, unfinished, skipped or
+  mismatched verification. Only the confirmed survivor contributes to seeds, risk and count.
+- D2 checks earlier collate and verifier folds against the publication identity and round.
+- D3 closes the last finding before first write or regeneration. Check the request, the
+  completed Questions slide, the cached read, the count, risk and version history.
+- D4 changes the selection and categorisation node IDs. Check the new outline and
+  reopening the earlier iteration, excluding later decisions and unrelated producers.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---|---|
 | CP-1 | all | `tests/Antiphon.Server.Review.Tests -> bin-c2568-final-diff/` | context | `/*/*/ReviewDeckDiffTests/*` | V-1, V-2, V-3 | all listed, 0 failed | 24 | 6 |
-| CP-2 | all | `tests/Antiphon.Tests -> bin-c2568-final-service/` | service | `/*/*/ReviewDeckSlideTests/*` | V-2, V-4, R-1 | all listed, 0 failed | 6 | 9 |
+| CP-2 | all | `tests/Antiphon.Tests -> bin-c2568-r1-red-service/` | service | `/*/*/ReviewDeckSlideTests/*` | V-2, V-4, R-1, D1-D4 | all listed, 0 failed | 18 | 9 |
 | CP-3 | all | `tests/Antiphon.Tests.Invariants -> bin-c2568-fixture/` | fixture | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | all listed, 0 failed | 1 | 2 |
 | CP-4 | all | CP-2 | layering | `/*/*/C1729LayeringGuardTests/*` | R-2 | all listed, 0 failed | 12 | 1 |
 | CP-5 | all | CP-2 | final-guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)/*` | R-2 | all listed, 0 failed | 74 | 2 |
