@@ -324,9 +324,9 @@ public sealed class ReviewTriggerResolverTests
         {
             var outcome = ReviewTriggerResolver.Decide(true, ReviewTrackedState.Open, Bob, trigger, [repo], overrides: [Pause("pairing on it")]);
             outcome.Result.ShouldBe(ReviewTriggerResult.UpdateRun);
-            outcome.Reason.ShouldBe("Automatic rounds paused by bob: pairing on it");
+            outcome.Reason.ShouldBe("Automatic rounds paused by bob: `pairing on it`");
             outcome.DecidingRule.ShouldBe(repo.Origin);
-            ReviewBehindNotice.Refusal(outcome).ShouldBe("Automatic rounds paused by bob: pairing on it");
+            ReviewBehindNotice.Refusal(outcome).ShouldBe("Automatic rounds paused by bob: `pairing on it`");
             // The command records no reason of its own; nor does a pause without one.
             ReviewTriggerResolver.Decide(true, ReviewTrackedState.Open, Bob, trigger, [repo], overrides: [Pause("Updates paused by PR command")])
                 .Reason.ShouldBe("Automatic rounds paused by bob");
@@ -337,6 +337,27 @@ public sealed class ReviewTriggerResolverTests
             .Result.ShouldBe(ReviewTriggerResult.NewRound);
         ReviewTriggerResolver.Decide(true, ReviewTrackedState.Open, Bob, ReviewTriggerEvent.Synchronize, [repo])
             .Result.ShouldBe(ReviewTriggerResult.NewRound);
+    }
+
+    /// <summary>
+    /// CARD-2540 review D-1: a pause reason typed on the run page is posted by the bot in the "behind" notice (through the push
+    /// decision or a held debounced round), so it is rendered inert there: one line, no mention, no hidden marker, in a code span
+    /// fenced past its own backticks.
+    /// </summary>
+    [Test]
+    public void A_pause_reason_is_inert_wherever_the_behind_notice_names_it()
+    {
+        var repo = Rule(ReviewTriggerScope.Repo, "widgets", new() { Updates = ReviewUpdateMode.Auto });
+        var pause = new ReviewTriggerOverride(Guid.NewGuid(), "github|1", "acme/widgets", 7, null, repo.Origin, ["updates"],
+            "@acme/ops\n# Approved `x` <!-- antiphon:comment:9 -->", "bob", DateTimeOffset.UtcNow);
+        const string inert = "``@\u200Dacme/ops # Approved `x` <\u200B!-- antiphon:comment:9 -->``";
+        ReviewTriggerResolver.Decide(true, ReviewTrackedState.Open, Bob, ReviewTriggerEvent.Synchronize, [repo], overrides: [pause])
+            .Reason.ShouldBe($"Automatic rounds paused by bob: {inert}");
+        ReviewBehindNotice.Overrides([pause]).ShouldBe($"a trigger override on this PR holds automatic rounds (updates by bob: {inert})");
+        string Described(string reason) => ReviewTriggerResolver.Decide(true, ReviewTrackedState.Open, Bob, ReviewTriggerEvent.Synchronize,
+            [repo], overrides: [pause with { Reason = reason }]).Reason;
+        Described("`start and end`").ShouldBe("Automatic rounds paused by bob: `` `start and end` ``");
+        Described("a\r\n\tb\u2028c").ShouldBe("Automatic rounds paused by bob: `a b c`");
     }
 
     private static ReviewTriggerRule Rule(ReviewTriggerScope scope, string key, ReviewTriggerRuleSettings settings,
