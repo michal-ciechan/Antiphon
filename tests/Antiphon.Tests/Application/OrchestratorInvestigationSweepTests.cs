@@ -79,6 +79,7 @@ public class OrchestratorInvestigationSweepTests
     {
         await using var scenario = new Scenario();
         await scenario.SeedColdRunAsync();
+        await scenario.SeedDispatchAsync();
         await using var direct = new Scenario();
         await direct.SeedColdRunAsync(claimAgent: false);
 
@@ -159,27 +160,6 @@ public class OrchestratorInvestigationSweepTests
                 });
             }
 
-            var taskId = Guid.NewGuid();
-            db.AgentTasks.Add(new AgentTask
-            {
-                Id = taskId,
-                RootTaskId = taskId,
-                Title = "behaviour parent",
-                Goal = "exist so this session is an orchestrator by behaviour",
-                Kind = AgentTaskKind.Worker,
-                Role = AgentTaskRole.Code,
-                ModelLevel = AgentModelLevel.High,
-                Workspace = WorkspaceMode.Shared,
-                WorkingDirectory = Path.GetTempPath(),
-                ParentSessionId = SessionId,
-                Status = AgentTaskStatus.Succeeded,
-                // Older than N_dispatch tool-calls of the cold run below — the row is
-                // population, not a dispatch that should suppress the investigation.
-                CreatedAt = now.AddHours(-2),
-                DispatchedAt = now.AddHours(-2),
-                CompletedAt = now.AddHours(-2).AddMinutes(10),
-            });
-            _tasks.Add(taskId);
             await db.SaveChangesAsync();
 
             for (var i = 0; i < 15; i++)
@@ -195,6 +175,34 @@ public class OrchestratorInvestigationSweepTests
                 """{"file_path":"C:\\src\\Antiphon\\server\\Application\\Services\\Bar.cs"}""", null, 8);
             await AddEntryAsync(TranscriptKinds.ToolCall, "Read",
                 """{"file_path":"C:\\src\\Antiphon\\server\\Application\\Services\\Baz.cs"}""", null, 7);
+        }
+
+        // Only the global sweep test needs a session discoverable by dispatch history.
+        public async Task SeedDispatchAsync()
+        {
+            var now = DateTime.UtcNow;
+            await using var db = CreateContext();
+            var taskId = Guid.NewGuid();
+            db.AgentTasks.Add(new AgentTask
+            {
+                Id = taskId,
+                RootTaskId = taskId,
+                Title = "behaviour parent",
+                Goal = "exist so this session is an orchestrator by behaviour",
+                Kind = AgentTaskKind.Worker,
+                Role = AgentTaskRole.Code,
+                ModelLevel = AgentModelLevel.High,
+                Workspace = WorkspaceMode.Shared,
+                WorkingDirectory = Path.GetTempPath(),
+                ParentSessionId = SessionId,
+                Status = AgentTaskStatus.Succeeded,
+                // Old enough to keep the cold run eligible for investigation.
+                CreatedAt = now.AddHours(-2),
+                DispatchedAt = now.AddHours(-2),
+                CompletedAt = now.AddHours(-2).AddMinutes(10),
+            });
+            _tasks.Add(taskId);
+            await db.SaveChangesAsync();
         }
 
         public async Task<List<AgentIncident>> IncidentsAsync()
