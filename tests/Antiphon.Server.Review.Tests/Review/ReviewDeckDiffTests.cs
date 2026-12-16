@@ -30,6 +30,9 @@ public sealed class ReviewDeckDiffTests
 
     private static string Diff(CompletionRequest request) => request.Inputs.Single(i => i.Name == "deck.diff").Body;
 
+    private static DeckStory Story(ReviewDeckDraft draft) => new(ReviewDeckSchema.Version,
+        ReviewDeckBuilder.PrBlock(draft.Inputs, draft.FocusFile), [new DeckSlide("The change", "Totals", "single", [])]);
+
     private static Task<string?> NoFile(string path, CancellationToken ct) => Task.FromResult<string?>(null);
 
     private static (string Path, string State)[] Coverage(JsonElement story)
@@ -56,8 +59,7 @@ public sealed class ReviewDeckDiffTests
         var request = call switch
         {
             "outline" => ReviewDeckBuilder.OutlineRequest(draft),
-            "write" or "regenerate" => ReviewDeckBuilder.SlideRequest(draft, "{}", 0, new DeckSlide("The change", "Totals", "single", []),
-                "summary", first: call == "write"),
+            "write" or "regenerate" => ReviewDeckBuilder.SlideRequest(draft, Story(draft), 0, "summary", first: call == "write"),
             _ => draft.Request,
         };
 
@@ -221,8 +223,7 @@ public sealed class ReviewDeckDiffTests
             shortDiff.ShouldContain("+smallBody");
             shortDiff.ShouldNotContain("+mediumBody");
             shortDiff.ShouldContain("src/Invoice.cs: production file over the diff budget");
-            Diff(ReviewDeckBuilder.SlideRequest(draft, "{}", 0, new DeckSlide("The change", "Totals", "single", []), "summary"))
-                .ShouldBe(shortDiff);
+            Diff(ReviewDeckBuilder.SlideRequest(draft, Story(draft), 0, "summary")).ShouldBe(shortDiff);
         }
     }
 

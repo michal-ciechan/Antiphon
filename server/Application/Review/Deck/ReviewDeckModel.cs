@@ -35,6 +35,13 @@ public sealed record DeckStory(int Version, DeckPr Pr, IReadOnlyList<DeckSlide> 
     /// <summary>GitHub #311: the whole-deck or outline call's deck.diff. Absent on older decks and updates that omit this input.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<DeckDiffFile>? DiffCoverage { get; init; }
+
+    // Per-file provenance is for readers. It can exceed the entire model context on a large PR.
+    internal DeckStory WithoutCoverage() => this with
+    {
+        DiffCoverage = null,
+        Slides = Slides.Select(s => s.WithoutCoverage()).ToList(),
+    };
 }
 
 /// <summary>How much of a changed file the model saw in deck.diff (full, headers, summarised or noText).</summary>
@@ -52,6 +59,8 @@ public sealed record DeckSlide(string Kicker, string Title, string Layout, IRead
     /// <summary>Individual slide calls can see a different selection from the original deck.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<DeckDiffFile>? DiffCoverage { get; init; }
+
+    internal DeckSlide WithoutCoverage() => DiffCoverage is null ? this : this with { DiffCoverage = null };
 }
 
 /// <summary>A prose field and where its claim comes from.</summary>

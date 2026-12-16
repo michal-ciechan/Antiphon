@@ -124,7 +124,7 @@ public static class ReviewDeckSteps
         var inputs = await InputsAsync(walk, deck.FocusFile, ct);
         var prompt = await ReviewDeckPrompts.ForWalkAsync(walk, deck.Kind, ct);
         var draft = ReviewDeckBuilder.Prepare(inputs, walk.Services.GetRequiredService<ReviewFileClassifier>(), deck.Kind, prompt);
-        var request = ReviewDeckBuilder.SlideRequest(draft, deck.StoryJson, index, slide, section, first: true);
+        var request = ReviewDeckBuilder.SlideRequest(draft, story, index, section, first: true);
         var answered = await walk.Services.GetRequiredService<CompletionChain>().CompleteAsync(chain,
             Timed(walk, request) with { CorrelationId = $"deck-open-{deck.Id:N}-{index + 1}" }, ReviewDeckBuilder.RejectSlideAnswer(section), 0, ct);
         var head = inputs.HeadSha;
@@ -138,7 +138,7 @@ public static class ReviewDeckSteps
     // Avoid repeating a large PR's complete path list on every slide written from the same diff as its outline.
     private static DeckSlide WithCoverageOverride(DeckStory story, DeckSlide slide) =>
         story.DiffCoverage is { } shared && slide.DiffCoverage is { } files && files.SequenceEqual(shared)
-            ? slide with { DiffCoverage = null } : slide;
+            ? slide.WithoutCoverage() : slide;
 
     /// <summary>GitHub #218 (reopened): whether a deck's story still has slides an outline-first deck has not written.</summary>
     internal static bool HasPending(string storyJson)
@@ -557,7 +557,7 @@ public static class ReviewDeckSteps
         var inputs = await InputsAsync(walk, deck.FocusFile, ct);
         var prompt = await ReviewDeckPrompts.ForWalkAsync(walk, deck.Kind, ct);
         var draft = ReviewDeckBuilder.Prepare(inputs, walk.Services.GetRequiredService<ReviewFileClassifier>(), deck.Kind, prompt);
-        var request = ReviewDeckBuilder.SlideRequest(draft, deck.StoryJson, index, slide, section);
+        var request = ReviewDeckBuilder.SlideRequest(draft, story, index, section);
         var answered = await walk.Services.GetRequiredService<CompletionChain>().CompleteAsync(chain,
             Timed(walk, request) with { CorrelationId = $"deck-slide-{deck.Id:N}-{index + 1}" }, ReviewDeckBuilder.RejectSlideAnswer(section), 0, ct);
         var head = inputs.HeadSha;

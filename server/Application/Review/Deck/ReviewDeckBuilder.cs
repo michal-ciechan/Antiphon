@@ -303,8 +303,10 @@ public static class ReviewDeckBuilder
     /// seeded questions and a shorter diff. It costs less than the whole deck and never resends the PR body. GitHub #218 (reopened):
     /// <paramref name="first"/> writes a pending slide for the first time (an outline-first deck) rather than rewriting a written one.
     /// </summary>
-    public static CompletionRequest SlideRequest(ReviewDeckDraft draft, string storyJson, int index, DeckSlide slide, string section, bool first = false)
+    public static CompletionRequest SlideRequest(ReviewDeckDraft draft, DeckStory story, int index, string section, bool first = false)
     {
+        var slide = story.Slides[index];
+        var storyJson = JsonSerializer.Serialize(story.WithoutCoverage(), ReviewWalk.Json);
         var fields = section switch
         {
             "summary" => "summary",
