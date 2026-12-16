@@ -60642,6 +60642,7 @@
     {
       "path": "tests/Antiphon.Tests/Checkpoints/DirectoryLinkHelper.cs",
       "classes": [
+        "CheckpointHeldHandleTests",
         "CheckpointRecoveryWindowsTests",
         "CheckpointRunOwnershipTests"
       ]
