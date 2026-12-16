@@ -13285,9 +13285,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 943,
+      "classes": 944,
       "reason": "cap",
-      "owed": 918,
+      "owed": 919,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -14013,6 +14013,7 @@
         "ReviewArtifactPruneApiTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewCallCapWorkflowTests",
+        "ReviewCapNoticeSchemaTests",
         "ReviewCheckStoreTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewContextLookupSchemaTests",
@@ -14299,9 +14300,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 942,
+      "classes": 943,
       "reason": "cap",
-      "owed": 917,
+      "owed": 918,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -15026,6 +15027,7 @@
         "ReviewArtifactPruneApiTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewCallCapWorkflowTests",
+        "ReviewCapNoticeSchemaTests",
         "ReviewCheckStoreTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewContextLookupSchemaTests",
@@ -15698,9 +15700,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 942,
+      "classes": 943,
       "reason": "cap",
-      "owed": 917,
+      "owed": 918,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -16425,6 +16427,7 @@
         "ReviewArtifactPruneApiTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewCallCapWorkflowTests",
+        "ReviewCapNoticeSchemaTests",
         "ReviewCheckStoreTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewContextLookupSchemaTests",
@@ -16678,9 +16681,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 943,
+      "classes": 944,
       "reason": "cap",
-      "owed": 918,
+      "owed": 919,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -17406,6 +17409,7 @@
         "ReviewArtifactPruneApiTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewCallCapWorkflowTests",
+        "ReviewCapNoticeSchemaTests",
         "ReviewCheckStoreTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewContextLookupSchemaTests",
@@ -17614,9 +17618,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 942,
+      "classes": 943,
       "reason": "cap",
-      "owed": 917,
+      "owed": 918,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -18341,6 +18345,7 @@
         "ReviewArtifactPruneApiTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewCallCapWorkflowTests",
+        "ReviewCapNoticeSchemaTests",
         "ReviewCheckStoreTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewContextLookupSchemaTests",
@@ -18879,9 +18884,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 942,
+      "classes": 943,
       "reason": "cap",
-      "owed": 917,
+      "owed": 918,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -19606,6 +19611,7 @@
         "ReviewArtifactPruneApiTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewCallCapWorkflowTests",
+        "ReviewCapNoticeSchemaTests",
         "ReviewCheckStoreTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewContextLookupSchemaTests",
@@ -20134,10 +20140,10 @@
       "reason": "cap",
       "owed": 12,
       "first": [
+        "KafkaInboundCommitTests",
         "ReviewEngineRouteDocumentationTests",
         "ReviewOidcSignInApiTests",
         "ReviewPackComparisonTests",
-        "ReviewPollingApiTests",
         "ReviewSignInApiTests",
         "SpaFallbackTests",
         "TaskPlatformDispatchTests",
@@ -20149,10 +20155,10 @@
         "ChannelMachineTurnTextTests",
         "ChannelOutboundMaterializationTests",
         "GrokRulesLiveMappedDispatchTests",
+        "KafkaInboundCommitTests",
         "ReviewEngineRouteDocumentationTests",
         "ReviewOidcSignInApiTests",
         "ReviewPackComparisonTests",
-        "ReviewPollingApiTests",
         "ReviewSignInApiTests",
         "SpaFallbackTests",
         "TaskPlatformDispatchTests"
@@ -23562,9 +23568,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 812,
+      "classes": 813,
       "reason": "cap",
-      "owed": 787,
+      "owed": 788,
       "first": [
         "ChannelInboundRecoveryTests",
         "DelegationWorktreeTests",
@@ -24104,6 +24110,7 @@
         "ReviewBundlePoliciesTests",
         "ReviewCallCapTests",
         "ReviewCallCapWorkflowTests",
+        "ReviewCapNoticeSchemaTests",
         "ReviewCategoriseSamplingTests",
         "ReviewCheckLayersTests",
         "ReviewCheckLinksTests",
@@ -25116,9 +25123,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 824,
+      "classes": 825,
       "reason": "cap",
-      "owed": 799,
+      "owed": 800,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "CapacityLockOrderTests",
@@ -25764,6 +25771,7 @@
         "ReviewActivationEvalTests",
         "ReviewArtifactBlobSchemaTests",
         "ReviewCallCapWorkflowTests",
+        "ReviewCapNoticeSchemaTests",
         "ReviewCheckStoreTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewContextLookupSchemaTests",
@@ -29167,6 +29175,7 @@
       "path": "server/Application/Core/ReviewTriggerPolicy.cs",
       "classes": [
         "ReviewBehindNoticeTests",
+        "ReviewCapsTests",
         "ReviewCodeOwnersTests",
         "ReviewKafkaTriggerTests",
         "ReviewPauseWordingTests",
@@ -31797,6 +31806,13 @@
       ]
     },
     {
+      "path": "server/Application/Interfaces/IReviewCapNoticeStore.cs",
+      "classes": [
+        "ReviewCapNoticeSchemaTests",
+        "ReviewCapsTests"
+      ]
+    },
+    {
       "path": "server/Application/Interfaces/IReviewCheckStore.cs",
       "classes": [
         "ReviewCheckLinksTests"
@@ -32468,6 +32484,18 @@
         "ReviewEvalCachePreviewTests",
         "ReviewModelCacheTests",
         "ReviewVerifyUnitsTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/Caps/ReviewCapService.cs",
+      "classes": [
+        "ReviewPollingApiTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/Caps/ReviewCaps.cs",
+      "classes": [
+        "ReviewCapsTests"
       ]
     },
     {
@@ -42536,6 +42564,7 @@
     {
       "path": "server/Application/Settings/ReviewCredentialSettings.cs",
       "classes": [
+        "ReviewCapsTests",
         "ReviewCredentialHotReloadTests",
         "ReviewCredentialProfileTests",
         "ReviewStoredCredentialTests"
@@ -42611,6 +42640,7 @@
       "path": "server/Application/Settings/ReviewKafkaEventSettings.cs",
       "classes": [
         "AskTopicPublisherTests",
+        "ReviewCapNoticeSchemaTests",
         "ReviewEndToEndApiTests",
         "ReviewEventWireTests",
         "ReviewGateAskIdentityDeliveryTests",
@@ -44850,6 +44880,13 @@
         "ReviewArtifactBlobSchemaTests",
         "ReviewModelCallPartSchemaTests",
         "WholeMigrationHistoryTests"
+      ]
+    },
+    {
+      "path": "server/Domain/Entities/ReviewCapNotice.cs",
+      "classes": [
+        "ReviewCapNoticeSchemaTests",
+        "ReviewCapsTests"
       ]
     },
     {
@@ -48414,6 +48451,12 @@
       "path": "server/Infrastructure/Data/ReviewActivationEvalStore.cs",
       "classes": [
         "ReviewActivationEvalTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/ReviewCapNoticeStore.cs",
+      "classes": [
+        "ReviewCapNoticeSchemaTests"
       ]
     },
     {
@@ -52345,8 +52388,8 @@
         "HerdrAlwaysOnChannelParityTests",
         "IncidentPageNotifierTests",
         "IncidentPageNotifierUnitTests",
-        "KafkaInboundCommitTests",
         "ReviewEndToEndApiTests",
+        "ReviewPollingApiTests",
         "TrackerSyncNotifierTests"
       ]
     },

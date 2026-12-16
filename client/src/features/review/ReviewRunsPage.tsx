@@ -32,6 +32,7 @@ import { readSectionsPrefs, sectionRuns, storeSectionsPrefs, type RunSectionsPre
 import { useNow } from './useNow'
 import { useReviewKpis, useReviewMe, useReviewRuns, useSeedReviewDemo } from './useReview'
 import { useReviewUiStore, type RunsView } from './useReviewUiStore'
+import { CapBanner } from './triggers/CapBanner'
 
 function ActiveFilters({ shown, total }: { shown: number; total: number }) {
   const filters = useReviewUiStore((s) => s.runsFilters)
@@ -241,6 +242,8 @@ export function ReviewRunsPage() {
       <NewReviewModal opened={intakeOpen} onClose={() => setIntakeOpen(false)} />
       {extensionsOpen && <ReviewExtensionsModal onClose={() => setExtensionsOpen(false)} />}
       <PublishDryRunsModal opened={bulkPublishOpen} onClose={() => setBulkPublishOpen(false)} repos={repos} repo={filters.repo} />
+      {/* GitHub #303: a reached automatic-review cap (or a warning), its reset time and the PRs it skipped. */}
+      <CapBanner />
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <Box>
           <Text fw={700} size="lg">

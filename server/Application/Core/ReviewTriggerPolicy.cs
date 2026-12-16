@@ -26,6 +26,18 @@ public sealed record ReviewTriggerRuleSettings
 
     /// <summary>GitHub #273: the scope's daily cap on automatic rounds, a new run's first round included.</summary>
     public int? MaxRoundsPerDay { get; init; }
+
+    /// <summary>
+    /// GitHub #303: a <c>review.cap.warning</c> once per UTC day when today's runs, rounds or spend in the scope reach each of these
+    /// percentages (1 to 100) of the scope's <see cref="MaxRunsPerDay"/>, <see cref="MaxRoundsPerDay"/> or <see cref="MaxUsdPerDay"/>.
+    /// </summary>
+    public IReadOnlyList<int>? NotifyAtPercent { get; init; }
+
+    /// <summary>GitHub #303: a <c>review.cap.warning</c> once per UTC day when the scope's spend today reaches this many USD.</summary>
+    public decimal? NotifyAtUsd { get; init; }
+
+    /// <summary>GitHub #303: a chat channel and people told of the scope's cap notices, besides the events.</summary>
+    public ReviewCapNotifyTargets? Notify { get; init; }
     [JsonConverter(typeof(ReviewTriggerAppliesToConverter))]
     public IReadOnlyList<string>? AppliesTo { get; init; }
 
@@ -164,12 +176,39 @@ public sealed record ReviewRepoTriggerFile(DateTimeOffset CheckedAt, string Head
 /// <see cref="UsdLimit"/> USD of model cost. A budget that was reached says which (<see cref="ReachedBy"/>: <c>rounds</c> or
 /// <c>spend</c>; null for runs) and, for spend, what was spent.
 /// </summary>
+/// <summary>
+/// GitHub #303: where a cap's notices go besides the <c>review.cap.*</c> events: a chat channel (<c>provider:conversationId</c>, as the
+/// chasers use) and logins whose linked chat accounts get a direct message.
+/// </summary>
+public sealed record ReviewCapNotifyTargets
+{
+    public string? Channel { get; init; }
+    public IReadOnlyList<string>? Users { get; init; }
+
+    /// <summary>The problem with these targets, or null.</summary>
+    public string? Problem() =>
+        Channel is { } channel && (channel.IndexOf(':') is <= 0 || channel.Trim().EndsWith(':'))
+            ? "notify.channel is provider:conversationId."
+            : Users is { } users && (users.Count > 20 || users.Any(string.IsNullOrWhiteSpace))
+                ? "notify.users lists at most 20 logins, none blank."
+                : null;
+}
+
 public sealed record ReviewTriggerBudget(string Scope, string Key, int? Limit, ReviewRuleOrigin Origin)
 {
     public int? RoundLimit { get; init; }
     public decimal? UsdLimit { get; init; }
     public string? ReachedBy { get; init; }
     public decimal? Spent { get; init; }
+
+    /// <summary>GitHub #303: the cap kind a reached budget is notified as: <c>runs</c>, <c>rounds</c> or <c>usd</c>.</summary>
+    [JsonIgnore]
+    public string CapKind => ReachedBy switch
+    {
+        "spend" => "usd",
+        "rounds" => "rounds",
+        _ => "runs",
+    };
 }
 
 public sealed record ReviewRuleOrigin(ReviewTriggerScope Scope, string Key, string Source, int? Revision = null, string? DisplayName = null);
@@ -219,7 +258,8 @@ public sealed record ReviewTriggerOutcome(ReviewTriggerResult Result, string Rea
     bool NeedsSkipReason = false, ReviewRepoTriggerFile? RepoFile = null, bool BudgetReached = false,
     IReadOnlyList<ReviewTriggerFileDecision>? Files = null, int? ChangedFileCount = null, bool FilesCutShort = false,
     IReadOnlyDictionary<string, string>? DecidingFiles = null, string? DecidingFile = null, bool NeedsFilePolicyFacts = false,
-    int? EvaluatedPathCount = null, [property: JsonIgnore] bool PathFiltered = false, string? Enrollment = null);
+    int? EvaluatedPathCount = null, [property: JsonIgnore] bool PathFiltered = false, string? Enrollment = null,
+    [property: JsonIgnore] ReviewTriggerBudget? Budget = null);
 
 public sealed record ReviewTriggerConflict(string Field, string FirstTeam, string SecondTeam, string Winner);
 public sealed record ReviewTriggerBlockedField(string Field, ReviewRuleOrigin Lock, ReviewRuleOrigin? Attempt);

@@ -48,6 +48,7 @@ internal static class ReviewTriggerBudgets
             Reason = Why(budget),
             DecidingRule = budget.Origin,
             BudgetReached = true,
+            Budget = budget,
         };
 
     /// <summary>GitHub #273: an automatic round past a budget: the push updates the tracked run, and a command starts the round.</summary>
@@ -58,6 +59,7 @@ internal static class ReviewTriggerBudgets
             Reason = Why(budget) + "; new commits update the tracked run, and a review command starts the round",
             DecidingRule = budget.Origin,
             BudgetReached = true,
+            Budget = budget,
         };
 
     private static string Why(ReviewTriggerBudget budget)

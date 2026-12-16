@@ -23,6 +23,9 @@ public partial class AppDbContext
 
     /// <summary>GitHub #172: files reviewers opened or searched, per run iteration and group, from their transcripts.</summary>
     public DbSet<ReviewContextRead> ReviewContextReads => Set<ReviewContextRead>();
+
+    /// <summary>GitHub #303: automatic-review cap notices (reached, warnings), one open per cap, window, event and threshold.</summary>
+    public DbSet<ReviewCapNotice> ReviewCapNotices => Set<ReviewCapNotice>();
     public DbSet<ReviewContextLookup> ReviewContextLookups => Set<ReviewContextLookup>();
     public DbSet<ReviewContextMapPin> ReviewContextMapPins => Set<ReviewContextMapPin>();
     public DbSet<ReviewContextPrefetch> ReviewContextPrefetches => Set<ReviewContextPrefetch>();
@@ -566,6 +569,25 @@ public partial class AppDbContext
             e.HasOne<ReviewRun>().WithMany().HasForeignKey(r => r.RunId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(r => new { r.RunId, r.Iteration });
             e.HasIndex(r => new { r.Repo, r.CreatedAt });
+        });
+
+        model.Entity<ReviewCapNotice>(e =>
+        {
+            e.ToTable("ReviewCapNotices");
+            e.HasKey(n => n.Id);
+            e.Property(n => n.CapKind).HasMaxLength(32);
+            e.Property(n => n.Scope).HasMaxLength(16);
+            e.Property(n => n.Key).HasMaxLength(256);
+            e.Property(n => n.Label).HasMaxLength(256);
+            e.Property(n => n.Event).HasMaxLength(16);
+            e.Property(n => n.Threshold).HasMaxLength(32);
+            e.Property(n => n.Window).HasMaxLength(16);
+            e.Property(n => n.Limit).HasPrecision(18, 6);
+            e.Property(n => n.Used).HasPrecision(18, 6);
+            e.Property(n => n.FirstRepo).HasMaxLength(256);
+            // One open notice per cap, window, event and threshold: an event goes out once, and a restart does not repeat it.
+            e.HasIndex(n => new { n.CapKind, n.Scope, n.Key, n.Window, n.Event, n.Threshold }).IsUnique().HasFilter("\"ClosedAt\" IS NULL");
+            e.HasIndex(n => n.ClosedAt);
         });
 
         model.Entity<ReviewContextLookup>(e =>

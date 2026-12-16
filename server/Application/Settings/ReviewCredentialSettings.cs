@@ -105,6 +105,15 @@ public sealed class ReviewCredentialSettings
                 problems.Add($"{SectionName}:Profiles:{name}:SpendCapUsd must be 0 or more.");
             if (profile.SpendCapDays is <= 0)
                 problems.Add($"{SectionName}:Profiles:{name}:SpendCapDays must be 1 or more (leave it unset for all time).");
+            // GitHub #303: warning thresholds and where the profile's cap notices go.
+            if (profile.NotifyAtPercent is { } percents && (percents.Any(p => p is < 1 or > 100) || percents.Distinct().Count() != percents.Count))
+                problems.Add($"{SectionName}:Profiles:{name}:NotifyAtPercent lists distinct percentages from 1 to 100.");
+            if (profile.NotifyAtPercent is { Count: > 0 } && profile.SpendCapUsd is null)
+                problems.Add($"{SectionName}:Profiles:{name}:NotifyAtPercent needs SpendCapUsd.");
+            if (profile.NotifyAtUsd is <= 0)
+                problems.Add($"{SectionName}:Profiles:{name}:NotifyAtUsd must be more than 0.");
+            if (profile.Notify?.Problem() is { } notify)
+                problems.Add($"{SectionName}:Profiles:{name}:{notify}");
             foreach (var (path, endpoint) in profile.Providers.Select(p => ($"{name}:Providers:{p.Key}", p.Value)).Prepend((name, profile)))
             {
                 if (endpoint.KeySources > 1)
@@ -241,6 +250,18 @@ public sealed class ReviewCredentialProfileSettings : ReviewCredentialEndpointSe
 
     /// <summary>Past the cap, run on <c>Default</c> instead of failing the step.</summary>
     public bool FallbackToDefault { get; set; }
+
+    /// <summary>
+    /// GitHub #303: a <c>review.cap.warning</c> when the spend in the cap's window reaches each of these percentages (1 to 100) of
+    /// <see cref="SpendCapUsd"/>, once until it drops back under.
+    /// </summary>
+    public List<int>? NotifyAtPercent { get; set; }
+
+    /// <summary>GitHub #303: a <c>review.cap.warning</c> when the spend in the cap's window reaches this many USD.</summary>
+    public decimal? NotifyAtUsd { get; set; }
+
+    /// <summary>GitHub #303: a chat channel and people told of the profile's cap notices, besides the events.</summary>
+    public Core.ReviewCapNotifyTargets? Notify { get; set; }
 
     /// <summary>
     /// A header that carries <c>{"run_id","profile","experiment_id"}</c> as JSON on every HTTP call (for example

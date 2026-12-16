@@ -3,6 +3,7 @@ using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -39,8 +40,38 @@ public sealed class ReviewCredentialResolver(
     IApiKeyEnvironmentReader? keys = null,
     IApiKeyProtector? protector = null,
     IReviewStoredCredentialStore? storedCredentials = null,
-    ReviewStoredCredentialVault? vault = null)
+    ReviewStoredCredentialVault? vault = null,
+    IServiceScopeFactory? scopes = null)
 {
+    /// <summary>GitHub #303: the cap kind of a credential profile's spend cap.</summary>
+    public const string CapKind = "credentialSpend";
+
+    /// <summary>
+    /// GitHub #303: a refused (or fallen back) step opens the profile's <c>review.cap.reached</c> notice, or counts on the open one. Its
+    /// own scope and context, so saving it never flushes the executor's pending changes; a failure is logged and the step goes on.
+    /// </summary>
+    private async Task NoteCapAsync(string profile, decimal cap, decimal spent, int? days, ReviewRun run, CancellationToken ct)
+    {
+        if (scopes is null)
+            return;
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            if (scope.ServiceProvider.GetService<IReviewCapNoticeStore>() is not { } notices)
+                return;
+            var now = time.GetUtcNow().UtcDateTime;
+            await notices.OpenAsync(new ReviewCapHit(CapKind, "Profile", profile, profile, ReviewCapNotice.Reached, "", ReviewCapNotice.Rolling,
+                days is { } d ? now.AddDays(-d) : null, null, cap, spent, now)
+            {
+                Repo = run.Subject?.Repo, Pr = run.Subject?.PrNumber, RunId = run.Id, Blocked = true,
+            }, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "The cap notice for credential profile {Profile} could not be recorded", profile);
+        }
+    }
+
     public async Task<ReviewCredentialStep> ForStepAsync(IReviewCredentialSpendReader spend, ReviewRun run, CancellationToken ct)
     {
         var options = settings.CurrentValue;
@@ -65,6 +96,7 @@ public sealed class ReviewCredentialResolver(
             var spent = await spend.SpentAsync(name, profile.SpendCapDays, time.GetUtcNow().UtcDateTime, ct);
             if (ReviewCredentialSpend.CapReached(label, spent, cap, profile.SpendCapDays) is { } reached)
             {
+                await NoteCapAsync(label, cap, spent, profile.SpendCapDays, run, ct);
                 if (profile.FallbackToDefault && name is not null)
                 {
                     logger.LogWarning("Review run {RunId}: credential profile {Profile} reached its spend cap; this step runs on Default",
@@ -136,7 +168,10 @@ public sealed class ReviewCredentialResolver(
         {
             var spent = await storedCredentials.SpentAsync(profile, credential.SpendCapDays, now, ct);
             if (spent >= cap)
+            {
+                await NoteCapAsync(profile, cap, spent, credential.SpendCapDays, run, ct);
                 return Refused(ReviewStoredCredentialRules.SpendCapProblem(credential, spent, cap));
+            }
         }
 
         string value;

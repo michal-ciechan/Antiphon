@@ -536,6 +536,32 @@ automatic rounds (a new run's first round counts). Past either, new PRs wait for
 as above, and a push to a tracked PR updates its run without starting a round until
 `/antiphon recheck`. Runs already working finish.
 
+**Cap notices (GitHub #303).** Whoever runs the instance hears when a cap stops automatic reviews, and before it does:
+
+- The first refusal of a scope's day opens a notice and publishes `review.cap.reached` (outbox, with Kafka review events on).
+  Later refusals that day count on it (`blocked`); the event never repeats within the day, and a restart does not send it again.
+- On an organization, team or repository rule, `notifyAtPercent: [80, 100]` publishes `review.cap.warning` once per UTC day when
+  today's runs, rounds or spend reach each percentage of that scope's `maxRunsPerDay`, `maxRoundsPerDay` or `maxUsdPerDay`.
+  `notifyAtUsd: 150` warns once per day when the scope's spend reaches $150.
+- A credential profile takes `NotifyAtPercent` (of `SpendCapUsd`) and `NotifyAtUsd` the same way. A refused or fallen-back step
+  opens the profile's `review.cap.reached` (stored credentials too). The window is rolling, so a profile's notice holds until its
+  spend drops back under the cap or threshold.
+- When the day ends (or a profile's spend drops under its cap), a pass closes the reached notice with `review.cap.reset`, listing
+  the PRs the budget skipped, so someone can run them.
+- `notify: { channel: "slack:C0123", users: [alice] }` on the rule (`Notify` on the profile) also sends each notice to that chat
+  channel and to the people's linked chat accounts, the way chasers do.
+- The runs page and the rule editor show a banner while a cap is reached (red) or past a warning (yellow): the use against the
+  cap, the reset time, the PRs skipped today, and **Run them now**, which reviews each through the normal create-run path and
+  your permissions. `GET /api/review-triggers/caps` lists the open notices (skipped PRs limited to the repositories you can see);
+  `POST /api/review-triggers/caps/{id}/run-skipped` runs them.
+- A pass runs every minute: it opens due warnings, closes finished windows, and tells each new notice's `notify` targets.
+
+Every event has `id`, `capKind` (`runs`, `rounds`, `usd` for a trigger budget, `credentialSpend` for a profile), `scope` (`Org`,
+`Team`, `Repo`, `Profile`), `key`, `label`, `limit`, `used`, `window { kind: utcDay | rolling, day, start, end }`, `resetsAt` (the
+next UTC midnight; null for a rolling window), `firstBlocked { repo, pr, runId }`, `blocked` and `at`. A warning adds `threshold`
+(`80%` or `$150`). `review.cap.reset` has `reachedAt`, `blocked`, `skipped` (a count) and `skippedPrs [{ repo, pr, headSha, at }]`.
+The partition key is `cap:<scope>:<key>`.
+
 **`Review:Triggers:Kafka`** (GitHub #100): GitHub webhook events read from a Kafka topic, as an alternative to
 polling. Antiphon needs no public endpoint and holds no webhook secret.
 
@@ -1256,6 +1282,9 @@ Profiles are configuration (only whoever administers the configuration creates t
   `GET /api/review-runs/credential-profiles` shows each profile's cost, its cost in the cap window and whether the cap is reached.
 - Past `SpendCapUsd` (over `SpendCapDays`, or all time) no new model call is made under the profile: the step fails with the
   reason, or runs on `Default` with a warning when `FallbackToDefault` is true.
+- GitHub #303: reaching the cap publishes one `review.cap.reached` (until the spend drops back under it, then `review.cap.reset`).
+  `NotifyAtPercent` (`[80]`: 80% of `SpendCapUsd`) and `NotifyAtUsd` publish `review.cap.warning` once per crossing, and
+  `Notify: { Channel, Users }` also tells a chat channel and people. See *Cap notices* under the trigger budgets.
 
 #### Changing a key without a restart (GitHub #158)
 

@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
@@ -221,6 +222,9 @@ public sealed partial class ReviewTriggerStore(AppDbContext db,
                     .Select(rule => rule.Origin),
             }, "repo:" + decision.RepositoryId, decision.Repo, decision.Pr);
             await db.SaveChangesAsync(ct);
+            // GitHub #303: the first refusal of a scope's day opens its cap notice (review.cap.reached); later ones count on it.
+            if (decision.Outcome is { BudgetReached: true, Budget: { } budget })
+                await new ReviewCapNoticeStore(db, kafka).OpenAsync(await CapHitAsync(decision, budget, ct), ct);
         }
         if (transaction is not null)
             await transaction.CommitAsync(ct);
@@ -273,6 +277,27 @@ public sealed partial class ReviewTriggerStore(AppDbContext db,
             .OrderBy(d => d.CreatedAt).ThenBy(d => d.Id).Take(1000).Select(d => d.Id).Contains(r.Id)).ExecuteDeleteAsync(ct)
             + await audit.Where(r => audit.Where(d => d.CreatedAt < floor)
                 .OrderBy(d => d.CreatedAt).ThenBy(d => d.Id).Take(1000).Select(d => d.Id).Contains(r.Id)).ExecuteDeleteAsync(ct);
+    }
+
+    /// <summary>GitHub #303: the cap notice of a budget that refused <paramref name="decision"/>, with today's count or spend.</summary>
+    private async Task<ReviewCapHit> CapHitAsync(ReviewTriggerDecision decision, ReviewTriggerBudget budget, CancellationToken ct)
+    {
+        var at = decision.CreatedAt.UtcDateTime;
+        var day = DateOnly.FromDateTime(at);
+        var start = day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var kind = budget.CapKind;
+        var (limit, used) = kind switch
+        {
+            "usd" => (budget.UsdLimit, budget.Spent ?? await SpentTodayAsync(budget.Scope, budget.Key, day, ct)),
+            "rounds" => ((decimal?)budget.RoundLimit, (decimal)await RoundsTodayAsync(budget.Scope, budget.Key, day, ct)),
+            _ => ((decimal?)budget.Limit, (decimal)await RunsTodayAsync(budget.Scope, budget.Key, day, ct)),
+        };
+        var label = budget.Origin.DisplayName ?? (budget.Scope == nameof(ReviewTriggerScope.Repo) ? decision.Repo : budget.Key);
+        return new ReviewCapHit(kind, budget.Scope, budget.Key, label, ReviewCapNotice.Reached, "", day.ToString("yyyy-MM-dd"), start,
+            start.AddDays(1), limit, used, at)
+        {
+            Repo = decision.Repo, Pr = decision.Pr, Blocked = true,
+        };
     }
 
     private void Enqueue(string type, object data, string key, string? repo = null, int? pr = null)

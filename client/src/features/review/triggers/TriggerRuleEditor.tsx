@@ -2,6 +2,7 @@ import { Alert, Button, Checkbox, Group, Loader, NativeSelect, Paper, SimpleGrid
 import { TriggerPathEditor } from './TriggerPathEditor'
 import { pathEntryDraft, pathEntrySettings, pathValidationError } from './triggerPaths'
 import { TriggerRepoFileDetails } from './TriggerRepoFileDetails'
+import { CapBanner } from './CapBanner'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { reviewTriggerApi, type TriggerApplicability, type TriggerRule, type TriggerRuleScope, type TriggerRuleSettings } from '../../../api/reviewEngine'
@@ -125,6 +126,11 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
   const [budget, setBudget] = useState(String(rule?.settings.maxRunsPerDay ?? ''))
   const [roundBudget, setRoundBudget] = useState(String(rule?.settings.maxRoundsPerDay ?? ''))
   const [spendBudget, setSpendBudget] = useState(String(rule?.settings.maxUsdPerDay ?? ''))
+  // GitHub #303: cap warnings and who hears about the scope's cap notices.
+  const [warnAt, setWarnAt] = useState((rule?.settings.notifyAtPercent ?? []).join(', '))
+  const [warnAtUsd, setWarnAtUsd] = useState(String(rule?.settings.notifyAtUsd ?? ''))
+  const [notifyChannel, setNotifyChannel] = useState(rule?.settings.notify?.channel ?? '')
+  const [notifyUsers, setNotifyUsers] = useState((rule?.settings.notify?.users ?? []).join(', '))
   const canSelect = scope === 'org' || scope === 'team'
   const canEditPaths = canSelect || scope === 'repo'
   const hasSelector = !!(topic.trim() || (propertyName.trim() && propertyValue.trim()) || layerTeam.trim())
@@ -205,12 +211,22 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
     else delete settings.maxRoundsPerDay
     if (canEditPaths && spendBudget !== '') settings.maxUsdPerDay = Number(spendBudget)
     else delete settings.maxUsdPerDay
+    const percents = canEditPaths ? splitList(warnAt).map(Number) : []
+    if (percents.length > 0) settings.notifyAtPercent = percents
+    else delete settings.notifyAtPercent
+    if (canEditPaths && warnAtUsd !== '') settings.notifyAtUsd = Number(warnAtUsd)
+    else delete settings.notifyAtUsd
+    const users = canEditPaths ? splitList(notifyUsers).map((user) => user.replace(/^@/, '')) : []
+    if (canEditPaths && (notifyChannel.trim() || users.length > 0))
+      settings.notify = { channel: notifyChannel.trim() || undefined, users: users.length > 0 ? users : undefined }
+    else delete settings.notify
     save.mutate(settings)
   }
 
   return (
     <Paper withBorder p="md" component="form" onSubmit={submit}>
       <Stack>
+        {canEditPaths && <CapBanner filter={(notice) => notice.scope.toLowerCase() === scope && notice.key === ruleKey} />}
         {configured && <Alert>Configuration supplies this rule. Change it in the server configuration.</Alert>}
         {save.error && !pathError && <Alert color="red">{triggerError(save.error)}</Alert>}
         {save.isSuccess && <Text size="sm" role="status">Rule updated.</Text>}
@@ -257,6 +273,18 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
             <TextInput label="Maximum spend per day (USD)" type="number" min={0} step={0.01}
               description={`$${(inherited.spentTodayUsd ?? rule?.spentTodayUsd ?? 0).toFixed(2)} spent today (UTC)`}
               value={spendBudget} disabled={disabled} onChange={(event) => setSpendBudget(event.currentTarget.value)} />
+          </SimpleGrid>
+        )}
+        {canEditPaths && (
+          <SimpleGrid cols={{ base: 1, sm: 4 }}>
+            <TextInput label="Warn at (% of each limit)" placeholder="80, 100" description="A warning once per day at each percentage"
+              value={warnAt} disabled={disabled} onChange={(event) => setWarnAt(event.currentTarget.value)} />
+            <TextInput label="Warn at spend (USD)" type="number" min={0} step={0.01} description="A warning once per day"
+              value={warnAtUsd} disabled={disabled} onChange={(event) => setWarnAtUsd(event.currentTarget.value)} />
+            <TextInput label="Notify channel" placeholder="slack:C0123" description="Cap notices go here (provider:conversationId)"
+              value={notifyChannel} disabled={disabled} onChange={(event) => setNotifyChannel(event.currentTarget.value)} />
+            <TextInput label="Notify people" placeholder="alice, bob" description="Logins with linked chat accounts"
+              value={notifyUsers} disabled={disabled} onChange={(event) => setNotifyUsers(event.currentTarget.value)} />
           </SimpleGrid>
         )}
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
@@ -319,4 +347,9 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
       </Stack>
     </Paper>
   )
+}
+
+/** GitHub #303: a comma or space separated list, blanks dropped. */
+function splitList(text: string): string[] {
+  return text.split(/[\s,]+/).map((item) => item.trim()).filter((item) => item.length > 0)
 }

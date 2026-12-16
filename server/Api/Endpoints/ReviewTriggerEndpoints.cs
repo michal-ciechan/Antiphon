@@ -1,3 +1,4 @@
+using Antiphon.Server.Api.Byoa;
 using Antiphon.Server.Api.Middleware;
 using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Exceptions;
@@ -92,6 +93,25 @@ public static class ReviewTriggerEndpoints
             snapshot = await policy.ReloadAsync(ct);
             var layer = await policy.LayerTeamAsync(snapshot, new() { Host = repo.Host, Repo = repo.FullName }, repositoryId, ct);
             return Results.Ok(new { repo.RepositoryId, LayerTeam = layer.Team, LayerTeamSource = layer.Source });
+        });
+
+        // GitHub #303: the open cap notices (reached caps and warnings) for the runs page and rule editor banner, each reached trigger
+        // budget with the PRs it skipped today that the viewer can see.
+        group.MapGet("/caps", async (Application.Review.Caps.ReviewCapService caps, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
+        {
+            var all = reads.HasInstanceScope(viewer);
+            return Results.Ok(await caps.ActiveAsync(key => all || viewer.RepositoryKeys?.Contains(key) == true, all, ct));
+        });
+
+        // GitHub #303: "run them now": a review of each skipped PR the viewer can see, through the create-run path and its permissions.
+        group.MapPost("/caps/{id:guid}/run-skipped", async (Guid id, HttpContext http, Application.Review.Caps.ReviewCapService caps,
+            ReviewReadScope reads, ReviewViewer viewer, ReviewService reviews, CancellationToken ct) =>
+        {
+            ByoaRequest.RequireScope(http, ByoaScopes.ReviewsWrite);
+            var all = reads.HasInstanceScope(viewer);
+            var started = await caps.RunSkippedAsync(id, key => all || viewer.RepositoryKeys?.Contains(key) == true,
+                (request, token) => reviews.CreateRunAsync(request, token), ct);
+            return Results.Ok(new { started });
         });
 
         group.MapGet("/decisions", async (string? repositoryId, int? pr, Guid? runId, int? limit,
@@ -289,6 +309,20 @@ public static class ReviewTriggerEndpoints
         catch (FormatException ex)
         {
             throw new BadRequestException(ex.Message);
+        }
+
+        // GitHub #303: cap warnings and their chat targets belong with a budget scope.
+        if (settings.NotifyAtPercent is not null || settings.NotifyAtUsd is not null || settings.Notify is not null)
+        {
+            if (!ReviewTriggerBudgets.HasBudget(scope))
+                throw new BadRequestException("notifyAtPercent, notifyAtUsd and notify need org, team or repo scope.");
+            if (settings.NotifyAtPercent is { } percents && (percents.Count == 0 || percents.Any(p => p is < 1 or > 100)
+                    || percents.Distinct().Count() != percents.Count))
+                throw new BadRequestException("notifyAtPercent lists distinct percentages from 1 to 100.");
+            if (settings.NotifyAtUsd is <= 0)
+                throw new BadRequestException("notifyAtUsd must be more than 0.");
+            if (settings.Notify?.Problem() is { } notifyProblem)
+                throw new BadRequestException(notifyProblem);
         }
 
         if (settings.MaxRunsPerDay < 0 || (settings.MaxRunsPerDay is not null && !ReviewTriggerBudgets.HasBudget(scope))
