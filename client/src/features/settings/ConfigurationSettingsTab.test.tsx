@@ -46,7 +46,103 @@ function serve(onPut?: (body: Record<string, unknown>) => Response | Promise<Res
 
 afterEach(() => window.history.pushState({}, '', '/'))
 
+const list = 'Review:Policy:QueueFilters'
+
+async function fillRow(path: string) {
+  await userEvent.click(await screen.findByRole('button', { name: 'Add list row' }))
+  await userEvent.type(screen.getByLabelText('List path'), path)
+  await userEvent.type(screen.getByLabelText('Field 1'), 'Name')
+  await userEvent.type(screen.getByLabelText('Value 1'), 'Hide bots')
+  await userEvent.type(screen.getByLabelText('Field 2'), 'Query')
+  await userEvent.type(screen.getByLabelText('Value 2'), '-author:bot')
+}
+
 describe('ConfigurationSettingsTab', () => {
+  it('appends all fields in one batch past hidden indices and keeps the draft with every server problem', async () => {
+    const bodies: Record<string, unknown>[] = []
+    const problem = `${list}:11:Name is required. ${list}:11:Query is invalid.`
+    serve((body) => {
+      bodies.push(body)
+      return HttpResponse.json({ title: 'Bad Request', detail: problem }, { status: 400 })
+    })
+    server.use(http.get('/api/settings/catalog', () => HttpResponse.json({
+      ...catalog, entries: [2, 10].map((i) => ({ ...catalog.entries[3], key: `${list}:${i}:Name` })),
+    })))
+    window.history.pushState({}, '', '/settings?tab=configuration&overridden=1')
+    renderWithProviders(<ConfigurationSettingsTab />)
+    await fillRow(list)
+    await userEvent.click(screen.getByRole('button', { name: 'Add field' }))
+    await userEvent.type(screen.getByLabelText('Field 3'), 'Default')
+    await userEvent.type(screen.getByLabelText('Value 3'), 'off')
+    await userEvent.type(screen.getByLabelText('Reason'), '  queue  ')
+    await userEvent.click(screen.getByRole('button', { name: 'Create row' }))
+    expect(await screen.findByText(problem)).toBeVisible()
+    expect(screen.getByLabelText('Value 2')).toHaveValue('-author:bot')
+    expect(bodies).toEqual([{ scope: 'server', reason: 'queue', overrides: [
+      { key: `${list}:11:Name`, value: 'Hide bots' },
+      { key: `${list}:11:Query`, value: '-author:bot' },
+      { key: `${list}:11:Default`, value: 'off' },
+    ] }])
+  })
+
+  it('edits one field singly and removes the whole row even when a sibling is filtered out', async () => {
+    const bodies: Record<string, unknown>[] = []
+    serve((body) => {
+      bodies.push(body)
+      return HttpResponse.json({})
+    })
+    server.use(http.get('/api/settings/catalog', () => HttpResponse.json({
+      ...catalog, entries: ['1:Name', '1:Query', '10:Name'].map((field) => ({ ...catalog.entries[0], key: `${list}:${field}` })),
+    })))
+    window.history.pushState({}, '', '/settings?tab=configuration&q=1:Name')
+    renderWithProviders(<ConfigurationSettingsTab />)
+    const row = await screen.findByTestId(`configuration-entry-${list}:1:Name`)
+    expect(screen.queryByTestId(`configuration-entry-${list}:1:Query`)).toBeNull()
+    await userEvent.click(within(row).getByRole('button', { name: 'Override' }))
+    await userEvent.clear(screen.getByLabelText('Value'))
+    await userEvent.type(screen.getByLabelText('Value'), 'New name')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(bodies).toEqual([{ scope: 'server', reason: null, key: `${list}:1:Name`, value: 'New name' }]))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await userEvent.click(within(row).getByRole('button', { name: 'Remove row' }))
+    const dialog = within(screen.getByRole('dialog'))
+    expect(dialog.getByText(`${list}:1:Query`)).toBeVisible()
+    await userEvent.type(dialog.getByLabelText('Reason'), 'retire')
+    await userEvent.click(dialog.getByRole('button', { name: 'Remove row' }))
+    await waitFor(() => expect(bodies.slice(1)).toEqual([{ scope: 'server', reason: 'retire', overrides: [
+      { key: `${list}:1:Name`, value: null }, { key: `${list}:1:Query`, value: null },
+    ] }]))
+  })
+
+  it('creates the first row in a runner scope and clears only that scope’s fields', async () => {
+    const bodies: Record<string, unknown>[] = []
+    const path = 'SessionRunner:Rules'
+    const scope = 'runner:win-1'
+    const fields = [{ key: `${path}:0:Name`, value: 'Hide bots' }, { key: `${path}:0:Query`, value: '-author:bot' }]
+    serve((body) => {
+      bodies.push(body)
+      return HttpResponse.json({})
+    })
+    server.use(http.get('/api/settings/runners', () => HttpResponse.json({
+      ...runnerView, overrides: [
+        { ...runnerView.overrides[0], scope: 'runner:win-2', key: `${path}:0:Other` },
+        ...(bodies.length === 1 ? fields.map((f) => ({ ...runnerView.overrides[0], ...f })) : []),
+      ],
+    })))
+    window.history.pushState({}, '', `/settings?tab=configuration&scope=${scope}`)
+    renderWithProviders(<ConfigurationSettingsTab />)
+    await fillRow(path)
+    await userEvent.click(screen.getByRole('button', { name: 'Create row' }))
+    const row = await screen.findByTestId(`configuration-runner-override-${path}:0:Name`)
+    expect(bodies).toEqual([{ scope, reason: null, overrides: fields }])
+    await userEvent.click(within(row).getByRole('button', { name: 'Remove row' }))
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove row' }))
+    await waitFor(() => expect(row).not.toBeInTheDocument())
+    expect(bodies.slice(1)).toEqual([{ scope, reason: null, overrides: [
+      { key: `${path}:0:Name`, value: null }, { key: `${path}:0:Query`, value: null },
+    ] }])
+  })
+
   it('lists server keys with source, live or restart and pending restart, hides secrets, and filters from the URL', async () => {
     serve()
     window.history.pushState({}, '', '/settings?tab=configuration&q=review')
