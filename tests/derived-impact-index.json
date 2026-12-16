@@ -23200,24 +23200,23 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/CheckpointToolSpawnLimit.cs",
-      "classes": 56,
+      "classes": 55,
       "reason": "cap",
-      "owed": 31,
+      "owed": 30,
       "first": [
         "CheckpointRecoveryLinuxTests",
         "CheckpointRecoveryWindowsTests",
         "CheckpointScriptedBuildFidelityTests",
-        "CheckpointSelectedOutputTests",
         "CheckpointShadowCustodyTests",
         "CheckpointShapeConflictTests",
         "CheckpointSlotExecutorTests",
-        "CheckpointSourceGitBoundsTests"
+        "CheckpointSourceGitBoundsTests",
+        "CheckpointSourceStateTests"
       ],
       "owedClasses": [
         "CheckpointRecoveryLinuxTests",
         "CheckpointRecoveryWindowsTests",
         "CheckpointScriptedBuildFidelityTests",
-        "CheckpointSelectedOutputTests",
         "CheckpointShadowCustodyTests",
         "CheckpointShapeConflictTests",
         "CheckpointSlotExecutorTests",

@@ -15,7 +15,11 @@ using TUnit.Core;
 namespace Antiphon.Tests.Checkpoints;
 
 [Category("Unit")]
-[ParallelLimiter<CheckpointToolSpawnLimit>]
+// Group-110 round 26: the checkpoint git lane, not the tool lane. Every build is scripted (ScriptedBuildProcessFactory,
+// ScriptedGraphs) or a FakeDriver; a whole-class run starts four git children in fixture-owned repositories and no
+// build, tool process, pwsh or test host (job-object census). Not unlimited: with no limiter its 29 cases ran at once
+// and overlapping_build_keeps_first_rows_partition missed its 5 s watchdog (measured, round 26).
+[ParallelLimiter<CheckpointGitSpawnLimit>]
 public sealed class CheckpointWarmBuildTests : CheckpointTestBase
 {
     [Test]

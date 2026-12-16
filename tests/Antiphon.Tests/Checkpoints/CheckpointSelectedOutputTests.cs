@@ -8,7 +8,8 @@ namespace Antiphon.Tests.Checkpoints;
 
 [Category("Integration")]
 [Category("Slow")]
-[ParallelLimiter<CheckpointToolSpawnLimit>]
+// Group-110 round 26: no limiter. Its fixture git runs in process (FixtureGitInProcess) and its executor runs use
+// FakeDrivers with fixture host and git snapshots: a whole-class run starts no child process (job-object census).
 public sealed class CheckpointSelectedOutputTests : CheckpointTestBase
 {
     [Test]
