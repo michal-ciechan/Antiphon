@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Review.Chasers;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
+using Microsoft.Extensions.Configuration;
 using Shouldly;
 using TUnit.Core;
 
@@ -20,6 +21,26 @@ public sealed class ReviewChasersTests
     private static readonly DateTime Now = new(2026, 12, 16, 9, 40, 0, DateTimeKind.Utc);
 
     private const string Base = "https://antiphon.test";
+
+    [Test]
+    public void GH304_personal_teams_require_org_and_slug_and_leave_team_opt_in_independent()
+    {
+        var policy = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Review:Policy:Chasers:Personal:Teams:0"] = "@Acme/payments",
+            ["Review:Policy:Chasers:Personal:Teams:1"] = "infra",
+        }).Build().GetSection("Review:Policy").Get<ReviewPolicySettings>()!;
+        ReviewPolicySettingsValidator.Problems(policy).ShouldBe(
+            ["Review:Policy:Chasers:Personal:Teams: 'infra' is not a team (org/team)."]);
+
+        var chasers = policy.Chasers!;
+        ReviewChasers.ForTeam(chasers, "acme/other", null, null).Enabled.ShouldBeTrue();
+        chasers.Team = new ReviewChaserSettings { Enabled = false };
+        ReviewChasers.ForTeam(chasers, "acme/payments", null, JsonNode.Parse("""{ "team": { "channel": "slack:CPAY" } }"""))
+            .Enabled.ShouldBeFalse();
+        ReviewChasers.ForTeam(chasers, "acme/payments", null, JsonNode.Parse("""{ "team": { "enabled": true } }"""))
+            .Enabled.ShouldBeTrue();
+    }
 
     [Test]
     public void Days_times_and_the_problems_of_a_chaser_policy()
