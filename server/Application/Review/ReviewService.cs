@@ -703,7 +703,16 @@ public sealed class ReviewService(
     /// demo data) or already finished is only re-announced. GitHub #247: a run pinned by an eval case
     /// re-reads its pinned range and is not ended by the PR being merged or closed.
     /// </summary>
-    public Task RefreshAsync(Guid id, CancellationToken ct) => RefreshAsync(id, null, ct, manualSync: true);
+    public async Task RefreshAsync(Guid id, CancellationToken ct)
+    {
+        // Only discover the gate key outside the lock. The tracked walk and host snapshot must both
+        // follow any check or push that wins the gate, including its behind head and notice.
+        var identity = poller is null ? null : await store.FindRunAsync(Scope, id, ReviewRunGraph.Run, tracked: false, ct)
+            ?? throw reads.RunNotFound(id);
+        using var syncGate = poller is not null && identity?.GitHubRepositoryKey is { } key
+            ? await poller.EnterSyncAsync(key, ct) : null;
+        await RefreshAsync(id, null, ct);
+    }
 
     /// <summary>
     /// GitHub #308: holds the run's next round for a push of <paramref name="head"/> under the update debounce, on the run (so a restart
@@ -763,10 +772,11 @@ public sealed class ReviewService(
     /// <summary>GitHub #308: the pending rounds to re-arm when the poller starts.</summary>
     internal Task<IReadOnlyList<ReviewPendingRoundRow>> PendingRoundsAsync(CancellationToken ct) => store.PendingRoundsAsync(ct);
 
+    // Polling and event deliveries already hold the repository gate.
     internal async Task RefreshAsync(Guid id, Action<CodeHostPullRequest>? onChange, CancellationToken ct,
         Action<CodeHostPullRequest, DateTime, ReviewThreadSyncResult>? onSync = null,
         CodeHostPullRequest? fresh = null, bool updateOnly = false, bool baseMoved = false, TimeSpan? roundStartsIn = null,
-        string? refusal = null, bool manualSync = false)
+        string? refusal = null)
     {
         var run = await store.FindRunAsync(Scope, id, ReviewRunGraph.Walk, tracked: true, ct)
             ?? throw reads.RunNotFound(id);
@@ -835,8 +845,6 @@ public sealed class ReviewService(
 
         // CARD-2554: Sync and completed-check refreshes discover the head here. A poller supplying a
         // fresh PR has already resolved its policy. Guard both ways to consume a push, including a parked wait.
-        using var syncGate = manualSync && poller is not null && run.GitHubRepositoryKey is { } key
-            ? await poller.EnterSyncAsync(key, ct) : null;
         Task<string?> RefusalAsync(ReviewTriggerEvent evt, bool retry = false) =>
             fresh is null && poller is not null && run.GitHubRepositoryKey is { } repositoryId && run.GitHubPrNumber is { } number
                 ? ReadIntakeAsync(() => poller.RefreshRefusalAsync(id, repositoryId, number, router.Resolve(run.Subject), pr, evt, retry, ct))
