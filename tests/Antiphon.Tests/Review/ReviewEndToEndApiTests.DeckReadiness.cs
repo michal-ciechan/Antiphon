@@ -419,6 +419,53 @@ public partial class ReviewEndToEndApiTests
     }
 
     [Test]
+    [Arguments(25626, "yes")]
+    [Arguments(25627, "no")]
+    [Arguments(25628, "pending")]
+    public async Task C2561Round_Simple_route_follows_the_downstream_choice_only_when_resolved(int number, string outcome)
+    {
+        using var deadline = new CancellationTokenSource(StepTimeout);
+        var ct = deadline.Token;
+        var graph = PublishGraph(new Dictionary<string, object?>());
+        var custom = graph with
+        {
+            Edges = graph.Edges.Select(e => e.From == "needs-human-approval" && e.Label == "no" ? e with { To = "categorise" } : e).ToList(),
+        };
+        var simple = Producer("simple-change", ReviewNodeKind.Code, 1, new SimpleChangeOutput(true, "repo", ["lease-rule"], [], null));
+        simple.Outcome = "simple";
+        var choice = Producer("needs-human-approval", ReviewNodeKind.Code, 2, new { needsHumanApproval = outcome == "yes" });
+        if (outcome == "pending")
+        {
+            choice.Status = ReviewNodeStatus.Running;
+            choice.CompletedAt = null;
+            choice.OutputJson = null;
+        }
+        else
+            choice.Outcome = outcome;
+        var id = await SeedDeckAsync(number, ReviewStage.Approval, [simple, choice], ct, custom);
+        using var client = factory.CreateClient();
+        AnswerDeckRequests();
+        try
+        {
+            var calls = factory.Completions.Requests.Count;
+            if (outcome == "yes")
+            {
+                (await OpenAsync(client, id, null)).GetProperty("modelCalls").GetInt32().ShouldBe(1);
+                factory.Completions.Requests.Count.ShouldBe(calls + 1);
+                (await OpenAsync(client, id, null)).GetProperty("cached").GetBoolean().ShouldBeTrue();
+                return;
+            }
+            using var response = await client.PostAsync($"/api/review-runs/{id}/decks/open", null, ct);
+            await AssertPendingAsync(response, 1, "Approval", "categorise", "select");
+            factory.Completions.Requests.Count.ShouldBe(calls);
+        }
+        finally
+        {
+            factory.Completions.Prompted = null;
+        }
+    }
+
+    [Test]
     public async Task C2561_A_simple_change_that_bypasses_both_decisions_can_still_open_a_deck()
     {
         using var deadline = new CancellationTokenSource(StepTimeout);
