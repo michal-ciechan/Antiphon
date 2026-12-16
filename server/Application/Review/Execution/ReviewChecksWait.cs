@@ -187,6 +187,7 @@ public static class ReviewChecksWait
     public static async Task<(CodeHostChecks? Read, string? Problem)> ReadAsync(ICodeHost host, CodeHostTarget target, string baseRef, string sha,
         CancellationToken ct)
     {
+        using var attribution = CodeHostCallContext.Checks();
         try
         {
             return (await host.GetChecksAsync(target, baseRef, sha, ct), null);

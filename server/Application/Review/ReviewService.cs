@@ -778,6 +778,7 @@ public sealed class ReviewService(
         CodeHostPullRequest? fresh = null, bool updateOnly = false, bool baseMoved = false, TimeSpan? roundStartsIn = null,
         string? refusal = null, bool reread = false)
     {
+        using var attribution = CodeHostCallContext.Refresh(id);
         var run = await store.FindRunAsync(Scope, id, ReviewRunGraph.Walk, tracked: true, ct)
             ?? throw reads.RunNotFound(id);
         // GitHub #328: the status this refresh read; a parked wait is taken only while the run still has it.
@@ -1293,6 +1294,7 @@ public sealed class ReviewService(
     internal async Task<ReviewRunDetailDto> RequestRoundAsync(Guid runId, string? steerPrompt, string actor, string? marker,
         CancellationToken ct, CodeHostPullRequest? fresh, bool reopen = false, bool byPerson = false)
     {
+        using var attribution = CodeHostCallContext.Refresh(runId);
         var run = await store.FindRunAsync(Scope, runId, ReviewRunGraph.Walk, tracked: true, ct)
             ?? throw reads.RunNotFound(runId);
         // GitHub #328: the round starts only while the run is still as read (see SaveParkedClaimAsync).
@@ -1995,6 +1997,7 @@ public sealed class ReviewService(
     /// </summary>
     public async Task<ReviewFinishReport> ReconcileAsync(Guid id, bool comment, CancellationToken ct)
     {
+        using var attribution = CodeHostCallContext.Refresh(id);
         var run = await store.FindRunAsync(Scope, id, ReviewRunGraph.Walk, tracked: true, ct)
             ?? throw reads.RunNotFound(id);
         if (run.Subject.PrNumber is null || run.DryRun)
@@ -2350,6 +2353,7 @@ public sealed class ReviewService(
     /// </summary>
     internal async Task<ReviewThreadSyncResult?> SyncThreadsAsync(ReviewRun run, DateTime now, CancellationToken ct)
     {
+        using var attribution = CodeHostCallContext.ThreadSync(run.Id);
         if (run.Subject.PrNumber is null || run.DryRun)
             return null;
         // CARD-2219: a queued or running run is mid-walk (the poller skips it too): its publish step numbers and saves findings

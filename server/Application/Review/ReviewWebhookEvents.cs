@@ -141,6 +141,10 @@ public static class ReviewWebhookEvents
         ["custom_property_values"] = [],
     };
 
+    // Event names can come from arbitrary Kafka keys. Only mapped names are suitable for diagnostics.
+    internal static string KnownEventType(string? type) =>
+        type is "organization" or "membership" or "team" || type is not null && IrrelevantActions.ContainsKey(type) ? type : "other";
+
     /// <summary>The action an event asks for, including deliberate ignores and unrecognised messages.</summary>
     public static ReviewTriggerAction Map(ReviewWebhookEvent evt, string commandPrefix)
     {

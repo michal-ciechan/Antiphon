@@ -9,6 +9,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Infrastructure.Review;
@@ -26,7 +27,8 @@ public sealed class GitHubCodeHost(
     IOptions<ReviewCodeHostSettings> settings,
     CodeHostResponseCache cache,
     GitHubAppTokens? appTokens = null,
-    TimeProvider? time = null) : ICodeHost
+    TimeProvider? time = null,
+    ILogger<GitHubCodeHost>? logger = null) : ICodeHost
 {
     private readonly GitHubAppTokens _appTokens = appTokens ?? new GitHubAppTokens();
     private readonly TimeProvider _time = time ?? TimeProvider.System;
@@ -1147,7 +1149,7 @@ public sealed class GitHubCodeHost(
         string body;
         try
         {
-            using var call = new HttpCall(_time, request, "graphql");
+            using var call = new HttpCall(_time, request, "graphql", logger);
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token);
             if (target.Repository is not null && response.RequestMessage?.RequestUri != endpoint)
                 throw new CodeHostException(CodeHostFailureKind.Rejected, "GitHub GraphQL redirected away from the repository issuer.");
@@ -1860,7 +1862,7 @@ public sealed class GitHubCodeHost(
         budget.CancelAfter(TimeSpan.FromSeconds(seconds));
         try
         {
-            using var call = new HttpCall(_time, request, path);
+            using var call = new HttpCall(_time, request, path, logger);
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token);
             if (issuer is not null && (response.RequestMessage?.RequestUri is not { } responseUri
                     || !issuer.IsBaseOf(responseUri) || requireExactEndpoint && responseUri != uri))
@@ -1904,7 +1906,7 @@ public sealed class GitHubCodeHost(
         budget.CancelAfter(TimeSpan.FromSeconds(seconds));
         try
         {
-            using var call = new HttpCall(_time, request, path);
+            using var call = new HttpCall(_time, request, path, logger);
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token);
             if (target.Repository is not null && response.RequestMessage?.RequestUri != uri)
                 throw new CodeHostException(CodeHostFailureKind.Rejected, "GitHub redirected a repository-bound write.");
@@ -1924,7 +1926,7 @@ public sealed class GitHubCodeHost(
     }
 
     /// <summary>One adapter send through the body read, including failed sends and conditional rechecks.</summary>
-    private sealed class HttpCall(TimeProvider clock, HttpRequestMessage request, string path) : IDisposable
+    private sealed class HttpCall(TimeProvider clock, HttpRequestMessage request, string path, ILogger<GitHubCodeHost>? logger) : IDisposable
     {
         // Registration can invoke listeners too. Create the instruments once, inside Complete's guard.
         private static readonly Lazy<Instruments> Metrics = new(() => new Instruments());
@@ -1978,11 +1980,27 @@ public sealed class GitHubCodeHost(
                 var responseBytes = response is null || body is null || status == HttpStatusCode.NotModified
                     ? 0
                     : response.Content.Headers.ContentLength ?? System.Text.Encoding.UTF8.GetByteCount(body);
+                var route = Route(path);
+                var outcome = status is { } code ? ((int)code).ToString(System.Globalization.CultureInfo.InvariantCulture) : "error";
+                var context = CodeHostCallContext.Current;
+                try
+                {
+                    if (logger?.IsEnabled(LogLevel.Debug) == true)
+                        logger.LogDebug(
+                            "Review code host {Caller} {Method} {Route} {Status} in {DurationSeconds}s, sent {RequestBytes} B, received {ResponseBytes} B, run {RunId}, event {EventType}, delivery {DeliveryId}",
+                            context.Caller, start.Method, route, outcome, seconds, start.RequestBytes, responseBytes,
+                            context.RunId, context.EventType, context.DeliveryId);
+                }
+                catch (Exception)
+                {
+                    // A broken logging provider must not suppress the meter or affect the operation.
+                }
                 var tags = new TagList
                 {
+                    { "caller", context.Caller },
                     { "method", start.Method },
-                    { "route", Route(path) },
-                    { "status", status is { } code ? ((int)code).ToString(System.Globalization.CultureInfo.InvariantCulture) : "error" },
+                    { "route", route },
+                    { "status", outcome },
                 };
                 var metrics = Metrics.Value;
                 metrics.Calls.Add(1, tags);
