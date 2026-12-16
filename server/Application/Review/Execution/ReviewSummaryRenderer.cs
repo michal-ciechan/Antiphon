@@ -61,7 +61,8 @@ internal static class ReviewSummaryRenderer
         }
         return Render(walk, node, configuration, inputs, Select(published?.Inline), Select(published?.SummaryOnly),
             published?.BelowBar.Count ?? 0, verify, verifyRow?.Status is ReviewNodeStatus.Skipped or ReviewNodeStatus.FailedContinued,
-            walk.PublicRunLink, (template, "preview"), ReviewFixVerifySteps.SummarySection(report), inspect,
+            walk.PublicRunLink, (template, "preview"),
+            ReviewFixVerifySteps.SummarySection(report, ReviewWalk.Output<CollateOutput>(walk.LatestOf(ReviewWorkflowSteps.CollateFindings))?.ReviewerRows), inspect,
             published?.VerificationByFinding, carried, carriedFindings, Select(published?.BelowBar), layout).Body;
 
         List<ReviewFinding> Select(IReadOnlyList<string>? group) =>

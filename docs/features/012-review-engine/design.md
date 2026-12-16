@@ -557,10 +557,16 @@ iteration after the first, so route counts findings only after it.
    present, not verified), and a reviewer may answer with an optional `outstanding` record in
    review-findings/1 (`<finding-key> fixed|still-present [<detail>]`). At collate a `fixed` row closes
    a finding the check left unverified, partly fixed or untouched (the round's reviewer is the
-   escalation); a `still-present` row reopens a finding the check fixed this iteration. The round's PR
-   summary lists the verdicts, and is posted even with no new finding when the check closed, outdated or
-   partly fixed one, or (GitHub #66) found a summary-only finding not fixed or leaned either way above
-   the reply floor, so a summary-only finding with no thread still gets its verdict on the PR.
+   escalation); a `still-present` row reopens a finding the check fixed this iteration. GitHub #325: the
+   rows for one finding are read together, so groups that disagree in one iteration (one `fixed`, one
+   `still-present`) never close it, whatever the order: an open finding stays open and a fixed one (or a
+   person's unconfirmed Fixed) is reopened, with both rows quoted on its thread. The round's PR summary
+   lists each finding as collate left it, naming the source and what the check said (`F29 fixed
+   (confirmed by reviewer A; fix check leaned fixed at p=0.60)`, `F11 still open: the reviewers disagree
+   (...)`), and is posted even with no new finding when the check closed, outdated or partly fixed one,
+   when the reviewers' rows closed, reopened or disputed one, or (GitHub #66) when the check found a
+   summary-only finding not fixed or leaned either way above the reply floor, so a summary-only finding
+   with no thread still gets its verdict on the PR.
 5. **Route after verification.** The node records each finding's verdict, confidence, evidence,
    commit, citation and model; route reads the statuses it left.
 6. **Reconcile and the finish check** run the same check first when the head moved since the last

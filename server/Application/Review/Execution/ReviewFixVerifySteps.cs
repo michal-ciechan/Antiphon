@@ -1,5 +1,6 @@
 using System.Text;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Abf;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Domain.Entities;
@@ -94,65 +95,114 @@ public static class ReviewFixVerifySteps
     /// partly fixed or untouched (with a bot Fixed event that resolves its thread); a <c>still-present</c> row challenges this
     /// iteration's fixed verdict and reopens the finding with a reply. A row that contradicts a confident not-fixed or outdated
     /// verdict is only noted. GitHub #146: a person's unconfirmed <c>Fixed</c> counts as open here: a <c>fixed</c> row confirms it,
-    /// a <c>still-present</c> row reopens it. Returns one note per row.
+    /// a <c>still-present</c> row reopens it. Returns one note per row (per finding when its rows agree or disagree).
+    /// GitHub #325: the rows for one finding are read together. Groups that disagree in one iteration (<c>fixed</c> and
+    /// <c>still-present</c>) never close it: an open finding stays open and a fixed one is reopened, with both rows quoted on its
+    /// thread. What the rows did to each finding comes back for the PR summary's fix check.
     /// </summary>
-    public static async Task<IReadOnlyList<string>> ApplyReviewerRowsAsync(ReviewWalk walk, IEnumerable<(string Group, ReviewerOutput? Output)> outputs,
-        CancellationToken ct)
+    public static async Task<(IReadOnlyList<string> Notes, IReadOnlyList<ReviewerRowOutcome> Outcomes)> ApplyReviewerRowsAsync(ReviewWalk walk,
+        IEnumerable<(string Group, ReviewerOutput? Output)> outputs, CancellationToken ct)
     {
         var rows = outputs.SelectMany(o => (o.Output?.Outstanding ?? []).Select(r => (o.Group, Row: r))).ToList();
         if (rows.Count == 0)
-            return [];
+            return ([], []);
         var verdicts = (Report(walk)?.Verdicts ?? []).ToDictionary(v => v.Key, StringComparer.OrdinalIgnoreCase);
         var trustAuthor = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.FixVerify.TrustAuthorFixed;
         var findings = await walk.Store.TrackedFindingsWithEventsAsync(walk.Key, ct);
         var head = ReviewIntake.Short(walk.Iteration.HeadSha ?? walk.HeadSha);
         var notes = new List<string>();
-        foreach (var (group, row) in rows)
+        var outcomes = new List<ReviewerRowOutcome>();
+        foreach (var forFinding in rows.GroupBy(r => r.Row.Finding, StringComparer.OrdinalIgnoreCase))
         {
-            var finding = findings.FirstOrDefault(f => string.Equals(f.Key, row.Finding, StringComparison.OrdinalIgnoreCase));
+            var finding = findings.FirstOrDefault(f => string.Equals(f.Key, forFinding.Key, StringComparison.OrdinalIgnoreCase));
             if (finding is null || finding.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase))
             {
-                notes.Add($"{row.Finding}: no such Antiphon finding (reviewer {group})");
+                notes.AddRange(forFinding.Select(r => $"{r.Row.Finding}: no such Antiphon finding (reviewer {r.Group})"));
                 continue;
             }
 
             verdicts.TryGetValue(finding.Key, out var verdict);
-            var detail = string.IsNullOrWhiteSpace(row.Detail) ? "" : $": {Clip(row.Detail.Trim())}";
+            var fixedRows = forFinding.Where(r => r.Row.Status == "fixed").ToList();
+            var presentRows = forFinding.Where(r => r.Row.Status == "still-present").ToList();
+            var fixedBy = Groups(fixedRows);
+            var presentBy = Groups(presentRows);
             // GitHub #146: a person's unconfirmed Fixed is confirmed (or challenged) by the round's reviewer like an open finding.
             var claim = !trustAuthor && ReviewRoundsPolicy.IsClaimedFixed(finding);
-            if (row.Status == "fixed" && (ReviewRoundsPolicy.OpenStatuses.Contains(finding.Status) || claim))
+            var open = ReviewRoundsPolicy.OpenStatuses.Contains(finding.Status) || claim;
+            var closable = open && (verdict is null || verdict.Verdict is FixVerifyVerdicts.Unverified or FixVerifyVerdicts.Partly or FixVerifyVerdicts.Untouched);
+            var reopenable = finding.Status == ReviewFindingStatus.Fixed && (verdict?.Verdict == FixVerifyVerdicts.Fixed || claim);
+            var whose = claim ? $"{ReviewRoundsPolicy.ClaimedBy(finding)} marked this fixed, but " : "";
+            if (fixedRows.Count > 0 && presentRows.Count > 0)
             {
-                if (verdict is null || verdict.Verdict is FixVerifyVerdicts.Unverified or FixVerifyVerdicts.Partly or FixVerifyVerdicts.Untouched)
+                // GitHub #325: the groups disagree in this iteration. Neither row decides alone, whatever their order.
+                if (closable || reopenable)
+                {
+                    var reopened = finding.Status == ReviewFindingStatus.Fixed;
+                    if (reopened)
+                    {
+                        finding.Status = ReviewFindingStatus.Open;
+                        finding.UpdatedAt = walk.Now();
+                    }
+
+                    ReviewFixVerifier.AddBotEvent(finding, ReviewFindingAction.Reply,
+                        $"{(reopened ? "Reopened" : "Still open")} at `{head}`: {whose}the round's reviewers disagree: "
+                        + string.Join("; ", fixedRows.Select(r => Says(r, "fixed")).Concat(presentRows.Select(r => Says(r, "still present")))) + ".",
+                        reply: true, walk.Now(), (_, e) => walk.Store.AddFindingEvent(e));
+                    outcomes.Add(new(finding.Key, ReviewerRowOutcome.Disputed, fixedBy, presentBy));
+                    notes.Add($"{finding.Key} disputed: reviewer {string.Join(", ", fixedBy)} says fixed, reviewer {string.Join(", ", presentBy)} "
+                        + $"says still-present; {(reopened ? "reopened" : "kept open")}");
+                }
+                else
+                {
+                    notes.Add($"{finding.Key}: reviewer {string.Join(", ", fixedBy)} says fixed, reviewer {string.Join(", ", presentBy)} says still-present; "
+                        + $"status {finding.Status} kept");
+                }
+
+                continue;
+            }
+
+            if (fixedRows.Count > 0 && open)
+            {
+                if (closable)
                 {
                     finding.Status = ReviewFindingStatus.Fixed;
                     finding.UpdatedAt = walk.Now();
                     ReviewFixVerifier.AddBotEvent(finding, ReviewFindingAction.Fixed,
-                        $"At `{head}`, confirmed by the round's reviewer ({group}){detail}.", reply: true, walk.Now(), (_, e) => walk.Store.AddFindingEvent(e));
-                    notes.Add($"{finding.Key} fixed: confirmed by reviewer {group}");
+                        $"At `{head}`, confirmed by the round's reviewer{(fixedBy.Count > 1 ? "s" : "")} ({string.Join(", ", fixedBy)}){Detail(fixedRows)}.",
+                        reply: true, walk.Now(), (_, e) => walk.Store.AddFindingEvent(e));
+                    outcomes.Add(new(finding.Key, ReviewerRowOutcome.Closed, fixedBy, []));
+                    notes.Add($"{finding.Key} fixed: confirmed by reviewer {string.Join(", ", fixedBy)}");
                 }
                 else
                 {
-                    notes.Add($"{finding.Key}: reviewer {group} says fixed; the fix check's {verdict.Verdict} stands");
+                    notes.Add($"{finding.Key}: reviewer {string.Join(", ", fixedBy)} says fixed; the fix check's {verdict!.Verdict} stands");
                 }
             }
-            else if (row.Status == "still-present" && finding.Status == ReviewFindingStatus.Fixed && (verdict?.Verdict == FixVerifyVerdicts.Fixed || claim))
+            else if (presentRows.Count > 0 && reopenable)
             {
-                var whose = claim ? $"{ReviewRoundsPolicy.ClaimedBy(finding)} marked this fixed, but " : "";
                 finding.Status = ReviewFindingStatus.Open;
                 finding.UpdatedAt = walk.Now();
                 ReviewFixVerifier.AddBotEvent(finding, ReviewFindingAction.Reply,
-                    $"Reopened at `{head}`: {whose}the round's reviewer ({group}) says it is still present{detail}.", reply: true, walk.Now(),
+                    $"Reopened at `{head}`: {whose}the round's reviewer{(presentBy.Count > 1 ? "s" : "")} ({string.Join(", ", presentBy)}) "
+                    + $"{(presentBy.Count > 1 ? "say" : "says")} it is still present{Detail(presentRows)}.", reply: true, walk.Now(),
                     (_, e) => walk.Store.AddFindingEvent(e));
-                notes.Add($"{finding.Key} reopened: reviewer {group} challenged the " + (claim ? "person's Fixed" : "fixed verdict"));
+                outcomes.Add(new(finding.Key, ReviewerRowOutcome.Reopened, [], presentBy));
+                notes.Add($"{finding.Key} reopened: reviewer {string.Join(", ", presentBy)} challenged the " + (claim ? "person's Fixed" : "fixed verdict"));
             }
             else
             {
-                notes.Add($"{finding.Key}: reviewer {group} says {row.Status}; status {finding.Status} kept");
+                notes.AddRange(forFinding.Select(r => $"{finding.Key}: reviewer {r.Group} says {r.Row.Status}; status {finding.Status} kept"));
             }
         }
 
-        return notes;
+        return (notes, outcomes);
 
+        static IReadOnlyList<string> Groups(IEnumerable<(string Group, AbfOutstanding Row)> rows) =>
+            rows.Select(r => r.Group).Distinct(StringComparer.Ordinal).ToList();
+        static string Detail(IEnumerable<(string Group, AbfOutstanding Row)> rows) =>
+            rows.Select(r => r.Row.Detail).FirstOrDefault(d => !string.IsNullOrWhiteSpace(d)) is { } detail ? $": {Clip(detail.Trim())}" : "";
+        static string Says((string Group, AbfOutstanding Row) row, string what) =>
+            $"{row.Group} says {what}" + (string.IsNullOrWhiteSpace(row.Row.Detail) ? "" : $" ({Clip(row.Row.Detail.Trim())})");
         static string Clip(string text) => text.Length <= 300 ? text : text[..300] + " [truncated]";
     }
 
@@ -191,13 +241,51 @@ public static class ReviewFixVerifySteps
     /// GitHub #115: the round summary's fix check, for the PR; null when nothing was judged. GitHub #233: a short list of its own, one
     /// line per finding (<c>- F8 not verified (leans fixed, p=0.70), still open</c>) under a <c>**Fix check**</c> heading, joined by
     /// <c>\n</c> (the summary renderer uses its own line ending).
+    /// GitHub #325: the list shows each finding as collate left it. A finding the round's reviewers closed, reopened or disagreed on is
+    /// named with its source and what the fix check said (<c>- F29 fixed (confirmed by reviewer A; fix check leaned fixed at p=0.60)</c>),
+    /// including one the fix check did not judge.
     /// </summary>
-    public static string? SummarySection(FixVerifyReport? report)
+    public static string? SummarySection(FixVerifyReport? report, IReadOnlyList<ReviewerRowOutcome>? reviewers = null)
     {
-        var judged = report?.Verdicts.Where(v => v.Verdict != FixVerifyVerdicts.Untouched).ToList() ?? [];
-        if (judged.Count == 0)
+        var settled = new Dictionary<string, ReviewerRowOutcome>(StringComparer.OrdinalIgnoreCase);
+        foreach (var outcome in reviewers ?? [])
+            settled[outcome.Finding] = outcome;
+        var judged = report?.Verdicts.Where(v => v.Verdict != FixVerifyVerdicts.Untouched || settled.ContainsKey(v.Key)).ToList() ?? [];
+        var lines = judged.Select(v => settled.TryGetValue(v.Key, out var outcome) ? Settled(v.Key, outcome, v) : Line(v)).ToList();
+        lines.AddRange(settled.Values.Where(o => !judged.Any(v => string.Equals(v.Key, o.Finding, StringComparison.OrdinalIgnoreCase)))
+            .Select(o => Settled(o.Finding, o, null)));
+        if (lines.Count == 0)
             return null;
-        return "**Fix check**" + string.Concat(judged.Select(v => "\n- " + v.Verdict switch
+        return "**Fix check**" + string.Concat(lines.Select(line => "\n- " + line));
+
+        static string Settled(string key, ReviewerRowOutcome outcome, FixVerdict? verdict)
+        {
+            var check = verdict is null ? "" : "; " + CheckSaid(verdict);
+            return outcome.Outcome switch
+            {
+                ReviewerRowOutcome.Closed => $"{key} fixed (confirmed by {Reviewers(outcome.Fixed)}{check})",
+                ReviewerRowOutcome.Reopened => $"{key} still present, reopened ({Reviewers(outcome.StillPresent)} {Say(outcome.StillPresent)} still present{check})",
+                _ => $"{key} still open: the reviewers disagree ({Reviewers(outcome.Fixed)} {Say(outcome.Fixed)} fixed, "
+                     + $"{Reviewers(outcome.StillPresent)} {Say(outcome.StillPresent)} still present{check})",
+            };
+        }
+
+        static string Reviewers(IReadOnlyList<string> groups) => (groups.Count == 1 ? "reviewer " : "reviewers ") + string.Join(", ", groups);
+        static string Say(IReadOnlyList<string> groups) => groups.Count == 1 ? "says" : "say";
+
+        static string CheckSaid(FixVerdict v) => v.Verdict switch
+        {
+            FixVerifyVerdicts.Fixed => $"fix check said fixed{In(v)}",
+            FixVerifyVerdicts.Partly => $"fix check said partly fixed{In(v)}",
+            FixVerifyVerdicts.NotFixed => $"fix check said still present{At(v)}",
+            FixVerifyVerdicts.Outdated => "fix check said outdated",
+            FixVerifyVerdicts.Untouched => "fix check saw no change to it",
+            _ => v.Leaning is { } l && v.Confidence is { } p
+                ? $"fix check leaned {Leans(l)} at p={p.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}"
+                : "fix check could not verify it",
+        };
+
+        static string Line(FixVerdict v) => v.Verdict switch
         {
             FixVerifyVerdicts.Fixed => $"{v.Key} fixed{In(v)}",
             FixVerifyVerdicts.Partly => $"{v.Key} partly fixed{In(v)}, still open",
@@ -205,7 +293,7 @@ public static class ReviewFixVerifySteps
             FixVerifyVerdicts.Outdated => $"{v.Key} outdated",
             // GitHub #66: the way an unverified answer leaned, with its probability.
             _ => $"{v.Key} not verified{(v.Leaning is { } l && v.Confidence is { } p ? $" (leans {Leans(l)}, p={p.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)})" : "")}, still open",
-        }));
+        };
 
         static string Leans(string verdict) => verdict switch
         {
@@ -218,4 +306,16 @@ public static class ReviewFixVerifySteps
         static string In(FixVerdict v) => (v.Commit is { } c ? $" in \x60{ReviewIntake.Short(c)}\x60" : "") + At(v);
         static string At(FixVerdict v) => v.Citation is { } at ? $" at \x60{at}\x60" : "";
     }
+}
+
+/// <summary>
+/// GitHub #325: what the round's reviewers' outstanding rows did to one finding at collate, for the PR summary's fix check: closed
+/// (<see cref="Closed"/>), reopened, or left open because the groups disagreed (<see cref="Disputed"/>). <see cref="Fixed"/> and
+/// <see cref="StillPresent"/> name the groups that said so.
+/// </summary>
+public sealed record ReviewerRowOutcome(string Finding, string Outcome, IReadOnlyList<string> Fixed, IReadOnlyList<string> StillPresent)
+{
+    public const string Closed = "fixed";
+    public const string Reopened = "reopened";
+    public const string Disputed = "disputed";
 }

@@ -273,6 +273,12 @@ public sealed record CollateOutput(IReadOnlyList<FindingCandidate> Candidates, I
     public IReadOnlyList<string>? Outstanding { get; init; }
 
     /// <summary>
+    /// GitHub #325: the findings those rows closed, reopened or left open because the groups disagreed, for publish's fix check list;
+    /// null when there were none and in outputs stored before it.
+    /// </summary>
+    public IReadOnlyList<ReviewerRowOutcome>? ReviewerRows { get; init; }
+
+    /// <summary>
     /// GitHub #201: each reviewer group's file reads in this iteration, and those of files its pack did not hold, from the context
     /// ledger (GitHub #172); null when no transcript was retained (the ledger knows nothing) and in outputs stored before it.
     /// </summary>
@@ -1055,7 +1061,7 @@ public static class ReviewReviewSteps
             externals.Where(t => externalTwins.All(x => x.CommentId != t.CommentId)).ToList(), externalTwins);
         var candidates = semanticKept.Select((c, i) => c with { Cid = $"C{i + 1}" }).ToList();
         // GitHub #115: the reviewers' word on earlier findings (outstanding rows) confirms or challenges the fix check.
-        var outstanding = await ReviewFixVerifySteps.ApplyReviewerRowsAsync(walk, outputs, ct);
+        var (outstanding, reviewerRows) = await ReviewFixVerifySteps.ApplyReviewerRowsAsync(walk, outputs, ct);
         var (shadow, shadowChecks) = await ShadowFindingsAsync(walk, shadowOutputs, diff, files, ct);
         // GitHub #295: what the reviewers saw of the changed files; production files none saw flag the run.
         var coverage = await ReviewDiffCoverage.MeasureAsync(walk, captured.Rows, shadowKeys, candidates.Select(c => c.File), ct);
@@ -1077,6 +1083,7 @@ public static class ReviewReviewSteps
         {
             ExternalTwins = externalTwins.Count > 0 ? externalTwins : null,
             Outstanding = outstanding.Count > 0 ? outstanding : null,
+            ReviewerRows = reviewerRows.Count > 0 ? reviewerRows : null,
             ReviewerReads = groupReads,
             ContextMetrics = contextMetrics.Groups > 0 ? contextMetrics : null,
             DiffCoverage = coverage,
@@ -1787,10 +1794,13 @@ public static class ReviewReviewSteps
         // GitHub #115: a round whose fix check closed, outdated or partly fixed a finding posts its summary even with no new finding,
         // so a summary-only finding with no thread still gets its verdict on the PR.
         var fixReport = ReviewFixVerifySteps.Report(walk);
-        var fixCheck = ReviewFixVerifySteps.SummarySection(fixReport);
+        // GitHub #325: the list shows what collate's reviewer rows did, not only the fix check's verdicts from before them.
+        var reviewerRows = collated?.ReviewerRows ?? [];
+        var fixCheck = ReviewFixVerifySteps.SummarySection(fixReport, reviewerRows);
         // GitHub #66: so does a round whose fix check said something (not fixed, partly, or an unverified answer above the reply floor)
         // about a summary-only finding: with no thread to reply on, the summary's carried line is where the author sees it.
-        var fixDecided = fixReport?.Verdicts.Any(v => v.Decisive
+        // GitHub #325: and a round whose reviewers closed, reopened or disagreed on an earlier finding.
+        var fixDecided = reviewerRows.Count > 0 || fixReport?.Verdicts.Any(v => v.Decisive
             || findings.Any(f => f.Key == v.Key && ReviewCarriedFindings.SummaryDetail(f, v) is not null)) == true;
         // GitHub #200: the round's summary lists every still-open finding from earlier rounds with its fix verdict.
         var carriedFindings = ReviewCarriedFindings.Of(findings, run.Round, policy, fixReport);

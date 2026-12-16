@@ -2190,7 +2190,7 @@ open finding to `WillFix`. These steps confirm or reject a claim:
 | When | What happens to a claimed finding |
 |---|---|
 | The next push (`fix-verify`, on every path, `simple` included, since the node runs before `simple-change`) | First a rule with no model call: if the finding's file is no longer in the PR's diff (a renamed file's old path still counts as in it), the file is gone at the head, or its flagged line is gone (ignoring spacing), the claim is confirmed. Otherwise the claim is judged like an open finding. Fixed or outdated confirms it. Partly or not fixed rejects it: the finding goes back to `Open` with a reply that names who claimed the fix. Untouched (no change to its files) or unverified leaves the claim as it is for the next check. |
-| The round's reviewer (`outstanding` record) | A `fixed` row confirms the claim; a `still-present` row reopens the finding with a reply. |
+| The round's reviewer (`outstanding` record) | A `fixed` row confirms the claim; a `still-present` row reopens the finding with a reply. When one group says `fixed` and another `still-present` in the same iteration, the finding is reopened with both rows quoted (GitHub #325). |
 | Refresh or a thread sync, when the code host reports the thread outdated | The claim is confirmed: the code under the thread has changed. |
 | Merge | The fix check runs first when the head moved. Then a claim whose file or flagged line is gone is confirmed. Any other claim is resolved too, with a reply saying the fix was not rechecked. |
 | Close without merging | A claim whose file or flagged line is gone is confirmed. Any other claim gets one final reply, and its thread stays open. |
