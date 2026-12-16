@@ -379,9 +379,10 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
             var chain = ChainOf(walk, workflow);
             DeckSlide written;
             CompletionChainResult answered;
+            ReviewDeckInputs inputs;
             try
             {
-                (written, answered) = await ReviewDeckSteps.WriteSlideAsync(walk, deck, index, chain, ct);
+                (written, answered, inputs) = await ReviewDeckSteps.WriteSlideAsync(walk, deck, index, chain, ct);
             }
             catch (DecisionChainException ex)
             {
@@ -401,10 +402,7 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
                 var current = await decks.FindAsync(deckId, ct) ?? throw new NotFoundException("Review deck", deckId);
                 var story = JsonSerializer.Deserialize<DeckStory>(current.StoryJson, ReviewWalk.Json)
                     ?? throw new ConflictException("The deck's story cannot be read.", "review_deck_unreadable");
-                var slides = story.Slides.ToList();
-                slides[index] = written;
-                var pending = story.Pending?.Where(p => p != index).ToList();
-                var json = JsonSerializer.Serialize(story with { Slides = slides, Pending = pending is { Count: > 0 } ? pending : null }, ReviewWalk.Json);
+                var json = JsonSerializer.Serialize(ReviewDeckSteps.ReplaceSlide(story, index, written, inputs), ReviewWalk.Json);
                 var (input, output) = (answered.Calls.Sum(c => c.InputTokens), answered.Calls.Sum(c => c.OutputTokens));
                 await decks.UpdateOpenedSlideAsync(deckId, json, answered.CostUsd, input, output, answered.ServedBy.ResolvedModel, ct);
                 current.StoryJson = json;
