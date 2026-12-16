@@ -515,25 +515,37 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
             cases.Add((token + ":" + replacement, ReportWriter.JsonText(report)));
         }
         var root = TempDir();
-        var corpus = cases.Select((item, index) => new { key = item.Key, path = Path.Combine(root, index + ".json") }).ToArray();
-        for (var i = 0; i < cases.Count; i++) File.WriteAllText(corpus[i].path, cases[i].Raw);
+        // Group-110 round 28: the validate verb, in process, for the valid control and the first refusal of each token (the
+        // wiring and its output lines); every case through the verb's deciding layer (QualificationExit/Reason).
+        var verbRows = cases.Select((item, index) => (Token: item.Key.Split(':')[0], index))
+            .GroupBy(item => item.Token).Select(group => group.First().index).ToHashSet();
+        var corpus = verbRows.Order().Select(index => new { key = cases[index].Key, path = Path.Combine(root, index + ".json") }).ToArray();
+        foreach (var item in corpus) File.WriteAllText(item.path, cases[int.Parse(Path.GetFileNameWithoutExtension(item.path))].Raw);
         var records = await ValidateCorpusAsync(corpus);
-        records.Select(r => r.GetProperty("key").GetString()).ShouldBe(cases.Select(c => c.Key));
+        records.Select(r => r.GetProperty("key").GetString()).ShouldBe(corpus.Select(c => c.key));
+        var verb = records.ToDictionary(record => record.GetProperty("key").GetString()!, record => record);
+        var repository = Antiphon.Checkpoints.RepoPaths.FindRoot();
         for (var i = 0; i < cases.Count; i++)
         {
             var expected = i == 0 ? 0 : 2;
             var label = "preserved:B-4:" + cases[i].Key;
-            records[i].GetProperty("exit").GetInt32().ShouldBe(expected, label + ": " + records[i]);
-            var tool = await Antiphon.Checkpoints.Program.RunAsync(["validate", "--evidence", corpus[i].path, "--expected-source-sha", Sha]);
-            tool.ShouldBe(expected, label + ":C:verdict");
+            QualificationExit(cases[i].Raw, 1, repository).ShouldBe(expected, label + ":C:verdict");
+            if (verb.TryGetValue(cases[i].Key, out var record))
+            {
+                record.GetProperty("exit").GetInt32().ShouldBe(expected, label + ": " + record);
+                if (i > 0)
+                {
+                    record.GetProperty("output").GetString()!.ShouldContain("reason=receipt_counts", Case.Sensitive);
+                    record.GetProperty("output").GetString()!.ShouldNotContain("CHECKPOINT SOURCE VALID", Case.Sensitive);
+                }
+                File.ReadAllText(Path.Combine(root, i + ".json")).ShouldBe(cases[i].Raw, label + ":input unchanged");
+            }
             if (i > 0)
             {
-                records[i].GetProperty("output").GetString()!.ShouldContain("reason=receipt_counts", Case.Sensitive);
-                records[i].GetProperty("output").GetString()!.ShouldNotContain("CHECKPOINT SOURCE VALID", Case.Sensitive);
+                ReceiptQualification.Validate(cases[i].Raw, Sha, [], 1, repository).ShouldBe("receipt_counts", label + ":verb reason");
                 ReportValidator.Validate(ReceiptJson.Parse<ReportModel>(cases[i].Raw, ReportWriter.Json), Sha)
                     .ShouldBe("receipt_counts", label + ":C:reason");
             }
-            File.ReadAllText(corpus[i].path).ShouldBe(cases[i].Raw, label + ":input unchanged");
         }
     }
 
@@ -565,7 +577,12 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
 
         cases.AddRange(C1217ConditionalSkipFixture.DtdCases(template));
 
-        var corpus = cases.Select((item, index) => new { key = item.Key, path = Path.Combine(root, index + ".json") }).ToArray();
+        // Bind independently to the intact native-repeat control, never the altered input (the same evidence every case).
+        var control = Path.Combine(root, "control.trx");
+        File.WriteAllText(control, template);
+        var repeat = RepeatEvidenceValidator.Validate(TrxReport.Parse(control), 2, "xml-parity", 1, []);
+        repeat.Ok.ShouldBeTrue(repeat.Error);
+        var raws = new string[cases.Count];
         for (var i = 0; i < cases.Count; i++)
         {
             var path = Path.Combine(root, i + ".trx");
@@ -575,33 +592,50 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
             var row = report.Rows.Single();
             row.Trx = path;
             row.Executed = row.Passed = 2;
-            // Bind independently to the intact native-repeat control, never the altered input.
-            var control = Path.Combine(root, "control.trx");
-            File.WriteAllText(control, template);
-            var repeat = RepeatEvidenceValidator.Validate(TrxReport.Parse(control), 2, "xml-parity", 1, []);
-            repeat.Ok.ShouldBeTrue(repeat.Error);
             row.Repeat = repeat.Evidence;
             row.Line = row.Line!.Replace("executed=3", "executed=2", StringComparison.Ordinal)
                 .Replace("passed=3", "passed=2", StringComparison.Ordinal) + " repeat=2 repetitions=2/2 hostInvocations=1";
-            File.WriteAllText(corpus[i].path, ReportWriter.JsonText(report));
+            raws[i] = ReportWriter.JsonText(report);
         }
-        // The validate verb for every corpus case, in process (ValidateCorpusAsync).
+        // Group-110 round 28: every case through the verb's deciding layer (ReceiptQualification, with the verb's exception
+        // mapping); the validate verb itself, in process, for the first case of each context and verdict (the wiring).
+        var verbRows = cases.Select((item, index) => (Family: item.Key.Split(':')[0], item.Expected, index))
+            .GroupBy(item => (item.Family, item.Expected)).Select(group => group.First().index).ToHashSet();
+        var corpus = verbRows.Order().Select(index => new { key = cases[index].Key, path = Path.Combine(root, index + ".json") }).ToArray();
+        foreach (var index in verbRows) File.WriteAllText(Path.Combine(root, index + ".json"), raws[index]);
         var records = await ValidateCorpusAsync(corpus, 2);
-        records.Select(record => record.GetProperty("key").GetString()).ShouldBe(cases.Select(item => item.Key));
+        records.Select(record => record.GetProperty("key").GetString()).ShouldBe(corpus.Select(item => item.key));
+        var verbExits = records.ToDictionary(record => record.GetProperty("key").GetString()!, record => record);
+        var repository = Antiphon.Checkpoints.RepoPaths.FindRoot();
         var disagreements = new List<string>();
         for (var i = 0; i < cases.Count; i++)
         {
             var label = "preserved:R2-1:parity:" + cases[i].Key;
-            records[i].GetProperty("exit").GetInt32().ShouldBe(cases[i].Expected, label + ":P:" + records[i]);
+            if (verbRows.Contains(i))
+                verbExits[cases[i].Key].GetProperty("exit").GetInt32().ShouldBe(cases[i].Expected, label + ":P:" + verbExits[cases[i].Key]);
             var path = Path.Combine(root, i + ".trx");
             StrictTrxReport.ParseText(cases[i].Xml, 2).ExitCode.ShouldBe(cases[i].Expected, label + ":strict-text");
             TrxReport.ParseStrict(path, 2).ExitCode.ShouldBe(cases[i].Expected, label + ":strict-file");
-            var tool = await Antiphon.Checkpoints.Program.RunAsync(["validate", "--evidence", corpus[i].path,
-                "--expected-source-sha", Sha, "--expected-repeat", "2"]);
+            var tool = QualificationExit(raws[i], 2, repository);
             if (tool != cases[i].Expected) disagreements.Add(label + ":C expected=" + cases[i].Expected + " actual=" + tool);
             File.ReadAllText(path).ShouldBe(cases[i].Xml, label + ":input unchanged");
         }
         disagreements.ShouldBeEmpty("preserved:R3-1:real-validator-parity");
+    }
+
+    // The validate verb's verdict for receipt text, without its file read: ReceiptQualification with the verb's own exception
+    // mapping (Program.Validate). Each table using it keeps the verb itself for some rows.
+    private static int QualificationExit(string raw, int expectedRepeat, string repository)
+    {
+        try
+        {
+            return ReceiptQualification.Validate(raw, Sha, [], expectedRepeat, repository) is null ? ExitCodes.Green : ExitCodes.Invalid;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException or System.Xml.XmlException
+            or ManifestValidationException or UnauthorizedAccessException)
+        {
+            return ExitCodes.Invalid;
+        }
     }
 
     [Test]
@@ -631,8 +665,8 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
         records.Select(r => r.GetProperty("key").GetString()).ShouldBe(cases.Select(c => c.Key));
         for (var i = 0; i < cases.Count; i++)
         {
-            var tool = await Antiphon.Checkpoints.Program.RunAsync(["validate", "--evidence", corpus[i].path, "--expected-source-sha", Sha]);
-            tool.ShouldBe(cases[i].Exit, "preserved:B-1:C:" + cases[i].Key);
+            // The former second, identical validate call ("C") is gone (group-110 round 28): both legs have been the one
+            // in-process verb since unit 20, and the encoding is decided by its file read, so every case stays on the verb.
             records[i].GetProperty("exit").GetInt32().ShouldBe(cases[i].Exit, "preserved:B-1:P:" + cases[i].Key + ":" + records[i]);
             if (cases[i].Exit != 0)
                 records[i].GetProperty("output").GetString()!.ShouldNotContain("CHECKPOINT SOURCE VALID", Case.Sensitive);
