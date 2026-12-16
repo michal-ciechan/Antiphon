@@ -241,6 +241,65 @@ public sealed class ReviewDeckSlideTests
         Severity = candidate.Severity, Status = ReviewFindingStatus.Open, CreatedAt = row.StartedAt, UpdatedAt = row.StartedAt,
     };
 
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Dismissal_of_last_finding_allows_an_empty_questions_slide(bool regenerate)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var model = new ScriptedCompletions();
+        await using var services = Services(schema.ConnectionString, new(), model);
+        await using var scope = services.CreateAsyncScope();
+        var service = scope.ServiceProvider.GetRequiredService<ReviewDeckService>();
+        var run = await SeedAsync(scope.ServiceProvider, (row, db) =>
+        {
+            row.Nodes = [Output(1, 1, "publish", ReviewNodeKind.Code, new PublishOutput(["F1"], [], [], null, null))];
+            db.ReviewFindings.Add(OpenFinding(row, Candidate("C1", "Dismissed subtotal claim")));
+        });
+
+        var opened = await service.OpenAsync(run, default);
+        var id = opened.Deck.Id;
+        var outline = (await service.GetAsync(run, id, default)).Story;
+        var slides = outline.GetProperty("slides").EnumerateArray().ToList();
+        var index = slides.FindIndex(s => s.GetProperty("kicker").GetString() == "Questions");
+        opened.PendingSlides.ShouldContain(index + 1);
+        slides[index].GetRawText().ShouldContain("Dismissed subtotal claim");
+        if (regenerate)
+            (await service.OpenSlideAsync(run, id, index + 1, default)).Deck.Story.GetProperty("slides")[index]
+                .GetRawText().ShouldContain("Dismissed subtotal claim");
+
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        (await db.ReviewFindings.SingleAsync(f => f.RunId == run)).Status = ReviewFindingStatus.Dismissed;
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        if (regenerate)
+        {
+            var rewritten = await service.RegenerateSlideAsync(run, id, index + 1, default);
+            rewritten.Version.Version.ShouldBe(2);
+            rewritten.Deck.SlideVersions!.Single(v => v.Version == 1).Content.GetRawText().ShouldContain("Dismissed subtotal claim");
+        }
+        else
+        {
+            var written = await service.OpenSlideAsync(run, id, index + 1, default);
+            (written.Cached, written.ModelCalls).ShouldBe((false, 1));
+        }
+
+        var inputs = model.Requests.Last().Inputs.ToDictionary(i => i.Name, i => i.Body);
+        inputs["deck.seeded-questions"].ShouldBe("none");
+        inputs["deck.story"].ShouldNotContain("Dismissed subtotal claim");
+        inputs["deck.story"].ShouldNotContain("worst verified finding");
+        inputs["deck.story"].ShouldContain("no verified findings");
+        var cached = await service.OpenSlideAsync(run, id, index + 1, default);
+        (cached.Cached, cached.ModelCalls).ShouldBe((true, 0));
+        var current = cached.Deck.Story.GetProperty("slides");
+        current.GetArrayLength().ShouldBe(slides.Count);
+        current[index].GetProperty("kicker").GetString().ShouldBe("Questions");
+        current[index].GetRawText().ShouldNotContain("Dismissed subtotal claim");
+        current[index].GetRawText().ShouldContain("No open questions");
+        cached.Deck.Story.GetProperty("pr").GetRawText().ShouldContain("no verified findings");
+        current[0].GetRawText().ShouldNotContain("worst verified finding");
+    }
+
     private static void StartSecondRound(ReviewRun run)
     {
         run.Iterations.Single().HeadSha = "old";
@@ -347,6 +406,8 @@ public sealed class ReviewDeckSlideTests
         model.Prompted = (request, options, _) => Task.FromResult<CompletionResult?>(new CompletionResult(
             request.Instructions.Contains(ReviewDeckBuilder.OutlineRequestMarker, StringComparison.Ordinal)
                 ? """{"headline":"Outline for invoices"}"""
+                : request.Inputs.Any(i => i.Name == "deck.slide" && i.Body.Contains("write: asks and questions"))
+                ? """{"asks":[],"questions":[]}"""
                 : """{"summary":{"headline":"Updated totals","why":"Round only after summing","risk":{"level":"low","reason":"local"}}}""",
             new DecisionUsage(20, 10), 0.001m, "actual", new DecisionServedBy(options.ProviderId, "Http", ScriptedCompletions.Model)));
 
