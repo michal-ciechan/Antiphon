@@ -1784,7 +1784,7 @@ GET    /api/settings/templates/{id}/stages
 POST   /api/settings/providers/{id}/test
 GET/POST /api/settings/providers/{id}/model-routing   PUT|DELETE /api/settings/model-routing/{routingId}
 GET    /api/settings/catalog                 GitHub #264: every configuration key with its value, source, live or restart-only, pending restart and database override; secrets carry no value; operators only
-PUT    /api/settings/overrides               {key, value, reason, scope}: store a database override and apply it now (scope server, runner:* or runner:<id>; runners are pushed at once); refuses secrets, bootstrap keys, another spelling or another kind of value (400)
+PUT    /api/settings/overrides               {key, value, reason, scope}: store a database override and apply it now (scope server, runner:* or runner:<id>; runners are pushed at once); refuses secrets, bootstrap keys, another spelling or another kind of value (400); or {overrides: [{key, value}], reason, scope} (CARD-2543 batch, at most 100 keys, a null value clears): validated once with every key applied and stored in one transaction, for a list row whose fields are only valid together; answers the entries in order (server) or the runner view; 404 when it changes nothing
 DELETE /api/settings/overrides?key=&scope=&reason=  clear an override (404 when there is none)
 GET    /api/settings/overrides/history?key=&scope=  the key's revisions, newest first: value, cleared, who, when, why
 GET    /api/settings/runners                 GitHub #264: runner-scope overrides and, per runner, what it applied, refused and needs a restart for

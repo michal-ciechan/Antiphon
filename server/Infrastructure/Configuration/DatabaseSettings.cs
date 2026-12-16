@@ -21,12 +21,13 @@ public sealed class DatabaseSettingsProvider : ConfigurationProvider
     private readonly object gate = new();
 
     /// <summary>
-    /// A candidate override seen only by the async flow that set it (<see cref="Trial"/>): a write is checked against the settings'
-    /// own options validation with the candidate in place, while every other reader keeps seeing the rows in force.
+    /// Candidate overrides seen only by the async flow that set them (<see cref="Trial(string, string?)"/>): a write is checked against
+    /// the settings' own options validation with the candidates in place, while every other reader keeps seeing the rows in force.
     /// </summary>
     private static readonly AsyncLocal<Candidate?> trial = new();
 
-    private sealed record Candidate(DatabaseSettingsProvider Provider, string Key, string? Value);
+    /// <summary>The candidate keys (case-insensitive, as configuration keys are) and their values; a null value reads as cleared.</summary>
+    private sealed record Candidate(DatabaseSettingsProvider Provider, IReadOnlyDictionary<string, string?> Values);
 
     public DateTime? LoadedAt { get; private set; }
 
@@ -92,18 +93,27 @@ public sealed class DatabaseSettingsProvider : ConfigurationProvider
     /// Until disposed, this async flow alone reads <paramref name="key"/> as <paramref name="value"/> (null: as cleared, so an earlier
     /// source's value shows). No reload token is raised and no other reader sees it.
     /// </summary>
-    public IDisposable Trial(string key, string? value)
+    public IDisposable Trial(string key, string? value) => Trial([new KeyValuePair<string, string?>(key, value)]);
+
+    /// <summary>
+    /// CARD-2543: as <see cref="Trial(string, string?)"/> for several keys at once (a batch write), so a list row whose fields are only
+    /// valid together is checked with all of them in place. A key given twice takes its last value.
+    /// </summary>
+    public IDisposable Trial(IReadOnlyList<KeyValuePair<string, string?>> values)
     {
         var previous = trial.Value;
-        trial.Value = new Candidate(this, key, value);
+        var candidates = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in values)
+            candidates[key] = value;
+        trial.Value = new Candidate(this, candidates);
         return new Restore(previous);
     }
 
     public override bool TryGet(string key, out string? value)
     {
-        if (trial.Value is { } candidate && candidate.Provider == this && string.Equals(candidate.Key, key, StringComparison.OrdinalIgnoreCase))
+        if (trial.Value is { } candidate && candidate.Provider == this && candidate.Values.TryGetValue(key, out var candidateValue))
         {
-            value = candidate.Value;
+            value = candidateValue;
             return value is not null;
         }
 
@@ -116,10 +126,13 @@ public sealed class DatabaseSettingsProvider : ConfigurationProvider
             return base.GetChildKeys(earlierKeys, parentPath);
 
         var keys = new HashSet<string>(Data.Keys, StringComparer.OrdinalIgnoreCase);
-        if (candidate.Value is null)
-            keys.Remove(candidate.Key);
-        else
-            keys.Add(candidate.Key);
+        foreach (var (key, value) in candidate.Values)
+        {
+            if (value is null)
+                keys.Remove(key);
+            else
+                keys.Add(key);
+        }
         var prefix = parentPath is null ? "" : parentPath + ConfigurationPath.KeyDelimiter;
         var children = keys.Where(k => k.Length > prefix.Length && k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             .Select(k => k.IndexOf(ConfigurationPath.KeyDelimiter, prefix.Length, StringComparison.Ordinal) is var end and >= 0

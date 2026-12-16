@@ -17,7 +17,36 @@ public sealed class SettingOverrideStore(AppDbContext db) : ISettingOverrideStor
     public async Task<SettingOverride?> WriteAsync(string scope, string key, string? value, string actor, string? reason, DateTime now,
         CancellationToken ct)
     {
-        var row = await db.SettingOverrides.FirstOrDefaultAsync(o => o.Scope == scope && o.Key == key, ct);
+        var row = Stage(scope, key, value, await db.SettingOverrides.FirstOrDefaultAsync(o => o.Scope == scope && o.Key == key, ct),
+            actor, reason, now);
+        if (row is null)
+            return null;
+        // A concurrent write of the same key collides on the (override, revision) key and fails rather than losing a revision.
+        await db.SaveChangesAsync(ct);
+        return row;
+    }
+
+    public async Task<IReadOnlyList<SettingOverride>> WriteManyAsync(string scope, IReadOnlyList<KeyValuePair<string, string?>> values,
+        string actor, string? reason, DateTime now, CancellationToken ct)
+    {
+        var keys = values.Select(v => v.Key).ToList();
+        var existing = await db.SettingOverrides.Where(o => o.Scope == scope && keys.Contains(o.Key)).ToListAsync(ct);
+        var written = new List<SettingOverride>();
+        foreach (var (key, value) in values)
+        {
+            if (Stage(scope, key, value, existing.FirstOrDefault(o => o.Key == key), actor, reason, now) is { } row)
+                written.Add(row);
+        }
+
+        // One SaveChanges is one transaction: every key of the batch is stored, or (a concurrent write colliding) none is.
+        if (written.Count > 0)
+            await db.SaveChangesAsync(ct);
+        return written;
+    }
+
+    /// <summary>Adds the revision of one write to the context without saving; null when a clear has nothing to clear.</summary>
+    private SettingOverride? Stage(string scope, string key, string? value, SettingOverride? row, string actor, string? reason, DateTime now)
+    {
         if (value is null && (row is null || row.Deleted))
             return null;
         if (row is null)
@@ -37,8 +66,6 @@ public sealed class SettingOverrideStore(AppDbContext db) : ISettingOverrideStor
             OverrideId = row.Id, Revision = row.Revision, Value = row.Value, Deleted = row.Deleted, UpdatedBy = actor, UpdatedAt = now,
             Reason = reason,
         });
-        // A concurrent write of the same key collides on the (override, revision) key and fails rather than losing a revision.
-        await db.SaveChangesAsync(ct);
         return row;
     }
 
