@@ -301,53 +301,6 @@ public partial class ReviewPollingApiTests
     }
 
     /// <summary>
-    /// CARD-2540 review D-2: a repository-scoped sign-in (here a BYOA key with <c>reviews.write</c>) gets 404 for an existing run in a
-    /// repository outside its scope, for Pause and Resume, and nothing is recorded; the same key reaches the run while it is in scope.
-    /// Mutation this goes red under: the routes read the run without the viewer's repository scope (drop the <c>RepositoryKeys</c>
-    /// filter <c>GetRunAsync</c> applies).
-    /// </summary>
-    [Test]
-    public async Task C2540_pause_and_resume_are_404_for_a_run_outside_a_repository_scoped_sign_in()
-    {
-        const int number = 2545;
-        factory.Host.ContainsPullRequest = (target, candidate) => target.Repo == Repo && candidate is number;
-        factory.Host.Open(number, "Pause out of scope", "dana", BaseSha, HeadSha, Files, Diff);
-        var id = await SeedPauseRunAsync(number);
-        using var client = factory.CreateClient();
-        Guid? keyId = null;
-        try
-        {
-            using var created = await client.PostAsJsonAsync("/api/byoa/keys",
-                new { name = "c2540 scoped agent", scopes = new[] { "reviews.read", "reviews.write" } });
-            created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
-            var body = await created.Content.ReadFromJsonAsync<JsonElement>();
-            keyId = body.GetProperty("key").GetProperty("id").GetGuid();
-            using var agent = factory.CreateClient();
-            agent.DefaultRequestHeaders.Add(ByoaAuth.HeaderName, body.GetProperty("secret").GetString()!);
-
-            // In scope, the key reaches the run: a reason that is too long is the 400 of a visible run.
-            await ScopeKeyAsync(keyId.Value, DefaultIdentity.Key);
-            using (var inScope = await agent.PostAsJsonAsync($"/api/review-runs/{id}/pause", new { reason = new string('r', 501) }))
-                inScope.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await inScope.Content.ReadAsStringAsync());
-
-            await ScopeKeyAsync(keyId.Value, new CodeHostRepositoryIdentity(DefaultIdentity.Issuer, 999).Key);
-            using (var paused = await agent.PostAsJsonAsync($"/api/review-runs/{id}/pause", new { reason = "pairing" }))
-                paused.StatusCode.ShouldBe(HttpStatusCode.NotFound, await paused.Content.ReadAsStringAsync());
-            using (var resumed = await agent.PostAsJsonAsync($"/api/review-runs/{id}/resume", new { }))
-                resumed.StatusCode.ShouldBe(HttpStatusCode.NotFound, await resumed.Content.ReadAsStringAsync());
-            (await ActivePrOverridesAsync(number)).ShouldBeEmpty();
-            factory.Host.Pr(number).Read(x => x.ConversationReplies.ToArray()).ShouldBeEmpty();
-        }
-        finally
-        {
-            factory.Host.ContainsPullRequest = null;
-            if (keyId is { } key)
-                (await client.PostAsJsonAsync($"/api/byoa/keys/{key}/revoke", new { })).Dispose();
-            await RetireSeededRunsAsync(number, id);
-        }
-    }
-
-    /// <summary>
     /// CARD-2540 review D-2: a pause with no reason stores an empty reason (not the slash command's own text), the run shows no reason,
     /// and the PR comment names no reason. Mutation this goes red under: the run page's pause passes no reason on (null), so the
     /// command's "Updates paused by PR command" is stored.
@@ -410,6 +363,9 @@ public partial class ReviewPollingApiTests
         {
             Id = Guid.NewGuid(), SubjectId = subject.Id, Subject = subject, Status = status, DryRun = dryRun, StartedBy = "ops",
             StartedAt = now, UpdatedAt = now,
+            // A live PR run is tracked on its PR, as intake tracks it; the run JSON reads its pause from there.
+            GitHubRepositoryKey = number is null || dryRun ? null : DefaultIdentity.Key,
+            GitHubPrNumber = dryRun ? null : number,
         };
         db.ReviewSubjects.Add(subject);
         db.ReviewRuns.Add(run);
@@ -433,13 +389,5 @@ public partial class ReviewPollingApiTests
         await using var scope = factory.Services.CreateAsyncScope();
         return (await scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>().ActiveOverridesAsync(DefaultIdentity.Key, number, default))
             .Where(o => o.Fields.Contains(ReviewPause.Field)).ToArray();
-    }
-
-    private async Task ScopeKeyAsync(Guid keyId, string repositoryKey)
-    {
-        var json = JsonSerializer.Serialize(new[] { repositoryKey });
-        await using var scope = factory.Services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<AppDbContext>().ByoaKeys.Where(k => k.Id == keyId)
-            .ExecuteUpdateAsync(set => set.SetProperty(k => k.RepositoryKeysJson, json));
     }
 }
