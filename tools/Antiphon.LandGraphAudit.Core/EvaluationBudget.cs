@@ -37,6 +37,12 @@ internal static class EvaluationBudget
 
     public const int WindowsCopyMeasurementMultiplier = 30;
 
+    // CARD-2521: native Windows pass durations, DESKTOP-KTLKPIF, codex 0.177.4 measurement Custom 35b464f4,
+    // 2026-12-15, three --check runs at 2ef1590d2 (two passes each) under desktop load:
+    // 53.3, 72.6, 78.2, 96.7, 107.6, 107.8 s. Nearest-rank p95 for n=6 is rank 6, so 107.8 s.
+    // The former 120 s floor (qualification 28bbb58e) left 10% headroom at the worst sample.
+    public const int MeasuredWindowsPassP95Milliseconds = 107800;
+
     // Run 28bbb58e finished one pass inside the old combined ceiling and then refused.
     // Windows keeps that 120s as a per-pass floor until a Windows pass duration is recorded.
     public const int WindowsPassFloorSeconds = 120;

@@ -227,9 +227,14 @@ public sealed class CodexCommandLengthSessionTests
         }
     }
 
-    private static string NpmShimPath()
+    private static string NpmShimPath() => ResolveNpmShim(
+        Environment.GetEnvironmentVariable(HeadedCodexGate.ExeOverrideEnv),
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData));
+
+    // CARD-2521 red step: the existing behaviour, which ignores the override.
+    internal static string ResolveNpmShim(string? overridePath, string appData)
     {
-        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        _ = overridePath;
         var shim = Path.Combine(appData, "npm", "codex.cmd");
         if (!File.Exists(shim))
             throw new SkipTestException($"npm Codex shim not found at {shim}");

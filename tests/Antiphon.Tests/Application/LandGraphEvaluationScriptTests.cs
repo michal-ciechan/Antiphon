@@ -301,18 +301,19 @@ public sealed partial class LandGraphEvaluationTests
         linux.Ceiling.ShouldBe(166);
 
         var windows = await PrintBudgetAsync(22328, 8000, true);
-        windows.Pass.ShouldBe(120);
+        // CARD-2521: the Windows pass floor is twice the measured native pass p95 (107.8 s), so 216 s.
+        windows.Pass.ShouldBe(216);
         windows.Copy.ShouldBe(240);
-        windows.Total.ShouldBe(480);
+        windows.Total.ShouldBe(672);
         windows.Grace.ShouldBe(60);
-        windows.Ceiling.ShouldBe(540);
+        windows.Ceiling.ShouldBe(732);
 
-        var wider = await PrintBudgetAsync(70000, 1000, true);
-        wider.Pass.ShouldBe(140);
+        var wider = await PrintBudgetAsync(120000, 1000, true);
+        wider.Pass.ShouldBe(240);
         wider.Copy.ShouldBe(30);
-        wider.Total.ShouldBe(310);
+        wider.Total.ShouldBe(510);
         wider.Grace.ShouldBe(60);
-        wider.Ceiling.ShouldBe(370);
+        wider.Ceiling.ShouldBe(570);
 
         var floor = await PrintBudgetAsync(0, 0, false);
         floor.Pass.ShouldBe(1);
@@ -322,7 +323,7 @@ public sealed partial class LandGraphEvaluationTests
         floor.Ceiling.ShouldBe(63);
 
         var host = await PrintBudgetAsync(null, null, null);
-        host.Pass.ShouldBe(OperatingSystem.IsWindows() ? 120 : 45);
+        host.Pass.ShouldBe(OperatingSystem.IsWindows() ? 216 : 45);
         host.Copy.ShouldBe(OperatingSystem.IsWindows() ? 68 : 77);
         host.Total.ShouldBe(host.Pass * 2 + host.Copy);
         host.Grace.ShouldBe(60);
@@ -341,6 +342,9 @@ public sealed partial class LandGraphEvaluationTests
         budgetSource.ShouldContain("public const int MeasuredCopyP95Milliseconds = 2253;", Case.Sensitive);
         budgetSource.ShouldContain("public const int MeasuredLinuxCopyP95Milliseconds = 38305;", Case.Sensitive);
         budgetSource.ShouldContain("public const int WindowsCopyMeasurementMultiplier = 30;", Case.Sensitive);
+        budgetSource.ShouldContain("public const int MeasuredWindowsPassP95Milliseconds = 107800;", Case.Sensitive);
+        EvaluationBudget.WindowsPassFloorSeconds.ShouldBe((EvaluationBudget.MeasuredWindowsPassP95Milliseconds * 2 + 999) / 1000,
+            "the Windows pass floor is twice the measured native pass p95, rounded up");
         budgetSource.ShouldContain("PROVISIONAL", Case.Sensitive);
     }
 
