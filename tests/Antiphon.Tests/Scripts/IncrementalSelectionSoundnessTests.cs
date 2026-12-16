@@ -269,7 +269,10 @@ public sealed class IncrementalSelectionSoundnessTests
         skippedVerdict.RootElement.GetProperty("runs")[2].GetProperty("skipped").GetInt32().ShouldBe(1);
     }
 
-    [Test, Timeout(23_000)]
+    // Group 144, 64dd138bc8eb: five paired and three isolated runs on server2.
+    // Provisional p95 incl. graph setup was 15.719 s for repair and 17.217 s for gate.
+    // Round up twice each value. Recheck with 20 comparable runs in 14 days (CARD-1563).
+    [Test, Timeout(32_000)]
     public async Task ProvenSubtractionReplayPreservesRepairAndRenameEvidence(CancellationToken cancellationToken)
     {
         using var world = new ProvenReplayWorld();
@@ -332,7 +335,7 @@ public sealed class IncrementalSelectionSoundnessTests
             }).ShouldBeTrue("P.evidence both rename ends and the other change");
     }
 
-    [Test, Timeout(18_000)]
+    [Test, Timeout(35_000)]
     public async Task ProvenSubtractionReplayResolvesGateAndFailureDebt(CancellationToken cancellationToken)
     {
         using var world = new ProvenReplayWorld();
