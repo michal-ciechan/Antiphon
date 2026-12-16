@@ -835,7 +835,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
     public void ownership_loss_keeps_outputs_and_stops_new_cleanup()
     {
         var repo = TempDir();
-        CheckpointFixtureProcess.Git(repo, "init", "-q", "-b", "card1199");
+        _ = FixtureGitInProcess.TryRun(repo, ["init", "-q", "-b", "card1199"]) ?? CheckpointFixtureProcess.Git(repo, "init", "-q", "-b", "card1199");
         var output = Path.Combine(repo, "bin-owned");
         SafeWrite.Require(SafeWrite.CreateFreshDirectory(output, SafeWrite.Under(repo)));
         var marker = Path.Combine(output, "marker.txt");
@@ -881,13 +881,13 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         var state = new RunStateStore().TryRead(Path.Combine(run, "state.json"))!;
         (state.TotalTimeoutAt!.Value - state.StartedAt).TotalMinutes.ShouldBe(64);
 
-        var overridden = CreateFixtureRun(manifest, new RunRequest
+        // The request's overrides through the executor's deciding function (round 28); the run above is the wiring from
+        // that function to state.TotalTimeoutAt, and the plan-directive test keeps its own run.
+        CheckpointApp.TotalMinutes(new RunRequest { Slots = "off", KeepOutputs = true }, manifest, manifest.Checkpoints).ShouldBe(64);
+        CheckpointApp.TotalMinutes(new RunRequest
         {
             Slots = "off", KeepOutputs = true, RowTimeoutMinutes = 7, TotalTimeoutMinutes = 11,
-        }, repo);
-        (await CheckpointApp.ExecuteAsync(overridden, CancellationToken.None, runtime)).ShouldBe(0);
-        var overrideState = new RunStateStore().TryRead(Path.Combine(overridden, "state.json"))!;
-        (overrideState.TotalTimeoutAt!.Value - overrideState.StartedAt).TotalMinutes.ShouldBe(11);
+        }, manifest, manifest.Checkpoints).ShouldBe(11);
         RowTimeout.DeriveRowMinutes(27, 7, 15).ShouldBe(7);
     }
 
@@ -923,13 +923,12 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         var state = new RunStateStore().TryRead(Path.Combine(run, "state.json"))!;
         (state.TotalTimeoutAt!.Value - state.StartedAt).TotalMinutes.ShouldBe(30);
 
-        var overridden = CreateFixtureRun(manifest, new RunRequest
+        // The request override through the executor's deciding function (round 28); the run above is the wiring.
+        CheckpointApp.TotalMinutes(new RunRequest { Slots = "off", KeepOutputs = true }, manifest, manifest.Checkpoints).ShouldBe(30);
+        CheckpointApp.TotalMinutes(new RunRequest
         {
             Slots = "off", KeepOutputs = true, TotalTimeoutMinutes = 60,
-        }, repo);
-        (await CheckpointApp.ExecuteAsync(overridden, CancellationToken.None, runtime)).ShouldBe(0);
-        var overrideState = new RunStateStore().TryRead(Path.Combine(overridden, "state.json"))!;
-        (overrideState.TotalTimeoutAt!.Value - overrideState.StartedAt).TotalMinutes.ShouldBe(60);
+        }, manifest, manifest.Checkpoints).ShouldBe(60);
     }
 
     [Test]

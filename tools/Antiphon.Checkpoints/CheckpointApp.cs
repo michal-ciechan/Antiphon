@@ -187,9 +187,7 @@ public static class CheckpointApp
         var width = request.Parallel is > 0 ? request.Parallel.Value : manifest.EffectiveMaxRows(platform.IsWindows);
         if (request.Serial)
             width = 1;
-        var totalMinutes = request.TotalTimeoutMinutes
-            ?? manifest.Timeouts.ExplicitTotalMinutes
-            ?? RowTimeout.DeriveTotalMinutes(selected.Select(row => row.EstimatedMinutes ?? 0), null);
+        var totalMinutes = TotalMinutes(request, manifest, selected);
         state.TotalTimeoutAt = state.StartedAt.AddMinutes(totalMinutes);
         Note($"execute rows={selected.Count} width={width} total={totalMinutes}m");
         var driver = runtime.Driver ?? new ProcessDriver { Git = runtime.Git };
@@ -834,6 +832,15 @@ public static class CheckpointApp
             note(ex.GetType().Name + ": " + ex.Message);
         }
     }
+
+    /// <summary>
+    /// The run's execution allowance in minutes: the request's --total-timeout, else the plan's totalTimeoutMinutes
+    /// directive, else the sum rule over the selected rows' estimates (RowTimeout.DeriveTotalMinutes).
+    /// </summary>
+    internal static int TotalMinutes(RunRequest request, CheckpointManifest manifest, IEnumerable<CheckpointSpec> selected) =>
+        request.TotalTimeoutMinutes
+        ?? manifest.Timeouts.ExplicitTotalMinutes
+        ?? RowTimeout.DeriveTotalMinutes(selected.Select(row => row.EstimatedMinutes ?? 0), null);
 
     public static ReportModel BuildReport(
         string runDirectory,

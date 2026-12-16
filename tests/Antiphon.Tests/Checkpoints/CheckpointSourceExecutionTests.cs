@@ -13,9 +13,9 @@ namespace Antiphon.Tests.Checkpoints;
 [Category("C835")]
 // Group-110 round 26: no limiter and no [SharedCheckoutChild]. Since unit 20 (3937ffdb7f) the receipt validators run in
 // process (Program.RunAsync), and every executor run uses a FakeDriver, a fixed slot client and a fixture source capture.
-// The only children are `git init` in the case's own temp root (three cases), as in the unlimited OutputCleanupTests and
-// CheckpointTaskOwnershipTests; no child starts in the shared checkout, and no case changes the environment, the current
-// directory or a file of the checkout.
+// The three cases' fixture `git init` runs in process (FixtureGitInProcess, round 28); the remaining children are the
+// tool's own git in the case's own temp root, as in the unlimited OutputCleanupTests and CheckpointTaskOwnershipTests; no
+// child starts in the shared checkout, and no case changes the environment, the current directory or a file of the checkout.
 public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
 {
     private static readonly string OtherSha = new('b', 40);
@@ -24,7 +24,7 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
     {
         var source = Observe(Sha, 0);
         var repo = TempDir();
-        CheckpointFixtureProcess.Git(repo, "init", "-b", "card1368");
+        _ = FixtureGitInProcess.TryRun(repo, ["init", "-b", "card1368"]) ?? CheckpointFixtureProcess.Git(repo, "init", "-b", "card1368");
         Directory.CreateDirectory(Path.Combine(repo, "sample"));
         File.WriteAllText(Path.Combine(repo, "sample", "sample.csproj"),
             "<Project Sdk=\"Microsoft.NET.Sdk\" />");
@@ -80,7 +80,7 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
         // red: the publication guard refuses the run's own builds/bin-c2191 log folder as evidence_forbidden_path.
         var source = Observe(Sha, 0);
         var repo = TempDir();
-        CheckpointFixtureProcess.Git(repo, "init", "-b", "card2191");
+        _ = FixtureGitInProcess.TryRun(repo, ["init", "-b", "card2191"]) ?? CheckpointFixtureProcess.Git(repo, "init", "-b", "card2191");
         Directory.CreateDirectory(Path.Combine(repo, "sample"));
         File.WriteAllText(Path.Combine(repo, "sample", "sample.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
         var manifest = new CheckpointManifest
@@ -1019,7 +1019,7 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
     {
         var source = Observe(Sha, 0);
         var repo = TempDir();
-        CheckpointFixtureProcess.Git(repo, "init", "-b", "card1570");
+        _ = FixtureGitInProcess.TryRun(repo, ["init", "-b", "card1570"]) ?? CheckpointFixtureProcess.Git(repo, "init", "-b", "card1570");
         Directory.CreateDirectory(Path.Combine(repo, "sample"));
         File.WriteAllText(Path.Combine(repo, "sample", "sample.csproj"),
             "<Project Sdk=\"Microsoft.NET.Sdk\" />");
