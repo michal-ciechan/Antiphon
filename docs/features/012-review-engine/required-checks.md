@@ -57,21 +57,30 @@ Review:
         WaitForChecks: off
 ```
 
-Reading branch protection needs the GitHub App's **Administration: read** permission; the rulesets need only **Metadata: read**.
+### Finding required checks with read-only access (CARD-2557)
+
+The branch protection endpoint needs **Administration: read**. If it returns a permission 403 or an ambiguous 404, Antiphon
+tries `GET repos/{owner}/{repo}/branches/{branch}` with **Contents: read**. A 404 that says `Branch not protected` or
+`Required status checks not enabled` already establishes that classic protection requires no checks, so it skips this extra read.
+
+When the branch reports `protected: true`, Antiphon combines `protection.required_status_checks.contexts` and
+`protection.required_status_checks.checks[].context`. Either list can supply the names. Every supplied list must be well formed
+and together they must name at least one check. Antiphon adds the ruleset checks (**Metadata: read**) and waits for each
+distinct name once. With both sources resolved, a green build can proceed without a per-repo `RequiredChecks` setting.
 
 ### An unknown result never approves (CARD-2534)
 
-The wait passes only on what it could read. It stays pending (AwaitingChecks, on the bot, no approval), with a node summary starting
-`CI unknown:`, when:
+The following cases keep the wait pending on the bot with an `AwaitingChecks` status and a summary starting with `CI unknown:`.
 
-- the check runs or the commit statuses cannot be read (a 403, or a 404 that hides a missing **Checks: read** or **Commit statuses:
-  read**): `CI unknown: cannot read the checks (...)`;
-- `RequiredChecks` names no awaited check (it is unset, or names only ignored checks: Antiphon's own `antiphon/*` statuses or names
-  matching `IgnoreChecks`) and the required list is unknown: the branch protection answered 403 (no **Administration: read**), or a
-  404 other than GitHub's `Branch not protected` or `Required status checks not enabled`, or the rulesets answered 403:
-  `CI unknown: cannot read the required checks (the branch protection of main could not be read: HTTP 403); ...`. The rulesets that
-  could be read are still awaited, and a failed awaited check still fails the wait;
-- the code host reads no checks at all (a local repository) while `RequiredChecks` names some.
+- Antiphon cannot read the check runs or commit statuses. A 403 or 404 can indicate a missing **Checks: read** or
+  **Commit statuses: read** permission. The summary says `CI unknown: cannot read the checks (...)`.
+- `RequiredChecks` is unset or names only ignored checks (`antiphon/*` or matches for `IgnoreChecks`) and the required list is
+  incomplete. A refused or ambiguous protection read stays unresolved if the branch read fails, cannot confirm protection,
+  or returns missing, empty or malformed check data. A ruleset 403 also leaves the list incomplete, even after successful
+  branch recovery. The summary identifies the unavailable source, for example
+  `CI unknown: cannot read the required checks (the branch protection of main could not be read: HTTP 403)`.
+  Antiphon still waits for known requirements, and a failed awaited check still fails the wait.
+- The code host reads no checks at all (a local repository) while `RequiredChecks` names some.
 
 **The timeout is not a clock (CARD-2535).** `ChecksTimeoutMinutes` is checked only when the parked wait is refreshed: a poll pass, a
 later completed check event (`check_run`, `check_suite`, or a `status` that is not pending), or a manual `POST /api/review-polling/poll`
@@ -81,10 +90,9 @@ automatic deadline: it stays in AwaitingChecks, with no approval, until an event
 `checks-timeout` takes it to the owning team's approval gate) or the read succeeds. CARD-2535 tracks a deadline that does not depend
 on polling.
 
-So an install whose GitHub App lacks **Administration: read** parks every PR at `CI unknown` (to a person only as above) until it grants
-that permission, sets `RequiredChecks` (then that list is the required list, besides what the rulesets name), or sets
-`WaitForChecks: off` for a repo that deliberately has no CI. `ci-green` leaves the approval's "not checked" list only when at least
-one awaited check passed.
+If the required list stays unknown, grant the missing read permission or set `RequiredChecks` for the repo alongside any discovered
+requirements. A repo that deliberately has no CI can set `WaitForChecks: off`. `ci-green` leaves the approval's "not checked" list
+only when at least one awaited check passed.
 
 ## On the runs list and the review queue (GitHub #283)
 
