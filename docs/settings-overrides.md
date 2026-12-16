@@ -141,6 +141,16 @@ keys only): each key's value (secrets hidden), source, live or restart, and the 
 with Override, Clear and History. The scope picker (`?scope=runner:*` or `runner:<id>`) shows that scope's overrides and,
 per runner, what it applied, refused and waits to restart for. A refused save shows the server's message as is.
 
+Use **Add list row** to create a row in the selected scope. Enter the list path without an index, such as
+`Review:Policy:QueueFilters`, then enter each field name and value. For example, set `Name` to `Hide bots` and
+`Query` to `-author:*[bot]`. The editor shows the next index after the highest one in the full scope, starting at
+zero for an empty list. For runners it can see only the overrides in that scope. **Create row** submits all fields
+and the optional reason together. If validation fails, the editor keeps your values and shows the server's problems.
+
+Use **Override** (or **Change** on runners) to edit one field. **Remove row** on an overridden field lists every
+key in that row, including fields hidden by the filter. Confirming clears the row's overrides in one batch.
+Values supplied by other configuration sources remain in effect. Other rows keep their indices.
+
 ## API (operators only)
 
 | Route | What it does |
