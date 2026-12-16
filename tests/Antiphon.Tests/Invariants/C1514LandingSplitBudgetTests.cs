@@ -76,9 +76,8 @@ public sealed class C1514LandingSplitBudgetTests
             var exclusions = Exclusions(policy, "rc", "e2e", "windows");
             var required = nodes.Where(n => !NightlyCensus.Excluded(n, exclusions, true)).ToArray();
             var reasons = new List<string>();
-            // The three Review wakeup timeout probes are included in Windows rc's source census.
-            // GitHub #240's page-story contract is included. Windows rc still excludes seven.
-            if (nodes.Count != 204 || required.Length != 197) reasons.Add("source-census");
+            // Include the shared-host isolation check and the settings row round trip. Windows rc still excludes seven.
+            if (nodes.Count != 206 || required.Length != 199) reasons.Add("source-census");
             // Independent conservative per-expanded-case bounds. 600 s is 1.72x the slowest supplied Windows
             // observation (348.1 s), not a p95.
             var bounds = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);

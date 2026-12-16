@@ -46,11 +46,17 @@
       "basis": "conservative-bound",
       "source": "CARD-1584: unmeasured class; explicit provisional 300 s per expanded case for isolated app/browser/container setup until release-owned Windows timing replaces it. Not a measured duration or p95. Denominator: committed expanded source census at e5a867361937752b959c1451824ab9716fac83c0 (177 total, seven policy-excluded); no native run in this task."
     },
-    "Antiphon.E2E.ContractSnapshotTests": {
-      "nodes": 7,
-      "seconds": 2100,
+    "Antiphon.E2E.ConfigurationSettingsE2ETests": {
+      "nodes": 1,
+      "seconds": 300,
       "basis": "conservative-bound",
-      "source": "CARD-1584: unmeasured class; explicit provisional 300 s per expanded case for isolated app/browser/container setup until release-owned Windows timing replaces it. Not a measured duration or p95. Denominator: committed expanded source census at e5a867361937752b959c1451824ab9716fac83c0 (177 total, seven policy-excluded); no native run in this task. GitHub #240 adds Page_story_contracts at the same provisional 300 s price. Denominator: committed expanded source census 204 total, 197 required, seven policy-excluded."
+      "source": "CARD-1584 uses a provisional 300 s per browser case pending Windows timing. CARD-2547 adds the settings row round trip, bringing the expanded census to 206 total, 199 required and seven excluded."
+    },
+    "Antiphon.E2E.ContractSnapshotTests": {
+      "nodes": 8,
+      "seconds": 2400,
+      "basis": "conservative-bound",
+      "source": "CARD-1584: unmeasured class; explicit provisional 300 s per expanded case for isolated app/browser/container setup until release-owned Windows timing replaces it. Not a measured duration or p95. Denominator: committed expanded source census at e5a867361937752b959c1451824ab9716fac83c0 (177 total, seven policy-excluded); no native run in this task. GitHub #240 adds Page_story_contracts at the same provisional 300 s price. Denominator: committed expanded source census 204 total, 197 required, seven policy-excluded. CARD-2548 adds the shared-host isolation check at the same provisional 300 s per case."
     },
     "Antiphon.E2E.CreatedResourceTests": {
       "nodes": 3,
