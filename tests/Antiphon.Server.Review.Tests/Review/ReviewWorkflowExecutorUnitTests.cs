@@ -172,6 +172,9 @@ public sealed class ReviewWorkflowExecutorUnitTests
         public Task<int> RetireNodesAsync(ReviewWalkKey walk, bool advanced, string summary, DateTime now, bool emitEvents, CancellationToken ct) =>
             throw new NotSupportedException();
 
+        public Task<int> ResumeRunningNodesAsync(ReviewWalkKey walk, string summary, bool emitEvents, CancellationToken ct) =>
+            throw new NotSupportedException();
+
         public Task<List<ReviewFinding>> FindingsAsync(ReviewRun run, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<string?> EvalIdAsync(Guid runId, CancellationToken ct) => Task.FromResult<string?>(null);

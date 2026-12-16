@@ -102,6 +102,13 @@ public interface IReviewWorkflowExecutorStore
     /// </summary>
     Task<int> RetireNodesAsync(ReviewWalkKey walk, bool advanced, string summary, DateTime now, bool emitEvents, CancellationToken ct);
 
+    /// <summary>
+    /// GitHub #328: puts the walk's iteration's Running top-level node executions back to Pending (start and end cleared, the
+    /// <paramref name="summary"/> says why), at once and outside the tracker, so the next walk runs them again instead of following
+    /// them; reviewer children are left to their sessions. A pending node has no outbox event (it emits started again when it re-runs).
+    /// </summary>
+    Task<int> ResumeRunningNodesAsync(ReviewWalkKey walk, string summary, bool emitEvents, CancellationToken ct);
+
     /// <summary>The run's findings.</summary>
     Task<List<ReviewFinding>> FindingsAsync(ReviewRun run, CancellationToken ct);
 

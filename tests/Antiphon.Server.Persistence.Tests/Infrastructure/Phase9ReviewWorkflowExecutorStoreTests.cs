@@ -144,6 +144,45 @@ public sealed class Phase9ReviewWorkflowExecutorStoreTests
         (await store.TrackedOpenRunAsync(other.Id, default)).ShouldBeNull("a closed run is not failed");
     }
 
+    /// <summary>
+    /// GitHub #328: an interrupted walk puts its iteration's running top-level node back to Pending (start, end and outcome cleared, the
+    /// summary saying why) so the next walk runs it again; reviewer children, other iterations and other runs are untouched.
+    /// </summary>
+    [Test]
+    public async Task C328_resuming_running_nodes_puts_only_this_iterations_top_level_node_back_to_pending()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var run = Seed(db, 1, ReviewRunStatus.Queued, Now, "head");
+        var other = Seed(db, 2, ReviewRunStatus.Running, Now, "head");
+        var running = Node(run, "conventions", 1, ReviewNodeKind.Code, ReviewNodeStatus.Running);
+        running.Outcome = "partial";
+        var done = Node(run, "fix-verify", 2, ReviewNodeKind.Code, ReviewNodeStatus.Succeeded);
+        var child = Node(run, "review", 3, ReviewNodeKind.Agent, ReviewNodeStatus.Running);
+        child.ItemKey = "security";
+        var nextIteration = Node(run, "intake", 4, ReviewNodeKind.Code, ReviewNodeStatus.Running);
+        nextIteration.Iteration = 2;
+        var otherRunning = Node(other, "conventions", 1, ReviewNodeKind.Code, ReviewNodeStatus.Running);
+        db.ReviewNodeExecutions.AddRange(running, done, child, nextIteration, otherRunning);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var store = new ReviewWorkflowExecutorStore(db);
+
+        (await store.ResumeRunningNodesAsync(new ReviewWalkKey(run, run.Iterations.Single()), "interrupted: the run became Queued", emitEvents: true, default))
+            .ShouldBe(1);
+        db.ChangeTracker.Entries<ReviewOutboxEvent>().ShouldBeEmpty("a pending node has no node event; it emits started again when it re-runs");
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var nodes = await db.ReviewNodeExecutions.AsNoTracking().ToDictionaryAsync(n => n.Id);
+        nodes[running.Id].ShouldSatisfyAllConditions(
+            n => n.Status.ShouldBe(ReviewNodeStatus.Pending), n => n.StartedAt.ShouldBeNull(), n => n.CompletedAt.ShouldBeNull(),
+            n => n.Outcome.ShouldBeNull(), n => n.Summary.ShouldBe("interrupted: the run became Queued"));
+        nodes[done.Id].Status.ShouldBe(ReviewNodeStatus.Succeeded);
+        nodes[child.Id].Status.ShouldBe(ReviewNodeStatus.Running, "a reviewer child is left to its session");
+        nodes[nextIteration.Id].Status.ShouldBe(ReviewNodeStatus.Running);
+        nodes[otherRunning.Id].Status.ShouldBe(ReviewNodeStatus.Running);
+    }
+
     [Test]
     public async Task Walk_reads_load_the_run_graph_progress_revision_and_findings()
     {

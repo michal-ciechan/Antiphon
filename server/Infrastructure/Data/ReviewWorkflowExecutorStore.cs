@@ -103,6 +103,19 @@ public sealed class ReviewWorkflowExecutorStore(AppDbContext db) : IReviewWorkfl
                 .SetProperty(node => node.Summary, summary), ct), ct);
     }
 
+    public Task<int> ResumeRunningNodesAsync(ReviewWalkKey walk, string summary, bool emitEvents, CancellationToken ct)
+    {
+        var running = db.ReviewNodeExecutions.Where(node => node.RunId == walk.Run.Id && node.Iteration == walk.Iteration.Iteration
+            && node.ItemKey == null && node.Status == ReviewNodeStatus.Running);
+        return ReviewOutboxCapture.UpdateNodesAsync(db, running, emitEvents,
+            nodes => nodes.ExecuteUpdateAsync(update => update
+                .SetProperty(node => node.Status, ReviewNodeStatus.Pending)
+                .SetProperty(node => node.StartedAt, (DateTime?)null)
+                .SetProperty(node => node.CompletedAt, (DateTime?)null)
+                .SetProperty(node => node.Outcome, (string?)null)
+                .SetProperty(node => node.Summary, summary), ct), ct);
+    }
+
     public Task<List<ReviewFinding>> FindingsAsync(ReviewRun run, CancellationToken ct) =>
         db.ReviewFindings.AsNoTracking().Where(f => f.RunId == run.Id).ToListAsync(ct);
 

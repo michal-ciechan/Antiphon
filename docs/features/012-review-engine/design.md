@@ -359,6 +359,18 @@ edges:
 - SignalR events drive the live graph overlay and the status-check updates.
 - A node whose inputs hash matches a completed execution from an earlier iteration is reused.
   This is how a recheck skips unchanged work.
+- The walk checks before and after each step that the run is still its own (status Running, no newer
+  iteration). A newer iteration (a push) or a finished run (merged, closed, out of budget) marks the
+  running node Skipped ("superseded by iteration N", "stopped: the run is Merged"). GitHub #328: any other
+  status another writer set during the step (re-queued, parked, failed) puts the node back to Pending
+  ("interrupted: the run became Queued during this step; it runs again when the walk resumes"), so the
+  next walk runs it again. A step's result is never thrown away while the walk goes on past it: a skipped
+  gate input such as conventions would otherwise let the round approve without it.
+- GitHub #328: a refresh or a round request that takes a parked run into a new walk (completes its wait,
+  starts an iteration) saves only while the run is as it read it: under the run's write lock, the same
+  status and no newer iteration. A refresh that read the run before a recheck took its wait reads the run
+  again and acts on what it finds, so it never sets a walking run back to Queued; a round request that lost
+  its run that way gets 409 `review_run_busy`.
 
 #### 3.4.1 Failure policy: which failures stop a review
 

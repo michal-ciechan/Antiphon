@@ -5558,7 +5558,9 @@ never more than the executor lease less 10 seconds. A timeout fails as "gave no 
 and keeps the spend of the calls made before it; the cut call is listed as `Cancelled`. A server
 shutdown is not a failure: the node goes back to pending and runs again. A push that starts a new
 iteration while the Prompt runs discards its answer: the row shows skipped ("superseded by iteration
-N"), is not charged, and nothing is posted for the old head.
+N"), is not charged, and nothing is posted for the old head. GitHub #328: another status change during
+the step (the run re-queued or parked by another writer) also discards the answer, but the row goes back
+to pending ("interrupted: ...") and runs again when the walk resumes; nothing after it runs first.
 With `onFailure: continue` it shows failed-continued and the run goes on; with `stop` the review
 fails. Publish uses only the latest Prompt row in the same iteration, and only if it succeeded.
 Otherwise it posts exactly today's body.

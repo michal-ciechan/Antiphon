@@ -183,6 +183,66 @@ public partial class ReviewEndToEndApiTests
     /// Holds the next <paramref name="count"/> pull request reads of PR <paramref name="number"/> until all have arrived (or ten
     /// seconds pass), so the callers overlap; the task gives how many arrived.
     /// </summary>
+    /// <summary>
+    /// GitHub #328: a push's refresh read the run parked at await-fixes; before it saved, a person's recheck took the wait and the next
+    /// round started. The refresh saves nothing over it: the wait keeps "recheck", no third iteration starts, and no step of the round
+    /// is stopped or interrupted by the run being set back to Queued.
+    /// </summary>
+    [Test]
+    public async Task C328_a_refresh_that_read_the_parked_run_before_a_recheck_took_its_wait_does_not_requeue_the_round()
+    {
+        const int number = 32801;
+        var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Decisions.Categorise(externalContract: 0.1);
+        Applies(seed0001: 0.9, seed0002: 0.1, seed0004: 0.1, seed0006: 0.2);
+        factory.Reviewer.Script(number, 1, "correctness",
+            new ScriptedFinding("SEED-0001", "major", 0.9, "src/Lease.cs", LeaseAnchor, "Released before the save", "The lease is released early."));
+        using var client = factory.CreateClient();
+        try
+        {
+            using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = "acme/widgets", prNumber = number });
+            created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+            var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+            await WaitForAsync(client, id, "AwaitingFixes");
+
+            pr.Push(FixedHeadSha, [new("src/Lease.cs", CodeHostFileStatus.Modified, 1, 1)], FixDiff);
+            var reads = 0;
+            factory.Host.BeforeGetPullRequest = async (target, ct) =>
+            {
+                if (target.PrNumber != number || Interlocked.Increment(ref reads) != 1)
+                    return;
+                // The refresh has read the parked run. A person's recheck takes the wait and its round starts.
+                using var round = await client.PostAsJsonAsync($"/api/review-runs/{id}/rounds", new { steerPrompt = (string?)null }, ct);
+                round.StatusCode.ShouldBe(HttpStatusCode.OK, await round.Content.ReadAsStringAsync(ct));
+                await WaitForIterationAsync(client, id, 2);
+            };
+            (await client.PostAsync($"/api/review-runs/{id}/refresh", null).WaitAsync(StepTimeout)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
+            reads.ShouldBeGreaterThanOrEqualTo(1);
+
+            var deadline = DateTime.UtcNow + StepTimeout;
+            JsonElement run;
+            while ((run = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}")).GetProperty("status").GetString() is "Queued" or "Running")
+            {
+                DateTime.UtcNow.ShouldBeLessThan(deadline, "the round did not settle");
+                await Task.Delay(50);
+            }
+
+            var wait = Node(run, 1, "await-fixes");
+            (wait.GetProperty("status").GetString(), wait.GetProperty("outcome").GetString()).ShouldBe(("Succeeded", "recheck"),
+                "the recheck took the wait; the stale refresh did not complete it again with push");
+            run.GetProperty("iterations").GetArrayLength().ShouldBe(2, "the stale push started no other round");
+            run.GetProperty("iterations").EnumerateArray().Single(i => i.GetProperty("iteration").GetInt32() == 2)
+                .GetProperty("trigger").GetString().ShouldBe("recheck");
+            run.GetProperty("nodes").EnumerateArray().Where(n => n.GetProperty("iteration").GetInt32() == 2)
+                .Select(n => n.GetProperty("summary").GetString() ?? "")
+                .ShouldNotContain(s => s.StartsWith("stopped: the run is", StringComparison.Ordinal) || s.StartsWith("interrupted:", StringComparison.Ordinal));
+        }
+        finally
+        {
+            factory.Host.BeforeGetPullRequest = null;
+        }
+    }
+
     private Task<int> Barrier(int number, int count)
     {
         var arrivals = 0;

@@ -776,10 +776,12 @@ public sealed class ReviewService(
     internal async Task RefreshAsync(Guid id, Action<CodeHostPullRequest>? onChange, CancellationToken ct,
         Action<CodeHostPullRequest, DateTime, ReviewThreadSyncResult>? onSync = null,
         CodeHostPullRequest? fresh = null, bool updateOnly = false, bool baseMoved = false, TimeSpan? roundStartsIn = null,
-        string? refusal = null)
+        string? refusal = null, bool reread = false)
     {
         var run = await store.FindRunAsync(Scope, id, ReviewRunGraph.Walk, tracked: true, ct)
             ?? throw reads.RunNotFound(id);
+        // GitHub #328: the status this refresh read; a parked wait is taken only while the run still has it.
+        var readStatus = run.Status;
         var current = run.Iterations.MaxBy(i => i.Iteration);
         if (current is null || ReviewRunActivityRule.IsTerminal(run.Status) || run.Iterations.All(i => i.HeadSha is null))
         {
@@ -954,7 +956,18 @@ public sealed class ReviewService(
                 Complete(wait, evt, detail!, now);
                 run.Status = ReviewRunStatus.Queued;
                 run.WaitingOn = ReviewWaitingOn.Bot;
-                await unit.SaveAsync(ct);
+                // GitHub #328: this refresh read the run before its code-host calls. A recheck, a push or a decision that took the wait
+                // meanwhile started a walk; saving here would set the walking run back to Queued. So the wait is taken only while the
+                // run is still as read, else the refresh reads the run again (once) and acts on what it finds.
+                if (!await SaveParkedClaimAsync(id, readStatus, current.Iteration, ct))
+                {
+                    if (!reread)
+                        await RefreshAsync(id, onChange, ct, onSync, fresh, updateOnly, baseMoved, roundStartsIn, refusal, reread: true);
+                    else
+                        await PublishAsync(id, ct);
+                    return;
+                }
+
                 await PublishAsync(id, ct);
                 executor.Wake();
                 ReportSync();
@@ -1282,6 +1295,8 @@ public sealed class ReviewService(
     {
         var run = await store.FindRunAsync(Scope, runId, ReviewRunGraph.Walk, tracked: true, ct)
             ?? throw reads.RunNotFound(runId);
+        // GitHub #328: the round starts only while the run is still as read (see SaveParkedClaimAsync).
+        var readStatus = run.Status;
         if (run.Status == ReviewRunStatus.SkippedBudget)
             throw new ConflictException($"Review run {run.Id} is {run.Status}; it takes no more rounds.", "review_run_finished");
         if (reopen && run.Status != ReviewRunStatus.Closed)
@@ -1334,7 +1349,8 @@ public sealed class ReviewService(
             run.Status = ReviewRunStatus.Queued;
             run.WaitingOn = ReviewWaitingOn.Bot;
             run.UpdatedAt = now;
-            await unit.SaveAsync(ct);
+            if (!await SaveParkedClaimAsync(run.Id, readStatus, current.Iteration, ct))
+                throw RoundTakenMeanwhile(run.Id);
             await PublishAsync(run.Id, ct);
             executor.Wake();
             return await GetRunAsync(run.Id, ct);
@@ -1390,7 +1406,8 @@ public sealed class ReviewService(
         run.Stage = ReviewStage.Intake;
         run.WaitingOn = ReviewWaitingOn.Bot;
         run.UpdatedAt = now;
-        await unit.SaveAsync(ct);
+        if (!await SaveParkedClaimAsync(run.Id, readStatus, current.Iteration, ct))
+            throw RoundTakenMeanwhile(run.Id);
         await EditBehindNoticeAsync(run, behindNotice, ct);
         if (approved)
             await WithdrawApprovalAsync(run, who, ct);
@@ -2017,6 +2034,33 @@ public sealed class ReviewService(
     /// merged or closed saves nothing and false is returned. A bot reply that one committed since this one read the findings is
     /// not queued again (<see cref="DropRepeatedBotEventsAsync"/>).
     /// </summary>
+    /// <summary>
+    /// GitHub #328: saves a change that takes a parked or finished-for-now run into a new walk (a wait completed, a new iteration) only while
+    /// the run is as the caller read it: under its write lock its status is still <paramref name="readStatus"/> and no iteration after
+    /// <paramref name="iteration"/> started. Otherwise another writer (a recheck, a push, a decision) took the run first and a walk may be
+    /// under way: nothing is saved and the tracked changes are dropped. A caller's open transaction (a poller command's claim) is joined,
+    /// so the lock is held until it commits.
+    /// </summary>
+    private async Task<bool> SaveParkedClaimAsync(Guid runId, ReviewRunStatus readStatus, int iteration, CancellationToken ct)
+    {
+        await using var transaction = await unit.BeginAsync(ct);
+        await work.LockRunWriteAsync(runId, ct);
+        if (await work.RunStatusAsync(runId, ct) != readStatus || await work.NewerIterationAsync(runId, iteration, ct))
+        {
+            unit.Discard();
+            return false;
+        }
+
+        await unit.SaveAsync(ct);
+        await transaction.CommitAsync(ct);
+        return true;
+    }
+
+    /// <summary>GitHub #328: a round request that lost its run to another writer between its read and its save.</summary>
+    private static ConflictException RoundTakenMeanwhile(Guid runId) =>
+        new($"Review run {runId} started a round while this request was read (a push or another request took it first); ask again once it "
+            + "waits for fixes or a merge.", "review_run_busy");
+
     private async Task<bool> SaveClaimedAsync(Guid runId, bool requireUnfinished, CancellationToken ct)
     {
         await using var transaction = await unit.BeginAsync(ct, joinExisting: false);

@@ -819,7 +819,10 @@ public sealed class ReviewWorkflowExecutor(
 
     /// <summary>
     /// True when the run moved on under this walk: a newer iteration (a Refresh saw a push) or a
-    /// status this executor did not set. The running node is marked Skipped and the walk ends.
+    /// status this executor did not set. The walk ends. A newer iteration or a finished run (merged, closed, out of budget) marks
+    /// the running node Skipped. GitHub #328: any other status (re-queued, parked, failed by another writer) puts it back to Pending,
+    /// so the next walk of this iteration runs it again: a node's result is never thrown away while the walk goes on past it (a
+    /// skipped gate input such as conventions would let the round approve without it).
     /// </summary>
     private async Task<bool> SupersededAsync(ReviewWalk walk, CancellationToken ct)
     {
@@ -828,7 +831,10 @@ public sealed class ReviewWorkflowExecutor(
             return false;
 
         var advanced = current.Latest > walk.Iteration.Iteration;
-        var summary = advanced ? $"superseded by iteration {current.Latest}" : $"stopped: the run is {current.Status}";
+        var rerun = !advanced && !ReviewRunActivityRule.IsTerminal(current.Status);
+        var summary = advanced ? $"superseded by iteration {current.Latest}"
+            : rerun ? $"interrupted: the run became {current.Status} during this step; it runs again when the walk resumes"
+            : $"stopped: the run is {current.Status}";
         var now = Now();
         // Use the persisted status so a stale executor cannot replace a refresh's retirement.
         await using var scope = scopes.CreateAsyncScope();
@@ -837,7 +843,9 @@ public sealed class ReviewWorkflowExecutor(
         var emitEvents = scope.ServiceProvider.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true;
         await using var transaction = await work.BeginAsync(ct, joinExisting: false);
         await scope.ServiceProvider.GetRequiredService<IReviewWalkStore>().LockRunWriteAsync(walk.Run.Id, ct);
-        var updated = await store.RetireNodesAsync(walk.Key, advanced, summary, now, emitEvents, ct);
+        var updated = rerun
+            ? await store.ResumeRunningNodesAsync(walk.Key, summary, emitEvents, ct)
+            : await store.RetireNodesAsync(walk.Key, advanced, summary, now, emitEvents, ct);
         if (emitEvents && updated > 0)
         {
             await work.SaveAsync(ct);
