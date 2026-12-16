@@ -31,7 +31,7 @@ public class ReviewBehindNoticeTests
         ReviewBehindNotice.Refusal(Outcome("Daily round budget reached", ReviewUpdateMode.Auto)).ShouldBe("Daily round budget reached");
         ReviewBehindNotice.Overrides([new(Guid.NewGuid(), "github|1", "acme/widgets", 7, null,
                 new ReviewRuleOrigin(ReviewTriggerScope.Repo, "github|1", "api"), ["updates"], "until the migration lands", "ops", DateTimeOffset.UtcNow)])
-            .ShouldBe("a trigger override on this PR holds automatic rounds (updates by ops: until the migration lands)");
+            .ShouldBe("a trigger override on this PR holds automatic rounds (updates by ops: `until the migration lands`)");
     }
 
     private static ReviewTriggerOutcome Outcome(string reason, ReviewUpdateMode updates) =>
