@@ -48,7 +48,7 @@ export const RUN_STATUS_META: Record<ReviewRunStatus, { label: string; color: st
   Merged: { label: 'Merged', color: 'violet', hint: 'Run closed by the merge' },
   Closed: { label: 'Closed', color: 'gray', hint: 'Run closed without a merge' },
   SkippedBudget: { label: 'Skipped (budget)', color: 'gray', hint: 'The suite was already at its spend ceiling, so this case was not walked' },
-  Failed: { label: 'Failed', color: 'danger', hint: "A step failed; its summary is the reason. Refresh rechecks the same head" },
+  Failed: { label: 'Failed', color: 'danger', hint: "A step failed; its summary is the reason. Sync from code host rechecks the same head" },
 }, (value) => ({ ...plain(value), hint: `Status ${value} (not known to this client)` }))
 
 export const STAGE_META: Record<ReviewStage, { label: string; color: string }> = tolerant({

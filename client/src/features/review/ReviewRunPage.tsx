@@ -89,7 +89,7 @@ export function ReviewRunPage() {
   const [closeOpen, setCloseOpen] = useState(false)
   const requestRefresh = () =>
     refresh.mutate(undefined, {
-      onSuccess: () => notifications.show({ color: 'gray', message: 'Refresh requested: Antiphon re-reads the change from the code host.' }),
+      onSuccess: () => notifications.show({ color: 'gray', message: 'Sync requested: Antiphon re-reads the change from the code host.' }),
     })
   const setTab = (t: string | null) =>
     setParams(

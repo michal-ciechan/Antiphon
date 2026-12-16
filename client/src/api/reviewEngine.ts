@@ -20,6 +20,13 @@ export interface ReviewRunCheckDto {
   url: string | null
 }
 
+/** CARD-2540 (GitHub #297): automatic rounds on the run's PR are paused: who paused them, since when, and why (null when no reason). */
+export interface ReviewRunPauseDto {
+  by: string
+  at: string
+  reason?: string | null
+}
+
 /** GitHub #283: a run's required checks as last read: passed, pending, failed, none (nothing required) or off (WaitForChecks off). */
 export interface ReviewRunChecksDto {
   headSha: string
@@ -194,6 +201,8 @@ export interface ReviewRunSummaryDto {
   behindHeadSha?: string | null
   behindSince?: string | null
   triggerPolicyReason?: string | null
+  /** CARD-2540 (GitHub #297): automatic rounds on the PR are paused; null when they are not (and on a dry run). */
+  paused?: ReviewRunPauseDto | null
   /** GitHub #118: the run's model-call cache directive ('use', 'refresh', 'bypass'); absent or null is 'use' */
   modelCache?: ModelCacheDirective | null
   /** GitHub #157: the credential profile the run's model calls use; absent or null is 'Default' */
@@ -1639,6 +1648,13 @@ export interface ReviewApi {
    */
   requestRound(runId: string, request: ReviewRoundRequest): Promise<ReviewRunDetailDto>
   /**
+   * CARD-2540 (GitHub #297): pause automatic rounds on the run's PR (as `/antiphon pause`), with an optional reason; pushes then start
+   * no round until resumed. 409 on a dry, finished or non-PR run.
+   */
+  pauseRun(runId: string, request: { reason?: string | null }): Promise<ReviewRunDetailDto>
+  /** CARD-2540: resume automatic rounds on the run's PR (as `/antiphon resume`). */
+  resumeRun(runId: string): Promise<ReviewRunDetailDto>
+  /**
    * Closes the run (GH-56): outstanding work ends, the history stays. 404 out of scope, 409
    * `review_run_finished` for a merged run, 422 for a reason over 2,000 characters; an already
    * closed run comes back unchanged.
@@ -1754,6 +1770,8 @@ export const httpReviewApi: ReviewApi = {
   refreshRun: (runId) => apiPost(`/review-runs/${enc(runId)}/refresh`, {}),
   reconcileRun: (runId) => apiPost(`/review-runs/${enc(runId)}/reconcile`, {}),
   requestRound: (runId, request) => apiPost(`/review-runs/${enc(runId)}/rounds`, request),
+  pauseRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/pause`, request),
+  resumeRun: (runId) => apiPost(`/review-runs/${enc(runId)}/resume`, {}),
   closeRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/close`, request),
   publishDryRun: (runId, approve) => apiPost(`/review-runs/${enc(runId)}/publish-dry-run${approve ? '?approve=true' : ''}`, {}),
   promoteDryRun: (runId, approve) => apiPost(`/review-runs/${enc(runId)}/promote-dry-run${approve ? '?approve=true' : ''}`, {}),
