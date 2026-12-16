@@ -52,7 +52,6 @@ public sealed class ReviewStatsService(
     /// <summary>A team's stats over <paramref name="since"/> .. <paramref name="until"/> and the period before, as <paramref name="scope"/> reads them.</summary>
     public async Task<ReviewStatsDto> TeamAsync(ReviewRunScope scope, string team, DateTime since, DateTime until, decimal? capUsd, CancellationToken ct)
     {
-        throw new NotImplementedException("GitHub #298 red witness: the review stats are not built yet");
         var key = ReviewTriggerSnapshot.NormalizeTeam(team) ?? throw new BadRequestException("A team is org/team.");
         var config = ReviewStats.ForTeam(policy.Value.StatsDigests, key, null, null);
         var window = await LoadAsync(scope, since, until, ct);
@@ -62,7 +61,6 @@ public sealed class ReviewStatsService(
     /// <summary>A person's stats over <paramref name="since"/> .. <paramref name="until"/> and the period before.</summary>
     public async Task<ReviewStatsDto> PersonalAsync(ReviewRunScope scope, string login, DateTime since, DateTime until, decimal? capUsd, CancellationToken ct)
     {
-        throw new NotImplementedException("GitHub #298 red witness: the review stats are not built yet");
         var who = login.Trim().TrimStart('@');
         if (who.Length == 0)
             throw new BadRequestException("A login is required.");
@@ -142,7 +140,6 @@ public sealed class ReviewStatsService(
     /// <summary>One scheduled pass at <paramref name="nowUtc"/>: every due stats digest, sent and recorded.</summary>
     public async Task<IReadOnlyList<ReviewStatsDigestTickResult>> TickAsync(DateTime nowUtc, CancellationToken ct)
     {
-        throw new NotImplementedException("GitHub #298 red witness: the review stats are not built yet");
         var stored = layers is null ? [] : await layers.ListAsync(ct);
         var instance = policy.Value.StatsDigests;
         if (instance is null && !stored.Any(l => Layer(l) is not null))
@@ -264,7 +261,6 @@ public sealed class ReviewStatsService(
     /// <summary>The team's <paramref name="period"/> digest as it would go out at its next time (the numbers so far). <paramref name="team"/> is org/team.</summary>
     public async Task<ReviewStatsDigestPreviewDto> PreviewTeamAsync(string team, string? period, CancellationToken ct)
     {
-        throw new NotImplementedException("GitHub #298 red witness: the review stats are not built yet");
         var key = ReviewTriggerSnapshot.NormalizeTeam(team) ?? throw new BadRequestException("A team is org/team.");
         var which = Period(period);
         var stored = layers is null ? [] : await layers.ListAsync(ct);
@@ -281,7 +277,6 @@ public sealed class ReviewStatsService(
     /// <summary>The person's <paramref name="period"/> digest as it would go out at its next time.</summary>
     public async Task<ReviewStatsDigestPreviewDto> PreviewPersonalAsync(string login, string? period, CancellationToken ct)
     {
-        throw new NotImplementedException("GitHub #298 red witness: the review stats are not built yet");
         var which = Period(period);
         var target = login.Trim().TrimStart('@').ToLowerInvariant();
         var instance = policy.Value.StatsDigests;

@@ -155,7 +155,6 @@ public static class ReviewStats
     /// </summary>
     public static TeamConfig ForTeam(ReviewStatsDigestsSettings? instance, string team, JsonNode? orgLayer, JsonNode? teamLayer)
     {
-        throw new NotImplementedException("GitHub #298 red witness: the review stats are not built yet");
         var merged = JsonSerializer.SerializeToNode(instance?.Team ?? new ReviewStatsTeamDigestSettings(), Json)!.AsObject();
         string? layerChannel = null;
         foreach (var layer in new[] { orgLayer, teamLayer })
@@ -202,7 +201,6 @@ public static class ReviewStats
     /// <summary>The personal digests' settings (the instance's only; a person's own time zone and opt-in are their Inbox preferences).</summary>
     public static PersonalConfig ForPersonal(ReviewStatsDigestsSettings? instance)
     {
-        throw new NotImplementedException("GitHub #298 red witness: the review stats are not built yet");
         var s = instance?.Personal ?? new ReviewStatsPersonalDigestSettings();
         return new PersonalConfig(
             s.Enabled ?? true,
@@ -238,9 +236,6 @@ public static class ReviewStats
     /// <summary>The configuration problems of <c>Review:Policy:StatsDigests</c>, one line each, named by key.</summary>
     public static IEnumerable<string> Problems(string root, ReviewStatsDigestsSettings? digests)
     {
-        // The validator reads an unset policy at startup; a set one is not checked yet.
-        if (digests is not null)
-            throw new NotImplementedException("GitHub #298 red witness: the review stats are not built yet");
         if (digests is null)
             yield break;
         var schedules = new List<(string At, ReviewStatsDigestScheduleSettings? Schedule, IReadOnlyList<string> Allowed)>
@@ -325,7 +320,6 @@ public static class ReviewStats
     public static ReviewStatsNumbersDto Numbers(Scope scope, IReadOnlyList<ReviewCostReport.Run> runs, ReviewStatsData data, DateTime since,
         DateTime until)
     {
-        throw new NotImplementedException("GitHub #298 red witness: the review stats are not built yet");
         var ids = runs.Select(r => r.Dto.RunId).ToHashSet();
         var times = data.Runs.Where(r => ids.Contains(r.RunId)).ToDictionary(r => r.RunId);
         var findings = data.Findings.Where(f => ids.Contains(f.RunId)).ToList();
@@ -492,7 +486,6 @@ public static class ReviewStats
     /// </summary>
     public static string Render(ReviewStatsDto stats, string period, IReadOnlyList<string> sections, bool showPeople)
     {
-        throw new NotImplementedException("GitHub #298 red witness: the review stats are not built yet");
         var (now, before) = (stats.Current, stats.Previous);
         var text = new StringBuilder();
         var span = period == Weekly ? "week" : "day";
