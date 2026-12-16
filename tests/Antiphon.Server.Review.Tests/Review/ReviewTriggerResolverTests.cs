@@ -310,6 +310,35 @@ public sealed class ReviewTriggerResolverTests
         outcome.Locks!["updates"].ShouldBe(instance.Origin);
     }
 
+    /// <summary>
+    /// CARD-2540 (GitHub #297): a push or base move on a paused PR only updates the run, and the reason names the pause (who and why)
+    /// rather than the update mode the pause forces, so the "behind" notice says it. A review command still starts a round.
+    /// </summary>
+    [Test]
+    public void A_paused_pr_names_the_pause_for_pushes_and_base_moves()
+    {
+        var repo = Rule(ReviewTriggerScope.Repo, "widgets", new() { Updates = ReviewUpdateMode.Auto, BaseMoved = ReviewBaseMovedMode.Auto });
+        ReviewTriggerOverride Pause(string reason) => new(Guid.NewGuid(), "github|1", "acme/widgets", 7, null, repo.Origin, ["updates"],
+            reason, "bob", DateTimeOffset.UtcNow);
+        foreach (var trigger in new[] { ReviewTriggerEvent.Synchronize, ReviewTriggerEvent.BaseMoved })
+        {
+            var outcome = ReviewTriggerResolver.Decide(true, ReviewTrackedState.Open, Bob, trigger, [repo], overrides: [Pause("pairing on it")]);
+            outcome.Result.ShouldBe(ReviewTriggerResult.UpdateRun);
+            outcome.Reason.ShouldBe("Automatic rounds paused by bob: pairing on it");
+            outcome.DecidingRule.ShouldBe(repo.Origin);
+            ReviewBehindNotice.Refusal(outcome).ShouldBe("Automatic rounds paused by bob: pairing on it");
+            // The command records no reason of its own; nor does a pause without one.
+            ReviewTriggerResolver.Decide(true, ReviewTrackedState.Open, Bob, trigger, [repo], overrides: [Pause("Updates paused by PR command")])
+                .Reason.ShouldBe("Automatic rounds paused by bob");
+            ReviewTriggerResolver.Decide(true, ReviewTrackedState.Open, Bob, trigger, [repo], overrides: [Pause("")])
+                .Reason.ShouldBe("Automatic rounds paused by bob");
+        }
+        ReviewTriggerResolver.Decide(true, ReviewTrackedState.Open, Bob, ReviewTriggerEvent.Review, [repo], overrides: [Pause("pairing on it")])
+            .Result.ShouldBe(ReviewTriggerResult.NewRound);
+        ReviewTriggerResolver.Decide(true, ReviewTrackedState.Open, Bob, ReviewTriggerEvent.Synchronize, [repo])
+            .Result.ShouldBe(ReviewTriggerResult.NewRound);
+    }
+
     private static ReviewTriggerRule Rule(ReviewTriggerScope scope, string key, ReviewTriggerRuleSettings settings,
         string source = "database") => new(Guid.NewGuid(), new(scope, key, source, 2), settings);
 }
