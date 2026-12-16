@@ -20,8 +20,8 @@ for each project. Check TRX durations after both groups.
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2557-red/` | host-red | `/*/Antiphon.Tests.Review/GitHubCodeHostTests/*` | V-1, V-2, V-3, R-1 | 24 failed | 55 | 10 | false |
-| CP-2 | S1 | `tests/Antiphon.Server.Review.Tests -> bin-c2557-red/` | wait-red | `/*/Antiphon.Tests.Review/ReviewChecksWaitTests/*` | V-4 | 4 failed | 12 | 5 | false |
+| CP-2 | S1 | `tests/Antiphon.Server.Review.Tests -> bin-c2557-wait-red/` | wait-red | `/*/Antiphon.Tests.Review/ReviewChecksWaitTests/*` | V-4 | 4 failed | 12 | 5 | false |
 | CP-3 | S2 | `tests/Antiphon.Tests -> bin-c2557-green/` | host | `/*/Antiphon.Tests.Review/GitHubCodeHostTests/*` | V-1, V-2, V-3, R-1 | 0 failed | 55 | 10 | false |
-| CP-4 | S2 | `tests/Antiphon.Server.Review.Tests -> bin-c2557-green/` | wait | `/*/Antiphon.Tests.Review/ReviewChecksWaitTests/*` | V-4 | 0 failed | 12 | 5 | false |
+| CP-4 | S2 | `tests/Antiphon.Server.Review.Tests -> bin-c2557-wait-green/` | wait | `/*/Antiphon.Tests.Review/ReviewChecksWaitTests/*` | V-4 | 0 failed | 12 | 5 | false |
 | CP-5 | S2 | CP-3 | layer-lane | `/*/Antiphon.Tests.Invariants/(C1729LayeringGuardTests*)\|(TestLaneCategoryGuardTests*)/*` | R-2 | 0 failed | 14 | 2 | false |
-| CP-6 | S2 | `tests/Antiphon.Tests.Invariants -> bin-c2557-green/` | cleanup | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-2 | 0 failed | 1 | 2 | false |
+| CP-6 | S2 | `tests/Antiphon.Tests.Invariants -> bin-c2557-guard-green/` | cleanup | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-2 | 0 failed | 1 | 2 | false |
