@@ -353,7 +353,10 @@ public static class ReviewContextPrefetchPlanner
 
     /// <summary>A weaker candidate the decision call sees: a file with its size, units and each group's evidence.</summary>
     internal sealed record ModelCandidate(string Path, ReviewFileClass Class, int Chars, IReadOnlyList<ReviewContextPlanUnit> Units,
-        IReadOnlyList<string> Signatures, string Why, IReadOnlyDictionary<string, Evidence> ByGroup);
+        IReadOnlyList<string> Signatures, string Why, IReadOnlyDictionary<string, Evidence> ByGroup)
+    {
+        public IReadOnlyList<ReviewRelatedFiles.GrepHit> Hits { get; init; } = [];
+    }
 
     /// <summary>
     /// The prefetch for this run iteration: reads the map's evidence, sizes the files at the head, asks the decision model in <c>Model</c>
@@ -443,6 +446,14 @@ public static class ReviewContextPrefetchPlanner
         {
             chain = options.Chain ?? nodeChain;
             var modelCandidates = ModelCandidates(groups, weaker, sizes, candidates, planned, Eligible, classifier, proposals, options.ModelCandidates);
+            // Include map-only files too. Search only the bounded, eligible set going to this call.
+            var symbols = ReviewContextPlanSteps.ChangedSymbols(candidates);
+            for (var i = 0; symbols.Count > 0 && i < modelCandidates.Count; i++)
+            {
+                var candidate = modelCandidates[i];
+                if (await walk.ContextDocumentAsync(candidate.Path, ct) is { } document)
+                    modelCandidates[i] = candidate with { Hits = ReviewRelatedFiles.Grep(document, symbols) };
+            }
             (picked, usage, note) = await PickAsync(walk, chain, expected, checks, modelCandidates, proposals, options, ct);
         }
 
@@ -487,8 +498,8 @@ public static class ReviewContextPrefetchPlanner
 
         var decided = planned.ToDictionary(e => e.Path, e => e, StringComparer.Ordinal);
         foreach (var c in candidates.Where(c => !c.Changed && c.Chars > 0 && eligible(c.Path)
-                         && c.Role is ReviewContextPlanRoles.Consumer or ReviewContextPlanRoles.Test or ReviewContextPlanRoles.Producer
-                             or ReviewContextPlanRoles.ThrowSite or ReviewContextPlanRoles.Declared or ReviewContextPlanRoles.History)
+                         && (c.Symbols.Count > 0 || c.Role is ReviewContextPlanRoles.Consumer or ReviewContextPlanRoles.Test or ReviewContextPlanRoles.Producer
+                             or ReviewContextPlanRoles.ThrowSite or ReviewContextPlanRoles.Declared or ReviewContextPlanRoles.History))
                      .OrderBy(c => c.Role switch
                      {
                          ReviewContextPlanRoles.Consumer or ReviewContextPlanRoles.Producer or ReviewContextPlanRoles.ThrowSite => 0,
@@ -513,6 +524,7 @@ public static class ReviewContextPrefetchPlanner
 
     private static readonly DecisionOption Full = new("full", "the whole file: the group needs most of it");
     private static readonly DecisionOption Snippet = new("snippet", "only the listed units (the code naming the changed symbols)");
+    private static readonly DecisionOption Grep = new("grep", "only the numbered changed-symbol hits and their context lines");
     private static readonly DecisionOption Summary = new("summary", "its name only: the group should know it exists");
     private static readonly DecisionOption Skip = new("skip", "nothing: no group needs it for this change");
 
@@ -520,7 +532,7 @@ public static class ReviewContextPrefetchPlanner
     internal const string AllGroups = "all";
 
     /// <summary>
-    /// One decision call: per candidate, what to hold (full, snippet when it has units, summary, skip) and for which group (or all).
+    /// One decision call: per candidate, what to hold (full, snippet, grep hits, summary, skip) and for which group (or all).
     /// The picks join the groups' proposals after the rules' picks.
     /// </summary>
     private static async Task<(int Picked, NodeUsage? Usage, string? Note)> PickAsync(ReviewWalk walk, string? chain, IReadOnlyList<ReviewGroup> expected,
@@ -538,7 +550,12 @@ public static class ReviewContextPrefetchPlanner
         for (var i = 0; i < candidates.Count; i++)
         {
             var name = $"file_{i + 1}";
-            var holds = candidates[i].Units.Count > 0 ? new[] { Full, Snippet, Summary, Skip } : new[] { Full, Summary, Skip };
+            var holds = new List<DecisionOption> { Full };
+            if (candidates[i].Units.Count > 0)
+                holds.Add(Snippet);
+            if (candidates[i].Hits.Count > 0)
+                holds.Add(Grep);
+            holds.AddRange([Summary, Skip]);
             questions.Add(new DecisionQuestion($"{name}_hold", DecisionQuestionKind.Choice,
                 $"What should the reviewer group's pack hold of {name} before it starts?", holds));
             questions.Add(new DecisionQuestion($"{name}_group", DecisionQuestionKind.Choice, $"Which reviewer group needs {name}?", groupOptions));
@@ -559,11 +576,27 @@ public static class ReviewContextPrefetchPlanner
         {
             var c = candidates[i];
             var name = $"file_{i + 1}";
-            if (!decided.Answers.TryGetValue($"{name}_hold", out var hold) || hold.Refused || hold.Value is not { } holdValue
-                || !ReviewContextPlanner.TryParse(holdValue, out var decision) || decision == ReviewContextPlanDecision.Skip)
+            if (!decided.Answers.TryGetValue($"{name}_hold", out var hold) || hold.Refused || hold.Value is not { } holdValue)
                 continue;
-            if (decision == ReviewContextPlanDecision.Snippet && c.Units.Count == 0)
-                decision = ReviewContextPlanDecision.Full;
+            var units = c.Units;
+            ReviewContextPlanDecision decision;
+            string choice;
+            if (holdValue.Trim().Equals(Grep.Value, StringComparison.OrdinalIgnoreCase))
+            {
+                if (c.Hits.Count == 0)
+                    continue;
+                decision = ReviewContextPlanDecision.Snippet;
+                units = c.Hits.Select(h => h.Unit).ToList();
+                choice = "grep " + string.Join(", ", units.Select(u => $"{u.Name} ({u.StartLine}-{u.EndLine})"));
+            }
+            else if (!ReviewContextPlanner.TryParse(holdValue, out decision) || decision == ReviewContextPlanDecision.Skip)
+                continue;
+            else
+            {
+                if (decision == ReviewContextPlanDecision.Snippet && units.Count == 0)
+                    decision = ReviewContextPlanDecision.Full;
+                choice = decision.ToString().ToLowerInvariant();
+            }
             var target = decided.Answers.TryGetValue($"{name}_group", out var g) && !g.Refused ? g.Value?.Trim() : null;
             var targets = target == AllGroups ? groups : target is not null && proposals.ContainsKey(target) ? [target] : c.ByGroup.Keys.ToList();
             foreach (var group in targets)
@@ -571,8 +604,8 @@ public static class ReviewContextPrefetchPlanner
                 if (proposals[group].Any(p => p.Path == c.Path))
                     continue;
                 var evidence = c.ByGroup.GetValueOrDefault(group);
-                proposals[group].Add(new Proposal(c.Path, c.Class, decision, c.Chars, c.Units, ReviewContextPrefetchItem.ByModel,
-                    $"model chose {decision.ToString().ToLowerInvariant()} for {(target == AllGroups ? "every group" : "this group")} ({c.Why}"
+                proposals[group].Add(new Proposal(c.Path, c.Class, decision, c.Chars, units, ReviewContextPrefetchItem.ByModel,
+                    $"model chose {choice} for {(target == AllGroups ? "every group" : "this group")} ({c.Why}"
                     + (evidence is null ? "" : $"; this group opened it in {evidence.PullRequests} pull request{(evidence.PullRequests == 1 ? "" : "s")}") + ")",
                     evidence));
                 picked++;
@@ -591,7 +624,7 @@ public static class ReviewContextPrefetchPlanner
         return string.Join("; ", titles);
     }
 
-    /// <summary>The model's state: the change, the groups and their checks, then one line per candidate with its evidence. Never a body.</summary>
+    /// <summary>The model's state: the change, groups, checks and each candidate's evidence, including bounded grep windows.</summary>
     private static string State(ReviewWalk walk, IReadOnlyList<string> groups, IReadOnlyList<ReviewGroup> expected, IReadOnlyList<ReviewCheck> checks,
         IReadOnlyList<ModelCandidate> candidates, ReviewContextPrefetchOptions options)
     {
@@ -609,6 +642,8 @@ public static class ReviewContextPrefetchPlanner
             foreach (var (group, e) in c.ByGroup)
                 text.Append("  ").Append(group).Append(" opened it in ").Append(e.PullRequests).Append(e.PullRequests == 1 ? " pull request" : " pull requests")
                     .Append(e.Prefetched > 0 ? $"; prefetched {e.Prefetched} times, used {e.Used}" : "").Append('\n');
+            foreach (var hit in c.Hits)
+                text.Append("  grep ").Append(hit.Unit.Name).Append(" (").Append(hit.Unit.Tokens).Append(" tokens)\n").Append(hit.Text).Append('\n');
             foreach (var unit in c.Units.Take(6))
                 text.Append("  unit ").Append(unit.Name).Append(" (").Append(unit.StartLine).Append('-').Append(unit.EndLine).Append(")\n");
             foreach (var signature in c.Signatures.Take(4))

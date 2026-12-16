@@ -13,6 +13,8 @@ internal static partial class ReviewRelatedFiles
     private const int MaxCatalogPaths = 8_000;
     internal const int MaxSeeds = 24;
     private const int MaxScannedPaths = 64;
+    private const int MaxGrepHits = 2;
+    private const int MaxGrepLineChars = 180;
 
     private static readonly HashSet<string> SourceExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -100,6 +102,59 @@ internal static partial class ReviewRelatedFiles
             if (!changedPaths.Contains(path) && !seedPaths.Contains(path, StringComparer.Ordinal))
                 scores[path] = Math.Max(score, scores.GetValueOrDefault(path));
         }
+    }
+
+    // Only the range and symbol go into the plan. The decision call and the pack render the same numbered lines at the pinned head.
+    internal sealed record GrepHit(ReviewContextPlanUnit Unit, string Text);
+
+    internal static IReadOnlyList<GrepHit> Grep(ReviewContextDocument document, IReadOnlySet<string> changed)
+    {
+        if (!document.Words.Overlaps(changed))
+            return [];
+
+        var lines = document.Text.Split('\n');
+        var hits = new List<GrepHit>();
+        for (var i = 0; i < lines.Length && hits.Count < MaxGrepHits; i++)
+        {
+            if (string.IsNullOrWhiteSpace(lines[i]))
+                continue;
+            var symbol = ReviewVerifyUnits.Words(lines[i]).FirstOrDefault(changed.Contains);
+            if (symbol is null)
+                continue;
+
+            var unit = new ReviewContextPlanUnit($"grep:{i + 1}", symbol, Math.Max(1, i), Math.Min(lines.Length, i + 2), 0);
+            var text = Window(lines, unit);
+            hits.Add(new(unit with { Tokens = (text.Length + 3) / 4 }, text));
+            i += 2; // Skip overlapping windows.
+        }
+        return hits;
+    }
+
+    internal static bool IsGrep(ReviewContextPlanUnit unit) => unit.Id.StartsWith("grep:", StringComparison.Ordinal);
+
+    internal static string? GrepText(ReviewContextDocument document, IReadOnlyList<ReviewContextPlanUnit> units)
+    {
+        var lines = document.Text.Split('\n');
+        if (units.Any(u => !IsGrep(u) || u.StartLine < 1 || u.EndLine > lines.Length || u.EndLine < u.StartLine || u.EndLine - u.StartLine > 2))
+            return null;
+        return string.Join("\n", units.Select(u => Window(lines, u)));
+    }
+
+    private static string Window(string[] lines, ReviewContextPlanUnit unit)
+    {
+        var numbered = new List<string>();
+        for (var line = unit.StartLine; line <= unit.EndLine; line++)
+        {
+            var value = lines[line - 1];
+            if (value.Length > MaxGrepLineChars)
+            {
+                var at = value.IndexOf(unit.Name, StringComparison.Ordinal);
+                var start = Math.Clamp(at - MaxGrepLineChars / 3, 0, value.Length - MaxGrepLineChars);
+                value = (start > 0 ? "..." : "") + value.Substring(start, MaxGrepLineChars) + (start + MaxGrepLineChars < value.Length ? "..." : "");
+            }
+            numbered.Add($"{line}: {value}");
+        }
+        return string.Join("\n", numbered);
     }
 
     private static IEnumerable<string> Symbols(ReviewContextDocument document) =>

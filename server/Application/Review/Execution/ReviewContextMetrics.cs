@@ -73,6 +73,13 @@ public sealed record ReviewContextMetrics(int Iteration, string PlanMode, int Gr
     /// <summary>GitHub #275: the prompt tokens the prefetch added to the run's first requests (expected; the cache columns are measured).</summary>
     public long PrefetchTokens { get; init; }
 
+    /// <summary>Measured first-turn writes for the packs carrying prefetch, including the rest of those prompts.
+    /// Null when prefetch was off or a receiving group did not report its first turn.</summary>
+    public long? PrefetchCacheWriteTokens { get; init; }
+
+    /// <summary>The estimated prefetch share of those writes. Providers report usage for a request as a whole.</summary>
+    public long? EstimatedPrefetchCacheWriteTokens { get; init; }
+
     /// <summary>
     /// The metrics of one iteration from its plan, groups, packs, reviewer executions (every attempt) and the reads the recorder took
     /// from their transcripts.
@@ -80,9 +87,11 @@ public sealed record ReviewContextMetrics(int Iteration, string PlanMode, int Gr
     public static ReviewContextMetrics From(int iteration, ReviewContextPlanOutput? plan, IReadOnlyList<ReviewGroup> groups, PacksOutput? packs,
         IReadOnlyList<ReviewNodeExecution> reviewers, ReviewContextReadCapture reads)
     {
-        var prefixes = reviewers.Where(r => r.ItemKey is not null).GroupBy(r => r.ItemKey!, StringComparer.Ordinal)
-            .Select(g => g.OrderByDescending(r => r.Sequence).Select(PrefixCacheOf).FirstOrDefault(p => p is not null))
-            .OfType<ReviewPrefixCacheUse>().ToList();
+        var byGroup = reviewers.Where(r => r.ItemKey is not null).GroupBy(r => r.ItemKey!, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(r => r.Sequence).Select(PrefixCacheOf).FirstOrDefault(p => p is not null),
+                StringComparer.Ordinal);
+        var prefixes = byGroup.Values.OfType<ReviewPrefixCacheUse>().ToList();
+        var (writes, estimated) = PrefetchWrites(plan?.Prefetch, groups, packs, byGroup);
         var rows = reads.Rows;
         var groupCount = packs?.Packs.Count ?? groups.Count;
         return new ReviewContextMetrics(iteration, plan?.Mode ?? "off", groupCount)
@@ -103,7 +112,36 @@ public sealed record ReviewContextMetrics(int Iteration, string PlanMode, int Gr
             PrefetchItems = plan?.Prefetch is { } prefetch ? prefetch.Groups.Sum(g => g.Items.Count + g.SharedPaths.Count) : 0,
             PrefetchUsed = reads.Prefetches.Count(p => p.Used),
             PrefetchTokens = plan?.Prefetch?.ExpectedExtraTokens ?? 0,
+            PrefetchCacheWriteTokens = writes,
+            EstimatedPrefetchCacheWriteTokens = estimated,
         };
+    }
+
+    private static (long? Measured, long? Estimated) PrefetchWrites(ReviewContextPrefetchOutput? prefetch,
+        IReadOnlyList<ReviewGroup> groups, PacksOutput? packs, IReadOnlyDictionary<string, ReviewPrefixCacheUse?> byGroup)
+    {
+        if (prefetch is null)
+            return (null, null);
+
+        // A shared file reaches every pack, including groups that didn't pick it. Replicas receive their original's tail.
+        var shared = prefetch.Shared.Sum(i => (long)i.Tokens);
+        var keys = packs?.Packs.Select(p => p.Group) ?? (groups.Count > 0 ? groups.Select(g => g.Key) : prefetch.Groups.Select(g => g.Group));
+        long measured = 0, estimated = 0;
+        foreach (var key in keys.Distinct(StringComparer.Ordinal))
+        {
+            var group = groups.FirstOrDefault(g => g.Key == key);
+            var tail = group?.Shadow == true ? 0 : prefetch.For(group?.SettingsGroupKey ?? key)?.Items.Sum(i => (long)i.Tokens) ?? 0;
+            if (tail + shared == 0)
+                continue;
+            if (byGroup.GetValueOrDefault(key) is not { } use)
+                return (null, null);
+
+            measured += use.FirstTurnCacheWrite;
+            // The shared part can cost at most the prefix miss. A prompt with no separate prefix carries everything in its tail.
+            var missed = use.PrefixTokens == 0 ? shared : Math.Max(0, use.PrefixTokens - use.PrefixHitTokens);
+            estimated += Math.Min(use.FirstTurnCacheWrite, tail + Math.Min(shared, missed));
+        }
+        return (measured, estimated);
     }
 
     /// <summary>
@@ -153,6 +191,19 @@ public sealed record ReviewContextMetrics(int Iteration, string PlanMode, int Gr
             .Append(Kilo(CacheWriteTokens)).Append(" written");
         if (PrefixTokens is { } prefix)
             text.Append("; prefix hit ").Append(Kilo(PrefixHitTokens ?? 0)).Append(" of ").Append(Kilo(prefix));
+        if (PrefetchMode is not null)
+        {
+            text.Append("; prefetch ").Append(PrefetchMode).Append(' ').Append(PrefetchItems.ToString(CultureInfo.InvariantCulture))
+                .Append(PrefetchItems == 1 ? " file" : " files");
+            if (ReadsRecorded)
+                text.Append(" (").Append(PrefetchUsed.ToString(CultureInfo.InvariantCulture)).Append(" used)");
+            text.Append(", +").Append(Kilo(PrefetchTokens)).Append(" tokens expected");
+            if (PrefetchCacheWriteTokens is { } writes && EstimatedPrefetchCacheWriteTokens is { } estimated)
+                text.Append(", first-turn cache writes on those packs ").Append(Kilo(writes)).Append(" tokens (estimated prefetch share ")
+                    .Append(Kilo(estimated)).Append(')');
+            else
+                text.Append(", first-turn cache writes unavailable");
+        }
         if (!ReadsRecorded)
             return text.Append("; reads not recorded (no retained transcripts)").ToString();
         text.Append("; reads ").Append(Reads.ToString(CultureInfo.InvariantCulture)).Append(" (")
@@ -160,10 +211,6 @@ public sealed record ReviewContextMetrics(int Iteration, string PlanMode, int Gr
             .Append(MissedReads.ToString(CultureInfo.InvariantCulture)).Append(" outside it)");
         if (PlanMode != "off" || PrefetchMode is not null)
             text.Append(", ").Append(ReadsAvoided.ToString(CultureInfo.InvariantCulture)).Append(" avoided");
-        if (PrefetchMode is not null)
-            text.Append("; prefetch ").Append(PrefetchMode).Append(' ').Append(PrefetchItems.ToString(CultureInfo.InvariantCulture))
-                .Append(PrefetchItems == 1 ? " file" : " files").Append(" (").Append(PrefetchUsed.ToString(CultureInfo.InvariantCulture)).Append(" used), +")
-                .Append(Kilo(PrefetchTokens)).Append(" tokens");
         if (OpenedSkipped > 0)
             text.Append(", ").Append(OpenedSkipped.ToString(CultureInfo.InvariantCulture)).Append(OpenedSkipped == 1 ? " file" : " files")
                 .Append(" opened that the plan skipped");

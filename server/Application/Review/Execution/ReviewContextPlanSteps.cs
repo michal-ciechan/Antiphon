@@ -179,7 +179,6 @@ public static class ReviewContextPlanSteps
         var head = walk.WholeRange.HeadSha;
         var candidates = new List<ReviewContextPlanCandidate>();
         var byPath = new Dictionary<string, int>(StringComparer.Ordinal);
-        var symbols = new HashSet<string>(StringComparer.Ordinal);
         var changed = scope.Files.Select(f => f.Path).ToList();
         // GitHub #211: the changed readers' parse calls, and in a delta round the changed failure handlers and what they call.
         var readers = new List<(string Path, ReviewParsedReader Reader)>();
@@ -206,6 +205,7 @@ public static class ReviewContextPlanSteps
 
             var text = await ReadAsync(walk, head, file.Path, ct);
             IReadOnlyList<ReviewVerifyUnits.Unit> units = [];
+            IReadOnlyList<string> changedNames = [];
             IReadOnlyList<string> signatures = [];
             IReadOnlyList<string> reaching = [];
             if (text is not null && kind is ReviewFileClass.Production or ReviewFileClass.Test
@@ -216,9 +216,9 @@ public static class ReviewContextPlanSteps
                 signatures = Signatures(document);
                 if (kind == ReviewFileClass.Production)
                 {
+                    changedNames = units.SelectMany(Names).Distinct(StringComparer.Ordinal).ToList();
                     foreach (var unit in units)
                     {
-                        symbols.UnionWith(Names(unit));
                         if (ReviewParsedData.ReadKeys(unit, document.Text) is { Count: > 0 } keys)
                             readers.Add((file.Path, new ReviewParsedReader(unit, keys)));
                     }
@@ -243,12 +243,11 @@ public static class ReviewContextPlanSteps
 
             Add(new ReviewContextPlanCandidate(file.Path, kind, ReviewContextPlanRoles.Changed, text?.Length ?? 0)
             {
-                Added = added, Removed = removed, Units = units.Select(PlanUnit).ToList(), Signatures = signatures, ThrowSites = reaching,
+                Added = added, Removed = removed, Units = units.Select(PlanUnit).ToList(), Symbols = changedNames, Signatures = signatures, ThrowSites = reaching,
             });
         }
 
-        if (symbols.Count > MaxSymbols)
-            symbols = symbols.OrderByDescending(s => s.Length).ThenBy(s => s, StringComparer.Ordinal).Take(MaxSymbols).ToHashSet(StringComparer.Ordinal);
+        var symbols = ChangedSymbols(candidates);
 
         IReadOnlyList<string>? headPaths = null;
         try
@@ -559,6 +558,11 @@ public static class ReviewContextPlanSteps
 
     private static string UnitName(ReviewVerifyUnits.Unit unit) => unit.Name.Length > 0 ? unit.Name : unit.Kind;
 
+    // The related-file search and model prefetch use the same bounded set, before adding unchanged throw sites.
+    internal static HashSet<string> ChangedSymbols(IEnumerable<ReviewContextPlanCandidate> candidates) =>
+        candidates.Where(c => c.Changed).SelectMany(c => c.Symbols).Distinct(StringComparer.Ordinal)
+            .OrderByDescending(s => s.Length).ThenBy(s => s, StringComparer.Ordinal).Take(MaxSymbols).ToHashSet(StringComparer.Ordinal);
+
     /// <summary>A changed unit's names other files would use: its member name and its owning type.</summary>
     private static IEnumerable<string> Names(ReviewVerifyUnits.Unit unit)
     {
@@ -659,6 +663,8 @@ internal sealed record ReviewContextPlanPack(string Shared, IReadOnlyDictionary<
 
         if (await walk.ContextDocumentAsync(entry.Path, ct) is not { } document)
             return null;
+        if (entry.Role == ReviewContextPlanRoles.Prefetch && entry.Units is [var first, ..] && ReviewRelatedFiles.IsGrep(first))
+            return ReviewRelatedFiles.GrepText(document, entry.Units);
         var wanted = (entry.Units ?? []).Select(u => u.Id).ToHashSet(StringComparer.Ordinal);
         var units = document.Units.Where(u => wanted.Contains(u.Id)).OrderBy(u => u.Start).ToList();
         return units.Count == 0 ? null : string.Join("\n", units.Select(u => u.Header + u.Source[u.Start..u.End].TrimEnd()));

@@ -4778,12 +4778,16 @@ Review:
   A group gets a file it opened in an earlier iteration of the run, or in at least `MinPullRequests` changes unless
   the file was prefetched for it at least twice and never used. Changed files, files the shared section already holds and excluded
   files (map pins) are never prefetched. In `model` mode one decision call (the decisions chain, for example System One) then sees
-  the weaker candidates (map files a group opened in fewer pull requests, and the callers, tests, producers and declared files the
-  shared section summarised, skipped or did not consider, with the units naming the changed symbols) and answers, per file, what to
-  hold (`full`, `snippet`, `summary`, `skip`) and for which group (or all). Each group fills its own `GroupTokenBudget`, the rules'
+  the weaker candidates (map files a group opened in fewer pull requests, plus callers, tests, producers and declared files outside
+  the shared section). For each candidate the model can choose `full`, `snippet` for listed code units, `summary` or `skip` and a
+  group or all groups. When a changed symbol appears as a whole identifier, the model can also choose `grep` to send just the
+  numbered matches with one line on either side. The search takes the first two non-overlapping windows per file and clips long
+  lines to 180 characters plus ellipses. A grep choice uses the file's existing slot in `ModelCandidates`. The ledger records a
+  snippet with the symbol and line range so the pack can read the same lines at the reviewed head.
+  Each group fills its own `GroupTokenBudget`, the rules'
   picks first, so changed files and tests do not crowd these out; a file over the budget, past `MaxItemsPerGroup` or summarised by
-  the model is listed by name. With `Placement` `auto` a file picked for most groups goes in the shared section once (one cache
-  write for the run) and counts against each group that picked it. The node output has `prefetch` (per group its files, the shared
+  the model is listed by name. With `Placement` `auto` a file picked for most groups goes in the shared section once and counts
+  against each group that picked it. A group that misses the shared prefix may write it again. The node output has `prefetch` (per group its files, the shared
   files it picked and those listed, each with `by` `rule` or `model`, the reason and the evidence: pull requests, score, an earlier
   iteration, earlier prefetches and how many were ignored) and its summary a `Prefetch (rules, auto): 5 files for 3 of 4 groups (1
   in the shared section), +14.2k tokens` line; the packs ledger has one `context-prefetch` row per group and file. At collate each
@@ -4791,8 +4795,13 @@ Review:
   (`ReviewContextPrefetches`); the map divides a file's score by one plus its decayed ignored prefetches and shows `prefetched` and
   `prefetchUsed`, and a used one is a held-and-used read, so it keeps its place. `GET /api/review-runs/{id}/context-reads` lists each
   group's `prefetched` files with `opened`, `cited` and `used`, the run page's Lookups tab shows them, and the context metrics add
-  `prefetchMode`, `prefetchItems`, `prefetchUsed` and `prefetchTokens` (the expected extra prompt tokens; the cache columns are
-  measured). With the prefetch on, the shared section's history (`HistoryMaxFiles`) holds only pinned files: the map's other files
+  `prefetchMode`, `prefetchItems`, `prefetchUsed` and `prefetchTokens` (the expected extra prompt tokens).
+  `prefetchCacheWriteTokens` sums the latest reported first-turn cache writes for each group whose pack carries prefetch, including
+  the rest of its prompt. Providers report writes for a request as a whole. `estimatedPrefetchCacheWriteTokens` estimates the
+  prefetch share by adding each group's tail to the shared prefetch that could fit in its prefix miss, capped at that group's
+  measured writes. Without a separate prefix, the estimate counts shared files with the tail. Both write fields are unavailable
+  when prefetch is off or any receiving group lacks first-turn usage. A measured zero is retained even without transcripts.
+  With the prefetch on, the shared section's history (`HistoryMaxFiles`) holds only pinned files: the map's other files
   go to the groups that opened them, and to the shared section once through `auto` placement when most groups did. With
   `Review:ContextPlan:Mode` `off` the plan holds only the prefetch: no shared section, no coverage check.
 - **Lookups (GitHub #274).** Collate also stores every call itself (`ReviewContextLookups`), in order per group: a Read with its
