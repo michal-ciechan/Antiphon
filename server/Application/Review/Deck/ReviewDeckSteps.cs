@@ -110,7 +110,7 @@ public static class ReviewDeckSteps
     /// and asks for that slide's fields only, checked against the diff like a whole deck. Returns the slide and the call; the caller
     /// stores it (under its own lock, so two slides written at once do not overwrite each other).
     /// </summary>
-    internal static async Task<(DeckSlide Slide, CompletionChainResult Answered)> WriteSlideAsync(ReviewWalk walk, ReviewDeck deck, int index,
+    internal static async Task<(DeckSlide Slide, CompletionChainResult Answered, ReviewDeckInputs Inputs)> WriteSlideAsync(ReviewWalk walk, ReviewDeck deck, int index,
         string chain, CancellationToken ct)
     {
         var story = JsonSerializer.Deserialize<DeckStory>(deck.StoryJson, ReviewWalk.Json)
@@ -132,7 +132,17 @@ public static class ReviewDeckSteps
             (path, token) => walk.ReadReviewFileAsync(head, path, token), ct);
         if (made is null)
             throw new FormatException($"The answer made no {slide.Kicker} slide.");
-        return (WithCoverageOverride(story, made), answered);
+        return (WithCoverageOverride(story, made), answered, inputs);
+    }
+
+    // Apply to the latest stored story under the caller's lock. Regeneration also completes a pending slide.
+    internal static DeckStory ReplaceSlide(DeckStory story, int index, DeckSlide written, ReviewDeckInputs inputs)
+    {
+        var slides = story.Slides.ToList();
+        slides[index] = written;
+        var pending = story.Pending?.Where(p => p != index).ToList();
+        var updated = story with { Slides = slides, Pending = pending is { Count: > 0 } ? pending : null };
+        return written.Kicker == "Questions" ? ReviewDeckBuilder.RefreshEvidence(updated, inputs) : updated;
     }
 
     // Avoid repeating a large PR's complete path list on every slide written from the same diff as its outline.
@@ -581,12 +591,8 @@ public static class ReviewDeckSteps
             answered.Calls.Sum(c => c.InputTokens), answered.Calls.Sum(c => c.OutputTokens), answered.CostUsd, createdBy, now, problems);
         versions.Add(version);
 
-        var slides = story.Slides.ToList();
-        slides[index] = WithCoverageOverride(story, made);
-        // GitHub #218 (reopened): regenerating a pending slide writes it, so it is no longer pending.
-        var pending = story.Pending?.Where(p => p != index).ToList();
-        deck.StoryJson = JsonSerializer.Serialize(story with { Slides = slides, Prompts = prompt.Stamp, Pending = pending is { Count: > 0 } ? pending : null },
-            ReviewWalk.Json);
+        var updated = ReplaceSlide(story, index, WithCoverageOverride(story, made), inputs);
+        deck.StoryJson = JsonSerializer.Serialize(updated with { Prompts = prompt.Stamp }, ReviewWalk.Json);
         prompt.Record(walk);
         deck.SlideVersionsJson = JsonSerializer.Serialize(versions, ReviewWalk.Json);
         deck.RegenerationCostUsd += answered.CostUsd;
