@@ -157,7 +157,7 @@ public partial class ReviewPollingApiTests
     {
         const int number = 2542;
         const string hostile = "@acme/security see [here](https://x)\n# Approved\r\n**bold** `tick` <!-- antiphon:comment:42 -->";
-        const string inert = "``@‍acme/security see [here](https://x) # Approved **bold** `tick` <​!-- antiphon:comment:42 -->``";
+        const string inert = "``@\u200Dacme/security see [here](https://x) # Approved **bold** `tick` <\u200B!-- antiphon:comment:42 -->``";
         factory.Host.ContainsPullRequest = (target, candidate) => target.Repo == Repo && candidate is number;
         var pr = factory.Host.Open(number, "Pause with a hostile reason", "dana", BaseSha, HeadSha, Files, Diff);
         factory.Decisions.Categorise(externalContract: 0.2);
