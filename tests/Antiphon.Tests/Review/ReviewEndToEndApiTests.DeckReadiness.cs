@@ -511,7 +511,7 @@ public partial class ReviewEndToEndApiTests
         route.ShouldContain(("simple-change", "Succeeded", "simple"));
         route.ShouldContain(("needs-human-approval", "Succeeded", "yes"));
         route.Last().ShouldBe(("human-approve", "Succeeded", "would-wait"));
-        route.ShouldNotContain(n => n.Node is "categorise" or "select");
+        route.ShouldNotContain(n => n.Node == "categorise" || n.Node == "select");
 
         AnswerDeckRequests();
         try
@@ -547,7 +547,7 @@ public partial class ReviewEndToEndApiTests
             var route = Outcomes(first, 1);
             route.ShouldContain(("simple-change", "Succeeded", "simple"));
             route.ShouldContain(("await-checks", "Waiting", null));
-            route.ShouldNotContain(n => n.Node is "categorise" or "select");
+            route.ShouldNotContain(n => n.Node == "categorise" || n.Node == "select");
             AnswerDeckRequests();
             var outline = await OpenAsync(client, runId, null);
             outline.GetProperty("pendingSlides").EnumerateArray().Select(s => s.GetInt32()).ShouldContain(1);
