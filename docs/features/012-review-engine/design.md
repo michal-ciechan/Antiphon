@@ -537,7 +537,14 @@ iteration after the first, so route counts findings only after it.
    removed lines of its original hunk, its original range) with "... (N lines of this hunk left out)
    ..." markers, not its first characters, and any cut adds "(more of the change was left out)" to
    the prompt. The finding's body keeps its start and its last third, and its suggested fix is shown
-   on its own.
+   on its own. GitHub #326: a missing-tests finding ranks its test hunks before its own file's;
+   when the flagged line is gone, other files whose added lines carry it, the member it was in (from
+   the original hunk's `@@` context) or an identifier of the title are shown as `moved` hunks, and a
+   line found again there keeps the finding from the deleted-code rule above (the code moved, as in a
+   class split into partial files). The state adds numbered head lines around the flagged line and,
+   for a finding about the PR description, the description at the head. Hunks the budget left out
+   are listed on the verdict and counted in the prompt and the node summary; the escalation in step
+   3 is asked with `EscalationEvidenceChars` for such a finding, not the same state.
 3. **Cheap model first.** One batched call through `Review:Policy:FixVerify:Chain` (the node's
    `chain` param overrides it) asks, per finding, `fixed`, `partly`, `not-fixed` or `outdated`, and
    which listed line at the head shows it. At or above `Threshold` (0.8): `fixed` sets `Fixed` with a

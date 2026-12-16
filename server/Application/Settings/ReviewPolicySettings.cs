@@ -1156,8 +1156,17 @@ public sealed class ReviewFixVerifySettings
     /// <summary>The most author commits read one by one; a longer range falls back to one diff over it.</summary>
     public int MaxCommits { get; set; } = 30;
 
-    /// <summary>The evidence shown per finding, in characters.</summary>
+    /// <summary>
+    /// The evidence shown per finding, in characters. Hunks that do not fit are listed on the verdict (<c>Dropped</c>). GitHub #326:
+    /// settable per repo (<c>Review:Policy:Repos:&lt;repo&gt;:FixVerify</c>).
+    /// </summary>
     public int EvidenceChars { get; set; } = 6000;
+
+    /// <summary>
+    /// GitHub #326: the evidence budget of the escalation, for a finding whose hunks did not all fit <see cref="EvidenceChars"/>: the
+    /// strong chain is asked with more of the change, not the same state. The larger of the two applies. Settable per repo.
+    /// </summary>
+    public int EscalationEvidenceChars { get; set; } = 12000;
 
     /// <summary>
     /// GitHub #146: trust the author. Off (the default): a person's <c>Fixed</c> is a claim; finding sync replies "the next push
@@ -1199,6 +1208,8 @@ public sealed class ReviewFixVerifySettings
         copy.ReplyOnUnverified = repo.ReplyOnUnverified ?? ReplyOnUnverified;
         copy.ReplyMinConfidence = repo.ReplyMinConfidence ?? ReplyMinConfidence;
         copy.OutdatedLeanAdvice = repo.OutdatedLeanAdvice ?? OutdatedLeanAdvice;
+        copy.EvidenceChars = repo.EvidenceChars ?? EvidenceChars;
+        copy.EscalationEvidenceChars = repo.EscalationEvidenceChars ?? EscalationEvidenceChars;
         return copy;
     }
 }
@@ -1212,6 +1223,12 @@ public sealed class ReviewRepoFixVerifySettings
 
     /// <summary>GitHub #266 point 5: this repo's <see cref="ReviewFixVerifySettings.OutdatedLeanAdvice"/>.</summary>
     public bool? OutdatedLeanAdvice { get; set; }
+
+    /// <summary>GitHub #326: this repo's <see cref="ReviewFixVerifySettings.EvidenceChars"/>.</summary>
+    public int? EvidenceChars { get; set; }
+
+    /// <summary>GitHub #326: this repo's <see cref="ReviewFixVerifySettings.EscalationEvidenceChars"/>.</summary>
+    public int? EscalationEvidenceChars { get; set; }
 }
 
 /// <summary>

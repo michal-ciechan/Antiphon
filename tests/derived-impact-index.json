@@ -9720,9 +9720,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
-      "classes": 85,
+      "classes": 86,
       "reason": "cap",
-      "owed": 60,
+      "owed": 61,
       "first": [
         "ReviewThreadRulesTests",
         "ReviewApprovalRationaleTests",
@@ -9759,6 +9759,7 @@
         "ReviewExternalTwinsTests",
         "ReviewFactsBlockTests",
         "ReviewFindingSyncUnitTests",
+        "ReviewFixEvidenceTests",
         "ReviewGuardTests",
         "ReviewLayerBundleTests",
         "ReviewLayerReviewerCountTests",
@@ -12289,9 +12290,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 203,
+      "classes": 204,
       "reason": "cap",
-      "owed": 178,
+      "owed": 179,
       "first": [
         "ReviewReviewerActivityTests",
         "ReviewTraceOtlpExporterTests",
@@ -12395,6 +12396,7 @@
         "ReviewFinalPromptServiceUnitTests",
         "ReviewFindingPlacementSchemaTests",
         "ReviewFindingPlacementViewTests",
+        "ReviewFixEvidenceTests",
         "ReviewGateAskIdentityDeliveryTests",
         "ReviewGateReasonEventTests",
         "ReviewLayerBundleTests",
@@ -33636,6 +33638,7 @@
     {
       "path": "server/Application/Review/ReviewAuthorChange.cs",
       "classes": [
+        "ReviewFixEvidenceTests",
         "ReviewFixVerifierTests"
       ]
     },
@@ -34111,6 +34114,7 @@
         "ReviewCarryForwardTests",
         "ReviewCostFooterTests",
         "ReviewEndToEndApiTests",
+        "ReviewFixEvidenceTests",
         "ReviewFixVerifierTests",
         "ReviewReviewerRowsTests",
         "ScheduledDelegatesUnitTests",
@@ -34379,6 +34383,7 @@
         "ReviewDeckGenerationTests",
         "ReviewFactsBlockTests",
         "ReviewFileConventionsTests",
+        "ReviewFixEvidenceTests",
         "ReviewFixVerifierTests",
         "ReviewPackShardTests",
         "ReviewPackSizeTests",

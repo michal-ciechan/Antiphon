@@ -2211,6 +2211,7 @@ public sealed class ReviewService(
                 CallExtension = extension is null ? null
                     : (finding, evidence, token) => ReviewExtensionSteps.CallAsync(extensions!, cache, context, extension,
                         ReviewFixVerifier.ExtensionArguments(finding, evidence), token),
+                ReadDescription = async token => (await binding.Host.GetPullRequestAsync(binding.Target, token))?.Description,
             };
             var result = await verifier.VerifyAsync(binding.Host, binding.Target, scope, findings, readAtHead, (_, e) => work.AddFindingEvent(e), null, ct);
             return result.Report;

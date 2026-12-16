@@ -491,6 +491,50 @@ public class ReviewFixVerifierTests
         model.Requests.ShouldBeEmpty();
     }
 
+    /// <summary>GitHub #326: the deleted lines are added again in another file (the code moved), so it is not outdated: the model judges it.</summary>
+    [Test]
+    public async Task C326_code_the_author_moved_to_another_file_is_not_outdated_and_the_model_sees_where_it_went()
+    {
+        var (host, pr) = Host();
+        pr.Commits.AddRange([Commit(A), Commit(L, A), Commit(F, L)]);
+        pr.Ranges[(L, F)] = ([], PolicyChange("") + "\n" + Diff("policy/carveouts.yaml", "+  - name: tooling-carveout\n+    tier: standard\n+    match:\n"
+            + "+      - tools/foo/settings.ps1\n+      - tools/foo/secrets.ps1"));
+        var model = new ProviderDecisions().Answer("cheap", "fix_f1", "not-fixed", 0.9);
+        var finding = CarveOutFinding();
+
+        var result = await Verifier(model).VerifyAsync(host, Target, Scope(), [finding],
+            _ => Task.FromResult<string?>("rules:\n  - name: tooling\n    tier: tooling\n    match:\n      - tools/**\n"), (_, _) => { }, null,
+            CancellationToken.None);
+
+        var verdict = result.Report.Verdicts.ShouldHaveSingleItem();
+        verdict.Verdict.ShouldBe(FixVerifyVerdicts.NotFixed, "the code moved, so the model is asked");
+        verdict.Evidence!.MovedTo.ShouldBe("policy/carveouts.yaml:5");
+        model.Requests.ShouldHaveSingleItem().Request.State.ShouldContain("the author's change adds it at policy/carveouts.yaml:5");
+    }
+
+    /// <summary>GitHub #326: a finding whose hunks did not fit is escalated with the larger escalation budget, not the same state.</summary>
+    [Test]
+    public async Task C326_the_escalation_is_asked_with_the_hunks_the_cheap_budget_left_out()
+    {
+        var (host, pr) = Host();
+        pr.Commits.AddRange([Commit(A), Commit(L, A), Commit(F, L)]);
+        var hunks = string.Concat(Enumerable.Range(0, 8).Select(i => $"@@ -{100 + i * 50},1 +{100 + i * 50},2 @@\n context\n"
+            + string.Concat(Enumerable.Range(0, 12).Select(n => $"+        var marker{i}_{n} = Compute({i}, {n}); // a longer line to fill the hunk up\n"))));
+        pr.Ranges[(L, F)] = ([], $"diff --git a/src/Lease.cs b/src/Lease.cs\n--- a/src/Lease.cs\n+++ b/src/Lease.cs\n{hunks}");
+        var model = new ProviderDecisions().Answer("cheap", "fix_f1", "fixed", 0.6).Answer("strong", "fix_f1", "fixed", 0.9);
+        var finding = Finding("F1", "src/Lease.cs", "finally { _lock.Release(); }", 13, "c1");
+
+        var result = await Verifier(model).VerifyAsync(host, Target, Scope(), [finding], NoFiles, (_, _) => { }, null, CancellationToken.None);
+
+        var verdict = result.Report.Verdicts.ShouldHaveSingleItem();
+        (verdict.Verdict, verdict.Escalated, verdict.Evidence!.Budget).ShouldBe((FixVerifyVerdicts.Fixed, true, 12000));
+        verdict.Evidence.Dropped.ShouldBeNull("the escalation's budget held every hunk");
+        model.Requests.Select(r => r.Provider).ShouldBe(["cheap", "strong"]);
+        model.Requests[0].Request.State.ShouldNotContain("marker7_0", Case.Sensitive);
+        model.Requests[0].Request.State.ShouldContain("(more of the change was left out: ");
+        model.Requests[1].Request.State.ShouldContain("marker7_0", Case.Sensitive);
+    }
+
     [Test]
     public void C266_a_rewrite_kept_lines_or_a_change_that_adds_as_much_as_it_removes_is_left_to_the_model()
     {

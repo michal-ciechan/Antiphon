@@ -64,6 +64,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         if (options.FixVerify is { } fixVerify && (double.IsNaN(fixVerify.Threshold) || fixVerify.Threshold is < 0 or > 1))
             problems.Add($"{root}:FixVerify:Threshold must be between 0 and 1.");
         ReplyMinConfidence(problems, root, options.FixVerify?.ReplyMinConfidence);
+        EvidenceChars(problems, root, options.FixVerify?.EvidenceChars, options.FixVerify?.EscalationEvidenceChars);
         if (options.ReplyIntent is { } replyIntent && (double.IsNaN(replyIntent.StandingThreshold) || replyIntent.StandingThreshold is < 0 or > 1))
             problems.Add($"{root}:ReplyIntent:StandingThreshold must be between 0 and 1.");
         CostDisplay(problems, root, options.ShowCost, options.CostCurrencySymbol, options.CostLayout, options.CostTurnsWarnAt);
@@ -140,6 +141,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             CarryForward(problems, $"{root}:Repos:{repo}", entry.Rounds);
             DeckGeneration(problems, $"{root}:Repos:{repo}", entry.Deck);
             ReplyMinConfidence(problems, $"{root}:Repos:{repo}", entry.FixVerify?.ReplyMinConfidence);
+            EvidenceChars(problems, $"{root}:Repos:{repo}", entry.FixVerify?.EvidenceChars, entry.FixVerify?.EscalationEvidenceChars);
             problems.AddRange(entry.FileConventions?.Problems($"{root}:Repos:{repo}:FileConventions") ?? []);
         }
         return problems;
@@ -177,6 +179,15 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             + "another in a later round. " + (carryForward == ReviewCarryForward.RaisedRound
                 ? "Rounds:CarryForward raisedRound holds each open finding to the row and score of the round that raised it."
                 : "With Rounds:CarryForward currentRound an open finding can drop below a later row's bar without being fixed."));
+    }
+
+    /// <summary>GitHub #326: FixVerify:EvidenceChars and EscalationEvidenceChars are positive; null (a repo that leaves them unset) passes.</summary>
+    private static void EvidenceChars(List<string> problems, string prefix, int? evidence, int? escalation)
+    {
+        if (evidence is <= 0)
+            problems.Add($"{prefix}:FixVerify:EvidenceChars must be positive.");
+        if (escalation is <= 0)
+            problems.Add($"{prefix}:FixVerify:EscalationEvidenceChars must be positive.");
     }
 
     /// <summary>GitHub #66: FixVerify:ReplyMinConfidence is between 0 and 1; null (a repo that leaves it unset) passes.</summary>

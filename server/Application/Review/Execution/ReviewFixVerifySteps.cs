@@ -46,12 +46,18 @@ public static class ReviewFixVerifySteps
             CallExtension = string.IsNullOrWhiteSpace(settings.Extension) ? null
                 : (finding, evidence, token) => ReviewExtensionSteps.CallAsync(walk, settings.Extension,
                     ReviewFixVerifier.ExtensionArguments(finding, evidence), token),
+            ReadDescription = walk.PullRequestDescriptionAsync,
         };
         var result = await verifier.VerifyAsync(walk.Host, walk.Binding.Target, scope, findings, ReadAsync, (_, e) => walk.Store.AddFindingEvent(e),
             walk.Overrides?.DecisionChain is { Length: > 0 } runChain ? runChain : node.StringParam("chain"), ct);
         var usage = result.Calls.Count > 0 ? NodeUsage.From(result.Calls, result.CostUsd) : null;
         var report = result.Report;
         var summary = report.Describe();
+        // GitHub #326: findings judged on cut evidence, so "below the bar because the evidence was cut" is visible.
+        var cut = report.Verdicts.Where(v => v.Evidence?.Dropped is { Count: > 0 }).ToList();
+        if (cut.Count > 0)
+            summary += "\nEvidence cut: " + string.Join("; ", cut.Select(v =>
+                $"{v.Key} {v.Evidence!.Dropped!.Count} hunk{(v.Evidence.Dropped.Count == 1 ? "" : "s")} left out of {v.Evidence.Budget} chars"));
         if (result.Failure is { } failure && report.Verdicts.All(v => v.Verdict is FixVerifyVerdicts.Unverified or FixVerifyVerdicts.Untouched)
             && report.Verdicts.Any(v => v.Verdict == FixVerifyVerdicts.Unverified))
         {

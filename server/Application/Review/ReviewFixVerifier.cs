@@ -15,7 +15,8 @@ public sealed record FixEvidenceCommit(string Sha, string Subject, bool Merge);
 
 /// <summary>
 /// A hunk shown as evidence. <see cref="Tag"/> says why: <c>anchor</c> (it has the flagged line), <c>original</c> (near where
-/// the finding was raised), <c>file</c> (elsewhere in the finding's file) or <c>related</c> (its test file or a file its body names).
+/// the finding was raised), <c>file</c> (elsewhere in the finding's file), <c>related</c> (its test file or a file its body names)
+/// or, GitHub #326, <c>moved</c> (another file whose added lines carry the flagged line or the code it was in, when that is gone).
 /// </summary>
 public sealed record FixEvidenceHunk(string Commit, string Path, string Tag, string Text);
 
@@ -27,7 +28,29 @@ public sealed record FixAnchorLocation(string State, int? Line);
 
 /// <summary>What a verdict was judged from.</summary>
 public sealed record FixEvidence(IReadOnlyList<FixEvidenceCommit> Commits, IReadOnlyList<FixEvidenceHunk> Hunks, FixAnchorLocation Anchor,
-    IReadOnlyList<string> RelatedFiles, IReadOnlyList<string> Replies, bool Truncated);
+    IReadOnlyList<string> RelatedFiles, IReadOnlyList<string> Replies, bool Truncated)
+{
+    /// <summary>
+    /// GitHub #326: the hunks <c>FixVerify:EvidenceChars</c> left out, best first (<c>src/A.cs (file, 1840 chars)</c>), so "below the bar
+    /// because the evidence was cut" shows on the node; null when every hunk fitted.
+    /// </summary>
+    public IReadOnlyList<string>? Dropped { get; init; }
+
+    /// <summary>GitHub #326: the evidence budget these hunks were packed into, in characters; 0 in outputs stored before it.</summary>
+    public int Budget { get; init; }
+
+    /// <summary>GitHub #326: numbered lines of the head file around the flagged line's current position; null when it was not found.</summary>
+    public string? HeadExcerpt { get; init; }
+
+    /// <summary>
+    /// GitHub #326: where the author's change adds the flagged line again (<c>path:line</c>) when it is gone from the finding's file, as
+    /// when a class is split into new files; null otherwise.
+    /// </summary>
+    public string? MovedTo { get; init; }
+
+    /// <summary>GitHub #326: the PR description at the head, for a finding about it; null otherwise.</summary>
+    public string? Description { get; init; }
+}
 
 /// <summary>
 /// One finding's fix verdict (GitHub #115): <c>fixed</c>, <c>partly</c>, <c>not-fixed</c>, <c>outdated</c>, <c>unverified</c>
@@ -137,6 +160,12 @@ public static class FixVerifyVerdicts
 public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVerifySettings settings, Func<DateTime> now)
 {
     internal Func<ReviewFinding, FixEvidence, CancellationToken, Task<ReviewExtensionOutput>>? CallExtension { get; init; }
+
+    /// <summary>
+    /// GitHub #326: reads the PR description at the head, for findings about it (<see cref="IsAboutDescription"/>); read once, only when
+    /// such a finding is checked. Null leaves the description out.
+    /// </summary>
+    public Func<CancellationToken, Task<string?>>? ReadDescription { get; init; }
 
     /// <summary>GitHub #66: <c>https://github.com/owner/repo</c> for links to a new location at the head; null links nothing.</summary>
     public string? BlobRoot { get; init; }
@@ -261,6 +290,10 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
     private const int MaxReplies = 5;
     private const int MaxSymbols = 24;
     private const int MaxSymbolTests = 8;
+    private const int MaxMovedHunks = 6;
+    private const int HeadExcerptLines = 6;
+    private const int MaxHeadExcerptChars = 1200;
+    private const int MaxDescriptionChars = 2000;
 
     public static string VerdictName(string key) => $"fix_{key.ToLowerInvariant()}";
 
@@ -277,6 +310,43 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
 
     [GeneratedRegex(@"(?<![0-9A-Za-z_])[0-9a-fA-F]{7,40}(?![0-9A-Za-z_])", RegexOptions.CultureInvariant)]
     private static partial Regex ShaToken();
+
+    [GeneratedRegex(@"\b(?:missing|no|lacks?|lacking|without|needs?|add)\s+(?:[\w-]+\s+){0,2}tests?\b|\buntested\b|\btest coverage\b|\bnot (?:covered|tested)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex TestGapText();
+
+    [GeneratedRegex(@"\b(?:PR|pull request|merge request)\s+(?:description|body)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DescriptionText();
+
+    [GeneratedRegex(@"([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>()]*>)?\s*\(", RegexOptions.CultureInvariant)]
+    private static partial Regex CallLike();
+
+    private static readonly HashSet<string> NotMembers = new(StringComparer.Ordinal)
+    {
+        "if", "for", "foreach", "while", "switch", "catch", "using", "lock", "return", "new", "nameof", "typeof", "sizeof", "await", "fixed",
+        "when", "function", "def", "func", "fn",
+    };
+
+    /// <summary>GitHub #326: a finding about missing tests (its check id or title), whose test hunks are shown before production hunks.</summary>
+    internal static bool IsTestGap(ReviewFinding finding) =>
+        finding.CheckId?.Contains("test", StringComparison.OrdinalIgnoreCase) == true || TestGapText().IsMatch(finding.Title);
+
+    /// <summary>GitHub #326: a finding about the PR description (no file, or the title or body names the description).</summary>
+    internal static bool IsAboutDescription(ReviewFinding finding) =>
+        finding.FilePath.Length == 0 || DescriptionText().IsMatch(finding.Title) || DescriptionText().IsMatch(finding.Body);
+
+    /// <summary>GitHub #326: the member the finding's original hunk was in, from its <c>@@</c> header's context; null when it names none.</summary>
+    internal static string? EnclosingMember(ReviewFinding finding)
+    {
+        if (string.IsNullOrWhiteSpace(finding.Hunk))
+            return null;
+        var header = finding.Hunk.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n')[0];
+        var close = header.IndexOf("@@", 2, StringComparison.Ordinal);
+        if (!header.StartsWith("@@", StringComparison.Ordinal) || close < 0)
+            return null;
+        return CallLike().Matches(header[(close + 2)..]).Select(m => m.Groups[1].Value)
+            .FirstOrDefault(name => name.Length >= 3 && !NotMembers.Contains(name));
+    }
 
     public async Task<FixVerifyResult> VerifyAsync(ICodeHost host, CodeHostTarget target, FixVerifyScope scope, IReadOnlyList<ReviewFinding> findings,
         Func<string, Task<string?>> readAtHead, Action<ReviewFinding, ReviewFindingEvent> addEvent, string? chainOverride, CancellationToken ct)
@@ -298,6 +368,22 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
 
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);
         var verdicts = new Dictionary<string, FixVerdict>(StringComparer.Ordinal);
+        // GitHub #326: the PR description, read once, for findings about it.
+        string? description = null;
+        if (ReadDescription is not null && open.Any(IsAboutDescription))
+        {
+            try
+            {
+                description = await ReadDescription(ct);
+            }
+            catch (CodeHostException)
+            {
+                description = null;
+            }
+        }
+
+        // GitHub #326: what each finding's evidence is built from, so the escalation can rebuild it with a bigger budget.
+        var built = new Dictionary<ReviewFinding, (IReadOnlyList<AuthorCommitChange> Commits, FixAnchorLocation Anchor, string? Claim)>();
         var asked = new List<(ReviewFinding Finding, FixEvidence Evidence, IReadOnlyList<string> Citations)>();
         var extensionCalls = new List<FixExtensionAudit>();
         var rest = new List<(ReviewFinding Finding, FixEvidence Evidence, bool Bare)>();
@@ -306,7 +392,8 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
             var commits = change.After(raised[finding]?.Head);
             var isClaim = claimed.Contains(finding);
             var anchor = change.Commits.Count == 0 && !isClaim ? new FixAnchorLocation("unknown", null) : await LocateAsync(finding, readAtHead, files);
-            var evidence = Evidence(finding, commits, anchor);
+            var evidence = Evidence(finding, commits, anchor, settings.EvidenceChars, files.GetValueOrDefault(finding.FilePath), description);
+            built[finding] = (commits, anchor, null);
             if (isClaim && ClaimShortcut(finding, anchor, scope) is { } reason)
             {
                 // GitHub #146: deterministic, no model: the person said fixed and the flagged code is out of the PR or gone.
@@ -322,7 +409,8 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
             }
 
             // GitHub #266: the flagged line is gone because the author deleted the code the finding is about: outdated, no model call.
-            if (!isClaim && change.Commits.Count > 0 && anchor.State == "gone" && RemovedCode(finding, commits) is { } removed)
+            // GitHub #326: not when the change adds the flagged line again in another file (the code moved, as in a split class).
+            if (!isClaim && change.Commits.Count > 0 && anchor.State == "gone" && evidence.MovedTo is null && RemovedCode(finding, commits) is { } removed)
             {
                 verdicts[finding.Key] = new(finding.Key, FixVerifyVerdicts.Outdated, 1, RuleProvider, null, false, removed.Commit, null, removed.Note, evidence);
                 continue;
@@ -361,6 +449,7 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                 }
 
                 shown = WithClaim(evidence, claim);
+                built[finding] = built[finding] with { Claim = claim };
             }
 
             if (CallExtension is not null && extensionCalls.Count < 64)
@@ -395,19 +484,40 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
             var lowKeys = low.Select(l => l.Finding.Key).ToHashSet(StringComparer.Ordinal);
             var second = new Dictionary<string, ModelAnswer>(StringComparer.Ordinal);
             string? escalationNote = null;
+            // GitHub #326: the escalation sees more of the change, not the same state: a finding whose hunks were cut is rebuilt with
+            // FixVerify:EscalationEvidenceChars.
+            var wider = new Dictionary<string, (FixEvidence Evidence, IReadOnlyList<string> Citations)>(StringComparer.Ordinal);
+            var escalationBudget = Math.Max(settings.EvidenceChars, settings.EscalationEvidenceChars);
+            if (escalationBudget > settings.EvidenceChars)
+            {
+                foreach (var (finding, evidence, _) in low.Where(l => l.Evidence.Dropped is { Count: > 0 }))
+                {
+                    var (commits, anchor, claim) = built[finding];
+                    var more = Evidence(finding, commits, anchor, escalationBudget, files.GetValueOrDefault(finding.FilePath), description);
+                    if (claim is not null)
+                        more = WithClaim(more, claim);
+                    wider[finding.Key] = (more, Citations(finding, more));
+                }
+            }
+
             if (low.Count > 0 && !string.IsNullOrWhiteSpace(settings.EscalationChain) && chain is not null)
             {
-                var escalated = await AskAsync(settings.EscalationChain!, low, scope.Head, change, calls, ct);
+                var escalated = await AskAsync(settings.EscalationChain!,
+                    low.Select(l => wider.TryGetValue(l.Finding.Key, out var w) ? (l.Finding, w.Evidence, w.Citations) : l).ToList(), scope.Head, change,
+                    calls, ct);
                 cost += escalated.Cost;
                 escalationNote = escalated.Failure;
                 second = escalated.Answers;
             }
 
-            foreach (var (finding, evidence, citations) in asked)
+            foreach (var (finding, cheapEvidence, cheapCitations) in asked)
             {
                 first.Answers.TryGetValue(finding.Key, out var a);
                 second.TryGetValue(finding.Key, out var b);
                 var best = b is not null && (a is null || b.Confidence >= settings.Threshold || b.Confidence > a.Confidence) ? b : a;
+                // GitHub #326: a verdict records the evidence its answer was given.
+                var (evidence, citations) = ReferenceEquals(best, b) && wider.TryGetValue(finding.Key, out var w)
+                    ? w : (cheapEvidence, cheapCitations);
                 if (best is null)
                 {
                     var escalatedToo = lowKeys.Contains(finding.Key) && !string.IsNullOrWhiteSpace(settings.EscalationChain);
@@ -513,10 +623,17 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                 "same-line" => $"still at line {evidence.Anchor.Line}",
                 "moved" => $"moved to line {evidence.Anchor.Line}",
                 "reformatted" => $"still there at line {evidence.Anchor.Line}, only its spacing changed",
-                "gone" => "not found in the file (edited or removed)",
+                "gone" => evidence.MovedTo is { } to
+                    ? $"not found in the file; the author's change adds it at {to} (see the moved hunks)"
+                    : "not found in the file (edited or removed)",
                 "file-deleted" => "the file is gone",
                 _ => "unknown (the file could not be read)",
             });
+            // GitHub #326: the code around it at the head, not only its line number.
+            if (evidence.HeadExcerpt is { } excerpt)
+                state.AppendLine("At the head:").AppendLine("```").AppendLine(excerpt).AppendLine("```");
+            if (evidence.Description is { } description)
+                state.AppendLine("PR description now:").AppendLine("```").AppendLine(description).AppendLine("```");
             if (evidence.Replies.Count > 0)
             {
                 state.AppendLine("Replies:");
@@ -538,7 +655,9 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                     state.Append(hunk.Path).Append(" (").Append(hunk.Tag).AppendLine("):").AppendLine("```diff").AppendLine(hunk.Text).AppendLine("```");
             }
 
-            if (evidence.Truncated)
+            if (evidence.Dropped is { Count: > 0 } dropped)
+                state.Append("(more of the change was left out: ").Append(dropped.Count).AppendLine(dropped.Count == 1 ? " hunk)" : " hunks)");
+            else if (evidence.Truncated)
                 state.AppendLine("(more of the change was left out)");
             if (citations.Count > 0)
                 state.Append("Lines you may cite: ").AppendLine(string.Join(", ", citations));
@@ -579,10 +698,22 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
         return at >= 0 ? new("reformatted", at + 1) : new("gone", null);
     }
 
-    private FixEvidence Evidence(ReviewFinding finding, IReadOnlyList<AuthorCommitChange> commits, FixAnchorLocation anchor)
+    /// <summary>
+    /// The hunks a finding is judged from, packed best rank first into <paramref name="chars"/>: its anchor (0), near its original range
+    /// (1), symbol tests (2), elsewhere in its file (3), other related files (4). GitHub #326: a missing-tests finding puts its test
+    /// files first (symbol tests 0, other tests 1, then its own file); when the flagged line is gone, other files whose added lines
+    /// carry it, the member it was in or an identifier of the title come at rank 1 (<c>moved</c>). Hunks the budget leaves out are
+    /// listed in <see cref="FixEvidence.Dropped"/>; <paramref name="headText"/> gives the head excerpt around the anchor.
+    /// </summary>
+    internal static FixEvidence Evidence(ReviewFinding finding, IReadOnlyList<AuthorCommitChange> commits, FixAnchorLocation anchor, int chars,
+        string? headText = null, string? description = null)
     {
         var related = RelatedFiles(finding, commits);
         var squashedAnchor = ReviewAuthorChange.Squash(finding.Anchor.Trim());
+        var testGap = IsTestGap(finding);
+        var moved = anchor.State == "gone" ? MovedSearch(finding, squashedAnchor) : null;
+        string? movedTo = null;
+        var movedHunks = 0;
         var from = (finding.LineStart ?? 0) - 15;
         var to = (finding.LineEnd ?? finding.LineStart ?? 0) + 15;
         var candidates = new List<(int Rank, int Order, FixEvidenceHunk Hunk)>();
@@ -600,28 +731,49 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                     : finding.LineStart is not null && hunk.OldStart <= to && hunk.OldStart + hunk.OldCount >= from ? "original" : "file";
                 var (text, cut) = Excerpt(hunk, finding.LineStart, finding.LineEnd, squashedAnchor, flagged, MaxHunkChars);
                 clipped |= cut;
-                candidates.Add((tag switch { "anchor" => 0, "original" => 1, _ => 3 }, order++, new(commit.Sha, finding.FilePath, tag, text)));
+                var rank = tag switch { "anchor" => testGap ? 2 : 0, "original" => testGap ? 2 : 1, _ => 3 };
+                candidates.Add((rank, order++, new(commit.Sha, finding.FilePath, tag, text)));
             }
 
-            foreach (var path in related.Paths)
+            foreach (var path in commit.Sections.Keys.Order(StringComparer.Ordinal))
             {
-                var rank = related.SymbolTests.Contains(path) ? 2 : 4;
+                if (string.Equals(path, finding.FilePath, StringComparison.Ordinal))
+                    continue;
+                var isRelated = related.Paths.Contains(path);
+                var isTest = testGap && ReviewFileClassifier.Default.Classify(path) == ReviewFileClass.Test;
                 foreach (var hunk in commit.Hunks(path))
                 {
+                    // GitHub #326: the flagged code moved: this hunk adds its line, its member or a title identifier.
+                    var movedLine = moved is not null && movedHunks < MaxMovedHunks ? moved(hunk) : null;
+                    if (movedLine is not null)
+                    {
+                        movedHunks++;
+                        if (movedLine.Value.Exact && movedTo is null)
+                            movedTo = $"{path}:{movedLine.Value.Line}";
+                        clipped |= hunk.Text.Length > MaxHunkChars;
+                        candidates.Add((1, order++, new(commit.Sha, path, "moved", Clip(hunk.Text, MaxHunkChars))));
+                        continue;
+                    }
+
+                    if (!isRelated)
+                        continue;
+                    var rank = related.SymbolTests.Contains(path) ? (testGap ? 0 : 2) : isTest ? 1 : 4;
                     clipped |= hunk.Text.Length > MaxHunkChars;
                     candidates.Add((rank, order++, new(commit.Sha, path, "related", Clip(hunk.Text, MaxHunkChars))));
                 }
             }
         }
 
-        var budget = Math.Max(500, settings.EvidenceChars);
+        var budget = Math.Max(500, chars);
         var kept = new List<(int Order, FixEvidenceHunk Hunk)>();
+        var dropped = new List<string>();
         var truncated = clipped;
         foreach (var candidate in candidates.OrderBy(c => c.Rank).ThenBy(c => c.Order))
         {
             if (candidate.Hunk.Text.Length > budget)
             {
                 truncated = true;
+                dropped.Add($"{candidate.Hunk.Path} ({candidate.Hunk.Tag}, {candidate.Hunk.Text.Length} chars)");
                 continue;
             }
 
@@ -637,7 +789,62 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
             .Select(e => $"{e.ActorDisplayName ?? e.ActorLogin} ({e.Action}): {Clip(e.Text!.Trim(), 300)}")
             .ToList();
         return new FixEvidence(commits.Where(c => used.Contains(c.Sha)).Select(c => new FixEvidenceCommit(c.Sha, c.Subject, c.Merge)).ToList(),
-            hunks, anchor, related.Paths, replies, truncated || related.Truncated);
+            hunks, anchor, related.Paths, replies, truncated || related.Truncated)
+        {
+            Dropped = dropped.Count > 0 ? dropped : null,
+            Budget = Math.Max(500, chars),
+            HeadExcerpt = HeadExcerpt(headText, anchor.Line),
+            MovedTo = movedTo,
+            Description = description is not null && IsAboutDescription(finding) ? Clip(description.Trim(), MaxDescriptionChars) : null,
+        };
+    }
+
+    /// <summary>
+    /// GitHub #326: for a finding whose flagged line is gone, a test for one of another file's hunks: the added line with the flagged
+    /// line (exact), or else the first added line naming the member the finding was in or an identifier of its title. Null when the
+    /// finding gives nothing to look for.
+    /// </summary>
+    private static Func<AuthorHunk, (int Line, bool Exact)?>? MovedSearch(ReviewFinding finding, string squashedAnchor)
+    {
+        var names = new List<string>();
+        if (EnclosingMember(finding) is { } member)
+            names.Add(member);
+        names.AddRange(Backticked().Matches(finding.Title).Select(m => m.Groups[1].Value)
+            .Concat(Ident().Matches(finding.Title).Select(m => m.Value).Where(id => id.Contains('_') || IsMixedCase(id)))
+            .Where(id => id.Length >= 4));
+        names = names.Distinct(StringComparer.Ordinal).ToList();
+        var anchor = squashedAnchor.Length >= 4 ? squashedAnchor : null;
+        if (anchor is null && names.Count == 0)
+            return null;
+        return hunk =>
+        {
+            (int Line, bool Exact)? named = null;
+            foreach (var (line, text) in hunk.AddedLines())
+            {
+                if (anchor is not null && ReviewAuthorChange.Squash(text).Contains(anchor, StringComparison.Ordinal))
+                    return (line, true);
+                if (named is null && names.Any(name => HasToken(text, name)))
+                    named = (line, false);
+            }
+
+            return named;
+        };
+    }
+
+    /// <summary>GitHub #326: the head file's lines around <paramref name="line"/>, numbered (<c>  42 | code</c>); null without both.</summary>
+    internal static string? HeadExcerpt(string? text, int? line)
+    {
+        if (text is null || line is not { } at || at < 1)
+            return null;
+        var lines = text.ReplaceLineEndings("\n").Split('\n');
+        if (at > lines.Length)
+            return null;
+        var from = Math.Max(1, at - HeadExcerptLines);
+        var to = Math.Min(lines.Length, at + HeadExcerptLines);
+        var width = to.ToString(System.Globalization.CultureInfo.InvariantCulture).Length;
+        var excerpt = string.Join("\n", Enumerable.Range(from, to - from + 1)
+            .Select(n => $"{n.ToString(System.Globalization.CultureInfo.InvariantCulture).PadLeft(width)} {(n == at ? '>' : '|')} {lines[n - 1]}"));
+        return Clip(excerpt, MaxHeadExcerptChars);
     }
 
     /// <summary>GitHub #266: the finding's original hunk at the reviewed head, its new-side code lines without spacing.</summary>
@@ -812,6 +1019,9 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
     private static IReadOnlyList<string> Citations(ReviewFinding finding, FixEvidence evidence)
     {
         var lines = new List<string>();
+        // GitHub #326: where the flagged line moved to comes first.
+        if (evidence.MovedTo is { } movedTo)
+            lines.Add(movedTo);
         var symbols = SymbolIdentifiers(finding);
         foreach (var hunk in evidence.Hunks)
         {
