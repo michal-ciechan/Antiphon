@@ -1,13 +1,19 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Tests.TestHelpers;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -135,6 +141,136 @@ public sealed class PeopleProfileApiTests(PeopleProfileApiTests.Factory factory)
         (await frank.GetAsync("/api/people/pp2517.nobody")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await frank.PutAsJsonAsync("/api/people/pp2517.nobody/profile", new UpdatePersonProfileRequest(null, "NB"), Json))
             .StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
+    /// <summary>
+    /// Review 7e81278e D-3: with sign-in required, a call with no session is refused before the people routes run (401), for
+    /// the read and for the edit, and the edit changes nothing.
+    /// </summary>
+    [Test]
+    public async Task With_sign_in_required_an_unauthenticated_read_or_edit_is_refused()
+    {
+        await SignInAsync("pp2517.gina", "Gina Code-Host");
+        await WithSignInRequiredAsync(async _ =>
+        {
+            using var anonymous = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+            using var read = await anonymous.GetAsync("/api/people/pp2517.gina");
+            read.StatusCode.ShouldBe(HttpStatusCode.Unauthorized, await read.Content.ReadAsStringAsync());
+            (await read.Content.ReadAsStringAsync()).ShouldContain("sign_in_required");
+            using var edit = await anonymous.PutAsJsonAsync("/api/people/pp2517.gina/profile", new UpdatePersonProfileRequest("Not Gina", "NG"), Json);
+            edit.StatusCode.ShouldBe(HttpStatusCode.Unauthorized, await edit.Content.ReadAsStringAsync());
+        });
+        var row = await StoredAsync("pp2517.gina");
+        (row.DisplayName, row.ShortAlias, row.DisplayNameEdited).ShouldBe(("Gina Code-Host", null, false));
+    }
+
+    /// <summary>
+    /// Review 7e81278e D-3: a repository-scoped sign-in (a contributor to one repository) gets the masked 404 on both people
+    /// routes, even for its own profile, while an instance-wide sign-in reads and edits as the person (the control that the
+    /// cookie itself is good).
+    /// </summary>
+    [Test]
+    public async Task A_repository_scoped_sign_in_gets_a_masked_not_found_and_an_instance_wide_one_edits_its_own()
+    {
+        await SignInAsync("pp2517.hank", "Hank Code-Host");
+        await SignInAsync("pp2517.ivy", "Ivy Code-Host");
+        await WithSignInRequiredAsync(async settings =>
+        {
+            using var scoped = SignedIn(settings, "pp2517.ivy", repository: "lumen/payments-api");
+            (await scoped.GetAsync("/api/people/pp2517.hank")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+            (await scoped.GetAsync("/api/people/pp2517.ivy")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+            (await scoped.PutAsJsonAsync("/api/people/pp2517.ivy/profile", new UpdatePersonProfileRequest("Ivy Scoped", "IS"), Json))
+                .StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+            using var wide = SignedIn(settings, "pp2517.hank", repository: null);
+            var own = (await wide.GetFromJsonAsync<PersonProfileDto>("/api/people/pp2517.hank", Json))!;
+            (own.Login, own.CanEdit).ShouldBe(("pp2517.hank", true));
+            using var saved = await wide.PutAsJsonAsync("/api/people/pp2517.hank/profile", new UpdatePersonProfileRequest("Hank Wide", "HW"), Json);
+            saved.StatusCode.ShouldBe(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
+        });
+        var ivy = await StoredAsync("pp2517.ivy");
+        (ivy.DisplayName, ivy.ShortAlias, ivy.DisplayNameEdited).ShouldBe(("Ivy Code-Host", null, false));
+        var hank = await StoredAsync("pp2517.hank");
+        (hank.DisplayName, hank.ShortAlias).ShouldBe(("Hank Wide", "HW"));
+    }
+
+    /// <summary>
+    /// Review 7e81278e D-3: the route's login is matched without case and without a leading <c>@</c>, for the read and for the
+    /// edit; case does not let someone else edit; an encoded path in the login (<c>..%2F</c>) neither reaches nor changes anyone.
+    /// </summary>
+    [Test]
+    public async Task The_route_login_ignores_case_and_a_leading_at_and_an_encoded_path_reaches_nobody()
+    {
+        using var jill = As("pp2517.jill");
+        using var kai = As("pp2517.kai");
+        (await jill.GetFromJsonAsync<MeDto>("/api/me", Json))!.Login.ShouldBe("pp2517.jill");
+        (await kai.GetFromJsonAsync<MeDto>("/api/me", Json))!.Login.ShouldBe("pp2517.kai");
+
+        using var upper = await jill.PutAsJsonAsync("/api/people/PP2517.JILL/profile", new UpdatePersonProfileRequest("Jill Upper", "JU"), Json);
+        upper.StatusCode.ShouldBe(HttpStatusCode.OK, await upper.Content.ReadAsStringAsync());
+        (await upper.Content.ReadFromJsonAsync<PersonProfileDto>(Json))!.Login.ShouldBe("pp2517.jill");
+
+        using var at = await jill.PutAsJsonAsync("/api/people/%40pp2517.jill/profile", new UpdatePersonProfileRequest("Jill At", "JA"), Json);
+        at.StatusCode.ShouldBe(HttpStatusCode.OK, await at.Content.ReadAsStringAsync());
+        var read = (await kai.GetFromJsonAsync<PersonProfileDto>("/api/people/%40PP2517.Jill", Json))!;
+        (read.Login, read.DisplayName, read.ShortAlias, read.CanEdit).ShouldBe(("pp2517.jill", "Jill At", "JA", false));
+
+        // Case is not a way round "only the person themselves".
+        (await kai.PutAsJsonAsync("/api/people/PP2517.JILL/profile", new UpdatePersonProfileRequest("Not Jill", "NJ"), Json))
+            .StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        // An encoded path segment is part of the login, which nobody has: no one is read, edited or found.
+        foreach (var path in new[] { "..%2Fpp2517.jill", "pp2517.kai%2F..%2Fpp2517.jill", "%2E%2E%2Fpp2517.jill" })
+        {
+            using var traversalRead = await jill.GetAsync($"/api/people/{path}");
+            traversalRead.StatusCode.ShouldBe(HttpStatusCode.NotFound, path);
+            using var traversalEdit = await jill.PutAsJsonAsync($"/api/people/{path}/profile", new UpdatePersonProfileRequest("Traversed", "TR"), Json);
+            traversalEdit.StatusCode.ShouldBeOneOf([HttpStatusCode.Forbidden, HttpStatusCode.NotFound], path);
+        }
+
+        var jillRow = await StoredAsync("pp2517.jill");
+        (jillRow.DisplayName, jillRow.ShortAlias).ShouldBe(("Jill At", "JA"));
+        var kaiRow = await StoredAsync("pp2517.kai");
+        (kaiRow.DisplayName, kaiRow.ShortAlias).ShouldNotBe(("Traversed", "TR"));
+    }
+
+    /// <summary>Runs <paramref name="body"/> in GitHub sign-in mode (sign-in required), and restores the mode after.</summary>
+    private async Task WithSignInRequiredAsync(Func<ReviewSettings, Task> body)
+    {
+        using var scope = factory.Services.CreateScope();
+        var settings = scope.ServiceProvider.GetRequiredService<IOptions<ReviewSettings>>().Value;
+        var monitored = scope.ServiceProvider.GetRequiredService<IOptionsMonitor<ReviewSettings>>().CurrentValue;
+        var (previous, previousMonitored) = (settings.Auth.Mode, monitored.Auth.Mode);
+        try
+        {
+            settings.Auth.Mode = monitored.Auth.Mode = ReviewAuthModes.GitHub;
+            monitored.Auth.SignInRequired.ShouldBeTrue();
+            await body(settings);
+        }
+        finally
+        {
+            settings.Auth.Mode = previous;
+            monitored.Auth.Mode = previousMonitored;
+        }
+    }
+
+    /// <summary>A client with a GitHub sign-in cookie: instance-wide when <paramref name="repository"/> is null.</summary>
+    private HttpClient SignedIn(ReviewSettings settings, string login, string? repository)
+    {
+        var cookie = factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(ReviewViewer.AuthScheme);
+        List<Claim> claims = [new(ClaimTypes.Name, login), new(ReviewViewer.IssuerClaim, settings.Auth.Issuer().AbsoluteUri)];
+        claims.Add(repository is null ? new Claim(ReviewViewer.AllReposClaim, "true") : new Claim(ReviewViewer.RepoClaim, repository));
+        var ticket = new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(claims, ReviewViewer.AuthScheme)), ReviewViewer.AuthScheme);
+        var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+        client.DefaultRequestHeaders.Add("Cookie", $"{cookie.Cookie.Name}={cookie.TicketDataFormat.Protect(ticket)}");
+        return client;
+    }
+
+    private async Task<Antiphon.Server.Domain.Entities.User> StoredAsync(string login)
+    {
+        using var scope = factory.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<ITeamHomeStore>().FindUserAsync(login, default)
+            ?? throw new InvalidOperationException($"{login} is not on record.");
     }
 
     /// <summary>A sign-in that carries the code host's display name, as <see cref="PersonDirectory"/> records one.</summary>
