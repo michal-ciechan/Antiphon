@@ -557,6 +557,96 @@ public class ReviewContextPlanTests
             .ShouldBe(NodeResultKind.Skipped);
     }
 
+    [Test]
+    public async Task Model_can_prefetch_just_the_changed_symbol_hit_with_one_line_on_each_side()
+    {
+        var ct = CancellationToken.None;
+        using var world = new PlanWorld(ReviewContextPlanMode.Off, prefetch: new ReviewContextPrefetchSettings
+        {
+            Mode = ReviewContextPrefetchMode.Model, ModelCandidates = 1, GroupTokenBudget = 1000, Placement = ReviewContextPrefetchPlacement.Group,
+        });
+        world.Host.FileContents[("head", Consumer)] = """
+            class TaxReport
+            {
+                decimal Render(Billing.Tax tax)
+                {
+                    var subtotal = RoundTaxExtra();
+                    // before the calculation
+                    var result = tax.RoundTax(subtotal);
+                    // after the calculation
+                    return result;
+                }
+            }
+            """ + "\n// " + new string('x', 5000);
+        var walk = world.Walk(store: PrefetchReads.Store(new()));
+        var groups = await ReviewSelectionSteps.ExpectedGroupsAsync(walk, await ReviewSelectionSteps.SelectedChecksAsync(walk, ct), ct);
+        var group = groups[0].Key;
+        world.Decisions.Pick("file_1_hold", "grep", DecisionQuestionKind.Choice).Pick("file_1_group", group, DecisionQuestionKind.Choice);
+
+        var result = await ReviewContextPlanSteps.PlanAsync(walk, walk.Workflow.Node("context-plan")!, new(), ct);
+
+        var request = world.Decisions.Requests.ShouldHaveSingleItem();
+        request.Questions.Count.ShouldBe(2, "the hit shares the file's place in ModelCandidates and the single decision call");
+        request.State.ShouldContain(Consumer);
+        request.State.ShouldContain("tax.RoundTax(subtotal)");
+        request.State.ShouldContain("before the calculation");
+        request.State.ShouldContain("after the calculation");
+        request.State.ShouldNotContain("RoundTaxExtra");
+        request.State.ShouldNotContain("return result");
+        request.State.ShouldNotContain("Math.Round(amount");
+        request.Questions.Single(q => q.Name == "file_1_hold").Options.Select(o => o.Value).ShouldContain("grep");
+        var stored = ReviewWalk.ToJson(result.Output.ShouldBeOfType<ReviewContextPlanOutput>());
+        stored.ShouldNotContain("tax.RoundTax(subtotal)", Case.Sensitive, "the ledger stores ranges, never the matched source");
+        var plan = ReviewWalk.Output<ReviewContextPlanOutput>(new() { OutputJson = stored }).ShouldNotBeNull();
+        var item = plan.Prefetch.ShouldNotBeNull().For(group).ShouldNotBeNull().Items.ShouldHaveSingleItem();
+        (item.Path, item.Decision, item.By).ShouldBe((Consumer, ReviewContextPlanDecision.Snippet, "model"));
+        item.Reason.ShouldContain("grep");
+        var unit = item.Units.ShouldNotBeNull().ShouldHaveSingleItem();
+        (unit.StartLine, unit.EndLine).ShouldBe((6, 8));
+        item.Tokens.ShouldBeInRange(1, 1000);
+        var pack = await ReviewContextPlanPack.BuildAsync(walk, plan, groups, ct);
+        pack.Shared.ShouldBeEmpty();
+        pack.GroupTails[group].ShouldContain("before the calculation");
+        pack.GroupTails[group].ShouldContain("tax.RoundTax(subtotal)");
+        pack.GroupTails[group].ShouldContain("after the calculation");
+        pack.GroupTails[group].ShouldNotContain("return result");
+        pack.GroupTails[group].ShouldNotContain("RoundTaxExtra");
+        pack.HeldFor(group).ShouldContain(Consumer);
+    }
+
+    [Test]
+    public async Task Map_only_grep_candidates_are_bounded_and_respect_the_group_budget()
+    {
+        var ct = CancellationToken.None;
+        using var world = new PlanWorld(ReviewContextPlanMode.Off, prefetch: new ReviewContextPrefetchSettings
+        {
+            Mode = ReviewContextPrefetchMode.Model, GroupTokenBudget = 1000, MaxItemsPerGroup = 1, ModelCandidates = 1,
+        });
+        const string path = "guide/rounding.md";
+        world.Host.FileContents[("head", path)] = "RoundTax(first)\r\nfirst context\r\n\r\n\r\nRoundTax(second)\r\nsecond context\r\n\r\n\r\nRoundTax(third)";
+        var reads = new PrefetchReads();
+        var walk = world.Walk(store: PrefetchReads.Store(reads));
+        var group = (await ReviewSelectionSteps.ExpectedGroupsAsync(walk, await ReviewSelectionSteps.SelectedChecksAsync(walk, ct), ct))[0].Key;
+        foreach (var pr in new[] { 1, 2 })
+            reads.Reads.Add(new(Guid.NewGuid(), 1, group, "acme/widgets", pr, "src/Cache/Hydrator.cs", 1, 0, false, null, DateTime.UtcNow));
+        reads.Reads.Add(new(Guid.NewGuid(), 1, group, "acme/widgets", 1, path, 1, 0, false, null, DateTime.UtcNow));
+        world.Decisions.Pick("file_1_hold", "grep", DecisionQuestionKind.Choice).Pick("file_1_group", group, DecisionQuestionKind.Choice);
+
+        var result = await ReviewContextPlanSteps.PlanAsync(walk, walk.Workflow.Node("context-plan")!, new(), ct);
+
+        var state = world.Decisions.Requests.ShouldHaveSingleItem().State;
+        state.ShouldContain(path);
+        state.ShouldContain("RoundTax(first)");
+        state.ShouldContain("first context");
+        state.ShouldContain("RoundTax(second)");
+        state.ShouldNotContain("RoundTax(third)");
+        var own = result.Output.ShouldBeOfType<ReviewContextPlanOutput>().Prefetch.ShouldNotBeNull().For(group).ShouldNotBeNull();
+        own.Items.ShouldHaveSingleItem().Path.ShouldBe("src/Cache/Hydrator.cs");
+        var listed = own.Listed.ShouldHaveSingleItem();
+        (listed.Path, listed.Decision, listed.Tokens, listed.PullRequests).ShouldBe((path, ReviewContextPlanDecision.Summary, 0, 1));
+        listed.Reason.ShouldContain("MaxItemsPerGroup 1");
+    }
+
     /// <summary>GitHub #275: the map's reads and prefetch outcomes for the plan; everything else is not used.</summary>
     private sealed class PrefetchReads : IReviewContextReadStore
     {

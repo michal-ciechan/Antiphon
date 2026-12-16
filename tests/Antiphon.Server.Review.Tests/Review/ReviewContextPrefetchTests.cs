@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Execution;
@@ -179,6 +180,57 @@ public class ReviewContextPrefetchTests
         iteration.Iteration.ShouldBe(2);
         iteration.Groups.Select(g => (g.Group, g.Prefetched.Count)).ShouldBe([("deep", 1), ("security", 2)]);
         iteration.Groups[0].Prefetched[0].Used.ShouldBeFalse();
+    }
+
+    [Test]
+    public void Prefetch_cost_uses_measured_first_turn_writes_and_accounts_for_shared_hits_even_without_transcripts()
+    {
+        var plan = new ReviewContextPlanOutput("off", 0, 0, []) { Prefetch = Output() };
+        ReviewGroup[] groups = [new("security@deep", [], false, "deep", 100), new("deep", [], false, "deep", 100)];
+        static ReviewNodeExecution Reviewer(string group, int sequence, long write, long hit) => new()
+        {
+            ItemKey = group, Sequence = sequence, PromptCacheWriteTokens = write + 5000,
+            OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, []) { PrefixCache = new(hit, write, 0, 2000, hit) }),
+        };
+        ReviewNodeExecution[] reviewers = [Reviewer("security@deep", 1, 77, 0), Reviewer("security@deep", 2, 1300, 2000), Reviewer("deep", 3, 300, 1600)];
+        var metrics = ReviewContextMetrics.From(1, plan, groups, null, reviewers, ReviewContextReadCapture.None);
+        (metrics.PrefetchTokens, metrics.CacheWriteTokens).ShouldBe((1500L, 16677L));
+        var run = new ReviewRun { Nodes = [new() { Iteration = 1, OutputJson = ReviewWalk.ToJson(new CollateOutput([], [], []) { ContextMetrics = metrics }) }] };
+        var recorded = ReviewContextMetrics.Of(run).ShouldHaveSingleItem();
+        var json = JsonSerializer.SerializeToElement(recorded, ReviewWalk.Json);
+        json.TryGetProperty("prefetchCacheWriteTokens", out var measured).ShouldBeTrue("include measured writes on the receiving packs");
+        measured.GetInt64().ShouldBe(1600L, "latest first turns only");
+        json.GetProperty("estimatedPrefetchCacheWriteTokens").GetInt64().ShouldBe(800L,
+            "500 tail tokens on a full prefix hit, plus 300 written on a 400-token prefix miss");
+        recorded.Text().ShouldContain("+1.5k tokens");
+        recorded.Text().ShouldContain("1.6k");
+        recorded.Text().ShouldContain("800");
+        recorded.Text().ShouldContain("reads not recorded");
+        recorded.Text().ShouldNotContain("0 used");
+    }
+
+    [Test]
+    public void Tail_cost_excludes_other_groups_and_distinguishes_zero_writes_from_missing_usage()
+    {
+        var prefetch = Output();
+        var plan = new ReviewContextPlanOutput("off", 0, 0, [])
+        {
+            Prefetch = prefetch with { Shared = [], Groups = [new("security", 500, prefetch.Groups[0].Items), new("deep", 0, [])] },
+        };
+        ReviewGroup[] groups = [new("security", [], false, "deep", 100), new("deep", [], false, "deep", 100)];
+        var first = new ReviewNodeExecution { ItemKey = "security", PromptCacheWriteTokens = 2000 };
+        var other = new ReviewNodeExecution { ItemKey = "deep", OutputJson = ReviewWalk.ToJson(new { prefixCache = new ReviewPrefixCacheUse(0, 900, 0, 800, 0) }) };
+        ReviewContextMetrics Metrics() => ReviewContextMetrics.From(1, plan, groups, null, [first, other], new([], ["security"]));
+
+        Metrics().Text().ShouldContain("cache writes unavailable");
+        first.OutputJson = ReviewWalk.ToJson(new { prefixCache = new ReviewPrefixCacheUse(900, 0, 500, 800, 800) });
+        var measured = JsonSerializer.SerializeToElement(Metrics(), ReviewWalk.Json);
+        measured.GetProperty("prefetchCacheWriteTokens").GetInt64().ShouldBe(0);
+        measured.GetProperty("estimatedPrefetchCacheWriteTokens").GetInt64().ShouldBe(0);
+        first.OutputJson = ReviewWalk.ToJson(new { prefixCache = new ReviewPrefixCacheUse(900, 85, 500, 800, 800) });
+        measured = JsonSerializer.SerializeToElement(Metrics(), ReviewWalk.Json);
+        measured.GetProperty("prefetchCacheWriteTokens").GetInt64().ShouldBe(85);
+        measured.GetProperty("estimatedPrefetchCacheWriteTokens").GetInt64().ShouldBe(85);
     }
 
     [Test]
