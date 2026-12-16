@@ -110,13 +110,7 @@ public sealed class DurableRunnerSpillReceiptTests
                     // The attached fake has no Windows ConPTY binary. Give only this profile
                     // the desktop's modern verdict; the runner queue still resolves its own 1 KB ceiling.
                     var settings = sp.GetRequiredService<IOptions<DelegationSettings>>().Value;
-                    var profile = new PtyDeliveryProfile(sp.GetRequiredService<IServiceScopeFactory>(),
-                        NullLogger<PtyDeliveryProfile>.Instance, Options.Create(settings), backendOverride: "inbox", windowsBuild: 19041);
-                    typeof(PtyDeliveryProfile).GetField("_ceilings",
-                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-                        .SetValue(profile, settings.CeilingsFor(Antiphon.Agents.Pty.PtyBackend.ModernConPty,
-                            "synthetic desktop profile for attached fake"));
-                    return profile;
+                    return SyntheticPtyDeliveryProfile.Modern(settings, "synthetic desktop profile for attached fake");
                 });
                 services.AddSingleton<SessionDeliveryProfile>();
             },

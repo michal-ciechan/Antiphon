@@ -691,10 +691,8 @@ public sealed class CodexCliObservationTests
                         var settings = sp.GetRequiredService<IOptions<DelegationSettings>>().Value;
                         boundary.Settings = settings;
                         boundary.Ceilings = settings.CeilingsFor(PtyBackend.ModernConPty, "existing measured modern profile for attached fake");
-                        var profile = new PtyDeliveryProfile(sp.GetRequiredService<IServiceScopeFactory>(),
-                            NullLogger<PtyDeliveryProfile>.Instance, Options.Create(settings), backendOverride: "inbox", windowsBuild: 19041);
-                        typeof(PtyDeliveryProfile).GetField("_ceilings", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(profile, boundary.Ceilings);
-                        return profile;
+                        // The oracle and the delivery read the same live settings on the same modern verdict.
+                        return SyntheticPtyDeliveryProfile.Modern(settings, "existing measured modern profile for attached fake");
                     });
                     services.AddSingleton<SessionDeliveryProfile>();
                     services.AddSingleton<IAgentTuiSecretProtector, RecordingLaunchSecretProtector>();

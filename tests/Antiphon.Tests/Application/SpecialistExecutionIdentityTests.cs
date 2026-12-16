@@ -478,16 +478,9 @@ public class SpecialistExecutionIdentityTests
 
         // These fixtures use an attached fake adapter: they certify the queue/receipt path, not a
         // host pseudoconsole. Linux cannot load the Windows redistributable that gates production
-        // modern ceilings, so set only this fake profile's private cached verdict for the test.
-        internal static PtyDeliveryProfile SyntheticModernProfile(IServiceProvider sp, DelegationSettings settings)
-        {
-            var profile = new PtyDeliveryProfile(sp.GetRequiredService<IServiceScopeFactory>(),
-                NullLogger<PtyDeliveryProfile>.Instance, Options.Create(settings), backendOverride: "modern");
-            typeof(PtyDeliveryProfile).GetField("_ceilings",
-                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-                .SetValue(profile, settings.CeilingsFor(PtyBackend.ModernConPty, "synthetic attached adapter"));
-            return profile;
-        }
+        // modern ceilings, so give only this fake profile the modern verdict (its numbers stay the live settings').
+        internal static PtyDeliveryProfile SyntheticModernProfile(IServiceProvider sp, DelegationSettings settings) =>
+            SyntheticPtyDeliveryProfile.Modern(settings, "synthetic attached adapter");
 
         public (AgentTaskDispatcher Dispatcher, ServiceProvider Provider) Dispatcher(BridgeQueueHarness bridge) =>
             AgentTaskStandingAgentDispatchTests.CreateHarness(connectionString: ConnectionString,

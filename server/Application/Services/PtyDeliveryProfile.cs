@@ -69,12 +69,30 @@ public sealed class PtyDeliveryProfile
         TimeProvider? timeProvider = null,
         string? backendOverride = null,
         int? windowsBuild = null)
+        : this(scopeFactory, logger, settings, timeProvider, PtyBackendPolicy.Resolve(backendOverride), windowsBuild)
+    {
+    }
+
+    /// <summary>
+    /// A profile whose local decision is GIVEN rather than resolved on this host: for a test host whose attached fake
+    /// stands in for a pseudoconsole this machine cannot load (the modern pair off Windows). Only the verdict is given;
+    /// the numbers are still built from the live <paramref name="settings"/> at every read, and a runner probe still
+    /// corroborates or downgrades it exactly as for a resolved decision. Not reachable from DI, which takes public
+    /// constructors only.
+    /// </summary>
+    internal PtyDeliveryProfile(
+        IServiceScopeFactory scopeFactory,
+        ILogger<PtyDeliveryProfile> logger,
+        IOptions<DelegationSettings>? settings,
+        TimeProvider? timeProvider,
+        PtyBackendDecision local,
+        int? windowsBuild = null)
     {
         _scopeFactory = scopeFactory;
         _logger = logger;
         _settingsOptions = settings ?? Microsoft.Extensions.Options.Options.Create(new DelegationSettings());
         _time = timeProvider ?? TimeProvider.System;
-        _local = PtyBackendPolicy.Resolve(backendOverride);
+        _local = local;
         _localForwardsMarkers = windowsBuild is { } build
             ? PtyBackendPolicy.ForwardsPasteMarkers(_local.Backend, build)
             : PtyBackendPolicy.ForwardsPasteMarkers(_local.Backend);
