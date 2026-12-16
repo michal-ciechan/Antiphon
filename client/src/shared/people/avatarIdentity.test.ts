@@ -1,6 +1,8 @@
 // @vitest-environment node
 
 import { describe, expect, it } from 'vitest'
+import { isServiceLogin as reviewIsServiceLogin } from '../../features/review/reviewFormat'
+import serviceLoginCases from './serviceLoginCases.json'
 import { AVATAR_COLORS, assignAvatarColors, avatarAlias, defaultAlias, hashedAvatarColor, isServiceLogin } from './avatarIdentity'
 
 /** GitHub #289 (CARD-2517): the avatar's alias, colour and service flag, without React. */
@@ -23,17 +25,14 @@ describe('avatar identity', () => {
     expect(avatarAlias('first-last', 'First Last', '  ')).toBe('FL')
   })
 
-  it.each([
-    ['dependabot[bot]', true],
-    ['svc-bot-reviewer', true],
-    ['antiphon-delegate', true],
-    ['release-train', true],
-    ['ci-bot', true],
-    ['robot-arm', false],
-    ['first-last', false],
-    ['svcuser', false],
-  ])('%s is a service account: %s', (login, expected) => {
+  // Review 7e81278e D-4: one rule, one table. The server's PersonProfiles.IsServiceAccount test reads the same file.
+  it.each(serviceLoginCases.cases.map((c) => [c.login, c.service] as const))('%j is a service account: %s', (login, expected) => {
     expect(isServiceLogin(login)).toBe(expected)
+    expect(reviewIsServiceLogin(login)).toBe(expected)
+  })
+
+  it('the review queue’s GitHub #287 rule is the avatar’s rule, not a copy', () => {
+    expect(reviewIsServiceLogin).toBe(isServiceLogin)
   })
 
   it('the hashed colour is stable and case-insensitive', () => {

@@ -189,15 +189,24 @@ public sealed class PersonProfilesTests
             .Throws<Antiphon.Server.Application.Exceptions.ValidationException>();
     }
 
+    /// <summary>
+    /// Review 7e81278e D-4: the service-account rule's cases live in one table the client's <c>isServiceLogin</c> test reads too
+    /// (<c>client/src/shared/people/serviceLoginCases.json</c>), so the server and the client cannot drift apart.
+    /// </summary>
+    public static IEnumerable<Func<(string Login, bool Expected)>> ServiceLoginCases()
+    {
+        var path = Path.Combine(Antiphon.Tests.Infrastructure.DockerStackDocuments.RepoRoot, "client", "src", "shared", "people", "serviceLoginCases.json");
+        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        foreach (var row in document.RootElement.GetProperty("cases").EnumerateArray())
+        {
+            var login = row.GetProperty("login").GetString()!;
+            var expected = row.GetProperty("service").GetBoolean();
+            yield return () => (login, expected);
+        }
+    }
+
     [Test]
-    [Arguments("renovate[bot]", true)]
-    [Arguments("svc-bot-reviewer", true)]
-    [Arguments("antiphon-delegate", true)]
-    [Arguments("release-train", true)]
-    [Arguments("ci-bot", true)]
-    [Arguments("robot-arm", false)]
-    [Arguments("first-last", false)]
-    [Arguments("svcuser", false)]
+    [MethodDataSource(nameof(ServiceLoginCases))]
     public async Task Service_accounts_are_bots_svc_logins_delegates_and_the_release_train(string login, bool expected) =>
         await Assert.That(PersonProfiles.IsServiceAccount(login)).IsEqualTo(expected);
 
