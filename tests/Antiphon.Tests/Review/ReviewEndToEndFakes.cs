@@ -498,6 +498,7 @@ public sealed class ScriptedCodeHost : ICodeHost
         lock (pr)
         {
             pr.Replies.Add((commentId, body));
+            pr.AfterReplyAccepted?.Invoke(commentId, body);
             return Task.FromResult(new CodeHostThreadReply($"reply{pr.Replies.Count}", null));
         }
     }
@@ -782,6 +783,7 @@ public sealed class ScriptedPr(int number, string title, string author, string b
 
     public List<string> ApprovalBodies { get; } = [];
     public List<(string CommentId, string Body)> Replies { get; } = [];
+    public Action<string, string>? AfterReplyAccepted { get; set; }
     public Func<CodeHostException?>? ResolveFailure { get; set; }
     public List<string> Resolved { get; } = [];
     public List<string> BranchUpdates { get; } = [];
