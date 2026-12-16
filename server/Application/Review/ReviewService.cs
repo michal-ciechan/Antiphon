@@ -753,7 +753,7 @@ public sealed class ReviewService(
             // CARD-2220: claim, then act. The finish saves only while the run is still unfinished under its write lock, so an
             // overlapping Refresh (the Kafka close event, the poller, a click) that read the same open run saves and posts
             // nothing; the finish comment goes out after the commit, never before the save.
-            if (await SaveClaimedAsync(run.Id, requireUnfinished: true, ct))
+            if (await SaveClaimedAsync(run.Id, finished.FixCheck, requireUnfinished: true, ct))
             {
                 triggerSnapshot?.TrackingChanged();
                 ReportSync();
@@ -1883,7 +1883,7 @@ public sealed class ReviewService(
             livePullRequest: pr.State == CodeHostPullRequestState.Open, baseSha: pr.State == CodeHostPullRequestState.Open ? pr.BaseSha : null);
         run.UpdatedAt = now;
         // CARD-2220: an overlapping reconcile or finish that saved first has already queued these replies.
-        await SaveClaimedAsync(run.Id, requireUnfinished: false, ct);
+        await SaveClaimedAsync(run.Id, report.FixCheck, requireUnfinished: false, ct);
 
         if (comment && binding.Host.Capabilities.CanPostConversation)
         {
@@ -1907,7 +1907,7 @@ public sealed class ReviewService(
     /// merged or closed saves nothing and false is returned. A bot reply that one committed since this one read the findings is
     /// not queued again (<see cref="DropRepeatedBotEventsAsync"/>).
     /// </summary>
-    private async Task<bool> SaveClaimedAsync(Guid runId, bool requireUnfinished, CancellationToken ct)
+    private async Task<bool> SaveClaimedAsync(Guid runId, FixVerifyReport? check, bool requireUnfinished, CancellationToken ct)
     {
         await using var transaction = await unit.BeginAsync(ct, joinExisting: false);
         await work.LockRunWriteAsync(runId, ct);
@@ -1921,7 +1921,7 @@ public sealed class ReviewService(
             }
         }
 
-        await DropRepeatedBotEventsAsync(ct);
+        await DropRepeatedBotEventsAsync(ct, check);
         await unit.SaveAsync(ct);
         await transaction.CommitAsync(ct);
         return true;
@@ -1932,7 +1932,7 @@ public sealed class ReviewService(
     /// finding already has a bot event with the same repeat key (<see cref="ReviewThreadVerdicts.RepeatKey"/>), or a bot Fixed on a
     /// finding no longer open, is dropped, since finding sync would post it to the thread a second time.
     /// </summary>
-    private async Task DropRepeatedBotEventsAsync(CancellationToken ct)
+    private async Task DropRepeatedBotEventsAsync(CancellationToken ct, FixVerifyReport? check = null)
     {
         var added = work.AddedBotEvents(ReviewWalk.BotLogin);
         if (added.Count == 0)
@@ -1949,7 +1949,8 @@ public sealed class ReviewService(
                 Events = savedEvents.Where(e => e.FindingId == f.Id)
                     .Select(e => new ReviewFindingEvent { ActorLogin = e.ActorLogin, Action = e.Action, Text = e.Text, CreatedAt = e.CreatedAt }).ToList(),
             })).Select(f => f.Id).ToHashSet();
-        var closed = statuses.Where(f => !ReviewRoundsPolicy.OpenStatuses.Contains(f.Status) && !claimed.Contains(f.Id)).Select(f => f.Id).ToHashSet();
+        var closed = statuses.Where(f => !ReviewRoundsPolicy.OpenStatuses.Contains(f.Status) && !claimed.Contains(f.Id)
+            && !(check?.SettledClaims?.TryGetValue(f.Id, out var prior) == true && prior == f.Status)).Select(f => f.Id).ToHashSet();
         foreach (var evt in added.Where(e => saved.Contains((e.FindingId, ReviewThreadVerdicts.RepeatKey(e.Text)))
                      || e.Action == ReviewFindingAction.Fixed && closed.Contains(e.FindingId)))
         {
@@ -2046,7 +2047,10 @@ public sealed class ReviewService(
             return null;
         var last = run.Iterations.Where(i => i.HeadSha != null).MaxBy(i => i.Iteration);
         var scope = new FixVerifyScope(baseSha ?? last?.BaseSha ?? run.Subject.BaseSha, last?.BaseSha, finalHead, reviewedHead,
-            f => ReviewFixVerifySteps.RaisedAt(run.Iterations, f, int.MaxValue));
+            f => ReviewFixVerifySteps.RaisedAt(run.Iterations, f, int.MaxValue))
+        {
+            IsAuthor = login => ReviewDisputes.IsAuthor(run, login),
+        };
         try
         {
             var cache = new ReviewExtensionCallCache();
@@ -2125,7 +2129,8 @@ public sealed class ReviewService(
 
         if (fixReport is not null)
         {
-            var decided = fixReport.Verdicts.Where(v => v.Verdict is FixVerifyVerdicts.Fixed or FixVerifyVerdicts.Outdated || judged.ContainsKey(v.Key))
+            var decided = fixReport.Verdicts.Where(v => v.RetainedStatus is null &&
+                    (v.Verdict is FixVerifyVerdicts.Fixed or FixVerifyVerdicts.Outdated || judged.ContainsKey(v.Key)))
                 .Select(v => new ReviewFinishVerdict(v.Key, v.Verdict switch
                 {
                     FixVerifyVerdicts.Fixed => "fixed",
