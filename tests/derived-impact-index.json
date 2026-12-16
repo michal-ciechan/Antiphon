@@ -788,7 +788,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 425,
+      "classes": 426,
       "reason": "allowlist"
     },
     {
@@ -3535,18 +3535,18 @@
     },
     {
       "path": "server/Application/Interfaces/IReviewAgentRunner.cs",
-      "classes": 40,
+      "classes": 41,
       "reason": "cap",
-      "owed": 15,
+      "owed": 16,
       "first": [
         "ReviewDelegationRunnerApiTests",
         "ReviewLearnProposalTests",
         "ReviewPackDispatchApiTests",
+        "ReviewReviewerSlotsTests",
         "ReviewPromptPatchTests",
         "ReviewVerifyUnitsTests",
         "DelegationReviewAgentRunnerUnitTests",
-        "ReviewTraceCostTests",
-        "C2272HistoricalLocalEvalTests"
+        "ReviewTraceCostTests"
       ],
       "owedClasses": [
         "C2272HistoricalLocalEvalTests",
@@ -3561,6 +3561,7 @@
         "ReviewPackDispatchApiTests",
         "ReviewPromptPatchTests",
         "ReviewReviewerInstructionsTests",
+        "ReviewReviewerSlotsTests",
         "ReviewTraceCostTests",
         "ReviewTracePropagationTests",
         "ReviewVerifyUnitsTests"
@@ -3824,22 +3825,23 @@
     },
     {
       "path": "server/Application/Review/ReviewViewer.cs",
-      "classes": 42,
+      "classes": 43,
       "reason": "cap",
-      "owed": 17,
+      "owed": 18,
       "first": [
         "ReviewEndToEndApiTests",
         "ReviewOidcSignInApiTests",
         "ReviewTriggerPolicyApiTests",
         "ReviewTrustedProxyViewerTests",
+        "PeopleProfileApiTests",
         "TeamHomeApiTests",
         "ReviewStoredCredentialTests",
-        "ByoaBearerAndHistoryTests",
-        "OidcActivationBoundaryTests"
+        "ByoaBearerAndHistoryTests"
       ],
       "owedClasses": [
         "ByoaBearerAndHistoryTests",
         "OidcActivationBoundaryTests",
+        "PeopleProfileApiTests",
         "ReviewEndToEndApiTests",
         "ReviewGateSummaryTests",
         "ReviewIdentityMapperTests",
@@ -9458,6 +9460,18 @@
       ]
     },
     {
+      "path": "server/Application/Settings/ReviewAuthSettings.cs",
+      "classes": 26,
+      "reason": "cap",
+      "owed": 1,
+      "first": [
+        "TeamHomeApiTests"
+      ],
+      "owedClasses": [
+        "TeamHomeApiTests"
+      ]
+    },
+    {
       "path": "server/Application/Settings/ReviewCodeHostSettings.cs",
       "classes": 74,
       "reason": "cap",
@@ -9526,9 +9540,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
-      "classes": 130,
+      "classes": 131,
       "reason": "cap",
-      "owed": 105,
+      "owed": 106,
       "first": [
         "ReviewActivationEvalTests",
         "ReviewCallCapWorkflowTests",
@@ -9555,6 +9569,7 @@
         "FlowApiTests",
         "GuidesApiTests",
         "OidcActivationModeTests",
+        "PeopleProfileApiTests",
         "ReviewActivationEvalTests",
         "ReviewArtifactPrunerTests",
         "ReviewBotRoundLimitGateHoldTests",
@@ -12211,18 +12226,18 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 188,
+      "classes": 189,
       "reason": "cap",
-      "owed": 163,
+      "owed": 164,
       "first": [
         "ReviewTraceOtlpExporterTests",
         "ReviewWorkflowApiTests",
         "Phase9ReviewEvalScoreStoreTests",
+        "Phase9ReviewWorkflowExecutorStoreTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewEvalBudgetTests",
         "ReviewFinalPromptCacheHitTests",
-        "ReviewLayerReMergeTests",
-        "ReviewReplyDeferralTests"
+        "ReviewLayerReMergeTests"
       ],
       "owedClasses": [
         "AfterMergeApiTests",
@@ -12348,6 +12363,7 @@
         "ReviewRegexCheckTests",
         "ReviewReplyDeferralTests",
         "ReviewRepoLockTests",
+        "ReviewReviewerSlotsTests",
         "ReviewRoundComingBehindTests",
         "ReviewRoundsPolicyTests",
         "ReviewRoutedGroupingTests",
@@ -22472,9 +22488,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Infrastructure/DockerStackDocuments.cs",
-      "classes": 90,
+      "classes": 91,
       "reason": "cap",
-      "owed": 65,
+      "owed": 66,
       "first": [
         "RunnerPushCredentialDocsTests",
         "AdditiveMigrationRuleWitnessTests",
@@ -22516,6 +22532,7 @@
         "OrchestratorInstructionsGuidanceTests",
         "OsWitnessCheckInvariantTests",
         "PackageVersionPinContractTests",
+        "PersonAvatarsTests",
         "PostgresConnectionPolicyGuardTests",
         "PostgresRollingStartupTests",
         "PostgresSnapshotJobInvariantTests",
@@ -22883,9 +22900,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/AntiphonWebAppFactory.cs",
-      "classes": 111,
+      "classes": 112,
       "reason": "cap",
-      "owed": 86,
+      "owed": 87,
       "first": [
         "CardThreadEndpointTests",
         "ClosedCardSweepApiTests",
@@ -22932,6 +22949,7 @@
         "OperatorDashboardLoginTests",
         "OrchestratorInstructionsEndpointTests",
         "OutboundConversionPublicCreateTests",
+        "PeopleProfileApiTests",
         "PipelineDefinitionEndpointTests",
         "PipelineSpeedIntegrationTests",
         "PolicyRefreshEndpointTests",
@@ -26416,6 +26434,12 @@
       ]
     },
     {
+      "path": "client/src/shared/people/serviceLoginCases.json",
+      "classes": [
+        "PersonAvatarsTests"
+      ]
+    },
+    {
       "path": "client/tsconfig.node.json",
       "classes": [
         "AntiphonCliLauncherTests",
@@ -29858,6 +29882,7 @@
         "AfterMergeApiTests",
         "ChangeApiTests",
         "FlowApiTests",
+        "PeopleProfileApiTests",
         "ReviewOnlyNeedsMeTests",
         "ScreensApiTests",
         "TeamHomeApiTests"
@@ -32036,6 +32061,7 @@
     {
       "path": "server/Application/Interfaces/ITeamHomeStore.cs",
       "classes": [
+        "PeopleProfileApiTests",
         "TeamHomeApiTests",
         "TeamHomeSchemaTests"
       ]
@@ -34154,6 +34180,12 @@
         "ReviewEndToEndApiTests",
         "ReviewReviewerSessionTests",
         "ReviewShippedLinksTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewReviewerSlots.cs",
+      "classes": [
+        "ReviewReviewerSlotsTests"
       ]
     },
     {
@@ -39174,6 +39206,7 @@
     {
       "path": "server/Application/Services/PersonDirectory.cs",
       "classes": [
+        "PeopleProfileApiTests",
         "TeamHomeApiTests",
         "TeamHomeUnitTests"
       ]
@@ -39181,6 +39214,7 @@
     {
       "path": "server/Application/Services/PersonProfiles.cs",
       "classes": [
+        "PeopleProfileApiTests",
         "PersonAvatarsTests",
         "TeamHomeApiTests"
       ]
@@ -42161,6 +42195,7 @@
         "OidcActivationBoundaryTests",
         "OidcActivationModeTests",
         "OidcSignInCoreTests",
+        "PeopleProfileApiTests",
         "ReviewCredentialHotReloadTests",
         "ReviewDeckTests",
         "ReviewFinalPromptCacheHitTests",
@@ -42179,7 +42214,6 @@
         "ReviewTraceSessionSpansTests",
         "ReviewTriggerPolicyApiTests",
         "ReviewTrustedProxyViewerTests",
-        "TeamHomeApiTests",
         "TrustedProxyCurrentUserTests"
       ]
     },
@@ -42294,7 +42328,9 @@
     {
       "path": "server/Application/Settings/ReviewEvalBudgetSettings.cs",
       "classes": [
-        "ReviewEvalBudgetTests"
+        "ClaudeCliTransportTests",
+        "ReviewEvalBudgetTests",
+        "ReviewReviewerSlotsTests"
       ]
     },
     {
@@ -45187,6 +45223,7 @@
       "classes": [
         "AgentTuiDiscoveryTests",
         "AgentTuiProfileServiceTests",
+        "PeopleProfileApiTests",
         "WholeMigrationHistoryTests"
       ]
     },
