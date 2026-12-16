@@ -645,6 +645,11 @@ public class AntiphonAppFixture
 
             builder.ConfigureAppConfiguration((_, config) =>
             {
+                // CARD-2548 (rc runs 10c0fae6 and 691dca88): Program boots in Development, whose host defaults add the server
+                // assembly's dotnet user-secrets store (antiphon-server). That store is the operator's machine state; its
+                // Review:DefaultViewerLogin made every request act as that login, so the asks Page_story_contracts opened for
+                // "admin" were never the viewer's. The service host drops it the same way (AntiphonWebAppFactory).
+                RemoveUserSecrets(config);
                 var settings = new Dictionary<string, string?>
                 {
                     ["ConnectionStrings:DefaultConnection"] = _connectionString,
@@ -746,6 +751,16 @@ public class AntiphonAppFixture
                     services.AddScoped<IStageExecutor, MockExecutor>();
                 }
             });
+        }
+
+        /// <summary>Drops every <c>dotnet user-secrets</c> source, so no machine's store configures an E2E host.</summary>
+        private static void RemoveUserSecrets(IConfigurationBuilder config)
+        {
+            for (var i = config.Sources.Count - 1; i >= 0; i--)
+            {
+                if (config.Sources[i] is Microsoft.Extensions.Configuration.Json.JsonConfigurationSource { Path: UserSecretsFileName })
+                    config.Sources.RemoveAt(i);
+            }
         }
 
         protected override IHost CreateHost(IHostBuilder builder)
