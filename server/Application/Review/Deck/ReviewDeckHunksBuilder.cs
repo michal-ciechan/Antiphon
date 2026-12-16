@@ -36,10 +36,15 @@ public static partial class ReviewDeckHunksBuilder
             var (oldLine, newLine) = (0, 0);
             foreach (var line in section.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
             {
+                if (line.StartsWith(ReviewDiffAnchors.FileMarker, StringComparison.Ordinal))
+                {
+                    Close();
+                    current = null;
+                    continue;
+                }
                 if (line.StartsWith("--- ", StringComparison.Ordinal) && current is null)
                 {
-                    var from = line[4..];
-                    oldPath = from == "/dev/null" ? null : from.StartsWith("a/", StringComparison.Ordinal) ? from[2..] : from;
+                    oldPath = ReviewDiffAnchors.HeaderPath(line[4..], "a/");
                     continue;
                 }
 

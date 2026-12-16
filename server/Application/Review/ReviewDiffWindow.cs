@@ -197,7 +197,9 @@ public static class ReviewDiffWindow
         var inHunk = false;
         foreach (var line in section.Split('\n'))
         {
-            if (line.StartsWith("@@", StringComparison.Ordinal))
+            if (line.StartsWith(ReviewDiffAnchors.FileMarker, StringComparison.Ordinal))
+                inHunk = false;
+            else if (line.StartsWith("@@", StringComparison.Ordinal))
                 inHunk = true;
             else if (!inHunk)
                 continue;
