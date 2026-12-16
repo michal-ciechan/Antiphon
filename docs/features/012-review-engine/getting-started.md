@@ -470,6 +470,8 @@ assign the layer team. Users can write their own rule. Decisions are retained fo
 |---|---|
 | `Enabled` (false), `IntervalSeconds` (120, minimum 30) | The poll timer. `POST /api/review-polling/poll` runs a pass even when the timer is off. |
 | `CommandPrefix` (`/antiphon`) | The prefix for PR comment commands (section 7.5) |
+| `ReRequest` (`nothing`) | When the head is unchanged, GitHub's **Re-request review** gets one “Already reviewed at &lt;sha&gt;; nothing new to review” reply. Set `rerun` to review that commit again. |
+| `ReviewRequestTeams` (empty) | Optional list of `org/team` names. A team request counts only when GitHub confirms that the bot belongs to that team. |
 | `Repos:<n>:Repo` | A repo to watch, as `owner/name` |
 | `Repos:<n>:BaseBranches` (all), `IncludeDrafts` (false), `SkipLabels` (`antiphon:skip`), `RequireLabel` (none), `IncludePaths` (none), `ExcludePaths` (none), `PathMatch` (`any`) | Which PRs get a review (section 4.2) |
 | `SyncThreads` (true) | GitHub #64. Each pass also reads the PR threads of open runs that have nothing to refresh: replies, resolved threads and other reviewers' comments. That is one thread read per run per pass. |
@@ -553,6 +555,7 @@ PR-event count flushed in batches once a minute.
 |---|---|
 | `pull_request` opened, reopened, ready_for_review, labeled, unlabeled, edited, synchronize | Evaluates that PR against its trigger rules and reads its current state when needed. Eligible PRs can start a run. |
 | `pull_request` closed | Syncs the tracked run and closes or merges it from current PR state. |
+| `pull_request` `review_requested` | A person with write access can request the posting login or a configured team. Antiphon reads the live head and handles the request as a command. Requests for other reviewers and `review_request_removed` are ignored. |
 | `issue_comment` created on a PR | Commands share the poller's trust, claim and reply handling. Other comments reach tracked PRs. |
 | `pull_request_review_comment`, `pull_request_review`, `pull_request_review_thread` | Syncs the tracked run's threads and replies. |
 | `push` to a branch | Applies base-movement and update policy to tracked runs with that base. |
@@ -1865,6 +1868,14 @@ Comments are acted on only when the author is an owner, member or collaborator o
 - `/antiphon review [steer]` starts a review, or asks for another round, with an optional steer
   for the reviewers.
 - `/antiphon recheck` does the same with no steer.
+
+On GitHub, choose **Re-request review** beside the bot in **Reviewers** to review the latest
+commits immediately. This cancels the pending update debounce, even during a four-hour window.
+The usual pending status acknowledges the request. The round history and summary name the requester.
+If the head is unchanged, `Review:Polling:ReRequest` controls whether the bot replies or reruns.
+If the PR has no run, a request starts one under the same start rules as `/antiphon review`,
+including `commandsOnUnenrolledRepos`. GitHub must confirm that the requester has repository write
+access. The PR author's permissions do not qualify another person to request a review.
 
 The PR's author may also use these, and so may an owner, member or collaborator (GitHub #228):
 - `/antiphon accept F1 <reason>` accepts finding F1 as it is: it is dismissed as an accepted risk,
@@ -4931,7 +4942,7 @@ rounds: a PR opened in rough shape and followed by many small pushes, each start
 left out, and the runs are those the viewer may read (the runs list's scope).
 
 - A **round** is an iteration of the run. Its kind comes from the trigger: `push`; a command (`manual`, `another-round`,
-  `recheck`); or other (`opened`, `base-moved`). Its cost is the iteration's node executions, the reviewer fan-out items
+  `recheck`, GitHub **Re-request review**), or other (`opened`, `base-moved`). Its cost is the iteration's node executions, the reviewer fan-out items
   included. The findings it raised and fixed are those created, and those whose last Fixed event falls, before the next
   round starts (external threads not counted). It is **bot-only** when no person (a login without `[bot]`) responded to a
   finding before the next round. It is a **rapid follow-up** when it is a push within `rapidMinutes` (default 10) of the

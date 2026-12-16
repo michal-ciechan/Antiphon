@@ -1497,8 +1497,14 @@ GETs, and the cursor moves only when a comment arrives, so a quiet repo costs 30
    posts "Round 2 queued, steer: …" as before). A refused or failed one gets a `confused` reaction and
    its reason as a reply. Both are best effort, with the App's Pull requests permission
    (`issues/{n}/comments` and comment reactions on a PR).
-2. **New PRs**: every open PR that passes the filters and has no run gets one (trigger `opened`).
-3. **Moved or closed PRs**: a run whose PR head differs from the run's head, or whose PR is no longer
+2. **GitHub review requests** (#307). For an outstanding bot or configured team request, the poller
+   reads the PR timeline and checks the newest matching `review_requested` event after the last
+   iteration started. With no run it uses the same startup horizon as comment commands. It verifies
+   the live PR and checks the actor's write access. The webhook and poll share a command claim keyed
+   by repository identity, PR, UTC timestamp, actor and target. The request pins the live head at
+   intake so a moved head advances the round even when the run was waiting for fixes.
+3. **New PRs**: every open PR that passes the filters and has no run gets one (trigger `opened`).
+4. **Moved or closed PRs**: a run whose PR head differs from the run's head, or whose PR is no longer
    open, is refreshed (as the Refresh button does). An unchanged run is left alone, so a quiet pass
    publishes nothing. A queued run is skipped too, because its next intake pins the current head.
 
