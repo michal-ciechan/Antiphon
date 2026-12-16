@@ -119,13 +119,14 @@ function MultiDeckForms({ runId, onMade }: { runId: string; onMade: (deck: DeckS
  * GitHub #219: a kind picker (reviewer deck, release deck, summary card: each lazy, with its own deck and URL), and decks over several
  * pull requests (a linked change, a release over a ref range) whose members show their pinned heads and which of them moved.
  */
-export function DeckTab({ runId }: { runId: string }) {
-  const list = useDeckList(runId)
+export function DeckTab({ runId, iteration = 0 }: { runId: string; iteration?: number }) {
+  // A poll can also advance the run while an older list request is still in flight.
+  const list = useDeckList(runId, iteration)
   const [params] = useSearchParams()
   const kind = params.get('kind') ?? 'reviewer'
   // Navigation gets a fresh attempt and releases the old mutation observers. A late completion
   // may refresh its run's list, but its per-call callback can no longer select a deck here.
-  const selection = JSON.stringify([runId, list.data?.headSha, kind, params.get('deck')])
+  const selection = JSON.stringify([runId, iteration, list.data?.headSha, kind, params.get('deck')])
   return <DeckSelection key={selection} runId={runId} kind={kind} list={list} />
 }
 
@@ -145,7 +146,7 @@ function DeckSelection({ runId, kind, list }: { runId: string; kind: string; lis
   const currentId = kind === 'reviewer' || !kindState ? list.data?.currentDeckId : kindState.currentDeckId
   const ofKind = decks.filter((d) => (d.kind ?? 'reviewer') === kind)
   const historical = decks.find((d) => d.id === params.get('deck'))
-  const chosen = historical ?? (state === 'ready' ? ofKind.find((d) => d.id === currentId) : null)
+  const chosen = historical ?? (!list.isFetching && state === 'ready' ? ofKind.find((d) => d.id === currentId) : null)
   const showHistory = decks.length > 1 || (decks.length === 1 && !chosen)
 
   const choose = (id: string | null) =>
@@ -179,6 +180,7 @@ function DeckSelection({ runId, kind, list }: { runId: string; kind: string; lis
   }
   const started = useRef(false)
   useEffect(() => {
+    if (list.isFetching || list.error) return
     if (!list.data || disabled || historical || state === 'ready') {
       started.current = false
       return
@@ -187,9 +189,10 @@ function DeckSelection({ runId, kind, list }: { runId: string; kind: string; lis
     started.current = true
     openCurrent()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [list.data, disabled, historical, state])
+  }, [list.data, list.isFetching, list.error, disabled, historical, state])
 
-  if (list.isLoading) return <Skeleton h={360} radius="md" data-testid="deck-tab-loading" />
+  if (list.isLoading || (list.isFetching && !historical && state === 'ready'))
+    return <Skeleton h={360} radius="md" data-testid="deck-tab-loading" />
   if (list.error)
     return (
       <Alert color="red" title="Could not load the decks">
