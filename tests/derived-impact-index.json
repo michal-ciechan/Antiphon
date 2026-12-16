@@ -14119,6 +14119,7 @@
         "SessionTerminationSourcePersistenceTests",
         "SessionTranscriptSummaryAppendTests",
         "SessionTranscriptSummaryMigrationInvariantTests",
+        "SettingOverridesApiTests",
         "SettlementSyncDebtLandingTests",
         "SettlementSyncDebtSchemaTests",
         "SmokeTests",
@@ -15128,6 +15129,7 @@
         "SessionTerminationSourcePersistenceTests",
         "SessionTranscriptSummaryAppendTests",
         "SessionTranscriptSummaryMigrationInvariantTests",
+        "SettingOverridesApiTests",
         "SettlementSyncDebtLandingTests",
         "SettlementSyncDebtSchemaTests",
         "SmokeTests",
@@ -16523,6 +16525,7 @@
         "SessionTerminationSourcePersistenceTests",
         "SessionTranscriptSummaryAppendTests",
         "SessionTranscriptSummaryMigrationInvariantTests",
+        "SettingOverridesApiTests",
         "SettlementSyncDebtLandingTests",
         "SettlementSyncDebtSchemaTests",
         "SmokeTests",
@@ -17500,6 +17503,7 @@
         "SessionTerminationSourcePersistenceTests",
         "SessionTranscriptSummaryAppendTests",
         "SessionTranscriptSummaryMigrationInvariantTests",
+        "SettingOverridesApiTests",
         "SettlementSyncDebtLandingTests",
         "SettlementSyncDebtSchemaTests",
         "SmokeTests",
@@ -18431,6 +18435,7 @@
         "SessionTerminationSourcePersistenceTests",
         "SessionTranscriptSummaryAppendTests",
         "SessionTranscriptSummaryMigrationInvariantTests",
+        "SettingOverridesApiTests",
         "SettlementSyncDebtLandingTests",
         "SettlementSyncDebtSchemaTests",
         "SmokeTests",
@@ -19692,6 +19697,7 @@
         "SessionTerminationSourcePersistenceTests",
         "SessionTranscriptSummaryAppendTests",
         "SessionTranscriptSummaryMigrationInvariantTests",
+        "SettingOverridesApiTests",
         "SettlementSyncDebtLandingTests",
         "SettlementSyncDebtSchemaTests",
         "SmokeTests",
@@ -28425,6 +28431,12 @@
       "path": "server/Api/Endpoints/SessionEndpoints.cs",
       "classes": [
         "ImpactedClassesSelectorTests"
+      ]
+    },
+    {
+      "path": "server/Api/Endpoints/SettingOverrideEndpoints.cs",
+      "classes": [
+        "SettingOverridesApiTests"
       ]
     },
     {
@@ -45059,6 +45071,7 @@
       "classes": [
         "C2497SettingsCatalogDefaultsTests",
         "RunnerSettingsPushTests",
+        "SettingOverridesApiTests",
         "SettingOverridesTests"
       ]
     },
