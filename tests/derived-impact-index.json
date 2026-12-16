@@ -32429,6 +32429,7 @@
       "path": "server/Application/Review/Cache/ReviewEngineVersion.cs",
       "classes": [
         "ReviewEndToEndApiTests",
+        "ReviewEngineVersionTests",
         "ReviewEvalCachePreviewTests"
       ]
     },

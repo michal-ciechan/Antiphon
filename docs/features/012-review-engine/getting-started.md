@@ -4585,8 +4585,9 @@ softExpect:                  # any expectation, all soft (for fields with no ite
   estimated) and `nodes` (per node: its directive, steps, hits, misses and cost). A step whose input the start changes (a
   variant's check, prompt, threshold or model) misses although the estimate counts it as a hit. The 202 of a real start
   carries the same `cache`.
-  Each run records the review engine build that made it (`engineVersion`: 12 hex digits of the review engine assembly's
-  module version id, which changes when the engine's code or templates change, not on every commit). A step of an earlier run
+  Each run records the review engine build that made it (`engineVersion`: 12 hex digits of a hash of the review engine
+  assembly's code, strings, signatures and embedded templates, leaving out the assembly attributes a deployed build stamps its
+  commit into, so it changes when the engine changes, not on every deploy). A step of an earlier run
   made by another build, or before builds were recorded, is counted as a miss (GitHub #294 follow-up: right after an upgrade the
   preview estimated 261 hits and $0, and the run missed 152 calls for $34.02, because a new pack layout and request text change
   every reviewer key). `cache` then carries `engineVersion` (this server's), `runsByOtherEngine`, `stepsByOtherEngine`,
