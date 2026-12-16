@@ -11,6 +11,7 @@
 # Review wakeup timeout diagnostics add three land-delivery fixture probes (202).
 # The C488 persisted-attempt probe adds one identity (203).
 # GitHub #240 adds the page-story contract snapshot (204).
+# CARD-2548 adds the shared-host isolation check (205). CARD-2547 adds the settings row round trip (206).
 # Planner-only identities, not captured TUnit UIDs or native execution evidence.
 # class|original method|Arguments contents (empty for a non-data test)
 Antiphon.E2E.AgentE2ETests|Agents_page_creates_agent_and_assigns_card_to_queue|
@@ -93,6 +94,7 @@ Antiphon.E2E.ChannelOutboundIsolatedTests|FakeGrok_outbound_mode_reads_frozen_re
 Antiphon.E2E.ChannelOutboundIsolatedTests|Four_sources_convert_only_for_the_selected_conversation|
 Antiphon.E2E.ChannelOutboundIsolatedTests|Static_logger_reaches_owned_host_file_after_restart|
 Antiphon.E2E.ChromiumRuntimeSmokeTests|Chromium_launches_and_renders_local_content|
+Antiphon.E2E.ConfigurationSettingsE2ETests|Creates_and_removes_a_two_field_queue_filter|
 Antiphon.E2E.ContractSnapshotTests|Agent_files_review_threads_and_content_contracts|
 Antiphon.E2E.ContractSnapshotTests|Backlog_quadrant_contract|
 Antiphon.E2E.ContractSnapshotTests|Delegated_task_board_and_drawer_contracts|
