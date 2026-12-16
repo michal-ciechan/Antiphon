@@ -140,6 +140,7 @@ public partial class ReviewPollingApiTests
         }
         await CheckThreadAsync(client, id, pr, "Accepted", resolved: false);
         pr.Read(p => p.Replies.Single().Body).ShouldContain(FixedHeadSha[..7]);
+        pr.Read(p => p.ConversationReplies.ShouldHaveSingleItem()).ShouldContain("F1 still present");
         var run = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}");
         Iteration(run, 1).GetProperty("headSha").GetString().ShouldBe(HeadSha);
         run.GetProperty("iterations").GetArrayLength().ShouldBe(1);
@@ -195,14 +196,27 @@ public partial class ReviewPollingApiTests
         await db.SaveChangesAsync();
     }
 
-    private static async Task CheckThreadAsync(HttpClient client, string id, ScriptedPr pr, string status, bool resolved)
+    private static async Task CheckThreadAsync(HttpClient client, string id, ScriptedPr pr, string status, bool resolved, string? expected = null)
     {
         var deadline = DateTime.UtcNow + StepTimeout;
-        while (pr.Read(p => p.Replies.Count == 0 || resolved && p.Resolved.Count == 0) && DateTime.UtcNow < deadline)
+        while (true)
+        {
+            var f1 = await FindingAsync(client, id, "F1");
+            var outgoing = f1.GetProperty("events").EnumerateArray()
+                .Where(e => e.GetProperty("actorLogin").GetString() == ReviewWalk.BotLogin
+                    && e.GetProperty("syncState").GetString() != "NotApplicable").ToList();
+            if (outgoing.Count > 0 && outgoing.All(e => e.GetProperty("syncState").GetString() != "Pending"))
+            {
+                outgoing.ShouldHaveSingleItem().GetProperty("syncState").GetString().ShouldBe("Synced");
+                f1.GetProperty("syncState").GetString().ShouldBe("Synced");
+                f1.GetProperty("status").GetString().ShouldBe(status);
+                break;
+            }
+            if (DateTime.UtcNow >= deadline)
+                throw new TimeoutException($"Finding F1 of {id} has no completed outgoing sync");
             await Task.Delay(100);
-        var f1 = await FindingAsync(client, id, "F1");
-        f1.GetProperty("status").GetString().ShouldBe(status);
-        pr.Read(p => p.Replies.ShouldHaveSingleItem().Body).ToLowerInvariant().ShouldContain(resolved ? "fixed" : "still present");
+        }
+        pr.Read(p => p.Replies.ShouldHaveSingleItem().Body).ToLowerInvariant().ShouldContain(expected ?? (resolved ? "fixed" : "still present"));
         pr.Read(p => p.Resolved.ToList()).ShouldBe(resolved ? ["t1"] : Array.Empty<string>());
     }
 }
