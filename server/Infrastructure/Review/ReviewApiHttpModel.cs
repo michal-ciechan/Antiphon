@@ -176,12 +176,16 @@ public sealed class ReviewApiHttpModel : IReviewApiModel
                 }
             }
 
-            var usage = CompletionHttp.AnthropicUsage(root["usage"]);
+            var reported = root["usage"] as JsonObject;
+            var usage = CompletionHttp.AnthropicUsage(reported);
             var proxy = CompletionHttp.ProxyCost(response);
             var assistant = new JsonObject { ["role"] = "assistant", ["content"] = content.DeepClone() };
             return new ReviewApiResponse(text.ToString(), calls, stop, usage, proxy ?? endpoint.Price(usage),
                 proxy is null ? ReviewApiResponse.PriceTableCostSource : ReviewApiResponse.ProxyCostSource,
-                Text(root["model"]) ?? endpoint.Model, assistant.ToJsonString());
+                Text(root["model"]) ?? endpoint.Model, assistant.ToJsonString())
+            {
+                CacheWriteReported = CompletionHttp.CacheWrites(reported).HasValue,
+            };
         }
     }
 
@@ -269,11 +273,15 @@ public sealed class ReviewApiHttpModel : IReviewApiModel
                     ["function"] = new JsonObject { ["name"] = c.Name, ["arguments"] = c.ArgumentsJson },
                 }).ToArray());
 
-            var usage = CompletionHttp.OpenAiUsage(root["usage"]);
+            var reported = root["usage"] as JsonObject;
+            var usage = CompletionHttp.OpenAiUsage(reported);
             var proxy = CompletionHttp.ProxyCost(response);
             return new ReviewApiResponse(text, calls, stop, usage, proxy ?? endpoint.Price(usage),
                 proxy is null ? ReviewApiResponse.PriceTableCostSource : ReviewApiResponse.ProxyCostSource,
-                Text(root["model"]) ?? endpoint.Model, assistant.ToJsonString());
+                Text(root["model"]) ?? endpoint.Model, assistant.ToJsonString())
+            {
+                CacheWriteReported = CompletionHttp.CacheWrites(reported).HasValue,
+            };
         }
     }
 

@@ -343,8 +343,8 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 totals.Output, totals.Cost, "actual", CostSource: totals.CostSource)
             {
                 CacheReadTokens = totals.CacheRead,
-                CacheWriteTokens = totals.CacheWrite,
-                UncachedInputTokens = totals.Input - totals.CacheRead - totals.CacheWrite,
+                CacheWriteTokens = totals.ReportedWrites,
+                UncachedInputTokens = totals.Uncached,
                 ThinkingTokens = totals.Thinking,
                 Turns = totals.Turns,
                 ToolCalls = totals.ToolCalls,
@@ -368,8 +368,8 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
             _logger.LogInformation("Review run {RunId} reviewer {Group}: {Call} answered in {Turns} turns with {ToolCalls} tool calls ({Input} in: " +
                 "{CacheRead} cache read, {CacheWrite} cache written, {Uncached} uncached; {Output} out, {Thinking} thinking; ${Cost} from {CostSource}; " +
                 "prefix hit {PrefixHit} of {PrefixTokens} tokens on the first turn; {ToolLoop})",
-                request.RunId, request.GroupKey, call, totals.Turns, totals.ToolCalls, totals.Input, totals.CacheRead, totals.CacheWrite,
-                totals.Input - totals.CacheRead - totals.CacheWrite, totals.Output, totals.Thinking, totals.Cost, totals.CostSource,
+                request.RunId, request.GroupKey, call, totals.Turns, totals.ToolCalls, totals.Input, totals.CacheRead, totals.ReportedWrites,
+                totals.Uncached, totals.Output, totals.Thinking, totals.Cost, totals.CostSource,
                 prefixCache?.PrefixHitTokens, prefixCache?.PrefixTokens, toolLoop?.Describe());
         }
         catch (CompletionProviderException ex)
@@ -593,7 +593,7 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
             var metadata = $"Provider: {endpoint.Provider}\nTransport: Http\nDialect: {endpoint.Dialect}\nModel: {totals.ResolvedModel ?? endpoint.Model}\n" +
                 (toolLoop is null ? "" : $"Tool loop: {toolLoop.Describe()}\n") +
                 $"Turns: {totals.Turns}\nTool calls: {totals.ToolCalls}\nTokens: {totals.Input} in, {totals.Output} out ({totals.Thinking} thinking)\n" +
-                $"Prompt cache: {totals.CacheRead} read, {totals.CacheWrite} written, {totals.Input - totals.CacheRead - totals.CacheWrite} uncached\n" +
+                $"Prompt cache: {totals.CacheRead} read, {totals.ReportedWrites?.ToString() ?? "unknown"} written, {totals.Uncached} uncached\n" +
                 $"Cost USD: {totals.Cost} ({totals.CostSource})\nStatus: {outcome.Status}" + (outcome.Cap is { } cap ? $"\nCapped: {cap.Describe()}" : "");
             var text = kept.Exclude ? metadata : $"{metadata}\n\nParsed answer:\n{outcome.Text}";
             await kept.Store.WriteAsync(kept.Location, kept.Attempt, kept.Exclude ? ReviewArtifactParts.OutputMetadata : "output", Redactor.Redact(text),
@@ -719,6 +719,9 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         public long Output { get; private set; }
         public long CacheRead { get; private set; }
         public long CacheWrite { get; private set; }
+        private bool _writesComplete = true;
+        public long? ReportedWrites => Turns > 0 && _writesComplete ? CacheWrite : null;
+        public long Uncached => Math.Max(0, Input - ReviewTokenCount.Add(CacheRead, CacheWrite));
         public long Thinking { get; private set; }
         public decimal Cost { get; private set; }
         public string? CostSource { get; private set; }
@@ -737,15 +740,15 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         /// </summary>
         public void AddInFlight(ReviewApiEndpoint endpoint, long inputTokens)
         {
-            var cached = Math.Min(inputTokens, (Last?.CacheReadTokens ?? 0) + (Last?.CacheWriteTokens ?? 0));
+            var cached = Math.Min(inputTokens, ReviewTokenCount.Add(Last?.CacheReadTokens ?? 0, Last?.CacheWriteTokens ?? 0));
             var turn = new DecisionUsage(inputTokens, 0) { CacheReadTokens = cached };
             var cost = endpoint.InputPricePerMillionUsd > 0 || endpoint.OutputPricePerMillionUsd > 0
                 ? endpoint.Price(turn)
-                : Cost > 0 && Weight(Input - CacheRead - CacheWrite, CacheRead, CacheWrite, Output) is var weight and > 0
+                : Cost > 0 && Weight(Uncached, CacheRead, CacheWrite, Output) is var weight and > 0
                     ? Cost * Weight(inputTokens - cached, cached, 0, 0) / weight
                     : 0m;
-            Input += inputTokens;
-            CacheRead += cached;
+            Input = ReviewTokenCount.Add(Input, inputTokens);
+            CacheRead = ReviewTokenCount.Add(CacheRead, cached);
             Cost += Math.Round(cost, 6, MidpointRounding.AwayFromZero);
             CostSource = ReviewModelPricing.Estimate;
         }
@@ -755,13 +758,16 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         public void Add(ReviewApiResponse response)
         {
             Last = response.Usage;
-            First ??= response.Usage;
+            var writes = response.Usage.CacheWriteTokens;
+            _writesComplete &= response.CacheWriteReported && writes >= 0 && writes <= long.MaxValue - CacheWrite;
+            if (Turns == 0 && _writesComplete)
+                First = response.Usage;
             Turns++;
-            Input += response.Usage.InputTokens;
-            Output += response.Usage.OutputTokens;
-            CacheRead += response.Usage.CacheReadTokens;
-            CacheWrite += response.Usage.CacheWriteTokens;
-            Thinking += response.Usage.ThinkingTokens;
+            Input = ReviewTokenCount.Add(Input, response.Usage.InputTokens);
+            Output = ReviewTokenCount.Add(Output, response.Usage.OutputTokens);
+            CacheRead = ReviewTokenCount.Add(CacheRead, response.Usage.CacheReadTokens);
+            CacheWrite = ReviewTokenCount.Add(CacheWrite, writes);
+            Thinking = ReviewTokenCount.Add(Thinking, response.Usage.ThinkingTokens);
             Cost += response.CostUsd;
             CostSource = ReviewModelPricing.Combine(CostSource, response.CostSource);
             ResolvedModel = response.ResolvedModel ?? ResolvedModel;

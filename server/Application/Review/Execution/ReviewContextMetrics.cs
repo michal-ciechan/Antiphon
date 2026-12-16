@@ -74,7 +74,7 @@ public sealed record ReviewContextMetrics(int Iteration, string PlanMode, int Gr
     public long PrefetchTokens { get; init; }
 
     /// <summary>Measured first-turn writes for the packs carrying prefetch, including the rest of those prompts.
-    /// Null when prefetch was off or a receiving group did not report its first turn.</summary>
+    /// Null when prefetch was off, a receiving group did not report valid writes or the total is out of range.</summary>
     public long? PrefetchCacheWriteTokens { get; init; }
 
     /// <summary>The estimated prefetch share of those writes. Providers report usage for a request as a whole.</summary>
@@ -98,10 +98,10 @@ public sealed record ReviewContextMetrics(int Iteration, string PlanMode, int Gr
         {
             PackTokens = packs?.Packs.Sum(p => (long)p.Tokens) ?? 0,
             SharedPlanTokens = packs?.ContextPlanTokens ?? (plan is null ? 0 : plan.SharedTokens),
-            CacheReadTokens = reviewers.Sum(r => r.PromptCacheReadTokens ?? 0),
-            CacheWriteTokens = reviewers.Sum(r => r.PromptCacheWriteTokens ?? 0),
-            PrefixTokens = prefixes.Count == 0 ? null : prefixes.Sum(p => p.PrefixTokens),
-            PrefixHitTokens = prefixes.Count == 0 ? null : prefixes.Sum(p => p.PrefixHitTokens),
+            CacheReadTokens = reviewers.Aggregate(0L, (sum, r) => ReviewTokenCount.Add(sum, r.PromptCacheReadTokens ?? 0)),
+            CacheWriteTokens = reviewers.Aggregate(0L, (sum, r) => ReviewTokenCount.Add(sum, r.PromptCacheWriteTokens ?? 0)),
+            PrefixTokens = prefixes.Count == 0 ? null : prefixes.Aggregate(0L, (sum, p) => ReviewTokenCount.Add(sum, p.PrefixTokens)),
+            PrefixHitTokens = prefixes.Count == 0 ? null : prefixes.Aggregate(0L, (sum, p) => ReviewTokenCount.Add(sum, p.PrefixHitTokens)),
             ReadsRecorded = reads.Groups.Count > 0 || rows.Count > 0,
             Reads = rows.Sum(r => r.Reads + r.Greps),
             HeldReads = rows.Where(r => r.InPack).Sum(r => r.Reads + r.Greps),
@@ -133,12 +133,14 @@ public sealed record ReviewContextMetrics(int Iteration, string PlanMode, int Gr
             var tail = group?.Shadow == true ? 0 : prefetch.For(group?.SettingsGroupKey ?? key)?.Items.Sum(i => (long)i.Tokens) ?? 0;
             if (tail + shared == 0)
                 continue;
-            if (byGroup.GetValueOrDefault(key) is not { } use)
+            if (byGroup.GetValueOrDefault(key) is not { } use || use.FirstTurnCacheWrite < 0
+                || use.FirstTurnCacheWrite > long.MaxValue - measured || use.PrefixTokens < 0
+                || use.PrefixHitTokens < 0 || use.PrefixHitTokens > use.PrefixTokens)
                 return (null, null);
 
             measured += use.FirstTurnCacheWrite;
             // The shared part can cost at most the prefix miss. A prompt with no separate prefix carries everything in its tail.
-            var missed = use.PrefixTokens == 0 ? shared : Math.Max(0, use.PrefixTokens - use.PrefixHitTokens);
+            var missed = use.PrefixTokens == 0 ? shared : use.PrefixTokens - use.PrefixHitTokens;
             estimated += Math.Min(use.FirstTurnCacheWrite, tail + Math.Min(shared, missed));
         }
         return (measured, estimated);

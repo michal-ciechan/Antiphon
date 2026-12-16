@@ -99,6 +99,9 @@ public sealed record ReviewApiRequest(ReviewApiEndpoint Endpoint, string System,
 public sealed record ReviewApiResponse(string Text, IReadOnlyList<ReviewApiToolCall> ToolCalls, string? StopReason, DecisionUsage Usage,
     decimal CostUsd, string CostSource, string? ResolvedModel, string AssistantMessageJson)
 {
+    /// <summary>Whether Usage carries a measured write count, including an explicit zero. Pricing alone defaults omissions to zero.</summary>
+    public bool CacheWriteReported { get; init; } = true;
+
     public const string ProxyCostSource = "proxy";
     public const string PriceTableCostSource = "price-table";
 }

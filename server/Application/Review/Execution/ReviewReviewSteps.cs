@@ -2109,15 +2109,15 @@ public static class ReviewReviewSteps
         child.CredentialProfile ??= ReviewCredentialScope.Current?.AttributedProfile;
         // GitHub #158: the fingerprint of the key the reviewer's process was launched with (each attempt's, once).
         child.CredentialFingerprint = ReviewKeyFingerprint.Append(child.CredentialFingerprint, usage.CredentialFingerprint);
-        child.InputTokens += usage.InputTokens;
-        child.OutputTokens += usage.OutputTokens;
+        child.InputTokens = ReviewTokenCount.Add(child.InputTokens, usage.InputTokens);
+        child.OutputTokens = ReviewTokenCount.Add(child.OutputTokens, usage.OutputTokens);
         // GitHub #162: the provider prompt cache's part, summed over the attempts that reported it.
         if (usage.CacheReadTokens is { } cacheRead)
-            child.PromptCacheReadTokens = (child.PromptCacheReadTokens ?? 0) + cacheRead;
+            child.PromptCacheReadTokens = ReviewTokenCount.Add(child.PromptCacheReadTokens ?? 0, cacheRead);
         if (usage.CacheWriteTokens is { } cacheWrite)
-            child.PromptCacheWriteTokens = (child.PromptCacheWriteTokens ?? 0) + cacheWrite;
+            child.PromptCacheWriteTokens = ReviewTokenCount.Add(child.PromptCacheWriteTokens ?? 0, cacheWrite);
         if (usage.UncachedInputTokens is { } uncached)
-            child.UncachedInputTokens = (child.UncachedInputTokens ?? 0) + uncached;
+            child.UncachedInputTokens = ReviewTokenCount.Add(child.UncachedInputTokens ?? 0, uncached);
         child.CostUsd += usage.CostUsd;
         // GitHub #214: the run's stored cost is every execution's, the reviewer fan-out items included (the executor adds the rest).
         walk.Run.CostUsd += usage.CostUsd;

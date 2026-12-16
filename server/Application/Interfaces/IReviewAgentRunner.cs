@@ -284,7 +284,7 @@ public sealed record ReviewPrefixCacheUse(long FirstTurnCacheRead, long FirstTur
     long PrefixHitTokens)
 {
     /// <summary>A token estimate: four characters a token, as the packs count.</summary>
-    public static long Tokens(int chars) => (chars + 3) / 4;
+    public static long Tokens(int chars) => (chars + 3L) / 4;
 
     /// <summary>
     /// The first turn's usage against a prompt whose shared prefix is <paramref name="prefixChars"/> long and whose group part (all
@@ -295,7 +295,7 @@ public sealed record ReviewPrefixCacheUse(long FirstTurnCacheRead, long FirstTur
     public static ReviewPrefixCacheUse Measure(long read, long write, long uncached, int prefixChars, int restChars)
     {
         var prefix = Tokens(prefixChars);
-        var resent = Math.Max(0, write + uncached - Tokens(restChars));
+        var resent = (long)Math.Clamp((decimal)write + uncached - Tokens(restChars), 0, prefix);
         var hit = Math.Clamp(prefix - resent, 0, Math.Min(prefix, Math.Max(0, read)));
         return new ReviewPrefixCacheUse(read, write, uncached, prefix, hit);
     }

@@ -375,8 +375,12 @@ internal static class CompletionHttp
         return body.Length <= 300 ? body : body[..300];
     }
 
-    public static long Long(JsonNode? node, string name) =>
-        node?[name] is JsonValue value && value.TryGetValue<long>(out var n) ? n : 0;
+    private static long? Count(JsonNode? node, string name) =>
+        node is JsonObject obj && obj[name] is JsonValue value && value.TryGetValue<long>(out var n) && n >= 0 ? n : null;
+
+    public static long Long(JsonNode? node, string name) => Count(node, name) ?? 0;
+
+    internal static long? CacheWrites(JsonNode? usage) => Count(usage, "cache_creation_input_tokens");
 
     /// <summary>
     /// GitHub #171: an OpenAI-style <c>usage</c> (prompt and completion tokens, also as LiteLLM and System One report it) with
@@ -397,7 +401,7 @@ internal static class CompletionHttp
         return new DecisionUsage(First("prompt_tokens", "input_tokens"), First("completion_tokens", "output_tokens"))
         {
             CacheReadTokens = cached > 0 ? cached : Long(usage, "cache_read_input_tokens"),
-            CacheWriteTokens = Long(usage, "cache_creation_input_tokens"),
+            CacheWriteTokens = CacheWrites(usage) ?? 0,
             ThinkingTokens = Long(usage?["completion_tokens_details"], "reasoning_tokens"),
         };
     }
@@ -462,8 +466,9 @@ internal static class CompletionHttp
     /// </summary>
     public static DecisionUsage AnthropicUsage(JsonNode? usage)
     {
-        long fresh = Long(usage, "input_tokens"), write = Long(usage, "cache_creation_input_tokens"), read = Long(usage, "cache_read_input_tokens");
-        return new DecisionUsage(fresh + write + read, Long(usage, "output_tokens"))
+        long fresh = Long(usage, "input_tokens"), write = CacheWrites(usage) ?? 0, read = Long(usage, "cache_read_input_tokens");
+        var input = (long)Math.Min(long.MaxValue, (decimal)fresh + write + read);
+        return new DecisionUsage(input, Long(usage, "output_tokens"))
         {
             CacheReadTokens = read,
             CacheWriteTokens = write,
