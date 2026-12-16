@@ -1691,16 +1691,17 @@ public sealed class GitHubCodeHost(
 
     private static IReadOnlyList<CodeHostReviewTarget> RequestedReviewers(JsonElement pr)
     {
-        var result = new List<CodeHostReviewTarget>();
+        List<CodeHostReviewTarget>? result = null;
         if (pr.TryGetProperty("requested_reviewers", out var users) && users.ValueKind == JsonValueKind.Array)
             foreach (var user in users.EnumerateArray())
                 if (user.ValueKind == JsonValueKind.Object && Text(user, "login") is { Length: > 0 } login)
-                    result.Add(new(login));
+                    (result ??= []).Add(new(login));
         if (pr.TryGetProperty("requested_teams", out var teams) && teams.ValueKind == JsonValueKind.Array)
             foreach (var team in teams.EnumerateArray())
                 if (team.ValueKind == JsonValueKind.Object && Text(team, "slug") is { Length: > 0 } slug)
-                    result.Add(new(null, slug));
-        return result;
+                    (result ??= []).Add(new(null, slug));
+        // Keep the shared empty value when a conditional GET reuses a PR without requests.
+        return result is null ? Array.Empty<CodeHostReviewTarget>() : result;
     }
 
     /// <summary>
