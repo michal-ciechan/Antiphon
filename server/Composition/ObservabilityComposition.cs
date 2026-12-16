@@ -14,7 +14,7 @@ namespace Antiphon.Server.Composition;
 /// OpenTelemetry tracing and metrics (NFR20), and GitHub #203's two switches.
 /// <para>
 /// <c>Observability:Metrics:Prometheus:Enabled</c> (default true) adds a Prometheus exporter for the server's meters
-/// (resilience, decision chain, review events, artifact pruner, trace exporter) and maps the scrape endpoint at
+/// (resilience, decision chain, review events, code-host HTTP, artifact pruner, trace exporter) and maps the scrape endpoint at
 /// <c>GET /metrics</c>. False maps nothing there and <see cref="ServerRoutePrefixes"/> gives up <c>/metrics</c>.
 /// </para>
 /// <para>
@@ -59,7 +59,7 @@ public static class ObservabilityComposition
                 metrics
                     .AddAntiphonResilienceMetrics()
                     .AddMeter(DecisionChain.MeterName, ReviewKafkaEventPublisher.MeterName)
-                    .AddMeter(ReviewArtifactPruner.MeterName)
+                    .AddMeter(ReviewArtifactPruner.MeterName, GitHubCodeHost.MeterName)
                     .AddMeter(ReviewTraceOtlpExporter.MeterName);
                 if (prometheus)
                     metrics.AddPrometheusExporter();
