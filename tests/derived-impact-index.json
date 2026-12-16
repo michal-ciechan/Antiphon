@@ -9481,18 +9481,18 @@
     },
     {
       "path": "server/Application/Settings/ReviewCodeHostSettings.cs",
-      "classes": 77,
+      "classes": 78,
       "reason": "cap",
-      "owed": 52,
+      "owed": 53,
       "first": [
+        "ReviewPromptNodeTests",
         "OidcActivationModeTests",
         "ReviewBaseMovedScopeTests",
         "ReviewCodeOwnersTests",
         "ReviewCommandNodeTests",
         "ReviewCompactSummaryWiringTests",
         "ReviewConfigBaselineTests",
-        "ReviewContextPlanTests",
-        "ReviewDeckTests"
+        "ReviewContextPlanTests"
       ],
       "owedClasses": [
         "AgentTaskAssignmentEndpointTests",
@@ -9526,6 +9526,7 @@
         "ReviewPolicyPathLabelTests",
         "ReviewPollingApiTests",
         "ReviewPromptChangeServiceUnitTests",
+        "ReviewPromptNodeTests",
         "ReviewReadScopeTests",
         "ReviewRegexCheckTests",
         "ReviewRepoLockTests",
@@ -9679,11 +9680,11 @@
       "reason": "cap",
       "owed": 56,
       "first": [
+        "ReviewThreadRulesTests",
         "ReviewApprovalRationaleTests",
         "ReviewConversationRepliesTests",
         "ReviewCredentialProfileTests",
         "ReviewFactsBlockTests",
-        "ReviewPolicyLayeringTests",
         "ReviewQueueSectionServiceTests",
         "ReviewPackageSourcesTests",
         "ReviewPolicyBundleEditTests"
@@ -9721,7 +9722,6 @@
         "ReviewPackageSourcesTests",
         "ReviewParsedDataProducerTests",
         "ReviewPolicyBundleEditTests",
-        "ReviewPolicyLayeringTests",
         "ReviewPolicyPathLabelTests",
         "ReviewPollingApiTests",
         "ReviewPromptNodeTests",
@@ -9739,6 +9739,7 @@
         "ReviewShippedRangeSelectionTests",
         "ReviewSummaryDetailsTests",
         "ReviewSummaryTemplateFoldTests",
+        "ReviewThreadRulesTests",
         "ReviewUnreviewedChangeTests",
         "ReviewVerifyUnitsTests",
         "ReviewWorkflowApiTests",
@@ -23541,9 +23542,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 811,
+      "classes": 812,
       "reason": "cap",
-      "owed": 786,
+      "owed": 787,
       "first": [
         "ChannelInboundRecoveryTests",
         "DelegationWorktreeTests",
@@ -24087,6 +24088,7 @@
         "ReviewCheckLayersTests",
         "ReviewCheckLinksTests",
         "ReviewCheckParserTests",
+        "ReviewChecksWaitTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewCliProfileProcessTests",
         "ReviewCliProfileTests",
@@ -31948,6 +31950,7 @@
         "ReviewCheckStoreTests",
         "ReviewCostReportStoreTests",
         "ReviewCostReportTests",
+        "ReviewEndToEndApiTests",
         "ReviewEvalBudgetTests",
         "ReviewEvalVariantSchemaTests",
         "ReviewFindingPlacementViewTests",
@@ -42436,6 +42439,7 @@
         "ReviewActivationEvalTests",
         "ReviewBundlePoliciesTests",
         "ReviewCallCapWorkflowTests",
+        "ReviewChecksWaitTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewConversationRepliesTests",
         "ReviewFindingSyncUnitTests",
@@ -42450,7 +42454,6 @@
         "ReviewLiveGitHubTests",
         "ReviewPackageSourcesTests",
         "ReviewPolicyBundleEditTests",
-        "ReviewPromptNodeTests",
         "ReviewShippedChangesTests",
         "ReviewSourceConversionTests",
         "ReviewSourceWatcherTests",
@@ -42650,6 +42653,7 @@
         "ReviewFindingPlacementViewTests",
         "ReviewFixVerifierTests",
         "ReviewPackShardTests",
+        "ReviewPolicyLayeringTests",
         "ReviewReplyDeferralTests",
         "ReviewRiskTierTests",
         "ReviewRoundsPolicyTests",
@@ -42658,7 +42662,6 @@
         "ReviewSizeTests",
         "ReviewStatsTests",
         "ReviewSummaryLayoutTests",
-        "ReviewThreadRulesTests",
         "ReviewThreadVerdictTests",
         "ReviewVerificationTests"
       ]
@@ -44898,6 +44901,7 @@
       "path": "server/Domain/Entities/ReviewPolicyLayer.cs",
       "classes": [
         "ReviewActivationEvalTests",
+        "ReviewEndToEndApiTests",
         "ReviewPolicyBundleEditTests",
         "ReviewPolicyLayeringTests",
         "ReviewQueueFilterServiceTests",
@@ -48623,6 +48627,7 @@
     {
       "path": "server/Infrastructure/Data/ReviewStatsStore.cs",
       "classes": [
+        "ReviewEndToEndApiTests",
         "ReviewStatsStoreTests"
       ]
     },
@@ -50555,6 +50560,7 @@
       "classes": [
         "GitHubCodeHostTests",
         "GitHubThreadResolutionTests",
+        "ReviewChecksWaitTests",
         "ReviewConversationRepliesTests"
       ]
     },

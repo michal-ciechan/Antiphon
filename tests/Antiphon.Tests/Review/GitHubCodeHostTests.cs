@@ -265,7 +265,6 @@ public class GitHubCodeHostTests
     [Arguments("not JSON")]
     [Arguments("[]")]
     [Arguments("""{"protection":{"required_status_checks":{"contexts":["build"]}}}""")]
-    [Arguments("""{"protected":false,"protection":{"required_status_checks":{"contexts":["build"]}}}""")]
     [Arguments("""{"protected":"true","protection":{"required_status_checks":{"contexts":["build"]}}}""")]
     [Arguments("""{"protected":true}""")]
     [Arguments("""{"protected":true,"protection":null}""")]
@@ -276,7 +275,6 @@ public class GitHubCodeHostTests
     [Test]
     [Arguments("null")]
     [Arguments("{}")]
-    [Arguments("""{"contexts":[],"checks":[]}""")]
     [Arguments("""{"contexts":"build","checks":[{"context":"lint"}]}""")]
     [Arguments("""{"contexts":["build"],"checks":{}}""")]
     [Arguments("""{"contexts":["build",null]}""")]
@@ -286,6 +284,29 @@ public class GitHubCodeHostTests
     [Arguments("""{"checks":[{"context":""}]}""")]
     public async Task C2557_partial_or_empty_branch_checks_cannot_prove_the_required_list(string required) =>
         await AssertUnknownBranchAsync(ProtectedBranch(required));
+
+    /// <summary>
+    /// GitHub #306: the branch summary also shows that classic protection requires no check: an unprotected branch, or a protected one
+    /// whose required status checks are off or listed empty. The protection's list is then empty and complete, the ruleset's check is
+    /// awaited, and a green build approves with no RequiredChecks or WaitForChecks: off row.
+    /// </summary>
+    [Test]
+    [Arguments("""{"protected":false}""")]
+    [Arguments("""{"protected":false,"protection":{"required_status_checks":{"contexts":["build"]}}}""")]
+    [Arguments("""{"protected":true,"protection":{"required_status_checks":{"enforcement_level":"off","contexts":["build"]}}}""")]
+    [Arguments("""{"protected":true,"protection":{"required_status_checks":{"enforcement_level":"off"}}}""")]
+    [Arguments("""{"protected":true,"protection":{"required_status_checks":{"contexts":[],"checks":[]}}}""")]
+    [Arguments("""{"protected":true,"protection":{"required_status_checks":{"enforcement_level":"everyone","contexts":[]}}}""")]
+    public async Task C306_a_branch_summary_showing_no_protection_required_check_completes_the_list(string branch)
+    {
+        var handler = BranchHandler(HttpStatusCode.NotFound, branch);
+        var read = await Host(handler).GetChecksAsync(Bound, "release/v2", "head1", default);
+
+        read!.Required.ShouldBe(["lint"], "the ruleset's check; the protection requires none");
+        read.RequiredIncomplete.ShouldBeNull();
+        ReviewChecksWait.Evaluate(read, ReviewChecksWait.For(new())).Verdict.ShouldBe(ReviewChecksWait.Verdict.Passed);
+        handler.Requests.Count(r => r.Uri.EndsWith("/branches/release/v2")).ShouldBe(1);
+    }
 
     private static async Task AssertUnknownBranchAsync(string branch)
     {
@@ -319,6 +340,54 @@ public class GitHubCodeHostTests
                 var other => throw new InvalidOperationException($"Unexpected request {other}"),
             };
         });
+
+    /// <summary>
+    /// GitHub #299: a token without admin gets 404 on the protection endpoint even on a protected branch (classic protection, no ruleset).
+    /// The branch itself, read with read access, names the protection's required status checks, so the list is complete again: bot
+    /// approval waits for them. An unprotected branch, or protection with <c>enforcement_level: off</c>, requires none; a branch that does
+    /// not say, or that cannot be read, leaves the list incomplete as before.
+    /// </summary>
+    [Test]
+    public async Task C299_a_protection_404_reads_the_required_checks_from_the_branch()
+    {
+        var branch = """
+            {"name":"master","protected":true,"protection":{"enabled":true,"required_status_checks":{"enforcement_level":"everyone",
+              "contexts":["widgets Build & Package (widgets)"],"checks":[{"context":"widgets Build & Package (widgets)","app_id":null},{"context":"lint"}]}}}
+            """;
+        var branchStatus = HttpStatusCode.OK;
+        var handler = new FakeHandler(r => r.RequestUri!.PathAndQuery switch
+        {
+            "/api/v3/repos/acme/widgets/commits/head1/check-runs?per_page=100" => Json(HttpStatusCode.OK,
+                """{"check_runs":[{"name":"widgets Build & Package (widgets)","status":"in_progress","conclusion":null}]}"""),
+            "/api/v3/repos/acme/widgets/commits/head1/status?per_page=100" => Json(HttpStatusCode.OK, """{"state":"pending","statuses":[]}"""),
+            "/api/v3/repos/acme/widgets/branches/master/protection/required_status_checks" => Json(HttpStatusCode.NotFound, """{"message":"Not Found"}"""),
+            "/api/v3/repos/acme/widgets/branches/master" => Json(branchStatus, branch),
+            "/api/v3/repos/acme/widgets/rules/branches/master?per_page=100" => Json(HttpStatusCode.OK, "[]"),
+            var other => throw new InvalidOperationException($"Unexpected request {other}"),
+        });
+        var host = Host(handler);
+
+        var read = await host.GetChecksAsync(Target, "master", "head1", CancellationToken.None);
+        read!.Required.ShouldBe(["lint", "widgets Build & Package (widgets)"]);
+        read.RequiredIncomplete.ShouldBeNull("the branch named its protection's required checks");
+        ReviewChecksWait.Evaluate(read, ReviewChecksWait.For(new())).Verdict.ShouldBe(ReviewChecksWait.Verdict.Pending,
+            "the required build is still running: no approval yet");
+
+        branch = """{"name":"master","protected":false}""";
+        var unprotected = await host.GetChecksAsync(Target, "master", "head1", CancellationToken.None);
+        unprotected!.Required.ShouldBe([], "an unprotected branch requires nothing");
+        unprotected.RequiredIncomplete.ShouldBeNull();
+
+        branch = """{"name":"master","protected":true,"protection":{"enabled":true,"required_status_checks":{"enforcement_level":"off","contexts":["x"]}}}""";
+        (await host.GetChecksAsync(Target, "master", "head1", CancellationToken.None))!.Required.ShouldBe([], "enforcement off: none required");
+
+        branch = """{"name":"master","protected":true}""";
+        var silent = await host.GetChecksAsync(Target, "master", "head1", CancellationToken.None);
+        silent!.RequiredIncomplete.ShouldBe("the branch protection of master could not be read: HTTP 404", "the branch does not say");
+
+        branchStatus = HttpStatusCode.NotFound;
+        (await host.GetChecksAsync(Target, "master", "head1", CancellationToken.None))!.RequiredIncomplete.ShouldNotBeNull("the branch could not be read");
+    }
 
     /// <summary>
     /// GitHub #296: when GitHub refuses a pull request's diff, the run can rebuild it from <c>pulls/{n}/files</c>: each file's patch

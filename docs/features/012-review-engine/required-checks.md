@@ -37,7 +37,10 @@ also reads the checks of a run that is awaiting them: the fallback for a missed 
 ## Policy
 
 Each key is under `Review:Policy`, can be set per repo under `Repos:<repo>`, and in a policy layer (`waitForChecks`, ...). Unset keys
-stay out of the policy tree, so no policy hash moves.
+stay out of the policy tree, so no policy hash moves. GitHub #299: `waitForChecks`, `failedChecksBlock` and `ignoreChecks` are approval
+gates, like the human-gate keys: a layer written without review policy administration, or a run's overrides, may wait for more checks
+but may not turn the wait off (or from `all` to `required`), let a failed check stop blocking, or ignore more checks. A repo's own
+`.antiphon/review/policy.yaml` is held back only by guards, as for every other gate.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -57,16 +60,19 @@ Review:
         WaitForChecks: off
 ```
 
-### Finding required checks with read-only access (CARD-2557)
+### Finding required checks with read-only access (CARD-2557, GitHub #306)
 
 The branch protection endpoint needs **Administration: read**. If it returns a permission 403 or an ambiguous 404, Antiphon
 tries `GET repos/{owner}/{repo}/branches/{branch}` with **Contents: read**. A 404 that says `Branch not protected` or
 `Required status checks not enabled` already establishes that classic protection requires no checks, so it skips this extra read.
 
 When the branch reports `protected: true`, Antiphon combines `protection.required_status_checks.contexts` and
-`protection.required_status_checks.checks[].context`. Either list can supply the names. Every supplied list must be well formed
-and together they must name at least one check. Antiphon adds the ruleset checks (**Metadata: read**) and waits for each
-distinct name once. With both sources resolved, a green build can proceed without a per-repo `RequiredChecks` setting.
+`protection.required_status_checks.checks[].context`. Either list can supply the names, and every supplied list must be well
+formed. GitHub #306: the branch also shows that classic protection requires no check: `protected: false`, or a protected branch
+whose `required_status_checks` has `enforcement_level: off` or lists that are given and empty. The protection's list is then empty
+and complete. Antiphon adds the ruleset checks (**Metadata: read**) and waits for each distinct name once. With both sources
+resolved, a green build can proceed without a per-repo `RequiredChecks` setting, and an unprotected repo or a ruleset-only branch
+needs no `RequiredChecks` or `WaitForChecks: off` row.
 
 ### An unknown result never approves (CARD-2534)
 
@@ -76,7 +82,7 @@ The following cases keep the wait pending on the bot with an `AwaitingChecks` st
   **Commit statuses: read** permission. The summary says `CI unknown: cannot read the checks (...)`.
 - `RequiredChecks` is unset or names only ignored checks (`antiphon/*` or matches for `IgnoreChecks`) and the required list is
   incomplete. A refused or ambiguous protection read stays unresolved if the branch read fails, cannot confirm protection,
-  or returns missing, empty or malformed check data. A ruleset 403 also leaves the list incomplete, even after successful
+  or returns missing or malformed check data (given and empty lists prove none, GitHub #306). A ruleset 403 also leaves the list incomplete, even after successful
   branch recovery. The summary identifies the unavailable source, for example
   `CI unknown: cannot read the required checks (the branch protection of main could not be read: HTTP 403)`.
   Antiphon still waits for known requirements, and a failed awaited check still fails the wait.
