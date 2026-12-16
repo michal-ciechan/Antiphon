@@ -105,7 +105,8 @@ public sealed class ReviewFindingSync(IReviewFindingSyncStore store, IUnitOfWork
                 }
                 catch (CodeHostException ex)
                 {
-                    logger.LogWarning("Review finding {Key}: reply rejected by the code host ({Message})", finding.Key, ex.Message);
+                    logger.LogWarning("Reply sync failed for finding {Key} on run {RunId}, event {EventId} ({Message})",
+                        finding.Key, finding.RunId, evt.Id, ex.Message);
                     evt.SyncState = ReviewSyncState.Failed;
                 }
             }

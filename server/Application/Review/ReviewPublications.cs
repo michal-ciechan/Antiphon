@@ -119,10 +119,19 @@ public sealed class ReviewPublications
         var thread = threads.FirstOrDefault(t => t.Comments.FirstOrDefault()?.CommentId == parent)
             ?? throw new CodeHostException(CodeHostFailureKind.Unavailable, "Could not locate the thread to reconcile a pending reply.");
         var login = await binding.Host.GetPostingLoginAsync(binding.Target, ct);
-        // The optional write audit appends its own per-attempt marker after the stable event marker.
-        if (thread.Comments.Skip(1).Any(c => ReviewThreadSync.IsPostingIdentity(c.AuthorLogin, login)
-            && c.Body.Contains(marker, StringComparison.Ordinal)))
+        // A marker rules out resending even if the author disappeared or the posting account changed.
+        // The optional write audit can append another marker, so the event marker need not be last.
+        var marked = thread.Comments.Skip(1).Where(c => c.Body.Contains(marker, StringComparison.Ordinal)).ToList();
+        if (marked.Count > 0)
+        {
+            // Neither GitHub's missing-author sentinel nor the default bot login proves ownership.
+            if (string.IsNullOrWhiteSpace(login) || marked.Any(c => string.IsNullOrWhiteSpace(c.AuthorLogin)
+                || ReviewThreadSync.Bare(c.AuthorLogin).Equals("ghost", StringComparison.OrdinalIgnoreCase)
+                || !ReviewThreadSync.IsPostingIdentity(c.AuthorLogin, login)))
+                throw new CodeHostException(CodeHostFailureKind.Rejected,
+                    "Existing reply marker has ambiguous ownership. Refusing to resend or acknowledge the reply.");
             return true;
+        }
         if (thread.CommentsIncomplete)
             throw new CodeHostException(CodeHostFailureKind.TooLarge, "Incomplete thread history cannot rule out a previous reply.");
         return false;
