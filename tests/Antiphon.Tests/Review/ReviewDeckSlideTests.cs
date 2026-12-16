@@ -300,6 +300,68 @@ public sealed class ReviewDeckSlideTests
         current[0].GetRawText().ShouldNotContain("worst verified finding");
     }
 
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Workflow_renames_preserve_decision_outputs_through_the_deck_iteration(bool reopenEarlier)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var model = new ScriptedCompletions();
+        await using var services = Services(schema.ConnectionString, new(), model);
+        await using var scope = services.CreateAsyncScope();
+        var service = scope.ServiceProvider.GetRequiredService<ReviewDeckService>();
+        var workflow = services.GetRequiredService<ReviewWorkflowService>().Default;
+        var run = await SeedAsync(scope.ServiceProvider, (row, _) =>
+        {
+            row.Iterations.Single().HeadSha = row.Subject.HeadSha = "old";
+            row.Nodes =
+            [
+                Output(1, 1, "categorise", ReviewNodeKind.Decision, new CategorisationOutcome("feature", 5, 1, 1, 1, 1, 1, ["billing"])),
+                Selection(1, 2, Check("old", "Old policy")),
+                Output(1, 3, "unrelated", ReviewNodeKind.Prompt, new SelectOutput("repo", [], [Check("fake", "Wrong producer")])),
+            ];
+        });
+        var earlier = reopenEarlier ? await service.OpenAsync(run, default) : null;
+
+        static string Rename(string id) => id is "categorise" or "select" ? id + "-new" : id;
+        var graph = workflow with
+        {
+            Nodes = workflow.Nodes.Select(n => n with { Id = Rename(n.Id) }).ToList(),
+            Edges = workflow.Edges.Select(e => e with { From = Rename(e.From), To = Rename(e.To) }).ToList(),
+            Sections = workflow.Sections.Select(s => s with { NodeIds = s.NodeIds.Select(Rename).ToList() }).ToList(),
+        };
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var revision = new ReviewWorkflowRevision { Id = Guid.NewGuid(), Name = graph.Name, Hash = graph.Hash(), CreatedAt = DateTime.UtcNow };
+        revision.GraphJson = JsonSerializer.Serialize(ReviewWorkflowService.ToDto(graph, revision.Id), ReviewWorkflowService.GraphJsonOptions);
+        db.ReviewWorkflowRevisions.Add(revision);
+        var next = await db.ReviewRuns.Include(r => r.Subject).SingleAsync(r => r.Id == run);
+        next.WorkflowRevisionId = revision.Id;
+        next.WorkflowHash = revision.Hash;
+        next.Subject.HeadSha = "head";
+        next.Round = 2;
+        db.ReviewIterations.Add(new() { Id = Guid.NewGuid(), RunId = run, Iteration = 2, Round = 2, BaseSha = "base", HeadSha = "head", StartedAt = revision.CreatedAt });
+        var selection = Output(2, 4, "select-new", ReviewNodeKind.Decision, new SelectOutput("repo", [], [Check("new", "New policy")]));
+        selection.RunId = run;
+        db.ReviewNodeExecutions.Add(selection);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        if (earlier is not null)
+        {
+            var written = await service.OpenSlideAsync(run, earlier.Deck.Id, 1, default);
+            written.Deck.Deck.Iteration.ShouldBe(1);
+            model.Requests.Last().Inputs.Single(i => i.Name == "deck.checks").Body.ShouldBe("old [Major] Old policy");
+            written.Deck.Story.GetProperty("slides")[0].GetRawText().ShouldContain("highest blast-radius score is 5");
+        }
+        else
+        {
+            (await service.OpenAsync(run, default)).Deck.Iteration.ShouldBe(2);
+            var inputs = model.Requests.Single().Inputs.ToDictionary(i => i.Name, i => i.Body);
+            inputs["deck.categorise"].ShouldContain("billing");
+            inputs["deck.checks"].Split('\n').ShouldBe(["new [Major] New policy", "old [Major] Old policy"]);
+        }
+    }
+
     private static void StartSecondRound(ReviewRun run)
     {
         run.Iterations.Single().HeadSha = "old";
