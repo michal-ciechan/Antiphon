@@ -18,8 +18,8 @@ Provisional estimates for CARD-2561 use Review 165c5b32 and the preceding API bu
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-41a6-red/` | red | `/*/*/ReviewEndToEndApiTests/C2561Availability_*` | F3 F4 R-1 | dry run, reuse and both writers fail | 4 | 10 |
-| CP-2 | S1 | `tests/Antiphon.Tests -> bin-41a6-red/` | red | `/*/*/ReviewDeckSlideTests/*` | R-1 integration with effective prompt and coverage | check fixture readiness | 3 | 2 |
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-41a6-red2/` | red | `/*/*/ReviewEndToEndApiTests/C2561Availability_*` | F3 F4 R-1 | dry run, reuse and both writers fail | 4 | 10 |
+| CP-2 | S1 | `tests/Antiphon.Tests -> bin-41a6-red2/` | red | `/*/*/ReviewDeckSlideTests/*` | R-1 integration with effective prompt and coverage | check fixture readiness | 3 | 2 |
 | CP-3 | S2 | `tests/Antiphon.Tests -> bin-41a6-green/` | green | `/*/*/ReviewEndToEndApiTests/(C2561_*)\|(C2110_S1_pg_Expired_lease_resumes_from_committed_Verify_and_posts_once*)\|(C2110_S1_pg_Exception_after_Verify_commit_marks_the_run_failed_outside_the_poll*)\|(C2561Repair_*)\|(C217_Deck_*)\|(C218_*)\|(C218i_Deck_*)\|(C219_Reviewer_*)\|(C2561Round_*)\|(C2561Availability_*)` | F2-F4 V-1 V-2 R-1 and recovery | all passed | 30 | 10 |
 | CP-4 | S2 | n/a | green-client | `sh scripts/antiphon test-client --lint-path client/src/features/review/deck DeckTab.test.tsx DeckStandalonePage.test.tsx DeckView.open.test.tsx` | F2 V-3 and adjacent deck readers | all passed | n/a | 5 |
 | CP-5 | S2 | `tests/Antiphon.Tests -> bin-41a6-green/` | green | `/*/*/(ReviewDeckSlideTests*)\|(C1729LayeringGuardTests*)\|(TestLaneCategoryGuardTests*)\|(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(RunnerBranchContractDocumentationTests*)\|(SessionRunnerAbsenceEvidenceDocumentationTests*)/*` | Slide integration, Final guards and API documentation readers | all passed | 100 | 2 |
