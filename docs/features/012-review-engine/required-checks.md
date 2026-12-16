@@ -61,18 +61,27 @@ Reading branch protection needs the GitHub App's **Administration: read** permis
 
 ### An unknown result never approves (CARD-2534)
 
-The wait passes only on what it could read. It stays pending, with a node summary starting `CI unknown:`, and so times out to the
-owning team's approval gate, when:
+The wait passes only on what it could read. It stays pending (AwaitingChecks, on the bot, no approval), with a node summary starting
+`CI unknown:`, when:
 
 - the check runs or the commit statuses cannot be read (a 403, or a 404 that hides a missing **Checks: read** or **Commit statuses:
   read**): `CI unknown: cannot read the checks (...)`;
-- `RequiredChecks` is unset and the required list is unknown: the branch protection answered 403 (no **Administration: read**), or a
+- `RequiredChecks` names no awaited check (it is unset, or names only ignored checks: Antiphon's own `antiphon/*` statuses or names
+  matching `IgnoreChecks`) and the required list is unknown: the branch protection answered 403 (no **Administration: read**), or a
   404 other than GitHub's `Branch not protected` or `Required status checks not enabled`, or the rulesets answered 403:
   `CI unknown: cannot read the required checks (the branch protection of main could not be read: HTTP 403); ...`. The rulesets that
   could be read are still awaited, and a failed awaited check still fails the wait;
 - the code host reads no checks at all (a local repository) while `RequiredChecks` names some.
 
-So an install whose GitHub App lacks **Administration: read** sends every PR to a person after `ChecksTimeoutMinutes` until it grants
+**The timeout is not a clock (CARD-2535).** `ChecksTimeoutMinutes` is checked only when the parked wait is refreshed: a poll pass, a
+later completed check event (`check_run`, `check_suite`, or a `status` that is not pending), or a manual `POST /api/review-polling/poll`
+(a push starts a new iteration instead). Poll passes run only
+when `Review:Polling:Enabled` is on, and it is off by default. So with polling off (a webhook-only install) a `CI unknown` run has no
+automatic deadline: it stays in AwaitingChecks, with no approval, until an event or a manual poll finds it past the deadline (then
+`checks-timeout` takes it to the owning team's approval gate) or the read succeeds. CARD-2535 tracks a deadline that does not depend
+on polling.
+
+So an install whose GitHub App lacks **Administration: read** parks every PR at `CI unknown` (to a person only as above) until it grants
 that permission, sets `RequiredChecks` (then that list is the required list, besides what the rulesets name), or sets
 `WaitForChecks: off` for a repo that deliberately has no CI. `ci-green` leaves the approval's "not checked" list only when at least
 one awaited check passed.

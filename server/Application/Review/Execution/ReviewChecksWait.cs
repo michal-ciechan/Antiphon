@@ -94,18 +94,22 @@ public static class ReviewChecksWait
     /// Where the awaited checks stand. <c>required</c> awaits the branch's required checks and <see cref="Spec.Required"/> (a name not
     /// reported yet is expected, so pending); <c>all</c> awaits every reported check too. Ignored names and Antiphon's own statuses are
     /// never awaited. A failed check fails the wait when <see cref="Spec.FailedBlock"/> (even while others run); otherwise it is named and
-    /// passed over. CARD-2534: an unknown result never passes: a host that reads no checks while <see cref="Spec.Required"/> names some,
-    /// and a required list the host could not read (or read only in part) while <see cref="Spec.Required"/> is unset, keep the wait
-    /// pending (<c>CI unknown</c>), so it times out to a person.
+    /// passed over. CARD-2534: an unknown result never passes: a host that reads no checks while <see cref="Spec.Required"/> names an
+    /// awaited (not ignored) check, and a required list the host could not read (or read only in part) while <see cref="Spec.Required"/>
+    /// names no awaited check, keep the wait pending (<c>CI unknown</c>); it goes to a person only when a refresh finds it past the
+    /// deadline (CARD-2535).
     /// </summary>
     public static State Evaluate(CodeHostChecks? read, Spec spec)
     {
         if (spec.Mode == Off)
             return new(Verdict.Passed, [], "Not waiting for checks (WaitForChecks off)");
+        // CARD-2534 (Review 40574444 D-1): only the RequiredChecks names that are awaited declare the required list; a name that is
+        // ignored (Antiphon's own status, or an IgnoreChecks glob) is never awaited, so a list of only those declares nothing.
+        var declared = spec.Required.Where(n => !Ignored(n, spec)).ToList();
         if (read is null)
-            return spec.Required.Count == 0
+            return declared.Count == 0
                 ? new(Verdict.Passed, [], "The code host reports no checks")
-                : new(Verdict.Pending, [], $"CI unknown: the code host reports no checks, and RequiredChecks names {string.Join(", ", spec.Required)}");
+                : new(Verdict.Pending, [], $"CI unknown: the code host reports no checks, and RequiredChecks names {string.Join(", ", declared)}");
 
         var reported = read.Checks.Where(c => !Ignored(c.Name, spec)).ToList();
         var awaited = new List<Line>();
@@ -133,7 +137,7 @@ public static class ReviewChecksWait
 
         // CARD-2534: without RequiredChecks, a required list that could not be read (or only in part) may leave out the very check that
         // failed or has not reported yet.
-        var unknown = spec.Required.Count == 0 && (read.Required is null || read.RequiredIncomplete is not null)
+        var unknown = declared.Count == 0 && (read.Required is null || read.RequiredIncomplete is not null)
             ? read.RequiredIncomplete ?? "the branch protection and rulesets could not be read"
             : null;
         var failed = awaited.Where(c => c.State == "failed").ToList();
