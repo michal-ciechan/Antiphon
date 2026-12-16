@@ -646,6 +646,8 @@ public sealed partial class ReviewPoller(
         {
             if (decisions is null)
                 return new("PR trigger overrides are unavailable.", Refused: true);
+            if (command is { Verb: ReviewCommand.Pause, Steer.Length: > MaxPauseReasonLength })
+                return new(PauseReasonTooLong, Refused: true);
             // A policy command says what it changed, which no reaction can; a skip with no reason is refused.
             var (changed, queued) = await ChangePrPolicyAsync(store, decisions, binding, repo, repositoryKey, pr, tracked, latest?.Id,
                 comment.AuthorLogin, command, enrolled, fresh, ct);
@@ -1074,8 +1076,8 @@ public sealed partial record ReviewCommand(string Verb, string? Steer)
             steer = steer[..ReviewService.MaxSteerPromptLength];
         return verb switch
         {
-            Review or Skip => new ReviewCommand(verb, steer.Length == 0 ? null : steer),
-            Unskip or Pause or Resume => new ReviewCommand(verb, null),
+            Review or Skip or Pause => new ReviewCommand(verb, steer.Length == 0 ? null : steer),
+            Unskip or Resume => new ReviewCommand(verb, null),
             Recheck => new ReviewCommand(Recheck, null),
             Accept or WontFix => FindingCommand(verb, steer),
             Flow => new ReviewCommand(Flow, steer.Length == 0 ? null : steer.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries)[0]),

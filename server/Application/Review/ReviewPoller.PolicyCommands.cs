@@ -90,6 +90,9 @@ public sealed partial class ReviewPoller
             overrides: active.Concat(changed).ToArray()) with { Reason = reply, DecidingRule = origin };
         await RecordDecisionAsync(decisions, repo, id, pr, trigger, outcome, ct);
 
+        // Keep the short audit reason separate from the tagged reply stored under the command claim.
+        if (trigger == ReviewTriggerEvent.Pause)
+            return (PauseComment(true, actor, command.Steer ?? ""), null);
         if (trigger != ReviewTriggerEvent.Unskip)
             return (reply, null);
 

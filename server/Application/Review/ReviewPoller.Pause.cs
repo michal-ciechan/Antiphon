@@ -8,8 +8,9 @@ namespace Antiphon.Server.Application.Review;
 
 public sealed partial class ReviewPoller
 {
-    /// <summary>The longest reason a pause from the run page keeps.</summary>
+    /// <summary>The longest pause reason accepted on the run page or in a PR command.</summary>
     public const int MaxPauseReasonLength = 500;
+    private static string PauseReasonTooLong => $"A pause reason is at most {MaxPauseReasonLength} characters.";
 
     /// <summary>
     /// CARD-2540 (GitHub #297): Pause and Resume on the run page. They record the same PR override as <c>/antiphon pause</c> and
@@ -28,7 +29,7 @@ public sealed partial class ReviewPoller
             throw new ConflictException($"Review run {run.Id} is not on a pull request; it has no automatic rounds.", "review_run_not_pr");
         var why = pause ? reason?.Trim() ?? "" : "";
         if (why.Length > MaxPauseReasonLength)
-            throw new BadRequestException($"A pause reason is at most {MaxPauseReasonLength} characters.");
+            throw new BadRequestException(PauseReasonTooLong);
 
         var repositoryId = run.Subject.RepositoryKey;
         await using var scope = scopes.CreateAsyncScope();
@@ -47,11 +48,11 @@ public sealed partial class ReviewPoller
             binding = router.AuditWrites(binding with { Target = binding.Target with { Repository = pr.Repository, PrNumber = number } });
             var enrolled = policy is null || policy.IsEnrolled(await policy.GetAsync(ct), repositoryId, repo);
             var command = new ReviewCommand(pause ? ReviewCommand.Pause : ReviewCommand.Resume, why);
-            await ChangePrPolicyAsync(services.GetRequiredService<IReviewPollingStore>(), decisions, binding, repo, repositoryId,
+            var (reply, _) = await ChangePrPolicyAsync(services.GetRequiredService<IReviewPollingStore>(), decisions, binding, repo, repositoryId,
                 OpenPr(number, pr), ReviewTrackedState.Open, run.Id, actor, command, enrolled, pr, ct);
             if (binding.Host.Capabilities.CanPostConversation)
                 await BestEffortAsync(() => binding.Host.PostConversationCommentAsync(binding.Target with { HeadRef = pr.HeadSha },
-                    PauseComment(pause, actor, why), ct), repo.Repo, $"pause:{run.Id}");
+                    pause ? reply : PauseComment(false, actor, why), ct), repo.Repo, $"pause:{run.Id}");
         }
         finally
         {
@@ -59,7 +60,7 @@ public sealed partial class ReviewPoller
         }
     }
 
-    /// <summary>CARD-2540: the PR comment for a pause or resume from the run page; the typed reason is posted inert (review D-1).</summary>
+    /// <summary>The shared PR pause announcement and run-page resume comment. The typed reason is posted inert.</summary>
     internal string PauseComment(bool pause, string actor, string reason)
     {
         var prefix = options.Value.Prefix;

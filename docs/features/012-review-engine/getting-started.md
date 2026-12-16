@@ -423,7 +423,7 @@ The PR author or a trusted commenter can use these commands.
 |---|---|
 | `/antiphon skip <reason>` | Stops new reviews and rounds on this PR. An existing run keeps its current state and shows the skip reason. The command works with or without the skip label. |
 | `/antiphon unskip` | Removes the skip override and re-evaluates the PR under its normal policy. |
-| `/antiphon pause` | Sets automatic updates off for this PR. Pushes still update a tracked run and can mark it behind. |
+| `/antiphon pause [reason]` | Pauses automatic updates for this PR. The reply names the actor, includes any reason (up to 500 characters) as inert text and explains how to resume. Pushes still update a tracked run and can mark it behind. |
 | `/antiphon resume` | Removes the per-PR pause and restores the inherited updates setting. |
 
 Antiphon acknowledges these commands in the PR conversation. Overrides record the affected rule
