@@ -6,12 +6,16 @@ using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Composition;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Review;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -38,6 +42,204 @@ public class GitHubCodeHostTests
         """;
 
     // These listeners observe the process-wide meter. Isolate their exact counts from other fake GitHub calls.
+    [Test, NotInParallel]
+    public async Task C2574_intake_and_nested_owner_reads_have_distinct_callers_and_share_revalidation(CancellationToken ct)
+    {
+        using var metrics = new HttpMeasurements();
+        const string files = """[{"filename":"private-path.cs","status":"modified"}]""";
+        const string owners = "* @acme/payments";
+        var handler = new FakeHandler(request =>
+        {
+            switch (request.RequestUri!.AbsolutePath)
+            {
+                case "/api/v3/repos/acme/widgets/pulls/42":
+                    if (request.Headers.IfNoneMatch.Count > 0)
+                    {
+                        request.Headers.IfNoneMatch.Single().Tag.ShouldBe("\"private-version\"");
+                        return new HttpResponseMessage(HttpStatusCode.NotModified);
+                    }
+                    var response = Json(HttpStatusCode.OK, PullRequest);
+                    response.Headers.ETag = new("\"private-version\"");
+                    return response;
+                case "/api/v3/repos/acme/widgets/pulls/42/files": return Json(HttpStatusCode.OK, files);
+                case "/api/v3/repos/acme/widgets/contents/.github/CODEOWNERS": return Json(HttpStatusCode.OK, owners);
+                default: throw new InvalidOperationException("Unexpected intake request");
+            }
+        });
+        var host = Host(handler);
+        var snapshot = await new ReviewIntake(Router(host)).ReadAsync(ReviewHost.GitHub, Target.Repo, 42, null, null, ct);
+        snapshot.Owners!.Teams.ShouldContain("@acme/payments");
+        (await host.GetPullRequestAsync(Target, ct)).ShouldBe(snapshot.PullRequest);
+
+        const string pull = "/repositories/{id}/pulls/{number}";
+        metrics.Check("GET", pull, "200", [Encoding.UTF8.GetByteCount(PullRequest)], caller: "intake");
+        metrics.Check("GET", pull + "/files", "200", [files.Length], caller: "intake");
+        metrics.Check("GET", "/repositories/{id}/contents/{path}", "200", [owners.Length], caller: "owners");
+        metrics.Check("GET", pull, "304", [0], caller: "other");
+        metrics.CheckTotal(4);
+    }
+
+    [Test, NotInParallel]
+    public async Task C2574_fix_check_and_checks_read_attribute_the_actual_operation_even_on_failure(CancellationToken ct)
+    {
+        using var metrics = new HttpMeasurements();
+        var host = Host(new FakeHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/api/v3/repositories/501/issues/comments" => Json(HttpStatusCode.OK, "[]"),
+            "/api/v3/repositories/501/commits/private-head/check-runs" => Json(HttpStatusCode.Forbidden, "{}"),
+            _ => throw new InvalidOperationException("Unexpected verification request"),
+        }));
+        var finding = new ReviewFinding { Key = "F1", CreatedAt = DateTime.UnixEpoch, Status = ReviewFindingStatus.Open };
+        var verifier = new ReviewFixVerifier(null, new ReviewFixVerifySettings(), () => DateTime.UnixEpoch);
+        var result = await verifier.VerifyAsync(host, Bound, new FixVerifyScope("base", null, "head", "head", _ => null),
+            [finding], _ => throw new InvalidOperationException("No change to locate"), (_, _) => { }, null, ct);
+        result.Report.Verdicts.Single().Verdict.ShouldBe("untouched");
+        var checks = await ReviewChecksWait.ReadAsync(host, Bound, "main", "private-head", ct);
+        checks.Read.ShouldBeNull();
+        checks.Problem.ShouldNotBeNull();
+        (await host.ListConversationCommentsAsync(Bound, DateTime.UnixEpoch, ct)).ShouldBeEmpty();
+
+        const string comments = "/repositories/{id}/issues/comments";
+        metrics.Check("GET", comments, "200", [2], caller: "fix-check");
+        metrics.Check("GET", "/repositories/{id}/commits/{sha}/check-runs", "403", [2], caller: "checks");
+        metrics.Check("GET", comments, "200", [2], caller: "other");
+        metrics.CheckTotal(3);
+    }
+
+    [Test, NotInParallel]
+    public async Task C2574_overlapping_deliveries_correlate_thread_sync_and_writes_only_in_safe_logs(CancellationToken ct)
+    {
+        using var metrics = new HttpMeasurements();
+        var log = new CallLog();
+        using var services = new ServiceCollection().AddSingleton<ILogger<GitHubCodeHost>>(log).BuildServiceProvider();
+        var sent = new List<long>();
+        var handler = new FakeHandler(request =>
+        {
+            if (request.Content is not null)
+                sent.Add(request.Content.ReadAsStream().Length);
+            return request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v3/repositories/501/pulls/42/reviews" => Json(HttpStatusCode.Created, "{}"),
+                "/api/graphql" => Json(HttpStatusCode.ServiceUnavailable, "{}"),
+                "/api/v3/user" => throw new HttpRequestException("private-error"),
+                "/api/v3/repos/acme/widgets/pulls/42" => Json(HttpStatusCode.OK, PullRequest),
+                _ => throw new InvalidOperationException("Unexpected trigger request"),
+            };
+        });
+        var host = WithLog(services, handler);
+        var run = new ReviewRun
+        {
+            Id = Guid.NewGuid(), Status = ReviewRunStatus.AwaitingFixes,
+            Subject = new ReviewSubject { Host = ReviewHost.GitHub, Repo = Target.Repo, PrNumber = 42 },
+        };
+        // The failed posting-login read ends sync before the first store operation.
+        var service = new ReviewService(new ReviewServiceStore(null!), null!, null!, null!, new ReviewViewer("ops", null, []),
+            null!, Options.Create(new ReviewSettings()), TimeProvider.System, null!, null!, null!, Router(host), null!, null!);
+        var delivery = Guid.NewGuid();
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var actions = new TriggerActions(async (action, token) =>
+        {
+            if (action.EventType == "push")
+            {
+                await resume.Task.WaitAsync(token);
+                (await service.SyncThreadsAsync(run, DateTime.UnixEpoch, token)).ShouldBeNull();
+            }
+            await host.ApproveAsync(Bound, "private-sha", "private-body", token);
+        });
+        var dispatcher = new ReviewTriggerDispatcher(actions,
+            new ReviewTriggerHealth(Options.Create(new ReviewTriggerSettings()), Options.Create(new ReviewPollingSettings()), TimeProvider.System),
+            NullLogger<ReviewTriggerDispatcher>.Instance);
+        var push = new ReviewTriggerAction(ReviewTriggerKind.BaseMoved, "push", Target.Repo, 501, null, "private-branch",
+            "private-reason", "private-key", DeliveryId: delivery.ToString());
+        var first = dispatcher.HandleAsync(push, ct);
+        first.IsCompleted.ShouldBeFalse();
+        var second = await dispatcher.HandleAsync(push with
+            { EventType = "private-event", DeliveryId = "private-id", DedupeKey = "private-second" }, ct);
+        resume.SetResult();
+        (await first).ShouldBeTrue();
+        second.ShouldBeTrue();
+        await host.GetPullRequestAsync(Target, ct);
+
+        log.Entries.Count.ShouldBe(5);
+        log.Entries.Select(e => e["Caller"]).ShouldBe(new object?[] { "trigger", "thread-sync", "thread-sync", "trigger", "other" });
+        log.Entries.Select(e => e["RunId"]).ShouldBe(new object?[] { null, run.Id, run.Id, null, null });
+        log.Entries.Select(e => e["EventType"]).ShouldBe(new object?[] { "other", "push", "push", "push", null });
+        log.Entries.Select(e => e["DeliveryId"]).ShouldBe(new object?[] { null, delivery, delivery, delivery, null });
+        log.Entries.Select(e => e["Status"]).ShouldBe(new object?[] { "201", "503", "error", "201", "200" });
+        log.Entries[1]["Route"].ShouldBe("/graphql");
+        log.Entries[1]["RequestBytes"].ShouldBe(sent[1]);
+        log.Entries[1]["ResponseBytes"].ShouldBe(2L);
+        var values = string.Join(" ", log.Entries.SelectMany(e => e.Values));
+        values.ShouldNotContain("private-");
+        values.ShouldNotContain("acme");
+        values.ShouldNotContain("tok-ghe");
+        metrics.Check("POST", "/repositories/{id}/pulls/{number}/reviews", "201", [2, 2], [sent[0], sent[2]], caller: "trigger");
+        metrics.Check("POST", "/graphql", "503", [2], [sent[1]], caller: "thread-sync");
+        metrics.Check("GET", "/user", "error", [0], caller: "thread-sync");
+        metrics.Check("GET", "/repositories/{id}/pulls/{number}", "200", [Encoding.UTF8.GetByteCount(PullRequest)]);
+        metrics.CheckTotal(5);
+    }
+
+    [Test, NotInParallel]
+    public async Task C2574_log_failure_preserves_http_results_exceptions_and_measurements(CancellationToken ct)
+    {
+        using var metrics = new HttpMeasurements();
+        var log = new CallLog { Throw = true };
+        using var services = new ServiceCollection().AddSingleton<ILogger<GitHubCodeHost>>(log).BuildServiceProvider();
+        long sent = 0;
+        var handler = new FakeHandler(request =>
+        {
+            if (request.Method == HttpMethod.Get)
+                throw new HttpRequestException("offline");
+            sent = request.Content!.ReadAsStream().Length;
+            return Json(HttpStatusCode.Created, "{}");
+        });
+        var host = WithLog(services, handler);
+        await host.ApproveAsync(Bound, "head", "approved", ct);
+        var error = await Should.ThrowAsync<CodeHostException>(() => host.GetPullRequestAsync(Target, ct));
+        error.Kind.ShouldBe(CodeHostFailureKind.Unavailable);
+        error.Message.ShouldContain("offline");
+        handler.Requests.Count.ShouldBe(2);
+        log.Entries.Count.ShouldBe(2);
+        metrics.Check("POST", "/repositories/{id}/pulls/{number}/reviews", "201", [2], [sent]);
+        metrics.Check("GET", "/repositories/{id}/pulls/{number}", "error", [0]);
+        metrics.CheckTotal(2);
+    }
+
+    private static CodeHostRouter Router(GitHubCodeHost host)
+    {
+        var settings = Settings();
+        settings.Repos.Add(new ReviewCodeHostRepo { Repo = Target.Repo, Host = Target.HostId });
+        return new CodeHostRouter([host], Options.Create(settings));
+    }
+
+    private static GitHubCodeHost WithLog(IServiceProvider services, FakeHandler handler) =>
+        ActivatorUtilities.CreateInstance<GitHubCodeHost>(services, new HttpClient(handler), Options.Create(Settings()), new CodeHostResponseCache());
+
+    private sealed class TriggerActions(Func<ReviewTriggerAction, CancellationToken, Task> apply) : IReviewTriggerActions
+    {
+        public Task<ReviewTriggerRoute?> RouteAsync(ReviewTriggerAction action, ReviewWebhookEvent? evt, CancellationToken ct) =>
+            Task.FromResult<ReviewTriggerRoute?>(new(new ReviewPollingRepo { Repo = Target.Repo }, Bound.Repository!.Key, true, []));
+        public Task ApplyAsync(ReviewTriggerRoute route, ReviewTriggerAction action, ReviewWebhookEvent? evt, CancellationToken ct) =>
+            apply(action, ct);
+        public Task<ReviewPollingRepoPassDto> PollFallbackAsync(ReviewPollingRepo repo, CancellationToken ct) => throw new NotSupportedException();
+        public Task PollAllAsync(CancellationToken ct) => throw new NotSupportedException();
+    }
+
+    private sealed class CallLog : ILogger<GitHubCodeHost>
+    {
+        public bool Throw { get; init; }
+        public List<Dictionary<string, object?>> Entries { get; } = [];
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public void Log<TState>(LogLevel level, EventId id, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            Entries.Add(((IEnumerable<KeyValuePair<string, object?>>)state!).ToDictionary(p => p.Key, p => p.Value));
+            if (Throw)
+                throw new InvalidOperationException("broken logger");
+        }
+    }
+
     [Test, NotInParallel]
     public async Task C2574_comment_pages_share_one_route_and_include_body_read_time_and_bytes()
     {
@@ -253,6 +455,7 @@ public class GitHubCodeHostTests
         await app.StartAsync(ct);
         var host = Host(new FakeHandler(_ => Json(HttpStatusCode.OK, "contents")));
         (await host.ReadFileAsync(Target, "private-ref", "private-dir/private-file", ct)).ShouldBe("contents");
+        await ReviewCodeOwners.ResolveAsync(new CodeHostBinding(host, Target), Target.Repo, "private-ref", [], new ReviewOwnerSettings(), ct);
 
         using var client = app.GetTestClient();
         var scrape = await client.GetStringAsync("/metrics", ct);
@@ -260,6 +463,8 @@ public class GitHubCodeHostTests
         scrape.ShouldContain("review_code_host_http_duration");
         scrape.ShouldContain("review_code_host_http_response_size");
         scrape.ShouldContain("route=\"/repositories/{id}/contents/{path}\"");
+        scrape.ShouldContain("caller=\"owners\"");
+        scrape.ShouldContain("caller=\"other\"");
         scrape.ShouldNotContain("private-");
         scrape.ShouldNotContain("acme");
         scrape.ShouldNotContain("tok-ghe");
@@ -301,9 +506,10 @@ public class GitHubCodeHostTests
             _samples.Add((instrument.Name, value,
                 string.Join(',', tags.ToArray().OrderBy(t => t.Key, StringComparer.Ordinal).Select(t => $"{t.Key}={t.Value}"))));
 
-        public void Check(string method, string route, string status, long[] received, long[]? sent = null, double[]? seconds = null)
+        public void Check(string method, string route, string status, long[] received, long[]? sent = null, double[]? seconds = null,
+            string caller = "other")
         {
-            var labels = $"method={method},route={route},status={status}";
+            var labels = $"caller={caller},method={method},route={route},status={status}";
             double[] Values(string name) => _samples.Where(s => s.Labels == labels && s.Name == "review.code_host.http." + name)
                 .Select(s => s.Value).ToArray();
 
