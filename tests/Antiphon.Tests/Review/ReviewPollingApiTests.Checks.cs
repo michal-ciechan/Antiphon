@@ -314,9 +314,10 @@ public partial class ReviewPollingApiTests
             factory.Host.Checks[HeadSha] = [new CodeHostCheck("build", CodeHostCheckState.Failed, "https://ci.example/build/5", "failure")];
             id = await StartRunAsync(client, number);
 
-            var run = await UntilRunAsync(client, id, _ => pr.Read(p => p.Approvals.Contains(HeadSha)));
+            // The scripted PR records the approval inside bot-approve, before its node (and summary) is saved: wait for the saved summary.
+            var run = await UntilRunAsync(client, id, r => pr.Read(p => p.Approvals.Contains(HeadSha)) && Summary(r, "bot-approve") is not null);
             Node(run, 1, "await-checks").GetProperty("outcome").GetString().ShouldBe("checks-passed");
-            var approval = Node(run, 1, "bot-approve").GetProperty("summary").GetString()!;
+            var approval = Summary(run, "bot-approve")!;
             approval.ShouldContain("not checked: ci-green, no-open-human-threads;", Case.Sensitive, "no awaited check passed: CI was not seen green");
             approval.ShouldContain("CI: 0/1 passed, build failed (FailedChecksBlock off)");
         }
@@ -341,6 +342,15 @@ public partial class ReviewPollingApiTests
             .Yes("applies_seed_0004", 0.1).Yes("applies_seed_0005", 0.1).Yes("applies_seed_0006", 0.2).Yes("applies_seed_0007", 0.1);
         return pr;
     }
+
+    /// <summary>The saved summary of iteration 1's top-level <paramref name="nodeId"/> execution; null while it has none.</summary>
+    private static string? Summary(JsonElement run, string nodeId) =>
+        run.GetProperty("nodes").EnumerateArray()
+            .LastOrDefault(n => n.GetProperty("iteration").GetInt32() == 1 && n.GetProperty("nodeId").GetString() == nodeId
+                && n.GetProperty("itemKey").ValueKind == JsonValueKind.Null) is { ValueKind: JsonValueKind.Object } node
+            && node.GetProperty("summary") is { ValueKind: JsonValueKind.String } summary
+            ? summary.GetString()
+            : null;
 
     private static async Task<string> StartRunAsync(HttpClient client, int number)
     {
