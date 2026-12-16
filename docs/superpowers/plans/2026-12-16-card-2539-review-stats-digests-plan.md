@@ -60,6 +60,9 @@ PCs (pending for SourceLanding Mutation, method-scoped):
 - PC-8 (repair round 1, Review f93836fc D-1): `ReviewStatsStore`'s first-round filter drops `Iteration >= 1` -> V-5 merged run's first review at the iteration-0 close red.
 - PC-9 (repair round 1, D-1): drop the "no gate or wait earlier in the iteration" bound -> V-5 merged run's first review at the branch update after the gate red.
 - PC-10 (repair round 1, Review f93836fc D-2): drop `Decision is not null` from `decided` in `ReviewStats.Numbers` -> V-6 gatesDecided 3 red.
+- PC-11 (repair round 2, Review c8c58084 D-3): drop the "has a gate or wait step" arm of the ended-round condition -> V-5 merged run (a newer iteration 2, status left Queued) has no first review, red.
+- PC-12 (repair round 2, D-3): drop the ended-round condition (back to the lowest iteration >= 1) -> V-7 queued run 10:01 and mid-review run 10:04 red.
+- PC-13 (repair round 2, D-3): drop the run-status bound of the "ended there" arm -> V-8 running run 10:04 red.
 
 ### Repair round 1 (Review f93836fc)
 
@@ -75,6 +78,20 @@ PCs (pending for SourceLanding Mutation, method-scoped):
 - V-6 (`ReviewStatsTests.A_gate_closed_with_no_decision_is_not_a_human_gate_decided`): superseded, closed and dispute-settled gates are not
   decided, not waiting, not a breach, and leave the period empty; with one real decision only it counts.
 - Red witness (S2-red): the two tests at the test commit, against the round-1 store and numbers.
+
+### Repair round 2 (Review c8c58084)
+
+- D-3: the first round is the lowest iteration numbered 1 or more that ran to the end of its round: it has a gate or wait step, or it is
+  the run's newest iteration and the run is no longer Queued or Running. An iteration a push or recheck retired before its gate or wait
+  (intake only, or reviewers Skipped) is skipped, and its intake, delta and packs times are not a review. The steps counted are, as
+  before, those that started before the round's first gate or wait (by `Sequence`; the engine assigns it one at a time per run, and a tie
+  with a gate would not exclude a step).
+- V-7 (`ReviewStatsStoreTests.C2539_first_review_skips_a_first_round_a_push_retired_while_queued_or_mid_review`): a push while queued
+  (iteration 1 intake only) and a push mid-review (iteration 1 reviewer Skipped) each give iteration 2's route time (10:31).
+- V-8 (`ReviewStatsStoreTests.C2539_first_review_of_a_round_with_no_gate_or_wait_counts_only_once_the_run_left_it`): a closed run whose
+  only round has no gate or wait gives its last step's time; a run still running that round gives none.
+- V-5 stays green.
+- Red witness (S3-red): the two tests at the test commit, against the round-2 store.
 
 ### Checkpoints
 
@@ -98,6 +115,10 @@ One isolated build per project and After group. Server2 (Linux), default runner.
 | CP-14 | S2 | `tests/Antiphon.Server.Persistence.Tests -> bin-c2539-r1-per/` | c2539-r1-green | `/*/*/(ReviewStatsStoreTests*)/*` | V-5 | 1 executed, 0 failed | 1 | 10 |
 | CP-15 | S2 | `tests/Antiphon.Tests -> bin-c2539-r1/` | c2539-r1-green | `/*/*/(ReviewStatsTests*)/*` | V-6, V-1 | 6 executed, 0 failed | 6 | 12 |
 | CP-16 | S2 | CP-15 | c2539-r1-green | `/*/*/ReviewEndToEndApiTests/C298_*` | V-2 | 1 executed, 0 failed | 1 | 6 |
+| CP-17 | S3-red | `tests/Antiphon.Server.Persistence.Tests -> bin-c2539-r2red-per/` | c2539-r2-red | `/*/*/(ReviewStatsStoreTests*)/*` | red witness V-7, V-8 | 3 executed, 2 failed (iteration 1's intake/packs time; the running run's packs time) | 3 | 10 |
+| CP-18 | S3 | `tests/Antiphon.Server.Persistence.Tests -> bin-c2539-r2-per/` | c2539-r2-green | `/*/*/(ReviewStatsStoreTests*)/*` | V-5, V-7, V-8 | 3 executed, 0 failed | 3 | 10 |
+| CP-19 | S3 | `tests/Antiphon.Tests -> bin-c2539-r2/` | c2539-r2-green | `/*/*/(ReviewStatsTests*)/*` | V-6, V-1 | 6 executed, 0 failed | 6 | 12 |
+| CP-20 | S3 | CP-19 | c2539-r2-green | `/*/*/ReviewEndToEndApiTests/C298_*` | V-2 | 1 executed, 0 failed | 1 | 6 |
 
 Deferred to the nightly/rc Unit lane (impacted-classes rows matched by this diff, not run here and not passed): the remaining
 `tests/Antiphon.Tests` classes of the review and test-selection rows (for example `ReviewRunQueryTests`, `ReviewQueueSectionServiceTests`,
