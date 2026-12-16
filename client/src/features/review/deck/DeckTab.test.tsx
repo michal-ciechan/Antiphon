@@ -26,8 +26,76 @@ const detail = {
   slideVersions: [],
 }
 const generation = { mode: 'lazy', source: 'default', set: false, policyMode: 'lazy', policySource: 'default', userPreference: null }
+const kindRow = (kind: string, label: string, scope: string, state: string, currentDeckId: string | null) =>
+  ({ kind, label, scope, outline: ['The change'], description: label, state, currentDeckId, generation, promptVersion: 'v1', openPath: null })
 
 describe('the Deck tab (GitHub #218)', () => {
+  test('switching between two waiting kinds leaves a working retry for the displayed kind', async () => {
+    const opens: string[] = []
+    server.use(
+      http.get('/api/review-preferences', () => HttpResponse.json({ login: 'dana', deckGeneration: null })),
+      http.get('/api/review-runs/:id/decks', () =>
+        HttpResponse.json({ runId, decks: [], generation, state: 'none', headSha: summary.headSha,
+          kinds: [kindRow('reviewer', 'Reviewer deck', 'pr', 'none', null), kindRow('release', 'Release deck', 'pr', 'none', null)] })),
+      http.post('/api/review-runs/:id/decks/open', ({ request }) => {
+        const kind = new URL(request.url).searchParams.get('kind') ?? 'reviewer'
+        opens.push(kind)
+        return HttpResponse.json({ code: 'review_deck_inputs_pending', detail: `Waiting for ${kind}.` }, { status: 409 })
+      }),
+    )
+    window.history.replaceState(null, '', `/reviews/${runId}?tab=deck`)
+    const { queryClient } = renderWithProviders(<DeckTab runId={runId} />)
+    await settleQueries(queryClient)
+    expect(screen.getByText('Waiting for reviewer.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('radio', { name: 'Release deck' }))
+    await settleQueries(queryClient)
+    expect(screen.getByText('Waiting for release.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('radio', { name: 'Reviewer deck' }))
+    await settleQueries(queryClient)
+    expect(screen.getByText('Waiting for reviewer.')).toBeInTheDocument()
+    expect(screen.queryByText('Waiting for release.')).not.toBeInTheDocument()
+    const attempts = opens.length
+    await userEvent.click(screen.getByRole('button', { name: 'Retry opening deck' }))
+    await settleQueries(queryClient)
+    expect(opens.slice(attempts)).toEqual(['reviewer'])
+  })
+
+  test('a late reviewer success cannot change the release selection', async () => {
+    const release = { ...summary, id: '44444444-4444-4444-4444-444444444444', kind: 'release' }
+    let finish!: () => void
+    const held = new Promise<void>((resolve) => { finish = resolve })
+    let started = false
+    let ready = false
+    server.use(
+      http.get('/api/review-preferences', () => HttpResponse.json({ login: 'dana', deckGeneration: null })),
+      http.get('/api/review-runs/:id/decks', () =>
+        HttpResponse.json({ runId, decks: ready ? [summary, release] : [release], generation, headSha: summary.headSha,
+          state: ready ? 'ready' : 'none', currentDeckId: ready ? deckId : null,
+          kinds: [kindRow('reviewer', 'Reviewer deck', 'pr', ready ? 'ready' : 'none', ready ? deckId : null),
+            kindRow('release', 'Release deck', 'pr', 'ready', release.id)] })),
+      http.post('/api/review-runs/:id/decks/open', async () => {
+        started = true
+        await held
+        ready = true
+        return HttpResponse.json({ deck: summary, cached: false, modelCalls: 1 })
+      }),
+      http.get('/api/review-runs/:id/decks/:deckId', ({ params }) => HttpResponse.json(params.deckId === release.id
+        ? { ...detail, deck: release, story: { ...detail.story, slides: [card('The change', 'Release notes')] } } : detail)),
+    )
+    window.history.replaceState(null, '', `/reviews/${runId}?tab=deck`)
+    const { queryClient } = renderWithProviders(<DeckTab runId={runId} />)
+    try {
+      await waitFor(() => expect(started).toBe(true))
+      await userEvent.click(screen.getByRole('radio', { name: 'Release deck' }))
+    } finally {
+      finish()
+      await settleQueries(queryClient)
+    }
+    expect(screen.getByRole('radio', { name: 'Release deck' })).toBeChecked()
+    expect(screen.getByRole('heading', { name: 'Release notes' })).toBeInTheDocument()
+    expect(new URLSearchParams(window.location.search).get('deck')).not.toBe(deckId)
+  })
+
   test('a same-head recheck offers retry and keeps the previous deck available only by explicit selection', async () => {
     const prior = { ...summary, stale: true, staleReason: 'Waiting for review results.' }
     let reads = 0
@@ -190,8 +258,6 @@ describe('the Deck tab (GitHub #218)', () => {
     const linkedId = '55555555-5555-5555-5555-555555555555'
     const linked = { ...summary, id: linkedId, kind: 'linked', kindLabel: 'Linked change', stale: true, staleReason: 'acme/web#34 moved',
       members: [{ repo: 'acme/web', prNumber: 34, title: 'w', headSha: 'e'.repeat(40), currentHeadSha: 'f'.repeat(40), moved: true }] }
-    const kindRow = (kind: string, label: string, scope: string, state: string, currentDeckId: string | null) =>
-      ({ kind, label, scope, outline: ['The change'], description: label, state, currentDeckId, generation, promptVersion: 'v1', openPath: null })
     let opened = ''
     server.use(
       http.get('/api/review-preferences', () => HttpResponse.json({ login: 'dana', deckGeneration: null })),
