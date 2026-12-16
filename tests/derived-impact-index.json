@@ -3863,20 +3863,21 @@
     },
     {
       "path": "server/Application/Review/Workflows/ReviewWorkflowYaml.cs",
-      "classes": 49,
+      "classes": 50,
       "reason": "cap",
-      "owed": 24,
+      "owed": 25,
       "first": [
+        "ReviewGateSummaryTests",
         "ReviewGuardTests",
         "ReviewLayerBundleTests",
         "ReviewLayerDriftTests",
         "ReviewLayerReviewerCountTests",
         "ReviewPackDiffTests",
         "ReviewParsedDataProducerTests",
-        "ReviewPolicyLayeringTests",
-        "ReviewPromptInputTests"
+        "ReviewPolicyLayeringTests"
       ],
       "owedClasses": [
+        "ReviewGateSummaryTests",
         "ReviewGuardTests",
         "ReviewLayerBundleTests",
         "ReviewLayerDriftTests",
@@ -12220,9 +12221,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 192,
+      "classes": 193,
       "reason": "cap",
-      "owed": 167,
+      "owed": 168,
       "first": [
         "ReviewReviewerActivityTests",
         "ReviewTraceOtlpExporterTests",
@@ -12303,6 +12304,7 @@
         "ReviewDeltaReviewedHeadTests",
         "ReviewDryRunStatusParseTests",
         "ReviewEvalBudgetTests",
+        "ReviewEvalCachePreviewTests",
         "ReviewEvalCaseFormatTests",
         "ReviewEvalCaseSnapshotSchemaTests",
         "ReviewEvalCaseSnapshotTests",
@@ -31713,6 +31715,7 @@
     {
       "path": "server/Application/Interfaces/IReviewEvalStore.cs",
       "classes": [
+        "ReviewEvalCachePreviewTests",
         "ReviewEvalCaseSnapshotTests"
       ]
     },
@@ -32301,6 +32304,7 @@
     {
       "path": "server/Application/Review/Cache/ReviewModelCacheScope.cs",
       "classes": [
+        "ReviewEvalCachePreviewTests",
         "ReviewModelCacheTests",
         "ReviewVerifyUnitsTests"
       ]
@@ -33602,6 +33606,12 @@
       "path": "server/Application/Review/ReviewEvalBudget.cs",
       "classes": [
         "ReviewEvalBudgetTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewEvalCachePreview.cs",
+      "classes": [
+        "ReviewEvalCachePreviewTests"
       ]
     },
     {
@@ -34994,10 +35004,10 @@
         "ReviewCostSummaryTests",
         "ReviewDeltaReviewedHeadTests",
         "ReviewEndToEndApiTests",
+        "ReviewEvalCachePreviewTests",
         "ReviewExtensionTests",
         "ReviewFactsBlockTests",
         "ReviewFileConventionsTests",
-        "ReviewGateSummaryTests",
         "ReviewPromptNodeTests",
         "ReviewPublishSummaryTests",
         "ReviewUnreviewedChangeTests",

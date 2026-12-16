@@ -21,13 +21,23 @@ namespace Antiphon.Server.Application.Review;
 /// <param name="Repeats">GitHub #165: how many times each case runs (1 to <see cref="ReviewEvalService.MaxRepeats"/>, default 1).</param>
 /// <param name="Cases">GitHub #207: the suite's cases to run (by name); null or empty runs the whole suite.</param>
 /// <param name="CaseRepeats">GitHub #207: repeats for named cases among those run, in place of <paramref name="Repeats"/>.</param>
+/// <param name="ModelCacheRefresh">GitHub #294: workflow node ids (such as <c>reviewer</c>) whose model calls run with <c>refresh</c>
+/// in every case run, so only they are sampled again; every other node keeps <paramref name="ModelCache"/>.</param>
 public sealed record ReviewEvalStartRequest(string Suite, string? ModelCache = null, string? Template = null, string? TemplateText = null,
     string? CredentialProfile = null, System.Text.Json.Nodes.JsonObject? PolicyOverrides = null, string? Variant = null, int? Repeats = null,
-    IReadOnlyList<string>? Cases = null, IReadOnlyDictionary<string, int>? CaseRepeats = null);
+    IReadOnlyList<string>? Cases = null, IReadOnlyDictionary<string, int>? CaseRepeats = null, IReadOnlyList<string>? ModelCacheRefresh = null);
 
 public sealed record ReviewEvalStartedCase(string Case, Guid RunId, int Repeat = 1);
 
-public sealed record ReviewEvalStarted(string EvalId, string Suite, IReadOnlyList<ReviewEvalStartedCase> Cases, string? Variant = null);
+/// <param name="Cache">GitHub #294: what the start expected of the model-call cache, as a preview would have said.</param>
+public sealed record ReviewEvalStarted(string EvalId, string Suite, IReadOnlyList<ReviewEvalStartedCase> Cases, string? Variant = null,
+    ReviewEvalCachePreview? Cache = null);
+
+/// <summary>GitHub #294: one case run an eval start would make.</summary>
+public sealed record ReviewEvalPreviewRun(string Case, int Repeat);
+
+/// <summary>GitHub #294: an eval start checked but not made (<c>?preview=true</c>): the runs it would make and its cache preview.</summary>
+public sealed record ReviewEvalPreview(string Suite, string? Variant, IReadOnlyList<ReviewEvalPreviewRun> Runs, ReviewEvalCachePreview Cache);
 
 public sealed record ReviewEvalSuiteDto(string Suite, IReadOnlyList<string> Cases);
 
@@ -61,8 +71,12 @@ public sealed class ReviewEvalService(
     IOptions<ReviewCompletionSettings>? completionSettings = null,
     IOptions<ReviewAgentSettings>? agentSettings = null,
     TimeProvider? time = null,
-    IOptions<ReviewCodeHostSettings>? codeHosts = null)
+    IOptions<ReviewCodeHostSettings>? codeHosts = null,
+    IOptions<ReviewModelCacheSettings>? cacheSettings = null)
 {
+    /// <summary>GitHub #294: the most nodes one eval start puts on <c>refresh</c>.</summary>
+    public const int MaxRefreshNodes = 20;
+
     /// <summary>GitHub #165: the most repeats of each case one eval start makes.</summary>
     public const int MaxRepeats = 10;
 
@@ -121,16 +135,24 @@ public sealed class ReviewEvalService(
         }
     }
 
-    public Task<ReviewEvalStarted> StartAsync(ReviewEvalStartRequest request, CancellationToken ct) =>
-        StartCoreAsync(request, null, ct);
+    public async Task<ReviewEvalStarted> StartAsync(ReviewEvalStartRequest request, CancellationToken ct) =>
+        (await StartCoreAsync(request, null, preview: false, ct)).Started!;
+
+    /// <summary>
+    /// GitHub #294: checks <paramref name="request"/> as a start would and makes no run: the runs it would make, and how many of their
+    /// model steps the cache would serve and what the rest would cost, from each case's latest earlier run.
+    /// </summary>
+    public async Task<ReviewEvalPreview> PreviewAsync(ReviewEvalStartRequest request, CancellationToken ct) =>
+        (await StartCoreAsync(request, null, preview: true, ct)).Preview;
 
     private sealed record ActivationInput(string EvalId, Guid? WorkflowRevisionId, ReviewActivationSourcePin? Pin, bool Candidate);
 
-    internal Task<ReviewEvalStarted> StartActivationAsync(string suite, string evalId, Guid? workflowRevision,
+    internal async Task<ReviewEvalStarted> StartActivationAsync(string suite, string evalId, Guid? workflowRevision,
         ReviewActivationSourcePin? pin, bool candidate, CancellationToken ct) =>
-        StartCoreAsync(new ReviewEvalStartRequest(suite), new(evalId, workflowRevision, pin, candidate), ct);
+        (await StartCoreAsync(new ReviewEvalStartRequest(suite), new(evalId, workflowRevision, pin, candidate), preview: false, ct)).Started!;
 
-    private async Task<ReviewEvalStarted> StartCoreAsync(ReviewEvalStartRequest request, ActivationInput? activation, CancellationToken ct)
+    private async Task<(ReviewEvalStarted? Started, ReviewEvalPreview Preview)> StartCoreAsync(ReviewEvalStartRequest request,
+        ActivationInput? activation, bool preview, CancellationToken ct)
     {
         RequireInstanceScope();
         var suite = (request.Suite ?? "").Trim();
@@ -161,6 +183,10 @@ public sealed class ReviewEvalService(
         var policyOverrides = request.PolicyOverrides is { Count: > 0 } ? request.PolicyOverrides : definition?.PolicyOverrides;
         var runOverrides = activation is null ? definition?.RunOverrides()
             : new ReviewRunOverrides { ActivationEval = true, ActivationSourcePin = activation.Pin };
+        // GitHub #294: the nodes re-sampled with refresh while the rest keep the eval's directive, stored on each case run.
+        var refreshNodes = RefreshNodes(request.ModelCacheRefresh);
+        if (refreshNodes.Count > 0)
+            runOverrides = (runOverrides ?? new ReviewRunOverrides()) with { ModelCacheRefresh = refreshNodes };
         if (runOverrides is not null)
             ValidateRunOverrides(runOverrides);
         string? CliProfileOf(ReviewEvalCase c) => definition?.CliProfile ?? c.CliProfile;
@@ -215,6 +241,17 @@ public sealed class ReviewEvalService(
 
         var evalId = activation?.EvalId ?? NewEvalId();
         var variantLabel = activation is { Candidate: true } ? "activation-" + evalId : variant?.Name;
+        // GitHub #294: the runs to make and what the cache is expected to serve of them, read before any of them exists.
+        var planned = plan.SelectMany(p => Enumerable.Range(1, p.Repeats).Select(r => (p.Case.Name, r))).ToList();
+        var cacheOptions = cacheSettings?.Value ?? new ReviewModelCacheSettings();
+        var history = await Evals.LatestCaseRunsAsync(suite, cases.Select(c => c.Name).ToList(), variantLabel, cacheOptions.NormalizedEpoch,
+            Cache.ReviewModelCacheKey.SchemaVersion, Now(), ct);
+        var cachePreview = ReviewEvalCachePreviews.Estimate(planned, history, cacheOptions.NormalizedMode != ReviewModelCacheModes.Off,
+            modelCache ?? ReviewModelCacheDirectives.Use, refreshNodes);
+        var previewed = new ReviewEvalPreview(suite, variantLabel, planned.Select(p => new ReviewEvalPreviewRun(p.Name, p.r)).ToList(), cachePreview);
+        if (preview)
+            return (null, previewed);
+
         var started = new List<ReviewEvalStartedCase>();
         foreach (var (c, caseRepeats) in plan)
         {
@@ -233,7 +270,19 @@ public sealed class ReviewEvalService(
             }
         }
 
-        return new(evalId, suite, started, variantLabel);
+        return (new(evalId, suite, started, variantLabel, cachePreview), previewed);
+    }
+
+    /// <summary>GitHub #294: the eval's refresh nodes, trimmed and distinct: workflow node ids, at most <see cref="MaxRefreshNodes"/>.</summary>
+    private static IReadOnlyList<string> RefreshNodes(IReadOnlyList<string>? nodes)
+    {
+        if (nodes is not { Count: > 0 })
+            return [];
+        var ids = nodes.Select(n => (n ?? "").Trim()).Distinct(StringComparer.Ordinal).ToList();
+        if (ids.Count > MaxRefreshNodes || ids.Any(id => !System.Text.RegularExpressions.Regex.IsMatch(id, "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")))
+            throw new ValidationException("modelCacheRefresh",
+                $"modelCacheRefresh lists at most {MaxRefreshNodes} workflow node ids (letters, digits, '-' and '_'), such as reviewer or verify.");
+        return ids;
     }
 
     private static string NewEvalId() => Guid.NewGuid().ToString("N")[..12];

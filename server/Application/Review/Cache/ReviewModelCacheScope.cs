@@ -41,14 +41,26 @@ public sealed class ReviewModelCacheContext(Guid runId, bool dryRun, string? dir
 
     /// <summary>
     /// GitHub #118/#294: the cache context of one node step of <paramref name="run"/>: its dry-run flag and directive, the
-    /// execution as the origin, the run's layer hashes and its eval repeat.
+    /// execution as the origin, the run's layer hashes and its eval repeat. A step that <paramref name="refresh"/>es (<see cref="Refreshes"/>)
+    /// runs with <c>refresh</c> whatever the run's directive.
     /// </summary>
-    public static ReviewModelCacheContext ForStep(ReviewRun run, ReviewNodeExecution execution, IReadOnlyDictionary<string, string>? configHashes) =>
-        new(run.Id, run.DryRun, run.ModelCache, execution.Id, execution.NodeId, execution.ItemKey, execution.Iteration)
+    public static ReviewModelCacheContext ForStep(ReviewRun run, ReviewNodeExecution execution, IReadOnlyDictionary<string, string>? configHashes,
+        bool refresh = false) =>
+        new(run.Id, run.DryRun, refresh ? ReviewModelCacheDirectives.Refresh : run.ModelCache, execution.Id, execution.NodeId, execution.ItemKey,
+            execution.Iteration)
         {
             ConfigHashes = configHashes,
             EvalRepeat = run.EvalRepeat,
         };
+
+    /// <summary>
+    /// GitHub #294: whether <paramref name="node"/>'s step runs with <c>refresh</c> for a run whose <c>ModelCacheRefresh</c> is
+    /// <paramref name="refreshNodes"/>: the node is listed, or it is a fan-out whose item node is (the reviewer calls run in the
+    /// <c>review</c> fan-out's step and are recorded on its <c>reviewer</c> items).
+    /// </summary>
+    public static bool Refreshes(Workflows.WorkflowNode node, IReadOnlyList<string>? refreshNodes) =>
+        refreshNodes is { Count: > 0 } && (refreshNodes.Contains(node.Id, StringComparer.Ordinal)
+            || node.Kind == Domain.Enums.ReviewNodeKind.FanOut && node.StringParam("node") is { } item && refreshNodes.Contains(item, StringComparer.Ordinal));
 
     /// <summary>GitHub #136: where an answer stored in this step was made (the run, and the step's execution when known).</summary>
     public ReviewModelCacheOrigin Origin { get; } = new(runId, executionId, nodeId, itemKey, iteration);

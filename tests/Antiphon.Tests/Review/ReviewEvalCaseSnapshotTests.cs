@@ -218,5 +218,8 @@ public sealed class ReviewEvalCaseSnapshotTests
             int? expectedRevision, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<bool> DeleteVariantAsync(string name, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<ReviewEvalCaseHistory>> LatestCaseRunsAsync(string suite, IReadOnlyCollection<string> cases, string? variant,
+            string epoch, int schemaVersion, DateTime now, CancellationToken ct) => throw new NotSupportedException();
     }
 }

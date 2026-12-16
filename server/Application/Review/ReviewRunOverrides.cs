@@ -105,13 +105,19 @@ public sealed record ReviewRunOverrides
     /// </summary>
     public IReadOnlyList<string>? EnableChecks { get; init; }
 
+    /// <summary>
+    /// GitHub #294: workflow node ids whose model calls run with <c>refresh</c> whatever the run's <c>modelCache</c>, so an eval re-samples
+    /// only those nodes (<c>reviewer</c>) and every other node keeps replaying from the cache.
+    /// </summary>
+    public IReadOnlyList<string>? ModelCacheRefresh { get; init; }
+
     public bool IsEmpty => !ActivationEval && ActivationSourcePin is null && string.IsNullOrWhiteSpace(ChecksFolder) && CheckIds is not { Count: > 0 } && string.IsNullOrWhiteSpace(DecisionChain)
         && string.IsNullOrWhiteSpace(CompletionChain) && Reviewers is not { IsEmpty: false } && string.IsNullOrWhiteSpace(ContextPlanMode)
         && string.IsNullOrWhiteSpace(ContextPrefetchMode) && ContextPrefetchGroupTokens is null && ContextPrefetchMinPullRequests is null
         && string.IsNullOrWhiteSpace(ContextPrefetchPlacement) && ContextPlanSharedTokens is null
         && string.IsNullOrWhiteSpace(ReviewerTransport) && string.IsNullOrWhiteSpace(ReviewerToolLoop) && string.IsNullOrWhiteSpace(ReviewerSession) && Bundles is not { Count: > 0 }
         && LayerSelection is not { IsEmpty: false }
-        && Files is not { Count: > 0 } && EnableChecks is not { Count: > 0 };
+        && Files is not { Count: > 0 } && EnableChecks is not { Count: > 0 } && ModelCacheRefresh is not { Count: > 0 };
 
     public string ToJson() => JsonSerializer.Serialize(this, ReviewWalk.Json);
 

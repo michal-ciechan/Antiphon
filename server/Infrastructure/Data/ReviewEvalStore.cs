@@ -1,5 +1,6 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Infrastructure.Data;
@@ -57,6 +58,34 @@ public sealed class ReviewEvalStore(AppDbContext db) : IReviewEvalStore
             .Select(g => g.Id)
             .ToListAsync(ct);
         return await Rows(db.ReviewRuns.AsNoTracking().Where(r => r.EvalId != null && ids.Contains(r.EvalId))).ToListAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<ReviewEvalCaseHistory>> LatestCaseRunsAsync(string suite, IReadOnlyCollection<string> cases, string? variant,
+        string epoch, int schemaVersion, DateTime now, CancellationToken ct)
+    {
+        var names = cases.ToList();
+        var runs = await db.ReviewRuns.AsNoTracking()
+            .Where(r => r.EvalId != null && r.EvalSuite == suite && r.EvalCase != null && names.Contains(r.EvalCase)
+                && r.Status != ReviewRunStatus.Queued && r.Status != ReviewRunStatus.Running)
+            .OrderByDescending(r => r.StartedAt)
+            .Take(IReviewEvalStore.MaxPreviewRuns)
+            .Select(r => new { r.Id, Case = r.EvalCase!, Repeat = r.EvalRepeat ?? 1, r.EvalVariant })
+            .ToListAsync(ct);
+        var latest = runs.GroupBy(r => (r.Case, r.Repeat)).Select(g => g.FirstOrDefault(r => r.EvalVariant == variant) ?? g.First()).ToList();
+        var ids = latest.Select(r => r.Id).ToList();
+        var steps = await db.ReviewNodeExecutions.AsNoTracking()
+            .Where(e => ids.Contains(e.RunId) && (e.CacheKey != null || e.CostUsd > 0 || e.CacheSavedUsd > 0))
+            .Select(e => new
+            {
+                e.RunId, e.NodeId, e.CacheKey, e.CostUsd, e.CacheSavedUsd,
+                Usable = e.CacheKey != null && db.ReviewModelCacheEntries.Any(c => c.Key == e.CacheKey && c.Epoch == epoch
+                    && c.SchemaVersion == schemaVersion && (c.ExpiresAt == null || c.ExpiresAt > now)),
+            })
+            .ToListAsync(ct);
+        var byRun = steps.ToLookup(s => s.RunId);
+        return latest.Select(r => new ReviewEvalCaseHistory(r.Case, r.Repeat, r.Id, r.EvalVariant,
+                byRun[r.Id].Select(s => new ReviewEvalCacheStep(s.NodeId, s.CacheKey, s.Usable, s.CostUsd, s.CacheSavedUsd)).ToList()))
+            .ToList();
     }
 
     // GitHub #214: a run's cost is summed over all its executions, the reviewer fan-out items included (the stored run cost left them out).

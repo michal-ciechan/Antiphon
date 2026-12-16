@@ -469,8 +469,9 @@ public sealed class ReviewWorkflowExecutor(
         var credentialScope = credentials.Scope ?? new ReviewCredentialScope(ReviewCredentialScope.DefaultProfile);
         // GitHub #118: the step's model calls see the run's cache directive; good answers are stored after the step.
         // GitHub #136: the execution is the origin stamped on the answers this step stores.
-        // GitHub #294: and an eval run's repeat, so each repeat is its own entry.
-        var cacheContext = Cache.ReviewModelCacheContext.ForStep(walk.Run, execution, walk.ConfigKinds);
+        // GitHub #294: and an eval run's repeat, so each repeat is its own entry; the eval's refresh nodes are sampled again.
+        var cacheContext = Cache.ReviewModelCacheContext.ForStep(walk.Run, execution, walk.ConfigKinds,
+            Cache.ReviewModelCacheContext.Refreshes(node, walk.Overrides?.ModelCacheRefresh));
         var runId = walk.Run.Id;
         try
         {

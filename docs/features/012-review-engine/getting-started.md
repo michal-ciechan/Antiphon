@@ -4519,6 +4519,18 @@ softExpect:                  # any expectation, all soft (for fields with no ite
   `cases: [names]` (GitHub #207) runs only those cases, and `caseRepeats: { name: n }` repeats one case more than the others.
   Each repeat past the first is its own model-call cache entry (GitHub #294), so repeats under the default `use` are real samples
   and a re-run of the eval replays them; shared-session reviewer calls are never cached and run again each time.
+  `modelCacheRefresh: [node ids]` (GitHub #294, at most 20) runs those workflow nodes' model calls with `refresh` in every case
+  run while every other node keeps `modelCache`: `{ "suite": "s", "modelCache": "use", "modelCacheRefresh": ["reviewer"] }`
+  samples the reviewers again and replays categorise, select and verify. A fan-out's item node counts (`reviewer` refreshes the
+  calls the `review` fan-out makes); a node id the workflow lacks matches nothing, so check the preview's `nodes`.
+  `?preview=true` (GitHub #294) checks the start as it would and makes no run: `200 { suite, variant, runs: [{ case, repeat }],
+  cache }`. `cache` estimates the model steps from each case and repeat's latest earlier run of the suite (the same variant's
+  when there is one): `steps`, `expectedHits` (cache on for eval runs, directive `use`, and the answer that run used still
+  stored: same epoch and schema, not expired), `expectedMisses`, `estimatedUsd` (what the missed steps cost then, their call
+  price even when that run was served from the cache), `expectedSavedUsd`, `runsWithoutHistory` (runs with no earlier run, not
+  estimated) and `nodes` (per node: its directive, steps, hits, misses and cost). A step whose input the start changes (a
+  variant's check, prompt, threshold or model) misses although the estimate counts it as a hit. The 202 of a real start
+  carries the same `cache`.
 - A soft expectation (GitHub #207: `soft: true` on a `mustFind`, `mustNotPost`, `mustNotSuggest` or `verify` item, or any
   field under `softExpect`) is scored and listed with its check labelled `soft: `, but it does not fail the case and does
   not count in recall, placement accuracy or the learn and layer-candidate A/B gates; each case counts `softFailed`.

@@ -160,8 +160,10 @@ public static class ReviewRunEndpoints
             http.Response.Headers.CacheControl = "no-store";
             return Results.Ok(service.ValidateSuite(suite));
         }).AllowRepositoryReview();
-        evals.MapPost("/runs", async (ReviewEvalStartRequest request, ReviewEvalService service, CancellationToken ct) =>
-            Results.Accepted(value: await service.StartAsync(request, ct))).AllowRepositoryReview();
+        // GitHub #294: preview=true checks the start and answers what the cache is expected to serve, making no run.
+        evals.MapPost("/runs", async (ReviewEvalStartRequest request, bool? preview, ReviewEvalService service, CancellationToken ct) =>
+            preview == true ? Results.Ok(await service.PreviewAsync(request, ct)) : Results.Accepted(value: await service.StartAsync(request, ct)))
+            .AllowRepositoryReview();
         evals.MapGet("/activation", async (HttpContext http, ReviewActivationEvalGate gate, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
         {
             RequireInstance(reads, viewer);

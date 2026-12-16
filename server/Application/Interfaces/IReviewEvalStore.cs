@@ -22,11 +22,33 @@ public sealed record ReviewEvalRunRow(
     string? CaseHash = null);
 
 /// <summary>
+/// GitHub #294: one model step of an earlier eval case run, for an eval start's cache preview: its node, the key of its first cached
+/// call (null when it made no keyed call), whether an answer under that key is still usable (stored, of <c>epoch</c> and the cache
+/// schema, not expired), and what it cost and what the cache saved it.
+/// </summary>
+public sealed record ReviewEvalCacheStep(string NodeId, string? CacheKey, bool Usable, decimal CostUsd, decimal CacheSavedUsd);
+
+/// <summary>GitHub #294: the latest earlier run of one case and repeat of a suite, and its model steps.</summary>
+public sealed record ReviewEvalCaseHistory(string Case, int Repeat, Guid RunId, string? Variant, IReadOnlyList<ReviewEvalCacheStep> Steps);
+
+/// <summary>
 /// GitHub #165: named eval variants (a simple versioned row each), the runs of evals by their labels, and runs imported into
 /// evals from elsewhere.
 /// </summary>
 public interface IReviewEvalStore
 {
+    /// <summary>At most this many of a suite's earlier case runs, newest first, are read for a cache preview.</summary>
+    const int MaxPreviewRuns = 500;
+
+    /// <summary>
+    /// GitHub #294: for each case and repeat of <paramref name="suite"/> among <paramref name="cases"/>, its newest earlier run that is not
+    /// queued or running (the one of <paramref name="variant"/> when there is one, else any variant's; null is no variant), with its
+    /// model steps; an answer is usable when stored under <paramref name="epoch"/> and <paramref name="schemaVersion"/> and not expired
+    /// at <paramref name="now"/>. At most <see cref="MaxPreviewRuns"/> runs are read.
+    /// </summary>
+    Task<IReadOnlyList<ReviewEvalCaseHistory>> LatestCaseRunsAsync(string suite, IReadOnlyCollection<string> cases, string? variant,
+        string epoch, int schemaVersion, DateTime now, CancellationToken ct);
+
     /// <summary>Every variant, by name, untracked.</summary>
     Task<IReadOnlyList<ReviewEvalVariant>> ListVariantsAsync(CancellationToken ct);
 
