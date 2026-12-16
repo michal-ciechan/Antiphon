@@ -630,6 +630,9 @@ public static class ReviewRunEndpoints
         runs.MapPost("/{id:guid}/reconcile", async (Guid id, bool? comment, ReviewService service, CancellationToken ct) =>
             Results.Ok(await service.ReconcileAsync(id, comment == true, ct))).AllowRepositoryReview();
 
+        runs.MapPost("/{id:guid}/fix-check", async (Guid id, ReviewRoundRequest? request, ReviewService service, CancellationToken ct) =>
+            Results.Ok(await service.CheckFixesAsync(id, request?.SteerPrompt, ct))).AllowRepositoryReview();
+
         // An explicit close (GH-56): ends outstanding work and keeps the history; 404 out of scope, 409 when merged.
         runs.MapPost("/{id:guid}/close", async (Guid id, CloseReviewRunRequest? request, ReviewService service, CancellationToken ct) =>
             Results.Ok(await service.CloseAsync(id, request?.Reason, ct)))

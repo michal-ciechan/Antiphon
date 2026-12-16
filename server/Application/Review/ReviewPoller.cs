@@ -22,7 +22,8 @@ namespace Antiphon.Server.Application.Review;
 /// <item>acts on comment commands from <c>OWNER</c>, <c>MEMBER</c> or <c>COLLABORATOR</c>:
 /// <c>/antiphon review [steer]</c> starts a run when the PR has none (or only a finished one) and
 /// otherwise asks for a round with that steer (<c>ReviewService.RequestRoundAsync</c>);
-/// <c>/antiphon recheck</c> is the same with no steer. Each gets an <c>eyes</c> reaction and a short
+/// <c>/antiphon recheck</c> is the same with no steer. <c>/antiphon check-fixes [steer]</c> checks
+/// the latest run's findings without a round. Each gets an <c>eyes</c> reaction and a short
 /// reply, both best effort;</item>
 /// <item>starts a run for every open PR that matches the repo's filters and has no run;</item>
 /// <item>refreshes a run whose PR head differs from the run's, or whose PR is no longer open. An
@@ -518,7 +519,7 @@ public sealed partial class ReviewPoller(
             if (reply is not null)
                 await store.SetReplyAsync(repositoryKey, comment.Id, reply, ct);
             await claim.CommitAsync(ct);
-            if (result.QueuedRun is { } runId)
+            if (result.ChangedRun is { } runId)
                 await AnnounceAsync(runId, name, ct);
         }
 
@@ -611,12 +612,12 @@ public sealed partial class ReviewPoller(
     internal const string RefusedReaction = "confused";
 
     /// <summary>
-    /// GitHub #234: what a command did. <paramref name="Reply"/> is its text; <paramref name="QueuedRun"/> the run it started or asked a
-    /// round of; <paramref name="Refused"/> a refusal or failure (a <c>confused</c> reaction); <paramref name="Quiet"/> an accepted review
+    /// GitHub #234: what a command did. <paramref name="Reply"/> is its text; <paramref name="ChangedRun"/> the run to announce
+    /// after commit; <paramref name="Refused"/> a refusal or failure (a <c>confused</c> reaction); <paramref name="Quiet"/> an accepted review
     /// or recheck, which the reaction and the commit status already show, so its reply is posted only with
     /// <see cref="ReviewPollingSettings.AcknowledgeSuccessWithComment"/>.
     /// </summary>
-    private sealed record CommandResult(string Reply, Guid? QueuedRun = null, bool Refused = false, bool Quiet = false);
+    private sealed record CommandResult(string Reply, Guid? ChangedRun = null, bool Refused = false, bool Quiet = false);
 
     /// <summary>
     /// Starts a run or asks for a round inside the claim transaction, returning the queued run. A
@@ -630,6 +631,21 @@ public sealed partial class ReviewPoller(
             return new("This PR is not open, so Antiphon will not review it.", Refused: true);
 
         var latest = (await store.LatestRunsAsync(repo.Host, repositoryKey, ct)).GetValueOrDefault(comment.PrNumber);
+        if (command.Verb == ReviewCommand.CheckFixes)
+        {
+            if (latest is null)
+                return new("No Antiphon review of this PR to check.", Refused: true);
+            try
+            {
+                var check = await WithClaimedServiceAsync(store, comment.AuthorLogin,
+                    service => service.CheckFixesCoreAsync(latest.Id, command.Steer, ct), ct);
+                return new(check.Comment ?? (check.Report.Verdicts.Count == 0 ? "No findings to check." : "Fix check recorded."), latest.Id);
+            }
+            catch (HttpException ex) when (ex.StatusCode is 400 or 403 or 404 or 409 or 422)
+            {
+                return new($"Fix check refused: {ex.Message}", Refused: true);
+            }
+        }
         var tracked = latest?.Status switch
         {
             null or ReviewRunStatus.Merged => ReviewTrackedState.None,
@@ -1033,6 +1049,7 @@ public sealed partial record ReviewCommand(string Verb, string? Steer)
 {
     public const string Review = "review";
     public const string Recheck = "recheck";
+    public const string CheckFixes = "check-fixes";
     public const string Skip = "skip";
     public const string Unskip = "unskip";
     public const string Pause = "pause";
@@ -1074,7 +1091,7 @@ public sealed partial record ReviewCommand(string Verb, string? Steer)
             steer = steer[..ReviewService.MaxSteerPromptLength];
         return verb switch
         {
-            Review or Skip => new ReviewCommand(verb, steer.Length == 0 ? null : steer),
+            Review or Skip or CheckFixes => new ReviewCommand(verb, steer.Length == 0 ? null : steer),
             Unskip or Pause or Resume => new ReviewCommand(verb, null),
             Recheck => new ReviewCommand(Recheck, null),
             Accept or WontFix => FindingCommand(verb, steer),
