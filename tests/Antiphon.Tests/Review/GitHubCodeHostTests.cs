@@ -109,6 +109,113 @@ public class GitHubCodeHostTests
     }
 
     [Test, NotInParallel]
+    public Task C2574_listener_failure_preserves_successful_approval() =>
+        WithThrowingListenerAsync(request =>
+        {
+            request.Method.ShouldBe(HttpMethod.Post);
+            request.RequestUri!.AbsolutePath.ShouldBe("/api/v3/repositories/501/pulls/42/reviews");
+            return Json(HttpStatusCode.Created, "{}");
+        }, host => host.ApproveAsync(Bound, "head", "approved", default));
+
+    [Test, NotInParallel]
+    public async Task C2574_listener_failure_preserves_caller_cancellation()
+    {
+        using var cancel = new CancellationTokenSource();
+        await WithThrowingListenerAsync(_ =>
+        {
+            cancel.Cancel();
+            throw new TaskCanceledException();
+        }, host => Should.ThrowAsync<TaskCanceledException>(() => host.GetPullRequestAsync(Bound, cancel.Token)));
+    }
+
+    [Test, NotInParallel]
+    public Task C2574_listener_failure_preserves_transport_failure() =>
+        WithThrowingListenerAsync(_ => throw new HttpRequestException("offline"), async host =>
+        {
+            var error = await Should.ThrowAsync<CodeHostException>(() => host.GetPullRequestAsync(Bound, default));
+            error.Kind.ShouldBe(CodeHostFailureKind.Unavailable);
+            error.Message.ShouldContain("offline");
+        });
+
+    [Test, NotInParallel]
+    public Task C2574_listener_failure_preserves_not_found() =>
+        WithThrowingListenerAsync(_ => Json(HttpStatusCode.NotFound, "{}"), async host =>
+        {
+            var error = await Should.ThrowAsync<CodeHostException>(() => host.GetPullRequestAsync(Bound, default));
+            error.Kind.ShouldBe(CodeHostFailureKind.NotFound);
+            error.StatusCode.ShouldBe(404);
+        });
+
+    private static async Task WithThrowingListenerAsync(Func<HttpRequestMessage, HttpResponseMessage> respond,
+        Func<GitHubCodeHost, Task> check)
+    {
+        var handler = new FakeHandler(respond);
+        var callbacks = 0;
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, owner) =>
+        {
+            if (instrument.Meter.Name == "Antiphon.Review.CodeHost" && instrument.Name == "review.code_host.http.calls")
+                owner.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<long>((_, _, _, _) =>
+        {
+            callbacks++;
+            throw new InvalidOperationException("broken listener");
+        });
+        listener.Start();
+        try
+        {
+            await check(Host(handler));
+        }
+        finally
+        {
+            handler.Requests.Count.ShouldBe(1);
+            callbacks.ShouldBe(1);
+        }
+    }
+
+    [Test]
+    [Arguments(1)]
+    [Arguments(2)]
+    public async Task C2574_clock_failure_preserves_successful_body_read(int failAt)
+    {
+        var clock = new ThrowingClock(failAt);
+        var handler = new FakeHandler(_ => Json(HttpStatusCode.OK, PullRequest));
+        var host = new GitHubCodeHost(new HttpClient(handler), Options.Create(Settings()), new CodeHostResponseCache(), time: clock);
+
+        (await host.GetPullRequestAsync(Bound, default)).HeadSha.ShouldBe(new string('b', 40));
+        handler.Requests.Count.ShouldBe(1);
+        clock.Reads.ShouldBe(failAt);
+    }
+
+    private sealed class ThrowingClock(int failAt) : TimeProvider
+    {
+        public int Reads { get; private set; }
+        public override long GetTimestamp() =>
+            ++Reads == failAt ? throw new InvalidOperationException("broken clock") : base.GetTimestamp();
+    }
+
+    [Test, NotInParallel]
+    public async Task C2574_uncached_304_reports_zero_downloaded_bytes_and_remains_unavailable()
+    {
+        using var metrics = new HttpMeasurements();
+        var handler = new FakeHandler(request =>
+        {
+            request.Headers.IfNoneMatch.ShouldBeEmpty();
+            var response = new HttpResponseMessage(HttpStatusCode.NotModified);
+            response.Content.Headers.ContentLength = 12345;
+            return response;
+        });
+        var error = await Should.ThrowAsync<CodeHostException>(() => Host(handler).GetPullRequestAsync(Bound, default));
+
+        handler.Requests.Count.ShouldBe(1);
+        error.Kind.ShouldBe(CodeHostFailureKind.Unavailable);
+        error.StatusCode.ShouldBe(304);
+        metrics.Check("GET", "/repositories/{id}/pulls/{number}", "304", [0]);
+        metrics.CheckTotal(1);
+    }
+
+    [Test, NotInParallel]
     public async Task C2574_writes_and_graphql_measure_both_payloads_under_distinct_fixed_routes()
     {
         using var metrics = new HttpMeasurements();
