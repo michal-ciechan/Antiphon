@@ -134,6 +134,31 @@ public class GitHubCodeHostTests
         (await host.GetChecksAsync(Target, "release/v2", "head1", CancellationToken.None))!.Required.ShouldBeNull("neither could be read");
     }
 
+    /// <summary>
+    /// GitHub #296: when GitHub refuses a pull request's diff, the run can rebuild it from <c>pulls/{n}/files</c>: each file's patch
+    /// becomes a section, and a changed file GitHub sent no patch for (too large) is named as missing; a binary file (no lines) is not.
+    /// </summary>
+    [Test]
+    public async Task GH296_the_patch_diff_rebuilds_each_file_from_its_patch_and_names_the_changed_files_without_one()
+    {
+        const string page = """
+            [ { "filename": "src/Lease.cs", "status": "modified", "additions": 1, "deletions": 1, "patch": "@@ -1 +1 @@\n-old\n+new" },
+              { "filename": "src/Huge.cs", "status": "added", "additions": 90000, "deletions": 0 },
+              { "filename": "img/logo.png", "status": "added", "additions": 0, "deletions": 0 } ]
+            """;
+        var handler = new FakeHandler(r => r.RequestUri!.PathAndQuery switch
+        {
+            "/api/v3/repos/acme/widgets/pulls/42/files?per_page=100&page=1" => Json(HttpStatusCode.OK, page),
+            var other => throw new InvalidOperationException($"Unexpected request {other}"),
+        });
+
+        var patched = await Host(handler).GetPatchDiffAsync(Target, new CodeHostRange(new string('a', 40), new string('b', 40)), CancellationToken.None);
+
+        patched.ShouldNotBeNull().Diff.ShouldBe("diff --git a/src/Lease.cs b/src/Lease.cs\n--- a/src/Lease.cs\n+++ b/src/Lease.cs\n@@ -1 +1 @@\n-old\n+new\n");
+        patched.Missing.ShouldBe(["src/Huge.cs"]);
+        handler.Requests.ShouldHaveSingleItem().Accept.ShouldBe(GitHubCodeHost.JsonMediaType);
+    }
+
     [Test]
     public async Task Pull_request_and_paged_files_map_from_rest_with_the_token_and_enterprise_base_url()
     {

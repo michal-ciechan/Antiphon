@@ -34,9 +34,30 @@ public sealed record ReviewDiffCoverage(int Iteration, int Changed, int Whole, i
     /// <summary>The capped steps' files not checked; empty when every step checked every file.</summary>
     public IReadOnlyList<ReviewCoverageSkip> Skipped { get; init; } = [];
 
-    /// <summary>Whether some changed file was not whole in any pack, or a capped step skipped some: the summary comment then says so.</summary>
+    /// <summary>
+    /// GitHub #296: the changed files with added or removed lines the diff has no text for (a refused diff, or a patch the host left out);
+    /// a finding on one cannot be placed on a diff line.
+    /// </summary>
+    public int NoDiffText { get; init; }
+
+    /// <summary>GitHub #296: those files, in changed-file order, the first <see cref="MaxNoDiffPaths"/>; placement reasons read them.</summary>
+    public IReadOnlyList<string> NoDiffTextPaths { get; init; } = [];
+
+    /// <summary>GitHub #296: where the diff came from when the host refused it (<see cref="ReviewDiffSources"/>); null for the usual source.</summary>
+    public string? DiffSource { get; init; }
+
+    /// <summary>GitHub #296: the iteration's findings on files the diff has no text for, which publish places without diff data.</summary>
+    public int FindingsWithoutDiff { get; init; }
+
+    /// <summary>The most paths <see cref="NoDiffTextPaths"/> holds (GitHub lists at most 3,000 changed files).</summary>
+    public const int MaxNoDiffPaths = 3_000;
+
+    /// <summary>
+    /// Whether some changed file was not whole in any pack, a capped step skipped some, or the host refused the diff: the summary comment
+    /// then says so.
+    /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool Partial => HeadersOnly > 0 || Skipped.Count > 0;
+    public bool Partial => HeadersOnly > 0 || Skipped.Count > 0 || NoDiffText > 0 || DiffSource is not null;
 
     /// <summary>Counts the coverage of <paramref name="changed"/> (path and file class, in changed-file order). Pure.</summary>
     public static ReviewDiffCoverage Measure(int iteration, IReadOnlyList<(string Path, ReviewFileClass Class)> changed, IReadOnlySet<string> whole,
@@ -61,6 +82,13 @@ public sealed record ReviewDiffCoverage(int Iteration, int Changed, int Whole, i
     {
         var text = $"{Changed} changed {Files(Changed)}: {Whole} whole in a reviewer's pack, {HeadersOnly} hunk headers only, {Opened} opened by a reviewer; "
             + (Unseen == 0 ? "every one seen" : $"{Unseen} no reviewer saw ({ProductionUnseen} production)");
+        if (DiffSource == ReviewDiffSources.None)
+            text += "; the code host gave no diff (refused as too large)";
+        else if (ReviewDiffSources.Note(DiffSource) is { } note)
+            text += $"; diff read {note}";
+        if (NoDiffText > 0)
+            text += $"; {NoDiffText} changed {Files(NoDiffText)} had no diff text"
+                + (FindingsWithoutDiff > 0 ? $", {FindingsWithoutDiff} {(FindingsWithoutDiff == 1 ? "finding" : "findings")} on them placed without diff data" : "");
         foreach (var skip in Skipped)
             text += $"; {skip.Step} did not check {skip.Files} {Files(skip.Files)} over the cap of {skip.Cap} ({skip.CapKey})";
         return text;
@@ -98,13 +126,14 @@ public sealed record ReviewDiffCoverage(int Iteration, int Changed, int Whole, i
 
     /// <summary>
     /// Measures the iteration's coverage at collate: null when the packs carried no shared diff (per-check packs, or a prefix from a
-    /// state template). <paramref name="reads"/> are the reviewers' file reads; a shadow group's do not count.
+    /// state template, which keeps no pack ledger). <paramref name="reads"/> are the reviewers' file reads; a shadow group's do not count.
+    /// <paramref name="findingFiles"/> are the iteration's findings' files (GitHub #296).
     /// </summary>
     internal static async Task<ReviewDiffCoverage?> MeasureAsync(ReviewWalk walk, IReadOnlyList<ReviewContextRead> reads, IReadOnlySet<string> shadowKeys,
-        CancellationToken ct)
+        IEnumerable<string> findingFiles, CancellationToken ct)
     {
         var packs = ReviewWalk.Output<PacksOutput>(walk.LatestOf(Workflows.ReviewWorkflowSteps.BuildPacks));
-        if (packs is null || packs.Mode != ReviewPackContextMode.Diff || packs.DiffClasses.Count == 0)
+        if (packs is null || packs.Mode != ReviewPackContextMode.Diff || packs.LedgerIncluded + packs.LedgerExcluded == 0)
             return null;
         var scope = await walk.ScopeAsync(ct);
         var whole = (await walk.Store.DiffLedgerPathsAsync(walk.Key, walk.Iteration.Iteration, ct)).ToHashSet(StringComparer.Ordinal);
@@ -117,7 +146,17 @@ public sealed record ReviewDiffCoverage(int Iteration, int Changed, int Whole, i
             skipped.Add(new("file conventions", "FileConventions:MaxFiles", conventions.Files, conventions.Cap, conventions.Paths));
         if (ReviewWalk.Output<ReviewerOutput>(walk.LatestOf(ReviewRegexChecks.Step))?.NotChecked is { Files: > 0 } regex)
             skipped.Add(new("regex checks", "RegexMaxFiles", regex.Files, regex.Cap, regex.Paths));
-        return Measure(walk.Iteration.Iteration, scope.Files.Select(f => (f.Path, classifier.Classify(f.Path))).ToList(), whole, opened, skipped);
+        // GitHub #296: the changed files the diff has no text for, where it came from, and the findings on those files.
+        var noText = ReviewDiffSources.WithoutText(scope.Files, ReviewDiffAnchors.Sections(await walk.DiffAsync(scope, ct)));
+        var noTextSet = noText.ToHashSet(StringComparer.Ordinal);
+        var source = walk.DiffSourceOf(scope.Range);
+        return Measure(walk.Iteration.Iteration, scope.Files.Select(f => (f.Path, classifier.Classify(f.Path))).ToList(), whole, opened, skipped) with
+        {
+            NoDiffText = noText.Count,
+            NoDiffTextPaths = noText.Take(MaxNoDiffPaths).ToList(),
+            DiffSource = ReviewDiffSources.Refused(source) ? source : null,
+            FindingsWithoutDiff = findingFiles.Count(noTextSet.Contains),
+        };
     }
 
     private static string Files(int count) => count == 1 ? "file" : "files";

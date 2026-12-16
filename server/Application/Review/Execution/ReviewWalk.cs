@@ -832,7 +832,8 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
     /// <summary>
     /// The unified diff over <paramref name="range"/>, or null when nothing will render it. GitHub #295: GitHub refuses a pull request's
     /// diff past 300 files (406 too large) while <c>compare/{base}...{head}</c> still renders it, so a refused pull request diff is read
-    /// from compare, then from the server's git mirror (the reviewers' checkout source); <see cref="DiffSourceOf"/> says which.
+    /// from compare, then (GitHub #296) from the changed files' patches, then from the server's git mirror (the reviewers' checkout source);
+    /// <see cref="DiffSourceOf"/> says which.
     /// </summary>
     public async Task<string?> DiffAsync(CodeHostRange range, CancellationToken ct)
     {
@@ -873,7 +874,22 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
             }
         }
 
-        return await MirrorDiffAsync(range, ct) is { } mirrored ? (mirrored, ReviewDiffSources.Mirror) : (null, ReviewDiffSources.None);
+        // GitHub #296: then the changed files' patches; patches that leave a changed file out lose to the git mirror, and are used when
+        // it renders nothing (the coverage counts the files without diff text).
+        CodeHostPatchDiff? patches = null;
+        try
+        {
+            patches = await Host.GetPatchDiffAsync(target, range, ct);
+        }
+        catch (CodeHostException)
+        {
+        }
+
+        if (patches is { Diff.Length: > 0, Missing.Count: 0 })
+            return (patches.Diff, ReviewDiffSources.Patches);
+        if (await MirrorDiffAsync(range, ct) is { } mirrored)
+            return (mirrored, ReviewDiffSources.Mirror);
+        return patches is { Diff.Length: > 0 } ? (patches.Diff, ReviewDiffSources.Patches) : (null, ReviewDiffSources.None);
     }
 
     /// <summary>

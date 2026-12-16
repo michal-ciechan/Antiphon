@@ -67,6 +67,48 @@ public sealed class ReviewDiffSourceTests
         broken.Warnings.ShouldContain(w => w.Contains("git diff failed"));
     }
 
+    [Test]
+    public async Task GH296_patches_that_cover_every_changed_file_come_before_the_mirror_and_partial_ones_only_after_it()
+    {
+        var mirrorRoot = Path.Combine(Path.GetTempPath(), "antiphon-mirrors");
+        var checkout = new DiffingCheckout("mirror diff");
+        var (walk, host) = Walk(failure: (_, _) => TooLarge, checkout, new ReviewAgentSettings { MirrorRoot = mirrorRoot });
+        host.PatchDiff = (_, _) => new CodeHostPatchDiff(Diff, []);
+
+        (await walk.DiffAsync(walk.WholeRange, CancellationToken.None)).ShouldBe(Diff);
+        walk.DiffSourceOf(walk.WholeRange).ShouldBe(ReviewDiffSources.Patches);
+        checkout.Calls.ShouldBeEmpty("complete patches need no mirror");
+        ReviewDiffSources.Note(ReviewDiffSources.Patches).ShouldBe("from the changed files' patches (the code host refused the diff as too large)");
+
+        var (partial, partialHost) = Walk(failure: (_, _) => TooLarge, checkout, new ReviewAgentSettings { MirrorRoot = mirrorRoot });
+        partialHost.PatchDiff = (_, _) => new CodeHostPatchDiff(Diff, ["src/Huge.cs"]);
+        (await partial.DiffAsync(partial.WholeRange, CancellationToken.None)).ShouldBe("mirror diff", "patches missing a file lose to the mirror");
+        partial.DiffSourceOf(partial.WholeRange).ShouldBe(ReviewDiffSources.Mirror);
+
+        var (bare, bareHost) = Walk(failure: (_, _) => TooLarge);
+        bareHost.PatchDiff = (_, _) => new CodeHostPatchDiff(Diff, ["src/Huge.cs"]);
+        (await bare.DiffAsync(bare.WholeRange, CancellationToken.None)).ShouldBe(Diff, "without a mirror the partial patches are better than nothing");
+        bare.DiffSourceOf(bare.WholeRange).ShouldBe(ReviewDiffSources.Patches);
+    }
+
+    [Test]
+    public void GH296_a_file_patch_becomes_a_git_diff_section_keyed_by_its_path()
+    {
+        const string hunk = "@@ -1 +1 @@\n-old\n+new";
+        var sections = ReviewDiffAnchors.Sections(string.Concat(
+            Antiphon.Server.Infrastructure.Review.GitHubCodeHost.PatchSection(new("src/Mod.cs", CodeHostFileStatus.Modified, 1, 1), hunk),
+            Antiphon.Server.Infrastructure.Review.GitHubCodeHost.PatchSection(new("src/New.cs", CodeHostFileStatus.Added, 1, 0), "@@ -0,0 +1 @@\n+new\n"),
+            Antiphon.Server.Infrastructure.Review.GitHubCodeHost.PatchSection(new("src/Gone.cs", CodeHostFileStatus.Deleted, 0, 1), "@@ -1 +0,0 @@\n-old"),
+            Antiphon.Server.Infrastructure.Review.GitHubCodeHost.PatchSection(
+                new("src/Moved.cs", CodeHostFileStatus.Renamed, 1, 1, PreviousPath: "src/Old.cs"), hunk)));
+
+        sections["src/Mod.cs"].ShouldBe("diff --git a/src/Mod.cs b/src/Mod.cs\n--- a/src/Mod.cs\n+++ b/src/Mod.cs\n@@ -1 +1 @@\n-old\n+new\n");
+        sections["src/New.cs"].ShouldStartWith("diff --git a/src/New.cs b/src/New.cs\nnew file mode 100644\n--- /dev/null\n+++ b/src/New.cs\n");
+        sections.ShouldContainKey("src/Moved.cs");
+        sections["src/Moved.cs"].ShouldContain("rename from src/Old.cs\nrename to src/Moved.cs\n");
+        ReviewProxyAnchor.RightSideLines(sections["src/Mod.cs"])["src/Mod.cs"].ShouldBe([(1, "new")]);
+    }
+
     private static (ReviewWalk Walk, ScriptedCodeHost Host) Walk(Func<CodeHostTarget, CodeHostRange, CodeHostException?>? failure,
         IReviewCheckout? checkout = null, ReviewAgentSettings? agents = null)
     {

@@ -296,6 +296,83 @@ public sealed class GitHubCodeHost(
             : GetAsync(target, ComparePath(target, range), DiffMediaType, ct);
 
     /// <summary>
+    /// GitHub #296: the diff rebuilt from the changed-file list's patches: <c>pulls/{n}/files</c> (paged, up to 3,000 files) for the whole
+    /// PR, else the compare's <c>files</c>. GitHub leaves the patch out for binary and very large files; those with additions or deletions
+    /// are <see cref="CodeHostPatchDiff.Missing"/>.
+    /// </summary>
+    public async Task<CodeHostPatchDiff?> GetPatchDiffAsync(CodeHostTarget target, CodeHostRange range, CancellationToken ct)
+    {
+        var text = new System.Text.StringBuilder();
+        var missing = new List<string>();
+        if (!range.IsIncremental && !target.PinnedRange && target.PrNumber is { } number)
+        {
+            for (var page = 1; page <= MaxPages; page++)
+            {
+                var body = await GetAsync(target, $"{RepoPath(target)}/pulls/{number}/files?per_page={PageSize}&page={page}", JsonMediaType, ct);
+                using var doc = Parse(body, "file list");
+                var count = 0;
+                foreach (var file in doc.RootElement.EnumerateArray())
+                {
+                    AddPatch(file);
+                    count++;
+                }
+
+                if (count < PageSize)
+                    break;
+            }
+        }
+        else
+        {
+            var compare = await GetAsync(target, ComparePath(target, range), JsonMediaType, ct);
+            using var compared = Parse(compare, "comparison");
+            if (compared.RootElement.TryGetProperty("files", out var list) && list.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var file in list.EnumerateArray())
+                    AddPatch(file);
+            }
+        }
+
+        return new CodeHostPatchDiff(text.ToString(), missing);
+
+        void AddPatch(JsonElement file)
+        {
+            var parsed = ParseFile(file);
+            if (file.TryGetProperty("patch", out var patch) && patch.ValueKind == JsonValueKind.String && patch.GetString() is { Length: > 0 } value)
+                text.Append(PatchSection(parsed, value));
+            else if (parsed.Additions + parsed.Deletions > 0)
+                missing.Add(parsed.Path);
+        }
+    }
+
+    /// <summary>GitHub #296: one file's patch as a <c>git diff</c> section (its header lines, then the hunks GitHub sent).</summary>
+    public static string PatchSection(CodeHostChangedFile file, string patch)
+    {
+        var from = file.PreviousPath ?? file.Path;
+        var text = new System.Text.StringBuilder().Append("diff --git a/").Append(from).Append(" b/").Append(file.Path).Append('\n');
+        switch (file.Status)
+        {
+            case CodeHostFileStatus.Added:
+                text.Append("new file mode 100644\n--- /dev/null\n+++ b/").Append(file.Path).Append('\n');
+                break;
+            case CodeHostFileStatus.Deleted:
+                text.Append("deleted file mode 100644\n--- a/").Append(file.Path).Append("\n+++ /dev/null\n");
+                break;
+            case CodeHostFileStatus.Renamed when file.PreviousPath is not null:
+                text.Append("rename from ").Append(from).Append("\nrename to ").Append(file.Path).Append("\n--- a/").Append(from)
+                    .Append("\n+++ b/").Append(file.Path).Append('\n');
+                break;
+            default:
+                text.Append("--- a/").Append(file.Path).Append("\n+++ b/").Append(file.Path).Append('\n');
+                break;
+        }
+
+        text.Append(patch);
+        if (!patch.EndsWith('\n'))
+            text.Append('\n');
+        return text.ToString();
+    }
+
+    /// <summary>
     /// GitHub #115: <c>GET compare/{base}...{head}</c>'s <c>commits</c>: the commits on head and not on base, oldest first, each with
     /// its parents and message (GitHub lists up to 250).
     /// </summary>

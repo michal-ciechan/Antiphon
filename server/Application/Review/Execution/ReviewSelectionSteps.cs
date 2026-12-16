@@ -558,6 +558,11 @@ public static class ReviewSelectionSteps
         // GitHub #295: where the diff came from when the pull request diff was refused (compare, the git mirror, or none).
         if (refs.Count > 0 && scope is not null && ReviewDiffSources.Note(walk.DiffSourceOf(scope.Range)) is { } diffSource)
             summary += $"\nDiff source: {diffSource}";
+        // GitHub #296: a refused diff, or one with no text for some changed files, warns on the run (and the coverage says it on the PR).
+        if (scope is not null && packDiff is not null
+            && ReviewDiffSources.Warning(walk.DiffSourceOf(scope.Range), ReviewDiffSources.WithoutText(scope.Files, packDiff.Sections), scope.Files.Count) is
+                { } diffWarning && !walk.Warnings.Contains(diffWarning))
+            walk.Warnings.Add(diffWarning);
         // GitHub #172: what the context plan added to the shared prefix. GitHub #172 follow-up: and what it adds per run, since each
         // group whose first request misses the shared prefix in the prompt cache writes it again.
         if (planPack is { Plan.PrefetchOnly: false } held)

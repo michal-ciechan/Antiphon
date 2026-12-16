@@ -59,6 +59,13 @@ public interface ICodeHost
     Task<string> GetDiffAsync(CodeHostTarget target, CodeHostRange range, CancellationToken ct);
 
     /// <summary>
+    /// GitHub #296: the diff over <paramref name="range"/> rebuilt from the changed-file list's per-file patches, for when the host refuses
+    /// the whole diff as too large; null for a host that has no such list.
+    /// </summary>
+    Task<CodeHostPatchDiff?> GetPatchDiffAsync(CodeHostTarget target, CodeHostRange range, CancellationToken ct) =>
+        Task.FromResult<CodeHostPatchDiff?>(null);
+
+    /// <summary>
     /// Compares two refs or commits like <c>from...to</c>: the merge base, how far <paramref name="toRef"/>
     /// is ahead and behind, and the files changed from the merge base to <paramref name="toRef"/>.
     /// </summary>
@@ -408,6 +415,12 @@ public enum CodeHostFileStatus
 /// (<c>-Subproject commit {sha}</c>). Null when the host sent no such line or does not read patches.
 /// </param>
 /// <param name="GitLinkToSha">CARD-2418 (D-4): the gitlink's new commit (<c>+Subproject commit {sha}</c>), or null.</param>
+/// <summary>
+/// GitHub #296: a diff rebuilt from per-file patches (<see cref="ICodeHost.GetPatchDiffAsync"/>): one section per file the host sent a
+/// patch for, and the changed files (with additions or deletions) whose patch it left out, such as very large files.
+/// </summary>
+public sealed record CodeHostPatchDiff(string Diff, IReadOnlyList<string> Missing);
+
 public sealed record CodeHostChangedFile(
     string Path,
     CodeHostFileStatus Status,

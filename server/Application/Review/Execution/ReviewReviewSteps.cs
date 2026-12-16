@@ -343,6 +343,12 @@ public sealed record PublishOutput(IReadOnlyList<string> Inline, IReadOnlyList<s
 
     /// <summary>GitHub #262: the other reviewers' threads (first comment ids) this publish replied on with Antiphon's evidence.</summary>
     public IReadOnlyList<string> ExternalReplies { get; init; } = [];
+
+    /// <summary>
+    /// GitHub #296: the summary-only findings (keys) on a changed file the diff had no text for, whose reason says the code host gave no
+    /// diff for the file rather than that the line is outside the diff; empty in older outputs.
+    /// </summary>
+    public IReadOnlyList<string> NoDiff { get; init; } = [];
 }
 
 /// <summary>The review section (design 4.7 to 4.9): the reviewer fan-out, collate, verify and publish.</summary>
@@ -1052,7 +1058,7 @@ public static class ReviewReviewSteps
         var outstanding = await ReviewFixVerifySteps.ApplyReviewerRowsAsync(walk, outputs, ct);
         var (shadow, shadowChecks) = await ShadowFindingsAsync(walk, shadowOutputs, diff, files, ct);
         // GitHub #295: what the reviewers saw of the changed files; production files none saw flag the run.
-        var coverage = await ReviewDiffCoverage.MeasureAsync(walk, captured.Rows, shadowKeys, ct);
+        var coverage = await ReviewDiffCoverage.MeasureAsync(walk, captured.Rows, shadowKeys, candidates.Select(c => c.File), ct);
         if (coverage?.Warning() is { } unseenWarning && !walk.Warnings.Contains(unseenWarning))
             walk.Warnings.Add(unseenWarning);
         var summary = $"{candidates.Count} findings from {outputs.Count} reviewers"
@@ -1075,6 +1081,35 @@ public static class ReviewReviewSteps
             Shadow = shadowOutputs.Count > 0 ? shadow : null,
             ShadowChecks = shadowOutputs.Count > 0 ? shadowChecks : null,
         }, semanticUsage);
+    }
+
+    /// <summary>
+    /// GitHub #296: the keys of <paramref name="outside"/> (findings off the diff's lines) whose file is a changed file the diff has no text
+    /// for; the changed-file list is read only when one of them has no diff section.
+    /// </summary>
+    internal static async Task<IReadOnlySet<string>> NoDiffFindingsAsync(ReviewWalk walk, IReadOnlyList<ReviewFinding> outside, string? diff,
+        CancellationToken ct)
+    {
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        if (outside.Count == 0)
+            return keys;
+        var sections = ReviewDiffAnchors.Sections(diff);
+        if (outside.All(f => sections.ContainsKey(f.FilePath)))
+            return keys;
+        IReadOnlyList<CodeHostChangedFile> files;
+        try
+        {
+            files = await walk.Host.ListChangedFilesAsync(walk.Binding.Target, walk.WholeRange, ct);
+        }
+        catch (CodeHostException)
+        {
+            return keys;
+        }
+
+        var missing = ReviewDiffSources.WithoutText(files, sections).ToHashSet(StringComparer.Ordinal);
+        foreach (var finding in outside.Where(f => missing.Contains(f.FilePath)))
+            keys.Add(finding.Key);
+        return keys;
     }
 
     /// <summary>CARD-2280: file-conventions and regex-checks are facts found by code. Verify and the semantic fold both use this.</summary>
@@ -1586,6 +1621,7 @@ public static class ReviewReviewSteps
         var next = findings.Select(f => int.TryParse(f.Key.AsSpan(1), out var n) ? n : 0).DefaultIfEmpty(0).Max() + 1;
 
         var created = new List<(ReviewFinding Finding, FindingCandidate Candidate)>();
+        IReadOnlySet<string> noDiff = new HashSet<string>(StringComparer.Ordinal);
         foreach (var candidate in candidates)
         {
             var print = Fingerprint(candidate.File, candidate.Anchor);
@@ -1779,10 +1815,13 @@ public static class ReviewReviewSteps
                 throw new TimeoutException("The publish review template exceeded its load deadline.");
             }
 
+            // GitHub #296: a summary-only finding on a changed file the diff has no text for says the code host gave no diff for it.
+            noDiff = await NoDiffFindingsAsync(walk, summaryOnly.Where(f => !created.First(c => c.Finding == f).Candidate.InDiff).ToList(),
+                await WholeDiffAsync(), ct);
             var rendered = ReviewSummaryRenderer.Render(walk, node, configuration, inputs, inline.Select(i => i.Finding).ToList(),
                 summaryOnly, belowBar.Count, verification, verify?.Status is ReviewNodeStatus.Skipped or ReviewNodeStatus.FailedContinued, runLink, summaryTemplate,
                 fixCheck, verificationByFinding: verificationByFinding, carried: carried, carriedFindings: carriedFindings,
-                belowBarFindings: belowBar);
+                belowBarFindings: belowBar, noDiff: noDiff);
             var body = rendered.Body;
             summaryOnly.RemoveRange(rendered.SummaryOnlyCount, summaryOnly.Count - rendered.SummaryOnlyCount);
             var blobRoot = ReviewProxyAnchor.BlobRoot(run.Subject.Url);
@@ -1933,6 +1972,7 @@ public static class ReviewReviewSteps
             belowBar.Select(f => f.Key).ToList(), reviewId, reviewUrl)
             {
                 Proxied = proxied, ProxyHosts = proxyHosts.Values.ToList(), VerificationByFinding = verificationByFinding, ExternalReplies = externalReplies,
+                NoDiff = noDiff.Order(StringComparer.Ordinal).ToList(),
             }, proxyUsage);
     }
 

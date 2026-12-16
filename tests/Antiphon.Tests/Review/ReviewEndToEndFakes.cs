@@ -275,6 +275,12 @@ public sealed class ScriptedCodeHost : ICodeHost
     /// <summary>GitHub #295: a failure to throw for a diff read by target and range (a pull request diff refused, its compare not).</summary>
     public Func<CodeHostTarget, CodeHostRange, CodeHostException?>? TargetDiffFailure { get; set; }
 
+    /// <summary>GitHub #296: the diff rebuilt from file patches for a target and range (null: the host has none, the default).</summary>
+    public Func<CodeHostTarget, CodeHostRange, CodeHostPatchDiff?>? PatchDiff { get; set; }
+
+    public Task<CodeHostPatchDiff?> GetPatchDiffAsync(CodeHostTarget target, CodeHostRange range, CancellationToken ct) =>
+        Task.FromResult(PatchDiff?.Invoke(target, range));
+
     public Task<string> GetDiffAsync(CodeHostTarget target, CodeHostRange range, CancellationToken ct)
     {
         if (DiffFailure?.Invoke(range) is { } failure)

@@ -36,7 +36,7 @@ public static class ReviewFindingPlacementView
     public const string NotPosted = "notPosted";
 
     public static ReviewFindingPlacement Describe(ReviewFinding finding, ReviewPolicySettings? policy,
-        ReviewVerification? verification = null, bool proxied = false)
+        ReviewVerification? verification = null, bool proxied = false, bool noDiff = false)
     {
         var bar = policy is null ? null : ReviewRoundsPolicy.BarFor(policy, finding.RoundRaised);
         ReviewRoundBarDto? applied = null;
@@ -69,7 +69,7 @@ public static class ReviewFindingPlacementView
             _ when finding.Placement is null =>
                 $"Posted before placements were recorded; read from its thread ({(placement == Inline ? "a code-host comment" : "no comment of its own")}).",
             BelowBar => BelowBarReason(finding, bar, applied),
-            Summary => SummaryReason(finding, bar, policy, verification),
+            Summary => SummaryReason(finding, bar, policy, verification, noDiff),
             _ => InlineReason(finding, bar, applied, proxied) + AdviceReason(finding, policy, verification, proxied),
         };
         if (placement is Inline or Summary && !finding.Posted)
@@ -128,7 +128,8 @@ public static class ReviewFindingPlacementView
         return null;
     }
 
-    private static string SummaryReason(ReviewFinding f, ReviewRoundBarSettings? bar, ReviewPolicySettings? policy, ReviewVerification? verification)
+    private static string SummaryReason(ReviewFinding f, ReviewRoundBarSettings? bar, ReviewPolicySettings? policy, ReviewVerification? verification,
+        bool noDiff = false)
     {
         var round = f.RoundRaised;
         var (cause, worth) = CauseOf(f, bar, policy, verification);
@@ -140,6 +141,8 @@ public static class ReviewFindingPlacementView
                 + (f.Severity == ReviewSeverity.Major ? ", as advice that does not block (WorthAdviceBelow)." : "."),
             SummaryCause.Analyzer =>
                 $"Cleared round {round}'s bar, but analyzer findings are set to the summary (Sarif:Placement summary): listed in the summary only.",
+            // GitHub #296: a changed file the code host gave no diff text for is not "outside the diff".
+            _ when noDiff => $"Cleared round {round}'s bar, but the code host gave no diff for this file, so its line could not be placed: listed in the summary only.",
             _ => $"Cleared round {round}'s bar, but its line is not in the diff and no proxy line took it: listed in the summary only.",
         };
     }
@@ -149,7 +152,8 @@ public static class ReviewFindingPlacementView
     /// <see cref="Describe"/> names on the run page. <paramref name="location"/> is the finding's <c>path:line</c> as the summary
     /// shows it (already escaped for the summary's mode).
     /// </summary>
-    internal static string NotInlineReason(ReviewFinding f, ReviewPolicySettings? policy, ReviewVerification? verification, string location)
+    internal static string NotInlineReason(ReviewFinding f, ReviewPolicySettings? policy, ReviewVerification? verification, string location,
+        bool noDiff = false)
     {
         var bar = policy is null ? null : ReviewRoundsPolicy.BarFor(policy, f.RoundRaised);
         var (cause, worth) = CauseOf(f, bar, policy, verification);
@@ -158,6 +162,7 @@ public static class ReviewFindingPlacementView
             SummaryCause.Nit => "this round lists nits in the summary",
             SummaryCause.Worth => $"the verifier rated it worth {Number(worth)}, below {Number(Below(f, policy, verification))}",
             SummaryCause.Analyzer => "analyzer findings are listed in the summary",
+            _ when noDiff => $"the code host gave no diff for {location}'s file",
             _ => $"{location} is outside this PR's diff",
         };
     }

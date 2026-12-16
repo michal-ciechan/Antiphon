@@ -74,7 +74,7 @@ internal static class ReviewSummaryRenderer
         Action<IReadOnlyDictionary<string, int>, IReadOnlyList<string>>? inspect = null,
         IReadOnlyDictionary<string, ReviewVerification>? verificationByFinding = null, string? carried = null,
         IReadOnlyList<ReviewCarriedFinding>? carriedFindings = null, IReadOnlyList<ReviewFinding>? belowBarFindings = null,
-        ReviewSummaryLayoutSettings? layoutPreview = null)
+        ReviewSummaryLayoutSettings? layoutPreview = null, IReadOnlySet<string>? noDiff = null)
     {
         // GitHub #278 follow-up: a layout preview renders the layout whatever the node's template says.
         object? raw = null;
@@ -100,7 +100,8 @@ internal static class ReviewSummaryRenderer
         var details = policy?.SummaryOnlyDetails ?? false;
         // GitHub #193: each entry's "Not inline" reason is the rule that placed it (as the run page names it), not always the diff.
         Func<ReviewFinding, string, string> notInline = (finding, location) =>
-            ReviewFindingPlacementView.NotInlineReason(finding, policy, verificationByFinding?.GetValueOrDefault(finding.Key), location);
+            ReviewFindingPlacementView.NotInlineReason(finding, policy, verificationByFinding?.GetValueOrDefault(finding.Key), location,
+                noDiff?.Contains(finding.Key) == true);
         // GitHub #114: usage figures from stored rows only. ShowCost off (the default) adds nothing, so the default body is the
         // legacy body byte for byte; footer adds one line after the default body's own footer, never to an authored template.
         var display = policy is null ? ReviewCostDisplay.Hidden : ReviewCostDisplay.For(policy);

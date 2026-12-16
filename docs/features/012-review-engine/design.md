@@ -709,6 +709,15 @@ and, when some file was not whole in a pack, written on the collate summary and 
 coverage:** ...", then the first 10 production files no reviewer saw). Production files no reviewer saw add a run warning,
 and `HumanRequiredWhenProductionUnseen` (off by default) makes them a reason a person approves the run.
 
+GitHub #296, a refused diff: between compare and the git mirror the run rebuilds the diff from the changed files' patches
+(`pulls/{n}/files`, paged; the compare's `files` for a range). GitHub leaves the patch out for very large files, so patches that
+miss a changed file lose to the mirror and are used only when it renders nothing. The packs node warns on the run when the host
+refused the diff (naming the source it read instead) and when the diff has no text for changed files that have added or removed
+lines (naming them). The coverage adds `noDiffText` (with `noDiffTextPaths`), `diffSource` and `findingsWithoutDiff`, and the
+summary comment says them. A summary-only finding on such a file is listed because "the code host gave no diff for this file", not
+because its line is outside the diff (publish records those findings as `PublishOutput.NoDiff`, which the run page's placement
+reason reads).
+
 #### 4.6.2 The context plan (GitHub #172)
 
 A `context-plan` node (decision kind, between `select` and `group`, `Review:ContextPlan:Mode`: `off` by default, `rules`,

@@ -2754,6 +2754,7 @@ public sealed class ReviewService(
         // keys publish put on a proxy line, for the placement reason.
         ReviewPolicySettings? runPolicy = null;
         var proxied = new HashSet<string>(StringComparer.Ordinal);
+        var noDiff = new HashSet<string>(StringComparer.Ordinal);
         if (findings.Count != 0)
         {
             var header = await work.RunPolicyHeaderAsync(runId, ct);
@@ -2768,6 +2769,7 @@ public sealed class ReviewService(
                     continue;
                 foreach (var line in output.Proxied ?? [])
                     proxied.Add(line.Split(' ', 2)[0]);
+                noDiff.UnionWith(output.NoDiff ?? []);
                 foreach (var (key, assessment) in output.VerificationByFinding ?? new Dictionary<string, ReviewVerification>())
                     verification.TryAdd(key, assessment);
             }
@@ -2776,7 +2778,7 @@ public sealed class ReviewService(
         // GitHub #190: people's corrections of reply classifications.
         var corrections = await IntentCorrectionsAsync(findings.Select(f => f.Id).ToList(), ct);
         var items = findings.OrderBy(f => KeyOrder(f.Key)).ThenBy(f => f.Key, StringComparer.Ordinal)
-            .Select(f => ToDto(f, runPolicy, verification.GetValueOrDefault(f.Key), proxied.Contains(f.Key), corrections)).ToList();
+            .Select(f => ToDto(f, runPolicy, verification.GetValueOrDefault(f.Key), proxied.Contains(f.Key), corrections, noDiff.Contains(f.Key))).ToList();
         return new ReviewListDto<ReviewFindingDto>(items, items.Count);
     }
 
@@ -4060,9 +4062,9 @@ public sealed class ReviewService(
     /// applied; <paramref name="verification"/> and <paramref name="proxied"/> (from the publish output) sharpen its reason.
     /// </summary>
     public static ReviewFindingDto ToDto(ReviewFinding f, ReviewPolicySettings? policy = null, ReviewVerification? verification = null,
-        bool proxied = false, IReadOnlyDictionary<Guid, ReviewLearnSignal>? corrections = null)
+        bool proxied = false, IReadOnlyDictionary<Guid, ReviewLearnSignal>? corrections = null, bool noDiff = false)
     {
-        var placement = ReviewFindingPlacementView.Describe(f, policy, verification, proxied);
+        var placement = ReviewFindingPlacementView.Describe(f, policy, verification, proxied, noDiff);
         return new(
             f.Id, f.RunId, f.Key, f.CheckId, f.CheckWhy, f.Severity, f.Flags, f.BypassesRoundBar, f.Confidence, f.FilePath,
             f.LineStart, f.LineEnd, f.Anchor, f.Title, f.Body, f.Suggestion, f.Hunk, f.Status, f.RoundRaised, f.Posted, f.SyncState,
