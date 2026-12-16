@@ -82,6 +82,32 @@ public sealed class ReviewRun
     public int? BehindCommits { get; set; }
 
     /// <summary>
+    /// GitHub #308: the round a push is waiting for (the trigger rule's update debounce), kept on the run so a restart re-arms it with
+    /// its original due time and the run page, the queue and the API can show it. <see cref="PendingRoundHead"/> is the head it will
+    /// review; null when no round is pending. Any round that starts (the debounce firing, a recheck, the review-now button) clears it.
+    /// </summary>
+    public string? PendingRoundHead { get; set; }
+
+    /// <summary>GitHub #308: when the pending round starts: the last push plus the debounce, or the maximum wait, whichever is sooner.</summary>
+    public DateTime? PendingRoundDueAt { get; set; }
+
+    /// <summary>GitHub #308: the first unreviewed push plus <c>updateDebounceMaxSeconds</c>; null without a maximum.</summary>
+    public DateTime? PendingRoundMaxDueAt { get; set; }
+
+    public int? PendingRoundDebounceSeconds { get; set; }
+
+    /// <summary>GitHub #308: the first push since the last review, which the maximum wait counts from.</summary>
+    public DateTime? PendingRoundFirstPushAt { get; set; }
+
+    public DateTime? PendingRoundLastPushAt { get; set; }
+
+    /// <summary>GitHub #308: who pushed last (the webhook's sender), when the event said.</summary>
+    public string? PendingRoundLastPushBy { get; set; }
+
+    /// <summary>GitHub #308: the pushes (new heads) since the last review.</summary>
+    public int PendingRoundPushes { get; set; }
+
+    /// <summary>
     /// GitHub #277: the code-host comment id of the "review is behind" notice posted for the current fall-behind. One notice per
     /// fall-behind; the next round's intake edits it to say the round started, and clears this.
     /// </summary>

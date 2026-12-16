@@ -12088,6 +12088,40 @@ namespace Antiphon.Server.Migrations
                     b.Property<bool?>("NeedsHumanApproval")
                         .HasColumnType("boolean");
 
+                    b.Property<int?>("PendingRoundDebounceSeconds")
+                        .HasColumnType("integer")
+                        .HasColumnName("pending_round_debounce_seconds");
+
+                    b.Property<DateTime?>("PendingRoundDueAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("pending_round_due_at");
+
+                    b.Property<DateTime?>("PendingRoundFirstPushAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("pending_round_first_push_at");
+
+                    b.Property<string>("PendingRoundHead")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("pending_round_head");
+
+                    b.Property<DateTime?>("PendingRoundLastPushAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("pending_round_last_push_at");
+
+                    b.Property<string>("PendingRoundLastPushBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("pending_round_last_push_by");
+
+                    b.Property<DateTime?>("PendingRoundMaxDueAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("pending_round_max_due_at");
+
+                    b.Property<int>("PendingRoundPushes")
+                        .HasColumnType("integer")
+                        .HasColumnName("pending_round_pushes");
+
                     b.Property<Guid?>("PendingWorkflowRevisionId")
                         .HasColumnType("uuid");
 
@@ -12152,6 +12186,9 @@ namespace Antiphon.Server.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("EvalId");
+
+                    b.HasIndex("PendingRoundDueAt")
+                        .HasFilter("pending_round_due_at IS NOT NULL");
 
                     b.HasIndex("SubjectId");
 

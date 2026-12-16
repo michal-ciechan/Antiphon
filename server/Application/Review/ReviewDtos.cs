@@ -118,6 +118,13 @@ public class ReviewRunSummaryDto
     /// <summary>GitHub #297: the commits <see cref="BehindHeadSha"/> adds to the reviewed head; null when not behind or not read.</summary>
     public int? BehindCommits { get; init; }
 
+    /// <summary>
+    /// GitHub #308: the round a push is waiting for (the update debounce): when it starts, the head it reviews, the pushes since the last
+    /// review. Null when none is pending.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewPendingRoundDto? PendingRound { get; init; }
+
     public string? TriggerPolicyReason { get; init; }
 
     /// <summary>
@@ -751,6 +758,15 @@ public sealed record GateDecisionRequest(ReviewGateDecision Decision, string? St
 public sealed record GateAssignRequest(string? Login = null);
 
 public sealed record GatePassRequest(string? Reason);
+
+/// <summary>
+/// GitHub #308: a debounced round: <c>LatestHead</c> it will review (<c>ReviewedHead</c> was reviewed last), <c>DueAt</c> it starts (the last
+/// push plus <c>DebounceSeconds</c>, or <c>MaxDueAt</c>, the first unreviewed push plus <c>updateDebounceMaxSeconds</c>, whichever is
+/// sooner), <c>UpdatesSinceReview</c> pushes, the last by <c>LastPushBy</c> at <c>LastPushAt</c>. <c>Paused</c> when automatic rounds are
+/// paused (the round is refused when it falls due, unless they resume first).
+/// </summary>
+public sealed record ReviewPendingRoundDto(string LatestHead, string? ReviewedHead, DateTime DueAt, DateTime? MaxDueAt, int DebounceSeconds,
+    int UpdatesSinceReview, DateTime? LastPushAt, string? LastPushBy, bool Paused);
 
 public sealed record QueueItemDto(ReviewGateDto Gate, ReviewRunSummaryDto Run, int AgeWorkingMinutes, int SlaWorkingMinutes, string SlaState);
 

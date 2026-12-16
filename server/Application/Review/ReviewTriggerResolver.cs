@@ -165,6 +165,7 @@ public static class ReviewTriggerResolver
                 Start = Pick(alias is null ? s.Start : ReviewStartMode.Label, effective.Start, "start"),
                 Updates = Pick(s.Updates, effective.Updates, "updates"),
                 UpdateDebounceSeconds = Pick(s.UpdateDebounceSeconds, effective.UpdateDebounceSeconds, "updateDebounceSeconds"),
+                UpdateDebounceMaxSeconds = Pick(s.UpdateDebounceMaxSeconds, effective.UpdateDebounceMaxSeconds, "updateDebounceMaxSeconds"),
                 IncludeDrafts = Pick(s.IncludeDrafts, effective.IncludeDrafts, "includeDrafts"),
                 BaseBranches = Pick(s.BaseBranches, effective.BaseBranches, "baseBranches"),
                 SkipLabels = Pick(s.SkipLabels, effective.SkipLabels, "skipLabels"),

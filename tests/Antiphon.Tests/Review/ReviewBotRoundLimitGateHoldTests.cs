@@ -162,6 +162,27 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
         closed.Iterations.Count.ShouldBe(before);
     }
 
+    /// <summary>
+    /// GitHub #308: a debounced push at the bot-round-limit gate holds no pending round (a push starts no round there), so no timer shows
+    /// a round that will not come; an approval gate (which a push supersedes) still holds one.
+    /// </summary>
+    [Test]
+    public async Task C308_a_debounced_push_at_the_bot_round_limit_gate_holds_no_pending_round(CancellationToken ct)
+    {
+        var held = await SeedAsync(ct);
+        var approval = await SeedAsync(ct, nodeId: "human-approve", kind: ReviewGateKind.ApprovalGate, routeOutcome: "clean");
+        await using var scope = factory.Services.CreateAsyncScope();
+        var service = ActivatorUtilities.CreateInstance<ReviewService>(scope.ServiceProvider, new ReviewViewer("ops", null, []));
+        var now = DateTime.UtcNow;
+
+        (await service.HoldRoundAsync(held.RunId, PushedHead, now, "author", 14400, null, ct)).ShouldBeNull();
+        var run = await RunAsync(held.RunId, ct);
+        (run.PendingRoundHead, run.PendingRoundDueAt).ShouldBe((null, null));
+
+        (await service.HoldRoundAsync(approval.RunId, PushedHead, now, "author", 14400, null, ct)).ShouldBe(now.AddHours(4));
+        (await RunAsync(approval.RunId, ct)).PendingRoundHead.ShouldBe(PushedHead);
+    }
+
     [Test]
     public async Task Push_while_an_approval_gate_is_open_still_supersedes_it(CancellationToken ct)
     {

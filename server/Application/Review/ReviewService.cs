@@ -701,6 +701,64 @@ public sealed class ReviewService(
     /// </summary>
     public Task RefreshAsync(Guid id, CancellationToken ct) => RefreshAsync(id, null, ct);
 
+    /// <summary>
+    /// GitHub #308: holds the run's next round for a push of <paramref name="head"/> under the update debounce, on the run (so a restart
+    /// re-arms it), and returns when it is due; null when the run is gone or finished, or waits at the bot-round-limit gate (a push
+    /// starts no round there: the refresh records it as behind, with the gate's own status). A due time at or before now means start it
+    /// now (the debounce or the maximum wait has passed).
+    /// </summary>
+    internal async Task<DateTime?> HoldRoundAsync(Guid id, string head, DateTime pushedAt, string? pushedBy, int debounceSeconds, int? maxSeconds,
+        CancellationToken ct)
+    {
+        var run = await store.FindRunAsync(Scope, id, ReviewRunGraph.Subject, tracked: true, ct);
+        if (run is null || ReviewRunActivityRule.IsTerminal(run.Status))
+            return null;
+        if (run.Status == ReviewRunStatus.AtGate
+            && await store.FindRunAsync(Scope, id, ReviewRunGraph.Walk, tracked: false, ct) is { } walked
+            && (await work.OpenGatesTrackedAsync(id, ct)).Any(gate => IsBotRoundLimitHold(walked, gate)))
+        {
+            if (run.PendingRoundHead is not null)
+            {
+                ReviewPendingRounds.Clear(run);
+                await unit.SaveAsync(ct);
+                await PublishAsync(id, ct);
+            }
+            return null;
+        }
+        var before = (run.PendingRoundHead, run.PendingRoundDueAt);
+        var due = ReviewPendingRounds.Hold(run, head, pushedAt, pushedBy, debounceSeconds, maxSeconds);
+        if (before != (run.PendingRoundHead, run.PendingRoundDueAt))
+        {
+            run.UpdatedAt = Now();
+            await unit.SaveAsync(ct);
+            await PublishAsync(id, ct);
+        }
+        return due;
+    }
+
+    /// <summary>GitHub #308: whether the run still waits for a round on <paramref name="head"/> (no other round has started since).</summary>
+    internal async Task<bool> RoundStillPendingAsync(Guid id, string head, CancellationToken ct) =>
+        await store.FindRunAsync(Scope, id, ReviewRunGraph.Run, tracked: false, ct) is { PendingRoundHead: { } pending } run
+        && !ReviewRunActivityRule.IsTerminal(run.Status) && string.Equals(pending, head, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// GitHub #308: the debounced refresh for <paramref name="head"/> ran without starting a round (refused, paused, failed): the run no
+    /// longer waits for it. A newer push (another head) keeps its own hold; a hold on the same head never moves, so it is this one.
+    /// </summary>
+    internal async Task ReleaseRoundAsync(Guid id, string head, CancellationToken ct)
+    {
+        var run = await store.FindRunAsync(Scope, id, ReviewRunGraph.Run, tracked: true, ct);
+        if (run is null || !string.Equals(run.PendingRoundHead, head, StringComparison.OrdinalIgnoreCase))
+            return;
+        ReviewPendingRounds.Clear(run);
+        run.UpdatedAt = Now();
+        await unit.SaveAsync(ct);
+        await PublishAsync(id, ct);
+    }
+
+    /// <summary>GitHub #308: the pending rounds to re-arm when the poller starts.</summary>
+    internal Task<IReadOnlyList<ReviewPendingRoundRow>> PendingRoundsAsync(CancellationToken ct) => store.PendingRoundsAsync(ct);
+
     internal async Task RefreshAsync(Guid id, Action<CodeHostPullRequest>? onChange, CancellationToken ct,
         Action<CodeHostPullRequest, DateTime, ReviewThreadSyncResult>? onSync = null,
         CodeHostPullRequest? fresh = null, bool updateOnly = false, bool baseMoved = false, TimeSpan? roundStartsIn = null,
@@ -864,6 +922,7 @@ public sealed class ReviewService(
                 run.BehindHeadSha = null;
                 run.BehindSince = null;
                 run.BehindCommits = null;
+                ReviewPendingRounds.Clear(run);
                 Complete(wait, evt, detail!, now);
                 run.Status = ReviewRunStatus.Queued;
                 run.WaitingOn = ReviewWaitingOn.Bot;
@@ -931,6 +990,7 @@ public sealed class ReviewService(
                 await SwitchToPendingRevisionAsync(run, ct);
             var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = number, Round = run.Round, Trigger = trigger, StartedAt = now };
             var intakeNode = PendingIntake(run.Id, number, NextSequence(run));
+            ReviewPendingRounds.Clear(run);
             run.BehindHeadSha = null;
             run.BehindSince = null;
             run.BehindCommits = null;
@@ -1229,6 +1289,7 @@ public sealed class ReviewService(
         {
             // The executor follows the wait's recheck edge into a new iteration of the same round.
             Complete(parked, "recheck", source, now);
+            ReviewPendingRounds.Clear(run);
             run.SteerPrompt = steer;
             run.BotOnlyRounds = 0;
             run.Status = ReviewRunStatus.Queued;
@@ -1278,6 +1339,7 @@ public sealed class ReviewService(
         // Added through the context: see Apply() on client-set Guid keys.
         work.AddIteration(iteration);
         work.AddNodeExecution(intakeNode);
+        ReviewPendingRounds.Clear(run);
         run.BehindHeadSha = null;
         run.BehindSince = null;
         run.BehindCommits = null;
@@ -2338,11 +2400,16 @@ public sealed class ReviewService(
     /// CARD-2479: commit-status text while a decided round for the new head has not started yet: <paramref name="startsIn"/> is
     /// the debounce left, or null once the round is under way. Short enough for a GitHub status (140 characters).
     /// </summary>
-    internal static string RoundComingDescription(TimeSpan? startsIn) => startsIn switch
+    /// <summary>
+    /// The pending status of a head whose round starts by itself. GitHub #308: with the run's due time, the time it starts ("starts at
+    /// 15:20 UTC (in 3h 12m)"; another day adds the date).
+    /// </summary>
+    internal static string RoundComingDescription(TimeSpan? startsIn, DateTime? dueAt = null, DateTime? now = null) => (startsIn, dueAt) switch
     {
-        null => "New commits; the next review round is starting",
-        { TotalSeconds: <= 60 } => "New commits; the next review round starts in under a minute",
-        { } left => $"New commits; the next review round starts in about {(int)Math.Ceiling(left.TotalMinutes)} minutes",
+        (null, _) => "New commits; the next review round is starting",
+        ({ TotalSeconds: <= 60 }, _) => "New commits; the next review round starts in under a minute",
+        ({ } left, { } due) => $"New commits; the next review round starts at {ReviewPendingRounds.At(due, now ?? due - left)} (in {ReviewPendingRounds.Remaining(left)})",
+        ({ } left, null) => $"New commits; the next review round starts in about {(int)Math.Ceiling(left.TotalMinutes)} minutes",
     };
 
     /// <summary>CARD-2479: the pending status for a head whose round starts by itself. No PR comment: nobody needs to act.</summary>
@@ -2355,7 +2422,8 @@ public sealed class ReviewService(
         {
             var link = ReviewRunUrl.Create(settings.Value.PublicBaseUrl, run.Id);
             await binding.Host.SetCommitStatusAsync(binding.Target, head,
-                new CodeHostCommitStatus(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Pending, RoundComingDescription(startsIn), link), ct);
+                new CodeHostCommitStatus(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Pending, RoundComingDescription(startsIn,
+                    string.Equals(run.PendingRoundHead, head, StringComparison.OrdinalIgnoreCase) ? run.PendingRoundDueAt : null, Now()), link), ct);
         }
         catch (CodeHostException ex)
         {
@@ -3443,6 +3511,7 @@ public sealed class ReviewService(
                 run.WaitingOn = null;
                 break;
             case ReviewGateTransition.StartIteration:
+                ReviewPendingRounds.Clear(run);
                 run.BehindHeadSha = null;
                 run.BehindSince = null;
                 run.BehindCommits = null;
@@ -3472,6 +3541,7 @@ public sealed class ReviewService(
                 work.AddNodeExecution(pending);
                 break;
             case ReviewGateTransition.Close:
+                ReviewPendingRounds.Clear(run);
                 run.BehindHeadSha = null;
                 run.BehindSince = null;
                 run.BehindCommits = null;
@@ -3960,6 +4030,7 @@ public sealed class ReviewService(
         BehindHeadSha = run.BehindHeadSha,
         BehindSince = run.BehindSince,
         BehindCommits = run.BehindHeadSha is null ? null : run.BehindCommits,
+        PendingRound = ReviewPendingRounds.Dto(run, paused is not null),
         TriggerPolicyReason = run.TriggerPolicyReason,
         Paused = paused,
         Checks = ReviewChecksWait.Snapshot(run.ChecksJson, run.Subject.HeadSha),
@@ -4005,6 +4076,7 @@ public sealed class ReviewService(
             BehindHeadSha = summary.BehindHeadSha,
             BehindSince = summary.BehindSince,
             BehindCommits = summary.BehindCommits,
+            PendingRound = summary.PendingRound,
             TriggerPolicyReason = summary.TriggerPolicyReason,
             Paused = summary.Paused,
             // GitHub #283 (found by #284's test): the run page reads the checks too.

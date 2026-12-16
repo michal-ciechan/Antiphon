@@ -17,6 +17,9 @@ public sealed record ReviewRunScope(IReadOnlyCollection<string>? RepositoryKeys)
 }
 
 /// <summary>What a run read loads with the run.</summary>
+/// <summary>GitHub #308: a run's pending round: the head it will review and when it is due.</summary>
+public sealed record ReviewPendingRoundRow(Guid RunId, string Head, DateTime DueAt);
+
 public enum ReviewRunGraph
 {
     /// <summary>The run row only.</summary>
@@ -169,6 +172,9 @@ public interface IReviewStore
 
     /// <summary>The run in scope with <paramref name="graph"/> loaded; tracked when <paramref name="tracked"/>.</summary>
     Task<ReviewRun?> FindRunAsync(ReviewRunScope scope, Guid runId, ReviewRunGraph graph, bool tracked, CancellationToken ct);
+
+    /// <summary>GitHub #308: the unfinished runs with a pending (debounced) round, instance-wide, for the poller to re-arm at start.</summary>
+    Task<IReadOnlyList<ReviewPendingRoundRow>> PendingRoundsAsync(CancellationToken ct);
 
     /// <summary>The matching runs in scope with their subjects, untracked, most recently updated first.</summary>
     Task<List<ReviewRun>> ListRunsAsync(ReviewRunScope scope, ReviewRunFilter filter, CancellationToken ct);

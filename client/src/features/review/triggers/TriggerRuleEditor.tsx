@@ -28,6 +28,7 @@ const fields: RuleField[] = [
   { key: 'start', label: 'Start', choices: ['Auto', 'Label', 'Command', 'Off'] },
   { key: 'updates', label: 'Updates', choices: ['Auto', 'Command', 'Off'] },
   { key: 'updateDebounceSeconds', label: 'Update debounce (seconds)', type: 'number' },
+  { key: 'updateDebounceMaxSeconds', label: 'Maximum wait after the first unreviewed push (seconds)', type: 'number' },
   { key: 'includeDrafts', label: 'Include drafts', type: 'boolean' },
   { key: 'baseBranches', label: 'Base branches', type: 'list' },
   { key: 'allowSkipLabel', label: 'Allow skip label', type: 'boolean' },

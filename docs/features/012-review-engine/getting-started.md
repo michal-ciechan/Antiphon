@@ -597,6 +597,38 @@ both say “New commits since the review; comment /antiphon recheck”. Starting
 behind state. Reconciliation uses the same update policy, and checks tracked PRs in unenrolled
 repos individually.
 
+#### The pending round: when it starts, a maximum wait, restarts (GitHub #308)
+
+A debounced round is kept on the run, not only in the server's memory:
+
+- **Where it shows.** While a push waits for its round, the run page header, each review queue row and each runs list row
+  show a timer button with the time left ("3h 12m"). Its tooltip says how long the debounce is, when the round starts,
+  how many updates came since the last review (reviewed head → latest head), who pushed last and when, and the maximum
+  wait's time when one is set. The GitHub pending status says "New commits; the next review round starts at 15:20 UTC
+  (in 3h 12m)" (another day adds the date). The run API carries
+  `pendingRound: { latestHead, reviewedHead, dueAt, maxDueAt, debounceSeconds, updatesSinceReview, lastPushAt, lastPushBy, paused }`,
+  on the runs list, the run and each queue item, so the queue needs no call per row. The queue and runs searches take
+  `pending:true`. When automatic rounds are paused (#297) the timer shows "Paused": the round is refused when it falls
+  due unless they resume first.
+- **Review now.** Clicking the timer starts the round on the latest head at once, as "Review latest changes" and
+  `/antiphon recheck` do (any viewer who can see the run may, as with those). Any round that starts (the timer, the
+  button, a comment command, the next round after a wait) clears the pending round, so nothing fires again at the old
+  time.
+- **A push moves it.** Each new head moves the start to that push plus `updateDebounceSeconds`. The same head seen
+  again (a redelivered event, a polling pass) leaves it where it is.
+- **Maximum wait.** `updateDebounceMaxSeconds` (default unset: no maximum) caps the wait at that long after the first
+  unreviewed push, however often pushes reset the debounce. With a 4-hour debounce, `updateDebounceMaxSeconds: 28800`
+  and a push every hour, the round starts 8 hours after the first push. It is inherited field by field like the other
+  rule fields (instance, org, team, repo, user, and `.antiphon/triggers.yml`), and explain shows its value and source.
+  It is a PR-level field: path rules and code-owner team rules do not set it.
+- **Restarts.** At start the poller re-arms every pending round from the database at its original due time. A round
+  already due starts at once, exactly once; a polling pass or event inside the window keeps the original time rather
+  than starting early. Shutdown clears nothing. A debounced round that falls due but does not start (updates paused,
+  a budget reached, a failed read) clears the pending round, and the run shows as behind with the recheck notice.
+- **Explain.** Explain for a tracked PR shows `pendingRound` (the head, the due time, the maximum and the debounce it
+  was held with); the effective `updateDebounceSeconds` and `updateDebounceMaxSeconds` and the rules they came from
+  are in the field table as before.
+
 A delivery id, or otherwise a key derived from the event, repo, PR and head, comment or `updated_at`, is remembered so a
 repeat is skipped. A failed action is counted and left to the polling fallback. `GET /api/review-triggers` shows the
 state (`off`, `stopped`, `healthy` or `unhealthy`), the last message, the lag, the last error, decode failures, the

@@ -28,6 +28,7 @@ import { fmtWorkingShort, personLabel, slaPressure, slaTooltip } from './reviewF
 import { GateAssignment } from './components/GateAssignment'
 import { RunPrRef } from './components/RunPrRef'
 import { useNow } from './useNow'
+import { PendingRoundTimer } from './run/PendingRoundTimer'
 import { useAssignGate, useGateDecision, useNudgeGate, usePassGate, useReviewMe, useReviewQueue } from './useReview'
 import { useReviewUiStore } from './useReviewUiStore'
 import { RunHealthBadge } from './components/RunHealthBadge'
@@ -199,7 +200,8 @@ function QueueRow({ item, viewer, now }: { item: QueueItemDto; viewer: ReviewVie
               Assign random
             </Button>
           </Tooltip>
-          {/* GitHub #297: pause or resume automatic rounds on the row's PR. */}
+          {/* GitHub #297: pause or resume automatic rounds on the row's PR; GitHub #308: the pending round's timer. */}
+          <PendingRoundTimer run={run} size="compact-xs" />
           <QueuePauseAction run={run} />
         </Group>
         )}
@@ -248,6 +250,7 @@ function AuthorActions({ item, viewer }: { item: QueueItemDto; viewer: ReviewVie
           Merge
         </Button>
       )}
+      <PendingRoundTimer run={run} size="compact-xs" />
       <QueuePauseAction run={run} />
     </Group>
   )

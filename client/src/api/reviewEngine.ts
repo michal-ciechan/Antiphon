@@ -204,6 +204,8 @@ export interface ReviewRunSummaryDto {
   behindSince?: string | null
   /** GitHub #297: how many commits the behind head adds to the reviewed one; null when not behind or not read. */
   behindCommits?: number | null
+  /** GitHub #308: the debounced round a push is waiting for; absent when none is pending. */
+  pendingRound?: ReviewPendingRoundDto | null
   triggerPolicyReason?: string | null
   /** CARD-2540 (GitHub #297): automatic rounds on the PR are paused; null when they are not (and on a dry run). */
   paused?: ReviewRunPauseDto | null
@@ -1934,6 +1936,8 @@ export interface TriggerRuleSettings {
   start?: 'Auto' | 'Label' | 'Command' | 'Off' | null
   updates?: 'Auto' | 'Command' | 'Off' | null
   updateDebounceSeconds?: number | null
+  /** GitHub #308: the longest a round waits after the first unreviewed push, however often pushes reset the debounce. */
+  updateDebounceMaxSeconds?: number | null
   includeDrafts?: boolean | null
   baseBranches?: string[] | null
   skipLabels?: string[] | null
@@ -2041,6 +2045,8 @@ export interface TriggerExplanation extends TriggerResolution {
   conflicts?: { field: string; firstTeam: string; secondTeam: string; winner: string }[] | null
   blocked?: { field: string; lock: TriggerRuleOrigin; attempt?: TriggerRuleOrigin | null }[] | null
   overrides?: TriggerOverride[] | null
+  /** GitHub #308: the tracked PR's run waits for a debounced round. */
+  pendingRound?: { latestHead: string; dueAt: string; maxDueAt?: string | null; debounceSeconds: number } | null
 }
 
 export interface TriggerRepository {
@@ -2087,6 +2093,23 @@ export interface TriggerCoverageGroup {
   firstSeen: string
   lastSeen: string
   fallbackChangedShare: number | null
+}
+
+/**
+ * GitHub #308: a debounced round: it reviews `latestHead` (`reviewedHead` was reviewed last) at `dueAt`, the last push plus
+ * `debounceSeconds` or `maxDueAt` (the first unreviewed push plus `updateDebounceMaxSeconds`), whichever is sooner.
+ */
+export interface ReviewPendingRoundDto {
+  latestHead: string
+  reviewedHead?: string | null
+  dueAt: string
+  maxDueAt?: string | null
+  debounceSeconds: number
+  updatesSinceReview: number
+  lastPushAt?: string | null
+  lastPushBy?: string | null
+  /** Automatic rounds are paused on the PR: the round is refused when it falls due unless they resume first. */
+  paused: boolean
 }
 
 /** GitHub #303: where a cap's notices go besides the review.cap.* events. */

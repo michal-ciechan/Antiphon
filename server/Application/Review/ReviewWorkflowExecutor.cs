@@ -752,6 +752,7 @@ public sealed class ReviewWorkflowExecutor(
     {
         var run = walk.Run;
         var trigger = ReviewWorkflowRouting.IterationTrigger(from, outcome);
+        ReviewPendingRounds.Clear(run);
         run.BehindHeadSha = null;
         run.BehindSince = null;
         if (trigger is "push" or "another-round")

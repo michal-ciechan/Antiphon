@@ -38,6 +38,7 @@ import { GateReason } from '../checks/GateReasons'
 import { gateReasonsOf } from '../checks/gateReasonsOf'
 import { PromoteDryRunModal } from './PromoteDryRunModal'
 import { PausedBanner, PauseButton, ReviewLatestButton } from './RunPauseControls'
+import { PendingRoundTimer } from './PendingRoundTimer'
 
 /** GitHub #145 item 3: "Promote to live" on a dry run that stopped at a gate, a wait or branch maintenance. */
 function PromoteDryRunButton({ run }: { run: ReviewRunDetailDto }) {
@@ -323,6 +324,7 @@ export function RunHeader({
             </Box>
             <ReviewerActivity run={run} />
             <ConfigHashes run={run} />
+            <PendingRoundTimer run={run} />
             <ReviewLatestButton run={run} />
             <Tooltip multiline w={300} withArrow openDelay={300}
               label="Asks the code host for new commits, comments and checks. It does not re-review by itself unless automatic updates start a round.">

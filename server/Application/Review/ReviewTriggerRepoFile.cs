@@ -99,6 +99,7 @@ internal static class ReviewTriggerRepoFile
                     "maxUsdPerDay" => settings with { MaxUsdPerDay = decimal.TryParse(Scalar(value), NumberStyles.AllowDecimalPoint,
                         CultureInfo.InvariantCulture, out var usd) ? usd : throw new FormatException("Expected maxUsdPerDay to be a nonnegative amount.") },
                     "updateDebounceSeconds" => settings with { UpdateDebounceSeconds = Nonnegative(value) },
+                    "updateDebounceMaxSeconds" => settings with { UpdateDebounceMaxSeconds = Nonnegative(value) },
                     "baseBranches" => settings with { BaseBranches = List(value) },
                     "maxChangedFiles" => settings with { MaxChangedFiles = Positive(value) },
                     "maxChangedLines" => settings with { MaxChangedLines = Positive(value) },

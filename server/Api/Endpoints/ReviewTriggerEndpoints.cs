@@ -211,7 +211,7 @@ public static class ReviewTriggerEndpoints
         });
 
         group.MapPost("/explain", async (ExplainRequest request, ReviewTriggerSnapshot policy,
-            CodeHostRouter router, IReviewTriggerStore store, TimeProvider time, CancellationToken ct) =>
+            CodeHostRouter router, IReviewTriggerStore store, IReviewStore runs, TimeProvider time, CancellationToken ct) =>
         {
             RequireRepositoryName(request.Repo);
             if ((request.Pr is null) == (request.Facts is null) || request.Pr <= 0 || (request.Event is { } requestedEvent && !Enum.IsDefined(requestedEvent)))
@@ -268,7 +268,13 @@ public static class ReviewTriggerEndpoints
                     }
                 }
             }
-            return Results.Ok(decision with { RepoFile = repoFile, Enrollment = policy.SelectorEnrollment(snapshot, id) });
+            // GitHub #308: a tracked PR's run waiting for a debounced round says when it starts.
+            ReviewTriggerPendingRound? pending = null;
+            if (request.Pr is { } trackedPr && snapshot.TrackedRuns.FirstOrDefault(r => r.RepositoryId == id && r.Pr == trackedPr) is { } run
+                && await runs.FindRunAsync(ReviewRunScope.Instance, run.RunId, ReviewRunGraph.Run, tracked: false, ct) is
+                    { PendingRoundHead: { } head, PendingRoundDueAt: { } due } waiting)
+                pending = new(head, due, waiting.PendingRoundMaxDueAt, waiting.PendingRoundDebounceSeconds ?? 0);
+            return Results.Ok(decision with { RepoFile = repoFile, Enrollment = policy.SelectorEnrollment(snapshot, id), PendingRound = pending });
         });
     }
 
@@ -351,6 +357,7 @@ public static class ReviewTriggerEndpoints
             || (settings.Updates is { } updates && !Enum.IsDefined(updates))
             || (settings.BaseMoved is { } moved && !Enum.IsDefined(moved))
             || settings.UpdateDebounceSeconds < 0
+            || settings.UpdateDebounceMaxSeconds < 0
             || (settings.PathMatch is not (null or "any" or "all"))
             || (settings.OptInLabel is not null && string.IsNullOrWhiteSpace(settings.OptInLabel))
             || (settings.CommandsOnUnenrolledRepos is not null && scope != ReviewTriggerScope.Instance))

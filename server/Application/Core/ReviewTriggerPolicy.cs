@@ -52,6 +52,12 @@ public sealed record ReviewTriggerRuleSettings
     public ReviewStartMode? Start { get; init; }
     public ReviewUpdateMode? Updates { get; init; }
     public int? UpdateDebounceSeconds { get; init; }
+
+    /// <summary>
+    /// GitHub #308: the longest a round waits after the first unreviewed push, however often pushes reset the debounce (null or 0: no
+    /// maximum). A PR pushed every few hours is still reviewed this long after its first unreviewed push.
+    /// </summary>
+    public int? UpdateDebounceMaxSeconds { get; init; }
     public bool? IncludeDrafts { get; init; }
     public IReadOnlyList<string>? BaseBranches { get; init; }
     public IReadOnlyList<string>? SkipLabels { get; init; }
@@ -259,7 +265,14 @@ public sealed record ReviewTriggerOutcome(ReviewTriggerResult Result, string Rea
     IReadOnlyList<ReviewTriggerFileDecision>? Files = null, int? ChangedFileCount = null, bool FilesCutShort = false,
     IReadOnlyDictionary<string, string>? DecidingFiles = null, string? DecidingFile = null, bool NeedsFilePolicyFacts = false,
     int? EvaluatedPathCount = null, [property: JsonIgnore] bool PathFiltered = false, string? Enrollment = null,
-    [property: JsonIgnore] ReviewTriggerBudget? Budget = null);
+    [property: JsonIgnore] ReviewTriggerBudget? Budget = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReviewTriggerPendingRound? PendingRound = null);
+
+/// <summary>
+/// GitHub #308: explain for a tracked PR whose run waits for a debounced round: the head it will review, when it starts, the maximum
+/// wait's time (null without one) and the debounce it was held with.
+/// </summary>
+public sealed record ReviewTriggerPendingRound(string LatestHead, DateTime DueAt, DateTime? MaxDueAt, int DebounceSeconds);
 
 public sealed record ReviewTriggerConflict(string Field, string FirstTeam, string SecondTeam, string Winner);
 public sealed record ReviewTriggerBlockedField(string Field, ReviewRuleOrigin Lock, ReviewRuleOrigin? Attempt);

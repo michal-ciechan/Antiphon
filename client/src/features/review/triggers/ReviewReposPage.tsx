@@ -38,6 +38,13 @@ export function TriggerExplanationDetails({ result }: { result: TriggerExplanati
     <Stack gap="xs">
       <Text size="sm"><strong>{result.result}</strong> · {result.reason}</Text>
       {result.enrollment && <Text size="sm">{result.enrollment}</Text>}
+      {result.pendingRound && (
+        <Text size="sm">
+          Next round at {triggerDate(result.pendingRound.dueAt)} on {result.pendingRound.latestHead.slice(0, 7)} · held
+          {' '}{result.pendingRound.debounceSeconds}s after the last push
+          {result.pendingRound.maxDueAt ? ` · maximum wait ends ${triggerDate(result.pendingRound.maxDueAt)}` : ''}
+        </Text>
+      )}
       {result.repoFile && <TriggerRepoFileDetails file={result.repoFile} />}
       {result.contributions?.filter((rule) => rule.settings.selector).map(({ origin, settings: { selector } }) => (
         <Text size="sm" key={`${origin.scope}:${origin.key}`}>

@@ -452,6 +452,15 @@ public partial class AppDbContext
             e.Property(r => r.BehindHeadSha).HasMaxLength(64).HasColumnName("behind_head_sha");
             e.Property(r => r.BehindSince).HasColumnName("behind_since");
             e.Property(r => r.BehindCommits).HasColumnName("behind_commits");
+            e.Property(r => r.PendingRoundHead).HasMaxLength(64).HasColumnName("pending_round_head");
+            e.Property(r => r.PendingRoundDueAt).HasColumnName("pending_round_due_at");
+            e.Property(r => r.PendingRoundMaxDueAt).HasColumnName("pending_round_max_due_at");
+            e.Property(r => r.PendingRoundDebounceSeconds).HasColumnName("pending_round_debounce_seconds");
+            e.Property(r => r.PendingRoundFirstPushAt).HasColumnName("pending_round_first_push_at");
+            e.Property(r => r.PendingRoundLastPushAt).HasColumnName("pending_round_last_push_at");
+            e.Property(r => r.PendingRoundLastPushBy).HasMaxLength(100).HasColumnName("pending_round_last_push_by");
+            e.Property(r => r.PendingRoundPushes).HasColumnName("pending_round_pushes");
+            e.HasIndex(r => r.PendingRoundDueAt).HasFilter("pending_round_due_at IS NOT NULL");
             e.Property(r => r.BehindNoticeCommentId).HasMaxLength(100);
             e.Property(r => r.CliProfile).HasMaxLength(64);
             e.Property(r => r.ModelCache).HasMaxLength(16);

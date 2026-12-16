@@ -29,7 +29,7 @@ Two questions, answered separately at every scope:
 | | `label` | Only a PR carrying the opt-in label (default `antiphon:review`) gets a run. Adding the label later starts one. |
 | | `command` | Only `/antiphon review` from a trusted commenter starts a run. |
 | | `off` | Nothing starts, commands included. Only an operator can start a run (API or UI). |
-| `updates` | `auto` | A push starts a new round, debounced (`updateDebounceSeconds`, default 120) so a burst of pushes is one round. |
+| `updates` | `auto` | A push starts a new round, debounced (`updateDebounceSeconds`, default 120) so a burst of pushes is one round. `updateDebounceMaxSeconds` (GitHub #308, default unset) caps the wait after the first unreviewed push. |
 | | `command` | A push marks the run behind its head. The approval status goes back to pending, as now, but no round starts until `/antiphon recheck` or the Re-run button. |
 | | `off` | The run stays on the head it reviewed, but is still told: it is marked behind, as with `command`. |
 
@@ -235,7 +235,10 @@ event ──decode──▶ ReviewWebhookEvents.Map ──▶ dispatcher
   refresh, within about a minute. The parts of a selector all have to match. Explain names the selector that
   enrolled the repo (`enrollment`), with the repo's layer team.
 - **Debounce.** `synchronize` events are coalesced per PR for `updateDebounceSeconds` before a round starts. Under
-  polling the two-minute interval did this implicitly; under Kafka every push arrives at once.
+  polling the two-minute interval did this implicitly; under Kafka every push arrives at once. GitHub #308: the
+  pending round and its due time are stored on the run (`pending_round_*` columns), shown on the run, queue and runs
+  rows and in the GitHub status, capped by `updateDebounceMaxSeconds`, and re-armed from the database at its original
+  time when the poller starts.
 - **Commands.** Comment commands still go through the poller's claim rows and dedupe. The resolver only decides
   whether a command is allowed: `start: off` refuses it, and `auto`, `label` and `command` accept it. On a tracked
   PR, `/antiphon review` and `/antiphon recheck` are always accepted from a trusted commenter.

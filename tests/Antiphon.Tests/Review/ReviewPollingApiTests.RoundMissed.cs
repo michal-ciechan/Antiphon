@@ -50,7 +50,8 @@ public partial class ReviewPollingApiTests
 
     /// <summary>
     /// The server stops inside the debounce: the cancelled refresh posts nothing, and the first pass of the restarted poller
-    /// (the startup pass) starts the decided round by itself, still with no recheck notice.
+    /// (the startup pass) starts the decided round by itself, still with no recheck notice. GitHub #308: the round's due time is kept on
+    /// the run, so the pass after it has passed starts the round at once rather than debouncing the head again.
     /// </summary>
     [Test]
     public async Task A_debounced_round_cancelled_at_shutdown_posts_nothing_and_the_restarted_poller_starts_it()
@@ -68,8 +69,6 @@ public partial class ReviewPollingApiTests
                 NullLogger<ReviewPoller>.Instance, policy: world.Snapshot);
             var pass = await restarted.PollRepositoryAsync(new ReviewPollingRepo { Repo = Repo }, "timer", default);
             pass.Error.ShouldBeNull();
-            // A pass inside a fresh debounce queues it again; let it fall due.
-            world.Clock.Advance(TimeSpan.FromSeconds(130));
             var run = await WaitForAsync(world.Client, world.Id, "AwaitingFixes", iterations: 2);
             var second = Iteration(run, 2);
             (second.GetProperty("trigger").GetString(), second.GetProperty("headSha").GetString()).ShouldBe(("push", FixedHeadSha));

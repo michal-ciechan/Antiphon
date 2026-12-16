@@ -47,6 +47,7 @@ qualifier or value is an error, never free text, so a typo cannot silently match
 | `clean:` | `true` or `false` | `clean:true` | GitHub #283: no open finding above the bar (below-bar and advice findings left out) and every required check passed on the head; the row's ✅ clean mark. |
 | `behind:` | `true` or `false` | `behind:true` | GitHub #284: the pull request moved on past the reviewed head and the review has not caught up (a push or a recheck is due). |
 | `paused:` | `true` or `false` | `paused:true` | GitHub #297: automatic re-review is paused on the pull request (Pause on the run page, or `/antiphon pause`); pushes start no round until it resumes. |
+| `pending:` | `true` or `false` | `pending:true` | GitHub #308: a push is waiting for its debounced round (`updateDebounceSeconds`); the row's timer shows when it starts. |
 
 Labels, the draft flag and the size are stored on the run's subject by intake (each round re-reads them); a run from before
 GitHub #280 has no labels and no size until its next round.

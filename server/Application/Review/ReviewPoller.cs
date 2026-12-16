@@ -69,6 +69,19 @@ public sealed partial class ReviewPoller(
         // CARD-2493: Review:Polling is live. Enabled is read every tick (the interval already was, CARD-2213), so turning polling on or
         // off needs no restart; while it is off the loop looks again every IntervalRecheck and runs no timed pass.
         await Task.Yield();
+        // GitHub #308: the debounced rounds pending on the runs get their timers back, at their original due times.
+        try
+        {
+            await RearmPendingRoundsAsync(stoppingToken);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not re-arm the pending review rounds; the next push or polling pass holds them again.");
+        }
         bool? enabled = null;
         while (!stoppingToken.IsCancellationRequested)
         {
