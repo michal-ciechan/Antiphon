@@ -136,13 +136,9 @@ export function DeckTab({ runId }: { runId: string }) {
   const disabled = list.data?.state === 'disabled' || state === 'disabled'
   const currentId = kind === 'reviewer' || !kindState ? list.data?.currentDeckId : kindState.currentDeckId
   const ofKind = decks.filter((d) => (d.kind ?? 'reviewer') === kind)
-  const chosen =
-    decks.find((d) => d.id === params.get('deck')) ??
-    decks.find((d) => d.id === currentId) ??
-    ofKind.find((d) => d.currentRun) ??
-    ofKind[0] ??
-    (kind === 'reviewer' ? (decks.find((d) => d.currentRun) ?? decks[0]) : null) ??
-    null
+  const historical = decks.find((d) => d.id === params.get('deck'))
+  const chosen = historical ?? (state === 'ready' ? ofKind.find((d) => d.id === currentId) : null)
+  const showHistory = decks.length > 1 || (decks.length === 1 && !chosen)
 
   const choose = (id: string | null) =>
     setParams(
@@ -170,16 +166,17 @@ export function DeckTab({ runId }: { runId: string }) {
   const kindArg = kind === 'reviewer' ? undefined : kind
   const openCurrent = () => {
     generate.reset()
-    open.mutate(kindArg, { onSuccess: (result) => choose(result.deck.id) })
+    // The refreshed list owns current selection. Only an explicit choice pins a historical ID in the URL.
+    open.mutate(kindArg)
   }
   const started = useRef(new Set<string>())
   useEffect(() => {
     const key = `${runId}/${kind}`
-    if (started.current.has(key) || !list.data || disabled || state === 'ready') return
+    if (started.current.has(key) || !list.data || disabled || historical || state === 'ready') return
     started.current.add(key)
     openCurrent()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [list.data, disabled, state, kind, runId])
+  }, [list.data, disabled, historical, state, kind, runId])
 
   if (list.isLoading) return <Skeleton h={360} radius="md" data-testid="deck-tab-loading" />
   if (list.error)
@@ -249,7 +246,7 @@ export function DeckTab({ runId }: { runId: string }) {
       {kindPicker}
       <Group justify="space-between" wrap="wrap" gap="xs">
         <Group gap="xs" wrap="wrap">
-          {decks.length > 1 && (
+          {showHistory && (
             <Select
               size="xs"
               aria-label="Deck"
@@ -340,7 +337,7 @@ export function DeckTab({ runId }: { runId: string }) {
       </Group>
       {list.data && (
         <Text size="xs" c="dimmed" data-testid="deck-state">
-          {generationLine(list.data)} · {state === 'ready' ? 'deck ready' : state === 'stale' ? 'stale: the head or the deck prompt changed' : 'never generated'}
+          {generationLine(list.data)} · {state === 'ready' ? 'deck ready' : state === 'stale' ? ofKind[0]?.staleReason ?? 'stale' : 'never generated'}
           {chosen ? ` · total so far $${(chosen.totalCostUsd ?? chosen.costUsd).toFixed(4)}` : ''}
         </Text>
       )}
@@ -365,7 +362,7 @@ export function DeckTab({ runId }: { runId: string }) {
           )}
         </Alert>
       )}
-      {decks.length > 1 && (
+      {showHistory && (
         <Group gap={6} wrap="wrap" data-testid="deck-links">
           {decks.map((d) => (
             <Anchor key={d.id} component={Link} to={deckStandaloneUrl(d)} target="_blank" size="xs">
