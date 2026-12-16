@@ -1,0 +1,185 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Deck;
+using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
+using Microsoft.Extensions.DependencyInjection;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Review;
+
+public partial class ReviewEndToEndApiTests
+{
+    private static ReviewNodeExecution DeckCategorise() => Producer("categorise", ReviewNodeKind.Decision, 1,
+        new CategorisationOutcome("feature", 4, 2, 1, 2, 1, 2, ["concurrency"]));
+
+    private static ReviewNodeExecution DeckSelect() => Producer("select", ReviewNodeKind.Decision, 2,
+        new SelectOutput("seed", [], [new("SEED-0004", "Check lease ownership", "concurrency", ReviewSeverity.Major, 0.9, true, "applies")]));
+
+    // The publish fixtures start just before publish, after both decisions for this iteration.
+    private static List<ReviewNodeExecution> DeckPublishRows(FindingCandidate candidate) =>
+    [
+        DeckCategorise(), DeckSelect(),
+        Producer("collate", ReviewNodeKind.Join, 3, new CollateOutput([candidate], [], [])),
+        Producer("verify", ReviewNodeKind.Completion, 4, new VerifyOutput([candidate.Cid], [], true)),
+    ];
+
+    private async Task<Guid> SeedDeckAsync(int number, ReviewStage stage, List<ReviewNodeExecution> nodes, CancellationToken ct)
+    {
+        factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, DeckFiles, DeckDiff);
+        var run = await SeedPublishAsync(number, PublishGraph(new Dictionary<string, object?>()), nodes, true, r =>
+        {
+            r.Status = ReviewRunStatus.Running;
+            r.Stage = stage;
+            r.DryRun = true;
+        }, ct);
+        return run.Id;
+    }
+
+    private static async Task AssertPendingAsync(HttpResponseMessage response, int iteration, string stage, params string[] missing)
+    {
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict, await response.Content.ReadAsStringAsync());
+        response.Content.Headers.ContentType?.MediaType.ShouldBe("application/problem+json");
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        problem.GetProperty("code").GetString().ShouldBe("review_deck_inputs_pending");
+        problem.GetProperty("headSha").GetString().ShouldBe(HeadSha);
+        problem.GetProperty("iteration").GetInt32().ShouldBe(iteration);
+        problem.GetProperty("stage").GetString().ShouldBe(stage);
+        problem.GetProperty("missingInputs").EnumerateArray().Select(x => x.GetString()).ShouldBe(missing);
+        problem.GetProperty("detail").GetString()!.ToLowerInvariant().ShouldContain("retry");
+    }
+
+    private void AnswerDeckRequests() =>
+        factory.Completions.Prompted = (request, options, _) => Task.FromResult<CompletionResult?>(
+            new CompletionResult(request.Instructions.Contains(ReviewDeckBuilder.OutlineRequestMarker) ? OutlineAnswer : DeckAnswer,
+                new DecisionUsage(900, 300), 0.002m, "actual", new DecisionServedBy(options.ProviderId, "Http", ScriptedCompletions.Model)));
+
+    [Test]
+    public async Task C2561_Intake_refuses_without_spending_then_same_head_retry_uses_both_inputs_and_only_then_caches()
+    {
+        using var deadline = new CancellationTokenSource(StepTimeout);
+        var ct = deadline.Token;
+        var id = await SeedDeckAsync(25611, ReviewStage.Intake, [], ct);
+        using var client = factory.CreateClient();
+        var path = $"/api/review-runs/{id}/decks";
+        var calls = factory.Completions.Requests.Count;
+        AnswerDeckRequests();
+        try
+        {
+            using (var early = await client.PostAsync($"{path}/open", null, ct))
+                await AssertPendingAsync(early, 1, "Intake", "categorise", "select");
+            factory.Completions.Requests.Count.ShouldBe(calls);
+            (await client.GetFromJsonAsync<JsonElement>(path, ct)).GetProperty("decks").GetArrayLength().ShouldBe(0);
+
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            foreach (var row in new[] { DeckCategorise(), DeckSelect() })
+            {
+                row.RunId = id;
+                db.ReviewNodeExecutions.Add(row);
+            }
+            await db.SaveChangesAsync(ct);
+
+            var first = await OpenAsync(client, id, null);
+            first.GetProperty("cached").GetBoolean().ShouldBeFalse();
+            var deck = first.GetProperty("deck");
+            deck.GetProperty("headSha").GetString().ShouldBe(HeadSha);
+            deck.GetProperty("focusFile").GetString().ShouldBe("src/Lease.cs");
+            var request = factory.Completions.Requests.Skip(calls).ShouldHaveSingleItem();
+            request.Inputs.Single(i => i.Name == "deck.categorise").Body.ShouldContain("reach 4");
+            request.Inputs.Single(i => i.Name == "deck.seeded-questions").Body.ShouldContain("Check lease ownership");
+            var detail = await client.GetFromJsonAsync<JsonElement>($"{path}/{deck.GetProperty("id").GetString()}", ct);
+            var chips = detail.GetProperty("story").GetProperty("pr").GetProperty("chips").EnumerateArray()
+                .Select(c => c.GetProperty("label").GetString()).ToList();
+            chips.ShouldContain("feature");
+            chips.ShouldContain("concurrency");
+            (await OpenAsync(client, id, "lee")).GetProperty("cached").GetBoolean().ShouldBeTrue();
+
+            // A recheck at the same head must not borrow either the first iteration's decisions or its cache hit.
+            db.ReviewIterations.Add(new ReviewIteration
+            {
+                Id = Guid.NewGuid(), RunId = id, Iteration = 2, Round = 2, Trigger = "recheck", BaseSha = BaseSha,
+                HeadSha = HeadSha, StartedAt = DateTime.UtcNow,
+            });
+            await db.SaveChangesAsync(ct);
+            using var recheck = await client.PostAsync($"{path}/open", null, ct);
+            await AssertPendingAsync(recheck, 2, "Intake", "categorise", "select");
+            factory.Completions.Requests.Count.ShouldBe(calls + 1);
+            (await client.GetFromJsonAsync<JsonElement>(path, ct)).GetProperty("decks").GetArrayLength().ShouldBe(1);
+        }
+        finally
+        {
+            factory.Completions.Prompted = null;
+        }
+    }
+
+    [Test]
+    [Arguments(25612, "categorise", "open")]
+    [Arguments(25613, "select", "generate")]
+    [Arguments(25614, "select", "rebuild")]
+    [Arguments(25615, "select", "open")]
+    public async Task C2561_Each_decision_must_be_finished_with_output_before_writing_a_deck(int number, string missing, string action)
+    {
+        using var deadline = new CancellationTokenSource(StepTimeout);
+        var ct = deadline.Token;
+        List<ReviewNodeExecution> rows = missing == "categorise" ? [DeckSelect()] : [DeckCategorise()];
+        if (action == "rebuild")
+        {
+            var empty = DeckSelect();
+            empty.OutputJson = null;
+            rows.Add(empty);
+        }
+        if (missing == "select" && action == "open")
+        {
+            rows.Add(DeckSelect());
+            var latest = DeckSelect();
+            latest.Sequence = 3;
+            latest.Status = ReviewNodeStatus.Running;
+            latest.CompletedAt = null;
+            rows.Add(latest);
+        }
+
+        var id = await SeedDeckAsync(number, ReviewStage.Select, rows, ct);
+        using var client = factory.CreateClient();
+        var path = $"/api/review-runs/{id}/decks";
+        var calls = factory.Completions.Requests.Count;
+        AnswerDeckRequests();
+        try
+        {
+            using var response = action == "open" ? await client.PostAsync($"{path}/open?kind=release", null, ct)
+                : await client.PostAsJsonAsync(path, new { rebuild = action == "rebuild" }, ct);
+            await AssertPendingAsync(response, 1, "Select", missing);
+            factory.Completions.Requests.Count.ShouldBe(calls);
+            (await client.GetFromJsonAsync<JsonElement>(path, ct)).GetProperty("decks").GetArrayLength().ShouldBe(0);
+        }
+        finally
+        {
+            factory.Completions.Prompted = null;
+        }
+    }
+
+    [Test]
+    public async Task C2561_A_simple_change_that_bypasses_both_decisions_can_still_open_a_deck()
+    {
+        using var deadline = new CancellationTokenSource(StepTimeout);
+        var simple = Producer("simple-change", ReviewNodeKind.Code, 1, new { simple = true });
+        simple.Outcome = "simple";
+        var id = await SeedDeckAsync(25616, ReviewStage.Approval, [simple], deadline.Token);
+        using var client = factory.CreateClient();
+        AnswerDeckRequests();
+        try
+        {
+            (await OpenAsync(client, id, null)).GetProperty("modelCalls").GetInt32().ShouldBe(1);
+        }
+        finally
+        {
+            factory.Completions.Prompted = null;
+        }
+    }
+}

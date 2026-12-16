@@ -108,11 +108,7 @@ public partial class ReviewEndToEndApiTests
             settings.PublicBaseUrl = "https://antiphon.test";
             var pr = factory.Host.Open(21901, "Release the lease after the save", "dana", BaseSha, HeadSha, DeckFiles, DeckDiff);
             var calls = DeckModelCalls();
-            var id = await WalkPublishAsync(21901, PublishGraph(new Dictionary<string, object?>()),
-            [
-                Producer("collate", ReviewNodeKind.Join, 1, new CollateOutput([candidate], [], [])),
-                Producer("verify", ReviewNodeKind.Completion, 2, new VerifyOutput([candidate.Cid], [], true)),
-            ]);
+            var id = await WalkPublishAsync(21901, PublishGraph(new Dictionary<string, object?>()), DeckPublishRows(candidate));
             DeckModelCalls().ShouldBe(calls, "every kind is lazy: the run makes no deck call, the comment's card link opens it later");
 
             // The PR comment links the summary card, opened lazily, with a short preview.
