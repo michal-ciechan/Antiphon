@@ -8,7 +8,7 @@ namespace Antiphon.Server.Infrastructure.Data;
 /// <summary>GitHub #298: the review stats' reads beyond the #276 cost report: findings, gates and run times.</summary>
 public sealed class ReviewStatsStore(AppDbContext db) : IReviewStatsStore
 {
-    /// <summary>ReviewThreadSync.ExternalFlag: a finding imported from a person's thread on the code host.</summary>
+    /// <summary>ReviewThreadSync.ExternalFlag: a finding imported from a thread on the code host.</summary>
     private const string ExternalFlag = "external";
 
     public async Task<ReviewStatsData> LoadAsync(ReviewRunScope scope, IReadOnlyCollection<Guid> runIds, DateTime since, DateTime until,
@@ -48,11 +48,18 @@ public sealed class ReviewStatsStore(AppDbContext db) : IReviewStatsStore
                 .Select(g => new { RunId = g.Key, At = g.Max(n => n.CompletedAt) })
                 .ToListAsync(ct);
 
-        // The bot-approve step's summary starts "Approved " (as ReviewHeadRunQueries reads a bot approval).
+        // ApprovalRecord is also written by human gates. Only a successful code step that posted or confirmed
+        // the bot's host approval counts. Older records distinguished the three outcomes only in their summary.
         var botApproved = ids.Length == 0 ? []
             : await db.ReviewNodeExecutions.AsNoTracking()
-                .Where(n => ids.Contains(n.RunId) && n.Status == ReviewNodeStatus.Succeeded && n.Summary != null && n.Summary.StartsWith("Approved ")
-                            && n.CompletedAt != null)
+                .Where(n => ids.Contains(n.RunId) && n.Kind == ReviewNodeKind.Code && n.Status == ReviewNodeStatus.Succeeded
+                            && n.CompletedAt != null && n.OutputJson != null && EF.Functions.JsonExists(n.OutputJson, "approvedSha")
+                            && (EF.Functions.JsonContains(n.OutputJson, """{"botApproval":"posted"}""")
+                                || EF.Functions.JsonContains(n.OutputJson, """{"botApproval":"existing"}""")
+                                || !EF.Functions.JsonExists(n.OutputJson, "botApproval") && n.Summary != null
+                                   && EF.Functions.JsonContains(n.OutputJson, """{"by":"antiphon[bot]"}""")
+                                   && (n.Summary.StartsWith("Approved: already approved at ")
+                                       || n.Summary.StartsWith("Approved ") && !n.Summary.Contains("(the code host takes no approvals)"))))
                 .GroupBy(n => n.RunId)
                 .Select(g => new { RunId = g.Key, At = g.Min(n => n.CompletedAt) })
                 .ToListAsync(ct);
@@ -80,29 +87,59 @@ public sealed class ReviewStatsStore(AppDbContext db) : IReviewStatsStore
             .Where(x => ids.Contains(x.g.RunId) || x.g.OpenedAt < until && (x.g.DecidedAt == null || x.g.DecidedAt >= since))
             .Select(x => new ReviewStatsGateRow(x.g.Id, x.g.RunId, x.run.Subject.Repo, x.run.Subject.PrNumber, x.run.Subject.Title,
                 x.run.Subject.AuthorLogin, x.run.Subject.OwnerTeams, x.g.Kind, x.g.TeamKey, x.g.AssigneeLogin, x.g.OpenedAt, x.g.DecidedAt,
-                x.g.Decision, x.g.DecidedBy, x.run.Subject.Url))
+                x.g.Decision, x.g.DecidedBy, x.run.Subject.Url, null))
             .ToListAsync(ct);
 
         var first = firstReview.ToDictionary(r => r.RunId, r => r.At);
         var bot = botApproved.ToDictionary(r => r.RunId, r => r.At);
+        var layers = await LayerTeamsAsync(ids.Concat(gateRows.Select(g => g.RunId)), ct);
         return new ReviewStatsData(
-            ids.Select(id => new ReviewStatsRunRow(id, first.GetValueOrDefault(id), bot.GetValueOrDefault(id), drops.GetValueOrDefault(id))).ToList(),
+            ids.Select(id => new ReviewStatsRunRow(id, first.GetValueOrDefault(id), bot.GetValueOrDefault(id), drops.GetValueOrDefault(id),
+                layers.GetValueOrDefault(id))).ToList(),
             findings.Select(f => new ReviewStatsFindingRow(f.RunId, f.Severity, f.Status, f.CheckId,
                 f.Flags.Contains(ExternalFlag, StringComparer.OrdinalIgnoreCase))).ToList(),
-            gateRows.OrderBy(g => g.OpenedAt).ThenBy(g => g.GateId).ToList());
+            gateRows.OrderBy(g => g.OpenedAt).ThenBy(g => g.GateId).Select(g => g with { LayerTeam = layers.GetValueOrDefault(g.RunId) }).ToList());
     }
 
     public async Task<ReviewStatsParticipants> ParticipantsAsync(DateTime since, DateTime until, CancellationToken ct)
     {
-        var runs = await db.ReviewRuns.AsNoTracking().Where(run => !run.DryRun && run.EvalId == null && run.StartedAt >= since && run.StartedAt < until)
-            .Select(run => new { run.Subject.AuthorLogin, run.Subject.OwnerTeams })
+        var live = db.ReviewRuns.AsNoTracking().Where(run => !run.DryRun && run.EvalId == null);
+        var runs = await live.Where(run => run.StartedAt >= since && run.StartedAt < until)
+            .Select(run => new { run.Id, run.Subject.AuthorLogin, run.Subject.OwnerTeams })
             .ToListAsync(ct);
-        var deciders = await db.ReviewGates.AsNoTracking().Where(g => g.DecidedBy != null && g.DecidedAt >= since && g.DecidedAt < until)
-            .Select(g => g.DecidedBy!).Distinct().ToListAsync(ct);
+        var gates = await db.ReviewGates.AsNoTracking()
+            .Where(g => g.Kind != ReviewGateKind.LearnProposal && g.OpenedAt < until && (g.DecidedAt == null || g.DecidedAt >= since))
+            .Join(live, g => g.RunId, r => r.Id, (g, r) => new
+            {
+                g.RunId, g.TeamKey, g.DecidedBy, g.DecidedAt, g.Decision, r.Subject.OwnerTeams,
+            }).ToListAsync(ct);
+        var layers = await LayerTeamsAsync(runs.Select(r => r.Id).Concat(gates.Select(g => g.RunId)), ct);
         return new ReviewStatsParticipants(
-            runs.Select(r => r.OwnerTeams.FirstOrDefault(t => !string.IsNullOrWhiteSpace(t))).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+            runs.Select(r => new ReviewStatsTeamRow(r.OwnerTeams, layers.GetValueOrDefault(r.Id)))
+                .Concat(gates.Select(g => new ReviewStatsTeamRow(g.OwnerTeams, layers.GetValueOrDefault(g.RunId), g.TeamKey))).ToList(),
             runs.Select(r => r.AuthorLogin).Where(a => !string.IsNullOrWhiteSpace(a)).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
-            deciders);
+            gates.Where(g => g.Decision != null && g.DecidedAt < until).Select(g => g.DecidedBy).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+    }
+
+    private sealed record LayerRow(Guid RunId, string? Team);
+
+    // Project only the team from the intake stamps, once for all visible runs and gates. A bundle's selected
+    // team precedes the stored policy layer. An unstamped repository can still have an explicit team.
+    private async Task<Dictionary<Guid, string?>> LayerTeamsAsync(IEnumerable<Guid> runIds, CancellationToken ct)
+    {
+        var ids = runIds.Distinct().ToArray();
+        if (ids.Length == 0)
+            return [];
+        return await db.Database.SqlQuery<LayerRow>($"""
+            SELECT r."Id" AS "RunId",
+                   COALESCE(r."ConfigBundles" ->> 'team',
+                            jsonb_path_query_first(r."EffectivePolicy", '$.layers[*] ? (@.layer == "team" && @.applied == true)') ->> 'key',
+                            repo.layer_team) AS "Team"
+            FROM "ReviewRuns" r
+            JOIN "ReviewSubjects" s ON s."Id" = r."SubjectId"
+            LEFT JOIN review_repository repo ON repo.repository_id = s."ProviderRepositoryKey" AND repo.host = s."Host"
+            WHERE r."Id" = ANY({ids})
+            """).ToDictionaryAsync(r => r.RunId, r => r.Team, ct);
     }
 
     /// <summary>The number of entries in a verify output's <c>dropped</c> list (0 when it does not parse).</summary>

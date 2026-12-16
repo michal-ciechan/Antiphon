@@ -305,10 +305,13 @@ public static class ReviewStats
     /// <summary>Whether a gate waits on a person (every gate kind but a learn proposal).</summary>
     public static bool IsHumanGate(ReviewGateKind kind) => kind != ReviewGateKind.LearnProposal;
 
-    /// <summary>The team a gate counts under: its gate team, else its run's first code-owner team (normalised, <c>org/team</c>).</summary>
-    public static string? GateTeam(ReviewStatsGateRow gate) =>
-        (gate.TeamKey is { Length: > 0 } key ? ReviewTriggerSnapshot.NormalizeTeam(key) : null)
-        ?? gate.OwnerTeams.Where(t => !string.IsNullOrWhiteSpace(t)).Select(ReviewTriggerSnapshot.NormalizeTeam).FirstOrDefault(t => t is not null);
+    /// <summary>An explicitly assigned gate belongs to that team. Otherwise each owner and the layer team sees the activity once.</summary>
+    public static IEnumerable<string> TeamsOf(IReadOnlyList<string> owners, string? layerTeam, string? gateTeam = null)
+    {
+        if (gateTeam is not null && ReviewTriggerSnapshot.NormalizeTeam(gateTeam) is { } assigned)
+            return [assigned];
+        return owners.Append(layerTeam).OfType<string>().Select(ReviewTriggerSnapshot.NormalizeTeam).OfType<string>().Distinct(StringComparer.Ordinal);
+    }
 
     /// <summary>Whether <paramref name="login"/> is left out by an <c>ExcludeAuthors</c> glob.</summary>
     public static bool Excluded(IReadOnlyList<string> excludeAuthors, string login) => excludeAuthors.Any(glob => ReviewChasers.Matches(glob, login));
@@ -326,7 +329,7 @@ public static class ReviewStats
         var own = findings.Where(f => !f.External).ToList();
         var person = scope.Kind == PersonalKind ? scope.Target : null;
         bool Mine(ReviewStatsGateRow g) => !Excluded(scope.ExcludeAuthors, g.AuthorLogin) && (person is null
-            ? string.Equals(GateTeam(g), scope.Target, StringComparison.Ordinal)
+            ? TeamsOf(g.OwnerTeams, g.LayerTeam, g.TeamKey).Contains(scope.Target, StringComparer.Ordinal)
             : string.Equals(g.AuthorLogin, person, StringComparison.OrdinalIgnoreCase));
         var gates = data.Gates.Where(g => IsHumanGate(g.Kind)).ToList();
         var waitsOn = gates.Where(Mine).ToList();
@@ -369,7 +372,8 @@ public static class ReviewStats
             Enum.GetValues<ReviewSeverity>().Reverse().Select(s => new ReviewStatsCountDto(s.ToString().ToLowerInvariant(), own.Count(f => f.Severity == s)))
                 .Where(c => c.Count > 0).ToList(),
             fixedCount, deferred, dismissed, disputed, Share(fixedCount), Share(deferred), Share(dismissed), Share(disputed),
-            findings.Count(f => f.External), times.Values.Sum(t => t.VerifierDrops));
+            findings.Count(f => f.External && f.CheckId is { } check && check.StartsWith(ReviewThreadSync.ExternalCheckPrefix, StringComparison.Ordinal)
+                && IsPerson(check[ReviewThreadSync.ExternalCheckPrefix.Length..].Trim().TrimStart('@'))), times.Values.Sum(t => t.VerifierDrops));
 
         // Cost: the runs' stored costs, as the cost report's rows.
         var row = ReviewCostReport.Row(ReviewCostReport.TotalKey, runs, withRuns: false);
