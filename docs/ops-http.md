@@ -483,10 +483,10 @@ and the remaining routes.
 | GET | `/api/review-runs` | `{ items, total, finished, finishedHidden, ... }` of run summaries. Optional query filters are `status` (one or a comma-separated list), `active=true` (leave finished runs out), `repo`, `stage` and `q`. |
 | GET | `/api/review-runs/{id}/findings` | `{ items, total }` of findings with their response history. Optional query filter `status`. |
 | GET | `/api/review-runs/{id}/context-reads` | Every lookup the reviewers made (reads with line ranges, greps with patterns, globs) per iteration and group, with repeats across groups (GitHub #274). |
-| GET | `/api/review-context/map?repo=` | A repository's context-miss map: files, folders and search patterns ranked by distinct pull requests weighted by age, with the runs behind each (GitHub #274). |
+| GET | `/api/review-context/map` | Supply `?repo=owner/name` to get the repository's context-miss map. It ranks files, folders and search patterns by distinct pull requests weighted by age and lists the runs behind each (GitHub #274). |
 | PUT | `/api/review-context/map/pins` | Pins or excludes a map item; a pinned file is always a context-plan history candidate, an excluded one never (GitHub #274). |
-| DELETE | `/api/review-context/map/pins?repo=&kind=&key=` | Removes a map item's pin or exclude (GitHub #274). |
-| GET | `/api/review-costs/{authors\|teams\|repos}?days=` | Review rounds and cost per PR author, team or repository over a window, as JSON or `format=csv` (GitHub #276). |
+| DELETE | `/api/review-context/map/pins` | Removes the pin or exclusion for the map item identified by the `repo`, `kind` and `key` query parameters (GitHub #274). |
+| GET | `/api/review-costs/{view}` | Set `view` to `authors`, `teams` or `repos` to group review rounds and cost by PR author, team or repository. For example, `/api/review-costs/teams?days=7&format=csv` exports the last week by team. Defaults to 30 days and JSON (GitHub #276). |
 | GET | `/api/review-costs/runs/{runId}` | One pull request's rounds: trigger, cost, findings raised and fixed, time since the previous round (GitHub #276). |
 | GET | `/api/review-runs/{id}/findings/dropped` | Candidates collate or the verifier dropped, and why, with the verifier probability (GitHub #79). |
 | GET | `/api/review-runs/{id}/findings/export` | Posted, not posted (below the bar) and dropped findings as one JSON document. |

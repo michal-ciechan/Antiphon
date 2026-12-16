@@ -512,7 +512,7 @@ on the `kind` field. See the
 | GET | `/api/review-context/map` | `?repo=&kind=&limit=` | GitHub #274: `{ repo, repos, halfLifeDays, minPullRequests, since, truncated, items }` |
 | PUT | `/api/review-context/map/pins` | `{ repo, kind, key, action }` | GitHub #274: pin or exclude a map item |
 | DELETE | `/api/review-context/map/pins` | `?repo=&kind=&key=` | GitHub #274: remove a pin or exclude |
-| GET | `/api/review-costs/{authors\|teams\|repos}` | `?days=&since=&team=&repo=&bots=&teamBy=&rapidMinutes=&format=json\|csv` | GitHub #276: rounds and cost per author, team or repo; rows add up to `total` |
+| GET | `/api/review-costs/{view}` | Set `view` to `authors`, `teams` or `repos`. Optional query parameters include `days` or `since`, `team`, `repo`, `bots`, `teamBy`, `rapidMinutes` and `format=json\|csv`. | Review rounds and cost grouped by PR author, team or repository. Rows add up to `total` (GitHub #276). |
 | GET | `/api/review-costs/runs/{runId}` | `?teamBy=&rapidMinutes=` | GitHub #276: one pull request's rounds with trigger, cost and findings |
 | POST | `/api/review-triggers/explain` | `{ repo, pr }` or `{ repo, facts }` | Runs the trigger resolver for a PR (or what-if facts) and returns the decision, per-field provenance, locks and opt-outs, and the per-file table (first 200 files) with the deciding file per field. |
 | GET | `/api/review-triggers/coverage` | `?since=&kind=` | Event coverage report: grouped counts of `unrecognised`, `fallback_poll`, `missed` and `late` notes with first/last seen, the share of fallback polls that found a change, and up to three samples. Instance-wide access. |
