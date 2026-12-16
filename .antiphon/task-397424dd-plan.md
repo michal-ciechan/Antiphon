@@ -22,6 +22,6 @@ Provisional for CARD-2561, collect both checkpoint samples. The server row allow
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2561-red/` | deck-red | `/*/*/ReviewEndToEndApiTests/(C2561_*)\|(C217_Deck_*)\|(C218_*)\|(C218i_Deck_*)\|(C219_Reviewer_*)` | V-1, V-2, R-1 | 5 intake failures, 7 passing | 12 | 10 |
-| CP-2 | S1 | n/a | retry-red | `sh scripts/antiphon test-client --lint-path src/features/review/deck DeckTab.test.tsx DeckStandalonePage.test.tsx` | V-3 | 2 missing retry controls | n/a | 5 |
+| CP-2 | S1 | n/a | retry-red | `sh scripts/antiphon test-client --lint-path client/src/features/review/deck DeckTab.test.tsx DeckStandalonePage.test.tsx` | V-3 | 2 missing retry controls | n/a | 5 |
 | CP-3 | S2 | `tests/Antiphon.Tests -> bin-c2561-green/` | deck-green | `/*/*/ReviewEndToEndApiTests/(C2561_*)\|(C217_Deck_*)\|(C218_*)\|(C218i_Deck_*)\|(C219_Reviewer_*)` | V-1, V-2, R-1 | 12 passed | 12 | 10 |
-| CP-4 | S2 | n/a | retry-green | `sh scripts/antiphon test-client --lint-path src/features/review/deck DeckTab.test.tsx DeckStandalonePage.test.tsx` | V-3 | 12 passed | n/a | 5 |
+| CP-4 | S2 | n/a | retry-green | `sh scripts/antiphon test-client --lint-path client/src/features/review/deck DeckTab.test.tsx DeckStandalonePage.test.tsx` | V-3 | 12 passed | n/a | 5 |
