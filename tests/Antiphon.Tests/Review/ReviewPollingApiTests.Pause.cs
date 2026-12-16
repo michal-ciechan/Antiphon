@@ -437,8 +437,9 @@ public partial class ReviewPollingApiTests
 
     private async Task ScopeKeyAsync(Guid keyId, string repositoryKey)
     {
+        var json = JsonSerializer.Serialize(new[] { repositoryKey });
         await using var scope = factory.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<AppDbContext>().ByoaKeys.Where(k => k.Id == keyId)
-            .ExecuteUpdateAsync(set => set.SetProperty(k => k.RepositoryKeysJson, JsonSerializer.Serialize(new[] { repositoryKey })));
+            .ExecuteUpdateAsync(set => set.SetProperty(k => k.RepositoryKeysJson, json));
     }
 }
