@@ -7,6 +7,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -577,6 +578,26 @@ public sealed class SessionQueueReceiptPlumbingTests
         (await SessionQueueTranscriptPump.DestinationUserPromptsAsync(world.SessionId, 1)).ShouldBe([normalized]);
     }
 
+    [Test]
+    public void Receipt_fixture_waits_for_the_guarded_composer_after_the_banner()
+    {
+        var id = Guid.NewGuid();
+        var guard = new ScriptedClaudeInputGuard();
+        const string banner = "Fake Claude ready\r\n";
+        var first = new SessionRunnerSnapshotDto(id, banner, banner, 1, DateTime.UnixEpoch,
+            DateTime.UnixEpoch, guard.Observe(id, 1, banner));
+        var composer = ClaudeDialogFixture.ComposerScreen();
+        var painted = first with
+        {
+            RawOutput = banner + composer, RenderedScreen = composer, LastSequence = 2,
+            Dialog = guard.Observe(id, 2, composer)
+        };
+
+        PtyWorld.IsReady(first, AgentKind.ClaudeCode).ShouldBeFalse("the banner precedes the composer paint");
+        PtyWorld.IsReady(painted, AgentKind.ClaudeCode).ShouldBeTrue();
+        PtyWorld.IsReady(first with { Dialog = null }, AgentKind.Grok).ShouldBeTrue();
+    }
+
     private static async Task WaitUntilAsync(Func<Task<bool>> condition)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -604,6 +625,9 @@ public sealed class SessionQueueReceiptPlumbingTests
         private Task _pumping = Task.CompletedTask;
         private ServiceProvider _provider = null!;
         private Task? _disposing;
+
+        public static bool IsReady(SessionRunnerSnapshotDto snapshot, AgentKind kind) =>
+            snapshot.RawOutput.Contains("Fake Claude ready");
 
         public static async Task<PtyWorld> StartAsync(bool overlay = false,
             Func<string, PtyWorld, Task>? checkpoint = null)
@@ -665,7 +689,7 @@ public sealed class SessionQueueReceiptPlumbingTests
                 await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions()))
                     (await db.AgentSessions.SingleAsync(s => s.Id == sessionId)).StartedAt
                         .ShouldBe((await inner.GetAsync(sessionId, CancellationToken.None)).AcceptedStartedAt.ShouldNotBeNull());
-                await WaitUntilAsync(async () => (await inner.GetSnapshotAsync(sessionId, CancellationToken.None)).RawOutput.Contains("Fake Claude ready"));
+                await WaitUntilAsync(async () => IsReady(await inner.GetSnapshotAsync(sessionId, CancellationToken.None), kind));
                 using var hostLogStream = new FileStream(Path.Combine(logDirectory, "pty-hosts", "logs", $"{sessionId:N}.log"),
                     FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 using var hostLogReader = new StreamReader(hostLogStream);
