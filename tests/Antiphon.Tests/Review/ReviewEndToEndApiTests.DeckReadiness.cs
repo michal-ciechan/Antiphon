@@ -5,6 +5,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Deck;
 using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -33,10 +34,11 @@ public partial class ReviewEndToEndApiTests
         Producer("verify", ReviewNodeKind.Completion, 4, new VerifyOutput([candidate.Cid], [], true)),
     ];
 
-    private async Task<Guid> SeedDeckAsync(int number, ReviewStage stage, List<ReviewNodeExecution> nodes, CancellationToken ct)
+    private async Task<Guid> SeedDeckAsync(int number, ReviewStage stage, List<ReviewNodeExecution> nodes, CancellationToken ct,
+        WorkflowDefinition? workflow = null)
     {
         factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, DeckFiles, DeckDiff);
-        var run = await SeedPublishAsync(number, PublishGraph(new Dictionary<string, object?>()), nodes, true, r =>
+        var run = await SeedPublishAsync(number, workflow ?? PublishGraph(new Dictionary<string, object?>()), nodes, true, r =>
         {
             r.Status = ReviewRunStatus.Running;
             r.Stage = stage;
@@ -261,6 +263,36 @@ public partial class ReviewEndToEndApiTests
         finally
         {
             policy.Deck = original;
+            factory.Completions.Prompted = null;
+        }
+    }
+
+    [Test]
+    [Arguments(25621, "categorise")]
+    [Arguments(25622, "select")]
+    public async Task C2561Repair_Simple_outcome_waits_for_decisions_on_the_pinned_route(int number, string successor)
+    {
+        using var deadline = new CancellationTokenSource(StepTimeout);
+        var ct = deadline.Token;
+        var graph = PublishGraph(new Dictionary<string, object?>());
+        var custom = graph with
+        {
+            Edges = graph.Edges.Select(e => e.From == "simple-change" && e.Label == "simple" ? e with { To = successor } : e).ToList(),
+        };
+        var simple = Producer("simple-change", ReviewNodeKind.Code, 1, new SimpleChangeOutput(true, "repo", ["lease-rule"], [], null));
+        simple.Outcome = "simple";
+        var id = await SeedDeckAsync(number, ReviewStage.Intake, [simple], ct, custom);
+        using var client = factory.CreateClient();
+        AnswerDeckRequests();
+        try
+        {
+            var calls = factory.Completions.Requests.Count;
+            using var response = await client.PostAsync($"/api/review-runs/{id}/decks/open", null, ct);
+            await AssertPendingAsync(response, 1, "Intake", successor == "select" ? ["select"] : ["categorise", "select"]);
+            factory.Completions.Requests.Count.ShouldBe(calls);
+        }
+        finally
+        {
             factory.Completions.Prompted = null;
         }
     }
