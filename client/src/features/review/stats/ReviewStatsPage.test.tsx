@@ -61,7 +61,7 @@ describe('GH298 review stats page', () => {
     expect(within(volume).getByTestId('stat-PRs reviewed')).toHaveTextContent('PRs reviewed4+3')
     expect(within(volume).getByTestId('stat-Approved')).toHaveTextContent('2 by the bot (67%), 1 by people')
     const cost = screen.getByRole('region', { name: 'Cost' })
-    expect(within(cost).getByTestId('stat-Total')).toHaveTextContent('$4.20was $1.0042% of the $10.00 cap')
+    expect(within(cost).getByTestId('stat-Total')).toHaveTextContent('$4.20+$3.2042% of the $10.00 cap')
     expect(within(screen.getByRole('region', { name: 'Speed' })).getByText('Slow one · approval · 12.5 working hours')).toBeInTheDocument()
     expect(within(screen.getByRole('region', { name: 'Hot spots' })).getByText('Often dismissed (tuning candidates): naming (2 of 3)')).toBeInTheDocument()
     // GitHub #289: a person is their avatar, linked to their profile.
@@ -74,18 +74,72 @@ describe('GH298 review stats page', () => {
     await waitFor(() => expect(requests.at(-1)).toBe('acme/payments?days=30'))
   })
 
+  it('shows zero spend limits without a percentage and omits an absent limit', async () => {
+    server.use(http.get('/api/review-stats/teams/:org/:team', ({ request }) => {
+      const capUsd = new URL(request.url).searchParams.get('days') === '30' ? null : 0
+      return HttpResponse.json({ ...team, current: numbers({ cost: { ...numbers().cost, capUsd, capShare: null } }) })
+    }))
+    render('/reviews/stats/teams/acme/payments', '/reviews/stats/teams/:org/:team')
+    const total = await screen.findByTestId('stat-Total')
+    expect(total).toHaveTextContent('$4.20+$3.20$0.00 cap')
+    expect(total).not.toHaveTextContent('%')
+    await userEvent.click(screen.getByRole('radio', { name: '30 days' }))
+    await waitFor(() => expect(screen.getByTestId('stat-Total')).not.toHaveTextContent('cap'))
+  })
+
+  it('compares measures and matches reordered ranks by key without inventing missing values', async () => {
+    const now = numbers()
+    const previous = numbers({
+      volume: { ...now.volume, roundsPerPrP90: 5, approvedByBot: 1, approvedByPeople: 2, botApprovalShare: 0.333 },
+      speed: { ...now.speed, firstReviewHoursP90: null, approvalHoursP90: 10, gateWaitWorkingHoursMedian: 2,
+        waiting: [{ ...now.speed.waiting[0], workingHours: 8 }] },
+      quality: { ...now.quality, bySeverity: [{ key: 'minor', count: 6 }], fixed: 2, fixedShare: 0.333, deferredShare: 0.334 },
+      cost: { ...now.cost, capShare: 0.3, costUsd: 3, costPerPr: 0.75, topPrs: [{ ...now.cost.topPrs[0], runId: 'earlier', costUsd: 3 }] },
+      hotspots: { repos: [{ key: 'new', count: 9 }, { key: 'ACME/api', count: 3 }], checks: [{ key: 'other', count: 5 }],
+        oftenDismissed: [{ checkId: 'naming', findings: 5, dismissed: 3, dismissalRate: 0.6 }] },
+      people: { topApprovers: [{ login: 'Lee', count: 1, medianWorkingHours: 2 }],
+        gatePickUps: [{ login: 'lee', count: 3, medianWorkingHours: 2 }], manyRounds: [{ login: 'sam', pullRequests: 2, roundsPerPrMedian: 4 }] },
+    })
+    now.people.manyRounds = [{ login: 'sam', pullRequests: 3, roundsPerPrMedian: 3 }]
+    server.use(http.get('/api/review-stats/teams/:org/:team', () => HttpResponse.json({ ...team, current: now, previous })))
+    render('/reviews/stats/teams/acme/payments', '/reviews/stats/teams/:org/:team')
+    expect(await screen.findByTestId('stat-Approved')).toHaveTextContent('2 by the bot (+1) (67%, +33.4 pp), 1 by people (−1)')
+    expect(screen.getByTestId('stat-Rounds per PR (median)')).toHaveTextContent('p90 3 (−2)')
+    expect(screen.getByTestId('stat-Open to first review (median)')).toHaveTextContent(/p90 1.2h$/)
+    expect(screen.getByTestId('stat-First review to approval (median)')).toHaveTextContent('p90 9h (−1h)')
+    expect(screen.getByTestId('stat-Human gates decided')).toHaveTextContent('2.5h working median (+0.5h)')
+    expect(screen.getByText('Slow one · approval · 12.5 working hours (+4.5h)')).toBeInTheDocument()
+    expect(screen.getByTestId('stat-Findings raised')).toHaveTextContent('2 major (+2), 4 minor (−2)')
+    expect(screen.getByTestId('stat-Fixed')).toHaveTextContent('50%+16.7 pp3 (+1)')
+    expect(screen.getByTestId('stat-Deferred / dismissed / disputed')).toHaveTextContent('17% (−16.7 pp) / 33% / 0%')
+    expect(screen.getByTestId('stat-Total')).toHaveTextContent('42% of the $10.00 cap (+12 pp)')
+    expect(screen.getByTestId('stat-Per PR')).toHaveTextContent('$1.05+$0.30')
+    expect(screen.getByText('$2.50 (−$0.50)')).toBeInTheDocument()
+    const spots = screen.getByRole('region', { name: 'Hot spots' })
+    expect(spots).toHaveTextContent('acme/api (5, +2)')
+    expect(spots).toHaveTextContent('Checks with the most findings: naming (3)')
+    expect(spots).toHaveTextContent('naming (2 (−1) of 3 (−2))')
+    const people = screen.getByRole('region', { name: 'People' })
+    expect(people).toHaveTextContent('2 (+1)')
+    expect(people).toHaveTextContent('2 (−1), 1.5h working median (−0.5h)')
+    expect(people).toHaveTextContent('3 (−1) over 3 PRs (+1)')
+  })
+
   it('GH298_a_person_page_shows_what_they_handled_and_an_empty_period_says_so', async () => {
     const handled = { gates: 3, approvals: 2, pickUpWorkingHoursMedian: 1.2, team: 'acme/payments', teamRoundsPerPrMedian: 2, teamCostPerPrMedian: 1.5 }
     server.use(
       http.get('/api/review-stats/people/:login', ({ params }) =>
         HttpResponse.json(params.login === 'idle'
           ? { ...team, kind: 'personal', target: 'idle', current: { ...numbers(), empty: true }, previous: numbers() }
-          : { ...team, kind: 'personal', target: 'dana', current: numbers({ handled }), previous: numbers({ handled: { ...handled, gates: 1 } }) })),
+          : { ...team, kind: 'personal', target: 'dana', current: numbers({ handled }), previous: numbers({
+            handled: { ...handled, gates: 1, approvals: 1, pickUpWorkingHoursMedian: 2, teamRoundsPerPrMedian: 3, teamCostPerPrMedian: 1 },
+          }) })),
     )
     render('/reviews/stats/people/dana', '/reviews/stats/people/:login')
     const section = await screen.findByRole('region', { name: 'Handled' })
-    expect(within(section).getByTestId('stat-Gates decided')).toHaveTextContent('Gates decided3+22 approved')
-    expect(within(section).getByTestId('stat-acme/payments median rounds and cost per PR')).toHaveTextContent('2 / $1.50yours 1.5 / $1.05')
+    expect(within(section).getByTestId('stat-Gates decided')).toHaveTextContent('Gates decided3+22 approved (+1)')
+    expect(within(section).getByTestId('stat-Gate opening to decision (median)')).toHaveTextContent('1.2h−0.8h')
+    expect(within(section).getByTestId('stat-acme/payments median rounds and cost per PR')).toHaveTextContent('2 (−1) / $1.50 (+$0.50)yours 1.5 / $1.05')
     expect(screen.queryByRole('region', { name: 'Hot spots' })).toBeNull()
     expect(within(screen.getByRole('region', { name: 'Quality' })).getByText('Findings received')).toBeInTheDocument()
   })

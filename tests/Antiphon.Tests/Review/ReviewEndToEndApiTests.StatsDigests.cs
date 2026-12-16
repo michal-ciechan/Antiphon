@@ -63,10 +63,10 @@ public partial class ReviewEndToEndApiTests
                 Team = new ReviewStatsTeamDigestSettings
                 {
                     Daily = new ReviewStatsDigestScheduleSettings { Enabled = false },
-                    Weekly = new ReviewStatsDigestScheduleSettings { Times = ["09:30"], Days = "Daily" },
+                    Weekly = new ReviewStatsDigestScheduleSettings { Times = ["09:30"], Days = "Daily", CostCapUsd = 25 },
                     Channels = new() { [team] = "slack:CSTATS" },
                 },
-                Personal = new ReviewStatsPersonalDigestSettings { Weekly = new ReviewStatsDigestScheduleSettings { Times = ["09:30"], Days = "Daily" } },
+                Personal = new ReviewStatsPersonalDigestSettings { Weekly = new ReviewStatsDigestScheduleSettings { Times = ["09:30"], Days = "Daily", CostCapUsd = 0 } },
             };
             await LinkSlackAsync(author, conversation: "DSTATS", providerUserId: "USTATS");
 
@@ -77,6 +77,8 @@ public partial class ReviewEndToEndApiTests
             var nextAt = teamPreview.GetProperty("nextAt").GetDateTime().ToUniversalTime();
             var current = teamPreview.GetProperty("stats").GetProperty("current");
             current.GetProperty("volume").GetProperty("pullRequests").GetInt32().ShouldBe(1);
+            current.GetProperty("volume").GetProperty("approvedByBot").GetInt32().ShouldBe(1);
+            current.GetProperty("cost").GetProperty("capUsd").GetDecimal().ShouldBe(25);
             var text = teamPreview.GetProperty("text").GetString()!;
             var link = teamPreview.GetProperty("stats").GetProperty("link").GetString()!;
             link.ShouldEndWith($"/reviews/stats/teams/acme/stats-team?since={Uri.EscapeDataString(ReviewStats.Iso(nextAt.AddDays(-7)))}" +
@@ -109,6 +111,9 @@ public partial class ReviewEndToEndApiTests
             personalPreview.GetProperty("wouldSend").GetBoolean().ShouldBeTrue(personalPreview.GetProperty("reason").ToString());
             personalPreview.GetProperty("sendsTo").EnumerateArray().Select(s => s.GetString()).ShouldBe(["slack:DSTATS"]);
             personalPreview.GetProperty("text").GetString()!.ShouldStartWith("**Review stats for you, the week to ");
+            personalPreview.GetProperty("text").GetString()!.ShouldContain("spent against the $0.00 cap");
+            var personalPage = await GetJsonAsync(client, $"/api/review-stats/people/{author}?since={since}&until={Uri.EscapeDataString(ReviewStats.Iso(nextAt))}");
+            personalPage.GetProperty("current").GetRawText().ShouldBe(personalPreview.GetProperty("stats").GetProperty("current").GetRawText());
             personalPreview.GetProperty("stats").GetProperty("link").GetString()!.ShouldContain($"/reviews/stats/people/{author}?since=");
 
             // At the next slot both go out, each the message its preview showed.
@@ -137,6 +142,10 @@ public partial class ReviewEndToEndApiTests
             await using (var scope = factory.Services.CreateAsyncScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var runId = Guid.Parse(id);
+                var approval = await db.ReviewNodeExecutions.SingleAsync(n => n.RunId == runId && n.NodeId == "bot-approve");
+                using var output = JsonDocument.Parse(approval.OutputJson!);
+                output.RootElement.GetProperty("botApproval").GetString().ShouldBe("posted");
                 var digest = await db.ReviewOutboxEvents
                     .Where(e => e.Type == ReviewStats.DigestEvent && e.PartitionKey == $"chaser:{ReviewStatsService.StateKind(ReviewStats.TeamKind, ReviewStats.Weekly)}:{team}")
                     .SingleAsync();

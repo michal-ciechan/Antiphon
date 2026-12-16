@@ -67,7 +67,7 @@ public sealed class ReviewStatsTests
             new ReviewStatsFindingRow(B, ReviewSeverity.Minor, ReviewFindingStatus.Dismissed, "naming", false),
             new ReviewStatsFindingRow(B, ReviewSeverity.Nit, ReviewFindingStatus.Dismissed, "naming", false),
             new ReviewStatsFindingRow(B, ReviewSeverity.Blocker, ReviewFindingStatus.Deferred, "sql", false),
-            new ReviewStatsFindingRow(B, ReviewSeverity.Minor, ReviewFindingStatus.Open, null, true),
+            new ReviewStatsFindingRow(B, ReviewSeverity.Minor, ReviewFindingStatus.Open, "external:lee", true),
             new ReviewStatsFindingRow(C, ReviewSeverity.Major, ReviewFindingStatus.Disputed, "naming", false),
         ],
         [
@@ -170,6 +170,65 @@ public sealed class ReviewStatsTests
     }
 
     [Test]
+    public void C2556_zero_cap_shows_spend_without_a_percentage_and_an_unset_cap_is_absent()
+    {
+        string Message(decimal? cap, IReadOnlyList<ReviewCostReport.Run> runs)
+        {
+            var current = ReviewStats.Numbers(new(ReviewStats.TeamKind, Team, 8, cap, []), runs, Data, Since, Until);
+            current.Cost.CapUsd.ShouldBe(cap);
+            current.Cost.CapShare.ShouldBeNull();
+            return ReviewStats.Render(new(ReviewStats.TeamKind, Team, current, TeamNumbers([], PreviousSince, Since), "", false),
+                ReviewStats.Daily, [ReviewStats.Cost], false);
+        }
+
+        Message(null, Week).ShouldNotContain("cap");
+        Message(0, Week).ShouldEndWith("$6.00 spent against the $0.00 cap");
+        Message(0, [Week[3]]).ShouldEndWith("$0.00 spent against the $0.00 cap");
+    }
+
+    [Test]
+    public void C2556_only_imported_human_threads_are_misses_and_a_linked_finding_remains_ours()
+    {
+        ReviewStatsFindingRow Imported(string? check) => new(A, ReviewSeverity.Minor, ReviewFindingStatus.Open, check, true);
+        var data = Data with
+        {
+            Findings = [Imported("external:lee"), Imported("external:ci[Bot]"), Imported("external:system:sync"),
+                Imported("external:"), Imported(null), Imported("other"), Imported("sql") with { External = false }],
+        };
+        var quality = ReviewStats.Numbers(new(ReviewStats.TeamKind, Team, 8, null, []), Week, data, Since, Until).Quality;
+        (quality.MissedByAntiphon, quality.Findings).ShouldBe((1, 1));
+        quality.BySeverity.ShouldBe([new("minor", 1)]);
+    }
+
+    [Test]
+    public void C2556_rank_changes_match_keys_and_share_changes_use_percentage_points()
+    {
+        var now = TeamNumbers(Week, Since, Until);
+        var before = TeamNumbers(WeekBefore, PreviousSince, Since) with
+        {
+            Volume = new(5, 15, 3, 5, 4, 3, 1, 0.75),
+            Speed = now.Speed with { ApprovalHoursMedian = 3, ApprovalHoursP90 = 4, GateWaitWorkingHoursMedian = 1, WaitingAtEnd = 3 },
+            Quality = now.Quality with { Fixed = 3, FixedShare = 0.5, Dismissed = 1, DismissedShare = 0.167 },
+            Hotspots = new([new("acme/web", 7), new("ACME/api", 2)], [new("other", 9), new("sql", 4)], [new("naming", 5, 4, 0.8)]),
+            People = new([new("Lee", 3, 3)], [new("lee", 3, 4)], [new("sam", 3, 3)]),
+        };
+        var text = ReviewStats.Render(new(ReviewStats.TeamKind, Team, now, before, "", false), ReviewStats.Weekly, ReviewStats.TeamSections, true);
+        text.ShouldContain("11 rounds (−4)");
+        text.ShouldContain("approved 2 (−2): 1 by the bot (−2) (50%, −25 pp), 1 by people");
+        text.ShouldContain("2h median (−1h) (p90 3h (−1h))");
+        text.ShouldContain("4h working median (+3h)");
+        text.ShouldContain("1 PR waiting over 8 working hours now (−2)");
+        text.ShouldContain("17% fixed (−33.3 pp) (1, −2)");
+        text.ShouldContain("50% dismissed (+33.3 pp)");
+        text.ShouldContain("repos acme/api (5, +3), acme/web (1, −6)");
+        text.ShouldContain("checks naming (4), sql (2, −2)");
+        text.ShouldContain("naming (3 (−1) of 4 (−1))");
+        text.ShouldContain("top approvers @lee (1, −2)");
+        text.ShouldContain("@kim (1, 6h working median), @lee (1 (−2), 2h working median (−2h))");
+        text.ShouldContain("@sam (3.5 (+0.5) over 2 PRs (−1))");
+    }
+
+    [Test]
     public void The_digest_says_each_section_with_the_change_from_the_previous_period_and_links_the_stats_page()
     {
         var stats = new ReviewStatsDto(ReviewStats.TeamKind, Team, TeamNumbers(Week, Since, Until), TeamNumbers(WeekBefore, PreviousSince, Since),
@@ -178,12 +237,12 @@ public sealed class ReviewStatsTests
 
         ReviewStats.Render(stats, ReviewStats.Weekly, ReviewStats.TeamSections, showPeople: true).ShouldBe(string.Join('\n',
             "**Review stats for acme/payments, the week to Mon 14 Dec 09:00 UTC** ([stats](" + stats.Link + "))",
-            "**Volume:** 4 PRs (+3) reviewed, 11 rounds, 3 rounds/PR median (+1) (p90 4); approved 2: 1 by the bot (50%), 1 by people",
-            "**Speed:** first review 1h median (+0.5h) (p90 2h); first review to approval 2h median; 2 human gates decided after 4h working median; " +
-            "1 over the 8h SLA (+1); 1 PR waiting over 8 working hours now",
-            "**Quality:** 6 findings (+6) (1 blocker, 2 major, 2 minor, 1 nit); 17% fixed (1), 17% deferred, 50% dismissed, 17% disputed; " +
-            "1 raised by people that Antiphon missed; 3 dropped by the verifier",
-            "**Cost:** $6.00 (+$2.00), $1.50/PR, $0.55/round; most: acme/api#2 $3.00, acme/web#3 $2.00, acme/api#1 $1.00; 60% of the $10.00 cap",
+            "**Volume:** 4 PRs (+3) reviewed, 11 rounds (+9), 3 rounds/PR median (+1) (p90 4 (+2)); approved 2 (+2): 1 by the bot (+1) (50%), 1 by people (+1)",
+            "**Speed:** first review 1h median (+0.5h) (p90 2h (+1.5h)); first review to approval 2h median (p90 3h); 2 human gates (+2) decided after 4h working median; " +
+            "1 over the 8h SLA (+1); 1 PR waiting over 8 working hours now (+1)",
+            "**Quality:** 6 findings (+6) (1 blocker (+1), 2 major (+2), 2 minor (+2), 1 nit (+1)); 17% fixed (1, +1), 17% deferred, 50% dismissed, 17% disputed; " +
+            "1 raised by people that Antiphon missed (+1); 3 dropped by the verifier (+3)",
+            "**Cost:** $6.00 (+$2.00), $1.50/PR (−$2.50), $0.55/round (−$1.45); most: acme/api#2 $3.00, acme/web#3 $2.00, acme/api#1 $1.00; 60% of the $10.00 cap (+20 pp)",
             "**Hot spots:** repos acme/api (5), acme/web (1); checks naming (4), sql (2); often dismissed (tuning candidates): naming (3 of 4)",
             "**People:** top approvers @lee (1); gate pick-ups @kim (1, 6h working median), @lee (1, 2h working median); most rounds per PR @sam (3.5 over 2 PRs)"));
 
@@ -199,10 +258,10 @@ public sealed class ReviewStatsTests
         var personal = ReviewStats.Render(new ReviewStatsDto(ReviewStats.PersonalKind, "dana", dana, before,
             ReviewStats.PageLink(Base, ReviewStats.PersonalKind, "dana", Since, Until), false), ReviewStats.Weekly, ReviewStats.PersonalSections, false);
         personal.ShouldStartWith("**Review stats for you, the week to Mon 14 Dec 09:00 UTC** ([stats](https://antiphon.test/reviews/stats/people/dana?since=");
-        personal.ShouldContain("\n**Quality:** 5 findings (+5) received (1 blocker, 1 major, 2 minor, 1 nit)");
-        personal.ShouldContain("\n**Speed:** first review 1.3h median (+0.8h) (p90 2h); your PRs waited for approval 2h median;");
-        personal.ShouldEndWith("\n**Handled:** 1 gate (+1) decided (1 approved), 1.5h working median from the gate opening; " +
-                               "acme/payments median 3 rounds/PR and $1.50/PR (you: 2 and $2.00)");
+        personal.ShouldContain("\n**Quality:** 5 findings (+5) received (1 blocker (+1), 1 major (+1), 2 minor (+2), 1 nit (+1))");
+        personal.ShouldContain("\n**Speed:** first review 1.3h median (+0.8h) (p90 2h (+1.5h)); your PRs waited for approval 2h median (p90 3h);");
+        personal.ShouldEndWith("\n**Handled:** 1 gate (+1) decided (1 approved (+1)), 1.5h working median from the gate opening; " +
+                               "acme/payments median 3 rounds/PR (+1) and $1.50/PR (−$2.50) (you: 2 and $2.00 (−$2.00))");
         personal.ShouldNotContain("**Hot spots:**");
     }
 
