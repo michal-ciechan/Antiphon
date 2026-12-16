@@ -2,6 +2,10 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Antiphon.E2E.Fixtures;
+using Antiphon.Tests.TestHelpers;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using TUnit.Core;
 
@@ -136,4 +140,30 @@ public class ReleaseGateIsolationTests
 
         _app.SessionLeakVerdict.ShouldBeNull("C599 G-cleanup: no session leak has been recorded while the stack is healthy");
     }
+
+    /// <summary>
+    /// rc run 10c0fae6 (e2e-ordinary-all-split-46): Program boots in Development, whose host defaults add the server
+    /// assembly's <c>dotnet user-secrets</c> store (antiphon-server). On the desktop that store holds the operator's review
+    /// settings, <c>Review:DefaultViewerLogin</c> among them, so every request ran as the operator rather than the seeded
+    /// admin and <c>Page_story_contracts</c> saw none of the asks it opened for "admin"; server2, with no store, passed.
+    /// The E2E host reads no user-secrets source at all, whatever machine it boots on (the service host's twin is
+    /// ProductionRunnerIsolationTests.The_shared_host_reads_no_user_secrets_store).
+    /// </summary>
+    [Test]
+    public async Task C599_ReadsNoUserSecretsStore()
+    {
+        using var client = _app.CreateClient();
+        (await client.GetAsync("/health")).StatusCode.ShouldBe(HttpStatusCode.OK, "C599 G-owned: control - the stack is up");
+
+        var root = (IConfigurationRoot)_app.Services.GetRequiredService<IConfiguration>();
+        UserSecretsProviders(root.Providers).ShouldBeEmpty("C599 G-owned: the machine's user-secrets store must not configure the E2E host");
+    }
+
+    private static IEnumerable<string> UserSecretsProviders(IEnumerable<IConfigurationProvider> providers) =>
+        providers.SelectMany(p => p switch
+        {
+            JsonConfigurationProvider { Source.Path: AntiphonWebAppFactory.UserSecretsFileName } json => new[] { json.Source.Path! },
+            ChainedConfigurationProvider { Configuration: IConfigurationRoot inner } => UserSecretsProviders(inner.Providers),
+            _ => Enumerable.Empty<string>(),
+        });
 }
