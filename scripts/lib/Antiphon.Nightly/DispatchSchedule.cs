@@ -213,8 +213,9 @@ namespace Antiphon.Nightly
                     var state = "unfinished";
                     var result = PsValue.Prop(row, "result");
                     var exitCode = PsValue.Prop(row, "exitCode");
-                    if (PsOps.Eq(PsValue.Prop(row, "timedOut"), true, true) || PsOps.In(result, FailResults, false) || (exitCode != null && PsOps.ToInt(exitCode) != 0)) state = "failed";
-                    else if (PsOps.In(result, PassResults, false) && exitCode != null && PsOps.ToInt(exitCode) == 0
+                    if (PsOps.Eq(PsValue.Prop(row, "timedOut"), true, true) || PsOps.In(result, FailResults, false)) state = "failed";
+                    else if (exitCode != null && PsOps.ToInt(exitCode) != 0 && !PriorFailureHistory.IsToleratedSkipExit(row)) state = "failed";
+                    else if (PsOps.In(result, PassResults, false) && exitCode != null
                         && PsOps.Ne(PsValue.Prop(row, "skipped"), true, true) && PsOps.Ne(PsValue.Prop(row, "coverageComplete"), false, true))
                     { state = "passed"; lastPassed[id] = chunk; }
                     else if (!PsOps.In(result, KnownResults, false)) throw new NightlyRefusal("previous-run-state");

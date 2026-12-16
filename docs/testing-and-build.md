@@ -2004,6 +2004,13 @@ Commit before each big run and record the commit and temporary PC mutations it e
 
 ## Nightly
 
+When a new attempt uses a closed run on the same candidate, dispatch treats a
+passing chunk with exit 8 and `processExitTolerated: true` as passed for ordering.
+The original run checked each skip against `tests/expected-platform-skips.json`.
+The prior-failure exporter accepts the chunk's nonempty, all-`NotExecuted` TRX
+under that same verdict. An unmarked exit 8, a failure, a timeout or incomplete
+coverage still needs attention. Ordering grants no execution credit.
+
 A stopped-run seed orders the next run and grants no execution credit. The operator's
 order is failures first, then the oldest things which have not run, then the other
 chunks of a class that failed (affected by the same fix) before everything that passed.
