@@ -11,6 +11,8 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Application.Services;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using TUnit.Core;
@@ -57,6 +59,32 @@ public class ContractSnapshotTests
         var expected = await File.ReadAllTextAsync(Path.Combine(FixturesDir(), fixture));
         Normalize(problems.ToJsonString()).ShouldBe(Normalize(expected), $"Backend contract drifted from {fixture}.");
     }
+
+    /// <summary>
+    /// CARD-2548 (rc runs 10c0fae6 and 691dca88, e2e-ordinary-all-split-46): the shared host boots Program in Development, whose
+    /// host defaults add the server assembly's <c>dotnet user-secrets</c> store (antiphon-server). On the desktop that store holds
+    /// the operator's review settings, <c>Review:DefaultViewerLogin</c> among them, so every request ran as that login rather than
+    /// the seeded admin and <see cref="Page_story_contracts"/> saw none of the asks it opened for "admin"; server2, with no store,
+    /// passed. The E2E host reads no user-secrets source at all, whatever machine it boots on (the service host's twin is
+    /// <c>ProductionRunnerIsolationTests.The_shared_host_reads_no_user_secrets_store</c>).
+    /// </summary>
+    [Test]
+    public async Task The_shared_host_reads_no_user_secrets_store()
+    {
+        var app = await SharedApp.GetAsync();
+        (await app.HttpClient.GetAsync("/health")).IsSuccessStatusCode.ShouldBeTrue("control: the shared host is up");
+
+        var root = (IConfigurationRoot)app.Services.GetRequiredService<IConfiguration>();
+        UserSecretsProviders(root.Providers).ShouldBeEmpty("the machine's user-secrets store must not configure the E2E host");
+    }
+
+    private static IEnumerable<string> UserSecretsProviders(IEnumerable<IConfigurationProvider> providers) =>
+        providers.SelectMany(p => p switch
+        {
+            JsonConfigurationProvider { Source.Path: AntiphonAppFixture.UserSecretsFileName } json => new[] { json.Source.Path! },
+            ChainedConfigurationProvider { Configuration: IConfigurationRoot inner } => UserSecretsProviders(inner.Providers),
+            _ => Enumerable.Empty<string>(),
+        });
 
     /// <summary>
     /// GitHub #240: the page stories that had none seed from these: the Inbox (open asks, notifications, ask preferences), Attention
