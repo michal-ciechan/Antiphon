@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
@@ -62,8 +63,23 @@ public static class PersonAvatars
         return alias.ToUpperInvariant();
     }
 
-    /// <summary>CARD-2517 D-4: a bot or service login (red: not yet written).</summary>
-    public static bool IsServiceAccount(string login) => throw new NotImplementedException();
+    /// <summary>
+    /// CARD-2517 D-4: a bot or service login: a GitHub app (<c>name[bot]</c>), a <c>bot</c> word (<c>ci-bot</c>, <c>my.bot</c>), an
+    /// <c>svc-</c> account, one of Antiphon's delegates or the release train; case and surrounding spaces ignored. The client's
+    /// <c>isServiceLogin</c> (avatars.ts: the robot avatar, and the GitHub #287 "a bot can't approve for a team" code-owner rule) is
+    /// the same rule; both are tested against <c>client/src/shared/people/serviceLoginCases.json</c>.
+    /// </summary>
+    public static bool IsServiceAccount(string login)
+    {
+        var value = login.Trim();
+        return value.EndsWith("[bot]", StringComparison.OrdinalIgnoreCase)
+            || BotWord.IsMatch(value)
+            || value.StartsWith("svc-", StringComparison.OrdinalIgnoreCase)
+            || value.Contains("delegate", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(value, "release-train", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static readonly Regex BotWord = new("(^|[-_.])bot($|[-_.])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>An alias is 1 to 3 characters (as people see them: an emoji is one), without spaces.</summary>
     public static bool ValidAlias(string alias) =>

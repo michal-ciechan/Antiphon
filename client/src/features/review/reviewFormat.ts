@@ -139,10 +139,11 @@ export function personLabel(login: string | null, displayName?: string | null): 
 }
 
 /**
- * A bot or service account: a GitHub App login ("x[bot]"), a login with a "bot" word ("bot-account", "ci-bot"),
- * a delegate, or the release train. Such a code owner can't approve for a team (GitHub #287).
+ * A bot or service account: a GitHub App login ("x[bot]"), a login with a "bot" word ("bot-account", "ci-bot"), an "svc-"
+ * account, a delegate, or the release train. Such a code owner can't approve for a team (GitHub #287).
  */
-// GitHub #289: shared with the people avatars (a service login shows a robot unless an icon was chosen).
+// GitHub #289: shared with the people avatars (a service login shows a robot unless an icon was chosen). CARD-2517 D-4: the server's
+// PersonAvatars.IsServiceAccount is the same rule; shared/people/serviceLoginCases.json holds the cases both sides test.
 export { isServiceLogin } from '../../shared/people/avatars'
 
 /** A team key or owner label compared case-insensitively, without a leading "@" (GitHub #287). */

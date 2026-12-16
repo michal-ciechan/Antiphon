@@ -78,10 +78,16 @@ export function assignColors(people: readonly Pick<PersonDto, 'login' | 'display
   return colors
 }
 
-/** A bot or service login (`*[bot]`, a `bot` word, a delegate, the release train): its avatar is a robot unless an icon was chosen. */
+/**
+ * A bot or service login (`*[bot]`, a `bot` word, an `svc-` account, a delegate, the release train; case and surrounding spaces
+ * ignored): its avatar is a robot unless an icon was chosen, and as a code owner it can't approve for a team (GitHub #287, re-exported by
+ * reviewFormat). CARD-2517 D-4: the server's PersonAvatars.IsServiceAccount is the same rule; both test serviceLoginCases.json.
+ */
 export function isServiceLogin(login: string): boolean {
-  const l = login.toLowerCase()
-  return l.endsWith('[bot]') || /(^|[-_.])bot($|[-_.])/.test(l) || l.includes('delegate') || l === 'release-train'
+  const l = login.trim().toLowerCase()
+  return (
+    l.endsWith('[bot]') || /(^|[-_.])bot($|[-_.])/.test(l) || l.startsWith('svc-') || l.includes('delegate') || l === 'release-train'
+  )
 }
 
 /** GitHub #289: a person's current status for the hover card: "reviewing 2", "3 PRs waiting". */
