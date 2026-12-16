@@ -48,9 +48,9 @@ public static class ReviewDeckKinds
     public static IEnumerable<ReviewDeckKind> PerPr => All.Where(k => k.Scope == PrScope);
 
     /// <summary>The kind's prompt version, part of its decks' cache key: a change to that kind's prompt marks its decks stale.</summary>
-    public static string PromptVersionOf(string kind) => PromptVersionOf(kind, null);
+    public static string PromptVersionOf(string kind) => PromptVersionWithBudget(kind, null);
 
-    internal static string PromptVersionOf(string kind, int? diffChars) => kind switch
+    internal static string PromptVersionWithBudget(string kind, int? diffChars) => kind switch
     {
         Linked or ReleaseRange => ReviewDeckMulti.PromptVersionFor(kind),
         Reviewer or Release or Summary => ReviewDeckBuilder.PromptVersionFor(kind, diffChars),

@@ -142,7 +142,7 @@ public static class ReviewDeckPrompts
         var styleChanged = style.Text != ReviewDeckBuilder.Rules;
         var slideChanged = slide.Text != builtInSlide;
         var instructions = styleChanged || slideChanged ? Compose(id, slide.Text, style.Text) : builtInSlide;
-        var version = styleChanged || slideChanged ? VersionOf(id, instructions, diffChars) : ReviewDeckKinds.PromptVersionOf(id, diffChars);
+        var version = styleChanged || slideChanged ? VersionOf(id, instructions, diffChars) : ReviewDeckKinds.PromptVersionWithBudget(id, diffChars);
         return new ReviewDeckPrompt(id, instructions, version, styleChanged, slideChanged, style.Text,
             new ReviewDeckPromptStamp(version, [style.Part, slide.Part]))
         {

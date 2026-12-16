@@ -747,7 +747,7 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
     private async Task<IReadOnlyDictionary<string, string>> PromptVersionsAsync(ReviewRun run, Workflows.WorkflowDefinition? workflow, CancellationToken ct)
     {
         var diffChars = RunPolicy(run).ForRepo(run.Subject.Repo).Policy.Deck?.DiffChars;
-        Dictionary<string, string> Fallback() => ReviewDeckKinds.All.ToDictionary(k => k.Id, k => ReviewDeckKinds.PromptVersionOf(k.Id, diffChars));
+        Dictionary<string, string> Fallback() => ReviewDeckKinds.All.ToDictionary(k => k.Id, k => ReviewDeckKinds.PromptVersionWithBudget(k.Id, diffChars));
         try
         {
             var path = services.GetService<IOptions<ReviewSettings>>()?.Value.Layers.DeckPromptsPath;
