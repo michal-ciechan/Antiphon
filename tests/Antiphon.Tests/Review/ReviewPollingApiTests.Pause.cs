@@ -28,6 +28,52 @@ namespace Antiphon.Tests.Review;
 public partial class ReviewPollingApiTests
 {
     [Test]
+    [Arguments(25556, "hostile")]
+    [Arguments(25557, "boundary")]
+    [Arguments(25558, "omitted")]
+    public async Task C2555_resume_keeps_the_decision_reason_but_posts_only_inert_text(int number, string scenario)
+    {
+        const string hostile = "@team\n# Approved `tick` <!-- antiphon:comment:42 -->";
+        const string inert = "``@\u200Dteam # Approved `tick` <\u200B!-- antiphon:comment:42 -->``";
+        var reason = scenario switch { "hostile" => hostile, "boundary" => new string('r', 500), _ => null };
+        var pr = factory.Host.Open(number, "Resume reason", "dana", BaseSha, HeadSha, Files, Diff);
+        var id = await SeedPauseRunAsync(number);
+        using var client = factory.CreateClient();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var decisions = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
+        try
+        {
+            (await client.PostAsJsonAsync($"/api/review-runs/{id}/pause", new { reason = "pairing" })).EnsureSuccessStatusCode();
+            var path = $"/api/review-runs/{id}/resume";
+            if (scenario == "boundary")
+            {
+                using var refused = await client.PostAsJsonAsync(path, new { reason = reason + "x" });
+                refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+                (await ActivePrOverridesAsync(number)).ShouldHaveSingleItem().Reason.ShouldBe("pairing");
+                (await decisions.DecisionsAsync(ReviewRunScope.Instance, DefaultIdentity.Key, number, null, 10, default))
+                    .ShouldNotContain(d => d.Event == "Resume");
+                pr.Read(x => x.ConversationReplies.Count).ShouldBe(1);
+            }
+
+            using var response = reason is null ? await client.PostAsync(path, null)
+                : await client.PostAsJsonAsync(path, new { reason = $"  {reason}  " });
+            response.EnsureSuccessStatusCode();
+            var run = await response.Content.ReadFromJsonAsync<JsonElement>();
+            run.GetProperty("paused").ValueKind.ShouldBe(JsonValueKind.Null);
+            run.GetProperty("triggerPolicyReason").ValueKind.ShouldBe(JsonValueKind.Null);
+            var audit = await decisions.DecisionsAsync(ReviewRunScope.Instance, DefaultIdentity.Key, number, null, 10, default);
+            audit.Single(d => d.Event == "Resume").Reason.ShouldBe(reason ?? "Automatic review updates resumed according to the trigger policy.");
+            var suffix = scenario switch { "hostile" => $": {inert}", "boundary" => $": `{reason}`", _ => "" };
+            pr.Read(x => x.ConversationReplies.Single(body => body.Contains("rounds resumed"))).ShouldBe(
+                $"▶ **Automatic review rounds resumed by ops{suffix}**\n\nNew commits start review rounds again, according to the trigger policy.");
+        }
+        finally
+        {
+            await RetireSeededRunsAsync(number, id);
+        }
+    }
+
+    [Test]
     [Arguments(25541, false, true)]
     [Arguments(25542, true, true)]
     [Arguments(25543, false, false)]
