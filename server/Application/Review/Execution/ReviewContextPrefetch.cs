@@ -82,8 +82,22 @@ public sealed record ReviewContextPrefetchOutput(string Mode, string Placement, 
     /// <summary>Why nothing was prefetched, when nothing was.</summary>
     public string? Note { get; init; }
 
-    /// <summary>The prompt tokens the prefetch adds to the run's first requests: each group's tail, and the shared files once per group.</summary>
-    public long ExpectedExtraTokens => Groups.Sum(g => (long)g.Items.Sum(i => i.Tokens)) + Shared.Sum(i => (long)i.Tokens) * Math.Max(1, Groups.Count);
+    /// <summary>Planning estimate, before the pack step knows the actual recipients.</summary>
+    public long ExpectedExtraTokens => PackCosts([], null).Sum(p => p.Tail + p.Shared);
+
+    /// <summary>One charge per pack. Replicas take the original's tail, shadows only the shared files.</summary>
+    internal IEnumerable<(string Key, long Tail, long Shared)> PackCosts(IReadOnlyList<ReviewGroup> groups, IReadOnlyList<PackRef>? packs)
+    {
+        var shared = Shared.Sum(i => Math.Max(0L, i.Tokens));
+        var keys = packs?.Select(p => p.Group) ?? (groups.Count > 0 ? groups.Select(g => g.Key) : Groups.Select(g => g.Group));
+        foreach (var key in keys.Distinct(StringComparer.Ordinal))
+        {
+            var group = groups.FirstOrDefault(g => g.Key == key);
+            var tail = group?.Shadow == true ? 0 : For(group?.SettingsGroupKey ?? key)?.Items.Sum(i => Math.Max(0L, i.Tokens)) ?? 0;
+            if (tail + shared > 0)
+                yield return (key, tail, shared);
+        }
+    }
 
     /// <summary>The group's prefetch: the same key, else the same key before a route or replica suffix.</summary>
     public ReviewContextPrefetchGroup? For(string group) =>
@@ -111,7 +125,9 @@ public sealed record ReviewContextPrefetchOutput(string Mode, string Placement, 
     }
 
     /// <summary>"Prefetch (rules, auto): 5 files for 3 groups (2 shared), +14.2k tokens; 1 listed over budget; 2 skipped (...)".</summary>
-    public string Describe()
+    public string Describe() => Describe(ExpectedExtraTokens);
+
+    internal string Describe(long expectedTokens)
     {
         var files = Groups.Sum(g => g.Items.Count) + Shared.Count;
         var text = new StringBuilder().Append("Prefetch (").Append(Mode).Append(", ").Append(Placement).Append("): ");
@@ -121,7 +137,7 @@ public sealed record ReviewContextPrefetchOutput(string Mode, string Placement, 
             .Append(" of ").Append(Groups.Count).Append(Groups.Count == 1 ? " group" : " groups");
         if (Shared.Count > 0)
             text.Append(" (").Append(Shared.Count).Append(" in the shared section)");
-        text.Append(", +").Append(ReviewContextPlanOutput.Tokens(ExpectedExtraTokens)).Append(" tokens");
+        text.Append(", +").Append(ReviewContextPlanOutput.Tokens(expectedTokens)).Append(" tokens");
         var listed = Groups.Sum(g => g.Listed.Count);
         if (listed > 0)
             text.Append("; ").Append(listed).Append(" listed by name (over a group's budget, or summarised)");

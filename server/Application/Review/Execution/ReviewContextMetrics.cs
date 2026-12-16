@@ -91,7 +91,8 @@ public sealed record ReviewContextMetrics(int Iteration, string PlanMode, int Gr
             .ToDictionary(g => g.Key, g => g.OrderByDescending(r => r.Sequence).Select(PrefixCacheOf).FirstOrDefault(p => p is not null),
                 StringComparer.Ordinal);
         var prefixes = byGroup.Values.OfType<ReviewPrefixCacheUse>().ToList();
-        var (writes, estimated) = PrefetchWrites(plan?.Prefetch, groups, packs, byGroup);
+        var costs = plan?.Prefetch?.PackCosts(groups, packs?.Packs).ToList();
+        var (writes, estimated) = PrefetchWrites(costs, byGroup);
         var rows = reads.Rows;
         var groupCount = packs?.Packs.Count ?? groups.Count;
         return new ReviewContextMetrics(iteration, plan?.Mode ?? "off", groupCount)
@@ -111,28 +112,21 @@ public sealed record ReviewContextMetrics(int Iteration, string PlanMode, int Gr
             PrefetchMode = plan?.Prefetch?.Mode,
             PrefetchItems = plan?.Prefetch is { } prefetch ? prefetch.Groups.Sum(g => g.Items.Count + g.SharedPaths.Count) : 0,
             PrefetchUsed = reads.Prefetches.Count(p => p.Used),
-            PrefetchTokens = plan?.Prefetch?.ExpectedExtraTokens ?? 0,
+            PrefetchTokens = costs?.Sum(p => p.Tail + p.Shared) ?? 0,
             PrefetchCacheWriteTokens = writes,
             EstimatedPrefetchCacheWriteTokens = estimated,
         };
     }
 
-    private static (long? Measured, long? Estimated) PrefetchWrites(ReviewContextPrefetchOutput? prefetch,
-        IReadOnlyList<ReviewGroup> groups, PacksOutput? packs, IReadOnlyDictionary<string, ReviewPrefixCacheUse?> byGroup)
+    private static (long? Measured, long? Estimated) PrefetchWrites(
+        IReadOnlyList<(string Key, long Tail, long Shared)>? costs, IReadOnlyDictionary<string, ReviewPrefixCacheUse?> byGroup)
     {
-        if (prefetch is null)
+        if (costs is null)
             return (null, null);
 
-        // A shared file reaches every pack, including groups that didn't pick it. Replicas receive their original's tail.
-        var shared = prefetch.Shared.Sum(i => (long)i.Tokens);
-        var keys = packs?.Packs.Select(p => p.Group) ?? (groups.Count > 0 ? groups.Select(g => g.Key) : prefetch.Groups.Select(g => g.Group));
         long measured = 0, estimated = 0;
-        foreach (var key in keys.Distinct(StringComparer.Ordinal))
+        foreach (var (key, tail, shared) in costs)
         {
-            var group = groups.FirstOrDefault(g => g.Key == key);
-            var tail = group?.Shadow == true ? 0 : prefetch.For(group?.SettingsGroupKey ?? key)?.Items.Sum(i => (long)i.Tokens) ?? 0;
-            if (tail + shared == 0)
-                continue;
             if (byGroup.GetValueOrDefault(key) is not { } use || use.FirstTurnCacheWrite < 0
                 || use.FirstTurnCacheWrite > long.MaxValue - measured || use.PrefixTokens < 0
                 || use.PrefixHitTokens < 0 || use.PrefixHitTokens > use.PrefixTokens)

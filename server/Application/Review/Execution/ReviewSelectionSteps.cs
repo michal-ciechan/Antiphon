@@ -573,7 +573,7 @@ public static class ReviewSelectionSteps
                 + (held.Plan.Budget is { } sized && sized.Groups != refs.Count ? $"; the plan sized its budget for {sized.Groups} groups" : "") + ")";
         // GitHub #275: what the per-group prefetch added (the group tails, and its shared files once per group).
         if (planPack?.Plan.Prefetch is { } prefetchSummary)
-            summary += $"\n{prefetchSummary.Describe()}";
+            summary += $"\n{prefetchSummary.Describe(prefetchSummary.PackCosts(groups, refs).Sum(p => p.Tail + p.Shared))}";
         // GitHub #173 follow-up: whether the packs hold the changed code's callers and consumers (api reviewers run their tool loop if not).
         // GitHub #275: a prefetch-only plan (the shared plan off) says nothing about coverage, as without a plan.
         var coverage = planPack is null || planPack.Plan.PrefetchOnly ? null : ReviewContextPlanCoverage.Of(planPack.Plan, planPack.Held);
