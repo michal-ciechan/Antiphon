@@ -97,7 +97,10 @@ public class ReviewEngineE2ETests
             await Expect(header).ToContainTextAsync("waiting on author");
             await Expect(header).ToContainTextAsync("Release the lease after the save");
             await Expect(header).ToContainTextAsync($"{LocalReviewRepo.HeadBranch} → {LocalReviewRepo.BaseBranch} @ {Short(firstHead)}");
-            await Expect(header).ToContainTextAsync(ReviewEngineScenario.AuthorName);
+            // Compact avatars expose the person's name on the profile link, even when the disc is an icon.
+            var authorLabel = $"{ReviewEngineScenario.AuthorName} (@{ReviewEngineScenario.Author})";
+            await Expect(header.GetByRole(AriaRole.Link, new() { Name = authorLabel, Exact = true }))
+                .ToHaveAttributeAsync("href", $"/people/{ReviewEngineScenario.Author}");
             await Expect(author.GetByTestId("review-run-round").Locator("[aria-label='Round 1']")).ToBeVisibleAsync();
 
             var f1 = author.GetByTestId("review-finding-F1");
@@ -144,7 +147,8 @@ public class ReviewEngineE2ETests
             // 4. The author pushes the fix; Refresh starts round 2, which is clean but needs a human approval.
             var fixedHead = git.PushFix();
             await author.GetByTestId("review-run-refresh").ClickAsync();
-            await Expect(author.GetByText("Refresh requested", new() { Exact = false })).ToBeVisibleAsync(new() { Timeout = 15_000 });
+            await Expect(author.GetByText("requested: Antiphon re-reads the change from the code host."))
+                .ToBeVisibleAsync(new() { Timeout = 15_000 });
             await Expect(header).ToContainTextAsync("At gate", new() { Timeout = StepTimeoutMs });
             diagnostics.Note($"[review-e2e] round 2 at gate at {clock.Elapsed.TotalSeconds:0.0}s");
             await Expect(header).ToContainTextAsync("waiting on humans");
@@ -222,7 +226,8 @@ public class ReviewEngineE2ETests
             diagnostics.Note($"[review-e2e] approved, awaiting merge at {clock.Elapsed.TotalSeconds:0.0}s");
             var decided = reviewer.GetByTestId("review-gate-decided");
             await Expect(decided).ToContainTextAsync("Approve");
-            await Expect(decided).ToContainTextAsync(ReviewEngineScenario.Reviewer);
+            await Expect(decided.GetByRole(AriaRole.Link, new() { Name = $"@{ReviewEngineScenario.Reviewer}" }))
+                .ToHaveAttributeAsync("href", $"/people/{ReviewEngineScenario.Reviewer}");
             await PlaywrightFixture.CapturePageAsync(reviewer, "approved_reviewer");
             var followed = Stopwatch.StartNew();
             await Expect(header).ToContainTextAsync("Awaiting merge", new() { Timeout = StepTimeoutMs });
