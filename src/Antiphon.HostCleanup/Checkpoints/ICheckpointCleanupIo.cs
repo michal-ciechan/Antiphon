@@ -157,6 +157,10 @@ public interface ICheckpointCleanupIo
     // Security: a true answer skips every link refusal for that entry. Only an implementation backed by a real,
     // direct, no-follow read of the file system may ever return true; fakes and wrappers must keep the default.
     bool PlainlyNotReparsePoint(string path) => false;
+    // PlainlyNotReparsePoint, or the same one direct no-follow read found nothing at the name (not found, path not
+    // found): LinkTarget and Attributes would then both fail, which a link check answers as "not a link". The same
+    // security rule applies: only a real, direct read may return true; fakes and wrappers keep this default.
+    bool PlainlyNotLinkOrAbsent(string path) => PlainlyNotReparsePoint(path);
     // WriteBytes, then the identity FilesystemIdentityReader.Read gives for the path. An implementation may instead
     // answer from the handle it wrote through, but only when that handle provably names the entry at the path (it
     // created a new entry there, so there is no link at the final component); anything else must take this default.

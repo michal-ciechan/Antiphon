@@ -198,7 +198,7 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         var git = SafeDelete.PreflightRoots(full, [full], ownership.GitExecutable, ownership.GitTimeoutMilliseconds);
         if (git is not null)
             return git;
-        if (!Io.FileExists(full) && !Io.DirectoryExists(full))
+        if (!Io.Exists(full))
             return null;
         if (context.Registry.WasCreated(full))
             return null;
@@ -551,8 +551,9 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
     {
         try
         {
-            // One attribute read answers an ordinary entry; LinkTarget then Attributes would make the same read twice.
-            if (Io.PlainlyNotReparsePoint(path))
+            // One attribute read answers an ordinary entry, a missing name and the drive root; LinkTarget then
+            // Attributes would make the same read again (both fail for a missing name, which is "not a link" below).
+            if (Io.PlainlyNotLinkOrAbsent(path))
                 return false;
             if (!string.IsNullOrEmpty(Io.LinkTarget(path)))
                 return true;

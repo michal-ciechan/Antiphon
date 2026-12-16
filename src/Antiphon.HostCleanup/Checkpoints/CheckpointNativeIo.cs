@@ -116,6 +116,29 @@ public sealed partial class CheckpointNativeIo : ICheckpointCleanupIo, ICheckpoi
 
     public bool PlainlyNotReparsePoint(string path) => PlainAttributes(path) is not null;
 
+    // Windows, one direct no-follow read (GetFileAttributesExW) where PlainlyNotReparsePoint would read, and two more
+    // answers from it (group-110 round 29; a write check walks every ancestor of a new file):
+    // - not found (2, 3): nothing is at the name, so LinkTarget's opens and Attributes fail too, which a link check
+    //   catches as "not a link". Only names Exists reads directly take it (fully qualified, no leading backslash, no
+    //   trailing separator, short); any other failure is no answer.
+    // - a drive root (`C:\`), which PlainlyNotReparsePoint declines for its separator: the root is the whole path, so
+    //   nothing past the separator can be followed, and File.GetAttributes (the Attributes answer) makes this same
+    //   read for it. Every ancestor walk ends there, where the declined read cost two opens and an Attributes read.
+    // A reparse point, any other failure or any other name is false: the caller takes its full link checks.
+    public bool PlainlyNotLinkOrAbsent(string path)
+    {
+        if (!OperatingSystem.IsWindows())
+            return false;
+        var driveRoot = path.Length == 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] == '\\';
+        if (Path.EndsInDirectorySeparator(path) && !driveRoot)
+            return false;
+        if (GetFileAttributesExW(path, 0, out var data))
+            return (data.Attributes & (uint)FileAttributes.ReparsePoint) == 0;
+        return Marshal.GetLastPInvokeError() is 2 or 3
+            && path.Length is > 0 and < 248 && Path.IsPathFullyQualified(path)
+            && path[0] != '\\' && !path.Contains('\0');
+    }
+
     /// <summary>
     /// The entry's own attributes from the one direct read LinkTarget starts with (GetFileAttributesExW, which does
     /// not follow the entry and has no FindFirstFile fallback), when that read succeeds and shows no reparse point.

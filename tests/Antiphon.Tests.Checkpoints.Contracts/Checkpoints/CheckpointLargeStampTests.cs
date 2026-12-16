@@ -259,6 +259,103 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
         }
     }
 
+    // Group-110 round 29: the write and delete link checks (SafeWrite.IsLink, SafeDelete.IsReparse) stop at
+    // PlainlyNotLinkOrAbsent, which the native IO answers from one direct read for a plain entry, a missing name and the
+    // drive root. Wherever it says true, the full check it skips (LinkTarget, then the ReparsePoint attribute, with any
+    // failure meaning "not a link") must say "not a link"; every link shape, live or dangling, must get false. The
+    // missing names and the drive root must take the one read (true) on Windows: that is the cost it removes.
+    [Test]
+    public void one_read_link_check_answers_what_the_link_reads_answer()
+    {
+        var root = TempDir();
+        Antiphon.HostCleanup.Checkpoints.ICheckpointCleanupIo seam = new Antiphon.HostCleanup.Checkpoints.CheckpointNativeIo();
+        var directory = Path.Combine(root, "dir");
+        Directory.CreateDirectory(directory);
+        var file = Path.Combine(directory, "file.txt");
+        File.WriteAllText(file, "x");
+        var readOnly = Path.Combine(root, "readonly.txt");
+        File.WriteAllText(readOnly, "r");
+        File.SetAttributes(readOnly, FileAttributes.ReadOnly | FileAttributes.Hidden);
+        var deep = root;
+        while (deep.Length < 300) deep = Path.Combine(deep, "long-directory-segment");
+        Directory.CreateDirectory(deep);
+        var windows = OperatingSystem.IsWindows();
+        // (path, one read expected on Windows: true = answered by the read, false = declined or a link, null = either)
+        var shapes = new List<(string Path, bool? Taken)>
+        {
+            (directory, true), (file, true), (readOnly, true), (root, true),
+            (Path.Combine(root, "missing"), true), (Path.Combine(root, "missing", "child.txt"), true),
+            (Path.Combine(file, "child.txt"), null), (Path.GetPathRoot(root)!, true),
+            (Path.Combine(root, "missing") + Path.DirectorySeparatorChar, false),
+            (Path.Combine(deep, "missing"), false), (deep, null), ("", false),
+        };
+        var links = new List<IDisposable>();
+        var missing = new List<string>();
+        try
+        {
+            AddDirectoryLink("live-dir-link", dangling: false);
+            AddDirectoryLink("dangling-dir-link", dangling: true);
+            AddFileLink("live-file-link", dangling: false);
+            AddFileLink("dangling-file-link", dangling: true);
+            foreach (var (path, taken) in shapes)
+            {
+                var full = FullCheckSaysLink(seam, path);
+                var one = seam.PlainlyNotLinkOrAbsent(path);
+                if (one) full.ShouldBeFalse(path);
+                if (windows && taken is { } expected) one.ShouldBe(expected, path);
+                if (!windows) one.ShouldBeFalse(path);
+            }
+        }
+        finally
+        {
+            foreach (var link in links) link.Dispose();
+            File.SetAttributes(readOnly, FileAttributes.Normal);
+        }
+        if (missing.Count > 0)
+            Skip.Test("compared every other shape; could not create " + string.Join(", ", missing)
+                + (missing.Any(m => m.Contains("file-link")) ? " (" + FileLink.PrivilegeReason + ")" : ""));
+
+        void AddDirectoryLink(string name, bool dangling)
+        {
+            var target = Path.Combine(root, name + "-target");
+            Directory.CreateDirectory(target);
+            var link = DirectoryLink.TryCreate(Path.Combine(root, name), target);
+            if (link is null) { missing.Add(name); return; }
+            links.Add(link);
+            if (dangling) Directory.Delete(target);
+            FullCheckSaysLink(seam, link.Path).ShouldBeTrue(link.Path);
+            shapes.Add((link.Path, false));
+            shapes.Add((Path.Combine(link.Path, "child.txt"), null));
+        }
+
+        void AddFileLink(string name, bool dangling)
+        {
+            var target = Path.Combine(root, name + "-target.txt");
+            File.WriteAllText(target, "t");
+            var link = FileLink.TryCreate(Path.Combine(root, name), target);
+            if (link is null) { missing.Add(name); return; }
+            links.Add(link);
+            if (dangling) File.Delete(target);
+            FullCheckSaysLink(seam, link.Path).ShouldBeTrue(link.Path);
+            shapes.Add((link.Path, false));
+        }
+    }
+
+    // SafeWrite.IsLink after its one-read step: a link target, else the ReparsePoint attribute; a failure is not a link.
+    private static bool FullCheckSaysLink(Antiphon.HostCleanup.Checkpoints.ICheckpointCleanupIo io, string path)
+    {
+        try
+        {
+            if (!string.IsNullOrEmpty(io.LinkTarget(path))) return true;
+            return (io.Attributes(path) & FileAttributes.ReparsePoint) != 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
+                                   or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
     [Test]
     public void C1532_content_and_receipt_limits_are_distinct()
     {
