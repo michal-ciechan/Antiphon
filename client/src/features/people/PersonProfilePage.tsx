@@ -268,9 +268,15 @@ function ReviewStats({ login }: { login: string }) {
     <Stack gap="xs" data-testid="person-review-stats">
       <Group justify="space-between">
         <Title order={4}>Reviews of their PRs, last 30 days</Title>
-        <Anchor component={Link} to="/reviews/costs" size="sm">
-          Costs by author
-        </Anchor>
+        <Group gap="sm">
+          {/* GitHub #298: the person's stats page (the personal stats digest links to it). */}
+          <Anchor component={Link} to={`/reviews/stats/people/${encodeURIComponent(login)}`} size="sm">
+            Review stats
+          </Anchor>
+          <Anchor component={Link} to="/reviews/costs" size="sm">
+            Costs by author
+          </Anchor>
+        </Group>
       </Group>
       {report.isLoading ? (
         <Loader size="sm" />

@@ -150,6 +150,9 @@ public sealed record AskPreferencesDto(bool FindingAsks, ReviewSeverity FindingM
 
     /// <summary>GitHub #284: the person gets the personal review chaser; false opted out.</summary>
     public bool Chasers { get; init; } = true;
+
+    /// <summary>GitHub #298: the personal review stats digest: true opted in, false opted out, null follows the instance.</summary>
+    public bool? StatsDigests { get; init; }
 }
 
 /// <summary>
@@ -166,7 +169,8 @@ public sealed record UpdateAskPreferencesRequest(
     string? FindingDelivery = null,
     int? FindingMaxPerRound = null,
     string? FindingMinSeverity = null,
-    bool? Chasers = null);
+    bool? Chasers = null,
+    bool? StatsDigests = null);
 
 /// <summary>
 /// GitHub #183 grill Q8: <c>POST /api/asks/smoke-test</c>: a test ask to the viewer's linked chat accounts through the configured

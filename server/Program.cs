@@ -472,6 +472,7 @@ try
     app.MapReviewTriggerEndpoints();
     app.MapReviewContextMapEndpoints();
     app.MapReviewCostEndpoints();
+    app.MapReviewStatsEndpoints();
     app.MapReviewPolicyEndpoints();
     app.MapReviewWorkflowEditorEndpoints();
     app.MapReviewAuthEndpoints();

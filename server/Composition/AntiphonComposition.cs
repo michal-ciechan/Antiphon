@@ -1816,6 +1816,12 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IReviewChaserStore, ReviewChaserStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Chasers.ReviewChaserService>();
         builder.Services.AddHostedService<Antiphon.Server.Application.Review.Chasers.ReviewChaserScheduler>();
+        // GitHub #298: the review stats (team and personal pages) and their scheduled daily and weekly digests, on once
+        // Review:Policy:StatsDigests (or a layer's statsDigests) is set; a pass every five minutes.
+        builder.Services.AddScoped<IReviewStatsStore, ReviewStatsStore>();
+        builder.Services.AddScoped<Antiphon.Server.Application.Review.Stats.ReviewStatsService>();
+        builder.Services.AddScoped<Antiphon.Server.Application.Review.Stats.ReviewStatsQuery>();
+        builder.Services.AddHostedService<Antiphon.Server.Application.Review.Stats.ReviewStatsDigestScheduler>();
         // GitHub #192: the A/B eval gate on learn proposals (Review:Learn:Eval, on by default since GitHub #204) and the learn cases it replays.
         builder.Services.AddScoped<IReviewLearnCaseReadStore, ReviewLearnCaseReadStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Learn.ReviewLearnCaseStore>();

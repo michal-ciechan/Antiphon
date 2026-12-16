@@ -1,0 +1,51 @@
+using Antiphon.Server.Api.Middleware;
+using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Stats;
+
+namespace Antiphon.Server.Api.Endpoints;
+
+/// <summary>
+/// GitHub #298: the review stats pages' numbers (a team's or a person's, over a period against the previous one) and the preview of a
+/// stats digest. The numbers are over the runs the viewer may read, by the runs list's scope.
+/// </summary>
+public static class ReviewStatsEndpoints
+{
+    public static void MapReviewStatsEndpoints(this WebApplication app)
+    {
+        var group = app.MapGroup("/api/review-stats").WithTags("Review engine")
+            .WithMetadata(new RepositoryReviewEndpoint());
+
+        group.MapGet("/teams/{org}/{team}", async (string org, string team, int? days, DateTime? since, DateTime? until, ReviewStatsQuery query,
+            CancellationToken ct) => Results.Ok(await query.TeamAsync($"{org}/{team}", days, since, until, ct)));
+
+        group.MapGet("/people/{login}", async (string login, int? days, DateTime? since, DateTime? until, ReviewStatsQuery query,
+            CancellationToken ct) => Results.Ok(await query.PersonalAsync(login, days, since, until, ct)));
+
+        // The digest that would go out at its next time, not sent: ?team=org/team, or ?login= (default the viewer), and period=daily|weekly
+        // (default weekly). A team the viewer is not in, or another person's digest, needs instance-wide access (as the chaser preview).
+        app.MapGet("/api/review-stats-digests/preview", async (string? team, string? login, string? period, ReviewStatsService service,
+            ReviewReadScope reads, ReviewViewer viewer, HttpContext http, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            if (!string.IsNullOrWhiteSpace(team))
+            {
+                var key = ReviewTriggerSnapshot.NormalizeTeam(team) ?? throw new BadRequestException("team is org/team.");
+                if (!viewer.Teams.Any(t => ReviewTriggerSnapshot.NormalizeTeam(t) == key))
+                    RequireInstance(reads, viewer, "Another team's stats digest");
+                return Results.Ok(await service.PreviewTeamAsync(key, period, ct));
+            }
+
+            var who = login?.Trim().TrimStart('@') is { Length: > 0 } named && !named.Equals("me", StringComparison.OrdinalIgnoreCase) ? named : viewer.Login;
+            if (!who.Equals(viewer.Login, StringComparison.OrdinalIgnoreCase))
+                RequireInstance(reads, viewer, "Another person's stats digest");
+            return Results.Ok(await service.PreviewPersonalAsync(who, period, ct));
+        }).WithTags("Review engine").WithMetadata(new RepositoryReviewEndpoint());
+    }
+
+    private static void RequireInstance(ReviewReadScope reads, ReviewViewer viewer, string resource)
+    {
+        if (!reads.HasInstanceScope(viewer))
+            throw new ForbiddenException($"{resource} needs instance-wide review access.", "review_instance_scope_required");
+    }
+}

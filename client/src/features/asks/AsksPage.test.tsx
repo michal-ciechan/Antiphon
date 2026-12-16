@@ -153,6 +153,13 @@ describe('AsksPage', () => {
     expect(chasers).toBeChecked()
     await userEvent.click(chasers)
     await waitFor(() => expect(puts[3]).toEqual({ chasers: false }))
+
+    // GitHub #298: the person opts in to the personal review stats digest.
+    const statsDigests = screen.getByTestId('ask-preferences-stats-digests')
+    expect(statsDigests).not.toBeChecked()
+    await waitFor(() => expect(statsDigests).toBeEnabled())
+    await userEvent.click(statsDigests)
+    await waitFor(() => expect(puts[4]).toEqual({ statsDigests: true }))
   })
 
   it('saves how findings arrive: a digest only, an own per-round cap and an own lowest severity (grill Q5)', async () => {

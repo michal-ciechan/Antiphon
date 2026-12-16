@@ -3892,6 +3892,9 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
+                    b.Property<bool?>("StatsDigests")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("TimeZone")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
@@ -15904,6 +15907,7 @@ namespace Antiphon.Server.Migrations
                         {
                             Id = new Guid("a0000000-0000-0000-0000-000000000001"),
                             CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            DisplayNameEdited = false,
                             Email = "admin@antiphon.local",
                             IsAdmin = true,
                             IsOperator = true,

@@ -283,6 +283,18 @@ public sealed class ReviewChaserService(
 
     // ---- delivery ----
 
+    /// <summary>
+    /// GitHub #298: where a message to a team (its <paramref name="channel"/>, <c>provider:conversationId</c>) or a person (their linked chat
+    /// accounts) would go; the review stats digests deliver as the chasers do.
+    /// </summary>
+    public Task<IReadOnlyList<string>> DestinationsForAsync(string kind, string target, string? channel, CancellationToken ct) =>
+        DestinationsAsync(kind, target, ReviewChasers.ForTeam(null, target, null, null) with { Channel = channel }, ct);
+
+    /// <summary>GitHub #298: sends <paramref name="text"/> to the team channel or the person's linked chat accounts; the destinations reached.</summary>
+    public Task<IReadOnlyList<string>> DeliverToAsync(string kind, string target, string? channel, string text, CancellationToken ct) =>
+        DeliverAsync(kind, target, ReviewChasers.ForTeam(null, target, null, null) with { Channel = channel }, text, ct);
+
+
     private async Task<IReadOnlyList<string>> DestinationsAsync(string kind, string target, ReviewChasers.Config config, CancellationToken ct)
     {
         if (kind == ReviewChasers.TeamKind)
