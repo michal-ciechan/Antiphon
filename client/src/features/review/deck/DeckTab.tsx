@@ -121,6 +121,15 @@ function MultiDeckForms({ runId, onMade }: { runId: string; onMade: (deck: DeckS
  */
 export function DeckTab({ runId }: { runId: string }) {
   const list = useDeckList(runId)
+  const [params] = useSearchParams()
+  const kind = params.get('kind') ?? 'reviewer'
+  // Navigation gets a fresh attempt and releases the old mutation observers. A late completion
+  // may refresh its run's list, but its per-call callback can no longer select a deck here.
+  const selection = JSON.stringify([runId, list.data?.headSha, kind, params.get('deck')])
+  return <DeckSelection key={selection} runId={runId} kind={kind} list={list} />
+}
+
+function DeckSelection({ runId, kind, list }: { runId: string; kind: string; list: ReturnType<typeof useDeckList> }) {
   const generate = useGenerateDeck(runId)
   const open = useOpenDeck(runId)
   const prefs = useReviewPreferences()
@@ -130,7 +139,6 @@ export function DeckTab({ runId }: { runId: string }) {
   const decks = list.data?.decks ?? []
   const kinds = list.data?.kinds ?? []
   const perPr = kinds.filter((k) => k.scope === 'pr')
-  const kind = params.get('kind') ?? 'reviewer'
   const kindState = kinds.find((k) => k.kind === kind)
   const state = kind === 'reviewer' || !kindState ? (list.data?.state ?? 'none') : kindState.state
   const disabled = list.data?.state === 'disabled' || state === 'disabled'
@@ -169,14 +177,17 @@ export function DeckTab({ runId }: { runId: string }) {
     // The refreshed list owns current selection. Only an explicit choice pins a historical ID in the URL.
     open.mutate(kindArg)
   }
-  const started = useRef(new Set<string>())
+  const started = useRef(false)
   useEffect(() => {
-    const key = `${runId}/${kind}`
-    if (started.current.has(key) || !list.data || disabled || historical || state === 'ready') return
-    started.current.add(key)
+    if (!list.data || disabled || historical || state === 'ready') {
+      started.current = false
+      return
+    }
+    if (started.current) return
+    started.current = true
     openCurrent()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [list.data, disabled, historical, state, kind, runId])
+  }, [list.data, disabled, historical, state])
 
   if (list.isLoading) return <Skeleton h={360} radius="md" data-testid="deck-tab-loading" />
   if (list.error)
@@ -232,12 +243,12 @@ export function DeckTab({ runId }: { runId: string }) {
   const estimate = list.data?.estimatedCostUsd
   const incremental = list.data?.incremental ?? true
   const generating = open.isPending || generate.isPending
-  const openError = open.variables === kindArg ? open.error : null
-  const error = openError ?? (generate.variables?.kind === kindArg ? generate.error : null)
+  const openError = state === 'ready' ? null : open.error
+  const error = openError ?? generate.error
   const waiting = deckInputsPending(error)
   const generateCurrent = (rebuild = false) => {
     open.reset()
-    generate.mutate({ focus: focusFromLocation(location.hash, params), rebuild, kind: kindArg }, { onSuccess: (deck) => choose(deck.id) })
+    generate.mutate({ focus: focusFromLocation(location.hash, params), rebuild, kind: kindArg }, { onSuccess: () => choose(null) })
   }
   const moved = chosen ? movedMembers(chosen) : []
 
