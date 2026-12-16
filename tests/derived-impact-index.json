@@ -34023,6 +34023,8 @@
         "ReviewDiffWindowTests",
         "ReviewFileAndArtifactLiveSettingsTests",
         "ReviewFileClassifierTests",
+        "ReviewPackDiffTests",
+        "ReviewPackSummarisedClassTests",
         "ReviewParsedDataProducerTests",
         "ReviewRiskTierTests",
         "SettingOverridesApiTests"
@@ -34265,7 +34267,8 @@
         "ClaudeCliTransportTests",
         "ReviewPackDiffTests",
         "ReviewPackShardTests",
-        "ReviewPackSizeTests"
+        "ReviewPackSizeTests",
+        "ReviewPackSummarisedClassTests"
       ]
     },
     {
@@ -42714,6 +42717,8 @@
         "ReviewDiffWindowTests",
         "ReviewFileAndArtifactLiveSettingsTests",
         "ReviewFileClassifierTests",
+        "ReviewPackDiffTests",
+        "ReviewPackSummarisedClassTests",
         "SettingOverridesApiTests"
       ]
     },

@@ -572,6 +572,10 @@ public static class ReviewSelectionSteps
         // GitHub #161: which file classes the shared diff holds, for example "3 of 3 production files, 0 of 218 snapshot/fixture files (summarised)".
         if (packDiff is { Classes.Count: > 0 })
             summary += $"\nDiff: {packDiff.DescribeByClass()}";
+        // GitHub #331: summarised classes sent whole (InPack whole) are often most of the prefix; say how much.
+        if (packDiff is { SummarisedWholeChars: > 0 } && prefix.Length > 0)
+            summary += $"\nSummarised classes sent whole: about {packDiff.SummarisedWholeChars / 4} tokens of the {prefix.Length / 4}-token prefix "
+                + $"({Math.Min(100, packDiff.SummarisedWholeChars * 100 / prefix.Length)}%)";
         if (refs.Count > 0 && ReviewPackShards.Describe(shards.Values, packDiff) is { } shardLine)
             summary += $"\nDiff shards: {shardLine}";
         // GitHub #295: where the diff came from when the pull request diff was refused (compare, the git mirror, or none).

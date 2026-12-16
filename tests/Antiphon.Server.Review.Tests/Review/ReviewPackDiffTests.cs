@@ -131,15 +131,24 @@ public class ReviewPackDiffTests
     }
 
     [Test]
-    public void A_diff_that_fits_keeps_the_changed_file_order_and_summarises_nothing()
+    public void A_diff_that_fits_keeps_the_changed_file_order_and_counts_only_the_summarised_classes()
     {
-        var sections = ReviewDiffAnchors.Sections(Section("Approvals/A.verified.txt", 100) + Section("src/A.cs", 100));
-        var packDiff = ReviewPackDiff.Build(["Approvals/A.verified.txt", "src/A.cs"], sections, 24_000);
+        var sections = ReviewDiffAnchors.Sections(Section("Approvals/A.verified.txt", 100) + Section("src/B.cs", 100) + Section("src/A.cs", 100));
+        string[] paths = ["Approvals/A.verified.txt", "src/B.cs", "src/A.cs"];
+        var packDiff = ReviewPackDiff.Build(paths, sections, 24_000);
 
         packDiff.Ranked.ShouldBeFalse();
-        packDiff.Parts.Select(p => p.Text).ShouldBe([sections["Approvals/A.verified.txt"], sections["src/A.cs"]],
-            "the pack, and its prompt cache, are as before when everything fits");
-        packDiff.DescribeByClass().ShouldBe("1 of 1 production file, 1 of 1 snapshot/fixture file");
+        // GitHub #331: a summarised class stays one count line when the whole diff fits too; the files shown keep changed-file order.
+        packDiff.Parts.Select(p => p.Text).ShouldBe([sections["src/B.cs"], sections["src/A.cs"],
+            "... (1 snapshot/fixture file changed, +1 -0 lines; summarised, not shown; see the changed files list)\n"]);
+        packDiff.DescribeByClass().ShouldBe("2 of 2 production files, 0 of 1 snapshot/fixture file (summarised)");
+
+        // InPack whole: the pack, and its prompt cache, are as before #331 when everything fits.
+        var settings = new ReviewFileSettings();
+        settings.Classes["Snapshot"] = new ReviewFileClassSettings { InPack = "whole" };
+        var whole = ReviewPackDiff.Build(paths, sections, 24_000, new ReviewFileClassifier(settings));
+        whole.Parts.Select(p => p.Text).ShouldBe(paths.Select(p => sections[p]));
+        whole.DescribeByClass().ShouldBe("2 of 2 production files, 1 of 1 snapshot/fixture file");
     }
 
     private static ReviewCheck Check(string id, string[]? globs = null, string[]? symbols = null) =>

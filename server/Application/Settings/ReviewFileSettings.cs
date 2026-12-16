@@ -33,4 +33,12 @@ public sealed class ReviewFileClassSettings
     /// default: snapshot and generated files are summarised, every other class is shown. Production cannot be summarised.
     /// </summary>
     public bool? Summarise { get; set; }
+
+    /// <summary>
+    /// GitHub #331: how a summarised class goes into the reviewer packs. <c>summary</c> (the default): one count line, whether or not the
+    /// whole diff fits the pack budget, so raising <c>PackDiffTokenBudget</c> gives production, test and config files more room and not the
+    /// snapshots. <c>whole</c>: its files go whole into the shared prefix when the whole diff fits, and are counted when it does not (as
+    /// before #331). Only for a summarised class; the decision window and the deck are not affected.
+    /// </summary>
+    public string? InPack { get; set; }
 }

@@ -76,6 +76,12 @@ public sealed class ReviewFileClassifier
     private readonly (ReviewFileClass Class, Matcher Matcher)[] _matchers;
     private readonly Dictionary<ReviewFileClass, IReadOnlyList<string>> _globs = new();
     private readonly HashSet<ReviewFileClass> _summarised = new();
+    private readonly HashSet<ReviewFileClass> _wholeInPack = new();
+
+    /// <summary>GitHub #331: the <c>InPack</c> values, in their one spelling.</summary>
+    public const string InPackSummary = "summary";
+
+    public const string InPackWhole = "whole";
 
     public ReviewFileClassifier(ReviewFileSettings settings)
     {
@@ -95,6 +101,8 @@ public sealed class ReviewFileClassifier
             _globs[kind] = globs;
             if (own?.Summarise ?? SummarisedByDefault.Contains(kind))
                 _summarised.Add(kind);
+            if (own?.InPack == InPackWhole)
+                _wholeInPack.Add(kind);
             if (globs.Count == 0)
                 continue;
             var matcher = new Matcher(StringComparison.Ordinal);
@@ -126,6 +134,12 @@ public sealed class ReviewFileClassifier
 
     /// <summary>Whether a diff window that does not fit shows this class as a count only. Never production.</summary>
     public bool IsSummarised(ReviewFileClass kind) => _summarised.Contains(kind);
+
+    /// <summary>
+    /// GitHub #331: whether the reviewer packs show this class as a count even when the whole diff fits: a summarised class unless its
+    /// <c>InPack</c> is <c>whole</c>.
+    /// </summary>
+    public bool IsSummarisedInPack(ReviewFileClass kind) => _summarised.Contains(kind) && !_wholeInPack.Contains(kind);
 
     /// <summary>
     /// The diff window's rank: 0 production, 1 tests, 2 config and docs, 3 snapshots, fixtures and generated files.
@@ -173,6 +187,8 @@ public sealed class ReviewFileClassifier
                 continue;
             if (kind == ReviewFileClass.Production && value.Summarise == true)
                 problems.Add($"{prefix}:Summarise cannot be true: production files are always shown.");
+            if (value.InPack is not null and not (InPackSummary or InPackWhole))
+                problems.Add($"{prefix}:InPack must be {InPackSummary} or {InPackWhole}.");
             CheckGlobs(problems, $"{prefix}:Globs", value.Globs);
             CheckGlobs(problems, $"{prefix}:ExtraGlobs", value.ExtraGlobs);
         }

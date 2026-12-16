@@ -734,7 +734,10 @@ quarter of the budget, outside it, and an outlined file is still shared out whol
 plain rank order and headers. The pack budgets come from the repo (`Repos:<repo>:PackDiffTokenBudget`, new, beside
 `PackShardTokenBudget` and `FullDiffTokens`), then the `PackTiers` tier the scope's diff falls in. Each pack's scope line adds the
 scope's note, so a reviewer knows why a round reviews the whole change ("The head has not moved since the last iteration;
-reviewing the whole change.").
+reviewing the whole change."). GitHub #331: the summarised classes (snapshots, fixtures, generated files) stay one count line
+per class in the packs when the whole diff fits as well, unless the class's `Review:Files:Classes:<class>:InPack` is `whole`.
+Raising the budget so large PRs go whole had sent 218 snapshot files into every group's prefix (131k tokens instead of 14k,
+five times the cost, the same findings).
 
 The coverage now counts outlined files apart from headers-only ones, keeps every production file no reviewer saw (up to 3,000;
 the summary comment still names the first 10), and measures each real group: changed files whole in its pack (the shared diff and

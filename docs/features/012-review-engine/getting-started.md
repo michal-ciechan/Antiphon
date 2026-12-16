@@ -760,6 +760,7 @@ The first class that matches wins, in this order: `Production` (no globs by defa
 | `Classes:<class>:Globs` (the defaults below) | Replaces the class's default globs. An empty list binds as unset and keeps the defaults; to take files out of a class, list them under `Production`. |
 | `Classes:<class>:ExtraGlobs` (none) | Globs added to the class's globs, for example `["**/Approvals/**"]` under `Snapshot`. |
 | `Classes:<class>:Summarise` (true for `Snapshot` and `Generated`, false otherwise) | When the diff does not fit `DiffWindowChars`, the class's files are shown as a count only ("218 snapshot/fixture files changed, +900 -400 lines; summarised, not shown"). Nothing is summarised when the whole diff fits, or when no other class changed. `Production` cannot be summarised. |
+| `Classes:<class>:InPack` (`summary`) | GitHub #331: how a summarised class goes into the reviewer packs. `summary`: one count line, whether or not the whole diff fits `PackDiffTokenBudget`, so a large budget gives production, test and config files more room and does not put every snapshot whole into every group's prefix. `whole`: its files go whole into the packs when the whole diff fits, and are counted when it does not (as before #331). The packs node then says how much of the prefix they took ("Summarised classes sent whole: about 120000 tokens of the 131000-token prefix (91%)"). A change of summarised files alone is shown whole either way. Any other value stops startup. The decision window and the deck are not affected. |
 
 Default globs:
 

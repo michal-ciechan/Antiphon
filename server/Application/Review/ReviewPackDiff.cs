@@ -88,6 +88,8 @@ public sealed record ReviewPackDiffPart(string? Source, string Text);
 /// default) are shown as one count line per class, unless no other class changed. A production file that does not fit is shown
 /// as a line of counts and its hunk headers, from a share of the budget held for that; other classes get hunk headers when room
 /// is left. When the whole diff fits, it is shown in changed-file order, as before, so the shared prefix does not change.
+/// GitHub #331: a summarised class stays a count line when the whole diff fits too (its <c>InPack</c> is <c>summary</c> by default), so a
+/// large budget does not put every snapshot whole into every group's prefix; <c>InPack: whole</c> keeps the old behaviour for a class.
 /// GitHub #295: the budget is for whole sections only. Every file not shown in whole (and not summarised) shows its counts and every
 /// hunk header, outside the budget, so no changed file is named only: on a 518-file PR the headers are about 2k tokens.
 /// </summary>
@@ -100,6 +102,13 @@ public sealed record ReviewPackDiff(IReadOnlyList<ReviewPackDiffPart> Parts, IRe
     /// <summary>Each file's diff section, for per-group relevance (symbol triggers); not serialized.</summary>
     [JsonIgnore]
     public IReadOnlyDictionary<string, string> Sections { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// GitHub #331: the characters of summarised-class files that went whole into the diff (a class whose <c>InPack</c> is <c>whole</c>, or a
+    /// diff of summarised files alone); 0 when they were all counted. Not serialized.
+    /// </summary>
+    [JsonIgnore]
+    public long SummarisedWholeChars { get; init; }
 
     /// <summary>"3 of 3 production files, 1 of 1 test file, 0 of 218 snapshot/fixture files (summarised)".</summary>
     public string DescribeByClass() => Classes.Count == 0 ? "no diff" : string.Join(", ", Classes.Select(c => c.Describe()));
@@ -148,12 +157,20 @@ public sealed record ReviewPackDiff(IReadOnlyList<ReviewPackDiffPart> Parts, IRe
         var fits = files.Sum(f => (long)f.Text.Length) <= budget;
         if (fits && !forDeck)
         {
-            foreach (var file in files)
+            // GitHub #331: the summarised classes stay count lines (unless no other class changed, or their InPack is whole).
+            var counted = files.Any(f => !classifier.IsSummarisedInPack(f.Class))
+                ? files.Where(f => classifier.IsSummarisedInPack(f.Class)).ToList()
+                : [];
+            foreach (var file in files.Except(counted))
             {
                 parts.Add(new("diff", file.Text));
                 states[file.Path] = ReviewPackDiffState.Full;
             }
 
+            foreach (var file in counted)
+                states[file.Path] = ReviewPackDiffState.Summarised;
+            parts.AddRange(counted.GroupBy(f => f.Class).OrderBy(g => g.Key)
+                .Select(g => new ReviewPackDiffPart(null, ReviewDiffRanking.SummaryLine(g.Key, g.ToList(), "; see the changed files list"))));
             return Result(paths, classifier, files, states, parts, ranked: false);
         }
 
@@ -284,6 +301,8 @@ public sealed record ReviewPackDiff(IReadOnlyList<ReviewPackDiffPart> Parts, IRe
         {
             Ranked = ranked,
             Sections = files.ToDictionary(f => f.Path, f => f.Text, StringComparer.Ordinal),
+            SummarisedWholeChars = files.Where(f => classifier.IsSummarised(f.Class) && states[f.Path] == ReviewPackDiffState.Full)
+                .Sum(f => (long)f.Text.Length),
         };
     }
 }
