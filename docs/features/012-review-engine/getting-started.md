@@ -2283,13 +2283,27 @@ curl -X POST "$BASE/api/review-runs/<run>/publish-dry-run?approve=true"
 # 3b. ...or do nothing: the dry run is already closed and nothing was sent.
 ```
 
+### Fix claims on settled findings (GitHub #320)
+
+An existing `Accepted` or `Deferred` finding still does not block a round. The next fix check also looks at
+the PR author's replies recorded on it, including replies saved before this feature. A reply such as
+“Fixed in abc1234. The flush now finishes first.” asks for verification even if the intent classifier
+read it as agreement or deferral. The reply must say the fix is done and name a 7–40 digit hexadecimal
+commit ID. Quoted text, comment IDs, other people's replies and findings from other reviewers do not qualify.
+Agreement alone, a promise, “Not fixed in abc1234” and a bare “Fixed” leave the finding alone.
+
+The usual fix check judges the evidence. A confirmed fix or removal records a bot `Fixed` event and
+finding sync resolves the thread. A still-present or partial fix gets a reply once per verdict at that
+head and keeps the original disposition. An inconclusive check keeps it too. `TrustAuthorFixed` only
+applies to the explicit Fixed action below. No existing row needs conversion.
+
 ### A person's Fixed (GitHub #146)
 
 When a person marks a finding **Fixed** in Antiphon, the finding's status is `Fixed` at once (it no longer blocks a round), but
 the fix is a claim: Antiphon replies on the PR thread "*name* says this is fixed; the next push rechecks it." and leaves the
 thread open. A finding counts as claimed while its status is `Fixed`, its latest Fixed response is a person's, and no bot Fixed
-event has come since. Thread replies imported from the code host (#64) never make a claim; "fixed" in a reply only moves an
-open finding to `WillFix`. These steps confirm or reject a claim:
+event has come since. On an open finding, a “fixed” reply moves it to `WillFix`. The separate rule above
+covers replies on settled findings. These steps confirm or reject a person's Fixed action.
 
 | When | What happens to a claimed finding |
 |---|---|
