@@ -632,30 +632,30 @@ public static class ReviewDeckSteps
             signals = null;
         }
 
-        var categorisation = History<CategorisationOutcome>(walk, "Categorise")
+        var categorisation = DecisionHistory<CategorisationOutcome>(walk)
             .FirstOrDefault(c => c is { ChangeKind: not null, Categories: not null });
         return new ReviewDeckInputs(subject.Host.ToString(), subject.Repo, subject.PrNumber, pr?.Title ?? subject.Title, range.BaseSha, range.HeadSha,
             pr?.AuthorLogin ?? subject.AuthorLogin, pr?.Url, pr?.Description, diff, files, categorisation, Selection(walk),
             await FindingsAsync(walk, ct), ReviewWalk.Output<ReviewIntake.IntakeOutput>(walk.LatestOf("Intake"))?.Size?.Bucket, signals, focus);
     }
 
-    // A slide can be reopened after the run has moved on. Only use top-level outputs through the deck's iteration.
-    private static IEnumerable<T> History<T>(ReviewWalk walk, string step) where T : class
-    {
-        var ids = walk.NodesOf(step);
-        return walk.Run.Nodes.Where(n => n.Iteration <= walk.Iteration.Iteration && n.ItemKey is null && !n.IsSuperseded && ids.Contains(n.NodeId))
+    // The run retains only its current graph. Like NodeDecisionFields, identify historical decisions by
+    // their saved kind and output fields. Read the full records here so projection limits never clip check IDs.
+    private static IEnumerable<T> DecisionHistory<T>(ReviewWalk walk) where T : class =>
+        walk.Run.Nodes.Where(n => n.Iteration <= walk.Iteration.Iteration && n.ItemKey is null && !n.IsSuperseded
+                && n.Kind == ReviewNodeKind.Decision)
             .OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence)
             .DistinctBy(n => (n.Iteration, n.NodeId))
             .Select(ReviewInputResolver.Read<T>).OfType<T>();
-    }
 
     private static SelectOutput? Selection(ReviewWalk walk)
     {
-        var rounds = History<SelectOutput>(walk, ReviewWorkflowSteps.SelectChecks).ToList();
+        var rounds = DecisionHistory<SelectOutput>(walk)
+            .Where(r => r is { Sources: not null, Candidates: not null, Problems: not null }).ToList();
         if (rounds.Count == 0)
             return null;
         // A later interdiff can skip a check that still applies to the whole PR. Prefer its latest selected description.
-        var checks = rounds.SelectMany(r => r.Candidates ?? []).Where(c => c is { Selected: true, Id: not null, Title: not null })
+        var checks = rounds.SelectMany(r => r.Candidates).Where(c => c is { Selected: true, Id: not null, Title: not null })
             .DistinctBy(c => c.Id, StringComparer.OrdinalIgnoreCase).ToList();
         return rounds[0] with { Candidates = checks };
     }
