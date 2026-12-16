@@ -7,16 +7,8 @@ import { ReviewProblemText } from '../components/ReviewProblem'
 import { reviewProblem, notifyReviewError } from '../reviewErrors'
 import { fmtAgo, shortSha } from '../reviewFormat'
 import { FINISHED_STATUSES } from '../runs/runFilters'
-import { pausedText } from '../triggers/RunTriggerDetails'
+import { canPause, MAX_PAUSE_REASON, pausedText } from './runPause'
 import { usePauseReviewRun, useRequestReviewRound, useResumeReviewRun } from '../useReview'
-
-/** The server's limit on a pause reason. */
-export const MAX_PAUSE_REASON = 500
-
-/** CARD-2540 (GitHub #297): a live run on a pull request that still takes rounds can have its automatic rounds paused. */
-export function canPause(run: ReviewRunSummaryDto): boolean {
-  return run.subject.prNumber !== null && !run.dryRun && !FINISHED_STATUSES.includes(run.status)
-}
 
 function PauseForm({ runId, onDone }: { runId: string; onDone: () => void }) {
   const pause = usePauseReviewRun(runId)

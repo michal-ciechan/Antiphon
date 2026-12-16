@@ -1,7 +1,8 @@
 import { UserAvatar } from '../../../shared/people/UserAvatar'
 import { Alert, Anchor, Badge, Group, Text, Tooltip } from '@mantine/core'
 import { Link } from 'react-router'
-import { reviewTriggerApi, type ReviewRunPauseDto, type ReviewRunSummaryDto, type TriggerDecision } from '../../../api/reviewEngine'
+import { reviewTriggerApi, type ReviewRunSummaryDto, type TriggerDecision } from '../../../api/reviewEngine'
+import { pausedText } from '../run/runPause'
 import { decidingRule, triggerDate, triggerError, useTriggerQuery } from './useTriggerPolicy'
 
 export function BehindBadge({ run, detail = false }: { run: ReviewRunSummaryDto; detail?: boolean }) {
@@ -16,11 +17,6 @@ export function BehindBadge({ run, detail = false }: { run: ReviewRunSummaryDto;
       <Text size="sm">{description}</Text>
     </Group>
   )
-}
-
-/** CARD-2540 (GitHub #297): "Auto re-review paused by bob · pairing on it". */
-export function pausedText(paused: ReviewRunPauseDto): string {
-  return `Auto re-review paused by ${paused.by}${paused.reason ? ` · ${paused.reason}` : ''}`
 }
 
 /** CARD-2540 (GitHub #297): ⏸ on a row whose pull request has automatic rounds paused; the tooltip says who and why. */
