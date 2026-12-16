@@ -32707,6 +32707,7 @@
     {
       "path": "server/Application/Review/Execution/ReviewChecksWait.cs",
       "classes": [
+        "GitHubCodeHostTests",
         "ReviewChecksWaitTests"
       ]
     },
