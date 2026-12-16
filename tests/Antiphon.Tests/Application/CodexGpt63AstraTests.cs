@@ -11,9 +11,9 @@ namespace Antiphon.Tests.Application;
 /// <summary>
 /// CARD-2437: <c>gpt-6.3-astra</c> is launchable as an explicit Codex model on codex-cli 0.177.3+
 /// (the first linux-x64 binary whose bundled catalog lists the slug;
-/// docs/investigations/2026-12-13-card-2437-astra-6-3-cli.md). The ladder does not move in this
-/// slice: Frontier, High, Medium and Low keep their slugs until the operator routes after the host
-/// smokes. Slugs are literals here so the red run compiles against the pre-change tree.
+/// docs/investigations/2026-12-13-card-2437-astra-6-3-cli.md). After explicit canaries succeeded on
+/// both hosts the operator promoted Frontier to it (2026-12-15/16); High, Medium and Low keep their
+/// slugs and <c>gpt-6.2-astra</c> stays an explicit alias. Slugs are literals here.
 /// </summary>
 [Category("Unit")]
 public sealed class CodexGpt63AstraTests
@@ -22,7 +22,7 @@ public sealed class CodexGpt63AstraTests
     private const string Floor63 = "0.177.3";
 
     [Test]
-    public void Gpt_6_3_astra_is_an_explicit_delegatable_alias_and_the_ladder_does_not_move()
+    public void Gpt_6_3_astra_is_a_delegatable_alias_and_only_the_frontier_rung()
     {
         ModelAlias.Normalize(AgentKind.Codex, Astra63).ShouldBe(Astra63);
         ModelAlias.Normalize(AgentKind.Codex, "GPT-6.3-Astra").ShouldBe(Astra63, "the catalog display_name folds to the slug");
@@ -43,13 +43,17 @@ public sealed class CodexGpt63AstraTests
         ModelAlias.DelegatableAliases.Count(entry => entry.Alias == Astra63).ShouldBe(1);
         ModelAlias.DelegatableAliases.Single(entry => entry.Alias == Astra63).Kind.ShouldBe(AgentKind.Codex);
 
-        // Routing is unchanged (operator, card note 2026-12-13): no rung resolves to the new slug.
-        foreach (var level in Enum.GetValues<AgentModelLevel>())
+        // Operator 2026-12-15/16: Frontier resolves to the new slug; no other rung does.
+        foreach (var level in Enum.GetValues<AgentModelLevel>().Where(level => level != AgentModelLevel.Frontier))
         {
             CodexModelLadder.ModelFor(level).ShouldNotBe(Astra63, level.ToString());
             ModelLevelAliases.For(AgentKind.Codex, level).ShouldNotBe(Astra63, level.ToString());
         }
-        CodexModelLadder.ModelFor(AgentModelLevel.Frontier).ShouldBe("gpt-6.2-astra");
+        CodexModelLadder.ModelFor(AgentModelLevel.Frontier).ShouldBe(Astra63);
+        ModelLevelAliases.For(AgentKind.Codex, AgentModelLevel.Frontier).ShouldBe(Astra63);
+        ModelLevelAliases.ForLaunch(AgentKind.Codex, AgentModelLevel.Frontier).ShouldBe(Astra63);
+        (CodexModelLadder.For(AgentModelLevel.Frontier).MinimumCliVersion?.ToString())
+            .ShouldBe(Floor63, "the Frontier rung carries the 6.3 Astra floor");
         CodexModelLadder.ModelFor(AgentModelLevel.High).ShouldBe("gpt-6.2-sol");
         CodexModelLadder.ModelFor(AgentModelLevel.Medium).ShouldBe("gpt-6.2-sol");
         CodexModelLadder.ModelFor(AgentModelLevel.Low).ShouldBe("gpt-5.6-luna");
@@ -80,7 +84,7 @@ public sealed class CodexGpt63AstraTests
         models.ShouldContain(Astra63);
         models.Count(model => model == Astra63).ShouldBe(1);
         models.IndexOf(Astra63).ShouldBe(models.IndexOf("gpt-6.2-astra") + 1);
-        models[0].ShouldBe("gpt-6.2-sol", "the profile's first suggestion does not move with this slice");
+        models[0].ShouldBe("gpt-6.2-sol", "the profile's first suggestion does not move with the Frontier promotion");
     }
 
     [Test]
