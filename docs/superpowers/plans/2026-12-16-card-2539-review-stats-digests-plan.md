@@ -57,6 +57,24 @@ PCs (pending for SourceLanding Mutation, method-scoped):
 - PC-5: `OptOut` ignores `OptIn` -> V-2 personal opt-in reason red.
 - PC-6: the migration adds the column NOT NULL default false -> V-4 `StatsDigests:boolean:YES` red.
 - PC-7: `ShowPeople` true for daily -> V-1 daily section list red.
+- PC-8 (repair round 1, Review f93836fc D-1): `ReviewStatsStore`'s first-round filter drops `Iteration >= 1` -> V-5 merged run's first review at the iteration-0 close red.
+- PC-9 (repair round 1, D-1): drop the "no gate or wait earlier in the iteration" bound -> V-5 merged run's first review at the branch update after the gate red.
+- PC-10 (repair round 1, Review f93836fc D-2): drop `Decision is not null` from `decided` in `ReviewStats.Numbers` -> V-6 gatesDecided 3 red.
+
+### Repair round 1 (Review f93836fc)
+
+- D-1: a run's first review is the latest completion (Succeeded, Failed or FailedContinued) among the steps of its lowest iteration
+  numbered 1 or more that are not a gate or wait and come before the iteration's first gate or wait (by `Sequence`). Iteration 0 holds the
+  close and finish-report/reconcile steps; gates and waits, and the steps after them (branch update, merge), finish when a person decides
+  or an event arrives; a reviewer retired by a push or a close is Superseded or Skipped with the retirement time.
+- D-2: a gate counts as decided (gatesDecided, the median gate wait, SLA breaches, people) only with a `Decision`; a push's supersede, a
+  run close and a settled dispute set `DecidedAt` with none.
+- V-5 (`ReviewStatsStoreTests`, Persistence, Postgres): a merged run (first round, a wait, a decided approval gate, a branch update after
+  it, a later round, an iteration-0 finish report and close) gives the route's time; an open run with a superseded reviewer and an open
+  gate gives its reviewer's time; a gate closed with no decision comes through with an empty decision.
+- V-6 (`ReviewStatsTests.A_gate_closed_with_no_decision_is_not_a_human_gate_decided`): superseded, closed and dispute-settled gates are not
+  decided, not waiting, not a breach, and leave the period empty; with one real decision only it counts.
+- Red witness (S2-red): the two tests at the test commit, against the round-1 store and numbers.
 
 ### Checkpoints
 
@@ -75,6 +93,11 @@ One isolated build per project and After group. Server2 (Linux), default runner.
 | CP-9 | S1 | `tests/Antiphon.Server.Persistence.Tests -> bin-c2539-per/` | c2539-green | `/*/*/(AppDbContextModelTests*)\|(AskPreferencesSchemaTests*)\|(AskChatSchemaTests*)\|(AskStatsDigestPreferenceSchemaTests*)/*` | V-4, R-3 | 0 failed | 20 | 12 |
 | CP-10 | S1 | `tests/Antiphon.Tests.Invariants -> bin-c2539-inv/` | c2539-green | `/*/*/(AdditiveMigrationRuleWitnessTests*)/*` | R-3 | 0 failed | 5 | 8 |
 | CP-11 | S1 | `tests/Antiphon.Server.Core.Tests -> bin-c2539-core/` | c2539-green | `/*/*/(AskActionsTests*)/*` | R-4 | 0 failed | 5 | 8 |
+| CP-12 | S2-red | `tests/Antiphon.Server.Persistence.Tests -> bin-c2539-r1red-per/` | c2539-r1-red | `/*/*/(ReviewStatsStoreTests*)/*` | red witness V-5 | 1 executed, 1 failed (first review at the close or the retired reviewer) | 1 | 10 |
+| CP-13 | S2-red | `tests/Antiphon.Tests -> bin-c2539-r1red/` | c2539-r1-red | `/*/*/ReviewStatsTests/A_gate_closed_with_no_decision_is_not_a_human_gate_decided` | red witness V-6 | 1 executed, 1 failed (gatesDecided 3) | 1 | 12 |
+| CP-14 | S2 | `tests/Antiphon.Server.Persistence.Tests -> bin-c2539-r1-per/` | c2539-r1-green | `/*/*/(ReviewStatsStoreTests*)/*` | V-5 | 1 executed, 0 failed | 1 | 10 |
+| CP-15 | S2 | `tests/Antiphon.Tests -> bin-c2539-r1/` | c2539-r1-green | `/*/*/(ReviewStatsTests*)/*` | V-6, V-1 | 6 executed, 0 failed | 6 | 12 |
+| CP-16 | S2 | CP-15 | c2539-r1-green | `/*/*/ReviewEndToEndApiTests/C298_*` | V-2 | 1 executed, 0 failed | 1 | 6 |
 
 Deferred to the nightly/rc Unit lane (impacted-classes rows matched by this diff, not run here and not passed): the remaining
 `tests/Antiphon.Tests` classes of the review and test-selection rows (for example `ReviewRunQueryTests`, `ReviewQueueSectionServiceTests`,

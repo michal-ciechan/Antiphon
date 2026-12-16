@@ -143,6 +143,33 @@ public sealed class ReviewStatsTests
     }
 
     [Test]
+    public void A_gate_closed_with_no_decision_is_not_a_human_gate_decided()
+    {
+        // A push supersedes dana's approval gate an hour after it opened; a run close and a settled dispute close two more with no decision.
+        var undecided = new ReviewStatsData([], [],
+        [
+            Gate(A, "dana", ReviewGateKind.ApprovalGate, Team, At(8, 10), At(8, 11), null, null, "acme/api", 1),
+            Gate(B, "dana", ReviewGateKind.ReviewGate, Team, At(8, 10), At(10, 16), null, null, "acme/api", 2),
+            Gate(C, "sam", ReviewGateKind.ApprovalGate, Team, At(9, 10), At(11, 16), null, null),
+        ]);
+        var scope = new ReviewStats.Scope(ReviewStats.TeamKind, Team, 8, null, []);
+        var numbers = ReviewStats.Numbers(scope, [], undecided, Since, Until);
+
+        (numbers.Speed.GatesDecided, numbers.Speed.GateWaitWorkingHoursMedian, numbers.Speed.SlaBreaches, numbers.Speed.WaitingAtEnd)
+            .ShouldBe((0, (double?)null, 0, 0), "a superseded or closed gate was not decided by a person, and it is no longer waiting");
+        numbers.People.GatePickUps.ShouldBeEmpty();
+        numbers.Empty.ShouldBeTrue("a gate closed with no decision is nothing to report");
+
+        var mixed = undecided with
+        {
+            Gates = [.. undecided.Gates, Gate(D, "sam", ReviewGateKind.ApprovalGate, Team, At(11, 10), At(11, 12), ReviewGateDecision.Approve, "lee", "acme/web", 4)],
+        };
+        var withOne = ReviewStats.Numbers(scope, [], mixed, Since, Until);
+        (withOne.Speed.GatesDecided, withOne.Speed.GateWaitWorkingHoursMedian, withOne.Speed.SlaBreaches).ShouldBe((1, (double?)2.0, 0),
+            "only lee's decision counts: its two working hours, and no breach from the gates closed with none");
+    }
+
+    [Test]
     public void The_digest_says_each_section_with_the_change_from_the_previous_period_and_links_the_stats_page()
     {
         var stats = new ReviewStatsDto(ReviewStats.TeamKind, Team, TeamNumbers(Week, Since, Until), TeamNumbers(WeekBefore, PreviousSince, Since),
