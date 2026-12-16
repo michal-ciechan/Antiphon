@@ -4,8 +4,10 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -154,7 +156,7 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
     {
         var (run, deck) = await DeckAsync(runId, deckId, ct);
         var members = await MembersAsync([Header(deck)], ct);
-        return Detail(deck, runId, HeadOf(run), members.GetValueOrDefault(deck.Id), await PromptVersionAsync(run, deck.Kind, ct));
+        return Detail(deck, runId, HeadOf(run), members.GetValueOrDefault(deck.Id), await PromptVersionAsync(run, deck.Kind, null, ct));
     }
 
     /// <summary>
@@ -199,8 +201,9 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         var deckKind = PerPrKind(kind);
         var run = await ReadableRunAsync(runId, ReviewRunGraph.Walk, ct);
         RequireEnabled(await SettingAsync(run, ct, deckKind));
-        var head = HeadOf(run) ?? throw new ConflictException("The run has no iteration to explain yet.", "review_deck_no_iteration");
-        var promptVersion = await PromptVersionAsync(run, deckKind, ct);
+        var walk = await ReadyWalkAsync(run, ct);
+        var head = walk.WholeRange.HeadSha;
+        var promptVersion = await PromptVersionAsync(run, deckKind, walk.Workflow, ct);
         var key = $"{run.Subject.Repo}|{run.Subject.PrNumber?.ToString() ?? run.Id.ToString("N")}|{head}|{deckKind}|{promptVersion}";
         var gate = Generating.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
@@ -213,7 +216,7 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
                 };
             // GitHub #218 (reopened): outline first (deck.perSlide, on by default): one small call, each slide written when it is opened.
             var outline = ReviewDeckSteps.PerSlide(RunPolicy(run).ForRepo(run.Subject.Repo).Policy, deckKind);
-            var made = await GenerateForAsync(run, null, ReviewDeckSteps.LazySource, false, deckKind, ct, outline);
+            var made = await GenerateForAsync(walk, null, ReviewDeckSteps.LazySource, false, deckKind, outline, ct);
             return new ReviewDeckOpenDto(Summary(Header(made.Deck), runId, head, currentPrompt: made.Deck.PromptVersion), false, made.Usage.Calls.Count)
             {
                 PendingSlides = PendingOf(made.Deck.StoryJson),
@@ -240,16 +243,17 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
 
     /// <summary>
     /// Generates a deck now, from what the run holds, at its latest iteration's pinned head: one model call on the run's deck node chain
-    /// (else the default completion chain). Always available unless deck generation is <c>never</c>, whether or not the workflow has the
-    /// deck node; it ignores the cache (a person asked for a new deck).
+    /// (else the default completion chain). Once the iteration's decisions are ready it ignores the cache, whether or not the workflow
+    /// has a deck node.
     /// </summary>
     public async Task<ReviewDeckSummaryDto> GenerateAsync(Guid runId, ReviewDeckGenerateRequest? request, CancellationToken ct)
     {
         var kind = PerPrKind(request?.Kind);
         var run = await ReadableRunAsync(runId, ReviewRunGraph.Walk, ct);
         RequireEnabled(await SettingAsync(run, ct, kind));
+        var walk = await ReadyWalkAsync(run, ct);
         var focus = request?.Focus is { Length: > 0 and <= 1024 } asked ? asked : null;
-        var made = await GenerateForAsync(run, focus, ReviewDeckSteps.OnDemandSource, request?.Rebuild == true, kind, ct);
+        var made = await GenerateForAsync(walk, focus, ReviewDeckSteps.OnDemandSource, request?.Rebuild == true, kind, outline: false, ct);
         return Summary(Header(made.Deck), runId, HeadOf(run), currentPrompt: made.Deck.PromptVersion);
     }
 
@@ -291,14 +295,46 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         }
     }
 
-    private async Task<ReviewDeckGenerated> GenerateForAsync(ReviewRun run, string? focus, string source, bool rebuild, string kind, CancellationToken ct,
-        bool outline = false)
+    // Check the same iteration and pinned workflow that will supply the deck, before even a same-head cache hit.
+    private async Task<ReviewWalk> ReadyWalkAsync(ReviewRun run, CancellationToken ct)
     {
         var iteration = run.Iterations.MaxBy(i => i.Iteration)
-            ?? throw new ConflictException("The run has no iteration to explain yet.", "review_deck_no_iteration");
+            ?? throw new ConflictException("The run has no iteration to explain yet. Refresh the run and retry after intake starts.",
+                "review_deck_no_iteration", new Dictionary<string, object?>
+                {
+                    ["headSha"] = run.Subject.HeadSha, ["stage"] = run.Stage.ToString(),
+                });
         var workflow = await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
         var walk = new ReviewWalk(services, walkStore, work, run, iteration, workflow, time);
-        var chain = ChainOf(walk, workflow);
+        var categorise = walk.LatestOf("Categorise");
+        var select = walk.LatestOf(ReviewWorkflowSteps.SelectChecks);
+        // The simple branch deliberately skips both decisions. Custom workflows may omit either step.
+        if (categorise is null && select is null && walk.LatestOf("SimpleChange") is { Status: ReviewNodeStatus.Succeeded, Outcome: "simple" })
+            return walk;
+
+        var missing = new List<string>();
+        if (workflow.Nodes.Any(n => n.Run == "Categorise") &&
+            ReviewInputResolver.Read<CategorisationOutcome>(categorise) is not { ChangeKind.Length: > 0, Categories: not null })
+            missing.Add("categorise");
+        if (workflow.Nodes.Any(n => n.Run == ReviewWorkflowSteps.SelectChecks) &&
+            ReviewInputResolver.Read<SelectOutput>(select) is not { Candidates: not null })
+            missing.Add("select");
+        if (missing.Count == 0)
+            return walk;
+
+        var head = walk.WholeRange.HeadSha;
+        throw new ConflictException(
+            $"The deck for {Short(head)} is waiting for {string.Join(" and ", missing)}. Refresh the run and retry once those results are available.",
+            "review_deck_inputs_pending", new Dictionary<string, object?>
+            {
+                ["headSha"] = head, ["iteration"] = iteration.Iteration, ["stage"] = run.Stage.ToString(), ["missingInputs"] = missing,
+            });
+    }
+
+    private async Task<ReviewDeckGenerated> GenerateForAsync(ReviewWalk walk, string? focus, string source, bool rebuild, string kind, bool outline,
+        CancellationToken ct)
+    {
+        var chain = ChainOf(walk, walk.Workflow);
         try
         {
             // GitHub #218 follow-up: an update of the newest readable deck of the PR at an earlier head, unless rebuilding or deck.incremental is off.
@@ -776,9 +812,9 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         }
     }
 
-    private async Task<string> PromptVersionAsync(ReviewRun run, string kind, CancellationToken ct)
+    private async Task<string> PromptVersionAsync(ReviewRun run, string kind, WorkflowDefinition? workflow, CancellationToken ct)
     {
-        var versions = await PromptVersionsAsync(run, null, ct);
+        var versions = await PromptVersionsAsync(run, workflow, ct);
         return versions.TryGetValue(kind, out var version) ? version : ReviewDeckKinds.PromptVersionOf(kind);
     }
 
