@@ -21,16 +21,27 @@ public sealed class ReviewStatsStore(AppDbContext db) : IReviewStatsStore
                 .ToListAsync(ct);
 
         // The first round's end (CARD-2539 Review f93836fc D-1): the latest completion among the steps of each run's first real iteration
-        // (numbered 1 or more; iteration 0 holds the close and finish-report steps) that ran to an end before the iteration's first gate
-        // or wait. A gate or wait, and the steps after it (branch update, merge), finish when a person decides or an event arrives; a
-        // reviewer retired by a push or a close is Superseded or Skipped at the retirement time.
+        // (numbered 1 or more; iteration 0 holds the close and finish-report steps) that started before the iteration's first gate or
+        // wait. A gate or wait, and the steps after it (branch update, merge), finish when a person decides or an event arrives; a
+        // reviewer retired by a push or a close is Superseded or Skipped at the retirement time. Steps are ordered by Sequence, which the
+        // engine assigns one at a time per run; it has no unique index, so a step tied with a gate would not be excluded.
+        // The first real iteration is the lowest one that ran to the end of its round (Review c8c58084 D-3): it reached a gate or wait,
+        // or it is the run's newest iteration and the run is no longer queued or running it. An iteration a push or recheck retired
+        // before that point (intake only, or its reviewers Skipped) is skipped: its intake, delta and packs times are not a review.
         var firstReview = ids.Length == 0 ? []
             : await db.ReviewNodeExecutions.AsNoTracking()
                 .Where(n => ids.Contains(n.RunId) && n.CompletedAt != null && n.Iteration >= 1
                             && n.Kind != ReviewNodeKind.Gate && n.Kind != ReviewNodeKind.Wait
                             && (n.Status == ReviewNodeStatus.Succeeded || n.Status == ReviewNodeStatus.Failed
                                 || n.Status == ReviewNodeStatus.FailedContinued)
-                            && n.Iteration == db.ReviewNodeExecutions.Where(m => m.RunId == n.RunId && m.Iteration >= 1).Min(m => m.Iteration)
+                            && n.Iteration == db.ReviewNodeExecutions
+                                .Where(m => m.RunId == n.RunId && m.Iteration >= 1
+                                            && (db.ReviewNodeExecutions.Any(e => e.RunId == m.RunId && e.Iteration == m.Iteration
+                                                                                 && (e.Kind == ReviewNodeKind.Gate || e.Kind == ReviewNodeKind.Wait))
+                                                || (!db.ReviewNodeExecutions.Any(e => e.RunId == m.RunId && e.Iteration > m.Iteration)
+                                                    && db.ReviewRuns.Any(r => r.Id == m.RunId && r.Status != ReviewRunStatus.Queued
+                                                                              && r.Status != ReviewRunStatus.Running))))
+                                .Min(m => (int?)m.Iteration)
                             && !db.ReviewNodeExecutions.Any(m => m.RunId == n.RunId && m.Iteration == n.Iteration && m.Sequence < n.Sequence
                                                                  && (m.Kind == ReviewNodeKind.Gate || m.Kind == ReviewNodeKind.Wait)))
                 .GroupBy(n => n.RunId)
