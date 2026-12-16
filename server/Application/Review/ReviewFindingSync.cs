@@ -89,12 +89,7 @@ public sealed class ReviewFindingSync(IReviewFindingSyncStore store, IUnitOfWork
                 {
                     var resolves = Resolves(evt, trustAuthor);
                     if (!resolveOnly)
-                    {
-                        if (resolves && binding.Host.Capabilities.CanResolveThreads && publications is not null)
-                            await publications.ReplyOnceAsync(run, evt.Id, audited, finding.ExternalCommentId, reply, ct);
-                        else
-                            await audited.Host.ReplyToThreadAsync(audited.Target, finding.ExternalCommentId, reply, ct);
-                    }
+                        await ReplyOnceAsync(run, evt.Id, audited, finding.ExternalCommentId, reply, ct);
                     // A thread id not recorded at publish is looked up by the comment that started it (GitHub GraphQL).
                     if (resolves && binding.Host.Capabilities.CanResolveThreads && (finding.ExternalThreadId ?? finding.ExternalCommentId) is { } thread)
                     {
@@ -126,6 +121,22 @@ public sealed class ReviewFindingSync(IReviewFindingSyncStore store, IUnitOfWork
         foreach (var runId in runIds)
             await events.PublishToAllAsync(ReviewService.RunChangedEvent, new ReviewRunChangedEvent(runId), ct);
         return handled;
+    }
+
+    // The attempt must survive a lost response or a rollback. Re-read it under the row lock so even
+    // two workers that recorded attempts before either took the lock serialize the host check and send.
+    private async Task ReplyOnceAsync(ReviewFindingSyncRun run, Guid eventId, CodeHostBinding binding, string parent, string body, CancellationToken ct)
+    {
+        var repository = ReviewPublications.RepositoryKey(run.Id, run.Subject);
+        var key = $"thread-reply:{eventId:N}";
+        if (!await store.RecordThreadReplyAttemptAsync(repository, key, run.Subject.PrNumber!.Value, time.GetUtcNow().UtcDateTime, ct))
+            return;
+
+        await using var transaction = await work.BeginAsync(ct, joinExisting: false);
+        if (await store.ClaimThreadReplyAsync(repository, key, time.GetUtcNow().UtcDateTime, ct) is not { } attempts)
+            return;
+        await ReviewPublications.PostThreadReplyAsync(binding, parent, body, key, reconcile: attempts > 1, ct);
+        await transaction.CommitAsync(ct);
     }
 
     /// <summary>

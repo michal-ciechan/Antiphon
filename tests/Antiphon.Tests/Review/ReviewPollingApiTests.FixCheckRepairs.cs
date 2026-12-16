@@ -225,10 +225,15 @@ public partial class ReviewPollingApiTests
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var pending = await db.ReviewFindings.AsNoTracking().Where(f => f.RunId == Guid.Parse(id))
                 .SelectMany(f => f.Events).SingleAsync(e => e.SyncState == ReviewSyncState.Pending);
+            var key = $"thread-reply:{pending.Id:N}";
+            var receipts = db.Set<ReviewPollingCommandClaim>().AsNoTracking()
+                .Where(c => c.RepositoryKey == DefaultIdentity.Key && c.CommentId == key);
+            (await receipts.SingleAsync()).AcknowledgedAt.ShouldBeNull();
             (await scope.ServiceProvider.GetRequiredService<ReviewFindingSync>().SyncAsync(default)).ShouldBe(1);
             var resolved = verdict == "fixed";
             await CheckThreadAsync(client, id, pr, resolved ? "Fixed" : "Open", resolved, expected);
             pr.Read(p => p.Replies.Single().Body).ShouldContain(pending.Id.ToString("N"));
+            (await receipts.SingleAsync()).AcknowledgedAt.ShouldNotBeNull();
             factory.Decisions.Requests.ShouldHaveSingleItem();
         }
         finally
