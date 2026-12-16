@@ -25,7 +25,7 @@ public sealed class ReviewPublications
 
     private DateTime Now() => _time.GetUtcNow().UtcDateTime;
 
-    private static string RepositoryKey(Guid id, ReviewSubject subject) => subject.ProviderRepositoryKey ?? $"run:{id:N}";
+    internal static string RepositoryKey(Guid id, ReviewSubject subject) => subject.ProviderRepositoryKey ?? $"run:{id:N}";
 
     // Claim inside the verdict transaction. A PR command already has an acknowledgement row in the
     // same transaction, so only the API needs a separate delivery. Ignore order, confidence and wording.
@@ -105,17 +105,26 @@ public sealed class ReviewPublications
         return matching.Any(c => ReviewThreadSync.IsPostingIdentity(c.AuthorLogin, login));
     }
 
-    // Only a successful reply commits this claim. A concurrent sender waits on the unique key.
-    // A transient resolution failure leaves the event pending but never rolls back this receipt.
-    internal async Task ReplyOnceAsync(ReviewFindingSyncRun run, Guid eventId, CodeHostBinding binding, string parent, string body, CancellationToken ct)
+    internal static async Task PostThreadReplyAsync(CodeHostBinding binding, string parent, string body, string key, bool reconcile,
+        CancellationToken ct)
     {
-        var repository = RepositoryKey(run.Id, run.Subject);
-        var key = $"thread-reply:{eventId:N}";
-        await using var transaction = await _unit.BeginAsync(ct, joinExisting: false);
-        if (!await _claims.TryClaimAsync(repository, key, run.Subject.PrNumber!.Value, Now(), ct))
-            return;
-        await binding.Host.ReplyToThreadAsync(binding.Target, parent, body, ct);
-        await _claims.MarkAcknowledgedAsync(repository, key, Now(), onlyPending: true, ct);
-        await transaction.CommitAsync(ct);
+        var marker = $"<!-- antiphon-{key} -->";
+        if (!reconcile || !await AlreadyRepliedAsync(binding, parent, marker, ct))
+            await binding.Host.ReplyToThreadAsync(binding.Target, parent, $"{body}\n\n{marker}", ct);
+    }
+
+    private static async Task<bool> AlreadyRepliedAsync(CodeHostBinding binding, string parent, string marker, CancellationToken ct)
+    {
+        var threads = await binding.Host.ListReviewThreadsAsync(binding.Target, ct);
+        var thread = threads.FirstOrDefault(t => t.Comments.FirstOrDefault()?.CommentId == parent)
+            ?? throw new CodeHostException(CodeHostFailureKind.Unavailable, "Could not locate the thread to reconcile a pending reply.");
+        var login = await binding.Host.GetPostingLoginAsync(binding.Target, ct);
+        // The optional write audit appends its own per-attempt marker after the stable event marker.
+        if (thread.Comments.Skip(1).Any(c => ReviewThreadSync.IsPostingIdentity(c.AuthorLogin, login)
+            && c.Body.Contains(marker, StringComparison.Ordinal)))
+            return true;
+        if (thread.CommentsIncomplete)
+            throw new CodeHostException(CodeHostFailureKind.TooLarge, "Incomplete thread history cannot rule out a previous reply.");
+        return false;
     }
 }
