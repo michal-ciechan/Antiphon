@@ -526,7 +526,7 @@ public static class Program
         var output = runtime.Output ?? Console.Out;
         // A comma-separated --rows, given once or more (the launcher joins a string[] with commas).
         var rows = options.GetAll("rows").SelectMany(value => value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)).ToArray();
-        try
+        var verdict = ValidateVerdict(() =>
         {
             var expectedRepeat = 1;
             if (options.Get("expected-repeat") is string count && !int.TryParse(count.Trim(), System.Globalization.NumberStyles.AllowLeadingSign,
@@ -540,26 +540,61 @@ public static class Program
             var requiredInvariantCases = options.Get("required-invariant-cases") is string rosterPath
                 ? ReceiptFile.ReadStrictText(runtime.CleanupContext, Path.GetFullPath(rosterPath, repo), runtime.CancellationToken)
                 : null;
-            var refusal = ReceiptQualification.Validate(raw, expected, rows, expectedRepeat, repo, out var sourceMode, runtime.CancellationToken,
-                requireWindowsHost: options.Has("require-windows-host"), requiredInvariantCases: requiredInvariantCases,
-                packRoot: options.Has("verify-pack") ? Path.GetDirectoryName(Path.GetFullPath(path)) : null, git: runtime.Git);
-            if (refusal is not null) { output.WriteLine("CHECKPOINT SOURCE INVALID reason=" + refusal + " sourceMode=" + sourceMode); return ExitCodes.Invalid; }
+            return new ValidateInput(raw, expectedRepeat, requiredInvariantCases,
+                options.Has("verify-pack") ? Path.GetDirectoryName(Path.GetFullPath(path)) : null);
+        }, expected, rows, repo, options.Has("require-windows-host"), runtime.Git, runtime.CancellationToken);
+        // The verdict line was written inside the verb's one try before the extraction: a failed write still answers as one.
+        try
+        {
+            output.WriteLine(verdict.Line);
+            return verdict.Exit;
+        }
+        catch (Exception ex) when (IsValidateFailure(ex))
+        {
+            output.WriteLine("CHECKPOINT SOURCE INVALID reason=" + ValidateFailureReason(ex));
+            return ExitCodes.Invalid;
+        }
+    }
+
+    private static bool IsValidateFailure(Exception ex) => ex is IOException or JsonException or InvalidDataException
+        or System.Xml.XmlException or ManifestValidationException or UnauthorizedAccessException;
+
+    private static string ValidateFailureReason(Exception ex) =>
+        ex.Message.StartsWith("evidence_", StringComparison.Ordinal) ? ex.Message.Split(':', 2)[0] : ex.GetType().Name;
+
+    /// <summary>The validate verb's inputs once read: the receipt text and the options that qualify it.</summary>
+    internal sealed record ValidateInput(string Raw, int ExpectedRepeat, string? RequiredInvariantCases, string? PackRoot);
+
+    /// <summary>The validate verb's verdict: exit code, the one line it prints, and the refusal reason (null when valid).</summary>
+    internal sealed record ValidateResult(int Exit, string Line, string? Reason);
+
+    /// <summary>
+    /// The validate verb after its argument parsing: read (the verb's file reads and checks, or a test's in-memory inputs),
+    /// qualify with ReceiptQualification, and map the outcome and the read/parse exceptions to the verdict line and exit.
+    /// </summary>
+    internal static ValidateResult ValidateVerdict(Func<ValidateInput> read, string expected, string[] rows, string repo,
+        bool requireWindowsHost, ICheckpointGit? git, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var input = read();
+            var refusal = ReceiptQualification.Validate(input.Raw, expected, rows, input.ExpectedRepeat, repo, out var sourceMode, cancellationToken,
+                requireWindowsHost: requireWindowsHost, requiredInvariantCases: input.RequiredInvariantCases,
+                packRoot: input.PackRoot, git: git);
+            if (refusal is not null)
+                return new ValidateResult(ExitCodes.Invalid, "CHECKPOINT SOURCE INVALID reason=" + refusal + " sourceMode=" + sourceMode, refusal);
             var selected = rows.Length;
             if (selected == 0)
             {
-                using var document = JsonDocument.Parse(raw);
+                using var document = JsonDocument.Parse(input.Raw);
                 selected = document.RootElement.TryGetProperty("rows", out var listed) && listed.ValueKind == JsonValueKind.Array ? listed.GetArrayLength() : 1;
             }
-            output.WriteLine("CHECKPOINT SOURCE VALID source=" + expected + " rows=" + selected + " sourceMode=" + sourceMode);
-            return ExitCodes.Green;
+            return new ValidateResult(ExitCodes.Green, "CHECKPOINT SOURCE VALID source=" + expected + " rows=" + selected + " sourceMode=" + sourceMode, null);
         }
-        catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException or System.Xml.XmlException
-            or ManifestValidationException or UnauthorizedAccessException)
+        catch (Exception ex) when (IsValidateFailure(ex))
         {
-            var reason = ex.Message.StartsWith("evidence_", StringComparison.Ordinal)
-                ? ex.Message.Split(':', 2)[0] : ex.GetType().Name;
-            output.WriteLine("CHECKPOINT SOURCE INVALID reason=" + reason);
-            return ExitCodes.Invalid;
+            var reason = ValidateFailureReason(ex);
+            return new ValidateResult(ExitCodes.Invalid, "CHECKPOINT SOURCE INVALID reason=" + reason, reason);
         }
     }
 

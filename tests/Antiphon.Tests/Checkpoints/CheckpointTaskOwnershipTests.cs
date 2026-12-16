@@ -886,7 +886,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         CheckpointApp.TotalMinutes(new RunRequest { Slots = "off", KeepOutputs = true }, manifest, manifest.Checkpoints).ShouldBe(64);
         CheckpointApp.TotalMinutes(new RunRequest
         {
-            Slots = "off", KeepOutputs = true, RowTimeoutMinutes = 7, TotalTimeoutMinutes = 11,
+            Slots = "off", KeepOutputs = true, TotalTimeoutMinutes = 11,
         }, manifest, manifest.Checkpoints).ShouldBe(11);
         RowTimeout.DeriveRowMinutes(27, 7, 15).ShouldBe(7);
     }

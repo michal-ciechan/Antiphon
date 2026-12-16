@@ -516,11 +516,11 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
         }
         var root = TempDir();
         // Group-110 round 28: the validate verb, in process, for the valid control and the first refusal of each token (the
-        // wiring and its output lines); every case through the verb's deciding layer (QualificationExit/Reason).
+        // wiring and its output lines); every case through the verb's verdict after its file read (Qualify).
         var verbRows = cases.Select((item, index) => (Token: item.Key.Split(':')[0], index))
             .GroupBy(item => item.Token).Select(group => group.First().index).ToHashSet();
-        var corpus = verbRows.Order().Select(index => new { key = cases[index].Key, path = Path.Combine(root, index + ".json") }).ToArray();
-        foreach (var item in corpus) File.WriteAllText(item.path, cases[int.Parse(Path.GetFileNameWithoutExtension(item.path))].Raw);
+        var corpus = verbRows.Order().Select(index => new { key = cases[index].Key, path = Path.Combine(root, index + ".json"), index }).ToArray();
+        foreach (var item in corpus) File.WriteAllText(item.path, cases[item.index].Raw);
         var records = await ValidateCorpusAsync(corpus);
         records.Select(r => r.GetProperty("key").GetString()).ShouldBe(corpus.Select(c => c.key));
         var verb = records.ToDictionary(record => record.GetProperty("key").GetString()!, record => record);
@@ -529,7 +529,8 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
         {
             var expected = i == 0 ? 0 : 2;
             var label = "preserved:B-4:" + cases[i].Key;
-            QualificationExit(cases[i].Raw, 1, repository).ShouldBe(expected, label + ":C:verdict");
+            var verdict = Qualify(cases[i].Raw, 1, repository);
+            verdict.Exit.ShouldBe(expected, label + ":C:verdict");
             if (verb.TryGetValue(cases[i].Key, out var record))
             {
                 record.GetProperty("exit").GetInt32().ShouldBe(expected, label + ": " + record);
@@ -542,7 +543,8 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
             }
             if (i > 0)
             {
-                ReceiptQualification.Validate(cases[i].Raw, Sha, [], 1, repository).ShouldBe("receipt_counts", label + ":verb reason");
+                verdict.Reason.ShouldBe("receipt_counts", label + ":verb reason");
+                verdict.Line.ShouldContain("reason=receipt_counts", Case.Sensitive, label + ":verb line");
                 ReportValidator.Validate(ReceiptJson.Parse<ReportModel>(cases[i].Raw, ReportWriter.Json), Sha)
                     .ShouldBe("receipt_counts", label + ":C:reason");
             }
@@ -597,8 +599,8 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
                 .Replace("passed=3", "passed=2", StringComparison.Ordinal) + " repeat=2 repetitions=2/2 hostInvocations=1";
             raws[i] = ReportWriter.JsonText(report);
         }
-        // Group-110 round 28: every case through the verb's deciding layer (ReceiptQualification, with the verb's exception
-        // mapping); the validate verb itself, in process, for the first case of each context and verdict (the wiring).
+        // Group-110 round 28: every case through the verb's verdict after its file read (Qualify: Program.ValidateVerdict, its
+        // qualification and exception mapping); the validate verb itself, in process, for the first case of each context and verdict.
         var verbRows = cases.Select((item, index) => (Family: item.Key.Split(':')[0], item.Expected, index))
             .GroupBy(item => (item.Family, item.Expected)).Select(group => group.First().index).ToHashSet();
         var corpus = verbRows.Order().Select(index => new { key = cases[index].Key, path = Path.Combine(root, index + ".json") }).ToArray();
@@ -616,27 +618,18 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
             var path = Path.Combine(root, i + ".trx");
             StrictTrxReport.ParseText(cases[i].Xml, 2).ExitCode.ShouldBe(cases[i].Expected, label + ":strict-text");
             TrxReport.ParseStrict(path, 2).ExitCode.ShouldBe(cases[i].Expected, label + ":strict-file");
-            var tool = QualificationExit(raws[i], 2, repository);
+            var tool = Qualify(raws[i], 2, repository).Exit;
             if (tool != cases[i].Expected) disagreements.Add(label + ":C expected=" + cases[i].Expected + " actual=" + tool);
             File.ReadAllText(path).ShouldBe(cases[i].Xml, label + ":input unchanged");
         }
         disagreements.ShouldBeEmpty("preserved:R3-1:real-validator-parity");
     }
 
-    // The validate verb's verdict for receipt text, without its file read: ReceiptQualification with the verb's own exception
-    // mapping (Program.Validate). Each table using it keeps the verb itself for some rows.
-    private static int QualificationExit(string raw, int expectedRepeat, string repository)
-    {
-        try
-        {
-            return ReceiptQualification.Validate(raw, Sha, [], expectedRepeat, repository) is null ? ExitCodes.Green : ExitCodes.Invalid;
-        }
-        catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException or System.Xml.XmlException
-            or ManifestValidationException or UnauthorizedAccessException)
-        {
-            return ExitCodes.Invalid;
-        }
-    }
+    // The validate verb's verdict for receipt text without its file read: Program.ValidateVerdict, the verb's own
+    // qualification and exception mapping, fed the text in memory. Each table using it keeps the verb itself for some rows.
+    private static Antiphon.Checkpoints.Program.ValidateResult Qualify(string raw, int expectedRepeat, string repository) =>
+        Antiphon.Checkpoints.Program.ValidateVerdict(() => new Antiphon.Checkpoints.Program.ValidateInput(raw, expectedRepeat, null, null),
+            Sha, [], repository, requireWindowsHost: false, git: null, CancellationToken.None);
 
     [Test]
     public async Task validators_refuse_malformed_receipt_encoding()
