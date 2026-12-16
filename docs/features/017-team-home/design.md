@@ -356,6 +356,22 @@ way), what waits on them and on their PRs, their open runs, and the last 30 days
 icon and an edited display name live on `Users` (`ShortAlias`, `AvatarIcon`, `DisplayNameEdited`); a sign-in no longer
 overwrites a display name the person chose. A client test fails when a table cell renders a login as text.
 
+**Avatar icons, pictures and moderation** (GitHub #290). The icon set is 553 cartoon objects, animals, food, vehicles and
+places from Microsoft's Fluent Emoji Flat (MIT; the notice ships as `client/public/avatars/icons/LICENSE.txt`), each a 32x32
+SVG with a name and search tags; the manifest is embedded in the server (`avatar-icons.json`, `AvatarIconSet`) and served at
+`GET /api/avatars`. The #289 keys all still name an icon. On first sight (the first sign-in, or the first request after this
+change) a person gets the icon they were already shown (the entry at an FNV-1a hash of the lower-cased login, computed the same
+way in the client) when no teammate has it and it is not reserved, else a random icon no teammate has; only when every
+unreserved icon is taken do teammates share. A service login gets `People:Avatars:ServiceAccountIcon` (a robot). After each team
+sync and membership override, a randomly assigned icon another member of the team also has moves (the later member moves;
+chosen icons never do). The picker searches names and tags and previews the icon on the person's colour; reserved icons are
+locked for everyone but operators. A person may instead upload a picture: the page crops it to a square (zoom and move) and
+sends a PNG of at most 256 pixels that fits `MaxUploadBytes`; with `UploadsNeedApproval` it waits on `/people` for an operator
+to approve or reject it. Operators also reserve icons (with a note), reset a person's avatar (a new random icon) and set any
+person's icon, service accounts included. `People:Avatars:Style` `IconWithAlias` adds the alias as a small badge on an icon or
+picture. `Users.AvatarSource` records how the avatar was set (auto, chosen, admin, alias, upload) and `AvatarUploadSha` the
+shown picture; the pictures live in `UserAvatarUploads`, reservations in `AvatarIconReservations`.
+
 **Configuration** (`TeamHome` section):
 
 | Key | Default | Meaning |
@@ -370,6 +386,16 @@ overwrites a display name the person chose. A client test fails when a table cel
 | `Push:PublicKey`, `Push:PrivateKey` | unset | VAPID key pair (base64url); unset means a generated pair kept at `Push:KeyPath` |
 | `Push:KeyPath` | `%LOCALAPPDATA%/Antiphon/web-push-vapid.json` | Generated key file; the private key is stored data-protected |
 | `Push:CheckSeconds` | 60 | How often new Needs me items are looked for |
+
+**Avatars** (`People:Avatars` section, live, GitHub #290):
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Style` | `Icon` | `Icon`: the icon or picture alone; `IconWithAlias`: with the alias as a small badge |
+| `UploadsNeedApproval` | false | An uploaded picture waits for an operator before others see it |
+| `MaxUploadBytes` | 262144 | Largest uploaded PNG |
+| `MaxUploadPixels` | 512 | Largest side of an uploaded picture (at least 16; it must be square) |
+| `ServiceAccountIcon` | `robot` | The icon a bot or service login gets on first sight; reserved for operators |
 
 **Not in phase 1.** Blocked questions and NeedsDecision cards are not delivered to chat (only existing asks are). The
 card pipeline's `WaitingForHumanReview` is never set anywhere, so it is not a Needs me source. Promote and Rollback kinds

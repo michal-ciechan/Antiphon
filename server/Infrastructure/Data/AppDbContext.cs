@@ -18,6 +18,8 @@ public partial class AppDbContext : DbContext
     }
 
     public DbSet<User> Users => Set<User>();
+    public DbSet<UserAvatarUpload> UserAvatarUploads => Set<UserAvatarUpload>();
+    public DbSet<AvatarIconReservation> AvatarIconReservations => Set<AvatarIconReservation>();
     public DbSet<WorkflowTemplate> WorkflowTemplates => Set<WorkflowTemplate>();
     public DbSet<LlmProvider> LlmProviders => Set<LlmProvider>();
     public DbSet<ModelRouting> ModelRoutings => Set<ModelRouting>();
@@ -753,6 +755,29 @@ public partial class AppDbContext : DbContext
         // Enable JSONB column support for flexible config storage
         // Individual entity configurations will use .HasColumnType("jsonb") on properties
 
+        // GitHub #290: uploaded avatar pictures (one per person) and the icons operators keep out of the random pick.
+        modelBuilder.Entity<UserAvatarUpload>(entity =>
+        {
+            entity.ToTable("UserAvatarUploads");
+            entity.HasKey(u => u.UserId);
+            entity.HasOne<User>().WithMany().HasForeignKey(u => u.UserId).OnDelete(DeleteBehavior.Cascade);
+            entity.Property(u => u.ContentType).HasMaxLength(32);
+            entity.Property(u => u.Sha256).HasMaxLength(64);
+            entity.Property(u => u.Status).HasMaxLength(16);
+            entity.Property(u => u.UploadedBy).HasMaxLength(100);
+            entity.Property(u => u.ReviewedBy).HasMaxLength(100);
+            entity.HasIndex(u => u.Status);
+        });
+
+        modelBuilder.Entity<AvatarIconReservation>(entity =>
+        {
+            entity.ToTable("AvatarIconReservations");
+            entity.HasKey(r => r.Key);
+            entity.Property(r => r.Key).HasMaxLength(40);
+            entity.Property(r => r.Note).HasMaxLength(200);
+            entity.Property(r => r.ReservedBy).HasMaxLength(100);
+        });
+
         modelBuilder.Entity<User>(entity =>
         {
             entity.ToTable("Users");
@@ -764,6 +789,8 @@ public partial class AppDbContext : DbContext
             entity.Property(u => u.IdentitySource).HasMaxLength(64);
             entity.Property(u => u.ShortAlias).HasMaxLength(16);
             entity.Property(u => u.AvatarIcon).HasMaxLength(40);
+            entity.Property(u => u.AvatarSource).HasMaxLength(16);
+            entity.Property(u => u.AvatarUploadSha).HasMaxLength(64);
             entity.Property(u => u.CreatedAt).IsRequired();
 
             entity.HasIndex(u => u.UserName).IsUnique();

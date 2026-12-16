@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Infrastructure.Notifications;
 using Antiphon.Server.Infrastructure.Orchestration;
@@ -62,7 +63,7 @@ public static class TeamHomeEndpoints
             return Results.Ok(result);
         });
         teams.MapPut("/{key}/members/{login}", async (string key, string login, TeamOverrideRequest request, ICurrentUser user,
-            ITeamHomeStore store, PersonDirectory directory, TimeProvider time, CancellationToken ct) =>
+            ITeamHomeStore store, PersonDirectory directory, AvatarAssigner assigner, TimeProvider time, CancellationToken ct) =>
         {
             RequireOperator(user);
             var value = request.Override?.Trim();
@@ -70,6 +71,8 @@ public static class TeamHomeEndpoints
                 throw new ValidationException(nameof(request.Override), "Override is Include, Exclude or null.");
             var row = await store.SetOverrideAsync(key, login, string.IsNullOrEmpty(value) ? null : value, user.UserName,
                 request.Reason?.Trim(), time.GetUtcNow().UtcDateTime, ct);
+            // GitHub #290: a new member with a teammate's random icon gets another.
+            await assigner.SpreadTeamsAsync(ct);
             directory.Invalidate();
             return Results.Ok(new TeamMemberDto(row.Login, row.Role, row.Synced, row.Override, row.OverrideBy, row.OverrideReason,
                 row.IsEffective));
@@ -79,12 +82,57 @@ public static class TeamHomeEndpoints
         people.MapGet("/", async (ITeamHomeStore store, PersonDirectory directory, CancellationToken ct) =>
             Results.Ok((await store.ListUsersAsync(ct)).Select(u => new PersonDto(u.UserName, u.DisplayName,
                 u.IsOperator || directory.IsConfiguredOperator(u.UserName), u.IdentitySource, u.LastSeenAt,
-                u.ShortAlias ?? PersonAvatars.DefaultAlias(u.DisplayName, u.UserName), u.AvatarIcon)).ToList()));
+                u.ShortAlias ?? PersonAvatars.DefaultAlias(u.DisplayName, u.UserName), u.AvatarIcon, PersonProfileService.AvatarOf(u, u.UserName)))
+                .ToList()));
         // GitHub #289: a person's profile (the avatar's hover card and /people/{login}), and its edit by the person or an operator.
         people.MapGet("/{login}", async (string login, PersonProfileService profiles, CancellationToken ct) =>
             Results.Ok(await profiles.GetAsync(login, ct)));
         people.MapPut("/{login}/profile", async (string login, PersonProfileUpdate update, PersonProfileService profiles, CancellationToken ct) =>
             Results.Ok(await profiles.SaveAsync(login, update, ct)));
+        // GitHub #290: an uploaded picture (a square PNG the page cropped): the person or an operator; it may wait for an operator.
+        people.MapPut("/{login}/avatar", async (string login, HttpRequest request, PersonProfileService profiles,
+            IOptions<PeopleAvatarSettings> settings, CancellationToken ct) =>
+        {
+            var max = settings.Value.MaxUploadBytes;
+            using var buffer = new MemoryStream();
+            var chunk = new byte[16 * 1024];
+            int read;
+            while (buffer.Length <= max && (read = await request.Body.ReadAsync(chunk, ct)) > 0)
+                buffer.Write(chunk, 0, read);
+            return Results.Ok(await profiles.UploadAsync(login, request.ContentType, buffer.ToArray(), ct));
+        });
+        people.MapGet("/{login}/avatar", async (string login, bool? pending, string? v, HttpContext http, PersonProfileService profiles,
+            CancellationToken ct) =>
+        {
+            if (await profiles.PictureAsync(login, pending == true, ct) is not { } picture)
+                return Results.NotFound();
+            // The URL carries the picture's hash, so a matching request may be cached for good; others revalidate.
+            http.Response.Headers.CacheControl = v is not null && picture.Sha.StartsWith(v, StringComparison.Ordinal) && pending != true
+                ? "private, max-age=31536000, immutable"
+                : "private, no-cache";
+            http.Response.Headers.ETag = $"\"{picture.Sha}\"";
+            http.Response.Headers.XContentTypeOptions = "nosniff";
+            return Results.File(picture.Content, "image/png");
+        });
+        people.MapPost("/{login}/avatar/approve", async (string login, PersonProfileService profiles, CancellationToken ct) =>
+            Results.Ok(await profiles.ReviewUploadAsync(login, approve: true, ct)));
+        people.MapPost("/{login}/avatar/reject", async (string login, PersonProfileService profiles, CancellationToken ct) =>
+            Results.Ok(await profiles.ReviewUploadAsync(login, approve: false, ct)));
+        people.MapPost("/{login}/avatar/reset", async (string login, PersonProfileService profiles, CancellationToken ct) =>
+            Results.Ok(await profiles.ResetAvatarAsync(login, ct)));
+
+        // GitHub #290: the avatar icon set and settings, the uploads waiting for approval, and reserved icons (operators).
+        var avatars = app.MapGroup("/api/avatars").WithTags("Team home");
+        avatars.MapGet("/", async (PersonProfileService profiles, CancellationToken ct) => Results.Ok(await profiles.ConfigAsync(ct)));
+        avatars.MapGet("/uploads", async (string? status, PersonProfileService profiles, CancellationToken ct) =>
+            Results.Ok(await profiles.UploadsAsync(status, ct)));
+        avatars.MapPut("/icons/{key}/reservation", async (string key, AvatarReservationRequest request, PersonProfileService profiles,
+            CancellationToken ct) => Results.Ok(await profiles.ReserveAsync(key, request.Note, ct)));
+        avatars.MapDelete("/icons/{key}/reservation", async (string key, PersonProfileService profiles, CancellationToken ct) =>
+        {
+            await profiles.UnreserveAsync(key, ct);
+            return Results.NoContent();
+        });
         people.MapPut("/{login}/operator", async (string login, SetOperatorRequest request, ICurrentUser user, ITeamHomeStore store,
             PersonDirectory directory, CancellationToken ct) =>
         {

@@ -36477,6 +36477,13 @@
       ]
     },
     {
+      "path": "server/Application/Services/AvatarIconSet.cs",
+      "classes": [
+        "AvatarIconSetTests",
+        "TeamHomeApiTests"
+      ]
+    },
+    {
       "path": "server/Application/Services/AwayDigestFormatter.cs",
       "classes": [
         "AwayDigestFormatterTests"
@@ -39189,6 +39196,7 @@
     {
       "path": "server/Application/Services/PersonProfiles.cs",
       "classes": [
+        "AvatarIconSetTests",
         "PersonAvatarsTests",
         "TeamHomeApiTests"
       ]
@@ -42021,6 +42029,12 @@
       "classes": [
         "ParkedMessageSweepServiceTests",
         "ParkedMessageSweepUnitTests"
+      ]
+    },
+    {
+      "path": "server/Application/Settings/PeopleAvatarSettings.cs",
+      "classes": [
+        "TeamHomeApiTests"
       ]
     },
     {
@@ -62426,6 +62440,12 @@
         "FlowApiTests",
         "ScreensApiTests",
         "ScreensUnitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TeamHome/PersonAvatarsTests.cs",
+      "classes": [
+        "TeamHomeApiTests"
       ]
     },
     {

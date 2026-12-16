@@ -61,24 +61,98 @@ public sealed class TeamHomeStore(AppDbContext db) : ITeamHomeStore
 
     public async Task<User> SaveProfileAsync(PersonProfileChange change, CancellationToken ct)
     {
-        var lowered = change.Login.ToLowerInvariant();
-        var user = await db.Users.FirstOrDefaultAsync(u => u.UserName.ToLower() == lowered, ct);
-        if (user is null)
-        {
-            user = new User
-            {
-                Id = change.Id, UserName = change.Login, Email = PlaceholderEmail(change.Login), IdentitySource = "profile", CreatedAt = change.Now,
-            };
-            db.Users.Add(user);
-        }
-
+        var user = await TrackedUserAsync(change.Id, change.Login, change.Now, ct);
         user.DisplayName = change.DisplayName;
         user.DisplayNameEdited = change.DisplayName is not null;
         user.ShortAlias = change.ShortAlias;
         user.AvatarIcon = change.AvatarIcon;
+        user.AvatarSource = change.AvatarSource;
+        if (change.ClearUpload)
+        {
+            user.AvatarUploadSha = null;
+            await db.UserAvatarUploads.Where(u => u.UserId == user.Id).ExecuteDeleteAsync(ct);
+        }
+
         await db.SaveChangesAsync(ct);
         return user;
     }
+
+    public async Task<User> GetOrAddUserAsync(Guid id, string login, DateTime now, CancellationToken ct)
+    {
+        var user = await TrackedUserAsync(id, login, now, ct);
+        if (db.Entry(user).State == EntityState.Added)
+            await db.SaveChangesAsync(ct);
+        return user;
+    }
+
+    private async Task<User> TrackedUserAsync(Guid id, string login, DateTime now, CancellationToken ct)
+    {
+        var lowered = login.ToLowerInvariant();
+        var user = await db.Users.FirstOrDefaultAsync(u => u.UserName.ToLower() == lowered, ct);
+        if (user is not null)
+            return user;
+        user = new User { Id = id, UserName = login, Email = PlaceholderEmail(login), IdentitySource = "profile", CreatedAt = now };
+        db.Users.Add(user);
+        return user;
+    }
+
+    public async Task<bool> SetAvatarAsync(string login, string? icon, string source, string? uploadSha, bool conditional, string? onlyIf,
+        CancellationToken ct)
+    {
+        var lowered = login.ToLowerInvariant();
+        var rows = db.Users.Where(u => u.UserName.ToLower() == lowered);
+        if (conditional)
+            rows = rows.Where(u => u.AvatarSource == onlyIf);
+        return await rows.ExecuteUpdateAsync(s => s
+            .SetProperty(u => u.AvatarIcon, icon)
+            .SetProperty(u => u.AvatarSource, source)
+            .SetProperty(u => u.AvatarUploadSha, uploadSha), ct) > 0;
+    }
+
+    public async Task<IReadOnlyList<AvatarIconReservation>> ListAvatarReservationsAsync(CancellationToken ct) =>
+        await db.AvatarIconReservations.AsNoTracking().OrderBy(r => r.Key).ToListAsync(ct);
+
+    public async Task<AvatarIconReservation> ReserveAvatarIconAsync(AvatarIconReservation reservation, CancellationToken ct)
+    {
+        var row = await db.AvatarIconReservations.FirstOrDefaultAsync(r => r.Key == reservation.Key, ct);
+        if (row is null)
+            db.AvatarIconReservations.Add(row = reservation);
+        else
+            row.Note = reservation.Note;
+        await db.SaveChangesAsync(ct);
+        return row;
+    }
+
+    public async Task<bool> UnreserveAvatarIconAsync(string key, CancellationToken ct) =>
+        await db.AvatarIconReservations.Where(r => r.Key == key).ExecuteDeleteAsync(ct) > 0;
+
+    public async Task SaveAvatarUploadAsync(UserAvatarUpload upload, CancellationToken ct)
+    {
+        await db.UserAvatarUploads.Where(u => u.UserId == upload.UserId).ExecuteDeleteAsync(ct);
+        db.UserAvatarUploads.Add(upload);
+        await db.SaveChangesAsync(ct);
+        db.Entry(upload).State = EntityState.Detached;
+    }
+
+    public async Task<UserAvatarUpload?> FindAvatarUploadAsync(Guid userId, CancellationToken ct) =>
+        await db.UserAvatarUploads.AsNoTracking().FirstOrDefaultAsync(u => u.UserId == userId, ct);
+
+    public async Task<IReadOnlyList<AvatarUploadRow>> ListAvatarUploadsAsync(string? status, CancellationToken ct) =>
+        await (from upload in db.UserAvatarUploads.AsNoTracking()
+               join user in db.Users.AsNoTracking() on upload.UserId equals user.Id
+               where status == null || upload.Status == status
+               orderby upload.UploadedAt
+               select new AvatarUploadRow(upload.UserId, user.UserName, upload.Sha256, upload.Size, upload.Status, upload.UploadedBy,
+                   upload.UploadedAt)).ToListAsync(ct);
+
+    public async Task<bool> ApproveAvatarUploadAsync(Guid userId, string by, DateTime now, CancellationToken ct) =>
+        await db.UserAvatarUploads.Where(u => u.UserId == userId).ExecuteUpdateAsync(s => s
+            .SetProperty(u => u.Status, AvatarUploadStatuses.Approved)
+            .SetProperty(u => u.ReviewedBy, by)
+            .SetProperty(u => u.ReviewedAt, now), ct) > 0;
+
+    public async Task DeleteAvatarUploadAsync(Guid userId, CancellationToken ct) =>
+        await db.UserAvatarUploads.Where(u => u.UserId == userId).ExecuteDeleteAsync(ct);
 
     public async Task<bool> SetOperatorAsync(string login, bool isOperator, CancellationToken ct)
     {

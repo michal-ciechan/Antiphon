@@ -1,21 +1,8 @@
-import type { IconType } from 'react-icons'
-import {
-  TbAlien, TbAnchor, TbApple, TbBell, TbBike, TbBolt, TbBook, TbBug, TbButterfly, TbCactus, TbCamera, TbCar, TbCarrot, TbCat, TbCloud, TbCoffee,
-  TbCompass, TbCrown, TbDiamond, TbDog, TbFeather, TbFish, TbFlame, TbFlask, TbGhost, TbGift, TbHeart, TbKey, TbLeaf, TbMoon, TbMountain,
-  TbMushroom, TbMusic, TbPalette, TbPaw, TbPizza, TbPlane, TbPlant, TbPuzzle, TbRobot, TbRocket, TbSailboat, TbShield, TbSnowflake, TbStar,
-  TbSun, TbTool, TbTree, TbUmbrella, TbWorld,
-} from 'react-icons/tb'
-import type { PersonDto } from '../../api/people'
+import type { AvatarConfigDto, AvatarIconDto, PersonDto } from '../../api/people'
 
-/** GitHub #289: the icons a person may choose, by the key the server stores (PersonAvatars.Icons). GitHub #290 replaces the set. */
-export const AVATAR_ICONS: Record<string, IconType> = {
-  robot: TbRobot, tool: TbTool, rocket: TbRocket, bolt: TbBolt, bug: TbBug, cat: TbCat, dog: TbDog, coffee: TbCoffee, star: TbStar,
-  tree: TbTree, leaf: TbLeaf, flame: TbFlame, anchor: TbAnchor, bell: TbBell, book: TbBook, camera: TbCamera, cloud: TbCloud,
-  compass: TbCompass, crown: TbCrown, diamond: TbDiamond, feather: TbFeather, fish: TbFish, flask: TbFlask, gift: TbGift, world: TbWorld,
-  heart: TbHeart, key: TbKey, moon: TbMoon, music: TbMusic, palette: TbPalette, plane: TbPlane, puzzle: TbPuzzle, shield: TbShield,
-  sun: TbSun, umbrella: TbUmbrella, plant: TbPlant, cactus: TbCactus, mushroom: TbMushroom, pizza: TbPizza, apple: TbApple,
-  carrot: TbCarrot, bike: TbBike, car: TbCar, sailboat: TbSailboat, ghost: TbGhost, alien: TbAlien, butterfly: TbButterfly, paw: TbPaw,
-  snowflake: TbSnowflake, mountain: TbMountain,
+/** GitHub #290: where the shipped icon pictures are served (client/public/avatars/icons, Fluent Emoji Flat, MIT). */
+export function avatarIconUrl(key: string): string {
+  return `${import.meta.env.BASE_URL}avatars/icons/${encodeURIComponent(key)}.svg`
 }
 
 /** Mantine colours that read as distinct and keep contrast with the alias in light and dark themes (Avatar autoContrast). */
@@ -48,11 +35,88 @@ export function loginHash(login: string): number {
   return h
 }
 
+/**
+ * How an avatar looks. `kind` is what the disc shows: an `icon` (`icon` the key, `imageUrl` its picture), the `alias`, or an `upload`
+ * (`imageUrl` the picture). `badge` adds the alias as a small badge (the instance's `IconWithAlias` style).
+ */
 export interface AvatarLook {
   alias: string
   color: AvatarColor
-  icon: IconType | null
+  kind: 'icon' | 'alias' | 'upload'
+  icon: string | null
+  imageUrl: string | null
   displayName: string | null
+  badge: boolean
+}
+
+/** GitHub #290: the icon a login shows until one is stored: the set's entry at the login's hash (the server's AvatarIconSet.FallbackFor). */
+export function fallbackIcon(login: string, icons: readonly Pick<AvatarIconDto, 'key'>[]): string | null {
+  return icons.length === 0 ? null : icons[loginHash(login) % icons.length].key
+}
+
+/**
+ * GitHub #290: a person's look: their approved picture, their alias (when they chose it), their icon; for a login nobody stored, the
+ * service icon for a bot, else the fallback icon (the alias while the icon set has not loaded).
+ */
+export function lookFor(
+  login: string,
+  person: Pick<PersonDto, 'shortAlias' | 'avatarIcon' | 'avatar'> | undefined,
+  config: Pick<AvatarConfigDto, 'style' | 'icons' | 'serviceAccountIcon'> | undefined,
+  color: AvatarColor,
+  displayName: string | null,
+): AvatarLook {
+  const alias = person?.shortAlias || defaultAlias(displayName, login)
+  const badge = config?.style === 'IconWithAlias'
+  const base = { alias, color, displayName }
+  const avatar = person?.avatar
+  if (avatar?.kind === 'upload' && avatar.url) return { ...base, kind: 'upload', icon: avatar.icon, imageUrl: avatar.url, badge }
+  if (avatar?.kind === 'alias') return { ...base, kind: 'alias', icon: null, imageUrl: null, badge: false }
+  const icon =
+    avatar?.icon ?? person?.avatarIcon ?? (isServiceLogin(login) ? (config?.serviceAccountIcon ?? 'robot') : fallbackIcon(login, config?.icons ?? []))
+  return icon
+    ? { ...base, kind: 'icon', icon, imageUrl: avatarIconUrl(icon), badge }
+    : { ...base, kind: 'alias', icon: null, imageUrl: null, badge: false }
+}
+
+/** GitHub #290: icons whose key, name or a tag contains every word of the query (any case); all of them for a blank query. */
+export function filterIcons<T extends AvatarIconDto>(icons: readonly T[], query: string): T[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return [...icons]
+  return icons.filter((icon) => {
+    const text = [icon.key, icon.name.toLowerCase(), ...icon.tags].join(' ')
+    return words.every((w) => text.includes(w))
+  })
+}
+
+/** A square crop of a picture: the source square's corner and side, in the picture's pixels. */
+export interface SquareCrop {
+  x: number
+  y: number
+  side: number
+}
+
+/**
+ * GitHub #290: the square an upload keeps: the largest centred square at zoom 1, `zoom` times smaller beyond, moved by `panX`/`panY`
+ * (0 left/top, 0.5 centre, 1 right/bottom) within the picture.
+ */
+export function cropSquare(width: number, height: number, zoom: number, panX = 0.5, panY = 0.5): SquareCrop {
+  const side = Math.max(1, Math.floor(Math.min(width, height) / Math.max(1, zoom)))
+  const clamp = (v: number) => Math.min(1, Math.max(0, v))
+  return { x: Math.round((width - side) * clamp(panX)), y: Math.round((height - side) * clamp(panY)), side }
+}
+
+/** The CSS background that shows `crop` of a `width`x`height` picture in a `box`-pixel square (the upload's live preview). */
+export function cropPreview(width: number, height: number, crop: SquareCrop, box: number) {
+  const scale = box / crop.side
+  return {
+    backgroundSize: `${Math.round(width * scale)}px ${Math.round(height * scale)}px`,
+    backgroundPosition: `${-Math.round(crop.x * scale)}px ${-Math.round(crop.y * scale)}px`,
+  }
+}
+
+/** Output sizes to try for an upload, largest first, within the instance's pixel limit (the first PNG under the byte limit goes up). */
+export function uploadSides(maxPixels: number): number[] {
+  return [256, 192, 128, 96].filter((side) => side <= maxPixels)
 }
 
 /**
@@ -78,7 +142,7 @@ export function assignColors(people: readonly Pick<PersonDto, 'login' | 'display
   return colors
 }
 
-/** A bot or service login (`*[bot]`, a `bot` word, a delegate, the release train): its avatar is a robot unless an icon was chosen. */
+/** A bot or service login (`*[bot]`, a `bot` word, a delegate, the release train): it gets the service icon (a robot) on first sight. */
 export function isServiceLogin(login: string): boolean {
   const l = login.toLowerCase()
   return l.endsWith('[bot]') || /(^|[-_.])bot($|[-_.])/.test(l) || l.includes('delegate') || l === 'release-train'

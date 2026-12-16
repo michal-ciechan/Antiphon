@@ -122,6 +122,8 @@ public sealed class TeamSyncHostedService(
 
             var now = time.GetUtcNow().UtcDateTime;
             var result = await scope.ServiceProvider.GetRequiredService<ITeamHomeStore>().ApplyOrgSyncAsync(org, synced, now, ct);
+            // GitHub #290: new teammates with the same random icon: the later one gets another.
+            await scope.ServiceProvider.GetRequiredService<AvatarAssigner>().SpreadTeamsAsync(ct);
             directory.Invalidate();
             _lastSyncAt = now;
             _lastResult = result;

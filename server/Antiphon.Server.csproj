@@ -44,6 +44,11 @@
     <EmbeddedResource Include="Application\Services\LandVerificationBuildGraph.manifest.txt">
       <LogicalName>Antiphon.Server.LandVerificationBuildGraph.manifest.txt</LogicalName>
     </EmbeddedResource>
+    <!-- GitHub #290: the avatar icon set (keys, names, search tags); the pictures are client/public/avatars/icons/<key>.svg. -->
+    <Content Remove="Application\Services\avatar-icons.json" />
+    <EmbeddedResource Include="Application\Services\avatar-icons.json">
+      <LogicalName>Antiphon.Server.People.avatar-icons.json</LogicalName>
+    </EmbeddedResource>
     <!-- Review engine (docs/features/012-review-engine/design.md 3.3): the default pr-review workflow. -->
     <None Remove="Application\Review\Workflows\pr-review.yaml" />
     <EmbeddedResource Include="Application\Review\Workflows\pr-review.yaml">

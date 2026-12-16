@@ -45,6 +45,8 @@ public static class SettingKeys
         "Review:Files", "Review:Artifacts",
         // CARD-2495 slice 2: scoped readers copy the value per scope; the singletons, hosted loops and session adapters read it per use.
         "Delegation", "Supervision",
+        // GitHub #290: the avatar style, upload limits and approval, read per request.
+        "People:Avatars",
     ];
 
     /// <summary>Keys inside a <see cref="LiveSections"/> section that are still read once at startup (a worker count).</summary>

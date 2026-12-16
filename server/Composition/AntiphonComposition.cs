@@ -1021,6 +1021,8 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<PersonDirectory>();
         builder.Services.AddScoped<NeedsMeService>();
         builder.Services.AddScoped<PersonProfileService>();
+        builder.Services.AddScoped<AvatarAssigner>();
+        builder.Services.Configure<PeopleAvatarSettings>(builder.Configuration.GetSection(PeopleAvatarSettings.SectionName));
         builder.Services.AddSingleton<Antiphon.Server.Infrastructure.Orchestration.TeamSyncHostedService>();
         builder.Services.AddSingleton<ITeamSyncTrigger>(sp => sp.GetRequiredService<Antiphon.Server.Infrastructure.Orchestration.TeamSyncHostedService>());
         builder.Services.AddHostedService(sp => sp.GetRequiredService<Antiphon.Server.Infrastructure.Orchestration.TeamSyncHostedService>());
