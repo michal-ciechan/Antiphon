@@ -3,6 +3,7 @@ import { describe, expect, test, vi } from 'vitest'
 import { renderWithProviders, screen, userEvent, within } from '../../../test/utils'
 import type { DeckDetail } from './deckApi'
 import { deckRefUrl } from './deckLinks'
+import { deckCoverage, deckCoverageLabel } from './deckCoverageSummary'
 import { DeckShell } from './DeckShell'
 import { slideForKey } from './deckNav'
 
@@ -150,5 +151,38 @@ describe('the React deck (GitHub #221)', () => {
     renderAt('#/4')
     const rows = screen.getByTestId('deck-tests').querySelectorAll('tbody tr')
     expect([...rows].map((r) => r.getAttribute('data-status'))).toEqual(['in-pr', 'documented', 'missing'])
+  })
+  // GitHub #311: a slide written from part of the diff says so, with which files the model saw in full, in part or not at all; a slide
+  // whose own call saw every file in full shows nothing.
+  test('C311_a_slide_written_from_a_partial_diff_says_which_files_the_model_saw', async () => {
+    const partial = [
+      { path: 'src/Lease.cs', state: 'full' as const },
+      { path: 'tests/LeaseTests.cs', state: 'headers' as const },
+      { path: 'client/src/api/generated.ts', state: 'summarised' as const },
+      { path: 'docs/diagram.png', state: 'noText' as const },
+    ]
+    const covered: DeckDetail = {
+      ...detail,
+      story: {
+        ...detail.story,
+        diffCoverage: partial,
+        slides: detail.story.slides.map((slide, i) => (i === 1 ? { ...slide, diffCoverage: [{ path: 'src/Lease.cs', state: 'full' as const }] } : slide)),
+      },
+    }
+    window.history.replaceState(null, '', '/reviews/r1/decks/d1#/1')
+    renderWithProviders(<DeckShell detail={covered} />)
+    const badge = screen.getByTestId('deck-coverage')
+    expect(badge).toHaveTextContent('Partial diff: 1 of 4 files in full')
+    await userEvent.hover(badge)
+    const files = await screen.findByTestId('deck-coverage-files')
+    expect(within(files).getByText('Seen in part (2)')).toBeInTheDocument()
+    expect(within(files).getByText('tests/LeaseTests.cs (hunk headers only)')).toBeInTheDocument()
+    expect(within(files).getByText('Not seen (1)')).toBeInTheDocument()
+    expect(within(files).getByText('docs/diagram.png (no diff text)')).toBeInTheDocument()
+
+    await userEvent.keyboard('{ArrowRight}')
+    expect(screen.queryByTestId('deck-coverage')).not.toBeInTheDocument()
+    expect(deckCoverageLabel(deckCoverage(null))).toBeNull()
+    expect(deckCoverage(partial)?.part.map((f) => f.path)).toEqual(['tests/LeaseTests.cs', 'client/src/api/generated.ts'])
   })
 })

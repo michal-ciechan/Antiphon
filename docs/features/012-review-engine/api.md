@@ -906,6 +906,10 @@ and IDs, including hunks the model did not see.
 `story.diffCoverage` records the whole-deck or outline input. For a separately written slide, use
 `story.slides[i].diffCoverage` when present. Each entry gives a `path` and its `state`.
 
+The deck shows it on each slide (GitHub #311 follow-up): a slide written from part of the diff carries a
+**Partial diff: 3 of 15 files in full** badge; on hover it lists the files the model saw in full, in part (`headers`,
+`summarised`) and not at all (`noText`). A slide whose call saw every file in full shows nothing.
+
 | State | What the model received in `deck.diff` |
 |---|---|
 | `full` | The complete file section supplied by the host |

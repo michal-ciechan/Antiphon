@@ -16,7 +16,8 @@ import {
   TestMatrix,
   type DeckContext,
 } from './DeckBlocks'
-import { deckSlideIndex, type DeckBlock, type DeckDetail, type DeckFlowNode, type DeckSlide } from './deckApi'
+import { DeckCoverageBadge } from './DeckCoverage'
+import { deckSlideIndex, type DeckBlock, type DeckDetail, type DeckDiffFile, type DeckFlowNode, type DeckSlide } from './deckApi'
 import { FlowDiagram } from './FlowDiagram'
 import { slideForKey } from './deckNav'
 import { deckFileKey } from './deckLinks'
@@ -98,14 +99,20 @@ function Block({ block, ctx, after, setAfter, open }: { block: DeckBlock; ctx: D
   }
 }
 
-/** GitHub #221: one slide: kicker, title and its columns of blocks in the slide's layout. */
-export function DeckSlideView({ slide, ctx, after, setAfter, open }: { slide: DeckSlide; ctx: DeckContext; after: boolean; setAfter: (v: boolean) => void; open: (n: DeckFlowNode) => void }) {
+/**
+ * GitHub #221: one slide: kicker, title and its columns of blocks in the slide's layout. GitHub #311: `coverage` (the slide's own
+ * deck.diff selection, else the deck's) shows a badge when the slide was written from part of the diff.
+ */
+export function DeckSlideView({ slide, ctx, after, setAfter, open, coverage }: { slide: DeckSlide; ctx: DeckContext; after: boolean; setAfter: (v: boolean) => void; open: (n: DeckFlowNode) => void; coverage?: readonly DeckDiffFile[] | null }) {
   const cols = slide.layout === 'single' ? 1 : 2
   return (
     <Stack gap="xs" data-testid="deck-slide">
-      <Text size="xs" tt="uppercase" c="blue" fw={600} style={{ letterSpacing: '0.08em' }}>
-        {slide.kicker}
-      </Text>
+      <Group gap="xs" wrap="wrap">
+        <Text size="xs" tt="uppercase" c="blue" fw={600} style={{ letterSpacing: '0.08em' }}>
+          {slide.kicker}
+        </Text>
+        <DeckCoverageBadge files={slide.diffCoverage ?? coverage} />
+      </Group>
       <Title order={2}>{slide.title}</Title>
       <SimpleGrid cols={{ base: 1, md: cols }} spacing="md">
         {slide.columns.map((column, i) => (
@@ -224,7 +231,7 @@ export function DeckShell({
         </Group>
       </Group>
       {slideToolbar && slide && <Group justify="flex-end">{slideToolbar(Math.max(0, current))}</Group>}
-      {slide && <DeckSlideView slide={slide} ctx={ctx} after={after} setAfter={setAfter} open={open} />}
+      {slide && <DeckSlideView slide={slide} ctx={ctx} after={after} setAfter={setAfter} open={open} coverage={story.diffCoverage} />}
       <Group gap={4} justify="center">
         {story.slides.map((s, i) => (
           <ActionIcon key={i} size="xs" radius="xl" variant={i === current ? 'filled' : 'light'} aria-label={`Slide ${i + 1}: ${s.title}`} onClick={() => go(i)}>

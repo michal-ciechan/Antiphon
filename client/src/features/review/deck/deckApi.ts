@@ -84,11 +84,21 @@ export interface DeckPrRow {
   step?: string | null
   runId?: string | null
 }
+/**
+ * GitHub #311: one file of the `deck.diff` a deck call saw: in full, as hunk headers only, summarised (generated files and snapshots),
+ * or with no diff text.
+ */
+export interface DeckDiffFile {
+  path: string
+  state: 'full' | 'headers' | 'summarised' | 'noText'
+}
 export interface DeckSlide {
   kicker: string
   title: string
   layout: 'single' | 'two' | 'two-even'
   columns: DeckBlock[][]
+  /** GitHub #311: this slide's call saw another selection than the deck's (`DeckStory.diffCoverage`). */
+  diffCoverage?: DeckDiffFile[] | null
 }
 export interface DeckPromptPart {
   part: string
@@ -113,6 +123,8 @@ export interface DeckStory {
   prompts?: DeckPromptStamp | null
   /** GitHub #218 (reopened): 0-based slides of an outline-first deck not written yet; each is written the first time it is opened. */
   pending?: number[] | null
+  /** GitHub #311: the files of the whole-deck (or outline) call's `deck.diff`; a slide's own selection overrides it. */
+  diffCoverage?: DeckDiffFile[] | null
 }
 export interface DeckFile {
   path: string
