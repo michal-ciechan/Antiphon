@@ -79,12 +79,16 @@ public class OrchestratorInvestigationSweepTests
     {
         await using var scenario = new Scenario();
         await scenario.SeedColdRunAsync();
+        await using var direct = new Scenario();
+        await direct.SeedColdRunAsync(claimAgent: false);
 
         var raised = await CreateSweep().SweepAsync(CancellationToken.None);
         raised.ShouldBeGreaterThanOrEqualTo(1);
 
         (await scenario.IncidentsAsync()).ShouldHaveSingleItem()
             .Kind.ShouldBe(AgentIncidentKind.OrchestratorInvestigation);
+        (await direct.IncidentsAsync()).ShouldBeEmpty(
+            "the global sweep must leave the parallel single-session fixtures alone");
     }
 
     private static OrchestratorInvestigationSweepService CreateSweep()
