@@ -496,6 +496,7 @@ public sealed partial class ReviewPoller(
         // reply is sent only after commit, so it never announces work that a lost connection rolled
         // back; a reply lost after commit is resent by a later pass, never the command (GH-56 D-4).
         string? reply;
+        Guid? pauseRunId;
         var refused = false;
         await using (var claim = await work.BeginAsync(ct, joinExisting: false))
         {
@@ -511,6 +512,7 @@ public sealed partial class ReviewPoller(
 
             var result = await ActOnCommandAsync(store, decisions, binding, repo, name, repositoryKey, open, comment, command, marker, tally, ct, enrolled, fresh);
             refused = result.Refused;
+            pauseRunId = result.PauseRunId;
             // GitHub #234: an accepted review or recheck is answered by the reaction and the commit status. Its reply is stored empty, so
             // the acknowledgement marks it answered without posting (the GitHub #135 empty-reply path) and it is never resent.
             var text = result.Quiet && !options.Value.AcknowledgeSuccessWithComment ? "" : result.Reply;
@@ -529,6 +531,10 @@ public sealed partial class ReviewPoller(
                 name, comment.Id);
             await AcknowledgeAsync(store, work, binding, name, repositoryKey, comment.Id, comment.PrNumber, reply, ct, headSha);
         }
+
+        // Publish only after the override and its command claim have committed, even on a host without replies.
+        if (pauseRunId is { } id)
+            await UpdatePauseStatusAsync(binding with { Target = target }, id, command.Verb == ReviewCommand.Pause, comment.AuthorLogin, ct);
 
         return true;
     }
@@ -614,9 +620,10 @@ public sealed partial class ReviewPoller(
     /// GitHub #234: what a command did. <paramref name="Reply"/> is its text; <paramref name="QueuedRun"/> the run it started or asked a
     /// round of; <paramref name="Refused"/> a refusal or failure (a <c>confused</c> reaction); <paramref name="Quiet"/> an accepted review
     /// or recheck, which the reaction and the commit status already show, so its reply is posted only with
-    /// <see cref="ReviewPollingSettings.AcknowledgeSuccessWithComment"/>.
+    /// <see cref="ReviewPollingSettings.AcknowledgeSuccessWithComment"/>. <paramref name="PauseRunId"/> identifies the run whose
+    /// behind status may need updating once a pause or resume commits.
     /// </summary>
-    private sealed record CommandResult(string Reply, Guid? QueuedRun = null, bool Refused = false, bool Quiet = false);
+    private sealed record CommandResult(string Reply, Guid? QueuedRun = null, bool Refused = false, bool Quiet = false, Guid? PauseRunId = null);
 
     /// <summary>
     /// Starts a run or asks for a round inside the claim transaction, returning the queued run. A
@@ -646,10 +653,15 @@ public sealed partial class ReviewPoller(
         {
             if (decisions is null)
                 return new("PR trigger overrides are unavailable.", Refused: true);
+            if (command is { Verb: ReviewCommand.Pause, Steer.Length: > MaxPauseReasonLength })
+                return new(PauseReasonTooLong, Refused: true);
             // A policy command says what it changed, which no reaction can; a skip with no reason is refused.
             var (changed, queued) = await ChangePrPolicyAsync(store, decisions, binding, repo, repositoryKey, pr, tracked, latest?.Id,
                 comment.AuthorLogin, command, enrolled, fresh, ct);
-            return new(changed, queued, Refused: changed == SkipReasonRequest);
+            // Keep the short audit reason separate from the one tagged reply saved with this claim.
+            var reply = command.Verb == ReviewCommand.Pause ? PauseComment(true, comment.AuthorLogin, command.Steer ?? "") : changed;
+            return new(reply, queued, Refused: changed == SkipReasonRequest,
+                PauseRunId: command.Verb is ReviewCommand.Pause or ReviewCommand.Resume ? latest?.Id : null);
         }
         var trigger = command.Verb == ReviewCommand.Recheck ? ReviewTriggerEvent.Recheck : ReviewTriggerEvent.Review;
         var rules = await RulesAsync(repo, repositoryKey, pr.AuthorLogin, ct);
@@ -1074,8 +1086,8 @@ public sealed partial record ReviewCommand(string Verb, string? Steer)
             steer = steer[..ReviewService.MaxSteerPromptLength];
         return verb switch
         {
-            Review or Skip => new ReviewCommand(verb, steer.Length == 0 ? null : steer),
-            Unskip or Pause or Resume => new ReviewCommand(verb, null),
+            Review or Skip or Pause => new ReviewCommand(verb, steer.Length == 0 ? null : steer),
+            Unskip or Resume => new ReviewCommand(verb, null),
             Recheck => new ReviewCommand(Recheck, null),
             Accept or WontFix => FindingCommand(verb, steer),
             Flow => new ReviewCommand(Flow, steer.Length == 0 ? null : steer.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries)[0]),

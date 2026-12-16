@@ -423,7 +423,7 @@ The PR author or a trusted commenter can use these commands.
 |---|---|
 | `/antiphon skip <reason>` | Stops new reviews and rounds on this PR. An existing run keeps its current state and shows the skip reason. The command works with or without the skip label. |
 | `/antiphon unskip` | Removes the skip override and re-evaluates the PR under its normal policy. |
-| `/antiphon pause` | Sets automatic updates off for this PR. Pushes still update a tracked run and can mark it behind. |
+| `/antiphon pause [reason]` | Pauses automatic updates for this PR. The reply names the actor, includes any reason (up to 500 characters) as inert text and explains how to resume. Pushes still update a tracked run and can mark it behind. |
 | `/antiphon resume` | Removes the per-PR pause and restores the inherited updates setting. |
 
 Antiphon acknowledges these commands in the PR conversation. Overrides record the affected rule
@@ -439,8 +439,9 @@ GitHub #297: the pause can also resume by itself (**Resume automatically**: in 1
 paused, a new head's `antiphon/approval` status says "Automatic review paused by …", the banner and **Review latest changes**
 say how many commits are new since the last review, queue rows have **Pause** and **Resume**, and `paused:true` filters the
 queue and the runs list.
-**Sync from code host** (formerly Refresh) only reads new events from the code host; it starts a round only when
-automatic updates would. **Request review round** stays for a custom round with a steer.
+**Sync from code host** and completed checks follow the same automatic update policy as pushes.
+While updates are paused or off, they leave new commits and base moves for later and keep failed runs
+from retrying. Checks on the reviewed head can still finish. **Request review round** stays for a custom round with a steer.
 
 In **Review repos**, follow a repository's layer team link to open the team's rule, its
 repositories, and its **Overrides** history. The rule editor shows which upstream rule
