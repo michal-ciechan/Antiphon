@@ -15,8 +15,11 @@ namespace Antiphon.Agents.Pty.Tests;
 /// (evidence-gated, not time-gated). This remains a test helper in this slice; it may be replaced
 /// with the production helper later, but is intentionally not changed here.
 ///
-/// The one-write (paste) arm stays time-based: a single write can only be split, never
-/// merged, so it does not have this race. Do not retune <c>ANTIPHON_FAKE_BURST_MS</c>.
+/// The one-write (paste) arm stays time-based: a single write is never merged with another,
+/// so it does not have this race. It does have the opposite one: the inbox conhost delivers the
+/// trailing CR as its own read, and a lagging reader can push that read past the window, so the
+/// paste arm runs at its own wider window (<c>FakeClaudeContractTests.PasteArmBurstMs</c>). Do not
+/// retune the 12 ms default this helper relies on.
 /// </summary>
 internal static class EchoGatedSubmit
 {
