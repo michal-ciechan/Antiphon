@@ -624,7 +624,11 @@ public sealed record CodeHostThreadComment(string CommentId, string AuthorLogin,
 
 /// <summary>A PR review thread (GitHub #64): its node id, state, place and comments, the first one opening it.</summary>
 public sealed record CodeHostReviewThread(string ThreadId, bool IsResolved, bool IsOutdated, string? Path, int? Line,
-    IReadOnlyList<CodeHostThreadComment> Comments);
+    IReadOnlyList<CodeHostThreadComment> Comments)
+{
+    /// <summary>A missing comment in a partial listing cannot prove a previous write failed.</summary>
+    public bool CommentsIncomplete { get; init; }
+}
 
 public enum CodeHostStatusState
 {
