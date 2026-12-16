@@ -509,10 +509,7 @@ public static class ReviewDeckSteps
 
         if (preview is null)
         {
-            var collate = ReviewWalk.Output<CollateOutput>(walk.LatestOf(ReviewWorkflowSteps.CollateFindings));
-            var verify = ReviewWalk.Output<VerifyOutput>(walk.LatestOf("VerifyFindings"));
-            var kept = verify?.Kept.ToHashSet(StringComparer.Ordinal);
-            var findings = (collate?.Candidates ?? []).Where(c => c is not null && (kept is null || kept.Contains(c.Cid))).ToList();
+            var findings = VerifiedCandidates(walk.LatestOf(ReviewWorkflowSteps.CollateFindings), walk.LatestOf("VerifyFindings"));
             var inputs = new ReviewDeckInputs("", walk.Run.Subject.Repo, walk.Run.Subject.PrNumber, walk.Run.Subject.Title, "", "", null, null, null, null, [],
                 ReviewInputResolver.Read<CategorisationOutcome>(walk.LatestOf("Categorise")), null, findings, null, null, null);
             var (level, reason) = ReviewDeckBuilder.CodeRisk(inputs);
@@ -667,6 +664,38 @@ public static class ReviewDeckSteps
         return rounds[0] with { Candidates = checks };
     }
 
+    private static IReadOnlyList<FindingCandidate> VerifiedCandidates(ReviewNodeExecution? collate, ReviewNodeExecution? verify)
+    {
+        // Candidate IDs restart at each collate. Never apply an earlier verdict to a newer batch.
+        if (collate is null || verify is null || verify.Iteration != collate.Iteration || verify.Sequence <= collate.Sequence
+            || verify.IsSuperseded || collate.IsSuperseded || ReviewInputResolver.Read<CollateOutput>(collate)?.Candidates is not { } original)
+            return [];
+
+        // Stop-on-failure still saves the individual verdicts. This is evidence for the deck only,
+        // not permission for a downstream workflow step to consume a failed execution.
+        VerifyOutput? result;
+        try
+        {
+            result = verify.Status == ReviewNodeStatus.Failed
+                ? ReviewWalk.Output<VerifyOutput>(verify) : ReviewInputResolver.Read<VerifyOutput>(verify);
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+        if (result is not { Kept: not null, Dropped: not null })
+            return [];
+
+        // Kept also includes pass-throughs with no facts score. Only a complete verification,
+        // an individual facts verdict or a deterministic check substantiates a kept candidate.
+        var kept = result.Kept.ToHashSet(StringComparer.Ordinal);
+        kept.IntersectWith(original.OfType<FindingCandidate>().Select(c => c.Cid));
+        return (result.Candidates ?? original).Where(c =>
+            c is { Cid.Length: > 0, File: not null, Anchor: not null, Check: not null, Title: not null }
+            && kept.Contains(c.Cid) && (result.Verified || ReviewReviewSteps.IsDeterministicGroup(c.Group)
+                || result.Assessments?.GetValueOrDefault(c.Cid)?.Facts is not null)).ToList();
+    }
+
     private static async Task<IReadOnlyList<FindingCandidate>> FindingsAsync(ReviewWalk walk, CancellationToken ct)
     {
         // Publish deduplicates within a round by fingerprint and case-insensitive check ID.
@@ -675,13 +704,9 @@ public static class ReviewDeckSteps
 
         var published = walk.LatestOf("Publish")?.Status == ReviewNodeStatus.Succeeded;
         var stored = published ? await ReviewIntakeSteps.OpenFindingsAsync(walk, ct) : await walk.Store.TrackedFindingsAsync(walk.Run, ct);
-        var verify = ReviewInputResolver.Read<VerifyOutput>(walk.LatestOf("VerifyFindings"));
-        var kept = verify?.Kept?.ToHashSet(StringComparer.Ordinal);
-        var candidates = verify?.Candidates ?? ReviewInputResolver.Read<CollateOutput>(walk.LatestOf(ReviewWorkflowSteps.CollateFindings))?.Candidates ?? [];
         var pending = new Dictionary<(string Print, string Check), FindingCandidate>();
-        foreach (var c in candidates)
-            if (c is { Check: not null, Anchor: not null } && (kept is null || kept.Contains(c.Cid)))
-                pending.TryAdd(Identity(c.File, c.Anchor, c.Check), c);
+        foreach (var c in VerifiedCandidates(walk.LatestOf(ReviewWorkflowSteps.CollateFindings), walk.LatestOf("VerifyFindings")))
+            pending.TryAdd(Identity(c.File, c.Anchor, c.Check), c);
 
         var findings = new List<FindingCandidate>();
         foreach (var row in stored.Where(f => f.RoundRaised <= walk.Iteration.Round).OrderBy(f => f.CreatedAt).ThenBy(f => f.Key, StringComparer.Ordinal))
