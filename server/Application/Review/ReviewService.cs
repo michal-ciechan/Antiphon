@@ -1217,7 +1217,9 @@ public sealed class ReviewService(
         IReadOnlyList<string> awaits = parked is { Kind: ReviewNodeKind.Wait }
             ? (await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct)).Node(parked.NodeId)?.ListParam("on") ?? []
             : [];
-        if (parked is not null && awaits.Contains("recheck") && run.BehindHeadSha is null && !reopen)
+        // A native request pins the live PR below. The wait edge would lose its actor and reuse the old round on a moved head.
+        if (parked is not null && awaits.Contains("recheck") && run.BehindHeadSha is null && !reopen
+            && ReviewCommand.RequestedBy(marker) is null)
         {
             // The executor follows the wait's recheck edge into a new iteration of the same round.
             Complete(parked, "recheck", source, now);

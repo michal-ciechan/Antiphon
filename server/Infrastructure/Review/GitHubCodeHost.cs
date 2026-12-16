@@ -1411,6 +1411,25 @@ public sealed class GitHubCodeHost(
         return prs;
     }
 
+    public async Task<IReadOnlyList<CodeHostReviewRequest>> ListReviewRequestsAsync(CodeHostTarget target, CancellationToken ct)
+    {
+        var path = $"{RepoPath(target)}/issues/{RequirePr(target)}/timeline";
+        var requests = new List<CodeHostReviewRequest>();
+        for (var page = 1; page <= MaxListingPages; page++)
+        {
+            using var doc = ParseArray(await GetAsync(target, $"{path}?per_page={PageSize}&page={page}", JsonMediaType, ct), "PR timeline");
+            foreach (var item in doc.RootElement.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.Object && Text(item, "event") == "review_requested"
+                    && ReviewWebhookEvents.ReviewRequest(item, "actor", Time(item, "created_at")) is { } request)
+                    requests.Add(request);
+            }
+            if (doc.RootElement.GetArrayLength() < PageSize)
+                break;
+        }
+        return requests;
+    }
+
     /// <summary>
     /// <c>GET issues/comments?since=</c>, page by page, keeping comments on PRs: a PR comment's
     /// <c>html_url</c> has <c>/pull/</c>, or the comment carries a <c>pull_request_url</c>. The URL only
@@ -1568,7 +1587,22 @@ public sealed class GitHubCodeHost(
         Time(pr, "updated_at") ?? DateTime.MinValue, Time(pr, "created_at"))
     {
         AuthorAssociation = Text(pr, "author_association"),
+        RequestedReviewers = RequestedReviewers(pr),
     };
+
+    private static IReadOnlyList<CodeHostReviewTarget> RequestedReviewers(JsonElement pr)
+    {
+        var result = new List<CodeHostReviewTarget>();
+        if (pr.TryGetProperty("requested_reviewers", out var users) && users.ValueKind == JsonValueKind.Array)
+            foreach (var user in users.EnumerateArray())
+                if (user.ValueKind == JsonValueKind.Object && Text(user, "login") is { Length: > 0 } login)
+                    result.Add(new(login));
+        if (pr.TryGetProperty("requested_teams", out var teams) && teams.ValueKind == JsonValueKind.Array)
+            foreach (var team in teams.EnumerateArray())
+                if (team.ValueKind == JsonValueKind.Object && Text(team, "slug") is { Length: > 0 } slug)
+                    result.Add(new(null, slug));
+        return result;
+    }
 
     /// <summary>
     /// CARD-2412: a submitted review with a body, or null for a pending review, an empty body, or any other state.
@@ -1674,6 +1708,7 @@ public sealed class GitHubCodeHost(
             UpdatedAt: Time(root, "updated_at"), ClosedAt: Time(root, "closed_at") ?? Time(root, "merged_at"))
         {
             AuthorAssociation = Text(root, "author_association"),
+            RequestedReviewers = RequestedReviewers(root),
             MergeCommitSha = state == CodeHostPullRequestState.Merged ? Text(root, "merge_commit_sha") : null,
             ChangedFileCount = root.TryGetProperty("changed_files", out var changedFiles) &&
                 changedFiles.ValueKind == JsonValueKind.Number && changedFiles.TryGetInt32(out var count) ? count : null,

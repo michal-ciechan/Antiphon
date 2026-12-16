@@ -46,6 +46,9 @@ internal sealed class ReviewAuditedCodeHost(
     public Task<IReadOnlyList<CodeHostOpenPullRequest>> ListOpenPullRequestsAsync(CodeHostTarget target, CancellationToken ct) =>
         inner.ListOpenPullRequestsAsync(target, ct);
 
+    public Task<IReadOnlyList<CodeHostReviewRequest>> ListReviewRequestsAsync(CodeHostTarget target, CancellationToken ct) =>
+        inner.ListReviewRequestsAsync(target, ct);
+
     public Task<string?> GetCodeScanningSarifAsync(CodeHostTarget target, string sha, CancellationToken ct) =>
         inner.GetCodeScanningSarifAsync(target, sha, ct);
 

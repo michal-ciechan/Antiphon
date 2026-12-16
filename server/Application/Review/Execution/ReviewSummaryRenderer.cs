@@ -86,7 +86,9 @@ internal static class ReviewSummaryRenderer
         }
 
         var newline = authored ? "\n" : Environment.NewLine;
-        var heading = $"{Heading}{walk.Run.Round} (iteration {walk.Iteration.Iteration}){newline}{newline}";
+        var attribution = ReviewCommand.RequestedBy(walk.Iteration.Trigger) is { } login
+            ? $"{newline}requested by {login} via Re-request review" : "";
+        var heading = $"{Heading}{walk.Run.Round} (iteration {walk.Iteration.Iteration}){attribution}{newline}{newline}";
         var standardHeader = runLink is null ? heading : $"{heading}{runLink}{newline}{newline}";
         // GitHub #197: each named policyPaths entry that applied to the run says so, with its reason; none adds nothing.
         var policy = walk.Services is null ? null : walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
@@ -163,6 +165,7 @@ internal static class ReviewSummaryRenderer
                 if (overview is not null && !overviewPlaced)
                     rendered = $"{rendered.TrimEnd()}{newline}{newline}{overview}{newline}";
                 var final = runLink is null || runLinkPlaced ? rendered : WithRunLink(rendered, runLink, newline);
+                final += attribution;
                 if (Encoding.UTF8.GetByteCount(final) <= MaxCustomBodyBytes)
                 {
                     var sizes = sections.ToDictionary(s => s.Key, s => s.Value.Length, StringComparer.Ordinal);
@@ -270,6 +273,7 @@ internal static class ReviewSummaryRenderer
                 // humanReasons: the summary is posted before the approval question, so no person is required yet.
                 _ => null,
             }), newline);
+            laid += attribution;
             if (laid.Length <= MaxLegacyBodyCharacters)
                 return laid;
             walk.Warnings.Add("Oversized Publish summary layout; used the default summary.");

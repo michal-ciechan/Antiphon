@@ -250,6 +250,18 @@ public sealed partial class ReviewPoller(
         await HandleCommentsAsync(store, decisions, work, binding, repo, name, repositoryKey, open, settings, tally, ct);
 
         var existing = await store.LatestRunsAsync(repo.Host, repositoryKey, ct);
+        var requestsHandled = false;
+        foreach (var listed in open.Values.Where(pr => pr.RequestedReviewers.Count > 0))
+        {
+            await ActAsync(tally, $"#{listed.Number} review request", async () =>
+            {
+                if (await ReconcileRequestAsync(store, decisions, work, binding, repo, repositoryKey, listed,
+                    existing.GetValueOrDefault(listed.Number), tally, ct))
+                    requestsHandled = true;
+            }, ct);
+        }
+        if (requestsHandled)
+            existing = await store.LatestRunsAsync(repo.Host, repositoryKey, ct);
         if (policy is not null)
         {
             var tracking = await policy.GetAsync(ct);
@@ -503,7 +515,7 @@ public sealed partial class ReviewPoller(
                 return false;
 
             // A marker with no claim row predates the shared transaction; the command is already handled.
-            if (await store.HasHandledCommandAsync(repo.Host, repositoryKey, marker, ct))
+            if (!command.IsReviewRequest && await store.HasHandledCommandAsync(repo.Host, repositoryKey, marker, ct))
             {
                 await claim.CommitAsync(ct);
                 return false;
@@ -513,20 +525,25 @@ public sealed partial class ReviewPoller(
             refused = result.Refused;
             // GitHub #234: an accepted review or recheck is answered by the reaction and the commit status. Its reply is stored empty, so
             // the acknowledgement marks it answered without posting (the GitHub #135 empty-reply path) and it is never resent.
-            var text = result.Quiet && !options.Value.AcknowledgeSuccessWithComment ? "" : result.Reply;
+            var text = result.Quiet && (command.IsReviewRequest || !options.Value.AcknowledgeSuccessWithComment) ? "" : result.Reply;
             reply = conversation ? (text.Length == 0 ? "" : $"{text}\n\n{ReviewCommand.AnswerTag(comment.Id)}") : null;
             if (reply is not null)
                 await store.SetReplyAsync(repositoryKey, comment.Id, reply, ct);
             await claim.CommitAsync(ct);
             if (result.QueuedRun is { } runId)
+            {
+                if (command.IsReviewRequest)
+                    CancelPendingRefresh(runId);
                 await AnnounceAsync(runId, name, ct);
+            }
         }
 
         if (reply is not null)
         {
             // GitHub #234: a refused or failed command gets a distinct reaction, so the outcome shows at a glance.
-            await BestEffortAsync(() => binding.Host.AddCommentReactionAsync(target, comment.Id, refused ? RefusedReaction : AcceptedReaction, ct),
-                name, comment.Id);
+            if (!command.IsReviewRequest)
+                await BestEffortAsync(() => binding.Host.AddCommentReactionAsync(target, comment.Id, refused ? RefusedReaction : AcceptedReaction, ct),
+                    name, comment.Id);
             await AcknowledgeAsync(store, work, binding, name, repositoryKey, comment.Id, comment.PrNumber, reply, ct, headSha);
         }
 
@@ -651,7 +668,17 @@ public sealed partial class ReviewPoller(
                 comment.AuthorLogin, command, enrolled, fresh, ct);
             return new(changed, queued, Refused: changed == SkipReasonRequest);
         }
-        var trigger = command.Verb == ReviewCommand.Recheck ? ReviewTriggerEvent.Recheck : ReviewTriggerEvent.Review;
+        if (command.IsReviewRequest)
+        {
+            // A PR's author_association belongs to its author, never to the person pressing the button.
+            await using var scope = scopes.CreateAsyncScope();
+            var access = scope.ServiceProvider.GetRequiredService<IReviewRepoAccess>();
+            var permission = await access.GetLoginPermissionAsync(name, repositoryKey, comment.AuthorLogin, ct);
+            if (ReviewAuthSettings.Rank(permission) < ReviewAuthSettings.Rank("write"))
+                return new("Not reviewed: write access to the repository is required.", Refused: true);
+        }
+        var trigger = command.Verb == ReviewCommand.Recheck || (command.IsReviewRequest && tracked != ReviewTrackedState.None)
+            ? ReviewTriggerEvent.Recheck : ReviewTriggerEvent.Review;
         var rules = await RulesAsync(repo, repositoryKey, pr.AuthorLogin, ct);
         var facts = await FileFactsAsync(binding, repositoryKey, pr.Number, Facts(pr), enrolled, tracked, rules, fresh, ct);
         var outcome = Decide(enrolled, tracked, facts, trigger, rules, overrides: await ActiveOverridesAsync(decisions, repositoryKey, pr.Number, ct));
@@ -660,6 +687,10 @@ public sealed partial class ReviewPoller(
             await RecordDecisionAsync(decisions, repo, repositoryKey, pr, trigger, outcome, ct);
             return new(outcome.Reason, Refused: true);
         }
+
+        if (command.IsReviewRequest && outcome.Result == ReviewTriggerResult.NewRound && SameHead(latest?.HeadSha, pr.HeadSha)
+            && !string.Equals(options.Value.ReRequest, "rerun", StringComparison.OrdinalIgnoreCase))
+            return new($"Already reviewed at {pr.HeadSha}; nothing new to review.");
 
         try
         {
@@ -1033,6 +1064,12 @@ public sealed partial record ReviewCommand(string Verb, string? Steer)
 {
     public const string Review = "review";
     public const string Recheck = "recheck";
+    internal bool IsReviewRequest { get; init; }
+
+    // The trigger column holds 64 characters. The claim id lives separately, so the history can show the login.
+    internal const string RequestPrefix = "Re-request review by ";
+    internal static string? RequestedBy(string? trigger) =>
+        trigger?.StartsWith(RequestPrefix, StringComparison.Ordinal) == true ? trigger[RequestPrefix.Length..] : null;
     public const string Skip = "skip";
     public const string Unskip = "unskip";
     public const string Pause = "pause";

@@ -15,7 +15,7 @@ public enum ReviewTriggerKind
     Ignore,
     Unrecognised,
 
-    /// <summary>Process a single PR conversation command.</summary>
+    /// <summary>Process a PR conversation command or a native review request.</summary>
     Command,
 
     /// <summary>Resolve and apply a single PR hint.</summary>
@@ -30,7 +30,10 @@ public enum ReviewTriggerKind
 /// <summary>What an event asks for (GitHub #100). Events are hints: every action re-reads the code host.</summary>
 /// <param name="HeadSha">GitHub #282: a check event's commit; with no PR number it finds the tracked runs at that head.</param>
 public sealed record ReviewTriggerAction(ReviewTriggerKind Kind, string EventType, string? Repo, long? RepositoryId, int? PrNumber, string? Branch,
-    string Reason, string DedupeKey, string? Action = null, string? DeliveryId = null, string? HeadSha = null);
+    string Reason, string DedupeKey, string? Action = null, string? DeliveryId = null, string? HeadSha = null)
+{
+    public CodeHostReviewRequest? Request { get; init; }
+}
 
 /// <summary>
 /// GitHub #100: decodes a Kafka message into a webhook event, using <c>Review:Triggers:Kafka:Envelope</c>, and maps it to a
@@ -126,7 +129,7 @@ public static class ReviewWebhookEvents
 
     private static readonly IReadOnlyDictionary<string, string[]> IrrelevantActions = new Dictionary<string, string[]>
     {
-        ["pull_request"] = ["assigned", "unassigned", "review_requested", "review_request_removed", "locked", "unlocked",
+        ["pull_request"] = ["assigned", "unassigned", "review_request_removed", "locked", "unlocked",
             "milestoned", "demilestoned", "auto_merge_enabled", "auto_merge_disabled", "enqueued", "dequeued"],
         ["issue_comment"] = ["edited", "deleted"],
         ["pull_request_review"] = [],
@@ -194,6 +197,17 @@ public static class ReviewWebhookEvents
             case "pull_request":
             {
                 var pr = number;
+                if (evt.Action == "review_requested")
+                {
+                    if (pr is null)
+                        return Unknown("no pull request");
+                    var at = DateTimeOffset.TryParse(Str(p, "pull_request", "updated_at"), out var timestamp)
+                        ? timestamp.UtcDateTime : evt.ProducedAt?.UtcDateTime;
+                    if (ReviewRequest(p, "sender", at) is not { } request)
+                        return Ignore("no human review request");
+                    return Act(ReviewTriggerKind.Command, pr, null, "Re-request review", request.ClaimId(pr.Value))
+                        with { Request = request };
+                }
                 var head = Str(p, "pull_request", "head", "sha") ?? "";
                 if (evt.Action is not ("closed" or "synchronize") && !OpenActions.Contains(evt.Action ?? "") && !FilterActions.Contains(evt.Action ?? ""))
                     return Unknown("unknown action");
@@ -338,6 +352,19 @@ public static class ReviewWebhookEvents
         return new(Str(payload, "pull_request", "user", "login") ?? "", Bool(payload, "pull_request", "draft"),
             Str(payload, "pull_request", "base", "ref") ?? "", labels, Str(payload, "pull_request", "head", "sha") ?? "",
             AuthorAssociation: Str(payload, "pull_request", "author_association"));
+    }
+
+    // The timeline and the webhook name the same actor and target in slightly different envelopes.
+    internal static CodeHostReviewRequest? ReviewRequest(JsonElement payload, string actorField, DateTime? at)
+    {
+        var actor = Str(payload, actorField, "login");
+        if (at is null || string.IsNullOrWhiteSpace(actor) || ReviewCostReport.IsBot(actor)
+            || Str(payload, actorField, "type") is not (null or "User"))
+            return null;
+        var login = Str(payload, "requested_reviewer", "login");
+        var team = Str(payload, "requested_team", "slug");
+        return string.IsNullOrWhiteSpace(login) && string.IsNullOrWhiteSpace(team)
+            ? null : new(new(login, team), actor, at.Value);
     }
 
     internal static CodeHostConversationComment? Comment(ReviewWebhookEvent? evt, int number)
