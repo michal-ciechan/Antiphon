@@ -485,4 +485,121 @@ public partial class ReviewEndToEndApiTests
             factory.Completions.Prompted = null;
         }
     }
+
+    private string OpenSimpleDeckPr(int number)
+    {
+        var (baseSha, headSha) = ShasFor(number);
+        factory.Host.Open(number, "Bump web to 7.1.287", "dana", baseSha, headSha,
+            [new(ValuesPath, CodeHostFileStatus.Modified, 1, 1)], BumpDiff(ValuesPath, "7.1.275", "7.1.287"));
+        factory.Host.FileContents[(baseSha, ValuesPath)] = "image:\n  tag: 7.1.275\n";
+        factory.Host.FileContents[(headSha, ValuesPath)] = "image:\n  tag: 7.1.287\n";
+        return headSha;
+    }
+
+    [Test]
+    public async Task C2561Availability_Dry_run_stopped_at_human_approval_can_open_its_deck()
+    {
+        const int number = 25629;
+        var head = OpenSimpleDeckPr(number);
+        using var client = factory.CreateClient();
+        using var created = await client.PostAsJsonAsync("/api/review-runs",
+            new { host = "GitHub", repo = LargeDeploymentsRepo, prNumber = number, dryRun = true });
+        created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var run = await WaitForAsync(client, id.ToString(), "Closed");
+        var route = Outcomes(run, 1);
+        route.ShouldContain(("simple-change", "Succeeded", "simple"));
+        route.ShouldContain(("needs-human-approval", "Succeeded", "yes"));
+        route.Last().ShouldBe(("human-approve", "Succeeded", "would-wait"));
+        route.ShouldNotContain(n => n.Node is "categorise" or "select");
+
+        AnswerDeckRequests();
+        try
+        {
+            var opened = await OpenAsync(client, id, null);
+            opened.GetProperty("modelCalls").GetInt32().ShouldBe(1);
+            opened.GetProperty("deck").GetProperty("headSha").GetString().ShouldBe(head);
+            (await OpenAsync(client, id, null)).GetProperty("cached").GetBoolean().ShouldBeTrue();
+        }
+        finally
+        {
+            factory.Completions.Prompted = null;
+        }
+    }
+
+    [Test]
+    [Arguments(25630, "reuse")]
+    [Arguments(25631, "open")]
+    [Arguments(25632, "regenerate")]
+    public async Task C2561Availability_Superseded_checks_wait_keeps_the_original_outline_usable(int number, string action)
+    {
+        var head = OpenSimpleDeckPr(number);
+        using var client = factory.CreateClient();
+        var required = factory.Host.RequiredChecks;
+        string? id = null;
+        try
+        {
+            factory.Host.RequiredChecks = ["build"];
+            factory.Host.Checks[head] = [new CodeHostCheck("build", CodeHostCheckState.Pending)];
+            id = await StartAsync(client, DeploymentsRepo, number);
+            var runId = Guid.Parse(id);
+            var first = await WaitForAsync(client, id, "AwaitingChecks");
+            var route = Outcomes(first, 1);
+            route.ShouldContain(("simple-change", "Succeeded", "simple"));
+            route.ShouldContain(("await-checks", "Waiting", null));
+            route.ShouldNotContain(n => n.Node is "categorise" or "select");
+            AnswerDeckRequests();
+            var outline = await OpenAsync(client, runId, null);
+            outline.GetProperty("pendingSlides").EnumerateArray().Select(s => s.GetInt32()).ShouldContain(1);
+            var deckId = outline.GetProperty("deck").GetProperty("id").GetGuid();
+
+            using var round = await client.PostAsJsonAsync($"/api/review-runs/{id}/rounds", new { });
+            round.StatusCode.ShouldBe(HttpStatusCode.OK, await round.Content.ReadAsStringAsync());
+            var second = await WaitForAsync(client, id, "AwaitingChecks");
+            second.GetProperty("iterations").EnumerateArray().Select(i => i.GetProperty("headSha").GetString())
+                .ShouldBe([head, head]);
+            Outcomes(second, 1).ShouldContain(("await-checks", "Skipped", null));
+            Outcomes(second, 2).ShouldContain(("simple-change", "Succeeded", "simple"));
+            Outcomes(second, 2).ShouldContain(("await-checks", "Waiting", null));
+
+            var path = $"/api/review-runs/{id}/decks";
+            var calls = factory.Completions.Requests.Count;
+            if (action == "reuse")
+            {
+                var list = await client.GetFromJsonAsync<JsonElement>(path);
+                list.GetProperty("state").GetString().ShouldBe("ready");
+                list.GetProperty("currentDeckId").GetGuid().ShouldBe(deckId);
+                var hit = await OpenAsync(client, runId, null);
+                hit.GetProperty("cached").GetBoolean().ShouldBeTrue();
+                hit.GetProperty("deck").GetProperty("id").GetGuid().ShouldBe(deckId);
+                factory.Completions.Requests.Count.ShouldBe(calls);
+                return;
+            }
+
+            using var written = await client.PostAsync($"{path}/{deckId}/slides/1/{action}", null);
+            written.StatusCode.ShouldBe(HttpStatusCode.OK, await written.Content.ReadAsStringAsync());
+            var result = await written.Content.ReadFromJsonAsync<JsonElement>();
+            var detail = result.GetProperty("deck");
+            detail.GetProperty("deck").GetProperty("id").GetGuid().ShouldBe(deckId);
+            detail.GetProperty("deck").GetProperty("iteration").GetInt32().ShouldBe(1);
+            detail.GetProperty("story").GetProperty("slides")[0].GetRawText()
+                .ShouldContain("The lock is released even when the save throws");
+            if (action == "regenerate")
+                result.GetProperty("version").GetProperty("version").GetInt32().ShouldBe(2);
+            else
+                result.GetProperty("cached").GetBoolean().ShouldBeFalse();
+            factory.Completions.Requests.Count.ShouldBe(calls + 1);
+        }
+        finally
+        {
+            factory.Completions.Prompted = null;
+            factory.Host.Checks.TryRemove(head, out _);
+            factory.Host.RequiredChecks = required;
+            if (id is not null)
+            {
+                using var closed = await client.PostAsJsonAsync($"/api/review-runs/{id}/close", new { reason = "test done" });
+                closed.EnsureSuccessStatusCode();
+            }
+        }
+    }
 }
