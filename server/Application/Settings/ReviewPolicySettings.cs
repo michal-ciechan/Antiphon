@@ -2013,6 +2013,10 @@ public sealed class ReviewChaserSettings
     /// <summary>Team digest only: a channel per team (<c>org/team</c> to <c>provider:conversationId</c>), over <see cref="Channel"/>.</summary>
     public Dictionary<string, string>? Channels { get; set; }
 
+    /// <summary>Personal digest only. A nonempty list limits recipients to members of any listed <c>org/team</c>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? Teams { get; set; }
+
     /// <summary>[4 for teams, 2 for authors] Only PRs waiting at least this many hours.</summary>
     public double? MinWaitHours { get; set; }
 

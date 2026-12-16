@@ -117,6 +117,12 @@ public static class ReviewChasers
     {
         if (chasers is null)
             yield break;
+        foreach (var team in chasers.Personal?.Teams ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(team) || ReviewTriggerSnapshot.NormalizeTeam(team) is null)
+                yield return $"{root}:Personal:Teams: '{team}' is not a team (org/team).";
+        }
+
         foreach (var (name, chaser) in new[] { ("Team", chasers.Team), ("Personal", chasers.Personal) })
         {
             if (chaser is null)
