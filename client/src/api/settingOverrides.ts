@@ -78,12 +78,13 @@ export interface SettingOverrideRevisionDto {
   reason: string | null
 }
 
-export interface PutSettingOverrideRequest {
-  key: string
-  value: string
+export type PutSettingOverrideRequest = {
   reason: string | null
   scope: string
-}
+} & (
+  | { key: string; value: string; overrides?: never }
+  | { overrides: { key: string; value: string | null }[]; key?: never; value?: never }
+)
 
 export const settingOverrideKeys = {
   catalog: ['settings', 'catalog'] as const,

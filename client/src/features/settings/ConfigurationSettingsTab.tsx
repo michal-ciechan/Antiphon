@@ -3,6 +3,7 @@ import { Alert, Badge, Button, Group, Modal, Select, Stack, Switch, Table, Text,
 import { useSearchParams } from 'react-router'
 import { getApiErrorMessage } from '../../api/client'
 import { useSessionRunners } from '../../api/sessionRunners'
+import { SettingListRowModal } from './SettingListRowModal'
 import {
   ALL_RUNNERS_SCOPE,
   SERVER_SCOPE,
@@ -80,7 +81,7 @@ export function ConfigurationSettingsTab() {
           onHistory={setHistoryKey}
         />
       ) : (
-        <RunnerSettings scope={scope} onAdd={() => setEditing({ key: '', value: '', isNew: true })}
+        <RunnerSettings key={scope} scope={scope} onAdd={() => setEditing({ key: '', value: '', isNew: true })}
           onEdit={(key, value) => setEditing({ key, value, isNew: false })} onClear={setClearing} onHistory={setHistoryKey} />
       )}
       {editing && <OverrideModal scope={scope} initial={editing} onClose={() => setEditing(null)} />}
@@ -88,6 +89,21 @@ export function ConfigurationSettingsTab() {
       <HistoryModal scope={scope} settingKey={historyKey} onClose={() => setHistoryKey(null)} />
     </Stack>
   )
+}
+
+// Always use the complete scope. A search can hide siblings of a visible field or even the last row.
+function useListRows(scope: string, keys: string[]) {
+  const [editing, setEditing] = useState<{ removePath?: string } | null>(null)
+  return {
+    add: <Button size="xs" onClick={() => setEditing({})}>Add list row</Button>,
+    remove(key: string) {
+      const row = /^(.+:\d+):.+$/.exec(key)?.[1]
+      return row && <Button size="xs" variant="subtle" color="red" onClick={() => setEditing({ removePath: row })}>Remove row</Button>
+    },
+    modal: editing && (
+      <SettingListRowModal scope={scope} keys={keys} removePath={editing.removePath} onClose={() => setEditing(null)} />
+    ),
+  }
 }
 
 function ServerSettings({ filter, overriddenOnly, onFilter, onOverriddenOnly, onEdit, onClear, onHistory }: {
@@ -100,6 +116,7 @@ function ServerSettings({ filter, overriddenOnly, onFilter, onOverriddenOnly, on
   onHistory: (key: string) => void
 }) {
   const catalog = useSettingsCatalog()
+  const rows = useListRows(SERVER_SCOPE, catalog.data?.entries.map((entry) => entry.key) ?? [])
   if (catalog.isLoading) return <Text size="sm">Loading settings...</Text>
   if (catalog.error) return <Alert color="red">{getApiErrorMessage(catalog.error, 'The settings could not be read.')}</Alert>
   const data = catalog.data!
@@ -119,7 +136,9 @@ function ServerSettings({ filter, overriddenOnly, onFilter, onOverriddenOnly, on
           w={{ base: '100%', sm: 320 }} data-testid="configuration-filter" />
         <Switch label="Only overridden" checked={overriddenOnly} onChange={(e) => onOverriddenOnly(e.currentTarget.checked)}
           data-testid="configuration-overridden-only" />
+        {rows.add}
       </Group>
+      {rows.modal}
       <Table striped highlightOnHover data-testid="configuration-entries">
         <Table.Thead>
           <Table.Tr>
@@ -150,6 +169,7 @@ function ServerSettings({ filter, overriddenOnly, onFilter, onOverriddenOnly, on
                 <Group gap={4} justify="end" wrap="nowrap">
                   {!entry.secret && <Button size="xs" variant="light" onClick={() => onEdit(entry)}>Override</Button>}
                   {entry.override && <Button size="xs" variant="subtle" color="red" onClick={() => onClear(entry.key)}>Clear</Button>}
+                  {entry.override && rows.remove(entry.key)}
                   <Button size="xs" variant="subtle" onClick={() => onHistory(entry.key)}>History</Button>
                 </Group>
               </Table.Td>
@@ -170,9 +190,10 @@ function RunnerSettings({ scope, onAdd, onEdit, onClear, onHistory }: {
   onHistory: (key: string) => void
 }) {
   const view = useRunnerSettings()
+  const overrides = view.data?.overrides.filter((o) => o.scope === scope) ?? []
+  const rows = useListRows(scope, overrides.map((o) => o.key))
   if (view.isLoading) return <Text size="sm">Loading runner settings...</Text>
   if (view.error) return <Alert color="red">{getApiErrorMessage(view.error, 'The runner settings could not be read.')}</Alert>
-  const overrides = view.data!.overrides.filter((o) => o.scope === scope)
   const runnerId = scope === ALL_RUNNERS_SCOPE ? null : scope.slice('runner:'.length)
   const states = view.data!.runners.filter((state) => runnerId === null || state.runnerId === runnerId)
   return (
@@ -185,7 +206,9 @@ function RunnerSettings({ scope, onAdd, onEdit, onClear, onHistory }: {
       </Text>
       <Group>
         <Button size="xs" onClick={onAdd} data-testid="configuration-runner-add">Add override</Button>
+        {rows.add}
       </Group>
+      {rows.modal}
       <Table striped data-testid="configuration-runner-overrides">
         <Table.Thead>
           <Table.Tr>
@@ -205,6 +228,7 @@ function RunnerSettings({ scope, onAdd, onEdit, onClear, onHistory }: {
                 <Group gap={4} justify="end" wrap="nowrap">
                   <Button size="xs" variant="light" onClick={() => onEdit(o.key, o.value)}>Change</Button>
                   <Button size="xs" variant="subtle" color="red" onClick={() => onClear(o.key)}>Clear</Button>
+                  {rows.remove(o.key)}
                   <Button size="xs" variant="subtle" onClick={() => onHistory(o.key)}>History</Button>
                 </Group>
               </Table.Td>
