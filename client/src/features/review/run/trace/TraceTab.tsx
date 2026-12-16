@@ -46,6 +46,9 @@ export function TraceTab({ run }: { run: ReviewRunDetailDto }) {
   // GitHub #265: the tree's span search (`search=`) and "Errors only" (`errors=1`) too
   const [search, setSearch] = useUrlText('search')
   const [errorsOnly, setErrorsOnly] = useUrlFlag('errors')
+  // GitHub #265: the tree's selected span (`span=`, its span id), written by identity once one is selected; an id the trace
+  // does not have reads as the first span
+  const [selectedSpan, setSelectedSpan] = useUrlText('span')
   // GitHub #215: "Hide waits" lives in the URL (`waits=hide`), so a shared link opens the same view; both views read it
   const [params, setParams] = useSearchParams()
   const hideWaits = params.get(WAITS_PARAM) === 'hide'
@@ -162,6 +165,7 @@ export function TraceTab({ run }: { run: ReviewRunDetailDto }) {
           hideWaits={hideWaits}
           layout={layout}
           filters={{ search, onSearchChange: setSearch, errorsOnly, onErrorsOnlyChange: setErrorsOnly }}
+          selection={{ spanId: selectedSpan === '' ? null : selectedSpan, onSpanChange: setSelectedSpan }}
           treeHeight={560}
           spanExtras={(span, ancestors) => {
             // GitHub #169: a model call's retained request and response (or error body), from the attempt its span links to.
