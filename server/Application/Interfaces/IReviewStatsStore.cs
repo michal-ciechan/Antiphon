@@ -8,19 +8,21 @@ namespace Antiphon.Server.Application.Interfaces;
 /// </summary>
 public sealed record ReviewStatsGateRow(Guid GateId, Guid RunId, string Repo, int? PrNumber, string Title, string AuthorLogin,
     IReadOnlyList<string> OwnerTeams, ReviewGateKind Kind, string? TeamKey, string? AssigneeLogin, DateTime OpenedAt, DateTime? DecidedAt,
-    ReviewGateDecision? Decision, string? DecidedBy, string? Url = null);
+    ReviewGateDecision? Decision, string? DecidedBy, string? Url = null, string? LayerTeam = null);
 
-/// <summary>GitHub #298: one finding of a run: its severity, status and check, and whether it came from an imported (human) thread.</summary>
+/// <summary>GitHub #298: imported threads carry the external author's login in the check id.</summary>
 public sealed record ReviewStatsFindingRow(Guid RunId, ReviewSeverity Severity, ReviewFindingStatus Status, string? CheckId, bool External);
 
 /// <summary>
 /// GitHub #298: per run, when its first round finished (the latest completed node of its first iteration), when the bot approved it (the
 /// first successful bot approval), and how many candidates the verifier dropped (the latest verify output of each node and iteration).
 /// </summary>
-public sealed record ReviewStatsRunRow(Guid RunId, DateTime? FirstReviewAt, DateTime? BotApprovedAt, int VerifierDrops);
+public sealed record ReviewStatsRunRow(Guid RunId, DateTime? FirstReviewAt, DateTime? BotApprovedAt, int VerifierDrops, string? LayerTeam = null);
 
-/// <summary>GitHub #298: who took part in review in a window: the runs' first code-owner teams and authors, and the gates' deciders.</summary>
-public sealed record ReviewStatsParticipants(IReadOnlyList<string> OwnerTeams, IReadOnlyList<string> Authors, IReadOnlyList<string> Deciders);
+public sealed record ReviewStatsTeamRow(IReadOnlyList<string> OwnerTeams, string? LayerTeam, string? GateTeam = null);
+
+/// <summary>GitHub #298: candidates for scheduled stats, including teams with only gate activity.</summary>
+public sealed record ReviewStatsParticipants(IReadOnlyList<ReviewStatsTeamRow> Teams, IReadOnlyList<string> Authors, IReadOnlyList<string> Deciders);
 
 public sealed record ReviewStatsData(IReadOnlyList<ReviewStatsRunRow> Runs, IReadOnlyList<ReviewStatsFindingRow> Findings,
     IReadOnlyList<ReviewStatsGateRow> Gates);
@@ -34,6 +36,6 @@ public interface IReviewStatsStore
     /// </summary>
     Task<ReviewStatsData> LoadAsync(ReviewRunScope scope, IReadOnlyCollection<Guid> runIds, DateTime since, DateTime until, CancellationToken ct);
 
-    /// <summary>The teams, authors and gate deciders of the runs started, or gates decided, in <paramref name="since"/> .. <paramref name="until"/>.</summary>
+    /// <summary>Participants of runs started or gates open at any point in <paramref name="since"/> .. <paramref name="until"/>.</summary>
     Task<ReviewStatsParticipants> ParticipantsAsync(DateTime since, DateTime until, CancellationToken ct);
 }

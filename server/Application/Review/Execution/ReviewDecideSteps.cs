@@ -43,6 +43,9 @@ public sealed record ApprovalVerdict(bool Required, IReadOnlyList<string> Reason
 /// <summary>An approval: the SHA it covers and the base it was reviewed against (design 4.10).</summary>
 public sealed record ApprovalRecord(string ApprovedSha, string? ReviewedBase, string By, IReadOnlyList<string> NotChecked)
 {
+    /// <summary>Bot approval on the code host. Null for a human gate and for records written before CARD-2556.</summary>
+    public string? BotApproval { get; init; }
+
     /// <summary>GitHub #117: the rationale the bot approval carried, from needs-human-approval.</summary>
     public string? Rationale { get; init; }
 }
@@ -388,7 +391,11 @@ public static class ReviewDecideSteps
             + (checks is not null ? $"; {checks.State.Summary}" : "")
             + (advice.Count > 0 ? $"; approved over advice: {string.Join(", ", advice.Select(f => $"{f.Key} {f.Severity.ToString().ToLowerInvariant()}"
                 + (adviceWhy.GetValueOrDefault(f.Key) is { } why ? $" ({why})" : "")))}" : ""),
-            new ApprovalRecord(walk.HeadSha, walk.Iteration.BaseSha, ReviewWalk.BotLogin, notChecked) { Rationale = rationale });
+            new ApprovalRecord(walk.HeadSha, walk.Iteration.BaseSha, ReviewWalk.BotLogin, notChecked)
+            {
+                Rationale = rationale,
+                BotApproval = run.DryRun ? null : approved ? "posted" : already is not null ? "existing" : "unsupported",
+            });
     }
 
     /// <summary>

@@ -50,27 +50,35 @@ public sealed class ReviewStatsService(
     // ---- the numbers ----
 
     /// <summary>A team's stats over <paramref name="since"/> .. <paramref name="until"/> and the period before, as <paramref name="scope"/> reads them.</summary>
-    public async Task<ReviewStatsDto> TeamAsync(ReviewRunScope scope, string team, DateTime since, DateTime until, decimal? capUsd, CancellationToken ct)
+    public async Task<ReviewStatsDto> TeamAsync(ReviewRunScope scope, string team, DateTime since, DateTime until, CancellationToken ct)
     {
         var key = ReviewTriggerSnapshot.NormalizeTeam(team) ?? throw new BadRequestException("A team is org/team.");
-        var config = ReviewStats.ForTeam(policy.Value.StatsDigests, key, null, null);
+        var stored = layers is null ? [] : await layers.ListAsync(ct);
+        var config = TeamConfig(key, stored) ?? ReviewStats.ForTeam(null, key, null, null);
         var window = await LoadAsync(scope, since, until, ct);
-        return Build(window, ReviewStats.TeamKind, key, config.WaitingHours, capUsd, config.ExcludeAuthors, members: null);
+        return Build(window, ReviewStats.TeamKind, key, config.WaitingHours, CapFor(until - since, config.Daily, config.Weekly),
+            config.ExcludeAuthors, members: null);
     }
 
     /// <summary>A person's stats over <paramref name="since"/> .. <paramref name="until"/> and the period before.</summary>
-    public async Task<ReviewStatsDto> PersonalAsync(ReviewRunScope scope, string login, DateTime since, DateTime until, decimal? capUsd, CancellationToken ct)
+    public async Task<ReviewStatsDto> PersonalAsync(ReviewRunScope scope, string login, DateTime since, DateTime until, CancellationToken ct)
     {
         var who = login.Trim().TrimStart('@');
         if (who.Length == 0)
             throw new BadRequestException("A login is required.");
         var team = ReviewStats.ForTeam(policy.Value.StatsDigests, "", null, null);
+        var personal = ReviewStats.ForPersonal(policy.Value.StatsDigests);
         var window = await LoadAsync(scope, since, until, ct);
         var members = ReviewCostReport.AuthorTeams(await costs.TeamMembersAsync(ct));
-        return Build(window, ReviewStats.PersonalKind, who, team.WaitingHours, capUsd, team.ExcludeAuthors, members);
+        return Build(window, ReviewStats.PersonalKind, who, team.WaitingHours, CapFor(until - since, personal.Daily, personal.Weekly),
+            personal.ExcludeAuthors, members);
     }
 
-    private sealed record Window(DateTime Since, DateTime Until, IReadOnlyList<ReviewCostReport.Run> Runs, ReviewStatsData Data, bool Truncated);
+    private static decimal? CapFor(TimeSpan length, ReviewStats.Schedule daily, ReviewStats.Schedule weekly) =>
+        length == daily.Length ? daily.CapUsd : length == weekly.Length ? weekly.CapUsd : null;
+
+    private sealed record Window(DateTime Since, DateTime Until, IReadOnlyList<ReviewCostReport.Run> Runs, ReviewStatsData Data,
+        ILookup<string, Guid> RunsByTeam, bool Truncated);
 
     /// <summary>The runs of the period and the period before (one read), with their findings, times and the gates open in either.</summary>
     private async Task<Window> LoadAsync(ReviewRunScope scope, DateTime since, DateTime until, CancellationToken ct)
@@ -84,7 +92,11 @@ public sealed class ReviewStatsService(
         var runs = ReviewCostReport.Runs(data, new Dictionary<string, string>(), ReviewCostReport.TeamByOwner, ReviewCostReportQuery.DefaultRapidMinutes,
             bots: true, team: null);
         var extra = await stats.LoadAsync(scope, runs.Select(r => r.Dto.RunId).ToList(), previous, until, ct);
-        return new Window(since, until, runs, extra, data.Truncated);
+        // #276 keeps one owner for additive cost totals. Digests include the run once for each interested team.
+        var layersByRun = extra.Runs.ToDictionary(r => r.RunId, r => r.LayerTeam);
+        var byTeam = data.Runs.SelectMany(r => ReviewStats.TeamsOf(r.OwnerTeams, layersByRun.GetValueOrDefault(r.RunId)),
+            (run, team) => (team, run.RunId)).ToLookup(pair => pair.team, pair => pair.RunId);
+        return new Window(since, until, runs, extra, byTeam, data.Truncated);
     }
 
     private ReviewStatsDto Build(Window window, string kind, string target, double waitingHours, decimal? capUsd, IReadOnlyList<string> exclude,
@@ -93,8 +105,9 @@ public sealed class ReviewStatsService(
         var length = window.Until - window.Since;
         var previous = window.Since - length;
         var kept = window.Runs.Where(r => !ReviewStats.Excluded(exclude, r.Dto.Author)).ToList();
-        bool Ours(ReviewCostReport.Run r) => kind == ReviewStats.TeamKind
-            ? string.Equals(ReviewTriggerSnapshot.NormalizeTeam(r.Dto.Team), target, StringComparison.Ordinal)
+        var teamIds = kind == ReviewStats.TeamKind ? window.RunsByTeam[target].ToHashSet() : null;
+        bool Ours(ReviewCostReport.Run r) => teamIds is not null
+            ? teamIds.Contains(r.Dto.RunId)
             : string.Equals(r.Dto.Author, target, StringComparison.OrdinalIgnoreCase);
         var ours = kept.Where(Ours).ToList();
         string? personTeam = null;
@@ -324,9 +337,9 @@ public sealed class ReviewStatsService(
 
     // ---- configuration ----
 
-    /// <summary>The teams to consider: the first code-owner teams of the recent runs, the teams with a channel, and the teams whose layer sets statsDigests.</summary>
+    /// <summary>Teams with runs or gate activity, a channel, or a layer that sets statsDigests.</summary>
     private IEnumerable<string> Teams(ReviewStatsParticipants participants, IReadOnlyList<ReviewPolicyLayer> stored) =>
-        participants.OwnerTeams.Select(ReviewTriggerSnapshot.NormalizeTeam)
+        participants.Teams.SelectMany(t => ReviewStats.TeamsOf(t.OwnerTeams, t.LayerTeam, t.GateTeam))
             .Concat(policy.Value.StatsDigests?.Team?.Channels?.Keys.Select(ReviewTriggerSnapshot.NormalizeTeam) ?? [])
             .Concat(stored.Where(l => l.Scope == ReviewPolicyLayering.TeamLayer && Layer(l) is not null).Select(l => ReviewTriggerSnapshot.NormalizeTeam(l.Key)))
             .OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
@@ -370,14 +383,14 @@ public sealed class ReviewStatsQuery(ReviewReadScope reads, ReviewViewer viewer,
     public Task<ReviewStatsDto> TeamAsync(string team, int? days, DateTime? since, DateTime? until, CancellationToken ct)
     {
         var (from, to) = Period(days, since, until);
-        return service.TeamAsync(reads.ScopeFor(viewer), team, from, to, null, ct);
+        return service.TeamAsync(reads.ScopeFor(viewer), team, from, to, ct);
     }
 
     public Task<ReviewStatsDto> PersonalAsync(string login, int? days, DateTime? since, DateTime? until, CancellationToken ct)
     {
         var (from, to) = Period(days, since, until);
         var who = login.Trim().TrimStart('@') is { Length: > 0 } named && !named.Equals("me", StringComparison.OrdinalIgnoreCase) ? named : viewer.Login;
-        return service.PersonalAsync(reads.ScopeFor(viewer), who, from, to, null, ct);
+        return service.PersonalAsync(reads.ScopeFor(viewer), who, from, to, ct);
     }
 
     private (DateTime Since, DateTime Until) Period(int? days, DateTime? since, DateTime? until)
