@@ -28,6 +28,29 @@ const detail = {
 const generation = { mode: 'lazy', source: 'default', set: false, policyMode: 'lazy', policySource: 'default', userPreference: null }
 
 describe('the Deck tab (GitHub #218)', () => {
+  test('a same-head recheck offers retry and keeps the previous deck available only by explicit selection', async () => {
+    const prior = { ...summary, stale: true, staleReason: 'Waiting for review results.' }
+    let reads = 0
+    server.use(
+      http.get('/api/review-preferences', () => HttpResponse.json({ login: 'dana', deckGeneration: null })),
+      http.get('/api/review-runs/:id/decks', () =>
+        HttpResponse.json({ runId, decks: [prior], generation, state: 'stale', currentDeckId: null, headSha: summary.headSha })),
+      http.post('/api/review-runs/:id/decks/open', () =>
+        HttpResponse.json({ code: 'review_deck_inputs_pending', detail: 'Retry after iteration 2.' }, { status: 409 })),
+      http.get('/api/review-runs/:id/decks/:deckId', () => {
+        reads++
+        return HttpResponse.json(detail)
+      }),
+    )
+    window.history.replaceState(null, '', `/reviews/${runId}?tab=deck`)
+    const { queryClient } = renderWithProviders(<DeckTab runId={runId} />)
+    await settleQueries(queryClient)
+    expect(screen.getByRole('button', { name: 'Retry opening deck' })).toBeInTheDocument()
+    expect(reads).toBe(0)
+    expect(screen.queryByRole('heading', { name: 'First take' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /bbbbbbb/ })).toHaveAttribute('href', summary.standalonePath)
+  })
+
   test('an intake conflict offers a retry that opens the deck at the latest head and clears the hint', async () => {
     let opens = 0
     const hint = 'Refresh the run and retry when categorise and select finish.'

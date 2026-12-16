@@ -111,7 +111,19 @@ public partial class ReviewEndToEndApiTests
             using var recheck = await client.PostAsync($"{path}/open", null, ct);
             await AssertPendingAsync(recheck, 2, "Intake", "categorise", "select");
             factory.Completions.Requests.Count.ShouldBe(calls + 1);
-            (await client.GetFromJsonAsync<JsonElement>(path, ct)).GetProperty("decks").GetArrayLength().ShouldBe(1);
+            var list = await client.GetFromJsonAsync<JsonElement>(path, ct);
+            list.GetProperty("decks").GetArrayLength().ShouldBe(1);
+            var prior = list.GetProperty("decks")[0];
+            prior.GetProperty("id").GetGuid().ShouldBe(deck.GetProperty("id").GetGuid());
+            var history = await client.GetFromJsonAsync<JsonElement>($"{path}/{prior.GetProperty("id").GetString()}", ct);
+            history.GetProperty("story").GetRawText().ShouldBe(detail.GetProperty("story").GetRawText());
+            var reviewer = list.GetProperty("kinds").EnumerateArray().Single(k => k.GetProperty("kind").GetString() == "reviewer");
+            foreach (var state in new[] { list, reviewer })
+            {
+                state.GetProperty("state").GetString().ShouldBe("stale");
+                (state.TryGetProperty("currentDeckId", out var current) && current.ValueKind != JsonValueKind.Null).ShouldBeFalse();
+            }
+            prior.GetProperty("stale").GetBoolean().ShouldBeTrue();
         }
         finally
         {
