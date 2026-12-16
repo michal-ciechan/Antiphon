@@ -288,6 +288,9 @@ public sealed class ReviewPollingCommandClaim
 /// <summary>One execution of a workflow node in one iteration (design 3.4).</summary>
 public sealed class ReviewNodeExecution
 {
+    /// <summary>The standalone iteration-zero decision, billed to the credential but outside automatic round budgets.</summary>
+    public const string ManualFixCheck = "fix-check";
+
     /// <summary>A retired reviewer is stored as Skipped with this outcome for older servers.</summary>
     public const string SupersededOutcome = "superseded";
 

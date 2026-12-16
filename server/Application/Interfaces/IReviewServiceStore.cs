@@ -96,7 +96,7 @@ public sealed record ReviewFindingStatusRow(Guid Id, ReviewFindingStatus Status)
 /// FOR NO KEY UPDATE</c>. Retiring nodes is the <c>ExecuteUpdate</c> the outbox capture wraps. The open-run unique
 /// index stays <c>IX_ReviewRuns_OpenPullRequest</c>.
 /// </summary>
-public interface IReviewServiceStore
+public interface IReviewServiceStore : IReviewCredentialSpendReader
 {
     /// <summary>The transcript usage reader on this context.</summary>
     ITranscriptUsageReader Usage { get; }
@@ -132,9 +132,6 @@ public interface IReviewServiceStore
 
     /// <summary>Node executions with a non-zero cost or token count, grouped by credential profile. Untracked.</summary>
     Task<List<ReviewCredentialUsageRow>> CredentialUsageAsync(CancellationToken ct);
-
-    /// <summary>The profile's recorded cost. Null <paramref name="profile"/> is <c>Default</c>; null <paramref name="days"/> is all time.</summary>
-    Task<decimal> CredentialSpendAsync(string? profile, int? days, DateTime now, CancellationToken ct);
 
     /// <summary>Whether the run has an iteration newer than <paramref name="iteration"/>.</summary>
     Task<bool> NewerIterationAsync(Guid runId, int iteration, CancellationToken ct);
