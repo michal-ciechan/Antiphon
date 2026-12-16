@@ -266,10 +266,11 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
             ?? throw new ConflictException("The run has no iteration to explain yet.", "review_deck_no_iteration");
         var workflow = await workflows.LoadPinnedAsync(store, walkRun.WorkflowRevisionId, ct);
         var walk = new ReviewWalk(services, walkStore, work, walkRun, iteration, workflow, time);
+        var currentPrompt = await PromptVersionAsync(walkRun, deck.Kind, ct);
         try
         {
             var (updated, version) = await ReviewDeckSteps.RegenerateSlideAsync(walk, deck, slide - 1, ChainOf(walk, workflow), viewer.Login, ct);
-            return new ReviewDeckSlideRegeneratedDto(Detail(updated, runId, HeadOf(walkRun), null), version);
+            return new ReviewDeckSlideRegeneratedDto(Detail(updated, runId, HeadOf(walkRun), null, currentPrompt), version);
         }
         catch (ArgumentOutOfRangeException ex)
         {
@@ -355,8 +356,12 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         var index = slide - 1;
         if (index < 0 || index >= deck.Slides)
             throw new BadRequestException($"The deck has {deck.Slides} slides.");
+        var currentPrompt = await PromptVersionAsync(run, deck.Kind, ct);
+        ReviewDeckSlideOpenedDto Opened(ReviewDeck current, bool cached, int calls) =>
+            new(Detail(current, runId, HeadOf(run), null, currentPrompt), slide, cached, calls);
+
         if (!PendingOf(deck.StoryJson).Contains(slide))
-            return new ReviewDeckSlideOpenedDto(Detail(deck, runId, HeadOf(run), null), slide, true, 0);
+            return Opened(deck, true, 0);
 
         var gate = WritingSlide.GetOrAdd($"{deckId:N}|{slide}", _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
@@ -365,7 +370,7 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
             // Another viewer may have written it while this one waited.
             deck = await decks.FindAsync(deckId, ct) ?? throw new NotFoundException("Review deck", deckId);
             if (!PendingOf(deck.StoryJson).Contains(slide))
-                return new ReviewDeckSlideOpenedDto(Detail(deck, runId, HeadOf(run), null), slide, true, 0);
+                return Opened(deck, true, 0);
 
             var iteration = run.Iterations.FirstOrDefault(i => i.Iteration == deck.Iteration) ?? run.Iterations.MaxBy(i => i.Iteration)
                 ?? throw new ConflictException("The run has no iteration to explain yet.", "review_deck_no_iteration");
@@ -407,7 +412,7 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
                 current.InputTokens += input;
                 current.OutputTokens += output;
                 current.Model ??= answered.ServedBy.ResolvedModel;
-                return new ReviewDeckSlideOpenedDto(Detail(current, runId, HeadOf(run), null), slide, false, answered.Calls.Count);
+                return Opened(current, false, answered.Calls.Count);
             }
             finally
             {
@@ -727,7 +732,7 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         throw reads.RunNotFound(runId);
     }
 
-    private static ReviewDeckDto Detail(ReviewDeck deck, Guid runId, string? head, IReadOnlyList<ReviewDeckMemberDto>? members, string? currentPrompt = null)
+    private static ReviewDeckDto Detail(ReviewDeck deck, Guid runId, string? head, IReadOnlyList<ReviewDeckMemberDto>? members, string currentPrompt)
     {
         using var story = JsonDocument.Parse(deck.StoryJson);
         using var hunks = JsonDocument.Parse(deck.HunksJson);
