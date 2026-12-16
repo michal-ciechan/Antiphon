@@ -123,6 +123,14 @@ function FindingAsksPreference() {
         onChange={(e) => save.mutate({ chasers: e.currentTarget.checked })}
         data-testid="ask-preferences-chasers"
       />
+      {/* GitHub #298: the personal review stats digest (opt-in unless the instance says otherwise). */}
+      <Checkbox
+        label="Send me my review stats digest: my PRs reviewed, rounds, cost, findings and the gates I handled, against the last period"
+        checked={preferences.data.statsDigests ?? false}
+        disabled={save.isPending}
+        onChange={(e) => save.mutate({ statsDigests: e.currentTarget.checked })}
+        data-testid="ask-preferences-stats-digests"
+      />
       <QuietHoursPreference key={`${preferences.data.quietHours ?? ''}|${preferences.data.timeZone ?? ''}|${preferences.data.digestMinutes ?? 0}`}
         initial={preferences.data} save={save.mutate} saving={save.isPending} />
       {save.isError && <Alert color="red" variant="light">{getApiErrorMessage(save.error, 'Could not save the preference')}</Alert>}
