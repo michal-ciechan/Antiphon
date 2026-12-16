@@ -359,7 +359,10 @@ public static class ReviewDeckIncremental
         JsonSerializer.Serialize(new
         {
             head = previous.Deck.HeadSha,
-            slides = previous.Story.Slides.Select((s, i) => new { id = previous.Keys[i], kicker = s.Kicker, title = s.Title, touched = touched.Contains(previous.Keys[i]), content = s }),
+            slides = previous.Story.Slides.Select((s, i) => new
+            {
+                id = previous.Keys[i], kicker = s.Kicker, title = s.Title, touched = touched.Contains(previous.Keys[i]), content = s.WithoutCoverage(),
+            }),
         }, ReviewWalk.Json);
 
     private static string PreviousIndex(ReviewDeckPrevious previous, IReadOnlySet<string> touched) =>
@@ -369,7 +372,7 @@ public static class ReviewDeckIncremental
             slides = previous.Story.Slides.Select((s, i) => new { id = previous.Keys[i], kicker = s.Kicker, title = s.Title, touched = touched.Contains(previous.Keys[i]) }),
         }, ReviewWalk.Json);
 
-    private static string Json(DeckSlide slide) => JsonSerializer.Serialize(slide, ReviewWalk.Json);
+    private static string Json(DeckSlide slide) => JsonSerializer.Serialize(slide.WithoutCoverage(), ReviewWalk.Json);
 
     /// <summary>Null when <paramref name="text"/> is an update answer (or a whole deck answer); otherwise why not.</summary>
     public static string? RejectUpdate(string text) => TryParseUpdate(text, out _, out var reason) ? null : reason;
@@ -525,7 +528,7 @@ public static class ReviewDeckIncremental
 
             var before = previous.Story.Slides[old];
             // A regenerated slide's diff coverage describes its source, independent of its content.
-            if (Json(before with { DiffCoverage = null }) == Json(slides[i]))
+            if (Json(before) == Json(slides[i]))
             {
                 slides[i] = before;
                 carried[i] = old;
