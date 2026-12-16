@@ -119,6 +119,84 @@ public sealed class ReviewDeckSlideTests
         (await service.GetAsync(run, opened.Deck.Id, default)).Story.GetProperty("pr").GetRawText().ShouldContain("3 verified findings");
     }
 
+    [Test]
+    [Arguments(ReviewNodeStatus.Failed)]
+    [Arguments(ReviewNodeStatus.Succeeded)]
+    public async Task Partial_verification_keeps_only_the_scored_survivor(ReviewNodeStatus status)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var model = new ScriptedCompletions();
+        await using var services = Services(schema.ConnectionString, new(), model);
+        await using var scope = services.CreateAsyncScope();
+        var service = scope.ServiceProvider.GetRequiredService<ReviewDeckService>();
+        var run = await SeedAsync(scope.ServiceProvider, (row, _) =>
+        {
+            var dropped = Candidate("C1", "Disproved") with { Severity = ReviewSeverity.Blocker };
+            var unanswered = Candidate("C2", "No facts score");
+            var kept = Candidate("C3", "Confirmed issue");
+            var verify = Output(1, 2, "verify", ReviewNodeKind.Completion, new VerifyOutput(["C2", "C3"],
+                [new(dropped.Group, dropped.Check, dropped.File, dropped.Anchor, "disproved by the verifier")], false)
+            {
+                Assessments = new Dictionary<string, ReviewVerification>
+                {
+                    ["C1"] = new(0.01, 0.8, null, null), ["C2"] = new(null, 0.9, null, null), ["C3"] = new(0.98, 0.9, null, null),
+                },
+                Decisions = [new(dropped.File, 1, dropped.Title, "dropped"), new(unanswered.File, 1, unanswered.Title, "unverified"),
+                    new(kept.File, 1, kept.Title, "kept")],
+            });
+            verify.Status = status;
+            row.Nodes = [Output(1, 1, "collate", ReviewNodeKind.Join, new CollateOutput([dropped, unanswered, kept], [], [])), verify];
+        });
+
+        var opened = await service.OpenAsync(run, default);
+        var seeds = model.Requests.Single().Inputs.Single(i => i.Name == "deck.seeded-questions").Body;
+        seeds.ShouldNotContain("Disproved");
+        seeds.ShouldNotContain("No facts score");
+        seeds.ShouldBe("q1 [major, finding] Confirmed issue at Invoice.cs:1");
+        var story = (await service.GetAsync(run, opened.Deck.Id, default)).Story;
+        story.GetProperty("pr").GetRawText().ShouldContain("1 verified findings");
+        story.GetProperty("slides")[0].GetRawText().ShouldContain("worst verified finding is major");
+    }
+
+    [Test]
+    [Arguments("missing")]
+    [Arguments("running")]
+    [Arguments("skipped")]
+    [Arguments("previous collate")]
+    public async Task Pending_findings_require_verification_of_the_same_collation(string evidence)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var model = new ScriptedCompletions();
+        await using var services = Services(schema.ConnectionString, new(), model);
+        await using var scope = services.CreateAsyncScope();
+        var service = scope.ServiceProvider.GetRequiredService<ReviewDeckService>();
+        var run = await SeedAsync(scope.ServiceProvider, (row, _) =>
+        {
+            row.Nodes = [Output(1, 1, "collate", ReviewNodeKind.Join, new CollateOutput([Candidate("C1", "Candidate")], [], []))];
+            if (evidence == "missing")
+                return;
+            var verify = Output(1, 2, "verify", ReviewNodeKind.Completion, new VerifyOutput(["C1"], [], evidence != "skipped"));
+            verify.Status = evidence switch
+            {
+                "running" => ReviewNodeStatus.Running,
+                "skipped" => ReviewNodeStatus.Skipped,
+                _ => ReviewNodeStatus.Succeeded,
+            };
+            row.Nodes.Add(verify);
+            if (evidence == "previous collate")
+                row.Nodes.Add(Output(1, 3, "collate", ReviewNodeKind.Join, new CollateOutput([Candidate("C1", "Reused ID")], [], [])));
+        });
+
+        var opened = await service.OpenAsync(run, default);
+        model.Requests.Single().Inputs.Single(i => i.Name == "deck.seeded-questions").Body.ShouldBe("none");
+        var story = (await service.GetAsync(run, opened.Deck.Id, default)).Story;
+        story.GetProperty("pr").GetRawText().ShouldContain("no verified findings");
+        story.GetProperty("slides")[0].GetRawText().ShouldNotContain("worst verified finding");
+    }
+
+    private static FindingCandidate Candidate(string id, string title) =>
+        new(id, "billing", "rounding", ReviewSeverity.Major, 0.9, "Invoice.cs", 1, null, true, id, title, "detail", null, [], null);
+
     private static void StartSecondRound(ReviewRun run)
     {
         run.Iterations.Single().HeadSha = "old";
