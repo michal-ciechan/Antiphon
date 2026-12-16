@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Review.Abf;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Review;
 
@@ -12,7 +13,8 @@ public sealed record CrossCheckMerge(FindingCandidate Folded, FindingCandidate I
 /// GitHub #89: collate collapses duplicates only when file, anchor and check all match, so two checks that find the same
 /// defect post it twice. This pass merges candidates from different checks in the same file, within
 /// <c>window</c> lines of each other, whose titles share at least <c>minOverlap</c> of their words. It keeps the more
-/// severe (then more confident) one, unions the flags and notes the other checks on the kept body and in
+/// severe (then more confident) one; GitHub #332: on a tie, the assigned check's finding over a check-less one, then a line in the
+/// diff over one outside it. It unions the flags and notes the other checks on the kept body and in
 /// <see cref="FindingCandidate.AlsoChecks"/> (so publish also keeps their check-level flags).
 /// GitHub #224: the same title overlap also merges across one diff hunk, and across <c>wideWindow</c> lines when the
 /// overlap reaches <c>highOverlap</c> (a method-sized span). <see cref="FoldSame"/> and <see cref="FoldVerifierDuplicates"/>
@@ -52,7 +54,7 @@ public static partial class ReviewCrossCheckDedupe
         var kept = new List<FindingCandidate>();
         var merged = new List<CrossCheckMerge>();
         var also = new Dictionary<int, List<FindingCandidate>>();
-        foreach (var candidate in candidates.OrderByDescending(c => c.Severity).ThenByDescending(c => c.Confidence))
+        foreach (var candidate in candidates.OrderByDescending(Strength))
         {
             var at = kept.FindIndex(k => Same(k, candidate, window, minOverlap, wideWindow, highOverlap));
             if (at < 0)
@@ -65,7 +67,7 @@ public static partial class ReviewCrossCheckDedupe
             kept[at] = into with { Flags = into.Flags.Union(candidate.Flags).ToList() };
             (also.TryGetValue(at, out var list) ? list : also[at] = []).Add(candidate);
             merged.Add(new CrossCheckMerge(candidate, into,
-                $"merged into {Source(into)} at {into.File}:{into.Line} (same file, {Math.Abs(into.Line - candidate.Line)} lines apart, similar title)"));
+                $"merged into {Source(into)} at {into.File}:{into.Line} ({Apart(into, candidate)}, similar title)"));
         }
 
         for (var i = 0; i < kept.Count; i++)
@@ -106,6 +108,7 @@ public static partial class ReviewCrossCheckDedupe
     /// <summary>
     /// GitHub #224: pairs in one file that the line, hunk and wide-window rules left unmerged, different checks (or two
     /// check-less findings from different groups). The closest titles come first. At most <paramref name="maxPairs"/>.
+    /// GitHub #332: only pairs in one file, as the prompt asks; findings in different files are never folded by this pass.
     /// </summary>
     public static IReadOnlyList<(FindingCandidate A, FindingCandidate B)> UnmergedPairs(IReadOnlyList<FindingCandidate> candidates, int maxPairs = 16)
     {
@@ -116,7 +119,7 @@ public static partial class ReviewCrossCheckDedupe
             {
                 var a = candidates[i];
                 var b = candidates[j];
-                if (!Eligible(a, b))
+                if (!Eligible(a, b) || !string.Equals(a.File, b.File, StringComparison.Ordinal))
                     continue;
                 pairs.Add((a, b, Overlap(a.Title, b.Title)));
             }
@@ -284,7 +287,8 @@ public static partial class ReviewCrossCheckDedupe
             var right = current[foldId];
             FindingCandidate into;
             FindingCandidate folded;
-            if (!raise && (right.Severity, right.Confidence).CompareTo((left.Severity, left.Confidence)) > 0)
+            // GitHub #332: a tie keeps the assigned check's finding (then the one in the diff), not the pair's first member.
+            if (!raise && Strength(right).CompareTo(Strength(left)) > 0)
                 (into, folded) = (right, left);
             else
                 (into, folded) = (left, right);
@@ -294,7 +298,7 @@ public static partial class ReviewCrossCheckDedupe
             removed.Add(folded.Cid);
             var why = because ?? $"verifier: duplicate of {folded.Cid}";
             merged.Add(new CrossCheckMerge(folded, noted,
-                $"merged into {Source(noted)} at {noted.File}:{noted.Line} (same file, {Math.Abs(noted.Line - folded.Line)} lines apart, {why})"));
+                $"merged into {Source(noted)} at {noted.File}:{noted.Line} ({Apart(noted, folded)}, {why})"));
         }
 
         return (candidates.Where(c => !removed.Contains(c.Cid)).Select(c => current[c.Cid]).ToList(), merged);
@@ -351,6 +355,19 @@ public static partial class ReviewCrossCheckDedupe
     }
 
     private static bool IsNone(string check) => string.Equals(check, "none", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// GitHub #332: which of two copies of one defect is kept: the more severe, then the more confident, then the assigned check's over a
+    /// check-less one, then the one on a line in the diff.
+    /// </summary>
+    internal static (ReviewSeverity Severity, double Confidence, bool Assigned, bool InDiff) Strength(FindingCandidate candidate) =>
+        (candidate.Severity, candidate.Confidence, !IsNone(candidate.Check), candidate.InDiff);
+
+    /// <summary>GitHub #332: where the folded copy was: "same file, 12 lines apart", or "another file" (a verifier's duplicate may be).</summary>
+    private static string Apart(FindingCandidate into, FindingCandidate folded) =>
+        string.Equals(into.File, folded.File, StringComparison.Ordinal)
+            ? $"same file, {Math.Abs(into.Line - folded.Line)} lines apart"
+            : $"another file, {folded.File}:{folded.Line}";
 
     /// <summary>The check a candidate came from, or for a check-less one its reviewer group (CARD-2203).</summary>
     private static string Source(FindingCandidate c) => IsNone(c.Check) ? $"{c.Group} (no check)" : c.Check;

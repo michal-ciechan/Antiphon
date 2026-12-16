@@ -266,6 +266,44 @@ public class ReviewCrossCheckDedupeTests
         }).Kept.Count.ShouldBe(2);
     }
 
+    /// <summary>
+    /// GitHub #332: the semantic pass asks about pairs in one file only, as its prompt says; a tie keeps the assigned check's finding over a
+    /// check-less one (then the one in the diff), whichever came first; a verifier's duplicate in another file says so.
+    /// </summary>
+    [Test]
+    public void C332_semantic_pairs_stay_in_one_file_and_a_tie_keeps_the_assigned_checks_finding()
+    {
+        var dedicated = Candidate("CONTRACTS-ACCOUNT-KEY", ReviewSeverity.Major, 0.85, 328, "Four consumers read the key as a numeric id",
+            group: "contracts", cid: "C1") with { File = "Web/Controllers/SaveController.cs" };
+        var general = Candidate("none", ReviewSeverity.Major, 0.85, 23, "The key accepts any value", group: "general", cid: "C2")
+            with { File = "Expressions/Functions.cs" };
+        ReviewCrossCheckDedupe.UnmergedPairs([general, dedicated]).ShouldBeEmpty("findings in different files are never paired");
+
+        var sameFile = general with { File = dedicated.File, Line = 40 };
+        ReviewCrossCheckDedupe.UnmergedPairs([sameFile, dedicated]).ShouldHaveSingleItem();
+        var (kept, merged) = ReviewCrossCheckDedupe.FoldSame([sameFile, dedicated], [("C2", "C1")]);
+        var one = kept.ShouldHaveSingleItem();
+        (one.Cid, one.Check, one.File, one.Line).ShouldBe(("C1", "CONTRACTS-ACCOUNT-KEY", "Web/Controllers/SaveController.cs", 328));
+        merged.ShouldHaveSingleItem().Reason.ShouldBe(
+            "merged into CONTRACTS-ACCOUNT-KEY at Web/Controllers/SaveController.cs:328 (same file, 288 lines apart, semantic similarity)");
+
+        // Two assigned checks tied: the one on a line in the diff is kept.
+        var outside = Candidate("SEED-0001", ReviewSeverity.Major, 0.85, 10, "Lock released early", cid: "C3") with { InDiff = false };
+        var inside = Candidate("SEED-0004", ReviewSeverity.Major, 0.85, 30, "Lock released early", cid: "C4");
+        ReviewCrossCheckDedupe.FoldSame([outside, inside], [("C3", "C4")]).Kept.ShouldHaveSingleItem().Cid.ShouldBe("C4");
+        // The rule pass breaks a tie the same way.
+        ReviewCrossCheckDedupe.Merge([sameFile with { Line = 327, Title = dedicated.Title }, dedicated], 3, 0.5).Kept.ShouldHaveSingleItem()
+            .Check.ShouldBe("CONTRACTS-ACCOUNT-KEY");
+
+        // A verifier may name a duplicate in another file; the reason no longer says "same file".
+        var assessments = new Dictionary<string, ReviewVerification>(StringComparer.Ordinal)
+        {
+            ["C2"] = new(0.85, 0.4, "Same facts as C1.", "Duplicates C1."),
+        };
+        ReviewCrossCheckDedupe.FoldVerifierDuplicates([dedicated, general], assessments).Merged.ShouldHaveSingleItem().Reason.ShouldBe(
+            "merged into CONTRACTS-ACCOUNT-KEY at Web/Controllers/SaveController.cs:328 (another file, Expressions/Functions.cs:23, verifier: duplicate of C2)");
+    }
+
     private static FindingCandidate Candidate(string check, ReviewSeverity severity, double confidence, int line, string title, string[]? flags = null,
         string group = "group", string? hunk = null, string cid = "") =>
         new(cid, group, check, severity, confidence, "src/Sync.cs", line, null, true, $"anchor {line}", title, $"Body from {check}.", null,
