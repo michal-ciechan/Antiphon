@@ -652,7 +652,7 @@ public sealed partial class ReviewPoller(
             {
                 var check = await WithClaimedServiceAsync(store, comment.AuthorLogin,
                     service => service.CheckFixesCoreAsync(latest.Id, command.Steer, ct), ct);
-                return new(check.Comment ?? (check.Report.Verdicts.Count == 0 ? "No findings to check." : "Fix check recorded."), latest.Id);
+                return new(check.Summary?.Reply ?? (check.Report.Verdicts.Count == 0 ? "No findings to check." : "Fix check recorded."), latest.Id);
             }
             catch (HttpException ex) when (ex.StatusCode is 400 or 403 or 404 or 409 or 422)
             {

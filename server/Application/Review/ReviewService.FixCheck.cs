@@ -14,25 +14,15 @@ public sealed partial class ReviewService
     /// <summary>Check just the findings, leaving the reviewed head, round, gates and workflow cursor untouched.</summary>
     public async Task<FixVerifyReport> CheckFixesAsync(Guid id, string? steerPrompt, CancellationToken ct)
     {
-        var (report, comment, binding) = await CheckFixesCoreAsync(id, steerPrompt, ct);
+        var (report, summary, subject) = await CheckFixesCoreAsync(id, steerPrompt, ct);
         await PublishAsync(id, ct);
-        if (comment is not null && binding.Host.Capabilities.CanPostConversation)
-        {
-            try
-            {
-                var audited = router.AuditWrites(binding, id, report.Head);
-                await audited.Host.PostConversationCommentAsync(audited.Target, comment, ct);
-            }
-            catch (CodeHostException)
-            {
-                // As for reconcile, a failed conversation post leaves the saved report and pending thread replies intact.
-            }
-        }
+        if (summary is not null)
+            await publications.DeliverAsync(summary, id, report.Head, subject, reconcile: false, ct);
         return report;
     }
 
     // The PR command joins its existing claim. Its acknowledgement owns the one conversation post after commit.
-    internal async Task<(FixVerifyReport Report, string? Comment, CodeHostBinding Binding)> CheckFixesCoreAsync(
+    internal async Task<(FixVerifyReport Report, ReviewPollingCommandClaim? Summary, ReviewSubject Subject)> CheckFixesCoreAsync(
         Guid id, string? steerPrompt, CancellationToken ct)
     {
         var run = await store.FindRunAsync(Scope, id, ReviewRunGraph.Walk, tracked: true, ct) ?? throw reads.RunNotFound(id);
@@ -112,9 +102,12 @@ public sealed partial class ReviewService
             CostSource = usage?.CostSource,
         });
         await DropRepeatedBotEventsAsync(ct, report);
+        // Only the PR command joins a caller's transaction. Its acknowledgement stores the winning summary.
+        var summary = comment is not null && binding.Host.Capabilities.CanPostConversation
+            ? await publications.QueueSummaryAsync(run, report, comment, command: !transaction.Owned, ct) : null;
         await unit.SaveAsync(ct);
         await transaction.CommitAsync(ct);
-        return (report, comment, binding);
+        return (report, summary, run.Subject);
 
         Task<string?> ReadAsync(string path) => binding.Host.Capabilities.CanReadFiles
             ? binding.Host.ReadFileAsync(binding.Target, pr.HeadSha, path, ct)
