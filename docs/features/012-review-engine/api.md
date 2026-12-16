@@ -886,9 +886,12 @@ switch, the focus file's hunks, reviewer questions with file:line links, the rol
 **What writes what.** Code writes the `pr` block (repo, number, title, pinned SHAs, focus file, chips for size,
 change kind, categories, verified findings, check runs and review states), the files list, the hunks JSON and
 the test rows found in the diff (test methods and test-case rows are `in-pr`; a layer the PR body alone claims
-is `documented`; a layer with no evidence is `missing`). Questions start from the findings collate kept and
-verify did not drop (they carry file:line), then high-risk (major or blocker) selected checks no finding
-answers. The model writes the summary, the flows, the questions' wording and the rollout plan, in the shape of
+is `documented`; a layer with no evidence is `missing`). Questions start from the run's open findings through
+the deck's round. Before publication the deck also includes current candidates that verification kept.
+Next come high-risk (major or blocker) checks that no finding answers. A check selected in any iteration
+through the deck's iteration counts once, using its latest selected description. The deck uses the last
+available categorisation through that iteration. The model writes the summary, the flows, the questions'
+wording and the rollout plan, in the shape of
 `$defs/answer` of `GET /api/review-decks/schema`; the engine then checks its identifiers (a flow node's
 `symbol` must occur in the diff) and every hunk id and file:line against the diff at the head SHA (a line
 outside the diff must be inside the file at the head), drops what does not resolve and records why. Prose
@@ -959,7 +962,7 @@ run writes no deck content at the end of its workflow, and the first open of the
 (`/reviews/{runId}/decks/current`) or the download starts one generation call (`POST /api/review-runs/{id}/decks/open`)
 that returns every slide. The tab shows a placeholder until the deck arrives (the completion adapters do not
 stream, so the slides arrive together). The deck is cached under repo, PR, head SHA, deck kind and deck prompt
-version. The per-PR prompt hash covers the instructions, diff selection algorithm and effective `deck.diffChars`.
+version. The per-PR prompt hash covers the instructions, context format, diff selection algorithm and effective `deck.diffChars`.
 A later open at the same head and prompt version by anyone who can read the run makes no model call.
 A new push (another head SHA) or a prompt version change marks the cached deck
 stale: it stays readable, labelled with the SHA it describes, and the next open generates a new one (never on push).
@@ -1042,6 +1045,12 @@ so far; it is stored for every later viewer, and its cost and tokens are added t
 the same slide make one call. `deck.prefetchNext` (off by default) also writes the next pending slide. A summary
 card, a deck over several PRs, a generate, a rebuild and an update of a previous deck stay whole-deck calls; a
 deck with slides still pending is not used as the previous deck of an update.
+
+The outline, first write and regeneration calls include the PR description (`deck.body`, at most 6,000
+characters), selected review checks (`deck.checks`), host check conclusions or current statuses
+(`deck.check-runs`) and test rows (`deck.tests`). These inputs share 12,000 characters with the current
+story (`deck.story`) when writing a slide. Shorter inputs leave more room for longer ones. The story
+omits deck and slide coverage before budgeting. The ranked diff keeps its separate one-third allowance.
 
 **Chain and timeout.** `deck.chain` names the completion chain deck calls run on when the workflow has no deck
 node (default: `completions-cheap`, the chain verify uses), so decks can use a slower model than verify.
