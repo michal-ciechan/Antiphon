@@ -139,8 +139,10 @@ public partial class ReviewPollingApiTests
             "Is it fixed in abc1234?", "Not yet addressed in abc1234", "This wasn't resolved in abc1234",
             "Will be fixed in abc1234", "I plan to get this fixed in abc1234", "Fixed in abc123",
             "Fixed in " + new string('a', 41), "Fixed it. See the earlier abc1234", "Fixed in xabc1234y",
+            "Not\nfixed in abc1234", "Not yet\r\n  addressed in abc1234", "This wasn't\nresolved in abc1234",
+            "It will be\nfixed in abc1234", "I plan to get this\ndone in abc1234",
         ];
-        string[] included = ["Fixed in abc1234", "Resolved in deadbee.", "Addressed in `" + new string('F', 40) + "`."];
+        string[] included = ["Fixed in abc1234", "Resolved in deadbee.", "Addressed in `" + new string('F', 40) + "`.", "Fixed\nin abc1234"];
         var expected = new List<string> { "F1" };
         factory.Decisions.Reset();
         factory.Decisions.Pick("fix_f1", "not-fixed", DecisionQuestionKind.Choice);
@@ -184,6 +186,56 @@ public partial class ReviewPollingApiTests
             await scope.ServiceProvider.GetRequiredService<ReviewFindingSync>().SyncAsync(default);
         pr.Read(p => p.ConversationReplies.ShouldHaveSingleItem()).ShouldContain("F1 still present");
         factory.Decisions.Requests.ShouldHaveSingleItem();
+    }
+
+    [Test]
+    [Arguments(25726, "not-fixed", "still present")]
+    [Arguments(25727, "partly", "partly fixed")]
+    [Arguments(25728, "fixed", "fixed")]
+    public async Task C2571_a_fresh_scope_recovers_a_reply_accepted_before_interruption(int number, string verdict, string expected)
+    {
+        var (client, _, id, pr) = await DisputableRunAsync(number);
+        using var http = client;
+        factory.Decisions.Reset();
+        factory.Decisions.Pick("fix_f1", verdict, DecisionQuestionKind.Choice);
+        var executor = factory.Services.GetRequiredService<IOptions<ReviewExecutorSettings>>().Value;
+        var accepted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        pr.AfterReplyAccepted = (parent, body) =>
+        {
+            // The host has retained the write, but the worker never receives its response.
+            factory.Host.Threads[number] =
+            [
+                new("t1", false, false, "src/Lease.cs", 13,
+                [
+                    new(parent, "antiphon", "**F1** The lock is released", DateTime.UtcNow.AddMinutes(-3), null),
+                    new("reply1", "antiphon", body, DateTime.UtcNow, null),
+                ]),
+            ];
+            executor.Enabled = false;
+            accepted.SetResult();
+            throw new IOException("Interrupted after host acceptance");
+        };
+        try
+        {
+            (await RequestFixCheckAsync(client, id)).Verdicts.ShouldHaveSingleItem().Verdict.ShouldBe(verdict);
+            await accepted.Task.WaitAsync(StepTimeout);
+            pr.Read(p => p.Replies.ShouldHaveSingleItem().CommentId).ShouldBe("c1");
+            pr.AfterReplyAccepted = null;
+            using var scope = factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var pending = await db.ReviewFindings.AsNoTracking().Where(f => f.RunId == Guid.Parse(id))
+                .SelectMany(f => f.Events).SingleAsync(e => e.SyncState == ReviewSyncState.Pending);
+            (await scope.ServiceProvider.GetRequiredService<ReviewFindingSync>().SyncAsync(default)).ShouldBe(1);
+            var resolved = verdict == "fixed";
+            await CheckThreadAsync(client, id, pr, resolved ? "Fixed" : "Open", resolved, expected);
+            pr.Read(p => p.Replies.Single().Body).ShouldContain(pending.Id.ToString("N"));
+            factory.Decisions.Requests.ShouldHaveSingleItem();
+        }
+        finally
+        {
+            pr.AfterReplyAccepted = null;
+            executor.Enabled = true;
+        }
     }
 
     [Test]
