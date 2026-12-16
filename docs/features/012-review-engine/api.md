@@ -888,10 +888,13 @@ switch, the focus file's hunks, reviewer questions with file:line links, the rol
 change kind, categories, verified findings, check runs and review states), the files list, the hunks JSON and
 the test rows found in the diff (test methods and test-case rows are `in-pr`; a layer the PR body alone claims
 is `documented`; a layer with no evidence is `missing`). Questions start from the run's open findings through
-the deck's round. Before publication the deck also includes current candidates that verification kept.
-Next come high-risk (major or blocker) checks that no finding answers. A check selected in any iteration
-through the deck's iteration counts once, using its latest selected description. The deck uses the last
-available categorisation through that iteration. The model writes the summary, the flows, the questions'
+the deck's round. Before publication the deck also includes verified survivors of the current collation.
+A partial result can supply a scored survivor or a deterministic check. Disproved candidates and unverified
+pass-throughs do not count. Next come high-risk (major or blocker) checks that no finding answers.
+An open finding also answers the checks folded into it in the round when it was raised. A check selected
+in any iteration through the deck's iteration counts once, using its latest selected description. The deck
+uses the last available categorisation through that iteration, even across workflow node renames.
+The model writes the summary, the flows, the questions'
 wording and the rollout plan, in the shape of
 `$defs/answer` of `GET /api/review-decks/schema`; the engine then checks its identifiers (a flow node's
 `symbol` must occur in the diff) and every hunk id and file:line against the diff at the head SHA (a line
@@ -1116,6 +1119,11 @@ characters), selected review checks (`deck.checks`), host check conclusions or c
 (`deck.check-runs`) and test rows (`deck.tests`). These inputs share 12,000 characters with the current
 story (`deck.story`) when writing a slide. Shorter inputs leave more room for longer ones. The story
 omits deck and slide coverage before budgeting. The ranked diff keeps its separate one-third allowance.
+
+Slide requests refresh the question seeds, status chips and code risk from current review evidence.
+Writing or regenerating Questions updates the stored chips and any pending summary's risk. If the last
+finding closes and the model supplies no further questions, the slide displays **No open questions**.
+Its position and earlier versions remain available.
 
 **Chain and timeout.** `deck.chain` names the completion chain deck calls run on when the workflow has no deck
 node (default: `completions-cheap`, the chain verify uses), so decks can use a slower model than verify.
