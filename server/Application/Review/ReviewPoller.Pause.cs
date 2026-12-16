@@ -128,12 +128,17 @@ public sealed partial class ReviewPoller
     }
 
     // Read the committed behind head under the repository gate. A caught-up approval or a human hold owns its own status.
-    private async Task UpdatePauseStatusAsync(CodeHostBinding binding, Guid runId, bool pause, string actor, CancellationToken ct)
+    private async Task UpdatePauseStatusAsync(CodeHostBinding binding, Guid? requestedRunId, bool pause, string actor, CancellationToken ct)
     {
         if (!binding.Host.Capabilities.SupportsCommitStatuses)
             return;
         await using var scope = scopes.CreateAsyncScope();
         var services = scope.ServiceProvider;
+        // Only the run page names a run. A PR command targets the live review even if a dry run started later.
+        if (requestedRunId is null && binding.Target is { Repository: { } repository, PrNumber: { } number })
+            requestedRunId = await services.GetRequiredService<IReviewServiceStore>().FindOpenRunAsync(repository.Key, number, ct);
+        if (requestedRunId is not { } runId)
+            return;
         var store = services.GetRequiredService<IReviewStore>();
         var run = await store.FindRunAsync(ReviewRunScope.Instance, runId, ReviewRunGraph.Run, tracked: false, ct);
         if (run?.BehindHeadSha is not { } behind || run.DryRun || ReviewRunActivityRule.IsTerminal(run.Status))
