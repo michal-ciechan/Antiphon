@@ -1,0 +1,154 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Deck;
+using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Review.Workflows;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Review;
+
+[Category("Unit")]
+public sealed class ReviewDeckDiffTests
+{
+    private const string Answer = """
+        {"summary":{"headline":"Invoice totals","why":"Rounding","risk":{"level":"low","reason":"local"}},"flows":[],"questions":[],"rollout":[]}
+        """;
+
+    private static string Section(string path, string marker, int padding = 0) =>
+        $"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -0,0 +1 @@\n+{marker}{new string('x', padding)}\n";
+
+    private static ReviewDeckInputs Inputs(string? diff) => new("github", "acme/widgets", 7, "Rounding", "base", "head", null, null, null,
+        diff, [new("logo.png", CodeHostFileStatus.Modified, 0, 0)], null, null, [], null, null, null);
+
+    private static string Diff(CompletionRequest request) => request.Inputs.Single(i => i.Name == "deck.diff").Body;
+
+    private static Task<string?> NoFile(string path, CancellationToken ct) => Task.FromResult<string?>(null);
+
+    private static (string Path, string State)[] Coverage(JsonElement story)
+    {
+        story.TryGetProperty("diffCoverage", out var files).ShouldBeTrue("readers need the coverage of the actual deck.diff input");
+        return files.EnumerateArray().Select(f => (f.GetProperty("path").GetString()!, f.GetProperty("state").GetString()!)).ToArray();
+    }
+
+    [Test]
+    [Arguments("outline")]
+    [Arguments("write")]
+    [Arguments("regenerate")]
+    [Arguments("reviewer")]
+    [Arguments("release")]
+    [Arguments("summary")]
+    public void Every_call_leads_with_production_and_accounts_for_summaries_and_overflow(string call)
+    {
+        var diff = Section("A/InvoiceTests.cs", "testBody", 26_000) + Section("B.g.cs", "generatedBody")
+            + Section("C.snap", "snapshotBody") + Section("docs/change.md", "docsBody")
+            + Section("src/Invoice.cs", "computeTotal") + Section("src/Large.cs", "hugeBody", 30_000)
+            + "@@ -19 +20 @@ SecondHunk\n-before\n+after\n";
+        var kind = call is "release" or "summary" ? call : "reviewer";
+        var draft = ReviewDeckBuilder.Prepare(Inputs(diff), ReviewFileClassifier.Default, kind);
+        var request = call switch
+        {
+            "outline" => ReviewDeckBuilder.OutlineRequest(draft),
+            "write" or "regenerate" => ReviewDeckBuilder.SlideRequest(draft, "{}", 0, new DeckSlide("The change", "Totals", "single", []),
+                "summary", first: call == "write"),
+            _ => draft.Request,
+        };
+
+        var body = Diff(request);
+        body.Contains("+computeTotal", StringComparison.Ordinal).ShouldBeTrue($"{call} lost the production change behind the leading test");
+        body.IndexOf("+computeTotal", StringComparison.Ordinal).ShouldBeLessThan(body.IndexOf("+docsBody", StringComparison.Ordinal));
+        body.ShouldContain("1 test file changed");
+        body.ShouldContain("1 generated file changed");
+        body.ShouldContain("1 snapshot/fixture file changed");
+        body.ShouldContain("src/Large.cs: production file over the diff budget");
+        body.ShouldContain("@@ -19 +20 @@ SecondHunk");
+        foreach (var marker in new[] { "testBody", "snapshotBody", "generatedBody", "hugeBody", "+after" })
+            body.ShouldNotContain(marker);
+        body.ShouldContain("A/InvoiceTests.cs");
+        body.ShouldContain("logo.png");
+        draft.Hunks.Hunks.Single(h => h.Path == "src/Invoice.cs").Id.ShouldBe("h5", "links still address the original diff");
+    }
+
+    [Test]
+    public async Task Story_distinguishes_whole_outline_and_rewritten_slide_and_keeps_host_only_files()
+    {
+        var draft = ReviewDeckBuilder.Prepare(Inputs(Section("A.snap", "snapshot", 25_000) + Section("src/B.cs", "large", 9_000)
+            + Section("src/C.cs", "small")), ReviewFileClassifier.Default);
+        var whole = await ReviewDeckBuilder.AssembleAsync(draft, Answer, NoFile, CancellationToken.None);
+        var outline = await ReviewDeckBuilder.AssembleOutlineAsync(draft, """{"headline":"Totals"}""", NoFile, CancellationToken.None);
+        var (slide, _) = await ReviewDeckBuilder.AssembleSlideAsync(draft, Answer, "summary", 0, NoFile, CancellationToken.None);
+
+        Coverage(JsonSerializer.SerializeToElement(whole.Story, ReviewWalk.Json)).ShouldBe(
+            [("A.snap", "summarised"), ("src/B.cs", "full"), ("src/C.cs", "full"), ("logo.png", "noText")]);
+        var shortCoverage = new[] { ("A.snap", "summarised"), ("src/B.cs", "headers"), ("src/C.cs", "full"), ("logo.png", "noText") };
+        var json = JsonSerializer.SerializeToElement(outline.Story, ReviewWalk.Json);
+        Coverage(json).ShouldBe(shortCoverage);
+        Coverage(JsonSerializer.SerializeToElement(slide, ReviewWalk.Json)).ShouldBe(shortCoverage);
+        ReviewDeckSchema.Validate(json).ShouldBeEmpty();
+        JsonDocument.Parse(ReviewDeckSchema.Json).RootElement.GetProperty("properties").TryGetProperty("diffCoverage", out _).ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task Missing_diff_marks_every_known_file_as_unavailable()
+    {
+        var draft = ReviewDeckBuilder.Prepare(Inputs(null), ReviewFileClassifier.Default);
+        Diff(draft.Request).ShouldBe("[Unavailable]");
+        Diff(ReviewDeckBuilder.OutlineRequest(draft)).ShouldBe("[Unavailable]");
+        var deck = await ReviewDeckBuilder.AssembleAsync(draft, Answer, NoFile, CancellationToken.None);
+        Coverage(JsonSerializer.SerializeToElement(deck.Story, ReviewWalk.Json)).ShouldBe([("logo.png", "noText")]);
+    }
+
+    [Test]
+    public async Task Layered_budget_drives_real_prompt_version_and_whole_and_short_inputs()
+    {
+        var resolved = ReviewPolicyLayering.Resolve(new ReviewPolicySettings(), "acme/widgets",
+        [
+            new(ReviewPolicyLayering.TeamLayer, "billing", JsonNode.Parse("""{"deck":{"diffChars":6000,"generation":"lazy"}}""")!.AsObject()),
+            new(ReviewPolicyLayering.RepoLayer, "file", JsonNode.Parse("""{"deck":{"diffChars":1500}}""")!.AsObject()),
+        ]);
+        resolved.Warnings.ShouldBeEmpty();
+        resolved.Values.Single(v => v.Path == "deck.diffChars").Source.ShouldBe("repo");
+        var run = new ReviewRun { Subject = new ReviewSubject { Repo = "acme/widgets" }, EffectivePolicy = ReviewPolicyLayering.StampOf(resolved) };
+        using var services = new ServiceCollection().AddSingleton(Options.Create(new ReviewPolicySettings())).BuildServiceProvider();
+        var walk = new ReviewWalk(services, null!, null!, run, new ReviewIteration(), ReviewWorkflowYaml.LoadDefault(), TimeProvider.System);
+        ReviewDeckSteps.DeckPolicy(walk)!.Generation.ShouldBe("lazy");
+        var inputs = Inputs(Section("src/Invoice.cs", "mediumBody", 800) + Section("src/Tax.cs", "smallBody", 100)
+            + Section("src/History.cs", "largeBody", 1_600));
+        foreach (var kind in ReviewDeckKinds.PerPr)
+        {
+            var prompt = await ReviewDeckPrompts.ForWalkAsync(walk, kind.Id, CancellationToken.None);
+            prompt.Version.ShouldNotBe(ReviewDeckKinds.PromptVersionOf(kind.Id), "a different diff budget must miss the default cache");
+            prompt.Stamp.Version.ShouldBe(prompt.Version);
+            var draft = ReviewDeckBuilder.Prepare(inputs, ReviewFileClassifier.Default, kind.Id, prompt);
+            Diff(draft.Request).ShouldContain("+smallBody");
+            Diff(draft.Request).ShouldNotContain("+largeBody");
+            Diff(draft.Request).Contains("+mediumBody", StringComparison.Ordinal).ShouldBe(kind.Id != "summary");
+            var shortDiff = Diff(ReviewDeckBuilder.OutlineRequest(draft));
+            shortDiff.ShouldContain("+smallBody");
+            shortDiff.ShouldNotContain("+mediumBody");
+            shortDiff.ShouldContain("src/Invoice.cs: production file over the diff budget");
+            Diff(ReviewDeckBuilder.SlideRequest(draft, "{}", 0, new DeckSlide("The change", "Totals", "single", []), "summary"))
+                .ShouldBe(shortDiff);
+        }
+    }
+
+    [Test]
+    public void Invalid_instance_and_repo_budgets_name_the_key_and_the_minimum_is_accepted()
+    {
+        var invalid = JsonSerializer.Deserialize<ReviewPolicySettings>("""
+            {"deck":{"diffChars":499},"repos":{"acme/widgets":{"deck":{"diffChars":0}}}}
+            """, ReviewWalk.Json)!;
+        var problems = ReviewPolicySettingsValidator.Problems(invalid);
+        problems.ShouldContain(p => p.Contains("Policy:Deck:DiffChars 499", StringComparison.Ordinal));
+        problems.ShouldContain(p => p.Contains("Repos:acme/widgets:Deck:DiffChars 0", StringComparison.Ordinal));
+        ReviewPolicySettingsValidator.Problems(JsonSerializer.Deserialize<ReviewPolicySettings>("""{"deck":{"diffChars":500}}""", ReviewWalk.Json)!)
+            .ShouldBeEmpty();
+    }
+}
