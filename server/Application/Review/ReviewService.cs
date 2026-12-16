@@ -256,7 +256,9 @@ public sealed class ReviewService(
             : await GateSubjectAsync(run.Subject.Host, run.Subject.Repo, run.Subject.AuthorLogin, ct);
         var iteration = run.Iterations.MaxBy(i => i.Iteration)?.Iteration;
         var live = await ReadLiveExecutionsAsync(IsExecuting(run) ? run.Nodes.Where(n => n.Iteration == iteration) : [], includeUsage: true, ct);
-        return ToDetail(run, counts.GetValueOrDefault(id), costs.GetValueOrDefault(id), workflow, existing, gateSubject, live, others);
+        var detail = ToDetail(run, counts.GetValueOrDefault(id), costs.GetValueOrDefault(id), workflow, existing, gateSubject, live, others);
+        await SetQueueAsync([detail], ct);
+        return detail;
     }
 
     /// <summary>
@@ -3740,9 +3742,21 @@ public sealed class ReviewService(
         // GitHub #285: why each failed run failed, for the runs list's "Failed" section.
         var failedIds = runs.Where(r => r.Status == ReviewRunStatus.Failed).Select(r => r.Id).ToList();
         var failures = (await work.FailedNodesAsync(failedIds, ct)).ToLookup(n => n.RunId);
-        return runs.Select(r => ToSummary(r, counts.GetValueOrDefault(r.Id), costs.GetValueOrDefault(r.Id), models.GetValueOrDefault(r.Id) ?? [],
+        var summaries = runs.Select(r => ToSummary(r, counts.GetValueOrDefault(r.Id), costs.GetValueOrDefault(r.Id), models.GetValueOrDefault(r.Id) ?? [],
                 gates.GetValueOrDefault(r.Id), ActiveExecutions(activity[r.Id]), r.Status == ReviewRunStatus.Failed ? FailureReason(failures[r.Id]) : null))
             .ToList();
+        await SetQueueAsync(summaries, ct);
+        return summaries;
+    }
+
+    /// <summary>GitHub #293: each queued run's place in the executor's queue (read once, only when a queued run is listed).</summary>
+    private async Task SetQueueAsync(IReadOnlyList<ReviewRunSummaryDto> summaries, CancellationToken ct)
+    {
+        if (!summaries.Any(s => s.Status == ReviewRunStatus.Queued))
+            return;
+        var places = ReviewRunQueue.Places(await store.QueuedRunsAsync(ct));
+        foreach (var summary in summaries.Where(s => s.Status == ReviewRunStatus.Queued))
+            summary.Queue = places.GetValueOrDefault(summary.Id);
     }
 
     private static bool IsExecuting(ReviewRun run) => run.Status is ReviewRunStatus.Queued or ReviewRunStatus.Running;

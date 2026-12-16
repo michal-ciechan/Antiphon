@@ -9,6 +9,7 @@ import { CostText } from '../components/CostText'
 import { OwnerChips } from '../components/OwnerChips'
 import { PersonChip } from '../components/PersonChip'
 import { ModelBadges, RunStatusBadge, StageText } from '../components/ReviewBadges'
+import { QueuePositionBadge } from '../components/QueuePositionBadge'
 import { RoundPips } from '../components/RoundPips'
 import { RunPrRef } from '../components/RunPrRef'
 import { fmtAgo, fmtCost, runCostSplit, shortSha } from '../reviewFormat'
@@ -206,6 +207,7 @@ export function RunHeader({
               </Anchor>
             )}
             <RunStatusBadge status={displayedRunStatus(run)} />
+            <QueuePositionBadge run={run} />
             <StageText stage={run.stage} openGate={run.openGate} />
             {run.dryRun && (
               <Tooltip

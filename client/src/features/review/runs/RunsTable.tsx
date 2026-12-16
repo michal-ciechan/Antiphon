@@ -13,6 +13,7 @@ import { RunPrRef } from '../components/RunPrRef'
 import { FINISHED_STATUSES } from './runFilters'
 import { nonBlockingText } from './openCounts'
 import { RunHealthBadge } from '../components/RunHealthBadge'
+import { QueuePositionBadge } from '../components/QueuePositionBadge'
 
 export function OpenFindingsCell({ run }: { run: ReviewRunSummaryDto }) {
   if (run.openFindings === 0)
@@ -131,7 +132,7 @@ export function RunsTable({ runs, now }: { runs: ReviewRunSummaryDto[]; now: num
                 </Table.Td>
                 <Table.Td>
                   <StageText stage={r.stage} openGate={r.openGate} runId={r.id} />
-                  <Group gap={4}><RunStatusBadge status={displayedRunStatus(r)} size="xs" /><BehindBadge run={r} /></Group>
+                  <Group gap={4}><RunStatusBadge status={displayedRunStatus(r)} size="xs" /><BehindBadge run={r} /><QueuePositionBadge run={r} /></Group>
                   <RunTriggerPolicyStatus run={r} />
                   <RunActivity run={r} now={now} />
                 </Table.Td>

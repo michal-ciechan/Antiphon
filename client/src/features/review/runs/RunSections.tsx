@@ -29,6 +29,8 @@ import { RunPrRef } from '../components/RunPrRef'
 import { useAssignGate } from '../useReview'
 import { claimedBy, evalGroups, type RunSections, type TeamSection } from './runSectionModel'
 import { RunHealthBadge } from '../components/RunHealthBadge'
+import { QueuePositionBadge } from '../components/QueuePositionBadge'
+import { byQueuePosition } from '../components/queuePosition'
 import { CostText } from '../components/CostText'
 
 /** One section on screen: its key (in the URL and the remembered choices), title, count and body. */
@@ -116,7 +118,8 @@ export function RunSectionsView({
       case 'running':
         return simple('running', 'blue', <SectionRows runs={builtIn.running} login={login} empty="" detail={currentStep} />)
       case 'queued':
-        return simple('queued', 'gray', <SectionRows runs={builtIn.queued} login={login} empty="" />)
+        // GitHub #293: in the executor's order, each with what it waits for.
+        return simple('queued', 'gray', <SectionRows runs={byQueuePosition(builtIn.queued)} login={login} empty="" detail={(run) => run.queue?.waiting ?? ''} />)
       case 'failed':
         return simple('failed', 'red', <SectionRows runs={builtIn.failed} login={login} empty="" detail={(run) => run.failureReason ?? 'no reason recorded'} />)
       case 'evals':
@@ -373,7 +376,11 @@ function SectionRows({
                   <RunHealthBadge run={run} />
                 </Group>
               </Table.Td>
-              <Table.Td w={170}>{gate ? <GateKindBadge kind={gate.kind} title={gate.title} /> : <RunStatusBadge status={run.status} size="xs" />}</Table.Td>
+              <Table.Td w={170}>
+                {gate ? <GateKindBadge kind={gate.kind} title={gate.title} /> : (
+                  <Group gap={4} wrap="nowrap"><RunStatusBadge status={run.status} size="xs" /><QueuePositionBadge run={run} /></Group>
+                )}
+              </Table.Td>
               {detail && (
                 <Table.Td maw={320}>
                   <Text size="xs" c="dimmed" lineClamp={1} data-testid="review-run-section-detail">

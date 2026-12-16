@@ -202,6 +202,19 @@ export interface ReviewRunSummaryDto {
   eval?: ReviewRunEvalDto | null
   /** GitHub #285: a failed run's reason (the failed node and the first line of what it reported). */
   failureReason?: string | null
+  /** GitHub #293: a queued run's place in the review executor's queue; absent for any other run. */
+  queue?: ReviewRunQueueDto | null
+}
+
+/**
+ * GitHub #293: where a queued run stands among the instance's queued runs, in the executor's claim order (live runs first). `ahead`
+ * counts the queued runs before it, `liveAhead` the live ones among them; `waiting` says what it waits for.
+ */
+export interface ReviewRunQueueDto {
+  position: number
+  ahead: number
+  liveAhead: number
+  waiting: string
 }
 
 /** GitHub #165: a case run's eval labels. */

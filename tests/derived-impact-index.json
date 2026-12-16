@@ -3863,9 +3863,9 @@
     },
     {
       "path": "server/Application/Review/Workflows/ReviewWorkflowYaml.cs",
-      "classes": 48,
+      "classes": 49,
       "reason": "cap",
-      "owed": 23,
+      "owed": 24,
       "first": [
         "ReviewGuardTests",
         "ReviewLayerBundleTests",
@@ -3889,6 +3889,7 @@
         "ReviewRegexCheckTests",
         "ReviewReviewerActivityTests",
         "ReviewRoundComingBehindTests",
+        "ReviewRunQueueApiTests",
         "ReviewShippedDeltaDetectionTests",
         "ReviewShippedLinksTests",
         "ReviewShippedRangeSelectionTests",
@@ -12219,9 +12220,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 191,
+      "classes": 192,
       "reason": "cap",
-      "owed": 166,
+      "owed": 167,
       "first": [
         "ReviewReviewerActivityTests",
         "ReviewTraceOtlpExporterTests",
@@ -12365,6 +12366,7 @@
         "ReviewRunCloseApiTests",
         "ReviewRunConfigBundlesSchemaTests",
         "ReviewRunIntakeApiTests",
+        "ReviewRunQueueApiTests",
         "ReviewRunSectionsTests",
         "ReviewRunTemplateSnapshotSchemaTests",
         "ReviewRunsListApiTests",
@@ -13244,9 +13246,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 938,
+      "classes": 939,
       "reason": "cap",
-      "owed": 913,
+      "owed": 914,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -14023,6 +14025,7 @@
         "ReviewRunCloseApiTests",
         "ReviewRunConfigBundlesSchemaTests",
         "ReviewRunIntakeApiTests",
+        "ReviewRunQueueApiTests",
         "ReviewRunTemplateSnapshotSchemaTests",
         "ReviewRunsListApiTests",
         "ReviewSourcePinEventMergeSchemaTests",
@@ -14253,9 +14256,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 937,
+      "classes": 938,
       "reason": "cap",
-      "owed": 912,
+      "owed": 913,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -15031,6 +15034,7 @@
         "ReviewRunCloseApiTests",
         "ReviewRunConfigBundlesSchemaTests",
         "ReviewRunIntakeApiTests",
+        "ReviewRunQueueApiTests",
         "ReviewRunTemplateSnapshotSchemaTests",
         "ReviewRunsListApiTests",
         "ReviewSourcePinEventMergeSchemaTests",
@@ -15647,9 +15651,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 937,
+      "classes": 938,
       "reason": "cap",
-      "owed": 912,
+      "owed": 913,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -16425,6 +16429,7 @@
         "ReviewRunCloseApiTests",
         "ReviewRunConfigBundlesSchemaTests",
         "ReviewRunIntakeApiTests",
+        "ReviewRunQueueApiTests",
         "ReviewRunTemplateSnapshotSchemaTests",
         "ReviewRunsListApiTests",
         "ReviewSourcePinEventMergeSchemaTests",
@@ -16622,9 +16627,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 938,
+      "classes": 939,
       "reason": "cap",
-      "owed": 913,
+      "owed": 914,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -17401,6 +17406,7 @@
         "ReviewRunCloseApiTests",
         "ReviewRunConfigBundlesSchemaTests",
         "ReviewRunIntakeApiTests",
+        "ReviewRunQueueApiTests",
         "ReviewRunTemplateSnapshotSchemaTests",
         "ReviewRunsListApiTests",
         "ReviewSourcePinEventMergeSchemaTests",
@@ -17553,9 +17559,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 937,
+      "classes": 938,
       "reason": "cap",
-      "owed": 912,
+      "owed": 913,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -18331,6 +18337,7 @@
         "ReviewRunCloseApiTests",
         "ReviewRunConfigBundlesSchemaTests",
         "ReviewRunIntakeApiTests",
+        "ReviewRunQueueApiTests",
         "ReviewRunTemplateSnapshotSchemaTests",
         "ReviewRunsListApiTests",
         "ReviewSourcePinEventMergeSchemaTests",
@@ -18813,9 +18820,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 937,
+      "classes": 938,
       "reason": "cap",
-      "owed": 912,
+      "owed": 913,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
@@ -19591,6 +19598,7 @@
         "ReviewRunCloseApiTests",
         "ReviewRunConfigBundlesSchemaTests",
         "ReviewRunIntakeApiTests",
+        "ReviewRunQueueApiTests",
         "ReviewRunTemplateSnapshotSchemaTests",
         "ReviewRunsListApiTests",
         "ReviewSourcePinEventMergeSchemaTests",
@@ -31821,6 +31829,7 @@
         "ReviewFindingPlacementViewTests",
         "ReviewPollingApiTests",
         "ReviewReadScopeTests",
+        "ReviewRunQueueTests",
         "ReviewStoreTests",
         "ReviewTraceCostTests",
         "ReviewTraceSessionSpansTests",
@@ -33538,6 +33547,7 @@
         "ReviewReviewerActivityTests",
         "ReviewRunIntakeApiTests",
         "ReviewRunQueryTests",
+        "ReviewRunQueueTests",
         "ReviewRunSectionsTests",
         "ReviewSignInApiTests",
         "ReviewWorkflowApiTests",
@@ -34253,6 +34263,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewRunQueue.cs",
+      "classes": [
+        "ReviewRunQueueTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewRunUrl.cs",
       "classes": [
         "ReviewCheckLinksTests",
@@ -34802,6 +34818,7 @@
         "ReviewEndToEndApiTests",
         "ReviewQueuedRoundPushTests",
         "ReviewRoundComingBehindTests",
+        "ReviewRunQueueApiTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowOverlayTests"
       ]

@@ -4475,6 +4475,11 @@ limit), so an eval batch never takes every slot. A slot is never taken back from
 transport's reviewers are delegate tasks under the dispatcher's own limits. The runs list tells eval runs apart with
 `kind:eval` (and hides them with `-kind:eval,dry-run`).
 
+GitHub #293: each queued run carries its place in that order (`queue`: `position`, `ahead`, `liveAhead` and `waiting`, which
+says what it waits for: the runs ahead, that live reviews go before eval and dry runs, and, past 20 runs, that it waits for a
+later executor pass). The position counts every queued run on the instance, whatever the viewer may see. The runs table, the
+"Queued" section (in queue order, with the reason) and the run header show it as "#N in queue".
+
 GitHub #207 adds fields for labels that are worded many ways, anchor in more than one place, or are about the gate and the
 outcome rather than a finding:
 

@@ -50,6 +50,9 @@ public sealed record ReviewRunFilter(
 }
 
 /// <summary>GitHub #165: the runs-list eval filters: an eval id, suite, case or variant (each null or blank: any).</summary>
+/// <summary>GitHub #293: a queued run in claim order; <c>Background</c> for an eval or other dry run, which live runs go before.</summary>
+public sealed record ReviewQueuedRun(Guid Id, bool Background);
+
 public sealed record ReviewRunEvalFilter(string? EvalId = null, string? Suite = null, string? Case = null, string? Variant = null)
 {
     public bool Any => !string.IsNullOrWhiteSpace(EvalId) || !string.IsNullOrWhiteSpace(Suite) || !string.IsNullOrWhiteSpace(Case)
@@ -172,6 +175,15 @@ public interface IReviewStore
 
     /// <summary>GitHub #116: how many runs in scope match the filter, without loading them.</summary>
     Task<int> CountRunsAsync(ReviewRunScope scope, ReviewRunFilter filter, CancellationToken ct);
+
+    /// <summary>
+    /// GitHub #293: the instance's queued runs in the order the review executor claims them (live runs first, then eval and other
+    /// dry runs, each oldest update first; CARD-2524), whatever the viewer's scope: a position counts every run ahead. At most
+    /// <see cref="MaxQueuedRuns"/>.
+    /// </summary>
+    Task<List<ReviewQueuedRun>> QueuedRunsAsync(CancellationToken ct);
+
+    const int MaxQueuedRuns = 500;
 
     /// <summary>The named runs in scope with their subjects, untracked, most recently updated first.</summary>
     Task<List<ReviewRun>> RunsAsync(ReviewRunScope scope, IReadOnlyCollection<Guid> runIds, CancellationToken ct);

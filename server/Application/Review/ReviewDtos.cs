@@ -175,7 +175,17 @@ public class ReviewRunSummaryDto
     /// <summary>GitHub #285: a failed run's reason (the failed node and the first line of what it reported); null otherwise.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? FailureReason { get; init; }
+
+    /// <summary>GitHub #293: a queued run's place in the review executor's queue and what it waits for; null for any other run.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewRunQueueDto? Queue { get; set; }
 }
+
+/// <summary>
+/// GitHub #293: where a queued run stands among all the instance's queued runs, in the order the executor claims them.
+/// <c>Ahead</c> is the queued runs before it, <c>LiveAhead</c> how many of those are live reviews; <c>Waiting</c> says what it waits for.
+/// </summary>
+public sealed record ReviewRunQueueDto(int Position, int Ahead, int LiveAhead, string Waiting);
 
 /// <summary>GitHub #165: a case run's eval labels.</summary>
 public sealed record ReviewRunEvalDto(string EvalId, string Suite, string Case, string? Variant, int Repeat)

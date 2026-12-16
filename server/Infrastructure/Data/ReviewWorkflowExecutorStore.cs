@@ -20,15 +20,17 @@ public sealed class ReviewWorkflowExecutorStore(AppDbContext db) : IReviewWorkfl
         runs.Where(r => r.Status == ReviewRunStatus.Queued || (r.Status == ReviewRunStatus.Running && r.UpdatedAt < staleBefore));
 
     public Task<List<Guid>> ClaimableRunIdsAsync(DateTime staleBefore, CancellationToken ct) =>
-        Claimable(db.ReviewRuns.AsNoTracking(), staleBefore)
-            .Where(r => r.Iterations.Any(i => i.HeadSha != null))
-            // CARD-2524: live runs first, then eval and other dry runs; each oldest update first. A queued live run is never walked
-            // after a queued eval run, nor left out of a pass that eval runs fill.
-            .OrderBy(r => r.DryRun || r.EvalId != null)
-            .ThenBy(r => r.UpdatedAt)
+        InClaimOrder(Claimable(db.ReviewRuns.AsNoTracking(), staleBefore).Where(r => r.Iterations.Any(i => i.HeadSha != null)))
             .Select(r => r.Id)
             .Take(IReviewWorkflowExecutorStore.MaxRunsPerPass)
             .ToListAsync(ct);
+
+    /// <summary>
+    /// CARD-2524: live runs first, then eval and other dry runs; each oldest update first. A queued live run is never walked after a
+    /// queued eval run, nor left out of a pass that eval runs fill. GitHub #293: the runs list's queue positions read the same order.
+    /// </summary>
+    internal static IOrderedQueryable<ReviewRun> InClaimOrder(IQueryable<ReviewRun> runs) =>
+        runs.OrderBy(r => r.DryRun || r.EvalId != null).ThenBy(r => r.UpdatedAt);
 
     public Task<int> ClaimAsync(Guid runId, DateTime now, DateTime staleBefore, CancellationToken ct) =>
         Claimable(db.ReviewRuns, staleBefore).Where(r => r.Id == runId)

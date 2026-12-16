@@ -24,6 +24,13 @@ public sealed class ReviewStore(AppDbContext db) : IReviewStore
             && keys.Contains(run.Subject.ProviderRepositoryKey));
     }
 
+    public Task<List<ReviewQueuedRun>> QueuedRunsAsync(CancellationToken ct) =>
+        ReviewWorkflowExecutorStore.InClaimOrder(db.ReviewRuns.AsNoTracking()
+                .Where(r => r.Status == ReviewRunStatus.Queued && r.Iterations.Any(i => i.HeadSha != null)))
+            .Select(r => new ReviewQueuedRun(r.Id, r.DryRun || r.EvalId != null))
+            .Take(IReviewStore.MaxQueuedRuns)
+            .ToListAsync(ct);
+
     private IQueryable<ReviewRun> Runs(ReviewRunScope scope, bool tracked = false)
     {
         var runs = ScopedRuns(scope);

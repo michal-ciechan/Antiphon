@@ -46,6 +46,11 @@ internal sealed class InMemoryReviewStore : IReviewStore
     public Task<int> CountRunsAsync(ReviewRunScope scope, ReviewRunFilter filter, CancellationToken ct) =>
         Task.FromResult(Filtered(scope, filter).Count());
 
+    public Task<List<ReviewQueuedRun>> QueuedRunsAsync(CancellationToken ct) =>
+        Task.FromResult(Runs.Where(r => r.Status == ReviewRunStatus.Queued && r.Iterations.Any(i => i.HeadSha != null))
+            .OrderBy(r => r.DryRun || r.EvalId != null).ThenBy(r => r.UpdatedAt)
+            .Select(r => new ReviewQueuedRun(r.Id, r.DryRun || r.EvalId != null)).Take(IReviewStore.MaxQueuedRuns).ToList());
+
     private IEnumerable<ReviewRun> Filtered(ReviewRunScope scope, ReviewRunFilter filter)
     {
         var runs = Scoped(scope);
