@@ -70,7 +70,8 @@ public partial class ReviewPollingApiTests
                 check_run = new { id = 91, name = "build", head_sha = HeadSha, conclusion = "success", pull_requests = new[] { new { number = first } } },
             }, expected: true);
             factory.Host.ChecksReads.ShouldBeGreaterThan(reads, "the event read the checks again");
-            run = await WaitUntilAsync(firstId, r => firstPr.Read(p => p.Approvals.Contains(HeadSha)));
+            // The host sees approval before the executor saves its summary. Assert both against a completed check refresh.
+            run = await WaitUntilAsync(firstId, r => firstPr.Read(p => p.Approvals.Contains(HeadSha)) && Summary(r, "bot-approve") is not null);
             Node(run, 1, "await-checks").GetProperty("outcome").GetString().ShouldBe("checks-passed");
             var approval = Node(run, 1, "bot-approve").GetProperty("summary").GetString()!;
             approval.ShouldContain("not checked: no-open-human-threads;", Case.Sensitive, "CI is checked now");
