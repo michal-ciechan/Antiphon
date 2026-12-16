@@ -176,6 +176,47 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
         File.ReadAllText(kept).ShouldBe("original");
     }
 
+    // Group-110 round 27: SafeDelete's owner walk asks Exists for `.git` at every ancestor, which the native IO answers
+    // from one direct attribute read where it can. Every shape must get the pair's answer (DirectoryExists, then
+    // FileExists), including names the one read declines (trailing separator, relative, long) and a directory link.
+    [Test]
+    public void one_read_existence_answers_what_the_directory_and_file_reads_answer()
+    {
+        var root = TempDir();
+        Antiphon.HostCleanup.Checkpoints.ICheckpointCleanupIo seam = new Antiphon.HostCleanup.Checkpoints.CheckpointNativeIo();
+        var directory = Path.Combine(root, "dir");
+        Directory.CreateDirectory(directory);
+        var file = Path.Combine(directory, "file.txt");
+        File.WriteAllText(file, "x");
+        var gitFile = Path.Combine(root, ".git");
+        File.WriteAllText(gitFile, "gitdir: elsewhere");
+        var deep = root;
+        while (deep.Length < 300) deep = Path.Combine(deep, "long-directory-segment");
+        Directory.CreateDirectory(deep);
+        var readOnly = Path.Combine(root, "readonly.txt");
+        File.WriteAllText(readOnly, "r");
+        File.SetAttributes(readOnly, FileAttributes.ReadOnly | FileAttributes.Hidden);
+        var shapes = new List<(string Path, bool Expected)>
+        {
+            (directory, true), (file, true), (gitFile, true), (readOnly, true), (deep, true),
+            (Path.Combine(deep, "missing"), false),
+            (Path.Combine(root, "missing"), false), (Path.Combine(root, "missing", ".git"), false),
+            (Path.Combine(file, ".git"), false), (directory + Path.DirectorySeparatorChar, true),
+            (file + Path.DirectorySeparatorChar, false), (Path.Combine(root, "dir", "..", "dir", "file.txt"), true),
+            ("", false),
+        };
+        using var link = DirectoryLink.TryCreate(Path.Combine(root, "link"), directory);
+        if (link is not null)
+            shapes.Add((link.Path, true));
+        foreach (var (path, expected) in shapes)
+        {
+            var pair = Directory.Exists(path) || File.Exists(path);
+            pair.ShouldBe(expected, path);
+            seam.Exists(path).ShouldBe(pair, path);
+        }
+        File.SetAttributes(readOnly, FileAttributes.Normal);
+    }
+
     [Test]
     public void C1532_content_and_receipt_limits_are_distinct()
     {

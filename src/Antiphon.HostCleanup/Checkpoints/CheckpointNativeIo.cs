@@ -80,6 +80,26 @@ public sealed partial class CheckpointNativeIo : ICheckpointCleanupIo, ICheckpoi
         : OperatingSystem.IsWindows() ? WindowsOwner() : uint.MaxValue;
     public bool FileExists(string path) => File.Exists(path);
     public bool DirectoryExists(string path) => Directory.Exists(path);
+
+    // Windows: one direct attribute read (GetFileAttributesExW, which does not follow the entry). Success means the
+    // name exists as a file or a directory, which is what the pair answers; not-found (2, 3) means both say absent.
+    // Any other failure, a trailing separator, a relative, UNC or device path, or one long enough to need the \\?\
+    // form takes the pair itself, so
+    // the BCL keeps its FindFirstFile fallback and long-path handling there. SafeDelete asks this for `.git` at every
+    // ancestor of a write (FindOwner): the pair made two failing opens per level (group-110 round 27).
+    public bool Exists(string path)
+    {
+        if (OperatingSystem.IsWindows() && path.Length is > 0 and < 248 && Path.IsPathFullyQualified(path)
+            && !path.StartsWith(@"\\", StringComparison.Ordinal) && !path.Contains('\0')
+            && !Path.EndsInDirectorySeparator(path))
+        {
+            if (GetFileAttributesExW(path, 0, out _))
+                return true;
+            if (Marshal.GetLastPInvokeError() is 2 or 3)
+                return false;
+        }
+        return Directory.Exists(path) || File.Exists(path);
+    }
     public FileAttributes Attributes(string path) => File.GetAttributes(path);
     public string? LinkTarget(string path)
     {

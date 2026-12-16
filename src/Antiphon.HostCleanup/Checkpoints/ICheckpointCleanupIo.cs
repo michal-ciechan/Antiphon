@@ -113,6 +113,9 @@ public interface ICheckpointCleanupIo
     uint Owner { get; }
     bool FileExists(string path);
     bool DirectoryExists(string path);
+    // DirectoryExists || FileExists: something exists at the name (it is not followed). An implementation may answer
+    // from one read only where that read gives the same answer as the pair; the default asks both, in that order.
+    bool Exists(string path) => DirectoryExists(path) || FileExists(path);
     FileAttributes Attributes(string path);
     string? LinkTarget(string path);
     long Length(string path);

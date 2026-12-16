@@ -552,7 +552,7 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
         while (!string.IsNullOrEmpty(current))
         {
             var git = Path.Combine(current, ".git");
-            if (Io.DirectoryExists(git) || Io.FileExists(git))
+            if (Io.Exists(git))
                 return current;
             var parent = Path.GetDirectoryName(current);
             if (string.Equals(parent, current, StringComparison.Ordinal))
