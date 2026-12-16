@@ -49,9 +49,9 @@ public class ConfigurationSettingsE2ETests
             await add.ClickAsync();
             var dialog = page.GetByRole(AriaRole.Dialog);
             await dialog.GetByLabel("List path").FillAsync(ListPath);
-            await dialog.GetByLabel("Field 1").FillAsync("Name");
+            await dialog.GetByLabel("Field 1", new() { Exact = true }).FillAsync("Name");
             await dialog.GetByLabel("Value 1").FillAsync("Hide bots");
-            await dialog.GetByLabel("Field 2").FillAsync("Query");
+            await dialog.GetByLabel("Field 2", new() { Exact = true }).FillAsync("Query");
             await dialog.GetByLabel("Value 2").FillAsync("-author:*[bot]");
             await dialog.GetByRole(AriaRole.Button, new() { Name = "Create row" }).ClickAsync();
 
