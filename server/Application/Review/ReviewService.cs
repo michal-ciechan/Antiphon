@@ -37,6 +37,7 @@ public sealed partial class ReviewService(
     CodeHostRouter router,
     IOptions<ReviewPolicySettings> policy,
     IReviewTaskGateway reviewTasks,
+    ReviewCredentialResolver credentialResolver,
     IReviewRepoAccess? repoAccess = null,
     Decisions.DecisionChain? decisions = null,
     CliReviewAgentRunner? cliReviewers = null,
@@ -619,7 +620,7 @@ public sealed partial class ReviewService(
             var row = rows.FirstOrDefault(r => string.Equals(r.Profile, key, StringComparison.OrdinalIgnoreCase));
             var profile = options.Find(key ?? ReviewCredentialSettings.DefaultProfile);
             var window = profile?.SpendCapUsd is null ? row?.Cost ?? 0m
-                : await work.CredentialSpendAsync(key, profile.SpendCapDays, Now(), ct);
+                : await work.SpentAsync(key, profile.SpendCapDays, Now(), ct);
             result.Add(new ReviewCredentialProfileDto(name, profile is not null || key is null, profile?.AllowedRepos ?? [], profile?.SpendCapUsd,
                 profile?.SpendCapDays, profile?.FallbackToDefault ?? false, row?.Cost ?? 0m, window, row?.Input ?? 0, row?.Output ?? 0,
                 row?.Count ?? 0, profile?.SpendCapUsd is { } cap && window >= cap)
@@ -2260,8 +2261,8 @@ public sealed partial class ReviewService(
                         ReviewFixVerifier.ExtensionArguments(finding, evidence), token),
                 ReadDescription = async token => (await binding.Host.GetPullRequestAsync(binding.Target, token))?.Description,
             };
-            var chain = manual is null ? null : ReviewRunOverrides.Read(run.RunOverrides)?.DecisionChain
-                ?? manual.Nodes.FirstOrDefault(n => n.Run == ReviewFixVerifySteps.Step)?.StringParam("chain");
+            var chain = manual is null ? null : ReviewRunOverrides.Read(run.RunOverrides)?.DecisionChain is { Length: > 0 } runChain
+                ? runChain : manual.Nodes.FirstOrDefault(n => n.Run == ReviewFixVerifySteps.Step)?.StringParam("chain");
             return await verifier.VerifyAsync(binding.Host, binding.Target, scope, findings, readAtHead, (_, e) => work.AddFindingEvent(e), chain, ct);
         }
         catch (CodeHostException) when (manual is null)

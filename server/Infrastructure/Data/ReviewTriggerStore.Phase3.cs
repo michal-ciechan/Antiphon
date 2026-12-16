@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Antiphon.Server.Application.Core;
+using Antiphon.Server.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Infrastructure.Data;
@@ -116,6 +117,7 @@ public sealed partial class ReviewTriggerStore
         };
         return await db.ReviewNodeExecutions.AsNoTracking()
             .Where(node => node.CostUsd != 0 && runs.Contains(node.RunId)
+                && !(node.Iteration == 0 && node.NodeId == ReviewNodeExecution.ManualFixCheck)
                 && (node.CompletedAt >= start && node.CompletedAt < end
                     || node.CompletedAt == null && node.StartedAt >= start && node.StartedAt < end))
             .SumAsync(node => node.CostUsd, ct);
