@@ -28,6 +28,160 @@ namespace Antiphon.Tests.Review;
 public partial class ReviewPollingApiTests
 {
     [Test]
+    [Arguments(25541, false, true)]
+    [Arguments(25542, true, true)]
+    [Arguments(25543, false, false)]
+    [Arguments(25544, true, false)]
+    public async Task C2554_sync_and_completed_checks_cannot_take_a_disallowed_push(int number, bool checkEvent, bool pause)
+    {
+        var pr = OpenCleanPr(number);
+        using var client = factory.CreateClient();
+        using var events = new CheckEvents(factory.Services);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
+        var snapshot = factory.Services.GetRequiredService<ReviewTriggerSnapshot>();
+        string? id = null;
+        try
+        {
+            factory.Host.RequiredChecks = ["build"];
+            factory.Host.Checks[HeadSha] = [new CodeHostCheck("build", CodeHostCheckState.Pending)];
+            id = await StartRunAsync(client, number);
+            await WaitForAsync(client, id, "AwaitingChecks", iterations: 1);
+            if (pause)
+                (await client.PostAsJsonAsync($"/api/review-runs/{id}/pause", new { reason = "pairing" })).EnsureSuccessStatusCode();
+            else
+            {
+                await store.WriteRuleAsync(ReviewTriggerScope.Repo, DefaultIdentity.Key, new() { Updates = ReviewUpdateMode.Off },
+                    "ops", DateTimeOffset.UtcNow, default);
+                await snapshot.ReloadAsync(default);
+            }
+
+            // An old check delivery can still route by PR number after the head moved.
+            pr.Push(FixedHeadSha, FixFiles, FixDiff);
+            await RefreshAsync();
+            var run = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}");
+            run.GetProperty("status").GetString().ShouldBe("AwaitingChecks");
+            run.GetProperty("iterations").GetArrayLength().ShouldBe(1);
+            run.GetProperty("behindHeadSha").GetString().ShouldBe(FixedHeadSha);
+            pr.Read(x => x.ConversationReplies.Single(body => body.Contains("review is behind")))
+                .ShouldContain(pause ? "Automatic rounds paused by ops: `pairing`" : "updates: Off");
+            pr.Read(x => x.Approvals.Count).ShouldBe(0);
+
+            // A second head needs its own status, but no second notice.
+            var next = new string('d', 40);
+            factory.Host.Checks[next] = [new CodeHostCheck("build", CodeHostCheckState.Pending)];
+            pr.Push(next, FixFiles, FixDiff);
+            await RefreshAsync();
+            pr.Read(x => x.ConversationReplies.Count(body => body.Contains("review is behind"))).ShouldBe(1);
+            foreach (var head in new[] { FixedHeadSha, next })
+            {
+                pr.Status(ReviewWalk.ApprovalStatusContext, head).ShouldNotBeNull().State.ShouldBe(CodeHostStatusState.Pending);
+                if (pause)
+                    pr.Status("antiphon/automatic-rounds", head).ShouldNotBeNull().Description.ShouldBe("Automatic review rounds paused");
+                else
+                    pr.Status("antiphon/automatic-rounds", head).ShouldBeNull();
+            }
+            if (pause)
+            {
+                (await client.PostAsync($"/api/review-runs/{id}/resume", null)).EnsureSuccessStatusCode();
+                pr.Status("antiphon/automatic-rounds", next).ShouldNotBeNull().Description
+                    .ShouldBe("Automatic review rounds follow the trigger policy");
+                pr.Status(ReviewWalk.ApprovalStatusContext, next)!.Description.ShouldBe(ReviewService.BehindDescription);
+                await RefreshAsync();
+                var resumed = await WaitForAsync(client, id, "AwaitingChecks", iterations: 2);
+                resumed.GetProperty("iterations")[1].GetProperty("headSha").GetString().ShouldBe(next);
+            }
+        }
+        finally
+        {
+            factory.Host.RequiredChecks = null;
+            factory.Host.Checks.Clear();
+            factory.Host.ContainsPullRequest = null;
+            if (!pause)
+            {
+                await store.WriteRuleAsync(ReviewTriggerScope.Repo, DefaultIdentity.Key, null, "ops", DateTimeOffset.UtcNow, default);
+                await snapshot.ReloadAsync(default);
+            }
+            if (id is not null)
+                await RetireSeededRunsAsync(number, Guid.Parse(id));
+        }
+
+        async Task RefreshAsync()
+        {
+            if (checkEvent)
+                await events.CheckRunAsync(number, expected: true);
+            else
+                (await client.PostAsync($"/api/review-runs/{id}/refresh", null)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        }
+    }
+
+    [Test]
+    public async Task C2554_pause_allows_checks_on_the_reviewed_head_and_preserves_approval()
+    {
+        const int number = 25545;
+        var pr = OpenCleanPr(number);
+        using var client = factory.CreateClient();
+        using var events = new CheckEvents(factory.Services);
+        string? id = null;
+        try
+        {
+            factory.Host.RequiredChecks = ["build"];
+            factory.Host.Checks[HeadSha] = [new CodeHostCheck("build", CodeHostCheckState.Pending)];
+            id = await StartRunAsync(client, number);
+            await WaitForAsync(client, id, "AwaitingChecks", iterations: 1);
+            (await client.PostAsJsonAsync($"/api/review-runs/{id}/pause", new { })).EnsureSuccessStatusCode();
+            pr.Status("antiphon/automatic-rounds", HeadSha).ShouldNotBeNull().Description.ShouldBe("Automatic review rounds paused");
+            factory.Host.Checks[HeadSha] = [new CodeHostCheck("build", CodeHostCheckState.Passed)];
+            await events.CheckRunAsync(number, expected: true);
+            await UntilRunAsync(client, id, r => Summary(r, "bot-approve") is not null);
+            var approved = pr.Status(ReviewWalk.ApprovalStatusContext, HeadSha).ShouldNotBeNull();
+            approved.State.ShouldBe(CodeHostStatusState.Success);
+            (await client.PostAsync($"/api/review-runs/{id}/resume", null)).EnsureSuccessStatusCode();
+            pr.Status(ReviewWalk.ApprovalStatusContext, HeadSha).ShouldBe(approved);
+            pr.Status("antiphon/automatic-rounds", HeadSha).ShouldNotBeNull().Description
+                .ShouldBe("Automatic review rounds follow the trigger policy");
+        }
+        finally
+        {
+            factory.Host.RequiredChecks = null;
+            factory.Host.Checks.Clear();
+            factory.Host.ContainsPullRequest = null;
+            if (id is not null)
+                await RetireSeededRunsAsync(number, Guid.Parse(id));
+        }
+    }
+
+    [Test]
+    public async Task C2554_sync_does_not_retry_a_paused_failure_on_a_host_without_statuses()
+    {
+        const int number = 25546;
+        var capabilities = factory.Host.Capabilities;
+        var pr = factory.Host.Open(number, "Failed run", "dana", BaseSha, HeadSha, Files, Diff);
+        var id = await SeedPauseRunAsync(number, status: ReviewRunStatus.Failed);
+        using var client = factory.CreateClient();
+        try
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Add(new ReviewIteration { Id = Guid.NewGuid(), RunId = id, Iteration = 1, Round = 1, Trigger = "opened",
+                HeadSha = HeadSha, BaseSha = BaseSha, StartedAt = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+            factory.Host.Capabilities = capabilities with { SupportsCommitStatuses = false };
+            (await client.PostAsJsonAsync($"/api/review-runs/{id}/pause", new { })).EnsureSuccessStatusCode();
+            (await client.PostAsync($"/api/review-runs/{id}/refresh", null)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
+            (await db.ReviewRuns.AsNoTracking().SingleAsync(r => r.Id == id)).Status.ShouldBe(ReviewRunStatus.Failed);
+            (await db.Set<ReviewIteration>().CountAsync(i => i.RunId == id)).ShouldBe(1);
+            (await client.PostAsync($"/api/review-runs/{id}/resume", null)).EnsureSuccessStatusCode();
+            pr.Read(x => x.Statuses.Count).ShouldBe(0);
+        }
+        finally
+        {
+            factory.Host.Capabilities = capabilities;
+            await RetireSeededRunsAsync(number, id);
+        }
+    }
+
+    [Test]
     public async Task C2540_pause_from_the_run_page_holds_pushes_until_resume_and_a_manual_round_keeps_it_paused()
     {
         const int number = 2540;
@@ -97,6 +251,8 @@ public partial class ReviewPollingApiTests
             run.GetProperty("iterations")[1].GetProperty("headSha").GetString().ShouldBe(FixedHeadSha);
             run.GetProperty("paused").GetProperty("by").GetString().ShouldBe("ops");
 
+            pr.Status("antiphon/automatic-rounds", FixedHeadSha).ShouldNotBeNull().Description.ShouldBe("Automatic review rounds paused");
+
             // Resume: every indicator clears, the PR says so, and the next push starts a round again.
             using (var resumed = await client.PostAsJsonAsync($"/api/review-runs/{id}/resume", new { }))
             {
@@ -107,6 +263,8 @@ public partial class ReviewPollingApiTests
             run.GetProperty("paused").ValueKind.ShouldBe(JsonValueKind.Null);
             run.GetProperty("triggerPolicyReason").ValueKind.ShouldBe(JsonValueKind.Null);
             Comments("Automatic review rounds resumed by ops").ShouldHaveSingleItem();
+            pr.Status("antiphon/automatic-rounds", FixedHeadSha).ShouldNotBeNull().Description
+                .ShouldBe("Automatic review rounds follow the trigger policy");
             pr.Push(thirdHead, FixFiles, FixDiff);
             await SendAsync("pull_request", "synchronize", "c2540-sync-3", thirdHead);
             clock.Advance(TimeSpan.FromSeconds(120));

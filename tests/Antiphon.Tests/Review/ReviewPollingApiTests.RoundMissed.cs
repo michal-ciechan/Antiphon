@@ -99,6 +99,7 @@ public partial class ReviewPollingApiTests
                 world.BehindNotices().ShouldBe(1);
                 world.Pr.Status(ReviewWalk.ApprovalStatusContext, FixedHeadSha).ShouldNotBeNull()
                     .Description.ShouldBe(ReviewService.BehindDescription);
+                world.Pr.Status("antiphon/automatic-rounds", FixedHeadSha).ShouldNotBeNull().Description.ShouldBe("Automatic review rounds paused");
                 (await world.IterationsAsync()).ShouldBe(1);
             }
             finally

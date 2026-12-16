@@ -38,6 +38,26 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
     private static readonly SemaphoreSlim RevisionGate = new(1, 1);
 
     [Test]
+    public async Task C2554_pause_and_resume_leave_the_bot_limit_gate_status_intact(CancellationToken ct)
+    {
+        using var client = factory.CreateClient();
+        var key = new CodeHostRepositoryIdentity(new Uri("https://github.example/api/v3/"), 2554).Key;
+        var seeded = await SeedAsync(ct, repositoryKey: key);
+        var path = $"/api/review-runs/{seeded.RunId}";
+        (await client.PostAsJsonAsync($"{path}/pause", new { }, ct)).EnsureSuccessStatusCode();
+        seeded.Pr.Push(PushedHead, [], "");
+        (await client.PostAsync($"{path}/refresh", null, ct)).EnsureSuccessStatusCode();
+        seeded.Pr.Status("antiphon/automatic-rounds", PushedHead).ShouldNotBeNull().Description.ShouldBe("Automatic review rounds paused");
+        (await client.PostAsync($"{path}/resume", null, ct)).EnsureSuccessStatusCode();
+        seeded.Pr.Status("antiphon/automatic-rounds", PushedHead).ShouldNotBeNull().Description
+            .ShouldBe("Automatic review rounds follow the trigger policy");
+        var status = seeded.Pr.Status(ReviewWalk.ApprovalStatusContext, PushedHead).ShouldNotBeNull();
+        status.State.ShouldBe(CodeHostStatusState.Pending);
+        status.Description.ShouldBe(HoldDescription);
+        (await GateAsync(seeded.RunId, ct)).Status.ShouldBe(ReviewQueueItemStatus.Unassigned);
+    }
+
+    [Test]
     public async Task Push_while_the_bot_round_limit_gate_is_open_leaves_it_open(CancellationToken ct)
     {
         using var client = factory.CreateClient();
@@ -331,7 +351,7 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
     }
 
     private async Task<Seeded> SeedAsync(CancellationToken ct, string nodeId = "human-review",
-        ReviewGateKind kind = ReviewGateKind.ReviewGate, string routeOutcome = ReviewRoundsPolicy.RouteBotRoundLimit)
+        ReviewGateKind kind = ReviewGateKind.ReviewGate, string routeOutcome = ReviewRoundsPolicy.RouteBotRoundLimit, string? repositoryKey = null)
     {
         var number = Interlocked.Increment(ref _nextPr);
         var pr = factory.Host.Open(number, "Hold gate", "author", BaseSha, ReviewedHead, [], "");
@@ -364,7 +384,7 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
         var gateId = Guid.NewGuid();
         var subject = new ReviewSubject
         {
-            Id = Guid.NewGuid(), Host = ReviewHost.GitHub, Repo = Repo, PrNumber = number, Title = "Hold gate",
+            Id = Guid.NewGuid(), Host = ReviewHost.GitHub, Repo = Repo, PrNumber = number, Title = "Hold gate", ProviderRepositoryKey = repositoryKey,
             AuthorLogin = "author", BaseRef = "main", HeadRef = $"fix/pr-{number}", BaseSha = BaseSha, HeadSha = ReviewedHead,
             CreatedAt = SeedTime,
         };
@@ -372,6 +392,7 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
         {
             Id = runId, Subject = subject, SubjectId = subject.Id, Status = ReviewRunStatus.AtGate, Stage = ReviewStage.HumanGate,
             WaitingOn = ReviewWaitingOn.Humans, Round = 3, BotOnlyRounds = 3, BehindHeadSha = null,
+            GitHubRepositoryKey = repositoryKey, GitHubPrNumber = repositoryKey is null ? null : number,
             WorkflowRevisionId = revision.Id, WorkflowHash = hash, WorkflowName = definition.Name,
             StartedAt = SeedTime, UpdatedAt = SeedTime,
             Iterations =
@@ -433,7 +454,7 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
 
     public sealed class Factory : AntiphonWebAppFactory
     {
-        internal ScriptedCodeHost Host { get; } = new() { RefuseReusedNumbers = true };
+        internal ScriptedCodeHost Host { get; } = new() { RefuseReusedNumbers = true, RepositoryIdentity = target => target.Repository };
 
         protected override void ApplyTestOverrides(IServiceCollection services)
         {
