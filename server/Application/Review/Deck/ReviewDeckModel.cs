@@ -10,6 +10,10 @@ namespace Antiphon.Server.Application.Review.Deck;
 /// </summary>
 public sealed record DeckStory(int Version, DeckPr Pr, IReadOnlyList<DeckSlide> Slides)
 {
+    /// <summary>The immutable graph used for this deck's iteration. A later round can replace the run's pin.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? WorkflowRevisionId { get; init; }
+
     /// <summary>GitHub #219: the deck kind (<c>release</c>, <c>summary</c>, <c>linked</c>, <c>release-range</c>); null for a reviewer deck.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Kind { get; init; }
