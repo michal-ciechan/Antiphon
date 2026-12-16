@@ -31,9 +31,9 @@ public static class ReviewBehindNotice
             ? $"{outcome.Reason}; updates: {updates}"
             : outcome.Reason;
 
-    /// <summary>Why active trigger overrides on the PR held a debounced round.</summary>
+    /// <summary>Why active trigger overrides on the PR held a debounced round; each reason is posted inert (CARD-2540 review D-1).</summary>
     public static string Overrides(IReadOnlyList<ReviewTriggerOverride> overrides) =>
         "a trigger override on this PR holds automatic rounds ("
-        + string.Join("; ", overrides.Select(o => $"{string.Join(", ", o.Fields)} by {o.Actor}{(o.Reason.Length > 0 ? $": {o.Reason}" : "")}"))
+        + string.Join("; ", overrides.Select(o => $"{string.Join(", ", o.Fields)} by {o.Actor}{(o.Reason.Length > 0 ? $": {ReviewPause.Inert(o.Reason)}" : "")}"))
         + ")";
 }

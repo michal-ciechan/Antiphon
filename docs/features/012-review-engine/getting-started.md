@@ -430,7 +430,7 @@ Antiphon acknowledges these commands in the PR conversation. Overrides record th
 revision, fields, reason and actor. The rule's override history includes removed overrides.
 
 CARD-2540 (GitHub #297): the run page pauses and resumes automatic rounds too. **Pause auto re-review** takes an optional
-reason and comments on the PR with who paused it, why, and how to resume. While a PR is paused, the run page shows a
+reason and comments on the PR with who paused it, why (as inert text: one line in a code span, no mentions), and how to resume. While a PR is paused, the run page shows a
 "⏸ Auto re-review paused by …" banner with **Resume**, and the queue and runs list show a ⏸ badge. A push starts no
 round, and the "behind" notice names the pause. When the head has moved past the last review, **Review latest
 changes** starts a round on the current head whether or not the PR is paused, and a paused PR stays paused.
