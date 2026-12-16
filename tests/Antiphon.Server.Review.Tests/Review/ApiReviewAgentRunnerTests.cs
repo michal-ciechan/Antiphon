@@ -6,7 +6,9 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Abf;
 using Antiphon.Server.Application.Review.Decisions;
+using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Review;
 using Microsoft.Extensions.DependencyInjection;
@@ -34,6 +36,75 @@ public class ApiReviewAgentRunnerTests
         + string.Join("\n", Enumerable.Range(0, 200).Select(i => $"+ shared diff line {i}")) + "\n\n";
 
     private const string Policy = "## Reviewer instructions\nBe precise.\n";
+
+    [Test]
+    [Arguments("anthropic-messages")]
+    [Arguments("openai-chat")]
+    public async Task First_turn_writes_reach_collate_only_when_reported_by_every_receiving_group(string dialect)
+    {
+        var body = dialect == "anthropic-messages"
+            ? JsonSerializer.SerializeToNode(new { stop_reason = "end_turn", content = new[] { new { type = "text", text = Findings } } })!
+            : JsonSerializer.SerializeToNode(new { choices = new[] { new { finish_reason = "stop", message = new { content = Findings } } } })!;
+        using var http = new HttpClient(new Handler(_ => Task.FromResult(Json(body.ToJsonString()))));
+        var settings = Settings();
+        settings.Api.Dialect = dialect;
+        var root = NewRoot();
+        await using var runner = Runner([new ReviewApiHttpModel(() => http)], settings, root, null, new ReviewReviewerSettings { PrefixWarmup = "off" });
+        try
+        {
+            var shared = new ReviewContextPrefetchItem("src/Common.cs", ReviewFileClass.Production, ReviewContextPlanDecision.Full, 100, "rule", "common");
+            var plan = new ReviewContextPlanOutput("off", 0, 0, [])
+            {
+                Prefetch = new("rules", "auto", 1000, 2) { Shared = [shared], Groups = [new("security", 100, []), new("style", 100, [])] },
+            };
+            async Task<ReviewNodeExecution> ReviewAsync(string key, long? write, long read = 0)
+            {
+                if (write.HasValue)
+                    body["usage"] = JsonSerializer.SerializeToNode(new
+                    {
+                        input_tokens = 0, prompt_tokens = read + Math.Max(0, write.Value), output_tokens = 10,
+                        cache_read_input_tokens = read, cache_creation_input_tokens = write.Value,
+                    });
+                else
+                    body.AsObject().Remove("usage");
+                var (usage, _) = await RunToEndAsync(runner, Group(key, "SEED-0001"));
+                return new ReviewNodeExecution
+                {
+                    ItemKey = key, PromptCacheWriteTokens = usage.CacheWriteTokens,
+                    OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, []) { PrefixCache = usage.PrefixCache }),
+                };
+            }
+
+            ReviewContextMetrics Collate(params ReviewNodeExecution[] reviews)
+            {
+                var metrics = ReviewContextMetrics.From(2, plan, [], null, reviews, ReviewContextReadCapture.None);
+                var stored = ReviewWalk.ToJson(new CollateOutput([], [], []) { ContextMetrics = metrics });
+                return ReviewContextMetrics.Of(new ReviewRun { Nodes = [new() { Iteration = 2, OutputJson = stored }] }).ShouldHaveSingleItem();
+            }
+
+            var zero = await ReviewAsync("security", 0);
+            var hit = await ReviewAsync("style", 5, 9000);
+            var miss = await ReviewAsync("security", 500);
+            var explicitZero = Collate(zero, await ReviewAsync("style", 0));
+            explicitZero.PrefetchCacheWriteTokens.ShouldBe(0L);
+            explicitZero.EstimatedPrefetchCacheWriteTokens.ShouldBe(0L);
+            var reported = Collate(miss, hit);
+            reported.PrefetchCacheWriteTokens.ShouldBe(505L);
+            reported.EstimatedPrefetchCacheWriteTokens.ShouldBe(100L, "only the miss can write the shared file");
+            var absent = Collate(miss, await ReviewAsync("style", null));
+            var invalid = Collate(miss, await ReviewAsync("style", -1));
+            foreach (var metrics in new[] { absent, invalid })
+            {
+                metrics.PrefetchCacheWriteTokens.ShouldBeNull();
+                metrics.EstimatedPrefetchCacheWriteTokens.ShouldBeNull();
+                metrics.Text().ShouldContain("cache writes unavailable");
+            }
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
 
     [Test]
     public async Task Anthropic_reviewers_put_cache_breakpoints_after_the_shared_pack_and_the_checks_and_record_the_usage_split()

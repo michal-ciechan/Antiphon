@@ -130,6 +130,72 @@ public class ReviewContextPrefetchTests
         single[0].Items.Count.ShouldBe(2);
     }
 
+    [Test]
+    [Arguments(ReviewContextPrefetchPlacement.Auto)]
+    [Arguments(ReviewContextPrefetchPlacement.Shared)]
+    public void Shared_files_must_fit_even_groups_that_did_not_pick_them(ReviewContextPrefetchPlacement placement)
+    {
+        var common = Proposal("src/Common.cs", 2400);
+        var proposals = new Dictionary<string, List<ReviewContextPrefetchPlanner.Proposal>>
+        {
+            ["deep"] = [common], ["security"] = [common], ["style"] = [Proposal("src/Style.cs", 3000)],
+        };
+
+        var (groups, shared) = ReviewContextPrefetchPlanner.Fill(["deep", "security", "style"], proposals, Options(placement, budget: 1000));
+        shared.ShouldBeEmpty();
+        groups.Select(g => g.Items.Single().Path).ShouldBe(["src/Common.cs", "src/Common.cs", "src/Style.cs"]);
+
+        proposals["style"] = [];
+        (groups, shared) = ReviewContextPrefetchPlanner.Fill(["deep", "security", "style"], proposals, Options(placement, budget: 1000));
+        shared.ShouldHaveSingleItem().Path.ShouldBe("src/Common.cs");
+        var style = groups.Single(g => g.Group == "style");
+        style.Tokens.ShouldBe(ReviewContextPrefetchPlanner.Tokens(common));
+        style.SharedPaths.ShouldBeEmpty("only the groups that picked the file get credit for the pick");
+    }
+
+    [Test]
+    public void Expected_and_measured_costs_follow_the_same_original_replica_and_shadow_packs()
+    {
+        var plan = new ReviewContextPlanOutput("off", 0, 0, []) { Prefetch = Output() };
+        ReviewGroup[] groups =
+        [
+            new("security", [], false, "deep", 100),
+            new("alternate", [], false, "deep", 100) { OriginalGroupKey = "security" },
+            new("shadow-style", [], false, "deep", 100) { Shadow = true },
+            new("deep", [], false, "deep", 100),
+        ];
+        var packs = new PacksOutput("prefix", [new("security", "a", 2000), new("alternate", "b", 2000), new("shadow-style", "c", 2000)], 0, 0);
+        var reviewers = groups.Select(g => new ReviewNodeExecution
+        {
+            ItemKey = g.Key,
+            OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, []) { PrefixCache = new(0, 1200, 0, 1500, 0) }),
+        }).ToArray();
+
+        var metrics = ReviewContextMetrics.From(1, plan, groups, packs, reviewers, ReviewContextReadCapture.None);
+        metrics.Groups.ShouldBe(3);
+        metrics.PrefetchTokens.ShouldBe(2500L, "two 500-token tails and three 500-token shared copies");
+        metrics.PrefetchCacheWriteTokens.ShouldBe(3600L);
+        metrics.EstimatedPrefetchCacheWriteTokens.ShouldBe(2500L);
+    }
+
+    [Test]
+    [Arguments(-1L)]
+    [Arguments(long.MaxValue)]
+    public void Invalid_or_overflowing_stored_write_counts_are_unavailable(long write)
+    {
+        var plan = new ReviewContextPlanOutput("off", 0, 0, []) { Prefetch = Output() };
+        static ReviewNodeExecution Reviewer(string group, long writes) => new()
+        {
+            ItemKey = group, PromptCacheWriteTokens = writes,
+            OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, []) { PrefixCache = new(0, writes, 0, 1000, 0) }),
+        };
+        var metrics = ReviewContextMetrics.From(1, plan, [], null, [Reviewer("security", write), Reviewer("deep", 10)], ReviewContextReadCapture.None);
+        metrics.PrefetchCacheWriteTokens.ShouldBeNull();
+        metrics.EstimatedPrefetchCacheWriteTokens.ShouldBeNull();
+        metrics.CacheWriteTokens.ShouldBeGreaterThanOrEqualTo(0L);
+        metrics.Text().ShouldContain("cache writes unavailable");
+    }
+
     private static ReviewContextPrefetchOutput Output()
     {
         var item = new ReviewContextPrefetchItem("src/Auth.cs", ReviewFileClass.Production, ReviewContextPlanDecision.Full, 500,

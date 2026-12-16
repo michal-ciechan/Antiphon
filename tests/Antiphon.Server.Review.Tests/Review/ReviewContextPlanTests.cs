@@ -647,6 +647,142 @@ public class ReviewContextPlanTests
         listed.Reason.ShouldContain("MaxItemsPerGroup 1");
     }
 
+    private static ReviewContextMapRead Opened(string group, string path, int pr = 1) =>
+        new(Guid.NewGuid(), 1, group, "acme/widgets", pr, path, 1, 0, false, null, DateTime.UtcNow);
+
+    private static async Task<ReviewContextPrefetchOutput> PickGrepAsync(PlanWorld world, ReviewWalk walk, ReviewGroup[] groups, string target)
+    {
+        world.Decisions.Pick("file_1_hold", "grep", DecisionQuestionKind.Choice).Pick("file_1_group", target, DecisionQuestionKind.Choice);
+        var changed = new ReviewContextPlanCandidate(Production[2], ReviewFileClass.Production, ReviewContextPlanRoles.Changed, 100)
+        {
+            Symbols = ["RoundTax"],
+        };
+        var (output, _) = await ReviewContextPrefetchPlanner.PlanAsync(walk,
+            new(ReviewContextPrefetchMode.Model, 1000, 2, ReviewContextPrefetchPlacement.Auto, 0.6, 8, 30, "decisions-default"),
+            groups, [], [], [changed], new HashSet<string>(), null, CancellationToken.None);
+        return output;
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Prefetch_excludes_sensitive_and_invalid_files_before_decision_and_on_ledger_replay(bool replay)
+    {
+        using var world = new PlanWorld();
+        const string safe = "guide/rounding.md";
+        string[] blocked = ["conf/.env.local", "keys/client.PEM", "src/../outside.md", "/rooted.md", @"dir\escape.md",
+            "dir//empty.md", "dir/./dot.md", "C:drive.md", "bad\nname.md"];
+        var sensitive = new Dictionary<string, string>
+        {
+            ["guide/match.md"] = "RoundTax(amount) // Bearer synthetic-match-marker",
+            ["guide/context.md"] = "RoundTax(amount)\nAPI_KEY = \"synthetic-neighbour-marker\"",
+            ["guide/header.md"] = "Password=synthetic-before-marker;\nRoundTax(amount)",
+            ["guide/rule.md"] = "RoundTax(amount)\n-----BEGIN PRIVATE KEY-----\nsynthetic-private-marker",
+        };
+        foreach (var path in blocked)
+            world.Host.FileContents[("head", path)] = "RoundTax(amount) // synthetic-path-marker";
+        foreach (var (path, body) in sensitive)
+            world.Host.FileContents[("head", path)] = body;
+        world.Host.FileContents[("head", safe)] = "RoundTax(allowed)";
+        var opened = new List<string>();
+        world.Host.ReadFailure = path => { opened.Add(path); return null; };
+        var reads = new PrefetchReads();
+        var walk = world.Walk(store: PrefetchReads.Store(reads));
+        ReviewGroup[] groups = [new("deep", [], false, "deep", 100)];
+        var paths = blocked.Concat(sensitive.Keys).Append(safe).ToList();
+        ReviewContextPrefetchOutput output;
+        if (replay)
+        {
+            // A plan persisted before the policy must be checked again, even for names in the list.
+            var items = paths.Select(path => new ReviewContextPrefetchItem(path, ReviewFileClass.Production,
+                ReviewContextPlanDecision.Snippet, 40, "model", "grep")
+            {
+                Units = [new("grep:1", "RoundTax", 1, Math.Min(2, world.Host.FileContents[("head", path)].Split('\n').Length), 16)],
+            }).ToList();
+            output = new("model", "auto", 1000, 2)
+            {
+                Groups = [new ReviewContextPrefetchGroup("deep", 800, items) { Listed = [items[0] with { Decision = ReviewContextPlanDecision.Summary }] }],
+                Shared = [items.Single(i => i.Path == "guide/rule.md") with { Decision = ReviewContextPlanDecision.Full, Units = null }],
+            };
+        }
+        else
+        {
+            reads.Reads.AddRange(paths.Select(path => Opened("deep", path)));
+            reads.Reads.Add(Opened("deep", "guide/rule.md", 2));
+            output = await PickGrepAsync(world, walk, groups, "deep");
+            var request = world.Decisions.Requests.ShouldHaveSingleItem();
+            request.State.ShouldContain("RoundTax(allowed)");
+            request.State.ShouldNotContain("synthetic-");
+            request.Questions.Count.ShouldBe(2, "only the safe file is eligible, even if the model would skip others");
+            output.Groups.Single().Items.ShouldHaveSingleItem().Path.ShouldBe(safe);
+            foreach (var path in blocked.Concat(sensitive.Keys))
+                request.State.ShouldNotContain(path);
+        }
+
+        var plan = new ReviewContextPlanOutput("off", 0, 0, []) { Prefetch = output };
+        var pack = await ReviewContextPlanPack.BuildAsync(walk, plan, groups, CancellationToken.None);
+        var rendered = pack.Shared + pack.GroupTails["deep"];
+        rendered.ShouldContain("RoundTax(allowed)");
+        rendered.ShouldNotContain("synthetic-");
+        foreach (var path in blocked.Concat(sensitive.Keys))
+            rendered.ShouldNotContain(path);
+        pack.HeldFor("deep").ShouldBe([safe]);
+        opened.Intersect(blocked).ShouldBeEmpty("reject invalid and sensitive paths before reading the host");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Mixed_full_and_grep_picks_keep_the_budgeted_text_in_either_group_order(bool reverse)
+    {
+        using var world = new PlanWorld();
+        world.Host.FileContents[("head", Consumer)] = "RoundTax(amount)\nnext line\nfull-only " + new string('x', 3500);
+        world.Host.FileContents[("head", Neighbour)] = "second-file " + new string('y', 3100);
+        var reads = new PrefetchReads();
+        reads.Reads.AddRange([Opened("deep", Consumer), Opened("deep", Consumer, 2), Opened("style", Consumer),
+            Opened("style", Neighbour), Opened("style", Neighbour, 2)]);
+        var walk = world.Walk(store: PrefetchReads.Store(reads));
+        ReviewGroup[] groups = [new("deep", [], false, "deep", 100), new("style", [], false, "deep", 100)];
+        if (reverse)
+            Array.Reverse(groups);
+        var output = await PickGrepAsync(world, walk, groups, "style");
+        var plan = new ReviewContextPlanOutput("off", 0, 0, []) { Prefetch = output };
+        var pack = await ReviewContextPlanPack.BuildAsync(walk, plan, groups, CancellationToken.None);
+        var deep = pack.Shared + pack.GroupTails["deep"];
+        var style = pack.Shared + pack.GroupTails["style"];
+        deep.ShouldContain("full-only");
+        style.ShouldContain("second-file");
+        style.ShouldContain("1: RoundTax(amount)");
+        style.ShouldNotContain("full-only");
+        foreach (var group in output.Groups)
+        {
+            group.Tokens.ShouldBe(group.Items.Sum(i => i.Tokens) + output.Shared.Sum(i => i.Tokens));
+            group.Tokens.ShouldBeInRange(1, 1000);
+            (pack.Shared.Length + pack.GroupTails[group.Group].Length).ShouldBeLessThanOrEqualTo(4000);
+        }
+    }
+
+    [Test]
+    public async Task Long_grep_lines_show_the_whole_identifier_in_the_decision_and_rebuilt_pack()
+    {
+        using var world = new PlanWorld();
+        world.Host.FileContents[("head", Consumer)] = "RoundTaxExtra(first) " + new string('x', 320) + " tax.RoundTax(actual); " + new string('y', 320);
+        var reads = new PrefetchReads();
+        reads.Reads.Add(Opened("deep", Consumer));
+        var walk = world.Walk(store: PrefetchReads.Store(reads));
+        ReviewGroup[] groups = [new("deep", [], false, "deep", 100)];
+        var output = await PickGrepAsync(world, walk, groups, "deep");
+        var plan = new ReviewContextPlanOutput("off", 0, 0, []) { Prefetch = output };
+        var pack = await ReviewContextPlanPack.BuildAsync(walk, plan, groups, CancellationToken.None);
+        foreach (var text in new[] { world.Decisions.Requests.ShouldHaveSingleItem().State, pack.GroupTails["deep"] })
+        {
+            text.ShouldContain("tax.RoundTax(actual)");
+            text.ShouldNotContain("RoundTaxExtra");
+            text.ShouldContain("1: ...");
+            text.ShouldNotContain(new string('y', 180));
+        }
+    }
+
     /// <summary>GitHub #275: the map's reads and prefetch outcomes for the plan; everything else is not used.</summary>
     private sealed class PrefetchReads : IReviewContextReadStore
     {
