@@ -1,5 +1,5 @@
 {
-  "$comment": "CARD-2517 D-4: the one service-account rule's cases. The client avatars.isServiceLogin (re-exported by reviewFormat for GitHub #287 code owners) and the server PersonAvatars.IsServiceAccount are both tested against this table.",
+  "$comment": "CARD-2517 D-4: the one service-account rule's cases. The client avatars.isServiceLogin (re-exported by reviewFormat for GitHub #287 code owners) and the server PersonAvatars.IsServiceLogin are both tested against this table.",
   "cases": [
     { "login": "renovate[bot]", "service": true },
     { "login": "Dependabot[BOT]", "service": true },

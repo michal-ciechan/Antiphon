@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -57,14 +56,17 @@ public static partial class PersonAvatars
     public const int MaxDisplayName = 100;
 
     /// <summary>
-    /// A bot or service login (<c>*[bot]</c>, a <c>bot</c> word, a delegate, the release train), as the client's <c>isServiceLogin</c>:
-    /// it gets <c>People:Avatars:ServiceAccountIcon</c> on first sight.
+    /// A bot or service login: a GitHub app (<c>name[bot]</c>), a <c>bot</c> word (<c>ci-bot</c>, <c>my.bot</c>), an <c>svc-</c> account, one
+    /// of Antiphon's delegates or the release train; case and surrounding spaces ignored. It gets <c>People:Avatars:ServiceAccountIcon</c>
+    /// on first sight. CARD-2517 D-4: the client's <c>isServiceLogin</c> (avatars.ts: the robot avatar, the "service account" badge and
+    /// the GitHub #287 "a bot can't approve for a team" code-owner rule) is the same rule; both are tested against
+    /// <c>client/src/shared/people/serviceLoginCases.json</c>.
     /// </summary>
     public static bool IsServiceLogin(string login)
     {
-        var l = login.ToLowerInvariant();
-        return l.EndsWith("[bot]", StringComparison.Ordinal) || ServiceWord().IsMatch(l) || l.Contains("delegate", StringComparison.Ordinal)
-            || l == "release-train";
+        var l = login.Trim().ToLowerInvariant();
+        return l.EndsWith("[bot]", StringComparison.Ordinal) || ServiceWord().IsMatch(l) || l.StartsWith("svc-", StringComparison.Ordinal)
+            || l.Contains("delegate", StringComparison.Ordinal) || l == "release-train";
     }
 
     [System.Text.RegularExpressions.GeneratedRegex(@"(^|[-_.])bot($|[-_.])")]
@@ -90,24 +92,6 @@ public static partial class PersonAvatars
         };
         return alias.ToUpperInvariant();
     }
-
-    /// <summary>
-    /// CARD-2517 D-4: a bot or service login: a GitHub app (<c>name[bot]</c>), a <c>bot</c> word (<c>ci-bot</c>, <c>my.bot</c>), an
-    /// <c>svc-</c> account, one of Antiphon's delegates or the release train; case and surrounding spaces ignored. The client's
-    /// <c>isServiceLogin</c> (avatars.ts: the robot avatar, and the GitHub #287 "a bot can't approve for a team" code-owner rule) is
-    /// the same rule; both are tested against <c>client/src/shared/people/serviceLoginCases.json</c>.
-    /// </summary>
-    public static bool IsServiceAccount(string login)
-    {
-        var value = login.Trim();
-        return value.EndsWith("[bot]", StringComparison.OrdinalIgnoreCase)
-            || BotWord.IsMatch(value)
-            || value.StartsWith("svc-", StringComparison.OrdinalIgnoreCase)
-            || value.Contains("delegate", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(value, "release-train", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static readonly Regex BotWord = new("(^|[-_.])bot($|[-_.])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>An alias is 1 to 3 characters (as people see them: an emoji is one), without spaces.</summary>
     public static bool ValidAlias(string alias) =>
@@ -241,12 +225,18 @@ public sealed class PersonProfileService(
             AvatarOf(row, who, avatarSettings.Value.ServiceAccountIcon), pending);
     }
 
-    /// <summary>GitHub #290: what the avatar of a known person (or a login nobody stored) shows.</summary>
+    /// <summary>
+    /// GitHub #290: what the avatar of a known person (or a login nobody stored) shows. CARD-2517 D-4: a service login whose icon was
+    /// assigned automatically shows <paramref name="serviceIcon"/> (when it is in the set) whatever icon is stored, as the assigner would
+    /// pick it today: an <c>svc-</c> login first seen before the rule counted it keeps its stored random icon in the row, but never shows it.
+    /// </summary>
     public static PersonAvatarDto AvatarOf(User? row, string login, string serviceIcon) =>
         row switch
         {
             { AvatarSource: AvatarSources.Upload, AvatarUploadSha: { } sha } => new(AvatarSources.Upload, row.AvatarIcon, AvatarUrl(row.UserName, sha), row.AvatarSource),
             { AvatarSource: AvatarSources.Alias } => new(AvatarSources.Alias, null, null, row.AvatarSource),
+            { AvatarSource: AvatarSources.Auto } when PersonAvatars.IsServiceLogin(login) && AvatarIconSet.Contains(serviceIcon)
+                => new("icon", serviceIcon, null, row.AvatarSource),
             { AvatarIcon: { } icon } when AvatarIconSet.Contains(icon) => new("icon", icon, null, row.AvatarSource),
             _ => new("icon", PersonAvatars.IsServiceLogin(login) ? "robot" : AvatarIconSet.FallbackFor(login), null, row?.AvatarSource),
         };

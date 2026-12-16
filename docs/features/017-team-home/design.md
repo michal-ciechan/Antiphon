@@ -362,7 +362,9 @@ SVG with a name and search tags; the manifest is embedded in the server (`avatar
 `GET /api/avatars`. The #289 keys all still name an icon. On first sight (the first sign-in, or the first request after this
 change) a person gets the icon they were already shown (the entry at an FNV-1a hash of the lower-cased login, computed the same
 way in the client) when no teammate has it and it is not reserved, else a random icon no teammate has; only when every
-unreserved icon is taken do teammates share. A service login gets `People:Avatars:ServiceAccountIcon` (a robot). After each team
+unreserved icon is taken do teammates share. A service login (`*[bot]`, a `bot` word, an `svc-` account, a delegate, the release
+train; one rule on both sides, CARD-2517) gets `People:Avatars:ServiceAccountIcon` (a robot), and while its icon is automatic it shows
+that icon whatever the row stores (an `svc-` login seen before the rule counted it keeps its old icon in the row only). After each team
 sync and membership override, a randomly assigned icon another member of the team also has moves (the later member moves;
 chosen icons never do). The picker searches names and tags and previews the icon on the person's colour; reserved icons are
 locked for everyone but operators. A person may instead upload a picture: the page crops it to a square (zoom and move) and
