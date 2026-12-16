@@ -58,7 +58,7 @@ public sealed class ReviewContextReadStore(AppDbContext db) : IReviewContextRead
                 where names.Contains(r.Repo.ToLower()) && r.CreatedAt >= since
                 orderby r.CreatedAt descending
                 select new ReviewContextMapRead(r.RunId, r.Iteration, r.GroupKey, r.Repo, run.Subject.PrNumber, r.Path, r.Reads, r.Greps, r.InPack,
-                    r.PlanDecision, r.CreatedAt))
+                    r.PlanDecision, r.CreatedAt, run.Subject.PrNumber == null ? new CodeHostRange(run.Subject.BaseSha, run.Subject.HeadSha, null) : null))
             .Take(max + 1).ToListAsync(ct);
         return rows.Count > max ? (rows.Take(max).ToList(), true) : (rows, false);
     }
@@ -73,7 +73,7 @@ public sealed class ReviewContextReadStore(AppDbContext db) : IReviewContextRead
                 where names.Contains(l.Repo.ToLower()) && l.CreatedAt >= since && l.Pattern != null && l.Pattern != ""
                 orderby l.CreatedAt descending
                 select new ReviewContextMapSearch(l.RunId, l.Iteration, l.GroupKey, l.Repo, run.Subject.PrNumber, l.Tool, l.SearchPath, l.Pattern!,
-                    l.CreatedAt))
+                    l.CreatedAt, run.Subject.PrNumber == null ? new CodeHostRange(run.Subject.BaseSha, run.Subject.HeadSha, null) : null))
             .Take(max + 1).ToListAsync(ct);
         return rows.Count > max ? (rows.Take(max).ToList(), true) : (rows, false);
     }

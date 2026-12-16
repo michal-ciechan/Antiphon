@@ -512,7 +512,7 @@ on the `kind` field. See the
 | GET | `/api/review-triggers/rules/{scope}/{key}/overrides` | | Opt-outs from locked fields at this scope (active and removed, newest first), with their reasons. |
 | PUT | `/api/review-triggers/rules/{scope}/{key}` | `ReviewTriggerRuleSettings` | Replaces the scope's database settings (start, updates, debounce, locks, selectors, budgets, `paths` entries, `appliesTo`); 400 names the offending field or pattern. |
 | DELETE | `/api/review-triggers/rules/{scope}/{key}` | | Removes the scope's database settings; the revision history is kept. |
-| GET | `/api/review-context/map` | `?repo=&kind=&limit=` | GitHub #274: `{ repo, repos, halfLifeDays, minPullRequests, since, truncated, items }` |
+| GET | `/api/review-context/map` | `?repo=&kind=&limit=` | GitHub #274 and #305. `{ repo, repos, halfLifeDays, minPullRequests, since, truncated, items }`. Within a canonical repo, `pullRequests` counts numbered PRs and distinct unnumbered commit pairs. Runs without a number or a complete pair count separately. |
 | PUT | `/api/review-context/map/pins` | `{ repo, kind, key, action }` | GitHub #274: pin or exclude a map item |
 | DELETE | `/api/review-context/map/pins` | `?repo=&kind=&key=` | GitHub #274: remove a pin or exclude |
 | GET | `/api/review-costs/{view}` | Set `view` to `authors`, `teams` or `repos`. Optional query parameters include `days` or `since`, `team`, `repo`, `bots`, `teamBy`, `rapidMinutes` and `format=json\|csv`. | Review rounds and cost grouped by PR author, team or repository. Rows add up to `total` (GitHub #276). |

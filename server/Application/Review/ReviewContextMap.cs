@@ -35,7 +35,7 @@ public sealed record ReviewContextMapDto(string Repo, IReadOnlyList<string> Repo
 
 /// <summary>
 /// GitHub #274: the per-repository context-miss map, from the reviewers' stored reads (GitHub #172) and searches. Evidence is weighted by
-/// distinct pull requests (a pull request reviewed many times, or replayed by eval cases, counts once) and by age, with a half-life. A
+/// distinct pull requests (or pinned commit pairs for unnumbered reviews) and by age, with a half-life. A
 /// file a pack held that a reviewer still opened stays in the map as held and used. The context plan's history reads the same ranking
 /// (<see cref="History"/>).
 /// </summary>
@@ -66,15 +66,15 @@ public static class ReviewContextMap
 
     /// <summary>
     /// GitHub #274: the context plan's history for one run iteration: the files of the map (from evidence before this run iteration) that
-    /// are repo-wide or were looked up in this run's own pull request, and every pinned file; excluded files and files under an excluded
+    /// are repo-wide or were looked up for this same pull request or commit pair, and every pinned file; excluded files and files under an excluded
     /// folder never. Pinned first, then by score; at most <paramref name="limit"/>.
     /// </summary>
     public static IReadOnlyList<ReviewContextReadHistory> History(IEnumerable<ReviewContextMapRead> reads, IReadOnlyList<ReviewContextMapPin> pins,
-        ReviewContextMapSettings settings, string repo, int? prNumber, Guid runId, int iteration, DateTime now, int limit)
+        ReviewContextMapSettings settings, string repo, int? prNumber, Guid runId, int iteration, DateTime now, int limit, CodeHostRange? range = null)
     {
         if (limit <= 0)
             return [];
-        var own = Key(settings, repo, prNumber, runId);
+        var own = PullRequestKey(settings, repo, prNumber, runId, range);
         var excludedFolders = pins.Where(p => p is { Kind: Folder, Action: ReviewContextMapPin.Exclude }).Select(p => p.Key.TrimEnd('/') + "/").ToList();
         var earlier = reads.Where(r => r.RunId != runId || r.Iteration < iteration);
         return Entries(Hits(earlier, [], settings), pins.Where(p => p.Kind == File).ToList(), settings, now)
@@ -93,20 +93,26 @@ public static class ReviewContextMap
 
     /// <summary>GitHub #274: <see cref="History"/> over the store: the map's evidence of the run's repository (aliases included) and its pins.</summary>
     public static async Task<IReadOnlyList<ReviewContextReadHistory>> HistoryAsync(IReviewContextReadStore store, ReviewContextMapSettings settings,
-        string repo, int? prNumber, Guid runId, int iteration, DateTime now, int limit, CancellationToken ct)
+        ReviewRun run, int iteration, DateTime now, int limit, CancellationToken ct)
     {
         if (limit <= 0)
             return [];
-        var canonical = settings.Canonical(repo);
+        var subject = run.Subject;
+        var canonical = settings.Canonical(subject.Repo);
         var (reads, _) = await store.MapReadsAsync(settings.Names(canonical), now.AddDays(-settings.MaxAgeDays), settings.MaxRows, ct);
-        return History(reads, await store.PinsAsync(canonical, ct), settings, repo, prNumber, runId, iteration, now, limit);
+        return History(reads, await store.PinsAsync(canonical, ct), settings, subject.Repo, subject.PrNumber, run.Id, iteration, now, limit,
+            new CodeHostRange(subject.BaseSha, subject.HeadSha));
     }
 
-    /// <summary>The distinct pull request a run counts as: the map's repository and the number, or the run itself when it has none.</summary>
-    public static string PullRequestKey(ReviewContextMapSettings settings, string repo, int? prNumber, Guid runId) =>
-        prNumber is { } number ? $"{settings.Canonical(repo)}#{number}" : $"run:{runId:N}";
-
-    private static string Key(ReviewContextMapSettings settings, string repo, int? prNumber, Guid runId) => PullRequestKey(settings, repo, prNumber, runId);
+    /// <summary>GitHub #305: replays count once per numbered PR or pinned change. Keep runs with incomplete pins separate.</summary>
+    public static string PullRequestKey(ReviewContextMapSettings settings, string repo, int? prNumber, Guid runId, CodeHostRange? range)
+    {
+        if (prNumber is { } number)
+            return $"{settings.Canonical(repo)}#{number}";
+        if (range is null || string.IsNullOrWhiteSpace(range.BaseSha) || string.IsNullOrWhiteSpace(range.HeadSha))
+            return $"run:{runId:N}";
+        return $"{settings.Canonical(repo)}@{range.BaseSha.Trim().ToLowerInvariant()}...{range.HeadSha.Trim().ToLowerInvariant()}";
+    }
 
     /// <summary>The weight of evidence last seen at <paramref name="at"/>: 0.5^(age in days / half-life).</summary>
     public static double Decay(DateTime now, DateTime at, double halfLifeDays) => Math.Pow(0.5, Math.Max(0, (now - at).TotalDays) / halfLifeDays);
@@ -116,7 +122,7 @@ public static class ReviewContextMap
         var hits = new List<Hit>();
         foreach (var r in reads)
         {
-            var pr = Key(settings, r.Repo, r.PrNumber, r.RunId);
+            var pr = PullRequestKey(settings, r.Repo, r.PrNumber, r.RunId, r.Range);
             var calls = r.Reads + r.Greps;
             hits.Add(new Hit(File, r.Path, r.RunId, r.Repo, pr, r.PrNumber, r.GroupKey, calls, r.InPack, !r.InPack, r.PlanDecision, r.CreatedAt));
             if (FolderOf(r.Path) is { } folder)
@@ -125,7 +131,7 @@ public static class ReviewContextMap
 
         foreach (var s in searches)
         {
-            var pr = Key(settings, s.Repo, s.PrNumber, s.RunId);
+            var pr = PullRequestKey(settings, s.Repo, s.PrNumber, s.RunId, s.Range);
             hits.Add(new Hit(Pattern, s.Pattern, s.RunId, s.Repo, pr, s.PrNumber, s.GroupKey, 1, false, true, null, s.CreatedAt));
             if (s.SearchPath is { Length: > 0 } directory)
                 hits.Add(new Hit(Folder, directory.TrimEnd('/'), s.RunId, s.Repo, pr, s.PrNumber, s.GroupKey, 1, false, true, null, s.CreatedAt));

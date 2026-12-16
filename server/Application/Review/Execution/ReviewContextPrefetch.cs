@@ -220,7 +220,7 @@ public static class ReviewContextPrefetchPlanner
             var byPath = new Dictionary<string, Evidence>(StringComparer.Ordinal);
             foreach (var file in own.GroupBy(r => r.Path, StringComparer.Ordinal))
             {
-                var pullRequests = file.GroupBy(r => ReviewContextMap.PullRequestKey(map, r.Repo, r.PrNumber, r.RunId), StringComparer.Ordinal).ToList();
+                var pullRequests = file.GroupBy(r => ReviewContextMap.PullRequestKey(map, r.Repo, r.PrNumber, r.RunId, r.Range), StringComparer.Ordinal).ToList();
                 var score = pullRequests.Sum(pr => ReviewContextMap.Decay(now, pr.Max(r => r.CreatedAt), map.HalfLifeDays));
                 var earlier = file.Where(r => r.RunId == runId).Select(r => (int?)r.Iteration).Max();
                 var (prefetched, used) = Outcomes(outcomes.GetValueOrDefault(file.Key));

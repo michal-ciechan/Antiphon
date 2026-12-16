@@ -97,7 +97,7 @@ public sealed class ReviewContextReplayTests
         await db.SaveChangesAsync();
         var store = new ReviewContextReadStore(db);
         Task<IReadOnlyList<ReviewContextReadHistory>> History(ReviewRun run, int iteration) =>
-            ReviewContextMap.HistoryAsync(store, Map, run.Subject.Repo, run.Subject.PrNumber, run.Id, iteration, Now, 20, default);
+            ReviewContextMap.HistoryAsync(store, Map, run, iteration, Now, 20, default);
 
         var unrelated = new ReviewRun { Id = Guid.NewGuid(), Subject = new ReviewSubject { Repo = Repo, BaseSha = "cccc", HeadSha = "bbbb" } };
         (await History(unrelated, 1)).ShouldBeEmpty();
