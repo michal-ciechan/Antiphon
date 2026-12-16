@@ -1,12 +1,41 @@
+using System.Text.Json;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Review.Workflows;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Antiphon.Server.Application.Review.Deck;
 
 /// <summary>Decisions needed to use a per-PR deck in this iteration of the pinned workflow.</summary>
 internal static class ReviewDeckReadiness
 {
+    // Callers have already checked the owner's current decisions. A same-head hit can
+    // still be unusable if the slide writer cannot recover its original graph.
+    internal static async Task<bool> CanReuseAsync(ReviewWalk current, IReviewDeckStore decks, ReviewDeckHeader header, CancellationToken ct)
+    {
+        if (header.Iteration == current.Iteration.Iteration)
+            return true;
+        if (current.Run.Iterations.FirstOrDefault(i => i.Iteration == header.Iteration) is not { } iteration ||
+            await decks.FindAsync(header.Id, ct) is not { } deck ||
+            await OriginalWorkflowAsync(current.Services.GetRequiredService<IReviewStore>(), deck, ct) is not { } workflow)
+            return false;
+        var original = new ReviewWalk(current.Services, current.Store, current.Work, current.Run, iteration,
+            workflow, current.Services.GetRequiredService<TimeProvider>());
+        return MissingInputs(original).Count == 0;
+    }
+
+    internal static async Task<WorkflowDefinition?> OriginalWorkflowAsync(IReviewStore store, ReviewDeck deck, CancellationToken ct)
+    {
+        // A legacy story has no pin. Never substitute the latest graph or the embedded default.
+        using var story = JsonDocument.Parse(deck.StoryJson);
+        if (!story.RootElement.TryGetProperty("workflowRevisionId", out var pin) || pin.ValueKind != JsonValueKind.String ||
+            !pin.TryGetGuid(out var id) || await store.PinnedGraphJsonAsync(id, ct) is not { } json)
+            return null;
+        return ReviewWorkflowService.FromStoredGraph(json);
+    }
+
     internal static IReadOnlyList<string> MissingInputs(ReviewWalk walk)
     {
         var categorise = walk.LatestOf("Categorise");
