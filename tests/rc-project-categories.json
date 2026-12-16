@@ -264,6 +264,9 @@
     "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj": [
       "server"
     ],
+    "tests/Antiphon.Server.Review.Tests/Antiphon.Server.Review.Tests.csproj": [
+      "server"
+    ],
     "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj": [
       "claude-runner",
       "codex-runner",

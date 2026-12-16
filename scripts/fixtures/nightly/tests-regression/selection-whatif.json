@@ -30,7 +30,8 @@
       "review-events-messagepack",
       "review-extensions-mcp",
       "review-extensions-scripts",
-      "review-splitters-tree-sitter"
+      "review-splitters-tree-sitter",
+      "server-review"
     ]
   },
   "trace": [

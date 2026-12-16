@@ -181,8 +181,11 @@ namespace Antiphon.LiveLane
         /// disposition reason; the catalog hash and the policy hash were resealed.
         /// Group-110 round 21 moved it from cb9676af to 1729ee66: the Linux-only rc rows of ten custody and process-boundary
         /// classes moved to the checkpoint-contracts suite name that suite, and the policy hash was resealed.
+        /// Smaller builds step 2 moved it from 1729ee66 to 5a51ab7b: Antiphon.Server.Review.Tests became the server-review suite
+        /// (default, nightly and rc) and a primary project, the selection catalog gained server.review, and the catalog and policy
+        /// hashes were resealed.
         /// </summary>
-        public const string Pinned = "1729ee66ab0a10dd2d781f022e59b9b776644a458b65a233d203de0d6fe7976d";
+        public const string Pinned = "5a51ab7b4d5a116e28524f5f925b2b545238832e1dedde6b095eb86e84f1bc10";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

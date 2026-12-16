@@ -57222,6 +57222,66 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.Review.Tests/Antiphon.Server.Review.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Review.Tests/Review/ReviewArtifactPrunerTests.cs",
+      "classes": [
+        "ReviewArtifactPrunerLinkTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Review.Tests/Review/ReviewCommandAdmissionTests.cs",
+      "classes": [
+        "ReviewWorkflowOverlayReMergeTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Review.Tests/Review/ReviewConversationRepliesTests.cs",
+      "classes": [
+        "RunnerStateServiceUnitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Review.Tests/Review/ReviewLayerReMergeTests.Evidence.cs",
+      "classes": [
+        "BlockedTaskParkReclaimTests",
+        "ReviewSourceWatcherTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Review.Tests/Review/ReviewRunQueryTests.cs",
+      "classes": [
+        "ReviewChasersTests",
+        "ReviewChecksWaitTests",
+        "ReviewQueueSectionServiceTests",
+        "ReviewRunSectionsTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Review.Tests/Review/ReviewSupersededUsageTests.cs",
+      "classes": [
+        "AgentTaskAutoTitleTests",
+        "AutostartInstallTests",
+        "BootstrapCheckTests",
+        "CardCompletionAcceptanceUnitTests",
+        "CardWorkTransitionServiceUnitTests",
+        "LandApprovalUnitTests",
+        "LegacyCheckNotePublicationUnitTests",
+        "OrchestratorInstructionsServiceUnitTests",
+        "PipelineHandoffObservationTests",
+        "RunnerRetireServiceUnitTests",
+        "SpecialistTaskRunnerDecisionTests",
+        "TaskProviderWaitReaderUnitTests",
+        "TaskWorktreeRetirementPolicyTests",
+        "VerificationCleanupServiceTests",
+        "WorkspaceSlotReleaseEligibilityTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"
@@ -61246,29 +61306,11 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Review/ReviewArtifactPrunerTests.cs",
-      "classes": [
-        "ReviewArtifactPrunerLinkTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Review/ReviewCommandAdmissionTests.cs",
-      "classes": [
-        "ReviewWorkflowOverlayReMergeTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Review/ReviewCompactSummaryTests.cs",
       "classes": [
         "ReviewCompactSummaryWiringTests",
         "ReviewEndToEndApiTests",
         "ReviewSummaryTemplateFoldTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Review/ReviewConversationRepliesTests.cs",
-      "classes": [
-        "RunnerStateServiceUnitTests"
       ]
     },
     {
@@ -61320,13 +61362,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Review/ReviewLayerReMergeTests.Evidence.cs",
-      "classes": [
-        "BlockedTaskParkReclaimTests",
-        "ReviewSourceWatcherTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Review/ReviewLiveGitHubTests.cs",
       "classes": [
         "ReviewEngineScriptsTests"
@@ -61342,39 +61377,10 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Review/ReviewRunQueryTests.cs",
-      "classes": [
-        "ReviewChasersTests",
-        "ReviewChecksWaitTests",
-        "ReviewQueueSectionServiceTests",
-        "ReviewRunSectionsTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Review/ReviewSarifTests.cs",
       "classes": [
         "GitHubCodeHostTests",
         "ReviewEndToEndApiTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Review/ReviewSupersededUsageTests.cs",
-      "classes": [
-        "AgentTaskAutoTitleTests",
-        "AutostartInstallTests",
-        "BootstrapCheckTests",
-        "CardCompletionAcceptanceUnitTests",
-        "CardWorkTransitionServiceUnitTests",
-        "LandApprovalUnitTests",
-        "LegacyCheckNotePublicationUnitTests",
-        "OrchestratorInstructionsServiceUnitTests",
-        "PipelineHandoffObservationTests",
-        "RunnerRetireServiceUnitTests",
-        "SpecialistTaskRunnerDecisionTests",
-        "TaskProviderWaitReaderUnitTests",
-        "TaskWorktreeRetirementPolicyTests",
-        "VerificationCleanupServiceTests",
-        "WorkspaceSlotReleaseEligibilityTests"
       ]
     },
     {

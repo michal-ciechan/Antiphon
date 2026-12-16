@@ -1,6 +1,6 @@
 # Smaller builds: where the compile time goes and how to split it
 
-Status: step 1 done (2026-12-16: `src/Antiphon.Server.Migrations`, see below); the rest is still the investigation of 2026-12-15. Numbers come from emulating the csproj globs over the tree
+Status: step 1 done and the Review half of step 2 done (2026-12-16, see below); the rest is still the investigation of 2026-12-15. Numbers come from emulating the csproj globs over the tree
 at master `615742d1c5` plus the #275-#279 batch, and from identifier-level dependency matching; rows marked *estimate* are
 not measured. Phases 8 and 10 of `docs/superpowers/specs/2026-11-05-solution-split-by-dependency.md` already plan the host
 and Services splits (steps 4 and 5 below); this plan orders the cheaper steps in front of them.
@@ -49,6 +49,30 @@ and now name it: `TestMigrationFingerprint` (loads it by name, as EF does), `Mig
 of `AppDbContextModelTests` and `SessionTranscriptSummaryMigrationInvariantTests` (the snapshot behind `HasPendingModelChanges`
 and the baseline are read from it). `ProbeModelGenerator` scaffolds a compiled model only and needs no migrations. `dotnet ef`
 takes `--project src/Antiphon.Server.Migrations`. Debug output: Persistence 4.7 MB (20.0 MB in a build of 15 Dec), Migrations 16.3 MB.
+
+## Step 2, Review half, done (2026-12-16)
+
+`tests/Antiphon.Server.Review.Tests` holds 191 of the 370 files under `tests/Antiphon.Tests/Review` (about 51k lines, 1,933
+tests, 12 s for the whole assembly), moved with `git mv`, folders and namespaces unchanged. The set was found by a type-level
+scan: partial classes move together; a class stays when it uses a web host or the database (`AntiphonWebAppFactory`, a
+`ClassDataSource` factory, `TestDbFixture`, `AppDbContext`, ...), when the CARD-2082 roster, `impacted-classes.json` or the
+checkpoint selections name it, when kept code reaches it, or when it reaches kept code. Test-free helpers that kept code still
+uses stay and are linked (`ReviewEndToEndFakes`, whose `ScriptedCodeHost` the TeamHome tests use, `ScriptedRepoAccess`,
+`ReviewTestLog`, `OidcTestProvider`), as are `InMemoryReviewStore`, `MockEventBus`, `ScratchGitRepo`, `ProcessSpawnLimit` and
+the libgit2/pty hooks. `ReviewGateAskIdentityTests` stays: its `RecordingHttpHandler` lives in `C545World.cs`. Listing parity:
+Antiphon.Tests 27,524 before; 25,591 + 1,933 after, the same names.
+
+Registered like the earlier mirrors: sln, the `server-review` suite (default, nightly, rc) and primary row, catalog rule
+`P-SERVER-REVIEW` and set `server.review`, rc category, rc input owner consumer (it links Antiphon.Tests files),
+`ReleaseAuthority.DispositionSuites`, `ReleaseGateFixture`, `ReleaseGatePlatformTests`, `TestSelectionCatalogTests`,
+`TestLaneCategoryGuardTests`, the nightly parity recordings; catalog hash, policy hash and `LiveLaneInputDigest.Pinned`
+resealed. `scripts/antiphon server-tests` still runs only Antiphon.Tests and Agents.Pty.Tests, as it did after every earlier
+extraction.
+
+Left in `tests/Antiphon.Tests/Review`: the web-host and database classes (about 37k lines) and the classes that need them.
+They move once `AntiphonWebAppFactory` is in a support project (step 5). The Scripts half of step 2 is mostly done already:
+CARD-1729 phase 4 moved the server-free Scripts tests to `Antiphon.Tests.Scripts`; the 328 files left reach the server or
+Antiphon.Tests helpers.
 
 ## Recommendation
 

@@ -5061,7 +5061,7 @@ A new decision name, such as "approve with conditions", or a new gate kind needs
    emitted outcomes and model chain contract. Optionally map it to a stage in `StageOf` in
    `ReviewWorkflowExecutor.cs`.
 3. Add the node to the YAML with `run` and `outputs`, plus its edges.
-4. Extend `tests/Antiphon.Tests/Review/ReviewWorkflowValidatorTests.cs` and
+4. Extend `tests/Antiphon.Server.Review.Tests/Review/ReviewWorkflowValidatorTests.cs` and
    `ReviewEndToEndApiTests.cs` to exercise the graph rules and actual outcomes.
 
 `POST /api/review-workflows/validate` validates a graph, given as the JSON the run page's Workflow tab

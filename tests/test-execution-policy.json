@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "1a3e1f0385e9fab5851b1904dca60b56aa356a616664569cfac12d4c9fae9ade",
+  "policyHash": "1b473889857a30f4e17c3e6b4a584c3206cadddc0f0080c94588c27b25c7e68d",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -26,7 +26,8 @@
     "review-events-messagepack",
     "review-extensions-mcp",
     "review-extensions-scripts",
-    "review-splitters-tree-sitter"
+    "review-splitters-tree-sitter",
+    "server-review"
   ],
   "profiles": {
     "nightly": {
@@ -55,7 +56,8 @@
         "review-events-messagepack",
         "review-extensions-mcp",
         "review-extensions-scripts",
-        "review-splitters-tree-sitter"
+        "review-splitters-tree-sitter",
+        "server-review"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -89,7 +91,8 @@
         "review-events-messagepack",
         "review-extensions-mcp",
         "review-extensions-scripts",
-        "review-splitters-tree-sitter"
+        "review-splitters-tree-sitter",
+        "server-review"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2130,7 +2133,8 @@
     "tests/Antiphon.Review.Events.MessagePack.Tests/Antiphon.Review.Events.MessagePack.Tests.csproj",
     "tests/Antiphon.Review.Extensions.Mcp.Tests/Antiphon.Review.Extensions.Mcp.Tests.csproj",
     "tests/Antiphon.Review.Extensions.Scripts.Tests/Antiphon.Review.Extensions.Scripts.Tests.csproj",
-    "tests/Antiphon.Review.Splitters.TreeSitter.Tests/Antiphon.Review.Splitters.TreeSitter.Tests.csproj"
+    "tests/Antiphon.Review.Splitters.TreeSitter.Tests/Antiphon.Review.Splitters.TreeSitter.Tests.csproj",
+    "tests/Antiphon.Server.Review.Tests/Antiphon.Server.Review.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2356,6 +2360,13 @@
       "name": "Antiphon.Review.Splitters.TreeSitter.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Review.Splitters.TreeSitter.Tests",
+      "mode": "unattended"
+    },
+    "server-review": {
+      "project": "tests/Antiphon.Server.Review.Tests/Antiphon.Server.Review.Tests.csproj",
+      "name": "Antiphon.Server.Review.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Review.Tests",
       "mode": "unattended"
     }
   },
@@ -2650,10 +2661,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Review.Splitters.TreeSitter.Tests/Antiphon.Review.Splitters.TreeSitter.Tests.csproj",
       "reason": "Standalone Review test assembly required by nightly and rc."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Review.Tests/Antiphon.Server.Review.Tests.csproj",
+      "reason": "Smaller builds step 2: the review engine tests that need no web host and no database, carved out of Antiphon.Tests (git mv, namespaces unchanged) so a review test edit compiles this assembly. Its own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "bc264b34cd30d42d73a59dd6854d5be62b93a66e15a1ea9aa8443a2a8c260174",
+    "hash": "b3f48ca26c4e837171ac9ef5dc7c90ff025a2c3022039c05cb3fd4246a136c78",
     "path": "tests/test-selection-policy.json"
   }
 }

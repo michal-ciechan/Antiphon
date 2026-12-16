@@ -292,6 +292,7 @@ namespace Antiphon.Nightly
             ("tests/Antiphon.Review.Extensions.Mcp.Tests/Antiphon.Review.Extensions.Mcp.Tests.csproj", "review-extensions-mcp"),
             ("tests/Antiphon.Review.Extensions.Scripts.Tests/Antiphon.Review.Extensions.Scripts.Tests.csproj", "review-extensions-scripts"),
             ("tests/Antiphon.Review.Splitters.TreeSitter.Tests/Antiphon.Review.Splitters.TreeSitter.Tests.csproj", "review-splitters-tree-sitter"),
+            ("tests/Antiphon.Server.Review.Tests/Antiphon.Server.Review.Tests.csproj", "server-review"),
         };
 
         private static NightlyRefusal Refuse(string reason) => new NightlyRefusal(reason);

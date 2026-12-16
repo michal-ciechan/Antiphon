@@ -31,7 +31,10 @@ public sealed class TestLaneCategoryGuardTests
         // CARD-1729 phase 7: so do the Git-layer classes carved into Antiphon.Server.Git.Tests.
         var gitRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.Git.Tests");
         Directory.Exists(gitRoot).ShouldBeTrue("lane-guard-git-root-exists");
-        var sourceFiles = new[] { testsRoot, scriptsRoot, invariantsRoot, tuiRoot, gitRoot }
+        // Smaller builds step 2: so do the review engine classes carved into Antiphon.Server.Review.Tests.
+        var reviewRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.Review.Tests");
+        Directory.Exists(reviewRoot).ShouldBeTrue("lane-guard-review-root-exists");
+        var sourceFiles = new[] { testsRoot, scriptsRoot, invariantsRoot, tuiRoot, gitRoot, reviewRoot }
             .SelectMany(root => Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
             .Where(path => !IsBuildOutput(path)).ToArray();
         sourceFiles.ShouldNotBeEmpty("root-has-files");
