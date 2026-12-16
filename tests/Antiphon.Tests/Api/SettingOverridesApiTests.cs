@@ -2,10 +2,14 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
 using System.Text.Json;
+using Antiphon.Server.Api.Endpoints;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Infrastructure.Configuration;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -462,6 +466,7 @@ public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory fa
                      (new { overrides = new[] { new { key = name, value = (string?)"a" }, new { key = name.ToLowerInvariant(), value = (string?)"b" } } }, "more than once"),
                      (new { key = name, value = "a", overrides = new[] { new { key = query, value = (string?)"b" } } }, "either"),
                      (new { overrides = new[] { new { key = "", value = (string?)"b" } } }, "configuration key"),
+                     (new { overrides = new object?[] { null } }, "item 1 is null"),
                  })
         {
             var refused = await client.PutAsJsonAsync("/api/settings/overrides", body);
@@ -519,6 +524,90 @@ public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory fa
         });
         cleared.StatusCode.ShouldBe(HttpStatusCode.OK, await cleared.Content.ReadAsStringAsync());
         (await Json(cleared)).GetProperty("overrides").EnumerateArray().ShouldNotContain(o => Text(o, "scope") == scope);
+    }
+
+    /// <summary>
+    /// CARD-2543 (Review a36f95a7 D-1): the batch is all or nothing in storage, not only in validation. A concurrent writer has just
+    /// committed Mode's next revision, so the batch's own revision of Mode collides on the (override, revision) key; the batch's other
+    /// key, a new one written before Mode, must not be stored either. Saving the batch key by key would store it.
+    /// </summary>
+    [Test]
+    public async Task C2543_a_batch_colliding_with_a_concurrent_write_stores_none_of_its_keys()
+    {
+        using var client = factory.CreateClient();
+        const string enabled = Section + ":Enabled";
+        var set = await client.PutAsJsonAsync("/api/settings/overrides", new { key = Mode, value = "fast", reason = "before" });
+        set.StatusCode.ShouldBe(HttpStatusCode.OK, await set.Content.ReadAsStringAsync());
+
+        SettingOverride mode;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await db.SettingOverrides.AsNoTracking().AnyAsync(o => o.Scope == SettingOverride.ServerScope && o.Key == enabled))
+                .ShouldBeFalse("the batch's new key has no row before the batch");
+            mode = await db.SettingOverrides.AsNoTracking().SingleAsync(o => o.Scope == SettingOverride.ServerScope && o.Key == Mode);
+            db.SettingOverrideRevisions.Add(new SettingOverrideRevision
+            {
+                OverrideId = mode.Id, Revision = mode.Revision + 1, Value = "concurrent", UpdatedBy = "concurrent-writer",
+                UpdatedAt = DateTime.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        try
+        {
+            var batch = await client.PutAsJsonAsync("/api/settings/overrides", new
+            {
+                overrides = new[] { new { key = enabled, value = (string?)"false" }, new { key = Mode, value = (string?)"slow" } },
+                reason = "collides",
+            });
+            batch.IsSuccessStatusCode.ShouldBeFalse(await batch.Content.ReadAsStringAsync());
+
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await db.SettingOverrides.AsNoTracking().AnyAsync(o => o.Scope == SettingOverride.ServerScope && o.Key == enabled))
+                .ShouldBeFalse("a failed batch stores none of its keys");
+            var after = await db.SettingOverrides.AsNoTracking().SingleAsync(o => o.Id == mode.Id);
+            (after.Value, after.Revision, after.Deleted).ShouldBe(("fast", mode.Revision, false));
+            (await db.SettingOverrideRevisions.AsNoTracking().CountAsync(r => r.OverrideId == mode.Id && r.Revision > mode.Revision))
+                .ShouldBe(1, "only the concurrent writer's revision follows Mode's");
+            factory.Services.GetRequiredService<IConfiguration>()[enabled].ShouldBe("true");
+        }
+        finally
+        {
+            await using (var scope = factory.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                await db.SettingOverrideRevisions.Where(r => r.OverrideId == mode.Id && r.Revision > mode.Revision).ExecuteDeleteAsync();
+                var stray = await db.SettingOverrides.Where(o => o.Scope == SettingOverride.ServerScope && o.Key == enabled).Select(o => o.Id).ToListAsync();
+                await db.SettingOverrideRevisions.Where(r => stray.Contains(r.OverrideId)).ExecuteDeleteAsync();
+                await db.SettingOverrides.Where(o => stray.Contains(o.Id)).ExecuteDeleteAsync();
+            }
+
+            (await client.DeleteAsync($"/api/settings/overrides?key={Uri.EscapeDataString(Mode)}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        }
+    }
+
+    /// <summary>
+    /// CARD-2543 (Review a36f95a7 D-1): a batch takes at most <see cref="SettingOverrideEndpoints.MaxBatchSize"/> keys. A batch of
+    /// exactly that many clears of keys with no override passes the size check and has nothing to clear (404); one more is refused (400).
+    /// </summary>
+    [Test]
+    public async Task C2543_a_batch_of_more_than_100_keys_is_refused()
+    {
+        using var client = factory.CreateClient();
+        object Clears(int count) => new
+        {
+            overrides = Enumerable.Range(0, count).Select(i => new { key = $"{Section}:Bulk:{i}", value = (string?)null }).ToArray(),
+        };
+
+        SettingOverrideEndpoints.MaxBatchSize.ShouldBe(100);
+        var full = await client.PutAsJsonAsync("/api/settings/overrides", Clears(100));
+        full.StatusCode.ShouldBe(HttpStatusCode.NotFound, await full.Content.ReadAsStringAsync());
+
+        var over = await client.PutAsJsonAsync("/api/settings/overrides", Clears(101));
+        over.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        Text(await Json(over), "detail")!.ShouldContain("at most 100 overrides");
     }
 
     private static async Task<JsonElement> Json(HttpResponseMessage response) =>
