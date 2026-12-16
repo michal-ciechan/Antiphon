@@ -1,7 +1,7 @@
-import { Alert, Button, Group, Modal, Select, Stack, Text, Textarea, Tooltip } from '@mantine/core'
+import { Alert, Button, Group, Menu, Modal, Select, Stack, Text, Textarea, Tooltip } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
 import { useState } from 'react'
-import { TbPlayerPause, TbPlayerPlay, TbRefreshDot } from 'react-icons/tb'
+import { TbChevronDown, TbPlayerPause, TbPlayerPlay, TbRefreshDot } from 'react-icons/tb'
 import type { ReviewGateDto, ReviewRunSummaryDto } from '../../../api/reviewEngine'
 import { ReviewProblemText } from '../components/ReviewProblem'
 import { reviewProblem, notifyReviewError } from '../reviewErrors'
@@ -175,35 +175,32 @@ export function PausedBanner({ run, now }: { run: ReviewRunSummaryDto; now: numb
   )
 }
 
-/**
- * GitHub #297: Pause and Resume on a queue row: Resume when the run's PR is paused, else Pause with the same form as the run page (a
- * reason and an auto-resume time).
- */
+/** Both author and reviewer rows use the same dialog as the run page. */
 export function QueuePauseAction({ run }: { run: ReviewRunSummaryDto }) {
-  const [open, setOpen] = useState(false)
-  const resume = useChangeReviewPause(run.id, 'resume')
   if (!canPause(run)) return null
-  if (run.paused)
-    return (
-      <Tooltip label={`${pausedText(run.paused)}. Resume brings automatic rounds back.`} withArrow openDelay={300}>
-        <Button size="compact-xs" variant="default" leftSection={<TbPlayerPlay size={12} />} loading={resume.isPending}
-          onClick={() => resume.mutate({ reason: null }, {
-            onSuccess: () => notifications.show({ color: 'gray', message: 'Automatic review rounds resumed.' }),
-          })}
-          data-testid="review-queue-resume">
-          Resume
-        </Button>
-      </Tooltip>
-    )
+  const action = run.paused ? 'resume' : 'pause'
+  // Discard the draft if a live refresh changes the action while the menu or dialog is open.
+  return <QueuePauseMenu key={action} runId={run.id} action={action} />
+}
+
+function QueuePauseMenu({ runId, action }: { runId: string; action: PauseAction }) {
+  const [open, setOpen] = useState(false)
+  const Icon = action === 'pause' ? TbPlayerPause : TbPlayerPlay
   return (
     <>
-      {open && <PauseDialog runId={run.id} action="pause" onClose={() => setOpen(false)} />}
-      <Tooltip label="New commits stop starting review rounds on this pull request until it is resumed" withArrow openDelay={300}>
-        <Button size="compact-xs" variant="default" leftSection={<TbPlayerPause size={12} />} onClick={() => setOpen(true)}
-          data-testid="review-queue-pause">
-          Pause
-        </Button>
-      </Tooltip>
+      <Menu position="bottom-end" withinPortal>
+        <Menu.Target>
+          <Button size="compact-xs" variant="default" rightSection={<TbChevronDown size={12} />}>
+            Automatic rounds
+          </Button>
+        </Menu.Target>
+        <Menu.Dropdown>
+          <Menu.Item leftSection={<Icon size={14} />} onClick={() => setOpen(true)} data-testid={`review-queue-${action}`}>
+            {action === 'pause' ? 'Pause' : 'Resume'}
+          </Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
+      {open && <PauseDialog runId={runId} action={action} onClose={() => setOpen(false)} />}
     </>
   )
 }

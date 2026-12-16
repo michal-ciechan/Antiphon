@@ -441,8 +441,13 @@ records the reason, and the PR comment shows it as inert text. Both actions allo
 GitHub #297: the pause can also resume by itself (**Resume automatically**: in 1 or 4 hours, tomorrow or next Monday at
 09:00); the banner, the badge and the PR comment say until when, and automatic rounds come back within a minute of it. While
 paused, a new head's `antiphon/approval` status says "Automatic review paused by …", the banner and **Review latest changes**
-say how many commits are new since the last review, queue rows have **Pause** and **Resume**, and `paused:true` filters the
-queue and the runs list.
+say how many commits are new since the last review, and `paused:true` filters the queue and the runs list.
+
+On your own PR or one you review, open **Automatic rounds** in the queue row and choose **Pause**
+or **Resume**. The dialogs take the same optional reasons as the run page. After you confirm,
+the row updates its pause badge and offers the other action. Dry runs, finished runs and runs
+without a pull request have no such menu.
+
 GitHub #310: at an open human gate (the bot-round-limit hold after a push, or the approval gate) **Review latest changes**,
 on the run page and on the queue row, decides that gate as **Another round**, as you: a round on the latest head, with the
 decision recorded under your name. If you may not decide the gate (you are the author, say) the button is disabled and its
