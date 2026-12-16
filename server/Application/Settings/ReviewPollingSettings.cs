@@ -32,6 +32,12 @@ public sealed class ReviewPollingSettings
     public bool SyncThreads { get; set; } = true;
 
     /// <summary>
+    /// GitHub #300: a run at a person's gate whose kept checks are still pending or failed is read again by a pass at most this often
+    /// (minutes, at least 1); one with none kept for its head is read at the next pass. Check events refresh it at once.
+    /// </summary>
+    public int GateChecksRefreshMinutes { get; set; } = 10;
+
+    /// <summary>
     /// GitHub #234: an accepted <c>/antiphon review</c> or <c>/antiphon recheck</c> is answered by the <c>eyes</c> reaction and the
     /// pending commit status only, with no conversation comment. True posts the old "Review started, round N queued." reply as well.
     /// A refused or failed command always gets its reply (and a <c>confused</c> reaction).

@@ -877,6 +877,14 @@ public sealed class ReviewService(
             }
         }
 
+        // GitHub #300: a run at a person's gate reads its checks again (a check event, a refresh, a due poll) without waiting on them.
+        if (!moved && run.Status == ReviewRunStatus.AtGate && Parked(run, current) is { Kind: ReviewNodeKind.Gate } && run.Subject.PrNumber is not null)
+        {
+            var binding = router.Resolve(run.Subject);
+            run.ChecksJson = await ReviewGateChecks.ReadAsync(binding.Host, binding.Target, run.Subject.BaseRef, pr.HeadSha,
+                ReviewChecksWait.For(PolicyFor(run).ForRepo(run.Subject.Repo).Policy), now, ct);
+        }
+
         var trigger = moved ? "push" : fresh is null && run.Status == ReviewRunStatus.Failed ? "recheck" : null;
         string? behindNotice = null;
         List<(Guid Execution, string Handle)> stopping = [];

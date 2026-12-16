@@ -647,6 +647,10 @@ public static class ReviewDecideSteps
                 await walk.SetStatusAsync(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Pending, ReviewGateSummary.StatusDescription(kind, reasons), ct);
         }
 
+        // GitHub #300: the gate does not wait on CI, but the run reads its checks now, so a PR waiting for a person shows where CI stands.
+        if (walk.Run.Subject.PrNumber is not null)
+            walk.Run.ChecksJson = await ReviewGateChecks.ReadAsync(walk.Host, walk.Binding.Target, walk.Run.Subject.BaseRef, walk.HeadSha,
+                ReviewChecksWait.For(walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy), walk.Now(), ct);
         return NodeResult.Wait($"Waiting on a human decision{team}: {string.Join("; ", reasons)}",
             new ParkState(ReviewRunStatus.AtGate, ReviewStage.HumanGate, ReviewWaitingOn.Humans),
             new GateOutput(gate.Id, reasons) { SummaryPosted = posted, ReasonDetails = details });

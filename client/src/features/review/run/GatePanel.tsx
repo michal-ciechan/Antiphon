@@ -8,6 +8,7 @@ import { GateReasonList } from '../checks/GateReasons'
 import { gateReasonsOf } from '../checks/gateReasonsOf'
 import { ExplainBadge } from '../components/ExplainBadge'
 import { GatePasses } from '../components/GatePasses'
+import { ChecksDetails } from '../components/RunHealthBadge'
 import { PersonChip } from '../components/PersonChip'
 import { GateKindBadge } from '../components/ReviewBadges'
 import { GateAssignment } from '../components/GateAssignment'
@@ -128,6 +129,12 @@ export function GatePanel({
       <Box mb={6}>
         <GateReasonList reasons={gateReasonsOf(gate.reasons, gate.reasonDetails)} runId={run.id} />
       </Box>
+      {/* GitHub #300: the gate does not wait on CI, but the approver sees where the required checks stand on the head. */}
+      {!done && (
+        <Box mb={6} data-testid="review-gate-checks">
+          <ChecksDetails checks={run.checks ?? null} />
+        </Box>
+      )}
       {done ? (
         <DecidedGate gate={gate} now={now} />
       ) : (

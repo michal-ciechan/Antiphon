@@ -68,9 +68,15 @@ otherwise the open findings by severity (`❌ 1 blocker · 2 major`, `⚠️ 1 m
 the checks' state (`⏳ CI running (2/4)`, `🔴 CI failed: build`) and `👤 needs approval` at a human gate. Hovering it lists the open
 findings (linked to the run's findings tab), each awaited check with its state (linked to the code host) and the open gate's reasons.
 
-The list API returns the same: `checks` (the last read on the current head; absent until the run reaches `await-checks`, and after a
-push until it is read again) and `clean`. Filter with `checks:failed`, `checks:pending`, `clean:true` or `blocker:>0`
-([queue-filters.md](queue-filters.md)).
+The list API returns the same: `checks` (the last read on the current head; absent until the run reaches `await-checks` or a
+person's gate, and after a push until it is read again) and `clean`. Filter with `checks:failed`, `checks:pending`, `clean:true` or
+`blocker:>0` ([queue-filters.md](queue-filters.md)).
+
+GitHub #300: a run that needs a person (`needs-human-approval[yes] -> human-approve`, a human-review or a merge gate) never passes
+`await-checks`, so the gate reads the checks itself, without waiting on them: when it opens, on each check event and refresh, and on a
+poll when none are kept for the head or the kept ones are still pending or failed and were read `Review:Polling:GateChecksRefreshMinutes`
+(10) or more minutes ago. So its badge, `clean:` and the team chaser (chasers.md) see where CI stands, and the open gate's panel on the
+run page lists the required checks for the approver. With `WaitForChecks: off` they read `off` and nothing is asked of the host.
 
 A repo workflow that leaves `await-checks` out (an overlay that keeps the old `needs-human-approval[no] -> bot-approve` edge) approves
 without waiting, as before.

@@ -73,7 +73,8 @@ function HealthDetails({ run }: { run: ReviewRunSummaryDto }) {
   )
 }
 
-function ChecksDetails({ checks }: { checks: ReviewRunChecksDto | null }) {
+/** The required checks on the head (each with its state, linked to the code host); GitHub #300: also in an open gate's panel. */
+export function ChecksDetails({ checks }: { checks: ReviewRunChecksDto | null }) {
   if (!checks)
     return (
       <Text size="xs" c="dimmed">

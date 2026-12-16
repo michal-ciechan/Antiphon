@@ -3413,9 +3413,9 @@
     },
     {
       "path": "server/Application/Interfaces/ICodeHost.cs",
-      "classes": 76,
+      "classes": 77,
       "reason": "cap",
-      "owed": 51,
+      "owed": 52,
       "first": [
         "ReviewShippedRangeSelectionTests",
         "ReviewBotRoundLimitGateHoldTests",
@@ -3449,6 +3449,7 @@
         "ReviewExecutionSummaryApiTests",
         "ReviewExternalTwinsTests",
         "ReviewFinalPromptTests",
+        "ReviewGateChecksTests",
         "ReviewGuardTests",
         "ReviewLayerReMergeTests",
         "ReviewLayerSelectionTests",
@@ -22600,9 +22601,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Review/ReviewEndToEndFakes.cs",
-      "classes": 70,
+      "classes": 71,
       "reason": "cap",
-      "owed": 45,
+      "owed": 46,
       "first": [
         "ReviewReviewerInstructionsTests",
         "ReviewShippedRangeSelectionTests",
@@ -22636,6 +22637,7 @@
         "ReviewFinalPromptTests",
         "ReviewFindingSyncUnitTests",
         "ReviewGateAskIdentityDeliveryTests",
+        "ReviewGateChecksTests",
         "ReviewImageRevisionReaderTests",
         "ReviewIntakeResolverTests",
         "ReviewLearnSelfLearningTests",
@@ -32712,7 +32714,8 @@
     {
       "path": "server/Application/Review/Execution/ReviewChecksWait.cs",
       "classes": [
-        "ReviewChecksWaitTests"
+        "ReviewChecksWaitTests",
+        "ReviewGateChecksTests"
       ]
     },
     {
@@ -32815,6 +32818,12 @@
       "classes": [
         "ReviewBaseMovedScopeTests",
         "ReviewCostFooterTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/Execution/ReviewGateChecks.cs",
+      "classes": [
+        "ReviewGateChecksTests"
       ]
     },
     {
