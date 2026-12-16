@@ -500,13 +500,13 @@ public static class ReviewStats
         {
             var line = section switch
             {
-                Volume => VolumeLine(now.Volume, before.Volume, stats.Kind),
+                Volume => VolumeLine(now.Volume, before.Volume),
                 Speed => SpeedLine(now.Speed, before.Speed, stats.Kind),
                 Quality => QualityLine(now.Quality, before.Quality, stats.Kind),
-                Cost => CostLine(now.Cost, before.Cost),
-                Hotspots when stats.Kind == TeamKind => HotspotsLine(now.Hotspots),
-                People when stats.Kind == TeamKind && showPeople => PeopleLine(now.People),
-                Handled when now.Handled is { } handled => HandledLine(handled, before.Handled, now.Volume, now.Cost),
+                Cost => CostLine(now, before),
+                Hotspots when stats.Kind == TeamKind => HotspotsLine(now.Hotspots, before.Hotspots),
+                People when stats.Kind == TeamKind && showPeople => PeopleLine(now.People, before.People),
+                Handled when now.Handled is { } handled => HandledLine(handled, now, before),
                 _ => null,
             };
             if (line is not null)
@@ -518,27 +518,38 @@ public static class ReviewStats
         return text.ToString();
     }
 
-    private static string VolumeLine(ReviewStatsVolumeDto v, ReviewStatsVolumeDto p, string kind)
+    private static string VolumeLine(ReviewStatsVolumeDto v, ReviewStatsVolumeDto p)
     {
-        var line = $"**Volume:** {Plural(v.PullRequests, "PR")}{Delta(v.PullRequests, p.PullRequests)} reviewed, {Plural(v.Rounds, "round")}, " +
-                   $"{Num(v.RoundsPerPrMedian)} rounds/PR median{Delta(v.RoundsPerPrMedian, p.RoundsPerPrMedian)} (p90 {Num(v.RoundsPerPrP90)})";
-        if (v.Approved > 0)
-            line += $"; approved {v.Approved}: {v.ApprovedByBot} by the bot ({Pct(v.BotApprovalShare)}), {v.ApprovedByPeople} by people";
+        var comparable = v.PullRequests > 0 && p.PullRequests > 0;
+        var line = $"**Volume:** {Plural(v.PullRequests, "PR")}{Delta(v.PullRequests, p.PullRequests)} reviewed, {Plural(v.Rounds, "round")}{Delta(v.Rounds, p.Rounds)}, " +
+                   $"{Num(v.RoundsPerPrMedian)} rounds/PR median{Delta(v.RoundsPerPrMedian, comparable ? p.RoundsPerPrMedian : null)} " +
+                   $"(p90 {Num(v.RoundsPerPrP90)}{Delta(v.RoundsPerPrP90, comparable ? p.RoundsPerPrP90 : null)})";
+        if (v.Approved > 0 || p.Approved > 0)
+        {
+            line += $"; approved {v.Approved}{Delta(v.Approved, p.Approved)}: {v.ApprovedByBot} by the bot{Delta(v.ApprovedByBot, p.ApprovedByBot)}";
+            if (v.Approved > 0)
+                line += $" ({Pct(v.BotApprovalShare)}{Points(v.BotApprovalShare, p.Approved > 0 ? p.BotApprovalShare : null, inline: true)})";
+            line += $", {v.ApprovedByPeople} by people{Delta(v.ApprovedByPeople, p.ApprovedByPeople)}";
+        }
         return line;
     }
 
     private static string SpeedLine(ReviewStatsSpeedDto s, ReviewStatsSpeedDto p, string kind)
     {
         var parts = new List<string>();
+        string P90(double? value, double? previous) => value is { } hours ? $" (p90 {Hours(hours)}{Delta(hours, previous, "h")})" : "";
         if (s.FirstReviewHoursMedian is { } first)
-            parts.Add($"first review {Hours(first)} median{Delta(first, p.FirstReviewHoursMedian, "h")} (p90 {Hours(s.FirstReviewHoursP90 ?? first)})");
+            parts.Add($"first review {Hours(first)} median{Delta(first, p.FirstReviewHoursMedian, "h")}{P90(s.FirstReviewHoursP90, p.FirstReviewHoursP90)}");
         if (s.ApprovalHoursMedian is { } approval)
             parts.Add($"{(kind == TeamKind ? "first review to approval" : "your PRs waited for approval")} {Hours(approval)} median" +
-                      $"{Delta(approval, p.ApprovalHoursMedian, "h")}");
-        if (s.GatesDecided > 0)
-            parts.Add($"{Plural(s.GatesDecided, "human gate")} decided after {Hours(s.GateWaitWorkingHoursMedian ?? 0)} working median");
+                      $"{Delta(approval, p.ApprovalHoursMedian, "h")}{P90(s.ApprovalHoursP90, p.ApprovalHoursP90)}");
+        if (s.GatesDecided > 0 || p.GatesDecided > 0)
+        {
+            var wait = s.GateWaitWorkingHoursMedian is { } median ? $" after {Hours(median)} working median{Delta(median, p.GateWaitWorkingHoursMedian, "h")}" : "";
+            parts.Add($"{Plural(s.GatesDecided, "human gate")}{Delta(s.GatesDecided, p.GatesDecided)} decided{wait}");
+        }
         parts.Add($"{s.SlaBreaches} over the {Num(s.SlaWorkingHours)}h SLA{Delta(s.SlaBreaches, p.SlaBreaches)}");
-        parts.Add($"{Plural(s.WaitingAtEnd, "PR")} waiting over {Num(s.WaitingHours)} working hours now");
+        parts.Add($"{Plural(s.WaitingAtEnd, "PR")} waiting over {Num(s.WaitingHours)} working hours now{Delta(s.WaitingAtEnd, p.WaitingAtEnd)}");
         return "**Speed:** " + string.Join("; ", parts);
     }
 
@@ -546,57 +557,108 @@ public static class ReviewStats
     {
         var line = $"**Quality:** {Plural(q.Findings, "finding")}{Delta(q.Findings, p.Findings)}{(kind == PersonalKind ? " received" : "")}";
         if (q.BySeverity.Count > 0)
-            line += $" ({string.Join(", ", q.BySeverity.Select(c => $"{c.Count} {c.Key}"))})";
+            line += $" ({string.Join(", ", q.BySeverity.Select(c => $"{c.Count} {c.Key}{Delta(c.Count, p.BySeverity.FirstOrDefault(b => b.Key == c.Key)?.Count ?? 0)}"))})";
         if (q.Findings > 0)
-            line += $"; {Pct(q.FixedShare)} fixed ({q.Fixed}), {Pct(q.DeferredShare)} deferred, {Pct(q.DismissedShare)} dismissed, {Pct(q.DisputedShare)} disputed";
-        if (q.MissedByAntiphon > 0)
-            line += $"; {q.MissedByAntiphon} raised by people that Antiphon missed";
-        if (q.VerifierDrops > 0)
-            line += $"; {q.VerifierDrops} dropped by the verifier";
+        {
+            string Share(string name, double value, double before) => $"{Pct(value)} {name}{Points(value, p.Findings > 0 ? before : null)}";
+            line += $"; {Share("fixed", q.FixedShare, p.FixedShare)} ({q.Fixed}{Delta(q.Fixed, p.Fixed, inline: true)}), " +
+                    $"{Share("deferred", q.DeferredShare, p.DeferredShare)}, {Share("dismissed", q.DismissedShare, p.DismissedShare)}, " +
+                    Share("disputed", q.DisputedShare, p.DisputedShare);
+        }
+        if (q.MissedByAntiphon > 0 || p.MissedByAntiphon > 0)
+            line += $"; {q.MissedByAntiphon} raised by people that Antiphon missed{Delta(q.MissedByAntiphon, p.MissedByAntiphon)}";
+        if (q.VerifierDrops > 0 || p.VerifierDrops > 0)
+            line += $"; {q.VerifierDrops} dropped by the verifier{Delta(q.VerifierDrops, p.VerifierDrops)}";
         return line;
     }
 
-    private static string CostLine(ReviewStatsCostDto c, ReviewStatsCostDto p)
+    private static string CostLine(ReviewStatsNumbersDto now, ReviewStatsNumbersDto before)
     {
-        var line = $"**Cost:** {Money(c.CostUsd)}{MoneyDelta(c.CostUsd, p.CostUsd)}, {Money(c.CostPerPr)}/PR, {Money(c.CostPerRound)}/round";
+        var (c, p) = (now.Cost, before.Cost);
+        var line = $"**Cost:** {Money(c.CostUsd)}{MoneyDelta(c.CostUsd, p.CostUsd)}, {Money(c.CostPerPr)}/PR{PerPrDelta(now, before)}, " +
+                   $"{Money(c.CostPerRound)}/round{MoneyDelta(c.CostPerRound, now.Volume.Rounds > 0 && before.Volume.Rounds > 0 ? p.CostPerRound : null)}";
         if (c.TopPrs.Count > 0)
-            line += $"; most: {string.Join(", ", c.TopPrs.Select(pr => $"{Ref(pr.Repo, pr.PrNumber)} {Money(pr.CostUsd)}"))}";
-        if (c.CapUsd is { } cap && c.CapShare is { } share)
-            line += $"; {Pct(share)} of the {Money(cap)} cap";
+        {
+            string TopPr(ReviewStatsPrDto pr)
+            {
+                var prior = p.TopPrs.FirstOrDefault(b => pr.PrNumber is { } number
+                    ? b.PrNumber == number && string.Equals(b.Repo, pr.Repo, StringComparison.OrdinalIgnoreCase) : b.RunId == pr.RunId);
+                return $"{Ref(pr.Repo, pr.PrNumber)} {Money(pr.CostUsd)}{MoneyDelta(pr.CostUsd, prior?.CostUsd)}";
+            }
+            line += $"; most: {string.Join(", ", c.TopPrs.Select(TopPr))}";
+        }
+        if (c.CapUsd is { } cap)
+            line += c.CapShare is { } share
+                ? $"; {Pct(share)} of the {Money(cap)} cap{Points(share, p.CapShare)}"
+                : $"; {Money(c.CostUsd)} spent against the {Money(cap)} cap";
         return line;
     }
 
-    private static string? HotspotsLine(ReviewStatsHotspotsDto h)
+    private static string PerPrDelta(ReviewStatsNumbersDto now, ReviewStatsNumbersDto before) =>
+        MoneyDelta(now.Cost.CostPerPr, now.Volume.PullRequests > 0 && before.Volume.PullRequests > 0 ? before.Cost.CostPerPr : null);
+
+    private static string? HotspotsLine(ReviewStatsHotspotsDto h, ReviewStatsHotspotsDto p)
     {
         var parts = new List<string>();
+        static string Counts(IReadOnlyList<ReviewStatsCountDto> rows, IReadOnlyList<ReviewStatsCountDto> prior, StringComparison comparison) =>
+            string.Join(", ", rows.Select(r => $"{r.Key} ({r.Count}{Delta(r.Count, prior.FirstOrDefault(b => string.Equals(b.Key, r.Key, comparison))?.Count, inline: true)})"));
         if (h.Repos.Count > 0)
-            parts.Add($"repos {string.Join(", ", h.Repos.Select(r => $"{r.Key} ({r.Count})"))}");
+            parts.Add($"repos {Counts(h.Repos, p.Repos, StringComparison.OrdinalIgnoreCase)}");
         if (h.Checks.Count > 0)
-            parts.Add($"checks {string.Join(", ", h.Checks.Select(r => $"{r.Key} ({r.Count})"))}");
+            parts.Add($"checks {Counts(h.Checks, p.Checks, StringComparison.Ordinal)}");
         if (h.OftenDismissed.Count > 0)
-            parts.Add($"often dismissed (tuning candidates): {string.Join(", ", h.OftenDismissed.Select(c => $"{c.CheckId} ({c.Dismissed} of {c.Findings})"))}");
+        {
+            string Dismissals(ReviewStatsCheckDto c)
+            {
+                var prior = p.OftenDismissed.FirstOrDefault(b => b.CheckId == c.CheckId);
+                return $"{c.CheckId} ({c.Dismissed}{Delta(c.Dismissed, prior?.Dismissed)} of {c.Findings}{Delta(c.Findings, prior?.Findings)})";
+            }
+            parts.Add($"often dismissed (tuning candidates): {string.Join(", ", h.OftenDismissed.Select(Dismissals))}");
+        }
         return parts.Count == 0 ? null : "**Hot spots:** " + string.Join("; ", parts);
     }
 
-    private static string? PeopleLine(ReviewStatsPeopleDto p)
+    private static string? PeopleLine(ReviewStatsPeopleDto people, ReviewStatsPeopleDto before)
     {
+        string Person(ReviewStatsPersonDto person, bool pickup)
+        {
+            var previous = (pickup ? before.GatePickUps : before.TopApprovers)
+                .FirstOrDefault(b => string.Equals(person.Login, b.Login, StringComparison.OrdinalIgnoreCase));
+            var wait = pickup && person.MedianWorkingHours is { } hours
+                ? $", {Hours(hours)} working median{Delta(hours, previous?.MedianWorkingHours, "h")}" : "";
+            return $"@{person.Login} ({person.Count}{Delta(person.Count, previous?.Count, inline: !pickup)}{wait})";
+        }
+        string Author(ReviewStatsAuthorRoundsDto author)
+        {
+            var previous = before.ManyRounds.FirstOrDefault(b => string.Equals(author.Login, b.Login, StringComparison.OrdinalIgnoreCase));
+            return $"@{author.Login} ({Num(author.RoundsPerPrMedian)}{Delta(author.RoundsPerPrMedian, previous?.RoundsPerPrMedian)} over " +
+                   $"{Plural(author.PullRequests, "PR")}{Delta(author.PullRequests, previous?.PullRequests)})";
+        }
+
         var parts = new List<string>();
-        if (p.TopApprovers.Count > 0)
-            parts.Add($"top approvers {string.Join(", ", p.TopApprovers.Select(a => $"@{a.Login} ({a.Count})"))}");
-        if (p.GatePickUps.Count > 0)
-            parts.Add($"gate pick-ups {string.Join(", ", p.GatePickUps.Select(a => $"@{a.Login} ({a.Count}, {Hours(a.MedianWorkingHours ?? 0)} working median)"))}");
-        if (p.ManyRounds.Count > 0)
-            parts.Add($"most rounds per PR {string.Join(", ", p.ManyRounds.Select(a => $"@{a.Login} ({Num(a.RoundsPerPrMedian)} over {Plural(a.PullRequests, "PR")})"))}");
+        if (people.TopApprovers.Count > 0)
+            parts.Add($"top approvers {string.Join(", ", people.TopApprovers.Select(a => Person(a, false)))}");
+        if (people.GatePickUps.Count > 0)
+            parts.Add($"gate pick-ups {string.Join(", ", people.GatePickUps.Select(a => Person(a, true)))}");
+        if (people.ManyRounds.Count > 0)
+            parts.Add($"most rounds per PR {string.Join(", ", people.ManyRounds.Select(Author))}");
         return parts.Count == 0 ? null : "**People:** " + string.Join("; ", parts);
     }
 
-    private static string HandledLine(ReviewStatsHandledDto h, ReviewStatsHandledDto? p, ReviewStatsVolumeDto volume, ReviewStatsCostDto cost)
+    private static string HandledLine(ReviewStatsHandledDto h, ReviewStatsNumbersDto now, ReviewStatsNumbersDto before)
     {
-        var line = $"**Handled:** {Plural(h.Gates, "gate")}{Delta(h.Gates, p?.Gates ?? 0)} decided ({h.Approvals} approved)";
+        var p = before.Handled;
+        var line = $"**Handled:** {Plural(h.Gates, "gate")}{Delta(h.Gates, p?.Gates)} decided ({h.Approvals} approved{Delta(h.Approvals, p?.Approvals)})";
         if (h.PickUpWorkingHoursMedian is { } pick)
-            line += $", {Hours(pick)} working median from the gate opening";
-        if (h.Team is { } team && h.TeamRoundsPerPrMedian is { } rounds && volume.PullRequests > 0)
-            line += $"; {team} median {Num(rounds)} rounds/PR and {Money(h.TeamCostPerPrMedian ?? 0)}/PR (you: {Num(volume.RoundsPerPrMedian)} and {Money(cost.CostPerPr)})";
+            line += $", {Hours(pick)} working median from the gate opening{Delta(pick, p?.PickUpWorkingHoursMedian, "h")}";
+        if (h.Team is { } team && h.TeamRoundsPerPrMedian is { } rounds && h.TeamCostPerPrMedian is { } cost && now.Volume.PullRequests > 0)
+        {
+            var prior = string.Equals(p?.Team, team, StringComparison.OrdinalIgnoreCase) ? p : null;
+            line += $"; {team} median {Num(rounds)} rounds/PR{Delta(rounds, prior?.TeamRoundsPerPrMedian)} and " +
+                    $"{Money(cost)}/PR{MoneyDelta(cost, prior?.TeamCostPerPrMedian)} (you: {Num(now.Volume.RoundsPerPrMedian)}" +
+                    $"{Delta(now.Volume.RoundsPerPrMedian, before.Volume.PullRequests > 0 ? before.Volume.RoundsPerPrMedian : null)} and " +
+                    $"{Money(now.Cost.CostPerPr)}{PerPrDelta(now, before)})";
+        }
         return line;
     }
 
@@ -604,27 +666,29 @@ public static class ReviewStats
 
     private static string Plural(int count, string noun) => count == 1 ? $"1 {noun}" : $"{count} {noun}s";
 
-    private static string Num(double value) => value.ToString(value == Math.Floor(value) ? "0" : "0.#", CultureInfo.InvariantCulture);
+    private static string Num(double value) => value.ToString("0.#", CultureInfo.InvariantCulture);
 
-    private static string Hours(double hours) => hours.ToString(hours < 10 ? "0.#" : "0", CultureInfo.InvariantCulture) + "h";
+    private static string Hours(double hours) => Num(hours) + "h";
 
-    private static string Pct(double share) => Math.Round(share * 100).ToString("0", CultureInfo.InvariantCulture) + "%";
+    private static string Pct(double share) => Math.Round(share * 100, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture) + "%";
 
     private static string Money(decimal usd) => "$" + usd.ToString("0.00", CultureInfo.InvariantCulture);
 
-    private static string Delta(int now, int before) => now == before ? "" : $" ({(now > before ? "+" : "−")}{Math.Abs(now - before)})";
+    private static string Points(double share, double? before, bool inline = false) => Delta(share * 100, before * 100, " pp", inline);
 
-    private static string Delta(double now, double? before, string unit = "")
+    private static string Delta(double now, double? before, string unit = "", bool inline = false)
+    {
+        if (before is not { } b || Math.Round(now - b, 1) == 0)
+            return "";
+        var change = $"{(now > b ? "+" : "−")}{Num(Math.Abs(now - b))}{unit}";
+        return inline ? ", " + change : $" ({change})";
+    }
+
+    private static string MoneyDelta(decimal now, decimal? before)
     {
         if (before is not { } b)
             return "";
-        var change = Math.Round(now - b, 1);
-        return change == 0 ? "" : $" ({(change > 0 ? "+" : "−")}{Num(Math.Abs(change))}{unit})";
-    }
-
-    private static string MoneyDelta(decimal now, decimal before)
-    {
-        var change = Math.Round(now - before, 2);
+        var change = Math.Round(now - b, 2, MidpointRounding.AwayFromZero);
         return change == 0 ? "" : $" ({(change > 0 ? "+" : "−")}{Money(Math.Abs(change))})";
     }
 }
