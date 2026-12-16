@@ -76,6 +76,12 @@ public sealed class ReviewRun
     public DateTime? BehindSince { get; set; }
 
     /// <summary>
+    /// GitHub #297: how many commits <see cref="BehindHeadSha"/> has that the reviewed head lacks (the code host's compare), for "N new
+    /// commits since the last review". Null until it is read, and whenever the behind head changes or clears.
+    /// </summary>
+    public int? BehindCommits { get; set; }
+
+    /// <summary>
     /// GitHub #277: the code-host comment id of the "review is behind" notice posted for the current fall-behind. One notice per
     /// fall-behind; the next round's intake edits it to say the round started, and clears this.
     /// </summary>
@@ -138,6 +144,13 @@ public sealed class ReviewRun
     /// again and replace) or <c>bypass</c> (neither read nor write). Whether the cache is active is <c>Review:ModelCache:Mode</c>.
     /// </summary>
     public string? ModelCache { get; set; }
+
+    /// <summary>
+    /// GitHub #294 follow-up: the review engine build that made the run (<c>ReviewEngineVersion</c>, 12 hex digits), stamped when it
+    /// is created. Null on runs made before builds were recorded. An eval start's cache preview counts the steps of a run made by
+    /// another build as misses.
+    /// </summary>
+    public string? EngineVersion { get; set; }
 
     /// <summary>
     /// GitHub #157: the credential profile (<c>Review:Credentials:Profiles</c>) the run's model calls use, chosen at intake
@@ -495,6 +508,12 @@ public sealed class ReviewContextRead
 
     /// <summary>The context plan's decision for the file (<c>full</c>, <c>snippet</c>, <c>summary</c>, <c>skip</c>); null when it had none.</summary>
     public string? PlanDecision { get; set; }
+
+    /// <summary>
+    /// GitHub #275 follow-up: a finding of the group in this iteration is in the file (it opened the file and then cited it). Recorded
+    /// from this version on; older rows read false. The prefetch rules count it with <c>Evidence: Used</c>.
+    /// </summary>
+    public bool Cited { get; set; }
 
     public DateTime CreatedAt { get; set; }
 }

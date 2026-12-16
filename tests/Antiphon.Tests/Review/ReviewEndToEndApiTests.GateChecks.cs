@@ -27,7 +27,10 @@ public partial class ReviewEndToEndApiTests
         try
         {
             factory.Host.Checks[head] = [new CodeHostCheck("build", CodeHostCheckState.Pending, "https://ci.example/build/3001", "in_progress")];
-            // A clean round that a person approves (its category needs one); every reported check counts (no branch protection here).
+            // The base branch's protection reads with no required check (an unreadable one stays CI unknown, CARD-2534), so with
+            // waitForChecks all every reported check counts.
+            factory.Host.RequiredChecks = [];
+            // A clean round that a person approves (its category needs one).
             id = await StartWithPolicyAsync(client, number, new { waitForChecks = "all", humanRequiredCategories = new[] { "bugfix" } });
 
             var run = await WaitForAsync(client, id, "AtGate");
@@ -48,6 +51,7 @@ public partial class ReviewEndToEndApiTests
         finally
         {
             factory.Host.Checks.TryRemove(head, out _);
+            factory.Host.RequiredChecks = null;
             if (id is not null)
                 (await client.PostAsJsonAsync($"/api/review-runs/{id}/close", new { reason = "test done" })).EnsureSuccessStatusCode();
         }

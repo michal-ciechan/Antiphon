@@ -641,11 +641,11 @@ public static class ReviewRunEndpoints
             .AllowRepositoryReview();
 
         // CARD-2540 (GitHub #297): pause or resume automatic rounds on the run's PR (as /antiphon pause and resume do), with an optional
-        // reason; answers with the run, whose `paused` says who, when and why. 404 out of scope; 409 on a dry, finished or non-PR run.
+        // reason and auto-resume time (`until`); answers with the run, whose `paused` says who, when, why and until when. 404 out of scope; 409 on a dry, finished or non-PR run.
         runs.MapPost("/{id:guid}/pause", async (Guid id, ReviewRunPauseRequest? request, ReviewService service, ReviewPoller poller,
                 ReviewViewer viewer, CancellationToken ct) =>
             {
-                await poller.ChangePauseAsync(await service.GetRunAsync(id, ct), pause: true, request?.Reason, viewer.Login, ct);
+                await poller.ChangePauseAsync(await service.GetRunAsync(id, ct), pause: true, request?.Reason, viewer.Login, ct, request?.Until);
                 return Results.Ok(await service.GetRunAsync(id, ct));
             })
             .AllowRepositoryReview();

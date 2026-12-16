@@ -44,10 +44,16 @@ every digest and of the stats pages.
   period. The period is in the URL: a digest links `?since=…&until=…`, the page's control sets `?days=1|7|30`.
 - The API is `GET /api/review-stats/teams/{org}/{team}` and `GET /api/review-stats/people/{login}` with `days`, or `since` and `until`
   (at most 92 days). They read the runs the viewer may read; the digests read instance-wide.
-- A person's profile (`/people/<login>`) links to their stats page.
+- A person's profile (`/people/<login>`) links to their stats page, and their stats page and personal digest link back to the profile
+  (the digest's heading: `([stats](…) · [profile](…))`).
 - A one-day or seven-day page uses the daily or weekly schedule's `CostCapUsd`, including when opened from a digest.
   Team pages use the same org and team overrides for the cap and `WaitingHours` as the digest. A zero cap shows dollars spent
   against $0 without a percentage. Other period lengths and schedules without a cap show spend alone.
+- Each page charts the period's **trend**: one small column chart each for the PRs reviewed, the findings, the human gates decided and
+  the cost, per bucket (4 hours for a period up to two days, a day up to 45 days, else a week), with a readout of the hovered or focused
+  column and a table view of every value. The API carries the buckets as `series` (`since`, `until`, `pullRequests`, `rounds`,
+  `findings`, `costUsd`, `gatesDecided`; the same numbers as the period's, over each bucket, so they add up to it) and a personal
+  report's `profile` link.
 
 ## Turning them on
 

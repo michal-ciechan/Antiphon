@@ -25,6 +25,8 @@ export interface ReviewRunPauseDto {
   by: string
   at: string
   reason?: string | null
+  /** GitHub #297: when the pause resumes by itself; null when it stays until someone resumes it. */
+  until?: string | null
 }
 
 /** GitHub #283: a run's required checks as last read: passed, pending, failed, none (nothing required) or off (WaitForChecks off). */
@@ -200,6 +202,8 @@ export interface ReviewRunSummaryDto {
   dryRun?: boolean
   behindHeadSha?: string | null
   behindSince?: string | null
+  /** GitHub #297: how many commits the behind head adds to the reviewed one; null when not behind or not read. */
+  behindCommits?: number | null
   triggerPolicyReason?: string | null
   /** CARD-2540 (GitHub #297): automatic rounds on the PR are paused; null when they are not (and on a dry run). */
   paused?: ReviewRunPauseDto | null
@@ -1651,7 +1655,7 @@ export interface ReviewApi {
    * CARD-2540 (GitHub #297): pause automatic rounds on the run's PR (as `/antiphon pause`), with an optional reason; pushes then start
    * no round until resumed. 409 on a dry, finished or non-PR run.
    */
-  pauseRun(runId: string, request: { reason?: string | null }): Promise<ReviewRunDetailDto>
+  pauseRun(runId: string, request: { reason?: string | null; until?: string | null }): Promise<ReviewRunDetailDto>
   /** CARD-2540: resume automatic rounds on the run's PR (as `/antiphon resume`). */
   resumeRun(runId: string): Promise<ReviewRunDetailDto>
   /**
@@ -1916,6 +1920,12 @@ export interface TriggerRuleSettings {
   maxRunsPerDay?: number | null
   maxRoundsPerDay?: number | null
   maxUsdPerDay?: number | null
+  /** GitHub #303: a review.cap.warning once per UTC day at each of these percentages (1 to 100) of each daily limit. */
+  notifyAtPercent?: number[] | null
+  /** GitHub #303: a review.cap.warning once per UTC day when the scope's spend reaches this many USD. */
+  notifyAtUsd?: number | null
+  /** GitHub #303: a chat channel (provider:conversationId) and logins told of the scope's cap notices. */
+  notify?: CapNotifyTargets | null
   appliesTo?: TriggerApplicability[] | 'authors' | null
   ownerPosition?: TriggerOwnerPosition | null
   paths?: TriggerPathRule[] | null
@@ -2079,6 +2089,51 @@ export interface TriggerCoverageGroup {
   fallbackChangedShare: number | null
 }
 
+/** GitHub #303: where a cap's notices go besides the review.cap.* events. */
+export interface CapNotifyTargets {
+  channel?: string | null
+  users?: string[] | null
+}
+
+/** GitHub #303: a PR a reached trigger budget skipped today. */
+export interface CapSkippedPr {
+  repo: string
+  pr: number
+  headSha: string
+  at: string
+}
+
+/** GitHub #303: an open cap notice: a reached cap or a warning, of a trigger budget scope or a credential profile. */
+export interface CapNotice {
+  id: string
+  capKind: 'runs' | 'rounds' | 'usd' | 'credentialSpend'
+  scope: 'Org' | 'Team' | 'Repo' | 'Profile'
+  key: string
+  label: string
+  event: 'reached' | 'warning'
+  threshold: string | null
+  limit: number | null
+  used: number
+  window: string
+  windowStart: string | null
+  resetsAt: string | null
+  blocked: number
+  firstRepo: string | null
+  firstPr: number | null
+  firstRunId: string | null
+  createdAt: string
+  skipped: CapSkippedPr[]
+  text: string
+}
+
+export interface CapRunStarted {
+  repo: string
+  pr: number
+  runId: string | null
+  existing: boolean
+  error: string | null
+}
+
 const triggersPath = '/review-triggers'
 const triggerRulePath = (scope: TriggerRuleScope, key: string) =>
   `${triggersPath}/rules/${scope}/${encodeURIComponent(key)}`
@@ -2104,4 +2159,8 @@ export const reviewTriggerApi = {
       Object.entries(filters).filter(([, value]) => value != null).map(([key, value]) => [key, String(value)]),
     ))),
   coverage: () => apiGet<TriggerCoverageGroup[]>(triggersPath + '/coverage'),
+  /** GitHub #303: the open cap notices for the banner. */
+  caps: () => apiGet<CapNotice[]>(triggersPath + '/caps'),
+  /** GitHub #303: a review of each PR a reached budget skipped (that the viewer can see). */
+  runSkipped: (id: string) => apiPost<{ started: CapRunStarted[] }>(`${triggersPath}/caps/${encodeURIComponent(id)}/run-skipped`, {}),
 }

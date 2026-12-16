@@ -81,6 +81,73 @@ public class ReviewContextPrefetchTests
         why.ShouldContain("1 of the 2 pull requests");
     }
 
+    /// <summary>
+    /// GitHub #275 follow-up (the A/B: 3.4% of prefetched files used, all of them cited, none opened): <c>Evidence: Used</c> gates the
+    /// rule on use. A file counts when the group opened and then cited it in some pull request, or opened it in MinPullRequests numbered
+    /// pull requests; eval replays of commit pairs (no number) count only through citations. The recorder marks a group's read of a file
+    /// its findings cite, and a variant can set the evidence and fewer files per group.
+    /// </summary>
+    [Test]
+    public void C275_evidence_used_needs_a_cited_open_or_numbered_pull_requests_and_a_variant_sets_it_and_the_group_cap()
+    {
+        ReviewContextMapRead Replay(Guid run, string head, string path) =>
+            new(run, 1, "security", "acme/widgets", null, path, 1, 0, false, null, Now, new CodeHostRange("base1", head, null));
+        var reads = new[]
+        {
+            Read(RunA, 10, "security", "src/Cited.cs", 0) with { Cited = true },
+            Read(RunA, 10, "security", "src/Opened.cs", 0),
+            Read(RunB, 11, "security", "src/Opened.cs", 1),
+            Replay(RunB, "head1", "src/Replay.cs"),
+            Replay(RunC, "head2", "src/Replay.cs"),
+        };
+
+        var evidence = ReviewContextPrefetchPlanner.EvidenceOf(reads, [], ["security"], Map, Current, 1, Now)["security"];
+        var (cited, opened, replay) = (evidence["src/Cited.cs"], evidence["src/Opened.cs"], evidence["src/Replay.cs"]);
+        (cited.PullRequests, cited.CitedPullRequests, cited.NumberedPullRequests).ShouldBe((1, 1, 1));
+        (opened.PullRequests, opened.CitedPullRequests, opened.NumberedPullRequests).ShouldBe((2, 0, 2));
+        (replay.PullRequests, replay.CitedPullRequests, replay.NumberedPullRequests).ShouldBe((2, 0, 0), "two commit pairs, no number");
+
+        // Opened (the default): opens in two pull requests, numbered or not.
+        ReviewContextPrefetchPlanner.ByRules(cited, 2, out _).ShouldBeFalse();
+        ReviewContextPrefetchPlanner.ByRules(opened, 2, out _).ShouldBeTrue();
+        ReviewContextPrefetchPlanner.ByRules(replay, 2, out _).ShouldBeTrue();
+
+        // Used: a cited open, or opens in two numbered pull requests.
+        var used = ReviewContextPrefetchEvidence.Used;
+        ReviewContextPrefetchPlanner.ByRules(cited, 2, out var why, used).ShouldBeTrue();
+        why.ShouldBe("opened and cited by this group in 1 pull request (score 1)");
+        ReviewContextPrefetchPlanner.ByRules(opened, 2, out why, used).ShouldBeTrue();
+        why.ShouldStartWith("opened by this group in 2 numbered pull requests");
+        ReviewContextPrefetchPlanner.ByRules(replay, 2, out why, used).ShouldBeFalse();
+        why.ShouldBe("opened by this group in 2 pull requests (0 numbered) and never cited; evidence used needs a citation or 2 numbered pull requests");
+        ReviewContextPrefetchPlanner.ByRules(cited with { EarlierIteration = 1, CitedPullRequests = 0 }, 2, out why, used).ShouldBeTrue(
+            "an earlier iteration of this run still counts");
+
+        // A variant sets the evidence and the group cap; the instance default is opened.
+        var settings = new ReviewContextPlanSettings { Prefetch = new ReviewContextPrefetchSettings { Mode = ReviewContextPrefetchMode.Rules } };
+        var effective = ReviewContextPrefetchOptions.Effective(
+            new ReviewRunOverrides { ContextPrefetchEvidence = "Used", ContextPrefetchMaxItemsPerGroup = 3 }, settings);
+        (effective.Evidence, effective.MaxItemsPerGroup, effective.EvidenceName).ShouldBe((used, 3, "used"));
+        (ReviewContextPrefetchOptions.Effective(null, settings).Evidence, ReviewContextPrefetchOptions.Effective(null, settings).MaxItemsPerGroup)
+            .ShouldBe((ReviewContextPrefetchEvidence.Opened, 8));
+        new ReviewRunOverrides { ContextPrefetchEvidence = "used" }.IsEmpty.ShouldBeFalse();
+        new ReviewRunOverrides { ContextPrefetchMaxItemsPerGroup = 2 }.IsEmpty.ShouldBeFalse();
+        ReviewContextPrefetchSettings.TryParseEvidence("cited", out _).ShouldBeFalse();
+        ReviewContextPrefetchSettings.TryParseEvidence("1", out _).ShouldBeFalse();
+        new ReviewContextPrefetchSettings { Evidence = (ReviewContextPrefetchEvidence)9 }.Problems("P").ShouldBe(["P:Evidence must be Opened or Used."]);
+        new ReviewContextPrefetchOutput("rules", "auto", 12_000, 2) { Evidence = "used", Note = "no store" }.Describe()
+            .ShouldBe("Prefetch (rules by used, auto): no store");
+
+        // The recorder marks a read of a file the group's findings cite.
+        var rows = new List<ReviewContextRead>
+        {
+            new() { GroupKey = "security", Path = "src/Cited.cs" }, new() { GroupKey = "security", Path = "src/Opened.cs" },
+            new() { GroupKey = "deep", Path = "src/Cited.cs" },
+        };
+        ReviewContextReadRecorder.MarkCited(rows, new Dictionary<string, HashSet<string>> { ["security"] = ["src/Cited.cs"] });
+        rows.Select(r => r.Cited).ShouldBe([true, false, false]);
+    }
+
     private static ReviewContextPrefetchPlanner.Proposal Proposal(string path, int chars, string by = ReviewContextPrefetchItem.ByRule,
         ReviewContextPlanDecision decision = ReviewContextPlanDecision.Full) =>
         new(path, ReviewFileClass.Production, decision, chars, null, by, $"evidence for {path}", new("x", 1, 2, 2, null, 0, 0));

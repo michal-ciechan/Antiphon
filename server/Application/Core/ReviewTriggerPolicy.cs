@@ -26,6 +26,18 @@ public sealed record ReviewTriggerRuleSettings
 
     /// <summary>GitHub #273: the scope's daily cap on automatic rounds, a new run's first round included.</summary>
     public int? MaxRoundsPerDay { get; init; }
+
+    /// <summary>
+    /// GitHub #303: a <c>review.cap.warning</c> once per UTC day when today's runs, rounds or spend in the scope reach each of these
+    /// percentages (1 to 100) of the scope's <see cref="MaxRunsPerDay"/>, <see cref="MaxRoundsPerDay"/> or <see cref="MaxUsdPerDay"/>.
+    /// </summary>
+    public IReadOnlyList<int>? NotifyAtPercent { get; init; }
+
+    /// <summary>GitHub #303: a <c>review.cap.warning</c> once per UTC day when the scope's spend today reaches this many USD.</summary>
+    public decimal? NotifyAtUsd { get; init; }
+
+    /// <summary>GitHub #303: a chat channel and people told of the scope's cap notices, besides the events.</summary>
+    public ReviewCapNotifyTargets? Notify { get; init; }
     [JsonConverter(typeof(ReviewTriggerAppliesToConverter))]
     public IReadOnlyList<string>? AppliesTo { get; init; }
 
@@ -164,12 +176,39 @@ public sealed record ReviewRepoTriggerFile(DateTimeOffset CheckedAt, string Head
 /// <see cref="UsdLimit"/> USD of model cost. A budget that was reached says which (<see cref="ReachedBy"/>: <c>rounds</c> or
 /// <c>spend</c>; null for runs) and, for spend, what was spent.
 /// </summary>
+/// <summary>
+/// GitHub #303: where a cap's notices go besides the <c>review.cap.*</c> events: a chat channel (<c>provider:conversationId</c>, as the
+/// chasers use) and logins whose linked chat accounts get a direct message.
+/// </summary>
+public sealed record ReviewCapNotifyTargets
+{
+    public string? Channel { get; init; }
+    public IReadOnlyList<string>? Users { get; init; }
+
+    /// <summary>The problem with these targets, or null.</summary>
+    public string? Problem() =>
+        Channel is { } channel && (channel.IndexOf(':') is <= 0 || channel.Trim().EndsWith(':'))
+            ? "notify.channel is provider:conversationId."
+            : Users is { } users && (users.Count > 20 || users.Any(string.IsNullOrWhiteSpace))
+                ? "notify.users lists at most 20 logins, none blank."
+                : null;
+}
+
 public sealed record ReviewTriggerBudget(string Scope, string Key, int? Limit, ReviewRuleOrigin Origin)
 {
     public int? RoundLimit { get; init; }
     public decimal? UsdLimit { get; init; }
     public string? ReachedBy { get; init; }
     public decimal? Spent { get; init; }
+
+    /// <summary>GitHub #303: the cap kind a reached budget is notified as: <c>runs</c>, <c>rounds</c> or <c>usd</c>.</summary>
+    [JsonIgnore]
+    public string CapKind => ReachedBy switch
+    {
+        "spend" => "usd",
+        "rounds" => "rounds",
+        _ => "runs",
+    };
 }
 
 public sealed record ReviewRuleOrigin(ReviewTriggerScope Scope, string Key, string Source, int? Revision = null, string? DisplayName = null);
@@ -219,13 +258,17 @@ public sealed record ReviewTriggerOutcome(ReviewTriggerResult Result, string Rea
     bool NeedsSkipReason = false, ReviewRepoTriggerFile? RepoFile = null, bool BudgetReached = false,
     IReadOnlyList<ReviewTriggerFileDecision>? Files = null, int? ChangedFileCount = null, bool FilesCutShort = false,
     IReadOnlyDictionary<string, string>? DecidingFiles = null, string? DecidingFile = null, bool NeedsFilePolicyFacts = false,
-    int? EvaluatedPathCount = null, [property: JsonIgnore] bool PathFiltered = false, string? Enrollment = null);
+    int? EvaluatedPathCount = null, [property: JsonIgnore] bool PathFiltered = false, string? Enrollment = null,
+    [property: JsonIgnore] ReviewTriggerBudget? Budget = null);
 
 public sealed record ReviewTriggerConflict(string Field, string FirstTeam, string SecondTeam, string Winner);
 public sealed record ReviewTriggerBlockedField(string Field, ReviewRuleOrigin Lock, ReviewRuleOrigin? Attempt);
 public sealed record ReviewTriggerOverride(Guid Id, string RepositoryId, string Repo, int? Pr, string? UserLogin,
     ReviewRuleOrigin Rule, IReadOnlyList<string> Fields, string Reason, string Actor, DateTimeOffset CreatedAt,
-    DateTimeOffset? RemovedAt = null, string? RemovedBy = null);
+    DateTimeOffset? RemovedAt = null, string? RemovedBy = null, DateTimeOffset? ExpiresAt = null);
+
+/// <summary>GitHub #297: a pause whose auto-resume time has come, and its PR's latest live run (null when it has none).</summary>
+public sealed record ExpiredReviewPause(ReviewTriggerOverride Pause, Guid? RunId);
 
 /// <summary>
 /// CARD-2540 (GitHub #297): a PR's pause of automatic rounds is its active <c>updates</c> override (<c>/antiphon pause</c>, or Pause on
@@ -242,6 +285,36 @@ public static class ReviewPause
     /// <summary>How <see cref="Describe"/> begins.</summary>
     public const string DescribedAs = "Automatic rounds paused by ";
 
+    /// <summary>GitHub #297: the latest auto-resume time a pause may set, from now.</summary>
+    public static readonly TimeSpan MaxUntil = TimeSpan.FromDays(30);
+
+    /// <summary>GitHub #297: who removes a pause whose auto-resume time came.</summary>
+    public const string AutoResumeActor = "antiphon (auto-resume)";
+
+    /// <summary>GitHub #297: "Tue 17 Dec 09:00 UTC", how an auto-resume time is shown in PR text.</summary>
+    public static string When(DateTimeOffset at) =>
+        at.ToUniversalTime().ToString("ddd d MMM HH:mm 'UTC'", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// GitHub #297: the <c>antiphon/approval</c> status on a new head of a paused PR: "paused", not the plain "behind" text. Statuses are
+    /// plain text of at most 140 characters, so it names who paused and not the reason.
+    /// </summary>
+    public static string StatusDescription(string actor)
+    {
+        var text = $"Automatic review paused by {actor}; Review latest changes or /antiphon recheck";
+        return text.Length <= 140 ? text : text[..139] + "…";
+    }
+
+    /// <summary>GitHub #297: <see cref="StatusDescription"/> when a refusal is a pause (<see cref="Describe"/>), else null.</summary>
+    public static string? StatusDescriptionOf(string? refusal)
+    {
+        if (refusal is null || !refusal.StartsWith(DescribedAs, StringComparison.Ordinal))
+            return null;
+        var rest = refusal[DescribedAs.Length..];
+        var end = rest.IndexOfAny([':', ' ']);
+        return StatusDescription(end < 0 ? rest : rest[..end]);
+    }
+
     /// <summary>The PR's pause among its active overrides (the latest), or null.</summary>
     public static ReviewTriggerOverride? Of(IEnumerable<ReviewTriggerOverride> active) =>
         active.LastOrDefault(item => item.Pr is not null && item.RemovedAt is null && item.Fields.Contains(Field));
@@ -255,7 +328,8 @@ public static class ReviewPause
     /// it in the "behind" notice, so the reason is <see cref="Inert"/>.
     /// </summary>
     public static string Describe(ReviewTriggerOverride pause) =>
-        $"{DescribedAs}{pause.Actor}" + (ReasonOf(pause) is { } reason ? $": {Inert(reason)}" : "");
+        $"{DescribedAs}{pause.Actor}" + (ReasonOf(pause) is { } reason ? $": {Inert(reason)}" : "")
+        + (pause.ExpiresAt is { } until ? $" (until {When(until)})" : "");
 
     /// <summary>
     /// CARD-2540 review D-1: a reason someone typed (on the run page or through the API) as the bot posts it in a PR comment, made

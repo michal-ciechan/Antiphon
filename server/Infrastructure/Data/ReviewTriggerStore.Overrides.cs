@@ -30,6 +30,24 @@ public sealed partial class ReviewTriggerStore
             row.RepositoryId == repositoryId && row.Pr == pr && row.RemovedAt == null)
             .OrderBy(row => row.CreatedAt).ThenBy(row => row.Id).ToListAsync(ct)).Select(ToOverride).ToArray();
 
+    public async Task<IReadOnlyList<ExpiredReviewPause>> ExpiredPausesAsync(DateTimeOffset now, int max, CancellationToken ct)
+    {
+        var rows = await db.Set<OverrideRow>().AsNoTracking()
+            .Where(row => row.Pr != null && row.RemovedAt == null && row.ExpiresAt != null && row.ExpiresAt <= now
+                && row.Fields.Contains(ReviewPause.Field))
+            .OrderBy(row => row.ExpiresAt).ThenBy(row => row.Id).Take(max).ToListAsync(ct);
+        var result = new List<ExpiredReviewPause>(rows.Count);
+        foreach (var row in rows)
+        {
+            var run = await db.ReviewRuns.AsNoTracking()
+                .Where(candidate => !candidate.DryRun && candidate.GitHubRepositoryKey == row.RepositoryId && candidate.GitHubPrNumber == row.Pr)
+                .OrderByDescending(candidate => candidate.StartedAt).ThenByDescending(candidate => candidate.Id)
+                .Select(candidate => (Guid?)candidate.Id).FirstOrDefaultAsync(ct);
+            result.Add(new(ToOverride(row), run));
+        }
+        return result;
+    }
+
     public async Task<IReadOnlyList<ReviewTriggerOverride>> ChangePrOverrideAsync(string repositoryId, int pr, string field,
         ReviewTriggerOverride? replacement, string actor, DateTimeOffset now, CancellationToken ct)
     {
@@ -105,12 +123,12 @@ public sealed partial class ReviewTriggerStore
         Id = item.Id, RepositoryId = item.RepositoryId, Repo = item.Repo, Pr = item.Pr, UserLogin = item.UserLogin,
         RuleScope = item.Rule.Scope, RuleKey = item.Rule.Key, RuleSource = item.Rule.Source, RuleRevision = item.Rule.Revision,
         Fields = item.Fields.ToArray(), Reason = item.Reason, Actor = item.Actor, CreatedAt = item.CreatedAt,
-        RemovedAt = item.RemovedAt, RemovedBy = item.RemovedBy,
+        RemovedAt = item.RemovedAt, RemovedBy = item.RemovedBy, ExpiresAt = item.ExpiresAt,
     };
 
     internal static ReviewTriggerOverride ToOverride(OverrideRow row) => new(row.Id, row.RepositoryId, row.Repo, row.Pr, row.UserLogin,
         new(row.RuleScope, row.RuleKey, row.RuleSource, row.RuleRevision), row.Fields, row.Reason, row.Actor, row.CreatedAt,
-        row.RemovedAt, row.RemovedBy);
+        row.RemovedAt, row.RemovedBy, row.ExpiresAt);
 
     private Task<int> RecordAuditDecisionAsync(ReviewTriggerDecision decision, ReviewRuleOrigin? origin,
         IReadOnlyList<ReviewTriggerOverride> overrides, string auditKey, CancellationToken ct)
@@ -159,5 +177,8 @@ public sealed partial class ReviewTriggerStore
         public DateTimeOffset CreatedAt { get; set; }
         public DateTimeOffset? RemovedAt { get; set; }
         public string? RemovedBy { get; set; }
+
+        /// <summary>GitHub #297: when a pause resumes by itself (the run page's auto-resume time); null for one that stays.</summary>
+        public DateTimeOffset? ExpiresAt { get; set; }
     }
 }

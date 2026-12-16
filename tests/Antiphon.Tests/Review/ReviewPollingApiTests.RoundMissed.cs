@@ -79,7 +79,7 @@ public partial class ReviewPollingApiTests
 
     /// <summary>
     /// Review A-1: at expiry the debounced refresh no longer starts the round (updates were paused on the PR inside the window).
-    /// The refused round posts the recheck notice and the behind status, once.
+    /// The refused round posts the recheck notice and the behind status, once; GitHub #297: on the paused PR that status says who paused it.
     /// </summary>
     [Test]
     public async Task A_debounced_round_refused_at_expiry_posts_the_recheck_notice()
@@ -98,7 +98,7 @@ public partial class ReviewPollingApiTests
 
                 world.BehindNotices().ShouldBe(1);
                 world.Pr.Status(ReviewWalk.ApprovalStatusContext, FixedHeadSha).ShouldNotBeNull()
-                    .Description.ShouldBe(ReviewService.BehindDescription);
+                    .Description.ShouldBe(ReviewPause.StatusDescription("dana"));
                 (await world.IterationsAsync()).ShouldBe(1);
             }
             finally

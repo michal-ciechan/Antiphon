@@ -321,6 +321,9 @@ public interface IReviewServiceStore
     /// <summary>CARD-2410: the run's committed behind-head sha, untracked. Throws when the row is missing.</summary>
     Task<string?> RunBehindHeadShaAsync(Guid runId, CancellationToken ct);
 
+    /// <summary>GitHub #297: records how many commits the run's behind head adds, while <paramref name="head"/> is still that head.</summary>
+    Task<int> SetBehindCommitsAsync(Guid runId, string head, int commits, CancellationToken ct);
+
     /// <summary>GitHub #228: the run's open DisputedFindings gate, tracked, or null.</summary>
     Task<ReviewGate?> OpenDisputedFindingsGateTrackedAsync(Guid runId, CancellationToken ct);
 

@@ -768,7 +768,7 @@ public static class ReviewPolicyLayering
         }
     }
 
-    private enum Loosen { Up, ListRemove, ListAdd, Severity, AnyChange, TurnOff, TurnOn }
+    private enum Loosen { Up, ListRemove, ListAdd, Severity, AnyChange, TurnOff, TurnOn, TurnOffDefaultOn, ChecksMode }
 
     /// <summary>The approval and human gates, and which way a change lowers each.</summary>
     private static readonly (string Path, Loosen How)[] Gates =
@@ -797,6 +797,11 @@ public static class ReviewPolicyLayering
         ("disputes.authorAcceptsRisk", Loosen.AnyChange),
         // GitHub #254: accept settles an agreed non-blocker without a fix.
         ("disputes.acceptedReply", Loosen.AnyChange),
+        // GitHub #299: bot approval waits for the status checks; off (or all -> required), a failed check not blocking, or an ignored
+        // check lets it approve sooner.
+        ("waitForChecks", Loosen.ChecksMode),
+        ("failedChecksBlock", Loosen.TurnOffDefaultOn),
+        ("ignoreChecks", Loosen.ListAdd),
     ];
 
     /// <summary>The gates <paramref name="after"/> lowers against <paramref name="before"/>, described.</summary>
@@ -817,6 +822,8 @@ public static class ReviewPolicyLayering
                 Loosen.ListAdd => (now as JsonArray ?? []).Any(item => !(was as JsonArray ?? []).Any(x => JsonNode.DeepEquals(x, item))),
                 Loosen.TurnOff => Flag(was) == true && Flag(now) != true,
                 Loosen.TurnOn => Flag(was) != true && Flag(now) == true,
+                Loosen.TurnOffDefaultOn => (Flag(was) ?? true) && Flag(now) == false,
+                Loosen.ChecksMode => ChecksModeRank(now) < ChecksModeRank(was),
                 _ => true,
             };
             if (lower)
@@ -824,6 +831,15 @@ public static class ReviewPolicyLayering
         }
         return lowered;
     }
+
+    /// <summary>GitHub #299: <c>waitForChecks</c> from least to most waiting: off, required (also unset), all.</summary>
+    private static int ChecksModeRank(JsonNode? node) =>
+        (node is JsonValue value && value.GetValueKind() == JsonValueKind.String ? value.GetValue<string>().ToLowerInvariant() : null) switch
+        {
+            "off" => 0,
+            "all" => 2,
+            _ => 1,
+        };
 
     /// <summary>GitHub #218: the order of a <c>deck.generation</c> or <c>deck.kinds.*</c> value; -1 for any other path or value.</summary>
     private static int DeckRank(string path, JsonNode? node) =>

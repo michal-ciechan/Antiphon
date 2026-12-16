@@ -56,7 +56,7 @@
       "nodes": 8,
       "seconds": 2400,
       "basis": "conservative-bound",
-      "source": "CARD-1584: unmeasured class; explicit provisional 300 s per expanded case for isolated app/browser/container setup until release-owned Windows timing replaces it. Not a measured duration or p95. Denominator: committed expanded source census at e5a867361937752b959c1451824ab9716fac83c0 (177 total, seven policy-excluded); no native run in this task. GitHub #240 adds Page_story_contracts at the same provisional 300 s price. Denominator: committed expanded source census 204 total, 197 required, seven policy-excluded. CARD-2548 adds the shared-host isolation check at the same provisional 300 s per case."
+      "source": "CARD-1584: unmeasured class; explicit provisional 300 s per expanded case for isolated app/browser/container setup until release-owned Windows timing replaces it. Not a measured duration or p95. Denominator: committed expanded source census at e5a867361937752b959c1451824ab9716fac83c0 (177 total, seven policy-excluded); no native run in this task. GitHub #240 adds Page_story_contracts at the same provisional 300 s price. Denominator: committed expanded source census 204 total, 197 required, seven policy-excluded. CARD-2548 adds The_shared_host_reads_no_user_secrets_store at the same provisional 300 s price. Denominator: committed expanded source census 205 total, 198 required, seven policy-excluded."
     },
     "Antiphon.E2E.CreatedResourceTests": {
       "nodes": 3,

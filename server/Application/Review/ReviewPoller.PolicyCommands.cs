@@ -49,7 +49,7 @@ public sealed partial class ReviewPoller
     private async Task<(string Reply, Guid? QueuedRun)> ChangePrPolicyAsync(IReviewPollingStore pollingStore,
         IReviewTriggerStore decisions, CodeHostBinding binding, ReviewPollingRepo repo, string id, CodeHostOpenPullRequest pr,
         ReviewTrackedState tracked, Guid? runId, string actor, ReviewCommand command, bool enrolled,
-        CodeHostPullRequest? fresh, CancellationToken ct)
+        CodeHostPullRequest? fresh, CancellationToken ct, DateTimeOffset? until = null)
     {
         if (command.Verb == ReviewCommand.Skip && string.IsNullOrWhiteSpace(command.Steer))
             return (SkipReasonRequest, null);
@@ -74,7 +74,7 @@ public sealed partial class ReviewPoller
             ReviewTriggerEvent.Skip => new ReviewTriggerOverride(Guid.NewGuid(), id, repo.Repo, pr.Number, null,
                 origin, [field], command.Steer!, actor, now),
             ReviewTriggerEvent.Pause => new ReviewTriggerOverride(Guid.NewGuid(), id, repo.Repo, pr.Number, null,
-                origin, [field], command.Steer ?? ReviewPause.CommandReason, actor, now),
+                origin, [field], command.Steer ?? ReviewPause.CommandReason, actor, now, ExpiresAt: until),
             _ => null,
         };
         var changed = await decisions.ChangePrOverrideAsync(id, pr.Number, field, replacement, actor, now, ct);

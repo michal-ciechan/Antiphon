@@ -85,7 +85,13 @@ public sealed record ReviewStatsNumbersDto(DateTime Since, DateTime Until, Revie
 /// period, with the previous period of the same length to compare, and the link to this page. The digests carry the same numbers.
 /// </summary>
 public sealed record ReviewStatsDto(string Kind, string Target, ReviewStatsNumbersDto Current, ReviewStatsNumbersDto Previous, string Link,
-    bool Truncated);
+    bool Truncated, IReadOnlyList<ReviewStatsPointDto>? Series = null, string? Profile = null);
+
+/// <summary>
+/// GitHub #298: one bucket of the period's trend, for the stats page's charts: the PRs that started in it, their rounds, findings and
+/// cost, and the human gates decided in it (the same numbers as the period's, over the bucket; <see cref="ReviewStats.Buckets"/>).
+/// </summary>
+public sealed record ReviewStatsPointDto(DateTime Since, DateTime Until, int PullRequests, int Rounds, int Findings, decimal CostUsd, int GatesDecided);
 
 /// <summary>
 /// GitHub #298: the review stats and their digests, without I/O. The numbers of a period are computed from the #276 cost report's runs (so
@@ -470,7 +476,30 @@ public static class ReviewStats
         _ => kind.ToString(),
     };
 
+    // ---- the trend ----
+
+    /// <summary>
+    /// GitHub #298: the period cut into the trend's buckets: 4 hours up to two days, a day up to 45 days, else a week; the last bucket ends at
+    /// <paramref name="until"/> and may be shorter.
+    /// </summary>
+    public static IReadOnlyList<(DateTime Since, DateTime Until)> Buckets(DateTime since, DateTime until)
+    {
+        var length = until - since;
+        var step = length <= TimeSpan.FromDays(2) ? TimeSpan.FromHours(4) : length <= TimeSpan.FromDays(45) ? TimeSpan.FromDays(1) : TimeSpan.FromDays(7);
+        var buckets = new List<(DateTime, DateTime)>();
+        for (var from = since; from < until; from += step)
+            buckets.Add((from, from + step < until ? from + step : until));
+        return buckets;
+    }
+
+    /// <summary>GitHub #298: a bucket's point from its numbers.</summary>
+    public static ReviewStatsPointDto Point(ReviewStatsNumbersDto numbers) => new(numbers.Since, numbers.Until, numbers.Volume.PullRequests,
+        numbers.Volume.Rounds, numbers.Quality.Findings, numbers.Cost.CostUsd, numbers.Speed.GatesDecided);
+
     // ---- the page link ----
+
+    /// <summary>GitHub #298 (and #289): a person's profile page, which the personal digest links next to their stats page.</summary>
+    public static string ProfileLink(string baseUrl, string login) => $"{baseUrl}/people/{Uri.EscapeDataString(login)}";
 
     /// <summary>The stats page of the team or person over the period (the URL carries the period, GitHub #265).</summary>
     public static string PageLink(string baseUrl, string kind, string target, DateTime since, DateTime until)
@@ -495,7 +524,7 @@ public static class ReviewStats
         var text = new StringBuilder();
         var span = period == Weekly ? "week" : "day";
         var who = stats.Kind == TeamKind ? stats.Target : "you";
-        text.Append($"**Review stats for {who}, the {span} to {now.Until.ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture)} UTC** ([stats]({stats.Link}))");
+        text.Append($"**Review stats for {who}, the {span} to {now.Until.ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture)} UTC** ([stats]({stats.Link}){(stats.Profile is { } profile ? $" · [profile]({profile})" : "")})");
         foreach (var section in sections)
         {
             var line = section switch

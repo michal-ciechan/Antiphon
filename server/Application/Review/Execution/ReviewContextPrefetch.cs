@@ -62,6 +62,9 @@ public sealed record ReviewContextPrefetchGroup(string Group, int Tokens, IReadO
 /// </summary>
 public sealed record ReviewContextPrefetchOutput(string Mode, string Placement, int GroupTokenBudget, int MinPullRequests)
 {
+    /// <summary>GitHub #275 follow-up: what the rules counted as evidence: <c>opened</c> or <c>used</c>.</summary>
+    public string Evidence { get; init; } = "opened";
+
     public IReadOnlyList<ReviewContextPrefetchGroup> Groups { get; init; } = [];
 
     /// <summary>The prefetched files in the shared section (every group's pack holds them).</summary>
@@ -114,7 +117,8 @@ public sealed record ReviewContextPrefetchOutput(string Mode, string Placement, 
     public string Describe()
     {
         var files = Groups.Sum(g => g.Items.Count) + Shared.Count;
-        var text = new StringBuilder().Append("Prefetch (").Append(Mode).Append(", ").Append(Placement).Append("): ");
+        var text = new StringBuilder().Append("Prefetch (").Append(Mode).Append(Evidence == "opened" ? "" : $" by {Evidence}").Append(", ")
+            .Append(Placement).Append("): ");
         if (files == 0 && Note is not null)
             return text.Append(Note).ToString();
         text.Append(files).Append(files == 1 ? " file" : " files").Append(" for ").Append(Groups.Count(g => g.Items.Count > 0 || g.SharedPaths.Count > 0))
@@ -135,7 +139,8 @@ public sealed record ReviewContextPrefetchOutput(string Mode, string Placement, 
 
 /// <summary>GitHub #275: <c>Review:ContextPlan:Prefetch</c> with a run's own (an eval variant's) values over it.</summary>
 public sealed record ReviewContextPrefetchOptions(ReviewContextPrefetchMode Mode, int GroupTokenBudget, int MinPullRequests,
-    ReviewContextPrefetchPlacement Placement, double SharedGroupShare, int MaxItemsPerGroup, int ModelCandidates, string? Chain)
+    ReviewContextPrefetchPlacement Placement, double SharedGroupShare, int MaxItemsPerGroup, int ModelCandidates, string? Chain,
+    ReviewContextPrefetchEvidence Evidence = ReviewContextPrefetchEvidence.Opened)
 {
     public static ReviewContextPrefetchOptions Effective(ReviewRunOverrides? overrides, ReviewContextPlanSettings settings)
     {
@@ -144,12 +149,19 @@ public sealed record ReviewContextPrefetchOptions(ReviewContextPrefetchMode Mode
         var placement = overrides?.ContextPrefetchPlacement is { } where && ReviewContextPrefetchSettings.TryParsePlacement(where, out var p)
             ? p
             : s.Placement;
+        // GitHub #275 follow-up: the A/B's next arms (evidence used, fewer files per group).
+        var evidence = overrides?.ContextPrefetchEvidence is { } basis && ReviewContextPrefetchSettings.TryParseEvidence(basis, out var e)
+            ? e
+            : s.Evidence;
         var chain = string.IsNullOrWhiteSpace(s.Chain) ? (string.IsNullOrWhiteSpace(settings.Chain) ? null : settings.Chain.Trim()) : s.Chain.Trim();
         return new ReviewContextPrefetchOptions(mode, overrides?.ContextPrefetchGroupTokens ?? s.GroupTokenBudget,
-            overrides?.ContextPrefetchMinPullRequests ?? s.MinPullRequests, placement, s.SharedGroupShare, s.MaxItemsPerGroup, s.ModelCandidates, chain);
+            overrides?.ContextPrefetchMinPullRequests ?? s.MinPullRequests, placement, s.SharedGroupShare,
+            overrides?.ContextPrefetchMaxItemsPerGroup ?? s.MaxItemsPerGroup, s.ModelCandidates, chain, evidence);
     }
 
     public string ModeName => Mode.ToString().ToLowerInvariant();
+
+    public string EvidenceName => Evidence.ToString().ToLowerInvariant();
 
     public string PlacementName => Placement.ToString().ToLowerInvariant();
 }
@@ -175,6 +187,12 @@ public static class ReviewContextPrefetchPlanner
     /// <summary>One group's evidence for one file.</summary>
     public sealed record Evidence(string Path, double Score, int PullRequests, int Runs, int? EarlierIteration, int Prefetched, int Used)
     {
+        /// <summary>GitHub #275 follow-up: the pull requests in which the group opened the file and a finding of it cited the file.</summary>
+        public int CitedPullRequests { get; init; }
+
+        /// <summary>GitHub #275 follow-up: the numbered pull requests (not eval replays of commit pairs) in which the group opened it.</summary>
+        public int NumberedPullRequests { get; init; }
+
         public int Ignored => Math.Max(0, Prefetched - Used);
 
         /// <summary>The rank: the score, halved for each ignored prefetch beyond the uses.</summary>
@@ -225,7 +243,11 @@ public static class ReviewContextPrefetchPlanner
                 var earlier = file.Where(r => r.RunId == runId).Select(r => (int?)r.Iteration).Max();
                 var (prefetched, used) = Outcomes(outcomes.GetValueOrDefault(file.Key));
                 byPath[file.Key] = new Evidence(file.Key, Math.Round(score, 4), pullRequests.Count, file.Select(r => r.RunId).Distinct().Count(), earlier,
-                    prefetched, used);
+                    prefetched, used)
+                {
+                    CitedPullRequests = pullRequests.Count(pr => pr.Any(r => r.Cited)),
+                    NumberedPullRequests = pullRequests.Count(pr => pr.Any(r => r.PrNumber is not null)),
+                };
             }
 
             // A file prefetched before that the group never opened has outcomes but no reads: it is still evidence (of being ignored).
@@ -245,8 +267,13 @@ public static class ReviewContextPrefetchPlanner
             : (rows.Select(r => (r.RunId, r.Iteration)).Distinct().Count(), rows.Where(r => r.Used).Select(r => (r.RunId, r.Iteration)).Distinct().Count());
     }
 
-    /// <summary>Whether the rules prefetch a file for a group, and why (or why not).</summary>
-    public static bool ByRules(Evidence evidence, int minPullRequests, out string reason)
+    /// <summary>
+    /// Whether the rules prefetch a file for a group, and why (or why not). GitHub #275 follow-up: with <paramref name="basis"/>
+    /// <c>Used</c> an open counts only when the group then cited the file (any pull request), or in <paramref name="minPullRequests"/>
+    /// numbered pull requests.
+    /// </summary>
+    public static bool ByRules(Evidence evidence, int minPullRequests, out string reason,
+        ReviewContextPrefetchEvidence basis = ReviewContextPrefetchEvidence.Opened)
     {
         if (evidence.EarlierIteration is { } iteration)
         {
@@ -257,6 +284,29 @@ public static class ReviewContextPrefetchPlanner
         if (evidence.Ignored >= IgnoredLimit && evidence.Used == 0)
         {
             reason = $"prefetched for this group {evidence.Prefetched} times and never used";
+            return false;
+        }
+
+        var score = evidence.Score.ToString("0.##", CultureInfo.InvariantCulture);
+        if (basis == ReviewContextPrefetchEvidence.Used)
+        {
+            if (evidence.CitedPullRequests > 0)
+            {
+                reason = $"opened and cited by this group in {evidence.CitedPullRequests} pull request{(evidence.CitedPullRequests == 1 ? "" : "s")}"
+                    + $" (score {score})";
+                return true;
+            }
+
+            if (evidence.NumberedPullRequests >= minPullRequests)
+            {
+                reason = $"opened by this group in {evidence.NumberedPullRequests} numbered pull requests (score {score})";
+                return true;
+            }
+
+            reason = evidence.PullRequests == 0
+                ? "no reads by this group"
+                : $"opened by this group in {evidence.PullRequests} pull requests ({evidence.NumberedPullRequests} numbered) and never cited; "
+                  + $"evidence used needs a citation or {minPullRequests} numbered pull requests";
             return false;
         }
 
@@ -364,7 +414,10 @@ public static class ReviewContextPrefetchPlanner
         IReadOnlyList<ReviewGroup> expected, IReadOnlyList<ReviewCheck> checks, IReadOnlyList<ReviewContextPlanEntry> planned,
         IReadOnlyList<ReviewContextPlanCandidate> candidates, ISet<string> changed, string? nodeChain, CancellationToken ct)
     {
-        var empty = new ReviewContextPrefetchOutput(options.ModeName, options.PlacementName, options.GroupTokenBudget, options.MinPullRequests);
+        var empty = new ReviewContextPrefetchOutput(options.ModeName, options.PlacementName, options.GroupTokenBudget, options.MinPullRequests)
+        {
+            Evidence = options.EvidenceName,
+        };
         var groups = expected.Where(g => !g.Shadow && g.OriginalGroupKey is null).Select(g => g.Key).Distinct(StringComparer.Ordinal).ToList();
         if (groups.Count == 0)
             return (empty with { Note = "no reviewer groups expected" }, null);
@@ -402,7 +455,7 @@ public static class ReviewContextPrefetchPlanner
                          .ThenByDescending(e => e.Rank).ThenBy(e => e.Path, StringComparer.Ordinal))
             {
                 considered++;
-                if (ByRules(e, options.MinPullRequests, out var reason))
+                if (ByRules(e, options.MinPullRequests, out var reason, options.Evidence))
                     list.Add((e, reason));
                 else if (e.Ignored >= IgnoredLimit && e.Used == 0)
                     skippedIgnored++;

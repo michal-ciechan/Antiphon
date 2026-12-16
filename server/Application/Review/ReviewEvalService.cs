@@ -247,7 +247,7 @@ public sealed class ReviewEvalService(
         var history = await Evals.LatestCaseRunsAsync(suite, cases.Select(c => c.Name).ToList(), variantLabel, cacheOptions.NormalizedEpoch,
             Cache.ReviewModelCacheKey.SchemaVersion, Now(), ct);
         var cachePreview = ReviewEvalCachePreviews.Estimate(planned, history, cacheOptions.NormalizedMode != ReviewModelCacheModes.Off,
-            modelCache ?? ReviewModelCacheDirectives.Use, refreshNodes);
+            modelCache ?? ReviewModelCacheDirectives.Use, refreshNodes, Cache.ReviewEngineVersion.Current);
         var previewed = new ReviewEvalPreview(suite, variantLabel, planned.Select(p => new ReviewEvalPreviewRun(p.Name, p.r)).ToList(), cachePreview);
         if (preview)
             return (null, previewed);
@@ -337,6 +337,11 @@ public sealed class ReviewEvalService(
             throw new ValidationException("contextPrefetchGroupTokens", "contextPrefetchGroupTokens must be between 1000 and 200000.");
         if (overrides.ContextPrefetchMinPullRequests is < 1 or > 100)
             throw new ValidationException("contextPrefetchMinPullRequests", "contextPrefetchMinPullRequests must be between 1 and 100.");
+        // GitHub #275 follow-up: the A/B's next arms: gate the rule on use, and fewer files per group.
+        if (overrides.ContextPrefetchEvidence is { } evidence && !ReviewContextPrefetchSettings.TryParseEvidence(evidence, out _))
+            throw new ValidationException("contextPrefetchEvidence", $"Context prefetch evidence '{evidence}' is not opened or used.");
+        if (overrides.ContextPrefetchMaxItemsPerGroup is < 1 or > 50)
+            throw new ValidationException("contextPrefetchMaxItemsPerGroup", "contextPrefetchMaxItemsPerGroup must be between 1 and 50.");
         if (overrides.ContextPlanSharedTokens is < 1_000 or > 500_000)
             throw new ValidationException("contextPlanSharedTokens", "contextPlanSharedTokens must be between 1000 and 500000.");
         // GitHub #173: the A/B reviewer transport is a known one, and an api arm has an endpoint it can call.

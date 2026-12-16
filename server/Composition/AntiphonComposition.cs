@@ -1827,6 +1827,10 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Stats.ReviewStatsService>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Stats.ReviewStatsQuery>();
         builder.Services.AddHostedService<Antiphon.Server.Application.Review.Stats.ReviewStatsDigestScheduler>();
+        // GitHub #303: automatic-review cap notices (review.cap.reached / warning / reset) and their chat targets; a pass every minute.
+        builder.Services.AddScoped<IReviewCapNoticeStore, ReviewCapNoticeStore>();
+        builder.Services.AddScoped<Antiphon.Server.Application.Review.Caps.ReviewCapService>();
+        builder.Services.AddHostedService<Antiphon.Server.Application.Review.Caps.ReviewCapScheduler>();
         // GitHub #192: the A/B eval gate on learn proposals (Review:Learn:Eval, on by default since GitHub #204) and the learn cases it replays.
         builder.Services.AddScoped<IReviewLearnCaseReadStore, ReviewLearnCaseReadStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Learn.ReviewLearnCaseStore>();
@@ -1952,6 +1956,8 @@ internal static class AntiphonComposition
             .RemoveAllLoggers();
         builder.Services.AddHostedService<ReviewTraceOtlpExporter>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<ReviewPoller>());
+        // GitHub #297: a pause with an auto-resume time ends by itself within a minute of it.
+        builder.Services.AddHostedService<ReviewPauseExpiryWorker>();
         builder.Services.AddSingleton<ReviewSourceWatcher>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<ReviewSourceWatcher>());
         builder.Services.AddHttpClient<GitHubIssuesTracker>();

@@ -79,6 +79,11 @@ public partial class ReviewEndToEndApiTests
             current.GetProperty("volume").GetProperty("pullRequests").GetInt32().ShouldBe(1);
             current.GetProperty("volume").GetProperty("approvedByBot").GetInt32().ShouldBe(1);
             current.GetProperty("cost").GetProperty("capUsd").GetDecimal().ShouldBe(25);
+            // GitHub #298: the week's trend for the page's charts, a day per bucket, adds up to the week; a team report has no profile.
+            var series = teamPreview.GetProperty("stats").GetProperty("series").EnumerateArray().ToList();
+            series.Count.ShouldBe(7);
+            series.Sum(p => p.GetProperty("pullRequests").GetInt32()).ShouldBe(1);
+            teamPreview.GetProperty("stats").GetProperty("profile").ValueKind.ShouldBe(JsonValueKind.Null);
             var text = teamPreview.GetProperty("text").GetString()!;
             var link = teamPreview.GetProperty("stats").GetProperty("link").GetString()!;
             link.ShouldEndWith($"/reviews/stats/teams/acme/stats-team?since={Uri.EscapeDataString(ReviewStats.Iso(nextAt.AddDays(-7)))}" +
@@ -115,6 +120,10 @@ public partial class ReviewEndToEndApiTests
             var personalPage = await GetJsonAsync(client, $"/api/review-stats/people/{author}?since={since}&until={Uri.EscapeDataString(ReviewStats.Iso(nextAt))}");
             personalPage.GetProperty("current").GetRawText().ShouldBe(personalPreview.GetProperty("stats").GetProperty("current").GetRawText());
             personalPreview.GetProperty("stats").GetProperty("link").GetString()!.ShouldContain($"/reviews/stats/people/{author}?since=");
+            // GitHub #298 (#289): the personal digest links the person's profile next to their stats page.
+            var profile = personalPreview.GetProperty("stats").GetProperty("profile").GetString()!;
+            profile.ShouldEndWith($"/people/{author}");
+            personalPreview.GetProperty("text").GetString()!.ShouldContain($" · [profile]({profile}))");
 
             // At the next slot both go out, each the message its preview showed.
             var mark = factory.Messaging.SentReplies.Count;

@@ -249,6 +249,9 @@ public sealed class ScriptedCodeHost : ICodeHost
     /// <summary>Comparisons of a repo's refs with no PR (GitHub #68), keyed by (repo, from, to).</summary>
     public ConcurrentDictionary<(string Repo, string From, string To), CodeHostComparison> RefComparisons { get; } = new();
 
+    /// <summary>GitHub #297: comparisons of two heads of a PR, keyed by (repo, from, to), before the PR's own answer.</summary>
+    public ConcurrentDictionary<(string Repo, string From, string To), CodeHostComparison> PrComparisons { get; } = new();
+
     /// <summary>Diffs of a repo's commit range with no PR (GitHub #68), keyed by (repo, base, head).</summary>
     public ConcurrentDictionary<(string Repo, string Base, string Head), string> RangeDiffs { get; } = new();
 
@@ -322,6 +325,8 @@ public sealed class ScriptedCodeHost : ICodeHost
                 : throw new CodeHostException(CodeHostFailureKind.NotFound, "Not Found");
         }
 
+        if (PrComparisons.TryGetValue((target.Repo, fromRef, toRef), out var heads))
+            return Task.FromResult(heads);
         var pr = Of(target);
         lock (pr)
         {

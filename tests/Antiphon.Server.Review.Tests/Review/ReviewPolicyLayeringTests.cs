@@ -194,6 +194,31 @@ public sealed class ReviewPolicyLayeringTests
             .Layered.ShouldBeTrue();
     }
 
+    /// <summary>
+    /// GitHub #299 point 3: turning the checks wait off (or from all to required), letting a failed check not block, or ignoring more
+    /// checks lets the bot approve sooner, so a layer without a review policy administrator cannot do it; waiting for more can be done by
+    /// anyone.
+    /// </summary>
+    [Test]
+    public void C299_loosening_the_checks_wait_needs_a_policy_administrator()
+    {
+        foreach (var (settings, json, message) in new (ReviewPolicySettings, string, string)[]
+        {
+            (new(), """{ "waitForChecks": "off" }""", "lowering the gate waitForChecks ("),
+            (new() { WaitForChecks = "all" }, """{ "waitForChecks": "required" }""", "lowering the gate waitForChecks ("),
+            (new(), """{ "failedChecksBlock": false }""", "lowering the gate failedChecksBlock ("),
+            (new() { IgnoreChecks = ["codecov/*"] }, """{ "ignoreChecks": ["codecov/*", "e2e"] }""", "lowering the gate ignoreChecks ("),
+        })
+            Should.Throw<ForbiddenException>(() => Resolve(settings, Layer("run", json, strict: true, mayLowerGates: false))).Message
+                .ShouldContain(message);
+
+        Resolve(new(), Layer("run", """{ "waitForChecks": "all", "failedChecksBlock": true }""", strict: true, mayLowerGates: false)).Layered.ShouldBeTrue();
+        Resolve(new() { WaitForChecks = "off" }, Layer("run", """{ "waitForChecks": "required" }""", strict: true, mayLowerGates: false)).Layered.ShouldBeTrue();
+        Resolve(new() { IgnoreChecks = ["codecov/*", "e2e"] }, Layer("run", """{ "ignoreChecks": ["e2e"] }""", strict: true, mayLowerGates: false))
+            .Layered.ShouldBeTrue();
+        Resolve(new(), Layer("run", """{ "waitForChecks": "off", "ignoreChecks": ["e2e"] }""", strict: true, mayLowerGates: true)).Layered.ShouldBeTrue();
+    }
+
     [Test]
     public void Unknown_keys_bad_values_and_instance_only_keys_are_refused_with_the_path()
     {

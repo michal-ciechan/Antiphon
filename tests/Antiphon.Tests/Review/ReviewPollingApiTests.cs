@@ -683,6 +683,9 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
             services.AddSingleton<IReviewAgentRunner>(Reviewer);
             services.RemoveAll<ICompletionModel>();
             services.AddSingleton<ICompletionModel>(Completions);
+            // GitHub #303: the cap notice tests drive the pass themselves, at a fake time.
+            foreach (var capPass in services.Where(d => d.ImplementationType == typeof(Antiphon.Server.Application.Review.Caps.ReviewCapScheduler)).ToList())
+                services.Remove(capPass);
             services.PostConfigure<ReviewSettings>(s =>
             {
                 s.AllowViewerHeader = true;

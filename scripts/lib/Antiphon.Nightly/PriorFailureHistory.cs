@@ -98,6 +98,10 @@ namespace Antiphon.Nightly
 
         private static bool True(object o, string name) => PsValue.IsTrue(PsValue.Prop(o, name));
 
+        // The original run checked its platform, roster and skip reasons. Never infer tolerance from exit 8 alone.
+        internal static bool IsToleratedSkipExit(object row) =>
+            PsOps.Base(PsValue.Prop(row, "processExitTolerated")) is true && PsValue.Eq(8, PsValue.Prop(row, "exitCode"), false);
+
         private static void NoLink(string path)
         {
             var refusal = HistoryLinkCache.Refusal(path);
@@ -472,6 +476,7 @@ namespace Antiphon.Nightly
                 var why = new List<string>();
                 var observed = new List<object>();
                 var trxRowCount = 0;
+                var allExpectedSkips = false;
                 if (!string.IsNullOrEmpty(Str(chunk, "detail"))) { accountingIncomplete = true; why.Add("summary-detail"); }
                 if (accountingIncomplete) incomplete = true;
                 var trxName = Str(chunk, "trx");
@@ -494,10 +499,12 @@ namespace Antiphon.Nightly
                         var rows = PsValue.AsArray(PsValue.Prop(identity, "Rows"));
                         trxRowCount = rows.Length;
                         if (rows.Length == 0) { incomplete = true; why.Add("empty-trx"); }
+                        allExpectedSkips = rows.Length > 0 && IsToleratedSkipExit(chunk)
+                            && Array.TrueForAll(rows, r => NightlyClassNames.NormalizedOutcome(Str(r, "Outcome")) == "NotExecuted");
                         foreach (var r in rows)
                         {
                             var normalized = NightlyClassNames.NormalizedOutcome(Str(r, "Outcome"));
-                            if (normalized == "NotExecuted" || normalized == "Unknown") { incomplete = true; why.Add("incomplete-trx"); }
+                            if (normalized == "Unknown" || (normalized == "NotExecuted" && !allExpectedSkips)) { incomplete = true; why.Add("incomplete-trx"); }
                             observed.Add(Obj("ClassName", Str(r, "ClassName"), "Uid", Str(r, "TestId"), "State", Str(r, "Outcome"), "Artifact", Str(trx, "RelativePath"), "Kind", "trx"));
                         }
                     }
@@ -539,10 +546,15 @@ namespace Antiphon.Nightly
                 // A failed process is expected when a test fails. Reconcile the summary only after TRX and diagnostic
                 // identities have been read. An all-Passed prefix cannot account for a crash; retained incompleteness
                 // still falls through the independent TRX, detail, coverage and timeout checks.
-                if (!observed.Exists(o => Array.IndexOf(FailureStates, Str(o, "State")) >= 0))
+                // An expected skip cannot explain an independent failed result in the summary.
+                if (!observed.Exists(o =>
+                {
+                    var state = Str(o, "State");
+                    return Array.IndexOf(FailureStates, state) >= 0 && !(allExpectedSkips && state == "NotExecuted");
+                }))
                 {
                     var exitCode = PsValue.Prop(chunk, "exitCode");
-                    if (exitCode != null && PsOps.Ne(exitCode, 0, true)) { accountingIncomplete = true; why.Add("summary-nonzero-exit"); }
+                    if (!allExpectedSkips && exitCode != null && PsOps.Ne(exitCode, 0, true)) { accountingIncomplete = true; why.Add("summary-nonzero-exit"); }
                     var result = Str(chunk, "result");
                     if (result.Length > 0 && !string.Equals(result, "pass", StringComparison.OrdinalIgnoreCase)) { accountingIncomplete = true; why.Add("summary-failed-result"); }
                     if (accountingIncomplete) incomplete = true;

@@ -40,6 +40,7 @@ public sealed class ReviewChaserService(
     IOptions<ReviewPolicySettings> policy,
     IOptions<ReviewSettings> settings,
     IReviewChaserStore store,
+    ITeamHomeStore teamHome,
     IAskStore asks,
     IAskChatStore chat,
     IAntiphonMessagingProducer producer,
@@ -85,11 +86,12 @@ public sealed class ReviewChaserService(
         }
 
         var personal = ReviewChasers.ForPersonal(policy.Value.Chasers);
-        if (policy.Value.Chasers is not null && personal.Enabled)
+        if (policy.Value.Chasers is not null && personal.Enabled && context.Runs.Count > 0)
         {
+            var members = await PersonalMembersAsync(null, ct);
             foreach (var login in context.Runs.Select(r => r.Subject.AuthorLogin).Where(l => !string.IsNullOrWhiteSpace(l)).Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                if (personal.ExcludeAuthors.Any(glob => ReviewChasers.Matches(glob, login)))
+                if (PersonalExclusion(personal, login, members) is not null)
                     continue;
                 var preference = await asks.FindPreferenceAsync(login, ct);
                 if (preference is { Chasers: false })
@@ -123,8 +125,35 @@ public sealed class ReviewChaserService(
         var off = policy.Value.Chasers is null ? "Chasers are off: Review:Policy:Chasers is not set."
             : !config.Enabled ? "The personal digest is off (Review:Policy:Chasers:Personal:Enabled)."
             : preference is { Chasers: false } ? "You opted out of the personal digest (Inbox preferences)."
-            : config.ExcludeAuthors.Any(glob => ReviewChasers.Matches(glob, login)) ? "Your PRs are excluded (ExcludeAuthors)." : null;
+            : PersonalExclusion(config, login, await PersonalMembersAsync(login, ct));
         return await PreviewAsync(ReviewChasers.PersonalKind, login.ToLowerInvariant(), config, off, preference?.TimeZone ?? config.TimeZone, context, ct);
+    }
+
+    private static string? PersonalExclusion(ReviewChasers.Config config, string login, IReadOnlySet<string>? members) =>
+        config.ExcludeAuthors.Any(glob => ReviewChasers.Matches(glob, login)) ? "Your PRs are excluded (ExcludeAuthors)."
+        : members is not null && !members.Contains(login) ? "You are outside the teams selected by Review:Policy:Chasers:Personal:Teams."
+        : null;
+
+    /// <summary>Read the selected teams' members once per pass, or just the previewed login. Null means unrestricted.</summary>
+    private async Task<IReadOnlySet<string>?> PersonalMembersAsync(string? login, CancellationToken ct)
+    {
+        if (policy.Value.Chasers?.Personal?.Teams is not { Count: > 0 } configured)
+            return null;
+
+        var selected = configured.Select(ReviewTriggerSnapshot.NormalizeTeam).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // Sync stores the slug on the membership and the organization on the team. A slug alone cannot match another org.
+        var teams = (await teamHome.ListTeamsAsync(ct)).ToDictionary(t => t.Key, StringComparer.OrdinalIgnoreCase);
+        var members = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var membership in await teamHome.ListMembershipsAsync(null, login, ct))
+        {
+            var team = teams.GetValueOrDefault(membership.TeamKey);
+            if (!membership.IsEffective || (team is { Active: false } && membership.Override is null))
+                continue;
+            if (selected.Contains(membership.TeamKey) || (team?.Organization is { } org && selected.Contains($"{org}/{membership.TeamKey}")))
+                members.Add(membership.Login);
+        }
+
+        return members;
     }
 
     /// <summary>

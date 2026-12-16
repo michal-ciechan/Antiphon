@@ -2,10 +2,13 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Chasers;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -16,6 +19,81 @@ namespace Antiphon.Tests.Review;
 
 public partial class ReviewEndToEndApiTests
 {
+    [Test]
+    public async Task C304_personal_chasers_follow_synced_membership_in_any_selected_team_for_preview_chat_and_events()
+    {
+        const string author = "chaser-304";
+        const string partition = "chaser:personal:" + author;
+        const string org = "digest-org";
+        const int number = 3041;
+        var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
+        var kafka = factory.Services.GetRequiredService<IOptions<ReviewKafkaEventSettings>>().Value;
+        await factory.Services.GetServices<IHostedService>().OfType<ReviewChaserScheduler>().Single().StopAsync(CancellationToken.None);
+        factory.Host.Open(number, "Shared deployment", author, BaseSha, HeadSha, Files, Diff);
+        factory.Decisions.Offline = true;
+        using var client = factory.CreateClient();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var teams = scope.ServiceProvider.GetRequiredService<ITeamHomeStore>();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var events = db.ReviewOutboxEvents.Where(e => e.Type == ReviewChasers.DigestEvent && e.PartitionKey == partition);
+        var now = DateTime.UtcNow;
+        var morning = now.Date.AddDays(1).AddHours(9).AddMinutes(35);
+        string? id = null;
+        try
+        {
+            id = await StartRunAsync(client, number);
+            await WaitForGateAsync(client, id, "MergeGate");
+            await LinkSlackAsync(author, conversation: "D304", providerUserId: "U304");
+            await teams.ApplyOrgSyncAsync(org, [
+                new("digest-a", "A", null, [new(author, "member")]),
+                new("digest-b", "B", null, [new(author.ToUpperInvariant(), "member")]),
+            ], now, CancellationToken.None);
+            await teams.SetOverrideAsync("digest-b", author, TeamMembership.OverrideExclude, "ops", null, now, CancellationToken.None);
+            policy.Chasers = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Team:Enabled"] = "false",
+                ["Personal:Days"] = "Daily",
+                ["Personal:MinWaitHours"] = "0",
+                ["Personal:Teams:0"] = "other-org/digest-a",
+                ["Personal:Teams:1"] = "@Digest-Org/DIGEST-B",
+            }).Build().Get<ReviewChasersSettings>()!;
+
+            // A's slug matches in the wrong org. B's manual exclusion overrides the sync.
+            var outside = await ChaserPreviewAsync(client, $"login={author}");
+            var mark = factory.Messaging.SentReplies.Count;
+            kafka.Enabled = true;
+            (await ChaserTickAsync(morning)).ShouldNotContain(r => r.Target == author, "no personal slot for a non-member");
+            factory.Messaging.SentReplies.Skip(mark).ShouldNotContain(r => r.ConversationId == "D304");
+            (await events.AnyAsync()).ShouldBeFalse();
+            (outside.GetProperty("on").GetBoolean(), outside.GetProperty("wouldSend").GetBoolean()).ShouldBe((false, false));
+            outside.GetProperty("nextAt").ValueKind.ShouldBe(JsonValueKind.Null);
+            outside.GetProperty("reason").GetString()!.ShouldContain("Personal:Teams");
+
+            // Restoring B's membership admits this author in the same slot, even on another team's repo.
+            await teams.SetOverrideAsync("digest-b", author, null, "ops", null, now, CancellationToken.None);
+            var inside = await ChaserPreviewAsync(client, $"login={author}");
+            inside.GetProperty("wouldSend").GetBoolean().ShouldBeTrue();
+            inside.GetProperty("items").EnumerateArray().Single().GetProperty("runId").GetString().ShouldBe(id);
+            Outcome(await ChaserTickAsync(morning.AddMinutes(1)), ReviewChasers.PersonalKind, author).ShouldBe(("sent", "slack:D304"));
+            factory.Messaging.SentReplies.Skip(mark).Single(r => r.ConversationId == "D304").Text.ShouldBe(inside.GetProperty("text").GetString());
+            (await events.CountAsync()).ShouldBe(1);
+            policy.Chasers.Personal!.ExcludeAuthors = ["chaser-*"];
+            (await ChaserTickAsync(morning.AddDays(1))).ShouldNotContain(r => r.Target == author);
+        }
+        finally
+        {
+            kafka.Enabled = false;
+            policy.Chasers = null;
+            await events.ExecuteDeleteAsync();
+            await db.ReviewChaserStates.Where(s => s.Kind == ReviewChasers.PersonalKind && s.Target == author).ExecuteDeleteAsync();
+            await db.Set<TeamMembership>().Where(m => m.TeamKey == "digest-a" || m.TeamKey == "digest-b").ExecuteDeleteAsync();
+            await db.Set<Team>().Where(t => t.Organization == org).ExecuteDeleteAsync();
+            await UnlinkChatAsync(author);
+            if (id is not null)
+                (await client.PostAsJsonAsync($"/api/review-runs/{id}/close", new { reason = "test done" })).EnsureSuccessStatusCode();
+        }
+    }
+
     /// <summary>
     /// GitHub #284: a clean PR at the merge gate is chased on schedule: its owner team's channel gets the team digest and its author (a
     /// linked Slack account) the personal one, each the message the preview showed, plus a <c>review.digest.ready</c> event with the same

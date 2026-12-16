@@ -686,7 +686,8 @@ public sealed class GitHubCodeHost(
     /// GitHub #282: the check names <paramref name="baseRef"/> requires: its protection's required status checks and every
     /// <c>required_status_checks</c> rule of the rulesets that apply to it. Null when neither could be read. CARD-2534: a protection 404
     /// is none only when GitHub says so (<see cref="ProvesNoRequiredChecks"/>). On a permission 403 or any other 404, try the
-    /// branch's read-only protection summary. A ruleset 403 independently leaves the list incomplete.
+    /// branch's read-only protection summary (CARD-2557, <see cref="BranchRequiredChecksAsync"/>): it names the protection's required
+    /// checks, or (GitHub #306) shows there are none. A ruleset 403 independently leaves the list incomplete.
     /// </summary>
     private async Task<(IReadOnlyList<string>? Names, string? Incomplete)> RequiredChecksAsync(CodeHostTarget target, string repo, string baseRef,
         CancellationToken ct)
@@ -711,8 +712,10 @@ public sealed class GitHubCodeHost(
         }
         catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.Rejected)
         {
+            // No permission to read the protection, or a 404 that may hide one: the branch summary may still say (CARD-2557, GitHub
+            // #306); else the rulesets may, but not all.
             if (ex.StatusCode is 403 or 404
-                && await BranchRequiredChecksAsync(target, $"{repo}/branches/{branch}", ct) is { Count: > 0 } recovered)
+                && await BranchRequiredChecksAsync(target, $"{repo}/branches/{branch}", ct) is { } recovered)
             {
                 names.UnionWith(recovered);
                 readable = true;
@@ -746,8 +749,11 @@ public sealed class GitHubCodeHost(
     }
 
     /// <summary>
-    /// CARD-2557: a branch summary can prove positive requirements, never their absence. Validate both representations
-    /// before publishing any names so a malformed sibling cannot make a partial list look complete.
+    /// CARD-2557: the branch's read-only protection summary, read after a protection 403 or ambiguous 404. Both name formats
+    /// (<c>contexts</c>, <c>checks[].context</c>) are validated before any name is published, so a malformed sibling cannot make a
+    /// partial list look complete. GitHub #306: the summary also shows that no protection requires a check: <c>protected: false</c>, or
+    /// a protected branch whose classic required status checks are off (<c>enforcement_level: off</c>) or name none; the list is then
+    /// empty and complete (the rulesets are still read). Null (unknown) when the branch cannot be read, is malformed, or does not say.
     /// </summary>
     private async Task<IReadOnlyList<string>?> BranchRequiredChecksAsync(CodeHostTarget target, string path, CancellationToken ct)
     {
@@ -755,17 +761,24 @@ public sealed class GitHubCodeHost(
         {
             using var branch = Parse(await GetAsync(target, path, JsonMediaType, ct), "branch");
             var root = branch.RootElement;
-            if (root.ValueKind != JsonValueKind.Object
-                || !root.TryGetProperty("protected", out var isProtected) || isProtected.ValueKind != JsonValueKind.True
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("protected", out var isProtected))
+                return null;
+            if (isProtected.ValueKind == JsonValueKind.False)
+                return [];
+            if (isProtected.ValueKind != JsonValueKind.True
                 || !root.TryGetProperty("protection", out var protection) || protection.ValueKind != JsonValueKind.Object
                 || !protection.TryGetProperty("required_status_checks", out var required) || required.ValueKind != JsonValueKind.Object)
                 return null;
+            if (required.TryGetProperty("enforcement_level", out var level) && level.ValueKind == JsonValueKind.String && level.GetString() == "off")
+                return [];
 
             var names = new List<string>();
+            var listed = false;
             if (!ReadNames("contexts", c => c.ValueKind == JsonValueKind.String ? c.GetString() : null)
                 || !ReadNames("checks", c => c.ValueKind == JsonValueKind.Object ? Text(c, "context") : null))
                 return null;
-            return names;
+            // Neither list given says nothing; given and empty, no classic protection requires a check (GitHub #306).
+            return listed ? names : null;
 
             bool ReadNames(string property, Func<JsonElement, string?> readName)
             {
@@ -773,6 +786,7 @@ public sealed class GitHubCodeHost(
                     return true;
                 if (entries.ValueKind != JsonValueKind.Array)
                     return false;
+                listed = true;
                 foreach (var entry in entries.EnumerateArray())
                 {
                     var name = readName(entry);

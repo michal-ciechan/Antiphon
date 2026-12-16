@@ -133,11 +133,11 @@ public static class PageStoriesContract
         var scrub = new Scrubber();
         return new Dictionary<string, string>
         {
-            ["asks-open.json"] = scrub.Json(await KeepAsync(client, "/api/asks?state=open", null, "id", [rename, plain])),
-            ["inbox.json"] = scrub.Json(await KeepAsync(client, "/api/inbox?limit=50", null, "id", [GrillInvite.ToString("D"), Disagreement.ToString("D")])),
-            ["attention.json"] = scrub.Json(await KeepAsync(client, "/api/attention", "items", "taskId", [BlockedTask.ToString("D"), FailedTask.ToString("D")])),
+            ["asks-open.json"] = scrub.Json(await KeepAsync(client, "/api/asks?state=open", [rename, plain])),
+            ["inbox.json"] = scrub.Json(await KeepAsync(client, "/api/inbox?limit=50", [GrillInvite.ToString("D"), Disagreement.ToString("D")])),
+            ["attention.json"] = scrub.Json(await AttentionAsync(client)),
             ["ask-preferences.json"] = scrub.Json(await client.GetStringAsync("/api/asks/preferences")),
-            ["boards-page.json"] = scrub.Json(await KeepAsync(client, "/api/boards", null, "id", [boardId.ToString("D")])),
+            ["boards-page.json"] = scrub.Json(await KeepAsync(client, "/api/boards", [boardId.ToString("D")])),
             ["board-detail.json"] = scrub.Json(await client.GetStringAsync($"/api/boards/{boardId}?view=summary")),
             ["board-columns.json"] = scrub.Json(await client.GetStringAsync($"/api/boards/{boardId}/columns")),
             ["card-thread.json"] = scrub.Json(await client.GetStringAsync($"/api/cards/{Uri.EscapeDataString(cards[0].Identifier)}/thread")),
@@ -184,11 +184,42 @@ public static class PageStoriesContract
         return JsonNode.Parse(text)!["id"]!.GetValue<string>();
     }
 
-    /// <summary>The response with only the scenario's rows of its array (the root, or <paramref name="arrayProperty"/>), in their order.</summary>
-    private static async Task<string> KeepAsync(HttpClient client, string url, string? arrayProperty, string idProperty, IReadOnlyList<string> ids)
+    private static async Task<string> AttentionAsync(HttpClient client)
     {
-        var node = JsonNode.Parse(await client.GetStringAsync(url))!;
-        var array = arrayProperty is null ? node.AsArray() : node[arrayProperty]!.AsArray();
+        const string url = "/api/attention";
+        static string Kind(JsonNode? row) => row!["kind"]!.GetValue<string>();
+
+        var feed = JsonNode.Parse(await client.GetStringAsync(url))!;
+        var items = feed["items"]!.AsArray();
+        var counts = feed["kindCounts"]!.AsArray();
+        var fleet = items.CountBy(Kind).ToDictionary();
+        Keep(items, url, "taskId", [BlockedTask.ToString("D"), FailedTask.ToString("D")]);
+
+        // The supervisor can add a Check interpreter alert even on a fresh host. Verify the real
+        // census for each story kind before narrowing both rows and counts to the same tasks.
+        var storyCounts = new JsonArray();
+        foreach (var (kind, count) in items.CountBy(Kind))
+        {
+            var row = counts.Single(c => Kind(c) == kind)!.DeepClone();
+            if (row["count"]!.GetValue<int>() != fleet[kind])
+                throw new InvalidOperationException($"{url} kindCounts disagrees with the {fleet[kind]} {kind} items.");
+            row["count"] = count;
+            storyCounts.Add(row);
+        }
+        feed["kindCounts"] = storyCounts;
+        return feed.ToJsonString();
+    }
+
+    private static async Task<string> KeepAsync(HttpClient client, string url, IReadOnlyList<string> ids)
+    {
+        var array = JsonNode.Parse(await client.GetStringAsync(url))!.AsArray();
+        Keep(array, url, "id", ids);
+        return array.ToJsonString();
+    }
+
+    /// <summary>Keep only the scenario's rows, in their order.</summary>
+    private static void Keep(JsonArray array, string url, string idProperty, IReadOnlyList<string> ids)
+    {
         var order = ids.Select(id => id.ToLowerInvariant()).ToList();
         var kept = array.Where(item => order.Contains((item![idProperty]?.GetValue<string>() ?? "").ToLowerInvariant()))
             .OrderBy(item => order.IndexOf(item![idProperty]!.GetValue<string>().ToLowerInvariant()))
@@ -198,7 +229,6 @@ public static class PageStoriesContract
         array.Clear();
         foreach (var item in kept)
             array.Add(item);
-        return node.ToJsonString();
     }
 
     /// <summary>GUIDs to placeholders in order of first appearance across the whole capture; timestamps to one instant; indented.</summary>

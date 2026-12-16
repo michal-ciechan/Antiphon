@@ -458,6 +458,10 @@ public sealed class ReviewServiceStore(AppDbContext db) : IReviewServiceStore
     public Task<string?> RunBehindHeadShaAsync(Guid runId, CancellationToken ct) =>
         db.ReviewRuns.AsNoTracking().Where(row => row.Id == runId).Select(row => row.BehindHeadSha).SingleAsync(ct);
 
+    public Task<int> SetBehindCommitsAsync(Guid runId, string head, int commits, CancellationToken ct) =>
+        db.ReviewRuns.Where(row => row.Id == runId && row.BehindHeadSha == head)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.BehindCommits, commits), ct);
+
     public Task<ReviewGate?> OpenDisputedFindingsGateTrackedAsync(Guid runId, CancellationToken ct) =>
         db.ReviewGates.FirstOrDefaultAsync(g => g.RunId == runId && g.Kind == ReviewGateKind.DisputedFindings
             && g.Status != ReviewQueueItemStatus.Done, ct);

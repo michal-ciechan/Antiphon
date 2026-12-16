@@ -303,7 +303,9 @@ export function useRequestReviewRound(runId: string) {
 export function usePauseReviewRun(runId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (reason: string | null) => reviewApi().pauseRun(runId, { reason }),
+    // GitHub #297: an auto-resume time only when one was chosen.
+    mutationFn: ({ reason, until }: { reason: string | null; until?: string | null }) =>
+      reviewApi().pauseRun(runId, { reason, ...(until ? { until } : {}) }),
     onSuccess: (run) => queryClient.setQueryData(reviewEngineKeys.run(runId), run),
     onError: (error) => notifyReviewError('Pause failed', error),
     onSettled: () => invalidateRun(queryClient, runId),

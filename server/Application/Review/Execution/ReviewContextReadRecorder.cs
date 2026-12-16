@@ -102,7 +102,11 @@ public static class ReviewContextReadRecorder
         Func<string, IReadOnlySet<string>?> shardHeld = key => shardPaths.GetValueOrDefault(settingsKeys.GetValueOrDefault(key, key));
 
         var now = walk.Now();
+        // GitHub #275: each group's cited files (its findings); a read of one is marked cited (#275 follow-up: the rules' Used evidence).
+        var cited = children.ToDictionary(c => c.ItemKey!, c => (ReviewWalk.Output<ReviewerOutput>(c)?.Findings ?? []).Select(f => f.File)
+            .ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
         var rows = Rows(walk.Run.Id, iteration, walk.Run.Subject.Repo, now, transcripts, known, inDiff, plan, shardHeld);
+        MarkCited(rows, cited);
         if (rows.Count > 0)
             await walk.Store.ContextReads.ReplaceAsync(walk.Run.Id, iteration, rows, ct);
         // GitHub #274: every call, with its pattern, turn and whether the pack held the file; replaced even when empty, so a re-run of
@@ -113,8 +117,6 @@ public static class ReviewContextReadRecorder
         var groups = transcripts.Select(t => t.Group).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
         // GitHub #275: what each group did with the files prefetched for it (opened, cited in a finding, or neither); replaced even when
         // empty. The context map lowers a file a group keeps ignoring.
-        var cited = children.ToDictionary(c => c.ItemKey!, c => (ReviewWalk.Output<ReviewerOutput>(c)?.Findings ?? []).Select(f => f.File)
-            .ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
         var prefetches = Prefetches(walk.Run.Id, iteration, walk.Run.Subject.Repo, now, plan?.Prefetch, groups, rows, cited);
         await walk.Store.ContextReads.ReplacePrefetchesAsync(walk.Run.Id, iteration, prefetches, ct);
         return new ReviewContextReadCapture(rows, groups) { Prefetches = prefetches };
@@ -158,6 +160,13 @@ public static class ReviewContextReadRecorder
         }
 
         return rows;
+    }
+
+    /// <summary>GitHub #275 follow-up: marks each group's read of a file one of its findings cites.</summary>
+    internal static void MarkCited(IEnumerable<ReviewContextRead> rows, IReadOnlyDictionary<string, HashSet<string>> cited)
+    {
+        foreach (var row in rows)
+            row.Cited = cited.GetValueOrDefault(row.GroupKey)?.Contains(row.Path) == true;
     }
 
     /// <summary>The most lookups stored per run iteration (a runaway transcript must not flood the table).</summary>

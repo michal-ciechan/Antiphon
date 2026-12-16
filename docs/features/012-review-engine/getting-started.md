@@ -434,6 +434,11 @@ reason and comments on the PR with who paused it, why (as inert text: one line i
 "⏸ Auto re-review paused by …" banner with **Resume**, and the queue and runs list show a ⏸ badge. A push starts no
 round, and the "behind" notice names the pause. When the head has moved past the last review, **Review latest
 changes** starts a round on the current head whether or not the PR is paused, and a paused PR stays paused.
+GitHub #297: the pause can also resume by itself (**Resume automatically**: in 1 or 4 hours, tomorrow or next Monday at
+09:00); the banner, the badge and the PR comment say until when, and automatic rounds come back within a minute of it. While
+paused, a new head's `antiphon/approval` status says "Automatic review paused by …", the banner and **Review latest changes**
+say how many commits are new since the last review, queue rows have **Pause** and **Resume**, and `paused:true` filters the
+queue and the runs list.
 **Sync from code host** (formerly Refresh) only reads new events from the code host; it starts a round only when
 automatic updates would. **Request review round** stays for a custom round with a steer.
 
@@ -530,6 +535,32 @@ ignored decision and posts one comment on that PR. The author can still request 
 automatic rounds (a new run's first round counts). Past either, new PRs wait for `/antiphon review`
 as above, and a push to a tracked PR updates its run without starting a round until
 `/antiphon recheck`. Runs already working finish.
+
+**Cap notices (GitHub #303).** Whoever runs the instance hears when a cap stops automatic reviews, and before it does:
+
+- The first refusal of a scope's day opens a notice and publishes `review.cap.reached` (outbox, with Kafka review events on).
+  Later refusals that day count on it (`blocked`); the event never repeats within the day, and a restart does not send it again.
+- On an organization, team or repository rule, `notifyAtPercent: [80, 100]` publishes `review.cap.warning` once per UTC day when
+  today's runs, rounds or spend reach each percentage of that scope's `maxRunsPerDay`, `maxRoundsPerDay` or `maxUsdPerDay`.
+  `notifyAtUsd: 150` warns once per day when the scope's spend reaches $150.
+- A credential profile takes `NotifyAtPercent` (of `SpendCapUsd`) and `NotifyAtUsd` the same way. A refused or fallen-back step
+  opens the profile's `review.cap.reached` (stored credentials too). The window is rolling, so a profile's notice holds until its
+  spend drops back under the cap or threshold.
+- When the day ends (or a profile's spend drops under its cap), a pass closes the reached notice with `review.cap.reset`, listing
+  the PRs the budget skipped, so someone can run them.
+- `notify: { channel: "slack:C0123", users: [alice] }` on the rule (`Notify` on the profile) also sends each notice to that chat
+  channel and to the people's linked chat accounts, the way chasers do.
+- The runs page and the rule editor show a banner while a cap is reached (red) or past a warning (yellow): the use against the
+  cap, the reset time, the PRs skipped today, and **Run them now**, which reviews each through the normal create-run path and
+  your permissions. `GET /api/review-triggers/caps` lists the open notices (skipped PRs limited to the repositories you can see);
+  `POST /api/review-triggers/caps/{id}/run-skipped` runs them.
+- A pass runs every minute: it opens due warnings, closes finished windows, and tells each new notice's `notify` targets.
+
+Every event has `id`, `capKind` (`runs`, `rounds`, `usd` for a trigger budget, `credentialSpend` for a profile), `scope` (`Org`,
+`Team`, `Repo`, `Profile`), `key`, `label`, `limit`, `used`, `window { kind: utcDay | rolling, day, start, end }`, `resetsAt` (the
+next UTC midnight; null for a rolling window), `firstBlocked { repo, pr, runId }`, `blocked` and `at`. A warning adds `threshold`
+(`80%` or `$150`). `review.cap.reset` has `reachedAt`, `blocked`, `skipped` (a count) and `skippedPrs [{ repo, pr, headSha, at }]`.
+The partition key is `cap:<scope>:<key>`.
 
 **`Review:Triggers:Kafka`** (GitHub #100): GitHub webhook events read from a Kafka topic, as an alternative to
 polling. Antiphon needs no public endpoint and holds no webhook secret.
@@ -1251,6 +1282,9 @@ Profiles are configuration (only whoever administers the configuration creates t
   `GET /api/review-runs/credential-profiles` shows each profile's cost, its cost in the cap window and whether the cap is reached.
 - Past `SpendCapUsd` (over `SpendCapDays`, or all time) no new model call is made under the profile: the step fails with the
   reason, or runs on `Default` with a warning when `FallbackToDefault` is true.
+- GitHub #303: reaching the cap publishes one `review.cap.reached` (until the spend drops back under it, then `review.cap.reset`).
+  `NotifyAtPercent` (`[80]`: 80% of `SpendCapUsd`) and `NotifyAtUsd` publish `review.cap.warning` once per crossing, and
+  `Notify: { Channel, Users }` also tells a chat channel and people. See *Cap notices* under the trigger budgets.
 
 #### Changing a key without a restart (GitHub #158)
 
@@ -4551,6 +4585,14 @@ softExpect:                  # any expectation, all soft (for fields with no ite
   estimated) and `nodes` (per node: its directive, steps, hits, misses and cost). A step whose input the start changes (a
   variant's check, prompt, threshold or model) misses although the estimate counts it as a hit. The 202 of a real start
   carries the same `cache`.
+  Each run records the review engine build that made it (`engineVersion`: 12 hex digits of a hash of the review engine
+  assembly's code, strings, signatures and embedded templates, leaving out the assembly attributes a deployed build stamps its
+  commit into, so it changes when the engine changes, not on every deploy). A step of an earlier run
+  made by another build, or before builds were recorded, is counted as a miss (GitHub #294 follow-up: right after an upgrade the
+  preview estimated 261 hits and $0, and the run missed 152 calls for $34.02, because a new pack layout and request text change
+  every reviewer key). `cache` then carries `engineVersion` (this server's), `runsByOtherEngine`, `stepsByOtherEngine`,
+  `otherEngineUsd` (what those steps add to `estimatedUsd`; the run costs that much less if the change left the request text
+  alone) and a `warning` sentence naming the builds.
 - A soft expectation (GitHub #207: `soft: true` on a `mustFind`, `mustNotPost`, `mustNotSuggest` or `verify` item, or any
   field under `softExpect`) is scored and listed with its check labelled `soft: `, but it does not fail the case and does
   not count in recall, placement accuracy or the learn and layer-candidate A/B gates; each case counts `softFailed`.
@@ -4679,6 +4721,7 @@ Review:
       GroupTokenBudget: 12000  # the most a group's prefetched files take (its tail, plus the shared ones it picked)
       MinPullRequests: 2       # pull requests in which a group opened a file before the rules prefetch it for that group
       Placement: auto          # auto | group (always the tails) | shared (always the shared section)
+      Evidence: opened         # GitHub #275 follow-up: opened (opens in MinPullRequests PRs) | used (a cited open, or opens in MinPullRequests numbered PRs)
       SharedGroupShare: 0.6    # auto: a file picked for at least this share of the groups (and two) goes in the shared section once
       MaxItemsPerGroup: 8
       ModelCandidates: 30      # model mode: the weaker candidates the one decision call sees; 0 asks nothing
@@ -4776,7 +4819,11 @@ Review:
   group's evidence is the context map's reads by groups with the same key (before a route `@...`, replica `-replica-N` or split `-N`
   suffix). The rules use the map's distinct change count, so replaying one commit pair cannot meet a threshold of two.
   A group gets a file it opened in an earlier iteration of the run, or in at least `MinPullRequests` changes unless
-  the file was prefetched for it at least twice and never used. Changed files, files the shared section already holds and excluded
+  the file was prefetched for it at least twice and never used. With `Evidence: used` (GitHub #275 follow-up: in the A/B only 3.4%
+  of prefetched files were used, every one of them cited, none opened) an open counts only when the group then cited the file in a
+  finding (one such pull request is enough), or in at least `MinPullRequests` numbered pull requests; eval replays of commit pairs
+  count only through their citations. Each read records whether the group's findings cited the file (`ReviewContextReads.Cited`,
+  from this version on; older reads count as not cited). Changed files, files the shared section already holds and excluded
   files (map pins) are never prefetched. In `model` mode one decision call (the decisions chain, for example System One) then sees
   the weaker candidates (map files a group opened in fewer pull requests, and the callers, tests, producers and declared files the
   shared section summarised, skipped or did not consider, with the units naming the changed symbols) and answers, per file, what to
@@ -4834,9 +4881,10 @@ Review:
   read and output, and cost. The N-way comparison has them per column and per cell (`reviewers`, mean and range), beside cost,
   findings, missed must-finds, noise and latency. Each model call's own record (GitHub #171) keeps the same split per call.
 - **Prefetch A/B (GitHub #275).** Variant fields `contextPrefetchMode` (`off`, `rules`, `model`), `contextPrefetchGroupTokens`,
-  `contextPrefetchMinPullRequests`, `contextPrefetchPlacement` (`auto`, `group`, `shared`) and `contextPlanSharedTokens` (the shared
-  budget) override the settings per case run, so arms can isolate each: prefetch on against off, rules against rules plus model,
-  per-group against shared placement. Compare reviewer turns, tool calls, must-finds and cost per column; each case run's
+  `contextPrefetchMinPullRequests`, `contextPrefetchPlacement` (`auto`, `group`, `shared`), `contextPrefetchEvidence` (`opened`,
+  `used`), `contextPrefetchMaxItemsPerGroup` (1 to 50) and `contextPlanSharedTokens` (the shared budget) override the settings per
+  case run, so arms can isolate each: prefetch on against off, rules against rules plus model, per-group against shared placement,
+  evidence opened against used, eight files per group against fewer. Compare reviewer turns, tool calls, must-finds and cost per column; each case run's
   `context-reads` shows which prefetched files were used.
 - **One resumed session against one call per group (GitHub #270).** Two variants that differ only in `reviewerSession`: `per-group` and
   `shared` (with `reviewerTransport` `cli` on the `claude-code` profile). The fan-out's `groups` carry each group's cost, turns, tool

@@ -1,7 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Antiphon.Server.Application.Review.Cache;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -115,6 +118,22 @@ public partial class ReviewEndToEndApiTests
                 new { suite = "preview", modelCacheRefresh = new[] { "not a node" } });
             refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, await refused.Content.ReadAsStringAsync());
             (await refused.Content.ReadAsStringAsync()).ShouldContain("modelCacheRefresh lists at most 20 workflow node ids");
+
+            // GitHub #294 follow-up: each run carries the engine build that made it; runs of another build count as misses.
+            using (var scope = factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var leaseRuns = db.ReviewRuns.Where(r => r.EvalSuite == "preview" && r.EvalCase == "lease");
+                (await leaseRuns.Select(r => r.EngineVersion).Distinct().ToListAsync()).ShouldBe([ReviewEngineVersion.Current]);
+                await leaseRuns.ExecuteUpdateAsync(s => s.SetProperty(r => r.EngineVersion, "0123456789ab"));
+            }
+
+            var upgraded = (await PreviewAsync(new { suite = "preview", cases = new[] { "lease" }, modelCache = "use" })).GetProperty("cache");
+            upgraded.GetProperty("engineVersion").GetString().ShouldBe(ReviewEngineVersion.Current);
+            upgraded.GetProperty("runsByOtherEngine").GetInt32().ShouldBe(1);
+            upgraded.GetProperty("expectedHits").GetInt32().ShouldBe(0, "an upgrade changes the request text, so nothing is expected to hit");
+            upgraded.GetProperty("stepsByOtherEngine").GetInt32().ShouldBe(upgraded.GetProperty("steps").GetInt32());
+            upgraded.GetProperty("warning").GetString()!.ShouldContain("made by another review engine build (0123456789ab)");
 
             settings.Mode = ReviewModelCacheModes.Off;
             var off = (await PreviewAsync(new { suite = "preview", cases = new[] { "lease" } })).GetProperty("cache");

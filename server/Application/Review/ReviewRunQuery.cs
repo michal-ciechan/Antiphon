@@ -70,6 +70,8 @@ public sealed class ReviewRunQuery
             "The required checks on the head, as the run last read them (GitHub #282): none is nothing required, off is WaitForChecks off, unknown is not read yet."),
         new("clean", "true or false", "clean:true", "No open finding above the bar and every required check passed on the head."),
         new("behind", "true or false", "behind:true", "The pull request moved on past the reviewed head, and the review has not caught up (a push or a recheck is due)."),
+        new("paused", "true or false", "paused:true",
+            "Automatic re-review is paused on the pull request (Pause on the run page, or /antiphon pause): pushes start no round until it resumes (GitHub #297)."),
     ];
 
     /// <summary>Every qualifier, in <see cref="Reference"/> order.</summary>
@@ -389,6 +391,8 @@ public sealed class ReviewRunQuery
             "clean" => Flag(value, (run, _) => run.Clean),
             // GitHub #284: the personal chaser's "push or recheck" lines.
             "behind" => Flag(value, (run, _) => run.BehindHeadSha is not null),
+            // GitHub #297: automatic rounds on the PR are paused.
+            "paused" => Flag(value, (run, _) => run.Paused is not null),
             "size" => AnyOf(values, v => Sizes.FirstOrDefault(s => s.Equals(v, StringComparison.OrdinalIgnoreCase)) is { } size
                 ? new Test((run, _) => string.Equals(run.Subject.Size, size, StringComparison.OrdinalIgnoreCase))
                 : throw new FormatException($"use {string.Join(", ", Sizes)}.")),
