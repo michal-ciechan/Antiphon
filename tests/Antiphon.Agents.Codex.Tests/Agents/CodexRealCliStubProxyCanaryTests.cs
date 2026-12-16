@@ -84,11 +84,12 @@ public class CodexRealCliStubProxyCanaryTests
         result.ExitCode.ShouldBe(0, result.Combined);
         result.Combined.ShouldContain(reply);
             stub.Requests.All.ShouldAllBe(r => r.ListenPort == stub.ListenPort);
-            result.Combined.Contains(
-                    "Refusing to create helper binaries under temporary dir",
-                    StringComparison.Ordinal)
-                .ShouldBeTrue(
-                    "Codex currently warns, rather than fails, when CODEX_HOME is a per-test temporary directory.");
+            // CARD-2521: codex-cli 0.170.0 warns "Refusing to create helper binaries under temporary dir" for a
+            // per-test CODEX_HOME; 0.177.4 no longer prints it. The warning is not the subject (the nonce is), so it is
+            // recorded, never asserted: what this row requires is that the temporary home warns rather than fails.
+            var helperWarning = result.Combined.Contains(
+                "Refusing to create helper binaries under temporary dir", StringComparison.Ordinal);
+            Console.WriteLine($"temporary-dir helper warning seen={helperWarning} (recorded, not asserted)");
         }
         finally
         {

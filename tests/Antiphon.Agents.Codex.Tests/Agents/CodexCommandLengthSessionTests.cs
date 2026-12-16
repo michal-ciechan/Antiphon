@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Management;
 using System.Text.Json;
 using Antiphon.Agents.Pty;
@@ -24,6 +25,12 @@ namespace Antiphon.Tests.Agents;
 public sealed class CodexCommandLengthSessionTests
 {
     private const int PerTestBudgetSeconds = 420;
+
+    // CARD-2521: KillAsync returns once the direct child (node.exe) is gone; on Windows the vendored codex.exe it
+    // started was still listed right after and gone later (Custom 35b464f4, 2026-12-15, 2 of 2). Poll for its exit
+    // before asserting no process names the stub port. PROVISIONAL: no exit-time sample existed when this was set;
+    // each run prints its observed wait (post-kill exit wait) so the next measurement can set 2x p95.
+    private static readonly TimeSpan PostKillExitBudget = TimeSpan.FromSeconds(30);
 
     [Test]
     [Timeout(PerTestBudgetSeconds * 1000)]
@@ -216,7 +223,7 @@ public sealed class CodexCommandLengthSessionTests
 
             var killed = await adapter.KillAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
             killed.ShouldBeTrue();
-            AssertNoProcessMentions($"127.0.0.1:{stub.ListenPort}");
+            await WaitForNoProcessMentionsAsync($"127.0.0.1:{stub.ListenPort}", PostKillExitBudget);
 
             return ExtractInstructions(strings);
         }
@@ -231,10 +238,34 @@ public sealed class CodexCommandLengthSessionTests
         Environment.GetEnvironmentVariable(HeadedCodexGate.ExeOverrideEnv),
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData));
 
-    // CARD-2521 red step: the existing behaviour, which ignores the override.
+    /// <summary>
+    /// CARD-2521: honour <c>ANTIPHON_CODEX_EXE</c> like every other real-CLI row. This class launches through the npm
+    /// shim (it asserts the node.exe/codex.js hop), so an override naming the shim is used as given, and one naming the
+    /// vendored codex.exe (or codex.js) of an npm prefix resolves to that prefix's <c>codex.cmd</c>. An override that
+    /// belongs to no npm prefix skips loudly; it never falls back to <c>%APPDATA%
+pm</c>, which may be another version.
+    /// </summary>
     internal static string ResolveNpmShim(string? overridePath, string appData)
     {
-        _ = overridePath;
+        if (!string.IsNullOrWhiteSpace(overridePath))
+        {
+            var full = Path.GetFullPath(overridePath);
+            if (!File.Exists(full))
+                throw new SkipTestException($"{HeadedCodexGate.ExeOverrideEnv} names {full}, which does not exist");
+            if (Path.GetFileName(full).Equals("codex.cmd", StringComparison.OrdinalIgnoreCase))
+                return full;
+            for (var dir = Path.GetDirectoryName(full); dir is not null; dir = Path.GetDirectoryName(dir))
+            {
+                var prefixShim = Path.Combine(dir, "codex.cmd");
+                if (File.Exists(prefixShim) && Directory.Exists(Path.Combine(dir, "node_modules", "@openai", "codex")))
+                    return prefixShim;
+            }
+
+            throw new SkipTestException(
+                $"{HeadedCodexGate.ExeOverrideEnv} names {full}, which is not in an npm prefix with codex.cmd; " +
+                "this class launches through the npm shim");
+        }
+
         var shim = Path.Combine(appData, "npm", "codex.cmd");
         if (!File.Exists(shim))
             throw new SkipTestException($"npm Codex shim not found at {shim}");
@@ -349,17 +380,37 @@ public sealed class CodexCommandLengthSessionTests
         throw new InvalidOperationException($"Win32_Process pid {pid} not found");
     }
 
-    private static void AssertNoProcessMentions(string needle)
+    private static async Task WaitForNoProcessMentionsAsync(string needle, TimeSpan budget)
+    {
+        var clock = Stopwatch.StartNew();
+        var survivor = FindProcessMention(needle);
+        while (survivor is not null && clock.Elapsed < budget)
+        {
+            await Task.Delay(250);
+            survivor = FindProcessMention(needle);
+        }
+
+        Console.WriteLine(
+            $"CARD-2521 post-kill exit wait {clock.ElapsedMilliseconds} ms of {budget.TotalSeconds:0} s; survivor={survivor is not null}");
+        survivor.ShouldBeNull(
+            $"a process still names {needle} {clock.Elapsed.TotalSeconds:0.0} s after KillAsync returned (budget {budget.TotalSeconds:0} s)");
+    }
+
+    private static string? FindProcessMention(string needle)
     {
         using var searcher = new ManagementObjectSearcher("SELECT ProcessId, CommandLine FROM Win32_Process");
+        string? found = null;
         foreach (ManagementObject obj in searcher.Get())
         {
             using (obj)
             {
                 var cmd = obj["CommandLine"]?.ToString() ?? "";
-                cmd.Contains(needle, StringComparison.OrdinalIgnoreCase).ShouldBeFalse(cmd);
+                if (found is null && cmd.Contains(needle, StringComparison.OrdinalIgnoreCase))
+                    found = $"pid {obj["ProcessId"]}: {cmd}";
             }
         }
+
+        return found;
     }
 
     private static IEnumerable<string> WalkStrings(JsonElement el)

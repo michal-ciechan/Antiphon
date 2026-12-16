@@ -43,9 +43,8 @@ internal static class EvaluationBudget
     // The former 120 s floor (qualification 28bbb58e) left 10% headroom at the worst sample.
     public const int MeasuredWindowsPassP95Milliseconds = 107800;
 
-    // Run 28bbb58e finished one pass inside the old combined ceiling and then refused.
-    // Windows keeps that 120s as a per-pass floor until a Windows pass duration is recorded.
-    public const int WindowsPassFloorSeconds = 120;
+    // Twice MeasuredWindowsPassP95Milliseconds, rounded up: ceil(2 * 107.8) = 216 s per pass.
+    public const int WindowsPassFloorSeconds = 216;
 
     public const int Passes = 2;
 

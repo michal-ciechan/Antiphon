@@ -2862,10 +2862,12 @@ rewriting any approval records. Updating the record still requires successful re
 evaluation and records the SDK used. The evaluator does not restore and does not run a
 target. It evaluates each solution pass on its own clock: twice the loaded Linux pass p95
 measured on server2 at `8004259c` (22.328 s to the first `not-built` line under 8 CPU
-burners, so 45 s), and on Windows at least the 120 s one-pass floor from qualification
-`28bbb58e`, which finished a pass and then refused because both passes and the canary copy
-shared one 120 s wait. That Windows 120 s floor is provisional until a Windows pass
-duration is recorded. Every finished phase prints `timing: Antiphon.sln <phase> elapsed <s> s of <budget> s`,
+burners, so 45 s), and on Windows at least the 216 s one-pass floor: twice the native pass
+p95 of 107.8 s from six timed passes (53.3, 72.6, 78.2, 96.7, 107.6 and 107.8 s) in three
+`--check` runs at `2ef1590d2` on the loaded desktop (Custom `35b464f4`, 2026-12-15; CARD-2521),
+recorded as `EvaluationBudget.MeasuredWindowsPassP95Milliseconds`. It replaced the 120 s floor
+from qualification `28bbb58e`, which finished a pass and then refused because both passes and
+the canary copy shared one 120 s wait, and which left 10% headroom at the worst sample. Every finished phase prints `timing: Antiphon.sln <phase> elapsed <s> s of <budget> s`,
 and a timeout prints `exceeded <budget> s (elapsed <s> s)` (CARD-2498), so a Windows `--check` log records
 the pass duration that floor is waiting for. The canary uses a byte copy. Its 77 s Linux budget is twice the
 copy-phase p95 rounded up. Debug task `9695a5d3` measured the copy inside `--check`
