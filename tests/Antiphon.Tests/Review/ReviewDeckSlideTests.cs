@@ -3,6 +3,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Deck;
 using Antiphon.Server.Application.Review.Decisions;
+using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -19,6 +20,124 @@ namespace Antiphon.Tests.Review;
 [Category("Integration")]
 public sealed class ReviewDeckSlideTests
 {
+    [Test]
+    public async Task Deck_calls_use_the_union_of_selected_checks_and_last_available_categorisation()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var model = new ScriptedCompletions();
+        await using var services = Services(schema.ConnectionString, new(), model);
+        await using var scope = services.CreateAsyncScope();
+        var service = scope.ServiceProvider.GetRequiredService<ReviewDeckService>();
+        var pr = ((ScriptedCodeHost)services.GetRequiredService<ICodeHost>()).Pr(7);
+        pr.Description = "Older clients ignore this value. Manual check on staging.";
+        pr.Signals = new([new("build-linux", "completed", "failure")], []);
+        var run = await SeedAsync(scope.ServiceProvider, (row, _) =>
+        {
+            StartSecondRound(row);
+            row.Nodes =
+            [
+                Output(1, 1, "categorise", ReviewNodeKind.Decision, new CategorisationOutcome("billing", 4, 1, 1, 1, 1, 1, ["api"])),
+                Selection(1, 2, Check("old", "Legacy reader"), Check("both", "Old title")),
+                Selection(2, 3, Check("current", "Current reader"), Check("both", "Latest title"),
+                    Check("old", "Rejected this time", false), Check("rejected", "Never selected", false)),
+            ];
+        });
+
+        var opened = await service.OpenAsync(run, default);
+        await service.OpenSlideAsync(run, opened.Deck.Id, 1, default);
+        await service.RegenerateSlideAsync(run, opened.Deck.Id, 1, default);
+        var calls = model.Requests.ToArray();
+        calls.Length.ShouldBe(3);
+        calls[0].Inputs.Single(i => i.Name == "deck.categorise").Body.ShouldContain("billing");
+        foreach (var call in calls)
+        {
+            var parts = call.Inputs.ToDictionary(i => i.Name, i => i.Body);
+            parts["deck.checks"].Split('\n').Order().ShouldBe(["both [Major] Latest title", "current [Major] Current reader", "old [Major] Legacy reader"]);
+            parts["deck.seeded-questions"].ShouldContain("Legacy reader");
+            parts["deck.body"].ShouldBe(pr.Description);
+            parts["deck.check-runs"].ShouldContain("build-linux: failure");
+            parts["deck.tests"].ShouldContain("manual documented: Manual check on staging.");
+        }
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Open_findings_survive_later_rounds_and_current_candidates_respect_publish_and_verify(bool published)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var model = new ScriptedCompletions();
+        await using var services = Services(schema.ConnectionString, new(), model);
+        await using var scope = services.CreateAsyncScope();
+        var service = scope.ServiceProvider.GetRequiredService<ReviewDeckService>();
+        var run = await SeedAsync(scope.ServiceProvider, (row, db) =>
+        {
+            StartSecondRound(row);
+            var current = new FindingCandidate("C1", "billing", "current", ReviewSeverity.Major, 0.9, "Invoice.cs", 1, null, true,
+                "round", "New rounding issue", "detail", null, [], null);
+            row.Nodes =
+            [
+                Selection(1, 1, Check("legacy", "Answered by older finding")),
+                Selection(2, 2, Check("folded", "Answered by merged finding")),
+                Output(2, 3, "collate", ReviewNodeKind.Join, new CollateOutput([current,
+                    current with { Cid = "C2", Title = "Disproved" }, current with { Cid = "C3", Title = "Already resolved", Anchor = "resolved" }], [], [])),
+                Output(2, 4, "verify", ReviewNodeKind.Completion, new VerifyOutput(published ? ["C1", "C3"] : ["C1"], [], true)
+                {
+                    Candidates = [current with { AlsoChecks = ["folded"] }, current with { Cid = "C3", Title = "Already resolved", Anchor = "resolved" }],
+                }),
+            ];
+            db.ReviewFindings.AddRange(
+                Finding("F1", 1, "legacy", "Earlier risk", "legacy", ReviewFindingStatus.WillFix),
+                Finding("F2", 1, "other", "Still disputed", "other", ReviewFindingStatus.Disputed),
+                Finding("F3", 1, "fixed", "Earlier fixed", "fixed", ReviewFindingStatus.Fixed));
+            if (published)
+            {
+                row.Nodes.Add(Output(2, 5, "publish", ReviewNodeKind.Code, new PublishOutput(["F4", "F5"], [], [], null, null)));
+                db.ReviewFindings.AddRange(
+                    Finding("F4", 2, "current", current.Title, "round", ReviewFindingStatus.Open),
+                    Finding("F5", 2, "current", "Already resolved", "resolved", ReviewFindingStatus.Dismissed));
+            }
+
+            ReviewFinding Finding(string key, int round, string check, string title, string anchor, ReviewFindingStatus status) => new()
+            {
+                Id = Guid.NewGuid(), RunId = row.Id, Key = key, RoundRaised = round, CheckId = check, Title = title,
+                FilePath = "Invoice.cs", LineStart = 1, Anchor = anchor, Confidence = 0.9, Severity = ReviewSeverity.Major,
+                Status = status, CreatedAt = row.StartedAt, UpdatedAt = row.StartedAt,
+            };
+        });
+
+        var opened = await service.OpenAsync(run, default);
+        var seeds = model.Requests.Single().Inputs.Single(i => i.Name == "deck.seeded-questions").Body;
+        seeds.ShouldContain("Earlier risk at Invoice.cs:1");
+        seeds.ShouldContain("Still disputed");
+        seeds.ShouldContain("New rounding issue");
+        seeds.Split('\n').Length.ShouldBe(3);
+        seeds.ShouldNotContain("Answered by");
+        seeds.ShouldNotContain("Already resolved");
+        seeds.ShouldNotContain("Earlier fixed");
+        seeds.ShouldNotContain("Disproved");
+        (await service.GetAsync(run, opened.Deck.Id, default)).Story.GetProperty("pr").GetRawText().ShouldContain("3 verified findings");
+    }
+
+    private static void StartSecondRound(ReviewRun run)
+    {
+        run.Iterations.Single().HeadSha = "old";
+        run.Round = 2;
+        run.Iterations.Add(new() { Id = Guid.NewGuid(), Iteration = 2, Round = 2, BaseSha = "base", HeadSha = "head", StartedAt = run.StartedAt });
+    }
+
+    private static CheckSelection Check(string id, string title, bool selected = true) =>
+        new(id, title, "billing", ReviewSeverity.Major, 0.9, selected, "review");
+
+    private static ReviewNodeExecution Selection(int round, int sequence, params CheckSelection[] checks) =>
+        Output(round, sequence, "select", ReviewNodeKind.Decision, new SelectOutput("repo", [], checks));
+
+    private static ReviewNodeExecution Output(int round, int sequence, string node, ReviewNodeKind kind, object value) => new()
+    {
+        Id = Guid.NewGuid(), Iteration = round, Sequence = sequence, NodeId = node, Kind = kind,
+        Status = ReviewNodeStatus.Succeeded, OutputJson = ReviewWalk.ToJson(value),
+    };
+
     [Test]
     [Arguments(false)]
     [Arguments(true)]
@@ -136,7 +255,7 @@ public sealed class ReviewDeckSlideTests
             .BuildServiceProvider();
     }
 
-    private static async Task<Guid> SeedAsync(IServiceProvider services)
+    private static async Task<Guid> SeedAsync(IServiceProvider services, Action<ReviewRun, AppDbContext>? arrange = null)
     {
         var db = services.GetRequiredService<AppDbContext>();
         var now = DateTime.UtcNow;
@@ -151,6 +270,7 @@ public sealed class ReviewDeckSlideTests
             },
             Iterations = [new() { Id = Guid.NewGuid(), Iteration = 1, Round = 1, BaseSha = "base", HeadSha = "head", StartedAt = now }],
         };
+        arrange?.Invoke(run, db);
         db.ReviewRuns.Add(run);
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
