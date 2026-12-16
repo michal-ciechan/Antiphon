@@ -250,9 +250,36 @@ public static class ReviewPause
     public static string? ReasonOf(ReviewTriggerOverride pause) =>
         string.IsNullOrWhiteSpace(pause.Reason) || pause.Reason == CommandReason ? null : pause.Reason.Trim();
 
-    /// <summary>"Automatic rounds paused by bob: pairing on it": the reason a push or base move on a paused PR starts no round.</summary>
+    /// <summary>
+    /// "Automatic rounds paused by bob: `pairing on it`": the reason a push or base move on a paused PR starts no round. The bot posts
+    /// it in the "behind" notice, so the reason is <see cref="Inert"/>.
+    /// </summary>
     public static string Describe(ReviewTriggerOverride pause) =>
-        $"{DescribedAs}{pause.Actor}" + (ReasonOf(pause) is { } reason ? $": {reason}" : "");
+        $"{DescribedAs}{pause.Actor}" + (ReasonOf(pause) is { } reason ? $": {Inert(reason)}" : "");
+
+    /// <summary>
+    /// CARD-2540 review D-1: a reason someone typed (on the run page or through the API) as the bot posts it in a PR comment, made
+    /// inert. Whitespace runs (line breaks included) collapse to one space; a zero-width joiner follows every <c>@</c>, so no one is
+    /// mentioned; a zero-width space follows the <c>&lt;</c> of every <c>&lt;!--</c>, so no hidden marker (an answer tag) is forged;
+    /// and the text sits in a code span fenced with one backtick more than its longest backtick run, so headings, links, bold and HTML
+    /// stay text. The stored reason keeps what was typed.
+    /// </summary>
+    public static string Inert(string reason)
+    {
+        var flat = string.Join(' ', reason.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            .Replace("@", "@" + ZeroWidthJoiner, StringComparison.Ordinal)
+            .Replace("<!--", "<" + ZeroWidthSpace + "!--", StringComparison.Ordinal);
+        int longest = 0, run = 0;
+        foreach (var c in flat)
+            longest = Math.Max(longest, run = c == '`' ? run + 1 : 0);
+        var fence = new string('`', longest + 1);
+        // A span that starts or ends with a backtick needs a space inside each fence (CommonMark strips one from each side).
+        var pad = flat.StartsWith('`') || flat.EndsWith('`') ? " " : "";
+        return fence + pad + flat + pad + fence;
+    }
+
+    private const string ZeroWidthJoiner = "\u200D";
+    private const string ZeroWidthSpace = "\u200B";
 }
 
 public sealed record ReviewTriggerDecision(Guid Id, DateTimeOffset CreatedAt, ReviewHost Host, string RepositoryId,

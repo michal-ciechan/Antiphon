@@ -59,12 +59,12 @@ public sealed partial class ReviewPoller
         }
     }
 
-    /// <summary>CARD-2540: the PR comment for a pause or resume from the run page.</summary>
+    /// <summary>CARD-2540: the PR comment for a pause or resume from the run page; the typed reason is posted inert (review D-1).</summary>
     internal string PauseComment(bool pause, string actor, string reason)
     {
         var prefix = options.Value.Prefix;
         return pause
-            ? $"⏸ **Automatic review rounds are paused by {actor}{(reason.Length > 0 ? $": {reason}" : "")}**\n\nNew commits do not start a "
+            ? $"⏸ **Automatic review rounds are paused by {actor}{(reason.Length > 0 ? $": {ReviewPause.Inert(reason)}" : "")}**\n\nNew commits do not start a "
               + $"review round. Comment `{prefix} recheck` to review the latest changes once, or `{prefix} resume` (or Resume on the "
               + "Antiphon run page) to bring automatic rounds back."
             : $"▶ **Automatic review rounds resumed by {actor}**\n\nNew commits start review rounds again, according to the trigger policy.";
