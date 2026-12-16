@@ -29,11 +29,12 @@ import { GateAssignment } from './components/GateAssignment'
 import { RunPrRef } from './components/RunPrRef'
 import { useNow } from './useNow'
 import { PendingRoundTimer } from './run/PendingRoundTimer'
+import { openHumanGate } from './run/runPause'
 import { useAssignGate, useGateDecision, useNudgeGate, usePassGate, useReviewMe, useReviewQueue } from './useReview'
 import { useReviewUiStore } from './useReviewUiStore'
 import { RunHealthBadge } from './components/RunHealthBadge'
 import { PausedBadge } from './triggers/RunTriggerDetails'
-import { QueuePauseAction } from './run/RunPauseControls'
+import { QueuePauseAction, ReviewLatestButton } from './run/RunPauseControls'
 
 const SCOPES: { value: QueueScope; label: string }[] = [
   { value: 'Mine', label: 'Mine' },
@@ -200,8 +201,10 @@ function QueueRow({ item, viewer, now }: { item: QueueItemDto; viewer: ReviewVie
               Assign random
             </Button>
           </Tooltip>
-          {/* GitHub #297: pause or resume automatic rounds on the row's PR; GitHub #308: the pending round's timer. */}
-          <PendingRoundTimer run={run} size="compact-xs" />
+          {/* GitHub #297: pause or resume automatic rounds on the row's PR; GitHub #308: the pending round's timer; GitHub #310: new
+              commits at the gate are reviewed by deciding it as Another round. */}
+          <PendingRoundTimer run={run} gate={openHumanGate([gate])} size="compact-xs" />
+          <ReviewLatestButton run={run} gate={openHumanGate([gate])} size="compact-xs" />
           <QueuePauseAction run={run} />
         </Group>
         )}
@@ -250,7 +253,8 @@ function AuthorActions({ item, viewer }: { item: QueueItemDto; viewer: ReviewVie
           Merge
         </Button>
       )}
-      <PendingRoundTimer run={run} size="compact-xs" />
+      <PendingRoundTimer run={run} gate={openHumanGate([gate])} size="compact-xs" />
+      <ReviewLatestButton run={run} gate={openHumanGate([gate])} size="compact-xs" />
       <QueuePauseAction run={run} />
     </Group>
   )

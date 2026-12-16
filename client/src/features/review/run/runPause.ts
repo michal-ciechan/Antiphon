@@ -1,4 +1,4 @@
-import type { ReviewRunPauseDto, ReviewRunSummaryDto } from '../../../api/reviewEngine'
+import type { ReviewGateDto, ReviewRunPauseDto, ReviewRunSummaryDto } from '../../../api/reviewEngine'
 import { FINISHED_STATUSES } from '../runs/runFilters'
 
 /** The server's limit on a pause reason. */
@@ -17,6 +17,23 @@ export function fmtUntil(iso: string): string {
 /** CARD-2540 (GitHub #297): "Auto re-review paused by bob · pairing on it · until Tue 17 Dec, 09:00". */
 export function pausedText(paused: ReviewRunPauseDto): string {
   return `Auto re-review paused by ${paused.by}${paused.reason ? ` · ${paused.reason}` : ''}${paused.until ? ` · until ${fmtUntil(paused.until)}` : ''}`
+}
+
+/**
+ * GitHub #310: the open human gate (a review or approval gate) that a person's round request decides as Another round, as them; null when
+ * the run waits at none.
+ */
+export function openHumanGate(gates: readonly ReviewGateDto[] | null | undefined): ReviewGateDto | null {
+  return gates?.find((g) => g.status !== 'Done' && (g.kind === 'ReviewGate' || g.kind === 'ApprovalGate')) ?? null
+}
+
+/** GitHub #310: why the viewer cannot review the latest changes at `gate` (they cannot decide it); null when they can, or there is no gate. */
+export function gateRoundRefusal(gate: ReviewGateDto | null): string | null {
+  if (!gate) return null
+  if (!gate.allowedDecisions.includes('AnotherRound')) return 'The gate does not offer Another round; decide it on the gate.'
+  if (!gate.viewerCanDecide)
+    return `Waiting for a person to decide the gate; you can't decide it${gate.viewerCannotDecideReason ? ` (${gate.viewerCannotDecideReason})` : ''}.`
+  return null
 }
 
 /** GitHub #297: "3 new commits since the last review", or the plain text when the count is not known. */

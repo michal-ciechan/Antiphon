@@ -3010,9 +3010,9 @@
     },
     {
       "path": "server/Application/Exceptions/ConflictException.cs",
-      "classes": 219,
+      "classes": 220,
       "reason": "cap",
-      "owed": 194,
+      "owed": 195,
       "first": [
         "AgentTuiProfileServiceTests",
         "TaskCeilingControlTests",
@@ -3165,6 +3165,7 @@
         "RemoteVerificationWorkspaceTests",
         "RepairSourceLandRefusalTests",
         "RepairSourceRecoveryLandingTests",
+        "ReviewBotRoundLimitGateHoldTests",
         "ReviewEvalsTests",
         "ReviewEvidenceRecoveryTests",
         "ReviewEvidenceRecoveryUnitTests",

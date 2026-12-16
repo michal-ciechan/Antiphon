@@ -3,13 +3,13 @@ import { Route, Routes } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { pasteInto, renderWithProviders, screen, settleQueries, userEvent, within } from '../../../test/utils'
 import { server } from '../../../test/mocks/server'
-import type { ReviewRunDetailDto } from '../../../api/reviewEngine'
+import type { ReviewGateDto, ReviewRunDetailDto } from '../../../api/reviewEngine'
 import { createSeed, runIdFor } from '../fake/seed'
 import { ReviewRunPage } from '../ReviewRunPage'
 import { forceReviewApiMode } from '../reviewApi'
 import { RunsTable } from '../runs/RunsTable'
-import { QueuePauseAction } from './RunPauseControls'
-import { fmtUntil, newCommitsText } from './runPause'
+import { QueuePauseAction, ReviewLatestButton } from './RunPauseControls'
+import { fmtUntil, gateRoundRefusal, newCommitsText, openHumanGate } from './runPause'
 
 // CARD-2540 (GitHub #297): pause and resume automatic re-review from the run page, the paused state where runs are listed, and
 // "Sync from code host" apart from "Review latest changes".
@@ -97,7 +97,12 @@ test('C2540_pause_with_a_reason_shows_who_and_why_and_resume_clears_it', async (
 })
 
 test('C2540_review_latest_changes_starts_a_round_on_the_head_and_sync_is_its_own_button', async () => {
-  const behind = { ...open(), paused: PAUSE, behindHeadSha: HEAD, behindSince: '2026-11-30T11:30:00Z' }
+  // GitHub #310: run 612 waits at its bot-round-limit gate, where the click decides the gate as Another round, so the viewer here may
+  // decide it (as the author they could not, and the button would be disabled).
+  const behind = {
+    ...open(), paused: PAUSE, behindHeadSha: HEAD, behindSince: '2026-11-30T11:30:00Z',
+    gates: open().gates.map((g) => ({ ...g, viewerCanDecide: true, viewerCannotDecideReason: null })),
+  }
   const calls = serveRun(behind)
   const { queryClient } = renderRun(behind)
   const user = userEvent.setup()
@@ -192,3 +197,42 @@ test('C297_a_queue_row_pauses_with_the_same_form_and_resumes_a_paused_run', asyn
   renderWithProviders(<QueuePauseAction run={{ ...open(), id: 'done', status: 'Merged' }} />)
   expect(screen.queryAllByTestId('review-queue-pause')).toHaveLength(0)
 })
+
+// GitHub #310: at an open human gate "Review latest changes" decides the gate as Another round, as the viewer; a viewer who cannot decide
+// it sees the button disabled with the reason rather than a 409 after the click.
+const gate = (over: Partial<ReviewGateDto> = {}): ReviewGateDto => ({
+  id: 'g1', runId: 'r1', kind: 'ReviewGate', status: 'Unassigned', teamKey: null, assigneeLogin: null, assigneeDisplayName: null,
+  openedAt: '2026-11-30T11:00:00Z', decidedAt: null, decidedBy: null, decision: null, steerPrompt: null, reasons: [],
+  allowedDecisions: ['Approve', 'AnotherRound', 'Close'], viewerCanDecide: true, viewerCannotDecideReason: null, passes: [],
+  ...over,
+})
+
+test('C310_the_open_human_gate_and_why_a_viewer_cannot_review_the_latest_changes_there', () => {
+  expect(openHumanGate([gate({ status: 'Done' }), gate({ id: 'merge', kind: 'MergeGate' })])).toBeNull()
+  expect(openHumanGate([gate({ id: 'approval', kind: 'ApprovalGate' })])?.id).toBe('approval')
+  expect(gateRoundRefusal(null)).toBeNull()
+  expect(gateRoundRefusal(gate())).toBeNull()
+  expect(gateRoundRefusal(gate({ viewerCanDecide: false, viewerCannotDecideReason: 'You are the author' })))
+    .toBe("Waiting for a person to decide the gate; you can't decide it (You are the author).")
+  expect(gateRoundRefusal(gate({ allowedDecisions: ['Approve'] }))).toBe('The gate does not offer Another round; decide it on the gate.')
+})
+
+test('C310_review_latest_changes_at_a_gate_is_disabled_with_the_reason_for_a_viewer_who_cannot_decide_it', async () => {
+  const behind = { ...open(), behindHeadSha: HEAD, behindCommits: 3 }
+  const { unmount } = renderWithProviders(
+    <ReviewLatestButton run={behind} gate={gate({ viewerCanDecide: false, viewerCannotDecideReason: 'You are the author' })} />)
+  const button = screen.getByTestId('review-run-review-latest')
+  expect(button).toBeDisabled()
+  unmount()
+
+  const calls = serveRun(behind)
+  renderWithProviders(<ReviewLatestButton run={behind} gate={gate()} />)
+  const user = userEvent.setup()
+  const enabled = screen.getByTestId('review-run-review-latest')
+  expect(enabled).toBeEnabled()
+  await user.hover(enabled)
+  expect(await screen.findByText(/Decides the open gate as Another round, as you/)).toBeInTheDocument()
+  await user.click(enabled)
+  await vi.waitFor(() => expect(calls).toEqual([{ path: 'rounds', body: {} }]))
+})
+

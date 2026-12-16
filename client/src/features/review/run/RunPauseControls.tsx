@@ -2,12 +2,12 @@ import { Alert, Button, Group, Modal, Select, Stack, Text, Textarea, Tooltip } f
 import { notifications } from '@mantine/notifications'
 import { useState } from 'react'
 import { TbPlayerPause, TbPlayerPlay, TbRefreshDot } from 'react-icons/tb'
-import type { ReviewRunSummaryDto } from '../../../api/reviewEngine'
+import type { ReviewGateDto, ReviewRunSummaryDto } from '../../../api/reviewEngine'
 import { ReviewProblemText } from '../components/ReviewProblem'
 import { reviewProblem, notifyReviewError } from '../reviewErrors'
 import { fmtAgo, shortSha } from '../reviewFormat'
 import { FINISHED_STATUSES } from '../runs/runFilters'
-import { canPause, fmtUntil, MAX_PAUSE_REASON, newCommitsText, pausedText, untilChoices } from './runPause'
+import { canPause, fmtUntil, gateRoundRefusal, MAX_PAUSE_REASON, newCommitsText, pausedText, untilChoices } from './runPause'
 import { usePauseReviewRun, useRequestReviewRound, useResumeReviewRun } from '../useReview'
 
 function PauseForm({ runId, onDone }: { runId: string; onDone: () => void }) {
@@ -102,18 +102,29 @@ export function PauseButton({ run }: { run: ReviewRunSummaryDto }) {
 
 /**
  * CARD-2540: "Review latest changes", shown when the head moved past the last review, whatever the pause: a round on the current head
- * (`POST /rounds`, no steer; "Request review round" is the custom one). A paused pull request stays paused.
+ * (`POST /rounds`, no steer; "Request review round" is the custom one). A paused pull request stays paused. GitHub #310: at an open human
+ * gate (`gate`) the server decides that gate as Another round, as the viewer, so the button is disabled, with the reason, for a viewer who
+ * cannot decide it.
  */
-export function ReviewLatestButton({ run }: { run: ReviewRunSummaryDto }) {
+export function ReviewLatestButton({ run, gate = null, size = 'xs' }: { run: ReviewRunSummaryDto; gate?: ReviewGateDto | null; size?: 'xs' | 'compact-xs' }) {
   const round = useRequestReviewRound(run.id)
   if (!run.behindHeadSha || FINISHED_STATUSES.includes(run.status)) return null
+  const refusal = gateRoundRefusal(gate)
+  const what = gate
+    ? `Decides the open gate as Another round, as you: a review round on the current head (${shortSha(run.behindHeadSha)})`
+    : `Starts a review round on the current head (${shortSha(run.behindHeadSha)})`
   return (
-    <Tooltip label={`${newCommitsText(run)}. Starts a review round on the current head (${shortSha(run.behindHeadSha)})${run.paused ? '; automatic rounds stay paused' : ''}`} withArrow openDelay={300}>
+    <Tooltip label={`${newCommitsText(run)}. ${refusal ?? what}${!refusal && run.paused ? '; automatic rounds stay paused' : ''}`} withArrow multiline w={320}
+      openDelay={300}>
       <Button
-        size="xs"
-        leftSection={<TbRefreshDot size={14} />}
+        size={size}
+        leftSection={<TbRefreshDot size={size === 'xs' ? 14 : 12} />}
         loading={round.isPending}
-        onClick={() => round.mutate({}, { onError: (error) => notifyReviewError('Review latest changes failed', error) })}
+        disabled={!!refusal}
+        onClick={(event) => {
+          event.stopPropagation()
+          round.mutate({}, { onError: (error) => notifyReviewError('Review latest changes failed', error) })
+        }}
         data-testid="review-run-review-latest"
       >
         Review latest changes

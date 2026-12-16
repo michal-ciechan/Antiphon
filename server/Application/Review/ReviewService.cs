@@ -1229,8 +1229,12 @@ public sealed class ReviewService(
     /// <summary>The longest steer prompt a round request takes.</summary>
     public const int MaxSteerPromptLength = 4000;
 
+    /// <summary>
+    /// <c>POST /api/review-runs/{id}/rounds</c>: a signed-in person's round request. GitHub #310: at a human gate it is that gate's
+    /// Another round, decided as them; pushes, commands and reconciliation stay refused there.
+    /// </summary>
     public Task<ReviewRunDetailDto> RequestRoundAsync(Guid runId, string? steerPrompt, string actor, CancellationToken ct) =>
-        RequestRoundAsync(runId, steerPrompt, actor, null, ct);
+        RequestRoundAsync(runId, steerPrompt, actor, null, ct, fresh: null, byPerson: true);
 
     /// <summary>
     /// A manual review round (<c>POST /api/review-runs/{id}/rounds</c>, or a <c>/antiphon review</c>
@@ -1246,7 +1250,7 @@ public sealed class ReviewService(
         RequestRoundAsync(runId, steerPrompt, actor, marker, ct, fresh: null);
 
     internal async Task<ReviewRunDetailDto> RequestRoundAsync(Guid runId, string? steerPrompt, string actor, string? marker,
-        CancellationToken ct, CodeHostPullRequest? fresh, bool reopen = false)
+        CancellationToken ct, CodeHostPullRequest? fresh, bool reopen = false, bool byPerson = false)
     {
         var run = await store.FindRunAsync(Scope, runId, ReviewRunGraph.Walk, tracked: true, ct)
             ?? throw reads.RunNotFound(runId);
@@ -1274,9 +1278,16 @@ public sealed class ReviewService(
 
         if (botRoundLimitHold || (run.BehindHeadSha is null && (run.Status == ReviewRunStatus.AtGate || parked is { Kind: ReviewNodeKind.Gate })))
         {
+            // GitHub #310: a person asking for a round at a human gate (Review latest changes, Request review round, a queue row) asks for
+            // what the gate's Another round does, so it decides the gate that way, as them, with the steer: the gate's own rights apply
+            // (403 with the reason when they may not decide it). Pushes, comment commands and reconciliation stay refused: a push must not
+            // close a bot-round-limit gate (CARD-2410).
+            if (byPerson && await AnotherRoundGateAsync(run, parked, botRoundLimitHold, ct) is { } humanGate)
+                return await DecideAsync(humanGate.Id, new GateDecisionRequest(ReviewGateDecision.AnotherRound, steer), ct);
             var gateNode = parked?.Kind == ReviewNodeKind.Gate ? parked.NodeId : "human";
             throw new ConflictException(
-                $"Review run {run.Id} is waiting at its {gateNode} gate. Ask for another round with a steer prompt from the gate instead.",
+                $"Review run {run.Id} is waiting at its {gateNode} gate. A person who may decide the gate reviews the latest changes with " +
+                "Another round there (or Review latest changes on the run page), with an optional steer prompt.",
                 "review_run_at_gate");
         }
 
@@ -2494,6 +2505,24 @@ public sealed class ReviewService(
     }
 
     /// <summary>
+    /// GitHub #310: the open human gate (<c>human-review</c> or <c>human-approve</c>) a person's round request decides as Another round: the
+    /// bot-round-limit hold when it holds the run, else the gate the run is parked at. Null when there is none, or its workflow does not
+    /// offer Another round there.
+    /// </summary>
+    private async Task<ReviewGate?> AnotherRoundGateAsync(ReviewRun run, ReviewNodeExecution? parked, bool botRoundLimitHold, CancellationToken ct)
+    {
+        var open = await work.OpenGatesTrackedAsync(run.Id, ct);
+        var gate = botRoundLimitHold
+            ? open.FirstOrDefault(candidate => IsBotRoundLimitHold(run, candidate))
+            : open.FirstOrDefault(candidate => candidate.Kind is ReviewGateKind.ReviewGate or ReviewGateKind.ApprovalGate
+                && (parked?.Kind != ReviewNodeKind.Gate || string.Equals(candidate.NodeId, parked.NodeId, StringComparison.Ordinal)));
+        if (gate is null || gate.Kind is not (ReviewGateKind.ReviewGate or ReviewGateKind.ApprovalGate))
+            return null;
+        var workflow = await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
+        return AllowedDecisions(gate, workflow).Any(rule => rule.Decision == ReviewGateDecision.AnotherRound) ? gate : null;
+    }
+
+    /// <summary>
     /// True only for an open <c>human-review</c> gate whose iteration routed <c>bot-round-limit</c>.
     /// The reason string and the gate title are not the predicate (CARD-2410).
     /// </summary>
@@ -2606,7 +2635,8 @@ public sealed class ReviewService(
             try
             {
                 await binding.Host.PostConversationCommentAsync(binding.Target,
-                    $"**Antiphon review is waiting for a person**\n\n{BotRoundLimitHoldDescription}.", ct);
+                    $"**Antiphon review is waiting for a person**\n\n{BotRoundLimitHoldDescription}. To review the new commits, a person who " +
+                    "may decide the gate chooses **Another round** on it, or **Review latest changes** on the run page.", ct);
             }
             catch (CodeHostException ex)
             {

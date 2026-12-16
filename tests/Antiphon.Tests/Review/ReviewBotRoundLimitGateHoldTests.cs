@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Execution;
@@ -101,18 +102,54 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
         (await RunAsync(updateOnly.RunId, ct)).BehindHeadSha.ShouldBe(PushedHead);
     }
 
+    /// <summary>
+    /// GitHub #310 (was CARD-2410's review_run_at_gate): after a push at the bot-round-limit gate, a person's round request (the run page's
+    /// Review latest changes, a queue row) decides the gate as Another round, as them, with the steer: one round on the latest head. The
+    /// author, who may not decide the gate, gets 403 with the reason and nothing is decided; a comment command (not a person's click)
+    /// still gets review_run_at_gate, and its message names the way.
+    /// </summary>
     [Test]
-    public async Task Request_round_after_a_push_on_the_bot_round_limit_gate_stays_review_run_at_gate(CancellationToken ct)
+    public async Task C310_a_persons_round_request_after_a_push_on_the_bot_round_limit_gate_decides_it_as_another_round(CancellationToken ct)
     {
         using var client = factory.CreateClient();
         var seeded = await SeedAsync(ct);
         seeded.Pr.Push(PushedHead, [], "");
-        using var refresh = await client.PostAsync($"/api/review-runs/{seeded.RunId}/refresh", null, ct);
-        refresh.StatusCode.ShouldBe(HttpStatusCode.Accepted, await refresh.Content.ReadAsStringAsync(ct));
+        using (var refresh = await client.PostAsync($"/api/review-runs/{seeded.RunId}/refresh", null, ct))
+            refresh.StatusCode.ShouldBe(HttpStatusCode.Accepted, await refresh.Content.ReadAsStringAsync(ct));
 
-        using var response = await client.PostAsJsonAsync($"/api/review-runs/{seeded.RunId}/rounds", new { }, ct);
-        await AssertProblemAsync(response, HttpStatusCode.Conflict, "review_run_at_gate");
+        using (var asAuthor = new HttpRequestMessage(HttpMethod.Post, $"/api/review-runs/{seeded.RunId}/rounds") { Content = JsonContent.Create(new { }) })
+        {
+            asAuthor.Headers.Add("X-Review-Viewer", "author");
+            using var refused = await client.SendAsync(asAuthor, ct);
+            await AssertProblemAsync(refused, HttpStatusCode.Forbidden, "review_gate_not_decider");
+        }
         (await GateAsync(seeded.RunId, ct)).Status.ShouldBe(ReviewQueueItemStatus.Unassigned);
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var service = ActivatorUtilities.CreateInstance<ReviewService>(scope.ServiceProvider, new ReviewViewer("ops", null, []));
+            var command = await Should.ThrowAsync<ConflictException>(() => service.RequestRoundAsync(seeded.RunId, null, "ops", "comment:310", ct));
+            command.Code.ShouldBe("review_run_at_gate");
+            command.Message.ShouldContain("Another round");
+        }
+        (await GateAsync(seeded.RunId, ct)).Status.ShouldBe(ReviewQueueItemStatus.Unassigned);
+
+        using var response = await client.PostAsJsonAsync($"/api/review-runs/{seeded.RunId}/rounds", new { steerPrompt = "Check the new commits" }, ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(ct));
+        var gate = await GateAsync(seeded.RunId, ct);
+        (gate.Status, gate.Decision, gate.DecidedBy, gate.SteerPrompt)
+            .ShouldBe((ReviewQueueItemStatus.Done, (ReviewGateDecision?)ReviewGateDecision.AnotherRound, "ops", "Check the new commits"));
+        var run = await RunAsync(seeded.RunId, ct);
+        run.BotOnlyRounds.ShouldBe(0);
+        run.BehindHeadSha.ShouldBeNull();
+        run.Iterations.ShouldContain(iteration => iteration.Trigger == "another-round");
+        run.Status.ShouldBe(ReviewRunStatus.Queued);
+
+        // Not behind, parked at the gate: a person's request is the gate's Another round too.
+        var parked = await SeedAsync(ct);
+        using var again = await client.PostAsJsonAsync($"/api/review-runs/{parked.RunId}/rounds", new { }, ct);
+        again.StatusCode.ShouldBe(HttpStatusCode.OK, await again.Content.ReadAsStringAsync(ct));
+        (await GateAsync(parked.RunId, ct)).Decision.ShouldBe(ReviewGateDecision.AnotherRound);
     }
 
     [Test]

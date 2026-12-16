@@ -439,6 +439,11 @@ GitHub #297: the pause can also resume by itself (**Resume automatically**: in 1
 paused, a new head's `antiphon/approval` status says "Automatic review paused by …", the banner and **Review latest changes**
 say how many commits are new since the last review, queue rows have **Pause** and **Resume**, and `paused:true` filters the
 queue and the runs list.
+GitHub #310: at an open human gate (the bot-round-limit hold after a push, or the approval gate) **Review latest changes**,
+on the run page and on the queue row, decides that gate as **Another round**, as you: a round on the latest head, with the
+decision recorded under your name. If you may not decide the gate (you are the author, say) the button is disabled and its
+tooltip says why. A push still never closes the bot-round-limit gate, and `/antiphon recheck` there replies that a person
+decides it with Another round.
 **Sync from code host** (formerly Refresh) only reads new events from the code host; it starts a round only when
 automatic updates would. **Request review round** stays for a custom round with a steer.
 
