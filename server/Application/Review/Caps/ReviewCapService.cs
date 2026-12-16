@@ -40,12 +40,13 @@ public sealed class ReviewCapService(
     TimeProvider time,
     ILogger<ReviewCapService> logger,
     ReviewChaserService? chasers = null,
-    IReviewStoredCredentialStore? stored = null)
+    IReviewStoredCredentialStore? stored = null,
+    IOptions<ReviewTriggerRuleSettings>? triggerDefaults = null)
 {
     public async Task<ReviewCapTickResult> TickAsync(DateTime now, CancellationToken ct)
     {
         var rules = await triggers.RulesAsync(ct);
-        var scopes = ReviewCaps.Scopes(rules);
+        var scopes = ReviewCaps.Scopes(rules, triggerDefaults?.Value);
         var day = DateOnly.FromDateTime(now);
         var start = day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
         var names = scopes.Any(s => s.Scope == nameof(ReviewTriggerScope.Repo))

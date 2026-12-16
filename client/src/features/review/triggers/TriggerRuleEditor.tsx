@@ -134,6 +134,8 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
   const [notifyUsers, setNotifyUsers] = useState((rule?.settings.notify?.users ?? []).join(', '))
   const canSelect = scope === 'org' || scope === 'team'
   const canEditPaths = canSelect || scope === 'repo'
+  // GitHub #303 follow-up: the instance rule's warnings and targets are the defaults of every org, team and repo scope with a cap.
+  const canNotify = canEditPaths || scope === 'instance'
   const hasSelector = !!(topic.trim() || (propertyName.trim() && propertyValue.trim()) || layerTeam.trim())
   const appliesToOwners = appliesTo.split(',').includes('owners')
   const client = useQueryClient()
@@ -212,13 +214,13 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
     else delete settings.maxRoundsPerDay
     if (canEditPaths && spendBudget !== '') settings.maxUsdPerDay = Number(spendBudget)
     else delete settings.maxUsdPerDay
-    const percents = canEditPaths ? splitList(warnAt).map(Number) : []
+    const percents = canNotify ? splitList(warnAt).map(Number) : []
     if (percents.length > 0) settings.notifyAtPercent = percents
     else delete settings.notifyAtPercent
-    if (canEditPaths && warnAtUsd !== '') settings.notifyAtUsd = Number(warnAtUsd)
+    if (canNotify && warnAtUsd !== '') settings.notifyAtUsd = Number(warnAtUsd)
     else delete settings.notifyAtUsd
-    const users = canEditPaths ? splitList(notifyUsers).map((user) => user.replace(/^@/, '')) : []
-    if (canEditPaths && (notifyChannel.trim() || users.length > 0))
+    const users = canNotify ? splitList(notifyUsers).map((user) => user.replace(/^@/, '')) : []
+    if (canNotify && (notifyChannel.trim() || users.length > 0))
       settings.notify = { channel: notifyChannel.trim() || undefined, users: users.length > 0 ? users : undefined }
     else delete settings.notify
     save.mutate(settings)
@@ -276,7 +278,13 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
               value={spendBudget} disabled={disabled} onChange={(event) => setSpendBudget(event.currentTarget.value)} />
           </SimpleGrid>
         )}
-        {canEditPaths && (
+        {scope === 'instance' && (
+          <Text size="xs" c="dimmed" data-testid="review-trigger-notify-defaults">
+            Cap warnings set here are the defaults of every organization, team and repository rule with a daily cap that sets none of
+            its own; the notify channel and people are the defaults of any that names none.
+          </Text>
+        )}
+        {canNotify && (
           <SimpleGrid cols={{ base: 1, sm: 4 }}>
             <TextInput label="Warn at (% of each limit)" placeholder="80, 100" description="A warning once per day at each percentage"
               value={warnAt} disabled={disabled} onChange={(event) => setWarnAt(event.currentTarget.value)} />

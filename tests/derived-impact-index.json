@@ -42624,7 +42624,8 @@
         "ReviewCapsTests",
         "ReviewCredentialHotReloadTests",
         "ReviewCredentialProfileTests",
-        "ReviewStoredCredentialTests"
+        "ReviewStoredCredentialTests",
+        "ReviewTriggerPolicyApiTests"
       ]
     },
     {

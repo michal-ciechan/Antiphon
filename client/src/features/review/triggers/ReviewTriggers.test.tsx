@@ -91,6 +91,30 @@ test('saves an organization selector and budget and shows UTC usage', async () =
   }]))
 })
 
+// GitHub #303 follow-up: the instance rule takes cap warnings and a notify target, the defaults of every capped scope; no daily caps there.
+test('C303_the_instance_rule_saves_default_cap_warnings_and_their_targets', async () => {
+  const url = `${policy}/rules/instance/default`
+  const writes: unknown[] = []
+  server.use(
+    http.get(url, () => HttpResponse.json({ origin: instance, settings: {} })),
+    http.get(`${url}/inherited`, () => HttpResponse.json({ effective: {}, provenance: {} })),
+    http.get(`${url}/revisions`, () => HttpResponse.json([])),
+    http.put(url, async ({ request }) => {
+      const settings = await request.json()
+      writes.push(settings)
+      return HttpResponse.json({ origin: instance, settings })
+    }),
+  )
+  const user = userEvent.setup()
+  renderWithProviders(<TriggerRuleEditor scope="instance" ruleKey="default" />)
+  expect(await screen.findByTestId('review-trigger-notify-defaults')).toHaveTextContent('defaults of every organization, team and repository rule')
+  expect(screen.queryByLabelText('Maximum runs per day')).not.toBeInTheDocument()
+  await user.type(screen.getByLabelText('Warn at (% of each limit)'), '80, 100')
+  await user.type(screen.getByLabelText('Notify channel'), 'slack:COPS')
+  await user.click(screen.getByRole('button', { name: 'Save rule' }))
+  await waitFor(() => expect(writes).toEqual([{ notifyAtPercent: [80, 100], notify: { channel: 'slack:COPS' } }]))
+})
+
 test('shows selector enrollment, repository metadata and the last valid policy file', async () => {
   const repo = { repositoryId: 'widget', owner: 'acme', fullName: 'acme/widget', source: 'database',
     enrolledBy: 'selector:acme', prEvents7d: 0, metadata: { topics: ['review'], customProperties: { tier: ['gold'] } } }

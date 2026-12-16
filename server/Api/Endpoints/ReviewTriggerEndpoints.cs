@@ -317,11 +317,12 @@ public static class ReviewTriggerEndpoints
             throw new BadRequestException(ex.Message);
         }
 
-        // GitHub #303: cap warnings and their chat targets belong with a budget scope.
+        // GitHub #303: cap warnings and their chat targets belong with a budget scope. The instance rule's are the defaults of every
+        // org, team and repo scope with a cap that sets none of its own (follow-up: no repeating them on each team rule).
         if (settings.NotifyAtPercent is not null || settings.NotifyAtUsd is not null || settings.Notify is not null)
         {
-            if (!ReviewTriggerBudgets.HasBudget(scope))
-                throw new BadRequestException("notifyAtPercent, notifyAtUsd and notify need org, team or repo scope.");
+            if (!ReviewTriggerBudgets.HasBudget(scope) && scope != ReviewTriggerScope.Instance)
+                throw new BadRequestException("notifyAtPercent, notifyAtUsd and notify need instance, org, team or repo scope.");
             if (settings.NotifyAtPercent is { } percents && (percents.Count == 0 || percents.Any(p => p is < 1 or > 100)
                     || percents.Distinct().Count() != percents.Count))
                 throw new BadRequestException("notifyAtPercent lists distinct percentages from 1 to 100.");

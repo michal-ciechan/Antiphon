@@ -3,6 +3,9 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Settings;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -57,6 +60,50 @@ public sealed partial class ReviewTriggerPolicyApiTests
                 new { repo, facts = new ReviewTriggerFacts("bob", false, "main", [], "head") });
             response.EnsureSuccessStatusCode();
             return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+    }
+
+    /// <summary>
+    /// GitHub #303 follow-up: the instance rule takes cap warnings and a notify target (the defaults of every capped scope), a user rule
+    /// still refuses them, and the credential profiles list shows each profile's NotifyAtPercent, NotifyAtUsd and Notify.
+    /// </summary>
+    [Test]
+    public async Task C303_the_instance_rule_takes_cap_warnings_and_the_profiles_list_shows_theirs()
+    {
+        using var client = factory.CreateClient();
+        const string instancePath = "/api/review-triggers/rules/instance/default";
+        const string profileName = "cap-notify-303";
+        var credentials = factory.Services.GetRequiredService<IOptionsMonitor<ReviewCredentialSettings>>().CurrentValue;
+        credentials.Profiles[profileName] = new ReviewCredentialProfileSettings
+        {
+            SpendCapUsd = 100m, NotifyAtPercent = [80], NotifyAtUsd = 90m, Notify = new() { Channel = "slack:CPROF", Users = ["dana"] },
+        };
+        try
+        {
+            using (var user = await client.PutAsJsonAsync("/api/review-triggers/rules/user/anyone", new { notifyAtPercent = new[] { 80 } }))
+            {
+                user.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+                (await user.Content.ReadAsStringAsync()).ShouldContain("need instance, org, team or repo scope");
+            }
+            using (var instance = await client.PutAsJsonAsync(instancePath, new { notifyAtPercent = new[] { 80, 100 }, notify = new { channel = "slack:CINST" } }))
+                instance.StatusCode.ShouldBe(HttpStatusCode.OK, await instance.Content.ReadAsStringAsync());
+            var settings = (await client.GetFromJsonAsync<JsonElement>(instancePath)).GetProperty("settings");
+            settings.GetProperty("notifyAtPercent").EnumerateArray().Select(p => p.GetInt32()).ShouldBe([80, 100]);
+            settings.GetProperty("notify").GetProperty("channel").GetString().ShouldBe("slack:CINST");
+
+            var profiles = (await client.GetFromJsonAsync<JsonElement>("/api/review-runs/credential-profiles")).EnumerateArray().ToList();
+            var profile = profiles.Single(p => p.GetProperty("name").GetString() == profileName);
+            profile.GetProperty("notifyAtPercent").EnumerateArray().Select(p => p.GetInt32()).ShouldBe([80]);
+            profile.GetProperty("notifyAtUsd").GetDecimal().ShouldBe(90m);
+            profile.GetProperty("notify").GetProperty("channel").GetString().ShouldBe("slack:CPROF");
+            profile.GetProperty("notify").GetProperty("users").EnumerateArray().Select(u => u.GetString()).ShouldBe(["dana"]);
+            var fallback = profiles.Single(p => p.GetProperty("name").GetString() == ReviewCredentialSettings.DefaultProfile);
+            fallback.GetProperty("notifyAtPercent").GetArrayLength().ShouldBe(0, "a profile without warnings lists none");
+        }
+        finally
+        {
+            credentials.Profiles.Remove(profileName);
+            await client.DeleteAsync(instancePath);
         }
     }
 }

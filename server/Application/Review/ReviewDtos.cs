@@ -490,6 +490,15 @@ public sealed record ReviewCredentialProfileDto(
 {
     /// <summary>GitHub #158: the keys the profile names, each with its fingerprint and last-changed time; never a value.</summary>
     public IReadOnlyList<ReviewCredentialKeyDto> Keys { get; init; } = [];
+
+    /// <summary>GitHub #303: the percentages of <see cref="SpendCapUsd"/> that warn; empty when none.</summary>
+    public IReadOnlyList<int> NotifyAtPercent { get; init; } = [];
+
+    /// <summary>GitHub #303: the spend in the cap window that warns; null when none.</summary>
+    public decimal? NotifyAtUsd { get; init; }
+
+    /// <summary>GitHub #303: the chat channel and people the profile's cap notices go to; null when none.</summary>
+    public Core.ReviewCapNotifyTargets? Notify { get; init; }
 }
 
 /// <summary>

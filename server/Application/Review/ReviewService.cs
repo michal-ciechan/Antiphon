@@ -624,6 +624,9 @@ public sealed class ReviewService(
                 row?.Count ?? 0, profile?.SpendCapUsd is { } cap && window >= cap)
             {
                 Keys = keys.Where(k => string.Equals(k.Profile, name, StringComparison.OrdinalIgnoreCase)).ToList(),
+                NotifyAtPercent = profile?.NotifyAtPercent ?? [],
+                NotifyAtUsd = profile?.NotifyAtUsd,
+                Notify = profile?.Notify,
             });
         }
         return result;

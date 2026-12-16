@@ -548,7 +548,13 @@ as above, and a push to a tracked PR updates its run without starting a round un
 - On an organization, team or repository rule, `notifyAtPercent: [80, 100]` publishes `review.cap.warning` once per UTC day when
   today's runs, rounds or spend reach each percentage of that scope's `maxRunsPerDay`, `maxRoundsPerDay` or `maxUsdPerDay`.
   `notifyAtUsd: 150` warns once per day when the scope's spend reaches $150.
-- A credential profile takes `NotifyAtPercent` (of `SpendCapUsd`) and `NotifyAtUsd` the same way. A refused or fallen-back step
+- On the instance rule (`/api/review-triggers/rules/instance/default`, or configuration), `notifyAtPercent`, `notifyAtUsd`
+  and `notify` are the defaults of every organization, team and repository scope, field by field, so a warning meant for every
+  team is written once: a scope with a daily cap and no percentages (or no USD threshold) of its own takes the instance's, and a
+  scope whose rules name no `notify` target sends its notices to the instance's. A stored instance rule overrides the configured
+  one. User rules still refuse them.
+- A credential profile takes `NotifyAtPercent` (of `SpendCapUsd`) and `NotifyAtUsd` the same way. `GET /api/review-runs/credential-profiles`
+  shows each profile's `notifyAtPercent`, `notifyAtUsd` and `notify`. A refused or fallen-back step
   opens the profile's `review.cap.reached` (stored credentials too). The window is rolling, so a profile's notice holds until its
   spend drops back under the cap or threshold.
 - When the day ends (or a profile's spend drops under its cap), a pass closes the reached notice with `review.cap.reset`, listing

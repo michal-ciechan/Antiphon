@@ -52,6 +52,39 @@ public sealed class ReviewCapsTests
             .ShouldBe((160m, 150m, (decimal?)null));
     }
 
+    /// <summary>
+    /// GitHub #303 follow-up: the instance rule's warnings and target are the defaults of every capped org, team and repo scope, field by
+    /// field: a scope's own percentages, USD threshold and target win; a scope without a cap takes no default thresholds; a stored
+    /// instance rule overrides the configured one.
+    /// </summary>
+    [Test]
+    public void C303_the_instance_rule_sets_default_warnings_and_targets_for_every_capped_scope()
+    {
+        var scopes = ReviewCaps.Scopes(
+        [
+            Rule(ReviewTriggerScope.Instance, "default", new() { NotifyAtPercent = [100, 80], Notify = new() { Channel = "slack:CINST" } }),
+            Rule(ReviewTriggerScope.Team, "acme/a", new() { MaxRunsPerDay = 10 }),
+            Rule(ReviewTriggerScope.Team, "acme/b", new() { MaxUsdPerDay = 50m, NotifyAtPercent = [50], Notify = new() { Users = ["dana"] } }),
+            Rule(ReviewTriggerScope.Repo, "R_1", new() { NotifyAtUsd = 5m }),
+            Rule(ReviewTriggerScope.Org, "acme", new() { Reason = "no cap" }),
+        ], configured: new() { NotifyAtPercent = [90], NotifyAtUsd = 40m, Notify = new() { Channel = "slack:CCONF" } });
+
+        scopes.Select(s => s.Key).ShouldBe(["R_1", "acme/a", "acme/b"], "an org rule without a cap or threshold of its own stays out");
+        var a = scopes.Single(s => s.Key == "acme/a");
+        a.Percents.ShouldBe([80, 100], "the stored instance rule's percentages");
+        (a.NotifyAtUsd, a.Notify!.Channel).ShouldBe((40m, "slack:CINST"), "its target, and the configured USD threshold where it sets none");
+        var b = scopes.Single(s => s.Key == "acme/b");
+        b.Percents.ShouldBe([50], "its own percentages win");
+        (b.NotifyAtUsd, b.Notify!.Channel).ShouldBe((40m, (string?)null), "its own people win, so no default channel joins them");
+        b.Notify.Users.ShouldBe(["dana"]);
+        var repo = scopes.Single(s => s.Key == "R_1");
+        repo.Percents.ShouldBeEmpty("no cap, so no default percentages");
+        (repo.NotifyAtUsd, repo.Notify!.Channel).ShouldBe((5m, "slack:CINST"), "its own USD threshold; the target still defaults");
+
+        ReviewCaps.Scopes([Rule(ReviewTriggerScope.Team, "acme/a", new() { MaxRunsPerDay = 10 })]).Single().Warns
+            .ShouldBeFalse("without an instance default a cap alone warns as before");
+    }
+
     [Test]
     public void C303_the_chat_text_names_the_scope_the_use_the_reset_and_the_skipped_prs()
     {

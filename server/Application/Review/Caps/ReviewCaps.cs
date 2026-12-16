@@ -24,20 +24,36 @@ public static class ReviewCaps
     /// <summary>A warning that is due: its cap kind, threshold, the cap and the use.</summary>
     public sealed record Due(string CapKind, string Threshold, decimal? Limit, decimal Used);
 
-    /// <summary>Each org, team and repo scope with a budget or a threshold: the strictest limit and threshold of its rules, every percentage.</summary>
-    public static IReadOnlyList<ScopeCaps> Scopes(IEnumerable<ReviewTriggerRule> rules) =>
-        rules.Where(r => !r.Deleted && r.Origin.Scope is ReviewTriggerScope.Org or ReviewTriggerScope.Team or ReviewTriggerScope.Repo)
+    /// <summary>
+    /// Each org, team and repo scope with a budget or a threshold: the strictest limit and threshold of its rules, every percentage.
+    /// GitHub #303 follow-up: the instance rule's <c>notifyAtPercent</c>, <c>notifyAtUsd</c> and <c>notify</c> are the defaults of
+    /// every such scope, field by field: a scope with a daily cap and no percentages (or no USD threshold) of its own takes the
+    /// instance's, and a scope whose rules name no chat target takes the instance's target. <paramref name="configured"/> is the
+    /// instance rule from configuration; a stored instance rule overrides it field by field.
+    /// </summary>
+    public static IReadOnlyList<ScopeCaps> Scopes(IEnumerable<ReviewTriggerRule> rules, ReviewTriggerRuleSettings? configured = null)
+    {
+        var live = rules.Where(r => !r.Deleted).ToList();
+        var instance = live.Where(r => r.Origin.Scope == ReviewTriggerScope.Instance).Select(r => r.Settings)
+            .Prepend(configured ?? new ReviewTriggerRuleSettings()).ToList();
+        var percents = instance.LastOrDefault(s => s.NotifyAtPercent is { Count: > 0 })?.NotifyAtPercent?.Distinct().Order().ToList() ?? [];
+        var usd = instance.LastOrDefault(s => s.NotifyAtUsd is not null)?.NotifyAtUsd;
+        var notify = instance.LastOrDefault(s => Merge([s.Notify]) is not null)?.Notify;
+        return live.Where(r => r.Origin.Scope is ReviewTriggerScope.Org or ReviewTriggerScope.Team or ReviewTriggerScope.Repo)
             .GroupBy(r => (Scope: r.Origin.Scope.ToString(), r.Origin.Key))
             .Select(g =>
             {
                 var settings = g.Select(r => r.Settings).ToList();
+                var own = settings.SelectMany(s => s.NotifyAtPercent ?? []).Distinct().Order().ToList();
+                var capped = settings.Any(s => s.MaxRunsPerDay is not null || s.MaxRoundsPerDay is not null || s.MaxUsdPerDay is not null);
                 return new ScopeCaps(g.Key.Scope, g.Key.Key, settings.Min(s => s.MaxRunsPerDay), settings.Min(s => s.MaxRoundsPerDay),
-                    settings.Min(s => s.MaxUsdPerDay), settings.SelectMany(s => s.NotifyAtPercent ?? []).Distinct().Order().ToList(),
-                    settings.Min(s => s.NotifyAtUsd), Merge(settings.Select(s => s.Notify)));
+                    settings.Min(s => s.MaxUsdPerDay), own.Count > 0 || !capped ? own : percents,
+                    settings.Min(s => s.NotifyAtUsd) ?? (capped ? usd : null), Merge(settings.Select(s => s.Notify)) ?? Merge([notify]));
             })
             .Where(s => s.MaxRuns is not null || s.MaxRounds is not null || s.MaxUsd is not null || s.Warns)
             .OrderBy(s => s.Scope, StringComparer.Ordinal).ThenBy(s => s.Key, StringComparer.Ordinal)
             .ToList();
+    }
 
     /// <summary>The first channel, and every person, of several rules' targets; null when none names any.</summary>
     public static ReviewCapNotifyTargets? Merge(IEnumerable<ReviewCapNotifyTargets?> targets)
