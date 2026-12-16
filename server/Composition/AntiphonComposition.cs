@@ -1952,6 +1952,8 @@ internal static class AntiphonComposition
             .RemoveAllLoggers();
         builder.Services.AddHostedService<ReviewTraceOtlpExporter>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<ReviewPoller>());
+        // GitHub #297: a pause with an auto-resume time ends by itself within a minute of it.
+        builder.Services.AddHostedService<ReviewPauseExpiryWorker>();
         builder.Services.AddSingleton<ReviewSourceWatcher>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<ReviewSourceWatcher>());
         builder.Services.AddHttpClient<GitHubIssuesTracker>();

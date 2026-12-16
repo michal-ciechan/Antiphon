@@ -879,7 +879,7 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         const run = requireRun(runId)
         if (run.dryRun) throw problem(409, `Review run ${runId} is a dry run; it takes no automatic rounds to pause.`)
         if (run.status === 'Closed' || run.status === 'Merged' || run.status === 'SkippedBudget') throw problem(409, `Review run ${runId} is ${run.status}; it takes no more rounds.`)
-        run.paused = { by: actor(), at: isoNow(), reason: request.reason?.trim() || null }
+        run.paused = { by: actor(), at: isoNow(), reason: request.reason?.trim() || null, until: request.until ?? null }
         touch(run)
         emit(runId)
         return viewRun(run)

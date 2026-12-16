@@ -76,6 +76,12 @@ public sealed class ReviewRun
     public DateTime? BehindSince { get; set; }
 
     /// <summary>
+    /// GitHub #297: how many commits <see cref="BehindHeadSha"/> has that the reviewed head lacks (the code host's compare), for "N new
+    /// commits since the last review". Null until it is read, and whenever the behind head changes or clears.
+    /// </summary>
+    public int? BehindCommits { get; set; }
+
+    /// <summary>
     /// GitHub #277: the code-host comment id of the "review is behind" notice posted for the current fall-behind. One notice per
     /// fall-behind; the next round's intake edits it to say the round started, and clears this.
     /// </summary>

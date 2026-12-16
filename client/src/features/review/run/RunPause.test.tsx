@@ -1,6 +1,6 @@
 import { HttpResponse, http } from 'msw'
 import { Route, Routes } from 'react-router'
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { pasteInto, renderWithProviders, screen, settleQueries, userEvent, within } from '../../../test/utils'
 import { server } from '../../../test/mocks/server'
 import type { ReviewRunDetailDto } from '../../../api/reviewEngine'
@@ -8,6 +8,8 @@ import { createSeed, runIdFor } from '../fake/seed'
 import { ReviewRunPage } from '../ReviewRunPage'
 import { forceReviewApiMode } from '../reviewApi'
 import { RunsTable } from '../runs/RunsTable'
+import { QueuePauseAction } from './RunPauseControls'
+import { fmtUntil, newCommitsText } from './runPause'
 
 // CARD-2540 (GitHub #297): pause and resume automatic re-review from the run page, the paused state where runs are listed, and
 // "Sync from code host" apart from "Review latest changes".
@@ -135,4 +137,58 @@ test('C2540_runs_table_marks_a_paused_run_with_who_and_why', async () => {
   expect(screen.getAllByTestId('review-run-paused-badge')).toHaveLength(1)
   await userEvent.setup().hover(badge)
   expect(await screen.findByText('Auto re-review paused by asmith · pairing on it')).toBeInTheDocument()
+})
+
+// GitHub #297: an auto-resume time on the pause, the count of new commits, and Pause and Resume on a queue row.
+test('C297_pause_with_an_auto_resume_time_sends_until_and_the_banner_says_until_when', async () => {
+  const calls = serveRun(open())
+  const { queryClient } = renderRun(open())
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+
+  await user.click(screen.getByTestId('review-run-pause'))
+  await user.click(screen.getByTestId('review-pause-until'))
+  await user.click(await screen.findByRole('option', { name: /In 4 hours/ }))
+  await user.click(screen.getByTestId('review-pause-submit'))
+  await settleQueries(queryClient)
+
+  expect(calls).toHaveLength(1)
+  const body = calls[0].body as { reason: string | null; until: string }
+  expect(body.reason).toBeNull()
+  const hours = (Date.parse(body.until) - Date.now()) / 3_600_000
+  expect(hours).toBeGreaterThan(3.9)
+  expect(hours).toBeLessThanOrEqual(4)
+})
+
+test('C297_the_banner_shows_until_when_and_how_many_commits_are_new', async () => {
+  const until = '2026-12-01T09:00:00Z'
+  const behind = { ...open(), paused: { ...PAUSE, until }, behindHeadSha: HEAD, behindSince: '2026-11-30T11:30:00Z', behindCommits: 3 }
+  serveRun(behind)
+  const { queryClient } = renderRun(behind)
+  await settleQueries(queryClient)
+  const banner = screen.getByTestId('review-run-paused')
+  expect(banner).toHaveTextContent(`until ${fmtUntil(until)}`)
+  expect(banner).toHaveTextContent(`by itself at ${fmtUntil(until)}`)
+  expect(banner).toHaveTextContent('3 new commits since the last review (ef50a8c)')
+  expect(newCommitsText({ behindCommits: 1 })).toBe('1 new commit since the last review')
+  expect(newCommitsText({ behindCommits: null })).toBe('New commits since the last review')
+})
+
+test('C297_a_queue_row_pauses_with_the_same_form_and_resumes_a_paused_run', async () => {
+  const calls = serveRun(open())
+  const user = userEvent.setup()
+  const { unmount } = renderWithProviders(<QueuePauseAction run={open()} />)
+  await user.click(screen.getByTestId('review-queue-pause'))
+  await pasteInto(screen.getByTestId('review-pause-reason'), 'big refactor')
+  await user.click(screen.getByTestId('review-pause-submit'))
+  await vi.waitFor(() => expect(calls).toEqual([{ path: 'pause', body: { reason: 'big refactor' } }]))
+  unmount()
+
+  renderWithProviders(<QueuePauseAction run={{ ...open(), paused: PAUSE }} />)
+  expect(screen.queryByTestId('review-queue-pause')).not.toBeInTheDocument()
+  await user.click(screen.getByTestId('review-queue-resume'))
+  await vi.waitFor(() => expect(calls.map((c) => c.path)).toEqual(['pause', 'resume']))
+
+  renderWithProviders(<QueuePauseAction run={{ ...open(), id: 'done', status: 'Merged' }} />)
+  expect(screen.queryAllByTestId('review-queue-pause')).toHaveLength(0)
 })

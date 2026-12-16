@@ -84,14 +84,21 @@ public sealed record ReviewRunChecksDto(string HeadSha, string State, int Passed
 /// <summary>GitHub #283: one awaited check: <c>passed</c>, <c>failed</c>, <c>pending</c> or <c>expected</c> (not reported yet).</summary>
 public sealed record ReviewRunCheckDto(string Name, string State, string? Url);
 
-/// <summary>CARD-2540 (GitHub #297): who paused automatic rounds on the PR, when, and why (null when no reason was given).</summary>
-public sealed record ReviewRunPauseDto(string By, DateTimeOffset At, string? Reason)
+/// <summary>
+/// CARD-2540 (GitHub #297): who paused automatic rounds on the PR, when, and why (null when no reason was given); <c>Until</c> is when
+/// the pause resumes by itself (null when it stays until someone resumes it).
+/// </summary>
+public sealed record ReviewRunPauseDto(string By, DateTimeOffset At, string? Reason, DateTimeOffset? Until = null)
 {
-    public static ReviewRunPauseDto Of(ReviewTriggerOverride pause) => new(pause.Actor, pause.CreatedAt, ReviewPause.ReasonOf(pause));
+    public static ReviewRunPauseDto Of(ReviewTriggerOverride pause) =>
+        new(pause.Actor, pause.CreatedAt, ReviewPause.ReasonOf(pause), pause.ExpiresAt);
 }
 
-/// <summary>CARD-2540 (GitHub #297): <c>POST /api/review-runs/{id}/pause</c>: an optional reason, shown with the pause.</summary>
-public sealed record ReviewRunPauseRequest(string? Reason);
+/// <summary>
+/// CARD-2540 (GitHub #297): <c>POST /api/review-runs/{id}/pause</c>: an optional reason, shown with the pause, and an optional auto-resume
+/// time (in the future, at most 30 days ahead).
+/// </summary>
+public sealed record ReviewRunPauseRequest(string? Reason, DateTimeOffset? Until = null);
 
 public class ReviewRunSummaryDto
 {
@@ -107,6 +114,10 @@ public class ReviewRunSummaryDto
 
     public string? BehindHeadSha { get; init; }
     public DateTime? BehindSince { get; init; }
+
+    /// <summary>GitHub #297: the commits <see cref="BehindHeadSha"/> adds to the reviewed head; null when not behind or not read.</summary>
+    public int? BehindCommits { get; init; }
+
     public string? TriggerPolicyReason { get; init; }
 
     /// <summary>

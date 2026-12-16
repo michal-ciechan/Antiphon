@@ -85,7 +85,8 @@ public partial class ReviewPollingApiTests
             await SendAsync("pull_request", "synchronize", "c2540-sync-2", FixedHeadSha);
             Notices().ShouldHaveSingleItem()
                 .ShouldContain("No round starts by itself: Automatic rounds paused by ops: `pairing on it`. Comment `/antiphon recheck`");
-            pr.Status(ReviewWalk.ApprovalStatusContext, FixedHeadSha).ShouldNotBeNull().Description.ShouldBe(ReviewService.BehindDescription);
+            // GitHub #297: the new head's status says the PR is paused, not only that the review is behind.
+            pr.Status(ReviewWalk.ApprovalStatusContext, FixedHeadSha).ShouldNotBeNull().Description.ShouldBe(ReviewPause.StatusDescription("ops"));
             run = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}");
             run.GetProperty("iterations").GetArrayLength().ShouldBe(1);
             run.GetProperty("behindHeadSha").GetString().ShouldBe(FixedHeadSha);

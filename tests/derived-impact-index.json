@@ -788,7 +788,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 425,
+      "classes": 426,
       "reason": "allowlist"
     },
     {
@@ -2804,9 +2804,9 @@
     },
     {
       "path": "server/Application/Dtos/SessionRunnerDtos.cs",
-      "classes": 146,
+      "classes": 147,
       "reason": "cap",
-      "owed": 121,
+      "owed": 122,
       "first": [
         "RunnerGrokAdapterReadyTests",
         "RunnerLaunchReadRefusalTests",
@@ -2915,6 +2915,7 @@
         "SessionHealthTests",
         "SessionMessageQueueDeliveredSpillRecoveryTests",
         "SessionMessageQueueDeliveryVerificationTests",
+        "SessionQueueReceiptPlumbingTests",
         "SessionRunnerEventPumpTests",
         "SessionRuntimeActionDeferralTests",
         "SessionRuntimeActionLogVolumeTests",
@@ -29057,6 +29058,7 @@
         "ClaudeAdapterLocalShellTests",
         "DialogDeliveryAdmissionTests",
         "RunnerStartupStaleObservationTests",
+        "SessionQueueReceiptPlumbingTests",
         "WindowsDeliveryFixtureWitnessTests"
       ]
     },
@@ -29144,6 +29146,7 @@
         "ReviewBehindNoticeTests",
         "ReviewCodeOwnersTests",
         "ReviewKafkaTriggerTests",
+        "ReviewPauseWordingTests",
         "ReviewPollingApiTests",
         "ReviewTriggerAuthorTests",
         "ReviewTriggerOwnerPositionTests",
@@ -33706,6 +33709,7 @@
         "ReviewIntakeResolverTests",
         "ReviewKafkaTriggerTests",
         "ReviewOpenGateDtoTests",
+        "ReviewPauseWordingTests",
         "ReviewPollingApiTests",
         "ReviewQueueSectionServiceTests",
         "ReviewReviewerActivityTests",
@@ -34220,6 +34224,7 @@
         "ReviewBackgroundLiveSettingsTests",
         "ReviewEvalsTests",
         "ReviewKafkaTriggerTests",
+        "ReviewPauseWordingTests",
         "ReviewPollingApiTests",
         "ReviewPollingPathMatchTests",
         "ReviewSignInApiTests",
@@ -34232,6 +34237,7 @@
         "ReviewBackgroundLiveSettingsTests",
         "ReviewEvalsTests",
         "ReviewKafkaTriggerTests",
+        "ReviewPauseWordingTests",
         "ReviewPollingApiTests",
         "ReviewPollingPathMatchTests",
         "ReviewSignInApiTests",
@@ -34244,6 +34250,7 @@
         "ReviewBackgroundLiveSettingsTests",
         "ReviewEvalsTests",
         "ReviewKafkaTriggerTests",
+        "ReviewPauseWordingTests",
         "ReviewPollingApiTests",
         "ReviewPollingPathMatchTests",
         "ReviewSignInApiTests",
@@ -34258,6 +34265,7 @@
         "ReviewDisputesTests",
         "ReviewEvalsTests",
         "ReviewKafkaTriggerTests",
+        "ReviewPauseWordingTests",
         "ReviewPollingApiTests",
         "ReviewPollingPathMatchTests",
         "ReviewSignInApiTests",
@@ -34449,6 +34457,7 @@
         "ReviewChasersTests",
         "ReviewChecksWaitTests",
         "ReviewEndToEndApiTests",
+        "ReviewPauseWordingTests",
         "ReviewQueueFilterServiceTests",
         "ReviewRunQueryTests",
         "ReviewRunSectionsTests"
@@ -57325,6 +57334,7 @@
       "classes": [
         "ReviewChasersTests",
         "ReviewChecksWaitTests",
+        "ReviewPauseWordingTests",
         "ReviewQueueSectionServiceTests",
         "ReviewRunSectionsTests"
       ]
@@ -58435,6 +58445,7 @@
         "RunnerClaudeAdapterTrustPromptTests",
         "RunnerClaudeAdapterVerifiedPromptTests",
         "RunnerStartupStaleObservationTests",
+        "SessionQueueReceiptPlumbingTests",
         "WindowsDeliveryFixtureWitnessTests"
       ]
     },

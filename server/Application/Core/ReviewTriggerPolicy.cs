@@ -225,7 +225,10 @@ public sealed record ReviewTriggerConflict(string Field, string FirstTeam, strin
 public sealed record ReviewTriggerBlockedField(string Field, ReviewRuleOrigin Lock, ReviewRuleOrigin? Attempt);
 public sealed record ReviewTriggerOverride(Guid Id, string RepositoryId, string Repo, int? Pr, string? UserLogin,
     ReviewRuleOrigin Rule, IReadOnlyList<string> Fields, string Reason, string Actor, DateTimeOffset CreatedAt,
-    DateTimeOffset? RemovedAt = null, string? RemovedBy = null);
+    DateTimeOffset? RemovedAt = null, string? RemovedBy = null, DateTimeOffset? ExpiresAt = null);
+
+/// <summary>GitHub #297: a pause whose auto-resume time has come, and its PR's latest live run (null when it has none).</summary>
+public sealed record ExpiredReviewPause(ReviewTriggerOverride Pause, Guid? RunId);
 
 /// <summary>
 /// CARD-2540 (GitHub #297): a PR's pause of automatic rounds is its active <c>updates</c> override (<c>/antiphon pause</c>, or Pause on
@@ -242,6 +245,36 @@ public static class ReviewPause
     /// <summary>How <see cref="Describe"/> begins.</summary>
     public const string DescribedAs = "Automatic rounds paused by ";
 
+    /// <summary>GitHub #297: the latest auto-resume time a pause may set, from now.</summary>
+    public static readonly TimeSpan MaxUntil = TimeSpan.FromDays(30);
+
+    /// <summary>GitHub #297: who removes a pause whose auto-resume time came.</summary>
+    public const string AutoResumeActor = "antiphon (auto-resume)";
+
+    /// <summary>GitHub #297: "Tue 17 Dec 09:00 UTC", how an auto-resume time is shown in PR text.</summary>
+    public static string When(DateTimeOffset at) =>
+        at.ToUniversalTime().ToString("ddd d MMM HH:mm 'UTC'", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// GitHub #297: the <c>antiphon/approval</c> status on a new head of a paused PR: "paused", not the plain "behind" text. Statuses are
+    /// plain text of at most 140 characters, so it names who paused and not the reason.
+    /// </summary>
+    public static string StatusDescription(string actor)
+    {
+        var text = $"Automatic review paused by {actor}; Review latest changes or /antiphon recheck";
+        return text.Length <= 140 ? text : text[..139] + "…";
+    }
+
+    /// <summary>GitHub #297: <see cref="StatusDescription"/> when a refusal is a pause (<see cref="Describe"/>), else null.</summary>
+    public static string? StatusDescriptionOf(string? refusal)
+    {
+        if (refusal is null || !refusal.StartsWith(DescribedAs, StringComparison.Ordinal))
+            return null;
+        var rest = refusal[DescribedAs.Length..];
+        var end = rest.IndexOfAny([':', ' ']);
+        return StatusDescription(end < 0 ? rest : rest[..end]);
+    }
+
     /// <summary>The PR's pause among its active overrides (the latest), or null.</summary>
     public static ReviewTriggerOverride? Of(IEnumerable<ReviewTriggerOverride> active) =>
         active.LastOrDefault(item => item.Pr is not null && item.RemovedAt is null && item.Fields.Contains(Field));
@@ -255,7 +288,8 @@ public static class ReviewPause
     /// it in the "behind" notice, so the reason is <see cref="Inert"/>.
     /// </summary>
     public static string Describe(ReviewTriggerOverride pause) =>
-        $"{DescribedAs}{pause.Actor}" + (ReasonOf(pause) is { } reason ? $": {Inert(reason)}" : "");
+        $"{DescribedAs}{pause.Actor}" + (ReasonOf(pause) is { } reason ? $": {Inert(reason)}" : "")
+        + (pause.ExpiresAt is { } until ? $" (until {When(until)})" : "");
 
     /// <summary>
     /// CARD-2540 review D-1: a reason someone typed (on the run page or through the API) as the bot posts it in a PR comment, made

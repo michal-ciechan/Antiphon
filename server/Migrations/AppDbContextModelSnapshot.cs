@@ -11884,6 +11884,10 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<int?>("BehindCommits")
+                        .HasColumnType("integer")
+                        .HasColumnName("behind_commits");
+
                     b.Property<string>("BehindHeadSha")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
@@ -16948,6 +16952,10 @@ namespace Antiphon.Server.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
 
                     b.PrimitiveCollection<string[]>("Fields")
                         .IsRequired()

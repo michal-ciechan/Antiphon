@@ -15,6 +15,12 @@ public interface IReviewTriggerStore
     Task<IReadOnlyList<ReviewTriggerOverride>> ActiveOverridesAsync(string repositoryId, int pr, CancellationToken ct);
     Task<IReadOnlyList<ReviewTriggerOverride>> ChangePrOverrideAsync(string repositoryId, int pr, string field,
         ReviewTriggerOverride? replacement, string actor, DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>
+    /// GitHub #297: active pauses whose auto-resume time has come (oldest first, at most <paramref name="max"/>), each with its PR's
+    /// latest live run (null when there is none).
+    /// </summary>
+    Task<IReadOnlyList<ExpiredReviewPause>> ExpiredPausesAsync(DateTimeOffset now, int max, CancellationToken ct);
     Task ObserveRepositoryAsync(ReviewTriggerRepository repository, CancellationToken ct);
     Task SetSelectorEnrollmentAsync(ReviewTriggerRepository repository, CancellationToken ct);
     Task SaveRepoFileAsync(ReviewTriggerRepository repository, ReviewRepoTriggerFile file, CancellationToken ct);

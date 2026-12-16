@@ -795,6 +795,9 @@ public sealed class ReviewService(
             var roundComing = newlyBehind && !held && (roundStartsIn is not null || RoundUnderway(run, current));
             if (!roundComing)
             {
+                // GitHub #297: the commit count belongs to one behind head; a new head (or none) reads it again.
+                if (newlyBehind || !moved)
+                    run.BehindCommits = null;
                 run.BehindHeadSha = moved ? pr.HeadSha : null;
                 run.BehindSince = moved ? run.BehindSince ?? now : null;
             }
@@ -858,6 +861,7 @@ public sealed class ReviewService(
             {
                 run.BehindHeadSha = null;
                 run.BehindSince = null;
+                run.BehindCommits = null;
                 Complete(wait, evt, detail!, now);
                 run.Status = ReviewRunStatus.Queued;
                 run.WaitingOn = ReviewWaitingOn.Bot;
@@ -927,6 +931,7 @@ public sealed class ReviewService(
             var intakeNode = PendingIntake(run.Id, number, NextSequence(run));
             run.BehindHeadSha = null;
             run.BehindSince = null;
+            run.BehindCommits = null;
             (behindNotice, run.BehindNoticeCommentId) = (run.BehindNoticeCommentId, null);
             ReviewIntake.Apply(run.Subject, iteration, intakeNode, snapshot!, now,
                 moved ? $"head moved {ReviewIntake.Short(previousHead)} -> {ReviewIntake.Short(pr.HeadSha)}" + (roundNote is null ? "" : $"; {roundNote}")
@@ -1070,6 +1075,7 @@ public sealed class ReviewService(
         }
         var held = await AppendBotRoundLimitReasonAsync(run, head, now, ct);
         run.BehindHeadSha = head;
+        run.BehindCommits = null;
         run.BehindSince ??= now;
         run.UpdatedAt = now;
         await unit.SaveAsync(ct);
@@ -1272,6 +1278,7 @@ public sealed class ReviewService(
         work.AddNodeExecution(intakeNode);
         run.BehindHeadSha = null;
         run.BehindSince = null;
+        run.BehindCommits = null;
         var behindNotice = run.BehindNoticeCommentId;
         run.BehindNoticeCommentId = null;
         run.SteerPrompt = steer;
@@ -2383,13 +2390,15 @@ public sealed class ReviewService(
     private async Task AnnounceBehindAsync(ReviewRun run, string head, bool comment, string? refusal, CancellationToken ct)
     {
         var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, head);
+        await RecordBehindCommitsAsync(run, binding, head, ct);
         if (binding.Host.Capabilities.SupportsCommitStatuses)
         {
             try
             {
                 var link = ReviewRunUrl.Create(settings.Value.PublicBaseUrl, run.Id);
-                await binding.Host.SetCommitStatusAsync(binding.Target, head,
-                    new CodeHostCommitStatus(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Pending, BehindDescription, link), ct);
+                // GitHub #297: on a paused PR the new head's status says paused, not only that the review is behind.
+                await binding.Host.SetCommitStatusAsync(binding.Target, head, new CodeHostCommitStatus(ReviewWalk.ApprovalStatusContext,
+                    CodeHostStatusState.Pending, ReviewPause.StatusDescriptionOf(refusal) ?? BehindDescription, link), ct);
             }
             catch (CodeHostException ex)
             {
@@ -2458,6 +2467,8 @@ public sealed class ReviewService(
         if (!merged.Contains(reason))
             merged.Add(reason);
         gate.Reasons = merged;
+        if (!string.Equals(run.BehindHeadSha, head, StringComparison.OrdinalIgnoreCase))
+            run.BehindCommits = null;
         run.BehindHeadSha = head;
         run.BehindSince ??= now;
         run.UpdatedAt = now;
@@ -2482,9 +2493,30 @@ public sealed class ReviewService(
     }
 
     /// <summary>Best-effort pending status and one comment for an open bot-round-limit hold (CARD-2410).</summary>
+    /// <summary>
+    /// GitHub #297: "N new commits since the last review": the commits <paramref name="head"/> adds to the reviewed head, from the code
+    /// host's compare, recorded while it is still the behind head. Best effort: a failed read leaves the count unknown.
+    /// </summary>
+    private async Task RecordBehindCommitsAsync(ReviewRun run, CodeHostBinding binding, string head, CancellationToken ct)
+    {
+        if (run.Subject.HeadSha.Length == 0 || string.Equals(run.Subject.HeadSha, head, StringComparison.OrdinalIgnoreCase))
+            return;
+        try
+        {
+            var comparison = await binding.Host.CompareAsync(binding.Target, run.Subject.HeadSha, head, ct);
+            if (comparison.AheadBy > 0 && await work.SetBehindCommitsAsync(run.Id, head, comparison.AheadBy, ct) > 0)
+                await PublishAsync(run.Id, ct);
+        }
+        catch (CodeHostException ex)
+        {
+            logger?.LogInformation("Review run {RunId}: the commits since the review were not counted: {Reason}", run.Id, ex.Message);
+        }
+    }
+
     private async Task AnnounceBotRoundLimitHoldAsync(ReviewRun run, string head, bool comment, CancellationToken ct)
     {
         var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, head);
+        await RecordBehindCommitsAsync(run, binding, head, ct);
         if (binding.Host.Capabilities.SupportsCommitStatuses)
         {
             try
@@ -3411,6 +3443,7 @@ public sealed class ReviewService(
             case ReviewGateTransition.StartIteration:
                 run.BehindHeadSha = null;
                 run.BehindSince = null;
+                run.BehindCommits = null;
                 run.Round += 1;
                 run.BotOnlyRounds = 0;
                 run.Status = ReviewRunStatus.Queued;
@@ -3439,6 +3472,7 @@ public sealed class ReviewService(
             case ReviewGateTransition.Close:
                 run.BehindHeadSha = null;
                 run.BehindSince = null;
+                run.BehindCommits = null;
                 run.Status = ReviewRunStatus.Closed;
                 run.Stage = ReviewStage.Done;
                 run.WaitingOn = null;
@@ -3923,6 +3957,7 @@ public sealed class ReviewService(
         FailureReason = failureReason,
         BehindHeadSha = run.BehindHeadSha,
         BehindSince = run.BehindSince,
+        BehindCommits = run.BehindHeadSha is null ? null : run.BehindCommits,
         TriggerPolicyReason = run.TriggerPolicyReason,
         Paused = paused,
         Checks = ReviewChecksWait.Snapshot(run.ChecksJson, run.Subject.HeadSha),
@@ -3967,6 +4002,7 @@ public sealed class ReviewService(
             FailureReason = summary.FailureReason,
             BehindHeadSha = summary.BehindHeadSha,
             BehindSince = summary.BehindSince,
+            BehindCommits = summary.BehindCommits,
             TriggerPolicyReason = summary.TriggerPolicyReason,
             Paused = summary.Paused,
             // GitHub #283 (found by #284's test): the run page reads the checks too.

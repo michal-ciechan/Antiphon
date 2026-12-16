@@ -32,6 +32,7 @@ import { useAssignGate, useGateDecision, useNudgeGate, usePassGate, useReviewMe,
 import { useReviewUiStore } from './useReviewUiStore'
 import { RunHealthBadge } from './components/RunHealthBadge'
 import { PausedBadge } from './triggers/RunTriggerDetails'
+import { QueuePauseAction } from './run/RunPauseControls'
 
 const SCOPES: { value: QueueScope; label: string }[] = [
   { value: 'Mine', label: 'Mine' },
@@ -198,6 +199,8 @@ function QueueRow({ item, viewer, now }: { item: QueueItemDto; viewer: ReviewVie
               Assign random
             </Button>
           </Tooltip>
+          {/* GitHub #297: pause or resume automatic rounds on the row's PR. */}
+          <QueuePauseAction run={run} />
         </Group>
         )}
       </Table.Td>
@@ -245,6 +248,7 @@ function AuthorActions({ item, viewer }: { item: QueueItemDto; viewer: ReviewVie
           Merge
         </Button>
       )}
+      <QueuePauseAction run={run} />
     </Group>
   )
 }

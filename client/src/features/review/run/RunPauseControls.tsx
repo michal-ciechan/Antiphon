@@ -1,4 +1,4 @@
-import { Alert, Button, Group, Modal, Stack, Text, Textarea, Tooltip } from '@mantine/core'
+import { Alert, Button, Group, Modal, Select, Stack, Text, Textarea, Tooltip } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
 import { useState } from 'react'
 import { TbPlayerPause, TbPlayerPlay, TbRefreshDot } from 'react-icons/tb'
@@ -7,20 +7,29 @@ import { ReviewProblemText } from '../components/ReviewProblem'
 import { reviewProblem, notifyReviewError } from '../reviewErrors'
 import { fmtAgo, shortSha } from '../reviewFormat'
 import { FINISHED_STATUSES } from '../runs/runFilters'
-import { canPause, MAX_PAUSE_REASON, pausedText } from './runPause'
+import { canPause, fmtUntil, MAX_PAUSE_REASON, newCommitsText, pausedText, untilChoices } from './runPause'
 import { usePauseReviewRun, useRequestReviewRound, useResumeReviewRun } from '../useReview'
 
 function PauseForm({ runId, onDone }: { runId: string; onDone: () => void }) {
   const pause = usePauseReviewRun(runId)
   const [reason, setReason] = useState('')
+  // GitHub #297: an optional auto-resume time, from presets worked out when the form opens.
+  const [choices] = useState(() => untilChoices(Date.now()))
+  const [resume, setResume] = useState('never')
+  const until = choices.find((c) => c.value === resume)?.until ?? null
   const problem = pause.error ? reviewProblem(pause.error, 'The review API refused to pause the run.') : null
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault()
-        pause.mutate(reason.trim() || null, {
+        pause.mutate({ reason: reason.trim() || null, until }, {
           onSuccess: () => {
-            notifications.show({ color: 'gray', message: 'Automatic review rounds paused. New commits start no round until you resume.' })
+            notifications.show({
+              color: 'gray',
+              message: until
+                ? `Automatic review rounds paused until ${fmtUntil(until)}. New commits start no round until then.`
+                : 'Automatic review rounds paused. New commits start no round until you resume.',
+            })
             onDone()
           },
         })
@@ -41,6 +50,16 @@ function PauseForm({ runId, onDone }: { runId: string; onDone: () => void }) {
           value={reason}
           onChange={(e) => setReason(e.currentTarget.value)}
         />
+        <Select
+          size="xs"
+          label="Resume automatically"
+          description="Optional. Automatic rounds come back by themselves at this time."
+          data={choices.map((c) => ({ value: c.value, label: c.until ? `${c.label} (${fmtUntil(c.until)})` : c.label }))}
+          value={resume}
+          onChange={(value) => setResume(value ?? 'never')}
+          allowDeselect={false}
+          data-testid="review-pause-until"
+        />
         {problem && (
           <Alert color="danger" variant="light" p={8} title={<Text size="xs" fw={700}>Not paused</Text>} data-testid="review-pause-error">
             <ReviewProblemText problem={problem} />
@@ -48,7 +67,7 @@ function PauseForm({ runId, onDone }: { runId: string; onDone: () => void }) {
         )}
         <Text size="xs" c="dimmed">
           Pushes stop starting review rounds on this pull request. "Review latest changes" still reviews the current head, and the pause
-          stays until someone resumes it (here or with <code>/antiphon resume</code>).
+          stays until someone resumes it (here or with <code>/antiphon resume</code>) or its auto-resume time comes.
         </Text>
         <Group justify="flex-end" gap="xs">
           <Button size="xs" variant="subtle" color="gray" onClick={onDone}>
@@ -89,7 +108,7 @@ export function ReviewLatestButton({ run }: { run: ReviewRunSummaryDto }) {
   const round = useRequestReviewRound(run.id)
   if (!run.behindHeadSha || FINISHED_STATUSES.includes(run.status)) return null
   return (
-    <Tooltip label={`Starts a review round on the current head (${shortSha(run.behindHeadSha)})${run.paused ? '; automatic rounds stay paused' : ''}`} withArrow openDelay={300}>
+    <Tooltip label={`${newCommitsText(run)}. Starts a review round on the current head (${shortSha(run.behindHeadSha)})${run.paused ? '; automatic rounds stay paused' : ''}`} withArrow openDelay={300}>
       <Button
         size="xs"
         leftSection={<TbRefreshDot size={14} />}
@@ -113,8 +132,8 @@ export function PausedBanner({ run, now }: { run: ReviewRunSummaryDto; now: numb
       title={<Text size="xs" fw={700}>⏸ {pausedText(paused)} · since {fmtAgo(paused.at, now)}</Text>}>
       <Group justify="space-between" gap="xs" wrap="wrap">
         <Text size="xs">
-          New commits start no round until it is resumed.
-          {run.behindHeadSha && ` New commits since the last review (${shortSha(run.behindHeadSha)}): "Review latest changes" reviews them.`}
+          {paused.until ? `New commits start no round until it resumes, by itself at ${fmtUntil(paused.until)} or sooner.` : 'New commits start no round until it is resumed.'}
+          {run.behindHeadSha && ` ${newCommitsText(run)} (${shortSha(run.behindHeadSha)}): "Review latest changes" reviews them.`}
         </Text>
         {canPause(run) && (
           <Button size="compact-xs" variant="light" color="yellow" leftSection={<TbPlayerPlay size={12} />} loading={resume.isPending}
@@ -127,5 +146,40 @@ export function PausedBanner({ run, now }: { run: ReviewRunSummaryDto; now: numb
         )}
       </Group>
     </Alert>
+  )
+}
+
+/**
+ * GitHub #297: Pause and Resume on a queue row: Resume when the run's PR is paused, else Pause with the same form as the run page (a
+ * reason and an auto-resume time).
+ */
+export function QueuePauseAction({ run }: { run: ReviewRunSummaryDto }) {
+  const [open, setOpen] = useState(false)
+  const resume = useResumeReviewRun(run.id)
+  if (!canPause(run)) return null
+  if (run.paused)
+    return (
+      <Tooltip label={`${pausedText(run.paused)}. Resume brings automatic rounds back.`} withArrow openDelay={300}>
+        <Button size="compact-xs" variant="default" leftSection={<TbPlayerPlay size={12} />} loading={resume.isPending}
+          onClick={() => resume.mutate(undefined, {
+            onSuccess: () => notifications.show({ color: 'gray', message: 'Automatic review rounds resumed.' }),
+          })}
+          data-testid="review-queue-resume">
+          Resume
+        </Button>
+      </Tooltip>
+    )
+  return (
+    <>
+      <Modal opened={open} onClose={() => setOpen(false)} title={<Text fw={700}>Pause automatic re-review?</Text>} size="md">
+        {open && <PauseForm runId={run.id} onDone={() => setOpen(false)} />}
+      </Modal>
+      <Tooltip label="New commits stop starting review rounds on this pull request until it is resumed" withArrow openDelay={300}>
+        <Button size="compact-xs" variant="default" leftSection={<TbPlayerPause size={12} />} onClick={() => setOpen(true)}
+          data-testid="review-queue-pause">
+          Pause
+        </Button>
+      </Tooltip>
+    </>
   )
 }

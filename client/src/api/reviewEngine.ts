@@ -25,6 +25,8 @@ export interface ReviewRunPauseDto {
   by: string
   at: string
   reason?: string | null
+  /** GitHub #297: when the pause resumes by itself; null when it stays until someone resumes it. */
+  until?: string | null
 }
 
 /** GitHub #283: a run's required checks as last read: passed, pending, failed, none (nothing required) or off (WaitForChecks off). */
@@ -200,6 +202,8 @@ export interface ReviewRunSummaryDto {
   dryRun?: boolean
   behindHeadSha?: string | null
   behindSince?: string | null
+  /** GitHub #297: how many commits the behind head adds to the reviewed one; null when not behind or not read. */
+  behindCommits?: number | null
   triggerPolicyReason?: string | null
   /** CARD-2540 (GitHub #297): automatic rounds on the PR are paused; null when they are not (and on a dry run). */
   paused?: ReviewRunPauseDto | null
@@ -1651,7 +1655,7 @@ export interface ReviewApi {
    * CARD-2540 (GitHub #297): pause automatic rounds on the run's PR (as `/antiphon pause`), with an optional reason; pushes then start
    * no round until resumed. 409 on a dry, finished or non-PR run.
    */
-  pauseRun(runId: string, request: { reason?: string | null }): Promise<ReviewRunDetailDto>
+  pauseRun(runId: string, request: { reason?: string | null; until?: string | null }): Promise<ReviewRunDetailDto>
   /** CARD-2540: resume automatic rounds on the run's PR (as `/antiphon resume`). */
   resumeRun(runId: string): Promise<ReviewRunDetailDto>
   /**
