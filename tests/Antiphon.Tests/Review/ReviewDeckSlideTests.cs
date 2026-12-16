@@ -197,6 +197,50 @@ public sealed class ReviewDeckSlideTests
     private static FindingCandidate Candidate(string id, string title) =>
         new(id, "billing", "rounding", ReviewSeverity.Major, 0.9, "Invoice.cs", 1, null, true, id, title, "detail", null, [], null);
 
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Carried_survivor_answers_checks_folded_at_publish_in_its_own_round(bool foldedByVerifier)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var model = new ScriptedCompletions();
+        await using var services = Services(schema.ConnectionString, new(), model);
+        await using var scope = services.CreateAsyncScope();
+        var service = scope.ServiceProvider.GetRequiredService<ReviewDeckService>();
+        var run = await SeedAsync(scope.ServiceProvider, (row, db) =>
+        {
+            StartSecondRound(row);
+            var primary = Candidate("C1", "Rounding at subtotal");
+            var survivor = primary with { AlsoChecks = ["currency"] };
+            var sameAnchor = Candidate("C1", "Later candidate") with { AlsoChecks = ["separate"] };
+            row.Nodes =
+            [
+                Selection(1, 1, Check("rounding", "Rounding rule"), Check("currency", "Currency rule")),
+                Output(1, 2, "collate", ReviewNodeKind.Join, new CollateOutput(foldedByVerifier ? [primary] : [survivor], [], [])),
+                Output(1, 3, "verify", ReviewNodeKind.Completion, new VerifyOutput(["C1"], [], true)
+                {
+                    Candidates = foldedByVerifier ? [survivor] : null,
+                }),
+                Output(1, 4, "publish", ReviewNodeKind.Code, new PublishOutput(["F1"], [], [], null, null)),
+                Selection(2, 5, Check("separate", "Still unanswered")),
+                Output(2, 6, "collate", ReviewNodeKind.Join, new CollateOutput([sameAnchor], [], [])),
+                Output(2, 7, "verify", ReviewNodeKind.Completion, new VerifyOutput([], [], true)),
+            ];
+            db.ReviewFindings.Add(OpenFinding(row, primary with { Check = "ROUNDING", Line = 2 }));
+        });
+
+        await service.OpenAsync(run, default);
+        var seeds = model.Requests.Single().Inputs.Single(i => i.Name == "deck.seeded-questions").Body;
+        seeds.Split('\n').ShouldBe(["q1 [major, finding] Rounding at subtotal at Invoice.cs:2", "q2 [check, check] Still unanswered"]);
+    }
+
+    private static ReviewFinding OpenFinding(ReviewRun row, FindingCandidate candidate) => new()
+    {
+        Id = Guid.NewGuid(), RunId = row.Id, Key = "F1", RoundRaised = 1, CheckId = candidate.Check, Title = candidate.Title,
+        FilePath = candidate.File, LineStart = candidate.Line, Anchor = candidate.Anchor, Confidence = candidate.Confidence,
+        Severity = candidate.Severity, Status = ReviewFindingStatus.Open, CreatedAt = row.StartedAt, UpdatedAt = row.StartedAt,
+    };
+
     private static void StartSecondRound(ReviewRun run)
     {
         run.Iterations.Single().HeadSha = "old";
