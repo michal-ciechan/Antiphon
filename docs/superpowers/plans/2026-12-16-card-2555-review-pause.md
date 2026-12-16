@@ -23,6 +23,10 @@ TRX and Vitest logs for this card. Estimates are provisional from CARD-2554 and 
 No changes to timeouts. Run each red group before the matching change. Final contract rows run once.
 No separate manual acceptance or positive controls specified. Mutation owns control discovery.
 
+CP-3 also exposed reversed skipped PRs in the unrelated cap test. CP-13 isolates that method
+using the S5 build. Enable checkpoint baseline comparison against efec8dff89250caa321951f2250c8eca3d07f269
+for S5 and the S6 API group to classify any persistent failure. Keep the exact order assertions.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
@@ -39,3 +43,4 @@ No separate manual acceptance or positive controls specified. Mutation owns cont
 | CP-10 | S6 | `tests/Antiphon.Server.Review.Tests -> bin-c2555-wording/` | wording | `/*/Antiphon.Tests.Review/ReviewBehindNoticeTests/*` | R-2 | 0 failed | 1 | 5 |
 | CP-11 | S6 | `tests/Antiphon.Tests.Invariants -> bin-c2555-fixture/` | fixture | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-3 | 0 failed | 1 | 2 |
 | CP-12 | S6 | `tests/Antiphon.E2E -> bin-c2555-contracts/` | contracts | `/*/Antiphon.E2E/ContractSnapshotTests/*` | R-3 | 0 failed | 3 | 7 |
+| CP-13 | S5 | CP-7 | cap-order | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/A_reached_daily_budget_publishes_one_cap_event_lists_the_skipped_prs_and_resets_the_next_day` | R-1 | Verify CP-3 ordering | 1 | 2 |

@@ -28,6 +28,73 @@ namespace Antiphon.Tests.Review;
 public partial class ReviewPollingApiTests
 {
     [Test]
+    public async Task C2555_notice_counts_from_the_reviewed_head_updates_in_place_and_falls_back_on_compare_failure()
+    {
+        const int number = 25559;
+        var pr = OpenCleanPr(number);
+        var second = new string('d', 40);
+        var last = new string('e', 40);
+        using var client = factory.CreateClient();
+        string? id = null;
+        try
+        {
+            factory.Host.RequiredChecks = ["build"];
+            factory.Host.Checks[HeadSha] = [new CodeHostCheck("build", CodeHostCheckState.Pending)];
+            factory.Host.Checks[last] = [new CodeHostCheck("build", CodeHostCheckState.Pending)];
+            id = await StartRunAsync(client, number);
+            await WaitForAsync(client, id, "AwaitingChecks", iterations: 1);
+            (await client.PostAsJsonAsync($"/api/review-runs/{id}/pause", new { reason = "pairing" })).EnsureSuccessStatusCode();
+
+            factory.Host.PrComparisons[(Repo, HeadSha, FixedHeadSha)] = new(HeadSha, FixedHeadSha, HeadSha, 1, 0, []);
+            factory.Host.PrComparisons[(Repo, HeadSha, second)] = new(HeadSha, second, HeadSha, 5, 0, []);
+            await PushAsync(FixedHeadSha, 1, "1 new commit since the last review");
+            await PushAsync(second, 5, "5 new commits since the last review");
+            var failedCompare = false;
+            factory.Host.PrComparisonFailure = (from, to) =>
+            {
+                if (from != HeadSha || to != last)
+                    return null;
+                failedCompare = true;
+                return new CodeHostException(CodeHostFailureKind.NotFound, "comparison unavailable");
+            };
+            await PushAsync(last, null, "New commits since the review");
+            failedCompare.ShouldBeTrue();
+            factory.Host.PrComparisonFailure = null;
+
+            (await client.PostAsJsonAsync($"/api/review-runs/{id}/rounds", new { })).EnsureSuccessStatusCode();
+            var caughtUp = await WaitForAsync(client, id, "AwaitingChecks", iterations: 2);
+            caughtUp.GetProperty("behindCommits").ValueKind.ShouldBe(JsonValueKind.Null);
+            caughtUp.GetProperty("paused").GetProperty("reason").GetString().ShouldBe("pairing");
+            Notice().ShouldStartWith($"~~**Antiphon review is behind**~~\n\nRound 2 is reviewing the new commits (`{last[..7]}`)");
+        }
+        finally
+        {
+            factory.Host.PrComparisonFailure = null;
+            factory.Host.PrComparisons.TryRemove((Repo, HeadSha, FixedHeadSha), out _);
+            factory.Host.PrComparisons.TryRemove((Repo, HeadSha, second), out _);
+            factory.Host.RequiredChecks = null;
+            factory.Host.Checks.Clear();
+            factory.Host.ContainsPullRequest = null;
+            if (id is not null)
+                await RetireSeededRunsAsync(number, Guid.Parse(id));
+        }
+
+        string Notice() => pr.Read(x => x.ConversationReplies.Where(body => body.Contains("Antiphon review is behind")).ToArray())
+            .ShouldHaveSingleItem();
+
+        async Task PushAsync(string head, int? count, string text)
+        {
+            pr.Push(head, FixFiles, FixDiff);
+            (await client.PostAsync($"/api/review-runs/{id}/refresh", null)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
+            var run = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}");
+            run.GetProperty("behindHeadSha").GetString().ShouldBe(head);
+            run.GetProperty("behindCommits").Deserialize<int?>().ShouldBe(count);
+            Notice().ShouldBe($"**Antiphon review is behind**\n\n{text} (`{head[..7]}`). No round starts by itself: "
+                + "Automatic rounds paused by ops: `pairing`. Comment `/antiphon recheck` to review them.");
+        }
+    }
+
+    [Test]
     [Arguments(25556, "hostile")]
     [Arguments(25557, "boundary")]
     [Arguments(25558, "omitted")]
