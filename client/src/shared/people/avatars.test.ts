@@ -4,7 +4,9 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { isServiceLogin as reviewIsServiceLogin } from '../../features/review/reviewFormat'
 import { AVATAR_COLORS, AVATAR_ICONS, assignColors, defaultAlias, isServiceLogin, personStatus } from './avatars'
+import serviceLoginCases from './serviceLoginCases.json'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
@@ -37,9 +39,16 @@ describe('GH289 avatar helpers', () => {
     expect(AVATAR_COLORS).toContain(colors.get('mchan'))
   })
 
-  it('GH289_service_logins_and_status_text', () => {
-    expect(['renovate[bot]', 'svc-bot-reviewer', 'release-train', 'ci-delegate'].every(isServiceLogin)).toBe(true)
-    expect(isServiceLogin('abbott')).toBe(false)
+  // CARD-2517 D-4: one rule, one case table; the server's PersonAvatars.IsServiceAccount test reads the same file.
+  it.each(serviceLoginCases.cases.map((c) => [c.login, c.service] as const))('%j is a service login: %s', (login, expected) => {
+    expect(isServiceLogin(login)).toBe(expected)
+  })
+
+  it('the review queue’s GitHub #287 code-owner rule is the avatar’s rule itself, not a copy', () => {
+    expect(reviewIsServiceLogin).toBe(isServiceLogin)
+  })
+
+  it('GH289_status_text', () => {
     expect(personStatus(2, 3)).toEqual(['reviewing 2', '3 PRs waiting'])
     expect(personStatus(0, 1)).toEqual(['1 PR waiting'])
   })

@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Antiphon.Server.Application.Services;
+using Antiphon.Tests.Infrastructure;
 using Shouldly;
 using TUnit.Core;
 
@@ -34,6 +36,28 @@ public sealed class PersonAvatarsTests
     public async Task GH289_an_alias_is_one_to_three_characters_without_spaces(string alias, bool valid)
     {
         PersonAvatars.ValidAlias(alias).ShouldBe(valid);
+        await Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// CARD-2517 D-4: the service-account rule's cases live in one table the client's <c>isServiceLogin</c> test reads too
+    /// (<c>client/src/shared/people/serviceLoginCases.json</c>), so the server and the client cannot drift apart.
+    /// </summary>
+    public static IEnumerable<Func<(string Login, bool Expected)>> ServiceLoginCases()
+    {
+        using var document = JsonDocument.Parse(DockerStackDocuments.Read("client/src/shared/people/serviceLoginCases.json"));
+        var cases = document.RootElement.GetProperty("cases").EnumerateArray()
+            .Select(row => (row.GetProperty("login").GetString()!, row.GetProperty("service").GetBoolean())).ToList();
+        cases.Count.ShouldBeGreaterThan(10);
+        foreach (var row in cases)
+            yield return () => row;
+    }
+
+    [Test]
+    [MethodDataSource(nameof(ServiceLoginCases))]
+    public async Task C2517_service_accounts_are_bots_svc_logins_delegates_and_the_release_train(string login, bool expected)
+    {
+        PersonAvatars.IsServiceAccount(login).ShouldBe(expected);
         await Task.CompletedTask;
     }
 

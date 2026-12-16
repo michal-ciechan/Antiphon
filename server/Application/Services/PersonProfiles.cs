@@ -62,6 +62,9 @@ public static class PersonAvatars
         return alias.ToUpperInvariant();
     }
 
+    /// <summary>CARD-2517 D-4: a bot or service login (red: not yet written).</summary>
+    public static bool IsServiceAccount(string login) => throw new NotImplementedException();
+
     /// <summary>An alias is 1 to 3 characters (as people see them: an emoji is one), without spaces.</summary>
     public static bool ValidAlias(string alias) =>
         new StringInfo(alias).LengthInTextElements is >= 1 and <= MaxAlias && !alias.Any(char.IsWhiteSpace);

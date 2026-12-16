@@ -1,0 +1,28 @@
+{
+  "$comment": "CARD-2517 D-4: the one service-account rule's cases. The client avatars.isServiceLogin (re-exported by reviewFormat for GitHub #287 code owners) and the server PersonAvatars.IsServiceAccount are both tested against this table.",
+  "cases": [
+    { "login": "renovate[bot]", "service": true },
+    { "login": "Dependabot[BOT]", "service": true },
+    { "login": "svc-bot-reviewer", "service": true },
+    { "login": "svc-deployer", "service": true },
+    { "login": "SVC-Deployer", "service": true },
+    { "login": " svc-padded ", "service": true },
+    { "login": "antiphon-delegate", "service": true },
+    { "login": "ci-delegate", "service": true },
+    { "login": "Delegate-7", "service": true },
+    { "login": "release-train", "service": true },
+    { "login": "Release-Train", "service": true },
+    { "login": "ci-bot", "service": true },
+    { "login": "bot", "service": true },
+    { "login": "bot-account", "service": true },
+    { "login": "my.bot", "service": true },
+    { "login": "bot_x", "service": true },
+    { "login": "robot-arm", "service": false },
+    { "login": "abbot", "service": false },
+    { "login": "abbott", "service": false },
+    { "login": "first-last", "service": false },
+    { "login": "svcuser", "service": false },
+    { "login": "svc", "service": false },
+    { "login": "release-trainer", "service": false }
+  ]
+}
