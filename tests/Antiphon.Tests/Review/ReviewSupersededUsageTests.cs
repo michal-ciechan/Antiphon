@@ -299,10 +299,25 @@ public class ReviewSupersededUsageTests
 
     private static string NewRoot() => Path.Combine(Path.GetTempPath(), "antiphon-review-cli-tests", Guid.NewGuid().ToString("N"));
 
+    /// <summary>
+    /// The runner removes a stopped call's work folder in the background, so a folder can vanish while this walks the tree
+    /// (DirectoryNotFoundException mid-delete); try again until the root is gone.
+    /// </summary>
     private static void Delete(string root)
     {
-        if (Directory.Exists(root))
-            Directory.Delete(root, recursive: true);
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                if (Directory.Exists(root))
+                    Directory.Delete(root, recursive: true);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 20)
+            {
+                Thread.Sleep(50);
+            }
+        }
     }
 
     private sealed class FakeCli(Func<ClaudeCliRequest, Task<ClaudeCliResult>> answer) : IClaudeCli
