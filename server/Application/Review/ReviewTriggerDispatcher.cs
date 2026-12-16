@@ -194,6 +194,7 @@ public sealed class ReviewTriggerDispatcher(IReviewTriggerActions actions, Revie
     /// <summary>Whether the action was applied (false when ignored, filtered, a duplicate, or failed).</summary>
     public async Task<bool> HandleAsync(ReviewTriggerAction action, CancellationToken ct, ReviewWebhookEvent? evt = null)
     {
+        using var attribution = CodeHostCallContext.Trigger(action);
         if (!Remember(action.DedupeKey))
         {
             health.Count(action with { Kind = ReviewTriggerKind.Ignore }, null);

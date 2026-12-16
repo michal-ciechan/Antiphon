@@ -81,6 +81,7 @@ public sealed class ReviewIntake(CodeHostRouter router, Microsoft.Extensions.Opt
 
     private async Task<IntakeSnapshot> ReadAsync(CodeHostBinding binding, CancellationToken ct, CodeHostPullRequest? fresh = null, CodeHostRange? pin = null)
     {
+        using var attribution = CodeHostCallContext.Intake();
         var live = fresh ?? await binding.Host.GetPullRequestAsync(binding.Target, ct);
         if (binding.Target.Repository is { } expected && live.Repository != expected)
             throw new CodeHostException(CodeHostFailureKind.NotFound, "The pull request belongs to a different repository identity.");

@@ -152,6 +152,7 @@ public sealed partial class ReviewPoller(
     public async Task<ReviewPollingPassDto> PollOnceAsync(
         string trigger, IReadOnlyDictionary<ReviewPollingRepo, string>? repositoryGrants, CancellationToken ct)
     {
+        using var attribution = CodeHostCallContext.Poll();
         var settings = options.Value;
         var started = Now();
         var results = new List<ReviewPollingRepoPassDto>();
@@ -178,6 +179,7 @@ public sealed partial class ReviewPoller(
     private async Task<ReviewPollingRepoPassDto> PollConfiguredRepoAsync(ReviewPollingRepo repo, ReviewPollingSettings settings, string trigger,
         string? grant, CancellationToken ct)
     {
+        using var attribution = CodeHostCallContext.Poll();
         var repository = state.For(repo);
         await repository.Gate.WaitAsync(ct);
         repository.Start();

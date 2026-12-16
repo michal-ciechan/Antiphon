@@ -1658,6 +1658,24 @@ exporter is off (`Observability__ConsoleExporter__Enabled`, default `false`), so
 span dumps. A request to an unknown server route is one information line with its method and path
 (GitHub #203).
 
+To find which review operations send the most GitHub requests, group the last hour of calls
+by caller and normalized endpoint in Prometheus.
+
+```promql
+sum by (caller, method, route) (increase(review_code_host_http_calls_total[1h]))
+```
+
+The duration histogram and request and response byte counters under `review_code_host_http_`
+use the same dimensions plus `status`. Each page and conditional request counts separately.
+Nested reads use the innermost caller, so an intake's CODEOWNERS fetch appears under `owners`.
+Other callers include `intake`, `thread-sync`, `fix-check`, `checks`, `poll`, `trigger`, `refresh`
+and `workflow`. Calls outside these operations use `other`.
+
+For individual calls, set `Serilog:MinimumLevel:Override:Antiphon.Server.Infrastructure.Review.GitHubCodeHost`
+to `Debug`. The server logs elapsed seconds and body bytes with the normalized route, caller and
+status, plus the review run ID and webhook type and delivery UUID when available. The first
+intake can precede run creation. Run and delivery IDs stay out of Prometheus labels.
+
 **The image on its own.** `docker build -t antiphon-server .` builds the server without the CLI; add
 `--build-arg INSTALL_CLAUDE_CODE=true` to include it. The default image has the .NET runtime only, so
 the dependency graph's restore (see "Dependency graph") cannot run in it; add

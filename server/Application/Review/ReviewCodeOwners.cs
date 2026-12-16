@@ -280,6 +280,7 @@ public static class ReviewCodeOwners
 
     private static async Task<string?> ReadAsync(CodeHostBinding binding, string sha, string path, CancellationToken ct)
     {
+        using var attribution = CodeHostCallContext.Owners();
         try
         {
             return await binding.Host.ReadFileAsync(binding.Target, sha, path, ct);

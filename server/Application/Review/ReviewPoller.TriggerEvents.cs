@@ -14,7 +14,11 @@ public sealed partial class ReviewPoller
     private readonly CancellationTokenSource _refreshLifetime = new();
 
     /// <summary>A debounced refresh. <paramref name="RepositoryKey"/> names the event gate its failure fallback takes (CARD-2479).</summary>
-    private sealed record PendingRefresh(DateTimeOffset Due, string Head, string? RepositoryKey, Func<CancellationToken, Task> Refresh);
+    private sealed record PendingRefresh(DateTimeOffset Due, string Head, string? RepositoryKey, Func<CancellationToken, Task> Refresh)
+    {
+        // A later delivery may replace the work while the first delivery's timer is still waiting.
+        public CodeHostCallContext Calls { get; } = CodeHostCallContext.Current;
+    }
 
     public override void Dispose()
     {
@@ -54,6 +58,7 @@ public sealed partial class ReviewPoller
     private async Task ApplyPrEventAsync(ReviewTriggerRoute route, int number, ReviewTrackedPr? tracked,
         ReviewTriggerAction action, ReviewWebhookEvent? evt, Tally tally, CancellationToken ct, bool afterDebounce = false)
     {
+        using var attribution = CodeHostCallContext.Trigger(action, tracked?.RunId);
         // A completed check reads the live PR. Refresh resolves the update policy if the head moved since this delivery.
         if (action.EventType is "check_run" or "check_suite" or "status")
         {
@@ -569,6 +574,7 @@ public sealed partial class ReviewPoller
     /// <summary>GitHub #308: a re-armed round falls due: read the PR, decide the push again, and start the round (or say why not).</summary>
     private async Task DueRoundAsync(ReviewTrackedPr tracked, string head, CancellationToken ct)
     {
+        using var attribution = CodeHostCallContext.Refresh(tracked.RunId);
         var gate = state.GateForIdentity(tracked.RepositoryId);
         await gate.WaitAsync(ct);
         try
@@ -627,6 +633,7 @@ public sealed partial class ReviewPoller
 
                 ct.ThrowIfCancellationRequested();
                 ran = pending;
+                using var attribution = pending.Calls.Enter();
                 await pending.Refresh(ct);
                 return;
             }
@@ -636,7 +643,10 @@ public sealed partial class ReviewPoller
         {
             logger.LogWarning(ex, "Debounced refresh failed for review run {RunId}; announcing its head as behind, and the next pass retries", id);
             if (ran is not null)
+            {
+                using var attribution = ran.Calls.Enter();
                 await AnnounceMissedRoundAsync(id, ran, ct);
+            }
         }
     }
 

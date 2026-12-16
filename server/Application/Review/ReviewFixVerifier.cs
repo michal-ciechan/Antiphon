@@ -351,6 +351,7 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
     public async Task<FixVerifyResult> VerifyAsync(ICodeHost host, CodeHostTarget target, FixVerifyScope scope, IReadOnlyList<ReviewFinding> findings,
         Func<string, Task<string?>> readAtHead, Action<ReviewFinding, ReviewFindingEvent> addEvent, string? chainOverride, CancellationToken ct)
     {
+        using var attribution = CodeHostCallContext.FixCheck();
         // GitHub #146: a person's unconfirmed Fixed is checked too (unless the instance trusts the author), so the fix check can
         // confirm it with the bot Fixed event that resolves its thread, or reject it and reopen the finding.
         var claimed = settings.TrustAuthorFixed ? new HashSet<ReviewFinding>() : findings.Where(ReviewRoundsPolicy.IsClaimedFixed).ToHashSet();

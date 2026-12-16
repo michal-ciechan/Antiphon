@@ -349,6 +349,7 @@ public sealed class ReviewWorkflowExecutor(
 
     private async Task WalkAsync(IServiceProvider services, Guid runId, CancellationToken ct)
     {
+        using var attribution = CodeHostCallContext.Workflow(runId);
         var run = await services.GetRequiredService<IReviewWorkflowExecutorStore>().TrackedWalkRunAsync(runId, ct);
         if (run is { DryRun: true, EvalId: not null }
             && ReviewRunOverrides.Read(run.RunOverrides) is { ActivationEval: true, ActivationSourcePin: { } pin })
