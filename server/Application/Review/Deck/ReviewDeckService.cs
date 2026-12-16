@@ -17,7 +17,7 @@ namespace Antiphon.Server.Application.Review.Deck;
 /// GitHub #217: a deck as the Deck tab and the standalone page list it. <see cref="StandalonePath"/> is the stable web page of this deck
 /// (add <c>#/3</c> for slide 3); <see cref="DownloadPath"/> is the single-file HTML; <see cref="CurrentRun"/> is false for a deck of
 /// another run of the same PR. GitHub #218: the call's tokens and cost, the regenerations' cost and the total; <see cref="Stale"/> when the
-/// deck describes another head SHA or an older prompt version than the run's (it stays readable, labelled with its SHA).
+/// deck describes another head SHA, an older prompt version or the current review inputs are pending (it stays readable).
 /// </summary>
 public sealed record ReviewDeckSummaryDto(Guid Id, Guid RunId, string Repo, int? PrNumber, string HeadSha, int Iteration, string Kind, string Title,
     string? FocusFile, string Source, string? CreatedBy, int Slides, string? Model, decimal CostUsd, DateTime CreatedAt, bool CurrentRun,
@@ -122,11 +122,19 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
                 headers.Add(header);
         }
 
-        var members = await MembersAsync(headers, ct);
-        var versions = await PromptVersionsAsync(run, null, ct);
-        var rows = headers.Select(h => Summary(h, runId, head, members.GetValueOrDefault(h.Id), versions.GetValueOrDefault(h.Kind))).ToList();
-
         var workflow = await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
+        var members = await MembersAsync(headers, ct);
+        var versions = await PromptVersionsAsync(run, workflow, ct);
+        var inputsReady = run.Iterations.MaxBy(i => i.Iteration) is { } iteration &&
+            ReviewDeckReadiness.MissingInputs(new ReviewWalk(services, walkStore, work, run, iteration, workflow, time)).Count == 0;
+        var rows = headers.Select(h =>
+        {
+            var row = Summary(h, runId, head, members.GetValueOrDefault(h.Id), versions.GetValueOrDefault(h.Kind));
+            return !inputsReady && !row.Stale && ReviewDeckKinds.IsPerPr(row.Kind)
+                ? row with { Stale = true, StaleReason = "Waiting for the current review results. Refresh the run and retry." }
+                : row;
+        }).ToList();
+
         var node = workflow.Nodes.FirstOrDefault(n => n.Run == ReviewDeckSteps.Step)?.Id;
         var current = rows.FirstOrDefault(r => !r.Stale && r.Kind == ReviewDeckSteps.ReviewerKind);
         var state = setting.Disabled ? "disabled" : current is not null ? "ready" : rows.Any(r => r.Kind == ReviewDeckSteps.ReviewerKind) ? "stale" : "none";
