@@ -57,6 +57,31 @@ public class GitHubCodeHostTests
     }
 
     [Test]
+    public async Task Review_requests_keep_the_requested_target_and_timeline_actor_across_pages()
+    {
+        const string pr = """
+            {"number":42,"requested_reviewers":[{"login":"robot"}],"requested_teams":[{"slug":"reviewers"}]}
+            """;
+        var handler = new FakeHandler(r => r.RequestUri!.PathAndQuery switch
+        {
+            "/api/v3/repositories/501/issues/42/timeline?per_page=100&page=1" =>
+                Json(HttpStatusCode.OK, "[" + string.Join(",", Enumerable.Repeat("""{"event":"commented"}""", 100)) + "]"),
+            "/api/v3/repositories/501/issues/42/timeline?per_page=100&page=2" => Json(HttpStatusCode.OK, """
+                [{"event":"review_request_removed","actor":{"login":"lee"},"requested_reviewer":{"login":"robot"},"created_at":"2026-12-15T09:00:00Z"},
+                 {"event":"review_requested","actor":{"login":"lee"},"requested_reviewer":{"login":"robot"},"created_at":"2026-12-15T10:00:00Z"},
+                 {"event":"review_requested","actor":{"login":"jo"},"requested_team":{"slug":"reviewers"},"created_at":"2026-12-15T11:00:00Z"}]
+                """),
+            var other => throw new InvalidOperationException(other),
+        });
+        ICodeHost host = Host(handler);
+        var requests = await host.ListReviewRequestsAsync(Bound, default);
+        var at = new DateTime(2026, 12, 15, 10, 0, 0, DateTimeKind.Utc);
+        requests.ShouldBe([new(new("robot"), "lee", at), new(new(null, "reviewers"), "jo", at.AddHours(1))]);
+        using var doc = System.Text.Json.JsonDocument.Parse(pr);
+        GitHubCodeHost.ParseOpenPullRequest(doc.RootElement).RequestedReviewers.ShouldBe([new("robot"), new(null, "reviewers")]);
+    }
+
+    [Test]
     public async Task Template_evidence_reads_repository_metadata_and_pinned_check_results()
     {
         var handler = new FakeHandler(r => r.RequestUri!.PathAndQuery switch

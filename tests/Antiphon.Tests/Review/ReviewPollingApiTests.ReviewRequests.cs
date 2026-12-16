@@ -1,0 +1,187 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using Antiphon.Server.Application.Core;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Settings;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Review;
+
+public partial class ReviewPollingApiTests
+{
+    private sealed class RequestPermissions : IReviewRepoAccess
+    {
+        public Task<ReviewRepositoryPermission?> GetPermissionAsync(string repo, GitHubSignInUser user, CancellationToken ct) =>
+            Task.FromResult<ReviewRepositoryPermission?>(null);
+
+        public Task<string?> GetLoginPermissionAsync(string repo, string repositoryKey, string login, CancellationToken ct) =>
+            Task.FromResult<string?>(repo == Repo && repositoryKey == DefaultIdentity.Key && login == "lee" ? "write" : "read");
+    }
+
+    [Test]
+    [Arguments(25601, false)]
+    [Arguments(25602, true)]
+    public async Task Bot_review_request_bypasses_four_hour_debounce_once_on_the_live_head(int number, bool missed)
+    {
+        using var client = factory.CreateClient();
+        var pr = PrepareRequest(number);
+        var services = factory.Services;
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var polling = services.GetRequiredService<IOptions<ReviewPollingSettings>>();
+        var scopes = services.GetRequiredService<IServiceScopeFactory>();
+        using var snapshot = new ReviewTriggerSnapshot(scopes, polling, Options.Create(new ReviewTriggerRuleSettings()),
+            clock, NullLogger<ReviewTriggerSnapshot>.Instance);
+        using var poller = new ReviewPoller(scopes, new ReviewPollingState(), polling, clock, NullLogger<ReviewPoller>.Instance, policy: snapshot);
+        var health = new ReviewTriggerHealth(Options.Create(new ReviewTriggerSettings()), polling, clock);
+        var actions = new ReviewTriggerActions(poller, snapshot, services.GetRequiredService<IOptions<ReviewCodeHostSettings>>());
+        var dispatcher = new ReviewTriggerDispatcher(actions, health, NullLogger<ReviewTriggerDispatcher>.Instance);
+        await using var scope = scopes.CreateAsyncScope();
+        var rules = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
+        try
+        {
+            await rules.WriteRuleAsync(ReviewTriggerScope.Repo, DefaultIdentity.Key,
+                new() { Updates = ReviewUpdateMode.Auto, UpdateDebounceSeconds = 14400, MaxRoundsPerDay = 1 },
+                "ops", clock.GetUtcNow(), default);
+            snapshot.Identify(new ReviewPollingRepo { Repo = Repo }, DefaultIdentity.Key);
+            (await dispatcher.HandleAsync(Synchronize(Repo, DefaultIdentity.Id, number, HeadSha, "initial"), default)).ShouldBeTrue();
+            var id = (await RunsByPrAsync(client, number))[number];
+            await WaitForAsync(client, id, "AwaitingFixes", 1);
+            factory.Decisions.Yes("still_present_f1", 0.9);
+            pr.Push(FixedHeadSha, FixFiles, FixDiff);
+            var push = RequestEvent(number, "lee", "robot", "push", DateTime.UtcNow, "synchronize", FixedHeadSha);
+            (await SendAsync(dispatcher, push)).ShouldBeTrue();
+            clock.Advance(TimeSpan.FromMinutes(1));
+            (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}")).GetProperty("iterations").GetArrayLength().ShouldBe(1);
+
+            var at = clock.GetUtcNow().UtcDateTime;
+            var request = RequestEvent(number, "lee", "ROBOT", "request", at);
+            pr.RequestedReviewers = [new("robot")];
+            pr.ReviewRequests = [new(new("robot"), "lee", at.AddDays(-1)), new(new("robot"), "lee", at)];
+            if (missed)
+                (await PassAsync(poller)).CommandsHandled.ShouldBe(1);
+            else
+            {
+                (await SendAsync(dispatcher, request)).ShouldBeTrue();
+                health.ToDto().Handled["pull_request/review_requested"].ShouldBe(1);
+                (await SendAsync(dispatcher, request)).ShouldBeFalse();
+            }
+
+            var run = await WaitForAsync(client, id, "AwaitingFixes", 2);
+            var second = Iteration(run, 2);
+            second.GetProperty("headSha").GetString().ShouldBe(FixedHeadSha);
+            second.GetProperty("round").GetInt32().ShouldBe(2);
+            var trigger = second.GetProperty("trigger").GetString().ShouldNotBeNull();
+            trigger.ShouldContain("lee");
+            ReviewCostReport.KindOf(trigger).ShouldBe("command");
+            pr.Read(p => p.Reviews.Last().Body).ShouldContain("requested by lee via Re-request review");
+
+            // A late webhook and reconciliation see the same request. Neither may send a stale-head reply.
+            await SendAsync(dispatcher, request with { DeliveryId = "late" });
+            (await PassAsync(poller)).CommandsHandled.ShouldBe(0);
+            pr.Read(p => p.ConversationReplies.ToList()).ShouldBeEmpty();
+            var reads = 0;
+            factory.Host.BeforeGetPullRequest = (_, _) => { Interlocked.Increment(ref reads); return Task.CompletedTask; };
+            clock.Advance(TimeSpan.FromHours(4));
+            reads.ShouldBe(0, "the pending timer must have been cancelled");
+            (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}")).GetProperty("iterations").GetArrayLength().ShouldBe(2);
+        }
+        finally
+        {
+            factory.Host.BeforeGetPullRequest = null;
+            factory.Host.PostingLogin = null;
+            factory.Host.ContainsPullRequest = null;
+            await rules.WriteRuleAsync(ReviewTriggerScope.Repo, DefaultIdentity.Key, null, "ops", clock.GetUtcNow(), default);
+        }
+    }
+
+    [Test]
+    public async Task Bot_review_request_checks_sender_and_target_and_obeys_same_head_setting()
+    {
+        const int number = 25603;
+        using var client = factory.CreateClient();
+        var pr = PrepareRequest(number);
+        var services = factory.Services;
+        var snapshot = services.GetRequiredService<ReviewTriggerSnapshot>();
+        var dispatcher = services.GetRequiredService<ReviewTriggerDispatcher>();
+        var settings = services.GetRequiredService<IOptions<ReviewPollingSettings>>().Value;
+        await using var scope = services.CreateAsyncScope();
+        var rules = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
+        var at = DateTime.UtcNow;
+        try
+        {
+            await rules.WriteRuleAsync(ReviewTriggerScope.Repo, DefaultIdentity.Key, new() { Start = ReviewStartMode.Command },
+                "ops", DateTimeOffset.UtcNow, default);
+            snapshot.Identify(new ReviewPollingRepo { Repo = Repo }, DefaultIdentity.Key);
+            await snapshot.ReloadAsync(default);
+            pr.AuthorAssociation = "OWNER";
+            (await SendAsync(dispatcher, RequestEvent(number, "lee", "someone", "other", at))).ShouldBeFalse();
+            (await SendAsync(dispatcher, RequestEvent(number, "lee", "robot", "removed", at, "review_request_removed"))).ShouldBeFalse();
+            pr.Read(p => p.ConversationReplies.ToList()).ShouldBeEmpty();
+            (await SendAsync(dispatcher, RequestEvent(number, "mallory", "robot", "denied", at))).ShouldBeTrue();
+            pr.Read(p => p.ConversationReplies.Single()).ShouldStartWith("Not reviewed: write access to the repository is required");
+            (await RunsByPrAsync(client, number)).ShouldBeEmpty();
+
+            (await SendAsync(dispatcher, RequestEvent(number, "lee", "robot", "start", at.AddSeconds(1)))).ShouldBeTrue();
+            var id = (await RunsByPrAsync(client, number))[number];
+            var run = await WaitForAsync(client, id, "AwaitingFixes", 1);
+            Iteration(run, 1).GetProperty("trigger").GetString()!.ShouldContain("lee");
+            pr.Read(p => p.Reviews.Last().Body).ShouldContain("requested by lee via Re-request review");
+            var again = RequestEvent(number, "lee", "robot", "again", at.AddSeconds(2));
+            (await SendAsync(dispatcher, again)).ShouldBeTrue();
+            await SendAsync(dispatcher, again with { DeliveryId = "again-duplicate" });
+            pr.Read(p => p.ConversationReplies.Last()).ShouldStartWith($"Already reviewed at {HeadSha}; nothing new to review");
+            pr.Read(p => p.ConversationReplies.Count).ShouldBe(2);
+            (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}")).GetProperty("iterations").GetArrayLength().ShouldBe(1);
+
+            SetReRequest("rerun");
+            (await SendAsync(dispatcher, RequestEvent(number, "lee", "robot", "rerun", at.AddSeconds(3)))).ShouldBeTrue();
+            var rerun = await WaitForAsync(client, id, "AwaitingFixes", 2);
+            Iteration(rerun, 2).GetProperty("headSha").GetString().ShouldBe(HeadSha);
+            pr.Read(p => p.ConversationReplies.Count).ShouldBe(2);
+            pr.Read(p => p.Reactions.ToList()).ShouldBeEmpty();
+        }
+        finally
+        {
+            SetReRequest("nothing");
+            factory.Host.PostingLogin = null;
+            factory.Host.ContainsPullRequest = null;
+            await rules.WriteRuleAsync(ReviewTriggerScope.Repo, DefaultIdentity.Key, null, "ops", DateTimeOffset.UtcNow, default);
+            await snapshot.ReloadAsync(default);
+        }
+
+        void SetReRequest(string mode) => new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string, string?> { ["ReRequest"] = mode }).Build().Bind(settings);
+    }
+
+    private ScriptedPr PrepareRequest(int number)
+    {
+        factory.Host.ContainsPullRequest = (target, candidate) => target.Repo == Repo && candidate == number;
+        factory.Host.PostingLogin = _ => "robot";
+        factory.Decisions.Categorise(externalContract: 0.2);
+        factory.Decisions.Yes("applies_seed_0001", 0.9).Yes("applies_seed_0002", 0.6).Yes("applies_seed_0003", 0.05)
+            .Yes("applies_seed_0004", 0.8).Yes("applies_seed_0005", 0.2).Yes("applies_seed_0006", 0.7).Yes("applies_seed_0007", 0.1);
+        factory.Reviewer.Script(number, 1, MixedGroup,
+            new ScriptedFinding("SEED-0004", "major", 0.9, "src/Lease.cs", LeaseAnchor, "The lock is released before the flush completes",
+                "The release runs while the save's flush is still pending."));
+        return factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
+    }
+
+    private static ReviewWebhookEvent RequestEvent(int number, string actor, string reviewer, string delivery, DateTime at,
+        string action = "review_requested", string? head = null) =>
+        new("pull_request", action, JsonSerializer.SerializeToElement(new
+        {
+            action, number, repository = new { id = DefaultIdentity.Id, full_name = Repo },
+            sender = new { login = actor, type = "User" }, requested_reviewer = new { login = reviewer },
+            pull_request = new { number, state = "open", head = new { sha = head ?? HeadSha }, updated_at = at, author_association = "OWNER" },
+        }), delivery, false);
+
+    private static Task<bool> SendAsync(ReviewTriggerDispatcher dispatcher, ReviewWebhookEvent evt) =>
+        dispatcher.HandleAsync(ReviewWebhookEvents.Map(evt, "/antiphon"), default, evt);
+}
