@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Antiphon.E2E.Fixtures;
-using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Configuration.Json;
 using Microsoft.Extensions.DependencyInjection;
@@ -162,7 +161,7 @@ public class ReleaseGateIsolationTests
     private static IEnumerable<string> UserSecretsProviders(IEnumerable<IConfigurationProvider> providers) =>
         providers.SelectMany(p => p switch
         {
-            JsonConfigurationProvider { Source.Path: AntiphonWebAppFactory.UserSecretsFileName } json => new[] { json.Source.Path! },
+            JsonConfigurationProvider { Source.Path: AntiphonAppFixture.UserSecretsFileName } json => new[] { json.Source.Path! },
             ChainedConfigurationProvider { Configuration: IConfigurationRoot inner } => UserSecretsProviders(inner.Providers),
             _ => Enumerable.Empty<string>(),
         });
