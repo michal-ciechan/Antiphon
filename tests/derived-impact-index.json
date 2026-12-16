@@ -3671,6 +3671,18 @@
       ]
     },
     {
+      "path": "server/Application/Review/Checks/ReviewCheck.cs",
+      "classes": 26,
+      "reason": "cap",
+      "owed": 1,
+      "first": [
+        "ReviewReviewerSessionTests"
+      ],
+      "owedClasses": [
+        "ReviewReviewerSessionTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/CodeHostRouter.cs",
       "classes": 63,
       "reason": "cap",
@@ -12241,9 +12253,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 196,
+      "classes": 197,
       "reason": "cap",
-      "owed": 171,
+      "owed": 172,
       "first": [
         "ReviewReviewerActivityTests",
         "ReviewTraceOtlpExporterTests",
@@ -12310,6 +12322,7 @@
         "ReviewContextMapTests",
         "ReviewContextPrefetchTests",
         "ReviewContextReadSchemaTests",
+        "ReviewContextReplayTests",
         "ReviewConversationReplySyncTests",
         "ReviewCostReportStoreTests",
         "ReviewCredentialFingerprintSchemaTests",
@@ -13271,9 +13284,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 942,
+      "classes": 943,
       "reason": "cap",
-      "owed": 917,
+      "owed": 918,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -14003,6 +14016,7 @@
         "ReviewCliFailureWorkflowTests",
         "ReviewContextLookupSchemaTests",
         "ReviewContextReadSchemaTests",
+        "ReviewContextReplayTests",
         "ReviewConversationReplySyncTests",
         "ReviewCostReportStoreTests",
         "ReviewCredentialFingerprintSchemaTests",
@@ -14284,9 +14298,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 941,
+      "classes": 942,
       "reason": "cap",
-      "owed": 916,
+      "owed": 917,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -15015,6 +15029,7 @@
         "ReviewCliFailureWorkflowTests",
         "ReviewContextLookupSchemaTests",
         "ReviewContextReadSchemaTests",
+        "ReviewContextReplayTests",
         "ReviewConversationReplySyncTests",
         "ReviewCostReportStoreTests",
         "ReviewCredentialFingerprintSchemaTests",
@@ -15682,9 +15697,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 941,
+      "classes": 942,
       "reason": "cap",
-      "owed": 916,
+      "owed": 917,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -16413,6 +16428,7 @@
         "ReviewCliFailureWorkflowTests",
         "ReviewContextLookupSchemaTests",
         "ReviewContextReadSchemaTests",
+        "ReviewContextReplayTests",
         "ReviewConversationReplySyncTests",
         "ReviewCostReportStoreTests",
         "ReviewCredentialFingerprintSchemaTests",
@@ -16661,9 +16677,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 942,
+      "classes": 943,
       "reason": "cap",
-      "owed": 917,
+      "owed": 918,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -17393,6 +17409,7 @@
         "ReviewCliFailureWorkflowTests",
         "ReviewContextLookupSchemaTests",
         "ReviewContextReadSchemaTests",
+        "ReviewContextReplayTests",
         "ReviewConversationReplySyncTests",
         "ReviewCostReportStoreTests",
         "ReviewCredentialFingerprintSchemaTests",
@@ -17596,9 +17613,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 941,
+      "classes": 942,
       "reason": "cap",
-      "owed": 916,
+      "owed": 917,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -18327,6 +18344,7 @@
         "ReviewCliFailureWorkflowTests",
         "ReviewContextLookupSchemaTests",
         "ReviewContextReadSchemaTests",
+        "ReviewContextReplayTests",
         "ReviewConversationReplySyncTests",
         "ReviewCostReportStoreTests",
         "ReviewCredentialFingerprintSchemaTests",
@@ -18860,9 +18878,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 941,
+      "classes": 942,
       "reason": "cap",
-      "owed": 916,
+      "owed": 917,
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
@@ -19591,6 +19609,7 @@
         "ReviewCliFailureWorkflowTests",
         "ReviewContextLookupSchemaTests",
         "ReviewContextReadSchemaTests",
+        "ReviewContextReplayTests",
         "ReviewConversationReplySyncTests",
         "ReviewCostReportStoreTests",
         "ReviewCredentialFingerprintSchemaTests",
@@ -25096,9 +25115,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 823,
+      "classes": 824,
       "reason": "cap",
-      "owed": 798,
+      "owed": 799,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "CapacityLockOrderTests",
@@ -25748,6 +25767,7 @@
         "ReviewCliFailureWorkflowTests",
         "ReviewContextLookupSchemaTests",
         "ReviewContextReadSchemaTests",
+        "ReviewContextReplayTests",
         "ReviewCostReportStoreTests",
         "ReviewCredentialFingerprintSchemaTests",
         "ReviewCredentialProfileSchemaTests",
@@ -31793,7 +31813,8 @@
       "classes": [
         "ReviewContextMapTests",
         "ReviewContextPlanTests",
-        "ReviewContextPrefetchTests"
+        "ReviewContextPrefetchTests",
+        "ReviewContextReplayTests"
       ]
     },
     {
@@ -32467,6 +32488,7 @@
     {
       "path": "server/Application/Review/Checks/ReviewCheck.cs",
       "classes": [
+        "ClaudeCliTransportTests",
         "ReviewCheckLayersTests",
         "ReviewCheckLinksTests",
         "ReviewConfigBaselineTests",
@@ -32486,7 +32508,6 @@
         "ReviewPackageSourcesTests",
         "ReviewPromptPatchTests",
         "ReviewRegexCheckTests",
-        "ReviewReviewerSessionTests",
         "ReviewRoundsPolicyTests",
         "ReviewRoutedGroupingTests",
         "ReviewShadowCheckTests",
@@ -32862,7 +32883,8 @@
       "path": "server/Application/Review/Execution/ReviewContextPrefetch.cs",
       "classes": [
         "ReviewContextPlanTests",
-        "ReviewContextPrefetchTests"
+        "ReviewContextPrefetchTests",
+        "ReviewContextReplayTests"
       ]
     },
     {
@@ -33047,6 +33069,7 @@
       "classes": [
         "C2272HistoricalLocalEvalTests",
         "Card2180NodeVerdictProjectionTests",
+        "ClaudeCliTransportTests",
         "ReviewCallCapWorkflowTests",
         "ReviewCheckLinksTests",
         "ReviewContextPlanTests",
@@ -33590,7 +33613,8 @@
         "AgentTaskLandNotificationRescanTests",
         "ReviewContextMapTests",
         "ReviewContextPlanTests",
-        "ReviewContextPrefetchTests"
+        "ReviewContextPrefetchTests",
+        "ReviewContextReplayTests"
       ]
     },
     {
@@ -33662,6 +33686,7 @@
       "path": "server/Application/Review/ReviewDiffAnchors.cs",
       "classes": [
         "C2272HistoricalLocalEvalTests",
+        "ClaudeCliTransportTests",
         "ReviewBaseMovedScopeTests",
         "ReviewContextPlanTests",
         "ReviewDiffSourceTests",
@@ -33986,6 +34011,7 @@
     {
       "path": "server/Application/Review/ReviewGrouping.cs",
       "classes": [
+        "ClaudeCliTransportTests",
         "ReviewCallCapWorkflowTests",
         "ReviewCheckLayersTests",
         "ReviewContextPlanTests",
@@ -34116,6 +34142,7 @@
     {
       "path": "server/Application/Review/ReviewPackDiff.cs",
       "classes": [
+        "ClaudeCliTransportTests",
         "ReviewPackDiffTests",
         "ReviewPackShardTests"
       ]
@@ -34123,6 +34150,7 @@
     {
       "path": "server/Application/Review/ReviewPackShards.cs",
       "classes": [
+        "ClaudeCliTransportTests",
         "ReviewPackShardTests"
       ]
     },
@@ -34141,6 +34169,7 @@
     {
       "path": "server/Application/Review/ReviewPackageSources.cs",
       "classes": [
+        "ClaudeCliTransportTests",
         "ReviewPackageSourcesTests"
       ]
     },
@@ -34202,6 +34231,7 @@
         "ReviewApprovalRationaleTests",
         "ReviewBaseMovedScopeTests",
         "ReviewCarryForwardTests",
+        "ReviewChasersTests",
         "ReviewCompactSummaryTests",
         "ReviewCostSummaryTests",
         "ReviewDeckGenerationTests",
@@ -42471,7 +42501,8 @@
       "classes": [
         "ReviewContextMapTests",
         "ReviewContextPlanTests",
-        "ReviewContextPrefetchTests"
+        "ReviewContextPrefetchTests",
+        "ReviewContextReplayTests"
       ]
     },
     {
@@ -48387,7 +48418,8 @@
       "path": "server/Infrastructure/Data/ReviewContextReadStore.cs",
       "classes": [
         "ReviewContextLookupSchemaTests",
-        "ReviewContextReadSchemaTests"
+        "ReviewContextReadSchemaTests",
+        "ReviewContextReplayTests"
       ]
     },
     {
