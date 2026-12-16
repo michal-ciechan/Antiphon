@@ -100,6 +100,9 @@ public sealed record ReviewRunPauseDto(string By, DateTimeOffset At, string? Rea
 /// </summary>
 public sealed record ReviewRunPauseRequest(string? Reason, DateTimeOffset? Until = null);
 
+/// <summary>The optional reason recorded with a manual Resume decision and announced on the PR.</summary>
+public sealed record ReviewRunResumeRequest(string? Reason);
+
 public class ReviewRunSummaryDto
 {
     /// <summary>GitHub #283: the required checks on the current head, when the await-checks wait has read them.</summary>

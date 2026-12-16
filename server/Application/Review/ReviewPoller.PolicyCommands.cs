@@ -86,8 +86,10 @@ public sealed partial class ReviewPoller
             ReviewTriggerEvent.Pause => "Automatic review updates paused.",
             _ => "Automatic review updates resumed according to the trigger policy.",
         };
+        // A Resume removes the override. Keep the supplied reason on the decision, separate from the public reply.
+        var reason = trigger == ReviewTriggerEvent.Resume && command.Steer is { Length: > 0 } why ? why : reply;
         var outcome = Decide(enrolled, tracked, facts, trigger, rules,
-            overrides: active.Concat(changed).ToArray()) with { Reason = reply, DecidingRule = origin };
+            overrides: active.Concat(changed).ToArray()) with { Reason = reason, DecidingRule = origin };
         await RecordDecisionAsync(decisions, repo, id, pr, trigger, outcome, ct);
 
         if (trigger != ReviewTriggerEvent.Unskip)

@@ -11,7 +11,7 @@ namespace Antiphon.Server.Application.Review;
 
 public sealed partial class ReviewPoller
 {
-    /// <summary>The longest pause reason accepted on the run page or in a PR command.</summary>
+    /// <summary>Length limit for pause and resume reasons.</summary>
     public const int MaxPauseReasonLength = 500;
     private static string PauseReasonTooLong => $"A pause reason is at most {MaxPauseReasonLength} characters.";
 
@@ -35,9 +35,9 @@ public sealed partial class ReviewPoller
             throw new ConflictException($"Review run {run.Id} is {run.Status}; it takes no more rounds.", "review_run_finished");
         if (run.Subject.PrNumber is null || string.IsNullOrEmpty(run.Subject.RepositoryKey))
             throw new ConflictException($"Review run {run.Id} is not on a pull request; it has no automatic rounds.", "review_run_not_pr");
-        var why = pause ? reason?.Trim() ?? "" : "";
+        var why = reason?.Trim() ?? "";
         if (why.Length > MaxPauseReasonLength)
-            throw new BadRequestException(PauseReasonTooLong);
+            throw new BadRequestException(pause ? PauseReasonTooLong : $"A resume reason is at most {MaxPauseReasonLength} characters.");
         if (pause && until is { } at)
         {
             var now = time.GetUtcNow();
@@ -152,12 +152,13 @@ public sealed partial class ReviewPoller
     internal string PauseComment(bool pause, string actor, string reason, DateTimeOffset? until = null)
     {
         var prefix = options.Value.Prefix;
+        var by = reason.Length > 0 ? $"{actor}: {ReviewPause.Inert(reason)}" : actor;
         return pause
-            ? $"⏸ **Automatic review rounds are paused by {actor}{(reason.Length > 0 ? $": {ReviewPause.Inert(reason)}" : "")}**\n\nNew commits do not start a "
+            ? $"⏸ **Automatic review rounds are paused by {by}**\n\nNew commits do not start a "
               + $"review round{(until is { } at ? $" until {ReviewPause.When(at)}, when automatic rounds resume by themselves" : "")}. Comment "
               + $"`{prefix} recheck` to review the latest changes once, or `{prefix} resume` (or Resume on the Antiphon run page) to bring "
               + "automatic rounds back."
-            : $"▶ **Automatic review rounds resumed by {actor}**\n\nNew commits start review rounds again, according to the trigger policy.";
+            : $"▶ **Automatic review rounds resumed by {by}**\n\nNew commits start review rounds again, according to the trigger policy.";
     }
 
     /// <summary>GitHub #297: the PR comment when a pause reaches its auto-resume time.</summary>
