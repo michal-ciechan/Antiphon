@@ -151,6 +151,9 @@ public sealed class RunnerSettingsPushTests
         public Task<SettingOverride?> WriteAsync(string scope, string key, string? value, string actor, string? reason, DateTime now,
             CancellationToken ct) => throw new NotSupportedException();
 
+        public Task<IReadOnlyList<SettingOverride>> WriteManyAsync(string scope, IReadOnlyList<KeyValuePair<string, string?>> values, string actor,
+            string? reason, DateTime now, CancellationToken ct) => throw new NotSupportedException();
+
         public Task<IReadOnlyList<SettingOverrideRevision>> RevisionsAsync(string scope, string key, CancellationToken ct) =>
             throw new NotSupportedException();
     }

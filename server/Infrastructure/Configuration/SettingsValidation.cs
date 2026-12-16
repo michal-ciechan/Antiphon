@@ -20,11 +20,17 @@ public sealed class SettingsValidation(IServiceProvider services, DatabaseSettin
     public IReadOnlyList<Type> OptionTypes => types.Value;
 
     /// <summary>The validation failures setting <paramref name="key"/> to <paramref name="value"/> (null: clearing it) would add.</summary>
-    public IReadOnlyList<string> Problems(string key, string? value)
+    public IReadOnlyList<string> Problems(string key, string? value) => Problems([new KeyValuePair<string, string?>(key, value)]);
+
+    /// <summary>
+    /// CARD-2543: the validation failures a batch would add with every one of its keys applied at once (a list row whose fields are
+    /// only valid together).
+    /// </summary>
+    public IReadOnlyList<string> Problems(IReadOnlyList<KeyValuePair<string, string?>> values)
     {
         var before = Failures();
         HashSet<string> after;
-        using (source.Provider.Trial(key, value))
+        using (source.Provider.Trial(values))
             after = Failures();
         after.ExceptWith(before);
         return after.Order(StringComparer.Ordinal).ToList();

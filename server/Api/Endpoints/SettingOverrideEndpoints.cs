@@ -13,8 +13,19 @@ namespace Antiphon.Server.Api.Endpoints;
 /// </summary>
 public static class SettingOverrideEndpoints
 {
-    /// <summary>A write: <paramref name="Scope"/> is <c>server</c> (the default), <c>runner:*</c> (every runner) or <c>runner:&lt;id&gt;</c>.</summary>
-    public sealed record SettingOverrideRequest(string? Key, string? Value, string? Reason, string? Scope = null);
+    /// <summary>The most keys one batch write takes (CARD-2543).</summary>
+    public const int MaxBatchSize = 100;
+
+    /// <summary>
+    /// A write: <paramref name="Scope"/> is <c>server</c> (the default), <c>runner:*</c> (every runner) or <c>runner:&lt;id&gt;</c>. Either
+    /// <paramref name="Key"/> and <paramref name="Value"/>, or (CARD-2543) <paramref name="Overrides"/>: a batch of keys of that scope,
+    /// checked together and stored in one transaction, where a null value clears the key.
+    /// </summary>
+    public sealed record SettingOverrideRequest(string? Key, string? Value, string? Reason, string? Scope = null,
+        IReadOnlyList<SettingOverrideItem>? Overrides = null);
+
+    /// <summary>One key of a batch write; a null <paramref name="Value"/> clears it.</summary>
+    public sealed record SettingOverrideItem(string? Key, string? Value);
 
     public sealed record SettingOverrideRevisionDto(int Revision, string? Value, bool Cleared, string UpdatedBy, DateTime UpdatedAt, string? Reason);
 
@@ -43,6 +54,8 @@ public static class SettingOverrideEndpoints
             ReviewViewer viewer, TimeProvider time, CancellationToken ct) =>
         {
             RequireOperator(reads, viewer);
+            if (request.Overrides is not null)
+                return await BatchAsync(request, catalog, validation, store, reload, services, viewer, time, ct);
             var key = Key(request.Key);
             var scope = Scope(request.Scope);
             if (request.Value is null)
@@ -75,6 +88,48 @@ public static class SettingOverrideEndpoints
             return Results.Ok(revisions.Select(r =>
                 new SettingOverrideRevisionDto(r.Revision, r.Deleted ? null : r.Value, r.Deleted, r.UpdatedBy, r.UpdatedAt, r.Reason)));
         });
+    }
+
+    /// <summary>
+    /// CARD-2543: a batch write. A list row whose fields are only valid together (a queue filter's Name and Query, a guard's Path and
+    /// bound) cannot be written one key at a time, because each single-key write leaves the row incomplete and fails the settings' own
+    /// validation; so every key is checked as a single write would be, the server scope's validation runs once with all of them
+    /// applied, and the batch is stored in one transaction. A clear of a key with no override is skipped; a batch that changes nothing
+    /// is 404. Answers the catalog entry of each key, in the batch's order (server), or the runner view (runner scopes, after pushing).
+    /// </summary>
+    private static async Task<IResult> BatchAsync(SettingOverrideRequest request, SettingsCatalog catalog, SettingsValidation validation,
+        ISettingOverrideStore store, DatabaseSettingsReloadService reload, IServiceProvider services, ReviewViewer viewer, TimeProvider time,
+        CancellationToken ct)
+    {
+        if (request.Key is not null || request.Value is not null)
+            throw new BadRequestException("Give either key and value, or overrides; not both.");
+        var items = request.Overrides!;
+        if (items.Count == 0)
+            throw new BadRequestException("A batch write needs at least one override.");
+        if (items.Count > MaxBatchSize)
+            throw new BadRequestException($"A batch write takes at most {MaxBatchSize} overrides.");
+        var scope = Scope(request.Scope);
+        var values = items.Select(i => new KeyValuePair<string, string?>(Key(i.Key), i.Value)).ToList();
+        if (values.GroupBy(v => v.Key, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } repeated)
+            throw new BadRequestException($"{repeated.Key} appears more than once in the batch.");
+        var problems = values.Where(v => v.Value is not null)
+            .Select(v => scope == SettingOverride.ServerScope ? catalog.Check(v.Key, v.Value!) : RunnerCheck(v.Key, v.Value!))
+            .OfType<string>()
+            .ToList();
+        if (problems.Count > 0)
+            throw new BadRequestException(string.Join(" ", problems));
+        if (scope == SettingOverride.ServerScope && validation.Problems(values) is { Count: > 0 } invalid)
+            throw new BadRequestException("The batch (" + string.Join(", ", values.Select(v => v.Value is null ? $"clearing {v.Key}" : $"{v.Key}={v.Value}"))
+                + ") fails the settings' own validation: " + string.Join("; ", invalid));
+        var written = await store.WriteManyAsync(scope, values, Actor(viewer), Reason(request.Reason), time.GetUtcNow().UtcDateTime, ct);
+        if (written.Count == 0)
+            throw new NotFoundException("Setting override", values[0].Key, $"None of the batch's keys has a database override in scope {scope} to clear.");
+        if (scope != SettingOverride.ServerScope)
+            return await AppliedAsync(scope, values[0].Key, catalog, store, reload, services, ct);
+
+        await reload.ReloadAsync(ct);
+        var overrides = await store.ListAsync(SettingOverride.ServerScope, ct);
+        return Results.Ok(values.Select(v => catalog.Entry(v.Key, overrides)).ToList());
     }
 
     /// <summary>
