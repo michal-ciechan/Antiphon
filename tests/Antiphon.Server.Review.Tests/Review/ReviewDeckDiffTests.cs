@@ -42,6 +42,106 @@ public sealed class ReviewDeckDiffTests
     }
 
     [Test]
+    [Arguments("reviewer", "outline", false)]
+    [Arguments("reviewer", "summary", true)]
+    [Arguments("reviewer", "questions", true)]
+    [Arguments("reviewer", "rollout", false)]
+    [Arguments("release", "outline", false)]
+    [Arguments("release", "rollout", true)]
+    public void Short_calls_keep_body_selected_checks_host_results_and_test_rows_beside_the_ranked_diff(string kind, string section, bool first)
+    {
+        var diff = Section("A/InvoiceTests.cs", "[Test] public void Old_clients_can_read_invoices() {} // ", 9_000)
+            + Section("src/Invoice.cs", "RoundAfterSumming()");
+        var inputs = Inputs(diff) with
+        {
+            Body = "Older clients ignore the new value. No configuration change. Tested manually on staging.\n"
+                + new string('b', 7_000) + "BODY_TAIL",
+            Selection = new SelectOutput("repo", [],
+            [
+                new("API-1", "Read legacy invoices", "api", ReviewSeverity.Minor, 0.8, true, "applies"),
+                new("API-2", "Unselected", "api", ReviewSeverity.Major, 0.1, false, "unrelated"),
+            ]),
+            Signals = new([new("linux-build", "completed", "failure"), new("smoke", "in_progress", null)], []),
+        };
+        var draft = ReviewDeckBuilder.Prepare(inputs, ReviewFileClassifier.Default, kind);
+        var kicker = section switch { "questions" => "Questions", "rollout" => "Rollout", _ => "The change" };
+        var story = Story(draft) with { Slides = [new(kicker, "Totals", "single", [])], DiffCoverage = draft.Diff.Coverage };
+        var request = section == "outline" ? ReviewDeckBuilder.OutlineRequest(draft)
+            : ReviewDeckBuilder.SlideRequest(draft, story, 0, section, first);
+        var parts = request.Inputs.ToDictionary(i => i.Name, i => i.Body);
+        parts["deck.diff"].ShouldContain("+RoundAfterSumming()");
+        parts["deck.diff"].ShouldNotContain("Old_clients_can_read_invoices");
+        parts.Values.ShouldAllBe(v => !v.Contains("diffCoverage"));
+        parts.Keys.ShouldContain("deck.body");
+        parts["deck.body"].ShouldContain("Older clients ignore the new value. No configuration change.");
+        parts["deck.body"].Length.ShouldBeLessThanOrEqualTo(6_000);
+        parts["deck.body"].ShouldEndWith("[Truncated]");
+        parts["deck.body"].ShouldNotContain("BODY_TAIL");
+        parts["deck.checks"].ShouldBe("API-1 [Minor] Read legacy invoices");
+        parts["deck.check-runs"].ShouldContain("linux-build: failure");
+        parts["deck.check-runs"].ShouldContain("smoke: in_progress");
+        parts["deck.tests"].ShouldContain("unit in-pr: Old_clients_can_read_invoices");
+        parts["deck.tests"].ShouldContain("manual documented: Tested manually on staging.");
+        if (section != "outline")
+            parts["deck.story"].ShouldContain("Totals");
+    }
+
+    [Test]
+    public void Decks_from_before_the_context_change_miss_even_a_replaced_prompt_cache()
+    {
+        foreach (var kind in ReviewDeckKinds.PerPr)
+        {
+            var layer = new Dictionary<string, string> { [$"prompts/pr-deck/slide-{kind.Id}.md"] = "Use the billing vocabulary." };
+            foreach (var prompt in new[] { ReviewDeckPrompts.Resolve(kind.Id), ReviewDeckPrompts.Resolve(kind.Id, instanceFiles: layer) })
+            {
+                var oldInput = System.Text.Encoding.UTF8.GetBytes($"ranked-diff-v1:24000\n{prompt.Instructions}");
+                var oldHash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(oldInput))[..12];
+                prompt.Version.ShouldNotEndWith(oldHash);
+            }
+        }
+    }
+
+    [Test]
+    public void Large_inputs_share_the_slide_context_budget_without_losing_a_source()
+    {
+        var longText = new string('x', 15_000);
+        var inputs = Inputs(Section("tests/InvoiceTests.cs", $"[Arguments({longText})]")) with
+        {
+            Body = "Rollout " + longText,
+            Selection = new SelectOutput("repo", [], [new("CHK", longText, "api", ReviewSeverity.Minor, 0.9, true, "")]),
+            Signals = new([new("build", "completed", "success"), new(longText, "completed", "failure")], []),
+        };
+        var draft = ReviewDeckBuilder.Prepare(inputs, ReviewFileClassifier.Default);
+        var story = Story(draft) with { Pr = ReviewDeckBuilder.PrBlock(inputs, null) with { Title = "Invoices " + longText } };
+        var request = ReviewDeckBuilder.SlideRequest(draft, story, 0, "summary");
+        var context = request.Inputs.Where(i => i.Name is "deck.story" or "deck.body" or "deck.checks" or "deck.tests" or "deck.check-runs")
+            .ToDictionary(i => i.Name, i => i.Body);
+        context.Count.ShouldBe(5);
+        context.Values.Sum(v => v.Length).ShouldBeLessThanOrEqualTo(12_000);
+        context["deck.story"].ShouldContain("Invoices");
+        context["deck.body"].ShouldStartWith("Rollout");
+        context["deck.checks"].ShouldStartWith("CHK");
+        context["deck.check-runs"].ShouldContain("build: success");
+        context["deck.tests"].ShouldContain("unit in-pr: case");
+    }
+
+    [Test]
+    public void Short_calls_distinguish_unavailable_inputs_from_missing_test_evidence()
+    {
+        var draft = ReviewDeckBuilder.Prepare(Inputs(null), ReviewFileClassifier.Default);
+        foreach (var request in new[] { ReviewDeckBuilder.OutlineRequest(draft), ReviewDeckBuilder.SlideRequest(draft, Story(draft), 0, "summary") })
+        {
+            var parts = request.Inputs.ToDictionary(i => i.Name, i => i.Body);
+            parts.Keys.ShouldContain("deck.body");
+            parts["deck.body"].ShouldBe("[Unavailable]");
+            parts["deck.checks"].ShouldBe("[Unavailable]");
+            parts["deck.check-runs"].ShouldBe("[Unavailable]");
+            parts["deck.tests"].ShouldContain("unit missing: No unit testing");
+            parts["deck.diff"].ShouldBe("[Unavailable]");
+        }
+    }
+
+    [Test]
     [Arguments("outline")]
     [Arguments("write")]
     [Arguments("regenerate")]
