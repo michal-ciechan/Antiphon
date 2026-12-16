@@ -18,35 +18,97 @@ public static partial class ReviewDiffAnchors
     [GeneratedRegex("^@@ -\\d+(?:,\\d+)? \\+(?<start>\\d+)(?:,\\d+)? @@", RegexOptions.CultureInvariant)]
     private static partial Regex HunkHeader();
 
-    /// <summary>The diff text per new path (<c>+++ b/&lt;path&gt;</c>, or the <c>diff --git</c> line for a deletion).</summary>
+    internal const string FileMarker = "diff --git ";
+
+    /// <summary>The diff text per new path (old path for a deletion). Keep every section for a path, in patch order.</summary>
     public static IReadOnlyDictionary<string, string> Sections(string? diff)
     {
-        var sections = new Dictionary<string, string>(StringComparer.Ordinal);
         if (string.IsNullOrEmpty(diff))
-            return sections;
+            return new Dictionary<string, string>(StringComparer.Ordinal);
+        return Split(diff).GroupBy(s => s.Path, s => s.Text, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => string.Concat(group), StringComparer.Ordinal);
+    }
+
+    private static IEnumerable<(string Path, string Text)> Split(string diff)
+    {
         string? path = null;
+        string? oldPath = null;
+        var inHunk = false;
         var text = new StringBuilder();
         foreach (var line in Lines(diff))
         {
-            if (line.StartsWith("diff --git ", StringComparison.Ordinal))
+            if (line.StartsWith(FileMarker, StringComparison.Ordinal))
             {
                 if (path is not null)
-                    sections[path] = text.ToString();
+                    yield return (path, text.ToString());
                 text.Clear();
-                var b = line.LastIndexOf(" b/", StringComparison.Ordinal);
-                path = b >= 0 ? line[(b + 3)..] : null;
+                inHunk = false;
+                oldPath = null;
+                var b = line.LastIndexOf(" \"b/", StringComparison.Ordinal);
+                if (b < 0)
+                    b = line.LastIndexOf(" b/", StringComparison.Ordinal);
+                path = b >= 0 ? HeaderPath(line[(b + 1)..], "b/") : null;
             }
-            else if (line.StartsWith("+++ ", StringComparison.Ordinal) && line.Length > 4 && line[4..] != "/dev/null")
+            else if (line.StartsWith("@@", StringComparison.Ordinal))
             {
-                path = line[4..].StartsWith("b/", StringComparison.Ordinal) ? line[6..] : line[4..];
+                // An added "++ count;" and a removed "-- count;" look exactly like file headers.
+                inHunk = true;
+            }
+            else if (!inHunk && line.StartsWith("--- ", StringComparison.Ordinal))
+            {
+                oldPath = HeaderPath(line[4..], "a/");
+            }
+            else if (!inHunk && line.StartsWith("+++ ", StringComparison.Ordinal))
+            {
+                path = HeaderPath(line[4..], "b/") ?? oldPath ?? path;
             }
 
             text.Append(line).Append('\n');
         }
 
         if (path is not null)
-            sections[path] = text.ToString();
-        return sections;
+            yield return (path, text.ToString());
+    }
+
+    // Git appends a tab to unquoted ---/+++ names containing spaces. Spaces themselves belong to the path.
+    internal static string? HeaderPath(string value, string prefix)
+    {
+        var name = value.TrimEnd('\t');
+        if (name is "" or "/dev/null")
+            return null;
+        if (name is ['"', .., '"'])
+            name = Unquote(name);
+        return name.StartsWith(prefix, StringComparison.Ordinal) ? name[prefix.Length..] : name;
+    }
+
+    private static string Unquote(string name)
+    {
+        // Git's octal escapes encode UTF-8 bytes, not individual Unicode characters.
+        var bytes = Encoding.UTF8.GetBytes(name[1..^1]);
+        var length = 0;
+        for (var i = 0; i < bytes.Length; i++)
+        {
+            if (bytes[i] != '\\' || i + 1 == bytes.Length)
+            {
+                bytes[length++] = bytes[i];
+                continue;
+            }
+
+            var next = (char)bytes[++i];
+            if (next is >= '0' and <= '3' && i + 2 < bytes.Length
+                && (char)bytes[i + 1] is >= '0' and <= '7' && (char)bytes[i + 2] is >= '0' and <= '7')
+            {
+                bytes[length++] = (byte)((next - '0') * 64 + (bytes[i + 1] - '0') * 8 + bytes[i + 2] - '0');
+                i += 2;
+                continue;
+            }
+
+            bytes[length++] = (byte)(next switch
+            {
+                'a' => '\a', 'b' => '\b', 't' => '\t', 'n' => '\n', 'v' => '\v', 'f' => '\f', 'r' => '\r', _ => next,
+            });
+        }
+        return Encoding.UTF8.GetString(bytes, 0, length);
     }
 
     internal static IReadOnlyList<int> ChangedHeadLines(string? section)
@@ -57,7 +119,9 @@ public static partial class ReviewDiffAnchors
         var number = 0;
         foreach (var line in Lines(section))
         {
-            if (HunkHeader().Match(line) is { Success: true } header)
+            if (line.StartsWith(FileMarker, StringComparison.Ordinal))
+                number = 0;
+            else if (HunkHeader().Match(line) is { Success: true } header)
                 int.TryParse(header.Groups["start"].Value, out number);
             else if (number > 0 && line.Length > 0 && line[0] is '+' or ' ')
             {
@@ -108,6 +172,11 @@ public static partial class ReviewDiffAnchors
         for (var i = 0; i < lines.Count; i++)
         {
             var line = lines[i];
+            if (line.StartsWith(FileMarker, StringComparison.Ordinal))
+            {
+                hunkStart = -1;
+                continue;
+            }
             if (HunkHeader().Match(line) is { Success: true } header)
             {
                 newLine = int.Parse(header.Groups["start"].Value);
@@ -143,7 +212,7 @@ public static partial class ReviewDiffAnchors
         var end = at;
         for (var i = at + 1; i < lines.Count && i <= at + HunkContextLines; i++)
         {
-            if (HunkHeader().IsMatch(lines[i]) || lines[i].StartsWith("diff --git ", StringComparison.Ordinal))
+            if (HunkHeader().IsMatch(lines[i]) || lines[i].StartsWith(FileMarker, StringComparison.Ordinal))
                 break;
             end = i;
         }
