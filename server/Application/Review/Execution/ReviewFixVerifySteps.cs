@@ -166,15 +166,16 @@ public static class ReviewFixVerifySteps
         if (judged.Count == 0)
             return "";
         var text = new StringBuilder().AppendLine().AppendLine("## Fix check");
-        foreach (var group in judged.GroupBy(v => v.Verdict).OrderBy(g => Array.IndexOf(FixVerifyVerdicts.Order, g.Key)))
+        foreach (var group in judged.GroupBy(v => (v.Verdict, v.RetainedStatus)).OrderBy(g => Array.IndexOf(FixVerifyVerdicts.Order, g.Key.Verdict)))
         {
-            text.Append(group.Key switch
+            var status = group.Key.RetainedStatus ?? "open";
+            text.Append(group.Key.Verdict switch
             {
                 FixVerifyVerdicts.Fixed => "Verified fixed: ",
-                FixVerifyVerdicts.Partly => "Partly fixed (still open): ",
-                FixVerifyVerdicts.NotFixed => "Still present: ",
+                FixVerifyVerdicts.Partly => $"Partly fixed (still {status}): ",
+                FixVerifyVerdicts.NotFixed => group.Key.RetainedStatus is null ? "Still present: " : $"Still present (still {status}): ",
                 FixVerifyVerdicts.Outdated => "Outdated: ",
-                _ => "Not verified (still open): ",
+                _ => $"Not verified (still {status}): ",
             }).AppendLine(string.Join("; ", group.Select(Line)));
         }
 

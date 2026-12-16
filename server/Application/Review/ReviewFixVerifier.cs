@@ -74,12 +74,13 @@ public sealed record FixVerifyReport(string Method, string? Note, string Since, 
     public string Describe()
     {
         if (Verdicts.Count == 0)
-            return "No open findings to verify";
+            return "No findings to verify";
         var counts = Verdicts.GroupBy(v => v.Verdict).OrderBy(g => Array.IndexOf(FixVerifyVerdicts.Order, g.Key))
             .Select(g => $"{g.Count()} {g.Key}");
-        var text = $"Fix check of {Verdicts.Count} open findings against the author's change since {ReviewIntake.Short(Since)} ({Method}): "
+        var text = $"Fix check of {Verdicts.Count} findings against the author's change since {ReviewIntake.Short(Since)} ({Method}): "
             + string.Join(", ", counts);
         var shown = Verdicts.Where(v => v.Verdict != FixVerifyVerdicts.Untouched).Select(v => $"{v.Key} {v.Verdict}"
+            + (v.RetainedStatus is { } status ? $" (still {status})" : "")
             + (v.Leaning is { } leaning ? $" leaning {leaning}" : "")
             + (v.Commit is { } c ? $" in {ReviewIntake.Short(c)}" : "") + (v.Citation is { } at ? $" at {at}" : "")
             + (v.Confidence is { } p ? $" (p={p:0.00}{(v.Escalated ? ", escalated" : "")})" : "")).ToList();
@@ -351,9 +352,13 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                 continue;
             }
 
-            if ((inspectHead || change.Commits.Count > 0) && (anchor.State == "file-deleted" || commits.Any(c => c.Deletes(finding.FilePath))))
+            // A file can be restored later, including by a merge omitted from the author's changes.
+            // Without a file read, only a deletion whose new side is the actual head proves absence.
+            var deletion = commits.LastOrDefault(c => c.Deletes(finding.FilePath));
+            if (anchor.State == "file-deleted" || anchor.State == "unknown" && !files.ContainsKey(finding.FilePath)
+                && deletion is not null && string.Equals(deletion.Sha, scope.Head, StringComparison.OrdinalIgnoreCase))
             {
-                verdicts[finding.Key] = new(finding.Key, FixVerifyVerdicts.Outdated, 1, null, null, false, commits.LastOrDefault(c => c.Deletes(finding.FilePath))?.Sha,
+                verdicts[finding.Key] = new(finding.Key, FixVerifyVerdicts.Outdated, 1, null, null, false, deletion?.Sha,
                     null, $"{finding.FilePath} is gone at {ReviewIntake.Short(scope.Head)}", evidence);
                 continue;
             }
