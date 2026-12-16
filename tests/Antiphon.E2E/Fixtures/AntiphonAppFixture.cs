@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
@@ -636,6 +637,16 @@ public class AntiphonAppFixture
             _configureOwnedServices = configureOwnedServices;
         }
 
+        /// <summary>Drops every <c>dotnet user-secrets</c> source, so no machine's store configures the E2E host.</summary>
+        private static void RemoveUserSecrets(IConfigurationBuilder config)
+        {
+            for (var i = config.Sources.Count - 1; i >= 0; i--)
+            {
+                if (config.Sources[i] is JsonConfigurationSource { Path: UserSecretsFileName })
+                    config.Sources.RemoveAt(i);
+            }
+        }
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             if (_clientDistPath is not null)
@@ -645,6 +656,11 @@ public class AntiphonAppFixture
 
             builder.ConfigureAppConfiguration((_, config) =>
             {
+                // rc run 10c0fae6 (e2e-ordinary-all-split-46): Program boots in Development, whose host defaults add the
+                // server assembly's dotnet user-secrets store (antiphon-server). That store is the operator's machine state
+                // (Review:DefaultViewerLogin, the GitHub App, review polling), so a desktop run acted as the operator and
+                // server2 did not. The same rule as AntiphonWebAppFactory (rc run acca11ba).
+                RemoveUserSecrets(config);
                 var settings = new Dictionary<string, string?>
                 {
                     ["ConnectionStrings:DefaultConnection"] = _connectionString,
