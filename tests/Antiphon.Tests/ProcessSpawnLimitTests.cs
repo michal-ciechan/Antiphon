@@ -445,6 +445,8 @@ public class ProcessSpawnLimitTests
     // checkout: their run-checkpoint.ps1 and validate-checkpoint-receipt.ps1 children became the row and validate verbs in
     // process. CheckpointRepeatBuildIsolationTests keeps its marker by hand (its real leg's row verb builds in the
     // checkout through the ProcessDriver, which the walk does not see); PhaseJournalKillDiagnosticTests starts no child.
+    // Group-110 round 26: CheckpointSourceExecutionTests had kept its hand marker and the strict lane since unit 20 although
+    // its validators had become Program.RunAsync calls; its only children are `git init` in temp roots, so it is unlimited.
     private static readonly string[] SharedCheckoutFloor =
     [
         "Antiphon.Tests.Checkpoints.CheckpointRepeatHostTests",

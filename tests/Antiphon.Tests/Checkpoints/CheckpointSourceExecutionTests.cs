@@ -11,8 +11,11 @@ namespace Antiphon.Tests.Checkpoints;
 [Category("Integration")]
 [Category("Slow")]
 [Category("C835")]
-[ParallelLimiter<ProcessSpawnLimit>]
-[SharedCheckoutChild]
+// Group-110 round 26: no limiter and no [SharedCheckoutChild]. Since unit 20 (3937ffdb7f) the receipt validators run in
+// process (Program.RunAsync), and every executor run uses a FakeDriver, a fixed slot client and a fixture source capture.
+// The only children are `git init` in the case's own temp root (three cases), as in the unlimited OutputCleanupTests and
+// CheckpointTaskOwnershipTests; no child starts in the shared checkout, and no case changes the environment, the current
+// directory or a file of the checkout.
 public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
 {
     private static readonly string OtherSha = new('b', 40);
