@@ -63466,6 +63466,7 @@
       "path": "tests/Antiphon.Tests/TestHelpers/FileLink.cs",
       "classes": [
         "ChannelOutboundStorageTests",
+        "CheckpointLargeStampTests",
         "WindowsUnitPlatformAdmissionTests"
       ]
     },

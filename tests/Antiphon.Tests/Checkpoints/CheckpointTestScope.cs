@@ -200,8 +200,13 @@ internal sealed class CheckpointTestScope : IAsyncDisposable
                 // The inventory and custody checks above precede any attribute changes.
                 // Git loose objects are read-only on Windows; fixture disposal owns these bytes.
                 if (inventory is not null)
-                    foreach (var (path, attributes) in inventory.ReadOnly)
-                        File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
+                    foreach (var path in inventory.ReadOnly)
+                    {
+                        // As ReadOnlyDirectory.ClearReadOnly: only the ReadOnly bit, on the attributes read now.
+                        var current = File.GetAttributes(path);
+                        if ((current & FileAttributes.ReadOnly) != 0)
+                            File.SetAttributes(path, current & ~FileAttributes.ReadOnly);
+                    }
                 _beforeDelete?.Invoke(root);
                 if (inventory is null)
                     _io.RemoveDirectory(root, recursive: true);
@@ -226,7 +231,7 @@ internal sealed class CheckpointTestScope : IAsyncDisposable
             throw new IOException("checkpoint fixture teardown failed: " + string.Join("; ", failures));
     }
 
-    private sealed record RootInventory(List<string> Journals, List<(string Path, FileAttributes Attributes)> ReadOnly);
+    private sealed record RootInventory(List<string> Journals, List<string> ReadOnly);
 
     // The run journals Journals finds and the read-only entries ReadOnlyDirectory.ClearReadOnly clears (the root
     // included), from one recursive listing that does not enter a reparse point.
@@ -234,7 +239,7 @@ internal sealed class CheckpointTestScope : IAsyncDisposable
     {
         var inventory = new RootInventory([], []);
         var rootAttributes = File.GetAttributes(root);
-        if ((rootAttributes & FileAttributes.ReadOnly) != 0) inventory.ReadOnly.Add((root, rootAttributes));
+        if ((rootAttributes & FileAttributes.ReadOnly) != 0) inventory.ReadOnly.Add(root);
         var entries = new System.IO.Enumeration.FileSystemEnumerable<(string Path, FileAttributes Attributes, bool Directory)>(root,
             (ref System.IO.Enumeration.FileSystemEntry entry) => (entry.ToFullPath(), entry.Attributes, entry.IsDirectory),
             new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false })
@@ -244,7 +249,7 @@ internal sealed class CheckpointTestScope : IAsyncDisposable
         };
         foreach (var (path, attributes, directory) in entries)
         {
-            if ((attributes & FileAttributes.ReadOnly) != 0) inventory.ReadOnly.Add((path, attributes));
+            if ((attributes & FileAttributes.ReadOnly) != 0) inventory.ReadOnly.Add(path);
             if (!directory && string.Equals(Path.GetFileName(path), RunOwnershipStore.FileName, _context.PathComparison))
                 inventory.Journals.Add(path);
         }

@@ -196,7 +196,7 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
         var readOnly = Path.Combine(root, "readonly.txt");
         File.WriteAllText(readOnly, "r");
         File.SetAttributes(readOnly, FileAttributes.ReadOnly | FileAttributes.Hidden);
-        var shapes = new List<(string Path, bool Expected)>
+        var shapes = new List<(string Path, bool? Expected)>
         {
             (directory, true), (file, true), (gitFile, true), (readOnly, true), (deep, true),
             (Path.Combine(deep, "missing"), false),
@@ -205,16 +205,58 @@ public sealed class CheckpointLargeStampTests : CheckpointTestBase
             (file + Path.DirectorySeparatorChar, false), (Path.Combine(root, "dir", "..", "dir", "file.txt"), true),
             ("", false),
         };
-        using var link = DirectoryLink.TryCreate(Path.Combine(root, "link"), directory);
-        if (link is not null)
-            shapes.Add((link.Path, true));
-        foreach (var (path, expected) in shapes)
+        // Links named .git, each in its own parent as FindOwner meets them: a live and a dangling directory link
+        // (a junction on Windows), a live and a dangling file symlink. The one read must not follow any of them; the
+        // pair's answer (whatever the BCL says for a link) is the expected one.
+        var links = new List<IDisposable>();
+        var missing = new List<string>();
+        try
         {
-            var pair = Directory.Exists(path) || File.Exists(path);
-            pair.ShouldBe(expected, path);
-            seam.Exists(path).ShouldBe(pair, path);
+            AddDirectoryLink("live-dir-link", dangling: false);
+            AddDirectoryLink("dangling-dir-link", dangling: true);
+            AddFileLink("live-file-link", dangling: false);
+            AddFileLink("dangling-file-link", dangling: true);
+            foreach (var (path, expected) in shapes)
+            {
+                var pair = Directory.Exists(path) || File.Exists(path);
+                if (expected is { } known) pair.ShouldBe(known, path);
+                seam.Exists(path).ShouldBe(pair, path);
+            }
         }
-        File.SetAttributes(readOnly, FileAttributes.Normal);
+        finally
+        {
+            foreach (var link in links) link.Dispose();
+            File.SetAttributes(readOnly, FileAttributes.Normal);
+        }
+        if (missing.Count > 0)
+            Skip.Test("compared every other shape; could not create " + string.Join(", ", missing)
+                + (missing.Any(m => m.Contains("file-link")) ? " (" + FileLink.PrivilegeReason + ")" : ""));
+
+        void AddDirectoryLink(string parentName, bool dangling)
+        {
+            var parent = Path.Combine(root, parentName);
+            Directory.CreateDirectory(parent);
+            var target = Path.Combine(parent, "target");
+            Directory.CreateDirectory(target);
+            var link = DirectoryLink.TryCreate(Path.Combine(parent, ".git"), target);
+            if (link is null) { missing.Add(parentName); return; }
+            links.Add(link);
+            if (dangling) Directory.Delete(target);
+            shapes.Add((link.Path, dangling ? null : true));
+        }
+
+        void AddFileLink(string parentName, bool dangling)
+        {
+            var parent = Path.Combine(root, parentName);
+            Directory.CreateDirectory(parent);
+            var target = Path.Combine(parent, "target.txt");
+            File.WriteAllText(target, "gitdir: elsewhere");
+            var link = FileLink.TryCreate(Path.Combine(parent, ".git"), target);
+            if (link is null) { missing.Add(parentName); return; }
+            links.Add(link);
+            if (dangling) File.Delete(target);
+            shapes.Add((link.Path, dangling ? null : true));
+        }
     }
 
     [Test]
