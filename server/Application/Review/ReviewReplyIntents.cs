@@ -82,6 +82,30 @@ public static class ReviewReplyIntents
 
     private static readonly Regex SentenceBreak = new(@"(?<=[.;!])\s+|\n", RegexOptions.CultureInvariant);
 
+    private static readonly Regex ShaToken = new(@"(?<![0-9A-Za-z_])[0-9a-fA-F]{7,40}(?![0-9A-Za-z_])", RegexOptions.CultureInvariant);
+    private static readonly Regex ConversationMarker = new(@"\n\n\(pr (?:review|comment) [^\n]+ F\d+\)\z", RegexOptions.CultureInvariant);
+
+    /// <summary>Read the person's own text. Quoted text and numeric host IDs in import markers are not evidence of a commit.</summary>
+    internal static string? FixClaimWithSha(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+        var body = ReviewThreadSync.CommentIdOf(text) is { } id
+            ? ReviewThreadSync.ReplyBody(text, id) : ConversationMarker.Replace(text, "");
+        body = string.Join('\n', body.ReplaceLineEndings("\n").Split('\n').Where(line => !line.TrimStart().StartsWith('>'))).Trim();
+        return ShaToken.IsMatch(body) && ReviewThreadSync.Classify(body) == ReviewFindingAction.Fixed ? body : null;
+    }
+
+    /// <summary>Existing replies can predate intent classification or have been classified as agreement or deferral.</summary>
+    internal static string? SettledFixClaim(ReviewFinding finding, Func<string, bool>? isAuthor)
+    {
+        if (isAuthor is null || finding.Status is not (ReviewFindingStatus.Accepted or ReviewFindingStatus.Deferred))
+            return null;
+        return finding.Events.Where(e => e.Action is ReviewFindingAction.Fixed or ReviewFindingAction.Reply or ReviewFindingAction.Defer
+                && !e.ActorLogin.EndsWith("[bot]", StringComparison.OrdinalIgnoreCase) && isAuthor(e.ActorLogin))
+            .OrderByDescending(e => e.CreatedAt).Select(e => FixClaimWithSha(e.Text)).FirstOrDefault(text => text is not null);
+    }
+
     public static string IntentName(int index) => $"reply_{index + 1}_intent";
     public static string StandingName(int index) => $"reply_{index + 1}_standing";
     public static string ScopeName(int index) => $"reply_{index + 1}_scope";

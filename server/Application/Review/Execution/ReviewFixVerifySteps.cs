@@ -31,13 +31,12 @@ public static class ReviewFixVerifySteps
         if (previous is null)
             return NodeResult.Skip("The first iteration: no earlier findings to verify");
 
-        // GitHub #146: Fixed findings are read too; the verifier keeps a person's unconfirmed Fixed and drops confirmed ones.
-        var open = ReviewRoundsPolicy.OpenStatuses.Append(ReviewFindingStatus.Fixed).ToList();
-        var findings = await walk.Store.TrackedOpenFindingsWithEventsAsync(walk.Key, open, ct);
+        var findings = await walk.Store.TrackedOpenFindingsWithEventsAsync(walk.Key, [.. ReviewRoundsPolicy.FixCheckStatuses], ct);
         var head = walk.Iteration.HeadSha ?? walk.HeadSha;
         var scope = new FixVerifyScope(walk.Iteration.BaseSha ?? walk.Run.Subject.BaseSha, previous.BaseSha, head, previous.HeadSha!,
             f => RaisedAt(walk.Run.Iterations, f, current))
         {
+            IsAuthor = login => ReviewDisputes.IsAuthor(walk.Run, login),
             DiffPaths = !settings.TrustAuthorFixed && findings.Any(ReviewRoundsPolicy.IsClaimedFixed) ? await DiffPathsAsync(walk, ct) : null,
         };
         var verifier = new ReviewFixVerifier(walk.Services.GetService<DecisionChain>(), settings, walk.Now)
@@ -294,11 +293,11 @@ public static class ReviewFixVerifySteps
         static string Line(FixVerdict v) => v.Verdict switch
         {
             FixVerifyVerdicts.Fixed => $"{v.Key} fixed{In(v)}",
-            FixVerifyVerdicts.Partly => $"{v.Key} partly fixed{In(v)}, still open",
+            FixVerifyVerdicts.Partly => $"{v.Key} partly fixed{In(v)}, still {v.RetainedStatus ?? "open"}",
             FixVerifyVerdicts.NotFixed => $"{v.Key} still present{At(v)}",
             FixVerifyVerdicts.Outdated => $"{v.Key} outdated",
             // GitHub #66: the way an unverified answer leaned, with its probability.
-            _ => $"{v.Key} not verified{(v.Leaning is { } l && v.Confidence is { } p ? $" (leans {Leans(l)}, p={p.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)})" : "")}, still open",
+            _ => $"{v.Key} not verified{(v.Leaning is { } l && v.Confidence is { } p ? $" (leans {Leans(l)}, p={p.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)})" : "")}, still {v.RetainedStatus ?? "open"}",
         };
 
         static string Leans(string verdict) => verdict switch
