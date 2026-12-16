@@ -164,7 +164,7 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
     {
         var (run, deck) = await DeckAsync(runId, deckId, ct);
         var members = await MembersAsync([Header(deck)], ct);
-        return Detail(deck, runId, HeadOf(run), members.GetValueOrDefault(deck.Id), await PromptVersionAsync(run, deck.Kind, null, ct));
+        return Detail(deck, runId, HeadOf(run), members.GetValueOrDefault(deck.Id), await PromptVersionAsync(run, deck.Kind, ct));
     }
 
     /// <summary>
@@ -209,7 +209,7 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         var deckKind = PerPrKind(kind);
         var run = await ReadableRunAsync(runId, ReviewRunGraph.Walk, ct);
         RequireEnabled(await SettingAsync(run, ct, deckKind));
-        var walk = await ReadyWalkAsync(run, null, ct);
+        var walk = await ReadyWalkAsync(run, ct);
         var head = walk.WholeRange.HeadSha;
         var promptVersion = await PromptVersionAsync(run, deckKind, walk.Workflow, ct);
         var key = $"{run.Subject.Repo}|{run.Subject.PrNumber?.ToString() ?? run.Id.ToString("N")}|{head}|{deckKind}|{promptVersion}";
@@ -259,7 +259,7 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         var kind = PerPrKind(request?.Kind);
         var run = await ReadableRunAsync(runId, ReviewRunGraph.Walk, ct);
         RequireEnabled(await SettingAsync(run, ct, kind));
-        var walk = await ReadyWalkAsync(run, null, ct);
+        var walk = await ReadyWalkAsync(run, ct);
         var focus = request?.Focus is { Length: > 0 and <= 1024 } asked ? asked : null;
         var made = await GenerateForAsync(walk, focus, ReviewDeckSteps.OnDemandSource, request?.Rebuild == true, kind, outline: false, ct);
         return Summary(Header(made.Deck), runId, HeadOf(run), currentPrompt: made.Deck.PromptVersion);
@@ -271,14 +271,17 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
     /// </summary>
     public async Task<ReviewDeckSlideRegeneratedDto> RegenerateSlideAsync(Guid runId, Guid deckId, int slide, CancellationToken ct)
     {
-        var (run, deck) = await DeckAsync(runId, deckId, ct);
-        RequireEnabled(await SettingAsync(run, ct, deck.Kind));
-        var walk = await ReadyWalkAsync(run, deck, ct);
-        var currentPrompt = await PromptVersionAsync(run, deck.Kind, null, ct);
+        var (walkRun, deck) = await DeckAsync(runId, deckId, ct);
+        RequireEnabled(await SettingAsync(walkRun, ct, deck.Kind));
+        var iteration = SlideIteration(walkRun, deck);
+        var workflow = await workflows.LoadPinnedAsync(store, walkRun.WorkflowRevisionId, ct);
+        var walk = new ReviewWalk(services, walkStore, work, walkRun, iteration, workflow, time);
+        var currentPrompt = await PromptVersionAsync(walkRun, deck.Kind, ct);
         try
         {
-            var (updated, version) = await ReviewDeckSteps.RegenerateSlideAsync(walk, deck, slide - 1, ChainOf(walk, walk.Workflow), viewer.Login, ct);
-            return new ReviewDeckSlideRegeneratedDto(Detail(updated, runId, HeadOf(run), null, currentPrompt), version);
+            RequireSlideReady(walk, deck);
+            var (updated, version) = await ReviewDeckSteps.RegenerateSlideAsync(walk, deck, slide - 1, ChainOf(walk, workflow), viewer.Login, ct);
+            return new ReviewDeckSlideRegeneratedDto(Detail(updated, runId, HeadOf(walkRun), null, currentPrompt), version);
         }
         catch (ArgumentOutOfRangeException ex)
         {
@@ -299,9 +302,7 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         }
     }
 
-    // A per-PR write needs current decisions even when a slide belongs to an older deck.
-    // In that case also check the original iteration and keep using its pinned range for the slide.
-    private async Task<ReviewWalk> ReadyWalkAsync(ReviewRun run, ReviewDeck? deck, CancellationToken ct)
+    private async Task<ReviewWalk> ReadyWalkAsync(ReviewRun run, CancellationToken ct)
     {
         var iteration = run.Iterations.MaxBy(i => i.Iteration)
             ?? throw new ConflictException("The run has no iteration to explain yet. Refresh the run and retry after intake starts.",
@@ -311,17 +312,22 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
                 });
         var workflow = await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
         var walk = new ReviewWalk(services, walkStore, work, run, iteration, workflow, time);
-        if (deck is not null && ReviewDeckKinds.IsMulti(deck.Kind))
-            return walk;
         RequireReady(walk);
-        if (deck is null || deck.Iteration == iteration.Iteration)
-            return walk;
+        return walk;
+    }
 
-        var original = run.Iterations.FirstOrDefault(i => i.Iteration == deck.Iteration)
+    private static ReviewIteration SlideIteration(ReviewRun run, ReviewDeck deck) =>
+        run.Iterations.FirstOrDefault(i => i.Iteration == deck.Iteration)
             ?? throw new ConflictException("The deck's original iteration is unavailable.", "review_deck_no_iteration");
-        var source = new ReviewWalk(services, walkStore, work, run, original, workflow, time);
+
+    // Keep a slide's pinned range, but require the current decisions too when editing an older deck.
+    private void RequireSlideReady(ReviewWalk source, ReviewDeck deck)
+    {
+        if (ReviewDeckKinds.IsMulti(deck.Kind))
+            return;
+        if (source.Run.Iterations.MaxBy(i => i.Iteration) is { } current && current.Iteration != source.Iteration.Iteration)
+            RequireReady(new ReviewWalk(services, walkStore, work, source.Run, current, source.Workflow, time));
         RequireReady(source);
-        return source;
     }
 
     private static void RequireReady(ReviewWalk walk)
@@ -400,7 +406,7 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         var index = slide - 1;
         if (index < 0 || index >= deck.Slides)
             throw new BadRequestException($"The deck has {deck.Slides} slides.");
-        var currentPrompt = await PromptVersionAsync(run, deck.Kind, null, ct);
+        var currentPrompt = await PromptVersionAsync(run, deck.Kind, ct);
         ReviewDeckSlideOpenedDto Opened(ReviewDeck current, bool cached, int calls) =>
             new(Detail(current, runId, HeadOf(run), null, currentPrompt), slide, cached, calls);
 
@@ -416,8 +422,11 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
             if (!PendingOf(deck.StoryJson).Contains(slide))
                 return Opened(deck, true, 0);
 
-            var walk = await ReadyWalkAsync(run, deck, ct);
-            var chain = ChainOf(walk, walk.Workflow);
+            var iteration = SlideIteration(run, deck);
+            var workflow = await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
+            var walk = new ReviewWalk(services, walkStore, work, run, iteration, workflow, time);
+            RequireSlideReady(walk, deck);
+            var chain = ChainOf(walk, workflow);
             DeckSlide written;
             CompletionChainResult answered;
             try
@@ -816,6 +825,9 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
             return Fallback();
         }
     }
+
+    private Task<string> PromptVersionAsync(ReviewRun run, string kind, CancellationToken ct) =>
+        PromptVersionAsync(run, kind, null, ct);
 
     private async Task<string> PromptVersionAsync(ReviewRun run, string kind, WorkflowDefinition? workflow, CancellationToken ct)
     {
