@@ -1,0 +1,47 @@
+# CARD-2568 PR deck context (GitHub #312)
+
+S1 adds regression tests to the two deck classes and runs CP-1 and CP-2 before the fix.
+S2 updates the shared deck inputs and per-PR prompt version, gives those two builds fresh
+output paths and runs the complete table. The Final profile names the guard batches.
+The three matching impact globs cover layering, lane classification and fixture cleanup.
+The scope excludes the broader derived roster, including unrelated methods in the partial
+ReviewEndToEndApiTests class. There is no platform branch, migration or live provider call.
+
+## Performance budget
+
+CARD-2569 recorded 124 s for the review build, 542 s for the service build and 1.1 s and
+3.6 s for those test bodies. Allow provisionally 6 and 9 minutes respectively and 5 minutes
+for Final guards, separate from slot admission. These are single samples. Collect the two
+CARD-2568 checkpoint reports and TRX durations to refine them. Leave timeouts unchanged.
+Use the shared PostgreSQL template and one isolated clone per service case. Host and model
+are scripted in process. Each new test starts zero CLI processes. Record build, wait and
+test times in the checkpoint directory. Treat unmeasured external phases as unknown.
+
+## Verification design
+
+- V-1 exercises reviewer and release outline, first-write and regeneration requests. Check
+  the capped PR description, selected checks, host run conclusions or pending status and
+  the original test rows, including a manual claim and a test summarised out of the diff.
+- V-2 covers the 12,000-character shared context limit under pressure and unavailable
+  inputs. Retain the ranked short diff, the existing coverage metadata in storage and the
+  coverage-free model story.
+- V-3 checks for cache misses on pre-change per-PR prompt versions even with a layer override.
+- V-4 captures outline, write and regenerate calls from the service with selected checks
+  across rounds, the latest selected description per ID and the last usable categorisation.
+- R-1 checks earlier open findings alongside a verified current survivor before and after
+  publish. Exclude fixed, dismissed and disproved findings, duplicates and answered checks.
+- R-2 runs the named Final guards and the matching impact rows. Check every TRX against its
+  roster, run evidence-diff and check merge-tree. No manual UI acceptance is required.
+- Mutation owns PC-1 (omit a source in outline, write or regenerate), PC-2 (bypass the
+  context cap), PC-3 (reuse the old prompt hash), PC-4 (use only the latest selection),
+  PC-5 (drop carried findings or revive resolved findings). All variants remain pending.
+
+### Checkpoints
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
+|---|---|---|---|---|---|---|---|---|
+| CP-1 | all | `tests/Antiphon.Server.Review.Tests -> bin-c2568-red-diff/` | context | `/*/*/ReviewDeckDiffTests/*` | V-1, V-2, V-3 | all listed, 0 failed | 24 | 6 |
+| CP-2 | all | `tests/Antiphon.Tests -> bin-c2568-red-service/` | service | `/*/*/ReviewDeckSlideTests/*` | V-2, V-4, R-1 | all listed, 0 failed | 6 | 9 |
+| CP-3 | all | `tests/Antiphon.Tests.Invariants -> bin-c2568-fixture/` | fixture | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | all listed, 0 failed | 1 | 2 |
+| CP-4 | all | CP-2 | layering | `/*/*/C1729LayeringGuardTests/*` | R-2 | all listed, 0 failed | 12 | 1 |
+| CP-5 | all | CP-2 | final-guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)/*` | R-2 | all listed, 0 failed | 74 | 2 |
