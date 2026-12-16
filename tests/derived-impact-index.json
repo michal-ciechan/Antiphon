@@ -60821,6 +60821,8 @@
       "path": "tests/Antiphon.Tests/Checkpoints/FixtureGitInProcess.cs",
       "classes": [
         "CheckpointSelectedOutputTests",
+        "CheckpointSourceExecutionTests",
+        "CheckpointTaskOwnershipTests",
         "OutputCleanupContractTests",
         "OutputCleanupTests"
       ]
