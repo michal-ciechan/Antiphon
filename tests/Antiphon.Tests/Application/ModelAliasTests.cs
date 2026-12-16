@@ -175,7 +175,7 @@ public class ModelAliasTests
         CodexModelLadder.ModelFor(AgentModelLevel.High).ShouldBe("gpt-6.2-sol");
         CodexModelLadder.ModelFor(AgentModelLevel.Medium).ShouldBe("gpt-6.2-sol");
         CodexModelLadder.ModelFor((AgentModelLevel)999).ShouldBe("gpt-6.2-sol");
-        CodexModelLadder.ModelFor(AgentModelLevel.Frontier).ShouldBe(ModelAlias.Gpt62Astra);
+        CodexModelLadder.ModelFor(AgentModelLevel.Frontier).ShouldBe(ModelAlias.Gpt63Astra);
         CodexModelLadder.ModelFor(AgentModelLevel.Low).ShouldBe(ModelAlias.Gpt56Luna);
         ModelAlias.DelegatableAliases
             .Where(entry => entry.Kind == AgentKind.Codex)
