@@ -176,6 +176,8 @@ public partial class ReviewEndToEndApiTests
         try
         {
             (await OpenAsync(client, id, null)).GetProperty("modelCalls").GetInt32().ShouldBe(1);
+            var seeded = (await ReadRecoveryRunAsync(id, deadline.Token)).Nodes.Single(n => n.NodeId == "simple-change");
+            ReviewWalk.Output<SimpleChangeOutput>(seeded).ShouldNotBeNull().RuleIds.ShouldContain("lease-rule");
         }
         finally
         {
