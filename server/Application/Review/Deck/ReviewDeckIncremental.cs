@@ -524,7 +524,8 @@ public static class ReviewDeckIncremental
             }
 
             var before = previous.Story.Slides[old];
-            if (Json(before) == Json(slides[i]))
+            // A regenerated slide's diff coverage describes its source, independent of its content.
+            if (Json(before with { DiffCoverage = null }) == Json(slides[i]))
             {
                 slides[i] = before;
                 carried[i] = old;

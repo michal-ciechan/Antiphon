@@ -200,6 +200,8 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         // GitHub #218 follow-up: the incremental deck's input budget.
         if (deck?.BudgetChars is { } budget && budget < ReviewDeckPolicySettings.MinBudgetChars)
             problems.Add($"{prefix}:Deck:BudgetChars {budget} is below {ReviewDeckPolicySettings.MinBudgetChars}.");
+        if (deck?.DiffChars is { } diff && diff < ReviewDeckPolicySettings.MinDiffChars)
+            problems.Add($"{prefix}:Deck:DiffChars {diff} is below {ReviewDeckPolicySettings.MinDiffChars}.");
         // GitHub #218 (reopened): the deck's own chain and call timeout.
         if (deck?.Chain is { } chain && string.IsNullOrWhiteSpace(chain))
             problems.Add($"{prefix}:Deck:Chain is empty; leave it unset to use the default completion chain.");

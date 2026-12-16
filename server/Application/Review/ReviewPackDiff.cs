@@ -94,9 +94,10 @@ public sealed record ReviewPackDiff(IReadOnlyList<ReviewPackDiffPart> Parts, IRe
     /// <summary>
     /// The diff section for <paramref name="paths"/> (the scope's changed files, in order) within <paramref name="budget"/>
     /// characters. <paramref name="relevance"/> scores (path, section) against the selected checks; null ranks by size alone.
+    /// A PR deck always ranks sections and also summarises tests when the diff overflows and other classes remain.
     /// </summary>
     public static ReviewPackDiff Build(IReadOnlyList<string> paths, IReadOnlyDictionary<string, string> sections, int budget,
-        ReviewFileClassifier? classifier = null, Func<string, string, double>? relevance = null)
+        ReviewFileClassifier? classifier = null, Func<string, string, double>? relevance = null, bool forDeck = false)
     {
         budget = Math.Max(1, budget);
         classifier ??= ReviewFileClassifier.Default;
@@ -107,7 +108,8 @@ public sealed record ReviewPackDiff(IReadOnlyList<ReviewPackDiffPart> Parts, IRe
         var states = new Dictionary<string, ReviewPackDiffState>(StringComparer.Ordinal);
         var parts = new List<ReviewPackDiffPart>();
 
-        if (files.Sum(f => (long)f.Text.Length) <= budget)
+        var fits = files.Sum(f => (long)f.Text.Length) <= budget;
+        if (fits && !forDeck)
         {
             foreach (var file in files)
             {
@@ -118,10 +120,11 @@ public sealed record ReviewPackDiff(IReadOnlyList<ReviewPackDiffPart> Parts, IRe
             return Result(paths, classifier, files, states, parts, ranked: false);
         }
 
-        var summarised = ReviewDiffRanking.Summarises(classifier, files, fits: false)
-            ? files.Where(f => classifier.IsSummarised(f.Class)).ToList()
+        bool Summarise(RankedDiffFile file) => classifier.IsSummarised(file.Class) || forDeck && file.Class == ReviewFileClass.Test;
+        var summarised = !fits && files.Any(f => !Summarise(f))
+            ? files.Where(Summarise).ToList()
             : [];
-        var ordered = ReviewDiffRanking.Order(summarised.Count == 0 ? files : files.Where(f => !classifier.IsSummarised(f.Class)));
+        var ordered = ReviewDiffRanking.Order(summarised.Count == 0 ? files : files.Where(f => !Summarise(f)));
         var summaryLines = summarised.GroupBy(f => f.Class).OrderBy(g => g.Key)
             .Select(g => ReviewDiffRanking.SummaryLine(g.Key, g.ToList(), "; see the changed files list")).ToList();
         foreach (var file in summarised)

@@ -31,7 +31,14 @@ public sealed record DeckStory(int Version, DeckPr Pr, IReadOnlyList<DeckSlide> 
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<int>? Pending { get; init; }
+
+    /// <summary>GitHub #311: the whole-deck or outline call's deck.diff. Absent on older decks and updates that omit this input.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<DeckDiffFile>? DiffCoverage { get; init; }
 }
+
+/// <summary>How much of a changed file the model saw in deck.diff (full, headers, summarised or noText).</summary>
+public sealed record DeckDiffFile(string Path, string State);
 
 /// <summary>The PR a deck explains, at its pinned SHAs. <see cref="Url"/> is the code host's PR page, the root of every deep link.</summary>
 public sealed record DeckPr(string Host, string Repo, int? Number, string Title, string BaseSha, string HeadSha, string? Author,
@@ -40,7 +47,12 @@ public sealed record DeckPr(string Host, string Repo, int? Number, string Title,
 /// <summary>A status chip on the title slide; <see cref="Tone"/> is <c>ok</c>, <c>info</c>, <c>warn</c> or <c>risk</c>.</summary>
 public sealed record DeckChip(string Label, string Tone);
 
-public sealed record DeckSlide(string Kicker, string Title, string Layout, IReadOnlyList<IReadOnlyList<DeckBlock>> Columns);
+public sealed record DeckSlide(string Kicker, string Title, string Layout, IReadOnlyList<IReadOnlyList<DeckBlock>> Columns)
+{
+    /// <summary>Individual slide calls can see a different selection from the original deck.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<DeckDiffFile>? DiffCoverage { get; init; }
+}
 
 /// <summary>A prose field and where its claim comes from.</summary>
 public sealed record DeckText(string Text, string Label);

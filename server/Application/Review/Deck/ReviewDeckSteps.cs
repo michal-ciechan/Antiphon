@@ -130,8 +130,15 @@ public static class ReviewDeckSteps
         var head = inputs.HeadSha;
         var (made, _) = await ReviewDeckBuilder.AssembleSlideAsync(draft, answered.Text, section, flowIndex,
             (path, token) => walk.ReadReviewFileAsync(head, path, token), ct);
-        return (made ?? throw new FormatException($"The answer made no {slide.Kicker} slide."), answered);
+        if (made is null)
+            throw new FormatException($"The answer made no {slide.Kicker} slide.");
+        return (WithCoverageOverride(story, made), answered);
     }
+
+    // Avoid repeating a large PR's complete path list on every slide written from the same diff as its outline.
+    private static DeckSlide WithCoverageOverride(DeckStory story, DeckSlide slide) =>
+        story.DiffCoverage is { } shared && slide.DiffCoverage is { } files && files.SequenceEqual(shared)
+            ? slide with { DiffCoverage = null } : slide;
 
     /// <summary>GitHub #218 (reopened): whether a deck's story still has slides an outline-first deck has not written.</summary>
     internal static bool HasPending(string storyJson)
@@ -345,6 +352,9 @@ public static class ReviewDeckSteps
 
         var result = await ReviewDeckBuilder.AssembleAsync(draft, state.Answer(), (path, token) => walk.ReadReviewFileAsync(head, path, token), ct);
         var (story, changes, carried) = ReviewDeckIncremental.Compare(previous, result.Story, state);
+        // Split updates send only the interdiff. Do not attribute the unused whole-deck input to them.
+        if (plan.Split != ReviewDeckUpdate.SingleCall)
+            story = story with { DiffCoverage = null };
         if (draft.Prompt is { } updatePrompt)
         {
             story = story with { Prompts = updatePrompt.Stamp };
@@ -419,7 +429,7 @@ public static class ReviewDeckSteps
             }
             catch (Exception ex) when (ex is CodeHostException or InvalidOperationException)
             {
-                version = ReviewDeckKinds.PromptVersionOf(kind);
+                version = ReviewDeckKinds.PromptVersionOf(kind, DeckPolicy(walk)?.DiffChars);
             }
 
             var cached = await scope.ServiceProvider.GetRequiredService<IReviewDeckStore>().FindCachedAsync(walk.Run.Id, walk.Run.Subject.Repo,
@@ -479,7 +489,7 @@ public static class ReviewDeckSteps
             }
             catch (Exception ex) when (ex is CodeHostException or InvalidOperationException)
             {
-                version = ReviewDeckKinds.PromptVersionOf(ReviewDeckKinds.Summary);
+                version = ReviewDeckKinds.PromptVersionOf(ReviewDeckKinds.Summary, DeckPolicy(walk)?.DiffChars);
             }
 
             var cached = await store.FindCachedAsync(walk.Run.Id, walk.Run.Subject.Repo, walk.Run.Subject.PrNumber, walk.WholeRange.HeadSha,
@@ -567,7 +577,7 @@ public static class ReviewDeckSteps
         versions.Add(version);
 
         var slides = story.Slides.ToList();
-        slides[index] = made;
+        slides[index] = WithCoverageOverride(story, made);
         // GitHub #218 (reopened): regenerating a pending slide writes it, so it is no longer pending.
         var pending = story.Pending?.Where(p => p != index).ToList();
         deck.StoryJson = JsonSerializer.Serialize(story with { Slides = slides, Prompts = prompt.Stamp, Pending = pending is { Count: > 0 } ? pending : null },

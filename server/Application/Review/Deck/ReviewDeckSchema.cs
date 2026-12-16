@@ -30,6 +30,7 @@ public static class ReviewDeckSchema
             "prs": { "type": "array", "description": "GitHub #219: a deck over several pull requests, each at its pinned head SHA." },
             "prompts": { "type": "object", "description": "GitHub #220: the deck prompt version and the layer that supplied the style and the slide text." },
             "pending": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "description": "GitHub #218: 0-based slides an outline-first deck writes when they are opened." },
+            "diffCoverage": { "$ref": "#/$defs/diffCoverage", "description": "Files in the whole-deck or outline deck.diff input." },
             "pr": {
               "type": "object",
               "required": ["host", "repo", "title", "baseSha", "headSha", "chips"],
@@ -55,6 +56,7 @@ public static class ReviewDeckSchema
                 "properties": {
                   "kicker": { "type": "string" },
                   "title": { "type": "string" },
+                  "diffCoverage": { "$ref": "#/$defs/diffCoverage", "description": "A slide call's coverage when different from the deck's." },
                   "layout": { "enum": ["single", "two", "two-even"] },
                   "columns": { "type": "array", "minItems": 1, "items": { "type": "array", "items": { "$ref": "#/$defs/block" } } }
                 }
@@ -62,6 +64,10 @@ public static class ReviewDeckSchema
             }
           },
           "$defs": {
+            "diffCoverage": {
+              "type": "array", "items": { "type": "object", "required": ["path", "state"],
+                "properties": { "path": { "type": "string" }, "state": { "enum": ["full", "headers", "summarised", "noText"] } } }
+            },
             "text": { "type": "object", "required": ["text", "label"],
               "properties": { "text": { "type": "string" }, "label": { "enum": ["verified", "documented", "inferred", "missing"] } } },
             "ref": { "type": "object", "required": ["path", "line", "inDiff"],
@@ -137,6 +143,7 @@ public static class ReviewDeckSchema
                 problems.Add("pr.chips must be an array");
         }
 
+        ValidateCoverage(story, "story", problems);
         if (!story.TryGetProperty("slides", out var slides) || slides.ValueKind != JsonValueKind.Array || slides.GetArrayLength() == 0)
         {
             problems.Add("slides must be a non-empty array");
@@ -148,6 +155,7 @@ public static class ReviewDeckSchema
         {
             index++;
             var at = $"slides[{index}]";
+            ValidateCoverage(slide, at, problems);
             RequireString(slide, "kicker", at, problems);
             RequireString(slide, "title", at, problems);
             if (!slide.TryGetProperty("layout", out var layout) || !Layouts.Contains(layout.GetString() ?? ""))
@@ -163,6 +171,17 @@ public static class ReviewDeckSchema
         }
 
         return problems;
+    }
+
+    private static void ValidateCoverage(JsonElement owner, string at, List<string> problems)
+    {
+        if (!owner.TryGetProperty("diffCoverage", out var coverage))
+            return;
+        if (coverage.ValueKind != JsonValueKind.Array || coverage.EnumerateArray().Any(f => f.ValueKind != JsonValueKind.Object
+            || !f.TryGetProperty("path", out var path) || path.ValueKind != JsonValueKind.String
+            || !f.TryGetProperty("state", out var state) || state.ValueKind != JsonValueKind.String
+            || state.GetString() is not ("full" or "headers" or "summarised" or "noText")))
+            problems.Add($"{at}.diffCoverage must list files with a path and a known state");
     }
 
     private static void ValidateBlock(JsonElement block, string at, List<string> problems)

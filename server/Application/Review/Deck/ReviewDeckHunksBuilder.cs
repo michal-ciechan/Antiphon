@@ -20,12 +20,16 @@ public static partial class ReviewDeckHunksBuilder
     public static string Anchor(string path) =>
         "diff-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path))).ToLowerInvariant();
 
-    public static DeckHunks Build(string? diff, IReadOnlyList<CodeHostChangedFile> changed, ReviewFileClassifier classifier, string headSha)
+    public static DeckHunks Build(string? diff, IReadOnlyList<CodeHostChangedFile> changed, ReviewFileClassifier classifier, string headSha) =>
+        FromSections(ReviewDiffAnchors.Sections(diff), changed, classifier, headSha);
+
+    internal static DeckHunks FromSections(IReadOnlyDictionary<string, string> sections, IReadOnlyList<CodeHostChangedFile> changed,
+        ReviewFileClassifier classifier, string headSha)
     {
         var files = new List<DeckFile>();
         var hunks = new List<DeckHunk>();
         var statuses = changed.ToDictionary(f => f.Path, f => f, StringComparer.Ordinal);
-        foreach (var (path, section) in ReviewDiffAnchors.Sections(diff))
+        foreach (var (path, section) in sections)
         {
             var (added, removed, oldPath) = (0, 0, (string?)null);
             DeckHunkDraft? current = null;
