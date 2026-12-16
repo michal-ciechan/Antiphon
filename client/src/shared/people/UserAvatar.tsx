@@ -1,5 +1,5 @@
 import { Anchor, Avatar, Badge, Box, Group, HoverCard, Stack, Text, Tooltip } from '@mantine/core'
-import { useState, type ReactNode } from 'react'
+import { useState, type MouseEvent, type ReactNode } from 'react'
 import { TbRobot } from 'react-icons/tb'
 import { Link } from 'react-router'
 import { usePersonProfile } from '../../api/people'
@@ -137,6 +137,11 @@ export function UserAvatar({ login, displayName, size = 'md', withName = false, 
   )
 }
 
+/** The hover card is portalled, but React still bubbles its clicks through the avatar's owner, so they stop here as well. */
+function stopClick(event: MouseEvent) {
+  event.stopPropagation()
+}
+
 function KnownUserAvatar({ login, displayName, size, withName, link, hoverCard, note }: Required<Omit<UserAvatarProps, 'displayName' | 'note'>> & {
   login: string
   displayName?: string | null
@@ -156,8 +161,10 @@ function KnownUserAvatar({ login, displayName, size, withName, link, hoverCard, 
     </Group>
   )
   const target = link ? (
+    // Review 7e81278e D-2: an avatar often sits in a row or card that opens something else on click (the runs table and board);
+    // the avatar opens the person only, so its click stops here.
     <Anchor component={Link} to={`/people/${encodeURIComponent(login)}`} aria-label={label} underline="never" c="inherit"
-      data-testid="user-avatar" style={{ display: 'inline-flex', minWidth: 0 }}>
+      data-testid="user-avatar" style={{ display: 'inline-flex', minWidth: 0 }} onClick={stopClick}>
       {body}
     </Anchor>
   ) : (
@@ -169,7 +176,7 @@ function KnownUserAvatar({ login, displayName, size, withName, link, hoverCard, 
     <HoverCard openDelay={250} closeDelay={100} position="bottom-start" withArrow shadow="md" onOpen={() => setOpened(true)}
       onClose={() => setOpened(false)}>
       <HoverCard.Target>{target}</HoverCard.Target>
-      <HoverCard.Dropdown>{opened ? <PersonHoverDetails person={person} /> : null}</HoverCard.Dropdown>
+      <HoverCard.Dropdown onClick={stopClick}>{opened ? <PersonHoverDetails person={person} /> : null}</HoverCard.Dropdown>
     </HoverCard>
   ) : (
     <Tooltip label={label} withArrow openDelay={250}>
