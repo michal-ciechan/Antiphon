@@ -82,6 +82,10 @@ public static class ReviewReplyIntents
 
     private static readonly Regex SentenceBreak = new(@"(?<=[.;!])\s+|\n", RegexOptions.CultureInvariant);
 
+    // A soft wrap may separate "not" or "will be" from "fixed", or the assertion from its SHA.
+    // Only punctuation or a blank line starts another candidate claim.
+    private static readonly Regex ClaimBreak = new(@"(?<=[.;!])\s+|\n[^\S\n]*\n", RegexOptions.CultureInvariant);
+
     // The general reply classifier intentionally includes future work. Verification costs a call, so require a
     // completed assertion and a commit reference in that statement. An all-letter SHA needs commit context.
     private const RegexOptions ClaimOptions = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking;
@@ -103,7 +107,7 @@ public static class ReviewReplyIntents
         var body = ReviewThreadSync.CommentIdOf(text) is { } id
             ? ReviewThreadSync.ReplyBody(text, id) : ConversationMarker.Replace(text, "");
         body = string.Join('\n', body.ReplaceLineEndings("\n").Split('\n').Where(line => !line.TrimStart().StartsWith('>'))).Trim();
-        foreach (var sentence in SentenceBreak.Split(body))
+        foreach (var sentence in ClaimBreak.Split(body))
         {
             var completed = CompletedFix.Match(sentence);
             if (!completed.Success || UncertainFix.IsMatch(sentence) || ReviewThreadSync.Classify(sentence) != ReviewFindingAction.Fixed)
