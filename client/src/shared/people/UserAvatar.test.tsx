@@ -80,6 +80,25 @@ describe('GH289 UserAvatar', () => {
     window.history.pushState({}, '', '/')
   })
 
+  // CARD-2517 D-2: the hover card is portalled, but React bubbles its clicks through the avatar's owner, so a link in it reached a
+  // clickable row too (the runs table row and board card open the run).
+  it('a click on a hover-card link opens it without reaching the clickable row', async () => {
+    withPeople()
+    const row = vi.fn()
+    renderWithProviders(
+      <div onClick={row}>
+        <UserAvatar login="mchan" />
+      </div>,
+    )
+    await userEvent.hover(await screen.findByRole('link', { name: 'Mary Chan (@mchan)' }))
+    const card = await screen.findByTestId('user-avatar-card')
+    await userEvent.click(within(card).getByRole('link', { name: 'Their queue' }))
+    expect(row).not.toHaveBeenCalled()
+    await waitFor(() => expect(window.location.pathname).toBe('/people/mchan'))
+    expect(window.location.hash).toBe('#queue')
+    window.history.pushState({}, '', '/')
+  })
+
   it('GH289_hovering_shows_the_details_teams_status_and_links', async () => {
     withPeople()
     renderWithProviders(<UserAvatar login="mchan" />)
