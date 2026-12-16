@@ -254,6 +254,106 @@ public partial class ReviewEndToEndApiTests
     }
 
     [Test]
+    [Arguments(25623, "open")]
+    [Arguments(25624, "regenerate")]
+    [Arguments(25625, "legacy")]
+    public async Task C2561Round_Same_head_revision_switch_keeps_slide_inputs_bound_to_their_own_graph(int number, string action)
+    {
+        using var deadline = new CancellationTokenSource(StepTimeout);
+        var ct = deadline.Token;
+        var simple = Producer("simple-change", ReviewNodeKind.Code, 1, new SimpleChangeOutput(true, "repo", ["lease-rule"], [], null));
+        simple.Outcome = "simple";
+        var id = await SeedDeckAsync(number, ReviewStage.Approval, [simple], ct);
+        using var client = factory.CreateClient();
+        AnswerDeckRequests();
+        try
+        {
+            var path = $"/api/review-runs/{id}/decks";
+            var opened = await OpenAsync(client, id, null);
+            opened.GetProperty("pendingSlides").EnumerateArray().Select(s => s.GetInt32()).ShouldContain(1);
+            var deckId = opened.GetProperty("deck").GetProperty("id").GetGuid();
+
+            // Persist the state immediately after a NextRound switch, before the new decisions finish.
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var run = await db.ReviewRuns.SingleAsync(r => r.Id == id, ct);
+            var graph = ReviewWorkflowYaml.LoadDefault();
+            var next = graph with
+            {
+                Edges = graph.Edges.Select(e => e.From == "simple-change" && e.Label == "simple" ? e with { To = "categorise" } : e).ToList(),
+            };
+            var revision = new ReviewWorkflowRevision
+            {
+                Id = Guid.NewGuid(), Name = next.Name, Hash = next.Hash(), Scope = ReviewWorkflowScope.NextRound, CreatedAt = DateTime.UtcNow,
+            };
+            revision.GraphJson = JsonSerializer.Serialize(ReviewWorkflowService.ToDto(next, revision.Id), ReviewWorkflowService.GraphJsonOptions);
+            db.ReviewWorkflowRevisions.Add(revision);
+            (run.WorkflowRevisionId, run.WorkflowName, run.WorkflowHash) = (revision.Id, revision.Name, revision.Hash);
+            run.Stage = ReviewStage.Intake;
+            db.ReviewIterations.Add(new ReviewIteration
+            {
+                Id = Guid.NewGuid(), RunId = id, Iteration = 2, Round = 2, Trigger = "recheck", BaseSha = BaseSha,
+                HeadSha = HeadSha, StartedAt = DateTime.UtcNow,
+            });
+            var second = Producer("simple-change", ReviewNodeKind.Code, 2, new SimpleChangeOutput(true, "repo", ["lease-rule"], [], null));
+            (second.RunId, second.Iteration, second.Outcome) = (id, 2, "simple");
+            db.ReviewNodeExecutions.Add(second);
+            if (action == "legacy")
+            {
+                var outline = await db.ReviewDecks.SingleAsync(d => d.Id == deckId, ct);
+                var story = System.Text.Json.Nodes.JsonNode.Parse(outline.StoryJson)!.AsObject();
+                story.Remove("workflowRevisionId");
+                outline.StoryJson = story.ToJsonString();
+            }
+            await db.SaveChangesAsync(ct);
+            var calls = factory.Completions.Requests.Count;
+            var slide = $"{path}/{deckId}/slides/1/{(action == "legacy" ? "open" : action)}";
+            using (var early = await client.PostAsync(slide, null, ct))
+                await AssertPendingAsync(early, 2, "Intake", "categorise", "select");
+            factory.Completions.Requests.Count.ShouldBe(calls);
+
+            foreach (var row in new[] { DeckCategorise(), DeckSelect() })
+            {
+                (row.RunId, row.Iteration, row.Sequence) = (id, 2, row.Sequence + 2);
+                db.ReviewNodeExecutions.Add(row);
+            }
+            await db.SaveChangesAsync(ct);
+            var list = await client.GetFromJsonAsync<JsonElement>(path, ct);
+            var history = await client.GetFromJsonAsync<JsonElement>($"{path}/{deckId}", ct);
+            history.GetProperty("story").GetProperty("pending").EnumerateArray().Select(p => p.GetInt32()).ShouldContain(0);
+            if (action == "legacy")
+            {
+                list.GetProperty("state").GetString().ShouldBe("stale");
+                list.GetProperty("decks")[0].GetProperty("stale").GetBoolean().ShouldBeTrue();
+                using var refused = await client.PostAsync(slide, null, ct);
+                refused.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+                factory.Completions.Requests.Count.ShouldBe(calls);
+                var replacement = await OpenAsync(client, id, null);
+                replacement.GetProperty("cached").GetBoolean().ShouldBeFalse();
+                replacement.GetProperty("deck").GetProperty("iteration").GetInt32().ShouldBe(2);
+                replacement.GetProperty("deck").GetProperty("id").GetGuid().ShouldNotBe(deckId);
+            }
+            else
+            {
+                list.GetProperty("currentDeckId").GetGuid().ShouldBe(deckId);
+                (await OpenAsync(client, id, null)).GetProperty("cached").GetBoolean().ShouldBeTrue();
+                using var written = await client.PostAsync(slide, null, ct);
+                written.StatusCode.ShouldBe(HttpStatusCode.OK, await written.Content.ReadAsStringAsync(ct));
+                var result = await written.Content.ReadFromJsonAsync<JsonElement>(ct);
+                result.GetProperty("deck").GetProperty("story").GetProperty("slides")[0].GetRawText()
+                    .ShouldContain("The lock is released even when the save throws");
+                if (action == "regenerate")
+                    result.GetProperty("version").GetProperty("version").GetInt32().ShouldBe(2);
+            }
+            factory.Completions.Requests.Count.ShouldBe(calls + 1);
+        }
+        finally
+        {
+            factory.Completions.Prompted = null;
+        }
+    }
+
+    [Test]
     [Arguments(25619, true)]
     [Arguments(25620, false)]
     public async Task C2561Repair_A_degraded_decision_skips_deck_writes_without_failing_publish(int number, bool node)
