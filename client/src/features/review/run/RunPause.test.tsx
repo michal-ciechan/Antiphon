@@ -1,0 +1,138 @@
+import { HttpResponse, http } from 'msw'
+import { Route, Routes } from 'react-router'
+import { afterEach, beforeEach, expect, test } from 'vitest'
+import { pasteInto, renderWithProviders, screen, settleQueries, userEvent, within } from '../../../test/utils'
+import { server } from '../../../test/mocks/server'
+import type { ReviewRunDetailDto } from '../../../api/reviewEngine'
+import { createSeed, runIdFor } from '../fake/seed'
+import { ReviewRunPage } from '../ReviewRunPage'
+import { forceReviewApiMode } from '../reviewApi'
+import { RunsTable } from '../runs/RunsTable'
+
+// CARD-2540 (GitHub #297): pause and resume automatic re-review from the run page, the paused state where runs are listed, and
+// "Sync from code host" apart from "Review latest changes".
+const now = Date.parse('2026-11-30T12:00:00Z')
+const seedRuns = createSeed(now).runs
+const open = (): ReviewRunDetailDto => ({
+  ...seedRuns.find((run) => run.id === runIdFor(612))!,
+  dryRun: false,
+  paused: null,
+  behindHeadSha: null,
+  behindSince: null,
+})
+const PAUSE = { by: 'asmith', at: '2026-11-30T11:00:00Z', reason: 'pairing on it' }
+const HEAD = 'ef50a8c81eb0000000000000000000000000000a'
+
+/** Serves one run over MSW and records each pause, resume, round and sync request. */
+function serveRun(initial: ReviewRunDetailDto) {
+  let run = initial
+  const calls: { path: string; body?: unknown }[] = []
+  server.use(
+    http.get('/api/review-me', () => HttpResponse.json({ login: 'asmith', displayName: 'A Smith', teams: [] })),
+    http.get('/api/review-runs/:id', () => HttpResponse.json(run)),
+    http.get('/api/review-runs/:id/findings', () => HttpResponse.json({ items: [], total: 0 })),
+    http.post('/api/review-runs/:id/pause', async ({ request }) => {
+      const body = (await request.json()) as { reason?: string | null }
+      calls.push({ path: 'pause', body })
+      run = { ...run, paused: { by: 'asmith', at: '2026-11-30T11:59:00Z', reason: body.reason ?? null } }
+      return HttpResponse.json(run)
+    }),
+    http.post('/api/review-runs/:id/resume', () => {
+      calls.push({ path: 'resume' })
+      run = { ...run, paused: null }
+      return HttpResponse.json(run)
+    }),
+    http.post('/api/review-runs/:id/rounds', async ({ request }) => {
+      calls.push({ path: 'rounds', body: await request.json() })
+      run = { ...run, round: run.round + 1, behindHeadSha: null, behindSince: null, status: 'Queued' }
+      return HttpResponse.json(run)
+    }),
+    http.post('/api/review-runs/:id/refresh', () => {
+      calls.push({ path: 'refresh' })
+      return new HttpResponse(null, { status: 202 })
+    }),
+  )
+  return calls
+}
+
+function renderRun(run: ReviewRunDetailDto) {
+  window.history.replaceState(null, '', '/reviews/' + run.id)
+  return renderWithProviders(
+    <Routes>
+      <Route path="/reviews/:runId" element={<ReviewRunPage />} />
+    </Routes>,
+  )
+}
+
+beforeEach(() => forceReviewApiMode('http'))
+afterEach(() => forceReviewApiMode(null))
+
+test('C2540_pause_with_a_reason_shows_who_and_why_and_resume_clears_it', async () => {
+  const calls = serveRun(open())
+  const { queryClient } = renderRun(open())
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+  expect(screen.queryByTestId('review-run-paused')).not.toBeInTheDocument()
+
+  await user.click(screen.getByTestId('review-run-pause'))
+  await pasteInto(screen.getByTestId('review-pause-reason'), 'pairing on it')
+  await user.click(screen.getByTestId('review-pause-submit'))
+  await settleQueries(queryClient)
+
+  expect(calls).toEqual([{ path: 'pause', body: { reason: 'pairing on it' } }])
+  const banner = screen.getByTestId('review-run-paused')
+  expect(banner).toHaveTextContent('Auto re-review paused by')
+  expect(banner).toHaveTextContent('asmith')
+  expect(banner).toHaveTextContent('pairing on it')
+  expect(banner).toHaveTextContent('New commits start no round')
+  expect(screen.queryByTestId('review-run-pause')).not.toBeInTheDocument()
+
+  await user.click(within(banner).getByTestId('review-run-resume'))
+  await settleQueries(queryClient)
+  expect(calls.map((c) => c.path)).toEqual(['pause', 'resume'])
+  expect(screen.queryByTestId('review-run-paused')).not.toBeInTheDocument()
+  expect(screen.getByTestId('review-run-pause')).toBeInTheDocument()
+})
+
+test('C2540_review_latest_changes_starts_a_round_on_the_head_and_sync_is_its_own_button', async () => {
+  const behind = { ...open(), paused: PAUSE, behindHeadSha: HEAD, behindSince: '2026-11-30T11:30:00Z' }
+  const calls = serveRun(behind)
+  const { queryClient } = renderRun(behind)
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+
+  const header = screen.getByTestId('review-run-header')
+  expect(within(header).queryByRole('button', { name: 'Refresh' })).not.toBeInTheDocument()
+  const sync = within(header).getByRole('button', { name: 'Sync from code host' })
+  expect(screen.getByTestId('review-run-paused')).toHaveTextContent('New commits since the last review (ef50a8c)')
+
+  await user.click(within(header).getByRole('button', { name: 'Review latest changes' }))
+  await settleQueries(queryClient)
+  expect(calls).toEqual([{ path: 'rounds', body: {} }])
+  // The round leaves the PR paused: the banner stays, and the button goes once the run reviews the head.
+  expect(screen.getByTestId('review-run-paused')).toHaveTextContent('pairing on it')
+  expect(within(header).queryByRole('button', { name: 'Review latest changes' })).not.toBeInTheDocument()
+
+  await user.click(sync)
+  await settleQueries(queryClient)
+  expect(calls.map((c) => c.path)).toEqual(['rounds', 'refresh'])
+})
+
+test('C2540_review_latest_changes_shows_when_the_head_moved_whatever_the_pause', async () => {
+  const behind = { ...open(), behindHeadSha: HEAD, behindSince: '2026-11-30T11:30:00Z' }
+  serveRun(behind)
+  const { queryClient } = renderRun(behind)
+  await settleQueries(queryClient)
+  const header = screen.getByTestId('review-run-header')
+  expect(within(header).getByRole('button', { name: 'Review latest changes' })).toBeInTheDocument()
+  expect(screen.queryByTestId('review-run-paused')).not.toBeInTheDocument()
+})
+
+test('C2540_runs_table_marks_a_paused_run_with_who_and_why', async () => {
+  renderWithProviders(<RunsTable runs={[{ ...open(), paused: PAUSE }, { ...open(), id: 'other' }]} now={now} />)
+  const badge = screen.getByTestId('review-run-paused-badge')
+  expect(badge).toHaveTextContent('⏸')
+  expect(screen.getAllByTestId('review-run-paused-badge')).toHaveLength(1)
+  await userEvent.setup().hover(badge)
+  expect(await screen.findByText('Auto re-review paused by asmith · pairing on it')).toBeInTheDocument()
+})
