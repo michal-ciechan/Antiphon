@@ -306,19 +306,7 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
                 });
         var workflow = await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
         var walk = new ReviewWalk(services, walkStore, work, run, iteration, workflow, time);
-        var categorise = walk.LatestOf("Categorise");
-        var select = walk.LatestOf(ReviewWorkflowSteps.SelectChecks);
-        // The simple branch deliberately skips both decisions. Custom workflows may omit either step.
-        if (categorise is null && select is null && walk.LatestOf("SimpleChange") is { Status: ReviewNodeStatus.Succeeded, Outcome: "simple" })
-            return walk;
-
-        var missing = new List<string>();
-        if (workflow.Nodes.Any(n => n.Run == "Categorise") &&
-            ReviewInputResolver.Read<CategorisationOutcome>(categorise) is not { ChangeKind.Length: > 0, Categories: not null })
-            missing.Add("categorise");
-        if (workflow.Nodes.Any(n => n.Run == ReviewWorkflowSteps.SelectChecks) &&
-            ReviewInputResolver.Read<SelectOutput>(select) is not { Candidates: not null })
-            missing.Add("select");
+        var missing = ReviewDeckReadiness.MissingInputs(walk);
         if (missing.Count == 0)
             return walk;
 
