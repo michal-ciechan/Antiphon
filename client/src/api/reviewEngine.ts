@@ -1714,7 +1714,7 @@ export interface ReviewApi {
    */
   pauseRun(runId: string, request: { reason?: string | null; until?: string | null }): Promise<ReviewRunDetailDto>
   /** CARD-2540: resume automatic rounds on the run's PR (as `/antiphon resume`). */
-  resumeRun(runId: string): Promise<ReviewRunDetailDto>
+  resumeRun(runId: string, request?: { reason?: string | null }): Promise<ReviewRunDetailDto>
   /**
    * Closes the run (GH-56): outstanding work ends, the history stays. 404 out of scope, 409
    * `review_run_finished` for a merged run, 422 for a reason over 2,000 characters; an already
@@ -1832,7 +1832,7 @@ export const httpReviewApi: ReviewApi = {
   reconcileRun: (runId) => apiPost(`/review-runs/${enc(runId)}/reconcile`, {}),
   requestRound: (runId, request) => apiPost(`/review-runs/${enc(runId)}/rounds`, request),
   pauseRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/pause`, request),
-  resumeRun: (runId) => apiPost(`/review-runs/${enc(runId)}/resume`, {}),
+  resumeRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/resume`, request ?? {}),
   closeRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/close`, request),
   publishDryRun: (runId, approve) => apiPost(`/review-runs/${enc(runId)}/publish-dry-run${approve ? '?approve=true' : ''}`, {}),
   promoteDryRun: (runId, approve) => apiPost(`/review-runs/${enc(runId)}/promote-dry-run${approve ? '?approve=true' : ''}`, {}),

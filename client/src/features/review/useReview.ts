@@ -299,26 +299,16 @@ export function useRequestReviewRound(runId: string) {
   })
 }
 
-/** CARD-2540 (GitHub #297): pause automatic rounds on the run's PR, with an optional reason. */
-export function usePauseReviewRun(runId: string) {
+/** Both changes return the updated run. Only Pause can schedule an automatic resume. */
+export function useChangeReviewPause(runId: string, action: 'pause' | 'resume') {
   const queryClient = useQueryClient()
   return useMutation({
-    // GitHub #297: an auto-resume time only when one was chosen.
     mutationFn: ({ reason, until }: { reason: string | null; until?: string | null }) =>
-      reviewApi().pauseRun(runId, { reason, ...(until ? { until } : {}) }),
+      action === 'pause'
+        ? reviewApi().pauseRun(runId, { reason, ...(until ? { until } : {}) })
+        : reviewApi().resumeRun(runId, { reason }),
     onSuccess: (run) => queryClient.setQueryData(reviewEngineKeys.run(runId), run),
-    onError: (error) => notifyReviewError('Pause failed', error),
-    onSettled: () => invalidateRun(queryClient, runId),
-  })
-}
-
-/** CARD-2540 (GitHub #297): resume automatic rounds on the run's PR. */
-export function useResumeReviewRun(runId: string) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: () => reviewApi().resumeRun(runId),
-    onSuccess: (run) => queryClient.setQueryData(reviewEngineKeys.run(runId), run),
-    onError: (error) => notifyReviewError('Resume failed', error),
+    onError: (error) => notifyReviewError(action === 'pause' ? 'Pause failed' : 'Resume failed', error),
     onSettled: () => invalidateRun(queryClient, runId),
   })
 }
