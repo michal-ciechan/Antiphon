@@ -36,8 +36,9 @@ My actions: https://antiphon.example/reviews?q=author%3A%40me%20%28waiting%3Ame%
 
 ## Turning them on
 
-Chasers are off until `Review:Policy:Chasers` is set. An empty `Chasers: {}` turns both digests on with their defaults. An org or team
-policy layer that sets `chasers` turns on the team digest for its own teams only. GitHub #302: that includes the bundle layers
+Setting `Review:Policy:Chasers` turns on both digests by default. **Every owning team gets a team digest even if you set only
+`Personal`.** Without that instance setting, personal digests are off and an org or team policy layer that sets `chasers` turns on
+the team digest for its own teams only. GitHub #302: that includes the bundle layers
 (`Review:Layers`, GitHub #174): the `chasers` in the top-level `policy` of the org bundle's or a team bundle's `policy.yaml`, read
 after the stored org or team layer (stored org, org bundle, stored team, team bundle; a later key wins). The digest goes to the owner
 teams of the open runs, the teams with a channel, the teams whose stored layer sets chasers and the teams `Review:Layers:Teams` names
@@ -74,6 +75,31 @@ wins over the instance's `Channels` entry. `{ "chasers": { "team": { "off": true
 
 Schedules are typed (times on days in a time zone), as every schedule in Antiphon is (CARD-0057 D2: no cron).
 
+### Limit digests to selected teams (GitHub #304)
+
+To send personal digests to members of two teams and keep team digests off by default, set the following at the instance.
+
+```yaml
+Review:
+  Policy:
+    Chasers:
+      Team:
+        Enabled: false
+      Personal:
+        Teams: ["acme/payments", "acme/platform"]
+        ExcludeAuthors: ["svc*"]
+```
+
+`Personal:Teams` selects authors who belong to **any** listed team. Antiphon uses synced membership with manual overrides.
+Use full `org/team` names. Matching ignores case and accepts a leading `@`. Omitting the list or leaving it empty keeps all authors
+eligible. A listed team with no known members contributes nobody. Members can receive actions for their PRs in shared repositories
+regardless of who owns the PR. Author exclusions and personal opt-outs still apply. Authors outside the list get neither a direct
+message nor a personal `review.digest.ready` event.
+
+To enable a team digest as well, add `enabled: true` to `chasers.team` in each wanted team's layer, for example
+`{ "chasers": { "team": { "enabled": true, "channel": "slack:CPAY" } } }`. An existing layer with only a channel or schedule
+inherits `Team:Enabled=false` and stays off. The personal list and the team digest switches are independent.
+
 ## Opt-outs
 
 - **A person:** *Inbox > preferences*, "Send me a review chaser" (`PUT /api/asks/preferences { "chasers": false }`). Their own
@@ -109,7 +135,8 @@ now, without sending it:
 
 - the exact `text`, its `items`, `total`, `query` and `link`;
 - `sendsTo` (the channel, or the linked chat accounts);
-- `wouldSend`, and `reason` when it would not be sent: off, opted out, nothing to list, or the same list sent recently;
+- `wouldSend`, and `reason` when delivery is off, the author opted out or falls outside `Personal:Teams`, the list is empty,
+  or the same list was sent recently;
 - `nextAt`, the next scheduled time, and `lastSentAt`.
 
 A team you are not in, or another person's digest, needs instance-wide review access.
