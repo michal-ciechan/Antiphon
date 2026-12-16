@@ -38,6 +38,7 @@ public sealed partial class ReviewService(
     IOptions<ReviewPolicySettings> policy,
     IReviewTaskGateway reviewTasks,
     ReviewCredentialResolver credentialResolver,
+    ReviewPublications publications,
     IReviewRepoAccess? repoAccess = null,
     Decisions.DecisionChain? decisions = null,
     CliReviewAgentRunner? cliReviewers = null,

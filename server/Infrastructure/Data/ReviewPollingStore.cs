@@ -51,12 +51,19 @@ internal sealed class ReviewPollingStore(AppDbContext db) : IReviewPollingStore
             """, ct);
 
     public Task<List<ReviewPollingCommandClaim>> PendingAcknowledgementsAsync(string repositoryKey, int maxAttempts,
-        int limit, CancellationToken ct) => db.Set<ReviewPollingCommandClaim>().AsNoTracking()
-        .Where(claim => claim.RepositoryKey == repositoryKey && claim.Reply != null && claim.AcknowledgedAt == null
-            && claim.PrNumber != null && claim.AckAttempts < maxAttempts)
+        int limit, CancellationToken ct) => Pending(maxAttempts)
+        .Where(claim => claim.RepositoryKey == repositoryKey && !claim.CommentId.StartsWith(IReviewPollingStore.FixSummaryPrefix))
         .OrderBy(claim => claim.ClaimedAt).ThenBy(claim => claim.CommentId)
         .Take(limit)
         .ToListAsync(ct);
+
+    public Task<List<ReviewPollingCommandClaim>> PendingFixSummariesAsync(int maxAttempts, int limit, CancellationToken ct) =>
+        Pending(maxAttempts).Where(claim => claim.CommentId.StartsWith(IReviewPollingStore.FixSummaryPrefix))
+            .OrderBy(claim => claim.ClaimedAt).ThenBy(claim => claim.CommentId)
+            .Take(limit).ToListAsync(ct);
+
+    private IQueryable<ReviewPollingCommandClaim> Pending(int maxAttempts) => db.Set<ReviewPollingCommandClaim>().AsNoTracking()
+        .Where(claim => claim.Reply != null && claim.AcknowledgedAt == null && claim.PrNumber != null && claim.AckAttempts < maxAttempts);
 
     public async Task<bool> TryBeginAcknowledgementAsync(string repositoryKey, string commentId, int maxAttempts, CancellationToken ct) =>
         await db.Database.ExecuteSqlInterpolatedAsync($"""
