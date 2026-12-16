@@ -307,23 +307,22 @@ public class ReviewWorkflowOverlayReMergeTests
         removedPin.Note.ShouldNotContain("extra");
     }
 
-    /// <summary>CARD-2164: the two new ReviewService parameters stay optional and last; CARD-2424: the overlay sentence names the command node.</summary>
+    /// <summary>Guard the optional ReviewService parameters through CARD-2554's poller and the getting-started guidance.</summary>
     [Test]
     public void C2164_ReviewService_trailing_parameters_and_getting_started_sentences()
     {
         var parameters = typeof(ReviewService).GetConstructors().Single().GetParameters();
-        parameters[^1].Name.ShouldBe("activationInputs");
-        parameters[^2].Name.ShouldBe("activation");
-        parameters[^3].Name.ShouldBe("overlayLayers");
-        parameters[^4].Name.ShouldBe("overlayMergeAgent");
-        foreach (var optional in parameters.TakeLast(4))
+        var trailing = parameters[^5..];
+        trailing.Select(parameter => parameter.Name).ShouldBe(
+            ["overlayMergeAgent", "overlayLayers", "activation", "activationInputs", "poller"]);
+        var completions = parameters.Single(parameter => parameter.Name == "completions");
+        completions.Position.ShouldBeLessThan(trailing[0].Position);
+        foreach (var optional in trailing.Prepend(completions))
         {
+            optional.IsOptional.ShouldBeTrue();
             optional.HasDefaultValue.ShouldBeTrue();
             optional.DefaultValue.ShouldBeNull();
         }
-        var completions = parameters.Single(parameter => parameter.Name == "completions");
-        completions.HasDefaultValue.ShouldBeTrue();
-        completions.Position.ShouldBeLessThan(parameters[^4].Position);
 
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Antiphon.sln")))
