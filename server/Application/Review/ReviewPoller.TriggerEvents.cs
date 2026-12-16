@@ -17,7 +17,8 @@ public sealed partial class ReviewPoller
     /// A debounced refresh. <paramref name="RepositoryKey"/> and <paramref name="Pr"/> name the lock its failure fallback takes (CARD-2479;
     /// GitHub #322: that PR's).
     /// </summary>
-    private sealed record PendingRefresh(DateTimeOffset Due, string Head, string? RepositoryKey, int Pr, Func<CancellationToken, Task> Refresh)
+    private sealed record PendingRefresh(DateTimeOffset Due, string Head, string? RepositoryKey, int Pr, Func<CancellationToken, Task> Refresh,
+        CancellationTokenSource Timer)
     {
         // A later delivery may replace the work while the first delivery's timer is still waiting.
         public CodeHostCallContext Calls { get; } = CodeHostCallContext.Current;
@@ -121,6 +122,14 @@ public sealed partial class ReviewPoller
         var repo = route.Repo;
         var router = services.GetRequiredService<CodeHostRouter>();
         var binding = router.Resolve(repo.Host, repo.Repo, number, null, null);
+        if (action.Request is { } request)
+        {
+            var live = await ReadPrAsync(binding, route.RepositoryId, number, ct);
+            await HandleRequestAsync(services.GetRequiredService<IReviewPollingStore>(), decisions, services.GetRequiredService<IUnitOfWork>(),
+                router.AuditWrites(binding with { Target = binding.Target with { Repository = live.Repository } }),
+                repo, route.RepositoryId, live, request, route.Enrolled, tally, ct);
+            return;
+        }
         var trigger = ReviewWebhookEvents.Trigger(action);
         var trackedState = tracked?.State ?? ReviewTrackedState.None;
         var hint = ReviewWebhookEvents.Facts(evt);
@@ -310,6 +319,17 @@ public sealed partial class ReviewPoller
                         return;
                     if (tracked.State == ReviewTrackedState.ClosedWithPr && pr.State != CodeHostPullRequestState.Open)
                         return;
+                    if (pr.State == CodeHostPullRequestState.Open && pr.RequestedReviewers.Count > 0)
+                    {
+                        var services = scope.ServiceProvider;
+                        var audited = services.GetRequiredService<CodeHostRouter>().AuditWrites(
+                            binding with { Target = binding.Target with { Repository = pr.Repository } });
+                        // The group's repository lease (above) already orders this with commands and manual rounds.
+                        if (await ReconcileRequestAsync(services.GetRequiredService<IReviewPollingStore>(),
+                            services.GetRequiredService<IReviewTriggerStore>(), services.GetRequiredService<IUnitOfWork>(),
+                            audited, repo, tracked.RepositoryId, OpenPr(tracked.Pr, pr), run, tally, ct, enrolled: false))
+                            return;
+                    }
                     var evt = pr.State != CodeHostPullRequestState.Open ? ReviewTriggerEvent.Closed
                         : tracked.State == ReviewTrackedState.ClosedWithPr ? ReviewTriggerEvent.Reopened
                         : SameHead(pr.HeadSha, run.HeadSha) ? ReviewTriggerEvent.Other : ReviewTriggerEvent.Synchronize;
@@ -333,7 +353,7 @@ public sealed partial class ReviewPoller
                 }, ct);
             }
             // A group whose runs were all skipped (their repository is gone) did nothing worth reporting per pass.
-            if (tally.Refreshed > 0 || tally.Error is not null)
+            if (tally.Refreshed > 0 || tally.Commands > 0 || tally.Error is not null)
                 results.Add(tally.ToDto());
         }
     }
@@ -357,7 +377,7 @@ public sealed partial class ReviewPoller
 
     private static CodeHostOpenPullRequest OpenPr(int number, CodeHostPullRequest pr) =>
         new(number, pr.Title, pr.AuthorLogin, pr.IsDraft, pr.BaseRef, pr.HeadSha, pr.Labels ?? [], pr.UpdatedAt ?? DateTime.MinValue)
-            { AuthorAssociation = pr.AuthorAssociation };
+            { AuthorAssociation = pr.AuthorAssociation, RequestedReviewers = pr.RequestedReviewers };
 
     private static ReviewTriggerFacts Facts(CodeHostPullRequest pr) =>
         new(pr.AuthorLogin, pr.IsDraft, pr.BaseRef, pr.Labels ?? [], pr.HeadSha, AuthorAssociation: pr.AuthorAssociation);
@@ -546,9 +566,10 @@ public sealed partial class ReviewPoller
             var running = _pendingRefreshes.TryGetValue(id, out var previous);
             if (running && !reset && SameHead(previous!.Head, head))
                 return;
-            _pendingRefreshes[id] = new(due, head, repositoryKey, pr, refresh);
+            var timer = previous?.Timer ?? CancellationTokenSource.CreateLinkedTokenSource(_refreshLifetime.Token);
+            _pendingRefreshes[id] = new(due, head, repositoryKey, pr, refresh, timer);
             if (!running)
-                _ = RunPendingRefreshAsync(id, _refreshLifetime.Token);
+                _ = RunPendingRefreshAsync(id, timer);
         }
     }
 
@@ -649,8 +670,16 @@ public sealed partial class ReviewPoller
         }
     }
 
-    private async Task RunPendingRefreshAsync(Guid id, CancellationToken ct)
+    private void CancelPendingRefresh(Guid id)
     {
+        lock (_debounceGate)
+            if (_pendingRefreshes.Remove(id, out var pending))
+                pending.Timer.Cancel();
+    }
+
+    private async Task RunPendingRefreshAsync(Guid id, CancellationTokenSource timer)
+    {
+        var ct = timer.Token;
         PendingRefresh? ran = null;
         try
         {
@@ -660,6 +689,7 @@ public sealed partial class ReviewPoller
                 TimeSpan delay;
                 lock (_debounceGate)
                 {
+                    ct.ThrowIfCancellationRequested();
                     pending = _pendingRefreshes[id];
                     delay = pending.Due - time.GetUtcNow();
                     if (delay <= TimeSpan.Zero)
@@ -688,6 +718,13 @@ public sealed partial class ReviewPoller
                 using var attribution = ran.Calls.Enter();
                 await AnnounceMissedRoundAsync(id, ran, ct);
             }
+        }
+        finally
+        {
+            lock (_debounceGate)
+                if (_pendingRefreshes.GetValueOrDefault(id)?.Timer == timer)
+                    _pendingRefreshes.Remove(id);
+            timer.Dispose();
         }
     }
 

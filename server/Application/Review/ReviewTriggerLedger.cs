@@ -8,7 +8,7 @@ using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review;
 
-internal enum ReviewTriggerChange { Open, Head, Close, Command, Threads }
+internal enum ReviewTriggerChange { Open, Head, Close, Command, Threads, ReviewRequest }
 
 /// <summary>Recent stream evidence and outstanding reconciliation observations, bounded per configured repository.</summary>
 public sealed class ReviewTriggerLedger(
@@ -76,6 +76,8 @@ public sealed class ReviewTriggerLedger(
         switch (evt.EventType)
         {
             case "pull_request":
+                if (action.Request is { } request)
+                    keys.Add(new(pr, ReviewTriggerChange.ReviewRequest, request.ClaimId(pr)));
                 if (ReviewWebhookEvents.CanStart(ReviewWebhookEvents.Trigger(action)) &&
                     (evt.Action != "labeled" || string.IsNullOrWhiteSpace(requiredLabel)
                         || string.Equals(requiredLabel.Trim(), ReviewWebhookEvents.Str(evt.Payload, "label", "name"), StringComparison.OrdinalIgnoreCase)))
@@ -150,7 +152,7 @@ public sealed class ReviewTriggerLedger(
             var key = new Key(pr, change, change switch
             {
                 ReviewTriggerChange.Head => value?.ToLowerInvariant(),
-                ReviewTriggerChange.Command => value,
+                ReviewTriggerChange.Command or ReviewTriggerChange.ReviewRequest => value,
                 _ => null,
             });
             var ledger = For(repo);
@@ -212,6 +214,7 @@ public sealed class ReviewTriggerLedger(
             ReviewTriggerChange.Head => ("pull_request", "synchronize", "head moved"),
             ReviewTriggerChange.Close => ("pull_request", "closed", "PR closed or merged"),
             ReviewTriggerChange.Command => ("issue_comment", "created", "command handled"),
+            ReviewTriggerChange.ReviewRequest => ("pull_request", "review_requested", "review requested"),
             _ => ("pull_request_review", (string?)null, "threads changed"),
         };
         return coverage.Note(kind, eventType ?? expected.Item1, action ?? expected.Item2, pending.Repo,

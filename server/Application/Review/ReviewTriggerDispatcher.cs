@@ -132,7 +132,8 @@ public sealed class ReviewTriggerHealth(IOptions<ReviewTriggerSettings> settings
     public void Count(ReviewTriggerAction action, bool? ok)
     {
         var map = action.Kind == ReviewTriggerKind.Ignore ? _ignored : ok == false ? _failed : _handled;
-        map.AddOrUpdate(action.EventType, 1, (_, n) => n + 1);
+        var key = action is { EventType: "pull_request", Action: "review_requested" } ? "pull_request/review_requested" : action.EventType;
+        map.AddOrUpdate(key, 1, (_, n) => n + 1);
     }
 
     public bool Healthy
@@ -224,7 +225,7 @@ public sealed class ReviewTriggerDispatcher(IReviewTriggerActions actions, Revie
             var route = await actions.RouteAsync(action, evt, ct);
             if (route is null && (action.Repo is not null || action.RepositoryId is not null))
             {
-                health.Count(action with { Kind = ReviewTriggerKind.Ignore, EventType = "not-enrolled" }, null);
+                health.Count(action with { Kind = ReviewTriggerKind.Ignore, EventType = action.Request is null ? "not-enrolled" : action.EventType }, null);
                 return false;
             }
 
@@ -351,12 +352,19 @@ public sealed class ReviewTriggerActions(ReviewPoller poller, ReviewTriggerSnaps
             && action.Branch == ReviewWebhookEvents.Str(evt.Payload, "repository", "default_branch")
             && ReviewWebhookEvents.TouchesCodeOwners(evt.Payload))
             snapshot.InvalidateOwnerFiles(id);
-        var command = action.Kind == ReviewTriggerKind.Command && action.EventType == "issue_comment"
+        var command = action.Kind == ReviewTriggerKind.Command
             && snapshot.CommandsOnUnenrolledRepos(current);
 
         if (enrolled || tracked.Count > 0 || command || action.Kind == ReviewTriggerKind.RepositoryMetadataChanged
             || action.Kind == ReviewTriggerKind.BaseMoved && current.HasTrackedRuns(id))
-            return name is null ? null : new(new ReviewPollingRepo { Repo = name }, id, enrolled, tracked);
+        {
+            if (name is null)
+                return null;
+            var repo = new ReviewPollingRepo { Repo = name };
+            if (action.Request is { } request && !await poller.IsReviewTargetAsync(repo, id, request.Reviewer, ct))
+                return null;
+            return new(repo, id, enrolled, tracked);
+        }
 
         if (action.Repo is { } seen)
             snapshot.ObserveSeen(id, seen, evt is null ? null : ReviewWebhookEvents.Str(evt.Payload, "repository", "owner", "login"),

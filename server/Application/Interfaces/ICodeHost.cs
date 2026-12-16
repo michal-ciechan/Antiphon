@@ -478,7 +478,12 @@ public sealed record CodeHostCapabilities(
     bool CanOpenPullRequests = false);
 
 public sealed record CodeHostReviewTarget(string? Login, string? TeamSlug = null);
-public sealed record CodeHostReviewRequest(CodeHostReviewTarget Reviewer, string Actor, DateTime CreatedAt);
+public sealed record CodeHostReviewRequest(CodeHostReviewTarget Reviewer, string Actor, DateTime CreatedAt)
+{
+    // The webhook has no timeline id. Both sources supply GitHub's UTC timestamp, login and target.
+    public string ClaimId(int number) => FormattableString.Invariant(
+        $"review-request:{number}:{CreatedAt.Ticks}:{Actor.ToLowerInvariant()}:{Reviewer.Login?.ToLowerInvariant()}:{Reviewer.TeamSlug?.ToLowerInvariant()}");
+}
 
 /// <summary>An open PR as a polling listing returns it (design 8.5). Labels are names.</summary>
 public sealed record CodeHostOpenPullRequest(

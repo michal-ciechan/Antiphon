@@ -1806,7 +1806,7 @@ public static class ReviewReviewSteps
         var carriedFindings = ReviewCarriedFindings.Of(findings, run.Round, policy, fixReport);
         var carried = ReviewCarriedFindings.SummarySection(carriedFindings);
         var emptySkipped = false;
-        if (canPost && (inline.Count > 0 || summaryOnly.Count > 0 || fixDecided))
+        if (canPost && (inline.Count > 0 || summaryOnly.Count > 0 || fixDecided || ReviewCommand.RequestedBy(walk.Iteration.Trigger) is not null))
         {
             var runLink = walk.PublicRunLink;
             // GitHub #219: deck.commentCard links the run's summary card (opened lazily) with a short preview, after the run link.
