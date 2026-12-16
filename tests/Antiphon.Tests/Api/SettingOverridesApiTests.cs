@@ -407,6 +407,120 @@ public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory fa
         (await client.DeleteAsync(url)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
+    /// <summary>
+    /// CARD-2543: a row of a list setting whose rows need several fields cannot be written one key at a time (each single-key write
+    /// leaves the row incomplete and fails the settings' own validation). A batch write (<c>overrides</c>) is validated once with every
+    /// key applied and stored in one transaction; clearing a whole row is a batch of clears; clearing one field of a row is refused.
+    /// </summary>
+    [Test]
+    public async Task C2543_a_list_row_with_several_required_fields_is_written_and_cleared_as_one_batch()
+    {
+        using var client = factory.CreateClient();
+        var monitor = factory.Services.GetRequiredService<IOptionsMonitor<Probe>>();
+        var configuration = factory.Services.GetRequiredService<IConfiguration>();
+        const string name = Section + ":Rows:0:Name";
+        const string query = Section + ":Rows:0:Query";
+
+        var single = await client.PutAsJsonAsync("/api/settings/overrides", new { key = name, value = "Hide bots" });
+        single.StatusCode.ShouldBe(HttpStatusCode.BadRequest, "one field of a new row alone fails the row's validation");
+        Text(await Json(single), "detail")!.ShouldContain("Probe: Every row needs a Name and a Query.");
+
+        var set = await client.PutAsJsonAsync("/api/settings/overrides", new
+        {
+            overrides = new[] { new { key = name, value = (string?)"Hide bots" }, new { key = query, value = (string?)"-author:*[bot]" } },
+            reason = "row",
+        });
+        set.StatusCode.ShouldBe(HttpStatusCode.OK, await set.Content.ReadAsStringAsync());
+        var entries = (await Json(set)).EnumerateArray().ToList();
+        entries.Select(e => (Text(e, "key"), Text(e, "value"), Text(e, "source")))
+            .ShouldBe([(name, "Hide bots", "database"), (query, "-author:*[bot]", "database")]);
+        (configuration[name], configuration[query]).ShouldBe(("Hide bots", "-author:*[bot]"));
+        monitor.CurrentValue.Rows.Select(r => (r.Name, r.Query)).ShouldBe([("Hide bots", "-author:*[bot]")]);
+        foreach (var key in new[] { name, query })
+        {
+            var history = (await Json(await client.GetAsync($"/api/settings/overrides/history?key={Uri.EscapeDataString(key)}"))).EnumerateArray();
+            Text(history.First(), "reason").ShouldBe("row");
+        }
+
+        var partial = await client.PutAsJsonAsync("/api/settings/overrides", new { overrides = new[] { new { key = query, value = (string?)null } } });
+        partial.StatusCode.ShouldBe(HttpStatusCode.BadRequest, "clearing one field of a row leaves an invalid row");
+        Text(await Json(partial), "detail")!.ShouldContain("Probe: Every row needs a Name and a Query.");
+        configuration[query].ShouldBe("-author:*[bot]");
+
+        // A batch is all or nothing: a refused key (here a misspelled one) stores none of the others.
+        var mixed = await client.PutAsJsonAsync("/api/settings/overrides", new
+        {
+            overrides = new[] { new { key = Mode, value = (string?)"fast" }, new { key = Section.ToLowerInvariant() + ":enabled", value = (string?)"false" } },
+        });
+        mixed.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        Text(await Json(mixed), "detail")!.ShouldContain($"Configuration spells this key {Section}:Enabled");
+        configuration[Mode].ShouldBeNull();
+
+        foreach (var (body, why) in new (object Body, string Why)[]
+                 {
+                     (new { overrides = Array.Empty<object>() }, "at least one"),
+                     (new { overrides = new[] { new { key = name, value = (string?)"a" }, new { key = name.ToLowerInvariant(), value = (string?)"b" } } }, "more than once"),
+                     (new { key = name, value = "a", overrides = new[] { new { key = query, value = (string?)"b" } } }, "either"),
+                     (new { overrides = new[] { new { key = "", value = (string?)"b" } } }, "configuration key"),
+                 })
+        {
+            var refused = await client.PutAsJsonAsync("/api/settings/overrides", body);
+            refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest, why);
+            Text(await Json(refused), "detail")!.ShouldContain(why);
+        }
+
+        var cleared = await client.PutAsJsonAsync("/api/settings/overrides", new
+        {
+            overrides = new[] { new { key = name, value = (string?)null }, new { key = query, value = (string?)null } },
+            reason = "drop row",
+        });
+        cleared.StatusCode.ShouldBe(HttpStatusCode.OK, await cleared.Content.ReadAsStringAsync());
+        (await Json(cleared)).EnumerateArray().Select(e => e.GetProperty("override").ValueKind).ShouldBe([JsonValueKind.Null, JsonValueKind.Null]);
+        (configuration[name], configuration[query]).ShouldBe((null, null));
+        monitor.CurrentValue.Rows.ShouldBeEmpty();
+        var dropped = (await Json(await client.GetAsync($"/api/settings/overrides/history?key={Uri.EscapeDataString(query)}"))).EnumerateArray().First();
+        (dropped.GetProperty("cleared").GetBoolean(), Text(dropped, "reason")).ShouldBe((true, "drop row"));
+
+        var nothing = await client.PutAsJsonAsync("/api/settings/overrides", new { overrides = new[] { new { key = name, value = (string?)null } } });
+        nothing.StatusCode.ShouldBe(HttpStatusCode.NotFound, "a batch that changes nothing has nothing to clear");
+    }
+
+    /// <summary>CARD-2543: a runner-scope batch is checked key by key against the runner rules and stores nothing when one is refused.</summary>
+    [Test]
+    public async Task C2543_a_runner_batch_with_a_refused_key_stores_nothing()
+    {
+        using var client = factory.CreateClient();
+        const string scope = "runner:settings2543-test";
+        const string key = "SessionRunner:Herdr:AllowUnverifiedProtocol";
+
+        var refused = await client.PutAsJsonAsync("/api/settings/overrides", new
+        {
+            scope,
+            overrides = new[] { new { key, value = (string?)"false" }, new { key = "PhoneHome:ServerUrl", value = (string?)"x" } },
+        });
+        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await refused.Content.ReadAsStringAsync()).ShouldContain("cut the runner off");
+        (await Json(await client.GetAsync("/api/settings/runners"))).GetProperty("overrides").EnumerateArray()
+            .ShouldNotContain(o => Text(o, "scope") == scope);
+
+        var set = await client.PutAsJsonAsync("/api/settings/overrides", new
+        {
+            scope, reason = "pair",
+            overrides = new[] { new { key, value = (string?)"false" }, new { key = "SessionRunner:Herdr:MinProtocol", value = (string?)"1" } },
+        });
+        set.StatusCode.ShouldBe(HttpStatusCode.OK, await set.Content.ReadAsStringAsync());
+        (await Json(set)).GetProperty("overrides").EnumerateArray().Where(o => Text(o, "scope") == scope).Select(o => Text(o, "key"))
+            .Order(StringComparer.Ordinal).ShouldBe(["SessionRunner:Herdr:AllowUnverifiedProtocol", "SessionRunner:Herdr:MinProtocol"]);
+
+        var cleared = await client.PutAsJsonAsync("/api/settings/overrides", new
+        {
+            scope,
+            overrides = new[] { new { key, value = (string?)null }, new { key = "SessionRunner:Herdr:MinProtocol", value = (string?)null } },
+        });
+        cleared.StatusCode.ShouldBe(HttpStatusCode.OK, await cleared.Content.ReadAsStringAsync());
+        (await Json(cleared)).GetProperty("overrides").EnumerateArray().ShouldNotContain(o => Text(o, "scope") == scope);
+    }
+
     private static async Task<JsonElement> Json(HttpResponseMessage response) =>
         JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.Clone();
 
@@ -416,6 +530,16 @@ public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory fa
     public sealed class Probe
     {
         public string Mode { get; set; } = "";
+
+        /// <summary>CARD-2543: a list of rows with two required fields.</summary>
+        public List<ProbeRow> Rows { get; set; } = [];
+    }
+
+    public sealed class ProbeRow
+    {
+        public string? Name { get; set; }
+
+        public string? Query { get; set; }
     }
 
     public sealed class Factory : AntiphonWebAppFactory
@@ -432,7 +556,9 @@ public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory fa
                 [Section + ":Enabled"] = "true",
             }));
             builder.ConfigureServices((context, services) => services.AddOptions<Probe>().Bind(context.Configuration.GetSection(Section))
-                .Validate(probe => probe.Mode != "broken", "Mode cannot be broken."));
+                .Validate(probe => probe.Mode != "broken", "Mode cannot be broken.")
+                .Validate(probe => probe.Rows.All(r => !string.IsNullOrEmpty(r.Name) && !string.IsNullOrEmpty(r.Query)),
+                    "Every row needs a Name and a Query."));
         }
     }
 }
