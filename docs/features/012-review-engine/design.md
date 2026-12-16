@@ -1022,8 +1022,7 @@ afterApproval: { mode: leave-to-author, keepUpToDate: true, updateMethod: rebase
 
 - **Rounds and the counter.** The round number only goes up. A round that never started (still
   queued with only its intake done when the head moved again) reviewed nothing, so the new head is
-  reviewed as that same round, and intake says so (GitHub #291). A round whose intake failed ran and
-  failed, so a push after it is the next round. The bot-only counter counts only
+  reviewed as that same round, and intake says so (GitHub #291). The bot-only counter counts only
   rounds that reached `route`, and resets on any human involvement:
   - a review submission
   - a comment in a thread
