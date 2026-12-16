@@ -2068,6 +2068,9 @@ Comments are acted on only when the author is an owner, member or collaborator o
 - `/antiphon review [steer]` starts a review, or asks for another round, with an optional steer
   for the reviewers.
 - `/antiphon recheck` does the same with no steer.
+- `/antiphon check-fixes [steer]` checks the latest active run's findings against the current
+  head, even without a push. For example, `/antiphon check-fixes focus on F29` steers the verifier.
+  The command replies once with the result or the reason it could not run.
 
 The PR's author may also use these, and so may an owner, member or collaborator (GitHub #228):
 - `/antiphon accept F1 <reason>` accepts finding F1 as it is: it is dismissed as an accepted risk,
@@ -2282,6 +2285,20 @@ curl $BASE/api/review-runs/<run> | jq '.status, (.dryRunWrites[] | {kind, summar
 curl -X POST "$BASE/api/review-runs/<run>/publish-dry-run?approve=true"
 # 3b. ...or do nothing: the dry run is already closed and nothing was sent.
 ```
+
+### Check fixes on demand (GitHub #320)
+
+Use `POST /api/review-runs/{id}/fix-check` with an optional `steerPrompt` or the PR command in
+section 7.5. The manual check runs just `fix-verify` on a live, open PR. It leaves the review round,
+gates, last reviewed head and automatic review budgets alone. Wait for a queued or running review
+to finish first. A change to the PR head or base during the check invalidates the result.
+
+The verifier checks open findings and claims together. If the change since a finding was raised
+has no relevant hunk, the verifier reads the code around the line at the head or the PR diff.
+The usual threshold, escalation and thread reply rules apply. The result and usage appear in a
+`fix-check` execution at iteration zero. The bot can post a **Fix check** comment with the verdicts.
+An authored Publish template must include `{{fixCheck}}`, or a custom layout must include
+`fixCheck`, for those details to appear. The PR command uses its acknowledgement for the summary.
 
 ### Fix claims on settled findings (GitHub #320)
 

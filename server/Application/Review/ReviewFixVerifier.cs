@@ -115,6 +115,7 @@ public sealed record FixVerifyResult(FixVerifyReport Report, IReadOnlyList<Decis
 public sealed record FixVerifyScope(string BaseSha, string? SinceBase, string Head, string LastReviewedHead, Func<ReviewFinding, (int Iteration, string Head)?> RaisedAt)
 {
     internal Func<string, bool>? IsAuthor { get; init; }
+    internal bool OnDemand { get; init; }
 
     /// <summary>
     /// GitHub #146: every path in the PR's whole diff at <see cref="Head"/> (a rename's old path too); null or empty when the
@@ -178,6 +179,7 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
 
     /// <summary>GitHub #66: <c>https://github.com/owner/repo</c> for links to a new location at the head; null links nothing.</summary>
     public string? BlobRoot { get; init; }
+    internal string? Steer { get; init; }
 
     internal static Dictionary<string, JsonElement> ExtensionArguments(ReviewFinding finding, FixEvidence evidence) => new()
     {
@@ -364,6 +366,8 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
         // A reply is evidence for verification, never a self-confirming Fixed or a reason to reopen an agreed disposition.
         var settled = findings.Select(f => (Finding: f, Claim: ReviewReplyIntents.SettledFixClaim(f, scope.IsAuthor)))
             .Where(x => x.Claim is not null).ToDictionary(x => x.Finding, x => x.Claim!);
+        if (scope.OnDemand && scope.IsAuthor is { } isAuthor)
+            await ReadPendingClaimsAsync(host, target, findings, settled, isAuthor, ct);
         var open = findings.Where(f => (ReviewRoundsPolicy.OpenStatuses.Contains(f.Status) || claimed.Contains(f) || settled.ContainsKey(f))
                 && !f.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase))
             .OrderBy(f => f.CreatedAt).ToList();
@@ -377,6 +381,7 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
             open.Select(f => f.FilePath).Where(p => p.Length > 0).Distinct().ToList(), ct);
 
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);
+        IReadOnlyDictionary<string, string>? headDiff = null;
         var verdicts = new Dictionary<string, FixVerdict>(StringComparer.Ordinal);
         // GitHub #326: the PR description, read once, for findings about it.
         string? description = null;
@@ -401,9 +406,25 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
         {
             var commits = change.After(raised[finding]?.Head);
             var isClaim = claimed.Contains(finding);
-            var anchor = change.Commits.Count == 0 && !isClaim && !settled.ContainsKey(finding)
+            var inspectHead = scope.OnDemand || settled.ContainsKey(finding);
+            var anchor = change.Commits.Count == 0 && !isClaim && !inspectHead
                 ? new FixAnchorLocation("unknown", null) : await LocateAsync(finding, readAtHead, files);
             var evidence = Evidence(finding, commits, anchor, settings.EvidenceChars, files.GetValueOrDefault(finding.FilePath), description);
+            // With no new commit, show actual code at the live head instead of asking on the strength of a reply alone.
+            var excerptLimit = Math.Clamp(settings.EvidenceChars, 500, MaxHunkChars);
+            if (inspectHead && evidence.Hunks.Count == 0 && evidence.HeadExcerpt is null && files.GetValueOrDefault(finding.FilePath) is { } file)
+            {
+                var first = Math.Max(1, (anchor.Line ?? finding.LineStart ?? 1) - HeadExcerptLines);
+                var lines = file.ReplaceLineEndings("\n").Split('\n').Skip(first - 1).Take(2 * HeadExcerptLines + 1).Select((line, i) => $"{first + i}: {line}");
+                evidence = evidence with { HeadExcerpt = Clip(string.Join('\n', lines), excerptLimit) };
+            }
+            else if (inspectHead && evidence.Hunks.Count == 0 && anchor.State == "unknown")
+            {
+                // A host without file reads can still show the change in the PR, once for the batch.
+                headDiff ??= ReviewDiffAnchors.Sections(await host.GetDiffAsync(target, new CodeHostRange(scope.BaseSha, scope.Head), ct));
+                if (headDiff.TryGetValue(finding.FilePath, out var section))
+                    evidence = evidence with { HeadExcerpt = Clip(section, excerptLimit) };
+            }
             var settledClaim = settled.TryGetValue(finding, out var reply) ? Clip(reply, 300) : null;
             if (settledClaim is not null)
                 evidence = WithClaim(evidence, settledClaim);
@@ -415,7 +436,7 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                 continue;
             }
 
-            if (change.Commits.Count > 0 && (anchor.State == "file-deleted" || commits.Any(c => c.Deletes(finding.FilePath))))
+            if ((inspectHead || change.Commits.Count > 0) && (anchor.State == "file-deleted" || commits.Any(c => c.Deletes(finding.FilePath))))
             {
                 verdicts[finding.Key] = new(finding.Key, FixVerifyVerdicts.Outdated, 1, null, null, false, commits.LastOrDefault(c => c.Deletes(finding.FilePath))?.Sha,
                     null, $"{finding.FilePath} is gone at {ReviewIntake.Short(scope.Head)}", evidence);
@@ -430,7 +451,14 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                 continue;
             }
 
-            rest.Add((finding, evidence, !settled.ContainsKey(finding)
+            if (inspectHead && evidence.Hunks.Count == 0 && anchor.State == "unknown" && string.IsNullOrWhiteSpace(evidence.HeadExcerpt))
+            {
+                verdicts[finding.Key] = new(finding.Key, FixVerifyVerdicts.Unverified, null, null, null, false, null, null,
+                    "No code was available at the head to verify the fix.", evidence);
+                continue;
+            }
+
+            rest.Add((finding, evidence, !inspectHead
                 && (change.Commits.Count == 0 || (evidence.Hunks.Count == 0 && anchor.State is not "gone"))));
         }
 
@@ -592,7 +620,10 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
         DecisionChainResult decided;
         try
         {
-            decided = await chain.DecideAsync(chainName, new DecisionRequest(State(asked, head, change), questions), ct);
+            var state = State(asked, head, change);
+            if (Steer is not null)
+                state += $"\nHuman steer: {Steer}\n";
+            decided = await chain.DecideAsync(chainName, new DecisionRequest(state, questions), ct);
         }
         catch (DecisionChainException ex)
         {
@@ -1074,6 +1105,49 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
         }
 
         return false;
+    }
+
+    // A command may arrive before the next thread sync. Read only unambiguous author claims here:
+    // no reply classification calls, dispute settlement, thread imports or other sync side effects.
+    private static async Task ReadPendingClaimsAsync(ICodeHost host, CodeHostTarget target, IReadOnlyList<ReviewFinding> findings,
+        Dictionary<ReviewFinding, string> settled, Func<string, bool> isAuthor, CancellationToken ct)
+    {
+        var own = findings.Where(f => !f.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase)).ToList();
+        var missing = own.Where(f => f.Status is ReviewFindingStatus.Accepted or ReviewFindingStatus.Deferred && !settled.ContainsKey(f)).ToHashSet();
+        if (missing.Count == 0)
+            return;
+        if (missing.Any(f => f.ExternalCommentId is not null))
+        {
+            var threads = await host.ListReviewThreadsAsync(target, ct);
+            foreach (var (finding, comment) in ReviewThreadSync.PendingReplies(own, threads))
+                if (missing.Contains(finding) && isAuthor(comment.AuthorLogin) && !IsBot(comment.AuthorLogin)
+                    && ReviewReplyIntents.FixClaimWithSha(comment.Body) is { } claim)
+                    settled[finding] = claim;
+        }
+        if (missing.All(settled.ContainsKey))
+            return;
+        var since = missing.Min(f => CommentSince(f.CreatedAt));
+        var comments = await host.ListConversationCommentsAsync(target, since, ct);
+        foreach (var comment in comments.Where(c => c.PrNumber == target.PrNumber))
+            Take(comment.AuthorLogin, comment.CreatedAt, comment.Body);
+        if (!missing.All(settled.ContainsKey))
+            foreach (var review in await host.ListSubmittedReviewsAsync(target, ct))
+                if (review.PrNumber == target.PrNumber)
+                    Take(review.AuthorLogin, review.SubmittedAt, review.Body);
+
+        void Take(string author, DateTime at, string body)
+        {
+            if (IsBot(author) || !isAuthor(author))
+                return;
+            foreach (var statement in ReviewConversationReplies.Statements(body))
+            {
+                if (ReviewConversationReplies.IsCommand(statement) || ReviewReplyIntents.FixClaimWithSha(statement) is not { } claim
+                    || ReviewConversationReplies.Bind(statement, own) is not { Ambiguous: false } bound)
+                    continue;
+                foreach (var finding in bound.Findings.Where(f => missing.Contains(f) && at >= f.CreatedAt))
+                    settled[finding] = claim;
+            }
+        }
     }
 
     private static string? ThreadClaim(ReviewFinding finding)
