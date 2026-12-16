@@ -28,6 +28,9 @@ public partial class ReviewEndToEndApiTests
         const int number = 2841;
         const string author = "chaser-author";
         const string team = "acme/chaser-team";
+        // Other tests of this class leave runs owned by other teams (RunSections: sections-team, deploy-team) on the shared
+        // factory, and their digests go to the same channel once chasers are on: pick this team's by its header.
+        const string teamHeader = $"Review chaser for {team}:";
         var settings = factory.Services.GetRequiredService<IOptions<ReviewSettings>>().Value;
         var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
         var kafka = factory.Services.GetRequiredService<IOptions<ReviewKafkaEventSettings>>().Value;
@@ -85,7 +88,7 @@ public partial class ReviewEndToEndApiTests
             Outcome(results, ReviewChasers.PersonalKind, author).ShouldBe(("sent", "slack:DCHASE"));
             var sent = factory.Messaging.SentReplies.Skip(mark).ToList();
             sent.Single(r => r.ConversationId == "DCHASE").Text.ShouldBe(personalPreview.GetProperty("text").GetString());
-            var teamText = sent.Single(r => r.ConversationId == "CCHASE").Text;
+            var teamText = sent.Single(r => r.ConversationId == "CCHASE" && r.Text.Contains(teamHeader)).Text;
             Waits(teamText).ShouldBe(Waits(teamPreview.GetProperty("text").GetString()!));
             teamText.ShouldContain($"acme/widgets#{number} · Chase the ledger · waiting ");
 
@@ -107,7 +110,8 @@ public partial class ReviewEndToEndApiTests
             var quiet = await ChaserTickAsync(morning.AddDays(1));
             Outcome(quiet, ReviewChasers.TeamKind, team).ShouldBe(("empty", ""));
             quiet.ShouldNotContain(r => r.Target == author, "the author opted out");
-            factory.Messaging.SentReplies.Skip(mark).ShouldNotContain(r => r.ConversationId == "CCHASE" || r.ConversationId == "DCHASE");
+            factory.Messaging.SentReplies.Skip(mark).ShouldNotContain(r => r.ConversationId == "CCHASE" && r.Text.Contains(teamHeader)
+                || r.ConversationId == "DCHASE");
             (await ChaserPreviewAsync(client, $"login={author}")).GetProperty("reason").GetString()!.ShouldContain("opted out");
 
             // With review events on, the digest is also a review.digest.ready event carrying the same items.
