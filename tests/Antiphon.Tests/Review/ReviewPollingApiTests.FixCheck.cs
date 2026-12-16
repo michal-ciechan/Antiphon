@@ -24,8 +24,12 @@ public partial class ReviewPollingApiTests
         using var http = client;
         await AcceptWithReplyAsync(number, poller, client, id);
         await AddFindingAsync(id, "F2", ReviewFindingStatus.Open);
+        await AddFindingAsync(id, "F3", ReviewFindingStatus.Deferred);
+        factory.Host.Comment(number, "257113", "dana", "NONE", "F3: Fixed in deadbeef.");
         factory.Decisions.Reset();
-        factory.Decisions.Pick("fix_f1", "fixed", DecisionQuestionKind.Choice).Pick("fix_f2", "not-fixed", DecisionQuestionKind.Choice);
+        factory.Decisions.Pick("fix_f1", "fixed", DecisionQuestionKind.Choice).Pick("fix_f2", "not-fixed", DecisionQuestionKind.Choice)
+            .Pick("fix_f3", "fixed", DecisionQuestionKind.Choice).Pick("fix_cite_f3", "src/Lease.cs:2", DecisionQuestionKind.Choice)
+            .Pick("fix_cite_f1", "src/Lease.cs:2", DecisionQuestionKind.Choice).Pick("fix_cite_f2", "src/Lease.cs:2", DecisionQuestionKind.Choice);
         factory.Reviewer.Reset();
         var capabilities = factory.Host.Capabilities;
         factory.Host.Capabilities = capabilities with { CanReadFiles = true };
@@ -36,11 +40,12 @@ public partial class ReviewPollingApiTests
             response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
             var report = (await response.Content.ReadFromJsonAsync<FixVerifyReport>()).ShouldNotBeNull();
             report.Head.ShouldBe(HeadSha);
-            report.Verdicts.Select(v => (v.Key, v.Verdict)).ShouldBe([("F1", "fixed"), ("F2", "not-fixed")], ignoreOrder: true);
+            report.Verdicts.Select(v => (v.Key, v.Verdict)).ShouldBe([("F1", "fixed"), ("F2", "not-fixed"), ("F3", "fixed")], ignoreOrder: true);
             var ask = factory.Decisions.Requests.ShouldHaveSingleItem();
             ask.State.ShouldContain("focus on the flush");
             ask.State.ShouldContain("await FlushPendingWrites();");
             ask.State.ShouldContain("Fixed in abc1234");
+            ask.State.ShouldContain("Fixed in deadbeef");
             ask.Questions.Select(q => q.Name).ShouldContain("fix_f1");
             ask.Questions.Select(q => q.Name).ShouldContain("fix_f2");
             var run = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}");
@@ -51,6 +56,7 @@ public partial class ReviewPollingApiTests
             pr.Read(p => p.Reviews.Count).ShouldBe(1);
             pr.Read(p => p.ConversationReplies.ShouldHaveSingleItem()).ShouldContain("F2 still present");
             (await FindingAsync(client, id, "F2")).GetProperty("status").GetString().ShouldBe("Open");
+            (await FindingAsync(client, id, "F3")).GetProperty("status").GetString().ShouldBe("Fixed");
             await CheckThreadAsync(client, id, pr, "Fixed", resolved: true);
         }
         finally
