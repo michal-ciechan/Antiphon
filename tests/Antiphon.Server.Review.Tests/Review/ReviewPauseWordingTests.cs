@@ -10,6 +10,7 @@ namespace Antiphon.Tests.Review;
 /// GitHub #297: how a pause with an auto-resume time is worded (the trigger reason, the "paused" commit status, the auto-resume PR
 /// comment) and the runs list's <c>paused:</c> qualifier.
 /// </summary>
+[Category("Unit")]
 public sealed class ReviewPauseWordingTests
 {
     private static readonly DateTimeOffset At = new(2026, 12, 17, 9, 0, 0, TimeSpan.Zero);
