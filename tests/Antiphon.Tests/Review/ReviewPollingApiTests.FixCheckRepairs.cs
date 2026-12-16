@@ -1,0 +1,281 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Antiphon.Server.Application.Core;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Review;
+
+public partial class ReviewPollingApiTests
+{
+    [Test]
+    public async Task C2571_profile_covers_both_calls_and_records_fingerprints_and_spend()
+    {
+        var (client, _, id, pr) = await DisputableRunAsync(25716);
+        using var http = client;
+        const string profile = "fix-check-test", url = "https://review.example.invalid";
+        var profiles = factory.Services.GetRequiredService<IOptionsMonitor<ReviewCredentialSettings>>().CurrentValue.Profiles;
+        var chains = factory.Services.GetRequiredService<IOptions<ReviewDecisionSettings>>().Value.Chains;
+        var oldStrong = chains.GetValueOrDefault("decisions-strong");
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.ReviewRuns.Where(r => r.Id == Guid.Parse(id)).ExecuteUpdateAsync(u => u.SetProperty(r => r.CredentialProfile, profile));
+        factory.Decisions.Reset();
+        var calls = new List<(string? Profile, string? Url)>();
+        try
+        {
+            profiles.Add(profile, new() { BaseUrl = url, SpendCapUsd = 1m });
+            chains["decisions-strong"] = [chains["decisions-default"][0]];
+            factory.Decisions.BeforeDecision = options =>
+            {
+                var current = ReviewCredentialScope.Current;
+                calls.Add((current?.Profile, current?.BaseUrlFor(options.ProviderId)));
+                current?.Record($"fixture-{calls.Count}");
+                factory.Decisions.Pick("fix_f1", "not-fixed", DecisionQuestionKind.Choice, calls.Count == 1 ? 0.55 : 0.9);
+            };
+            var report = await RequestFixCheckAsync(client, id);
+            calls.ShouldBe([(profile, url), (profile, url)]);
+            report.Verdicts.ShouldHaveSingleItem().Escalated.ShouldBeTrue();
+            var node = await db.ReviewNodeExecutions.SingleAsync(n => n.RunId == Guid.Parse(id) && n.NodeId == "fix-check");
+            node.CredentialProfile.ShouldBe(profile);
+            node.CredentialFingerprint.ShouldBe($"{ReviewKeyFingerprint.Of("fixture-1")}, {ReviewKeyFingerprint.Of("fixture-2")}");
+            node.CostUsd.ShouldBe(factory.Decisions.Requests.Sum(r => r.Questions.Count) * 0.0001m);
+            node.CostUsd.ShouldBeGreaterThan(0m);
+            (await ReviewCredentialSpendQuery.SpentAsync(db, profile, null, DateTime.UtcNow, default)).ShouldBe(node.CostUsd);
+            await CheckThreadAsync(client, id, pr, "Open", false);
+            pr.Read(p => p.ConversationReplies.ShouldHaveSingleItem()).ShouldContain("F1 still present");
+        }
+        finally
+        {
+            factory.Decisions.BeforeDecision = null;
+            profiles.Remove(profile);
+            if (oldStrong is null)
+                chains.Remove("decisions-strong");
+            else
+                chains["decisions-strong"] = oldStrong;
+        }
+    }
+
+    [Test]
+    public async Task C2571_refused_profile_stops_the_api_and_command_before_the_provider()
+    {
+        const int number = 25717;
+        var (client, poller, id, pr) = await DisputableRunAsync(number);
+        using var http = client;
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.ReviewRuns.Where(r => r.Id == Guid.Parse(id)).ExecuteUpdateAsync(u => u.SetProperty(r => r.CredentialProfile, "removed-profile"));
+        factory.Decisions.Reset();
+        using var response = await client.PostAsync($"/api/review-runs/{id}/fix-check", null);
+        factory.Host.Comment(number, "257171", "lee", "COLLABORATOR", "/antiphon check-fixes");
+        (await PassAsync(poller)).CommandsHandled.ShouldBe(1);
+        factory.Decisions.Requests.ShouldBeEmpty();
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await response.Content.ReadAsStringAsync()).ShouldContain("removed-profile");
+        pr.Read(p => p.ConversationReplies.ShouldHaveSingleItem()).ShouldStartWith("Fix check refused:");
+        pr.Read(p => p.Replies.Count).ShouldBe(0);
+        pr.Read(p => p.Resolved.Count).ShouldBe(0);
+        (await db.ReviewNodeExecutions.AnyAsync(n => n.RunId == Guid.Parse(id) && n.NodeId == "fix-check")).ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task C2571_deleted_then_restored_defect_is_checked_at_the_live_head()
+    {
+        const int number = 25718;
+        var (client, poller, id, pr) = await DisputableRunAsync(number);
+        using var http = client;
+        await AcceptWithReplyAsync(number, poller, client, id);
+        var removed = new string('d', 40);
+        pr.Commits.AddRange([new(removed, [HeadSha], "delete"), new(FixedHeadSha, [removed], "restore")]);
+        pr.Ranges[(HeadSha, removed)] = ([], $"diff --git a/src/Lease.cs b/src/Lease.cs\n--- a/src/Lease.cs\n+++ /dev/null\n@@ -1 +0,0 @@\n-{LeaseAnchor}\n");
+        pr.Ranges[(removed, FixedHeadSha)] = ([], Diff);
+        pr.Push(FixedHeadSha, Files, Diff);
+        var capabilities = factory.Host.Capabilities;
+        factory.Host.Capabilities = capabilities with { CanReadFiles = true };
+        factory.Host.FileContents[(FixedHeadSha, "src/Lease.cs")] = LeaseAnchor;
+        factory.Decisions.Reset();
+        factory.Decisions.Pick("fix_f1", "not-fixed", DecisionQuestionKind.Choice);
+        try
+        {
+            var report = await RequestFixCheckAsync(client, id);
+            report.Method.ShouldBe("interdiff");
+            var verdict = report.Verdicts.ShouldHaveSingleItem();
+            verdict.Evidence!.Anchor.Line.ShouldBe(1);
+            verdict.Verdict.ShouldBe("not-fixed");
+            factory.Decisions.Requests.ShouldHaveSingleItem().State.ShouldContain(LeaseAnchor);
+            await CheckThreadAsync(client, id, pr, "Accepted", false);
+            pr.Read(p => p.ConversationReplies.ShouldHaveSingleItem()).ShouldContain("F1 still present");
+        }
+        finally
+        {
+            factory.Host.Capabilities = capabilities;
+            factory.Host.FileContents.TryRemove((FixedHeadSha, "src/Lease.cs"), out _);
+        }
+    }
+
+    [Test]
+    [Arguments(25719, false)]
+    [Arguments(25720, true)]
+    public async Task C2571_only_completed_claims_tied_to_a_commit_qualify(int number, bool fresh)
+    {
+        var (client, _, id, pr) = await DisputableRunAsync(number);
+        using var http = client;
+        string[] excluded =
+        [
+            "Not resolved in abc1234", "Will be fixed after abc1234", "Fixed the defaced page",
+            "Is it fixed in abc1234?", "Not yet addressed in abc1234", "This wasn't resolved in abc1234",
+            "Will be fixed in abc1234", "I plan to get this fixed in abc1234", "Fixed in abc123",
+            "Fixed in " + new string('a', 41), "Fixed it. See the earlier abc1234", "Fixed in xabc1234y",
+        ];
+        string[] included = ["Fixed in abc1234", "Resolved in deadbee.", "Addressed in `" + new string('F', 40) + "`."];
+        var expected = new List<string> { "F1" };
+        factory.Decisions.Reset();
+        factory.Decisions.Pick("fix_f1", "not-fixed", DecisionQuestionKind.Choice);
+        var index = 1;
+        foreach (var body in excluded.Concat(included))
+        {
+            var key = $"F{++index}";
+            await AddFindingAsync(id, key, ReviewFindingStatus.Deferred, fresh ? null : body);
+            if (fresh)
+                factory.Host.Comment(number, $"{number}{index}", "dana", "NONE", $"{key}: {body}");
+            if (included.Contains(body))
+            {
+                expected.Add(key);
+                factory.Decisions.Pick($"fix_{key.ToLowerInvariant()}", "not-fixed", DecisionQuestionKind.Choice);
+            }
+        }
+        var report = await RequestFixCheckAsync(client, id);
+        report.Verdicts.Select(v => v.Key).ShouldBe(expected, ignoreOrder: true);
+        factory.Decisions.Requests.SelectMany(r => r.Questions).Where(q => q.Name.StartsWith("fix_f", StringComparison.Ordinal))
+            .Select(q => q.Name).ShouldBe(expected.Select(k => $"fix_{k.ToLowerInvariant()}"), ignoreOrder: true);
+        await CheckThreadAsync(client, id, pr, "Open", false);
+        pr.Read(p => p.ConversationReplies.Count).ShouldBe(1);
+    }
+
+    [Test]
+    public async Task C2571_after_commit_a_fresh_scope_recovers_the_summary_without_rechecking()
+    {
+        var (client, _, id, pr) = await DisputableRunAsync(25721);
+        using var http = client;
+        factory.Decisions.Reset();
+        factory.Decisions.Pick("fix_f1", "not-fixed", DecisionQuestionKind.Choice);
+        // Exit after the unit of work commits, before the HTTP caller can publish anything.
+        using (var scope = factory.Services.CreateScope())
+        {
+            var service = ActivatorUtilities.CreateInstance<ReviewService>(scope.ServiceProvider, new ReviewViewer("ops", null, []));
+            var check = await service.CheckFixesCoreAsync(Guid.Parse(id), null, default);
+            check.Report.Verdicts.ShouldHaveSingleItem().Verdict.ShouldBe("not-fixed");
+        }
+        await CheckThreadAsync(client, id, pr, "Open", false);
+        using (var scope = factory.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<ReviewFindingSync>().SyncAsync(default);
+        pr.Read(p => p.ConversationReplies.ShouldHaveSingleItem()).ShouldContain("F1 still present");
+        factory.Decisions.Requests.ShouldHaveSingleItem();
+    }
+
+    [Test]
+    public async Task C2571_a_failed_resolution_retries_only_the_resolution()
+    {
+        var (client, _, id, pr) = await DisputableRunAsync(25722);
+        using var http = client;
+        factory.Decisions.Pick("fix_f1", "fixed", DecisionQuestionKind.Choice);
+        var attempts = 0;
+        pr.ResolveFailure = () => Interlocked.Increment(ref attempts) == 1
+            ? new CodeHostException(CodeHostFailureKind.Unavailable, "temporary resolution failure") : null;
+        (await RequestFixCheckAsync(client, id)).Verdicts.ShouldHaveSingleItem().Verdict.ShouldBe("fixed");
+        await CheckThreadAsync(client, id, pr, "Fixed", true);
+        attempts.ShouldBe(2);
+        pr.Read(p => p.ConversationReplies.ShouldHaveSingleItem()).ShouldContain("F1 fixed");
+    }
+
+    [Test]
+    [Arguments(25723, "partly", 0.9, "partly", "only partly fixed", false)]
+    [Arguments(25724, "not-fixed", 0.55, "unverified", "probably not fixed", true)]
+    public async Task C2571_settled_partial_and_inconclusive_keep_disposition_and_respect_publish_template(
+        int number, string answer, double confidence, string verdict, string reply, bool suppress)
+    {
+        var (client, poller, id, pr) = await DisputableRunAsync(number);
+        using var http = client;
+        await AcceptWithReplyAsync(number, poller, client, id);
+        if (suppress)
+        {
+            using var scope = factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var snapshot = JsonSerializer.Serialize(new ReviewTemplateSnapshot(new() { ["publish"] = new("Review only", "test") }, [], []), ReviewWalk.Json);
+            await db.ReviewRuns.Where(r => r.Id == Guid.Parse(id)).ExecuteUpdateAsync(u => u.SetProperty(r => r.TemplateSnapshotJson, snapshot));
+        }
+        factory.Decisions.Pick("fix_f1", answer, DecisionQuestionKind.Choice, confidence);
+        var report = await RequestFixCheckAsync(client, id);
+        var result = report.Verdicts.ShouldHaveSingleItem();
+        result.Verdict.ShouldBe(verdict);
+        result.RetainedStatus.ShouldBe("Accepted");
+        await CheckThreadAsync(client, id, pr, "Accepted", false, reply);
+        if (suppress)
+            pr.Read(p => p.ConversationReplies.Count).ShouldBe(0);
+        else
+            pr.Read(p => p.ConversationReplies.ShouldHaveSingleItem()).ShouldContain("still Accepted");
+        report.Describe().ShouldNotContain("open findings");
+        ReviewFixVerifySteps.PackSection(report).ShouldNotContain("still open");
+        ReviewFixVerifySteps.PackSection(report).ShouldContain("Accepted");
+    }
+
+    [Test]
+    public async Task C2571_priced_manual_check_preserves_the_next_automatic_push_budget()
+    {
+        var (client, poller, id, pr) = await DisputableRunAsync(25725);
+        using var http = client;
+        using var scope = factory.Services.CreateScope();
+        var store = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var snapshot = factory.Services.GetRequiredService<ReviewTriggerSnapshot>();
+        var day = DateOnly.FromDateTime(DateTime.UtcNow);
+        var key = DefaultIdentity.Key;
+        var before = await store.SpentTodayAsync("Repo", key, day, default);
+        var rounds = await store.RoundsTodayAsync("Repo", key, day, default);
+        var cost = await db.ReviewRuns.Where(r => r.Id == Guid.Parse(id)).Select(r => r.CostUsd).SingleAsync();
+        try
+        {
+            await store.WriteRuleAsync(ReviewTriggerScope.Repo, key,
+                new() { MaxUsdPerDay = before + 0.0001m, Updates = ReviewUpdateMode.Auto, UpdateDebounceSeconds = 0 }, "ops", DateTimeOffset.UtcNow, default);
+            await snapshot.ReloadAsync(default);
+            factory.Decisions.Pick("fix_f1", "not-fixed", DecisionQuestionKind.Choice);
+            await RequestFixCheckAsync(client, id);
+            var manual = await db.ReviewNodeExecutions.SingleAsync(n => n.RunId == Guid.Parse(id) && n.NodeId == "fix-check");
+            manual.CostUsd.ShouldBeGreaterThanOrEqualTo(0.0001m);
+            manual.InputTokens.ShouldBeGreaterThan(0);
+            (await db.ReviewRuns.Where(r => r.Id == Guid.Parse(id)).Select(r => r.CostUsd).SingleAsync()).ShouldBe(cost + manual.CostUsd);
+            var billed = await store.SpentTodayAsync("Repo", key, day, default);
+            await CheckThreadAsync(client, id, pr, "Open", false);
+            pr.Push(FixedHeadSha, FixFiles, FixDiff);
+            factory.Decisions.Pick("fix_f1", "fixed", DecisionQuestionKind.Choice);
+            await PassAsync(poller);
+            (await store.RoundsTodayAsync("Repo", key, day, default)).ShouldBe(rounds + 1);
+            billed.ShouldBe(before);
+            var run = await WaitForAsync(client, id, "AtGate", iterations: 2);
+            Iteration(run, 2).GetProperty("trigger").GetString().ShouldBe("push");
+        }
+        finally
+        {
+            await store.WriteRuleAsync(ReviewTriggerScope.Repo, key, null, "ops", DateTimeOffset.UtcNow, default);
+            await snapshot.ReloadAsync(default);
+        }
+    }
+
+    private static async Task<FixVerifyReport> RequestFixCheckAsync(HttpClient client, string id)
+    {
+        using var response = await client.PostAsync($"/api/review-runs/{id}/fix-check", null);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<FixVerifyReport>()).ShouldNotBeNull();
+    }
+}
