@@ -36,8 +36,10 @@ My actions: https://antiphon.example/reviews?q=author%3A%40me%20%28waiting%3Ame%
 
 ## Turning them on
 
-Chasers are off until `Review:Policy:Chasers` is set. An empty `Chasers: {}` turns both digests on with their defaults. An org or team
-policy layer that sets `chasers` turns on the team digest for its own teams only. Every key is optional:
+Chasers are off until `Review:Policy:Chasers` is set. An empty `Chasers: {}` turns both digests on with their defaults. A stored org or
+team policy layer (GitHub #160) that sets `chasers` turns on the team digest for its own teams only. A layer bundle's `policy.yaml`
+(`Review:Layers`, GitHub #174) is not read for chasers: a `chasers` key there is left out of the merged policy with a warning
+(CARD-2542). Every key is optional:
 
 ```yaml
 Review:

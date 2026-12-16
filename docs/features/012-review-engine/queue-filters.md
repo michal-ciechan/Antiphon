@@ -66,8 +66,11 @@ Review:
         query: "blocker:>0"
 ```
 
-The org and team policy layers (GitHub #160) add chips with a `queueFilters` list of the same shape. A viewer is offered the
-instance's chips, then those of the org layer of each org they have a team in, then those of each of their team layers. A
+The stored org and team policy layers (GitHub #160: `PUT /api/review-policy/layers`, or the layer editor) add chips with a
+`queueFilters` list of the same shape. A viewer is offered the instance's chips, then those of the org layer of each org they have
+a team in, then those of each of their team layers. The viewer's teams are their `Review:Viewers:<login>:Teams` or the org team
+sync's (GitHub #235); a viewer with no team gets only the instance's chips. A layer bundle's `policy.yaml` (`Review:Layers`,
+GitHub #174) is not read for chips: a `queueFilters` key there is left out of the merged policy with a warning (CARD-2542). A
 row replaces an earlier one of the same name; `{ name: Stale, $delete: true }` removes one; `queueFilters: { $replace: [...] }`
 starts the list over. Each chip needs a unique name (no commas: the URL keeps the chips that are on, comma-separated), a
 query that reads, and `on` or `off`; a layer row that does not is skipped with a warning, and the instance list refuses

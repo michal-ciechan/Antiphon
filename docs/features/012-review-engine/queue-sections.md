@@ -72,8 +72,11 @@ Each section has:
 | `hidden` | Starts hidden: listed only in the "hidden sections" line under the list. |
 | `repeat` | A run in this section is also placed in the sections after it. |
 
-The org and team policy layers (GitHub #160) add sections with a `queueSections` list of the same shape. A viewer gets the
-instance's, then those of the org layer of each org they have a team in, then those of each of their team layers. A row replaces
+The stored org and team policy layers (GitHub #160: `PUT /api/review-policy/layers`, or the layer editor) add sections with a
+`queueSections` list of the same shape. A viewer gets the instance's, then those of the org layer of each org they have a team in,
+then those of each of their team layers. The viewer's teams are their `Review:Viewers:<login>:Teams` or the org team sync's
+(GitHub #235); a viewer with no team gets only the instance's sections. A layer bundle's `policy.yaml` (`Review:Layers`,
+GitHub #174) is not read for sections: a `queueSections` key there is left out of the merged policy with a warning (CARD-2542). A row replaces
 an earlier one of the same name (a `builtIn` row replaces the earlier row for that built-in, whatever its name);
 `{ name: Stale, $delete: true }` removes one; `queueSections: { $replace: [...] }` starts the list over. A section that would not
 work refuses startup in the instance list and is skipped, with a warning, in a layer.

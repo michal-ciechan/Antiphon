@@ -158,6 +158,7 @@ public sealed class ReviewPolicyResolver(
     /// <summary>
     /// GitHub #174: a bundle's policy layers: its <c>policy.yaml</c> (the repo file's shape: <c>policy</c>, then each <c>policyPaths</c>
     /// entry a changed file matches). GitHub #179: then its <c>layer.yaml</c> policy guards, which bind every layer after it.
+    /// CARD-2542: <see cref="StoredOnlyKeys"/> in the file are left out of its layers, each with a warning in <paramref name="notes"/>.
     /// </summary>
     /// <param name="declarations">GitHub #196: collects the file's top-level <c>riskTiers</c> declarations, with <paramref name="scope"/> as their source.</param>
     /// <param name="counted">GitHub #196: the changed production files a <c>policyPaths</c> entry with <c>appliesWhen: all</c> reads.</param>
@@ -173,14 +174,19 @@ public sealed class ReviewPolicyResolver(
                 notes.Add($"{detail} was left out: {problem}");
             notes.AddRange(file.Warnings.Select(w => $"{detail}: {w}"));
             if (file.Policy is { } bundlePolicy)
+            {
+                LeaveOutStoredOnlyKeys(bundlePolicy, detail, notes);
                 layers.Add(new(scope, bundle.Label, bundlePolicy, Detail: detail));
+            }
             counted ??= ReviewRiskTiers.CountedFiles(changedPaths, ReviewFileClassifier.Default);
             for (var i = 0; i < file.Paths.Count; i++)
             {
                 var entry = file.Paths[i];
-                if (entry.Applies(changedPaths, counted))
-                    layers.Add(new(scope, $"{bundle.Label}:policyPaths[{i}]", entry.Policy,
-                        Detail: entry.Detail($"{detail} policyPaths[{i}]")) { Label = entry.Label });
+                if (!entry.Applies(changedPaths, counted))
+                    continue;
+                var entryDetail = entry.Detail($"{detail} policyPaths[{i}]");
+                LeaveOutStoredOnlyKeys(entry.Policy, entryDetail, notes);
+                layers.Add(new(scope, $"{bundle.Label}:policyPaths[{i}]", entry.Policy, Detail: entryDetail) { Label = entry.Label });
             }
 
             for (var i = 0; i < file.RiskTiers.Count; i++)
@@ -190,6 +196,25 @@ public sealed class ReviewPolicyResolver(
         if (bundle.Layer().Guards.Policy is { Count: > 0 } guards)
             layers.Add(new(scope, $"{bundle.Label}:guards", new JsonObject(), Detail: $"{bundle.Label} guards") { Guards = guards });
         return layers;
+    }
+
+    /// <summary>
+    /// CARD-2542 (GitHub #302): the policy keys only the signed-in viewer's chips and sections (GitHub #280, #281) and the chasers (GitHub #284)
+    /// read, from the instance settings and the stored org and team layers (GitHub #160) alone; no run reads them.
+    /// </summary>
+    public static readonly IReadOnlyList<string> StoredOnlyKeys = ["queueFilters", "queueSections", "chasers"];
+
+    /// <summary>
+    /// CARD-2542: a bundle layer's <see cref="StoredOnlyKeys"/> (any case) are taken out of <paramref name="policy"/>, each with a warning, so
+    /// the merged policy does not show a key from a bundle that changes nothing.
+    /// </summary>
+    private static void LeaveOutStoredOnlyKeys(JsonObject policy, string detail, List<string> notes)
+    {
+        foreach (var key in policy.Select(p => p.Key).Where(k => StoredOnlyKeys.Contains(k, StringComparer.OrdinalIgnoreCase)).ToList())
+        {
+            policy.Remove(key);
+            notes.Add($"{detail}: {key} is read only from the stored org and team layers (PUT /api/review-policy/layers), not from a bundle; it was left out.");
+        }
     }
 
     /// <summary>
