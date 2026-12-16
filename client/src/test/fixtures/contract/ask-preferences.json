@@ -14,5 +14,6 @@
   "ownFindingMinSeverity": null,
   "ownFindingMaxPerRound": null,
   "defaultFindingMinSeverity": "Minor",
-  "defaultFindingMaxPerRound": 3
+  "defaultFindingMaxPerRound": 3,
+  "chasers": true
 }
