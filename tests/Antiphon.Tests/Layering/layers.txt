@@ -1,13 +1,15 @@
 # CARD-1729: first matching rule assigns the future project; namespaces stay unchanged.
 [edges]
-Host -> Core, Persistence, Git, Runners, Integrations, Herdr, Codex, Application
+Host -> Core, Persistence, Git, Runners, Integrations, Herdr, Codex, Review, Application
 # Antiphon.Server references Antiphon.Server.Herdr. Which Application files may name a Herdr type
 # (only the HerdrLane constructor fallbacks) is HerdrBoundaryGuardTests' finer rule.
-Application -> Core, Persistence, Herdr
+Application -> Core, Persistence, Herdr, Review
 Herdr -> Core, Persistence
 # Antiphon.Server.Codex (slice 13): only Host (composition) names its types; which files may name a Codex
 # type at all is CodexBoundaryGuardTests' finer rule.
 Codex -> Core, Runners
+# Antiphon.Server.Review (smaller builds step 3): the review engine, Application/Review and Infrastructure/Review.
+Review -> Core, Persistence
 Git -> Core
 Runners -> Core
 Integrations -> Core
@@ -23,5 +25,7 @@ server/Infrastructure/Git/**, server/Infrastructure/{WorkspaceHooks,Verification
 server/Application/Services/{HerdrAgentKindMap,HerdrLabelFollowService,HerdrLane,HerdrLaunchContextResolver,HerdrPaneDisposalService,HerdrPendingAlertState,HerdrSupervisionFailureEvidence,HerdrSupervisionStateService}.cs, server/Infrastructure/Supervision/HerdrLabelFollowHostedService.cs Herdr
 server/Application/Services/CodexCliProbeDescriptor.cs, server/Infrastructure/Agents/Pty/CodexAdapter.cs, server/Infrastructure/Agents/SessionRunner/PhoneHomeCodexQuotaRunnerProbe.cs Codex
 server/Infrastructure/Agents/{Pty,SessionRunner,Tui}/** Runners
-server/Infrastructure/Agents/*.cs, server/Infrastructure/Agents/Tools/**, server/Infrastructure/{GitHub,IssueTrackers,Review}/** Integrations
-server/Application/Services/**, server/Application/Review/**, server/Application/Flows/**, server/Application/Screens/**, server/Application/AfterMerge/**, server/Infrastructure/{Orchestration,Supervision,Files,FileSystem,ExternalChanges,WorkflowDefinitions,HostLoad,Notifications}/**, server/Infrastructure/Resilience/** Application
+server/Infrastructure/Agents/*.cs, server/Infrastructure/Agents/Tools/**, server/Infrastructure/{GitHub,IssueTrackers}/** Integrations
+server/Application/Review/AgentTaskReviewGateway.cs, server/Application/Services/**, server/Application/Flows/**, server/Application/Screens/**, server/Application/AfterMerge/**, server/Infrastructure/{Orchestration,Supervision,Files,FileSystem,ExternalChanges,WorkflowDefinitions,HostLoad,Notifications}/**, server/Infrastructure/Resilience/** Application
+# Last: the Application rule above keeps AgentTaskReviewGateway, the adapter over AgentTaskService, in the server.
+server/Application/Review/**, server/Infrastructure/Review/** Review

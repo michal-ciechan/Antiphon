@@ -28577,6 +28577,13 @@
       ]
     },
     {
+      "path": "server/Application/Core/AntiphonVersion.cs",
+      "classes": [
+        "HealthEndpointTests",
+        "ReviewCheckLinksTests"
+      ]
+    },
+    {
       "path": "server/Application/Core/ApiKeyNaming.cs",
       "classes": [
         "AgentLaunchEnvTests",
@@ -28598,6 +28605,7 @@
       "classes": [
         "AskActionsTests",
         "ReviewEndToEndApiTests",
+        "ReviewGateAskIdentityDeliveryTests",
         "ReviewGateAskIdentityTests"
       ]
     },
@@ -28754,6 +28762,16 @@
       ]
     },
     {
+      "path": "server/Application/Core/DelegationCost.cs",
+      "classes": [
+        "AgentTaskReplyIntegrationTests",
+        "DelegationCostBackfillTests",
+        "DelegationCostTests",
+        "DelegationKindPricingTests",
+        "GrokDelegateEndToEndTests"
+      ]
+    },
+    {
       "path": "server/Application/Core/DelegationNoteDigest.cs",
       "classes": [
         "AgentReportStoreTests",
@@ -28781,6 +28799,18 @@
         "RolePolicyToolBundleDispatchTests",
         "VerificationRoundDeliveryTests",
         "WatchdogServiceTests"
+      ]
+    },
+    {
+      "path": "server/Application/Core/DelegationUsageRollup.cs",
+      "classes": [
+        "AgentTaskReplyIntegrationTests"
+      ]
+    },
+    {
+      "path": "server/Application/Core/DiagnosticsRedactor.cs",
+      "classes": [
+        "DiagnosticsRedactorTests"
       ]
     },
     {
@@ -29083,6 +29113,19 @@
       ]
     },
     {
+      "path": "server/Application/Core/ReviewEvidence.cs",
+      "classes": [
+        "AbfConformanceTests",
+        "AgentTaskReviewEvidenceTests",
+        "InstructionBundleTests",
+        "ReviewEvidenceConsistencyTests",
+        "ReviewEvidenceDeliveryTests",
+        "ReviewEvidenceParserTests",
+        "ReviewEvidenceSettlementTests",
+        "ReviewRoundsPolicyTests"
+      ]
+    },
+    {
       "path": "server/Application/Core/ReviewLearnStatuses.cs",
       "classes": [
         "Phase9ReviewLearnEvalStoreTests",
@@ -29172,12 +29215,28 @@
       ]
     },
     {
+      "path": "server/Application/Core/SafeYaml.cs",
+      "classes": [
+        "C1729LayeringGuardTests",
+        "SafeYamlTests"
+      ]
+    },
+    {
       "path": "server/Application/Core/ScheduleAccess.cs",
       "classes": [
         "CommandScheduleTests",
         "ScheduleEventTriggerTests",
         "SchedulePolicyTests",
         "ScheduleTriggerAccessTests"
+      ]
+    },
+    {
+      "path": "server/Application/Core/ScheduleRecurrence.cs",
+      "classes": [
+        "ReviewChasersTests",
+        "ScheduleCardActionTests",
+        "ScheduleRecurrenceTests",
+        "ScheduleSweepTests"
       ]
     },
     {
@@ -32308,6 +32367,13 @@
       ]
     },
     {
+      "path": "server/Application/Review/AgentTaskReviewGateway.cs",
+      "classes": [
+        "AgentTaskReviewGatewayUnitTests",
+        "C1729LayeringGuardTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ApiReviewAgentRunner.cs",
       "classes": [
         "ApiReviewAgentRunnerTests",
@@ -34414,6 +34480,7 @@
     {
       "path": "server/Application/Review/ReviewService.cs",
       "classes": [
+        "C1729LayeringGuardTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewCallCapTests",
         "ReviewCallCapWorkflowTests",
@@ -36325,13 +36392,6 @@
       ]
     },
     {
-      "path": "server/Application/Services/AntiphonVersion.cs",
-      "classes": [
-        "HealthEndpointTests",
-        "ReviewCheckLinksTests"
-      ]
-    },
-    {
       "path": "server/Application/Services/ApiErrorClassifier.cs",
       "classes": [
         "ApiErrorClassifierTests",
@@ -37861,16 +37921,6 @@
       ]
     },
     {
-      "path": "server/Application/Services/DelegationCost.cs",
-      "classes": [
-        "AgentTaskReplyIntegrationTests",
-        "DelegationCostBackfillTests",
-        "DelegationCostTests",
-        "DelegationKindPricingTests",
-        "GrokDelegateEndToEndTests"
-      ]
-    },
-    {
       "path": "server/Application/Services/DelegationCostBackfillService.cs",
       "classes": [
         "DelegationCostBackfillTests"
@@ -37923,12 +37973,6 @@
         "PostLandMutationWorktreeTests",
         "SessionRuntimeActionRoutingTests",
         "SiblingToolReportBoundaryTests"
-      ]
-    },
-    {
-      "path": "server/Application/Services/DelegationUsageRollup.cs",
-      "classes": [
-        "AgentTaskReplyIntegrationTests"
       ]
     },
     {
@@ -38080,12 +38124,6 @@
         "Card1619ExitConsumerTests",
         "DiagnosticsBundleServiceTests",
         "DiagnosticsBundleServiceUnitTests"
-      ]
-    },
-    {
-      "path": "server/Application/Services/DiagnosticsRedactor.cs",
-      "classes": [
-        "DiagnosticsRedactorTests"
       ]
     },
     {
@@ -39844,19 +39882,6 @@
       ]
     },
     {
-      "path": "server/Application/Services/ReviewEvidence.cs",
-      "classes": [
-        "AbfConformanceTests",
-        "AgentTaskReviewEvidenceTests",
-        "InstructionBundleTests",
-        "ReviewEvidenceConsistencyTests",
-        "ReviewEvidenceDeliveryTests",
-        "ReviewEvidenceParserTests",
-        "ReviewEvidenceSettlementTests",
-        "ReviewRoundsPolicyTests"
-      ]
-    },
-    {
       "path": "server/Application/Services/ReviewEvidenceBindingService.cs",
       "classes": [
         "C2441ReviewRebindAfterLeaseBusyTests",
@@ -40118,12 +40143,6 @@
       ]
     },
     {
-      "path": "server/Application/Services/SafeYaml.cs",
-      "classes": [
-        "SafeYamlTests"
-      ]
-    },
-    {
       "path": "server/Application/Services/ScheduleEventQueue.cs",
       "classes": [
         "ScheduleEventTriggerTests"
@@ -40138,15 +40157,6 @@
         "ScheduleCardActionTests",
         "ScheduleEventTriggerTests",
         "SchedulePolicyTests",
-        "ScheduleSweepTests"
-      ]
-    },
-    {
-      "path": "server/Application/Services/ScheduleRecurrence.cs",
-      "classes": [
-        "ReviewChasersTests",
-        "ScheduleCardActionTests",
-        "ScheduleRecurrenceTests",
         "ScheduleSweepTests"
       ]
     },
@@ -50542,6 +50552,12 @@
       "path": "server/Infrastructure/Review/GitHubReviewGitCredentials.cs",
       "classes": [
         "ReviewMirrorCheckoutTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Review/GitHubSignIn.cs",
+      "classes": [
+        "C1729LayeringGuardTests"
       ]
     },
     {

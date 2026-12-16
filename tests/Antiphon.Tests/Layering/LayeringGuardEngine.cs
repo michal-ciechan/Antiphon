@@ -38,7 +38,7 @@ internal static class LayeringGuardEngine
     }
 
     private static readonly HashSet<string> LayerNames =
-        new(["Host", "Core", "Persistence", "Git", "Runners", "Integrations", "Herdr", "Codex", "Application"], StringComparer.Ordinal);
+        new(["Host", "Core", "Persistence", "Git", "Runners", "Integrations", "Herdr", "Codex", "Review", "Application"], StringComparer.Ordinal);
 
     internal static Mapping MapFiles(string text, IEnumerable<string> paths)
     {
@@ -148,7 +148,8 @@ internal static class LayeringGuardEngine
         return new(strict, rows, errors);
     }
 
-    private sealed record Declaration(string Name, string Identity, string Namespace, string Path, string Layer, bool Partial);
+    private sealed record Declaration(string Name, string Identity, string Namespace, string Path, string Layer, bool Partial,
+        string? ContainerName);
 
     internal static Result Analyze(string mapText, string allowlistText, IReadOnlyList<SourceFile> files)
     {
@@ -169,7 +170,8 @@ internal static class LayeringGuardEngine
                 var identity = ns + "." + string.Join(".", node.Ancestors().OfType<BaseTypeDeclarationSyntax>()
                     .Reverse().Select(t => t.Identifier.ValueText).Append(name));
                 var partial = node is TypeDeclarationSyntax td && td.Modifiers.Any(SyntaxKind.PartialKeyword);
-                declarations.Add(new(name, identity, ns, path, map.Layers[path], partial));
+                var container = node.Ancestors().OfType<BaseTypeDeclarationSyntax>().FirstOrDefault()?.Identifier.ValueText;
+                declarations.Add(new(name, identity, ns, path, map.Layers[path], partial, container));
             }
         }
         foreach (var group in declarations.GroupBy(d => d.Identity).Where(g => g.Any(d => d.Partial) && g.Select(d => d.Layer).Distinct().Count() > 1))
@@ -191,6 +193,8 @@ internal static class LayeringGuardEngine
         {
             var own = declarationsByPath[path].Select(d => d.Name).ToHashSet(StringComparer.Ordinal);
             var ownIdentities = declarationsByPath[path].Select(d => d.Identity).ToHashSet(StringComparer.Ordinal);
+            var identifiers = root.DescendantTokens().Where(t => t.IsKind(SyntaxKind.IdentifierToken)).Select(t => t.ValueText)
+                .ToHashSet(StringComparer.Ordinal);
             var declaredNames = root.DescendantTokens().Where(IsDeclaredName)
                 .Select(t => (Name: t.ValueText, Scope: DeclarationScope(t), IsTypeParameter: t.Parent is TypeParameterSyntax))
                 .Where(d => d.Scope is not null).ToLookup(d => d.Name, StringComparer.Ordinal);
@@ -237,6 +241,11 @@ internal static class LayeringGuardEngine
                     // Keep foreign qualified references even when a nested type shares its name.
                     var localTypes = candidates.Where(c => ownIdentities.Contains(c.Identity)).ToArray();
                     if (localTypes.Length > 0) candidates = localTypes;
+                    // A nested type is named unqualified only inside its containing type, in a type derived from it or
+                    // through using static, and each of those names the container. In a file that never does, the name
+                    // is something else: a library type (Regex Group, Claim) or another partial file's method.
+                    candidates = candidates.Where(c => c.ContainerName is null || identifiers.Contains(c.ContainerName)).ToArray();
+                    if (candidates.Length == 0) continue;
                 }
                 if (candidates.Length > 1)
                 {

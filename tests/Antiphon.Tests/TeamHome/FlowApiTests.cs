@@ -202,7 +202,9 @@ public sealed class FlowApiTests(FlowApiTests.Factory factory)
 
         await using (var scope = ReviewSystemViewer.CreateScope(factory.Services.GetRequiredService<IServiceScopeFactory>(), "th237.erin"))
         {
-            var flows = scope.ServiceProvider.GetRequiredService<FlowService>();
+            // The port the review poller resolves for a flow comment (smaller builds step 3), registered over FlowService.
+            var flows = scope.ServiceProvider.GetRequiredService<IReviewFlowCommands>();
+            flows.ShouldBeOfType<FlowService>();
             (await flows.CommandAsync(ReviewHost.GitHub, repo, 23731, command.Steer, "th237.erin", CancellationToken.None)).ShouldContain("now follows `hotfix`");
             (await flows.CommandAsync(ReviewHost.GitHub, repo, 23731, null, "th237.erin", CancellationToken.None))
                 .ShouldSatisfyAllConditions(r => r.ShouldContain("follows `hotfix`"), r => r.ShouldContain("`feature` (default)"));

@@ -3727,7 +3727,7 @@ public sealed class ReviewService(
             .GroupBy(g => g.RunId).ToDictionary(g => g.Key, g => g.ToList());
         // GitHub #226: who each open gate's ask is addressed to by name, for the runs list's "Waiting for me".
         var openGateIds = open.Values.SelectMany(g => g).Select(g => g.Id.ToString("D")).ToList();
-        var addressed = openGateIds.Count == 0 ? [] : (await work.OpenGateAskRecipientsAsync(AskService.GateSubjectKind, openGateIds, ct))
+        var addressed = openGateIds.Count == 0 ? [] : (await work.OpenGateAskRecipientsAsync(AskSubjectKinds.ReviewGate, openGateIds, ct))
             .GroupBy(x => x.SubjectId)
             .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(x => x.Login).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
         var gates = new Dictionary<Guid, ReviewOpenGateDto?>();

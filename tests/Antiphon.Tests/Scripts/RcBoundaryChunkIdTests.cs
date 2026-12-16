@@ -201,12 +201,15 @@ public sealed class RcBoundaryChunkIdTests
         Boundary("antiphon", "other", "string a=\"server/Domain/Foo.cs\"; string b=\"server/Domain/Bar.cs\";").ShouldBe("core");
         Boundary("antiphon", "other", "namespace Antiphon.Tests.Domain.Sub;").ShouldBe("core");
         Boundary("antiphon", "other", "namespace Antiphon.Tests.DomainExtra;").ShouldBe("unassigned");
-        Map.Value.Edges["host"].Length.ShouldBe(8);
+        Map.Value.Edges["host"].Length.ShouldBe(9);
         Map.Value.Edges["host"].ShouldContain("herdr");
         Map.Value.Edges["host"].ShouldContain("codex");
+        Map.Value.Edges["host"].ShouldContain("review");
         Map.Value.Edges["application"].ShouldContain("herdr");
+        Map.Value.Edges["application"].ShouldContain("review");
         Map.Value.Edges["herdr"].ShouldBe(["core", "persistence"]);
         Map.Value.Edges["codex"].ShouldBe(["core", "runners"]);
+        Map.Value.Edges["review"].ShouldBe(["core", "persistence"]);
         Map.Value.Edges["git"][0].ShouldBe("core");
         Boundary("antiphon", "other", "string p=\"server/Infrastructure/Agents/nested/Foo.cs\";").ShouldBe("unassigned", "single star crossed directory");
     }

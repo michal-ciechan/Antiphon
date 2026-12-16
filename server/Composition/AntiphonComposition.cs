@@ -1041,6 +1041,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<Antiphon.Server.Application.Flows.FlowCatalog>();
         builder.Services.AddScoped<Antiphon.Server.Application.Flows.FlowClassifier>();
         builder.Services.AddScoped<Antiphon.Server.Application.Flows.FlowService>();
+        builder.Services.AddScoped<IReviewFlowCommands>(sp => sp.GetRequiredService<Antiphon.Server.Application.Flows.FlowService>());
         builder.Services.AddScoped<PlanIterationService>();
         builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Orchestration.FlowHostedService>();
         // GitHub #238: screens: Storybook previews, before/after screenshots and their diff, the visual check and region comments.

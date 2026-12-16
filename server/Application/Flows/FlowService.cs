@@ -33,7 +33,7 @@ public sealed partial class FlowService(
     TimeProvider time,
     ILogger<FlowService> logger,
     IScreensStore screensStore,
-    IAfterMergeStore afterMergeStore)
+    IAfterMergeStore afterMergeStore) : IReviewFlowCommands
 {
     public const int MaxPlanContentChars = 100_000;
     public const int SweepDays = 14;

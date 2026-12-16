@@ -33,8 +33,6 @@ public sealed class AskService(
     ILogger<AskService> logger,
     ReviewIdentityMapper? identities = null) : IAskService
 {
-    /// <summary>The subject kind of a review gate's ask; its subject id is the gate id ("D" form). GitHub #226 reads it back.</summary>
-    public const string GateSubjectKind = "review-gate";
     internal const string GateIdentityKey = "loginIdentities";
     internal const string GateIdentityParagraph =
         "\n\nGitHub logins and the identities that map to them (this does not add a recipient):\n";
@@ -347,7 +345,7 @@ public sealed class AskService(
         };
         RecordGateIdentities(gate, body, data);
         return new OpenAskRequest(
-            AskKinds.ReviewGate, GateSubjectKind, gate.GateId.ToString("D"), link,
+            AskKinds.ReviewGate, AskSubjectKinds.ReviewGate, gate.GateId.ToString("D"), link,
             $"{pr}: {kind} - {gate.Title}", body.ToString(), AskActions.ReviewGate(gate.Kind), recipients,
             $"review-gate:{gate.GateId:D}", System, AllowsPrompt: true, Data: data);
     }

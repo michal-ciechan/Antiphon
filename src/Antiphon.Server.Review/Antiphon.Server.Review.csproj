@@ -1,0 +1,67 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Smaller builds step 3 (docs/superpowers/plans/2026-12-15-smaller-builds-project-split.md): the review engine,
+    server/Application/Review and server/Infrastructure/Review. Its files stay where they are under server/ and are
+    compiled here by link, so paths, namespaces and the layer map are unchanged; the server project removes the same files
+    and references this one. Among the server layers it references Core and Persistence only.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Antiphon.Server.Review</AssemblyName>
+    <RootNamespace>Antiphon.Server</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- AgentTaskReviewGateway adapts IReviewTaskGateway to AgentTaskService and StartRefAvailability, so it stays in the server. -->
+    <Compile Include="..\..\server\Application\Review\**\*.cs" Exclude="..\..\server\Application\Review\AgentTaskReviewGateway.cs" />
+    <Compile Include="..\..\server\Infrastructure\Review\**\*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Review engine (docs/features/012-review-engine/design.md 3.3): the default pr-review workflow. -->
+    <EmbeddedResource Include="..\..\server\Application\Review\Workflows\pr-review.yaml">
+      <LogicalName>Antiphon.Server.Review.pr-review.yaml</LogicalName>
+    </EmbeddedResource>
+    <!-- Review engine (design 9): the built-in seed checks, used when no catalogue is configured. -->
+    <EmbeddedResource Include="..\..\server\Application\Review\Checks\Seed\**\*.md">
+      <LogicalName>Antiphon.Server.Review.Checks.Seed/%(RecursiveDir)%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The server and everything that saw the review engine's internals through it. -->
+    <InternalsVisibleTo Include="Antiphon.Server" />
+    <InternalsVisibleTo Include="Antiphon.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Review.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
+    <InternalsVisibleTo Include="Antiphon.Agents.Codex.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Support" />
+    <InternalsVisibleTo Include="Antiphon.Migrations.Tests" />
+    <InternalsVisibleTo Include="Antiphon.LiveClaude.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Observability.Tests" />
+    <InternalsVisibleTo Include="Antiphon.GitInProcess.Tests" />
+    <InternalsVisibleTo Include="Antiphon.E2E" />
+    <InternalsVisibleTo Include="Antiphon.ChannelOutbound.Probe" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The versions the server already resolves. -->
+    <PackageReference Include="Confluent.Kafka" Version="2.6.0" />
+    <PackageReference Include="Markdig" Version="0.41.3" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" />
+    <PackageReference Include="Microsoft.Extensions.FileSystemGlobbing" Version="10.0.5" />
+    <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="8.25.0" />
+    <PackageReference Include="YamlDotNet" Version="16.3.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Antiphon.Server.Core\Antiphon.Server.Core.csproj" />
+    <ProjectReference Include="..\Antiphon.Server.Persistence\Antiphon.Server.Persistence.csproj" />
+  </ItemGroup>
+</Project>

@@ -20,10 +20,11 @@ public sealed class C1729LayeringGuardTests
 
     private const string Edges = """
         [edges]
-        Host -> Core, Persistence, Git, Runners, Integrations, Herdr, Codex, Application
-        Application -> Core, Persistence, Herdr
+        Host -> Core, Persistence, Git, Runners, Integrations, Herdr, Codex, Review, Application
+        Application -> Core, Persistence, Herdr, Review
         Herdr -> Core, Persistence
         Codex -> Core, Runners
+        Review -> Core, Persistence
         Git -> Core
         Runners -> Core
         Integrations -> Core
@@ -71,6 +72,11 @@ public sealed class C1729LayeringGuardTests
             ("server/Application/Core/AgentKindIntegrations.cs", "Core"),
             ("server/Infrastructure/Agents/Pty/AgentProtocolAdapterFactory.cs", "Runners"),
             ("server/Application/Interfaces/ILandingGit.cs", "Core"),
+            // Smaller builds step 3: src/Antiphon.Server.Review compiles both review folders; the AgentTaskService adapter stays.
+            ("server/Application/Review/ReviewService.cs", "Review"),
+            ("server/Infrastructure/Review/GitHubSignIn.cs", "Review"),
+            ("server/Application/Review/AgentTaskReviewGateway.cs", "Application"),
+            ("server/Application/Core/SafeYaml.cs", "Core"),
             ("server/Domain/Entities/AgentTask.cs", "Core")
         ];
         foreach (var (path, layer) in pins)
@@ -296,6 +302,19 @@ public sealed class C1729LayeringGuardTests
             unmapped.Map.Errors.ShouldContain("unmapped-file:other/Unknown.cs", "unmapped-file:other/Unknown.cs");
             unmapped.Passes.ShouldBeFalse("unmapped-verdict=fail:" + mode);
         }
+    }
+
+    [Test]
+    public void Unqualified_nested_type_counts_only_where_its_container_is_named()
+    {
+        SourceFile owner = new("app/Owner.cs", "namespace X.App; class Owner { internal sealed record Group(int Id); }");
+        var library = Analyze(SyntheticMap, "strict: true", [owner,
+            new("core/C.cs", "using System.Text.RegularExpressions; namespace X.Core; class C { int Count(Group g) => 0; }")]);
+        library.UnlistedCount.ShouldBe(0, "container-not-named=0");
+        library.Ambiguous.ShouldBeEmpty("container-not-named-not-ambiguous");
+        var derived = Analyze(SyntheticMap, "strict: true", [owner,
+            new("core/D.cs", "namespace X.Core; class D : X.App.Owner { Group g; }")]);
+        derived.Unlisted.ShouldContain(new Violation("core/D.cs", "Group", "app/Owner.cs"), "derived-type-names-container");
     }
 
     [Test]

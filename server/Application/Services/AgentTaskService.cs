@@ -5511,8 +5511,8 @@ public sealed class AgentTaskService
         return (raw, HashToken(raw));
     }
 
-    internal static string HashToken(string token) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token))).ToLowerInvariant();
+    /// <summary>The stored form of a task token (<see cref="AgentTaskTokens.Hash"/>).</summary>
+    internal static string HashToken(string token) => AgentTaskTokens.Hash(token);
 
     private async Task AdmitWorkspaceAsync(AgentTask task, CancellationToken ct,
         WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background)

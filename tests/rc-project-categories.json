@@ -135,6 +135,9 @@
     "src/Antiphon.Server.Persistence/Antiphon.Server.Persistence.csproj": [
       "server"
     ],
+    "src/Antiphon.Server.Review/Antiphon.Server.Review.csproj": [
+      "server"
+    ],
     "src/Antiphon.Server.Runners/Antiphon.Server.Runners.csproj": [
       "claude-runner",
       "codex-runner",

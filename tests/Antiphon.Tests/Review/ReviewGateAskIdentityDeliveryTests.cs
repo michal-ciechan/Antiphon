@@ -3,6 +3,7 @@ using Antiphon.Messaging.Client;
 using Antiphon.Messaging.Gateway;
 using Antiphon.Messaging.Slack;
 using Antiphon.Messaging.Tests.FakeSlack;
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -244,7 +245,7 @@ public sealed class ReviewGateAskIdentityDeliveryTests
         var asks = services.GetRequiredService<AskService>();
         var gateId = gate.Candidate.GateId;
         var inbox = await asks.ListAsync(gate.Login, null, null, ct);
-        var entry = inbox.Where(a => a.Subject.Kind == AskService.GateSubjectKind && a.Subject.Id == gateId.ToString("D"))
+        var entry = inbox.Where(a => a.Subject.Kind == AskSubjectKinds.ReviewGate && a.Subject.Id == gateId.ToString("D"))
             .ShouldHaveSingleItem();
         var ask = await asks.GetAsync(entry.Id, gate.Login, ct);
         ask.Subject.Id.ShouldBe(gateId.ToString("D"));
@@ -292,7 +293,7 @@ public sealed class ReviewGateAskIdentityDeliveryTests
 
         await using var fresh = factory.Services.CreateAsyncScope();
         var inbox = await fresh.ServiceProvider.GetRequiredService<AskService>().ListAsync(gate.Login, null, null, ct);
-        var ask = inbox.Where(a => a.Subject.Kind == AskService.GateSubjectKind && a.Subject.Id == original.Subject.Id)
+        var ask = inbox.Where(a => a.Subject.Kind == AskSubjectKinds.ReviewGate && a.Subject.Id == original.Subject.Id)
             .ShouldHaveSingleItem();
         (ask.Id, ask.Body).ShouldBe((original.Id, original.Body));
     }

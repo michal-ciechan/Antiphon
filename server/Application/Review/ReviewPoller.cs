@@ -710,7 +710,7 @@ public sealed partial class ReviewPoller(
     }
 
     /// <summary>
-    /// GitHub #237: <c>flow &lt;name&gt;</c> sets the PR's flow (<see cref="Antiphon.Server.Application.Flows.FlowService.CommandAsync"/>) inside the claim, as the
+    /// GitHub #237: <c>flow &lt;name&gt;</c> sets the PR's flow (<see cref="IReviewFlowCommands.CommandAsync"/>) inside the claim, as the
     /// commenter; the reply says what the PR follows now (always posted), or lists the flows.
     /// </summary>
     private async Task<CommandResult> ActOnFlowCommandAsync(IReviewPollingStore store, ReviewPollingRepo repo, string name,
@@ -720,7 +720,7 @@ public sealed partial class ReviewPoller(
         await scope.ServiceProvider.GetRequiredService<IReviewPollingStore>().JoinClaimAsync(store, ct);
         try
         {
-            var flows = scope.ServiceProvider.GetRequiredService<Antiphon.Server.Application.Flows.FlowService>();
+            var flows = scope.ServiceProvider.GetRequiredService<IReviewFlowCommands>();
             return new(await flows.CommandAsync(repo.Host, name, comment.PrNumber, command.Steer, comment.AuthorLogin, ct));
         }
         catch (HttpException ex) when (ex.StatusCode is 400 or 403 or 404 or 409 or 422)

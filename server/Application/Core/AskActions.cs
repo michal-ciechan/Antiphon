@@ -16,6 +16,13 @@ public static class AskKinds
     public const string ReviewFinding = "review-finding";
 }
 
+/// <summary>The subject kinds of asks.</summary>
+public static class AskSubjectKinds
+{
+    /// <summary>A review gate's ask; its subject id is the gate id ("D" form). GitHub #226 reads it back.</summary>
+    public const string ReviewGate = "review-gate";
+}
+
 /// <summary>One question of a card-question ask: its id, title and options (key and text); no options means a text answer.</summary>
 public sealed record AskQuestionOption(string Key, string Text);
 

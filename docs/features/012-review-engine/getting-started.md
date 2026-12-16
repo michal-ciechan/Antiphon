@@ -4950,7 +4950,8 @@ The optional nudges of #276 (a per-author push debounce and a weekly team summar
 
 ## 10. Changing the workflow
 
-The workflow is `server/Application/Review/Workflows/pr-review.yaml`. It is compiled into the server,
+The workflow is `server/Application/Review/Workflows/pr-review.yaml`. It is embedded in the review engine
+assembly (`src/Antiphon.Server.Review`, which compiles `server/Application/Review` and `server/Infrastructure/Review`),
 so changing it means editing that file and rebuilding. To change it for one instance without a fork, use
 an overlay (below). Each run keeps the version of the workflow it
 started with (stored by hash), so a change applies to new runs only. The run page's Workflow tab

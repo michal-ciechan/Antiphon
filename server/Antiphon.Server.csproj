@@ -50,16 +50,8 @@
     <EmbeddedResource Include="Application\Services\avatar-icons.json">
       <LogicalName>Antiphon.Server.People.avatar-icons.json</LogicalName>
     </EmbeddedResource>
-    <!-- Review engine (docs/features/012-review-engine/design.md 3.3): the default pr-review workflow. -->
-    <None Remove="Application\Review\Workflows\pr-review.yaml" />
-    <EmbeddedResource Include="Application\Review\Workflows\pr-review.yaml">
-      <LogicalName>Antiphon.Server.Review.pr-review.yaml</LogicalName>
-    </EmbeddedResource>
-    <!-- Review engine (design 9): the built-in seed checks, used when no catalogue is configured. -->
-    <None Remove="Application\Review\Checks\Seed\**\*.md" />
-    <EmbeddedResource Include="Application\Review\Checks\Seed\**\*.md">
-      <LogicalName>Antiphon.Server.Review.Checks.Seed/%(RecursiveDir)%(Filename)%(Extension)</LogicalName>
-    </EmbeddedResource>
+    <!-- Smaller builds step 3: the review engine's default pr-review workflow and seed checks are embedded by src/Antiphon.Server.Review. -->
+    <None Remove="Application\Review\Workflows\pr-review.yaml;Application\Review\Checks\Seed\**\*.md" />
     <!-- GitHub #182: grill-with-ui, vendored byte-identical; Antiphon.Server.Core embeds it (GrillUpstream). -->
     <None Remove="ThirdParty\**" />
     <Content Remove="ThirdParty\**" />
@@ -122,6 +114,11 @@
     <Compile Remove="Application\Services\CodexCliProbeDescriptor.cs;Infrastructure\Agents\SessionRunner\PhoneHomeCodexQuotaRunnerProbe.cs" />
     <ProjectReference Include="..\src\Antiphon.Server.Codex\Antiphon.Server.Codex.csproj" />
     <ProjectReference Include="..\src\Antiphon.Agents.Pty.Codex\Antiphon.Agents.Pty.Codex.csproj" />
+    <!-- Smaller builds step 3: compiled by src/Antiphon.Server.Review, by link. AgentTaskReviewGateway, the review engine's
+         adapter over AgentTaskService and StartRefAvailability, stays here. -->
+    <Compile Remove="Application\Review\**;Infrastructure\Review\**" />
+    <Compile Include="Application\Review\AgentTaskReviewGateway.cs" />
+    <ProjectReference Include="..\src\Antiphon.Server.Review\Antiphon.Server.Review.csproj" />
     <ProjectReference Include="..\src\Antiphon.Server.Core\Antiphon.Server.Core.csproj" />
     <ProjectReference Include="../src/Antiphon.Review.Artifacts.Postgres/Antiphon.Review.Artifacts.Postgres.csproj" />
     <ProjectReference Include="../src/Antiphon.Review.Artifacts.S3/Antiphon.Review.Artifacts.S3.csproj" />

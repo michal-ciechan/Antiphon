@@ -72,7 +72,7 @@ public sealed class ReviewReadScope(IReviewStore store, IOptions<ReviewSettings>
     {
         // CARD-2188 S3: with sign-in on (GitHub or OIDC) a task token is the only credential; a forged one reads nothing.
         if (settings.Value.Auth.SignInRequired && taskToken is not null)
-            return await store.TaskContextPackAsync(AgentTaskService.HashToken(taskToken), runId, iteration, group,
+            return await store.TaskContextPackAsync(AgentTaskTokens.Hash(taskToken), runId, iteration, group,
                 ReviewReviewSteps.MaxReviewerAttempts, ct);
         return await store.ContextPackAsync(ScopeFor(viewer), runId, iteration, group, ct);
     }

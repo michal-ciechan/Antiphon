@@ -27,6 +27,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Antiphon.Server" />
+    <InternalsVisibleTo Include="Antiphon.Server.Review" />
     <InternalsVisibleTo Include="Antiphon.Server.Git" />
     <InternalsVisibleTo Include="Antiphon.Server.Git.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.Runners" />
@@ -57,6 +58,8 @@
     <PackageReference Include="Microsoft.Extensions.Options" Version="10.0.2" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.5" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="10.0.2" />
+    <!-- SafeYaml (smaller builds step 3: the review engine and the server both read YAML through it). -->
+    <PackageReference Include="YamlDotNet" Version="16.3.0" />
   </ItemGroup>
 
   <ItemGroup>

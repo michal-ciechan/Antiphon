@@ -184,8 +184,10 @@ namespace Antiphon.LiveLane
         /// Smaller builds step 2 moved it from 1729ee66 to 5a51ab7b: Antiphon.Server.Review.Tests became the server-review suite
         /// (default, nightly and rc) and a primary project, the selection catalog gained server.review, and the catalog and policy
         /// hashes were resealed.
+        /// Smaller builds step 3 moved it from 5a51ab7b to 254fa5a3: the server.review rule also covers src/Antiphon.Server.Review,
+        /// the migrations rule src/Antiphon.Server.Migrations, and the catalog and policy hashes were resealed.
         /// </summary>
-        public const string Pinned = "5a51ab7b4d5a116e28524f5f925b2b545238832e1dedde6b095eb86e84f1bc10";
+        public const string Pinned = "254fa5a3be0e9243cee2286d0e608df7e7d1e05e272a3c05b86a4a521ce75632";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

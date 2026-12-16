@@ -1,6 +1,6 @@
 # Smaller builds: where the compile time goes and how to split it
 
-Status: step 1 done and the Review half of step 2 done (2026-12-16, see below); the rest is still the investigation of 2026-12-15. Numbers come from emulating the csproj globs over the tree
+Status: steps 1 and 3 and the Review half of step 2 done (2026-12-16, see below); the rest is still the investigation of 2026-12-15. Numbers come from emulating the csproj globs over the tree
 at master `615742d1c5` plus the #275-#279 batch, and from identifier-level dependency matching; rows marked *estimate* are
 not measured. Phases 8 and 10 of `docs/superpowers/specs/2026-11-05-solution-split-by-dependency.md` already plan the host
 and Services splits (steps 4 and 5 below); this plan orders the cheaper steps in front of them.
@@ -73,6 +73,37 @@ Left in `tests/Antiphon.Tests/Review`: the web-host and database classes (about 
 They move once `AntiphonWebAppFactory` is in a support project (step 5). The Scripts half of step 2 is mostly done already:
 CARD-1729 phase 4 moved the server-free Scripts tests to `Antiphon.Tests.Scripts`; the 328 files left reach the server or
 Antiphon.Tests helpers.
+
+## Step 3, done (2026-12-16)
+
+`src/Antiphon.Server.Review` compiles `server/Application/Review/**` and `server/Infrastructure/Review/**` by link (344
+files, about 110k lines) and embeds the default `pr-review.yaml` and the seed checks under their old logical names. Among
+the server layers it references Core and Persistence only. The server compiles about 211k lines instead of 321k. A
+method-body edit in review code now recompiles only the review assembly: its reference assembly does not change, so the
+server and the test projects are not recompiled.
+
+What the review code used from the rest of the server, and where it went:
+
+| Use | Now |
+|---|---|
+| `SafeYaml`, `ScheduleRecurrence`, `AntiphonVersion`, `ReviewEvidence`, `DelegationUsageRollup`, `DelegationCost`, `DiagnosticsRedactor` | `git mv` to `server/Application/Core` (Core), namespaces unchanged; Core gains YamlDotNet. `AntiphonVersion` reads Core's informational version, which `Directory.Build.props` stamps the same way. |
+| `AgentTaskService.HashToken` | `AgentTaskTokens.Hash` in Core; `HashToken` forwards, so its 70 callers stay |
+| `AskService.GateSubjectKind` | `AskSubjectKinds.ReviewGate` in Core |
+| `FlowService.CommandAsync` (the `flow <name>` PR command) | `IReviewFlowCommands` in the review engine; FlowService implements it; the composition registers it over FlowService |
+| `AgentTaskReviewGateway` (the adapter over `AgentTaskService` and `StartRefAvailability`) | split out of `ReviewTaskGateway.cs` into `server/Application/Review/AgentTaskReviewGateway.cs`, which the review project excludes and the server includes |
+
+Registered: sln, rc category, the `server.review` selection rule also covers `src/Antiphon.Server.Review` (and the
+`migrations` rule now covers `src/Antiphon.Server.Migrations`, which step 1 left unmatched), a `Review` layer (Review ->
+Core, Persistence; Host and Application -> Review) in `layers.txt`, the guard engine and `RcBoundary.Layers`; the
+Infrastructure/Review -> Application/Review allowlist rows went (same layer now). The guard engine no longer counts an
+unqualified name as a nested type of a class the file never names (C# needs the container in scope: inside it, a derived
+type or `using static`), which removed eight false hits (YamlDotNet `Parser`, Regex `Group`, `Claim`, and methods of
+other partial files). Catalog hash, policy hash and `LiveLaneInputDigest.Pinned` resealed.
+
+Next for this area: `tests/Antiphon.Server.Review.Tests` still references the server. Nine of its files use server types
+(`Api`, `Composition`, `Infrastructure/Configuration`, `Infrastructure/Security`, `ReviewIntakeGit`,
+`AgentTaskReviewGateway`). Moving those back to Antiphon.Tests would let it reference `Antiphon.Server.Review` alone, so
+server edits stop rebuilding it.
 
 ## Recommendation
 
