@@ -662,9 +662,10 @@ public static class ReviewRunEndpoints
                 return Results.Ok(await service.GetRunAsync(id, ct));
             })
             .AllowRepositoryReview();
-        runs.MapPost("/{id:guid}/resume", async (Guid id, ReviewService service, ReviewPoller poller, ReviewViewer viewer, CancellationToken ct) =>
+        runs.MapPost("/{id:guid}/resume", async (Guid id, ReviewRunResumeRequest? request, ReviewService service, ReviewPoller poller,
+                ReviewViewer viewer, CancellationToken ct) =>
             {
-                await poller.ChangePauseAsync(await service.GetRunAsync(id, ct), pause: false, null, viewer.Login, ct);
+                await poller.ChangePauseAsync(await service.GetRunAsync(id, ct), pause: false, request?.Reason, viewer.Login, ct);
                 return Results.Ok(await service.GetRunAsync(id, ct));
             })
             .AllowRepositoryReview();

@@ -436,6 +436,8 @@ reason and comments on the PR with who paused it, why (as inert text: one line i
 "⏸ Auto re-review paused by …" banner with **Resume**, and the queue and runs list show a ⏸ badge. A push starts no
 round, and the "behind" notice names the pause. When the head has moved past the last review, **Review latest
 changes** starts a round on the current head whether or not the PR is paused, and a paused PR stays paused.
+Choose **Resume** on the run page to confirm and optionally explain why. The Resume decision
+records the reason, and the PR comment shows it as inert text. Both actions allow up to 500 characters.
 GitHub #297: the pause can also resume by itself (**Resume automatically**: in 1 or 4 hours, tomorrow or next Monday at
 09:00); the banner, the badge and the PR comment say until when, and automatic rounds come back within a minute of it. While
 paused, a new head's `antiphon/approval` status says "Automatic review paused by …", the banner and **Review latest changes**
