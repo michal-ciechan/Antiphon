@@ -34,6 +34,27 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         }
     }
 
+    /// <summary>
+    /// GitHub #327: the pack diff budget is above 0; each pack tier has a distinct <c>MinChangedTokens</c> of 0 or more, a diff budget above 0
+    /// and whole-diff and shard budgets that leave a quarter of the reviewer context window.
+    /// </summary>
+    private static void PackTiers(List<string> problems, string prefix, int? packDiff, IReadOnlyList<ReviewPackTier>? tiers, int contextTokens)
+    {
+        if (packDiff is < 1)
+            problems.Add($"{prefix}:PackDiffTokenBudget must be above 0.");
+        for (var i = 0; i < (tiers?.Count ?? 0); i++)
+        {
+            var tier = tiers![i];
+            if (tier.MinChangedTokens < 0)
+                problems.Add($"{prefix}:PackTiers:{i}:MinChangedTokens must be 0 or more.");
+            else if (tiers.Take(i).Any(t => t.MinChangedTokens == tier.MinChangedTokens))
+                problems.Add($"{prefix}:PackTiers:{i}:MinChangedTokens {tier.MinChangedTokens} is set by an earlier tier.");
+            if (tier.PackDiffTokenBudget is < 1)
+                problems.Add($"{prefix}:PackTiers:{i}:PackDiffTokenBudget must be above 0.");
+            DiffTokens(problems, $"{prefix}:PackTiers:{i}", tier.FullDiffTokens, tier.PackShardTokenBudget, contextTokens);
+        }
+    }
+
     public static IReadOnlyList<string> Problems(ReviewPolicySettings options)
     {
         var problems = new List<string>();
@@ -60,6 +81,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         if (options.RegexMaxFiles < 1)
             problems.Add($"{root}:RegexMaxFiles must be 1 or more.");
         DiffTokens(problems, root, options.FullDiffTokens, options.PackShardTokenBudget, options.ReviewerContextTokens);
+        PackTiers(problems, root, options.PackDiffTokenBudget, options.PackTiers, options.ReviewerContextTokens);
         // CARD-2154: the reply audience is one of the known values; an empty or unknown one refuses startup.
         if (!ReviewOthersReplyAudience.Values.Contains(options.OthersReplyAudience ?? "", StringComparer.Ordinal))
             problems.Add($"{root}:OthersReplyAudience '{options.OthersReplyAudience}' is not {string.Join(", ", ReviewOthersReplyAudience.Values)}.");
@@ -113,6 +135,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             RoutedGrouping(problems, $"{root}:Repos:{repo}", entry.RoutedGrouping);
             BaseMovedScope(problems, $"{root}:Repos:{repo}", entry.BaseMovedScope);
             DiffTokens(problems, $"{root}:Repos:{repo}", entry.FullDiffTokens, entry.PackShardTokenBudget, options.ReviewerContextTokens);
+            PackTiers(problems, $"{root}:Repos:{repo}", entry.PackDiffTokenBudget, entry.PackTiers, options.ReviewerContextTokens);
             Size(problems, $"{root}:Repos:{repo}", entry.LargeSizes, entry.SizeExclude);
             CarryForward(problems, $"{root}:Repos:{repo}", entry.Rounds);
             DeckGeneration(problems, $"{root}:Repos:{repo}", entry.Deck);

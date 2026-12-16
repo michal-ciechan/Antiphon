@@ -245,7 +245,7 @@ export function ReviewRunPage() {
         </Tabs.Panel>
         <Tabs.Panel value="lookups" pt="sm">
           {/* GitHub #274: what the reviewers looked up beyond their packs, per group, with repeats across groups */}
-          {tab === 'lookups' && <LookupsTab runId={r.id} />}
+          {tab === 'lookups' && <LookupsTab runId={r.id} coverage={r.diffCoverage} />}
         </Tabs.Panel>
         <Tabs.Panel value="summary" pt="sm">
           {/* GitHub #278 follow-up: this run's summary, approval or gate comment in a summary layout (the viewer's own, for the preview only) */}

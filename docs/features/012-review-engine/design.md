@@ -712,6 +712,25 @@ and, when some file was not whole in a pack, written on the collate summary and 
 coverage:** ...", then the first 10 production files no reviewer saw). Production files no reviewer saw add a run warning,
 and `HumanRequiredWhenProductionUnseen` (off by default) makes them a reason a person approves the run.
 
+GitHub #327, large pull requests. The shared diff fills its budget class by class, and within a class a file over a quarter of
+the budget waits until the smaller files had their turn, so one very large file no longer leaves many small ones as headers.
+An added file that still does not fit (every hunk `@@ -0,0`) is outlined instead of showing its one header: a line of counts,
+the header, then its type and member declarations with their line numbers (`ReviewOutline`: declaration keywords in C#,
+TypeScript, Python, Go, Rust, Kotlin and similar, members with an access or storage modifier, Markdown headings; statements
+are left out), or its first 12 lines when it declares nothing, at most 40 lines and 1,500 characters. Outlines take at most a
+quarter of the budget, outside it, and an outlined file is still shared out whole to a group like a headers-only one. Decks keep
+plain rank order and headers. The pack budgets come from the repo (`Repos:<repo>:PackDiffTokenBudget`, new, beside
+`PackShardTokenBudget` and `FullDiffTokens`), then the `PackTiers` tier the scope's diff falls in. Each pack's scope line adds the
+scope's note, so a reviewer knows why a round reviews the whole change ("The head has not moved since the last iteration;
+reviewing the whole change.").
+
+The coverage now counts outlined files apart from headers-only ones, keeps every production file no reviewer saw (up to 3,000;
+the summary comment still names the first 10), and measures each real group: changed files whole in its pack (the shared diff and
+its own share), opened by its reviewer, and the left-out files its checks point at that it neither had whole nor opened (with
+their paths), with its pack's and share's tokens. It records the shared diff's budget, what its whole sections used and the tier
+that set it. The collate summary adds "Coverage per group: ...", the summary comment's coverage paragraph a collapsed "Coverage
+per reviewer group" table, and the run page's Lookups tab shows it all above the lookups, with the complete unseen list.
+
 GitHub #296, a refused diff: between compare and the git mirror the run rebuilds the diff from the changed files' patches
 (`pulls/{n}/files`, paged; the compare's `files` for a range). GitHub leaves the patch out for very large files, so patches that
 miss a changed file lose to the mirror and are used only when it renders nothing. The packs node warns on the run when the host

@@ -174,6 +174,22 @@ public sealed class ReviewPolicySettings
     public int ReviewerContextTokens { get; set; } = 200_000;
 
     /// <summary>
+    /// GitHub #327: pack budgets by the size of the change under review, so a large PR buys coverage without raising every run's budget.
+    /// The tier with the highest <see cref="ReviewPackTier.MinChangedTokens"/> at or under the scope's diff (in estimated tokens, four
+    /// characters each) sets its fields over <see cref="PackDiffTokenBudget"/>, <see cref="PackShardTokenBudget"/> and
+    /// <see cref="FullDiffTokens"/>; a field it leaves unset keeps the plain value. Null or empty (the default): no tiers.
+    /// </summary>
+    public List<ReviewPackTier>? PackTiers { get; set; }
+
+    /// <summary>GitHub #327: the pack budgets for a scope whose diff is <paramref name="changedTokens"/> estimated tokens.</summary>
+    public ReviewPackBudget PackBudgetFor(long changedTokens)
+    {
+        var tier = (PackTiers ?? []).Where(t => t.MinChangedTokens <= changedTokens).MaxBy(t => t.MinChangedTokens);
+        return new(tier?.PackDiffTokenBudget ?? PackDiffTokenBudget, tier?.PackShardTokenBudget ?? PackShardTokenBudget,
+            tier?.FullDiffTokens ?? FullDiffTokens, changedTokens, tier?.MinChangedTokens);
+    }
+
+    /// <summary>
     /// GitHub #71: changed files at most this many characters long are added whole to every pack (read at the head),
     /// within the diff budget, for reviewers without a checkout. 0 (the default) adds none.
     /// </summary>
@@ -601,6 +617,8 @@ public sealed class ReviewPolicySettings
         policy.BaseMovedScope = entry.BaseMovedScope ?? BaseMovedScope;
         policy.FullDiffTokens = entry.FullDiffTokens ?? FullDiffTokens;
         policy.PackShardTokenBudget = entry.PackShardTokenBudget ?? PackShardTokenBudget;
+        policy.PackDiffTokenBudget = entry.PackDiffTokenBudget ?? PackDiffTokenBudget;
+        policy.PackTiers = entry.PackTiers ?? PackTiers;
         policy.CredentialProfile = entry.CredentialProfile ?? CredentialProfile;
         policy.RiskTiers = entry.RiskTiers ?? RiskTiers;
         policy.Rounds = entry.Rounds ?? Rounds;
@@ -658,6 +676,30 @@ public sealed class ReviewPolicySettings
 /// One <c>Review:Policy:Repos:&lt;repo&gt;</c> entry: the approval rules (design 4.10) that repo sets for
 /// itself. A null member keeps the instance value; a set list replaces the instance list.
 /// </summary>
+/// <summary>
+/// GitHub #327: one pack size tier: for a change of at least <see cref="MinChangedTokens"/> estimated tokens, the pack budgets it sets.
+/// </summary>
+public sealed class ReviewPackTier
+{
+    /// <summary>The smallest change (the scope's diff, in estimated tokens) the tier applies to; 0 or more, one tier per value.</summary>
+    public int MinChangedTokens { get; set; }
+
+    /// <summary>The tier's <see cref="ReviewPolicySettings.PackDiffTokenBudget"/>; null keeps the plain value.</summary>
+    public int? PackDiffTokenBudget { get; set; }
+
+    /// <summary>The tier's <see cref="ReviewPolicySettings.PackShardTokenBudget"/>; null keeps the plain value.</summary>
+    public int? PackShardTokenBudget { get; set; }
+
+    /// <summary>The tier's <see cref="ReviewPolicySettings.FullDiffTokens"/>; null keeps the plain value.</summary>
+    public int? FullDiffTokens { get; set; }
+}
+
+/// <summary>
+/// GitHub #327: the pack budgets a scope gets (estimated tokens): the shared diff budget, each group's shard budget and the whole-diff
+/// limit, the scope's diff size and the tier that set them (its <c>MinChangedTokens</c>; null when no tier applied).
+/// </summary>
+public sealed record ReviewPackBudget(int DiffTokens, int ShardTokens, int FullDiffTokens, long ChangedTokens, int? Tier);
+
 public sealed class ReviewRepoPolicySettings
 {
     public List<string>? HumanRequiredCategories { get; set; }
@@ -792,6 +834,12 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #295: this repo's <see cref="ReviewPolicySettings.PackShardTokenBudget"/>.</summary>
     public int? PackShardTokenBudget { get; set; }
+
+    /// <summary>GitHub #327: this repo's <see cref="ReviewPolicySettings.PackDiffTokenBudget"/>.</summary>
+    public int? PackDiffTokenBudget { get; set; }
+
+    /// <summary>GitHub #327: this repo's <see cref="ReviewPolicySettings.PackTiers"/> (replaces the instance tiers whole).</summary>
+    public List<ReviewPackTier>? PackTiers { get; set; }
 
     /// <summary>GitHub #200: this repo's <c>Rounds</c> (replaces the instance <c>Rounds</c> whole).</summary>
     public ReviewRoundsSettings? Rounds { get; set; }

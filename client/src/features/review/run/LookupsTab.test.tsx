@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { ContextLookupsDto } from '../../../api/reviewEngine'
+import type { ContextLookupsDto, ReviewDiffCoverageDto } from '../../../api/reviewEngine'
 import { renderWithProviders, screen, userEvent, within } from '../../../test/utils'
 import { LookupsTab } from './LookupsTab'
+import { coverageBudget } from './diffCoverageFormat'
 import { lookupSummary, lookupTarget, prefetchOutcome } from './lookupsFormat'
 
 /** GitHub #274: the run page's Lookups tab: each group's calls in order, outside the pack by default, and repeats across groups. */
@@ -75,5 +76,38 @@ describe('LookupsTab', () => {
 
     await user.click(screen.getByRole('switch', { name: 'Only lookups outside the pack' }))
     expect(within(screen.getByRole('table', { name: 'Lookups of correctness' })).getByText('src/Lease.cs')).toBeInTheDocument()
+  })
+  it('C327_shows_what_each_reviewer_group_saw_and_every_production_file_none_saw', async () => {
+    const user = userEvent.setup()
+    const unseen = Array.from({ length: 60 }, (_, i) => `src/Unseen${i}.cs`)
+    const coverage: ReviewDiffCoverageDto = {
+      iteration: 2, changed: 253, whole: 120, headersOnly: 128, opened: 40, unseen: 90, productionUnseen: 60, unseenProduction: unseen, outlined: 5,
+      groups: [
+        { groupKey: 'security', whole: 120, opened: 12, relevant: 10, relevantUnseen: 2, unseenPaths: ['src/Auth/Token.cs', 'src/Auth/Keys.cs'], packTokens: 31000, shardTokens: 0 },
+        { groupKey: 'data', whole: 131, opened: 3, relevant: 4, relevantUnseen: 0, unseenPaths: [], packTokens: 36000, shardTokens: 5500 },
+      ],
+      diffBudgetTokens: 60000, diffTokens: 59880, packTier: 40000, changedTokens: 140000,
+      skipped: [], noDiffText: 0, noDiffTextPaths: [], diffSource: null, findingsWithoutDiff: 0, partial: true,
+    }
+    renderWithProviders(<LookupsTab runId="r1" coverage={coverage} />)
+
+    const panel = screen.getByTestId('diff-coverage')
+    expect(within(panel).getByText('Diff coverage, iteration 2')).toBeInTheDocument()
+    expect(within(panel).getByText(
+      "253 changed files: 120 whole in a reviewer's pack, 5 outlined, 128 hunk headers only, 40 opened by a reviewer; 90 no reviewer saw (60 production)")).toBeInTheDocument()
+    expect(coverageBudget(coverage)).toBe(
+      'The shared diff used 59,880 of its 60,000-token budget (the pack tier for changes of 40,000 tokens or more); the change is about 140,000 tokens.')
+    const groups = within(panel).getByRole('table', { name: 'Coverage per reviewer group' })
+    const security = within(groups).getByText('security').closest('tr')!
+    expect(within(security).getByText('2 of 10')).toBeInTheDocument()
+    expect(within(security).getByText('31,000')).toBeInTheDocument()
+    await user.hover(within(security).getByText('2 of 10'))
+    expect(await screen.findByText('src/Auth/Keys.cs')).toBeInTheDocument()
+    expect(within(within(groups).getByText('data').closest('tr')!).getByText('5,500')).toBeInTheDocument()
+    expect(within(panel).getByText('Production files no reviewer saw (60)')).toBeInTheDocument()
+    expect(within(panel).getByText('src/Unseen59.cs')).toBeInTheDocument()
+
+    // Coverage measured before #327 listed the first 50 and had no groups or budget.
+    expect(coverageBudget({ ...coverage, diffBudgetTokens: null })).toBeNull()
   })
 })

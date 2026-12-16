@@ -1067,6 +1067,8 @@ public static class ReviewReviewSteps
             + (outstanding.Count > 0 ? $"\nOutstanding findings: {string.Join("; ", outstanding)}" : "")
             + (contextMetrics.Groups > 0 ? $"\nContext: {contextMetrics.Text()}" : "")
             + (coverage is { Partial: true } ? $"\nDiff coverage: {coverage.Describe()}" : "")
+            // GitHub #327: what each reviewer group saw, when the diff did not fit.
+            + (coverage is { Partial: true, Groups.Count: > 0 } ? $"\nCoverage per group: {coverage.DescribeGroups()}" : "")
             + (externalTwins.Count > 0
                 ? "\nAlready raised on the PR by other reviewers (GitHub #262): "
                   + string.Join("; ", externalTwins.Select(t => $"{t.Title} (also raised by @{t.Author} at {t.Path}:{t.Line})"))

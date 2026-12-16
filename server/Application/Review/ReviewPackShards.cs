@@ -30,7 +30,8 @@ public static class ReviewPackShards
             return shards;
         var used = groups.ToDictionary(g => g.Key, _ => 0L, StringComparer.Ordinal);
         var given = groups.ToDictionary(g => g.Key, _ => new List<string>(), StringComparer.Ordinal);
-        var files = packDiff.Files.Where(f => f.State == ReviewPackDiffState.Headers).DistinctBy(f => f.Path)
+        // GitHub #327: an outlined added file is cut too; its share holds it whole.
+        var files = packDiff.Files.Where(f => f.State is ReviewPackDiffState.Headers or ReviewPackDiffState.Outlined).DistinctBy(f => f.Path)
             .OrderBy(f => ReviewFileClassifier.Rank(f.Class)).ThenByDescending(f => f.Chars).ThenBy(f => f.Path, StringComparer.Ordinal);
         foreach (var file in files)
         {
@@ -67,7 +68,7 @@ public static class ReviewPackShards
     /// </summary>
     public static string? Describe(IEnumerable<ReviewPackShard> shards, ReviewPackDiff? packDiff)
     {
-        var cut = packDiff?.Files.Where(f => f.State == ReviewPackDiffState.Headers).DistinctBy(f => f.Path).ToList() ?? [];
+        var cut = packDiff?.Files.Where(f => f.State is ReviewPackDiffState.Headers or ReviewPackDiffState.Outlined).DistinctBy(f => f.Path).ToList() ?? [];
         if (cut.Count == 0)
             return null;
         var list = shards.ToList();

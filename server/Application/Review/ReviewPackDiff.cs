@@ -22,6 +22,12 @@ public enum ReviewPackDiffState
 
     /// <summary>The code host gave no diff text for it (binary, too large to render).</summary>
     NoText,
+
+    /// <summary>
+    /// GitHub #327: an added file over the diff budget, shown as an outline (its type and member signatures with their line numbers, or
+    /// its first lines) instead of its one <c>@@ -0,0 +1,N @@</c> header.
+    /// </summary>
+    Outlined,
 }
 
 /// <summary>One changed file in the reviewer pack diff (GitHub #161).</summary>
@@ -39,6 +45,7 @@ public sealed record ReviewPackDiffFile(string Path, ReviewFileClass Class, Revi
                 ReviewPackDiffState.Headers => $"{label}, changed; over the diff budget, hunk headers only",
                 ReviewPackDiffState.LeftOut => $"{label}, changed; over the diff budget",
                 ReviewPackDiffState.Summarised => $"{label}, changed; summarised as a count",
+                ReviewPackDiffState.Outlined => $"{label}, added; over the diff budget, outlined (member signatures)",
                 _ => "changed, no diff text",
             };
         }
@@ -48,11 +55,24 @@ public sealed record ReviewPackDiffFile(string Path, ReviewFileClass Class, Revi
 /// <summary>How one file class fared in the reviewer pack diff (GitHub #161).</summary>
 public sealed record ReviewPackDiffClass(ReviewFileClass Class, int Files, int Included, int Headers, bool Summarised)
 {
-    /// <summary>"3 of 3 production files", "1 of 4 test files (3 as hunk headers)", "0 of 218 snapshot/fixture files (summarised)".</summary>
+    /// <summary>GitHub #327: the added files over the budget shown as outlines.</summary>
+    public int Outlined { get; init; }
+
+    /// <summary>
+    /// "3 of 3 production files", "1 of 4 test files (3 as hunk headers)", "2 of 9 production files (5 outlined, 2 as hunk headers)",
+    /// "0 of 218 snapshot/fixture files (summarised)".
+    /// </summary>
     public string Describe()
     {
         var text = $"{Included} of {Files} {ReviewFileClassifier.Label(Class)} {DiffWindowClass.Noun(Files)}";
-        return Summarised ? text + " (summarised)" : Headers > 0 ? $"{text} ({Headers} as hunk headers)" : text;
+        if (Summarised)
+            return text + " (summarised)";
+        var parts = new List<string>();
+        if (Outlined > 0)
+            parts.Add($"{Outlined} outlined");
+        if (Headers > 0)
+            parts.Add($"{Headers} as hunk headers");
+        return parts.Count == 0 ? text : $"{text} ({string.Join(", ", parts)})";
     }
 }
 
@@ -86,7 +106,24 @@ public sealed record ReviewPackDiff(IReadOnlyList<ReviewPackDiffPart> Parts, IRe
 
     /// <summary>The files over the budget that are not summarised: the ones a reviewer may need to open.</summary>
     public IEnumerable<ReviewPackDiffFile> LeftOut =>
-        Files.Where(f => f.State is ReviewPackDiffState.Headers or ReviewPackDiffState.LeftOut);
+        Files.Where(f => f.State is ReviewPackDiffState.Headers or ReviewPackDiffState.LeftOut or ReviewPackDiffState.Outlined);
+
+    /// <summary>
+    /// GitHub #327: while a file class does not fit, a file over this share of the budget (1/<c>N</c>) waits until the smaller files of its
+    /// class had their turn, so one very large file does not leave many small ones unseen.
+    /// </summary>
+    public const int LargeFileShare = 4;
+
+    /// <summary>GitHub #327: the outlines of added files over the budget take at most this share of the budget (1/<c>N</c>) in all, outside it.</summary>
+    public const int OutlineShare = 4;
+
+    /// <summary>GitHub #327: the longest one outline, in characters, and its most signature lines.</summary>
+    public const int MaxOutlineChars = 1_500;
+
+    public const int MaxOutlineLines = 40;
+
+    /// <summary>GitHub #327: the lines an outline of an added file with no signature to show holds (a config or text file).</summary>
+    public const int OutlineFirstLines = 12;
 
     /// <summary>The longest hunk header line shown, in characters.</summary>
     public const int MaxHeaderChars = 200;
@@ -131,15 +168,45 @@ public sealed record ReviewPackDiff(IReadOnlyList<ReviewPackDiffPart> Parts, IRe
             states[file.Path] = ReviewPackDiffState.Summarised;
 
         // GitHub #295: whole sections fill the budget in rank order (first fit); every other file shows its hunk headers, which are
-        // outside the budget, so a file that does not fit is never named only.
+        // outside the budget, so a file that does not fit is never named only. GitHub #327: class by class, a file over a quarter of the
+        // budget waits until the smaller files of its class had their turn (a deck keeps plain rank order).
         var used = 0L;
+        var large = forDeck ? long.MaxValue : budget / LargeFileShare;
+        var whole = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var rank in ordered.GroupBy(f => f.Rank))
+        {
+            foreach (var file in rank.Where(f => f.Text.Length <= large).Concat(rank.Where(f => f.Text.Length > large)))
+            {
+                if (used + file.Text.Length > budget)
+                    continue;
+                whole.Add(file.Path);
+                used += file.Text.Length;
+            }
+        }
+
+        // GitHub #327: an added file that did not fit shows an outline (its signatures), within a quarter of the budget, outside it.
+        var outlineRoom = forDeck ? 0L : budget / OutlineShare;
         foreach (var file in ordered)
         {
-            var whole = used + file.Text.Length <= budget;
-            states[file.Path] = whole ? ReviewPackDiffState.Full : ReviewPackDiffState.Headers;
-            if (whole)
-                used += file.Text.Length;
-            parts.Add(new("diff", whole ? file.Text : Headers(file)));
+            string text;
+            if (whole.Contains(file.Path))
+            {
+                states[file.Path] = ReviewPackDiffState.Full;
+                text = file.Text;
+            }
+            else if (outlineRoom > 0 && IsAdded(file) && Outline(file) is { } outline && outline.Length <= outlineRoom)
+            {
+                states[file.Path] = ReviewPackDiffState.Outlined;
+                outlineRoom -= outline.Length;
+                text = outline;
+            }
+            else
+            {
+                states[file.Path] = ReviewPackDiffState.Headers;
+                text = Headers(file);
+            }
+
+            parts.Add(new("diff", text));
         }
 
         parts.AddRange(summaryLines.Select(line => new ReviewPackDiffPart(null, line)));
@@ -158,6 +225,44 @@ public sealed record ReviewPackDiff(IReadOnlyList<ReviewPackDiffPart> Parts, IRe
         return text.ToString();
     }
 
+    /// <summary>GitHub #327: whether every hunk of the file starts at <c>-0,0</c>: the file is new in this scope.</summary>
+    internal static bool IsAdded(RankedDiffFile file) =>
+        file.Removed == 0 && file.Text.Split('\n').Where(l => l.StartsWith("@@", StringComparison.Ordinal)).DefaultIfEmpty("")
+            .All(l => l.StartsWith("@@ -0,0 ", StringComparison.Ordinal));
+
+    /// <summary>
+    /// GitHub #327: an added file over the budget as a line of counts, its hunk header and an outline: its type and member signatures with
+    /// their line numbers at the head (<see cref="ReviewOutline"/>), or its first <see cref="OutlineFirstLines"/> lines when none is
+    /// found, at most <see cref="MaxOutlineLines"/> lines and <see cref="MaxOutlineChars"/> characters. Null when it has no added line.
+    /// </summary>
+    internal static string? Outline(RankedDiffFile file)
+    {
+        var added = ReviewOutline.AddedLines(file.Text);
+        if (added.Count == 0)
+            return null;
+        var signatures = added.Where(l => ReviewOutline.IsSignature(file.Path, l.Text)).ToList();
+        var shown = signatures.Count > 0 ? signatures : added.Take(OutlineFirstLines).ToList();
+        var text = new StringBuilder().Append("### ").Append(file.Path).Append(": ").Append(ReviewFileClassifier.Label(file.Class))
+            .Append(" file added, over the diff budget, +").Append(file.Added.ToString(CultureInfo.InvariantCulture)).Append(" lines; ")
+            .Append(signatures.Count > 0 ? "outline of its declarations" : $"its first {shown.Count} lines")
+            .Append(" (line: text), open the file to review it\n");
+        foreach (var header in file.Text.Split('\n').Where(l => l.StartsWith("@@", StringComparison.Ordinal)).Select(l => l.TrimEnd('\r')))
+            text.Append(header.Length > MaxHeaderChars ? header[..MaxHeaderChars] + " ..." : header).Append('\n');
+        var listed = 0;
+        foreach (var (line, body) in shown)
+        {
+            var entry = $"{line.ToString(CultureInfo.InvariantCulture),5}: {(body.Length > 160 ? body[..160] + " ..." : body)}\n";
+            if (listed == MaxOutlineLines || text.Length + entry.Length > MaxOutlineChars)
+                break;
+            text.Append(entry);
+            listed++;
+        }
+
+        if (listed < shown.Count)
+            text.Append("   ... ").Append((shown.Count - listed).ToString(CultureInfo.InvariantCulture)).Append(" more\n");
+        return text.ToString();
+    }
+
     /// <summary>The files in changed-file order, a file the host gave no diff text for included, and the per-class counts.</summary>
     private static ReviewPackDiff Result(IReadOnlyList<string> paths,
         ReviewFileClassifier classifier, IReadOnlyList<RankedDiffFile> files, Dictionary<string, ReviewPackDiffState> states,
@@ -170,7 +275,10 @@ public sealed record ReviewPackDiff(IReadOnlyList<ReviewPackDiffPart> Parts, IRe
             .ToList();
         var classes = entries.Where(e => e.State != ReviewPackDiffState.NoText).DistinctBy(e => e.Path).GroupBy(e => e.Class)
             .Select(g => new ReviewPackDiffClass(g.Key, g.Count(), g.Count(e => e.State == ReviewPackDiffState.Full),
-                g.Count(e => e.State == ReviewPackDiffState.Headers), g.Any(e => e.State == ReviewPackDiffState.Summarised)))
+                g.Count(e => e.State == ReviewPackDiffState.Headers), g.Any(e => e.State == ReviewPackDiffState.Summarised))
+            {
+                Outlined = g.Count(e => e.State == ReviewPackDiffState.Outlined),
+            })
             .OrderBy(c => ReviewFileClassifier.Rank(c.Class)).ThenBy(c => c.Class).ToList();
         return new ReviewPackDiff(parts, entries, classes)
         {

@@ -99,7 +99,22 @@ public sealed record PacksOutput(string PrefixHash, IReadOnlyList<PackRef> Packs
 
     /// <summary>GitHub #295: each real group's share of the diff the shared budget cut to hunk headers; null when nothing was shared out.</summary>
     public IReadOnlyList<ReviewPackShard>? Shards { get; init; }
+
+    /// <summary>GitHub #327: the pack budgets this scope got (the repo's, or its size tier's); null without a shared diff.</summary>
+    public ReviewPackBudget? Budget { get; init; }
+
+    /// <summary>GitHub #327: what the shared diff's whole sections used of <see cref="Budget"/>, in estimated tokens.</summary>
+    public int? DiffTokens { get; init; }
+
+    /// <summary>GitHub #327: the added files the shared diff shows as outlines; null when none.</summary>
+    public IReadOnlyList<string>? Outlined { get; init; }
+
+    /// <summary>GitHub #327: per real group, the files left out of the shared diff that its checks point at (its pack names them).</summary>
+    public IReadOnlyList<ReviewPackGroupFiles>? GroupFiles { get; init; }
 }
+
+/// <summary>GitHub #327: the files left out of the shared diff that one reviewer group's checks point at, most relevant first.</summary>
+public sealed record ReviewPackGroupFiles(string GroupKey, IReadOnlyList<string> Relevant);
 
 /// <summary>Check selection, grouping and context packs (design 4.4 to 4.6).</summary>
 public static class ReviewSelectionSteps
@@ -406,16 +421,19 @@ public static class ReviewSelectionSteps
         List<ReviewPackLedgerEntry> ledger = [];
         List<ReviewPromptSpan> spans = [];
         ReviewPackDiff? packDiff = null;
+        ReviewPackBudget? packBudget = null;
         if (prefix is null)
         {
             scope = await walk.ScopeAsync(ct);
             var diff = perCheck ? null : await walk.DiffAsync(scope, ct);
+            // GitHub #327: the pack budgets for this change's size (the repo's, then the size tier it falls in).
+            packBudget = PackBudget(walk, scope, diff);
             var open = await ReviewIntakeSteps.OpenFindingsAsync(walk, ct);
             // GitHub #268: what the author deferred, so a later round does not raise it again as new.
             var deferred = await walk.Store.TrackedOpenFindingsAsync(walk.Key, [ReviewFindingStatus.Deferred], ct);
             // GitHub #71: the description and optional whole files help reviewers without a checkout.
             var description = await walk.PullRequestDescriptionAsync(ct);
-            IReadOnlyList<(string Path, string Text)> wholeFiles = perCheck ? [] : await WholeFilesAsync(walk, scope, ct);
+            IReadOnlyList<(string Path, string Text)> wholeFiles = perCheck ? [] : await WholeFilesAsync(walk, scope, packBudget, ct);
             // GitHub #161: the shared prefix ranks by relevance to every group's checks, so it stays byte-identical across groups.
             // GitHub #210: shadow groups do not count, so a shadow check never changes the real review's prefix.
             var selected = groups.Where(g => !g.Shadow).SelectMany(g => g.CheckIds).Distinct(StringComparer.OrdinalIgnoreCase)
@@ -425,7 +443,7 @@ public static class ReviewSelectionSteps
                 ? await flows.ApprovedPlanAsync(walk.Run.Subject.Repo, number, ct)
                 : null;
             (prefix, ledger, packDiff) = Prefix(walk, scope, diff, open, description, wholeFiles, spans, includeDiff: !perCheck, selected, approvedPlan,
-                deferred);
+                deferred, packBudget);
         }
         else
         {
@@ -496,7 +514,8 @@ public static class ReviewSelectionSteps
         var shards = packDiff is null || perCheck ? new Dictionary<string, ReviewPackShard>()
             : ReviewPackShards.Assign(packDiff, groups.Where(g => !g.Shadow && g.OriginalGroupKey is null)
                     .Select(g => (g.Key, Relevance(g.CheckIds.Select(id => checks.GetValueOrDefault(id)).OfType<ReviewCheck>().ToList()))).ToList(),
-                (int)Math.Min((long)Math.Max(0, walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.PackShardTokenBudget) * 4, int.MaxValue));
+                (int)Math.Min((long)Math.Max(0, packBudget?.ShardTokens ?? walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.PackShardTokenBudget) * 4,
+                    int.MaxValue));
         ledger.AddRange(ShardLedger(walk, shards.Values, packDiff));
 
         var store = walk.Store;
@@ -614,7 +633,24 @@ public static class ReviewSelectionSteps
             DependencyGraph = dependency.Section.Length == 0 ? null : dependency.Section,
             PackageSources = packageSources.Count == 0 ? null : packageSources,
             Shards = shards.Count == 0 ? null : shards.Values.ToList(),
+            Budget = packDiff is null ? null : packBudget,
+            DiffTokens = packDiff is null ? null : (int)Math.Min(packDiff.Files.Where(f => f.State == ReviewPackDiffState.Full).Sum(f => (long)f.Chars) / 4, int.MaxValue),
+            Outlined = packDiff?.Files.Where(f => f.State == ReviewPackDiffState.Outlined).Select(f => f.Path).Distinct(StringComparer.Ordinal).ToList() is { Count: > 0 } outlined
+                ? outlined : null,
+            GroupFiles = packDiff is null ? null
+                : groups.Where(g => !g.Shadow).Select(g => new ReviewPackGroupFiles(g.Key, LeftOutFor(g, checks, packDiff).Select(f => f.Path).ToList())).ToList(),
         }, packUsage);
+    }
+
+    /// <summary>
+    /// GitHub #327: the pack budgets for <paramref name="scope"/>: the repo's <c>PackDiffTokenBudget</c>, <c>PackShardTokenBudget</c> and
+    /// <c>FullDiffTokens</c>, overridden by the pack tier the scope's diff (estimated tokens) falls in.
+    /// </summary>
+    internal static ReviewPackBudget PackBudget(ReviewWalk walk, DeltaScope scope, string? diff)
+    {
+        var paths = scope.Files.Select(f => f.Path).ToHashSet(StringComparer.Ordinal);
+        var chars = diff is null ? 0L : ReviewDiffAnchors.Sections(diff).Where(s => paths.Contains(s.Key)).Sum(s => (long)s.Value.Length);
+        return walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.PackBudgetFor(chars / 4);
     }
 
     /// <summary>
@@ -1003,7 +1039,7 @@ public static class ReviewSelectionSteps
     internal static (string Prefix, List<ReviewPackLedgerEntry> Ledger, ReviewPackDiff? Diff) Prefix(ReviewWalk walk, DeltaScope scope,
         string? diff, IReadOnlyList<ReviewFinding> open, string? description, IReadOnlyList<(string Path, string Text)> wholeFiles,
         List<ReviewPromptSpan> spans, bool includeDiff, IReadOnlyCollection<ReviewCheck>? selected = null, ArchitectureReview? approvedPlan = null,
-        IReadOnlyList<ReviewFinding>? deferred = null)
+        IReadOnlyList<ReviewFinding>? deferred = null, ReviewPackBudget? packBudget = null)
     {
         var run = walk.Run;
         var subject = run.Subject;
@@ -1016,7 +1052,9 @@ public static class ReviewSelectionSteps
             .Append("Base: ").Append(subject.BaseRef).Append(' ').Append(walk.Iteration.BaseSha).Append("; head: ").Append(subject.HeadRef).Append(' ')
             .AppendLine(walk.Iteration.HeadSha)
             .Append("Round ").Append(run.Round).Append(", iteration ").Append(walk.Iteration.Iteration).Append(" (").Append(ReviewEvals.PackTrigger(walk.Iteration.Trigger))
-            .Append("); scope: ").AppendLine(scope.Description)
+            .Append("); scope: ").Append(scope.Description)
+            // GitHub #327: why a round reviews the whole change (the head did not move, the last reviewed head is gone), so a reviewer knows.
+            .AppendLine(scope.Note is { Length: > 0 } scopeNote ? $"; {scopeNote}" : "")
             .Append("Categories: ").AppendLine(string.Join(", ", run.Categories));
         if (run.BlastReach is { } reach)
         {
@@ -1110,14 +1148,21 @@ public static class ReviewSelectionSteps
         foreach (var file in scope.Files)
             text.AppendLine(ReviewIntake.FileLine(file));
 
-        var budget = Math.Max(1, walk.Policy.PackDiffTokenBudget) * 4;
+        // GitHub #327: the budgets come from the repo and the pack tier this change's size falls in.
+        var budgets = packBudget ?? PackBudget(walk, scope, diff);
+        var budget = (int)Math.Min((long)Math.Max(1, budgets.DiffTokens) * 4, int.MaxValue);
         var sections = ReviewDiffAnchors.Sections(diff);
         // GitHub #295: a whole diff within FullDiffTokens (per repo, layer or run) goes whole to every group.
-        var fullDiff = (long)Math.Max(0, walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.FullDiffTokens) * 4;
+        var fullDiff = (long)Math.Max(0, budgets.FullDiffTokens) * 4;
         var scopePaths = scope.Files.Select(f => f.Path).ToHashSet(StringComparer.Ordinal);
         if (fullDiff > budget && sections.Where(s => scopePaths.Contains(s.Key)).Sum(s => (long)s.Value.Length) <= fullDiff)
             budget = (int)Math.Min(fullDiff, int.MaxValue);
         text.AppendLine().AppendLine("## Diff");
+        if (budgets.Tier is { } tier)
+            text.Append("Diff budget: ").Append(budgets.DiffTokens.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .Append(" tokens, the pack tier for changes of ").Append(tier.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .Append(" tokens or more (this change: about ").Append(budgets.ChangedTokens.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .AppendLine(" tokens)");
         if (diff is null)
             text.AppendLine("(the code host will not render this diff; review from the file list)");
         // GitHub #161: ranked and summarised by file class, as the decision window is (#138), not first fit in path order.
@@ -1255,13 +1300,14 @@ public static class ReviewSelectionSteps
     };
 
     /// <summary>GitHub #71: changed files (not deleted) at most <c>PackWholeFileMaxChars</c> long, read at the head; none when off.</summary>
-    private static async Task<IReadOnlyList<(string Path, string Text)>> WholeFilesAsync(ReviewWalk walk, DeltaScope scope, CancellationToken ct)
+    private static async Task<IReadOnlyList<(string Path, string Text)>> WholeFilesAsync(ReviewWalk walk, DeltaScope scope, ReviewPackBudget? packBudget,
+        CancellationToken ct)
     {
         var max = walk.Policy.PackWholeFileMaxChars;
         if (max <= 0 || !walk.Host.Capabilities.CanReadFiles)
             return [];
         var files = new List<(string, string)>();
-        var budget = Math.Max(1, walk.Policy.PackDiffTokenBudget) * 4;
+        var budget = (int)Math.Min((long)Math.Max(1, packBudget?.DiffTokens ?? walk.Policy.PackDiffTokenBudget) * 4, int.MaxValue);
         foreach (var file in scope.Files.Where(f => f.Status != CodeHostFileStatus.Deleted))
         {
             string? text;
@@ -1314,8 +1360,10 @@ public static class ReviewSelectionSteps
             text.AppendLine().AppendLine("## Left out of the diff, relevant to these checks (open them to review)");
             foreach (var file in relevant)
                 text.Append("- ").Append(file.Path).Append(" (").Append(ReviewFileClassifier.Label(file.Class))
-                    .AppendLine(holders.TryGetValue(file.Path, out var holder) ? $", hunk headers only here; whole in the {holder} group's pack)"
-                        : file.State == ReviewPackDiffState.Headers ? ", hunk headers only)" : ")");
+                    .AppendLine(holders.TryGetValue(file.Path, out var holder)
+                        ? $", {(file.State == ReviewPackDiffState.Outlined ? "outlined" : "hunk headers")} only here; whole in the {holder} group's pack)"
+                        : file.State == ReviewPackDiffState.Headers ? ", hunk headers only)"
+                        : file.State == ReviewPackDiffState.Outlined ? ", outlined only)" : ")");
         }
 
         text.AppendLine().AppendLine("# Output contract")

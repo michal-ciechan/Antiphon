@@ -1,8 +1,9 @@
 import { Accordion, Alert, Badge, Code, Group, SegmentedControl, Skeleton, Stack, Switch, Table, Text, Tooltip } from '@mantine/core'
 import { useState } from 'react'
 import { getApiErrorMessage } from '../../../api/client'
-import type { ContextLookupDto, ContextLookupKind, ContextPrefetchDto, ContextRepeatDto } from '../../../api/reviewEngine'
+import type { ContextLookupDto, ContextLookupKind, ContextPrefetchDto, ContextRepeatDto, ReviewDiffCoverageDto } from '../../../api/reviewEngine'
 import { useContextLookups } from '../useReview'
+import { DiffCoveragePanel } from './DiffCoveragePanel'
 import { lookupSummary, lookupTarget, prefetchOutcome } from './lookupsFormat'
 
 const KIND_LABEL: Record<ContextLookupKind, string> = { held: 'held by the pack', changed: 'changed, diff not in pack', unchanged: 'unchanged file' }
@@ -87,9 +88,20 @@ function Prefetched({ group, items }: { group: string; items: ContextPrefetchDto
 
 /**
  * GitHub #274: every lookup the run's reviewers made beyond (or within) their packs, per iteration and group in call order, with the
- * lookups more than one group made. Read only while the tab is open.
+ * lookups more than one group made. Read only while the tab is open. GitHub #327: under the latest iteration's diff coverage (what each
+ * reviewer group saw, and every production file none saw), when the run has one.
  */
-export function LookupsTab({ runId }: { runId: string }) {
+export function LookupsTab({ runId, coverage }: { runId: string; coverage?: ReviewDiffCoverageDto | null }) {
+  if (!coverage) return <Lookups runId={runId} />
+  return (
+    <Stack gap="md">
+      <DiffCoveragePanel coverage={coverage} />
+      <Lookups runId={runId} />
+    </Stack>
+  )
+}
+
+function Lookups({ runId }: { runId: string }) {
   const lookups = useContextLookups(runId, true)
   const [outsideOnly, setOutsideOnly] = useState(true)
   const [picked, setPicked] = useState<string | null>(null)

@@ -833,6 +833,12 @@ export interface ReviewRunDetailDto extends ReviewRunSummaryDto {
    */
   contextMetrics?: ReviewContextMetricsDto[]
   /**
+   * GitHub #295: the latest iteration's diff coverage (changed files whole in a reviewer's pack, outlined, hunk headers only, opened,
+   * seen by none). GitHub #327: with each reviewer group's coverage, the shared diff's budget and the complete list of production files
+   * no reviewer saw. Null or absent when no collate measured one.
+   */
+  diffCoverage?: ReviewDiffCoverageDto | null
+  /**
    * GitHub #210: what the shadow checks' reviewers found, per iteration, apart from the run's findings: never posted and never
    * counted toward approval, blocking or a gate. Empty or absent when no shadow check was reviewed.
    */
@@ -866,6 +872,55 @@ export interface ReviewShadowCheckDto {
   checkId: string
   status: 'pass' | 'finding' | 'n/a' | 'unverified' | (string & {})
   detail: string | null
+}
+
+/** GitHub #327: what one reviewer group saw of the changed files; tokens at four characters a token. */
+export interface ReviewGroupCoverageDto {
+  groupKey: string
+  /** Changed files whole in its pack: the shared diff's and its own share's. */
+  whole: number
+  opened: number
+  /** The files left out of the shared diff that its checks point at, and those it neither had whole nor opened. */
+  relevant: number
+  relevantUnseen: number
+  unseenPaths: string[]
+  packTokens: number
+  shardTokens: number
+}
+
+/** GitHub #295: one capped step's files not checked, with the policy key that sets its cap. */
+export interface ReviewCoverageSkipDto {
+  step: string
+  capKey: string
+  files: number
+  cap: number
+  paths: string[]
+}
+
+/** GitHub #295 / #327: what the reviewers saw of one iteration's changed files. */
+export interface ReviewDiffCoverageDto {
+  iteration: number
+  changed: number
+  whole: number
+  headersOnly: number
+  opened: number
+  unseen: number
+  productionUnseen: number
+  /** The production files no reviewer saw, in changed-file order (complete since GitHub #327; the first 50 before). */
+  unseenProduction: string[]
+  outlined?: number
+  groups?: ReviewGroupCoverageDto[]
+  diffBudgetTokens?: number | null
+  diffTokens?: number | null
+  /** The pack tier the change fell in (its MinChangedTokens), and the change's size; null when no tier applied. */
+  packTier?: number | null
+  changedTokens?: number | null
+  skipped: ReviewCoverageSkipDto[]
+  noDiffText: number
+  noDiffTextPaths: string[]
+  diffSource?: string | null
+  findingsWithoutDiff: number
+  partial: boolean
 }
 
 /** GitHub #172 follow-up: one iteration's context metrics; token counts at four characters a token. */

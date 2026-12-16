@@ -15,6 +15,16 @@ public sealed record ReviewNotChecked(int Files, int Cap, IReadOnlyList<string> 
 public sealed record ReviewCoverageSkip(string Step, string CapKey, int Files, int Cap, IReadOnlyList<string> Paths);
 
 /// <summary>
+/// GitHub #327: what one real reviewer group saw of the changed files: whole in its pack (the shared diff and its own share), opened, the
+/// files its checks point at that the shared diff left out (<see cref="Relevant"/>) and those it neither had whole nor opened
+/// (<see cref="RelevantUnseen"/>, listed in <see cref="UnseenPaths"/>), its pack's size and its share's, in estimated tokens.
+/// </summary>
+public sealed record ReviewGroupCoverage(string GroupKey, int Whole, int Opened, int Relevant, int RelevantUnseen, int PackTokens, int ShardTokens)
+{
+    public IReadOnlyList<string> UnseenPaths { get; init; } = [];
+}
+
+/// <summary>
 /// GitHub #295: what the reviewers of an iteration saw of its changed files: whole in some group's pack (the shared diff or a group's
 /// share of it), hunk headers only, opened by a reviewer, and seen by none (neither whole in a pack nor opened). A run whose changed
 /// production files went unseen is flagged, and <c>HumanRequiredWhenProductionUnseen</c> asks a person to approve it. Also the changed
@@ -28,8 +38,27 @@ public sealed record ReviewDiffCoverage(int Iteration, int Changed, int Whole, i
     /// <summary>The most unseen production paths the summary comment names.</summary>
     public const int MaxInSummary = 10;
 
-    /// <summary>The changed production files no reviewer saw, in changed-file order, the first <see cref="MaxListed"/>.</summary>
+    /// <summary>
+    /// The changed production files no reviewer saw, in changed-file order; GitHub #327: all of them (up to <see cref="MaxNoDiffPaths"/>), so
+    /// the run page lists them complete; the summary comment names the first <see cref="MaxInSummary"/>.
+    /// </summary>
     public IReadOnlyList<string> UnseenProduction { get; init; } = [];
+
+    /// <summary>GitHub #327: the added files the shared diff showed as outlines (counted in neither <see cref="Whole"/> nor <see cref="HeadersOnly"/>).</summary>
+    public int Outlined { get; init; }
+
+    /// <summary>GitHub #327: per real reviewer group, what it saw; empty for coverage measured before GitHub #327.</summary>
+    public IReadOnlyList<ReviewGroupCoverage> Groups { get; init; } = [];
+
+    /// <summary>GitHub #327: the shared diff's budget and what its whole sections used, in estimated tokens; null before GitHub #327.</summary>
+    public int? DiffBudgetTokens { get; init; }
+
+    public int? DiffTokens { get; init; }
+
+    /// <summary>GitHub #327: the pack tier the change fell in (its <c>MinChangedTokens</c>), and the change's size; null when no tier applied.</summary>
+    public int? PackTier { get; init; }
+
+    public long? ChangedTokens { get; init; }
 
     /// <summary>The capped steps' files not checked; empty when every step checked every file.</summary>
     public IReadOnlyList<ReviewCoverageSkip> Skipped { get; init; } = [];
@@ -57,21 +86,52 @@ public sealed record ReviewDiffCoverage(int Iteration, int Changed, int Whole, i
     /// then says so.
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool Partial => HeadersOnly > 0 || Skipped.Count > 0 || NoDiffText > 0 || DiffSource is not null;
+    public bool Partial => HeadersOnly > 0 || Outlined > 0 || Skipped.Count > 0 || NoDiffText > 0 || DiffSource is not null;
 
-    /// <summary>Counts the coverage of <paramref name="changed"/> (path and file class, in changed-file order). Pure.</summary>
+    /// <summary>
+    /// Counts the coverage of <paramref name="changed"/> (path and file class, in changed-file order). <paramref name="outlined"/> (GitHub
+    /// #327): the added files the shared diff outlined. Pure.
+    /// </summary>
     public static ReviewDiffCoverage Measure(int iteration, IReadOnlyList<(string Path, ReviewFileClass Class)> changed, IReadOnlySet<string> whole,
-        IReadOnlySet<string> opened, IReadOnlyList<ReviewCoverageSkip> skipped)
+        IReadOnlySet<string> opened, IReadOnlyList<ReviewCoverageSkip> skipped, IReadOnlySet<string>? outlined = null)
     {
         var files = changed.DistinctBy(c => c.Path, StringComparer.Ordinal).ToList();
         var wholeCount = files.Count(f => whole.Contains(f.Path));
+        var outlinedCount = outlined is null ? 0 : files.Count(f => !whole.Contains(f.Path) && outlined.Contains(f.Path));
         var unseen = files.Where(f => !whole.Contains(f.Path) && !opened.Contains(f.Path)).ToList();
         var production = unseen.Where(f => f.Class == ReviewFileClass.Production).Select(f => f.Path).ToList();
-        return new(iteration, files.Count, wholeCount, files.Count - wholeCount, files.Count(f => opened.Contains(f.Path)), unseen.Count, production.Count)
+        return new(iteration, files.Count, wholeCount, files.Count - wholeCount - outlinedCount, files.Count(f => opened.Contains(f.Path)), unseen.Count,
+            production.Count)
         {
-            UnseenProduction = production.Take(MaxListed).ToList(),
+            UnseenProduction = production.Take(MaxNoDiffPaths).ToList(),
             Skipped = skipped,
+            Outlined = outlinedCount,
         };
+    }
+
+    /// <summary>
+    /// GitHub #327: each real group's coverage: whole is the shared diff's whole files and the group's own share, opened its reviewer's
+    /// reads, relevant the left-out files its checks point at. Pure.
+    /// </summary>
+    public static IReadOnlyList<ReviewGroupCoverage> MeasureGroups(IReadOnlySet<string> changed, IReadOnlySet<string> sharedWhole,
+        IReadOnlyList<(string GroupKey, int PackTokens)> packs, IReadOnlyList<ReviewPackShard> shards, IReadOnlyList<ReviewPackGroupFiles> relevant,
+        IReadOnlyList<ReviewContextRead> reads)
+    {
+        var result = new List<ReviewGroupCoverage>();
+        foreach (var (key, tokens) in packs)
+        {
+            var share = shards.FirstOrDefault(s => s.GroupKey == key);
+            var whole = sharedWhole.Concat(share?.Paths ?? []).Where(changed.Contains).ToHashSet(StringComparer.Ordinal);
+            var opened = reads.Where(r => r.GroupKey == key && r.Reads > 0 && changed.Contains(r.Path)).Select(r => r.Path).ToHashSet(StringComparer.Ordinal);
+            var pointed = relevant.FirstOrDefault(r => r.GroupKey == key)?.Relevant ?? [];
+            var unseen = pointed.Where(p => !whole.Contains(p) && !opened.Contains(p)).ToList();
+            result.Add(new(key, whole.Count, opened.Count, pointed.Count, unseen.Count, tokens, (int)Math.Min((share?.Chars ?? 0) / 4, int.MaxValue))
+            {
+                UnseenPaths = unseen,
+            });
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -80,7 +140,8 @@ public sealed record ReviewDiffCoverage(int Iteration, int Changed, int Whole, i
     /// </summary>
     public string Describe()
     {
-        var text = $"{Changed} changed {Files(Changed)}: {Whole} whole in a reviewer's pack, {HeadersOnly} hunk headers only, {Opened} opened by a reviewer; "
+        var text = $"{Changed} changed {Files(Changed)}: {Whole} whole in a reviewer's pack, " + (Outlined > 0 ? $"{Outlined} outlined, " : "")
+            + $"{HeadersOnly} hunk headers only, {Opened} opened by a reviewer; "
             + (Unseen == 0 ? "every one seen" : $"{Unseen} no reviewer saw ({ProductionUnseen} production)");
         if (DiffSource == ReviewDiffSources.None)
             text += "; the code host gave no diff (refused as too large)";
@@ -91,6 +152,22 @@ public sealed record ReviewDiffCoverage(int Iteration, int Changed, int Whole, i
                 + (FindingsWithoutDiff > 0 ? $", {FindingsWithoutDiff} {(FindingsWithoutDiff == 1 ? "finding" : "findings")} on them placed without diff data" : "");
         foreach (var skip in Skipped)
             text += $"; {skip.Step} did not check {skip.Files} {Files(skip.Files)} over the cap of {skip.Cap} ({skip.CapKey})";
+        return text;
+    }
+
+    /// <summary>
+    /// GitHub #327: each group in one clause: "security: 8 whole, 6 opened, 2 of 10 pointed-at files unseen, 31,000 pack tokens", then the
+    /// shared diff's use of its budget.
+    /// </summary>
+    public string DescribeGroups()
+    {
+        var text = string.Join("; ", Groups.Select(g => $"{g.GroupKey}: {g.Whole} whole, {g.Opened} opened, {g.RelevantUnseen} of {g.Relevant} pointed-at "
+            + $"{Files(g.Relevant)} unseen, {g.PackTokens.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} pack tokens"
+            + (g.ShardTokens > 0 ? $" ({g.ShardTokens.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} in its share)" : "")));
+        if (DiffBudgetTokens is { } budget)
+            text += $"; the shared diff used {(DiffTokens ?? 0).ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} of "
+                + $"{budget.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} tokens"
+                + (PackTier is { } tier ? $" (pack tier {tier.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)}+)" : "");
         return text;
     }
 
@@ -108,6 +185,22 @@ public sealed record ReviewDiffCoverage(int Iteration, int Changed, int Whole, i
         {
             text += $"{newline}Production files no reviewer saw: {string.Join(", ", UnseenProduction.Take(MaxInSummary).Select(p => $"`{p.Replace("`", "'")}`"))}";
             text += ProductionUnseen > MaxInSummary ? $" and {ProductionUnseen - MaxInSummary} more." : ".";
+        }
+
+        // GitHub #327: per reviewer group, collapsed: what each saw, what its checks pointed at that it did not see, and its pack's size.
+        if (Groups.Count > 0)
+        {
+            text += $"{newline}{newline}<details><summary>Coverage per reviewer group</summary>{newline}{newline}"
+                + $"| Group | Whole | Opened | Pointed at, unseen | Pack tokens |{newline}|---|---:|---:|---:|---:|{newline}";
+            foreach (var group in Groups)
+                text += $"| `{group.GroupKey.Replace("`", "'").Replace("|", "/")}` | {group.Whole} | {group.Opened} | {group.RelevantUnseen} of {group.Relevant} | "
+                    + $"{group.PackTokens.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} |{newline}";
+            if (DiffBudgetTokens is { } budget)
+                text += $"{newline}The shared diff used {(DiffTokens ?? 0).ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} of its "
+                    + $"{budget.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)}-token budget"
+                    + (PackTier is { } tier ? $" (the pack tier for changes of {tier.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} tokens or more)" : "")
+                    + ".";
+            text += $"{newline}{newline}</details>";
         }
 
         return text;
@@ -136,7 +229,8 @@ public sealed record ReviewDiffCoverage(int Iteration, int Changed, int Whole, i
         if (packs is null || packs.Mode != ReviewPackContextMode.Diff || packs.LedgerIncluded + packs.LedgerExcluded == 0)
             return null;
         var scope = await walk.ScopeAsync(ct);
-        var whole = (await walk.Store.DiffLedgerPathsAsync(walk.Key, walk.Iteration.Iteration, ct)).ToHashSet(StringComparer.Ordinal);
+        var sharedWhole = (await walk.Store.DiffLedgerPathsAsync(walk.Key, walk.Iteration.Iteration, ct)).ToHashSet(StringComparer.Ordinal);
+        var whole = new HashSet<string>(sharedWhole, StringComparer.Ordinal);
         foreach (var shard in packs.Shards ?? [])
             whole.UnionWith(shard.Paths);
         var opened = reads.Where(r => r.Reads > 0 && !shadowKeys.Contains(r.GroupKey)).Select(r => r.Path).ToHashSet(StringComparer.Ordinal);
@@ -150,12 +244,23 @@ public sealed record ReviewDiffCoverage(int Iteration, int Changed, int Whole, i
         var noText = ReviewDiffSources.WithoutText(scope.Files, ReviewDiffAnchors.Sections(await walk.DiffAsync(scope, ct)));
         var noTextSet = noText.ToHashSet(StringComparer.Ordinal);
         var source = walk.DiffSourceOf(scope.Range);
-        return Measure(walk.Iteration.Iteration, scope.Files.Select(f => (f.Path, classifier.Classify(f.Path))).ToList(), whole, opened, skipped) with
+        var changed = scope.Files.Select(f => f.Path).ToHashSet(StringComparer.Ordinal);
+        // GitHub #327: per real group (shadow groups do not count), from the packs' record of each group's share and pointed-at files.
+        var groups = packs.GroupFiles is null ? []
+            : MeasureGroups(changed, sharedWhole, packs.Packs.Where(p => !shadowKeys.Contains(p.Group)).Select(p => (p.Group, p.Tokens)).ToList(),
+                packs.Shards ?? [], packs.GroupFiles, reads);
+        return Measure(walk.Iteration.Iteration, scope.Files.Select(f => (f.Path, classifier.Classify(f.Path))).ToList(), whole, opened, skipped,
+            packs.Outlined?.ToHashSet(StringComparer.Ordinal)) with
         {
             NoDiffText = noText.Count,
             NoDiffTextPaths = noText.Take(MaxNoDiffPaths).ToList(),
             DiffSource = ReviewDiffSources.Refused(source) ? source : null,
             FindingsWithoutDiff = findingFiles.Count(noTextSet.Contains),
+            Groups = groups,
+            DiffBudgetTokens = packs.Budget?.DiffTokens,
+            DiffTokens = packs.DiffTokens,
+            PackTier = packs.Budget?.Tier,
+            ChangedTokens = packs.Budget?.ChangedTokens,
         };
     }
 

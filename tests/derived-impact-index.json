@@ -1034,9 +1034,9 @@
     },
     {
       "path": "README.md",
-      "classes": 157,
+      "classes": 158,
       "reason": "cap",
-      "owed": 132,
+      "owed": 133,
       "first": [
         "WorktreeDefaultCallerTests",
         "AgentContextContractTests",
@@ -1144,6 +1144,7 @@
         "ReviewFinalPromptTests",
         "ReviewIntakeGitTests",
         "ReviewLayerSelectionTests",
+        "ReviewPackSizeTests",
         "ReviewPollingPathMatchTests",
         "ReviewShippedChangesTests",
         "ReviewShippedDeltaDetectionTests",
@@ -3774,6 +3775,18 @@
         "ReviewTraceOtlpExporterTests",
         "ReviewTraceSessionSpansTests",
         "ReviewTranscriptTraceApiTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/Execution/ReviewSelectionSteps.cs",
+      "classes": 26,
+      "reason": "cap",
+      "owed": 1,
+      "first": [
+        "ReviewFinalPromptCacheHitTests"
+      ],
+      "owedClasses": [
+        "ReviewFinalPromptCacheHitTests"
       ]
     },
     {
@@ -9701,18 +9714,18 @@
     },
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
-      "classes": 83,
+      "classes": 84,
       "reason": "cap",
-      "owed": 58,
+      "owed": 59,
       "first": [
         "ReviewThreadRulesTests",
         "ReviewApprovalRationaleTests",
         "ReviewConversationRepliesTests",
         "ReviewCredentialProfileTests",
         "ReviewFactsBlockTests",
+        "ReviewPackSizeTests",
         "ReviewQueueSectionServiceTests",
-        "ReviewPackageSourcesTests",
-        "ReviewPolicyBundleEditTests"
+        "ReviewPackageSourcesTests"
       ],
       "owedClasses": [
         "ConfigCheckTests",
@@ -9746,6 +9759,7 @@
         "ReviewLearnBackfillServiceUnitTests",
         "ReviewLiveGitHubTests",
         "ReviewPackDiffTests",
+        "ReviewPackSizeTests",
         "ReviewPackageSourcesTests",
         "ReviewParsedDataProducerTests",
         "ReviewPolicyBundleEditTests",
@@ -12268,9 +12282,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 200,
+      "classes": 201,
       "reason": "cap",
-      "owed": 175,
+      "owed": 176,
       "first": [
         "ReviewReviewerActivityTests",
         "ReviewTraceOtlpExporterTests",
@@ -12398,6 +12412,7 @@
         "ReviewPackDiffTests",
         "ReviewPackDispatchApiTests",
         "ReviewPackShardTests",
+        "ReviewPackSizeTests",
         "ReviewParsedDataProducerTests",
         "ReviewPendingRoundsTests",
         "ReviewPolicyLayerSchemaTests",
@@ -33013,7 +33028,8 @@
     {
       "path": "server/Application/Review/Execution/ReviewDiffCoverage.cs",
       "classes": [
-        "ReviewPackShardTests"
+        "ReviewPackShardTests",
+        "ReviewPackSizeTests"
       ]
     },
     {
@@ -33155,12 +33171,12 @@
         "ReviewDeckTests",
         "ReviewEndToEndApiTests",
         "ReviewEvalCaseFormatTests",
-        "ReviewFinalPromptCacheHitTests",
         "ReviewFinalPromptTests",
         "ReviewLayerReviewerCountTests",
         "ReviewModelRoutingTests",
         "ReviewPackDiffTests",
         "ReviewPackShardTests",
+        "ReviewPackSizeTests",
         "ReviewParsedDataProducerTests",
         "ReviewPromptInputTests",
         "ReviewPublishSummaryTests",
@@ -34222,18 +34238,26 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewOutline.cs",
+      "classes": [
+        "ReviewPackSizeTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewPackDiff.cs",
       "classes": [
         "ClaudeCliTransportTests",
         "ReviewPackDiffTests",
-        "ReviewPackShardTests"
+        "ReviewPackShardTests",
+        "ReviewPackSizeTests"
       ]
     },
     {
       "path": "server/Application/Review/ReviewPackShards.cs",
       "classes": [
         "ClaudeCliTransportTests",
-        "ReviewPackShardTests"
+        "ReviewPackShardTests",
+        "ReviewPackSizeTests"
       ]
     },
     {
@@ -34329,6 +34353,7 @@
         "ReviewFileConventionsTests",
         "ReviewFixVerifierTests",
         "ReviewPackShardTests",
+        "ReviewPackSizeTests",
         "ReviewQueueSectionServiceTests",
         "ReviewReviewerActivityTests",
         "ReviewRiskTierTests",
