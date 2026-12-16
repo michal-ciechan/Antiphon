@@ -602,9 +602,7 @@ public static class ReviewDeckSteps
     }
 
     /// <summary>
-    /// The deck's inputs from what the run already holds: the PR (title, body, author, pinned SHAs), the changed files and the diff at the
-    /// iteration's pinned range, categorise and select, the findings collate kept and verify did not drop, the size, and the check runs
-    /// and review states when the host can read them.
+    /// The PR and whole diff at the pinned range, review evidence through this iteration, and host signals when available.
     /// </summary>
     internal static async Task<ReviewDeckInputs> InputsAsync(ReviewWalk walk, string? focus, CancellationToken ct)
     {
@@ -641,15 +639,67 @@ public static class ReviewDeckSteps
             signals = null;
         }
 
-        var collate = ReviewWalk.Output<CollateOutput>(walk.LatestOf(ReviewWorkflowSteps.CollateFindings));
-        var verify = ReviewWalk.Output<VerifyOutput>(walk.LatestOf("VerifyFindings"));
-        var kept = verify?.Kept.ToHashSet(StringComparer.Ordinal);
-        var findings = (collate?.Candidates ?? []).Where(c => c is not null && (kept is null || kept.Contains(c.Cid))).ToList();
+        var categorisation = History<CategorisationOutcome>(walk, "Categorise")
+            .FirstOrDefault(c => c is { ChangeKind: not null, Categories: not null });
         return new ReviewDeckInputs(subject.Host.ToString(), subject.Repo, subject.PrNumber, pr?.Title ?? subject.Title, range.BaseSha, range.HeadSha,
-            pr?.AuthorLogin ?? subject.AuthorLogin, pr?.Url, pr?.Description, diff, files,
-            ReviewWalk.Output<CategorisationOutcome>(walk.LatestOf("Categorise")),
-            ReviewWalk.Output<SelectOutput>(walk.LatestOf(ReviewWorkflowSteps.SelectChecks)),
-            findings, ReviewWalk.Output<ReviewIntake.IntakeOutput>(walk.LatestOf("Intake"))?.Size?.Bucket, signals, focus);
+            pr?.AuthorLogin ?? subject.AuthorLogin, pr?.Url, pr?.Description, diff, files, categorisation, Selection(walk),
+            await FindingsAsync(walk, ct), ReviewWalk.Output<ReviewIntake.IntakeOutput>(walk.LatestOf("Intake"))?.Size?.Bucket, signals, focus);
+    }
+
+    // A slide can be reopened after the run has moved on. Only use top-level outputs through the deck's iteration.
+    private static IEnumerable<T> History<T>(ReviewWalk walk, string step) where T : class
+    {
+        var ids = walk.NodesOf(step);
+        return walk.Run.Nodes.Where(n => n.Iteration <= walk.Iteration.Iteration && n.ItemKey is null && !n.IsSuperseded && ids.Contains(n.NodeId))
+            .OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence)
+            .DistinctBy(n => (n.Iteration, n.NodeId))
+            .Select(ReviewInputResolver.Read<T>).OfType<T>();
+    }
+
+    private static SelectOutput? Selection(ReviewWalk walk)
+    {
+        var rounds = History<SelectOutput>(walk, ReviewWorkflowSteps.SelectChecks).ToList();
+        if (rounds.Count == 0)
+            return null;
+        // A later interdiff can skip a check that still applies to the whole PR. Prefer its latest selected description.
+        var checks = rounds.SelectMany(r => r.Candidates ?? []).Where(c => c is { Selected: true, Id: not null, Title: not null })
+            .DistinctBy(c => c.Id, StringComparer.OrdinalIgnoreCase).ToList();
+        return rounds[0] with { Candidates = checks };
+    }
+
+    private static async Task<IReadOnlyList<FindingCandidate>> FindingsAsync(ReviewWalk walk, CancellationToken ct)
+    {
+        // Publish deduplicates within a round by fingerprint and case-insensitive check ID.
+        static (string Print, string Check) Identity(string file, string anchor, string check) =>
+            (ReviewReviewSteps.Fingerprint(file, anchor), check.ToUpperInvariant());
+
+        var published = walk.LatestOf("Publish")?.Status == ReviewNodeStatus.Succeeded;
+        var stored = published ? await ReviewIntakeSteps.OpenFindingsAsync(walk, ct) : await walk.Store.TrackedFindingsAsync(walk.Run, ct);
+        var verify = ReviewInputResolver.Read<VerifyOutput>(walk.LatestOf("VerifyFindings"));
+        var kept = verify?.Kept?.ToHashSet(StringComparer.Ordinal);
+        var candidates = verify?.Candidates ?? ReviewInputResolver.Read<CollateOutput>(walk.LatestOf(ReviewWorkflowSteps.CollateFindings))?.Candidates ?? [];
+        var pending = new Dictionary<(string Print, string Check), FindingCandidate>();
+        foreach (var c in candidates)
+            if (c is { Check: not null, Anchor: not null } && (kept is null || kept.Contains(c.Cid)))
+                pending.TryAdd(Identity(c.File, c.Anchor, c.Check), c);
+
+        var findings = new List<FindingCandidate>();
+        foreach (var row in stored.Where(f => f.RoundRaised <= walk.Iteration.Round).OrderBy(f => f.CreatedAt).ThenBy(f => f.Key, StringComparer.Ordinal))
+        {
+            // Stored status and location win, but only the candidate carries folded check IDs.
+            var check = row.CheckId ?? "none";
+            FindingCandidate? match = null;
+            if (row.RoundRaised == walk.Iteration.Round)
+                pending.Remove(Identity(row.FilePath, row.Anchor, check), out match);
+            if (ReviewRoundsPolicy.OpenStatuses.Contains(row.Status))
+                findings.Add(new(row.Key, "", check, row.Severity, row.Confidence, row.FilePath, row.LineStart ?? 0, row.LineEnd,
+                    false, row.Anchor, row.Title, row.Body, row.Suggestion, row.Flags, row.Hunk, match?.AlsoChecks));
+        }
+
+        // The workflow node can precede Publish, and auto generation runs before Publish's unit of work is saved.
+        if (!published)
+            findings.AddRange(pending.Values);
+        return findings;
     }
 
     private static string Short(string sha) => sha.Length > 7 ? sha[..7] : sha;
