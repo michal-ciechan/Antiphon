@@ -281,8 +281,8 @@ public static class ReviewContextPrefetchPlanner
     /// <summary>
     /// Fills each group's budget with its proposals in order (rules first, as given), at most <c>MaxItemsPerGroup</c> files; a summary
     /// proposal, or one over the budget or the count, is listed by name. Then places the files: <c>Group</c> keeps them in the tails,
-    /// <c>Shared</c> moves every one to the shared section, <c>Auto</c> moves a file picked (full or snippet) for at least
-    /// <c>SharedGroupShare</c> of the groups, and at least two, to the shared section once.
+    /// <c>Shared</c> considers every file for sharing, <c>Auto</c> only files picked by at least <c>SharedGroupShare</c> of the
+    /// groups and at least two. A shared representation must match every pick and fit every recipient.
     /// </summary>
     public static (IReadOnlyList<ReviewContextPrefetchGroup> Groups, IReadOnlyList<ReviewContextPrefetchItem> Shared) Fill(
         IReadOnlyList<string> groups, IReadOnlyDictionary<string, List<Proposal>> proposals, ReviewContextPrefetchOptions options)
@@ -319,26 +319,45 @@ public static class ReviewContextPrefetchPlanner
             filled[group] = (items, listed, used);
         }
 
-        var minShared = Math.Max(2, (int)Math.Ceiling(options.SharedGroupShare * groups.Count - 1e-9));
-        var sharedPaths = options.Placement switch
+        var minShared = options.Placement switch
         {
-            ReviewContextPrefetchPlacement.Shared => filled.Values.SelectMany(f => f.Items).Select(i => i.Path).ToHashSet(StringComparer.Ordinal),
-            ReviewContextPrefetchPlacement.Auto when groups.Count >= 2 => filled.Values.SelectMany(f => f.Items).GroupBy(i => i.Path, StringComparer.Ordinal)
-                .Where(g => g.Count() >= minShared).Select(g => g.Key).ToHashSet(StringComparer.Ordinal),
-            _ => new HashSet<string>(StringComparer.Ordinal),
+            ReviewContextPrefetchPlacement.Shared => 1,
+            ReviewContextPrefetchPlacement.Auto => Math.Max(2, (int)Math.Ceiling(options.SharedGroupShare * groups.Count - 1e-9)),
+            _ => int.MaxValue,
         };
-        // The shared copy is the first group's (in the groups' order), so its bytes do not depend on which group is planned last.
-        var shared = groups.SelectMany(g => filled[g].Items).Where(i => sharedPaths.Contains(i.Path)).DistinctBy(i => i.Path, StringComparer.Ordinal)
-            .OrderBy(i => ReviewFileClassifier.Rank(i.Class)).ThenBy(i => i.Path, StringComparer.Ordinal)
-            .Select(i => i with { Reason = $"{i.Reason}; picked for {filled.Values.Count(f => f.Items.Any(o => o.Path == i.Path))} of {groups.Count} groups, shared" })
-            .ToList();
-        var result = groups.Select(g => new ReviewContextPrefetchGroup(g, filled[g].Used, filled[g].Items.Where(i => !sharedPaths.Contains(i.Path)).ToList())
+        var shared = new List<ReviewContextPrefetchItem>();
+        var sharedPaths = new HashSet<string>(StringComparer.Ordinal);
+        var charges = filled.ToDictionary(g => g.Key, g => (g.Value.Used, Count: g.Value.Items.Count), StringComparer.Ordinal);
+        var candidates = filled.SelectMany(g => g.Value.Items.Select(item => (Group: g.Key, Item: item)))
+            .GroupBy(p => p.Item.Path, StringComparer.Ordinal).Where(picks => picks.Count() >= minShared)
+            .OrderBy(picks => ReviewFileClassifier.Rank(picks.First().Item.Class)).ThenBy(picks => picks.Key, StringComparer.Ordinal);
+        foreach (var picks in candidates)
+        {
+            var item = picks.First().Item;
+            if (!picks.All(p => Equivalent(item, p.Item)))
+                continue;
+
+            // Pickers already paid. Everyone else gets the same bytes, even if they didn't request this file.
+            var others = groups.Except(picks.Select(p => p.Group), StringComparer.Ordinal).ToList();
+            if (others.Any(g => charges[g].Used + item.Tokens > options.GroupTokenBudget || charges[g].Count >= options.MaxItemsPerGroup))
+                continue;
+            foreach (var g in others)
+                charges[g] = (charges[g].Used + item.Tokens, charges[g].Count + 1);
+            shared.Add(item with { Reason = $"{item.Reason}; picked for {picks.Count()} of {groups.Count} groups, shared" });
+            sharedPaths.Add(item.Path);
+        }
+
+        var result = groups.Select(g => new ReviewContextPrefetchGroup(g, charges[g].Used, filled[g].Items.Where(i => !sharedPaths.Contains(i.Path)).ToList())
         {
             SharedPaths = filled[g].Items.Where(i => sharedPaths.Contains(i.Path)).Select(i => i.Path).ToList(),
-            Listed = filled[g].Listed,
+            Listed = filled[g].Listed.Where(i => !sharedPaths.Contains(i.Path)).ToList(),
         }).ToList();
         return (result, shared);
     }
+
+    private static bool Equivalent(ReviewContextPrefetchItem left, ReviewContextPrefetchItem right) =>
+        left.Decision == right.Decision && left.Class == right.Class && left.Tokens == right.Tokens
+        && (left.Units ?? []).SequenceEqual(right.Units ?? []);
 
     private static ReviewContextPrefetchItem Item(Proposal proposal, int tokens) =>
         new(proposal.Path, proposal.Class, proposal.Decision, tokens, proposal.By, proposal.Reason)
