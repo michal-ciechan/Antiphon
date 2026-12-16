@@ -302,6 +302,12 @@ public sealed class ReviewRunDetailDto : ReviewRunSummaryDto
     public IReadOnlyList<Execution.ReviewContextMetrics> ContextMetrics { get; init; } = [];
 
     /// <summary>
+    /// GitHub #295: the latest iteration's diff coverage (changed files whole in a reviewer's pack, hunk headers only, opened, seen by none,
+    /// and the files the capped steps skipped); null when no collate measured one.
+    /// </summary>
+    public Execution.ReviewDiffCoverage? DiffCoverage { get; init; }
+
+    /// <summary>
     /// GitHub #210: what the shadow checks found, per iteration, apart from the real review: never posted, never findings of the run,
     /// never counted toward approval, blocking or a gate. Empty when no shadow check was reviewed.
     /// </summary>

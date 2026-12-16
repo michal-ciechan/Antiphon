@@ -28,6 +28,9 @@ public sealed record ReviewerOutput(
     /// <summary>GitHub #143: the model this reviewer was given and why; null in outputs stored before it existed.</summary>
     public ReviewerModel? Model { get; init; }
 
+    /// <summary>GitHub #295: the changed files a capped step (file conventions, regex checks) did not check; null when it checked them all.</summary>
+    public ReviewNotChecked? NotChecked { get; init; }
+
     /// <summary>
     /// GitHub #153 with #104: a chain-routed reviewer's answer trace when its chain handed off (to a later entry or to the fallback
     /// tier), with why each earlier answer was not used; null otherwise. Stored as <c>decisionAnswers</c>, so the run view shows it.
@@ -281,6 +284,12 @@ public sealed record CollateOutput(IReadOnlyList<FindingCandidate> Candidates, I
     /// null when the iteration had no reviewer group and in outputs stored before it.
     /// </summary>
     public ReviewContextMetrics? ContextMetrics { get; init; }
+
+    /// <summary>
+    /// GitHub #295: the iteration's changed files whole in a reviewer's pack, as hunk headers only, opened by a reviewer and seen by none,
+    /// and the files the capped steps skipped; null when the packs carried no shared diff.
+    /// </summary>
+    public ReviewDiffCoverage? DiffCoverage { get; init; }
 
     /// <summary>
     /// GitHub #210: what the shadow reviewers found, kept apart from <see cref="Candidates"/>: never verified, stored as a finding,
@@ -1042,11 +1051,16 @@ public static class ReviewReviewSteps
         // GitHub #115: the reviewers' word on earlier findings (outstanding rows) confirms or challenges the fix check.
         var outstanding = await ReviewFixVerifySteps.ApplyReviewerRowsAsync(walk, outputs, ct);
         var (shadow, shadowChecks) = await ShadowFindingsAsync(walk, shadowOutputs, diff, files, ct);
+        // GitHub #295: what the reviewers saw of the changed files; production files none saw flag the run.
+        var coverage = await ReviewDiffCoverage.MeasureAsync(walk, captured.Rows, shadowKeys, ct);
+        if (coverage?.Warning() is { } unseenWarning && !walk.Warnings.Contains(unseenWarning))
+            walk.Warnings.Add(unseenWarning);
         var summary = $"{candidates.Count} findings from {outputs.Count} reviewers"
             + (dropped.Count > 0 ? $"; {dropped.Count} dropped ({string.Join(", ", dropped.GroupBy(d => d.Reason.Split(' ')[0]).Select(g => $"{g.Count()} {g.Key}"))})" : "")
             + (shadowOutputs.Count > 0 ? $"\nShadow: {shadow.Count} findings from {shadowOutputs.Count} shadow reviewers (recorded only, never posted or counted)" : "")
             + (outstanding.Count > 0 ? $"\nOutstanding findings: {string.Join("; ", outstanding)}" : "")
             + (contextMetrics.Groups > 0 ? $"\nContext: {contextMetrics.Text()}" : "")
+            + (coverage is { Partial: true } ? $"\nDiff coverage: {coverage.Describe()}" : "")
             + (externalTwins.Count > 0
                 ? "\nAlready raised on the PR by other reviewers (GitHub #262): "
                   + string.Join("; ", externalTwins.Select(t => $"{t.Title} (also raised by @{t.Author} at {t.Path}:{t.Line})"))
@@ -1057,6 +1071,7 @@ public static class ReviewReviewSteps
             Outstanding = outstanding.Count > 0 ? outstanding : null,
             ReviewerReads = groupReads,
             ContextMetrics = contextMetrics.Groups > 0 ? contextMetrics : null,
+            DiffCoverage = coverage,
             Shadow = shadowOutputs.Count > 0 ? shadow : null,
             ShadowChecks = shadowOutputs.Count > 0 ? shadowChecks : null,
         }, semanticUsage);

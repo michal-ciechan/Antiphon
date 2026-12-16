@@ -574,7 +574,14 @@ public static class ReviewFileConventions
         // executor adds walk warnings to the step summary), never a finding per file.
         var notes = await reader.RepositoryNotesAsync(ct);
         walk.Warnings.AddRange(notes.Where(n => !walk.Warnings.Contains(n)).ToList());
-        return NodeResult.Ok(null, summary, new ReviewerOutput(findings, checks, summary, notes));
+        // GitHub #295: the files over the cap are reported in the run's diff coverage.
+        return NodeResult.Ok(null, summary, new ReviewerOutput(findings, checks, summary, notes)
+        {
+            NotChecked = changed.Count > settings.MaxFiles
+                ? new ReviewNotChecked(changed.Count - settings.MaxFiles, settings.MaxFiles,
+                    changed.Skip(settings.MaxFiles).Take(ReviewDiffCoverage.MaxListed).Select(f => f.Path).ToList())
+                : null,
+        });
 
         static ReviewerOutput Empty(string why) => new([], [], why, []);
     }

@@ -96,6 +96,9 @@ public sealed record PacksOutput(string PrefixHash, IReadOnlyList<PackRef> Packs
     /// <c>PackageSources</c> maps none.
     /// </summary>
     public IReadOnlyList<ResolvedPackageSource>? PackageSources { get; init; }
+
+    /// <summary>GitHub #295: each real group's share of the diff the shared budget cut to hunk headers; null when nothing was shared out.</summary>
+    public IReadOnlyList<ReviewPackShard>? Shards { get; init; }
 }
 
 /// <summary>Check selection, grouping and context packs (design 4.4 to 4.6).</summary>
@@ -488,6 +491,14 @@ public static class ReviewSelectionSteps
             bundles.FirstOrDefault(b => b.Kind == Layers.ReviewLayerKinds.Repo)?.Label, pathPrompts);
         var (briefPatches, promptConflicts) = RecordPromptPatches(walk, patchSet, instructions);
 
+        // GitHub #295: the files the shared budget cut to hunk headers are shared out among the real groups (a replica gets its original's
+        // share), so each changed production file is whole in some group's pack.
+        var shards = packDiff is null || perCheck ? new Dictionary<string, ReviewPackShard>()
+            : ReviewPackShards.Assign(packDiff, groups.Where(g => !g.Shadow && g.OriginalGroupKey is null)
+                    .Select(g => (g.Key, Relevance(g.CheckIds.Select(id => checks.GetValueOrDefault(id)).OfType<ReviewCheck>().ToList()))).ToList(),
+                (int)Math.Min((long)Math.Max(0, walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.PackShardTokenBudget) * 4, int.MaxValue));
+        ledger.AddRange(ShardLedger(walk, shards.Values, packDiff));
+
         var store = walk.Store;
         var iteration = walk.Iteration.Iteration;
         await store.DeletePackLedgerAsync(walk.Key, iteration, ct);
@@ -499,7 +510,7 @@ public static class ReviewSelectionSteps
 
         if (packageSources.Count > 0)
         {
-            packageSources = ReviewPackageSources.Offer(packageSources, groups.Select(g => (g.Key, prefix + Suffix(g, checks, packDiff, planPack),
+            packageSources = ReviewPackageSources.Offer(packageSources, groups.Select(g => (g.Key, prefix + Suffix(g, checks, packDiff, planPack, shards),
                 (IReadOnlyList<ReviewCheck>)g.CheckIds.Select(id => checks.GetValueOrDefault(id)).OfType<ReviewCheck>().ToList())).ToList());
         }
 
@@ -515,7 +526,7 @@ public static class ReviewSelectionSteps
         {
             var (content, reference) = await ComposePackAsync(walk, group, checks, prefix, spans, instructions.Section,
                 perCheck ? scope : null, grouping?.PackBudgetTokens ?? 4_000, ct, packDiff, planPack, instructions.SectionSpans,
-                ReviewPackageSources.Section(packageSources, group.Key), RunsConfigCheck(group) ? configBaseline : null);
+                ReviewPackageSources.Section(packageSources, group.Key), RunsConfigCheck(group) ? configBaseline : null, shards);
             var pack = existing.FirstOrDefault(p => p.GroupKey == group.Key);
             if (pack is null)
             {
@@ -542,6 +553,8 @@ public static class ReviewSelectionSteps
         // GitHub #161: which file classes the shared diff holds, for example "3 of 3 production files, 0 of 218 snapshot/fixture files (summarised)".
         if (packDiff is { Classes.Count: > 0 })
             summary += $"\nDiff: {packDiff.DescribeByClass()}";
+        if (refs.Count > 0 && ReviewPackShards.Describe(shards.Values, packDiff) is { } shardLine)
+            summary += $"\nDiff shards: {shardLine}";
         // GitHub #295: where the diff came from when the pull request diff was refused (compare, the git mirror, or none).
         if (refs.Count > 0 && scope is not null && ReviewDiffSources.Note(walk.DiffSourceOf(scope.Range)) is { } diffSource)
             summary += $"\nDiff source: {diffSource}";
@@ -595,6 +608,7 @@ public static class ReviewSelectionSteps
             Coverage = coverage,
             DependencyGraph = dependency.Section.Length == 0 ? null : dependency.Section,
             PackageSources = packageSources.Count == 0 ? null : packageSources,
+            Shards = shards.Count == 0 ? null : shards.Values.ToList(),
         }, packUsage);
     }
 
@@ -687,15 +701,21 @@ public static class ReviewSelectionSteps
         IReadOnlyDictionary<string, ReviewCheck> checks, string prefix, IReadOnlyList<ReviewPromptSpan> spans,
         string instructions, DeltaScope? checkScope, int budgetTokens, CancellationToken ct, ReviewPackDiff? packDiff = null,
         ReviewContextPlanPack? plan = null, IReadOnlyList<ReviewPromptSpan>? instructionSpans = null, string? packageSources = null,
-        string? configBaseline = null)
+        string? configBaseline = null, IReadOnlyDictionary<string, ReviewPackShard>? shards = null)
     {
-        var suffix = Suffix(group, checks, packDiff, plan);
+        var suffix = Suffix(group, checks, packDiff, plan, shards);
         var evidence = checkScope is null ? null : await CheckEvidenceAsync(walk, checkScope, checks[group.CheckIds.Single()], budgetTokens, ct);
+        // GitHub #295: the group's share of the diff the shared budget cut to hunk headers (a replica gets its original's).
+        var shardSection = packDiff is not null && shards?.GetValueOrDefault(group.SettingsGroupKey) is { } shard && !group.Shadow
+            ? ReviewPackShards.Section(shard, packDiff)
+            : "";
         // GitHub #232: the group's first-party package sources follow the shared prefix (and the check's own evidence).
         // GitHub #268: then, for a group that runs a review-config check on a later push, the review configuration against the base.
-        var checkPrefix = prefix + evidence?.Text + packageSources + configBaseline;
+        var checkPrefix = prefix + evidence?.Text + packageSources + configBaseline + shardSection;
         var content = checkPrefix + suffix + instructions;
         var packSpans = new List<ReviewPromptSpan>(spans);
+        if (shardSection.Length > 0)
+            packSpans.Add(new("diff", checkPrefix.Length - shardSection.Length, shardSection.Length));
         if (evidence is not null)
             packSpans.Add(new("check-context", prefix.Length, evidence.Text.Length));
         if (!string.IsNullOrEmpty(packageSources))
@@ -1086,11 +1106,17 @@ public static class ReviewSelectionSteps
             text.AppendLine(ReviewIntake.FileLine(file));
 
         var budget = Math.Max(1, walk.Policy.PackDiffTokenBudget) * 4;
+        var sections = ReviewDiffAnchors.Sections(diff);
+        // GitHub #295: a whole diff within FullDiffTokens (per repo, layer or run) goes whole to every group.
+        var fullDiff = (long)Math.Max(0, walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.FullDiffTokens) * 4;
+        var scopePaths = scope.Files.Select(f => f.Path).ToHashSet(StringComparer.Ordinal);
+        if (fullDiff > budget && sections.Where(s => scopePaths.Contains(s.Key)).Sum(s => (long)s.Value.Length) <= fullDiff)
+            budget = (int)Math.Min(fullDiff, int.MaxValue);
         text.AppendLine().AppendLine("## Diff");
         if (diff is null)
             text.AppendLine("(the code host will not render this diff; review from the file list)");
         // GitHub #161: ranked and summarised by file class, as the decision window is (#138), not first fit in path order.
-        var packDiff = ReviewPackDiff.Build(scope.Files.Select(f => f.Path).ToList(), ReviewDiffAnchors.Sections(diff), budget,
+        var packDiff = ReviewPackDiff.Build(scope.Files.Select(f => f.Path).ToList(), sections, budget,
             walk.Services.GetService<ReviewFileClassifier>(), Relevance(selected ?? []));
         foreach (var part in packDiff.Parts)
         {
@@ -1135,6 +1161,26 @@ public static class ReviewSelectionSteps
             spans.Add(new(source, text.Length, value.Length));
             text.Append(value);
         }
+    }
+
+    /// <summary>GitHub #295: one pack ledger row (source <c>diff-shard</c>) per file a group's share of the diff holds whole, naming the group.</summary>
+    private static IEnumerable<ReviewPackLedgerEntry> ShardLedger(ReviewWalk walk, IEnumerable<ReviewPackShard> shards, ReviewPackDiff? packDiff)
+    {
+        if (packDiff is null)
+            return [];
+        var files = packDiff.Files.GroupBy(f => f.Path, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        return shards.SelectMany(shard => shard.Paths.Select(path => new ReviewPackLedgerEntry
+        {
+            Id = Guid.NewGuid(),
+            RunId = walk.Run.Id,
+            Iteration = walk.Iteration.Iteration,
+            Path = path.Length <= 1000 ? path : path[..1000],
+            Source = "diff-shard",
+            Reason = $"{ReviewFileClassifier.Label(files[path].Class)} file, changed; over the shared diff budget, whole in the {shard.GroupKey} group's pack",
+            Score = 1.0,
+            Tokens = files[path].Chars / 4,
+            Included = true,
+        })).ToList();
     }
 
     /// <summary>
@@ -1233,7 +1279,7 @@ public static class ReviewSelectionSteps
     }
 
     internal static string Suffix(ReviewGroup group, IReadOnlyDictionary<string, ReviewCheck> checks, ReviewPackDiff? packDiff = null,
-        ReviewContextPlanPack? plan = null)
+        ReviewContextPlanPack? plan = null, IReadOnlyDictionary<string, ReviewPackShard>? shards = null)
     {
         var text = new StringBuilder().AppendLine().Append("# Reviewer group: ").Append(group.Key).Append(" (").Append(Header(group))
             .AppendLine(")");
@@ -1252,13 +1298,19 @@ public static class ReviewSelectionSteps
         // of it that this group's checks point at, most relevant first, so the reviewer knows what to open. GitHub #172: a file the
         // context plan holds is not left out.
         var held = plan?.HeldFor(group.SettingsGroupKey);
-        var relevant = LeftOutFor(group, checks, packDiff).Where(f => held is null || !held.Contains(f.Path)).ToList();
+        // GitHub #295: a file whole in this group's share is not left out; one whole in another group's pack says so.
+        var own = group.Shadow ? null : shards?.GetValueOrDefault(group.SettingsGroupKey);
+        var holders = (shards?.Values ?? []).SelectMany(s => s.Paths.Select(p => (Path: p, s.GroupKey)))
+            .GroupBy(h => h.Path, StringComparer.Ordinal).ToDictionary(h => h.Key, h => h.First().GroupKey, StringComparer.Ordinal);
+        var relevant = LeftOutFor(group, checks, packDiff)
+            .Where(f => (held is null || !held.Contains(f.Path)) && own?.Paths.Contains(f.Path, StringComparer.Ordinal) != true).ToList();
         if (relevant.Count > 0)
         {
             text.AppendLine().AppendLine("## Left out of the diff, relevant to these checks (open them to review)");
             foreach (var file in relevant)
                 text.Append("- ").Append(file.Path).Append(" (").Append(ReviewFileClassifier.Label(file.Class))
-                    .AppendLine(file.State == ReviewPackDiffState.Headers ? ", hunk headers only)" : ")");
+                    .AppendLine(holders.TryGetValue(file.Path, out var holder) ? $", hunk headers only here; whole in the {holder} group's pack)"
+                        : file.State == ReviewPackDiffState.Headers ? ", hunk headers only)" : ")");
         }
 
         text.AppendLine().AppendLine("# Output contract")

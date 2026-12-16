@@ -3960,6 +3960,7 @@ public sealed class ReviewService(
             CostFooter = Execution.ReviewRunUsage.RunPageFooter(run, workflow, Now(), PolicyFor(run).ForRepo(run.Subject.Repo).Policy),
             // GitHub #172 follow-up: the context metrics each iteration's collate recorded, so API-started runs carry them too.
             ContextMetrics = Execution.ReviewContextMetrics.Of(run),
+            DiffCoverage = Execution.ReviewDiffCoverage.Of(run),
             // GitHub #210: the shadow review, kept apart from the run's findings.
             ShadowFindings = shadow.Findings,
             ShadowChecks = shadow.Checks,

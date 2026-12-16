@@ -94,15 +94,22 @@ public static class ReviewContextReadRecorder
         if (plan?.Prefetch is { } prefetch)
             known.UnionWith(prefetch.Shared.Concat(prefetch.Groups.SelectMany(g => g.Items.Concat(g.Listed))).Select(i => i.Path));
 
+        // GitHub #295: a group's pack also held the files of its share of the diff (a replica its original's share).
+        var settingsKeys = (ReviewWalk.Output<GroupOutput>(walk.LatestOf(Workflows.ReviewWorkflowSteps.GroupChecks))?.Groups ?? [])
+            .GroupBy(g => g.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().SettingsGroupKey, StringComparer.Ordinal);
+        var shardPaths = (ReviewWalk.Output<PacksOutput>(walk.LatestOf(Workflows.ReviewWorkflowSteps.BuildPacks))?.Shards ?? [])
+            .ToDictionary(s => s.GroupKey, s => (IReadOnlySet<string>)s.Paths.ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
+        Func<string, IReadOnlySet<string>?> shardHeld = key => shardPaths.GetValueOrDefault(settingsKeys.GetValueOrDefault(key, key));
+
         var now = walk.Now();
-        var rows = Rows(walk.Run.Id, iteration, walk.Run.Subject.Repo, now, transcripts, known, inDiff, plan);
+        var rows = Rows(walk.Run.Id, iteration, walk.Run.Subject.Repo, now, transcripts, known, inDiff, plan, shardHeld);
         if (rows.Count > 0)
             await walk.Store.ContextReads.ReplaceAsync(walk.Run.Id, iteration, rows, ct);
         // GitHub #274: every call, with its pattern, turn and whether the pack held the file; replaced even when empty, so a re-run of
         // the iteration does not keep the old calls.
         var changed = scope.Files.Select(f => f.Path).ToHashSet(StringComparer.Ordinal);
         await walk.Store.ContextReads.ReplaceLookupsAsync(walk.Run.Id, iteration,
-            Lookups(walk.Run.Id, iteration, walk.Run.Subject.Repo, now, transcripts, known, inDiff, changed, plan), ct);
+            Lookups(walk.Run.Id, iteration, walk.Run.Subject.Repo, now, transcripts, known, inDiff, changed, plan, shardHeld), ct);
         var groups = transcripts.Select(t => t.Group).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
         // GitHub #275: what each group did with the files prefetched for it (opened, cited in a finding, or neither); replaced even when
         // empty. The context map lowers a file a group keeps ignoring.
@@ -118,7 +125,8 @@ public static class ReviewContextReadRecorder
     /// plan's full file or snippet) and the plan's decision for it.
     /// </summary>
     internal static List<ReviewContextRead> Rows(Guid runId, int iteration, string repo, DateTime now,
-        IEnumerable<(string Group, string Text)> transcripts, IReadOnlySet<string> known, IReadOnlySet<string> inDiff, ReviewContextPlanOutput? plan)
+        IEnumerable<(string Group, string Text)> transcripts, IReadOnlySet<string> known, IReadOnlySet<string> inDiff, ReviewContextPlanOutput? plan,
+        Func<string, IReadOnlySet<string>?>? shardHeld = null)
     {
         var planned = (plan?.PlanLedger ?? []).GroupBy(e => e.Path, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         var rows = new List<ReviewContextRead>();
@@ -126,6 +134,7 @@ public static class ReviewContextReadRecorder
         {
             // GitHub #275: the group's pack also held the files prefetched for it.
             var prefetched = plan?.Prefetch?.HeldFor(group.Key) ?? new HashSet<string>(StringComparer.Ordinal);
+            var shard = shardHeld?.Invoke(group.Key);
             var reads = group.SelectMany(t => ReviewTranscriptReads.Parse(t.Text, known)).ToList();
             foreach (var file in reads.GroupBy(r => r.Path, StringComparer.Ordinal))
             {
@@ -141,7 +150,7 @@ public static class ReviewContextReadRecorder
                     Path = Cut(file.Key, 1000),
                     Reads = file.Count(r => r.Tool == ReviewTranscriptRead.Read),
                     Greps = file.Count(r => r.Tool == ReviewTranscriptRead.Grep),
-                    InPack = inDiff.Contains(file.Key) || held || prefetched.Contains(file.Key),
+                    InPack = inDiff.Contains(file.Key) || held || prefetched.Contains(file.Key) || shard?.Contains(file.Key) == true,
                     PlanDecision = entry?.DecisionName ?? (prefetched.Contains(file.Key) ? ReviewContextPlanRoles.Prefetch : null),
                     CreatedAt = now,
                 });
@@ -160,7 +169,7 @@ public static class ReviewContextReadRecorder
     /// </summary>
     internal static List<ReviewContextLookup> Lookups(Guid runId, int iteration, string repo, DateTime now,
         IEnumerable<(string Group, string Text)> transcripts, IReadOnlySet<string> known, IReadOnlySet<string> inDiff,
-        IReadOnlySet<string> changed, ReviewContextPlanOutput? plan)
+        IReadOnlySet<string> changed, ReviewContextPlanOutput? plan, Func<string, IReadOnlySet<string>?>? shardHeld = null)
     {
         var held = (plan?.PlanLedger ?? []).Where(e => e.Decision is ReviewContextPlanDecision.Full or ReviewContextPlanDecision.Snippet)
             .Select(e => e.Path).ToHashSet(StringComparer.Ordinal);
@@ -170,6 +179,7 @@ public static class ReviewContextReadRecorder
         {
             var sequence = 0;
             var prefetched = plan?.Prefetch?.HeldFor(group.Key) ?? new HashSet<string>(StringComparer.Ordinal);
+            var shard = shardHeld?.Invoke(group.Key);
             foreach (var (text, part) in group.Select((t, i) => (t.Text, i)))
             {
                 foreach (var lookup in ReviewTranscriptLookups.Parse(text, known))
@@ -195,7 +205,7 @@ public static class ReviewContextReadRecorder
                         LineEnd = lookup.LineEnd,
                         Files = [.. lookup.Files],
                         Kind = lookup.Path is not { } path ? null
-                            : held.Contains(path) || prefetched.Contains(path) ? ReviewContextLookup.Held
+                            : held.Contains(path) || prefetched.Contains(path) || shard?.Contains(path) == true ? ReviewContextLookup.Held
                             : changed.Contains(path) ? ReviewContextLookup.Changed
                             : ReviewContextLookup.Unchanged,
                         CreatedAt = now,

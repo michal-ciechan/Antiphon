@@ -23,7 +23,7 @@ public static partial class ReviewRegexChecks
     /// <summary>An added line longer than this is not matched.</summary>
     public const int AddedLineMaxChars = 8192;
 
-    /// <summary>Files after this many, in diff order, are counted and not matched.</summary>
+    /// <summary>The default of <c>RegexMaxFiles</c>: files after this many, in diff order, are counted and not matched.</summary>
     public const int MaxFiles = 300;
 
     /// <summary>Added lines after this many in one file are counted and not matched.</summary>
@@ -99,8 +99,9 @@ public static partial class ReviewRegexChecks
         return lines;
     }
 
-    public static ReviewerOutput Evaluate(string diff, IReadOnlyList<ReviewCheck> checks)
+    public static ReviewerOutput Evaluate(string diff, IReadOnlyList<ReviewCheck> checks, int maxFiles = MaxFiles)
     {
+        maxFiles = Math.Max(1, maxFiles);
         var active = new List<ReviewCheck>();
         var inactive = 0;
         foreach (var check in checks)
@@ -119,6 +120,7 @@ public static partial class ReviewRegexChecks
         var findings = new List<AbfFinding>();
         var longLines = 0;
         var filesSkipped = 0;
+        IReadOnlyList<string> skippedPaths = [];
         var cappedLines = 0;
         if (active.Count > 0)
         {
@@ -130,10 +132,11 @@ public static partial class ReviewRegexChecks
                 byFile[^1].Lines.Add(line);
             }
 
-            if (byFile.Count > MaxFiles)
+            if (byFile.Count > maxFiles)
             {
-                filesSkipped = byFile.Count - MaxFiles;
-                byFile.RemoveRange(MaxFiles, filesSkipped);
+                filesSkipped = byFile.Count - maxFiles;
+                skippedPaths = byFile.Skip(maxFiles).Take(Execution.ReviewDiffCoverage.MaxListed).Select(f => f.Path).ToList();
+                byFile.RemoveRange(maxFiles, filesSkipped);
             }
 
             foreach (var (path, lines) in byFile)
@@ -192,10 +195,14 @@ public static partial class ReviewRegexChecks
         if (longLines > 0)
             summary.Add($"{longLines} added lines over {AddedLineMaxChars} characters were not matched");
         if (filesSkipped > 0)
-            summary.Add($"{filesSkipped} files over the cap of {MaxFiles} were not matched");
+            summary.Add($"{filesSkipped} files over the cap of {maxFiles} were not matched (RegexMaxFiles)");
         if (cappedLines > 0)
             summary.Add($"{cappedLines} added lines over the cap of {MaxAddedLinesPerFile} per file were not matched");
-        return new(findings, [], string.Join("; ", summary), []);
+        // GitHub #295: the files over the cap are reported in the run's diff coverage.
+        return new(findings, [], string.Join("; ", summary), [])
+        {
+            NotChecked = filesSkipped > 0 ? new Execution.ReviewNotChecked(filesSkipped, maxFiles, skippedPaths) : null,
+        };
     }
 
     /// <summary>The regex-checks step: catalogue checks, then the whole-PR diff. A missing diff does not fail the review.</summary>
@@ -229,7 +236,7 @@ public static partial class ReviewRegexChecks
             return NodeResult.Ok(null, summary, new ReviewerOutput([], [], summary, []));
         }
 
-        var output = Evaluate(diff, set.Checks);
+        var output = Evaluate(diff, set.Checks, walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.RegexMaxFiles);
         return NodeResult.Ok(null, output.Summary ?? "No regex findings", output);
 
         static NodeResult Unavailable(ReviewWalk walk, CodeHostException ex)

@@ -230,6 +230,16 @@ public static class ReviewDecideSteps
             Passed(mark, "no high-severity check left unverified");
         }
 
+        // GitHub #295: opt-in, a changed production file no reviewer saw (neither whole in a pack nor opened) needs a person.
+        if (policy.HumanRequiredWhenProductionUnseen)
+        {
+            mark = reasons.Count;
+            if (ReviewWalk.Output<CollateOutput>(walk.LatestOf("CollateFindings"))?.DiffCoverage is { ProductionUnseen: > 0 } coverage)
+                reasons.Add($"{coverage.ProductionUnseen} changed production {(coverage.ProductionUnseen == 1 ? "file" : "files")} no reviewer saw "
+                    + "(HumanRequiredWhenProductionUnseen)");
+            Passed(mark, "every changed production file was whole in a pack or opened by a reviewer");
+        }
+
         // GitHub #117: facts explain a no-human verdict and can gate it. A required fact that is missing or has another value
         // needs a person, and a facts source that fails leaves its facts missing, so the gate fails closed.
         var facts = await walk.FactsAsync(ct);

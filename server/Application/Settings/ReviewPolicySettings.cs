@@ -75,6 +75,15 @@ public sealed class ReviewPolicySettings
     /// <summary><c>approval.humanRequiredWhen.unverifiedHighSeverity</c>.</summary>
     public bool HumanRequiredWhenUnverifiedHighSeverity { get; set; } = true;
 
+    /// <summary>
+    /// GitHub #295: a person approves a run whose diff coverage has changed production files no reviewer saw (neither whole in a pack
+    /// nor opened). Off by default: the run is flagged and the summary comment names them either way.
+    /// </summary>
+    public bool HumanRequiredWhenProductionUnseen { get; set; }
+
+    /// <summary>GitHub #295: the regex-checks step matches the added lines of this many changed files, in diff order; the rest are reported in the diff coverage.</summary>
+    public int RegexMaxFiles { get; set; } = 300;
+
     /// <summary><c>baseDrift.affectedThreshold</c> (D-18): p(yes) at or above it is affected.</summary>
     public double BaseDriftAffectedThreshold { get; set; } = 0.35;
 
@@ -146,6 +155,23 @@ public sealed class ReviewPolicySettings
 
     /// <summary>The diff's share of the pack prefix, in estimated tokens (four characters each).</summary>
     public int PackDiffTokenBudget { get; set; } = 24_000;
+
+    /// <summary>
+    /// GitHub #295: while the whole diff is at most this many estimated tokens, every reviewer group's pack carries it whole, past
+    /// <see cref="PackDiffTokenBudget"/>; over it the shared budget applies and the files it cuts to hunk headers are shared out among the
+    /// groups (<see cref="PackShardTokenBudget"/>). 0 (the default) is off. At most three quarters of <see cref="ReviewerContextTokens"/>.
+    /// </summary>
+    public int FullDiffTokens { get; set; }
+
+    /// <summary>
+    /// GitHub #295: each reviewer group's share of the diff the shared budget cut to hunk headers, in estimated tokens. Each changed
+    /// production file is whole in at least one group's pack (the group whose checks point at it most, else the one with the most room; a
+    /// group runs over rather than leave one unseen). 0 turns sharding off. At most three quarters of <see cref="ReviewerContextTokens"/>.
+    /// </summary>
+    public int PackShardTokenBudget { get; set; } = 24_000;
+
+    /// <summary>GitHub #295: the reviewer models' context window in tokens, which <see cref="FullDiffTokens"/> and <see cref="PackShardTokenBudget"/> must fit.</summary>
+    public int ReviewerContextTokens { get; set; } = 200_000;
 
     /// <summary>
     /// GitHub #71: changed files at most this many characters long are added whole to every pack (read at the head),
@@ -528,6 +554,7 @@ public sealed class ReviewPolicySettings
         policy.HumanRequiredReversalAtLeast = entry.HumanRequiredReversalAtLeast ?? HumanRequiredReversalAtLeast;
         policy.HumanRequiredConcededDisputesAtLeast = entry.HumanRequiredConcededDisputesAtLeast ?? HumanRequiredConcededDisputesAtLeast;
         policy.HumanRequiredWhenUnverifiedHighSeverity = entry.HumanRequiredWhenUnverifiedHighSeverity ?? HumanRequiredWhenUnverifiedHighSeverity;
+        policy.HumanRequiredWhenProductionUnseen = entry.HumanRequiredWhenProductionUnseen ?? HumanRequiredWhenProductionUnseen;
         policy.FactsDropBelow = entry.FactsDropBelow ?? FactsDropBelow;
         policy.WorthSummaryBelow = entry.WorthSummaryBelow ?? WorthSummaryBelow;
         policy.WorthAdviceBelow = entry.WorthAdviceBelow ?? WorthAdviceBelow;
@@ -564,6 +591,8 @@ public sealed class ReviewPolicySettings
         policy.RoutedGrouping = entry.RoutedGrouping ?? RoutedGrouping;
         policy.ShadowChecks = entry.ShadowChecks ?? ShadowChecks;
         policy.BaseMovedScope = entry.BaseMovedScope ?? BaseMovedScope;
+        policy.FullDiffTokens = entry.FullDiffTokens ?? FullDiffTokens;
+        policy.PackShardTokenBudget = entry.PackShardTokenBudget ?? PackShardTokenBudget;
         policy.CredentialProfile = entry.CredentialProfile ?? CredentialProfile;
         policy.RiskTiers = entry.RiskTiers ?? RiskTiers;
         policy.Rounds = entry.Rounds ?? Rounds;
@@ -639,6 +668,9 @@ public sealed class ReviewRepoPolicySettings
     public int? HumanRequiredConcededDisputesAtLeast { get; set; }
 
     public bool? HumanRequiredWhenUnverifiedHighSeverity { get; set; }
+
+    /// <summary>GitHub #295: this repo's <see cref="ReviewPolicySettings.HumanRequiredWhenProductionUnseen"/>.</summary>
+    public bool? HumanRequiredWhenProductionUnseen { get; set; }
 
     public double? FactsDropBelow { get; set; }
 
@@ -746,6 +778,12 @@ public sealed class ReviewRepoPolicySettings
     /// path-scoped tier declarations, which no repo-layer guard caps.
     /// </summary>
     public ReviewRiskTierSettings? RiskTiers { get; set; }
+
+    /// <summary>GitHub #295: this repo's <see cref="ReviewPolicySettings.FullDiffTokens"/>.</summary>
+    public int? FullDiffTokens { get; set; }
+
+    /// <summary>GitHub #295: this repo's <see cref="ReviewPolicySettings.PackShardTokenBudget"/>.</summary>
+    public int? PackShardTokenBudget { get; set; }
 
     /// <summary>GitHub #200: this repo's <c>Rounds</c> (replaces the instance <c>Rounds</c> whole).</summary>
     public ReviewRoundsSettings? Rounds { get; set; }

@@ -93,7 +93,9 @@ internal static class ReviewSummaryRenderer
         // GitHub #155 follow-up: findings shown on their facts score that the round row's FactsBlock rule keeps from blocking; with the
         // rule off (the default) there are none and the body is unchanged.
         var factsHeld = policy is null ? null : FactsHeld(ReviewRoundsPolicy.FactsHeld(inline.Concat(summaryOnly), walk.Run.Round, policy));
-        var footer = Footer(belowBar, verify, verifySkipped, newline, fixCheck, PolicyPaths(walk.Run.EffectivePolicy, newline), carried, factsHeld);
+        // GitHub #295: the diff coverage when some changed file was not whole in a pack; full coverage adds nothing.
+        var coverage = ReviewWalk.Output<CollateOutput>(walk.LatestOf("CollateFindings"))?.DiffCoverage?.SummaryLine(newline);
+        var footer = Footer(belowBar, verify, verifySkipped, newline, fixCheck, PolicyPaths(walk.Run.EffectivePolicy, newline), carried, factsHeld, coverage);
         // GitHub #92: summary-only findings in full, when the repo's policy asks for it.
         var details = policy?.SummaryOnlyDetails ?? false;
         // GitHub #193: each entry's "Not inline" reason is the rule that placed it (as the run page names it), not always the diff.
@@ -321,7 +323,7 @@ internal static class ReviewSummaryRenderer
     }
 
     private static string Footer(int belowBar, VerifyOutput? verify, bool verifySkipped, string newline, string? fixCheck = null,
-        string? policyPaths = null, string? carried = null, string? factsHeld = null)
+        string? policyPaths = null, string? carried = null, string? factsHeld = null, string? coverage = null)
     {
         var text = new StringBuilder();
         if (BelowBar(belowBar) is { } below)
@@ -339,6 +341,8 @@ internal static class ReviewSummaryRenderer
             text.Append(newline).Append(carried).Append(newline);
         if (policyPaths is not null)
             text.Append(newline).Append(policyPaths).Append(newline);
+        if (coverage is not null)
+            text.Append(newline).Append(coverage).Append(newline);
         return text.ToString();
     }
 

@@ -688,6 +688,27 @@ header is about 2k tokens), so no changed file is named only. Each group's suffi
 ledger reason names each file's class and what happened to it, and the packs node summary says it per class: "Diff: 3 of
 3 production files, 1 of 1 test file, 0 of 218 snapshot/fixture files (summarised)".
 
+GitHub #295, shards: the files cut to hunk headers are shared out among the real groups (shadow groups excluded, a replica
+gets its original's share), each up to `PackShardTokenBudget` (24,000 tokens by default; 0 turns it off). Production files
+go first, largest first, each to the group whose checks point at it most (the same trigger relevance) that has room, else to
+the group with the most room; a production file no group has room for still goes to the group with the most room, which runs
+over, so every changed production file is whole in some pack. Tests, config and docs take what room is left and otherwise stay
+as headers. A group's share follows the shared prefix as "## Diff given to this group"; its tail no longer lists its own share
+as left out and names the group holding any other relevant file ("hunk headers only here; whole in the lease group's pack").
+Each shared-out file gets a pack ledger row (source `diff-shard`), the packs summary a "Diff shards:" line, and a reviewer's
+read of a file in its group's share counts as held. A 518-file, 579k-token diff then costs about one copy of the diff across
+all groups instead of one per group. `FullDiffTokens` (0, off, by default) sends a whole diff up to that size to every group
+instead. Both keys can be set per repo (`Repos`), per policy layer and per run (`policyOverrides`), and must stay within
+three quarters of `ReviewerContextTokens` (200,000).
+
+GitHub #295, coverage: collate measures what the reviewers saw of the iteration's changed files: whole in a pack (the shared
+diff or a share), hunk headers only, opened by a reviewer (from the transcripts' reads; shadow reviewers do not count), and
+seen by none. The changed files the capped steps did not check (`FileConventions:MaxFiles`, `RegexMaxFiles`, 300 each) are
+listed with it. It is stored on the collate output (`diffCoverage`), returned on the run (`ReviewRunDetailDto.diffCoverage`),
+and, when some file was not whole in a pack, written on the collate summary and in the summary comment's footer ("**Diff
+coverage:** ...", then the first 10 production files no reviewer saw). Production files no reviewer saw add a run warning,
+and `HumanRequiredWhenProductionUnseen` (off by default) makes them a reason a person approves the run.
+
 #### 4.6.2 The context plan (GitHub #172)
 
 A `context-plan` node (decision kind, between `select` and `group`, `Review:ContextPlan:Mode`: `off` by default, `rules`,
