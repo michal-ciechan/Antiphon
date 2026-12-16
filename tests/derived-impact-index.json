@@ -2804,9 +2804,9 @@
     },
     {
       "path": "server/Application/Dtos/SessionRunnerDtos.cs",
-      "classes": 146,
+      "classes": 147,
       "reason": "cap",
-      "owed": 121,
+      "owed": 122,
       "first": [
         "RunnerGrokAdapterReadyTests",
         "RunnerLaunchReadRefusalTests",
@@ -2915,6 +2915,7 @@
         "SessionHealthTests",
         "SessionMessageQueueDeliveredSpillRecoveryTests",
         "SessionMessageQueueDeliveryVerificationTests",
+        "SessionQueueReceiptPlumbingTests",
         "SessionRunnerEventPumpTests",
         "SessionRuntimeActionDeferralTests",
         "SessionRuntimeActionLogVolumeTests",
@@ -28965,6 +28966,7 @@
         "ClaudeAdapterLocalShellTests",
         "DialogDeliveryAdmissionTests",
         "RunnerStartupStaleObservationTests",
+        "SessionQueueReceiptPlumbingTests",
         "WindowsDeliveryFixtureWitnessTests"
       ]
     },
@@ -50070,6 +50072,12 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Logging/HostLoggerLifetime.cs",
+      "classes": [
+        "LiveStartupIntegrationTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Messaging/InboundUnconsumedEventConsumer.cs",
       "classes": [
         "ReviewOnlyModeTests",
@@ -58198,6 +58206,7 @@
         "RunnerClaudeAdapterTrustPromptTests",
         "RunnerClaudeAdapterVerifiedPromptTests",
         "RunnerStartupStaleObservationTests",
+        "SessionQueueReceiptPlumbingTests",
         "WindowsDeliveryFixtureWitnessTests"
       ]
     },
@@ -60912,6 +60921,7 @@
       "path": "tests/Antiphon.Tests/Infrastructure/FileUseWindowsTests.cs",
       "classes": [
         "BlockedParkWireTests",
+        "ContractSnapshotTests",
         "HerdrUpstreamCheckTests",
         "ProductionRunnerIsolationTests"
       ]
