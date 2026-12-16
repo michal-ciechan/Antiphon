@@ -82,7 +82,17 @@ public static class ReviewReplyIntents
 
     private static readonly Regex SentenceBreak = new(@"(?<=[.;!])\s+|\n", RegexOptions.CultureInvariant);
 
-    private static readonly Regex ShaToken = new(@"(?<![0-9A-Za-z_])[0-9a-fA-F]{7,40}(?![0-9A-Za-z_])", RegexOptions.CultureInvariant);
+    // The general reply classifier intentionally includes future work. Verification costs a call, so require a
+    // completed assertion and a commit reference in that statement. An all-letter SHA needs commit context.
+    private const RegexOptions ClaimOptions = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking;
+    private static readonly Regex CompletedFix = new(
+        @"^\s*(?:F\d+\s*:\s*)?(?:(?:I|we)(?:['’]ve|\s+have)?\s+|(?:this|it|that|the issue)\s+(?:is|was|has been)\s+)?"
+        + @"(?:(?:now|already|just)\s+)?(?:fixed|addressed|resolved|done)\b", ClaimOptions);
+    private static readonly Regex CommitReference = new(
+        @"\b(?:in|at|by|via|with|commit)\s+(?:commit\s+)?[`\[(]?[0-9a-f]{7,40}\b", ClaimOptions);
+    private static readonly Regex BareCommit = new(@"^\s+[`\[(]?(?<sha>[0-9a-f]{7,40})\b", ClaimOptions);
+    private static readonly Regex UncertainFix = new(
+        @"\?|\b(?:not|never|no|if|unless|will|would|should|could|might|maybe|possibly|later|after|yet|isn['’]?t|wasn['’]?t)\b", ClaimOptions);
     private static readonly Regex ConversationMarker = new(@"\n\n\(pr (?:review|comment) [^\n]+ F\d+\)\z", RegexOptions.CultureInvariant);
 
     /// <summary>Read the person's own text. Quoted text and numeric host IDs in import markers are not evidence of a commit.</summary>
@@ -93,7 +103,16 @@ public static class ReviewReplyIntents
         var body = ReviewThreadSync.CommentIdOf(text) is { } id
             ? ReviewThreadSync.ReplyBody(text, id) : ConversationMarker.Replace(text, "");
         body = string.Join('\n', body.ReplaceLineEndings("\n").Split('\n').Where(line => !line.TrimStart().StartsWith('>'))).Trim();
-        return ShaToken.IsMatch(body) && ReviewThreadSync.Classify(body) == ReviewFindingAction.Fixed ? body : null;
+        foreach (var sentence in SentenceBreak.Split(body))
+        {
+            var completed = CompletedFix.Match(sentence);
+            if (!completed.Success || UncertainFix.IsMatch(sentence) || ReviewThreadSync.Classify(sentence) != ReviewFindingAction.Fixed)
+                continue;
+            var rest = sentence[completed.Length..];
+            if (CommitReference.IsMatch(rest) || BareCommit.Match(rest).Groups["sha"].Value.Any(char.IsAsciiDigit))
+                return body;
+        }
+        return null;
     }
 
     /// <summary>Existing replies can predate intent classification or have been classified as agreement or deferral.</summary>
