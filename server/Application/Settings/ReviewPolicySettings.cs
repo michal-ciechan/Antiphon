@@ -341,6 +341,14 @@ public sealed class ReviewPolicySettings
     public ReviewChasersSettings? Chasers { get; set; }
 
     /// <summary>
+    /// GitHub #298: the review stats digests: a scheduled daily and weekly team digest (volume, speed, quality, cost, hot spots, people)
+    /// and a personal one per person, numbers and trends with a link to the matching stats page. An org or team layer's
+    /// <c>statsDigests</c> sets its own team digest key by key. Unset (and no layer sets it), no stats digest is sent.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewStatsDigestsSettings? StatsDigests { get; set; }
+
+    /// <summary>
     /// GitHub #91: the approval bar, separate from the posting bar. Null (the default) keeps the legacy rule: every open
     /// finding above the round's posting bar blocks bot approval. With <c>BlockAtLeast</c> set, an open finding below it
     /// (or below <c>BlockMinConfidence</c>) is posted as advice and does not block; blockers and bypass findings always block.
@@ -2025,4 +2033,86 @@ public sealed class ReviewChaserSettings
 
     /// <summary>[20] An identical list (the same PRs and actions) is not sent again within this many hours.</summary>
     public double? RepeatAfterHours { get; set; }
+}
+
+/// <summary>GitHub #298: <c>Review:Policy:StatsDigests</c>: the team and personal review stats digests.</summary>
+public sealed class ReviewStatsDigestsSettings
+{
+    /// <summary>One digest per team (each run counts under its first code-owner team, as the #276 cost report with <c>teamBy=owner</c>).</summary>
+    public ReviewStatsTeamDigestSettings? Team { get; set; }
+
+    /// <summary>One digest per person (their PRs, the gates they handled), as a direct message to their linked chat accounts.</summary>
+    public ReviewStatsPersonalDigestSettings? Personal { get; set; }
+
+    /// <summary>[none] Authors (<c>*</c> wildcards) whose PRs every stats digest and stats page leaves out, for example a dependency bot.</summary>
+    public List<string>? ExcludeAuthors { get; set; }
+}
+
+/// <summary>
+/// GitHub #298: one stats digest schedule. Schedules are typed, as every schedule in Antiphon (CARD-0057 D2: no cron): <see cref="Times"/>
+/// on <see cref="Days"/>. A daily digest covers the 24 hours before its time, a weekly one the 7 days before it.
+/// </summary>
+public sealed class ReviewStatsDigestScheduleSettings
+{
+    /// <summary>[true for team daily and weekly and personal weekly; false for personal daily] false turns this digest off.</summary>
+    public bool? Enabled { get; set; }
+
+    /// <summary>[09:00] Local times, <c>HH:mm</c>.</summary>
+    public List<string>? Times { get; set; }
+
+    /// <summary>[Mon-Fri daily, Mon weekly] Days it goes out on: <c>Mon-Fri</c>, <c>Daily</c>, or names such as <c>Mon,Wed,Fri</c>.</summary>
+    public string? Days { get; set; }
+
+    /// <summary>
+    /// [daily: volume, speed, cost; weekly: volume, speed, quality, cost, hotspots, people] The sections it shows, in this order. A
+    /// personal digest has no hot spots or people sections and adds <c>handled</c> (the reviews and gates the person handled).
+    /// </summary>
+    public List<string>? Sections { get; set; }
+
+    /// <summary>[none] The spend cap of this digest's period (USD); the cost section shows the spend against it.</summary>
+    public decimal? CostCapUsd { get; set; }
+}
+
+/// <summary>GitHub #298: <c>Review:Policy:StatsDigests:Team</c>.</summary>
+public sealed class ReviewStatsTeamDigestSettings
+{
+    /// <summary>[true] false turns the team digests off (an org or team layer sets <c>off: true</c> for its own).</summary>
+    public bool? Enabled { get; set; }
+
+    public ReviewStatsDigestScheduleSettings? Daily { get; set; }
+
+    public ReviewStatsDigestScheduleSettings? Weekly { get; set; }
+
+    /// <summary>[UTC] IANA (or Windows) time zone of the times.</summary>
+    public string? TimeZone { get; set; }
+
+    /// <summary>Where it is posted, <c>provider:conversationId</c>; unset, only the <c>review.stats.digest</c> event carries it.</summary>
+    public string? Channel { get; set; }
+
+    /// <summary>A channel per team (<c>org/team</c> to <c>provider:conversationId</c>), over <see cref="Channel"/>.</summary>
+    public Dictionary<string, string>? Channels { get; set; }
+
+    /// <summary>[weekly] When the people section (top approvers, gate pick-ups, many rounds per PR) may show: weekly, always or never.</summary>
+    public string? People { get; set; }
+
+    /// <summary>[8] A PR waiting at a human gate longer than this many working hours at the end of the period is counted as waiting.</summary>
+    public double? WaitingHours { get; set; }
+}
+
+/// <summary>GitHub #298: <c>Review:Policy:StatsDigests:Personal</c>.</summary>
+public sealed class ReviewStatsPersonalDigestSettings
+{
+    /// <summary>[true] false turns the personal digests off.</summary>
+    public bool? Enabled { get; set; }
+
+    /// <summary>[off] The daily personal digest (on with <c>Enabled: true</c>).</summary>
+    public ReviewStatsDigestScheduleSettings? Daily { get; set; }
+
+    public ReviewStatsDigestScheduleSettings? Weekly { get; set; }
+
+    /// <summary>[true] Only people who opted in get one (Inbox preferences); false sends it to everyone who did not opt out.</summary>
+    public bool? OptIn { get; set; }
+
+    /// <summary>[UTC] The time zone of the times for a person who set none in their Inbox preferences.</summary>
+    public string? TimeZone { get; set; }
 }

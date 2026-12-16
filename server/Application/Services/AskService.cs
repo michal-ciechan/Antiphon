@@ -539,6 +539,9 @@ public sealed class AskService(
         // GitHub #284: opt out of (or back into) the personal review chaser.
         if (request.Chasers is { } chasers)
             stored.Chasers = chasers;
+        // GitHub #298: opt in to (or out of) the personal review stats digest.
+        if (request.StatsDigests is { } statsDigests)
+            stored.StatsDigests = statsDigests;
         // The grill's Q5: how the person receives findings, their own per-round cap and their own minimum severity.
         if (request.FindingDelivery is { } delivery)
         {
@@ -613,6 +616,7 @@ public sealed class AskService(
             DefaultFindingMinSeverity = settings.Value.Findings.MinSeverity,
             DefaultFindingMaxPerRound = settings.Value.Findings.MaxPerPullRequestRound,
             Chasers = stored?.Chasers ?? true,
+            StatsDigests = stored?.StatsDigests,
         };
 
     // ---- applying an answer to its subject ----

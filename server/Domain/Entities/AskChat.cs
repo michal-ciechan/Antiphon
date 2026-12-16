@@ -145,6 +145,9 @@ public sealed class AskPreference
     /// <summary>GitHub #284: the person gets the personal review chaser (the PRs they must act on); false opts out.</summary>
     public bool Chasers { get; set; } = true;
 
+    /// <summary>GitHub #298: the personal review stats digest: true opted in, false opted out, null follows the instance (opt-in by default).</summary>
+    public bool? StatsDigests { get; set; }
+
     public DateTime UpdatedAt { get; set; }
 }
 

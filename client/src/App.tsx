@@ -98,6 +98,9 @@ const MyReviewSettingsPage = lazy(() =>
 const ReviewContextMapPage = lazy(() =>
   import('./features/review/contextMap/ReviewContextMapPage').then((m) => ({ default: m.ReviewContextMapPage })),
 )
+const ReviewStatsPage = lazy(() =>
+  import('./features/review/stats/ReviewStatsPage').then((m) => ({ default: m.ReviewStatsPage })),
+)
 const ReviewCostsPage = lazy(() =>
   import('./features/review/costs/ReviewCostsPage').then((m) => ({ default: m.ReviewCostsPage })),
 )
@@ -438,6 +441,26 @@ export default function App() {
                     <ErrorBoundary fallbackTitle="Review trigger settings error">
                       <SuspenseBoundary variant="page">
                         <MyReviewSettingsPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
+                  path="reviews/stats/teams/:org/:team"
+                  element={
+                    <ErrorBoundary fallbackTitle="Review stats error">
+                      <SuspenseBoundary variant="page">
+                        <ReviewStatsPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
+                  path="reviews/stats/people/:login"
+                  element={
+                    <ErrorBoundary fallbackTitle="Review stats error">
+                      <SuspenseBoundary variant="page">
+                        <ReviewStatsPage />
                       </SuspenseBoundary>
                     </ErrorBoundary>
                   }
