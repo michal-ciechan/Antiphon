@@ -1,12 +1,19 @@
+using System.Diagnostics.Metrics;
 using System.Net;
 using System.Text;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Composition;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Review;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -29,6 +36,183 @@ public class GitHubCodeHostTests
           "base": { "ref": "main", "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
           "head": { "ref": "fix/lock", "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } }
         """;
+
+    // These listeners observe the process-wide meter. Isolate their exact counts from other fake GitHub calls.
+    [Test, NotInParallel]
+    public async Task C2574_comment_pages_share_one_route_and_include_body_read_time_and_bytes()
+    {
+        using var metrics = new HttpMeasurements();
+        var clock = new FakeTimeProvider();
+        var page = "[" + string.Join(',', Enumerable.Repeat("""{"body":"café"}""", 100)) + "]";
+        var handler = new FakeHandler(request =>
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(25));
+            var full = request.RequestUri!.AbsolutePath == "/api/v3/repositories/501/issues/comments"
+                && request.RequestUri.Query.EndsWith("&page=1", StringComparison.Ordinal);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new PageContent(full ? page : "[]", clock) };
+        });
+        using var services = new ServiceCollection().AddSingleton<TimeProvider>(clock).BuildServiceProvider();
+        var host = ActivatorUtilities.CreateInstance<GitHubCodeHost>(services,
+            new HttpClient(handler), Options.Create(Settings()), new CodeHostResponseCache());
+
+        await host.ListConversationCommentsAsync(Bound, DateTime.UnixEpoch, default);
+        await host.ListConversationCommentsAsync(Target, DateTime.UnixEpoch.AddDays(1), default);
+
+        handler.Requests.Count.ShouldBe(3);
+        const string route = "/repositories/{id}/issues/comments";
+        metrics.Check("GET", route, "200", [Encoding.UTF8.GetByteCount(page), 2, 2], seconds: [0.15, 0.15, 0.15]);
+        metrics.CheckTotal(3);
+    }
+
+    [Test, NotInParallel]
+    public async Task C2574_revalidation_and_failures_each_count_once_without_charging_the_cached_body()
+    {
+        using var metrics = new HttpMeasurements();
+        using var cancel = new CancellationTokenSource();
+        var calls = 0;
+        var host = Host(new FakeHandler(request =>
+        {
+            switch (++calls)
+            {
+                case 1:
+                    var ok = Json(HttpStatusCode.OK, PullRequest);
+                    ok.Headers.ETag = new("\"version\"");
+                    return ok;
+                case 2:
+                    request.Headers.IfNoneMatch.Single().Tag.ShouldBe("\"version\"");
+                    var unchanged = new HttpResponseMessage(HttpStatusCode.NotModified);
+                    unchanged.Content.Headers.ContentLength = Encoding.UTF8.GetByteCount(PullRequest);
+                    return unchanged;
+                case 3: return Json(HttpStatusCode.NotFound, "{}");
+                case 4: throw new HttpRequestException("offline");
+                default:
+                    cancel.Cancel();
+                    throw new TaskCanceledException();
+            }
+        }));
+
+        var pr = await host.GetPullRequestAsync(Target, default);
+        (await host.GetPullRequestAsync(Target, default)).ShouldBe(pr);
+        (await Should.ThrowAsync<CodeHostException>(() => host.GetPullRequestAsync(Bound, default)))
+            .Kind.ShouldBe(CodeHostFailureKind.NotFound);
+        (await Should.ThrowAsync<CodeHostException>(() => host.GetPullRequestAsync(Bound, default)))
+            .Kind.ShouldBe(CodeHostFailureKind.Unavailable);
+        await Should.ThrowAsync<TaskCanceledException>(() => host.GetPullRequestAsync(Bound, cancel.Token));
+
+        calls.ShouldBe(5);
+        const string route = "/repositories/{id}/pulls/{number}";
+        metrics.Check("GET", route, "200", [Encoding.UTF8.GetByteCount(PullRequest)]);
+        metrics.Check("GET", route, "304", [0]);
+        metrics.Check("GET", route, "404", [2]);
+        metrics.Check("GET", route, "error", [0, 0]);
+        metrics.CheckTotal(5);
+    }
+
+    [Test, NotInParallel]
+    public async Task C2574_writes_and_graphql_measure_both_payloads_under_distinct_fixed_routes()
+    {
+        using var metrics = new HttpMeasurements();
+        const string resolved = """{"data":{"resolveReviewThread":{"thread":{"isResolved":true}}}}""";
+        var sent = new List<long>();
+        var handler = new FakeHandler(request =>
+        {
+            sent.Add(request.Content!.ReadAsStream().Length);
+            return request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v3/repositories/501/pulls/42/reviews" => Json(HttpStatusCode.Created, "{}"),
+                "/api/graphql" => Json(HttpStatusCode.OK, resolved),
+                _ => throw new InvalidOperationException("Unexpected POST"),
+            };
+        });
+        var host = Host(handler);
+
+        await host.ApproveAsync(Bound, "private-sha", "private body", default);
+        await host.ResolveThreadAsync(Bound, "private-thread", default);
+
+        sent.Count.ShouldBe(2);
+        metrics.Check("POST", "/repositories/{id}/pulls/{number}/reviews", "201", [2], [sent[0]]);
+        metrics.Check("POST", "/graphql", "200", [Encoding.UTF8.GetByteCount(resolved)], [sent[1]]);
+        metrics.CheckTotal(2);
+    }
+
+    [Test, NotInParallel]
+    public async Task C2574_prometheus_exports_grouped_code_host_metrics_without_private_paths(CancellationToken ct)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.AddAntiphonOpenTelemetry();
+        await using var app = builder.Build();
+        app.MapAntiphonMetrics();
+        await app.StartAsync(ct);
+        var host = Host(new FakeHandler(_ => Json(HttpStatusCode.OK, "contents")));
+        (await host.ReadFileAsync(Target, "private-ref", "private-dir/private-file", ct)).ShouldBe("contents");
+
+        using var client = app.GetTestClient();
+        var scrape = await client.GetStringAsync("/metrics", ct);
+        scrape.ShouldContain("review_code_host_http_calls");
+        scrape.ShouldContain("review_code_host_http_duration");
+        scrape.ShouldContain("review_code_host_http_response_size");
+        scrape.ShouldContain("route=\"/repositories/{id}/contents/{path}\"");
+        scrape.ShouldNotContain("private-");
+        scrape.ShouldNotContain("acme");
+        scrape.ShouldNotContain("tok-ghe");
+    }
+
+    private sealed class PageContent(string page, FakeTimeProvider clock) : HttpContent
+    {
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(125));
+            return stream.WriteAsync(Encoding.UTF8.GetBytes(page)).AsTask();
+        }
+    }
+
+    private sealed class HttpMeasurements : IDisposable
+    {
+        private readonly MeterListener _listener = new();
+        private readonly List<(string Name, double Value, string Labels)> _samples = [];
+
+        public HttpMeasurements()
+        {
+            _listener.InstrumentPublished = (instrument, listener) =>
+            {
+                if (instrument.Meter.Name == "Antiphon.Review.CodeHost")
+                    listener.EnableMeasurementEvents(instrument);
+            };
+            _listener.SetMeasurementEventCallback<long>((i, value, tags, _) => Record(i, value, tags));
+            _listener.SetMeasurementEventCallback<double>((i, value, tags, _) => Record(i, value, tags));
+            _listener.Start();
+        }
+
+        private void Record(Instrument instrument, double value, ReadOnlySpan<KeyValuePair<string, object?>> tags) =>
+            _samples.Add((instrument.Name, value,
+                string.Join(',', tags.ToArray().OrderBy(t => t.Key, StringComparer.Ordinal).Select(t => $"{t.Key}={t.Value}"))));
+
+        public void Check(string method, string route, string status, long[] received, long[]? sent = null, double[]? seconds = null)
+        {
+            var labels = $"method={method},route={route},status={status}";
+            double[] Values(string name) => _samples.Where(s => s.Labels == labels && s.Name == "review.code_host.http." + name)
+                .Select(s => s.Value).ToArray();
+
+            Values("calls").ShouldBe(Enumerable.Repeat(1d, received.Length).ToArray(), labels);
+            Values("response.size").ShouldBe(received.Select(v => (double)v).ToArray(), labels);
+            Values("request.size").ShouldBe((sent ?? new long[received.Length]).Select(v => (double)v).ToArray(), labels);
+            var elapsed = Values("duration");
+            elapsed.Length.ShouldBe(received.Length);
+            elapsed.ShouldAllBe(v => v >= 0 && double.IsFinite(v));
+            if (seconds is not null)
+                elapsed.ShouldBe(seconds);
+        }
+
+        public void CheckTotal(int calls) => _samples.Count.ShouldBe(4 * calls);
+        public void Dispose() => _listener.Dispose();
+    }
 
     /// <summary>GitHub #232: a package repo's tags (with their commits, paged) and its published releases, drafts left out.</summary>
     [Test]
@@ -1175,11 +1359,14 @@ public class GitHubCodeHostTests
         (await host.IsTeamMemberAsync(Target, "acme", "payments", "ada", default)).ShouldBeFalse();
     }
 
-    private static GitHubCodeHost Host(FakeHandler handler)
+    private static GitHubCodeHost Host(FakeHandler handler) =>
+        new(new HttpClient(handler), Options.Create(Settings()), new CodeHostResponseCache());
+
+    private static ReviewCodeHostSettings Settings()
     {
         var settings = new ReviewCodeHostSettings();
         settings.Hosts["ghe"] = new ReviewCodeHost { Kind = ReviewHost.GitHub, BaseUrl = "https://ghe.example/api/v3/", Token = "tok-ghe" };
-        return new GitHubCodeHost(new HttpClient(handler), Options.Create(settings), new CodeHostResponseCache());
+        return settings;
     }
 
     private static HttpResponseMessage Json(HttpStatusCode status, string body) =>
