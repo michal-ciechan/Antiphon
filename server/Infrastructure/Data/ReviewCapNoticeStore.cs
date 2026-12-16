@@ -105,8 +105,10 @@ public sealed class ReviewCapNoticeStore(AppDbContext db, IOptions<ReviewKafkaEv
             skipped.Add(new ReviewCapSkippedPr(row.RepositoryId, Text(root, "repo") ?? row.RepositoryId, row.Pr, row.HeadSha, row.CreatedAt));
         }
 
-        // A PR refused on several heads is listed once, at its latest head.
-        return skipped.GroupBy(s => (s.RepositoryId, s.Pr)).Select(g => g.MaxBy(s => s.At)!).OrderBy(s => s.At).ToList();
+        // A PR refused on several heads is listed once, at its latest head. Refusals at the same instant list by repo and PR number, so
+        // the order does not depend on how the database returns a tie.
+        return skipped.GroupBy(s => (s.RepositoryId, s.Pr)).Select(g => g.MaxBy(s => s.At)!)
+            .OrderBy(s => s.At).ThenBy(s => s.Repo, StringComparer.Ordinal).ThenBy(s => s.Pr).ToList();
 
         static string? Text(JsonElement root, string name) =>
             root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
