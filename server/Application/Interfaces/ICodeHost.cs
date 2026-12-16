@@ -209,6 +209,10 @@ public interface ICodeHost
     /// </summary>
     Task<IReadOnlyList<CodeHostOpenPullRequest>> ListOpenPullRequestsAsync(CodeHostTarget target, CancellationToken ct);
 
+    /// <summary>Review requests on a PR's timeline, for reconciliation after a missed webhook.</summary>
+    Task<IReadOnlyList<CodeHostReviewRequest>> ListReviewRequestsAsync(CodeHostTarget target, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<CodeHostReviewRequest>>([]);
+
     /// <summary>
     /// The repo's PR conversation comments (not inline review comments) created or edited at or after
     /// <paramref name="since"/>, oldest first. Comments on issues are left out. Needs
@@ -413,6 +417,7 @@ public sealed record CodeHostPullRequest(
     DateTime? ClosedAt = null)
 {
     public int? ChangedFileCount { get; init; }
+    public IReadOnlyList<CodeHostReviewTarget> RequestedReviewers { get; init; } = [];
     public string? AuthorAssociation { get; init; }
 
     /// <summary>GitHub #239: the commit the merge made on the base branch (merged PRs only): what environments are reached by.</summary>
@@ -472,6 +477,9 @@ public sealed record CodeHostCapabilities(
     bool CanReadTeamMembership = false,
     bool CanOpenPullRequests = false);
 
+public sealed record CodeHostReviewTarget(string? Login, string? TeamSlug = null);
+public sealed record CodeHostReviewRequest(CodeHostReviewTarget Reviewer, string Actor, DateTime CreatedAt);
+
 /// <summary>An open PR as a polling listing returns it (design 8.5). Labels are names.</summary>
 public sealed record CodeHostOpenPullRequest(
     int Number,
@@ -484,6 +492,7 @@ public sealed record CodeHostOpenPullRequest(
     DateTime UpdatedAt,
     DateTime? CreatedAt = null)
 {
+    public IReadOnlyList<CodeHostReviewTarget> RequestedReviewers { get; init; } = [];
     public string? AuthorAssociation { get; init; }
 }
 

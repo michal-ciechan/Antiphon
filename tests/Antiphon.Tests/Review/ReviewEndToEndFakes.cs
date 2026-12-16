@@ -176,7 +176,10 @@ public sealed class ScriptedCodeHost : ICodeHost
         {
             return new CodeHostPullRequest(pr.Number, pr.Title, pr.Description, pr.Author, null,
                 "main", pr.BaseSha, $"fix/pr-{pr.Number}", pr.HeadSha, $"https://github.example/acme/widgets/pull/{pr.Number}", pr.State, false,
-                RepositoryIdentity?.Invoke(target), pr.Labels.ToList()) { AuthorAssociation = pr.AuthorAssociation, MergeCommitSha = pr.MergeCommitSha };
+                RepositoryIdentity?.Invoke(target), pr.Labels.ToList())
+            {
+                AuthorAssociation = pr.AuthorAssociation, MergeCommitSha = pr.MergeCommitSha, RequestedReviewers = pr.RequestedReviewers,
+            };
         }
     }
 
@@ -597,6 +600,9 @@ public sealed class ScriptedCodeHost : ICodeHost
 
     public Func<CodeHostTarget, CancellationToken, Task>? BeforeListOpen { get; set; }
 
+    public Task<IReadOnlyList<CodeHostReviewRequest>> ListReviewRequestsAsync(CodeHostTarget target, CancellationToken ct) =>
+        Task.FromResult(Of(target).ReviewRequests);
+
     public async Task<IReadOnlyList<CodeHostOpenPullRequest>> ListOpenPullRequestsAsync(CodeHostTarget target, CancellationToken ct)
     {
         if (BeforeListOpen is { } before)
@@ -605,6 +611,7 @@ public sealed class ScriptedCodeHost : ICodeHost
             .Where(pr => ContainsPullRequest?.Invoke(target, pr.Number) != false)
             .Select(pr => pr.Read(p => p.State == CodeHostPullRequestState.Open
                 ? new CodeHostOpenPullRequest(p.Number, p.Title, p.Author, p.IsDraft, "main", p.HeadSha, p.Labels.ToList(), DateTime.UtcNow)
+                    { RequestedReviewers = p.RequestedReviewers }
                 : null))
             .OfType<CodeHostOpenPullRequest>()
             .OrderBy(p => p.Number)
@@ -776,6 +783,8 @@ public sealed class ScriptedPr(int number, string title, string author, string b
     }
 
     public List<CodeHostReview> Reviews { get; } = [];
+    public IReadOnlyList<CodeHostReviewTarget> RequestedReviewers { get; set; } = [];
+    public IReadOnlyList<CodeHostReviewRequest> ReviewRequests { get; set; } = [];
     public Dictionary<string, ScriptedReviewReceipt> AcceptedReviews { get; } = new(StringComparer.Ordinal);
     public List<(string Sha, CodeHostCommitStatus Status)> Statuses { get; } = [];
     public List<string> Approvals { get; } = [];

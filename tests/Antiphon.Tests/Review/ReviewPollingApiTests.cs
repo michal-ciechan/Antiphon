@@ -677,6 +677,8 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
             services.AddSingleton<IAntiphonMessagingConsumer>(messaging);
             services.RemoveAll<ICodeHost>();
             services.AddSingleton<ICodeHost>(Host);
+            services.RemoveAll<IReviewRepoAccess>();
+            services.AddSingleton<IReviewRepoAccess>(new RequestPermissions());
             services.RemoveAll<IDecisionModel>();
             services.AddSingleton<IDecisionModel>(Decisions);
             services.RemoveAll<IReviewAgentRunner>();
