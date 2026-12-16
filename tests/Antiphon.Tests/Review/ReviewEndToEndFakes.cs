@@ -505,6 +505,8 @@ public sealed class ScriptedCodeHost : ICodeHost
     public Task ResolveThreadAsync(CodeHostTarget target, string threadId, CancellationToken ct)
     {
         var pr = Of(target);
+        if (pr.ResolveFailure?.Invoke() is { } failure)
+            throw failure;
         lock (pr)
             pr.Resolved.Add(threadId);
         return Task.CompletedTask;
@@ -780,6 +782,7 @@ public sealed class ScriptedPr(int number, string title, string author, string b
 
     public List<string> ApprovalBodies { get; } = [];
     public List<(string CommentId, string Body)> Replies { get; } = [];
+    public Func<CodeHostException?>? ResolveFailure { get; set; }
     public List<string> Resolved { get; } = [];
     public List<string> BranchUpdates { get; } = [];
     public List<(string HeadSha, string Method)> Merges { get; } = [];
@@ -843,6 +846,7 @@ public sealed class ScriptedDecisions : IDecisionModel
     private readonly ConcurrentDictionary<string, DecisionAnswer> _answers = new(StringComparer.Ordinal);
 
     public ConcurrentQueue<DecisionRequest> Requests { get; } = new();
+    public Action<DecisionOptions>? BeforeDecision { get; set; }
 
     /// <summary>Serves no dialect, like an instance with no Jev key and no seats: every decision chain fails.</summary>
     public bool Offline { get; set; }
@@ -854,6 +858,7 @@ public sealed class ScriptedDecisions : IDecisionModel
         _answers.Clear();
         Requests.Clear();
         Offline = false;
+        BeforeDecision = null;
     }
 
     public ScriptedDecisions Yes(string name, double probability)
@@ -863,9 +868,9 @@ public sealed class ScriptedDecisions : IDecisionModel
         return this;
     }
 
-    public ScriptedDecisions Pick(string name, string value, DecisionQuestionKind kind = DecisionQuestionKind.Score)
+    public ScriptedDecisions Pick(string name, string value, DecisionQuestionKind kind = DecisionQuestionKind.Score, double confidence = 0.9)
     {
-        _answers[name] = new DecisionAnswer(name, kind, value, 0.9, null, false);
+        _answers[name] = new DecisionAnswer(name, kind, value, confidence, null, false);
         return this;
     }
 
@@ -884,6 +889,7 @@ public sealed class ScriptedDecisions : IDecisionModel
 
     public Task<DecisionResult> DecideAsync(DecisionRequest request, DecisionOptions options, CancellationToken ct)
     {
+        BeforeDecision?.Invoke(options);
         Requests.Enqueue(request);
         var answers = request.Questions.Where(q => _answers.ContainsKey(q.Name)).ToDictionary(q => q.Name, q => _answers[q.Name]);
         return Task.FromResult(new DecisionResult(answers, new DecisionUsage(100 * request.Questions.Count, 0), 0.0001m * request.Questions.Count,
