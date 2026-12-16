@@ -432,7 +432,9 @@ revision, fields, reason and actor. The rule's override history includes removed
 CARD-2540 (GitHub #297): the run page pauses and resumes automatic rounds too. **Pause auto re-review** takes an optional
 reason and comments on the PR with who paused it, why (as inert text: one line in a code span, no mentions), and how to resume. While a PR is paused, the run page shows a
 "⏸ Auto re-review paused by …" banner with **Resume**, and the queue and runs list show a ⏸ badge. A push starts no
-round, and the "behind" notice names the pause. When the head has moved past the last review, **Review latest
+round, and the "behind" notice names the pause. It shows the short commit SHA and, when the code
+host can count them, how many commits the current head adds since the last review. Later pushes
+update that same PR comment on hosts that support edits. When the head has moved past the last review, **Review latest
 changes** starts a round on the current head whether or not the PR is paused, and a paused PR stays paused.
 Choose **Resume** on the run page to confirm and optionally explain why. The Resume decision
 records the reason, and the PR comment shows it as inert text. Both actions allow up to 500 characters.
