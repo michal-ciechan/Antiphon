@@ -19,9 +19,11 @@ public sealed record ReviewChaserItemDto(Guid RunId, string Repo, int? PrNumber,
 /// <summary>
 /// GitHub #284: <c>GET /api/review-chasers/preview</c>: the digest the chaser would send now, without sending it: the exact message, its
 /// items, the link, where it would go, and why it would not be sent (off, opted out, nothing to list, the same list sent recently).
+/// GitHub #304 follow-up: <c>Because</c> names the key that switched the digest on or off (an instance setting, or which org or team layer).
 /// </summary>
 public sealed record ReviewChaserPreviewDto(string Kind, string Target, bool On, string Text, IReadOnlyList<ReviewChaserItemDto> Items, int Total,
-    string Query, string Link, IReadOnlyList<string> SendsTo, bool WouldSend, string? Reason, DateTime? NextAt, DateTime? LastSentAt, string TimeZone);
+    string Query, string Link, IReadOnlyList<string> SendsTo, bool WouldSend, string? Reason, DateTime? NextAt, DateTime? LastSentAt, string TimeZone,
+    string? Because = null);
 
 /// <summary>GitHub #284: what one scheduled pass did for one chaser: sent, empty, unchanged or missed.</summary>
 /// <summary>GitHub #288: an author's nudge: who it went to (<c>@login</c> or the team), the chat destinations it reached, and when the next may go.</summary>
@@ -86,12 +88,14 @@ public sealed class ReviewChaserService(
         }
 
         var personal = ReviewChasers.ForPersonal(policy.Value.Chasers);
-        if (policy.Value.Chasers is not null && personal.Enabled && context.Runs.Count > 0)
+        if (context.Runs.Count > 0 && (policy.Value.Chasers is not null || SetsPersonal(context)))
         {
-            var members = await PersonalMembersAsync(null, ct);
-            foreach (var login in context.Runs.Select(r => r.Subject.AuthorLogin).Where(l => !string.IsNullOrWhiteSpace(l)).Distinct(StringComparer.OrdinalIgnoreCase))
+            var teamsOf = await TeamsOfAsync(null, ct);
+            var authors = context.Runs.Select(r => r.Subject.AuthorLogin).Where(l => !string.IsNullOrWhiteSpace(l)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            context = await WithTeamBundlesAsync(context, authors.SelectMany(a => (IEnumerable<string>?)teamsOf.GetValueOrDefault(a) ?? []), ct);
+            foreach (var login in authors)
             {
-                if (PersonalExclusion(personal, login, members) is not null)
+                if (!PersonalVerdict(login, teamsOf.GetValueOrDefault(login), context).On || Excluded(personal, login) is not null)
                     continue;
                 var preference = await asks.FindPreferenceAsync(login, ct);
                 if (preference is { Chasers: false })
@@ -110,50 +114,76 @@ public sealed class ReviewChaserService(
         var stored = layers is null ? [] : await layers.ListAsync(ct);
         var context = await ContextAsync(await ActiveRunsAsync(ct), stored, time.GetUtcNow().UtcDateTime, [key], ct);
         var config = TeamConfig(key, context);
+        var by = ReviewChasers.TeamSwitchedBy(policy.Value.Chasers, TeamSources(key, context));
         var off = config is null ? "Chasers are off: Review:Policy:Chasers is not set, and no org or team layer sets chasers."
-            : !config.Enabled ? "The team digest is off for this team." : null;
+            : !config.Enabled ? $"The team digest is off for this team: {by}." : null;
         config ??= ReviewChasers.ForTeam(null, key, null, null);
-        return await PreviewAsync(ReviewChasers.TeamKind, key, config, off, config.TimeZone, context, ct);
+        return await PreviewAsync(ReviewChasers.TeamKind, key, config, off, config.TimeZone, context, ct, Sentence(by));
     }
 
     /// <summary>The author's digest as it would go out now.</summary>
     public async Task<ReviewChaserPreviewDto> PreviewPersonalAsync(string login, CancellationToken ct)
     {
-        var context = new Context(await ActiveRunsAsync(ct), [], time.GetUtcNow().UtcDateTime);
+        var stored = layers is null ? [] : await layers.ListAsync(ct);
+        var teamsOf = await TeamsOfAsync(login, ct);
+        var mine = teamsOf.GetValueOrDefault(login);
+        var context = await ContextAsync(await ActiveRunsAsync(ct), stored, time.GetUtcNow().UtcDateTime, (IEnumerable<string>?)mine ?? [], ct);
         var config = ReviewChasers.ForPersonal(policy.Value.Chasers);
         var preference = await asks.FindPreferenceAsync(login, ct);
-        var off = policy.Value.Chasers is null ? "Chasers are off: Review:Policy:Chasers is not set."
-            : !config.Enabled ? "The personal digest is off (Review:Policy:Chasers:Personal:Enabled)."
+        var verdict = PersonalVerdict(login, mine, context);
+        var off = !verdict.On ? Sentence(verdict.Because)
             : preference is { Chasers: false } ? "You opted out of the personal digest (Inbox preferences)."
-            : PersonalExclusion(config, login, await PersonalMembersAsync(login, ct));
-        return await PreviewAsync(ReviewChasers.PersonalKind, login.ToLowerInvariant(), config, off, preference?.TimeZone ?? config.TimeZone, context, ct);
+            : Excluded(config, login);
+        return await PreviewAsync(ReviewChasers.PersonalKind, login.ToLowerInvariant(), config, off, preference?.TimeZone ?? config.TimeZone, context, ct,
+            Sentence(verdict.Because));
     }
 
-    private static string? PersonalExclusion(ReviewChasers.Config config, string login, IReadOnlySet<string>? members) =>
-        config.ExcludeAuthors.Any(glob => ReviewChasers.Matches(glob, login)) ? "Your PRs are excluded (ExcludeAuthors)."
-        : members is not null && !members.Contains(login) ? "You are outside the teams selected by Review:Policy:Chasers:Personal:Teams."
-        : null;
+    private static string Sentence(string text) => char.ToUpperInvariant(text[0]) + text[1..].TrimEnd('.') + ".";
 
-    /// <summary>Read the selected teams' members once per pass, or just the previewed login. Null means unrestricted.</summary>
-    private async Task<IReadOnlySet<string>?> PersonalMembersAsync(string? login, CancellationToken ct)
+    private static string? Excluded(ReviewChasers.Config config, string login) =>
+        config.ExcludeAuthors.Any(glob => ReviewChasers.Matches(glob, login)) ? "Your PRs are excluded (ExcludeAuthors)." : null;
+
+    /// <summary>
+    /// GitHub #304: whether <paramref name="login"/> gets the personal digest: a layer of one of their teams that sets
+    /// <c>chasers.personal</c>, else the instance (<c>Personal:Teams</c> limits it to the members of the teams it lists).
+    /// </summary>
+    private ReviewChasers.PersonalVerdict PersonalVerdict(string login, IReadOnlySet<string>? teamsOfLogin, Context context)
     {
-        if (policy.Value.Chasers?.Personal?.Teams is not { Count: > 0 } configured)
-            return null;
+        var mine = teamsOfLogin ?? new HashSet<string>();
+        bool? selected = policy.Value.Chasers?.Personal?.Teams is { Count: > 0 } configured
+            ? configured.Select(ReviewTriggerSnapshot.NormalizeTeam).OfType<string>().Any(mine.Contains)
+            : null;
+        var teams = mine.Where(t => t.Contains('/')).Select(t => (t, (IReadOnlyList<ReviewChasers.Source>)TeamSources(t, context))).ToList();
+        return ReviewChasers.PersonalFor(policy.Value.Chasers, selected, teams);
+    }
 
-        var selected = configured.Select(ReviewTriggerSnapshot.NormalizeTeam).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
-        // Sync stores the slug on the membership and the organization on the team. A slug alone cannot match another org.
+    /// <summary>Whether any stored layer or bundle sets <c>chasers.personal</c> (a layer can turn the personal digest on for its members).</summary>
+    private bool SetsPersonal(Context context) =>
+        context.Layers.Any(l => l.Scope is ReviewPolicyLayering.OrgLayer or ReviewPolicyLayering.TeamLayer && Chasers(l)?["personal"] is not null)
+        || context.OrgBundle?["personal"] is not null
+        || context.TeamBundles.Values.Any(b => b?["personal"] is not null);
+
+    /// <summary>
+    /// Each person's effective teams (or just the login's), read once per pass: <c>org/slug</c> where the team's organization is known, and
+    /// the bare slug. Sync stores the slug on the membership and the organization on the team, so a slug alone cannot match another org.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<string, IReadOnlySet<string>>> TeamsOfAsync(string? login, CancellationToken ct)
+    {
         var teams = (await teamHome.ListTeamsAsync(ct)).ToDictionary(t => t.Key, StringComparer.OrdinalIgnoreCase);
-        var members = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var membership in await teamHome.ListMembershipsAsync(null, login, ct))
         {
             var team = teams.GetValueOrDefault(membership.TeamKey);
             if (!membership.IsEffective || (team is { Active: false } && membership.Override is null))
                 continue;
-            if (selected.Contains(membership.TeamKey) || (team?.Organization is { } org && selected.Contains($"{org}/{membership.TeamKey}")))
-                members.Add(membership.Login);
+            if (!result.TryGetValue(membership.Login, out var keys))
+                result[membership.Login] = keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            keys.Add(membership.TeamKey.ToLowerInvariant());
+            if (team?.Organization is { } org && ReviewTriggerSnapshot.NormalizeTeam($"{org}/{membership.TeamKey}") is { } key)
+                keys.Add(key);
         }
 
-        return members;
+        return result.ToDictionary(p => p.Key, p => (IReadOnlySet<string>)p.Value, StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -277,7 +307,7 @@ public sealed class ReviewChaserService(
         state is { LastSentAt: { } sent } && state.LastHash == digest.Hash && now - sent < TimeSpan.FromHours(config.RepeatAfterHours);
 
     private async Task<ReviewChaserPreviewDto> PreviewAsync(string kind, string target, ReviewChasers.Config config, string? off, string zoneId,
-        Context context, CancellationToken ct)
+        Context context, CancellationToken ct, string? because = null)
     {
         var digest = Build(kind, target, config, context);
         var state = await store.FindAsync(kind, target, ct);
@@ -293,7 +323,7 @@ public sealed class ReviewChaserService(
             : null;
         return new ReviewChaserPreviewDto(kind, target, off is null, digest.Text, Items(digest, context.Now), digest.Total, digest.Query, digest.Link,
             sendsTo, off is null && reason is null, reason ?? note, off is null ? ReviewChasers.NextSlot(config, zone, context.Now) : null, state?.LastSentAt,
-            zone.Id);
+            zone.Id, because);
     }
 
     private ReviewChasers.Digest Build(string kind, string target, ReviewChasers.Config config, Context context)
@@ -436,14 +466,26 @@ public sealed class ReviewChaserService(
     /// <summary>The team's settings, or null when chasers are off for it (no instance setting and no layer of its org or team sets them).</summary>
     private ReviewChasers.Config? TeamConfig(string team, Context context)
     {
+        var sources = TeamSources(team, context);
+        if (policy.Value.Chasers is null && !sources.Any(s => ReviewChasers.SetsTeam(s.Chasers)))
+            return null;
+        return ReviewChasers.ForTeamLayers(policy.Value.Chasers, team, [sources[0].Chasers, sources[1].Chasers], [sources[2].Chasers, sources[3].Chasers]);
+    }
+
+    /// <summary>A team's chasers layers, widest first: its org's stored layer and bundle, then its own stored layer and bundle.</summary>
+    private List<ReviewChasers.Source> TeamSources(string team, Context context)
+    {
         var org = team.Split('/')[0];
         var orgLayer = Chasers(context.Layers.FirstOrDefault(l => l.Scope == ReviewPolicyLayering.OrgLayer && string.Equals(l.Key, org, StringComparison.OrdinalIgnoreCase)));
         var teamLayer = Chasers(context.Layers.FirstOrDefault(l => l.Scope == ReviewPolicyLayering.TeamLayer
                                                                     && string.Equals(ReviewTriggerSnapshot.NormalizeTeam(l.Key), team, StringComparison.Ordinal)));
-        var teamBundle = context.TeamBundles.GetValueOrDefault(team);
-        if (policy.Value.Chasers is null && orgLayer is null && context.OrgBundle is null && teamLayer is null && teamBundle is null)
-            return null;
-        return ReviewChasers.ForTeamLayers(policy.Value.Chasers, team, [orgLayer, context.OrgBundle], [teamLayer, teamBundle]);
+        return
+        [
+            new($"the org layer {org}", orgLayer),
+            new("the org bundle's policy.yaml", context.OrgBundle),
+            new($"the team layer {team}", teamLayer),
+            new($"the {team} team bundle's policy.yaml", context.TeamBundles.GetValueOrDefault(team)),
+        ];
     }
 
     private JsonNode? Chasers(ReviewPolicyLayer? layer)

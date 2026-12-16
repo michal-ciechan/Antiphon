@@ -61250,15 +61250,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Infrastructure/FileUseWindowsTests.cs",
-      "classes": [
-        "BlockedParkWireTests",
-        "ContractSnapshotTests",
-        "HerdrUpstreamCheckTests",
-        "ProductionRunnerIsolationTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Infrastructure/HostCleanupCheckpointCompatibilityTests.cs",
       "classes": [
         "HostCleanupCheckpointAuthorityTests"

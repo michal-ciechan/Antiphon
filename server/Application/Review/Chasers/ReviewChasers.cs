@@ -94,6 +94,95 @@ public static class ReviewChasers
     /// <summary>The personal digest's settings (the instance's only; a person's own time zone and opt-out are their preferences).</summary>
     public static Config ForPersonal(ReviewChasersSettings? instance) => Effective(instance?.Personal ?? new ReviewChaserSettings(), PersonalKind);
 
+    /// <summary>One layer's chasers, named for a person to read: <c>the team layer acme/payments</c>.</summary>
+    public sealed record Source(string Name, JsonNode? Chasers);
+
+    /// <summary>
+    /// GitHub #304 follow-up: the key that switched a team's digest on or off, in the order <see cref="ForTeamLayers"/> merges them (the
+    /// last layer that sets <c>chasers.team.enabled</c> or <c>off</c>), else the instance's <c>Team:Enabled</c>, else the setting that
+    /// turned chasers on at all.
+    /// </summary>
+    public static string TeamSwitchedBy(ReviewChasersSettings? instance, IReadOnlyList<Source> layers)
+    {
+        string? by = null;
+        foreach (var layer in layers)
+        {
+            if (Switch(layer.Chasers?["team"]) is { } key)
+                by = $"{layer.Name} sets chasers.team.{key}";
+        }
+
+        return by
+               ?? (instance?.Team?.Enabled is { } enabled ? $"Review:Policy:Chasers:Team:Enabled is {(enabled ? "true" : "false")}"
+                   : instance is not null ? "Review:Policy:Chasers is set, which turns the team digest on for every team (Team:Enabled is unset)"
+                   : layers.FirstOrDefault(l => SetsTeam(l.Chasers)) is { } first ? $"{first.Name} sets chasers, which turns this team's digest on"
+                   : "Review:Policy:Chasers is not set, and no org or team layer sets chasers");
+    }
+
+    /// <summary>
+    /// Whether a layer's <c>chasers</c> turn its team's digest on: any <c>chasers</c> does, except one that only sets <c>personal</c> (GitHub
+    /// #304 follow-up: switching the members' personal digest leaves the team digest alone).
+    /// </summary>
+    public static bool SetsTeam(JsonNode? chasers) =>
+        chasers is not null && !(chasers is JsonObject keys && keys.Count > 0 && keys.All(k => k.Key.Equals("personal", StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>Whether a person gets the personal digest, and the key that decided it.</summary>
+    public sealed record PersonalVerdict(bool On, string Because);
+
+    /// <summary>
+    /// GitHub #304 follow-up: an org or team layer turns the personal digest on (<c>chasers.personal.enabled: true</c>) or off
+    /// (<c>enabled: false</c> or <c>off: true</c>) for its members. <paramref name="teams"/> are the person's effective teams, each with its
+    /// layers widest first (the org's stored layer and bundle, then the team's); within a team the last that sets it wins, and across teams
+    /// on wins. Without a layer that says, the instance decides: <c>Review:Policy:Chasers</c> set, <c>Personal:Enabled</c> not false, and a
+    /// member of <c>Personal:Teams</c> when it lists any (<paramref name="inSelectedTeams"/>; null when it lists none).
+    /// </summary>
+    public static PersonalVerdict PersonalFor(ReviewChasersSettings? instance, bool? inSelectedTeams, IReadOnlyList<(string Team, IReadOnlyList<Source> Layers)> teams)
+    {
+        PersonalVerdict? off = null;
+        foreach (var (team, layers) in teams.OrderBy(t => t.Team, StringComparer.Ordinal))
+        {
+            PersonalVerdict? verdict = null;
+            foreach (var layer in layers)
+            {
+                if (Switch(layer.Chasers?["personal"]) is { } key)
+                    verdict = new PersonalVerdict(key == "enabled: true", $"{layer.Name} sets chasers.personal.{key} for its members ({team})");
+            }
+
+            if (verdict is { On: true })
+                return verdict;
+            off ??= verdict;
+        }
+
+        if (off is not null)
+            return off;
+        if (instance is null)
+            return new PersonalVerdict(false, "Chasers are off: Review:Policy:Chasers is not set, and no layer of your teams sets chasers.personal.");
+        if (instance.Personal?.Enabled is false)
+            return new PersonalVerdict(false, "The personal digest is off (Review:Policy:Chasers:Personal:Enabled).");
+        if (inSelectedTeams is false)
+            return new PersonalVerdict(false, "You are outside the teams selected by Review:Policy:Chasers:Personal:Teams.");
+        return new PersonalVerdict(true, inSelectedTeams is true ? "Review:Policy:Chasers:Personal:Teams lists one of your teams"
+            : instance.Personal?.Enabled is true ? "Review:Policy:Chasers:Personal:Enabled is true"
+            : "Review:Policy:Chasers is set, which turns the personal digest on for every author (Personal:Enabled is unset)");
+    }
+
+    // "enabled: true", "enabled: false" or "off: true" when the settings switch the digest; the last such key wins, as in the merge.
+    private static string? Switch(JsonNode? settings)
+    {
+        if (settings is not JsonObject keys)
+            return null;
+        string? found = null;
+        foreach (var (key, value) in keys)
+        {
+            var kind = value?.GetValueKind();
+            if (key.Equals("enabled", StringComparison.OrdinalIgnoreCase) && kind is JsonValueKind.True or JsonValueKind.False)
+                found = kind == JsonValueKind.True ? "enabled: true" : "enabled: false";
+            else if (key.Equals("off", StringComparison.OrdinalIgnoreCase) && kind == JsonValueKind.True)
+                found = "off: true";
+        }
+
+        return found;
+    }
+
     private static Config Effective(ReviewChaserSettings s, string kind) => new(
         s.Enabled ?? true,
         (s.Times is { Count: > 0 } ? s.Times : ["09:30"]).Select(t => TryTime(t, out var time) ? time : (TimeOnly?)null).OfType<TimeOnly>().Distinct()

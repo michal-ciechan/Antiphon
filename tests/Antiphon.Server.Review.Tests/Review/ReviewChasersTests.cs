@@ -143,6 +143,49 @@ public sealed class ReviewChasersTests
             .ShouldBeFalse("the org bundle can opt its org out");
     }
 
+    /// <summary>
+    /// GitHub #304 follow-up: the preview names the key that switched a team digest (the last layer that sets enabled or off, else the
+    /// instance's Team:Enabled, else what turned chasers on), and an org or team layer's chasers.personal switches its members' personal
+    /// digest: within a team the narrowest layer wins, across a person's teams on wins, and without one the instance decides.
+    /// </summary>
+    [Test]
+    public void C304_layers_switch_the_personal_digest_for_their_members_and_the_preview_names_the_key_that_switched_a_team()
+    {
+        static ReviewChasers.Source S(string name, string? json) => new(name, json is null ? null : JsonNode.Parse(json));
+        var instance = new ReviewChasersSettings { Team = new ReviewChaserSettings { Enabled = false } };
+        ReviewChasers.TeamSwitchedBy(instance, [S("the org layer acme", """{ "team": { "off": true } }"""),
+                S("the team layer acme/a", """{ "team": { "times": ["08:00"], "enabled": true } }""")])
+            .ShouldBe("the team layer acme/a sets chasers.team.enabled: true");
+        ReviewChasers.TeamSwitchedBy(instance, [S("the org layer acme", """{ "team": { "times": ["08:00"] } }""")])
+            .ShouldBe("Review:Policy:Chasers:Team:Enabled is false");
+        ReviewChasers.TeamSwitchedBy(new ReviewChasersSettings(), [S("the org layer acme", """{ "team": { "off": true } }""")])
+            .ShouldBe("the org layer acme sets chasers.team.off: true");
+        ReviewChasers.TeamSwitchedBy(new ReviewChasersSettings(), []).ShouldStartWith("Review:Policy:Chasers is set, which turns the team digest on for every team");
+        ReviewChasers.TeamSwitchedBy(null, [S("the org layer acme", null), S("the team layer acme/a", """{ "team": { "times": ["08:00"] } }""")])
+            .ShouldBe("the team layer acme/a sets chasers, which turns this team's digest on");
+
+        (string, IReadOnlyList<ReviewChasers.Source>) Team(string team, string? org, string? own) =>
+            (team, [S("the org layer acme", org), S($"the team layer {team}", own)]);
+        var on = ReviewChasers.PersonalFor(null, null, [Team("acme/a", null, """{ "personal": { "enabled": true } }""")]);
+        (on.On, on.Because).ShouldBe((true, "the team layer acme/a sets chasers.personal.enabled: true for its members (acme/a)"));
+        ReviewChasers.PersonalFor(null, null, [Team("acme/a", """{ "personal": { "enabled": true } }""", """{ "personal": { "off": true } }""")])
+            .ShouldBe(new ReviewChasers.PersonalVerdict(false, "the team layer acme/a sets chasers.personal.off: true for its members (acme/a)"),
+                "the team's own layer beats its org's");
+        ReviewChasers.PersonalFor(new ReviewChasersSettings(), null, [
+                Team("acme/b", null, """{ "personal": { "enabled": false } }"""), Team("acme/c", null, """{ "personal": { "enabled": true } }""")])
+            .On.ShouldBeTrue("one team that turns it on is enough");
+        ReviewChasers.PersonalFor(new ReviewChasersSettings(), null, [Team("acme/b", null, """{ "personal": { "enabled": false } }""")])
+            .On.ShouldBeFalse("a layer turns the instance's default off for its members");
+        ReviewChasers.PersonalFor(new ReviewChasersSettings(), false, [Team("acme/a", null, """{ "team": { "enabled": true } }""")]).Because
+            .ShouldContain("Personal:Teams");
+        ReviewChasers.PersonalFor(new ReviewChasersSettings(), true, []).Because.ShouldContain("Personal:Teams lists one of your teams");
+        ReviewChasers.PersonalFor(new ReviewChasersSettings { Personal = new ReviewChaserSettings { Enabled = false } }, null, []).On.ShouldBeFalse();
+        ReviewChasers.PersonalFor(null, null, []).Because.ShouldStartWith("Chasers are off: Review:Policy:Chasers is not set");
+        ReviewChasers.SetsTeam(JsonNode.Parse("""{ "personal": { "enabled": true } }""")).ShouldBeFalse("switching members leaves the team digest alone");
+        ReviewChasers.SetsTeam(JsonNode.Parse("""{ "personal": {}, "team": {} }""")).ShouldBeTrue();
+        ReviewChasers.SetsTeam(JsonNode.Parse("{}")).ShouldBeTrue("an empty chasers object still turns the team digest on, as before");
+    }
+
     [Test]
     public void The_team_digest_lists_the_teams_clean_prs_waiting_at_a_gate_oldest_first_with_a_link_to_the_same_list()
     {

@@ -100,6 +100,21 @@ To enable a team digest as well, add `enabled: true` to `chasers.team` in each w
 `{ "chasers": { "team": { "enabled": true, "channel": "slack:CPAY" } } }`. An existing layer with only a channel or schedule
 inherits `Team:Enabled=false` and stays off. The personal list and the team digest switches are independent.
 
+### Turn personal digests on or off from a layer (GitHub #304 follow-up)
+
+An org or team layer (stored, or the bundle's `policy.yaml`) can switch the personal digest for its own members, without the
+instance setting and without a list to keep in step:
+
+- `{ "chasers": { "personal": { "enabled": true } } }` turns it on for the team's members (an org layer: the members of its teams);
+- `{ "chasers": { "personal": { "enabled": false } } }` or `{ "personal": { "off": true } }` turns it off for them.
+
+For each of a person's teams, its layers are read widest first (stored org, org bundle, stored team, team bundle) and the last one
+that sets `enabled` or `off` decides. When their teams disagree, on wins: one team that turns it on is enough. Without a layer that
+says, the instance decides as above (`Review:Policy:Chasers` set, `Personal:Enabled` not false, and a member of `Personal:Teams` when
+it lists any). Only the switch comes from a layer: times, days, `MinWaitHours` and `ExcludeAuthors` stay the instance's `Personal`
+settings (the defaults when it is not set), and each person's opt-out and time zone still apply. A layer whose `chasers` only sets
+`personal` leaves its team digest alone.
+
 ## Opt-outs
 
 - **A person:** *Inbox > preferences*, "Send me a review chaser" (`PUT /api/asks/preferences { "chasers": false }`). Their own
@@ -137,6 +152,9 @@ now, without sending it:
 - `sendsTo` (the channel, or the linked chat accounts);
 - `wouldSend`, and `reason` when delivery is off, the author opted out or falls outside `Personal:Teams`, the list is empty,
   or the same list was sent recently;
+- `because` (GitHub #304 follow-up): the key that switched the digest on or off, for example "The team layer acme/payments sets
+  chasers.team.enabled: true.", "Review:Policy:Chasers:Team:Enabled is false." or "Review:Policy:Chasers is set, which turns the team
+  digest on for every team (Team:Enabled is unset)."; an off team digest's `reason` names it too;
 - `nextAt`, the next scheduled time, and `lastSentAt`.
 
 A team you are not in, or another person's digest, needs instance-wide review access.

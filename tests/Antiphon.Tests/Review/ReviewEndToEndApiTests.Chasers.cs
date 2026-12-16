@@ -95,6 +95,87 @@ public partial class ReviewEndToEndApiTests
     }
 
     /// <summary>
+    /// GitHub #304 follow-up: a team layer's <c>chasers.personal</c> switches its members' personal digest. With chasers off at the
+    /// instance, <c>enabled: true</c> sends the members theirs (and leaves the team digest off); with the instance on, <c>off: true</c> drops
+    /// them. Each preview's <c>because</c> names the key that decided, and an off team digest says which key switched it off.
+    /// </summary>
+    [Test]
+    public async Task C304_a_team_layer_switches_its_members_personal_digest_and_the_previews_name_the_key()
+    {
+        const string author = "chaser-304l";
+        const string partition = "chaser:personal:" + author;
+        const string org = "digest-lorg";
+        const string team = org + "/layer-a";
+        const int number = 3042;
+        var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
+        await factory.Services.GetServices<IHostedService>().OfType<ReviewChaserScheduler>().Single().StopAsync(CancellationToken.None);
+        factory.Host.Open(number, "Layer enrolled", author, BaseSha, HeadSha, Files, Diff);
+        factory.Decisions.Offline = true;
+        using var client = factory.CreateClient();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var teams = scope.ServiceProvider.GetRequiredService<ITeamHomeStore>();
+        var layers = scope.ServiceProvider.GetRequiredService<IReviewPolicyStore>();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var now = DateTime.UtcNow;
+        // Without the instance setting the personal digest keeps its defaults (09:30, Mon-Fri): the next weekday morning.
+        var morning = now.Date.AddDays(1);
+        while (morning.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
+            morning = morning.AddDays(1);
+        morning = morning.AddHours(9).AddMinutes(35);
+        string? id = null;
+        try
+        {
+            id = await StartRunAsync(client, number);
+            await WaitForGateAsync(client, id, "MergeGate");
+            await LinkSlackAsync(author, conversation: "D304L", providerUserId: "U304L");
+            await teams.ApplyOrgSyncAsync(org, [new("layer-a", "A", null, [new(author, "member")])], now, CancellationToken.None);
+            await layers.WriteAsync("team", team, """{ "chasers": { "personal": { "enabled": true } } }""", "ops", "test", now, CancellationToken.None);
+
+            var personal = await ChaserPreviewAsync(client, $"login={author}");
+            personal.GetProperty("on").GetBoolean().ShouldBeTrue("its default MinWaitHours (2) keeps the just-gated PR off the list until later");
+            personal.GetProperty("because").GetString().ShouldBe($"The team layer {team} sets chasers.personal.enabled: true for its members ({team}).");
+            (await ChaserPreviewAsync(client, $"team={team}")).GetProperty("on").GetBoolean()
+                .ShouldBeFalse("a layer that only sets chasers.personal leaves the team digest off");
+            var mark = factory.Messaging.SentReplies.Count;
+            var results = await ChaserTickAsync(morning);
+            Outcome(results, ReviewChasers.PersonalKind, author).ShouldBe(("sent", "slack:D304L"));
+            results.ShouldNotContain(r => r.Kind == ReviewChasers.TeamKind && r.Target == team);
+            factory.Messaging.SentReplies.Skip(mark).Single(r => r.ConversationId == "D304L").Text.ShouldContain("Layer enrolled");
+
+            // The instance turns chasers on with the team digest off; the layer turns its team digest on and its members' personal one off.
+            policy.Chasers = new ReviewChasersSettings
+            {
+                Team = new ReviewChaserSettings { Enabled = false },
+                Personal = new ReviewChaserSettings { Days = "Daily", MinWaitHours = 0 },
+            };
+            await layers.WriteAsync("team", team, """{ "chasers": { "team": { "enabled": true }, "personal": { "off": true } } }""", "ops", "test", now,
+                CancellationToken.None);
+            var teamOn = await ChaserPreviewAsync(client, $"team={team}");
+            (teamOn.GetProperty("on").GetBoolean(), teamOn.GetProperty("because").GetString())
+                .ShouldBe((true, $"The team layer {team} sets chasers.team.enabled: true."));
+            var elsewhere = await ChaserPreviewAsync(client, $"team={org}/elsewhere");
+            (elsewhere.GetProperty("on").GetBoolean(), elsewhere.GetProperty("reason").GetString())
+                .ShouldBe((false, "The team digest is off for this team: Review:Policy:Chasers:Team:Enabled is false."));
+            var dropped = await ChaserPreviewAsync(client, $"login={author}");
+            (dropped.GetProperty("on").GetBoolean(), dropped.GetProperty("reason").GetString())
+                .ShouldBe((false, $"The team layer {team} sets chasers.personal.off: true for its members ({team})."));
+            (await ChaserTickAsync(morning.AddDays(1))).ShouldNotContain(r => r.Kind == ReviewChasers.PersonalKind && r.Target == author);
+        }
+        finally
+        {
+            policy.Chasers = null;
+            await layers.WriteAsync("team", team, null, "ops", "test done", DateTime.UtcNow, CancellationToken.None);
+            await db.ReviewOutboxEvents.Where(e => e.PartitionKey == partition).ExecuteDeleteAsync();
+            await db.ReviewChaserStates.Where(s => s.Target == author || s.Target == team).ExecuteDeleteAsync();
+            await db.Set<TeamMembership>().Where(m => m.TeamKey == "layer-a").ExecuteDeleteAsync();
+            await db.Set<Team>().Where(t => t.Organization == org).ExecuteDeleteAsync();
+            await UnlinkChatAsync(author);
+            if (id is not null)
+                (await client.PostAsJsonAsync($"/api/review-runs/{id}/close", new { reason = "test done" })).EnsureSuccessStatusCode();
+        }
+    }
+
+    /// <summary>
     /// GitHub #284: a clean PR at the merge gate is chased on schedule: its owner team's channel gets the team digest and its author (a
     /// linked Slack account) the personal one, each the message the preview showed, plus a <c>review.digest.ready</c> event with the same
     /// items. A slot goes out once, the same list is not repeated within RepeatAfterHours, an author who opted out gets nothing, and a team
