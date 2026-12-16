@@ -112,13 +112,14 @@ public sealed class CheckpointHeldHandleTests : CheckpointTestBase
         // Identity read of the published file (plus, on Linux, the content read's own Stat); never zero.
         var probes = io.PathProbes;
         probes.ShouldBeGreaterThan(0);
-        var reads = io.PathReads; // the publication's verification read and the content record's hash
+        var reads = io.PathReads; // content streams: the publication's verification read and the content record's hash
 
         write.Text(path, "second", write.Under(root)).ShouldBeNull();
         write.Append(path, " third", write.Under(root)).ShouldBeNull();
 
         io.PathProbes.ShouldBe(probes, "a recorded identity is not read again");
         io.PathReads.ShouldBe(reads + 1, "only the second publication's verification reads it; a recorded content is not hashed again");
+        io.PathOpens.ShouldBeGreaterThan(io.PathReads, "the recorded content is still verified on an opened handle");
         context.Registry.Identity(path).ShouldBe(identity);
         write.CreationRecord(path).ShouldBe(content);
         File.ReadAllText(path).ShouldBe("second third");
@@ -128,6 +129,7 @@ public sealed class CheckpointHeldHandleTests : CheckpointTestBase
     {
         internal int PathProbes { get; private set; }
         internal int PathReads { get; private set; }
+        internal int PathOpens { get; private set; }
         CheckpointStat ICheckpointCleanupIo.CustodyStat(string target)
         {
             if (target == path) PathProbes++;
@@ -140,12 +142,75 @@ public sealed class CheckpointHeldHandleTests : CheckpointTestBase
         }
         public override ICheckpointReadHandle OpenRead(string target, CheckpointReadOpen request)
         {
-            if (target == path) PathReads++;
-            return base.OpenRead(target, request);
+            var handle = base.OpenRead(target, request);
+            if (target != path) return handle;
+            PathOpens++;
+            return new StreamCountingHandle(handle, () => PathReads++);
         }
-        // The recorded-content shape check (RequireDescribable) is not an identity probe: answered natively, uncounted.
-        CheckpointStat ICheckpointCleanupIo.ShapeStat(string target) => Native.ShapeStat(target);
-        private static readonly CheckpointNativeIo Native = new();
+    }
+
+    private sealed class StreamCountingHandle(ICheckpointReadHandle inner, Action streamed) : ICheckpointReadHandle
+    {
+        public CheckpointHandleStat Inspect() => inner.Inspect();
+        public Stream OpenStream() { streamed(); return inner.OpenStream(); }
+        public void Dispose() => inner.Dispose();
+    }
+
+    // The recorded-content check is the content read's own verification (round 24 review round 2): a parent directory
+    // swapped to a link after the write's link checks leaves the opened file outside the destination's parent, and the
+    // append or overwrite is refused as the hash would have refused it.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void recorded_destination_whose_parent_is_swapped_to_a_link_is_refused(bool copy)
+    {
+        var root = TempDir();
+        var outside = TempDir();
+        var parent = Path.Combine(root, "run");
+        var name = copy ? "report.md" : "state.history.jsonl";
+        var path = Path.Combine(parent, name);
+        File.WriteAllText(Path.Combine(outside, name), "foreign");
+        var source = Path.Combine(root, "source.md");
+        File.WriteAllText(source, "copied");
+        var io = new ParentLinkAfterWriteIo(parent, Path.Combine(root, "run.moved"), outside);
+        var context = new CheckpointCleanupContext(io, CheckpointCleanupDefaults.Context.Git);
+        var write = new CheckpointWrite(context);
+        write.Text(path, "first\n", write.Under(root)).ShouldBeNull();
+        write.CreationRecord(path).ShouldNotBeNull();
+
+        io.Armed = true;
+        try
+        {
+            var refused = Should.Throw<IOException>(() => copy
+                ? write.CopyOverwrite(source, path, write.Under(root))
+                : write.Append(path, "second\n", write.Under(root)));
+            io.Swapped.ShouldBeTrue("the parent was swapped after the write");
+            refused.Message.ShouldBe("receipt-read-refused: " + path + ": opened file is outside root");
+        }
+        finally
+        {
+            if (io.Swapped) Directory.Delete(parent);
+        }
+    }
+
+    private sealed class ParentLinkAfterWriteIo(string parent, string moved, string target) : ForwardingNativeIo, ICheckpointCleanupIo
+    {
+        internal bool Armed;
+        internal bool Swapped;
+        void ICheckpointCleanupIo.AppendText(string path, string text) { base.AppendText(path, text); Swap(); }
+        void ICheckpointCleanupIo.Copy(string source, string destination, bool overwrite)
+        {
+            base.Copy(source, destination, overwrite);
+            Swap();
+        }
+        private void Swap()
+        {
+            if (!Armed) return;
+            Armed = false;
+            Directory.Move(parent, moved);
+            DirectoryLinkHelper.Create(parent, target);
+            Swapped = true;
+        }
     }
 
     // The skipped hash of a recorded destination still refuses a destination that is no longer a single-link regular

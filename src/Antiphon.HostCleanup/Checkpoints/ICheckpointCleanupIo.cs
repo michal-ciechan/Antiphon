@@ -71,7 +71,9 @@ public sealed class AnchoredHardLinkException : IOException
     public AnchoredHardLinkException() : base("anchored-hard-link") { }
 }
 public readonly record struct CheckpointHandleStat(bool Regular, ulong Links, ulong Size, string Path);
-public readonly record struct CheckpointReadOpen(int UnixFlags, uint WindowsFlags);
+// MetadataOnly: the caller only Inspects the handle and never opens its stream (CheckpointFileReader.Verify). An
+// implementation may then open without data access (Windows: attributes only); Inspect must answer the same.
+public readonly record struct CheckpointReadOpen(int UnixFlags, uint WindowsFlags, bool MetadataOnly = false);
 public sealed record CheckpointGitRequest(string Executable, string WorkingDirectory,
     IReadOnlyList<string> Arguments, int TimeoutMilliseconds);
 public sealed record CheckpointGitResult(int Exit, string Stdout, string Stderr, bool TimedOut);
@@ -160,7 +162,4 @@ public interface ICheckpointCleanupIo
         WriteBytes(path, bytes);
         return FilesystemIdentityReader.Read(this, path);
     }
-    // A no-follow observation of the entry itself with Kind, Links and Size bound (the custody read on Windows, Stat
-    // elsewhere). An implementation may read it without opening the content for data; it must not follow the entry.
-    CheckpointStat ShapeStat(string path) => Platform == CheckpointPlatform.Windows ? CustodyStat(path) : Stat(path);
 }

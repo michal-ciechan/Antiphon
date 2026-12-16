@@ -158,15 +158,6 @@ public sealed partial class CheckpointNativeIo : ICheckpointCleanupIo, ICheckpoi
             : FilesystemIdentityReader.Read(this, path);
     }
 
-    // The shape a content read would refuse on (kind, link count, size), from a no-follow open that asks only for
-    // attributes and the security descriptor: unlike CustodyStat it reads no data, so it neither waits for a scan of new
-    // content nor meets a sharing mode. Windows only; elsewhere the interface default (Stat).
-    public CheckpointStat ShapeStat(string path)
-    {
-        if (!OperatingSystem.IsWindows())
-            return Stat(path);
-        return ReadWindowsCustody(path, out _, 0x80 | 0x20000); // FILE_READ_ATTRIBUTES | READ_CONTROL
-    }
     public void AppendText(string path, string text) => File.AppendAllText(path, text);
     public void Copy(string source, string destination, bool overwrite) => File.Copy(source, destination, overwrite);
     public void Move(string source, string destination, bool overwrite)
@@ -381,14 +372,14 @@ public sealed partial class CheckpointNativeIo : ICheckpointCleanupIo, ICheckpoi
         }
     }
 
-    private CheckpointStat ReadWindowsCustody(string path, out bool sharingViolation, uint access = 0x80000000)
+    private CheckpointStat ReadWindowsCustody(string path, out bool sharingViolation)
     {
         sharingViolation = false;
         try
         {
             // BACKUP_SEMANTICS opens a directory. OPEN_REPARSE_POINT keeps a junction from looking like its target.
             const uint flags = 0x02000000 | 0x00200000;
-            var handle = CreateFile(path, access, 7, IntPtr.Zero, 3, flags, IntPtr.Zero);
+            var handle = CreateFile(path, 0x80000000, 7, IntPtr.Zero, 3, flags, IntPtr.Zero);
             if (handle.IsInvalid)
             {
                 var error = Marshal.GetLastPInvokeError();
@@ -687,7 +678,10 @@ public sealed partial class CheckpointNativeIo : ICheckpointCleanupIo, ICheckpoi
         }
         else if (OperatingSystem.IsWindows())
         {
-            handle = CreateFile(path, 0x80000000, 7, IntPtr.Zero, 3, request.WindowsFlags, IntPtr.Zero);
+            // MetadataOnly: FILE_READ_ATTRIBUTES | SYNCHRONIZE answers Inspect (GetFileInformationByHandle, GetFileType,
+            // GetFinalPathNameByHandle) without a data open, which would wait for a scan of content just written.
+            var access = request.MetadataOnly ? 0x80u | 0x00100000u : 0x80000000u;
+            handle = CreateFile(path, access, 7, IntPtr.Zero, 3, request.WindowsFlags, IntPtr.Zero);
             if (handle.IsInvalid) { handle.Dispose(); throw NativeFailure(); }
         }
         else throw new InvalidDataException("opened-handle verification unsupported on this platform");

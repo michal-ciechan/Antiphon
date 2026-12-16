@@ -79,10 +79,24 @@ public static class CheckpointFileReader
         });
     }
 
+    // Consume's verification without the read: the same stat, no-follow open, handle metadata (regular, one link, final
+    // path strictly inside root) and size bound, then stop. The open asks for no data access (MetadataOnly) where the
+    // implementation can; the refusals are Consume's own.
+    public static void Verify(CheckpointCleanupContext context, string root, string path, long limit,
+        CancellationToken cancellationToken = default)
+    {
+        ReadBudget.Run<object?>(context.Time, limit, cancellationToken, budget =>
+        {
+            Consume(context, root, path, limit, null, cancellationToken, budget, _ => { }, metadataOnly: true);
+            return null;
+        });
+    }
+
     private delegate void ContentSink(ReadOnlySpan<byte> bytes);
 
     private static void Consume(CheckpointCleanupContext context, string root, string path, long limit,
-        Action? afterVerification, CancellationToken cancellationToken, ReadBudget budget, ContentSink sink)
+        Action? afterVerification, CancellationToken cancellationToken, ReadBudget budget, ContentSink sink,
+        bool metadataOnly = false)
     {
         budget.Check();
         CheckpointReadOpen request;
@@ -91,7 +105,7 @@ public static class CheckpointFileReader
             var before = context.Io.Stat(path);
             if (before.Kind == "unknown" || before.Kind == "absent") throw new IOException("opened-handle verification failed");
             if ((before.Mode & 0xF000) != 0x8000) throw new InvalidDataException("selected file is not regular");
-            request = new(0x80000 | 0x20000 | 0x800, 0); // CLOEXEC | NOFOLLOW | NONBLOCK
+            request = new(0x80000 | 0x20000 | 0x800, 0, metadataOnly); // CLOEXEC | NOFOLLOW | NONBLOCK
         }
         else if (context.Io.Platform == CheckpointPlatform.Windows)
         {
@@ -99,7 +113,7 @@ public static class CheckpointFileReader
                 throw new InvalidDataException("selected file is not regular");
             // The handle is opened overlapped. WindowsReadStream issues ReadFile with its own
             // OVERLAPPED and must not bind that handle to the thread-pool completion port.
-            request = new(0, 0x00200000 | 0x08000000 | 0x40000000); // OPEN_REPARSE_POINT | SEQUENTIAL_SCAN | OVERLAPPED
+            request = new(0, 0x00200000 | 0x08000000 | 0x40000000, metadataOnly); // OPEN_REPARSE_POINT | SEQUENTIAL_SCAN | OVERLAPPED
         }
         else throw new InvalidDataException("opened-handle verification unsupported on this platform");
         using var handle = context.Io.OpenRead(path, request);
@@ -108,6 +122,7 @@ public static class CheckpointFileReader
         if (refusal is not null) throw new InvalidDataException(refusal);
         if (metadata.Size > (ulong)limit) throw new InvalidDataException("selected file exceeds size limit");
         budget.Inspect(metadata.Size);
+        if (metadataOnly) return;
         afterVerification?.Invoke();
         using var stream = handle.OpenStream();
         long total = 0;

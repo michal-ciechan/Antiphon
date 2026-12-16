@@ -25,16 +25,27 @@ public static class ReceiptFile
         { throw new IOException("receipt-read-refused: " + path + ": " + ex.Message, ex); }
     }
 
+    // Digest's refusals without the read (CheckpointFileReader.Verify): the same checks, bound and message.
+    public static void Verify(CheckpointCleanupContext context, string path, CancellationToken cancellationToken = default) =>
+        Guarded<object?>(context, path, root =>
+        {
+            CheckpointFileReader.Verify(context, root, path, CheckpointFileReader.ContentLimit, cancellationToken);
+            return null;
+        });
+
     public static (long Length, string Sha256) Digest(CheckpointCleanupContext context, string path,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        Guarded(context, path, root =>
+            CheckpointFileReader.Digest(context, root, path, CheckpointFileReader.ContentLimit, cancellationToken));
+
+    private static T Guarded<T>(CheckpointCleanupContext context, string path, Func<string, T> read)
     {
         try
         {
             if (context.Io.Platform == CheckpointPlatform.Windows &&
                 (context.Io.Attributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
                 throw new IOException("receipt-nonregular: " + path);
-            return CheckpointFileReader.Digest(context, Path.GetDirectoryName(Path.GetFullPath(path))!, path,
-                CheckpointFileReader.ContentLimit, cancellationToken);
+            return read(Path.GetDirectoryName(Path.GetFullPath(path))!);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or OperationCanceledException)
         { throw new IOException("receipt-read-refused: " + path + ": " + ex.Message, ex); }
