@@ -116,6 +116,108 @@ public partial class ReviewPollingApiTests
     }
 
     [Test]
+    [Arguments(25547, false, true)]
+    [Arguments(25548, true, true)]
+    [Arguments(25549, false, false)]
+    [Arguments(25550, true, false)]
+    public async Task C2554_sync_and_completed_checks_leave_a_disallowed_base_move_parked(int number, bool checkEvent, bool pause)
+    {
+        factory.Host.ContainsPullRequest = (target, candidate) => target.Repo == Repo && candidate == number;
+        var pr = factory.Host.Open(number, "Wait for fixes", "dana", BaseSha, HeadSha, Files, Diff);
+        ScriptRound(number);
+        using var client = factory.CreateClient();
+        using var events = new CheckEvents(factory.Services);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
+        var snapshot = factory.Services.GetRequiredService<ReviewTriggerSnapshot>();
+        string? id = null;
+        try
+        {
+            id = await StartRunAsync(client, number);
+            var parked = await WaitForAsync(client, id, "AwaitingFixes", iterations: 1);
+            var waitId = Node(parked, 1, "await-fixes").GetProperty("id").GetGuid();
+            if (pause)
+                (await client.PostAsJsonAsync($"/api/review-runs/{id}/pause", new { reason = "pairing" })).EnsureSuccessStatusCode();
+            else
+            {
+                await store.WriteRuleAsync(ReviewTriggerScope.Repo, DefaultIdentity.Key, new() { Updates = ReviewUpdateMode.Off },
+                    "ops", DateTimeOffset.UtcNow, default);
+                await snapshot.ReloadAsync(default);
+            }
+
+            pr.MoveBase(new string('d', 40), "docs/CHANGELOG.md");
+            if (checkEvent)
+                await events.CheckRunAsync(number, expected: true);
+            else
+                (await client.PostAsync($"/api/review-runs/{id}/refresh", null)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
+
+            // A consumed base move goes through record-drift and parks again in the same iteration.
+            var run = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}");
+            run.GetProperty("nodes").EnumerateArray().Select(n => n.GetProperty("outcome").GetString()).ShouldNotContain("base-moved");
+            var wait = Node(run, 1, "await-fixes");
+            wait.GetProperty("id").GetGuid().ShouldBe(waitId);
+            wait.GetProperty("status").GetString().ShouldBe("Waiting");
+            run.GetProperty("status").GetString().ShouldBe("AwaitingFixes");
+            run.GetProperty("iterations").GetArrayLength().ShouldBe(1);
+            var decisions = await store.DecisionsAsync(ReviewRunScope.Instance, DefaultIdentity.Key, number, null, 10, default);
+            decisions.ShouldContain(d => d.Event == "BaseMoved" && d.Result == "UpdateRun");
+        }
+        finally
+        {
+            factory.Host.ContainsPullRequest = null;
+            if (!pause)
+            {
+                await store.WriteRuleAsync(ReviewTriggerScope.Repo, DefaultIdentity.Key, null, "ops", DateTimeOffset.UtcNow, default);
+                await snapshot.ReloadAsync(default);
+            }
+            if (id is not null)
+                await RetireSeededRunsAsync(number, Guid.Parse(id));
+        }
+    }
+
+    [Test]
+    [Arguments(25551, 501)]
+    [Arguments(25552, 500)]
+    public async Task C2554_pause_command_enforces_the_500_character_reason_limit(int number, int length)
+    {
+        var pr = factory.Host.Open(number, "Pause reason length", "dana", BaseSha, HeadSha, Files, Diff);
+        var id = await SeedPauseRunAsync(number);
+        try
+        {
+            var reason = new string('r', length);
+            var payload = JsonSerializer.SerializeToElement(new
+            {
+                repository = new { id = DefaultIdentity.Id, full_name = Repo },
+                issue = new { number, pull_request = new { } },
+                comment = new { id = number, body = $"/antiphon pause {reason}", author_association = "NONE", user = new { login = "dana" } },
+            });
+            var evt = new ReviewWebhookEvent("issue_comment", "created", payload, $"c2554-{number}", false);
+            var dispatcher = factory.Services.GetRequiredService<ReviewTriggerDispatcher>();
+            (await dispatcher.HandleAsync(ReviewWebhookEvents.Map(evt, "/antiphon"), default, evt)).ShouldBeTrue();
+
+            var overrides = await ActivePrOverridesAsync(number);
+            var reply = pr.Read(x => x.ConversationReplies.Single(body => body.Contains(ReviewCommand.AnswerTag(number.ToString()))));
+            var reaction = pr.Read(x => x.Reactions.Single(r => r.CommentId == number.ToString()).Reaction);
+            if (length == 501)
+            {
+                overrides.ShouldBeEmpty();
+                reaction.ShouldBe(ReviewPoller.RefusedReaction);
+                reply.ShouldContain("A pause reason is at most 500 characters.");
+            }
+            else
+            {
+                overrides.ShouldHaveSingleItem().Reason.ShouldBe(reason);
+                reaction.ShouldBe(ReviewPoller.AcceptedReaction);
+                reply.ShouldContain($"Automatic review rounds are paused by dana: `{reason}`");
+            }
+        }
+        finally
+        {
+            await RetireSeededRunsAsync(number, id);
+        }
+    }
+
+    [Test]
     public async Task C2554_pause_allows_checks_on_the_reviewed_head_and_preserves_approval()
     {
         const int number = 25545;
