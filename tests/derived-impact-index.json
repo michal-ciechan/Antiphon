@@ -3759,8 +3759,8 @@
         "ReviewEndToEndApiTests",
         "C2272HistoricalLocalEvalTests",
         "ReviewCallCapWorkflowTests",
-        "Card2180NodeVerdictProjectionTests",
-        "NodeDecisionCallsTests"
+        "ReviewPollingApiTests",
+        "Card2180NodeVerdictProjectionTests"
       ],
       "owedClasses": [
         "ByoaKeyApiTests",
@@ -33302,7 +33302,8 @@
     {
       "path": "server/Application/Review/ReviewBehindNotice.cs",
       "classes": [
-        "ReviewBehindNoticeTests"
+        "ReviewBehindNoticeTests",
+        "ReviewTriggerResolverTests"
       ]
     },
     {
@@ -33991,6 +33992,18 @@
         "ReviewSummaryLayoutTests",
         "ReviewThreadVerdictTests",
         "ReviewVerificationTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewPoller.Pause.cs",
+      "classes": [
+        "ReviewBackgroundLiveSettingsTests",
+        "ReviewEvalsTests",
+        "ReviewKafkaTriggerTests",
+        "ReviewPollingApiTests",
+        "ReviewPollingPathMatchTests",
+        "ReviewSignInApiTests",
+        "ReviewTriggerPolicyApiTests"
       ]
     },
     {
