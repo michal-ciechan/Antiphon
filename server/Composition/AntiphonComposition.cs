@@ -1928,6 +1928,9 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ReviewIntakeResolutionService>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Checks.ReviewCheckCatalogue>();
         builder.Services.AddScoped<IReviewFindingSyncStore, ReviewFindingSyncStore>();
+        builder.Services.AddScoped(sp => new ReviewPublications(sp.GetRequiredService<IReviewPollingStore>(),
+            sp.GetRequiredService<IReviewFindingSyncStore>(), sp.GetRequiredService<IUnitOfWork>(),
+            sp.GetRequiredService<CodeHostRouter>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<ReviewPublications>>()));
         builder.Services.AddScoped<ReviewFindingSync>();
         builder.Services.AddSingleton<ReviewExecutorSignal>();
         builder.Services.AddHostedService<ReviewWorkflowExecutor>();

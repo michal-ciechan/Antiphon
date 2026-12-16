@@ -18,7 +18,8 @@ namespace Antiphon.Server.Application.Review;
 /// thread and posts nothing.
 /// </summary>
 public sealed class ReviewFindingSync(IReviewFindingSyncStore store, IUnitOfWork work, CodeHostRouter router, IEventBus events, TimeProvider time,
-    IOptions<ReviewSettings> settings, ILogger<ReviewFindingSync> logger, IOptions<ReviewPolicySettings> policy)
+    IOptions<ReviewSettings> settings, ILogger<ReviewFindingSync> logger, IOptions<ReviewPolicySettings> policy,
+    ReviewPublications? publications = null)
 {
     public const int MaxEventsPerPass = IReviewFindingSyncStore.MaxEventsPerPass;
 
@@ -28,6 +29,8 @@ public sealed class ReviewFindingSync(IReviewFindingSyncStore store, IUnitOfWork
     /// <summary>Syncs pending responses on runs resolved through a code host. Returns the responses handled.</summary>
     public async Task<int> SyncAsync(CancellationToken ct)
     {
+        if (publications is not null)
+            await publications.RecoverAsync(ct);
         var pending = await store.PendingFindingIdsAsync(ct);
         if (pending.Count == 0)
             return 0;
@@ -84,9 +87,14 @@ public sealed class ReviewFindingSync(IReviewFindingSyncStore store, IUnitOfWork
                     new(finding.Id, evt.Id, finding.ExternalThreadId, finding.ExternalCommentId, finding.ExternalThreadUrl));
                 try
                 {
-                    if (!resolveOnly)
-                        await audited.Host.ReplyToThreadAsync(audited.Target, finding.ExternalCommentId, reply, ct);
                     var resolves = Resolves(evt, trustAuthor);
+                    if (!resolveOnly)
+                    {
+                        if (resolves && binding.Host.Capabilities.CanResolveThreads && publications is not null)
+                            await publications.ReplyOnceAsync(run, evt.Id, audited, finding.ExternalCommentId, reply, ct);
+                        else
+                            await audited.Host.ReplyToThreadAsync(audited.Target, finding.ExternalCommentId, reply, ct);
+                    }
                     // A thread id not recorded at publish is looked up by the comment that started it (GitHub GraphQL).
                     if (resolves && binding.Host.Capabilities.CanResolveThreads && (finding.ExternalThreadId ?? finding.ExternalCommentId) is { } thread)
                     {
