@@ -34,6 +34,17 @@ export interface StatsNumbers {
   } | null
 }
 
+/** GitHub #298: one bucket of the period's trend: the PRs that started in it, their rounds, findings and cost, and the gates decided in it. */
+export interface StatsPoint {
+  since: string
+  until: string
+  pullRequests: number
+  rounds: number
+  findings: number
+  costUsd: number
+  gatesDecided: number
+}
+
 export interface ReviewStats {
   kind: 'team' | 'personal'
   target: string
@@ -41,6 +52,10 @@ export interface ReviewStats {
   previous: StatsNumbers
   link: string
   truncated: boolean
+  /** GitHub #298: the period cut into buckets (4 hours up to two days, a day up to 45 days, else a week), for the charts. */
+  series?: StatsPoint[] | null
+  /** GitHub #298 (#289): the person's profile page, on a personal report. */
+  profile?: string | null
 }
 
 /** The period: since .. until (ISO), or the days before until (default now). */

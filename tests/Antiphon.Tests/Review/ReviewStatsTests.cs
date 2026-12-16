@@ -265,6 +265,38 @@ public sealed class ReviewStatsTests
         personal.ShouldNotContain("**Hot spots:**");
     }
 
+    /// <summary>
+    /// GitHub #298 leftovers: the stats pages chart the period's trend, so the period is cut into buckets (4 hours up to two days, a day up
+    /// to 45 days, else a week; the last ends at the period's end) and each bucket's point is that bucket's numbers. The buckets' PRs,
+    /// rounds, findings and cost add up to the period's. The personal digest links the person's profile (#289) next to the stats page.
+    /// </summary>
+    [Test]
+    public void GH298_the_trend_buckets_add_up_to_the_period_and_the_personal_digest_links_the_profile()
+    {
+        ReviewStats.Buckets(Since, Since.AddDays(1)).Select(b => b.Until - b.Since).Distinct().ShouldBe([TimeSpan.FromHours(4)]);
+        ReviewStats.Buckets(Since, Since.AddDays(1)).Count.ShouldBe(6);
+        var week = ReviewStats.Buckets(Since, Until);
+        week.Count.ShouldBe(7);
+        (week[0].Since, week[^1].Until).ShouldBe((Since, Until));
+        var quarter = ReviewStats.Buckets(Since, Since.AddDays(92));
+        quarter.Count.ShouldBe(14, "a week each, the last two days short");
+        quarter[^1].Until.ShouldBe(Since.AddDays(92));
+
+        var total = TeamNumbers(Week, Since, Until);
+        var points = week.Select(b => ReviewStats.Point(TeamNumbers(Week.Where(r => r.Dto.StartedAt >= b.Since && r.Dto.StartedAt < b.Until).ToList(),
+            b.Since, b.Until))).ToList();
+        points.Sum(p => p.PullRequests).ShouldBe(total.Volume.PullRequests);
+        points.Sum(p => p.Rounds).ShouldBe(total.Volume.Rounds);
+        points.Sum(p => p.Findings).ShouldBe(total.Quality.Findings);
+        points.Sum(p => p.CostUsd).ShouldBe(total.Cost.CostUsd);
+
+        ReviewStats.ProfileLink(Base, "dana").ShouldBe("https://antiphon.test/people/dana");
+        var personal = ReviewStats.Render(new ReviewStatsDto(ReviewStats.PersonalKind, "dana", total, total,
+            ReviewStats.PageLink(Base, ReviewStats.PersonalKind, "dana", Since, Until), false, points, ReviewStats.ProfileLink(Base, "dana")),
+            ReviewStats.Weekly, [ReviewStats.Volume], false);
+        personal.ShouldContain("&until=2026-12-14T09%3A00%3A00Z) · [profile](https://antiphon.test/people/dana))");
+    }
+
     [Test]
     public void Digest_schedules_are_typed_with_defaults_and_a_team_layer_sets_its_own_channel_and_an_org_layer_turns_it_off()
     {

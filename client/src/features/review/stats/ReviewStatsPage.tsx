@@ -6,6 +6,7 @@ import { getApiErrorMessage } from '../../../api/client'
 import { reviewStatsApi, type ReviewStats, type StatsNumbers } from '../../../api/reviewStats'
 import { PrRef } from '../../../shared/PrRef'
 import { UserAvatar } from '../../../shared/people/UserAvatar'
+import { StatsTrend } from './StatsTrend'
 
 /**
  * GitHub #298: a team's (`/reviews/stats/teams/:org/:team`) or a person's (`/reviews/stats/people/:login`) review stats over a period:
@@ -36,6 +37,11 @@ export function ReviewStatsPage() {
             <Text size="sm" c="dimmed" data-testid="stats-period">
               {period(query.data.current)}, against {period(query.data.previous)}
             </Text>
+          ) : null}
+          {login ? (
+            <Anchor component={Link} to={`/people/${encodeURIComponent(login)}`} size="xs" data-testid="stats-profile-link">
+              Profile
+            </Anchor>
           ) : null}
         </Stack>
         <SegmentedControl
@@ -75,6 +81,8 @@ function StatsBody({ stats }: { stats: ReviewStats }) {
   return (
     <Stack gap="md">
       {stats.truncated ? <Alert color="yellow">More runs than the report reads: the numbers cover the newest ones.</Alert> : null}
+      {/* GitHub #298: the period's trend, one small chart per measure, with a table view. */}
+      <StatsTrend points={stats.series ?? []} />
       <SimpleGrid cols={{ base: 1, md: 2 }}>
         <Section title="Volume">
           <Stat label="PRs reviewed" value={volume.pullRequests} before={before.volume.pullRequests} />

@@ -5,6 +5,7 @@ import type { ReviewStats, StatsNumbers } from '../../../api/reviewStats'
 import { server } from '../../../test/mocks/server'
 import { renderWithProviders, screen, userEvent, waitFor, within } from '../../../test/utils'
 import { ReviewStatsPage } from './ReviewStatsPage'
+import { bucketLabel, bucketName, niceMax } from './trendBuckets'
 
 /** GitHub #298: a team's and a person's review stats page, with the period from the URL (as a digest links it). */
 
@@ -151,5 +152,44 @@ describe('GH298 review stats page', () => {
     )
     render('/reviews/stats/people/idle', '/reviews/stats/people/:login')
     expect(await screen.findByText('Nothing happened in this period: no PR reviewed, no gate decided and none waiting.')).toBeInTheDocument()
+  })
+
+  it('GH298_the_trend_charts_each_measure_per_day_with_a_readout_a_table_view_and_a_profile_link', async () => {
+    const day = (d: number, pullRequests: number, findings: number, gatesDecided: number, costUsd: number) => ({
+      since: `2026-12-${String(d).padStart(2, '0')}T09:00:00Z`, until: `2026-12-${String(d + 1).padStart(2, '0')}T09:00:00Z`,
+      pullRequests, rounds: pullRequests, findings, gatesDecided, costUsd,
+    })
+    const series = [day(7, 1, 2, 0, 0.5), day(8, 0, 0, 1, 0), day(9, 3, 4, 1, 3.7)]
+    server.use(
+      http.get('/api/review-stats/people/:login', () =>
+        HttpResponse.json({ ...team, kind: 'personal', target: 'dana', series, profile: 'https://antiphon.test/people/dana' })),
+    )
+    render('/reviews/stats/people/dana', '/reviews/stats/people/:login')
+    const trend = await screen.findByRole('region', { name: 'Trend' })
+    expect(within(trend).getByText('Trend, per day')).toBeInTheDocument()
+    expect(within(trend).getByText('PRs reviewed per day')).toBeInTheDocument()
+    expect(within(trend).getByText('Cost per day')).toBeInTheDocument()
+    expect(screen.getByTestId('stats-profile-link')).toHaveAttribute('href', '/people/dana')
+
+    await userEvent.hover(within(trend).getByTestId('stats-trend-pullRequests-2'))
+    expect(within(trend).getByTestId('stats-trend-pullRequests-readout')).toHaveTextContent('Wed 9 Dec: 3')
+    expect(within(trend).getByTestId('stats-trend-costUsd-2')).toHaveAttribute('aria-label', 'Wed 9 Dec: $3.70')
+
+    await userEvent.click(within(trend).getByTestId('stats-trend-table-toggle'))
+    const rows = within(screen.getByTestId('stats-trend-table')).getAllByRole('row')
+    expect(rows).toHaveLength(4)
+    expect(rows[3]).toHaveTextContent('Wed 9 Dec341$3.70')
+  })
+
+  it('GH298_the_trend_helpers_name_the_bucket_and_round_the_axis', () => {
+    expect(niceMax(0)).toBe(1)
+    expect(niceMax(3)).toBe(5)
+    expect(niceMax(7.4)).toBe(10)
+    expect(niceMax(13)).toBe(20)
+    const p = (since: string, until: string) => ({ since, until, pullRequests: 0, rounds: 0, findings: 0, costUsd: 0, gatesDecided: 0 })
+    expect(bucketName([p('2026-12-07T08:00:00Z', '2026-12-07T12:00:00Z')])).toBe('4 hours')
+    expect(bucketName([p('2026-12-07T09:00:00Z', '2026-12-08T09:00:00Z')])).toBe('day')
+    expect(bucketName([p('2026-12-07T09:00:00Z', '2026-12-14T09:00:00Z')])).toBe('week')
+    expect(bucketLabel(p('2026-12-07T08:00:00Z', '2026-12-07T12:00:00Z'), true)).toBe('Mon 7 Dec 08:00')
   })
 })

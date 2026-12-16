@@ -124,8 +124,11 @@ public sealed class ReviewStatsService(
                 ours.Where(r => r.Dto.StartedAt >= from && r.Dto.StartedAt < to).ToList(), window.Data, from, to);
 
         var baseUrl = settings.Value.PublicBaseUrl?.TrimEnd('/') ?? "";
+        // GitHub #298: the period's trend for the page's charts, and the personal digest's profile link (#289).
+        var series = ReviewStats.Buckets(window.Since, window.Until).Select(b => ReviewStats.Point(Numbers(b.Since, b.Until))).ToList();
         return new ReviewStatsDto(kind, target, Numbers(window.Since, window.Until), Numbers(previous, window.Since),
-            ReviewStats.PageLink(baseUrl, kind, target, window.Since, window.Until), window.Truncated);
+            ReviewStats.PageLink(baseUrl, kind, target, window.Since, window.Until), window.Truncated, series,
+            kind == ReviewStats.PersonalKind ? ReviewStats.ProfileLink(baseUrl, target) : null);
     }
 
     private Task<IReadOnlyList<ReviewCostTeamMember>> TeamMembersAsync(CancellationToken ct) => costs.TeamMembersAsync(ct);
