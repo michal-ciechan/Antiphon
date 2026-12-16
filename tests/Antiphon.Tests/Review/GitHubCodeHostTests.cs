@@ -108,6 +108,7 @@ public class GitHubCodeHostTests
             "/api/v3/repos/acme/widgets/branches/release/v2/protection/required_status_checks" => protection == HttpStatusCode.OK
                 ? Json(HttpStatusCode.OK, """{"contexts":["build","legacy-ci"],"checks":[{"context":"build","app_id":null}]}""")
                 : Json(protection, $$"""{"message":"{{protectionMessage}}"}"""),
+            "/api/v3/repos/acme/widgets/branches/release/v2" => Json(HttpStatusCode.Forbidden, "{}"),
             "/api/v3/repos/acme/widgets/rules/branches/release/v2?per_page=100" => protection == HttpStatusCode.Forbidden
                 ? Json(HttpStatusCode.Forbidden, """{"message":"x"}""")
                 : Json(HttpStatusCode.OK, """
@@ -140,6 +141,7 @@ public class GitHubCodeHostTests
         unprotected.RequiredIncomplete.ShouldBeNull("GitHub says the branch is not protected");
         protectionMessage = "Required status checks not enabled";
         (await host.GetChecksAsync(Target, "release/v2", "head1", CancellationToken.None))!.RequiredIncomplete.ShouldBeNull("protected, no required checks");
+        handler.Requests.ShouldNotContain(r => r.Uri.EndsWith("/branches/release/v2"), "success and both explicit 404s need no fallback");
         protection = HttpStatusCode.Forbidden;
         var neither = await host.GetChecksAsync(Target, "release/v2", "head1", CancellationToken.None);
         neither!.Required.ShouldBeNull("neither could be read");
@@ -148,7 +150,7 @@ public class GitHubCodeHostTests
 
     /// <summary>
     /// CARD-2534: a check read GitHub refuses (403) or hides (404) is a failure, never "no checks"; a protection 403, or a 404 GitHub does
-    /// not explain as an unprotected branch, leaves the required list incomplete even when the rulesets were read.
+    /// not explain as an unprotected branch, leaves the required list incomplete when branch metadata is also unavailable.
     /// </summary>
     [Test]
     public async Task C2534_unreadable_checks_throw_and_an_unproven_protection_leaves_the_required_list_incomplete()
@@ -166,6 +168,7 @@ public class GitHubCodeHostTests
                 ? Json(HttpStatusCode.OK, """{"state":"pending","statuses":[]}""")
                 : Json(statuses, """{"message":"Resource not accessible by integration"}"""),
             "/api/v3/repos/acme/widgets/branches/main/protection/required_status_checks" => Json(protection, $$"""{"message":"{{protectionMessage}}"}"""),
+            "/api/v3/repos/acme/widgets/branches/main" => Json(HttpStatusCode.NotFound, "{}"),
             "/api/v3/repos/acme/widgets/rules/branches/main?per_page=100" => Json(HttpStatusCode.OK, "[]"),
             var other => throw new InvalidOperationException($"Unexpected request {other}"),
         });
@@ -198,7 +201,124 @@ public class GitHubCodeHostTests
         var hidden = await host.GetChecksAsync(Target, "main", "head1", CancellationToken.None);
         hidden!.RequiredIncomplete.ShouldNotBeNull("a bare 404 may hide a permission problem");
         hidden.RequiredIncomplete.ShouldContain("HTTP 404");
+        handler.Requests.Count(r => r.Uri.EndsWith("/branches/main")).ShouldBe(2, "both permission failures try the branch once");
     }
+
+    [Test]
+    [Arguments(HttpStatusCode.Forbidden, """{"contexts":["build"]}""")]
+    [Arguments(HttpStatusCode.NotFound, """{"checks":[{"context":"build","app_id":9}]}""")]
+    public async Task C2557_hidden_protection_recovers_branch_checks_and_unions_rulesets(HttpStatusCode status, string required)
+    {
+        var handler = BranchHandler(status, ProtectedBranch(required));
+        var read = await Host(handler).GetChecksAsync(Bound, "release/v2", "head1", default);
+
+        read!.Required.ShouldBe(["build", "lint"]);
+        read.RequiredIncomplete.ShouldBeNull();
+        handler.Requests.Count(r => r.Uri.EndsWith("/branches/release/v2")).ShouldBe(1);
+    }
+
+    [Test]
+    public async Task C2557_overlapping_branch_formats_and_rulesets_keep_every_distinct_context()
+    {
+        var handler = BranchHandler(HttpStatusCode.Forbidden, ProtectedBranch(
+            """{"contexts":["build","lint"],"checks":[{"context":"build"},{"context":"deploy"}]}"""));
+        var read = await Host(handler).GetChecksAsync(Bound, "release/v2", "head1", default);
+
+        read!.Required.ShouldBe(["build", "deploy", "lint"]);
+        read.RequiredIncomplete.ShouldBeNull();
+    }
+
+    [Test]
+    public async Task C2557_an_authentication_failure_does_not_trigger_branch_recovery()
+    {
+        var handler = BranchHandler(HttpStatusCode.Unauthorized, ProtectedBranch("""{"contexts":["build"]}"""));
+        var read = await Host(handler).GetChecksAsync(Bound, "release/v2", "head1", default);
+
+        handler.Requests.ShouldNotContain(r => r.Uri.EndsWith("/branches/release/v2"));
+        read!.RequiredIncomplete.ShouldContain("HTTP 401");
+    }
+
+    [Test]
+    [Arguments(HttpStatusCode.Forbidden)]
+    [Arguments(HttpStatusCode.NotFound)]
+    public async Task C2557_recovered_names_survive_unavailable_rulesets(HttpStatusCode rules)
+    {
+        var handler = BranchHandler(HttpStatusCode.Forbidden, ProtectedBranch("""{"contexts":["build"]}"""), rules);
+        var read = await Host(handler).GetChecksAsync(Bound, "release/v2", "head1", default);
+
+        read!.Required.ShouldBe(["build"]);
+        var state = ReviewChecksWait.Evaluate(read, ReviewChecksWait.For(new()));
+        if (rules == HttpStatusCode.Forbidden)
+        {
+            read.RequiredIncomplete.ShouldBe("the rulesets of release/v2 could not be read: HTTP 403");
+            state.Verdict.ShouldBe(ReviewChecksWait.Verdict.Pending);
+            state.Summary.ShouldContain("rulesets");
+        }
+        else
+        {
+            read.RequiredIncomplete.ShouldBeNull("older GitHub Enterprise without rulesets");
+            state.Verdict.ShouldBe(ReviewChecksWait.Verdict.Passed);
+        }
+    }
+
+    [Test]
+    [Arguments("not JSON")]
+    [Arguments("[]")]
+    [Arguments("""{"protection":{"required_status_checks":{"contexts":["build"]}}}""")]
+    [Arguments("""{"protected":false,"protection":{"required_status_checks":{"contexts":["build"]}}}""")]
+    [Arguments("""{"protected":"true","protection":{"required_status_checks":{"contexts":["build"]}}}""")]
+    [Arguments("""{"protected":true}""")]
+    [Arguments("""{"protected":true,"protection":null}""")]
+    [Arguments("""{"protected":true,"protection":{}}""")]
+    public async Task C2557_unconfirmed_branch_protection_keeps_the_wait_unknown(string branch) =>
+        await AssertUnknownBranchAsync(branch);
+
+    [Test]
+    [Arguments("null")]
+    [Arguments("{}")]
+    [Arguments("""{"contexts":[],"checks":[]}""")]
+    [Arguments("""{"contexts":"build","checks":[{"context":"lint"}]}""")]
+    [Arguments("""{"contexts":["build"],"checks":{}}""")]
+    [Arguments("""{"contexts":["build",null]}""")]
+    [Arguments("""{"contexts":["build"," "]}""")]
+    [Arguments("""{"checks":[{"context":"build"},42]}""")]
+    [Arguments("""{"contexts":["build"],"checks":[{}]}""")]
+    [Arguments("""{"checks":[{"context":""}]}""")]
+    public async Task C2557_partial_or_empty_branch_checks_cannot_prove_the_required_list(string required) =>
+        await AssertUnknownBranchAsync(ProtectedBranch(required));
+
+    private static async Task AssertUnknownBranchAsync(string branch)
+    {
+        var handler = BranchHandler(HttpStatusCode.NotFound, branch);
+        var read = await Host(handler).GetChecksAsync(Bound, "release/v2", "head1", default);
+
+        read!.Required.ShouldBe(["lint"], "only the ruleset is reliable");
+        read.RequiredIncomplete.ShouldBe("the branch protection of release/v2 could not be read: HTTP 404");
+        var state = ReviewChecksWait.Evaluate(read, ReviewChecksWait.For(new()));
+        state.Verdict.ShouldBe(ReviewChecksWait.Verdict.Pending);
+        state.Summary.ShouldStartWith("CI unknown:");
+        handler.Requests.Count(r => r.Uri.EndsWith("/branches/release/v2")).ShouldBe(1);
+    }
+
+    private static string ProtectedBranch(string required) =>
+        """{"protected":true,"protection":{"required_status_checks":""" + required + "}}";
+
+    private static FakeHandler BranchHandler(HttpStatusCode protection, string branch, HttpStatusCode rules = HttpStatusCode.OK) =>
+        new(request =>
+        {
+            request.Method.ShouldBe(HttpMethod.Get);
+            return request.RequestUri!.PathAndQuery switch
+            {
+                "/api/v3/repositories/501/commits/head1/check-runs?per_page=100" => Json(HttpStatusCode.OK, """{"check_runs":[]}"""),
+                "/api/v3/repositories/501/commits/head1/status?per_page=100" => Json(HttpStatusCode.OK,
+                    """{"statuses":[{"context":"build","state":"success"},{"context":"lint","state":"success"}]}"""),
+                "/api/v3/repositories/501/branches/release/v2/protection/required_status_checks" => Json(protection, """{"message":"Not Found"}"""),
+                "/api/v3/repositories/501/branches/release/v2" => Json(HttpStatusCode.OK, branch),
+                "/api/v3/repositories/501/rules/branches/release/v2?per_page=100" => Json(rules,
+                    """[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"lint"}]}}]"""),
+                var other => throw new InvalidOperationException($"Unexpected request {other}"),
+            };
+        });
 
     /// <summary>
     /// GitHub #296: when GitHub refuses a pull request's diff, the run can rebuild it from <c>pulls/{n}/files</c>: each file's patch

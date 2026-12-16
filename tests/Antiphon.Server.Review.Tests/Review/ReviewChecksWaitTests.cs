@@ -1,9 +1,12 @@
+using System.Net;
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Review;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -21,6 +24,48 @@ public sealed class ReviewChecksWaitTests
 
     private static ReviewChecksWait.Spec Spec(string mode = ReviewChecksWait.Required, bool failedBlock = true, string[]? required = null,
         string[]? ignore = null) => new(mode, failedBlock, 120, required ?? [], ignore ?? []);
+
+    [Test]
+    [Arguments("success", ReviewChecksWait.Verdict.Passed, "passed", "CI: 2/2 passed")]
+    [Arguments("failure", ReviewChecksWait.Verdict.Failed, "failed", "CI: 1/2 passed, build failed")]
+    [Arguments("pending", ReviewChecksWait.Verdict.Pending, "pending", "Waiting on CI: build")]
+    [Arguments("missing", ReviewChecksWait.Verdict.Pending, "expected", "Waiting on CI: build")]
+    public async Task C2557_default_wait_tracks_the_recovered_build_alongside_green_ruleset_checks(
+        string result, ReviewChecksWait.Verdict verdict, string buildState, string summary)
+    {
+        var settings = new ReviewCodeHostSettings();
+        settings.Hosts["ghe"] = new ReviewCodeHost { Kind = ReviewHost.GitHub, BaseUrl = "https://ghe.example/api/v3/", Token = "test" };
+        using var http = new HttpClient(new HiddenProtectionHandler(result));
+        var host = new GitHubCodeHost(http, Options.Create(settings), new CodeHostResponseCache());
+        var read = await host.GetChecksAsync(new CodeHostTarget("ghe", ReviewHost.GitHub, "acme/widgets", 42), "main", "head1", default);
+
+        var state = ReviewChecksWait.Evaluate(read, ReviewChecksWait.For(new()));
+
+        state.Verdict.ShouldBe(verdict);
+        state.Summary.ShouldBe(summary);
+        state.Checks.Select(c => (c.Name, c.State)).ShouldBe([("build", buildState), ("lint", "passed")]);
+    }
+
+    private sealed class HiddenProtectionHandler(string result) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var (status, body) = request.RequestUri!.PathAndQuery switch
+            {
+                "/api/v3/repos/acme/widgets/commits/head1/check-runs?per_page=100" => (HttpStatusCode.OK,
+                    """{"check_runs":[{"name":"lint","status":"completed","conclusion":"success"}]}"""),
+                "/api/v3/repos/acme/widgets/commits/head1/status?per_page=100" => (HttpStatusCode.OK, result == "missing"
+                    ? """{"statuses":[]}""" : $$"""{"statuses":[{"context":"build","state":"{{result}}"}]}"""),
+                "/api/v3/repos/acme/widgets/branches/main/protection/required_status_checks" => (HttpStatusCode.NotFound, """{"message":"Not Found"}"""),
+                "/api/v3/repos/acme/widgets/branches/main" => (HttpStatusCode.OK,
+                    """{"protected":true,"protection":{"required_status_checks":{"checks":[{"context":"build"}]}}}"""),
+                "/api/v3/repos/acme/widgets/rules/branches/main?per_page=100" => (HttpStatusCode.OK,
+                    """[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"lint"}]}}]"""),
+                var other => throw new InvalidOperationException($"Unexpected request {other}"),
+            };
+            return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
+        }
+    }
 
     [Test]
     public void Required_mode_awaits_the_branch_and_policy_checks_and_a_missing_one_is_expected()
