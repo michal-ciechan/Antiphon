@@ -89,4 +89,7 @@ public interface IReviewUserPreferenceStore
 
     /// <summary>GitHub #281: the viewer's own queue sections and their collapsed and hidden state (JSON); null clears them.</summary>
     Task<ReviewUserPreference> SetQueueSectionsAsync(string login, string? queueSections, DateTime now, CancellationToken ct);
+
+    /// <summary>GitHub #329: the viewer's own people display (<c>avatar</c>, <c>letters</c>, <c>full</c>, <c>auto</c>); null follows the instance.</summary>
+    Task<ReviewUserPreference> SetPeopleDisplayAsync(string login, string? peopleDisplay, DateTime now, CancellationToken ct);
 }

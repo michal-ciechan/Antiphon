@@ -218,5 +218,8 @@ public sealed class ReviewQueueSectionServiceTests
             Saved = queueSections;
             return Task.FromResult(new ReviewUserPreference { Login = login, QueueSections = queueSections, UpdatedAt = now });
         }
+
+        public Task<ReviewUserPreference> SetPeopleDisplayAsync(string login, string? peopleDisplay, DateTime now, CancellationToken ct) =>
+            throw new NotSupportedException();
     }
 }

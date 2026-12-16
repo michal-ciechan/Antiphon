@@ -66,6 +66,9 @@ export const handlers: HttpHandler[] = [
   http.get('/api/avatars', () =>
     HttpResponse.json({ style: 'Icon', uploadsNeedApproval: false, maxUploadBytes: 262144, maxUploadPixels: 512, serviceAccountIcon: 'robot', icons: [], reserved: [] })),
   http.get('/api/avatars/uploads', () => HttpResponse.json([])),
+  // GitHub #329: no personal preferences (people display follows the instance) unless a test says so.
+  http.get('/api/review-preferences', () =>
+    HttpResponse.json({ login: 'admin', deckGeneration: null, updatedAt: null, summaryLayout: null, peopleDisplay: null })),
   http.get('/api/people/:login', ({ params }) =>
     HttpResponse.json({
       login: String(params.login), displayName: null, shortAlias: '', chosenAlias: null, avatarIcon: null, known: false, isOperator: false,

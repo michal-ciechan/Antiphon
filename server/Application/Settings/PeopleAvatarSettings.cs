@@ -23,6 +23,19 @@ public sealed class PeopleAvatarSettings
     /// <summary>The icon a service login (a bot) gets on first sight; it is also kept out of other people's random picks.</summary>
     public string ServiceAccountIcon { get; set; } = "robot";
 
+    /// <summary>
+    /// GitHub #329: how people are shown to a viewer who has not chosen in My review settings: <c>avatar</c> (avatars only), <c>letters</c>
+    /// (avatar and initials), <c>full</c> (full names where there is room) or <c>auto</c> (full names in wide places, avatar and initials in
+    /// medium ones, bare avatars in the tightest, stepping down when the space is narrower).
+    /// </summary>
+    public string Display { get; set; } = "auto";
+
+    /// <summary>GitHub #329: the people display values, in their one spelling.</summary>
+    public static readonly IReadOnlyList<string> Displays = ["avatar", "letters", "full", "auto"];
+
+    /// <summary>GitHub #329: the display, or <c>auto</c> for an unknown value.</summary>
+    public string EffectiveDisplay => Displays.Contains(Display) ? Display : "auto";
+
     /// <summary>The style, or <c>Icon</c> for an unknown value.</summary>
     public string EffectiveStyle => string.Equals(Style, "IconWithAlias", StringComparison.OrdinalIgnoreCase) ? "IconWithAlias" : "Icon";
 }

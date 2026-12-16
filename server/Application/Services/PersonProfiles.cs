@@ -44,7 +44,11 @@ public sealed record AvatarReservationRequest(string? Note);
 
 /// <summary>GitHub #290: <c>GET /api/avatars</c>: the icon set, the reserved icons and the instance's avatar settings.</summary>
 public sealed record AvatarConfigDto(string Style, bool UploadsNeedApproval, int MaxUploadBytes, int MaxUploadPixels, string ServiceAccountIcon,
-    IReadOnlyList<AvatarIconDto> Icons, IReadOnlyList<AvatarReservationDto> Reserved);
+    IReadOnlyList<AvatarIconDto> Icons, IReadOnlyList<AvatarReservationDto> Reserved)
+{
+    /// <summary>GitHub #329: the instance's people display (<c>People:Avatars:Display</c>) for viewers who have not chosen.</summary>
+    public string Display { get; init; } = "auto";
+}
 
 /// <summary>GitHub #290: an uploaded picture in the operators' list.</summary>
 public sealed record AvatarUploadDto(string Login, string Status, int Size, string UploadedBy, DateTime UploadedAt, string Url);
@@ -387,7 +391,7 @@ public sealed class PersonProfileService(
         var s = avatarSettings.Value;
         var reserved = (await store.ListAvatarReservationsAsync(ct)).Select(r => new AvatarReservationDto(r.Key, r.Note, r.ReservedBy, r.ReservedAt));
         return new AvatarConfigDto(s.EffectiveStyle, s.UploadsNeedApproval, s.MaxUploadBytes, s.MaxUploadPixels, s.ServiceAccountIcon,
-            AvatarIconSet.All, reserved.ToList());
+            AvatarIconSet.All, reserved.ToList()) { Display = s.EffectiveDisplay };
     }
 
     /// <summary>GitHub #290 (operators): keep an icon out of the random pick and the picker (or change its note).</summary>

@@ -274,6 +274,21 @@ public sealed class ReviewUserPreferenceStore(AppDbContext db) : IReviewUserPref
         return row;
     }
 
+    public async Task<ReviewUserPreference> SetPeopleDisplayAsync(string login, string? peopleDisplay, DateTime now, CancellationToken ct)
+    {
+        var row = await db.ReviewUserPreferences.FirstOrDefaultAsync(p => p.Login == login, ct);
+        if (row is null)
+        {
+            row = new ReviewUserPreference { Login = login };
+            db.ReviewUserPreferences.Add(row);
+        }
+
+        row.PeopleDisplay = peopleDisplay;
+        row.UpdatedAt = now;
+        await db.SaveChangesAsync(ct);
+        return row;
+    }
+
     public async Task<ReviewUserPreference> SetQueueFiltersAsync(string login, string? queueFilters, DateTime now, CancellationToken ct)
     {
         var row = await db.ReviewUserPreferences.FirstOrDefaultAsync(p => p.Login == login, ct);

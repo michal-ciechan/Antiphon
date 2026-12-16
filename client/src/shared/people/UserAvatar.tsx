@@ -1,8 +1,10 @@
 import { Anchor, Avatar, Group, HoverCard, Stack, Text } from '@mantine/core'
-import type { ReactNode } from 'react'
+import { useRef, type ReactNode, type Ref } from 'react'
 import { Link } from 'react-router'
 import { usePersonProfile } from '../../api/people'
 import { personStatus, type AvatarLook } from './avatars'
+import { personLetters, personVariant, type PersonRoom, type PersonVariant } from './peopleDisplay'
+import { useFittedVariant, usePeopleDisplay } from './usePeopleDisplay'
 import { usePersonLook } from './usePersonLook'
 
 const SIZES = { xs: 18, sm: 22, md: 28, lg: 72 } as const
@@ -51,6 +53,8 @@ export function AvatarDisc({ look, size, faded = false }: { look: AvatarLook; si
  * GitHub #289: a person, as a compact avatar: their icon (a robot for a service account), picture (GitHub #290) or a short alias of up
  * to 3 characters, on a colour of their own. The full name is the accessible name and the hover card's title; hovering shows their
  * details, a click opens `/people/<login>` (without reaching a clickable row). `withName` adds the name beside it, for places with room.
+ * GitHub #329: `room` lets the viewer's people display choose the form (bare avatar, avatar and letters, avatar and full name) for how
+ * much room the place has, stepping down while it does not fit; `variant` fixes the form. Neither (the default) is the bare avatar.
  */
 export function UserAvatar({
   login,
@@ -60,6 +64,8 @@ export function UserAvatar({
   link = true,
   faded = false,
   note,
+  room,
+  variant,
 }: {
   login: string
   displayName?: string | null
@@ -68,15 +74,30 @@ export function UserAvatar({
   link?: boolean
   faded?: boolean
   note?: ReactNode
+  room?: PersonRoom
+  variant?: PersonVariant
 }) {
   const look = usePersonLook(login, displayName)
   const full = look.displayName ? `${look.displayName} (@${login})` : `@${login}`
+  const chosen = withName || variant != null
+  const display = usePeopleDisplay(!chosen && room != null && room !== 'tight')
+  const wanted: PersonVariant = withName ? 'full' : (variant ?? (room ? personVariant(display, room) : 'avatar'))
+  const chip = useRef<HTMLElement>(null)
+  const label = useRef<HTMLElement>(null)
+  const shown = useFittedVariant(chip, label, wanted, !chosen && room != null && wanted !== 'avatar')
+  const textSize = size === 'xs' ? 'xs' : 'sm'
   const body = (
     <Group component="span" gap={6} wrap="nowrap" style={{ minWidth: 0, display: 'inline-flex', verticalAlign: 'middle' }}>
       <AvatarDisc look={look} size={SIZES[size]} faded={faded} />
-      {withName && (
-        <Text span size={size === 'xs' ? 'xs' : 'sm'} truncate>
+      {shown === 'full' && (
+        <Text ref={label as Ref<HTMLParagraphElement>} span size={textSize} truncate data-testid="user-avatar-name">
           {look.displayName ?? `@${login}`}
+        </Text>
+      )}
+      {shown === 'letters' && (
+        <Text ref={label as Ref<HTMLParagraphElement>} span size={textSize} fw={600} ff="monospace" aria-hidden data-testid="user-avatar-letters"
+          style={{ display: 'inline-block', minWidth: '3ch', whiteSpace: 'nowrap' }}>
+          {personLetters(look.alias)}
         </Text>
       )}
       {note}
@@ -86,12 +107,14 @@ export function UserAvatar({
     <HoverCard openDelay={300} closeDelay={100} shadow="md" position="bottom-start" width={290} withinPortal>
       <HoverCard.Target>
         {link ? (
-          <Anchor component={Link} to={`/people/${encodeURIComponent(login)}`} aria-label={full} underline="never" c="inherit"
-            data-testid="user-avatar" data-login={login} onClick={(e) => e.stopPropagation()} style={{ display: 'inline-flex', minWidth: 0 }}>
+          <Anchor ref={chip as Ref<HTMLAnchorElement>} component={Link} to={`/people/${encodeURIComponent(login)}`} aria-label={full}
+            underline="never" c="inherit" data-testid="user-avatar" data-login={login} data-variant={shown} onClick={(e) => e.stopPropagation()}
+            style={{ display: 'inline-flex', minWidth: 0 }}>
             {body}
           </Anchor>
         ) : (
-          <span role="img" aria-label={full} data-testid="user-avatar" data-login={login} style={{ display: 'inline-flex', minWidth: 0 }}>
+          <span ref={chip as Ref<HTMLSpanElement>} role="img" aria-label={full} data-testid="user-avatar" data-login={login} data-variant={shown}
+            style={{ display: 'inline-flex', minWidth: 0 }}>
             {body}
           </span>
         )}

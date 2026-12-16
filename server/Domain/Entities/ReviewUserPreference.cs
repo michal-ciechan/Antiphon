@@ -28,5 +28,11 @@ public sealed class ReviewUserPreference
     /// section, every section at its configured default.
     /// </summary>
     public string? QueueSections { get; set; }
+
+    /// <summary>
+    /// GitHub #329: how this viewer sees people: <c>avatar</c> (avatars only), <c>letters</c> (avatar and initials), <c>full</c> (full names
+    /// where there is room) or <c>auto</c>. Null follows the instance's <c>People:Avatars:Display</c>.
+    /// </summary>
+    public string? PeopleDisplay { get; set; }
     public DateTime UpdatedAt { get; set; }
 }

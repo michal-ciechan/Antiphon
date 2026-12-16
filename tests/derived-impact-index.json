@@ -3872,18 +3872,18 @@
     },
     {
       "path": "server/Application/Review/ReviewViewer.cs",
-      "classes": 44,
+      "classes": 45,
       "reason": "cap",
-      "owed": 19,
+      "owed": 20,
       "first": [
+        "ReviewSignInApiTests",
         "ReviewSummaryLayoutTests",
         "ReviewWorkflowOverlayReMergeTests",
         "TrustedProxyCurrentUserTests",
         "ReviewEndToEndApiTests",
         "ReviewOidcSignInApiTests",
         "ReviewTriggerPolicyApiTests",
-        "ReviewTrustedProxyViewerTests",
-        "TeamHomeApiTests"
+        "ReviewTrustedProxyViewerTests"
       ],
       "owedClasses": [
         "ByoaBearerAndHistoryTests",
@@ -3895,6 +3895,7 @@
         "ReviewOidcSignInApiTests",
         "ReviewPollingApiTests",
         "ReviewQueueSectionServiceTests",
+        "ReviewSignInApiTests",
         "ReviewStoredCredentialTests",
         "ReviewSummaryLayoutTests",
         "ReviewTraceExportTests",
@@ -30619,6 +30620,7 @@
         "ReviewCostReportTests",
         "ReviewFixVerifierTests",
         "ReviewGuardTests",
+        "ReviewPeopleDisplayTests",
         "ReviewPolicyBundleEditTests",
         "ReviewPolicyLayeringTests",
         "ReviewQueueFilterServiceTests",
@@ -32884,6 +32886,7 @@
       "classes": [
         "ReviewDeckSlideTests",
         "ReviewDeckTests",
+        "ReviewPeopleDisplayTests",
         "ReviewSummaryLayoutTests"
       ]
     },
@@ -35112,13 +35115,13 @@
         "ReviewLearnBackfillServiceUnitTests",
         "ReviewLearnServiceUnitTests",
         "ReviewPackDispatchApiTests",
+        "ReviewPeopleDisplayTests",
         "ReviewPolicyBundleEditTests",
         "ReviewPromptChangeServiceUnitTests",
         "ReviewQueueFilterServiceTests",
         "ReviewReadScopeTests",
         "ReviewRepoLockTests",
-        "ReviewRunIntakeApiTests",
-        "ReviewSignInApiTests"
+        "ReviewRunIntakeApiTests"
       ]
     },
     {
@@ -42401,6 +42404,7 @@
     {
       "path": "server/Application/Settings/PeopleAvatarSettings.cs",
       "classes": [
+        "ReviewPeopleDisplayTests",
         "TeamHomeApiTests"
       ]
     },
@@ -45102,6 +45106,7 @@
       "path": "server/Domain/Entities/ReviewUserPreference.cs",
       "classes": [
         "ReviewDeckTests",
+        "ReviewPeopleDisplayTests",
         "ReviewQueueFilterServiceTests",
         "ReviewQueueSectionServiceTests",
         "ReviewSummaryLayoutTests"

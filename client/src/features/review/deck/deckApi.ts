@@ -337,6 +337,8 @@ export interface ReviewPreferences {
   updatedAt?: string | null
   /** GitHub #278 follow-up: this viewer's own summary layout (YAML or JSON), used only by the run page's Summary preview. */
   summaryLayout?: string | null
+  /** GitHub #329: how this viewer sees people (`avatar`, `letters`, `full`, `auto`); null follows the instance. */
+  peopleDisplay?: 'avatar' | 'letters' | 'full' | 'auto' | null
 }
 
 const enc = encodeURIComponent

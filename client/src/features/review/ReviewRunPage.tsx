@@ -163,7 +163,7 @@ export function ReviewRunPage() {
                 open ·{' '}
                 {gate.assigneeLogin ? (
                   <>
-                    assigned to <UserAvatar login={gate.assigneeLogin} displayName={gate.assigneeDisplayName} size="xs" />
+                    assigned to <UserAvatar login={gate.assigneeLogin} displayName={gate.assigneeDisplayName} size="xs" room="wide" />
                   </>
                 ) : (
                   `unassigned in ${gate.teamKey ?? 'the team queue'}`

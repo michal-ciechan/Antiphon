@@ -33,7 +33,7 @@ function DecidedGate({ gate, now }: { gate: ReviewGateDto; now: number }) {
         </Text>
         {gate.decidedBy ? (
           <>
-            <PersonChip login={gate.decidedBy} displayName={gate.decidedBy === gate.assigneeLogin ? gate.assigneeDisplayName : null} size="xs" />
+            <PersonChip login={gate.decidedBy} displayName={gate.decidedBy === gate.assigneeLogin ? gate.assigneeDisplayName : null} size="xs" room="wide" />
             <ViaByoaMark via={gate.decidedViaByoa} />
           </>
         ) : (
@@ -121,7 +121,7 @@ export function GatePanel({
           Opened {fmtAgo(gate.openedAt, now)} · {gate.teamKey ?? 'no team'} ·
         </Text>
         {/* GitHub #287: the assignment said once (no "Unassigned" chip beside an UNASSIGNED badge). */}
-        <GateAssignment login={gate.assigneeLogin} displayName={gate.assigneeDisplayName} status={gate.status} />
+        <GateAssignment login={gate.assigneeLogin} displayName={gate.assigneeDisplayName} status={gate.status} room="wide" />
       </Group>
       <Box mb={4}>
         <GatePasses passes={gate.passes} now={now} note={!done} />

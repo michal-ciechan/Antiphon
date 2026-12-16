@@ -31,7 +31,7 @@ function EventRow({ e, now, finding }: { e: FindingEventDto; now: number; findin
     <Box py={4} style={{ borderBottom: '1px solid var(--mantine-color-dark-5)' }}>
       <Group gap={6} wrap="nowrap" justify="space-between">
         <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
-          <PersonChip login={e.actorLogin} displayName={e.actorDisplayName} size="xs" />
+          <PersonChip login={e.actorLogin} displayName={e.actorDisplayName} size="xs" room="wide" />
           <ViaByoaMark via={e.viaByoa} />
           {e.action !== 'Reply' && (
             <Text size="xs" c={`${m.color}.4`} fw={600} style={{ whiteSpace: 'nowrap' }}>

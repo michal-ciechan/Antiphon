@@ -12649,6 +12649,10 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
 
+                    b.Property<string>("PeopleDisplay")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
                     b.Property<string>("QueueFilters")
                         .HasColumnType("text");
 

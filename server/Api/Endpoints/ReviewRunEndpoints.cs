@@ -769,6 +769,10 @@ public static class ReviewRunEndpoints
         review.MapPut("/api/review-preferences/summary-layout", async (ReviewSummaryLayoutPreferenceUpdate update, ReviewPreferenceService preferences,
             CancellationToken ct) => Results.Ok(await preferences.SetSummaryLayoutAsync(update, ct)))
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(16 * 1024)).AllowRepositoryReview();
+        // GitHub #329: how the viewer sees people (avatars, avatar and initials, full names where there is room, or auto).
+        review.MapPut("/api/review-preferences/people-display", async (ReviewPeopleDisplayPreferenceUpdate update, ReviewPreferenceService preferences,
+            CancellationToken ct) => Results.Ok(await preferences.SetPeopleDisplayAsync(update, ct)))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4 * 1024)).AllowRepositoryReview();
 
         var workflows = review.MapGroup("/api/review-workflows");
         workflows.MapGet("/default", (ReviewWorkflowService service) => Results.Ok(service.GetDefault()))

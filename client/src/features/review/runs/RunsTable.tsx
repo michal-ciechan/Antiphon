@@ -52,7 +52,7 @@ export function AuthorLine({ run }: { run: ReviewRunSummaryDto }) {
   const s = run.subject
   return (
     <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
-      <PersonChip login={s.authorLogin} displayName={s.authorDisplayName} size="xs" />
+      <PersonChip login={s.authorLogin} displayName={s.authorDisplayName} size="xs" room="medium" />
       {s.authorResolvedBy && (
         <Tooltip multiline w={300} label={`Resolved author: ${s.authorResolvedBy}`}>
           <Badge size="xs" variant="light" color="grape" tt="none">

@@ -95,8 +95,9 @@ that is still read once is listed in `SettingKeys.RestartKeys`:
   (whether the sweeper and the pruner run, and the pruner's interval, are decided at startup) and `ExcludePullRequestText`
   (the agent runners take their copy when they are built).
 - `People:Avatars` (GitHub #290): the avatar style (`Style`: `Icon`, or `IconWithAlias` for the alias as a small badge),
-  `UploadsNeedApproval`, `MaxUploadBytes`, `MaxUploadPixels` and `ServiceAccountIcon` are read per request (the avatar config,
-  profile, upload and first-sight assignment), so every key applies at once.
+  `UploadsNeedApproval`, `MaxUploadBytes`, `MaxUploadPixels`, `ServiceAccountIcon` and `Display` (GitHub #329: the people display
+  for viewers who have not chosen: `avatar`, `letters`, `full` or `auto`) are read per request (the avatar config, profile,
+  upload and first-sight assignment), so every key applies at once.
 - Restart-only, by design for now: the other root `Review` keys (sign-in, cookie, key ring, layers and sources are read when the
   server composes its services), and every other section.
 

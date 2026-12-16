@@ -8,6 +8,7 @@ import { TriggerRuleEditor } from './TriggerRuleEditor'
 import { triggerRuleLink } from './triggerRuleLinks'
 import { triggerDate, triggerError, useTriggerQuery } from './useTriggerPolicy'
 import { GuideLink } from '../../guides/GuideLink'
+import { PeopleDisplaySetting } from '../components/PeopleDisplaySetting'
 
 const ruleScopes: readonly string[] = ['instance', 'org', 'repo']
 
@@ -78,6 +79,7 @@ export function MyReviewSettingsPage() {
         <Title order={2}>My review settings</Title>
         <GuideLink id="add-a-repo" title="Add a repo" />
       </Group>
+      <PeopleDisplaySetting />
       <Text size="sm">This rule applies to your own pull requests. Inherited settings here are instance values. Repository, team and organization rules can also apply to a specific PR.</Text>
       {me.isLoading && <Loader size="sm" />}
       {me.error && <Alert color="red">{triggerError(me.error)}</Alert>}

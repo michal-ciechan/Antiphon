@@ -396,6 +396,18 @@ shown picture; the pictures live in `UserAvatarUploads`, reservations in `Avatar
 | `MaxUploadBytes` | 262144 | Largest uploaded PNG |
 | `MaxUploadPixels` | 512 | Largest side of an uploaded picture (at least 16; it must be square) |
 | `ServiceAccountIcon` | `robot` | The icon a bot or service login gets on first sight; reserved for operators |
+| `Display` | `auto` | GitHub #329: how people show to a viewer who has not chosen in My review settings: `avatar`, `letters`, `full` or `auto` (see below) |
+
+**People display (GitHub #329).** A person chip has three forms: the bare avatar, the avatar with the person's letters (their
+alias, at most six characters, in a monospace label), and the avatar with their full name. Each place says how much room it
+has: tight (stacked owner chips, mobile), medium (table columns: the queue's author and assignee, the runs list, a profile's
+gates) or wide (the run header, the gate panel, finding history). The viewer's display picks the widest form the place may use:
+`avatar` always the bare avatar; `letters` the letters outside tight places; `full` the full name outside tight places; `auto`
+the full name in wide places and the letters in medium ones. A chip whose label is cut (a truncated name, letters past the
+space) steps down a form and steps back up when the space returns. Tight places stay bare in every display. The accessible name
+is always "Name (@login)" and hovering still opens the person card. A viewer chooses on My review settings
+(`/reviews/settings`); the choice is stored with their review preferences (`PUT /api/review-preferences/people-display`) and
+every view changes at once. Until they choose, `People:Avatars:Display` applies.
 
 **Not in phase 1.** Blocked questions and NeedsDecision cards are not delivered to chat (only existing asks are). The
 card pipeline's `WaitingForHumanReview` is never set anywhere, so it is not a Needs me source. Promote and Rollback kinds

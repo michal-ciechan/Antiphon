@@ -170,5 +170,8 @@ public sealed class ReviewQueueFilterServiceTests
 
         public Task<ReviewUserPreference> SetQueueSectionsAsync(string login, string? queueSections, DateTime now, CancellationToken ct) =>
             throw new NotSupportedException();
+
+        public Task<ReviewUserPreference> SetPeopleDisplayAsync(string login, string? peopleDisplay, DateTime now, CancellationToken ct) =>
+            throw new NotSupportedException();
     }
 }

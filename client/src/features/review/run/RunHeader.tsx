@@ -266,10 +266,10 @@ export function RunHeader({
             {s.title}
           </Text>
           <Group gap={10} mt={4} wrap="wrap">
-            <PersonChip login={s.authorLogin} displayName={s.authorDisplayName} size="xs" />
+            <PersonChip login={s.authorLogin} displayName={s.authorDisplayName} size="xs" room="wide" />
             {openedByOther ? (
               <Text size="xs" c="grape.3">
-                opened by <UserAvatar login={s.openedByLogin} size="xs" />
+                opened by <UserAvatar login={s.openedByLogin} size="xs" room="wide" />
                 {s.authorResolvedBy ? `, author resolved via ${s.authorResolvedBy}` : ', author resolved'}
               </Text>
             ) : (

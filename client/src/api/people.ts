@@ -43,6 +43,8 @@ export interface AvatarReservationDto {
 export interface AvatarConfigDto {
   /** `Icon`: the icon alone; `IconWithAlias`: the icon with a small alias badge */
   style: 'Icon' | 'IconWithAlias'
+  /** GitHub #329: the instance's people display (`People:Avatars:Display`) for viewers who have not chosen */
+  display?: 'avatar' | 'letters' | 'full' | 'auto'
   uploadsNeedApproval: boolean
   maxUploadBytes: number
   maxUploadPixels: number

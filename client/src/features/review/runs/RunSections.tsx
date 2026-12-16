@@ -93,7 +93,7 @@ export function RunSectionsView({
                 detail={(run) =>
                   run.openGate?.assignee ? (
                     <>
-                      waiting on <UserAvatar login={run.openGate.assignee} size="xs" />
+                      waiting on <UserAvatar login={run.openGate.assignee} size="xs" room="medium" />
                     </>
                   ) : (
                     `waiting on ${run.openGate?.teamKey ?? 'a reviewer'}`
@@ -111,7 +111,7 @@ export function RunSectionsView({
       case 'fixes':
         return simple('fixes', 'violet', <SectionRows runs={builtIn.fixes} login={login} empty="" detail={(run) => (
           <>
-            by <UserAvatar login={run.subject.authorLogin} displayName={run.subject.authorDisplayName} size="xs" />
+            by <UserAvatar login={run.subject.authorLogin} displayName={run.subject.authorDisplayName} size="xs" room="medium" />
           </>
         )} />,
           'Waiting for the author to push or recheck, by author')

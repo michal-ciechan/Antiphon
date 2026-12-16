@@ -119,7 +119,7 @@ function QueueRow({ item, viewer, now }: { item: QueueItemDto; viewer: ReviewVie
         <OwnerChips owners={run.subject.owners} max={3} gateTeam={gate.teamKey} />
       </Table.Td>
       <Table.Td>
-        <PersonChip login={run.subject.authorLogin} displayName={run.subject.authorDisplayName} size="xs" />
+        <PersonChip login={run.subject.authorLogin} displayName={run.subject.authorDisplayName} size="xs" room="medium" />
         {(run.subject.authorResolvedBy || run.subject.openedByLogin !== run.subject.authorLogin) && (
           <Tooltip
             multiline

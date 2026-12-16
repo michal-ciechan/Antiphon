@@ -817,7 +817,14 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
 }
 
 /// <summary>GitHub #218: a review viewer's own preferences: <see cref="DeckGeneration"/> is <c>never</c>, <c>lazy</c> or null (follow the policy).</summary>
-public sealed record ReviewPreferencesDto(string Login, string? DeckGeneration, DateTime? UpdatedAt, string? SummaryLayout = null);
+public sealed record ReviewPreferencesDto(string Login, string? DeckGeneration, DateTime? UpdatedAt, string? SummaryLayout = null)
+{
+    /// <summary>GitHub #329: the viewer's own people display (<c>avatar</c>, <c>letters</c>, <c>full</c>, <c>auto</c>); null follows the instance.</summary>
+    public string? PeopleDisplay { get; init; }
+}
+
+/// <summary>GitHub #329: <c>PUT /api/review-preferences/people-display</c>; null or blank follows the instance's <c>People:Avatars:Display</c>.</summary>
+public sealed record ReviewPeopleDisplayPreferenceUpdate(string? PeopleDisplay);
 
 /// <summary>GitHub #218: the body of <c>PUT /api/review-preferences</c>.</summary>
 public sealed record ReviewPreferencesUpdate(string? DeckGeneration);
@@ -835,8 +842,21 @@ public sealed class ReviewPreferenceService(ReviewViewer viewer, IReviewUserPref
     public async Task<ReviewPreferencesDto> GetAsync(CancellationToken ct)
     {
         var row = await preferences.FindAsync(Login(), ct);
-        return new(Login(), row?.DeckGeneration, row?.UpdatedAt, row?.SummaryLayout);
+        return Dto(row) ?? new(Login(), null, null);
     }
+
+    /// <summary>GitHub #329: saves how the viewer sees people; an unknown value is refused (400), null or blank follows the instance.</summary>
+    public async Task<ReviewPreferencesDto> SetPeopleDisplayAsync(ReviewPeopleDisplayPreferenceUpdate update, CancellationToken ct)
+    {
+        string? value = null;
+        if (!string.IsNullOrWhiteSpace(update.PeopleDisplay))
+            value = PeopleAvatarSettings.Displays.FirstOrDefault(d => d == update.PeopleDisplay.Trim())
+                ?? throw new BadRequestException($"peopleDisplay must be {string.Join(", ", PeopleAvatarSettings.Displays)} or null.", "invalid_people_display");
+        return Dto(await preferences.SetPeopleDisplayAsync(Login(), value, time.GetUtcNow().UtcDateTime, ct))!;
+    }
+
+    private static ReviewPreferencesDto? Dto(ReviewUserPreference? row) =>
+        row is null ? null : new(row.Login, row.DeckGeneration, row.UpdatedAt, row.SummaryLayout) { PeopleDisplay = row.PeopleDisplay };
 
     /// <summary>
     /// GitHub #278 follow-up: saves the viewer's own summary layout, refused (400) when it would not parse as a layout; it only changes what
@@ -858,8 +878,7 @@ public sealed class ReviewPreferenceService(ReviewViewer viewer, IReviewUserPref
                 throw new BadRequestException(ex.Message, "invalid_summary_layout");
             }
         }
-        var row = await preferences.SetSummaryLayoutAsync(Login(), text, time.GetUtcNow().UtcDateTime, ct);
-        return new(row.Login, row.DeckGeneration, row.UpdatedAt, row.SummaryLayout);
+        return Dto(await preferences.SetSummaryLayoutAsync(Login(), text, time.GetUtcNow().UtcDateTime, ct))!;
     }
 
     public async Task<ReviewPreferencesDto> SetAsync(ReviewPreferencesUpdate update, CancellationToken ct)
@@ -873,8 +892,7 @@ public sealed class ReviewPreferenceService(ReviewViewer viewer, IReviewUserPref
                 throw new BadRequestException("A personal deck preference can only lower deck generation (never or lazy); auto is set by the instance, team or repo policy.");
         }
 
-        var row = await preferences.SetDeckGenerationAsync(Login(), value, time.GetUtcNow().UtcDateTime, ct);
-        return new(row.Login, row.DeckGeneration, row.UpdatedAt, row.SummaryLayout);
+        return Dto(await preferences.SetDeckGenerationAsync(Login(), value, time.GetUtcNow().UtcDateTime, ct))!;
     }
 
     private string Login() => string.IsNullOrWhiteSpace(viewer.Login)

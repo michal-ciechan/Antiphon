@@ -283,7 +283,7 @@ function GateList({ id, title, empty, gates, who }: { id: string; title: string;
                 </Table.Td>
                 <Table.Td>
                   {who === 'assignee' ? (
-                    g.assigneeLogin ? <UserAvatar login={g.assigneeLogin} /> : <Text size="xs" c="dimmed">{g.teamKey ?? 'Unassigned'}</Text>
+                    g.assigneeLogin ? <UserAvatar login={g.assigneeLogin} room="medium" /> : <Text size="xs" c="dimmed">{g.teamKey ?? 'Unassigned'}</Text>
                   ) : (
                     <Text size="xs" c="dimmed">{g.teamKey ?? ''}</Text>
                   )}

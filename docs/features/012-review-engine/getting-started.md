@@ -16,6 +16,8 @@ when reviews start and when new commits get another round. Repositories enrolled
 configuration are read-only in the UI.
 
 Open **My review settings** to set a rule for your own PRs. Clearing a field restores inheritance.
+**People display** on the same page sets how people show across the queue, the runs list and the run
+page: avatars only, avatar and initials, full names where there is room, or Auto (by each place's room).
 To check a specific PR, open **Decisions and explain** on its repository, enter the PR number and
 select **Explain PR**. The result shows which rule supplied each effective setting.
 
