@@ -187,6 +187,11 @@ public class GitHubCodeHostTests
         forbidden.RequiredIncomplete.ShouldContain("HTTP 403");
         ReviewChecksWait.Evaluate(forbidden, ReviewChecksWait.For(new())).Verdict.ShouldBe(ReviewChecksWait.Verdict.Pending,
             "the failed build may be required: never passed");
+        // Review 40574444 D-1: RequiredChecks naming only ignored checks does not declare the list.
+        ReviewChecksWait.Evaluate(forbidden, ReviewChecksWait.For(new() { RequiredChecks = ["antiphon/review"] })).Verdict
+            .ShouldBe(ReviewChecksWait.Verdict.Pending, "antiphon/review is never awaited: the required list is still unknown");
+        ReviewChecksWait.Evaluate(forbidden, ReviewChecksWait.For(new() { RequiredChecks = ["codecov/patch"], IgnoreChecks = ["codecov/*"] })).Verdict
+            .ShouldBe(ReviewChecksWait.Verdict.Pending, "codecov/patch is ignored: the required list is still unknown");
 
         protection = HttpStatusCode.NotFound;
         protectionMessage = "Not Found";
@@ -218,6 +223,37 @@ public class GitHubCodeHostTests
         patched.ShouldNotBeNull().Diff.ShouldBe("diff --git a/src/Lease.cs b/src/Lease.cs\n--- a/src/Lease.cs\n+++ b/src/Lease.cs\n@@ -1 +1 @@\n-old\n+new\n");
         patched.Missing.ShouldBe(["src/Huge.cs"]);
         handler.Requests.ShouldHaveSingleItem().Accept.ShouldBe(GitHubCodeHost.JsonMediaType);
+    }
+
+    /// <summary>
+    /// CARD-2534 (Review 40574444 D-3, PC-4): the protection is readable but the rulesets answer 403 (no permission, or a secondary rate
+    /// limit GitHub sends without <c>x-ratelimit-remaining: 0</c>): the checks only a ruleset requires are invisible, so the list is
+    /// incomplete, naming the rulesets, and a passing protection-required build does not pass the wait.
+    /// </summary>
+    [Test]
+    public async Task C2534_a_ruleset_403_with_a_readable_protection_leaves_the_required_list_incomplete()
+    {
+        var handler = new FakeHandler(r => r.RequestUri!.PathAndQuery switch
+        {
+            "/api/v3/repos/acme/widgets/commits/head1/check-runs?per_page=100" => Json(HttpStatusCode.OK,
+                """{"check_runs":[{"name":"build","status":"completed","conclusion":"success"}]}"""),
+            "/api/v3/repos/acme/widgets/commits/head1/status?per_page=100" => Json(HttpStatusCode.OK, """{"state":"success","statuses":[]}"""),
+            "/api/v3/repos/acme/widgets/branches/main/protection/required_status_checks" => Json(HttpStatusCode.OK,
+                """{"contexts":["build"],"checks":[{"context":"build","app_id":null}]}"""),
+            "/api/v3/repos/acme/widgets/rules/branches/main?per_page=100" => Json(HttpStatusCode.Forbidden,
+                """{"message":"You have exceeded a secondary rate limit."}"""),
+            var other => throw new InvalidOperationException($"Unexpected request {other}"),
+        });
+
+        var read = await Host(handler).GetChecksAsync(Target, "main", "head1", CancellationToken.None);
+
+        read!.Required.ShouldBe(["build"], "the protection was read");
+        read.RequiredIncomplete.ShouldBe("the rulesets of main could not be read: HTTP 403");
+        var state = ReviewChecksWait.Evaluate(read, ReviewChecksWait.For(new()));
+        state.Verdict.ShouldBe(ReviewChecksWait.Verdict.Pending, "a ruleset may require a check that has not reported: never passed");
+        state.Summary.ShouldStartWith("CI unknown: cannot read the required checks (the rulesets of main could not be read: HTTP 403)");
+        ReviewChecksWait.Evaluate(read, ReviewChecksWait.For(new() { RequiredChecks = ["build"] })).Verdict
+            .ShouldBe(ReviewChecksWait.Verdict.Passed, "a declared RequiredChecks list is the required list");
     }
 
     [Test]

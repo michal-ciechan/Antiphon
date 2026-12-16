@@ -410,13 +410,21 @@ public sealed class ScriptedCodeHost : ICodeHost
     /// <summary>GitHub #282: the base branch's required check names (null: the protection could not be read).</summary>
     public IReadOnlyList<string>? RequiredChecks { get; set; }
 
+    /// <summary>CARD-2534: why the required list may leave out required checks (null: it is complete).</summary>
+    public string? RequiredIncomplete { get; set; }
+
+    /// <summary>CARD-2534: a failure to throw for a checks read of the given head SHA instead of answering it (null: none).</summary>
+    public Func<string, CodeHostException?>? ChecksFailure { get; set; }
+
     /// <summary>GitHub #282: how many times the checks were read.</summary>
     public int ChecksReads;
 
     public Task<CodeHostChecks?> GetChecksAsync(CodeHostTarget target, string baseRef, string sha, CancellationToken ct)
     {
         Interlocked.Increment(ref ChecksReads);
-        return Task.FromResult(Checks.TryGetValue(sha, out var checks) ? new CodeHostChecks(checks, RequiredChecks) : null);
+        if (ChecksFailure?.Invoke(sha) is { } failure)
+            return Task.FromException<CodeHostChecks?>(failure);
+        return Task.FromResult(Checks.TryGetValue(sha, out var checks) ? new CodeHostChecks(checks, RequiredChecks, RequiredIncomplete) : null);
     }
 
     /// <summary>GitHub #238: a file not in <see cref="FileContents"/> reads as null (missing), like a real host, instead of refusing.</summary>
