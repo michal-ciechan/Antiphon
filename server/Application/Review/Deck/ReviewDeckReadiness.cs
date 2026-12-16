@@ -53,8 +53,8 @@ internal static class ReviewDeckReadiness
         return missing;
     }
 
-    // The executor saves the outcome before creating the successor. Only exempt absent decisions
-    // unreachable from that selected edge. A return to the entry node starts a different iteration.
+    // Follow the recorded walk up to its first unresolved choice. The executor saves an
+    // outcome before creating the successor, so the last outcome matters even in that gap.
     private static HashSet<string>? SimpleRoute(ReviewWalk walk)
     {
         if (walk.LatestOf("SimpleChange") is not { Status: ReviewNodeStatus.Succeeded, Outcome: "simple" } simple)
@@ -65,22 +65,47 @@ internal static class ReviewDeckReadiness
 
         var entry = walk.EntryNodeId;
         var reachable = new HashSet<string>(StringComparer.Ordinal);
-        var pending = new Stack<WorkflowEdge>();
-        pending.Push(selected);
-        while (pending.TryPop(out var edge))
+        var pending = new Stack<string>();
+        var successors = walk.Run.Nodes
+            .Where(n => n.Iteration == simple.Iteration && n.ItemKey is null && n.Sequence > simple.Sequence)
+            .OrderBy(n => n.Sequence);
+        foreach (var next in successors)
         {
-            Visit(edge.To);
-            if (edge.Overflow is { } overflow)
-                Visit(overflow);
+            // A persisted successor also resolves a limited edge's overflow.
+            if (next.NodeId != selected.To && next.NodeId != selected.Overflow)
+                break;
+            if (next.NodeId == entry)
+                return reachable;
+            if (next.Status is not (ReviewNodeStatus.Succeeded or ReviewNodeStatus.Skipped or ReviewNodeStatus.FailedContinued))
+            {
+                pending.Push(next.NodeId);
+                break;
+            }
+            reachable.Add(next.NodeId);
+            if (ReviewWorkflowRouting.NextEdge(edges[next.NodeId], next.Outcome) is not { } chosen)
+                return ReviewWorkflowRouting.TerminalStatus(next.Outcome) is null ? null : reachable;
+            selected = chosen;
+        }
+        if (pending.Count == 0)
+            Enqueue(selected);
+
+        // A future visit to a node (including a loop) can take a different branch.
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        while (pending.TryPop(out var id))
+        {
+            if (id == entry || !visited.Add(id))
+                continue;
+            reachable.Add(id);
+            foreach (var edge in edges[id])
+                Enqueue(edge);
         }
         return reachable;
 
-        void Visit(string id)
+        void Enqueue(WorkflowEdge edge)
         {
-            if (id == entry || !reachable.Add(id))
-                return;
-            foreach (var next in edges[id])
-                pending.Push(next);
+            pending.Push(edge.To);
+            if (edge.Overflow is { } overflow)
+                pending.Push(overflow);
         }
     }
 }
