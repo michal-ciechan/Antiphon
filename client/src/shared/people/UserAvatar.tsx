@@ -75,7 +75,9 @@ export function UserAvatar({
           </span>
         )}
       </HoverCard.Target>
-      <HoverCard.Dropdown data-testid="user-avatar-card">
+      {/* CARD-2517 D-2: the card is portalled, but React bubbles its clicks through the avatar's owner, so a link in it would also
+          reach a clickable row (the runs table row, the board card); it stops here as the avatar link does. */}
+      <HoverCard.Dropdown data-testid="user-avatar-card" onClick={(e) => e.stopPropagation()}>
         <PersonCard login={login} look={look} />
       </HoverCard.Dropdown>
     </HoverCard>
