@@ -37,6 +37,15 @@ public partial class ReviewEndToEndApiTests
     private static async Task<ReviewStatsDto> StatsPageAsync(HttpClient client, string path, int days = 7) =>
         (await client.GetFromJsonAsync<ReviewStatsDto>($"/api/review-stats/{path}?since={ReviewStats.Iso(StatsSlot.AddDays(-days))}&until={ReviewStats.Iso(StatsSlot)}"))!;
 
+    // The shared host keeps review data between tests. Only this test's seeds are tracked in its seeding scope.
+    private static async Task RemoveStatsSeedsAsync(AppDbContext db)
+    {
+        db.ReviewPolicyLayers.RemoveRange(db.ReviewPolicyLayers.Local.ToList());
+        db.ReviewRuns.RemoveRange(db.ReviewRuns.Local.ToList());
+        db.ReviewSubjects.RemoveRange(db.ReviewSubjects.Local.ToList());
+        await db.SaveChangesAsync();
+    }
+
     [Test]
     public async Task C2556_linked_pages_use_the_effective_daily_or_weekly_cap_and_layer_wait_threshold()
     {
@@ -73,6 +82,7 @@ public partial class ReviewEndToEndApiTests
         finally
         {
             policy.StatsDigests = null;
+            await RemoveStatsSeedsAsync(db);
         }
     }
 
@@ -124,6 +134,7 @@ public partial class ReviewEndToEndApiTests
         finally
         {
             policy.StatsDigests = null;
+            await RemoveStatsSeedsAsync(db);
         }
     }
 
@@ -158,10 +169,17 @@ public partial class ReviewEndToEndApiTests
         db.ReviewRuns.AddRange(posted, existing, unsupported, human, failed, Approval(6, "Localized", "posted"),
             Approval(7, "Localized", "existing"), Approval(8, "Approved aaaaaaa", "unsupported"));
         await db.SaveChangesAsync();
-        var data = await new ReviewStatsStore(db).LoadAsync(ReviewRunScope.Instance, [posted.Id, existing.Id, unsupported.Id, failed.Id],
-            StatsSlot.AddDays(-1), StatsSlot, CancellationToken.None);
-        data.Runs.Where(r => r.BotApprovedAt != null).Select(r => r.RunId).ShouldBe([posted.Id, existing.Id]);
-        var volume = (await StatsPageAsync(client, "teams/acme/votes")).Current.Volume;
-        (volume.Approved, volume.ApprovedByBot, volume.ApprovedByPeople, volume.BotApprovalShare).ShouldBe((5, 4, 1, 0.8));
+        try
+        {
+            var data = await new ReviewStatsStore(db).LoadAsync(ReviewRunScope.Instance, [posted.Id, existing.Id, unsupported.Id, failed.Id],
+                StatsSlot.AddDays(-1), StatsSlot, CancellationToken.None);
+            data.Runs.Where(r => r.BotApprovedAt != null).Select(r => r.RunId).ShouldBe([posted.Id, existing.Id]);
+            var volume = (await StatsPageAsync(client, "teams/acme/votes")).Current.Volume;
+            (volume.Approved, volume.ApprovedByBot, volume.ApprovedByPeople, volume.BotApprovalShare).ShouldBe((5, 4, 1, 0.8));
+        }
+        finally
+        {
+            await RemoveStatsSeedsAsync(db);
+        }
     }
 }
