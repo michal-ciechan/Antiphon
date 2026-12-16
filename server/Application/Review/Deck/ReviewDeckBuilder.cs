@@ -258,7 +258,10 @@ public static class ReviewDeckBuilder
         context.Add(new("deck.check-runs", runs is null ? ReviewPromptInputs.Unavailable : runs.Count == 0 ? "none"
             : string.Join("\n", runs.Select(r => $"{r.Name}: {r.Conclusion ?? r.Status}"))));
         if (story is not null)
-            context.Insert(0, new("deck.story", JsonSerializer.Serialize(story.WithoutCoverage(), ReviewWalk.Json)));
+        {
+            var current = RefreshEvidence(story.WithoutCoverage(), draft.Inputs, draft.Seeds);
+            context.Insert(0, new("deck.story", JsonSerializer.Serialize(current, ReviewWalk.Json)));
+        }
 
         // Give each source an equal share, redistributing unused space from short inputs to longer ones.
         var remaining = MaxSlideContextChars;
@@ -272,6 +275,38 @@ public static class ReviewDeckBuilder
             count--;
         }
         return context;
+    }
+
+    // The prompt sees today's seeds, count and code risk even when the outline predates a dismissal.
+    // When saving, update only the chips and pending summary placeholder. Written slides keep their versions.
+    internal static DeckStory RefreshEvidence(DeckStory story, ReviewDeckInputs inputs, IReadOnlyList<ReviewDeckSeed>? promptSeeds = null)
+    {
+        var (level, reason) = CodeRisk(inputs);
+        DeckBlock RefreshRisk(DeckBlock block) => block is DeckSummaryBlock summary
+            && (summary.Risk.Reason.Label == "verified" || Rank(level) >= Rank(summary.Risk.Level))
+                ? summary with { Risk = new(level, new(reason, "verified")) } : block;
+
+        DeckSlide Refresh(DeckSlide slide, int index)
+        {
+            if (promptSeeds is not null && slide.Kicker == "Questions")
+            {
+                var previous = slide.Columns.SelectMany(c => c).OfType<DeckQuestionBlock>().Where(q => q.Source != "model").ToList();
+                if (previous.Count != promptSeeds.Count || previous.Zip(promptSeeds).Any(pair =>
+                        pair.First.Source != pair.Second.Source || pair.First.CheckId != pair.Second.CheckId
+                        || pair.First.Body.Text != pair.Second.Body || pair.First.Level != pair.Second.Level
+                        || !pair.First.Refs.SequenceEqual(pair.Second.Refs)))
+                    return QuestionsSlide(promptSeeds.Select(s => SeedQuestion(s, null)).ToList());
+            }
+            if (SectionOf(slide) is not ("summary" or "story") || (promptSeeds is null && story.Pending?.Contains(index) != true))
+                return slide;
+            return slide with { Columns = slide.Columns.Select(c => c.Select(RefreshRisk).ToList()).ToList() };
+        }
+
+        return story with
+        {
+            Pr = story.Pr with { Chips = PrBlock(inputs, story.Pr.FocusFile).Chips },
+            Slides = story.Slides.Select(Refresh).ToList(),
+        };
     }
 
     /// <summary>Plan the headline, flow titles and questions using the PR evidence and the short ranked diff.</summary>
@@ -457,6 +492,9 @@ public static class ReviewDeckBuilder
                 : made.OfType<DeckSummaryBlock>().FirstOrDefault() is { } summary ? StorySlide(summary, flow) : null,
             _ => result.Story.Slides.FirstOrDefault(s => s.Kicker == KickerOf(section, draft.Kind)),
         };
+        // A whole deck omits an empty section. A single-slide write must keep its position and version history.
+        if (section == "questions" && slide is null)
+            slide = QuestionsSlide([]);
         return (slide is null ? null : slide with { DiffCoverage = draft.SlideDiff.Coverage }, result.Problems);
     }
 
@@ -740,10 +778,7 @@ public static class ReviewDeckBuilder
         // Questions: the seeds first, worded by the model when it answered for them, then the model's own.
         var asks = (answer.Asks ?? []).Where(a => a.Id is not null && !string.IsNullOrWhiteSpace(a.Ask))
             .GroupBy(a => a.Id!).ToDictionary(g => g.Key, g => g.First().Ask!, StringComparer.Ordinal);
-        // GitHub #316: a check no finding answers is labelled "check", not "missing": it is a question for the author, not a defect.
-        var questions = draft.Seeds.Select(s => new DeckQuestionBlock(s.Level,
-            new DeckText(s.Body, s.Source == "finding" ? "verified" : ReviewDeckSchema.CheckLabel),
-            Clip(asks.GetValueOrDefault(s.Id), 400) is { Length: > 0 } ask ? ask : s.DefaultAsk, s.Refs, s.Source, s.CheckId)).ToList();
+        var questions = draft.Seeds.Select(s => SeedQuestion(s, asks.GetValueOrDefault(s.Id))).ToList();
         // GitHub #316: deck.questions none leaves the model's own questions out too.
         foreach (var (question, index) in (draft.QuestionMode == ReviewDeckQuestions.None ? [] : answer.Questions ?? []).Select((q, i) => (q, i)))
         {
@@ -850,8 +885,8 @@ public static class ReviewDeckBuilder
         slides.AddRange(flows.Select(FlowSlide));
         if (ReadFirstSlide(draft) is { } readFirst)
             slides.Add(readFirst);
-        if (QuestionsSlide(questions) is { } asked)
-            slides.Add(asked);
+        if (questions.Count > 0)
+            slides.Add(QuestionsSlide(questions));
         slides.Add(RolloutSlide(rollout, contracts, "How it ships"));
         slides.Add(TestsSlide(draft));
         return slides;
@@ -876,7 +911,7 @@ public static class ReviewDeckBuilder
                 ReviewDeckOutline.Story => [StorySlide(summary, flows.FirstOrDefault())],
                 ReviewDeckOutline.Flows => flows.Skip(storyTakesFlow ? 1 : 0).Select(FlowSlide).ToList(),
                 ReviewDeckOutline.ReadFirst => ReadFirstSlide(draft) is { } readFirst ? [readFirst] : [],
-                ReviewDeckOutline.Questions => QuestionsSlide(questions) is { } asked ? [asked] : [],
+                ReviewDeckOutline.Questions => questions.Count > 0 ? [QuestionsSlide(questions)] : [],
                 ReviewDeckOutline.Rollout => [RolloutSlide(rollout, contracts, release ? "Rollout order" : "How it ships")],
                 ReviewDeckOutline.Tests => [TestsSlide(draft)],
                 ReviewDeckOutline.Config => [ConfigSlide(draft, answer)],
@@ -936,10 +971,15 @@ public static class ReviewDeckBuilder
         return new("Read first", focus, "single", [focusBlocks]);
     }
 
-    private static DeckSlide? QuestionsSlide(List<DeckQuestionBlock> questions)
+    private static DeckQuestionBlock SeedQuestion(ReviewDeckSeed seed, string? ask) =>
+        new(seed.Level, new(seed.Body, seed.Source == "finding" ? "verified" : ReviewDeckSchema.CheckLabel),
+            Clip(ask, 400) is { Length: > 0 } text ? text : seed.DefaultAsk, seed.Refs, seed.Source, seed.CheckId);
+
+    private static DeckSlide QuestionsSlide(List<DeckQuestionBlock> questions)
     {
         if (questions.Count == 0)
-            return null;
+            return new("Questions", "What to ask the author", "single",
+                [[new DeckCardBlock("No open questions", new("There are no questions for this review.", "verified"))]]);
         var half = (questions.Count + 1) / 2;
         return new("Questions", "What to ask the author", questions.Count > 2 ? "two-even" : "single",
             questions.Count > 2 ? [questions.Take(half).ToList<DeckBlock>(), questions.Skip(half).ToList<DeckBlock>()] : [questions.ToList<DeckBlock>()]);
