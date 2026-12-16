@@ -292,7 +292,7 @@ public static class ReviewPause
     /// <summary>The overridden field a pause sets.</summary>
     public const string Field = "updates";
 
-    /// <summary>The reason <c>/antiphon pause</c> records; the command takes none, so it is not shown as one.</summary>
+    /// <summary>The fallback stored for a bare <c>/antiphon pause</c>. It is never shown as a supplied reason.</summary>
     public const string CommandReason = "Updates paused by PR command";
 
     /// <summary>How <see cref="Describe"/> begins.</summary>
