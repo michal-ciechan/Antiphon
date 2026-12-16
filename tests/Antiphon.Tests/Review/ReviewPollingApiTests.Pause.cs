@@ -194,9 +194,20 @@ public partial class ReviewPollingApiTests
             }
             else
             {
-                overrides.ShouldHaveSingleItem().Reason.ShouldBe(reason);
+                var accepted = overrides.ShouldHaveSingleItem();
+                accepted.Reason.ShouldBe(reason);
                 reaction.ShouldBe(ReviewPoller.AcceptedReaction);
                 reply.ShouldContain($"Automatic review rounds are paused by dana: `{reason}`");
+
+                const int second = 255521;
+                await SendPauseCommandAsync(number, second, $"pause {reason}x");
+                var remaining = (await ActivePrOverridesAsync(number)).ShouldHaveSingleItem();
+                (remaining.Id, remaining.Reason).ShouldBe((accepted.Id, reason));
+                pr.Read(x => x.Reactions.Single(r => r.CommentId == second.ToString()).Reaction).ShouldBe(ReviewPoller.RefusedReaction);
+                var replies = pr.Read(x => x.ConversationReplies.ToArray());
+                replies.Single(body => body.Contains(ReviewCommand.AnswerTag(number.ToString()))).ShouldBe(reply);
+                replies.Single(body => body.Contains(ReviewCommand.AnswerTag(second.ToString())))
+                    .ShouldContain("A pause reason is at most 500 characters.");
             }
         }
         finally
@@ -269,29 +280,107 @@ public partial class ReviewPollingApiTests
     }
 
     [Test]
-    public async Task C2554_pause_and_resume_commands_update_the_approval_status_of_a_behind_head()
+    [Arguments(25553, false)]
+    [Arguments(25554, true)]
+    public async Task C2554_pause_and_resume_commands_update_the_approval_status_of_a_behind_head(int number, bool newerDryRun)
     {
-        const int number = 25553;
         var pr = factory.Host.Open(number, "Behind on review", "dana", BaseSha, FixedHeadSha, FixFiles, FixDiff);
         var id = await SeedPauseRunAsync(number);
+        Guid? dryId = null;
         try
         {
             await using var scope = factory.Services.CreateAsyncScope();
+            var started = DateTime.UtcNow.AddMinutes(-1);
             await scope.ServiceProvider.GetRequiredService<AppDbContext>().ReviewRuns.Where(r => r.Id == id)
-                .ExecuteUpdateAsync(update => update.SetProperty(r => r.BehindHeadSha, FixedHeadSha));
+                .ExecuteUpdateAsync(update => update.SetProperty(r => r.BehindHeadSha, FixedHeadSha).SetProperty(r => r.StartedAt, started));
+            if (newerDryRun)
+                dryId = await SeedPauseRunAsync(number, dryRun: true);
 
-            await SendPauseCommandAsync(number, 255531, "pause pairing");
+            await SendPauseCommandAsync(number, number * 10 + 1, "pause pairing");
             var paused = pr.Status(ReviewWalk.ApprovalStatusContext, FixedHeadSha).ShouldNotBeNull();
             paused.State.ShouldBe(CodeHostStatusState.Pending);
             paused.Description.ShouldBe(ReviewPause.StatusDescription("dana"));
-            await SendPauseCommandAsync(number, 255532, "resume");
+            await SendPauseCommandAsync(number, number * 10 + 2, "resume");
             var resumed = pr.Status(ReviewWalk.ApprovalStatusContext, FixedHeadSha).ShouldNotBeNull();
             resumed.State.ShouldBe(CodeHostStatusState.Pending);
             resumed.Description.ShouldBe(ReviewService.BehindDescription);
         }
         finally
         {
+            if (dryId is { } dry)
+                await RetireSeededRunsAsync(number, dry);
             await RetireSeededRunsAsync(number, id);
+        }
+    }
+
+    [Test]
+    public async Task C2554_sync_overlapping_a_completed_check_keeps_the_latest_paused_head_and_one_notice()
+    {
+        const int number = 25555;
+        var latest = new string('d', 40);
+        var pr = OpenCleanPr(number);
+        using var client = factory.CreateClient();
+        using var deadline = new CancellationTokenSource(StepTimeout);
+        var ct = deadline.Token;
+        string? id = null;
+        Task? check = null;
+        try
+        {
+            factory.Host.RequiredChecks = ["build"];
+            factory.Host.Checks[HeadSha] = [new CodeHostCheck("build", CodeHostCheckState.Pending)];
+            id = await StartRunAsync(client, number);
+            await WaitForAsync(client, id, "AwaitingChecks", iterations: 1);
+            (await client.PostAsJsonAsync($"/api/review-runs/{id}/pause", new { reason = "pairing" }, ct)).EnsureSuccessStatusCode();
+
+            // Route first so applying the check immediately takes or queues on Sync's repository gate.
+            var actions = factory.Services.GetRequiredService<IReviewTriggerActions>();
+            var evt = CompletedCheck(number);
+            var action = ReviewWebhookEvents.Map(evt, "/antiphon");
+            var route = (await actions.RouteAsync(action, evt, ct)).ShouldNotBeNull();
+            route.Tracked.ShouldContain(run => run.RunId == Guid.Parse(id));
+            pr.Push(FixedHeadSha, FixFiles, FixDiff);
+            // Intake lists files after capturing the PR. Move the head again at that exact point.
+            factory.Host.ListChangedFilesFailure = candidate =>
+            {
+                if (candidate == number)
+                {
+                    factory.Host.ListChangedFilesFailure = null;
+                    pr.Push(latest, FixFiles, FixDiff);
+                    check = actions.ApplyAsync(route, action, evt, ct);
+                }
+                return null;
+            };
+            (await client.PostAsync($"/api/review-runs/{id}/refresh", null, ct)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
+            await check.ShouldNotBeNull();
+
+            var run = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}", ct);
+            run.GetProperty("iterations").GetArrayLength().ShouldBe(1);
+            run.GetProperty("behindHeadSha").GetString().ShouldBe(latest);
+            pr.Read(x => x.ConversationReplies.Count(body => body.Contains("review is behind"))).ShouldBe(1);
+            var paused = pr.Status(ReviewWalk.ApprovalStatusContext, latest).ShouldNotBeNull();
+            paused.State.ShouldBe(CodeHostStatusState.Pending);
+            paused.Description.ShouldBe(ReviewPause.StatusDescription("ops"));
+            (await client.PostAsync($"/api/review-runs/{id}/resume", null, ct)).EnsureSuccessStatusCode();
+            var resumed = pr.Status(ReviewWalk.ApprovalStatusContext, latest).ShouldNotBeNull();
+            resumed.State.ShouldBe(CodeHostStatusState.Pending);
+            resumed.Description.ShouldBe(ReviewService.BehindDescription);
+        }
+        finally
+        {
+            factory.Host.ListChangedFilesFailure = null;
+            try
+            {
+                if (check is not null)
+                    await check;
+            }
+            finally
+            {
+                factory.Host.RequiredChecks = null;
+                factory.Host.Checks.Clear();
+                factory.Host.ContainsPullRequest = null;
+                if (id is not null)
+                    await RetireSeededRunsAsync(number, Guid.Parse(id));
+            }
         }
     }
 

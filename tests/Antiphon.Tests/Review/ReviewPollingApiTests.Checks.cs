@@ -362,6 +362,17 @@ public partial class ReviewPollingApiTests
         }
     }
 
+    private static ReviewWebhookEvent CompletedCheck(int number)
+    {
+        var payload = new
+        {
+            action = "completed",
+            repository = new { id = DefaultIdentity.Id, full_name = Repo },
+            check_run = new { id = 92, name = "build", head_sha = HeadSha, conclusion = "success", pull_requests = new[] { new { number } } },
+        };
+        return new ReviewWebhookEvent("check_run", "completed", JsonSerializer.SerializeToElement(payload), $"c2534-{Guid.NewGuid():N}", false);
+    }
+
     /// <summary>CARD-2534: the webhook receiver's dispatcher over the real services, with polling's timer off, to send check events.</summary>
     private sealed class CheckEvents : IDisposable
     {
@@ -385,13 +396,7 @@ public partial class ReviewPollingApiTests
         public async Task CheckRunAsync(int number, bool expected)
         {
             snapshot.TrackingChanged();
-            var payload = new
-            {
-                action = "completed",
-                repository = new { id = DefaultIdentity.Id, full_name = Repo },
-                check_run = new { id = 92, name = "build", head_sha = HeadSha, conclusion = "success", pull_requests = new[] { new { number } } },
-            };
-            var evt = new ReviewWebhookEvent("check_run", "completed", JsonSerializer.SerializeToElement(payload), $"c2534-{Guid.NewGuid():N}", false);
+            var evt = CompletedCheck(number);
             (await dispatcher.HandleAsync(ReviewWebhookEvents.Map(evt, "/antiphon"), default, evt)).ShouldBe(expected);
         }
 
