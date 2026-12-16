@@ -70,11 +70,6 @@ public partial class ReviewEndToEndApiTests
         var withDeck = DeckGraph();
         var withoutDeck = PublishGraph(new Dictionary<string, object?>());
         var candidate = PublishCandidate("A", "The lock is released before the flush", 13) with { Check = "SEED-0004" };
-        List<Antiphon.Server.Domain.Entities.ReviewNodeExecution> Rows() =>
-        [
-            Producer("collate", ReviewNodeKind.Join, 1, new CollateOutput([candidate], [], [])),
-            Producer("verify", ReviewNodeKind.Completion, 2, new VerifyOutput([candidate.Cid], [], true)),
-        ];
         int DeckCalls() => factory.Completions.Requests.Count(r => r.Instructions.Contains(ReviewDeckBuilder.RequestMarker));
 
         factory.Completions.Prompted = (request, options, _) => Task.FromResult<CompletionResult?>(
@@ -87,7 +82,7 @@ public partial class ReviewEndToEndApiTests
             // Without the deck node: no deck model call and no deck.
             factory.Host.Open(21702, "No deck", "dana", BaseSha, HeadSha, DeckFiles, DeckDiff);
             var before = DeckCalls();
-            var plain = await WalkPublishAsync(21702, withoutDeck, Rows());
+            var plain = await WalkPublishAsync(21702, withoutDeck, DeckPublishRows(candidate));
             DeckCalls().ShouldBe(before, "a graph without the deck node makes no deck model calls");
             using var client = factory.CreateClient();
             var plainList = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{plain}/decks");
@@ -98,7 +93,7 @@ public partial class ReviewEndToEndApiTests
             var pr = factory.Host.Open(21701, "Release the lease after the save", "dana", BaseSha, HeadSha, DeckFiles, DeckDiff);
             pr.Description = "Releases the lock in a finally.\n\nTested manually against staging.";
             pr.Signals = new([new("build", "completed", "success")], [new("lee", "APPROVED")]);
-            var id = await WalkPublishAsync(21701, withDeck, Rows());
+            var id = await WalkPublishAsync(21701, withDeck, DeckPublishRows(candidate));
             DeckCalls().ShouldBe(before + 1);
 
             await using (var reader = factory.Services.CreateAsyncScope())

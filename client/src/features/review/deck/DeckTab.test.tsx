@@ -28,6 +28,34 @@ const detail = {
 const generation = { mode: 'lazy', source: 'default', set: false, policyMode: 'lazy', policySource: 'default', userPreference: null }
 
 describe('the Deck tab (GitHub #218)', () => {
+  test('an intake conflict offers a retry that opens the deck at the latest head and clears the hint', async () => {
+    let opens = 0
+    const hint = 'Refresh the run and retry when categorise and select finish.'
+    server.use(
+      http.get('/api/review-preferences', () => HttpResponse.json({ login: 'dana', deckGeneration: null })),
+      http.get('/api/review-runs/:id/decks', () =>
+        HttpResponse.json(opens < 2
+          ? { runId, decks: [], generation, state: 'none', headSha: 'a'.repeat(40) }
+          : { runId, decks: [summary], generation, state: 'ready', headSha: summary.headSha, currentDeckId: deckId }),
+      ),
+      http.post('/api/review-runs/:id/decks/open', () => {
+        opens++
+        return opens === 1
+          ? HttpResponse.json({ code: 'review_deck_inputs_pending', detail: hint }, { status: 409 })
+          : HttpResponse.json({ deck: summary, cached: false, modelCalls: 1 })
+      }),
+      http.get('/api/review-runs/:id/decks/:deckId', () => HttpResponse.json(detail)),
+    )
+    window.history.replaceState(null, '', `/reviews/${runId}?tab=deck`)
+    renderWithProviders(<DeckTab runId={runId} />)
+    expect(await screen.findByText(hint)).toBeInTheDocument()
+    expect(opens).toBe(1)
+    await userEvent.click(screen.getByRole('button', { name: 'Retry opening deck' }))
+    expect(await screen.findByRole('heading', { name: 'First take' })).toBeInTheDocument()
+    expect(opens).toBe(2)
+    expect(screen.queryByText(hint)).not.toBeInTheDocument()
+  })
+
   test('the first open generates the deck once, shows its cost, and a regenerated slide keeps both versions', async () => {
     let opens = 0
     let regenerated = false
