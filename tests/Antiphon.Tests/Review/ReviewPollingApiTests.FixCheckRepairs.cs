@@ -192,7 +192,16 @@ public partial class ReviewPollingApiTests
     [Arguments(25726, "not-fixed", "still present")]
     [Arguments(25727, "partly", "partly fixed")]
     [Arguments(25728, "fixed", "fixed")]
-    public async Task C2571_a_fresh_scope_recovers_a_reply_accepted_before_interruption(int number, string verdict, string expected)
+    public Task C2571_a_fresh_scope_recovers_a_reply_accepted_before_interruption(int number, string verdict, string expected) =>
+        RecoverInterruptedReplyAsync(number, verdict, "antiphon", ReviewWalk.BotLogin, expected);
+
+    [Test]
+    [Arguments(25729, "ghost", ReviewWalk.BotLogin)]
+    [Arguments(25730, "antiphon", "new-writer[bot]")]
+    public Task C2571_an_ambiguous_reply_marker_prevents_reposting_and_acknowledgement(int number, string author, string login) =>
+        RecoverInterruptedReplyAsync(number, "fixed", author, login, expectedReply: null);
+
+    private async Task RecoverInterruptedReplyAsync(int number, string verdict, string author, string recoveryLogin, string? expectedReply)
     {
         var (client, _, id, pr) = await DisputableRunAsync(number);
         using var http = client;
@@ -200,6 +209,8 @@ public partial class ReviewPollingApiTests
         factory.Decisions.Pick("fix_f1", verdict, DecisionQuestionKind.Choice);
         var executor = factory.Services.GetRequiredService<IOptions<ReviewExecutorSettings>>().Value;
         var accepted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var originalLogin = factory.Host.PostingLogin;
+        factory.Host.PostingLogin = _ => ReviewWalk.BotLogin;
         pr.AfterReplyAccepted = (parent, body) =>
         {
             // The host has retained the write, but the worker never receives its response.
@@ -208,7 +219,8 @@ public partial class ReviewPollingApiTests
                 new("t1", false, false, "src/Lease.cs", 13,
                 [
                     new(parent, "antiphon", "**F1** The lock is released", DateTime.UtcNow.AddMinutes(-3), null),
-                    new("reply1", "antiphon", body, DateTime.UtcNow, null),
+                    // GitHubCodeHost maps a missing GraphQL author to "ghost".
+                    new("reply1", author, body, DateTime.UtcNow, null),
                 ]),
             ];
             executor.Enabled = false;
@@ -221,6 +233,7 @@ public partial class ReviewPollingApiTests
             await accepted.Task.WaitAsync(StepTimeout);
             pr.Read(p => p.Replies.ShouldHaveSingleItem().CommentId).ShouldBe("c1");
             pr.AfterReplyAccepted = null;
+            factory.Host.PostingLogin = _ => recoveryLogin;
             using var scope = factory.Services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var pending = await db.ReviewFindings.AsNoTracking().Where(f => f.RunId == Guid.Parse(id))
@@ -230,15 +243,29 @@ public partial class ReviewPollingApiTests
                 .Where(c => c.RepositoryKey == DefaultIdentity.Key && c.CommentId == key);
             (await receipts.SingleAsync()).AcknowledgedAt.ShouldBeNull();
             (await scope.ServiceProvider.GetRequiredService<ReviewFindingSync>().SyncAsync(default)).ShouldBe(1);
-            var resolved = verdict == "fixed";
-            await CheckThreadAsync(client, id, pr, resolved ? "Fixed" : "Open", resolved, expected);
-            pr.Read(p => p.Replies.Single().Body).ShouldContain(pending.Id.ToString("N"));
-            (await receipts.SingleAsync()).AcknowledgedAt.ShouldNotBeNull();
+            var receipt = await receipts.SingleAsync();
+            receipt.AckAttempts.ShouldBe(2);
+            pr.Read(p => p.Replies.ShouldHaveSingleItem().Body).ShouldContain($"<!-- antiphon-{key} -->");
+            if (expectedReply is null)
+            {
+                receipt.AcknowledgedAt.ShouldBeNull();
+                pr.Read(p => p.Resolved.Count).ShouldBe(0);
+                var finding = await db.ReviewFindings.AsNoTracking().Include(f => f.Events).SingleAsync(f => f.Id == pending.FindingId);
+                finding.Events.Single(e => e.Id == pending.Id).SyncState.ShouldBe(ReviewSyncState.Failed);
+                finding.SyncState.ShouldBe(ReviewSyncState.Failed);
+            }
+            else
+            {
+                var resolved = verdict == "fixed";
+                await CheckThreadAsync(client, id, pr, resolved ? "Fixed" : "Open", resolved, expectedReply);
+                receipt.AcknowledgedAt.ShouldNotBeNull();
+            }
             factory.Decisions.Requests.ShouldHaveSingleItem();
         }
         finally
         {
             pr.AfterReplyAccepted = null;
+            factory.Host.PostingLogin = originalLogin;
             executor.Enabled = true;
         }
     }
