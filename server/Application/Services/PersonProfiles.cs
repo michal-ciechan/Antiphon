@@ -237,11 +237,12 @@ public sealed class PersonProfileService(
             pending = AvatarUrl(who, upload.Sha256, pending: true);
         return new PersonProfileDto(who, row?.DisplayName, row?.ShortAlias ?? PersonAvatars.DefaultAlias(row?.DisplayName, name),
             row?.ShortAlias, row?.AvatarIcon, row is not null, (row?.IsOperator ?? false) || directory.IsConfiguredOperator(name), email, teams,
-            row?.IdentitySource, row?.LastSeenAt, preference?.TimeZone, identities, reviewing, waiting, CanEdit(who), AvatarOf(row, who), pending);
+            row?.IdentitySource, row?.LastSeenAt, preference?.TimeZone, identities, reviewing, waiting, CanEdit(who),
+            AvatarOf(row, who, avatarSettings.Value.ServiceAccountIcon), pending);
     }
 
     /// <summary>GitHub #290: what the avatar of a known person (or a login nobody stored) shows.</summary>
-    public static PersonAvatarDto AvatarOf(User? row, string login) =>
+    public static PersonAvatarDto AvatarOf(User? row, string login, string serviceIcon) =>
         row switch
         {
             { AvatarSource: AvatarSources.Upload, AvatarUploadSha: { } sha } => new(AvatarSources.Upload, row.AvatarIcon, AvatarUrl(row.UserName, sha), row.AvatarSource),

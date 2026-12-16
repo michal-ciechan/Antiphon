@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Tests.Infrastructure;
 using Shouldly;
 using TUnit.Core;
@@ -57,7 +58,32 @@ public sealed class PersonAvatarsTests
     [MethodDataSource(nameof(ServiceLoginCases))]
     public async Task C2517_service_accounts_are_bots_svc_logins_delegates_and_the_release_train(string login, bool expected)
     {
-        PersonAvatars.IsServiceAccount(login).ShouldBe(expected);
+        PersonAvatars.IsServiceLogin(login).ShouldBe(expected);
+        await Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// CARD-2517 D-4: a service login whose icon was assigned automatically before the rule counted it (an `svc-` login first seen while
+    /// #290 gave it a random cartoon icon) shows the service icon; an icon the person or an operator chose, an ordinary login's automatic
+    /// icon, and a service icon outside the set keep what is stored. No row is rewritten.
+    /// </summary>
+    [Test]
+    [Arguments("svc-deployer", AvatarSources.Auto, "alien", "robot", "robot")]
+    [Arguments(" SVC-Deployer ", AvatarSources.Auto, "alien", "robot", "robot")]
+    [Arguments("renovate[bot]", AvatarSources.Auto, "alien", "tool", "tool")]
+    [Arguments("svc-deployer", AvatarSources.Chosen, "alien", "robot", "alien")]
+    [Arguments("svc-deployer", AvatarSources.Admin, "alien", "robot", "alien")]
+    [Arguments("abbott", AvatarSources.Auto, "alien", "robot", "alien")]
+    [Arguments("svc-deployer", AvatarSources.Auto, "alien", "not-an-icon", "alien")]
+    public async Task C2517_an_automatic_icon_stored_for_a_service_login_shows_the_service_icon(string login, string source, string stored,
+        string serviceIcon, string shown)
+    {
+        var row = new User { UserName = login, AvatarSource = source, AvatarIcon = stored };
+        var avatar = PersonProfileService.AvatarOf(row, login, serviceIcon);
+        avatar.Kind.ShouldBe("icon");
+        avatar.Icon.ShouldBe(shown);
+        avatar.Source.ShouldBe(source);
+        row.AvatarIcon.ShouldBe(stored);
         await Task.CompletedTask;
     }
 
