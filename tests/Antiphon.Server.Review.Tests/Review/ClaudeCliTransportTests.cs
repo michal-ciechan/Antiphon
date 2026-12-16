@@ -1,7 +1,9 @@
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Checks;
 using Antiphon.Server.Application.Review.Decisions;
+using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Review;
@@ -523,6 +525,85 @@ public class ClaudeCliTransportTests
         ], "the failed package is left out and the reviewer still runs; the package worktree goes before the folder");
         checkout.Remotes[1].ShouldBe(new ReviewCheckoutRemote("acme/identity", CreateMirror: true));
         Directory.Delete(root, recursive: true);
+    }
+
+    private static async Task<ReviewAgentRequest> ShardedRequest(string? baseline = null)
+    {
+        const string patch = "diff --git a/A.cs b/A.cs\n--- a/A.cs\n+++ b/A.cs\n@@ -1 +1 @@\n+UseIdentity();\n";
+        var diff = ReviewPackDiff.Build(["A.cs"], ReviewDiffAnchors.Sections(patch), budget: 32);
+        var group = new ReviewGroup("correctness", ["SEED-0001"], false, "deep", 100);
+        var shards = ReviewPackShards.Assign(diff, [(group.Key, null)], 1_000);
+        var package = new ResolvedPackageSource("Acme.Identity", "1.5.3", "acme/identity", "v1.5.3", new string('c', 40),
+            null, ["App.csproj"], false) { Groups = [group.Key] };
+        var prefix = diff.Parts.Single().Text;
+        var (pack, reference) = await ReviewSelectionSteps.ComposePackAsync(null!, group, new Dictionary<string, ReviewCheck>(),
+            prefix, [new("diff", 0, prefix.Length)], "policy", null, 4_000, CancellationToken.None, diff,
+            packageSources: ReviewPackageSources.Section([package], group.Key), configBaseline: baseline, shards: shards);
+        return Request(pack, group.Tier) with { PackHash = reference.Hash, PackSpans = reference.Spans };
+    }
+
+    [Test]
+    public async Task The_shard_span_follows_the_package_sources_and_config_baseline_in_pack_order()
+    {
+        const string baseline = "\n## Review configuration against the base\n";
+        var request = await ShardedRequest(baseline);
+        var spans = request.PackSpans.ShouldNotBeNull();
+
+        spans.Select(s => s.Source).ShouldBe(["diff", "package-sources", "review-config-baseline", "diff", "checks", "policy"]);
+        var sections = spans.Select(s => request.Pack.Substring(s.Start, s.Length)).ToArray();
+        sections[2].ShouldBe(baseline);
+        sections[3].ShouldContain("+UseIdentity();");
+        string.Concat(sections).ShouldBe(request.Pack);
+    }
+
+    [Test]
+    public async Task A_reviewer_with_package_sources_and_a_diff_shard_completes_and_records_both_in_the_prompt_artifact()
+    {
+        var request = await ShardedRequest();
+        var location = new ReviewArtifactLocation(request.RunId, Guid.NewGuid(), request.Iteration, DateTime.UtcNow);
+        request = request with { ArtifactLocation = location };
+        var root = Directory.CreateTempSubdirectory("review-shard-");
+        try
+        {
+            var settings = Options.Create(new ReviewArtifactSettings { Path = Path.Combine(root.FullName, "artifacts") });
+            var artifacts = new FileReviewArtifactStore(settings, TimeProvider.System, NullLogger<FileReviewArtifactStore>.Instance);
+            var cli = new FakeClaudeCli(_ => Task.FromResult(Answer(Findings)));
+            using var runner = new CliReviewAgentRunner(cli, new FakeCheckout(), Options.Create(new ReviewAgentSettings()),
+                TimeProvider.System, NullLogger<CliReviewAgentRunner>.Instance, root.FullName, artifacts, artifactSettings: settings);
+
+            var started = await runner.RunAsync(request, CancellationToken.None);
+            await runner.Completion(started.Handle!)!.WaitAsync(TimeSpan.FromSeconds(5));
+            var done = await runner.RunAsync(request with { Handle = started.Handle }, CancellationToken.None);
+            done.Status.ShouldBe(ReviewAgentStatus.Completed);
+            var input = await artifacts.ReadAsync(location, request.Attempt, "input", CancellationToken.None);
+            input.ShouldBe(cli.Requests.ShouldHaveSingleItem().Prompt);
+            var map = await artifacts.ReadAsync(location, request.Attempt, ReviewArtifactParts.PromptSpans, CancellationToken.None);
+            using var json = JsonDocument.Parse(map.ShouldNotBeNull());
+            var spans = json.RootElement.GetProperty("spans").Deserialize<ReviewPromptSpan[]>(JsonSerializerOptions.Web)!;
+            string Slice(ReviewPromptSpan span) => input!.Substring(span.Start, span.Length);
+            Slice(spans.Single(s => s.Source == "package-sources")).ShouldContain("Acme.Identity 1.5.3");
+            Slice(spans.Last(s => s.Source == "diff")).ShouldContain("+UseIdentity();");
+            string.Concat(spans.Select(Slice)).ShouldBe(input);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Test]
+    public void Prompt_spans_recover_out_of_order_check_context_and_skip_an_overlap_without_rewinding()
+    {
+        var request = Request("ctx\r\ndiff - rules  ") with
+        {
+            PackSpans = [new("diff", 5, 4), new("check-context", 0, 5), new("duplicate", 6, 2), new("policy", 12, 7)],
+        };
+
+        CliReviewAgentRunner.PromptSpans(request, ">ctx\ndiff - rules<", 1).ShouldBe(
+        [
+            new ReviewPromptSpan("brief-template", 0, 1), new("check-context", 1, 4), new("diff", 5, 4),
+            new("pack-template", 9, 3), new("policy", 12, 5), new("brief-template", 17, 1),
+        ]);
     }
 
     [Test]
