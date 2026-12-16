@@ -90,7 +90,7 @@ It also adds spend and round budgets beside `maxRunsPerDay`, on org, team and re
   webhook and a poll is counted once.
 
 Past either budget the push leaves the run behind its head ("...; new commits update the tracked run, and a review
-command starts the round"). `/antiphon review` and `/antiphon recheck` are never budgeted. The rule editor shows
+command starts the round"). The automatic caps do not block `/antiphon review`, `/antiphon recheck` or GitHub **Re-request review**. The rule editor shows
 today's runs, rounds and spend for the scope.
 
 ## Scopes and precedence
@@ -193,7 +193,7 @@ event ──decode──▶ ReviewWebhookEvents.Map ──▶ dispatcher
                        - the repo is enrolled (by repository id), or
                        - the event's PR is tracked: it has an open run (by repository id + PR number), or
                        - it is a push to the base branch of a tracked PR, or
-                       - it is a new PR comment starting with the command prefix
+                       - it is a new PR comment starting with the command prefix or a review request for the bot
                          (commandsOnUnenrolledRepos, default on)
                        none of these ─▶ record in "seen repos", count ignored:not-enrolled, done
                     2. ReviewTriggerResolver.Decide(repo, prFacts, event, run?)
@@ -242,6 +242,10 @@ event ──decode──▶ ReviewWebhookEvents.Map ──▶ dispatcher
 - **Commands.** Comment commands still go through the poller's claim rows and dedupe. The resolver only decides
   whether a command is allowed: `start: off` refuses it, and `auto`, `label` and `command` accept it. On a tracked
   PR, `/antiphon review` and `/antiphon recheck` are always accepted from a trusted commenter.
+- **Re-request review.** A `pull_request/review_requested` event for the posting login or a configured
+  bot team uses the sender's repository write permission. An accepted request starts work on the live
+  head and clears any pending debounce. The default for an unchanged head is a single reply.
+  Set `Review:Polling:ReRequest` to `rerun` to request another iteration on the same commit.
 
 ## Event coverage: what we did not understand, and what we missed
 
@@ -255,7 +259,7 @@ above. It can be built now on the current consumer, dispatcher and poller.
 | Outcome | When |
 |---|---|
 | `handled` | Mapped to an action and applied. |
-| `ignored` | Deliberately not used: an event type the engine has no use for (`star`, `fork`, ...), an action on a used type that is known to be irrelevant (for example `pull_request assigned`, `review_requested`, `locked`, `milestoned`, `auto_merge_enabled`), a repo outside scope, or a duplicate delivery. Counted only. |
+| `ignored` | Unused types (`star`, `fork`), irrelevant actions (`pull_request assigned`, `review_request_removed`, `locked`, `milestoned`, `auto_merge_enabled`), requests for other reviewers, a repo outside scope, or a duplicate delivery. Counted only. |
 | `unrecognised` | One of: the message cannot be decoded; an event type the engine uses (`pull_request`, `pull_request_review`, `pull_request_review_comment`, `pull_request_review_thread`, `issue_comment`, `push`, and since GitHub #282 `check_run`, `check_suite` and `status`) arrives with an action on neither the handled nor the known-irrelevant list; or a field the mapping needs is missing (no PR number, no head SHA). |
 
 Redacted messages are deliberate ignores. If a recognised action throws before it can be applied,
@@ -285,6 +289,7 @@ already covered it. That covers timer, catch-up, manual and fallback passes:
 | A run's PR head moved, so the run refreshed | `pull_request` `synchronize` with that head SHA |
 | A run's PR closed or merged | `pull_request` `closed` |
 | A comment command | `issue_comment` `created` with that comment id |
+| An outstanding request for the bot found on the PR timeline | `pull_request` `review_requested` for the same PR, actor, target and timestamp |
 | Thread sync found new replies, reviews or resolutions | A review, review comment or thread event for that PR since the last sync |
 
 When no event covered it, the case goes into a **pending miss**. If the matching event arrives within the grace
