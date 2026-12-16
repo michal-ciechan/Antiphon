@@ -1974,7 +1974,8 @@ public sealed class GitHubCodeHost(
             {
                 var seconds = clock.GetElapsedTime(start.Timestamp).TotalSeconds;
                 var status = response?.StatusCode;
-                var responseBytes = response is null || body is null
+                // A 304 can declare the representation's length even though no body was transferred.
+                var responseBytes = response is null || body is null || status == HttpStatusCode.NotModified
                     ? 0
                     : response.Content.Headers.ContentLength ?? System.Text.Encoding.UTF8.GetByteCount(body);
                 var tags = new TagList
