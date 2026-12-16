@@ -61150,6 +61150,7 @@
       "path": "tests/Antiphon.Tests/Infrastructure/FileUseWindowsTests.cs",
       "classes": [
         "BlockedParkWireTests",
+        "ContractSnapshotTests",
         "HerdrUpstreamCheckTests",
         "ProductionRunnerIsolationTests"
       ]
