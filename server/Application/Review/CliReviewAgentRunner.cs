@@ -1,6 +1,8 @@
 using Antiphon.Server.Application.Review.Decisions;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Text.Json;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -73,6 +75,9 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     private readonly Lazy<string?> _defaultConfigDirectory;
     private static readonly DiagnosticsRedactor Redactor = new(includePaths: true);
 
+    /// <summary>GitHub #330: where each answer is saved as soon as it is in; null keeps answers in memory only.</summary>
+    private readonly IReviewAgentAnswerStore? _answers;
+
     /// <param name="propagation">GitHub #129: <c>Review:Trace:Propagation</c>; null (or off) launches without trace variables.</param>
     /// <param name="review">GitHub #152: the <c>Review:Providers</c> price tables; null (or no row) keeps the CLI's own cost figure.</param>
     /// <param name="reviewers">GitHub #162: <c>Review:Reviewers</c> for the prefix warm-up; null is its default (<c>auto</c>).</param>
@@ -80,8 +85,9 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         ILogger<CliReviewAgentRunner> logger, string? workRoot = null, IReviewArtifactStore? artifacts = null,
         IOptions<ReviewTracePropagationSettings>? propagation = null, IOptions<ReviewArtifactSettings>? artifactSettings = null,
         IOptions<ReviewSettings>? review = null, IOptions<ReviewReviewerSettings>? reviewers = null,
-        IOptions<ReviewEvalBudgetSettings>? evals = null)
+        IOptions<ReviewEvalBudgetSettings>? evals = null, IReviewAgentAnswerStore? answers = null)
     {
+        _answers = answers;
         _review = review;
         _reviewers = reviewers;
         _cli = cli;
@@ -103,7 +109,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     {
         Forget();
         if (request.Handle is { Length: > 0 } handle)
-            return Task.FromResult(Poll(request, handle));
+            return PollAsync(request, handle, ct);
 
         // GitHub #120: an unknown profile, or one that cannot keep the reviewer read-only, is refused here, before a
         // checkout or a process: the node fails with the reason.
@@ -121,8 +127,8 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         var id = Guid.NewGuid().ToString("N");
         // GitHub #143: a tier the profile has no row for takes the nearest more capable tier's row, and the log says so.
         var model = _settings.Value.CliModelFor(profile, request.Tier);
-        var run = new Run(model.Value);
         var key = HandlePrefix + id;
+        var run = new Run(model.Value) { Handle = key };
         _runs[key] = run;
         var (lead, follow) = JoinWarmup(request, profile, model.Value);
         run.Lead = lead;
@@ -168,10 +174,13 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         catch (TimeoutException) { }
     }
 
-    private ReviewAgentResult Poll(ReviewAgentRequest request, string handle)
+    private async Task<ReviewAgentResult> PollAsync(ReviewAgentRequest request, string handle, CancellationToken ct)
     {
         if (!_runs.TryGetValue(handle, out var run))
         {
+            // GitHub #330: an answer saved before a restart is used, so the reviewer is not run (and paid for) again.
+            if (await RecoverAsync(request, handle, ct) is { } recovered)
+                return recovered;
             throw new ReviewAgentRunnerException(
                 $"Reviewer run {handle} for group {request.GroupKey} is not known to this server: it was lost (most likely in a server restart, " +
                 "or the reviewer transport changed). Refresh the run to rerun the review.") { Lost = true };
@@ -465,6 +474,9 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                     request.RunId, request.GroupKey, profile.Label, answer.Model, answer.InputTokens, answer.OutputTokens, promptCache?.Read,
                     promptCache?.Write, promptCache?.Uncached, prefixCache?.PrefixHitTokens, prefixCache?.PrefixTokens, prefixCache?.FirstTurnCacheRead,
                     prefixCache?.FirstTurnCacheWrite, cost.CostUsd, cost.Source, answer.CostUsd, answer.CliName, answer.CliVersion);
+                // GitHub #330: saved before the call's transcripts and records are written (after this call ends), so a restart from here
+                // on does not run the reviewer again.
+                await SaveAnswerAsync(request, run);
             }
             finally
             {
@@ -502,6 +514,89 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
             // GitHub #162: a first reviewer that ends (or fails) before any output lets the others start.
             run.Lead?.Open();
             slot?.Dispose();
+            // GitHub #330: an answered call's transcripts and records, written once its answer is saved and its slot is free.
+            await RecordAsync(run, request);
+        }
+    }
+
+    /// <summary>GitHub #330: saves a finished call's answer (text, usage, cap) under its handle; a failure to save is logged, not fatal.</summary>
+    private async Task SaveAnswerAsync(ReviewAgentRequest request, Run run)
+    {
+        if (_answers is null)
+            return;
+        ReviewAgentAnswer answer;
+        lock (run)
+        {
+            if (run.Error is not null || run.Text is null)
+                return;
+            answer = new ReviewAgentAnswer
+            {
+                Handle = run.Handle, RunId = request.RunId, NodeExecutionId = request.NodeExecutionId, GroupKey = request.GroupKey,
+                Text = run.Text, UsageJson = JsonSerializer.Serialize(run.Usage, AnswerJson),
+                CapJson = run.Cap is null ? null : JsonSerializer.Serialize(run.Cap, AnswerJson),
+                CreatedAt = _time.GetUtcNow().UtcDateTime,
+            };
+        }
+
+        try
+        {
+            await _answers.SaveAsync(answer, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Review run {RunId} reviewer {Group}: the answer of {Handle} could not be saved ({ErrorType}: {Error}); a restart "
+                + "before the walk takes it runs the reviewer again", request.RunId, request.GroupKey, run.Handle, ex.GetType().Name, ex.Message);
+        }
+    }
+
+    /// <summary>GitHub #330: the answer saved under <paramref name="handle"/> for this run, as a completed (or capped) result; else null.</summary>
+    private async Task<ReviewAgentResult?> RecoverAsync(ReviewAgentRequest request, string handle, CancellationToken ct)
+    {
+        if (_answers is null)
+            return null;
+        ReviewAgentAnswer? saved;
+        try
+        {
+            saved = await _answers.FindAsync(handle, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning("Review run {RunId} reviewer {Group}: the saved answer of {Handle} could not be read ({ErrorType}: {Error})",
+                request.RunId, request.GroupKey, handle, ex.GetType().Name, ex.Message);
+            return null;
+        }
+
+        if (saved is null || saved.RunId != request.RunId)
+            return null;
+        var usage = JsonSerializer.Deserialize<ReviewAgentUsage>(saved.UsageJson, AnswerJson);
+        var cap = saved.CapJson is null ? null : JsonSerializer.Deserialize<ReviewCallCap>(saved.CapJson, AnswerJson);
+        _logger.LogInformation("Review run {RunId} reviewer {Group}: {Handle} answered before a server restart; its saved answer is used, so the "
+            + "reviewer is not run again", request.RunId, request.GroupKey, handle);
+        return ReviewAgentResult.Completed(saved.Text, usage) with { Cap = cap, Recovered = true };
+    }
+
+    private static readonly JsonSerializerOptions AnswerJson = new(JsonSerializerDefaults.Web);
+
+    /// <summary>GitHub #330: writes the call's deferred transcripts and records, once; a failure is logged.</summary>
+    private async Task RecordAsync(Run run, ReviewAgentRequest request)
+    {
+        Func<Task>? record;
+        lock (run)
+        {
+            record = run.Record;
+            run.Record = null;
+        }
+
+        if (record is null)
+            return;
+        try
+        {
+            await record();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Review run {RunId} reviewer {Group}: the call's transcripts and records could not be written ({ErrorType}: {Error})",
+                request.RunId, request.GroupKey, ex.GetType().Name, ex.Message);
         }
     }
 
@@ -795,42 +890,55 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
             // GitHub #164: a call stopped at a per-call cap (by the CLI or by us) is "capped".
             var status = answer?.CapReason is not null || capped ? "capped"
                 : answer is not null ? "completed" : timedOut ? "timed_out" : ct.IsCancellationRequested ? "cancelled" : "failed";
-            if (transcript is not null) await transcript.FinishAsync(status, CancellationToken.None);
-            if (native is not null)
-                await native.FinishAsync(status, CancellationToken.None);
-            var metadata = $"Provider: {profile.Provider}\nTransport: OneShot\nModel: {answer?.Model ?? call.Model}\n" +
-                $"CLI: {profile.Name} {answer?.CliVersion}\nDuration: {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0} ms\n" +
-                $"Exit code: {raw?.ExitCode}\nTokens: {answer?.InputTokens} in, {answer?.OutputTokens} out\n" +
-                (answer is not null && PromptCache(answer) is { } promptCache
-                    ? $"Prompt cache: {promptCache.Read} read, {promptCache.Write} written, {promptCache.Uncached} uncached\n"
-                    : "") +
-                $"Reported cost USD: {answer?.CostUsd}\nStatus: {status}";
-            var text = _excludePullRequestText ? metadata : $"{metadata}\nError: {error}\n\nStderr:\n{raw?.Stderr}\n\nParsed answer:\n{answer?.Text}";
-            await _artifacts.WriteAsync(location, attempt, _excludePullRequestText ? ReviewArtifactParts.OutputMetadata : "output", Redactor.Redact(text), CancellationToken.None);
-            await ReviewModelCallArtifacts.RecordRetainedAsync(_artifacts, location, attempt, _excludePullRequestText,
-                "reviewer", profile.Provider, "OneShot", answer?.Model ?? call.Model, status);
-            // GitHub #171: the one-shot reviewer call's own record: the prompt with the CLI's init event, its result event, usage split.
-            var record = new ReviewModelCallCapture
+            var elapsed = Stopwatch.GetElapsedTime(start);
+
+            // GitHub #330: the transcripts, the output and the call record (the whole prompt and the CLI's output, redacted) are the heavy
+            // part. An answered call writes them after its answer is saved (CliReviewAgentRunner.RecordAsync); any other call writes them now.
+            async Task WriteRecordsAsync()
             {
-                CallId = Guid.NewGuid(), Input = call.Prompt, CliOutput = raw, CliInitEvent = init, CliVersion = answer?.CliVersion,
-                AppendSystemPrompt = appendedSystem,
-            };
-            var usage = answer is null ? null : new DecisionUsage(answer.InputTokens, answer.OutputTokens)
-            {
-                CacheReadTokens = answer.Models?.Sum(m => m.CacheReadTokens) ?? 0,
-                CacheWriteTokens = answer.Models?.Sum(m => m.CacheWriteTokens) ?? 0,
-            };
-            await Decisions.ReviewModelCallRecords.WriteAsync(_artifacts, location, attempt, _excludePullRequestText, record,
-                new Decisions.ReviewModelCallRecordInput(record.CallId, attempt - 1, "reviewer", profile.Provider, "OneShot", call.Model,
-                    null, null, startedAt, Stopwatch.GetElapsedTime(start), status,
-                    answer is null || usage is null ? null : new CompletionResult(answer.Text, usage, answer.CostUsd, "cli-reported",
-                        new DecisionServedBy(profile.Provider, "OneShot", answer.Model))
-                    {
-                        // GitHub #152 follow-up: the record keeps the CLI's own figure, so it names the CLI table that priced it.
-                        CostSource = profile.ReportsCost ? ReviewModelPricing.Cli : ReviewModelPricing.Unpriced,
-                        CostTable = profile.ReportsCost ? ReviewModelPricing.CliTable(answer.CliName ?? profile.Name, answer.CliVersion) : null,
-                    },
-                    error, null, null));
+                if (transcript is not null) await transcript.FinishAsync(status, CancellationToken.None);
+                if (native is not null)
+                    await native.FinishAsync(status, CancellationToken.None);
+                var metadata = $"Provider: {profile.Provider}\nTransport: OneShot\nModel: {answer?.Model ?? call.Model}\n" +
+                    $"CLI: {profile.Name} {answer?.CliVersion}\nDuration: {elapsed.TotalMilliseconds:F0} ms\n" +
+                    $"Exit code: {raw?.ExitCode}\nTokens: {answer?.InputTokens} in, {answer?.OutputTokens} out\n" +
+                    (answer is not null && PromptCache(answer) is { } promptCache
+                        ? $"Prompt cache: {promptCache.Read} read, {promptCache.Write} written, {promptCache.Uncached} uncached\n"
+                        : "") +
+                    $"Reported cost USD: {answer?.CostUsd}\nStatus: {status}";
+                var text = _excludePullRequestText ? metadata : $"{metadata}\nError: {error}\n\nStderr:\n{raw?.Stderr}\n\nParsed answer:\n{answer?.Text}";
+                await _artifacts.WriteAsync(location, attempt, _excludePullRequestText ? ReviewArtifactParts.OutputMetadata : "output", Redactor.Redact(text), CancellationToken.None);
+                await ReviewModelCallArtifacts.RecordRetainedAsync(_artifacts, location, attempt, _excludePullRequestText,
+                    "reviewer", profile.Provider, "OneShot", answer?.Model ?? call.Model, status);
+                // GitHub #171: the one-shot reviewer call's own record: the prompt with the CLI's init event, its result event, usage split.
+                var record = new ReviewModelCallCapture
+                {
+                    CallId = Guid.NewGuid(), Input = call.Prompt, CliOutput = raw, CliInitEvent = init, CliVersion = answer?.CliVersion,
+                    AppendSystemPrompt = appendedSystem,
+                };
+                var usage = answer is null ? null : new DecisionUsage(answer.InputTokens, answer.OutputTokens)
+                {
+                    CacheReadTokens = answer.Models?.Sum(m => m.CacheReadTokens) ?? 0,
+                    CacheWriteTokens = answer.Models?.Sum(m => m.CacheWriteTokens) ?? 0,
+                };
+                await Decisions.ReviewModelCallRecords.WriteAsync(_artifacts, location, attempt, _excludePullRequestText, record,
+                    new Decisions.ReviewModelCallRecordInput(record.CallId, attempt - 1, "reviewer", profile.Provider, "OneShot", call.Model,
+                        null, null, startedAt, elapsed, status,
+                        answer is null || usage is null ? null : new CompletionResult(answer.Text, usage, answer.CostUsd, "cli-reported",
+                            new DecisionServedBy(profile.Provider, "OneShot", answer.Model))
+                        {
+                            // GitHub #152 follow-up: the record keeps the CLI's own figure, so it names the CLI table that priced it.
+                            CostSource = profile.ReportsCost ? ReviewModelPricing.Cli : ReviewModelPricing.Unpriced,
+                            CostTable = profile.ReportsCost ? ReviewModelPricing.CliTable(answer.CliName ?? profile.Name, answer.CliVersion) : null,
+                        },
+                        error, null, null));
+            }
+
+            if (answer is null)
+                await WriteRecordsAsync();
+            else
+                lock (run)
+                    run.Record = WriteRecordsAsync;
         }
     }
 
@@ -946,6 +1054,12 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     private sealed class Run(string model)
     {
         public string Model { get; } = model;
+
+        /// <summary>GitHub #330: the call's handle, the key its answer is saved under.</summary>
+        public string Handle { get; init; } = "";
+
+        /// <summary>GitHub #330: an answered call's transcripts and records, written after its answer is saved; null once written.</summary>
+        public Func<Task>? Record { get; set; }
         public ReviewPrefixWarmups.Gate? Lead { get; set; }
         public DateTime? StartedAt { get; set; }
         public ReviewCliLiveUsage LiveUsage { get; } = new();

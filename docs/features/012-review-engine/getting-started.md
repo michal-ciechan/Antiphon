@@ -1696,6 +1696,23 @@ three open PRs. In about two minutes all three ran from intake to their next wai
 The server created the mirror itself, and a full GitHub sign-in in a browser worked: the UI was sent
 to GitHub, came back signed in, and showed the login with a Sign out item.
 
+**Probes and sizing for large PRs (GitHub #330).**
+- Point a liveness probe (Kubernetes `livenessProbe`) at `GET /health/live`. It runs no check, so a slow
+  or busy database never restarts the server. Keep `GET /health`, which includes the PostgreSQL check,
+  for readiness and for the compose health check.
+- A reviewer's answer is saved the moment the CLI returns it, before its transcripts and call records
+  are written. A server restarted before the run took the answer reads it back and does not run, or
+  pay for, that reviewer again. Reviewers still running at the restart do start again: their CLI
+  processes ended with the server.
+- Large budgets need memory. Each running reviewer holds its prompt, its CLI output and its transcript
+  while it runs, and its call record is written from them once it answers. With a `PackDiffTokenBudget`
+  above 100000 and 10 or more reviewer groups, give the container at least 4 GiB and 2 CPUs.
+  `Review:Agents:Cli:MaxParallel` caps how many reviewers run at once; lower it on a small container.
+  .NET's GC heap is limited to 75% of the container's memory by default, and a heap near that limit
+  spends long pauses in full collections. One CPU leaves request handling no room while an answer is
+  written. If a liveness probe still fails during a large round, allow a timeout of 30 seconds and
+  5 failures.
+
 ### 6.4 Exposing the UI
 
 - **Sign-in off (the default):** anyone who can reach the UI acts as `DefaultViewerLogin`. Put it

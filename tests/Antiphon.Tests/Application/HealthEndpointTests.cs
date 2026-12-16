@@ -64,6 +64,18 @@ public class HealthEndpointTests
         (await health.Content.ReadAsStringAsync()).ShouldBe("Healthy");
     }
 
+    /// <summary>GitHub #330: liveness runs no check (no database connection); /health keeps the PostgreSQL check for readiness.</summary>
+    [Test]
+    public async Task C330_liveness_answers_healthy_without_running_the_checks()
+    {
+        using var client = _factory.CreateClient();
+        using var live = await client.GetAsync("/health/live");
+        live.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await live.Content.ReadAsStringAsync()).ShouldBe("Healthy");
+        using var unknown = await client.GetAsync("/health/liveness");
+        unknown.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
     [Test]
     [Arguments("1.0.0+0123456789abcdef0123456789abcdef01234567", "0123456789abcdef0123456789abcdef01234567")]
     [Arguments("1.0.0+unknown", "unknown")]

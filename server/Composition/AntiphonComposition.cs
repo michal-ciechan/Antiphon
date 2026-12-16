@@ -1896,6 +1896,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IReviewTaskGatewayStore, ReviewTaskGatewayStore>();
         builder.Services.AddSingleton<IReviewGitCredentials, GitHubReviewGitCredentials>();
         builder.Services.AddSingleton<IReviewCheckout, GitReviewCheckout>();
+        // GitHub #330: reviewer answers saved as soon as they are in, so a restart before the walk takes one does not run it again.
+        builder.Services.AddSingleton<IReviewAgentAnswerStore, ReviewAgentAnswerStore>();
         builder.Services.AddSingleton<CliReviewAgentRunner>();
         // GitHub #173: the api transport: direct model API calls (anthropic-messages, openai-chat) with an optional tool loop.
         builder.Services.AddHttpClient(ReviewApiHttpModel.ClientName, c => c.Timeout = System.Threading.Timeout.InfiniteTimeSpan);

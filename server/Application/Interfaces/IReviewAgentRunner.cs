@@ -193,6 +193,12 @@ public sealed record ReviewAgentResult(ReviewAgentStatus Status, string? Text, s
 
     /// <summary>GitHub #173 follow-up: an <c>api</c> reviewer's tool loop or single shot and why; null for other transports and cache hits.</summary>
     public ReviewToolLoopChoice? ToolLoop { get; init; }
+
+    /// <summary>
+    /// GitHub #330: the answer was saved before a server restart and read back after it (the call was not run again); false for an answer
+    /// taken from the call that is still in memory.
+    /// </summary>
+    public bool Recovered { get; init; }
 }
 
 /// <summary>

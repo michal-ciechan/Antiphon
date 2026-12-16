@@ -54,7 +54,7 @@ every request reaches Kestrel as loopback (CARD-0653, CARD-0658).
 | Enums | **names, not integers.** `JsonStringEnumConverter(namingPolicy: null, allowIntegerValues: false)` — `"High"`, not `2`. A numeric token is a 400, not a silent parse. |
 | Errors | RFC 9457 `application/problem+json` |
 | Unknown routes | 404 `route_not_found` under `/api`, `/hubs`, `/hangfire`, `/metrics` (while the Prometheus endpoint is on) and `/health`; the client's `index.html` only for other paths ([below](#unknown-routes)) |
-| Health | `GET /health` (includes a PostgreSQL check) |
+| Health | `GET /health` (includes a PostgreSQL check); `GET /health/live` (GitHub #330: no checks, for a liveness probe) |
 | Metrics | `GET /metrics`: Prometheus scrape of the server's meters (GitHub #203). `Observability:Metrics:Prometheus:Enabled` (default true) turns it off, and `/metrics` is then not a server prefix |
 | Real-time | SignalR at `/hubs/antiphon` |
 
@@ -1797,6 +1797,7 @@ DELETE /api/settings/overrides?key=&scope=&reason=  clear an override (404 when 
 GET    /api/settings/overrides/history?key=&scope=  the key's revisions, newest first: value, cleared, who, when, why
 GET    /api/settings/runners                 GitHub #264: runner-scope overrides and, per runner, what it applied, refused and needs a restart for
 GET    /health                               liveness + PostgreSQL
+GET    /health/live                          GitHub #330: liveness only, no checks (no database connection); "Healthy"
 GET    /metrics                              Prometheus scrape of the server's meters (GitHub #203; Observability:Metrics:Prometheus:Enabled, default true)
 GET    /api/diagnostics/startup              bounded live startup timings, run identity and build SHA (CARD-1564)
 GET    /api/version                          build-time git SHA (CARD-0179) plus `capabilities` (CARD-0495 `land-v2`); /health stays the literal Healthy body

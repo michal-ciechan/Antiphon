@@ -1353,6 +1353,13 @@ from `usage` (input counts cache reads and writes), the model from the main `mod
   `standard` `sonnet`, any other tier `DefaultModel`, `sonnet`), and `Review:Agents:TimeoutMinutes`
   (90). `Review:Agents:Cli:MaxParallel` (2) bounds how many run at once. Runs live in memory, so a
   handle from before a server restart fails the node ("the run was lost"); Refresh reruns it.
+  GitHub #330: an answer is saved (`ReviewAgentAnswers`, keyed by the handle) as soon as the CLI
+  returned it and its usage is priced, before the call's transcripts, output and call record (the
+  whole prompt and the CLI's output, redacted) are written. A poll for a handle the server no longer
+  knows reads that row first: the node completes with the saved answer and its usage, and the
+  reviewer is not run again. Only a handle with no saved answer is lost. Rows go with their run, and
+  rows older than a week are pruned when an answer is saved. `GET /health/live` answers without
+  running the health checks, for a liveness probe; `/health` keeps the PostgreSQL check.
 - **Completions and decisions, dialect `claude-cli`.** Set a `Model` (an alias such as `haiku`,
   or a full id) and use `Transport: OneShot` in the chain. Startup warns when a `OneShot` entry
   names a different or missing provider dialect. The configured dialect continues to select the

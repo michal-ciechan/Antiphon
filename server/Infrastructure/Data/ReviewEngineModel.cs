@@ -47,6 +47,9 @@ public partial class AppDbContext
     /// <summary>GitHub #218: each review viewer's own preferences (deck generation).</summary>
     public DbSet<ReviewUserPreference> ReviewUserPreferences => Set<ReviewUserPreference>();
 
+    /// <summary>GitHub #330: reviewer answers saved as soon as the CLI returned them, so a restart does not run a reviewer again.</summary>
+    public DbSet<ReviewAgentAnswer> ReviewAgentAnswers => Set<ReviewAgentAnswer>();
+
     /// <summary>GitHub #97: a login a viewer saved for their own identity, one row per identity and host.</summary>
     public DbSet<ReviewViewerIdentity> ReviewViewerIdentities => Set<ReviewViewerIdentity>();
 
@@ -544,6 +547,16 @@ public partial class AppDbContext
             e.Property(c => c.CliName).HasMaxLength(64);
             e.Property(c => c.CliVersion).HasMaxLength(100);
             e.HasIndex(c => c.LastUsedAt);
+        });
+
+        model.Entity<ReviewAgentAnswer>(e =>
+        {
+            e.ToTable("ReviewAgentAnswers");
+            e.HasKey(a => a.Handle);
+            e.Property(a => a.Handle).HasMaxLength(64);
+            e.Property(a => a.GroupKey).HasMaxLength(200);
+            e.HasOne<ReviewRun>().WithMany().HasForeignKey(a => a.RunId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(a => a.CreatedAt);
         });
 
         model.Entity<ReviewContextPack>(e =>

@@ -399,6 +399,9 @@ try
 
     // Health check endpoint (replaces simple /api/health from Story 1.1)
     app.MapHealthChecks("/health");
+    // GitHub #330: liveness with no checks (no database connection), for a probe that should restart only a process that cannot answer;
+    // /health (with PostgreSQL) stays the readiness check.
+    app.MapHealthChecks("/health/live", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions { Predicate = _ => false });
     // GitHub #203: the Prometheus scrape endpoint for the server's meters (Observability:Metrics:Prometheus:Enabled, default on).
     app.MapAntiphonMetrics();
     // CARD-0179 R3: git SHA identity. Kept off /health because SmokeTests pins that body as
