@@ -34,12 +34,33 @@ public partial class ReviewEndToEndApiTests
         Producer("verify", ReviewNodeKind.Completion, 4, new VerifyOutput([candidate.Cid], [], true)),
     ];
 
+    private Guid? _runningDeckFixture;
+
+    // Recovery tests on this host advance the lease clock. Retire only the synthetic run owned by this test,
+    // even if its request timed out or an assertion failed.
+    [After(Test)]
+    public async Task RetireDeckFixtureAsync()
+    {
+        if (_runningDeckFixture is not { } id)
+            return;
+        using var deadline = new CancellationTokenSource(StepTimeout);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var run = await db.ReviewRuns.SingleOrDefaultAsync(r => r.Id == id, deadline.Token);
+        if (run is { Status: ReviewRunStatus.Running })
+        {
+            ReviewWorkflowExecutor.Finish(run, ReviewRunStatus.Closed, DateTime.UtcNow);
+            await db.SaveChangesAsync(deadline.Token);
+        }
+    }
+
     private async Task<Guid> SeedDeckAsync(int number, ReviewStage stage, List<ReviewNodeExecution> nodes, CancellationToken ct,
         WorkflowDefinition? workflow = null)
     {
         factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, DeckFiles, DeckDiff);
         var run = await SeedPublishAsync(number, workflow ?? PublishGraph(new Dictionary<string, object?>()), nodes, true, r =>
         {
+            _runningDeckFixture = r.Id;
             r.Status = ReviewRunStatus.Running;
             r.Stage = stage;
             r.DryRun = true;
@@ -301,7 +322,7 @@ public partial class ReviewEndToEndApiTests
     public async Task C2561_A_simple_change_that_bypasses_both_decisions_can_still_open_a_deck()
     {
         using var deadline = new CancellationTokenSource(StepTimeout);
-        var simple = Producer("simple-change", ReviewNodeKind.Code, 1, new { simple = true });
+        var simple = Producer("simple-change", ReviewNodeKind.Code, 1, new SimpleChangeOutput(true, "repo", ["lease-rule"], [], null));
         simple.Outcome = "simple";
         var id = await SeedDeckAsync(25616, ReviewStage.Approval, [simple], deadline.Token);
         using var client = factory.CreateClient();
