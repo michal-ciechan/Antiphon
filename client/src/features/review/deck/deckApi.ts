@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { prLabel } from '../../../shared/prLinks'
 import { ApiError, apiGet, apiPost, apiPut } from '../../../api/client'
+import { reviewEngineKeys } from '../../../api/reviewEngine'
 
 /** GitHub #217: a prose field and where its claim comes from. */
 export type DeckLabel = 'verified' | 'documented' | 'inferred' | 'missing'
@@ -330,7 +331,8 @@ export interface ReviewPreferences {
 const enc = encodeURIComponent
 
 export const deckKeys = {
-  list: (runId: string) => ['reviewDecks', runId] as const,
+  // Run mutations and ReviewRunChanged invalidate this prefix, including same-head rounds.
+  list: (runId: string) => [...reviewEngineKeys.run(runId), 'reviewDecks'] as const,
   deck: (runId: string, deckId: string) => ['reviewDecks', runId, deckId] as const,
 }
 
@@ -397,7 +399,7 @@ export function useRegenerateSlide(runId: string, deckId: string) {
     mutationFn: (slide: number) => deckApi.regenerateSlide(runId, deckId, slide),
     onSuccess: (result) => {
       client.setQueryData(deckKeys.deck(runId, deckId), result.deck)
-      void client.invalidateQueries({ queryKey: deckKeys.list(runId), exact: true })
+      void client.invalidateQueries({ queryKey: deckKeys.list(runId) })
     },
   })
 }
@@ -409,7 +411,7 @@ export function useOpenSlide(runId: string, deckId: string) {
     mutationFn: (slide: number) => deckApi.openSlide(runId, deckId, slide),
     onSuccess: (result) => {
       if (!result.cached) client.setQueryData(deckKeys.deck(runId, deckId), result.deck)
-      void client.invalidateQueries({ queryKey: deckKeys.list(runId), exact: true })
+      void client.invalidateQueries({ queryKey: deckKeys.list(runId) })
     },
   })
 }
@@ -436,7 +438,7 @@ export function useSetReviewPreferences() {
     mutationFn: (deckGeneration: 'never' | 'lazy' | null) => deckApi.setPreferences(deckGeneration),
     onSuccess: (prefs) => {
       client.setQueryData(['reviewPreferences'], prefs)
-      void client.invalidateQueries({ queryKey: ['reviewDecks'] })
+      void client.invalidateQueries({ predicate: ({ queryKey }) => queryKey[2] === 'reviewDecks' })
     },
   })
 }
@@ -474,8 +476,8 @@ export function storyAtVersions(detail: DeckDetail, picked: Record<number, numbe
   }
 }
 
-export function useDeckList(runId: string) {
-  return useQuery({ queryKey: deckKeys.list(runId), queryFn: () => deckApi.list(runId), enabled: !!runId })
+export function useDeckList(runId: string, iteration?: number) {
+  return useQuery({ queryKey: [...deckKeys.list(runId), iteration], queryFn: () => deckApi.list(runId), enabled: !!runId })
 }
 
 export function useDeck(runId: string, deckId: string | null) {

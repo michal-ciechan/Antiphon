@@ -241,7 +241,7 @@ export function ReviewRunPage() {
           {tab === 'trace' && <TraceTab run={r} />}
         </Tabs.Panel>
         <Tabs.Panel value="deck" pt="sm">
-          {tab === 'deck' && <DeckTab runId={r.id} />}
+          {tab === 'deck' && <DeckTab runId={r.id} iteration={r.iterations.at(-1)?.iteration} />}
         </Tabs.Panel>
         <Tabs.Panel value="lookups" pt="sm">
           {/* GitHub #274: what the reviewers looked up beyond their packs, per group, with repeats across groups */}
