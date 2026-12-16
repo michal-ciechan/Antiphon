@@ -358,12 +358,12 @@ public static class ReviewDeckPrompts
         name.Equals("style.md", StringComparison.OrdinalIgnoreCase) ? StyleTarget
         : KindOfSlideFile(name) is { } kind ? SlidePrefix + kind : null;
 
-    // GitHub #311: a change to diff selection invalidates per-PR decks even when a layer replaces all the instructions.
+    // The selection and context contracts affect per-PR decks even when a layer replaces all the instructions.
     internal static string VersionOf(string kind, string instructions, int? diffChars, bool builtIn = false)
     {
         var prefix = builtIn && kind == ReviewDeckKinds.Reviewer ? "" : kind + "-";
         var input = ReviewDeckKinds.IsMulti(kind) ? instructions
-            : FormattableString.Invariant($"ranked-diff-v1:{diffChars ?? ReviewDeckPolicySettings.DefaultDiffChars}\n{instructions}");
+            : FormattableString.Invariant($"ranked-diff-v1:{diffChars ?? ReviewDeckPolicySettings.DefaultDiffChars}\ndeck-context-v2\n{instructions}");
         return $"v{ReviewDeckSchema.Version}-{prefix}{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(input)))[..12]}";
     }
 }
