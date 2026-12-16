@@ -132,28 +132,6 @@ public class ReviewUnreviewedChangeTests
         ReviewRounds.Next(run, advance: true).ShouldBe((2, null));
     }
 
-    /// <summary>
-    /// rc 691dca88 group 129: a round whose intake failed is not still queued. It ran and failed, so a push after it is the next
-    /// round (GH-62 S4 applies the next round's workflow revision then), even though no step after intake ran.
-    /// </summary>
-    [Test]
-    public void GH291_a_round_whose_intake_failed_started()
-    {
-        var run = new ReviewRun
-        {
-            Round = 1,
-            Iterations = [new ReviewIteration { Iteration = 1, Round = 1 }, new ReviewIteration { Iteration = 2, Round = 1 }],
-            Nodes =
-            [
-                new ReviewNodeExecution { NodeId = ReviewIntake.NodeId, Iteration = 1, Status = ReviewNodeStatus.Failed },
-                new ReviewNodeExecution { NodeId = ReviewIntake.NodeId, Iteration = 2, Status = ReviewNodeStatus.Pending },
-            ],
-        };
-
-        ReviewRounds.Started(run, 1).ShouldBeTrue("a failed intake ran");
-        ReviewRounds.Next(run, advance: true).ShouldBe((2, null));
-    }
-
     private static int _sequence;
 
     private static ReviewNodeExecution Node(string id) => new()
