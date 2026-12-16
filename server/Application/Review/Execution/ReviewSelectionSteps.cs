@@ -719,8 +719,6 @@ public static class ReviewSelectionSteps
         var checkPrefix = prefix + evidence?.Text + packageSources + configBaseline + shardSection;
         var content = checkPrefix + suffix + instructions;
         var packSpans = new List<ReviewPromptSpan>(spans);
-        if (shardSection.Length > 0)
-            packSpans.Add(new("diff", checkPrefix.Length - shardSection.Length, shardSection.Length));
         if (evidence is not null)
             packSpans.Add(new("check-context", prefix.Length, evidence.Text.Length));
         if (!string.IsNullOrEmpty(packageSources))
@@ -728,6 +726,8 @@ public static class ReviewSelectionSteps
         if (!string.IsNullOrEmpty(configBaseline))
             packSpans.Add(new("review-config-baseline", prefix.Length + (evidence?.Text.Length ?? 0) + (packageSources?.Length ?? 0),
                 configBaseline.Length));
+        if (shardSection.Length > 0)
+            packSpans.Add(new("diff", checkPrefix.Length - shardSection.Length, shardSection.Length));
         packSpans.Add(new("checks", checkPrefix.Length, suffix.Length));
         var policyStart = checkPrefix.Length + suffix.Length;
         if (instructionSpans is not { Count: > 0 })

@@ -842,11 +842,14 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         var pack = request.Pack.TrimEnd();
         var spans = new List<ReviewPromptSpan> { new("brief-template", 0, start) };
         var offset = 0;
-        foreach (var span in request.PackSpans ?? [new("unknown-context", 0, pack.Length)])
+        // Older packs can list a shard before its check context. Keep those source labels for retention (#309).
+        var packSpans = request.PackSpans ?? [new("unknown-context", 0, pack.Length)];
+        foreach (var span in packSpans.OrderBy(s => s.Start))
         {
             if (span.Start >= pack.Length) break;
+            if (span.Start < offset || span.Length <= 0) continue;
             Append("pack-template", offset, span.Start);
-            offset = Math.Min(span.Start + span.Length, pack.Length);
+            offset = span.Start + Math.Min(span.Length, pack.Length - span.Start);
             Append(span.Source, span.Start, offset);
         }
         Append("pack-template", offset, pack.Length);

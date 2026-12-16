@@ -693,8 +693,11 @@ gets its original's share), each up to `PackShardTokenBudget` (24,000 tokens by 
 go first, largest first, each to the group whose checks point at it most (the same trigger relevance) that has room, else to
 the group with the most room; a production file no group has room for still goes to the group with the most room, which runs
 over, so every changed production file is whole in some pack. Tests, config and docs take what room is left and otherwise stay
-as headers. A group's share follows the shared prefix as "## Diff given to this group"; its tail no longer lists its own share
-as left out and names the group holding any other relevant file ("hunk headers only here; whole in the lease group's pack").
+as headers. After the shared prefix come any check evidence, first-party package sources and review configuration baseline,
+then the group's share under "## Diff given to this group". The pack records spans in that order, with the shard labelled
+`diff`. When reading older packs, the prompt artifact writer orders spans by start and skips overlaps so it never slices
+backwards (GitHub #309). The group's list of omitted files excludes its own share and names the group holding any other
+relevant file ("hunk headers only here; whole in the lease group's pack").
 Each shared-out file gets a pack ledger row (source `diff-shard`), the packs summary a "Diff shards:" line, and a reviewer's
 read of a file in its group's share counts as held. A 518-file, 579k-token diff then costs about one copy of the diff across
 all groups instead of one per group. `FullDiffTokens` (0, off, by default) sends a whole diff up to that size to every group
