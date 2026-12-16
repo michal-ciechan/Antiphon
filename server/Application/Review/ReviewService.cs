@@ -22,7 +22,7 @@ namespace Antiphon.Server.Application.Review;
 /// host (<see cref="ReviewFindingSync"/>). Refresh turns code-host state into workflow events, and a
 /// gate decision on an executor-walked run hands it back to the executor.
 /// </summary>
-public sealed class ReviewService(
+public sealed partial class ReviewService(
     IReviewServiceStore work,
     IUnitOfWork unit,
     IReviewStore store,
@@ -2192,19 +2192,33 @@ public sealed class ReviewService(
     /// GitHub #115: the fix check (<see cref="ReviewFixVerifier"/>) for reconcile and the finish check, when it is on, a decision
     /// chain is registered and the head moved since the last review. Null when it did not run or the code host failed.
     /// </summary>
-    private async Task<FixVerifyReport?> FixCheckAsync(ReviewRun run, string reviewedHead, string finalHead, string? baseSha, List<ReviewFinding> findings,
-        CodeHostBinding? binding, Func<string, Task<string?>> readAtHead, DateTime now, CancellationToken ct)
+    private async Task<FixVerifyResult?> FixCheckAsync(ReviewRun run, string reviewedHead, string finalHead, string? baseSha, List<ReviewFinding> findings,
+        CodeHostBinding? binding, Func<string, Task<string?>> readAtHead, DateTime now, CancellationToken ct, WorkflowDefinition? manual = null,
+        string? steer = null)
     {
         var settings = PolicyFor(run).ForRepo(run.Subject.Repo).Policy.FixVerify;
         var extension = extensions is null || string.IsNullOrWhiteSpace(settings.Extension) ? null : settings.Extension;
-        if (!settings.Enabled || (decisions is null && extension is null) || binding is null || string.Equals(reviewedHead, finalHead, StringComparison.OrdinalIgnoreCase))
+        if (!settings.Enabled || (decisions is null && extension is null) || binding is null || manual is null && Same(reviewedHead, finalHead))
             return null;
         var last = run.Iterations.Where(i => i.HeadSha != null).MaxBy(i => i.Iteration);
         var scope = new FixVerifyScope(baseSha ?? last?.BaseSha ?? run.Subject.BaseSha, last?.BaseSha, finalHead, reviewedHead,
             f => ReviewFixVerifySteps.RaisedAt(run.Iterations, f, int.MaxValue))
         {
             IsAuthor = login => ReviewDisputes.IsAuthor(run, login),
+            OnDemand = manual is not null,
         };
+        if (manual is not null && !settings.TrustAuthorFixed && findings.Any(ReviewRoundsPolicy.IsClaimedFixed))
+        {
+            try
+            {
+                var files = await binding.Host.ListChangedFilesAsync(binding.Target, new CodeHostRange(scope.BaseSha, scope.Head), ct);
+                scope = scope with { DiffPaths = FixVerifyScope.PathsOf(files) };
+            }
+            catch (CodeHostException)
+            {
+                // Like the workflow step, skip the out-of-diff shortcut if the list is unavailable.
+            }
+        }
         try
         {
             var cache = new ReviewExtensionCallCache();
@@ -2212,15 +2226,17 @@ public sealed class ReviewService(
             var verifier = new ReviewFixVerifier(decisions, settings, () => now)
             {
                 BlobRoot = ReviewProxyAnchor.BlobRoot(run.Subject.Url),
+                Steer = steer,
                 CallExtension = extension is null ? null
                     : (finding, evidence, token) => ReviewExtensionSteps.CallAsync(extensions!, cache, context, extension,
                         ReviewFixVerifier.ExtensionArguments(finding, evidence), token),
                 ReadDescription = async token => (await binding.Host.GetPullRequestAsync(binding.Target, token))?.Description,
             };
-            var result = await verifier.VerifyAsync(binding.Host, binding.Target, scope, findings, readAtHead, (_, e) => work.AddFindingEvent(e), null, ct);
-            return result.Report;
+            var chain = manual is null ? null : ReviewRunOverrides.Read(run.RunOverrides)?.DecisionChain
+                ?? manual.Nodes.FirstOrDefault(n => n.Run == ReviewFixVerifySteps.Step)?.StringParam("chain");
+            return await verifier.VerifyAsync(binding.Host, binding.Target, scope, findings, readAtHead, (_, e) => work.AddFindingEvent(e), chain, ct);
         }
-        catch (CodeHostException)
+        catch (CodeHostException) when (manual is null)
         {
             // The anchor rule still runs.
             return null;
@@ -2262,7 +2278,7 @@ public sealed class ReviewService(
 
         // GitHub #115: the fix check first, on the author's own change since each open finding was raised; the anchor rule below is
         // the backup for what it could not judge (no model answer, or a confidence under the threshold).
-        var fixReport = await FixCheckAsync(run, reviewedHead, finalHead, baseSha, findings, binding, ReadAsync, now, ct);
+        var fixReport = (await FixCheckAsync(run, reviewedHead, finalHead, baseSha, findings, binding, ReadAsync, now, ct))?.Report;
         var judged = (fixReport?.Verdicts ?? []).Where(v => v.Verdict is FixVerifyVerdicts.NotFixed or FixVerifyVerdicts.Partly)
             .ToDictionary(v => v.Key, StringComparer.Ordinal);
 
