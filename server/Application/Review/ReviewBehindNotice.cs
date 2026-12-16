@@ -11,11 +11,20 @@ public static class ReviewBehindNotice
     /// <summary>Why no round starts by itself when the poller's debounced round for the head failed (CARD-2479).</summary>
     public const string RoundFailed = "the automatic round for these commits did not start";
 
-    /// <summary>The PR comment: the new head, why no round starts by itself when known, and the command that starts one.</summary>
-    public static string Comment(string head, string? refusal) => refusal is null
-        ? $"**Antiphon review is behind**\n\nNew commits since the review (`{ReviewIntake.Short(head)}`); comment `/antiphon recheck` to review them."
-        : $"**Antiphon review is behind**\n\nNew commits since the review (`{ReviewIntake.Short(head)}`). No round starts by itself: "
-          + $"{refusal.TrimEnd('.')}. Comment `/antiphon recheck` to review them.";
+    /// <summary>Keep the short head even when the host cannot count commits since the last review.</summary>
+    public static string Comment(string head, string? refusal, int? commits = null)
+    {
+        var changes = commits switch
+        {
+            1 => "1 new commit since the last review",
+            > 1 => $"{commits} new commits since the last review",
+            _ => "New commits since the review",
+        };
+        var summary = $"**Antiphon review is behind**\n\n{changes} (`{ReviewIntake.Short(head)}`)";
+        return refusal is null
+            ? $"{summary}; comment `/antiphon recheck` to review them."
+            : $"{summary}. No round starts by itself: {refusal.TrimEnd('.')}. Comment `/antiphon recheck` to review them.";
+    }
 
     /// <summary>The notice once the next round started: struck through, with the round that reviews the new commits.</summary>
     public static string CaughtUp(int round, string head) =>

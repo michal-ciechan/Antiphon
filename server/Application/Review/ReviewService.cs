@@ -2535,11 +2535,6 @@ public sealed class ReviewService(
     }
 
     /// <summary>
-    /// The behind status on the new head and, when <paramref name="comment"/>, the PR comment asking for a recheck. With
-    /// <paramref name="refusal"/> the comment says why no round starts by itself; its id is kept so the next round's intake can
-    /// edit it (GitHub #277).
-    /// </summary>
-    /// <summary>
     /// GitHub #277: a round the service starts for the new commits (a push round, a recheck, a manual round) edits the "behind" notice
     /// the run posted while it waited to name that round. The caller cleared <see cref="ReviewRun.BehindNoticeCommentId"/> in its save.
     /// A round the executor starts after a wait does this in its intake (ReviewIntakeSteps). A failed edit is logged and not retried.
@@ -2549,21 +2544,27 @@ public sealed class ReviewService(
         if (notice is null)
             return;
         var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, run.Subject.HeadSha);
+        await EditBehindNoticeAsync(binding, run.Id, notice, ReviewBehindNotice.CaughtUp(run.Round, run.Subject.HeadSha), ct);
+    }
+
+    private async Task EditBehindNoticeAsync(CodeHostBinding binding, Guid runId, string notice, string body, CancellationToken ct)
+    {
         try
         {
-            if (!await binding.Host.EditConversationCommentAsync(binding.Target, notice, ReviewBehindNotice.CaughtUp(run.Round, run.Subject.HeadSha), ct))
-                logger?.LogInformation("The code host cannot edit the behind notice {CommentId} of review run {RunId}", notice, run.Id);
+            if (!await binding.Host.EditConversationCommentAsync(binding.Target, notice, body, ct))
+                logger?.LogInformation("The code host cannot edit the behind notice {CommentId} of review run {RunId}", notice, runId);
         }
         catch (CodeHostException ex)
         {
-            logger?.LogWarning(ex, "Could not edit the behind notice {CommentId} of review run {RunId}", notice, run.Id);
+            logger?.LogWarning(ex, "Could not edit the behind notice {CommentId} of review run {RunId}", notice, runId);
         }
     }
 
+    /// <summary>Post once on falling behind. Subsequent pushes update the count, head and refusal on that same notice.</summary>
     private async Task AnnounceBehindAsync(ReviewRun run, string head, bool comment, string? refusal, CancellationToken ct)
     {
         var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, head);
-        await RecordBehindCommitsAsync(run, binding, head, ct);
+        var commits = await RecordBehindCommitsAsync(run, binding, head, ct);
         if (binding.Host.Capabilities.SupportsCommitStatuses)
         {
             try
@@ -2578,11 +2579,17 @@ public sealed class ReviewService(
                 logger?.LogWarning(ex, "Could not set behind status for review run {RunId}", run.Id);
             }
         }
-        if (comment && binding.Host.Capabilities.CanPostConversation)
+        // A manual round can catch up while compare or the status write is in flight.
+        if (!binding.Host.Capabilities.CanPostConversation || await work.RunBehindHeadShaAsync(run.Id, ct) != head)
+            return;
+        var body = ReviewBehindNotice.Comment(head, refusal, commits);
+        if (run.BehindNoticeCommentId is { } notice)
+            await EditBehindNoticeAsync(binding, run.Id, notice, body, ct);
+        else if (comment)
         {
             try
             {
-                var posted = await binding.Host.PostConversationCommentAsync(binding.Target, ReviewBehindNotice.Comment(head, refusal), ct);
+                var posted = await binding.Host.PostConversationCommentAsync(binding.Target, body, ct);
                 if (posted.CommentId.Length is > 0 and <= 100)
                 {
                     run.BehindNoticeCommentId = posted.CommentId;
@@ -2687,19 +2694,22 @@ public sealed class ReviewService(
     /// GitHub #297: "N new commits since the last review": the commits <paramref name="head"/> adds to the reviewed head, from the code
     /// host's compare, recorded while it is still the behind head. Best effort: a failed read leaves the count unknown.
     /// </summary>
-    private async Task RecordBehindCommitsAsync(ReviewRun run, CodeHostBinding binding, string head, CancellationToken ct)
+    private async Task<int?> RecordBehindCommitsAsync(ReviewRun run, CodeHostBinding binding, string head, CancellationToken ct)
     {
         if (run.Subject.HeadSha.Length == 0 || string.Equals(run.Subject.HeadSha, head, StringComparison.OrdinalIgnoreCase))
-            return;
+            return null;
         try
         {
             var comparison = await binding.Host.CompareAsync(binding.Target, run.Subject.HeadSha, head, ct);
-            if (comparison.AheadBy > 0 && await work.SetBehindCommitsAsync(run.Id, head, comparison.AheadBy, ct) > 0)
-                await PublishAsync(run.Id, ct);
+            if (comparison.AheadBy <= 0 || await work.SetBehindCommitsAsync(run.Id, head, comparison.AheadBy, ct) == 0)
+                return null;
+            await PublishAsync(run.Id, ct);
+            return comparison.AheadBy;
         }
         catch (CodeHostException ex)
         {
             logger?.LogInformation("Review run {RunId}: the commits since the review were not counted: {Reason}", run.Id, ex.Message);
+            return null;
         }
     }
 
