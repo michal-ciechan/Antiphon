@@ -429,7 +429,7 @@ public static class ReviewDeckSteps
             }
             catch (Exception ex) when (ex is CodeHostException or InvalidOperationException)
             {
-                version = ReviewDeckKinds.PromptVersionOf(kind, DeckPolicy(walk)?.DiffChars);
+                version = ReviewDeckKinds.PromptVersionWithBudget(kind, DeckPolicy(walk)?.DiffChars);
             }
 
             var cached = await scope.ServiceProvider.GetRequiredService<IReviewDeckStore>().FindCachedAsync(walk.Run.Id, walk.Run.Subject.Repo,
@@ -489,7 +489,7 @@ public static class ReviewDeckSteps
             }
             catch (Exception ex) when (ex is CodeHostException or InvalidOperationException)
             {
-                version = ReviewDeckKinds.PromptVersionOf(ReviewDeckKinds.Summary, DeckPolicy(walk)?.DiffChars);
+                version = ReviewDeckKinds.PromptVersionWithBudget(ReviewDeckKinds.Summary, DeckPolicy(walk)?.DiffChars);
             }
 
             var cached = await store.FindCachedAsync(walk.Run.Id, walk.Run.Subject.Repo, walk.Run.Subject.PrNumber, walk.WholeRange.HeadSha,
