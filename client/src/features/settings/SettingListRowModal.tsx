@@ -6,11 +6,14 @@ import { usePutSettingOverride } from '../../api/settingOverrides'
 // Configuration keys are case insensitive. Indices can have gaps and the catalog sorts them as text.
 function nextRowPath(keys: string[], path: string) {
   const prefix = path.toLowerCase() + ':'
-  let next = 0
+  let next = 0n
   for (const key of keys) {
-    if (!key.toLowerCase().startsWith(prefix)) continue
-    const index = key.slice(prefix.length).split(':', 1)[0]
-    if (/^\d+$/.test(index)) next = Math.max(next, Number(index) + 1)
+    const normalized = key.toLowerCase()
+    if (!normalized.startsWith(prefix)) continue
+    const segment = normalized.slice(prefix.length).split(':', 1)[0]
+    if (!/^\d+$/.test(segment)) continue
+    const index = BigInt(segment)
+    if (index >= next) next = index + 1n
   }
   return `${path}:${next}`
 }
