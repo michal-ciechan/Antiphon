@@ -77,6 +77,93 @@ public sealed class ReviewDeckDiffTests
     }
 
     [Test]
+    public async Task Header_like_hunk_lines_cannot_rekey_production_as_a_later_test()
+    {
+        const string production = "src/Counter.cs";
+        const string test = "tests/CounterTests.cs";
+        var diff = $"diff --git a/{production} b/{production}\n--- a/{production}\n+++ b/{production}\n"
+            + "@@ -1 +1,2 @@\n--- count;\n+++ count;\n+Save(count);\n"
+            + Section(test, "++ count;") + "@@ -0,0 +3 @@\n+" + new string('x', 25_000) + "\n";
+        var inputs = Inputs(diff) with
+        {
+            Files = [new(production, CodeHostFileStatus.Modified, 2, 1), new(test, CodeHostFileStatus.Modified, 2, 0)],
+        };
+        var draft = ReviewDeckBuilder.Prepare(inputs, ReviewFileClassifier.Default);
+        var body = Diff(draft.Request);
+        body.ShouldContain("--- count;\n+++ count;\n+Save(count);");
+        body.ShouldContain("1 test file changed, +2 -0 lines");
+        draft.Hunks.Hunks.First().Lines.Select(l => l.Text).ShouldBe(["-- count;", "++ count;", "Save(count);"]);
+        var deck = await ReviewDeckBuilder.AssembleAsync(draft, Answer, NoFile, default);
+        Coverage(JsonSerializer.SerializeToElement(deck.Story, ReviewWalk.Json)).ShouldBe([(production, "full"), (test, "summarised")]);
+    }
+
+    [Test]
+    public async Task Git_header_tabs_are_not_part_of_host_paths_or_rename_sources()
+    {
+        const string before = "src/Old name.cs";
+        const string after = "src/New name.cs";
+        var inputs = Inputs($"diff --git a/{before} b/{after}\n--- a/{before}\t\n+++ b/{after}\t\n@@ -1 +1 @@\n-old\n+new\n")
+            with { Files = [new(after, CodeHostFileStatus.Renamed, 1, 1)] };
+        var draft = ReviewDeckBuilder.Prepare(inputs, ReviewFileClassifier.Default);
+        Diff(draft.Request).ShouldContain("@@ -1 +1 @@\n-old\n+new");
+        Diff(draft.Request).ShouldNotContain("noText");
+        var deck = await ReviewDeckBuilder.AssembleAsync(draft, Answer, NoFile, default);
+        Coverage(JsonSerializer.SerializeToElement(deck.Story, ReviewWalk.Json)).ShouldBe([(after, "full")]);
+        var file = deck.Hunks.Files.Single();
+        (file.Path, file.OldPath, file.Status).ShouldBe((after, before, "renamed"));
+    }
+
+    [Test]
+    public void Quoted_Git_paths_match_the_decoded_host_path()
+    {
+        const string path = "src/café.cs";
+        const string diff = """
+            diff --git "a/src/caf\303\251.cs" "b/src/caf\303\251.cs"
+            --- "a/src/caf\303\251.cs"
+            +++ "b/src/caf\303\251.cs"
+            @@ -1 +1 @@
+            -old
+            +new
+            """;
+        var draft = ReviewDeckBuilder.Prepare(Inputs(diff) with { Files = [new(path, CodeHostFileStatus.Modified, 1, 1)] },
+            ReviewFileClassifier.Default);
+        Diff(draft.Request).ShouldContain("-old\n+new");
+        draft.Diff.Coverage.ShouldBe([new DeckDiffFile(path, "full")]);
+        draft.Hunks.Files.Single().OldPath.ShouldBeNull();
+    }
+
+    [Test]
+    public async Task Repeated_path_keeps_both_sections_under_one_host_coverage_entry()
+    {
+        const string path = "src/Counter.cs";
+        var inputs = Inputs(Section(path, "firstChange") + Section(path, "secondChange"))
+            with { Files = [new(path, CodeHostFileStatus.Modified, 2, 0)] };
+        var draft = ReviewDeckBuilder.Prepare(inputs, ReviewFileClassifier.Default);
+        Diff(draft.Request).ShouldContain("+firstChange");
+        Diff(draft.Request).ShouldContain("+secondChange");
+        var deck = await ReviewDeckBuilder.AssembleAsync(draft, Answer, NoFile, default);
+        Coverage(JsonSerializer.SerializeToElement(deck.Story, ReviewWalk.Json)).ShouldBe([(path, "full")]);
+        deck.Hunks.Files.Single().Additions.ShouldBe(2);
+        deck.Hunks.Hunks.Select(h => h.Lines.Single().Text).ShouldBe(["firstChange", "secondChange"]);
+    }
+
+    [Test]
+    public async Task Incremental_model_context_omits_coverage_overrides_but_keeps_the_previous_slide()
+    {
+        var draft = ReviewDeckBuilder.Prepare(Inputs(Section("Invoice.cs", "newTotal")), ReviewFileClassifier.Default);
+        var result = await ReviewDeckBuilder.AssembleAsync(draft, Answer, NoFile, default);
+        var slides = result.Story.Slides.ToList();
+        slides[0] = slides[0] with { DiffCoverage = [new("Invoice.cs", "headers")] };
+        var story = result.Story with { Slides = slides };
+        var previous = new ReviewDeckPrevious(new ReviewDeck { HeadSha = "old" }, story, result.Hunks, ReviewDeckIncremental.Keys(story));
+        var delta = new ReviewDeckInterdiff("old", "head", "interdiff", null, draft.Inputs.Diff);
+        var plan = ReviewDeckIncremental.Plan(draft, previous, delta, 100_000);
+        var body = plan.Calls.Single().Request.Inputs.Single(i => i.Name == "deck.previous").Body;
+        body.ShouldContain("Invoice totals");
+        body.ShouldNotContain("diffCoverage");
+    }
+
+    [Test]
     public async Task Story_distinguishes_whole_outline_and_rewritten_slide_and_keeps_host_only_files()
     {
         var draft = ReviewDeckBuilder.Prepare(Inputs(Section("A.snap", "snapshot", 25_000) + Section("src/B.cs", "large", 9_000)
