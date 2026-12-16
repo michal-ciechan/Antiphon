@@ -429,6 +429,14 @@ The PR author or a trusted commenter can use these commands.
 Antiphon acknowledges these commands in the PR conversation. Overrides record the affected rule
 revision, fields, reason and actor. The rule's override history includes removed overrides.
 
+CARD-2540 (GitHub #297): the run page pauses and resumes automatic rounds too. **Pause auto re-review** takes an optional
+reason and comments on the PR with who paused it, why, and how to resume. While a PR is paused, the run page shows a
+"⏸ Auto re-review paused by …" banner with **Resume**, and the queue and runs list show a ⏸ badge. A push starts no
+round, and the "behind" notice names the pause. When the head has moved past the last review, **Review latest
+changes** starts a round on the current head whether or not the PR is paused, and a paused PR stays paused.
+**Sync from code host** (formerly Refresh) only reads new events from the code host; it starts a round only when
+automatic updates would. **Request review round** stays for a custom round with a steer.
+
 In **Review repos**, follow a repository's layer team link to open the team's rule, its
 repositories, and its **Overrides** history. The rule editor shows which upstream rule
 locked a field. In **My review settings**, enter an override reason before saving a value

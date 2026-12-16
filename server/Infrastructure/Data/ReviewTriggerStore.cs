@@ -206,7 +206,7 @@ public sealed partial class ReviewTriggerStore(AppDbContext db,
                 string.Join("\n", active.Select(item => item.Pr is null
                     ? $"Trigger override by {item.Actor}: {item.Reason}"
                     : item.Fields.Contains("allowSkipLabel") ? $"Review skipped by {item.Actor}: {item.Reason}"
-                    : $"Review updates paused by {item.Actor}")), ct);
+                    : $"Review updates paused by {item.Actor}" + (ReviewPause.ReasonOf(item) is { } why ? $": {why}" : ""))), ct);
         if (inserted != 0)
         {
             Enqueue("review.trigger.decided", new

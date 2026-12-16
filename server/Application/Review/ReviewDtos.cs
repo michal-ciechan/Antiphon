@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 
@@ -83,6 +84,15 @@ public sealed record ReviewRunChecksDto(string HeadSha, string State, int Passed
 /// <summary>GitHub #283: one awaited check: <c>passed</c>, <c>failed</c>, <c>pending</c> or <c>expected</c> (not reported yet).</summary>
 public sealed record ReviewRunCheckDto(string Name, string State, string? Url);
 
+/// <summary>CARD-2540 (GitHub #297): who paused automatic rounds on the PR, when, and why (null when no reason was given).</summary>
+public sealed record ReviewRunPauseDto(string By, DateTimeOffset At, string? Reason)
+{
+    public static ReviewRunPauseDto Of(ReviewTriggerOverride pause) => new(pause.Actor, pause.CreatedAt, ReviewPause.ReasonOf(pause));
+}
+
+/// <summary>CARD-2540 (GitHub #297): <c>POST /api/review-runs/{id}/pause</c>: an optional reason, shown with the pause.</summary>
+public sealed record ReviewRunPauseRequest(string? Reason);
+
 public class ReviewRunSummaryDto
 {
     /// <summary>GitHub #283: the required checks on the current head, when the await-checks wait has read them.</summary>
@@ -98,6 +108,12 @@ public class ReviewRunSummaryDto
     public string? BehindHeadSha { get; init; }
     public DateTime? BehindSince { get; init; }
     public string? TriggerPolicyReason { get; init; }
+
+    /// <summary>
+    /// CARD-2540 (GitHub #297): automatic rounds on the run's pull request are paused (Pause on the run page, or <c>/antiphon pause</c>):
+    /// who paused them, since when and why. Null when they are not paused, and on a dry run.
+    /// </summary>
+    public ReviewRunPauseDto? Paused { get; init; }
 
     public required Guid Id { get; init; }
     public required ReviewSubjectDto Subject { get; init; }

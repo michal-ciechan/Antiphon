@@ -227,6 +227,34 @@ public sealed record ReviewTriggerOverride(Guid Id, string RepositoryId, string 
     ReviewRuleOrigin Rule, IReadOnlyList<string> Fields, string Reason, string Actor, DateTimeOffset CreatedAt,
     DateTimeOffset? RemovedAt = null, string? RemovedBy = null);
 
+/// <summary>
+/// CARD-2540 (GitHub #297): a PR's pause of automatic rounds is its active <c>updates</c> override (<c>/antiphon pause</c>, or Pause on
+/// the run page). How it is worded wherever it shows: the trigger decision, the run's policy reason, the run JSON and the PR comment.
+/// </summary>
+public static class ReviewPause
+{
+    /// <summary>The overridden field a pause sets.</summary>
+    public const string Field = "updates";
+
+    /// <summary>The reason <c>/antiphon pause</c> records; the command takes none, so it is not shown as one.</summary>
+    public const string CommandReason = "Updates paused by PR command";
+
+    /// <summary>How <see cref="Describe"/> begins.</summary>
+    public const string DescribedAs = "Automatic rounds paused by ";
+
+    /// <summary>The PR's pause among its active overrides (the latest), or null.</summary>
+    public static ReviewTriggerOverride? Of(IEnumerable<ReviewTriggerOverride> active) =>
+        active.LastOrDefault(item => item.Pr is not null && item.RemovedAt is null && item.Fields.Contains(Field));
+
+    /// <summary>Why the pause was set, when someone said; null for the command's own text or an empty reason.</summary>
+    public static string? ReasonOf(ReviewTriggerOverride pause) =>
+        string.IsNullOrWhiteSpace(pause.Reason) || pause.Reason == CommandReason ? null : pause.Reason.Trim();
+
+    /// <summary>"Automatic rounds paused by bob: pairing on it": the reason a push or base move on a paused PR starts no round.</summary>
+    public static string Describe(ReviewTriggerOverride pause) =>
+        $"{DescribedAs}{pause.Actor}" + (ReasonOf(pause) is { } reason ? $": {reason}" : "");
+}
+
 public sealed record ReviewTriggerDecision(Guid Id, DateTimeOffset CreatedAt, ReviewHost Host, string RepositoryId,
     string Repo, int Pr, string HeadSha, ReviewTriggerEvent Event, ReviewTriggerOutcome Outcome);
 

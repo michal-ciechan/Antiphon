@@ -108,7 +108,8 @@ value from the most specific rule that sets it:
 5. **User** (the PR author, by code host login). This covers "my PRs: `updates: command`" or "always review my PRs
    in enrolled repos".
 6. **PR.** Labels (`antiphon:skip`, `antiphon:review`) and comment commands. Two pairs of commands are new:
-   - `/antiphon pause` and `/antiphon resume` set `updates: off` and back, for that PR only.
+   - `/antiphon pause` and `/antiphon resume` set `updates: off` and back, for that PR only. The run page has the same
+     **Pause auto re-review** (with an optional reason) and **Resume** buttons (CARD-2540, GitHub #297).
    - `/antiphon skip <reason>` and `/antiphon unskip` opt that PR out and back in (see locks below).
 
 **Locks, and opting out with a reason.** This design assumes a high-trust environment: people are trusted to make

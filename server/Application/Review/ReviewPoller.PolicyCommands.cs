@@ -48,7 +48,7 @@ public sealed partial class ReviewPoller
 
     private async Task<(string Reply, Guid? QueuedRun)> ChangePrPolicyAsync(IReviewPollingStore pollingStore,
         IReviewTriggerStore decisions, CodeHostBinding binding, ReviewPollingRepo repo, string id, CodeHostOpenPullRequest pr,
-        ReviewTrackedState tracked, Guid? runId, CodeHostConversationComment comment, ReviewCommand command, bool enrolled,
+        ReviewTrackedState tracked, Guid? runId, string actor, ReviewCommand command, bool enrolled,
         CodeHostPullRequest? fresh, CancellationToken ct)
     {
         if (command.Verb == ReviewCommand.Skip && string.IsNullOrWhiteSpace(command.Steer))
@@ -72,12 +72,12 @@ public sealed partial class ReviewPoller
         var replacement = trigger switch
         {
             ReviewTriggerEvent.Skip => new ReviewTriggerOverride(Guid.NewGuid(), id, repo.Repo, pr.Number, null,
-                origin, [field], command.Steer!, comment.AuthorLogin, now),
+                origin, [field], command.Steer!, actor, now),
             ReviewTriggerEvent.Pause => new ReviewTriggerOverride(Guid.NewGuid(), id, repo.Repo, pr.Number, null,
-                origin, [field], "Updates paused by PR command", comment.AuthorLogin, now),
+                origin, [field], command.Steer ?? ReviewPause.CommandReason, actor, now),
             _ => null,
         };
-        var changed = await decisions.ChangePrOverrideAsync(id, pr.Number, field, replacement, comment.AuthorLogin, now, ct);
+        var changed = await decisions.ChangePrOverrideAsync(id, pr.Number, field, replacement, actor, now, ct);
         active = await decisions.ActiveOverridesAsync(id, pr.Number, ct);
         var reply = trigger switch
         {
@@ -111,7 +111,7 @@ public sealed partial class ReviewPoller
             ReviewRunDetailDto run;
             try
             {
-                run = await WithClaimedServiceAsync(pollingStore, comment.AuthorLogin, service => service.CreateRunAsync(
+                run = await WithClaimedServiceAsync(pollingStore, actor, service => service.CreateRunAsync(
                     new CreateReviewRunRequest(repo.Host, repo.Repo, pr.Number), "opened", null, id, ct, fresh: fresh, triggerSource: "comment"), ct);
             }
             catch (ConflictException ex) when (ex.Code == ReviewHeadRunRule.ErrorCode)
@@ -124,8 +124,8 @@ public sealed partial class ReviewPoller
         }
         if (outcome.Result == ReviewTriggerResult.NewRound && runId is { } existing)
         {
-            await WithClaimedServiceAsync(pollingStore, comment.AuthorLogin, service =>
-                service.RequestRoundAsync(existing, null, comment.AuthorLogin, null, ct, fresh, reopen: true), ct);
+            await WithClaimedServiceAsync(pollingStore, actor, service =>
+                service.RequestRoundAsync(existing, null, actor, null, ct, fresh, reopen: true), ct);
             return (reply + " A review round was queued.", existing);
         }
         return (reply, null);
