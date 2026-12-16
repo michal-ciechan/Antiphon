@@ -112,10 +112,9 @@ public sealed class DurableRunnerSpillReceiptTests
                     var settings = sp.GetRequiredService<IOptions<DelegationSettings>>().Value;
                     var profile = new PtyDeliveryProfile(sp.GetRequiredService<IServiceScopeFactory>(),
                         NullLogger<PtyDeliveryProfile>.Instance, Options.Create(settings), backendOverride: "inbox", windowsBuild: 19041);
-                    typeof(PtyDeliveryProfile).GetField("_ceilings",
-                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-                        .SetValue(profile, settings.CeilingsFor(Antiphon.Agents.Pty.PtyBackend.ModernConPty,
-                            "synthetic desktop profile for attached fake"));
+                    // CARD-2495 slice 2: the profile caches a verdict, not ceilings; a modern verdict gives the modern ceilings.
+                    profile.PinVerdict(Antiphon.Agents.Pty.PtyBackend.ModernConPty, forwardsMarkers: false,
+                        "synthetic desktop profile for attached fake");
                     return profile;
                 });
                 services.AddSingleton<SessionDeliveryProfile>();

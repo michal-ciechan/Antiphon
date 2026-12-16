@@ -65,7 +65,7 @@ public static class ReviewReviewerSessions
     /// CARD-2522 (GitHub #292): the public reason a <c>claude -p --resume</c> failure carries when Claude Code found no conversation with the
     /// session id (<c>No conversation found with session ID</c>): it kept no session store, so no later group can resume either.
     /// </summary>
-    public const string NoConversationDiagnostic = "CLI found no conversation to resume";
+    public const string NoConversationDiagnostic = ReviewAgentDiagnostics.NoConversation;
 
     /// <summary>CARD-2522: whether a reviewer failure says the CLI found no conversation to resume (<see cref="NoConversationDiagnostic"/>).</summary>
     public static bool IsNoConversation(string? failure) =>

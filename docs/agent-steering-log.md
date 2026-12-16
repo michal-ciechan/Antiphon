@@ -1011,6 +1011,17 @@ well. The rule has no exceptions; how to do such an issue is decided when the qu
 would change the plan, not to confirm a default.
 
 ---
+### 2026-12-16 - Fix master's failing tests when the sprint meets them
+
+While landing GitHub #290, the impacted tests failed in classes the change never touched: the C1729 layering allowlist, and 34
+pty tests that set `PtyDeliveryProfile`'s private `_ceilings` field by reflection after CARD-2495 removed it. The agent recorded
+them as master's failures ("not ours") and carried on. The owner: "fix master errors as we see them." A red test on master that
+the sprint's runs reveal is now fixed in its own commit in the same batch, not just reported.
+
+**Principle (the agent's reading):** A failure is the team's whatever commit caused it; whoever sees it first fixes it, so the
+next change is judged against a green baseline.
+
+---
 ## Where the agent's recommendation matched (for contrast)
 
 These were offered as multiple-choice questions and the owner chose the agent's recommendation. They show the

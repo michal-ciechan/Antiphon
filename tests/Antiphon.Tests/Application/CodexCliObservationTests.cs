@@ -693,7 +693,8 @@ public sealed class CodexCliObservationTests
                         boundary.Ceilings = settings.CeilingsFor(PtyBackend.ModernConPty, "existing measured modern profile for attached fake");
                         var profile = new PtyDeliveryProfile(sp.GetRequiredService<IServiceScopeFactory>(),
                             NullLogger<PtyDeliveryProfile>.Instance, Options.Create(settings), backendOverride: "inbox", windowsBuild: 19041);
-                        typeof(PtyDeliveryProfile).GetField("_ceilings", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(profile, boundary.Ceilings);
+                        // CARD-2495 slice 2: the profile caches a verdict, not ceilings; this verdict gives boundary.Ceilings.
+                        profile.PinVerdict(PtyBackend.ModernConPty, forwardsMarkers: false, "existing measured modern profile for attached fake");
                         return profile;
                     });
                     services.AddSingleton<SessionDeliveryProfile>();

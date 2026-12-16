@@ -441,7 +441,7 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
             return "CLI reported an unknown option";
         // CARD-2522: a resume that found no conversation (the CLI kept no session store); the fan-out stops chaining on it.
         if (reason.Groups["noConversation"].Success)
-            return Antiphon.Server.Application.Review.ReviewReviewerSessions.NoConversationDiagnostic;
+            return ReviewAgentDiagnostics.NoConversation;
         return "CLI output contained no recognized public diagnostic.";
     }
 
