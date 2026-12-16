@@ -1,7 +1,9 @@
 import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { server } from '../../../../test/mocks/server'
-import { renderWithProviders, screen, settleQueries, userEvent, within } from '../../../../test/utils'
+import { act, renderWithProviders, screen, settleQueries, userEvent, within } from '../../../../test/utils'
+import { mergeByoaContext } from '../../../byoa/byoaContext'
+import { buildByoaPrompt } from '../../../byoa/byoaPrompt'
 import { fixtureAxisSpans, fixtureSpanId, otlpDocument, threeRoundRunSpans, type FixtureSpan } from '../../../trace-viewer/traceFixtures'
 import { createSeed } from '../../fake/seed'
 import { forceReviewApiMode } from '../../reviewApi'
@@ -133,8 +135,8 @@ function jsonlText(fixture: FixtureSpan[]): string {
     JSON.stringify({
       type: 'span',
       traceId: 't',
-      spanId: s.id,
-      parentSpanId: s.parentId,
+      spanId: fixtureSpanId(s.id),
+      parentSpanId: s.parentId ? fixtureSpanId(s.parentId) : null,
       name: s.name,
       kind: 'internal',
       startTime: new Date(s.start).toISOString(),
@@ -148,8 +150,7 @@ function jsonlText(fixture: FixtureSpan[]): string {
   return [JSON.stringify({ type: 'trace', schema: 'antiphon.review-trace/1', traceId: 't', runId: run.id, exportedAt: '2026-12-09T00:00:00Z', spanCount: lines.length }), ...lines].join('\n')
 }
 
-describe('the Trace tab hides gate and wait time (GitHub #215)', () => {
-  const fixture = threeRoundRunSpans()
+function setupTraceFixture(fixture: FixtureSpan[]) {
   beforeEach(() => {
     forceReviewApiMode('http')
     server.use(
@@ -165,6 +166,79 @@ describe('the Trace tab hides gate and wait time (GitHub #215)', () => {
     forceReviewApiMode(null)
     window.history.replaceState(null, '', '/')
   })
+}
+
+describe('collapsed spans in the Trace tab URL (GitHub #265)', () => {
+  setupTraceFixture(spans)
+  const collapsed = () => new URLSearchParams(window.location.search).get('collapsed')
+  const click = (name: string) => userEvent.click(screen.getByRole('button', { name }))
+  const open = async () => {
+    const result = renderWithProviders(<TraceTab run={run} />)
+    await settleQueries(result.queryClient)
+    return result
+  }
+
+  test.each(['tree', 'waterfall'])('%s restores nested collapses from a copied address and removes the last one', async (view) => {
+    const address = `/reviews/x?tab=trace&span=${fixtureSpanId('node')}${view === 'waterfall' ? '&view=waterfall' : ''}`
+    window.history.replaceState(null, '', address)
+    const first = await open()
+    const length = window.history.length
+    expect(collapsed()).toBeNull()
+    await click('Collapse invoke_agent claude-cli')
+    await click('Collapse invoke_agent security')
+    const ids = [fixtureSpanId('attempt'), fixtureSpanId('node')]
+    expect(collapsed()?.split(',').sort()).toEqual(ids.toSorted())
+    expect(window.history.length).toBe(length)
+    const context = mergeByoaContext(null, [], window.location, window.location.origin)
+    const prompt = buildByoaPrompt(context, { baseUrl: window.location.origin, includeBodies: false, includeDiffs: false, selectedOnly: false })
+    expect(prompt).toContain(`collapsed=${collapsed()}`)
+    first.unmount()
+
+    await open()
+    expect(screen.queryByRole('button', { name: 'Expand invoke_agent claude-cli' })).not.toBeInTheDocument()
+    await click('Expand invoke_agent security')
+    expect(collapsed()).toBe(fixtureSpanId('attempt'))
+    await click('Expand invoke_agent claude-cli')
+    expect(window.location.pathname + window.location.search).toBe(address)
+    expect(window.history.length).toBe(length)
+  })
+
+  test.each(['tree', 'waterfall'])('%s keeps Collapse all compact, remembers reopened parents and clears on Expand all', async (view) => {
+    window.history.replaceState(null, '', `/reviews/x?tab=trace${view === 'waterfall' ? '&view=waterfall' : ''}`)
+    const first = await open()
+    await click('Collapse all')
+    expect(collapsed()).toBe('all')
+    await click('Expand review octo/repo#7')
+    expect(collapsed()).toBe(`all,${fixtureSpanId('run')}`)
+    first.unmount()
+
+    await open()
+    expect(screen.getByRole('button', { name: 'Expand invoke_agent security' })).toBeInTheDocument()
+    await click('Expand all')
+    expect(collapsed()).toBeNull()
+    expect(screen.getByRole('button', { name: 'Collapse invoke_agent claude-cli' })).toBeInTheDocument()
+  })
+
+  test('both views follow navigation and ignore stale, duplicate and leaf ids', async () => {
+    const node = fixtureSpanId('node')
+    window.history.replaceState(null, '', `/reviews/x?tab=trace&collapsed=missing,,${node},${node},${fixtureSpanId('turn')}`)
+    const { queryClient } = await open()
+    expect(screen.getByRole('treeitem', { name: 'invoke_agent security' })).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(screen.getByRole('radio', { name: 'Waterfall' }))
+    await settleQueries(queryClient)
+    expect(screen.getAllByTestId('trace-row')).toHaveLength(2)
+    await click('Expand invoke_agent security')
+    expect(collapsed()).toBeNull()
+    act(() => {
+      window.history.replaceState(null, '', `/reviews/x?tab=trace&view=waterfall&collapsed=${node}`)
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    expect(screen.getAllByTestId('trace-row')).toHaveLength(2)
+  })
+})
+
+describe('the Trace tab hides gate and wait time (GitHub #215)', () => {
+  setupTraceFixture(threeRoundRunSpans())
 
   test('a link with waits=hide opens collapsed in both views, with wall, active and waiting totals; turning it off clears the URL', async () => {
     window.history.replaceState(null, '', '/reviews/x?tab=trace&waits=hide')
