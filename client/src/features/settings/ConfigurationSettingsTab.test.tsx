@@ -1,6 +1,6 @@
 import { HttpResponse, http } from 'msw'
 import { afterEach, describe, expect, it } from 'vitest'
-import { renderWithProviders, screen, userEvent, waitFor, within } from '../../test/utils'
+import { renderWithProviders, screen, settleQueries, userEvent, waitFor, within } from '../../test/utils'
 import { server } from '../../test/mocks/server'
 import { ConfigurationSettingsTab } from './ConfigurationSettingsTab'
 
@@ -58,6 +58,40 @@ async function fillRow(path: string) {
 }
 
 describe('ConfigurationSettingsTab', () => {
+  it.each([
+    { query: 'runner:win-1%20', scope: 'runner:win-1', path: 'SessionRunner:Rules', occupied: '0', next: '1' },
+    // The server also trims U+0085 (NEXT LINE), which JavaScript's trim() leaves intact.
+    { query: '%C2%85server%20', scope: 'server', path: list, occupied: '0', next: '1' },
+    { query: 'server', scope: 'server', path: list, occupied: '9007199254740992', next: '9007199254740993' },
+  ])('appends past occupied row $occupied for scope=$query without rewriting the URL', async ({ query, scope, path, occupied, next }) => {
+    const bodies: Record<string, unknown>[] = []
+    serve((body) => {
+      bodies.push(body)
+      return HttpResponse.json({})
+    })
+    const key = `${path}:${occupied}:Name`
+    if (scope === 'server') {
+      server.use(http.get('/api/settings/catalog', () => HttpResponse.json({
+        ...catalog, entries: [{ ...catalog.entries[0], key }],
+      })))
+    } else {
+      server.use(http.get('/api/settings/runners', () => HttpResponse.json({
+        ...runnerView, overrides: [{ ...runnerView.overrides[0], key }],
+      })))
+    }
+    const search = `?tab=configuration&scope=${query}&q=Query&overridden=1`
+    window.history.pushState({}, '', `/settings${search}`)
+    const { queryClient } = renderWithProviders(<ConfigurationSettingsTab />)
+    await fillRow(path)
+    await userEvent.click(screen.getByRole('button', { name: 'Create row' }))
+    await settleQueries(queryClient)
+    expect(bodies).toEqual([{ scope, reason: null, overrides: [
+      { key: `${path}:${next}:Name`, value: 'Hide bots' },
+      { key: `${path}:${next}:Query`, value: '-author:bot' },
+    ] }])
+    expect(window.location.search).toBe(search)
+  })
+
   it('appends all fields in one batch past hidden indices and keeps the draft with every server problem', async () => {
     const bodies: Record<string, unknown>[] = []
     const problem = `${list}:11:Name is required. ${list}:11:Query is invalid.`
