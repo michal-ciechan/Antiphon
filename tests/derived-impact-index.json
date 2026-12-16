@@ -22781,9 +22781,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/NightlyFixture.cs",
-      "classes": 74,
+      "classes": 75,
       "reason": "cap",
-      "owed": 49,
+      "owed": 50,
       "first": [
         "CliEntryTests",
         "NightlyHostTests",
@@ -22824,6 +22824,7 @@
         "NightlyVerificationContractTests",
         "QualificationTimingTests",
         "RcCounterRefTests",
+        "RcExpectedSkipHistoryTests",
         "RcFailedFirstPlannerTests",
         "RcFailureHistoryTests",
         "RcImpactSelectionTests",
@@ -61802,6 +61803,12 @@
         "EvidenceDiffGuardTests",
         "EvidenceGitFixtureTests",
         "EvidenceSupplementalDeletionGuardTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Scripts/ExpectedPlatformSkipRosterTests.cs",
+      "classes": [
+        "RcExpectedSkipHistoryTests"
       ]
     },
     {
