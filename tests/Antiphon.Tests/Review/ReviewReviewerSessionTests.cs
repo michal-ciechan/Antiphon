@@ -179,6 +179,39 @@ public class ReviewReviewerSessionTests
         ReviewReviewerSessions.ConfigDirectory(null, root, "", Unset, _ => false, _ => false).ShouldBeNull();
     }
 
+    /// <summary>
+    /// GitHub #292 (ask 4): with shared sessions on, startup warns when no follow-up could resume: the configured or environment config
+    /// directory cannot be written, or the default cannot be written and holds a sign-in (so it is kept). Otherwise it is quiet.
+    /// </summary>
+    [Test]
+    public void GH292_startup_warns_when_shared_sessions_cannot_be_kept()
+    {
+        var home = Path.Combine(Path.GetTempPath(), "review-home");
+        var claude = Path.Combine(home, ".claude");
+        var credentials = Path.Combine(claude, ".credentials.json");
+        string? Unset(string name) => null;
+        string? Set(string name) => name == ReviewReviewerSessions.ConfigDirectoryVariable ? " /srv/claude " : null;
+        const string Shared = ReviewReviewerSettings.SessionShared;
+
+        ReviewReviewerSessions.StartupWarning(Shared, " /srv/sessions ", home, Unset, _ => false, _ => false).ShouldBe(
+            "Review:Reviewers:Session is shared, but SessionConfigDirectory '/srv/sessions' cannot be written, so follow-up reviewer groups "
+            + "cannot resume the shared session and each runs on its own.");
+        ReviewReviewerSessions.StartupWarning(Shared, null, home, Set, dir => dir != "/srv/claude", _ => false).ShouldBe(
+            "Review:Reviewers:Session is shared, but CLAUDE_CONFIG_DIR '/srv/claude' cannot be written, so follow-up reviewer groups cannot "
+            + "resume the shared session and each runs on its own; set Review:Reviewers:SessionConfigDirectory to a writable folder.");
+        ReviewReviewerSessions.StartupWarning(Shared, null, home, Unset, _ => false, file => file == credentials).ShouldNotBeNull()
+            .ShouldContain($"{claude} cannot be written and holds a Claude Code sign-in (.credentials.json)");
+
+        // Quiet: sessions are not shared, the directories can be written, or an unwritable default with no sign-in is replaced.
+        ReviewReviewerSessions.StartupWarning(null, " /srv/sessions ", home, Set, _ => false, _ => true).ShouldBeNull();
+        ReviewReviewerSessions.StartupWarning(ReviewReviewerSettings.SessionPerGroup, null, home, Unset, _ => false, _ => true).ShouldBeNull();
+        ReviewReviewerSessions.StartupWarning(" Shared ", "/srv/sessions", home, Unset, _ => true, _ => true).ShouldBeNull();
+        ReviewReviewerSessions.StartupWarning(Shared, null, home, Set, _ => true, _ => true).ShouldBeNull();
+        ReviewReviewerSessions.StartupWarning(Shared, null, home, Unset, _ => true, _ => true).ShouldBeNull();
+        ReviewReviewerSessions.StartupWarning(Shared, null, home, Unset, _ => false, _ => false).ShouldBeNull();
+        ReviewReviewerSessions.StartupWarning(Shared, null, "", Unset, _ => false, _ => true).ShouldBeNull();
+    }
+
     [Test]
     public async Task C2522_shared_session_calls_run_with_the_session_config_directory_and_other_calls_without_it()
     {

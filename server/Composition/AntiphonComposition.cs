@@ -294,6 +294,8 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<IValidateOptions<ReviewPolicySettings>, ReviewPolicySettingsValidator>();
         // GitHub #200: Post rows that compare different PlacementScore values are logged as a warning at startup.
         builder.Services.AddHostedService<ReviewPolicyStartupWarnings>();
+        // GitHub #292: shared reviewer sessions whose Claude Code config directory cannot be written are logged at startup.
+        builder.Services.AddHostedService<ReviewReviewerStartupWarnings>();
         builder.Services.AddOptions<ReviewContextSelectionSettings>()
             .Bind(builder.Configuration.GetSection(ReviewContextSelectionSettings.SectionName))
             .Validate(s => Enum.IsDefined(s.Verify.Mode)
