@@ -46,13 +46,15 @@ public partial class ReviewPollingApiTests
         var rules = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
         try
         {
-            await rules.WriteRuleAsync(ReviewTriggerScope.Repo, DefaultIdentity.Key,
-                new() { Updates = ReviewUpdateMode.Auto, UpdateDebounceSeconds = 14400, MaxRoundsPerDay = 1 },
-                "ops", clock.GetUtcNow(), default);
             snapshot.Identify(new ReviewPollingRepo { Repo = Repo }, DefaultIdentity.Key);
             (await dispatcher.HandleAsync(Synchronize(Repo, DefaultIdentity.Id, number, HeadSha, "initial"), default)).ShouldBeTrue();
             var id = (await RunsByPrAsync(client, number))[number];
             await WaitForAsync(client, id, "AwaitingFixes", 1);
+            // The class shares daily counters. Exhaust the automatic budget only after the first round.
+            await rules.WriteRuleAsync(ReviewTriggerScope.Repo, DefaultIdentity.Key,
+                new() { Updates = ReviewUpdateMode.Auto, UpdateDebounceSeconds = 14400, MaxRoundsPerDay = 1 },
+                "ops", clock.GetUtcNow(), default);
+            await snapshot.ReloadAsync(default);
             factory.Decisions.Yes("still_present_f1", 0.9);
             pr.Push(FixedHeadSha, FixFiles, FixDiff);
             var push = RequestEvent(number, "lee", "robot", "push", DateTime.UtcNow, "synchronize", FixedHeadSha);
