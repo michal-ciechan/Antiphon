@@ -160,6 +160,10 @@ public static class ReviewDeckSteps
             return NodeResult.Ok(null, $"No deck written: deck.generation is {setting.Mode} (set by {setting.Source}); no deck model call. "
                 + (setting.Mode == ReviewDeckGenerationMode.Lazy ? "The deck is generated the first time someone opens it." : "Decks are off."));
 
+        var missing = ReviewDeckReadiness.MissingInputs(walk);
+        if (missing.Count > 0)
+            return NodeResult.Ok(null, $"No deck written: waiting for {string.Join(" and ", missing)}. No deck model call.");
+
         var chain = walk.ChainName(node);
         try
         {
@@ -387,7 +391,7 @@ public static class ReviewDeckSteps
     internal static async Task<NodeResult> AfterPublishAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, NodeResult result,
         CancellationToken ct)
     {
-        if (node.Run != "Publish" || result.Kind != NodeResultKind.Succeeded)
+        if (node.Run != "Publish" || result.Kind != NodeResultKind.Succeeded || ReviewDeckReadiness.MissingInputs(walk).Count > 0)
             return result;
         // GitHub #219: each per-PR kind whose setting is auto (the reviewer deck by deck.generation or deck.kinds.reviewer; the release deck
         // and summary card only by their own deck.kinds entry). A graph with the deck node decides the reviewer deck itself.
@@ -469,8 +473,9 @@ public static class ReviewDeckSteps
             return null;
 
         string? preview = null;
-        await using (var scope = walk.Services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope())
+        if (ReviewDeckReadiness.MissingInputs(walk).Count == 0)
         {
+            await using var scope = walk.Services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
             var store = scope.ServiceProvider.GetRequiredService<IReviewDeckStore>();
             string version;
             try
@@ -495,7 +500,7 @@ public static class ReviewDeckSteps
             var kept = verify?.Kept.ToHashSet(StringComparer.Ordinal);
             var findings = (collate?.Candidates ?? []).Where(c => c is not null && (kept is null || kept.Contains(c.Cid))).ToList();
             var inputs = new ReviewDeckInputs("", walk.Run.Subject.Repo, walk.Run.Subject.PrNumber, walk.Run.Subject.Title, "", "", null, null, null, null, [],
-                ReviewWalk.Output<CategorisationOutcome>(walk.LatestOf("Categorise")), null, findings, null, null, null);
+                ReviewInputResolver.Read<CategorisationOutcome>(walk.LatestOf("Categorise")), null, findings, null, null, null);
             var (level, reason) = ReviewDeckBuilder.CodeRisk(inputs);
             preview = $"{level} risk. {reason}";
         }

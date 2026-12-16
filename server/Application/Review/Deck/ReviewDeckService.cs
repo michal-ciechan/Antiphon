@@ -209,7 +209,7 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         var deckKind = PerPrKind(kind);
         var run = await ReadableRunAsync(runId, ReviewRunGraph.Walk, ct);
         RequireEnabled(await SettingAsync(run, ct, deckKind));
-        var walk = await ReadyWalkAsync(run, ct);
+        var walk = await ReadyWalkAsync(run, null, ct);
         var head = walk.WholeRange.HeadSha;
         var promptVersion = await PromptVersionAsync(run, deckKind, walk.Workflow, ct);
         var key = $"{run.Subject.Repo}|{run.Subject.PrNumber?.ToString() ?? run.Id.ToString("N")}|{head}|{deckKind}|{promptVersion}";
@@ -259,7 +259,7 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         var kind = PerPrKind(request?.Kind);
         var run = await ReadableRunAsync(runId, ReviewRunGraph.Walk, ct);
         RequireEnabled(await SettingAsync(run, ct, kind));
-        var walk = await ReadyWalkAsync(run, ct);
+        var walk = await ReadyWalkAsync(run, null, ct);
         var focus = request?.Focus is { Length: > 0 and <= 1024 } asked ? asked : null;
         var made = await GenerateForAsync(walk, focus, ReviewDeckSteps.OnDemandSource, request?.Rebuild == true, kind, outline: false, ct);
         return Summary(Header(made.Deck), runId, HeadOf(run), currentPrompt: made.Deck.PromptVersion);
@@ -273,15 +273,11 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
     {
         var (run, deck) = await DeckAsync(runId, deckId, ct);
         RequireEnabled(await SettingAsync(run, ct, deck.Kind));
-        var walkRun = await ReadableRunAsync(runId, ReviewRunGraph.Walk, ct);
-        var iteration = walkRun.Iterations.FirstOrDefault(i => i.Iteration == deck.Iteration) ?? walkRun.Iterations.MaxBy(i => i.Iteration)
-            ?? throw new ConflictException("The run has no iteration to explain yet.", "review_deck_no_iteration");
-        var workflow = await workflows.LoadPinnedAsync(store, walkRun.WorkflowRevisionId, ct);
-        var walk = new ReviewWalk(services, walkStore, work, walkRun, iteration, workflow, time);
+        var walk = await ReadyWalkAsync(run, deck, ct);
         try
         {
-            var (updated, version) = await ReviewDeckSteps.RegenerateSlideAsync(walk, deck, slide - 1, ChainOf(walk, workflow), viewer.Login, ct);
-            return new ReviewDeckSlideRegeneratedDto(Detail(updated, runId, HeadOf(walkRun), null), version);
+            var (updated, version) = await ReviewDeckSteps.RegenerateSlideAsync(walk, deck, slide - 1, ChainOf(walk, walk.Workflow), viewer.Login, ct);
+            return new ReviewDeckSlideRegeneratedDto(Detail(updated, runId, HeadOf(run), null), version);
         }
         catch (ArgumentOutOfRangeException ex)
         {
@@ -302,8 +298,9 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         }
     }
 
-    // Check the same iteration and pinned workflow that will supply the deck, before even a same-head cache hit.
-    private async Task<ReviewWalk> ReadyWalkAsync(ReviewRun run, CancellationToken ct)
+    // A per-PR write needs current decisions even when a slide belongs to an older deck.
+    // In that case also check the original iteration and keep using its pinned range for the slide.
+    private async Task<ReviewWalk> ReadyWalkAsync(ReviewRun run, ReviewDeck? deck, CancellationToken ct)
     {
         var iteration = run.Iterations.MaxBy(i => i.Iteration)
             ?? throw new ConflictException("The run has no iteration to explain yet. Refresh the run and retry after intake starts.",
@@ -313,16 +310,31 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
                 });
         var workflow = await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
         var walk = new ReviewWalk(services, walkStore, work, run, iteration, workflow, time);
+        if (deck is not null && ReviewDeckKinds.IsMulti(deck.Kind))
+            return walk;
+        RequireReady(walk);
+        if (deck is null || deck.Iteration == iteration.Iteration)
+            return walk;
+
+        var original = run.Iterations.FirstOrDefault(i => i.Iteration == deck.Iteration)
+            ?? throw new ConflictException("The deck's original iteration is unavailable.", "review_deck_no_iteration");
+        var source = new ReviewWalk(services, walkStore, work, run, original, workflow, time);
+        RequireReady(source);
+        return source;
+    }
+
+    private static void RequireReady(ReviewWalk walk)
+    {
         var missing = ReviewDeckReadiness.MissingInputs(walk);
         if (missing.Count == 0)
-            return walk;
+            return;
 
         var head = walk.WholeRange.HeadSha;
         throw new ConflictException(
             $"The deck for {Short(head)} is waiting for {string.Join(" and ", missing)}. Refresh the run and retry once those results are available.",
             "review_deck_inputs_pending", new Dictionary<string, object?>
             {
-                ["headSha"] = head, ["iteration"] = iteration.Iteration, ["stage"] = run.Stage.ToString(), ["missingInputs"] = missing,
+                ["headSha"] = head, ["iteration"] = walk.Iteration.Iteration, ["stage"] = walk.Run.Stage.ToString(), ["missingInputs"] = missing,
             });
     }
 
@@ -399,11 +411,8 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
             if (!PendingOf(deck.StoryJson).Contains(slide))
                 return new ReviewDeckSlideOpenedDto(Detail(deck, runId, HeadOf(run), null), slide, true, 0);
 
-            var iteration = run.Iterations.FirstOrDefault(i => i.Iteration == deck.Iteration) ?? run.Iterations.MaxBy(i => i.Iteration)
-                ?? throw new ConflictException("The run has no iteration to explain yet.", "review_deck_no_iteration");
-            var workflow = await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
-            var walk = new ReviewWalk(services, walkStore, work, run, iteration, workflow, time);
-            var chain = ChainOf(walk, workflow);
+            var walk = await ReadyWalkAsync(run, deck, ct);
+            var chain = ChainOf(walk, walk.Workflow);
             DeckSlide written;
             CompletionChainResult answered;
             try
