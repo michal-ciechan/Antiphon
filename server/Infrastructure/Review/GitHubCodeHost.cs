@@ -1867,7 +1867,7 @@ public sealed class GitHubCodeHost(
                 throw new CodeHostException(CodeHostFailureKind.Rejected, "GitHub did not answer from the expected API endpoint.");
             if (response.StatusCode == HttpStatusCode.NotModified && cached is not null)
             {
-                call.Complete(response.StatusCode, 0);
+                call.Complete(response, null);
                 return cached.Body;
             }
             var body = await call.ReadBodyAsync(response, budget.Token);
@@ -1926,50 +1926,76 @@ public sealed class GitHubCodeHost(
     /// <summary>One adapter send through the body read, including failed sends and conditional rechecks.</summary>
     private sealed class HttpCall(TimeProvider clock, HttpRequestMessage request, string path) : IDisposable
     {
-        private static readonly Meter Meter = new(MeterName);
-        private static readonly Counter<long> Calls = Meter.CreateCounter<long>("review.code_host.http.calls");
-        private static readonly Counter<long> RequestBytes = Meter.CreateCounter<long>("review.code_host.http.request.size", "By");
-        private static readonly Counter<long> ResponseBytes = Meter.CreateCounter<long>("review.code_host.http.response.size", "By");
-        private static readonly Histogram<double> Duration = Meter.CreateHistogram<double>("review.code_host.http.duration", "s",
-            advice: new InstrumentAdvice<double>
-            {
-                HistogramBucketBoundaries = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 5, 7.5, 10, 15, 20, 30, 45, 60, 120],
-            });
+        // Registration can invoke listeners too. Create the instruments once, inside Complete's guard.
+        private static readonly Lazy<Instruments> Metrics = new(() => new Instruments());
 
-        private readonly string _method = request.Method.Method;
-        private readonly long _requestBytes = request.Content?.Headers.ContentLength ?? 0;
-        private readonly long _start = clock.GetTimestamp();
+        private sealed class Instruments
+        {
+            private static readonly Meter Meter = new(MeterName);
+            public readonly Counter<long> Calls = Meter.CreateCounter<long>("review.code_host.http.calls");
+            public readonly Counter<long> RequestBytes = Meter.CreateCounter<long>("review.code_host.http.request.size", "By");
+            public readonly Counter<long> ResponseBytes = Meter.CreateCounter<long>("review.code_host.http.response.size", "By");
+            public readonly Histogram<double> Duration = Meter.CreateHistogram<double>("review.code_host.http.duration", "s",
+                advice: new InstrumentAdvice<double>
+                {
+                    HistogramBucketBoundaries = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 5, 7.5, 10, 15, 20, 30, 45, 60, 120],
+                });
+        }
+
+        private readonly (string Method, long RequestBytes, long Timestamp)? _start = TryStart(clock, request);
         private bool _completed;
+
+        private static (string, long, long)? TryStart(TimeProvider clock, HttpRequestMessage request)
+        {
+            try
+            {
+                return (request.Method.Method, request.Content?.Headers.ContentLength ?? 0, clock.GetTimestamp());
+            }
+            catch (Exception)
+            {
+                // Skip this measurement without preventing the send.
+                return null;
+            }
+        }
 
         public async Task<string> ReadBodyAsync(HttpResponseMessage response, CancellationToken ct)
         {
             var body = await response.Content.ReadAsStringAsync(ct);
-            // ReadAsStringAsync has buffered the content, so even chunked responses normally have a computed byte length.
-            Complete(response.StatusCode, response.Content.Headers.ContentLength ?? System.Text.Encoding.UTF8.GetByteCount(body));
+            Complete(response, body);
             return body;
         }
 
-        public void Complete(HttpStatusCode? status, long responseBytes)
+        public void Complete(HttpResponseMessage? response, string? body)
         {
+            if (_completed || _start is not { } start)
+                return;
             _completed = true;
-            var seconds = clock.GetElapsedTime(_start).TotalSeconds;
-            var tags = new TagList
+            try
             {
-                { "method", _method },
-                { "route", Route(path) },
-                { "status", status is { } code ? ((int)code).ToString(System.Globalization.CultureInfo.InvariantCulture) : "error" },
-            };
-            Calls.Add(1, tags);
-            Duration.Record(seconds, tags);
-            RequestBytes.Add(_requestBytes, tags);
-            ResponseBytes.Add(responseBytes, tags);
+                var seconds = clock.GetElapsedTime(start.Timestamp).TotalSeconds;
+                var status = response?.StatusCode;
+                var responseBytes = response is null || body is null
+                    ? 0
+                    : response.Content.Headers.ContentLength ?? System.Text.Encoding.UTF8.GetByteCount(body);
+                var tags = new TagList
+                {
+                    { "method", start.Method },
+                    { "route", Route(path) },
+                    { "status", status is { } code ? ((int)code).ToString(System.Globalization.CultureInfo.InvariantCulture) : "error" },
+                };
+                var metrics = Metrics.Value;
+                metrics.Calls.Add(1, tags);
+                metrics.Duration.Record(seconds, tags);
+                metrics.RequestBytes.Add(start.RequestBytes, tags);
+                metrics.ResponseBytes.Add(responseBytes, tags);
+            }
+            catch (Exception)
+            {
+                // Synchronous listeners must never replace an HTTP result or an exception unwinding through Dispose.
+            }
         }
 
-        public void Dispose()
-        {
-            if (!_completed)
-                Complete(null, 0);
-        }
+        public void Dispose() => Complete(null, null);
 
         // Only literals reach the meter. Match the adapter's relative paths before any host prefix or redirect.
         private static string Route(string path)
