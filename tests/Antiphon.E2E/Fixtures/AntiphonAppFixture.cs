@@ -27,6 +27,9 @@ namespace Antiphon.E2E.Fixtures;
 /// </summary>
 public class AntiphonAppFixture
 {
+    /// <summary>The file name of a <c>dotnet user-secrets</c> configuration source (the machine's store, never a test's).</summary>
+    public const string UserSecretsFileName = "secrets.json";
+
     private readonly PostgreSqlContainer _container = new PostgreSqlBuilder()
         .WithImage("postgres:16-alpine")
         .WithDatabase("antiphon_e2e")
