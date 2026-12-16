@@ -189,7 +189,7 @@ public static class ReviewContextPlanSteps
 
         foreach (var file in scope.Files)
         {
-            if (byPath.ContainsKey(file.Path))
+            if (byPath.ContainsKey(file.Path) || !ReviewContextSource.AllowsPath(file.Path))
                 continue;
             var kind = classifier.Classify(file.Path);
             var section = sections.GetValueOrDefault(file.Path);
@@ -203,13 +203,13 @@ public static class ReviewContextPlanSteps
                 continue;
             }
 
-            var text = await ReadAsync(walk, head, file.Path, ct);
+            var text = await ReviewContextSource.ReadAsync(walk, head, file.Path, ct);
             IReadOnlyList<ReviewVerifyUnits.Unit> units = [];
             IReadOnlyList<string> changedNames = [];
             IReadOnlyList<string> signatures = [];
             IReadOnlyList<string> reaching = [];
             if (text is not null && kind is ReviewFileClass.Production or ReviewFileClass.Test
-                && await walk.ContextDocumentAsync(file.Path, ct) is { } document)
+                && await ReviewContextSource.DocumentAsync(walk, file.Path, ct) is { } document)
             {
                 var lines = ReviewDiffAnchors.ChangedHeadLines(section);
                 units = document.Units.Where(u => lines.Any(l => l >= u.StartLine && l <= u.EndLine)).ToList();
@@ -278,7 +278,7 @@ public static class ReviewContextPlanSteps
                     $"{unseen} related files found, only the first {settings.MaxRelatedFiles} considered (Review:ContextPlan:MaxRelatedFiles)"));
             foreach (var path in related.Where(p => !byPath.ContainsKey(p)).Take(settings.MaxRelatedFiles))
             {
-                if (await walk.ContextDocumentAsync(path, ct) is not { } document)
+                if (await ReviewContextSource.DocumentAsync(walk, path, ct) is not { } document)
                     continue;
                 var kind = classifier.Classify(path);
                 var matching = Matching(document, symbols);
@@ -339,7 +339,7 @@ public static class ReviewContextPlanSteps
                     Add(new ReviewContextPlanCandidate(producer.Path, classifier.Classify(producer.Path), ReviewContextPlanRoles.Producer, producer.Chars)
                     {
                         Units = units, Keys = producer.Keys,
-                        Signatures = await walk.ContextDocumentAsync(producer.Path, ct) is { } document ? Signatures(document) : [],
+                        Signatures = await ReviewContextSource.DocumentAsync(walk, producer.Path, ct) is { } document ? Signatures(document) : [],
                     });
                 }
 
@@ -375,9 +375,9 @@ public static class ReviewContextPlanSteps
                 continue;
             }
 
-            if (await ReadAsync(walk, head, path, ct) is not { } text)
+            if (await ReviewContextSource.ReadAsync(walk, head, path, ct) is not { } text)
                 continue;
-            var document = await walk.ContextDocumentAsync(path, ct);
+            var document = await ReviewContextSource.DocumentAsync(walk, path, ct);
             Add(new ReviewContextPlanCandidate(path, classifier.Classify(path), ReviewContextPlanRoles.Declared, text.Length)
             {
                 Checks = owners,
@@ -398,7 +398,7 @@ public static class ReviewContextPlanSteps
 
             if (headPaths is not null && !headPaths.Contains(opened.Path, StringComparer.Ordinal))
                 continue;
-            if (await walk.ContextDocumentAsync(opened.Path, ct) is not { } document)
+            if (await ReviewContextSource.DocumentAsync(walk, opened.Path, ct) is not { } document)
                 continue;
             Add(new ReviewContextPlanCandidate(opened.Path, classifier.Classify(opened.Path), ReviewContextPlanRoles.History, document.Text.Length)
             {
@@ -513,8 +513,7 @@ public static class ReviewContextPlanSteps
     /// <summary>A check's declared files: literal paths, and globs matched against the head's files when the host lists them.</summary>
     private static IEnumerable<string> DeclaredPaths(ReviewCheck check, IReadOnlyList<string>? headPaths)
     {
-        foreach (var path in check.RelatedFiles.Where(p => p.Length is > 0 and <= 1024 && !p.Contains('\\') && !p.Contains(':')
-                     && p.Split('/').All(s => s is not ("" or "." or ".."))))
+        foreach (var path in check.RelatedFiles.Where(ReviewContextSource.Relative))
         {
             if (!path.Contains('*'))
             {
@@ -528,18 +527,6 @@ public static class ReviewContextPlanSteps
             matcher.AddInclude(path);
             foreach (var match in headPaths.Where(p => matcher.Match(p).HasMatches).Take(MaxDeclaredFiles))
                 yield return match;
-        }
-    }
-
-    private static async Task<string?> ReadAsync(ReviewWalk walk, string sha, string path, CancellationToken ct)
-    {
-        try
-        {
-            return await walk.ReadReviewFileAsync(sha, path, ct);
-        }
-        catch (CodeHostException)
-        {
-            return null;
         }
     }
 
@@ -605,6 +592,7 @@ internal sealed record ReviewContextPlanPack(string Shared, IReadOnlyDictionary<
         CancellationToken ct)
     {
         var head = walk.WholeRange.HeadSha;
+        plan = plan with { PlanLedger = plan.PlanLedger.Where(e => ReviewContextSource.AllowsPath(e.Path)).ToList() };
         var texts = new Dictionary<string, string?>(StringComparer.Ordinal);
         var owner = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var entry in plan.PlanLedger.Where(e => e.Decision is ReviewContextPlanDecision.Full or ReviewContextPlanDecision.Snippet))
@@ -619,19 +607,27 @@ internal sealed record ReviewContextPlanPack(string Shared, IReadOnlyDictionary<
             texts[entry.Path] = await TextAsync(walk, head, entry, ct);
         }
 
-        // GitHub #275: the prefetched files, by decision and path (one file can be whole for one group and a snippet for another).
-        var prefetchTexts = new Dictionary<string, string?>(StringComparer.Ordinal);
+        // An older ledger can contain paths or source that would no longer be admitted. Drop the heading too.
+        // Key by the selection itself so two snippets of one file cannot reuse each other's text.
+        var prefetchTexts = new Dictionary<ReviewContextPrefetchItem, string>();
         if (plan.Prefetch is { } prefetch)
         {
-            foreach (var item in prefetch.Shared.Concat(prefetch.Groups.SelectMany(g => g.Items)))
+            foreach (var item in prefetch.Shared.Concat(prefetch.Groups.SelectMany(g => g.Items)).Distinct())
             {
-                var key = PrefetchKey(item);
-                if (!prefetchTexts.ContainsKey(key))
-                    prefetchTexts[key] = await TextAsync(walk, head, item.Entry(), ct);
+                if (await TextAsync(walk, head, item.Entry(), ct) is { } body)
+                    prefetchTexts[item] = body;
             }
+
+            var sharedItems = prefetch.Shared.Where(prefetchTexts.ContainsKey).ToList();
+            var ownGroups = prefetch.Groups.Select(g => g with
+            {
+                Items = g.Items.Where(prefetchTexts.ContainsKey).ToList(),
+                Listed = g.Listed.Where(i => ReviewContextSource.AllowsPath(i.Path) && ReviewContextSource.AllowsText(i.Reason)).ToList(),
+            }).ToList();
+            plan = plan with { Prefetch = prefetch with { Shared = sharedItems, Groups = ownGroups } };
         }
 
-        string? PrefetchText(ReviewContextPrefetchItem item) => prefetchTexts.GetValueOrDefault(PrefetchKey(item));
+        string? PrefetchText(ReviewContextPrefetchItem item) => prefetchTexts.GetValueOrDefault(item);
         var shared = (plan.PrefetchOnly ? "" : ReviewContextPlanText.Shared(plan, e => texts.GetValueOrDefault(e.Path), e => !owner.ContainsKey(e.Path)))
             + ReviewContextPlanText.PrefetchShared(plan.Prefetch?.Shared ?? [], PrefetchText);
         var tails = groups.ToDictionary(g => g.Key, g => ReviewContextPlanText.GroupTail(
@@ -640,28 +636,16 @@ internal sealed record ReviewContextPlanPack(string Shared, IReadOnlyDictionary<
             StringComparer.Ordinal);
         return new ReviewContextPlanPack(shared, tails, texts.Where(t => t.Value is not null).Select(t => t.Key).ToHashSet(StringComparer.Ordinal), plan)
         {
-            Prefetched = (plan.Prefetch?.Shared ?? []).Concat(plan.Prefetch?.Groups.SelectMany(g => g.Items) ?? [])
-                .Where(i => PrefetchText(i) is not null).Select(i => i.Path).ToHashSet(StringComparer.Ordinal),
+            Prefetched = prefetchTexts.Keys.Select(i => i.Path).ToHashSet(StringComparer.Ordinal),
         };
     }
-
-    private static string PrefetchKey(ReviewContextPrefetchItem item) => $"{item.DecisionName}:{item.Path}";
 
     private static async Task<string?> TextAsync(ReviewWalk walk, string head, ReviewContextPlanEntry entry, CancellationToken ct)
     {
         if (entry.Decision == ReviewContextPlanDecision.Full)
-        {
-            try
-            {
-                return (await walk.ReadReviewFileAsync(head, entry.Path, ct))?.ReplaceLineEndings("\n");
-            }
-            catch (CodeHostException)
-            {
-                return null;
-            }
-        }
+            return (await ReviewContextSource.ReadAsync(walk, head, entry.Path, ct))?.ReplaceLineEndings("\n");
 
-        if (await walk.ContextDocumentAsync(entry.Path, ct) is not { } document)
+        if (await ReviewContextSource.DocumentAsync(walk, entry.Path, ct) is not { } document)
             return null;
         if (entry.Role == ReviewContextPlanRoles.Prefetch && entry.Units is [var first, ..] && ReviewRelatedFiles.IsGrep(first))
             return ReviewRelatedFiles.GrepText(document, entry.Units);

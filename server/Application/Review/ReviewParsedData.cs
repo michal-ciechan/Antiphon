@@ -117,17 +117,8 @@ internal static partial class ReviewParsedData
         var hits = new List<(string Path, string Text, IReadOnlyList<(int Offset, string Key)> Writes, int Near)>();
         foreach (var path in ordered)
         {
-            string? text;
-            try
-            {
-                text = await walk.ReadReviewFileAsync(walk.WholeRange.HeadSha, path, ct);
-            }
-            catch (CodeHostException)
-            {
-                continue;
-            }
-
-            if (text is null || text.Length > 256_000 || text.Contains('\0'))
+            var text = await ReviewContextSource.ReadAsync(walk, walk.WholeRange.HeadSha, path, ct);
+            if (text is null || text.Length > 256_000)
                 continue;
             text = text.ReplaceLineEndings("\n");
             if (Writes(text, keys) is { Count: > 0 } writes)

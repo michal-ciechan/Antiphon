@@ -37,7 +37,7 @@ internal static partial class ReviewRelatedFiles
         if (seedPaths.Length == 0)
             return [];
 
-        var catalog = checkout.Where(IsSource).Take(MaxCatalogPaths).ToArray();
+        var catalog = checkout.Where(IsSource).Take(MaxCatalogPaths).Where(ReviewContextSource.AllowsPath).ToArray();
         var changedPaths = changed.ToHashSet(StringComparer.Ordinal);
         var scores = new Dictionary<string, int>(StringComparer.Ordinal);
         var names = seedPaths.Select(PairName).Where(name => name.Length >= 3).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -148,8 +148,9 @@ internal static partial class ReviewRelatedFiles
             var value = lines[line - 1];
             if (value.Length > MaxGrepLineChars)
             {
-                var at = value.IndexOf(unit.Name, StringComparison.Ordinal);
-                var start = Math.Clamp(at - MaxGrepLineChars / 3, 0, value.Length - MaxGrepLineChars);
+                // Resolve the same whole identifier on replay, even if an unrelated longer name came first.
+                var at = ReviewVerifyUnits.Identifier().Matches(value).FirstOrDefault(m => m.Value == unit.Name)?.Index ?? 0;
+                var start = Math.Clamp(at - MaxGrepLineChars / 2, 0, value.Length - MaxGrepLineChars);
                 value = (start > 0 ? "..." : "") + value.Substring(start, MaxGrepLineChars) + (start + MaxGrepLineChars < value.Length ? "..." : "");
             }
             numbered.Add($"{line}: {value}");

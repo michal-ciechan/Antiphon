@@ -445,7 +445,7 @@ internal static partial class ReviewVerifyUnits
     }
 
     [GeneratedRegex(@"[\p{L}_][\p{L}\p{Nd}_]*")]
-    private static partial Regex Identifier();
+    internal static partial Regex Identifier();
 
     [GeneratedRegex(@"\n[ \t]*\n")]
     private static partial Regex BlankLine();

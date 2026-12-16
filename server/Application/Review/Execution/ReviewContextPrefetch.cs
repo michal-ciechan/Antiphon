@@ -390,7 +390,7 @@ public static class ReviewContextPrefetchPlanner
             .ToHashSet(StringComparer.Ordinal);
         var excludedFolders = pins.Where(p => p is { Kind: ReviewContextMap.Folder, Action: ReviewContextMapPin.Exclude })
             .Select(p => p.Key.TrimEnd('/') + "/").ToList();
-        bool Eligible(string path) => !changed.Contains(path) && !held.Contains(path) && !excludedFiles.Contains(path)
+        bool Eligible(string path) => ReviewContextSource.AllowsPath(path) && !changed.Contains(path) && !held.Contains(path) && !excludedFiles.Contains(path)
             && !excludedFolders.Any(f => path.StartsWith(f, StringComparison.Ordinal));
 
         var classifier = walk.Services.GetService<ReviewFileClassifier>() ?? ReviewFileClassifier.Default;
@@ -423,16 +423,7 @@ public static class ReviewContextPrefetchPlanner
             .Concat(options.Mode == ReviewContextPrefetchMode.Model ? weaker.OrderByDescending(w => w.Evidence.Rank).Select(w => w.Evidence.Path) : [])
             .Distinct(StringComparer.Ordinal).Take(MaxSized).ToList();
         foreach (var path in toSize)
-        {
-            try
-            {
-                sizes[path] = (await walk.ReadReviewFileAsync(head, path, ct))?.Length;
-            }
-            catch (CodeHostException)
-            {
-                sizes[path] = null;
-            }
-        }
+            sizes[path] = (await ReviewContextSource.ReadAsync(walk, head, path, ct))?.Length;
 
         var proposals = groups.ToDictionary(g => g, g => ruled[g].Where(r => sizes.GetValueOrDefault(r.Evidence.Path) is > 0)
             .Select(r => new Proposal(r.Evidence.Path, classifier.Classify(r.Evidence.Path), ReviewContextPlanDecision.Full, sizes[r.Evidence.Path]!.Value,
@@ -451,7 +442,7 @@ public static class ReviewContextPrefetchPlanner
             for (var i = 0; symbols.Count > 0 && i < modelCandidates.Count; i++)
             {
                 var candidate = modelCandidates[i];
-                if (await walk.ContextDocumentAsync(candidate.Path, ct) is { } document)
+                if (await ReviewContextSource.DocumentAsync(walk, candidate.Path, ct) is { } document)
                     modelCandidates[i] = candidate with { Hits = ReviewRelatedFiles.Grep(document, symbols) };
             }
             (picked, usage, note) = await PickAsync(walk, chain, expected, checks, modelCandidates, proposals, options, ct);
