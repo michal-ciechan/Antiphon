@@ -25,7 +25,7 @@ qualifier or value is an error, never free text, so a typo cannot silently match
 
 | Qualifier | Values | Example | Matches |
 |---|---|---|---|
-| `author:` | a login (`*` and `?` are wildcards), `@org/team`, `@my-teams` or `@me` | `-author:*[bot]` | The pull request's author. `@org/team` is the team's members (the GitHub org sync, with manual overrides); `@my-teams` the members of your teams. |
+| `author:` | a login (`*` and `?` are wildcards), `@org/team`, `@my-teams` or `@me` | `-author:*[bot]` | The pull request's author. `@org/team` is the team's members (the GitHub org sync, with manual overrides); `@my-teams` the members of your teams. `@name` with no org is a known team's slug, else the login (a stray `@`, which used to match nothing). |
 | `repo:` | `owner/name` or a name, wildcards allowed | `repo:acme/*` | The repository; a value without `/` matches the name under any owner. |
 | `org:` | an owner, wildcards allowed | `org:acme` | The repository's owner (organization or user). |
 | `owner:` | a login, `@org/team` or `@my-teams` | `owner:@acme/payments` | A code owner of the changed paths. A bare team slug (`@payments`) matches that slug in any org. |

@@ -40,6 +40,10 @@ public sealed class ReviewRunQueryTests
     [Arguments("author:@payments", new[] { 1 })]
     [Arguments("author:@my-teams", new[] { 1 })]
     [Arguments("author:@me", new int[0])]
+    // GitHub #280 follow-up: @name with no org and no known team of that slug is the login with a stray @.
+    [Arguments("author:@dana", new[] { 1 })]
+    [Arguments("author:@ci-*", new[] { 3 })]
+    [Arguments("author:@nobody", new int[0])]
     [Arguments("repo:acme/*", new[] { 1, 2 })]
     [Arguments("repo:tools", new[] { 3 })]
     [Arguments("org:other", new[] { 3 })]
