@@ -70,21 +70,23 @@ public partial class ReviewPollingApiTests
                 check_run = new { id = 91, name = "build", head_sha = HeadSha, conclusion = "success", pull_requests = new[] { new { number = first } } },
             }, expected: true);
             factory.Host.ChecksReads.ShouldBeGreaterThan(reads, "the event read the checks again");
-            run = await WaitUntilAsync(firstId, r => firstPr.Read(p => p.Approvals.Contains(HeadSha)));
+            // The merge gate reads CI again after approval. Let it finish before changing the shared check policy.
+            run = await WaitForAsync(client, firstId, "AtGate", iterations: 1);
+            firstPr.Read(p => p.Approvals.Contains(HeadSha)).ShouldBeTrue();
             Node(run, 1, "await-checks").GetProperty("outcome").GetString().ShouldBe("checks-passed");
-            var approval = Node(run, 1, "bot-approve").GetProperty("summary").GetString()!;
+            var approval = Node(run, 1, "bot-approve").GetProperty("summary").GetString().ShouldNotBeNull();
             approval.ShouldContain("not checked: no-open-human-threads;", Case.Sensitive, "CI is checked now");
             approval.ShouldContain("CI: 1/1 passed");
 
             // A failed required check, required by policy for a repo without branch protection: no approval, the check named with its link.
             factory.Host.RequiredChecks = null;
             policy.RequiredChecks = ["lint"];
-            factory.Host.Checks[HeadSha] =
+            factory.Host.Checks[FixedHeadSha] =
             [
                 new CodeHostCheck("build", CodeHostCheckState.Passed, "https://ci.example/build/2", "success"),
                 new CodeHostCheck("lint", CodeHostCheckState.Failed, "https://ci.example/lint/7", "failure"),
             ];
-            var secondPr = factory.Host.Open(second, "Rename the lease fields", "dana", BaseSha, HeadSha, Files, Diff);
+            var secondPr = factory.Host.Open(second, "Rename the lease fields", "dana", BaseSha, FixedHeadSha, Files, Diff);
             secondId = await StartAsync(second);
             run = await WaitForAsync(client, secondId, "AwaitingChecks", iterations: 1);
             run.GetProperty("waitingOn").GetString().ShouldBe("Author");
@@ -100,19 +102,20 @@ public partial class ReviewPollingApiTests
             // Antiphon's own statuses wake nothing.
             await SendAsync("status", null, new
             {
-                repository = new { id = DefaultIdentity.Id, full_name = Repo }, id = 5, sha = HeadSha, context = "antiphon/approval", state = "success",
+                repository = new { id = DefaultIdentity.Id, full_name = Repo }, id = 5, sha = FixedHeadSha, context = "antiphon/approval", state = "success",
             }, expected: false);
 
-            factory.Host.Checks[HeadSha] =
+            factory.Host.Checks[FixedHeadSha] =
             [
                 new CodeHostCheck("build", CodeHostCheckState.Passed, "https://ci.example/build/2", "success"),
                 new CodeHostCheck("lint", CodeHostCheckState.Passed, "https://ci.example/lint/8", "success"),
             ];
             await SendAsync("status", null, new
             {
-                repository = new { id = DefaultIdentity.Id, full_name = Repo }, id = 6, sha = HeadSha, context = "lint", state = "success",
+                repository = new { id = DefaultIdentity.Id, full_name = Repo }, id = 6, sha = FixedHeadSha, context = "lint", state = "success",
             }, expected: true);
-            run = await WaitUntilAsync(secondId, r => secondPr.Read(p => p.Approvals.Contains(HeadSha)));
+            run = await WaitForAsync(client, secondId, "AtGate", iterations: 1);
+            secondPr.Read(p => p.Approvals.Contains(FixedHeadSha)).ShouldBeTrue();
             Node(run, 1, "await-checks").GetProperty("outcome").GetString().ShouldBe("checks-passed");
             secondPr.Read(p => p.ConversationReplies.Count(c => c.Contains("a required check failed"))).ShouldBe(1, "the failure was announced once");
             (await ListedAsync("clean:true")).Select(r => r.GetProperty("id").GetString()).ShouldBe([firstId, secondId], ignoreOrder: true,
@@ -147,20 +150,6 @@ public partial class ReviewPollingApiTests
         {
             var list = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs?q={Uri.EscapeDataString(query)}");
             return [.. list.GetProperty("items").EnumerateArray().Where(r => r.GetProperty("id").GetString() is { } id && (id == firstId || id == secondId))];
-        }
-
-        async Task<JsonElement> WaitUntilAsync(string id, Func<JsonElement, bool> done)
-        {
-            var deadline = DateTime.UtcNow + StepTimeout;
-            while (true)
-            {
-                var current = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}");
-                if (done(current))
-                    return current;
-                if (DateTime.UtcNow > deadline)
-                    throw new TimeoutException($"Run {id} did not get there within {StepTimeout}: {current}");
-                await Task.Delay(100);
-            }
         }
     }
 

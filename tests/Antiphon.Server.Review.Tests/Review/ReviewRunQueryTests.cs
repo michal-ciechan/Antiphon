@@ -20,7 +20,7 @@ public sealed class ReviewRunQueryTests
         Subject(1, "dana", "acme/widgets", "Release the lease after the save") with { Labels = ["needs-review", "lease"], Size = "M" },
         ReviewRunStatus.AtGate, round: 4, open: 3, blockers: 1, majors: 2, cost: 6.5m, waiting: ReviewWaitingOn.Humans, started: Now.AddDays(-2),
         gate: new ReviewOpenGateDto(Guid.NewGuid(), ReviewGateKind.ApprovalGate, null, "Approval", null, Now) { AssigneeLogin = "lee" },
-        viewerTeams: ["@acme/payments"]);
+        viewerTeams: ["@acme/payments"], paused: new ReviewRunPauseDto("lee", Now, null));
 
     private static readonly ReviewRunSummaryDto Renovate = Run(
         Subject(2, "renovate[bot]", "acme/infra", "Bump Lease.Core to 2.1") with { IsDraft = true, Size = "XS" },
@@ -69,6 +69,11 @@ public sealed class ReviewRunQueryTests
     [Arguments("cost:<=$0.40", new[] { 2, 3 })]
     [Arguments("age:<7d", new[] { 1, 3 })]
     [Arguments("age:>1w", new[] { 2 })]
+    [Arguments("paused:true", new[] { 1 })]
+    [Arguments("paused:false", new[] { 2, 3 })]
+    [Arguments("-paused:true", new[] { 2, 3 })]
+    [Arguments("paused:true author:dana", new[] { 1 })]
+    [Arguments("paused:true draft:true", new int[0])]
     [Arguments("draft:true", new[] { 2 })]
     [Arguments("bot:true", new[] { 2, 3 })]
     [Arguments("bot:false", new[] { 1 })]
@@ -90,6 +95,7 @@ public sealed class ReviewRunQueryTests
     [Arguments("status:pending", "use open, queued", 0)]
     [Arguments("round:>x", "'x' is not a number", 0)]
     [Arguments("age:<7y", "with a unit", 0)]
+    [Arguments("paused:maybe", "use true or false", 0)]
     [Arguments("draft:maybe", "use true or false", 0)]
     [Arguments("author:", "needs a value", 0)]
     [Arguments("(author:dana", "A '(' is not closed", 0)]
@@ -181,11 +187,11 @@ public sealed class ReviewRunQueryTests
 
     internal static ReviewRunSummaryDto Run(ReviewSubjectDto subject, ReviewRunStatus status, int round = 1, int open = 0, int blockers = 0,
         int majors = 0, int nits = 0, decimal cost = 0, ReviewWaitingOn? waiting = null, DateTime? started = null, ReviewOpenGateDto? gate = null,
-        IReadOnlyList<string>? viewerTeams = null) => new()
+        IReadOnlyList<string>? viewerTeams = null, ReviewRunPauseDto? paused = null) => new()
     {
         Id = Guid.NewGuid(), Subject = subject, Status = status, Stage = ReviewStage.Review, Round = round, BotOnlyRounds = 0, NeedsHumanApproval = null,
         OpenFindings = open, OpenBlockers = blockers, OpenMajors = majors, OpenNits = nits, Models = [], CostUsd = cost, CostActualUsd = cost,
         CostEstimatedUsd = 0, BlastRadius = null, StartedAt = started ?? Now.AddHours(-1), UpdatedAt = Now, WaitingOn = waiting, OpenGate = gate,
-        ViewerTeams = viewerTeams,
+        ViewerTeams = viewerTeams, Paused = paused,
     };
 }
