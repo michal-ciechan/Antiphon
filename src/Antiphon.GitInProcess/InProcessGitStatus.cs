@@ -391,12 +391,13 @@ internal static class InProcessGitStatus
         Action<Exception>? failed = null) where T : class =>
         Read(checkout, agrees, repo =>
         {
-            var index = Path.Combine(repo.Info.Path, "index");
+            var gitDir = repo.Info.Path;
             // No index yet (a fresh repository nothing was ever added to): git lists nothing, and neither does this.
-            // One created since Read looked passes the same plain-index check as any other before it is read.
-            if (NoIndexYet(repo.Info.Path)) return parse(ReadOnlySpan<byte>.Empty);
-            if (!PlainIndex(repo.Info.Path)) return null;
-            using var stream = new FileStream(index, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (NoIndexYet(gitDir)) return parse(ReadOnlySpan<byte>.Empty);
+            // Read checks no index for an index-only read: the plain-index check runs here, on every read, against
+            // the very bytes about to be parsed (the header) and the git directory as it is now (no split-index
+            // shared file), before parse sees them. A failed check is null without parsing, as it was from Read.
+            using var stream = new FileStream(Path.Combine(gitDir, "index"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             var length = stream.Length;
             if (length <= 0 || length > int.MaxValue / 2) return null;
             var buffer = ArrayPool<byte>.Shared.Rent((int)length);
@@ -404,6 +405,7 @@ internal static class InProcessGitStatus
             {
                 var data = buffer.AsSpan(0, (int)length);
                 stream.ReadExactly(data);
+                if (!PlainIndexHeader(data) || SharedIndexBeside(gitDir)) return null;
                 return parse(data);
             }
             finally { ArrayPool<byte>.Shared.Return(buffer); }
@@ -600,8 +602,9 @@ internal static class InProcessGitStatus
             if (repo.Info.IsBare || repo.Info.WorkingDirectory is null || InProcessGitReads.Unusual(repo)) return null;
             if (!GitText.PathsEqual(repo.Info.WorkingDirectory.TrimEnd('\\', '/'), checkout.TrimEnd('\\', '/'))
                 && !(indexOnly && MovedLinkedWorktree(repo, checkout))) return null;
-            // An index-only read also answers a repository with no index at all yet (IndexListing lists nothing).
-            if (!(indexOnly && NoIndexYet(repo.Info.Path)) && !PlainIndex(repo.Info.Path)) return null;
+            // An index-only read (ReadIndex) makes the plain-index check itself, on the bytes it reads, and also
+            // answers a repository with no index at all yet (IndexListing lists nothing).
+            if (!indexOnly && !PlainIndex(repo.Info.Path)) return null;
             // Config only through ConfigOf: touching repo.Config of a linked worktree would install LibGit2Sharp's
             // config, which lacks the repository's own file, into the libgit2 status below.
             if (InProcessGitReads.ConfigOf(repo) is not { } view) return null;
@@ -662,10 +665,15 @@ internal static class InProcessGitStatus
         Span<byte> header = stackalloc byte[8];
         using (var stream = new FileStream(Path.Combine(gitDir, "index"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             if (stream.Read(header) != 8) return false;
-        return header[..4].SequenceEqual("DIRC"u8)
-            && BinaryPrimitives.ReadUInt32BigEndian(header[4..]) == 2
-            && !Directory.EnumerateFiles(gitDir, "sharedindex.*").Any();
+        return PlainIndexHeader(header) && !SharedIndexBeside(gitDir);
     }
+
+    /// <summary>At least the 8-byte header, and it names a version-2 index ("DIRC", 2).</summary>
+    private static bool PlainIndexHeader(ReadOnlySpan<byte> index) =>
+        index.Length >= 8 && index[..4].SequenceEqual("DIRC"u8) && BinaryPrimitives.ReadUInt32BigEndian(index[4..]) == 2;
+
+    /// <summary>A split index's shared file (sharedindex.&lt;hash&gt;) in the git directory.</summary>
+    private static bool SharedIndexBeside(string gitDir) => Directory.EnumerateFiles(gitDir, "sharedindex.*").Any();
 
     private static string Slashes(string path) => path.Replace('\\', '/');
 }
