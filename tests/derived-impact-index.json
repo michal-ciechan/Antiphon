@@ -788,7 +788,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 427,
+      "classes": 428,
       "reason": "allowlist"
     },
     {
@@ -56722,6 +56722,7 @@
         "CardCliE2ETests",
         "ChannelE2ETests",
         "ChannelOutboundIsolatedTests",
+        "ConfigurationSettingsE2ETests",
         "ContractSnapshotTests",
         "DelegationPipelineE2ETests",
         "DelegationSequencingE2ETests",
@@ -56858,6 +56859,7 @@
       "classes": [
         "AgentE2ETests",
         "BoardE2ETests",
+        "ConfigurationSettingsE2ETests",
         "DirectoryAutocompleteE2ETests",
         "DispatchConcurrencySettingsE2ETests",
         "OrchestratorE2ETests",
@@ -56884,6 +56886,7 @@
     {
       "path": "tests/Antiphon.E2E/Fixtures/TestDiagnostics.cs",
       "classes": [
+        "ConfigurationSettingsE2ETests",
         "ReviewEngineE2ETests"
       ]
     },
