@@ -20,17 +20,17 @@ public sealed record ReviewContextReadHistory(string Path, int Runs, int Reads, 
 /// </summary>
 public sealed record ReviewPrefixCacheOutput(Guid RunId, int Iteration, int Sequence, string OutputJson);
 
-/// <summary>GitHub #274: one stored file read of a reviewer group (<see cref="ReviewContextRead"/>) with its run's pull request, for the map.</summary>
+/// <summary>GitHub #274: a group's file read with its run's pull request number or pinned commit pair.</summary>
 public sealed record ReviewContextMapRead(Guid RunId, int Iteration, string GroupKey, string Repo, int? PrNumber, string Path, int Reads, int Greps,
-    bool InPack, string? PlanDecision, DateTime CreatedAt);
+    bool InPack, string? PlanDecision, DateTime CreatedAt, CodeHostRange? Range = null);
 
-/// <summary>GitHub #274: one stored search of a reviewer group (a <see cref="ReviewContextLookup"/> with a pattern), with its run's pull request.</summary>
 /// <summary>GitHub #275: a stored prefetch outcome for the context map, with its run's pull request.</summary>
 public sealed record ReviewContextMapPrefetch(Guid RunId, int Iteration, string GroupKey, string Repo, int? PrNumber, string Path, bool Used,
     DateTime CreatedAt);
 
+/// <summary>GitHub #274: a group's search with its run's pull request number or pinned commit pair.</summary>
 public sealed record ReviewContextMapSearch(Guid RunId, int Iteration, string GroupKey, string Repo, int? PrNumber, string Tool, string? SearchPath,
-    string Pattern, DateTime CreatedAt);
+    string Pattern, DateTime CreatedAt, CodeHostRange? Range = null);
 
 /// <summary>GitHub #172: the files reviewers opened or searched, per run iteration and group (<see cref="ReviewContextRead"/>).</summary>
 public interface IReviewContextReadStore

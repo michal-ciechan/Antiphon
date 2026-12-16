@@ -4744,12 +4744,14 @@ Review:
   Without retained transcripts (`Review:Artifacts`) nothing is recorded.
 - **Context map (GitHub #274).** `GET /api/review-context/map?repo=owner/name[&kind=file|folder|pattern][&limit=]` ranks a
   repository's files, folders (a read file's folder, or a searched directory) and search patterns (grep and glob) by the
-  distinct pull requests that looked them up, each weighted `0.5^(age / HalfLifeDays)` by its latest lookup, so a pull
-  request reviewed many times (or replayed by eval cases) counts once and old evidence fades. Files and folders come from
-  the reads above (`ReviewContextReads`, so the history recorded before #274 counts), patterns from the lookups below. Each
-  item has its pull requests, runs, calls, the runs that looked it up while their pack did not hold it, the runs whose pack
+  distinct changes for which reviewers looked them up, each weighted `0.5^(age / HalfLifeDays)` by its latest lookup. Within the canonical
+  repository, `pullRequests` counts each numbered pull request once. For reviews without a number, it counts each pinned
+  `baseSha...headSha` pair once (GitHub #305). If either SHA is missing, the run counts separately. Two Local eval replays
+  of one pair therefore contribute one change and two runs. History recognises the same pair as the run's own change.
+  The map uses the reads above (`ReviewContextReads`, including history from before #274) and the search patterns from
+  the lookups below. Each item has its pull requests, runs, calls, the runs that looked it up outside the pack, the runs whose pack
   held it when a reviewer opened it (`heldShare`; a held file that was opened is `heldAndUsed`, not dropped), the groups,
-  first and last seen, `repoWide` (at least `MinPullRequests` pull requests) and the newest runs behind it. A repository
+  first and last seen, `repoWide` (at least `MinPullRequests` distinct changes) and the newest runs behind it. A repository
   reviewed under another name shares the map through `Aliases` (an eval alias of the repository it replays): its pull
   requests count as the target's. `PUT /api/review-context/map/pins` (`{ repo, kind, key, action: pin | exclude }`) and
   `DELETE /api/review-context/map/pins?repo=&kind=&key=` pin or exclude an item: a pinned file is always a candidate of the
@@ -4771,7 +4773,8 @@ Review:
 - **Per-group prefetch (GitHub #275).** With `Prefetch:Mode` `rules` or `model` each reviewer group gets, in its own tail, the unchanged
   files it is likely to open, so a group does not spend turns opening them and other groups do not pay a cache write for them. A
   group's evidence is the context map's reads by groups with the same key (before a route `@...`, replica `-replica-N` or split `-N`
-  suffix): by rule it gets a file it opened in an earlier iteration of the run, or in at least `MinPullRequests` pull requests, unless
+  suffix). The rules use the map's distinct change count, so replaying one commit pair cannot meet a threshold of two.
+  A group gets a file it opened in an earlier iteration of the run, or in at least `MinPullRequests` changes unless
   the file was prefetched for it at least twice and never used. Changed files, files the shared section already holds and excluded
   files (map pins) are never prefetched. In `model` mode one decision call (the decisions chain, for example System One) then sees
   the weaker candidates (map files a group opened in fewer pull requests, and the callers, tests, producers and declared files the

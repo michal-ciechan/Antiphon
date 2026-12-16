@@ -68,8 +68,8 @@ public static class ReviewContextPlanSteps
         // the groups that opened them (and to the shared section once when most groups did).
         var history = settings.HistoryMaxFiles > 0 && walk.Store is not null && mode != ReviewContextPlanMode.Off
             ? await ReviewContextMap.HistoryAsync(walk.Store.ContextReads,
-                walk.Services.GetService<IOptions<ReviewContextMapSettings>>()?.Value ?? new ReviewContextMapSettings(), walk.Run.Subject.Repo,
-                walk.Run.Subject.PrNumber, walk.Run.Id, walk.Iteration.Iteration, walk.Now(), settings.HistoryMaxFiles, ct)
+                walk.Services.GetService<IOptions<ReviewContextMapSettings>>()?.Value ?? new ReviewContextMapSettings(), walk.Run,
+                walk.Iteration.Iteration, walk.Now(), settings.HistoryMaxFiles, ct)
             : [];
         if (prefetch.Mode != ReviewContextPrefetchMode.Off)
             history = history.Where(h => h.Pinned).ToList();
