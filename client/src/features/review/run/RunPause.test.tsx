@@ -39,8 +39,8 @@ function serveRun(initial: ReviewRunDetailDto) {
       run = { ...run, paused: { by: 'asmith', at: '2026-11-30T11:59:00Z', reason: body.reason ?? null } }
       return HttpResponse.json(run)
     }),
-    http.post('/api/review-runs/:id/resume', () => {
-      calls.push({ path: 'resume' })
+    http.post('/api/review-runs/:id/resume', async ({ request }) => {
+      calls.push({ path: 'resume', body: await request.json() })
       run = { ...run, paused: null }
       return HttpResponse.json(run)
     }),
@@ -90,10 +90,33 @@ test('C2540_pause_with_a_reason_shows_who_and_why_and_resume_clears_it', async (
   expect(screen.queryByTestId('review-run-pause')).not.toBeInTheDocument()
 
   await user.click(within(banner).getByTestId('review-run-resume'))
+  expect(screen.getByTestId('review-resume-reason')).toHaveAttribute('maxlength', '500')
+  expect(screen.queryByTestId('review-pause-until')).not.toBeInTheDocument()
+  await pasteInto(screen.getByTestId('review-resume-reason'), '  ready for @team  ')
+  await user.click(screen.getByTestId('review-resume-submit'))
   await settleQueries(queryClient)
   expect(calls.map((c) => c.path)).toEqual(['pause', 'resume'])
+  expect(calls[1].body).toEqual({ reason: 'ready for @team' })
   expect(screen.queryByTestId('review-run-paused')).not.toBeInTheDocument()
   expect(screen.getByTestId('review-run-pause')).toBeInTheDocument()
+})
+
+test('C2555_resume_waits_for_confirmation_and_the_reason_is_optional', async () => {
+  const run = { ...open(), paused: PAUSE }
+  const calls = serveRun(run)
+  const { queryClient } = renderRun(run)
+  const user = userEvent.setup()
+  await settleQueries(queryClient)
+  await user.click(screen.getByTestId('review-run-resume'))
+  await pasteInto(screen.getByTestId('review-resume-reason'), 'cancelled')
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+  expect(calls).toEqual([])
+  await user.click(screen.getByTestId('review-run-resume'))
+  expect(screen.getByTestId('review-resume-reason')).toHaveValue('')
+  await user.click(screen.getByTestId('review-resume-submit'))
+  await settleQueries(queryClient)
+  expect(calls).toEqual([{ path: 'resume', body: { reason: null } }])
+  expect(screen.queryByTestId('review-run-paused')).not.toBeInTheDocument()
 })
 
 test('C2540_review_latest_changes_starts_a_round_on_the_head_and_sync_is_its_own_button', async () => {
