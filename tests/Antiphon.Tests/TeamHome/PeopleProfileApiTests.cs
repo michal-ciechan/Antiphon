@@ -11,6 +11,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -284,12 +285,19 @@ public sealed class PeopleProfileApiTests(PeopleProfileApiTests.Factory factory)
 
     public sealed class Factory : AntiphonWebAppFactory
     {
-        protected override void ApplyTestOverrides(IServiceCollection services) =>
+        protected override void ApplyTestOverrides(IServiceCollection services)
+        {
             services.PostConfigure<ReviewSettings>(s =>
             {
                 s.AllowViewerHeader = true;
                 s.DefaultViewerLogin = null;
             });
+            // The sign-in cookie these tests mint is sealed with an in-memory key. A host with no key protection at rest (a Linux
+            // runner without a certificate) disables key generation, so the real key ring cannot seal one; what is under test here
+            // is the sign-in gate, not cookie cryptography.
+            services.PostConfigure<CookieAuthenticationOptions>(ReviewViewer.AuthScheme, o =>
+                o.TicketDataFormat = new TicketDataFormat(new EphemeralDataProtectionProvider().CreateProtector("CARD-2517 people tests")));
+        }
     }
 }
 
