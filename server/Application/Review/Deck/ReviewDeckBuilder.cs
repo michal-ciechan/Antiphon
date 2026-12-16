@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Review.Deck;
@@ -31,7 +32,8 @@ public sealed record ReviewDeckSeed(string Id, string Level, string Body, string
 
 /// <summary>The code-written half of a deck and the request for the model-written half.</summary>
 public sealed record ReviewDeckDraft(ReviewDeckInputs Inputs, DeckHunks Hunks, IReadOnlyList<DeckTestRow> Tests, string? FocusFile,
-    string FocusReason, IReadOnlyList<ReviewDeckSeed> Seeds, CompletionRequest Request, string Kind = ReviewDeckKinds.Reviewer)
+    string FocusReason, IReadOnlyList<ReviewDeckSeed> Seeds, CompletionRequest Request, ReviewDeckDiff Diff, ReviewDeckDiff SlideDiff,
+    string Kind = ReviewDeckKinds.Reviewer)
 {
     /// <summary>GitHub #220: the resolved deck prompt, when generation resolved one. Null keeps the built-in request.</summary>
     public ReviewDeckPrompt? Prompt { get; init; }
@@ -50,7 +52,6 @@ public sealed record ReviewDeckResult(DeckStory Story, DeckHunks Hunks, IReadOnl
 public static class ReviewDeckBuilder
 {
     public const string RequestMarker = "PR explainer deck";
-    private const int MaxDiffChars = 24_000;
     private const int MaxQuestions = 8;
     private const int MaxFlowNodes = 14;
 
@@ -127,9 +128,8 @@ public static class ReviewDeckBuilder
     internal static string BuiltInText(string kind) => InstructionsOf(kind);
 
     /// <summary>GitHub #219: a per-PR kind's prompt version (the reviewer deck's is <see cref="PromptVersion"/>).</summary>
-    public static string PromptVersionFor(string kind) => kind is ReviewDeckKinds.Release or ReviewDeckKinds.Summary
-        ? $"v{ReviewDeckSchema.Version}-{kind}-{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(InstructionsOf(kind))))[..12]}"
-        : PromptVersion;
+    public static string PromptVersionFor(string kind, int? diffChars = null) =>
+        ReviewDeckPrompts.VersionOf(kind, InstructionsOf(kind), diffChars, builtIn: true);
 
     /// <summary>GitHub #219: the fields a per-PR kind's slides are made from, for an incremental update's <c>deck.kind</c> input.</summary>
     internal static string KindHint(string kind) => kind switch
@@ -157,10 +157,9 @@ public static class ReviewDeckBuilder
 
     /// <summary>
     /// GitHub #218: the deck prompt's version, part of a deck's cache key (with repo, PR, head SHA and kind): the story schema version and
-    /// a hash of the deck instructions, so a prompt change marks every stored deck stale.
+    /// a hash of the deck instructions and diff selection, so a prompt change marks every stored deck stale.
     /// </summary>
-    public static readonly string PromptVersion =
-        $"v{ReviewDeckSchema.Version}-{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(Instructions)))[..12]}";
+    public static readonly string PromptVersion = PromptVersionFor(ReviewDeckKinds.Reviewer);
 
     /// <summary>GitHub #218: the model-written part a slide is made from, by its kicker; null for a slide code writes alone.</summary>
     public static string? SectionOf(DeckSlide slide) => slide.Kicker switch
@@ -232,7 +231,7 @@ public static class ReviewDeckBuilder
     {
         var full = draft.Request;
         var inputs = full.Inputs.Where(i => i.Name is "deck.pr" or "deck.files" or "deck.categorise" or "deck.seeded-questions").ToList();
-        inputs.Add(new("deck.diff", draft.Inputs.Diff is null ? ReviewPromptInputs.Unavailable : ReviewPromptContext.CapLines(draft.Inputs.Diff, 8_000)));
+        inputs.Add(draft.SlideDiff.Input);
         var instructions = draft.Prompt is { StyleChanged: true } prompt ? ReviewDeckPrompts.WithStyle(OutlineInstructions, prompt) : OutlineInstructions;
         return new CompletionRequest(instructions, inputs, "text");
     }
@@ -291,7 +290,7 @@ public static class ReviewDeckBuilder
             [], questions, [placeholder], [], [placeholder], [placeholder], [placeholder]);
         var result = await AssembleAsync(draft, answer, readFile, ct);
         var pending = result.Story.Slides.Select((s, i) => (s, i)).Where(x => SectionOf(x.s) is not null).Select(x => x.i).ToList();
-        return result with { Story = result.Story with { Pending = pending } };
+        return result with { Story = result.Story with { Pending = pending, DiffCoverage = draft.SlideDiff.Coverage } };
     }
 
     /// <summary>GitHub #218 (reopened): the outline's answer.</summary>
@@ -326,7 +325,7 @@ public static class ReviewDeckBuilder
             new("deck.story", ReviewPromptContext.CapLines(storyJson, 12_000)),
             new("deck.files", files.Length == 0 ? ReviewPromptInputs.Unavailable : files),
             new("deck.seeded-questions", draft.Seeds.Count == 0 ? "none" : Seeded(draft.Seeds)),
-            new("deck.diff", draft.Inputs.Diff is null ? ReviewPromptInputs.Unavailable : ReviewPromptContext.CapLines(draft.Inputs.Diff, 8_000)),
+            draft.SlideDiff.Input,
         ], "text");
     }
 
@@ -400,19 +399,26 @@ public static class ReviewDeckBuilder
                 : null,
             _ => result.Story.Slides.FirstOrDefault(s => s.Kicker == KickerOf(section, draft.Kind)),
         };
-        return (slide, result.Problems);
+        return (slide is null ? null : slide with { DiffCoverage = draft.SlideDiff.Coverage }, result.Problems);
     }
 
     /// <summary>The code-written half and the model request of a deck of <paramref name="kind"/> (GitHub #219; reviewer by default).</summary>
     public static ReviewDeckDraft Prepare(ReviewDeckInputs inputs, ReviewFileClassifier classifier, string kind = ReviewDeckKinds.Reviewer,
         ReviewDeckPrompt? prompt = null)
     {
-        var hunks = ReviewDeckHunksBuilder.Build(inputs.Diff, inputs.Files, classifier, inputs.HeadSha);
+        var sections = ReviewDiffAnchors.Sections(inputs.Diff);
+        var hunks = ReviewDeckHunksBuilder.FromSections(sections, inputs.Files, classifier, inputs.HeadSha);
+        var paths = hunks.Files.Select(f => f.Path).ToList();
+        var budget = prompt?.DiffChars ?? ReviewDeckPolicySettings.DefaultDiffChars;
+        var shortDiff = ReviewDeckDiff.Select(paths, sections, classifier, budget / 3);
+        var diff = kind == ReviewDeckKinds.Summary || sections.Values.Sum(s => (long)s.Length) <= budget / 3
+            ? shortDiff : ReviewDeckDiff.Select(paths, sections, classifier, budget);
         var tests = ReviewDeckTestPlan.Build(hunks, inputs.Body);
         var (focus, reason) = Focus(inputs, hunks);
         var seeds = Seeds(inputs, hunks);
         var instructions = prompt is { Changed: true } ? prompt.Instructions : null;
-        return new ReviewDeckDraft(inputs, hunks, tests, focus, reason, seeds, Request(inputs, hunks, tests, focus, seeds, kind, instructions), kind)
+        return new ReviewDeckDraft(inputs, hunks, tests, focus, reason, seeds,
+            Request(inputs, hunks, tests, focus, seeds, kind, diff.Input, instructions), diff, shortDiff, kind)
         {
             Prompt = prompt,
         };
@@ -478,7 +484,7 @@ public static class ReviewDeckBuilder
     }
 
     private static CompletionRequest Request(ReviewDeckInputs inputs, DeckHunks hunks, IReadOnlyList<DeckTestRow> tests, string? focus,
-        IReadOnlyList<ReviewDeckSeed> seeds, string kind, string? instructions = null)
+        IReadOnlyList<ReviewDeckSeed> seeds, string kind, CompletionInput diff, string? instructions = null)
     {
         var files = new StringBuilder();
         foreach (var file in hunks.Files)
@@ -503,8 +509,7 @@ public static class ReviewDeckBuilder
             new("deck.checks", selected.Length == 0 ? ReviewPromptInputs.Unavailable : selected),
             new("deck.seeded-questions", seeded.Length == 0 ? "none" : seeded),
             new("deck.tests", testRows),
-            new("deck.diff", inputs.Diff is null ? ReviewPromptInputs.Unavailable
-                : ReviewPromptContext.CapLines(inputs.Diff, kind == ReviewDeckKinds.Summary ? MaxDiffChars / 3 : MaxDiffChars)),
+            diff,
         ], "text");
     }
 
@@ -720,6 +725,7 @@ public static class ReviewDeckBuilder
         var story = new DeckStory(ReviewDeckSchema.Version, PrBlock(inputs, draft.FocusFile), slides)
         {
             Kind = draft.Kind == ReviewDeckKinds.Reviewer ? null : draft.Kind,
+            DiffCoverage = draft.Diff.Coverage,
         };
         return new ReviewDeckResult(story, hunks, problems);
     }

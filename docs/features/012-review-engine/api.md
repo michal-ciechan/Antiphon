@@ -445,7 +445,7 @@ on the `kind` field. See the
 | GET | `/api/review-preferences` | | GitHub #218: the review viewer's own preferences: `{ login, deckGeneration, updatedAt, summaryLayout }`; `deckGeneration` is `never`, `lazy` or null (follow the policy); `summaryLayout` (GitHub #278) is the viewer's own summary layout text or null. `Cache-Control: no-store`. |
 | PUT | `/api/review-preferences` | `{ deckGeneration }`: `never`, `lazy` or null | GitHub #218: sets the viewer's deck preference. It only lowers the policy's `deck.generation`: `never` hides decks for this viewer; `lazy` allows on-demand generation where the policy allows it. 400 for `auto` (a viewer cannot spend a layer's budget on every run) or any other value. |
 | PUT | `/api/review-preferences/summary-layout` | `{ summaryLayout }`: a summary layout (YAML or JSON, at most 8192 characters) or null | GitHub #278: saves the viewer's own summary layout, which the run page's Summary tab previews by default. It changes only that preview, never what is posted (that is `Review:Policy:SummaryLayout`). Null or blank clears it. 400 (`invalid_summary_layout`) for a layout that would not parse, naming every problem. |
-| GET | `/api/review-runs/{id}/decks/{deckId}` | | GitHub #217: one deck: `{ deck, story, hunks, problems }`. `story` follows `GET /api/review-decks/schema`; `hunks` lists the changed files (path, status, +/- counts, `diff-<sha256 of path>` anchor, file class) and every hunk with old and new line numbers; `problems` are the engine's notes on references it dropped or claims it downgraded. GitHub #218 follow-up: `update` (null for a first deck) is `{ mode, previousDeckId, previousHeadSha, interdiff (interdiff or full-diff), interdiffNote, interdiffFiles, budgetChars, inputChars, split (single, named-inputs or multi-call), calls: [{ name, model, inputTokens, outputTokens, costUsd, inputChars }], changes: [{ slide, id, kicker, title, status (unchanged, updated, added or removed), note, carriedFrom }] }`; a deck stored in parts is assembled whole. `Cache-Control: no-store`. 403/404 as for the list; 404 for a deck of another run. |
+| GET | `/api/review-runs/{id}/decks/{deckId}` | | GitHub #217: one deck: `{ deck, story, hunks, problems }`. `story` follows `GET /api/review-decks/schema`. For per-PR decks, optional `story.diffCoverage` lists `{ path, state }` for the whole-deck or outline call. Each state is `full`, `headers`, `summarised` or `noText`. A slide can override this list with its own `diffCoverage`. Policy `deck.diffChars` budgets full sections (default 24000, minimum 500, one third for outlines, individual slides and summary cards). `hunks` lists the changed files (path, status, +/- counts, `diff-<sha256 of path>` anchor, file class) and every hunk with old and new line numbers; `problems` are the engine's notes on references it dropped or claims it downgraded. GitHub #218 follow-up: `update` (null for a first deck) is `{ mode, previousDeckId, previousHeadSha, interdiff (interdiff or full-diff), interdiffNote, interdiffFiles, budgetChars, inputChars, split (single, named-inputs or multi-call), calls: [{ name, model, inputTokens, outputTokens, costUsd, inputChars }], changes: [{ slide, id, kicker, title, status (unchanged, updated, added or removed), note, carriedFrom }] }`; a deck stored in parts is assembled whole. `Cache-Control: no-store`. 403/404 as for the list; 404 for a deck of another run. |
 | GET | `/api/review-runs/{id}/decks/{deckId}/download` | | GitHub #217: the deck as one self-contained HTML file (CSS, JS, story and hunks inlined; no CDN), `text/html` attachment named `<repo>-pr<n>-<sha7>-deck.html`. Opens offline; keyboard navigation, `#/N` slide URLs, Before/After (B) and the hunk drawer work in it. 403/404 as for the deck. |
 | GET | `/api/review-decks/schema` | | GitHub #217: the published JSON Schema (2020-12) of the deck's story JSON; `$defs/answer` is the part the model writes, the deck node's output schema. `application/schema+json`. |
 | GET | `/api/review-runs/{id}/executions/{executionId}/trace` | Optional `?format=`: `otlp` (default) or `jsonl`. Optional `?attempt=N` (one retained attempt, 1 or more), `?part=` (`transcript`, `transcript-native` or `transcript-range-{id}`: map only that transcript) and `?content=true` (default `false`). | GitHub #147. One execution's retained attempts and transcripts (Claude Code session JSONL, `claude -p` stream-json, Codex rollouts and `codex exec --json`, Grok session updates) as one trace, in the run's trace (trace id = run id; the root is the execution's own run-trace span, same span id). Read through the viewer's scope first, then the attempts under the artifact routes' rules (no transcripts while `Review:Artifacts:ExcludePullRequestText`; a delegated reviewer's brief and answer from its task when the store keeps none). Content off by default; with `content=true`, redacted and capped. `Cache-Control: no-store`. 404 (masked with sign-in) when the run or execution is out of scope or missing, or the execution belongs to another run; 422 for another `format`, `attempt` below 1 or a `part` that is not a transcript part; 400 when `content` is not a boolean. Span model: [Transcript traces](#transcript-traces-github-147). |
@@ -892,6 +892,29 @@ outside the diff must be inside the file at the head), drops what does not resol
 carries a label: `verified`, `documented`, `inferred` or `missing`; a model claim of `verified` with no checked
 reference is stored as `inferred`.
 
+**Diff input (GitHub #311).** A single-PR deck ranks `deck.diff` by the reviewer pack's file classes, production
+first. The policy setting `deck.diffChars` (`Review:Policy:Deck:DiffChars`, default 24000, minimum 500) budgets
+whole file sections for reviewer and release decks. The outline, each first write or regeneration of a slide,
+and the summary card use one third of that value, rounded down. On overflow the deck summarises tests and
+the pack's summary classes (generated files and snapshots by default) as counts with file names, unless
+those are the only classes present. Other files that do not fit keep their line counts and hunk headers.
+These counts, paths and headers sit outside the character budget. The stored hunks keep their original order
+and IDs, including hunks the model did not see.
+
+`story.diffCoverage` records the whole-deck or outline input. For a separately written slide, use
+`story.slides[i].diffCoverage` when present. Each entry gives a `path` and its `state`.
+
+| State | What the model received in `deck.diff` |
+|---|---|
+| `full` | The complete file section supplied by the host |
+| `headers` | Counts and hunk headers only |
+| `summarised` | The path and a count for its class |
+| `noText` | No patch for this changed file |
+
+Older stories and split updates that omit `deck.diff` have no deck-wide coverage list. For a carried slide,
+consult the previous deck named in the update. The separate `deck.budgetChars` setting controls the size of
+incremental calls.
+
 **Focus file.** The request's anchor (a path, or the code host's `diff-<sha256 of path>` anchor), else the file
 with the highest risk score: categorise's highest blast-radius score on a production file, plus a weight per
 verified finding in it by severity, with its size as a tie-break.
@@ -929,8 +952,9 @@ run writes no deck content at the end of its workflow, and the first open of the
 (`/reviews/{runId}/decks/current`) or the download starts one generation call (`POST /api/review-runs/{id}/decks/open`)
 that returns every slide. The tab shows a placeholder until the deck arrives (the completion adapters do not
 stream, so the slides arrive together). The deck is cached under repo, PR, head SHA, deck kind and deck prompt
-version (`v1-<sha256 of the deck instructions>`): a later open at the same head and prompt version, by anyone who
-can read the run, makes no model call. A new push (another head SHA) or a prompt change marks the cached deck
+version. The per-PR prompt hash covers the instructions, diff selection algorithm and effective `deck.diffChars`.
+A later open at the same head and prompt version by anyone who can read the run makes no model call.
+A new push (another head SHA) or a prompt version change marks the cached deck
 stale: it stays readable, labelled with the SHA it describes, and the next open generates a new one (never on push).
 **Regenerate slide** (`POST .../decks/{deckId}/slides/{n}/regenerate`) reruns one model-written slide (the change,
 a call path, the questions or the rollout; the read-first and test-plan slides are written by code) with one call

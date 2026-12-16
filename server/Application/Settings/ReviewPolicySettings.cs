@@ -867,6 +867,16 @@ public sealed class ReviewDeckPolicySettings
     public const int MinBudgetChars = 500;
 
     /// <summary>
+    /// GitHub #311: whole file sections in a per-PR deck's diff. Outlines, individual slides and the summary card use one third.
+    /// Hunk headers and summary lines sit outside this budget. Null inherits the lower layer or <see cref="DefaultDiffChars"/>.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? DiffChars { get; set; }
+
+    public const int DefaultDiffChars = 24_000;
+    public const int MinDiffChars = 500;
+
+    /// <summary>
     /// GitHub #218 (reopened): <c>deck.perSlide</c>. True (null reads as true): a lazy open makes one small outline call and stores the deck
     /// with each model-written slide pending; opening a slide writes that slide only (one call), cached in the deck for every later viewer.
     /// False: a lazy open writes every slide in one call (the first cut's behaviour). On-demand generation, rebuilds, incremental updates,

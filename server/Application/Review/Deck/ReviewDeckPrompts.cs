@@ -27,6 +27,8 @@ public sealed record ReviewDeckPrompt(string Kind, string Instructions, string V
 {
     public bool Changed => StyleChanged || SlideChanged;
 
+    internal int DiffChars { get; init; } = ReviewDeckPolicySettings.DefaultDiffChars;
+
     internal ReviewPromptStampEntry? StyleEntry { get; init; }
 
     internal ReviewPromptStampEntry? SlideEntry { get; init; }
@@ -122,7 +124,8 @@ public static class ReviewDeckPrompts
     /// Resolves <paramref name="kind"/> over <paramref name="bundles"/> (later wins) under optional instance files. Empty inputs return
     /// the built-in prompt and its version.
     /// </summary>
-    public static ReviewDeckPrompt Resolve(string kind, IReadOnlyList<ReviewBundle>? bundles = null, IReadOnlyDictionary<string, string>? instanceFiles = null)
+    public static ReviewDeckPrompt Resolve(string kind, IReadOnlyList<ReviewBundle>? bundles = null, IReadOnlyDictionary<string, string>? instanceFiles = null,
+        int? diffChars = null)
     {
         var id = ReviewDeckKinds.Find(kind)?.Id ?? (string.IsNullOrWhiteSpace(kind) ? ReviewDeckKinds.Reviewer : kind);
         var ordered = new List<ReviewBundle>();
@@ -139,10 +142,11 @@ public static class ReviewDeckPrompts
         var styleChanged = style.Text != ReviewDeckBuilder.Rules;
         var slideChanged = slide.Text != builtInSlide;
         var instructions = styleChanged || slideChanged ? Compose(id, slide.Text, style.Text) : builtInSlide;
-        var version = styleChanged || slideChanged ? VersionOf(id, instructions) : ReviewDeckKinds.PromptVersionOf(id);
+        var version = styleChanged || slideChanged ? VersionOf(id, instructions, diffChars) : ReviewDeckKinds.PromptVersionOf(id, diffChars);
         return new ReviewDeckPrompt(id, instructions, version, styleChanged, slideChanged, style.Text,
             new ReviewDeckPromptStamp(version, [style.Part, slide.Part]))
         {
+            DiffChars = diffChars ?? ReviewDeckPolicySettings.DefaultDiffChars,
             StyleEntry = style.Entry,
             SlideEntry = slide.Entry,
         };
@@ -153,7 +157,7 @@ public static class ReviewDeckPrompts
     {
         var files = InstanceFiles(walk.Services);
         var bundles = await walk.BundlesAsync(ct);
-        return files.Count == 0 && bundles.Count == 0 ? Resolve(kind) : Resolve(kind, bundles, files);
+        return Resolve(kind, bundles, files, ReviewDeckSteps.DeckPolicy(walk)?.DiffChars);
     }
 
     /// <summary>The instance deck-prompt folder (<see cref="ReviewLayerSettings.DeckPromptsPath"/>); empty when it is unset or unreadable.</summary>
@@ -286,6 +290,12 @@ public static class ReviewDeckPrompts
         name.Equals("style.md", StringComparison.OrdinalIgnoreCase) ? StyleTarget
         : KindOfSlideFile(name) is { } kind ? SlidePrefix + kind : null;
 
-    private static string VersionOf(string kind, string instructions) =>
-        $"v{ReviewDeckSchema.Version}-{kind}-{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(instructions)))[..12]}";
+    // GitHub #311: a change to diff selection invalidates per-PR decks even when a layer replaces all the instructions.
+    internal static string VersionOf(string kind, string instructions, int? diffChars, bool builtIn = false)
+    {
+        var prefix = builtIn && kind == ReviewDeckKinds.Reviewer ? "" : kind + "-";
+        var input = ReviewDeckKinds.IsMulti(kind) ? instructions
+            : FormattableString.Invariant($"ranked-diff-v1:{diffChars ?? ReviewDeckPolicySettings.DefaultDiffChars}\n{instructions}");
+        return $"v{ReviewDeckSchema.Version}-{prefix}{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(input)))[..12]}";
+    }
 }
