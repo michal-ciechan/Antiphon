@@ -4848,7 +4848,7 @@ Review:
   a key alone. Every reviewer key carries `config.checks`, one hash over every check file of every bundle, so a variant
   that edits any check file (a `files` or bundle override, such as a lowered threshold) misses every reviewer group, not
   only the group that runs that check; decision and completion keys carry only `config.prompts`, so they miss only where
-  their own input changed (the verify of findings that differ, a select question that names the check). A variant that
+  their own input changed (a decision on findings that differ, a select question that names the check). A variant that
   changes no bundle file (a check set, chain routing) misses only the calls whose input changed, such as the reviewer
   groups whose checks it adds or drops.
 - **Correctness.** Only good answers are stored. A provider failure, timeout, rate limit, truncation (`max_tokens`,
