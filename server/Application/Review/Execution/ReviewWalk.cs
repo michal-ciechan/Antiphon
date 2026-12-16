@@ -10,6 +10,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileSystemGlobbing;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review.Execution;
@@ -958,6 +959,12 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
 
     public const string ReviewStatusContext = "antiphon/review";
     public const string ApprovalStatusContext = "antiphon/approval";
+
+    // A manual recheck or the bot's branch update can see a new head before the push delivery.
+    internal Task AnnouncePausedHeadAsync(string head, CancellationToken ct) =>
+        Run.GitHubRepositoryKey is not null && Services.GetService<IReviewServiceStore>() is { } serviceStore
+            ? ReviewPauseStatus.PublishNewHeadAsync(serviceStore, Run, Binding, head, Services.GetService<ILogger<ReviewWalkLog>>(), ct)
+            : Task.CompletedTask;
 
     /// <summary>
     /// Delta (design 4.2): the whole change on the first iteration, else the change since the head of the last

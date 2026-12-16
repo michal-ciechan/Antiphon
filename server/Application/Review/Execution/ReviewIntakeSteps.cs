@@ -27,6 +27,7 @@ public static class ReviewIntakeSteps
     {
         // GitHub #212: an eval run pinned to a range (its case's baseSha/headSha) re-reads that range, not the PR's current head.
         var pin = ReviewIntake.PinnedRange(walk.Run.Nodes);
+        var previousHead = walk.Run.Subject.HeadSha;
         var snapshot = await walk.Services.GetRequiredService<ReviewIntake>().ReadAsync(walk.Run.Subject, ct, pin: pin);
         if (walk.Run.Subject.Host == ReviewHost.GitHub && snapshot.PullRequest.Title.Length > 0)
             walk.Run.Subject.Title = snapshot.PullRequest.Title;
@@ -38,6 +39,8 @@ public static class ReviewIntakeSteps
             return NodeResult.Stop(ended, outcome, $"PR is {outcome}.");
         }
 
+        if (!string.Equals(previousHead, snapshot.PullRequest.HeadSha, StringComparison.OrdinalIgnoreCase))
+            await walk.AnnouncePausedHeadAsync(snapshot.PullRequest.HeadSha, ct);
         await WithdrawBehindNoticeAsync(walk, ct);
         return NodeResult.Ok(null, execution.Summary ?? "");
     }

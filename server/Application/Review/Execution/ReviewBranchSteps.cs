@@ -141,6 +141,7 @@ public static class ReviewBranchSteps
         if (update.NewHeadSha is { Length: > 0 } newHead && !Same(newHead, fromHead))
         {
             walk.Run.Subject.HeadSha = newHead;
+            await walk.AnnouncePausedHeadAsync(newHead, ct);
             summary.Append($"; new head {ReviewIntake.Short(newHead)} (base-only)");
             if (origin == "approved")
             {

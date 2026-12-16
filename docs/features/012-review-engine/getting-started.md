@@ -434,8 +434,12 @@ reason and comments on the PR with who paused it, why (as inert text: one line i
 "⏸ Auto re-review paused by …" banner with **Resume**, and the queue and runs list show a ⏸ badge. A push starts no
 round, and the "behind" notice names the pause. When the head has moved past the last review, **Review latest
 changes** starts a round on the current head whether or not the PR is paused, and a paused PR stays paused.
-**Sync from code host** (formerly Refresh) only reads new events from the code host; it starts a round only when
-automatic updates would. **Request review round** stays for a custom round with a steer.
+**Sync from code host** (formerly Refresh) and completed checks can start a new round only when automatic updates
+allow it. Checks can still finish on the reviewed head. **Request review round** stays for a custom round with a steer.
+
+On hosts with commit statuses, `antiphon/automatic-rounds` says **Automatic review rounds paused** on the current
+commit and each new head while paused. Resume restores **Automatic review rounds follow the trigger policy**.
+This informational status leaves the review and approval results in place, including any pending human gate.
 
 In **Review repos**, follow a repository's layer team link to open the team's rule, its
 repositories, and its **Overrides** history. The rule editor shows which upstream rule

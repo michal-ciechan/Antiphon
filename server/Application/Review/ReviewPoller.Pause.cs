@@ -50,6 +50,7 @@ public sealed partial class ReviewPoller
             var command = new ReviewCommand(pause ? ReviewCommand.Pause : ReviewCommand.Resume, why);
             var (reply, _) = await ChangePrPolicyAsync(services.GetRequiredService<IReviewPollingStore>(), decisions, binding, repo, repositoryId,
                 OpenPr(number, pr), ReviewTrackedState.Open, run.Id, actor, command, enrolled, pr, ct);
+            await ReviewPauseStatus.PublishAsync(binding, pr.HeadSha, pause, logger, ct);
             if (binding.Host.Capabilities.CanPostConversation)
                 await BestEffortAsync(() => binding.Host.PostConversationCommentAsync(binding.Target with { HeadRef = pr.HeadSha },
                     pause ? reply : PauseComment(false, actor, why), ct), repo.Repo, $"pause:{run.Id}");

@@ -522,6 +522,10 @@ public sealed partial class ReviewPoller(
                 await AnnounceAsync(runId, name, ct);
         }
 
+        // Like the acknowledgement, the status goes out only after the claim and override have committed.
+        if (!refused && headSha is not null && command.Verb is ReviewCommand.Pause or ReviewCommand.Resume)
+            await ReviewPauseStatus.PublishAsync(binding with { Target = target }, headSha, command.Verb == ReviewCommand.Pause, logger, ct);
+
         if (reply is not null)
         {
             // GitHub #234: a refused or failed command gets a distinct reaction, so the outcome shows at a glance.

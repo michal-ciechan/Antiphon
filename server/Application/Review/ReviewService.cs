@@ -824,6 +824,7 @@ public sealed class ReviewService(
             if (newlyBehind)
             {
                 onChange?.Invoke(pr);
+                await AnnouncePausedHeadAsync(run, pr.HeadSha, ct);
                 // Every new head needs the pending status (a status belongs to a commit); the PR comment is
                 // posted once, when the run first falls behind, so a busy PR is not flooded with one per push.
                 // CARD-2410: an open bot-round-limit gate keeps its own text. A recheck comment would be a lie,
@@ -1091,6 +1092,7 @@ public sealed class ReviewService(
         run.UpdatedAt = now;
         await unit.SaveAsync(ct);
         await claimed.CommitAsync(ct);
+        await AnnouncePausedHeadAsync(run, head, ct);
         if (held)
             await AnnounceBotRoundLimitHoldAsync(run, head, comment: !wasBehind, ct);
         else
@@ -1264,6 +1266,7 @@ public sealed class ReviewService(
             run.Subject.Title = pr.Title;
         var previousHead = run.Subject.HeadSha.Length > 0 ? run.Subject.HeadSha : current.HeadSha ?? "";
         var moved = !string.Equals(pr.HeadSha, previousHead, StringComparison.OrdinalIgnoreCase);
+        var unseenHead = moved && !string.Equals(run.BehindHeadSha, pr.HeadSha, StringComparison.OrdinalIgnoreCase);
         if (parked is not null)
         {
             parked.Status = ReviewNodeStatus.Skipped;
@@ -1299,6 +1302,8 @@ public sealed class ReviewService(
         run.UpdatedAt = now;
         await unit.SaveAsync(ct);
         await EditBehindNoticeAsync(run, behindNotice, ct);
+        if (unseenHead)
+            await AnnouncePausedHeadAsync(run, pr.HeadSha, ct);
         if (approved)
             await WithdrawApprovalAsync(run, who, ct);
         if (reopen)
@@ -2337,6 +2342,9 @@ public sealed class ReviewService(
     }
 
     internal const string BehindDescription = "New commits since the review; comment /antiphon recheck";
+
+    private Task AnnouncePausedHeadAsync(ReviewRun run, string head, CancellationToken ct) =>
+        ReviewPauseStatus.PublishNewHeadAsync(work, run, router.AuditWrites(router.Resolve(run.Subject), run.Id, head), head, logger, ct);
 
     /// <summary>Commit-status text while an open bot-round-limit human-review gate stays open across a push (CARD-2410).</summary>
     internal const string BotRoundLimitHoldDescription =
