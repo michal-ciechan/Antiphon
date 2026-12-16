@@ -30,15 +30,19 @@ internal static class TestMigrationFingerprint
     private static readonly Lazy<Result> DefaultResult = new(() =>
     {
         using var span = TestTrace.Span("db-schema fingerprint");
-        return Compute(typeof(Antiphon.Server.Infrastructure.Data.AppDbContext));
+        return Compute(typeof(Antiphon.Server.Infrastructure.Data.AppDbContext), MigrationsAssembly());
     });
 
     /// <summary><c>AppDbContext</c>'s fingerprint, computed once per process.</summary>
     public static Result Default => DefaultResult.Value;
 
-    public static Result Compute(Type contextType)
+    /// <summary>The assembly <c>AppDbContext</c>'s migrations are loaded from, by name as EF loads it.</summary>
+    public static System.Reflection.Assembly MigrationsAssembly() =>
+        System.Reflection.Assembly.Load(new AssemblyName(Antiphon.Server.Infrastructure.Data.AppDbContext.MigrationsAssembly));
+
+    public static Result Compute(Type contextType, System.Reflection.Assembly migrationsAssembly)
     {
-        var migrations = contextType.Assembly.GetTypes()
+        var migrations = migrationsAssembly.GetTypes()
             .Where(t => !t.IsAbstract && typeof(Migration).IsAssignableFrom(t)
                 && t.GetCustomAttribute<DbContextAttribute>()?.ContextType == contextType
                 && t.GetCustomAttribute<MigrationAttribute>() is not null)

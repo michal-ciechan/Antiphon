@@ -170,7 +170,7 @@ public class AntiphonWebAppFactory : WebApplicationFactory<ServerProgram>
             services.AddDbContext<AppDbContext>(options =>
                 options.UseNpgsql(ConnectionString, npgsql =>
                 {
-                    npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
+                    npgsql.MigrationsAssembly(AppDbContext.MigrationsAssembly);
                     npgsql.SetPostgresVersion(16, 0);
                 }));
 

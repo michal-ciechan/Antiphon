@@ -104,7 +104,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- CARD-1729 phases 2 and 3: these are compiled by src/Antiphon.Server.Core and src/Antiphon.Server.Persistence, by link. -->
+    <!-- CARD-1729 phases 2 and 3: these are compiled by src/Antiphon.Server.Core and src/Antiphon.Server.Persistence, by link (Migrations by src/Antiphon.Server.Migrations). -->
     <Compile Remove="Domain\**;Application\Interfaces\**;Application\Dtos\**;Application\Exceptions\**;Application\Settings\**;Application\Core\**;Infrastructure\Data\**;Migrations\**;Infrastructure\Resilience\DatabaseResilienceExecutor.cs;Infrastructure\Resilience\NpgsqlTransientFailureClassifier.cs" />
     <None Remove="Migrations\legacy-chain.txt;Infrastructure\Data\PgStatStatementsSnapshot.sql" />
     <!-- CARD-1729 phase 5: compiled by src/Antiphon.Server.Integrations, by link. -->
@@ -129,6 +129,8 @@
     <ProjectReference Include="..\src\Antiphon.Review.Extensions.Scripts\Antiphon.Review.Extensions.Scripts.csproj" />
     <ProjectReference Include="..\src\Antiphon.Review.Splitters.TreeSitter\Antiphon.Review.Splitters.TreeSitter.csproj" />
     <ProjectReference Include="..\src\Antiphon.Server.Persistence\Antiphon.Server.Persistence.csproj" />
+    <!-- Smaller builds step 1: the EF migrations, loaded by name (AppDbContext.MigrationsAssembly). -->
+    <ProjectReference Include="..\src\Antiphon.Server.Migrations\Antiphon.Server.Migrations.csproj" />
     <ProjectReference Include="..\src\Antiphon.Server.Integrations\Antiphon.Server.Integrations.csproj" />
     <ProjectReference Include="..\src\Antiphon.Server.Runners\Antiphon.Server.Runners.csproj" />
     <ProjectReference Include="..\src\Antiphon.Agents.Pty\Antiphon.Agents.Pty.csproj" />

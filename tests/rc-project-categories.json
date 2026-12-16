@@ -129,6 +129,9 @@
     "src/Antiphon.Server.Integrations/Antiphon.Server.Integrations.csproj": [
       "server"
     ],
+    "src/Antiphon.Server.Migrations/Antiphon.Server.Migrations.csproj": [
+      "server"
+    ],
     "src/Antiphon.Server.Persistence/Antiphon.Server.Persistence.csproj": [
       "server"
     ],

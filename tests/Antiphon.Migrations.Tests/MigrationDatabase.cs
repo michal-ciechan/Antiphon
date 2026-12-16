@@ -27,7 +27,7 @@ internal static class MigrationDatabase
     // Use the production migration pipeline without the main suite's historical seed interceptor.
     internal static AppDbContext Open(string connectionString, params IInterceptor[] interceptors) =>
         new(new DbContextOptionsBuilder<AppDbContext>()
-            .UseNpgsql(connectionString, options => options.SetPostgresVersion(16, 0))
+            .UseNpgsql(connectionString, options => options.MigrationsAssembly(AppDbContext.MigrationsAssembly).SetPostgresVersion(16, 0))
             .AddInterceptors(interceptors)
             .Options);
 

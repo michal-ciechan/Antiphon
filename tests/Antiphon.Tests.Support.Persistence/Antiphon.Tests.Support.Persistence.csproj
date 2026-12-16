@@ -13,6 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="../Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj" />
     <ProjectReference Include="../../src/Antiphon.Server.Persistence/Antiphon.Server.Persistence.csproj" />
+    <ProjectReference Include="../../src/Antiphon.Server.Migrations/Antiphon.Server.Migrations.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="9.0.21" />
     <PackageReference Include="Shouldly" Version="4.3.0" />
     <PackageReference Include="Testcontainers.PostgreSql" Version="4.16.0" />

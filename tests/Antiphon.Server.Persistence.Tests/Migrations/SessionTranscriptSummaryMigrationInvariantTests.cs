@@ -37,7 +37,7 @@ public sealed class SessionTranscriptSummaryMigrationInvariantTests
     public void Baseline_preserves_the_transcript_maintenance_SQL_and_refuses_downgrade()
     {
         using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
-            .UseNpgsql("Host=127.0.0.1;Port=1;Database=model_only").Options);
+            .UseNpgsql("Host=127.0.0.1;Port=1;Database=model_only", o => o.MigrationsAssembly(AppDbContext.MigrationsAssembly)).Options);
         var assembly = db.GetService<IMigrationsAssembly>();
         var baseline = assembly.Migrations.First();
         baseline.Key.ShouldEndWith("_Baseline");

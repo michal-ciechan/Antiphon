@@ -74,7 +74,7 @@ public class RunAttemptStallDetectorTests
         services.AddDbContext<AppDbContext>(options =>
             options.UseNpgsql(TestDbFixture.ConnectionString, npgsql =>
             {
-                npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
+                npgsql.MigrationsAssembly(AppDbContext.MigrationsAssembly);
                 npgsql.SetPostgresVersion(16, 0);
             }));
         services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();

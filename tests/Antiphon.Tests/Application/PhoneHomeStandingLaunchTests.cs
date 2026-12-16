@@ -547,7 +547,7 @@ public class PhoneHomeStandingLaunchTests
                 {
                     o.UseNpgsql(connection, npgsql =>
                     {
-                        npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
+                        npgsql.MigrationsAssembly(AppDbContext.MigrationsAssembly);
                         npgsql.SetPostgresVersion(16, 0);
                     });
                     o.AddInterceptors(insertFault);

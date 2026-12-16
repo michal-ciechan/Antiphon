@@ -194,7 +194,7 @@ public sealed class ApiKeyApiWebAppFactory : AntiphonWebAppFactory
                 IsolatedConnectionString,
                 npgsql =>
                 {
-                    npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
+                    npgsql.MigrationsAssembly(AppDbContext.MigrationsAssembly);
                     npgsql.SetPostgresVersion(16, 0);
                 }));
         });

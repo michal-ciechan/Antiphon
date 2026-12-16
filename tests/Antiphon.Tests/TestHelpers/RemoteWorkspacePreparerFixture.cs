@@ -270,7 +270,7 @@ internal static class RemoteWorkspacePreparerFixture
             services.AddLogging();
             services.AddDbContext<AppDbContext>(o => o.UseNpgsql(Schema.ConnectionString, n =>
             {
-                n.MigrationsAssembly("Antiphon.Server.Persistence");
+                n.MigrationsAssembly(AppDbContext.MigrationsAssembly);
                 n.SetPostgresVersion(16, 0);
             }));
             services.AddSingleton<IEventBus, MockEventBus>();

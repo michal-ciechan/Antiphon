@@ -1,11 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    CARD-1729 phase 3: the server's Persistence layer (AppDbContext, server/Infrastructure/Data, the EF
-    migrations and the two database resilience classes). Its files stay where they are under server/
-    and are compiled here by link, so paths, namespaces and the layer map are unchanged; the server
-    project removes the same globs and references this one. It references Core only among the
-    server layers. The migrations assembly is this one ("Antiphon.Server.Persistence"); dotnet ef
-    takes project src/Antiphon.Server.Persistence and startup project server.
+    CARD-1729 phase 3: the server's Persistence layer (AppDbContext, server/Infrastructure/Data and the
+    two database resilience classes). Its files stay where they are under server/ and are compiled here
+    by link, so paths, namespaces and the layer map are unchanged; the server project removes the same
+    globs and references this one. It references Core only among the server layers. The EF migrations
+    (server/Migrations) are compiled by src/Antiphon.Server.Migrations, the migrations assembly
+    (AppDbContext.MigrationsAssembly); legacy-chain.txt stays embedded here.
   -->
   <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
@@ -17,7 +17,6 @@
 
   <ItemGroup>
     <Compile Include="..\..\server\Infrastructure\Data\**\*.cs" />
-    <Compile Include="..\..\server\Migrations\**\*.cs" />
     <Compile Include="..\..\server\Infrastructure\Resilience\DatabaseResilienceExecutor.cs" />
     <Compile Include="..\..\server\Infrastructure\Resilience\NpgsqlTransientFailureClassifier.cs" />
     <EmbeddedResource Include="..\..\server\Migrations\legacy-chain.txt" LogicalName="Antiphon.Server.LegacyMigrationChain.txt" />

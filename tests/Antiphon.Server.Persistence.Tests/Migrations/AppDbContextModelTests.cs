@@ -76,7 +76,7 @@ public sealed class AppDbContextModelTests
 
     private static AppDbContext NewContext() => new(
         new DbContextOptionsBuilder<AppDbContext>()
-            .UseNpgsql("Host=localhost;Database=model_guard;Username=unused;Password=unused")
+            .UseNpgsql("Host=localhost;Database=model_guard;Username=unused;Password=unused", o => o.MigrationsAssembly(AppDbContext.MigrationsAssembly))
             .Options);
 
     [Test]

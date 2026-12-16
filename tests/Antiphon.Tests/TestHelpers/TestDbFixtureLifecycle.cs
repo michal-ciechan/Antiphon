@@ -796,7 +796,7 @@ internal sealed class TestDbFixtureLifecycle
         new DbContextOptionsBuilder<AppDbContext>()
             .UseNpgsql(connectionString, npgsql =>
             {
-                npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
+                npgsql.MigrationsAssembly(AppDbContext.MigrationsAssembly);
                 npgsql.SetPostgresVersion(16, 0);
             })
             .AddInterceptors(TestDbFailureEvidence.Interceptor, RequestedModelAliasSchema.Interceptor)
@@ -808,7 +808,7 @@ internal sealed class TestDbFixtureLifecycle
         var builder = new DbContextOptionsBuilder<AppDbContext>()
             .UseNpgsql(connectionString, npgsql =>
             {
-                npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
+                npgsql.MigrationsAssembly(AppDbContext.MigrationsAssembly);
                 npgsql.SetPostgresVersion(16, 0);
             })
             .AddInterceptors(TestDbFailureEvidence.Interceptor, RequestedModelAliasSchema.Interceptor);

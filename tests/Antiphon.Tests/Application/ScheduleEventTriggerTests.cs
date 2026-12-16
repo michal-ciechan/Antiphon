@@ -239,7 +239,7 @@ public sealed class ScheduleEventTriggerTests
             services.AddLogging();
             services.AddDbContext<AppDbContext>(o => o.UseNpgsql(connection, npgsql =>
             {
-                npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
+                npgsql.MigrationsAssembly(AppDbContext.MigrationsAssembly);
                 npgsql.SetPostgresVersion(16, 0);
             }).AddInterceptors(capture));
             services.AddSingleton<IEventBus>(new MockEventBus());

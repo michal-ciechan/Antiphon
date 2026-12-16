@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Smaller builds, step 1 (docs/superpowers/plans/2026-12-15-smaller-builds-project-split.md): the EF
+    migrations of AppDbContext (server/Migrations, about 1.3M lines, most of them the designer model
+    copies), compiled by link so paths and the Antiphon.Server.Migrations namespace are unchanged. They
+    left Antiphon.Server.Persistence so a data-layer edit no longer recompiles them. This is the
+    migrations assembly (AppDbContext.MigrationsAssembly); dotnet ef takes project
+    src/Antiphon.Server.Migrations and startup project server. legacy-chain.txt stays embedded in
+    Persistence, beside LegacyMigrationChain.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Antiphon.Server.Migrations</AssemblyName>
+    <RootNamespace>Antiphon.Server</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\server\Migrations\**\*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Antiphon.Server.Persistence\Antiphon.Server.Persistence.csproj" />
+  </ItemGroup>
+</Project>

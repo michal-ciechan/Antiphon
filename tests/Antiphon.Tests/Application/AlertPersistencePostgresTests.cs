@@ -120,7 +120,7 @@ public sealed class AlertPersistencePostgresTests
             TestDbFixture.ConnectionString,
             npgsql =>
             {
-                npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
+                npgsql.MigrationsAssembly(AppDbContext.MigrationsAssembly);
                 npgsql.SetPostgresVersion(16, 0);
             }))
         .AddScoped<IAlertStore, AlertStore>()

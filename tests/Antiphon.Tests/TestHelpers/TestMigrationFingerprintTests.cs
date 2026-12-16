@@ -22,7 +22,7 @@ public sealed class TestMigrationFingerprintTests
     [Test]
     public void Fingerprint_is_stable_across_computations()
     {
-        var again = TestMigrationFingerprint.Compute(typeof(AppDbContext));
+        var again = TestMigrationFingerprint.Compute(typeof(AppDbContext), TestMigrationFingerprint.MigrationsAssembly());
 
         again.Sha256.ShouldBe(TestMigrationFingerprint.Default.Sha256);
         again.MigrationIds.ShouldBe(TestMigrationFingerprint.Default.MigrationIds);

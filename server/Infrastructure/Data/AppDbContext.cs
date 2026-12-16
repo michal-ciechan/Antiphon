@@ -7,6 +7,12 @@ namespace Antiphon.Server.Infrastructure.Data;
 
 public partial class AppDbContext : DbContext
 {
+    /// <summary>
+    /// The assembly that holds this context's migrations (server/Migrations, compiled by src/Antiphon.Server.Migrations). Every
+    /// options builder that migrates or reads the migrations names it: EF otherwise looks in this context's own assembly.
+    /// </summary>
+    public const string MigrationsAssembly = "Antiphon.Server.Migrations";
+
     public AppDbContext(DbContextOptions<AppDbContext> options)
         : base(options)
     {

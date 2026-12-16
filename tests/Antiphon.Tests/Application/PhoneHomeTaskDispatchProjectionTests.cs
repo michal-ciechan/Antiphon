@@ -546,7 +546,7 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
         services.AddLogging();
         services.AddDbContext<AppDbContext>(o => o.UseNpgsql(schema.ConnectionString, n =>
         {
-            n.MigrationsAssembly("Antiphon.Server.Persistence");
+            n.MigrationsAssembly(AppDbContext.MigrationsAssembly);
             n.SetPostgresVersion(16, 0);
         }));
         services.AddSingleton<IEventBus, MockEventBus>();

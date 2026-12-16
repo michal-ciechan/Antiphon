@@ -62,7 +62,7 @@ internal sealed class SessionStateReadFixture : IAsyncDisposable
         services.AddSingleton<IDirectoryWriter, NoDirectories>();
         services.AddSingleton(Options.Create(new AgentSessionSettings()));
         services.AddDbContext<AppDbContext>(b => b.UseNpgsql(schema.ConnectionString,
-            o => o.MigrationsAssembly("Antiphon.Server.Persistence")).AddInterceptors(Capture));
+            o => o.MigrationsAssembly(AppDbContext.MigrationsAssembly)).AddInterceptors(Capture));
         services.AddSingleton(Options.Create(new SessionStateSettings()));
         services.AddSingleton<ISessionStateLoader, SessionStateLoader>();
         services.AddSingleton<SessionStateStore>();

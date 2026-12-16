@@ -1553,7 +1553,7 @@ public sealed class AgentTuiDiscoveryTests
             SchemaConnectionString,
             npgsql =>
             {
-                npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
+                npgsql.MigrationsAssembly(AppDbContext.MigrationsAssembly);
                 npgsql.SetPostgresVersion(16, 0);
             }));
         services.AddOptions<AgentTuiSettings>().Configure(settings =>

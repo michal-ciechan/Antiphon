@@ -191,7 +191,7 @@ Stop-Process -Id <pid> -Force
 Stop the server, create the migration, restart:
 ```sh
 scripts/antiphon dev-stop
-dotnet ef migrations add <Name> --project src/Antiphon.Server.Persistence --startup-project server --output-dir ../../server/Migrations
+dotnet ef migrations add <Name> --project src/Antiphon.Server.Migrations --startup-project server --output-dir ../../server/Migrations
 scripts/antiphon dev-start
 ```
 

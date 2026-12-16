@@ -704,7 +704,7 @@ file sealed class DefaultsHost : IAsyncDisposable
             o.SerializerOptions.Converters.Add(new JsonStringEnumConverter(namingPolicy: null, allowIntegerValues: false)));
         builder.Services.AddDbContext<AppDbContext>(o => o.UseNpgsql(connectionString, n =>
         {
-            n.MigrationsAssembly("Antiphon.Server.Persistence");
+            n.MigrationsAssembly(AppDbContext.MigrationsAssembly);
             n.SetPostgresVersion(16, 0);
         }));
         var settings = new DelegationSettings { AllowedRoots = [repo], DefaultRunnerId = legacy };

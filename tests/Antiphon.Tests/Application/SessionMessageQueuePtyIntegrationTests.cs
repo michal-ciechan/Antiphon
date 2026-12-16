@@ -67,7 +67,7 @@ public class SessionMessageQueuePtyIntegrationTests
         services.AddDbContext<AppDbContext>(options =>
             options.UseNpgsql(TestDbFixture.ConnectionString, npgsql =>
             {
-                npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
+                npgsql.MigrationsAssembly(AppDbContext.MigrationsAssembly);
                 npgsql.SetPostgresVersion(16, 0);
             }));
         var eventBus = new MockEventBus();
@@ -173,7 +173,7 @@ public class SessionMessageQueuePtyIntegrationTests
         services.AddDbContext<AppDbContext>(options =>
             options.UseNpgsql(TestDbFixture.ConnectionString, npgsql =>
             {
-                npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
+                npgsql.MigrationsAssembly(AppDbContext.MigrationsAssembly);
                 npgsql.SetPostgresVersion(16, 0);
             }));
         var eventBus = new MockEventBus();
@@ -293,7 +293,7 @@ public class SessionMessageQueuePtyIntegrationTests
         services.AddDbContext<AppDbContext>(options =>
             options.UseNpgsql(TestDbFixture.ConnectionString, npgsql =>
             {
-                npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
+                npgsql.MigrationsAssembly(AppDbContext.MigrationsAssembly);
                 npgsql.SetPostgresVersion(16, 0);
             }));
         var eventBus = new MockEventBus();
@@ -439,7 +439,7 @@ public class SessionMessageQueuePtyIntegrationTests
         services.AddDbContext<AppDbContext>(options =>
             options.UseNpgsql(TestDbFixture.ConnectionString, npgsql =>
             {
-                npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
+                npgsql.MigrationsAssembly(AppDbContext.MigrationsAssembly);
                 npgsql.SetPostgresVersion(16, 0);
             }));
         var eventBus = new MockEventBus();
@@ -823,7 +823,7 @@ public class SessionMessageQueuePtyIntegrationTests
         services.AddDbContext<AppDbContext>(options =>
             options.UseNpgsql(TestDbFixture.ConnectionString, npgsql =>
             {
-                npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
+                npgsql.MigrationsAssembly(AppDbContext.MigrationsAssembly);
                 npgsql.SetPostgresVersion(16, 0);
             }));
         var eventBus = new MockEventBus();

@@ -1,6 +1,6 @@
 # Smaller builds: where the compile time goes and how to split it
 
-Status: investigation (2026-12-15). Nothing here is built yet. Numbers come from emulating the csproj globs over the tree
+Status: step 1 done (2026-12-16: `src/Antiphon.Server.Migrations`, see below); the rest is still the investigation of 2026-12-15. Numbers come from emulating the csproj globs over the tree
 at master `615742d1c5` plus the #275-#279 batch, and from identifier-level dependency matching; rows marked *estimate* are
 not measured. Phases 8 and 10 of `docs/superpowers/specs/2026-11-05-solution-split-by-dependency.md` already plan the host
 and Services splits (steps 4 and 5 below); this plan orders the cheaper steps in front of them.
@@ -38,6 +38,17 @@ ReferenceOutputAssembly, Private and IsAspireProjectResource), and the build-gra
 extracted assembly carries a long `InternalsVisibleTo` list, so its reference assembly includes internals and an internal
 signature change still rebuilds what references it. Not blockers: no partial types span folders, there are no custom source
 generators (only `[GeneratedRegex]`), and there are no global usings.
+
+## Step 1, done (2026-12-16)
+
+`src/Antiphon.Server.Migrations` compiles `server/Migrations/**/*.cs` by link and references only Persistence (the migrations
+use nothing but the public `AppDbContext`, so it needs no `InternalsVisibleTo`). `AppDbContext.MigrationsAssembly` names it in the
+89 options builders that set `MigrationsAssembly`; the server and `Antiphon.Tests.Support.Persistence` reference it, so every host
+and test assembly that migrates gets the DLL beside it. Three readers assumed the migrations sat in the context's own assembly
+and now name it: `TestMigrationFingerprint` (loads it by name, as EF does), `MigrationDatabase.Open` and the model-only contexts
+of `AppDbContextModelTests` and `SessionTranscriptSummaryMigrationInvariantTests` (the snapshot behind `HasPendingModelChanges`
+and the baseline are read from it). `ProbeModelGenerator` scaffolds a compiled model only and needs no migrations. `dotnet ef`
+takes `--project src/Antiphon.Server.Migrations`. Debug output: Persistence 4.7 MB (20.0 MB in a build of 15 Dec), Migrations 16.3 MB.
 
 ## Recommendation
 
