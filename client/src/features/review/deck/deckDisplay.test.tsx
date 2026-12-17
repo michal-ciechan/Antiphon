@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import { renderWithProviders, screen, userEvent } from '../../../test/utils'
-import { DiffHunk, type DeckContext } from './DeckBlocks'
+import { renderWithProviders, screen, userEvent, within } from '../../../test/utils'
+import { DiffHunk, TestMatrix, type DeckContext } from './DeckBlocks'
 import type { DeckFlowNode, DeckHunk } from './deckApi'
 import { subtitle } from './flowLayout'
 
@@ -38,6 +38,26 @@ const shown = (container: HTMLElement) =>
   [...container.querySelectorAll('[data-kind]')].map((line) => line.lastElementChild?.textContent ?? '')
 
 describe('GitHub #318 deck display', () => {
+  test('C2562 linked test rows show their case count or test type alongside the source link', () => {
+    const rows = [
+      { name: 'Roles_see_their_orders', detail: 'test method, 3 cases', layer: 'unit' },
+      { name: 'lists the orders', detail: 'component test', layer: 'unit' },
+      { name: 'shows the orders', detail: 'browser end-to-end test', layer: 'integration' },
+    ] as const
+    const linked = { ...ctx, pr: { ...ctx.pr, url: 'https://github.example/acme/widgets/pull/7' } }
+    renderWithProviders(<TestMatrix ctx={linked} rows={rows.map((row, i) => ({
+      ...row, status: 'in-pr', ref: { path: 'orders.ts', line: i + 1, inDiff: false },
+    }))} />)
+
+    const rendered = screen.getAllByRole('row').slice(1)
+    expect(rendered).toHaveLength(rows.length)
+    rows.forEach(({ name, detail }, i) => {
+      expect(rendered[i]).toHaveTextContent(name)
+      expect(within(rendered[i]).getByRole('link')).toHaveTextContent(`orders.ts:${i + 1}`)
+      expect.soft(rendered[i]).toHaveTextContent(detail)
+    })
+  })
+
   test('a hunk with a start line folds the lines above it until asked', async () => {
     const { container } = renderWithProviders(<DiffHunk hunk={hunk} ctx={ctx} from={6} />)
 
