@@ -79,13 +79,179 @@ Use these behavioral witnesses to refine the tests. All additions must compile a
 | V-6 | S2 · `C2572_reassignment_joins_unfinished_delivery` | Two PRs on one receipt at limit one, one blocked and one waiting. Drop the partition and replay via the same dispatcher with a new receipt and offsets. Today the duplicate is immediately committable. Require one application, continued consumption and no commit past the record until both finish. Drive position up to the scripted high watermark while work waits. Assert `health.ToDto()` shows zero unread lag and positive refresh depth independently. A completed duplicate adds no work. |
 | V-7 | S2 · `C2572_cancelled_handoff_allows_redelivery` | Interrupt the first route before handing off work. The current dedupe key suppresses redelivery. Expect propagated cancellation, successful replay and exactly one application. |
 
+## Verification design
+
+TestDesign at `abd0d954183bfdd7c64bd53282510803ac816f19`. The two existing Unit classes are the whole ordinary selection. These are red-first sketches for Code. The four counts below are predictions until the corresponding TRX exists.
+
+### Inspection
+
+| Bodies read | Boundary exercised |
+|---|---|
+| All nine `ReviewRefreshWorkersTests` methods and helpers, `ReviewRepositoryLock`, `ReviewRefreshQueue` including `ReviewTriggerReceipt` | PR and pass exclusion, limits, priority, task ownership, fake time, retries and queue DTO in V-1–V-4, R-1–R-4. The existing burst uses only one key. |
+| `ReviewChecksWaitTests.Finished_check_webhooks_*`, `ReviewPollingApiTests.RefreshWorkers.cs` C322, `ReviewWebhookEvents.Decode/Map`, `ReviewTriggerStore.TrackedAsync`, `ReviewTriggerSnapshot.GetAsync/RelevantRuns`, `ReviewTriggerActions`, `ReviewPoller.ApplyEventAsync` through `ApplyPrEventCoreAsync` | Named and head-only selection, fresh worker lookup and live refresh in V-1, V-5–V-7. A closed row can exist for reopen. The API fixture uses an unnamed status. |
+| All twenty `ReviewKafkaTriggerTests` methods plus `FakeActions`, `CoverageFixture` and `CountingScopes`, `KafkaInboundCommitTests.CommitFailingConsumerProxy`, `ReviewKafkaTriggerConsumer.ConsumeAsync/Commit/Lag`, `ReviewKafkaOffsets`, `ReviewTriggerDispatcher.HandleAsync/Remember`, `ReviewTriggerHealth.ToDto` | V-5–V-7, R-5–R-7. The old fake records calls and dereferences a PR number on a status. It cannot prove worker receipt. |
+| Review test project links and assembly hooks, composition registrations, `WithServiceAsync`, `ReviewService.RefreshAsync`, `ReviewIntake.ReadAsync/Apply`, `InMemoryReviewStore.FindRunAsync`, `ScriptedCodeHost.GetPullRequestAsync`, `CodeHostCallContext` | In-process recipient for V-1 and S2. The poller constructs the service with ActivatorUtilities. Register its ports in the fixture. |
+
+### Delivery inventory
+
+Use one small shared fixture in the worker test file, reusable in S2. Give each case its own service provider, clock, options, polling state, snapshot, dispatcher, health and queue. Use the same queue for the poller and health. Keep production decode, mapping, routing, PR lease, receipt, worker and check refresh. Supply a scripted GitHub host with default host settings applied and matching issuer/repository ID, an in-memory review store and narrow trigger/write port doubles. Use the existing scoped publications factory pattern. Seed running, non-dry runs with one iteration that has a head SHA and no pending intake, gates or reviewers. Enroll the repo, enable automatic updates, set debounce to zero and return no active overrides or exhausted round budget. For a moved live head, allow the in-memory transactions, return no newer iteration and empty gate/reviewer lists, and capture the added iteration and commit. Fail unexpected calls. No hosted services.
+
+Give each input a distinct delivery GUID in D format, reused on replay. Join the record's group/topic/partition/offset to that GUID, repository key, PR and seeded run GUID. Gate live reads with `ScriptedCodeHost.BeforeGetPullRequest`. Record the current delivery and run IDs, PR, title and head **at the recipient's save**, promoting transactional observations only on commit. Give the live PR a different title from the seed. Require the exact saved multiset, live title, expected head, and zero unexpected worker failures. A tracked object can change without a save. A request, queued task, event, metric or offset alone earns no delivery credit.
+
+| Producer → recipient | Persistence and recovery | Evidence |
+|---|---|---|
+| Dispatcher → poller → real PR queue → refresh service | Kafka retains the record until the partition prefix advances. Recompute eligibility after queueing and on replay. | V-1 free worker and busy pass, V-5 stopped queue and restart, V-6 busy sibling, V-7 interrupted admission. Require the saved runs above. |
+| Base/check arrivals, foreground actions and failed worker → waiting lane → worker callbacks | The pending contributions, timer and completion links are volatile. Retries keep their own due times. A newer contribution may cover the older delivery of that kind. | V-2–V-4 use the real queue and `RefreshLane` with recording recipients in place of policy, command and run creation. At callback execution write the immutable PR, run or new-PR key, kind and input sequence to the recipient log. Match every original task to the work that covered it or the counted failure. |
+| Consumed record → receipt → partition commit, including a duplicate on reassignment | A recording consumer retains only successful explicit commits. A fresh process gets the retained log and saved positions. A reassignment keeps the singleton dispatcher. | V-5–V-7 combine the actual commit stream with recipient saves, including a failed initial save, refusal after disposal and cancellation. No session input or transcript boundary. |
+
+### Proves it works now
+
+Only V-1 expands, with method-level `Arguments` rows for `check_run` and `check_suite`. All other variations stay inside their method. Use asynchronous signals, release gates in `finally` and drain started work. On shutdown join the cancelled callback and observe zero running workers, leaving its intentionally unfinished receipt alone. Use bounded waits only for a hang. Never throw assertions into a callback that the queue can catch and retry.
+
+| ID | Layer and success criterion |
+|---|---|
+| V-1 | `ReviewRefreshWorkersTests.C2572_named_check_reaches_siblings` · map each completed check naming 7 at abc. In one repository seed open 7 at abc, 8 at ABC, 9 at def and closed-with-PR 10 at abc. Seed open 11 at abc elsewhere. Expect the sorted list [7,8] including multiplicity, matching status parity and one save each under a PR lease. |
+| V-2 | `ReviewRefreshWorkersTests.C2572_mixed_burst_yields_to_opened` · 6 global, 4 per host. Freeze the first base on 1–4. Send 20 bases and one check per PR over 1–8. Include a second base on 1 while spare slots exist. Advance fake time between the first wait and later merges. Check one running and one waiting on that early probe, then 4 running, 8 waiting, 156 merges, utilisation 4/6 and age from the first wait. |
+| V-3 | `ReviewRefreshWorkersTests.C2572_failed_base_and_waiting_checks_share_one_successor` · one slot, two attempts. Fail base while checks wait. Run checks now and only base at +5 s. Exercise success first, then counted exhaustion and same-kind replacement independently. |
+| V-4 | `ReviewRefreshWorkersTests.C2572_background_retry_cannot_hide_a_command` · one slot, distinct fake enqueue times. While base on 1 runs, queue command then another foreground item on 1, then a foreground marker on 2. Fail base and fail the command's first try. |
+| V-5 | `ReviewKafkaTriggerTests.C2572_first_record_keeps_its_restart_position` · drive the extracted non-EOF method used by the loop. Observe save order, independent progress and restart through the real recipient. Start with two PRs at A and one slot. |
+| V-6 | `ReviewKafkaTriggerTests.C2572_reassignment_joins_unfinished_delivery` · one slot, two PRs, same dispatcher, new receipt. Read through the high watermark while the first PR is held. Commit past the record only when both have saved. |
+| V-7 | `ReviewKafkaTriggerTests.C2572_cancelled_handoff_allows_redelivery` · cancel inside the first route after dedupe admission. Repeat at the boundary immediately before the real apply. Propagate cancellation and process the identical delivery once on a fresh token. |
+
+### Guards the regression
+
+Require each named failure on the pre-fix source. Observe the first divergent value before waiting for any action it could prevent. Hold the relevant gates through that assertion. The remaining checks run on green.
+
+| ID | Test | Red witness and regression assertions |
+|---|---|---|
+| R-1 | `ReviewRefreshWorkersTests.C2572_named_check_reaches_siblings`, both cases | Call the existing four-argument selector with the mapped hint. It returns [7] instead of [7,8]. Then dispatch with an ambient receipt and one slot. At each first-wave live read the repository has one reader. Move 7 to B in the store, host and tracking, invalidate the snapshot and keep 8 at A (abc). The named A check still selects [7,8], status A selects [8]. Hold a whole-pass lease across handoff with a new delivery ID, move 8 to C in all three sources, call TrackingChanged, then release. Only 7 saves B. An unmatched check starts nothing. Ordinary PR lookup still sees 10 for reopen and branch lookup still wins. |
+| R-2 | `ReviewRefreshWorkersTests.C2572_mixed_burst_yields_to_opened` | Before opening 9, waiting is 16 instead of 8. Gate every base entrant. Submit PR 1's second push before advancing the clock so it is the oldest waiter. Wait for the first four callbacks to enter before measuring the burst. Capture each returned task. None has settled. Queue 9, release only worker 1 and record the first next callback of **any** kind. Expect opened 9. Drain and compare per-PR streams, with base 1 only on 1–4, then base 20 and checks once on all eight. Maximum overlap per PR is one. All 169 tasks settle, 21 callbacks ran and 13 items finished including the open. Both duration percentiles are present. |
+| R-3 | `ReviewRefreshWorkersTests.C2572_failed_base_and_waiting_checks_share_one_successor` | Queue a blocking foreground marker on a different PR before failing base. On marker entry the lane has two waiters instead of one. The original base task must still be pending. Release the marker and wait for its completion and zero running workers at fixed time. Require one check, one base attempt, the check task pending and the original task pending. Gate retry entry and sample zero running at +4 s, one at +5 s. Release, then sample at idle before joining both tasks. Expect two base calls, one check, one retry and no waiters. Repeat in a fresh queue with the second base attempt failing. Assert (failed, waiting) = (1,0) before awaiting completion. For replacement, hold an old base, queue checks then two newer bases, fail the old one. Only checks then the newest base run, with the old task pending through the first post-check base entry gate and no retry. |
+| R-4 | `ReviewRefreshWorkersTests.C2572_background_retry_cannot_hide_a_command` | Hold the marker, record entries through it before advancing the clock and exclude the initial base entry. The base produces [marker] instead of [command, marker]. Release the marker and advance 5 s from the failures. The remaining order is command retry, later foreground, base retry. Join all individual tasks. |
+| R-5 | `ReviewKafkaTriggerTests.C2572_first_record_keeps_its_restart_position` | Hold the first status at P0/10. The journal begins with route instead of an explicit save of 10 before route. Snapshot that saved position while work waits. Consume distinct ignored records at P0/11 and P1/50,51. Expect P0 [10] and P1 [50,51,52], including no repeated initial save after drain. Release, await the outstanding work, and drive normal commit with another ignored record on P1. P0 becomes [10,12]. |
+| R-6 | `ReviewKafkaTriggerTests.C2572_reassignment_joins_unfinished_delivery` | At P0/10 hold the first of two host reads, retain the original outstanding task, drop P0 and replay 10 through the same offsets object after drop. The base commits 11 immediately. Assert **zero commits above 10** before checking the two assignment saves [10,10]. This keeps the red independent of R-5. |
+| R-7 | `ReviewKafkaTriggerTests.C2572_cancelled_handoff_allows_redelivery` | Decorate the real actions to cancel and throw once after entering route. Assert propagated cancellation, empty offset queue and zero saves. Retry the same GUID with the same dispatcher. The route entry count stays 1 instead of 2. Require one successful apply and save, then another duplicate makes no additional call. With a fresh key interrupt apply before enqueue and repeat. |
+
+**Kafka fixture.** Include only the planned behavior-preserving extraction with CP-3. A strict `IConsumer<string,string>` proxy supplies assignment, cached watermarks and position. Materialize each explicit commit argument immediately. Journal attempts separately from successes and reject implicit commits. Use raw messages with event and delivery headers. Use unique ignored record IDs to pump commits through the production record path. For a normal drain, hold the first live read through handoff, capture `Oldest()` and await that task after release before a final pump. Never drain `Committable()` from an assertion.
+
+- **R-5 failure and restart cuts.** Throw on the first save on a new assignment. Capture the error, check zero routes, offset entries and workers, then assert the injected exception escaped. Retry on a fresh connection. Separately stop a queue before enqueue, then stop another during a token-aware blocked read. Use one eligible PR for each shutdown cut, so another unfinished task cannot mask a bad completion. For cancellation capture the ambient receipt at apply, join worker exit and check that its newly sampled completion is still pending. In both cuts pump P0/11 and require zero recipient saves and a last saved position of 10. Rebuild from the saved position in each cut, including the original busy snapshot taken before release. Read the retained record **at that position** with fresh offsets, dispatcher, snapshot and queue. Keep the same run IDs. In the two-PR busy cut, PR 8 has moved to C in tracking. PR 7 is still tracked at A and the scripted host now returns B. Check 7's saved subject head B first, then its live title and added iteration at B. Require no write to 8 and eventual advancement past 10. Do not copy pending tasks or use the later clean drain as the restart point.
+- **R-6 two gates.** Log route/apply counts before and after duplicate dispatch. Keep the first read blocked. With every other dependency synchronous, sample the duplicate call's returned task before awaiting it. It must already be complete. P0/11 is an ignored record at position 12, high watermark 12. Verify lag falls from 1 to 0 with running and waiting both 1, two records uncommitted and one apply. Release the first worker, hold the second and pump a further ignored P0/12 with high and position 13. Require one save and no commit past 10. Release the second and join the retained and replay receipts. A completed duplicate at P0/13 commits 14. Require just two saves for the original delivery, one per run, and one route/apply for that GUID across all copies. Check route count immediately after duplicate dispatch too.
+
+### Guard inventory
+
+One control per safety-critical decision. The case column below binds each control to the V and R of the same number. Existing polling policy, untouched global concurrency math and the lock implementation retain the C322 and rc witnesses. Age, percentiles, lag display, cache size and scan cost are observability or cost checks. Review the indexed worker lookup, two retained callback kinds and bounded completion-only cache directly.
+
+| Guard | Invariant | Control |
+|---|---|---|
+| G-1 | S1.1 · Named checks include open siblings once | PC-1 |
+| G-2 | S1.1 · Keep repository scope | PC-2 |
+| G-3 | S1.1 · Exclude closed runs from checks | PC-3 |
+| G-4 | S1.1 · Head equality limits unnamed siblings | PC-4 |
+| G-5 | S1.1 · Keep an open moved hint | PC-5 |
+| G-6 | S1.2 · Each worker handles only its own PR | PC-6 |
+| G-7 | D-1 · Hold the PR lease during work | PC-7 |
+| G-8 | S1.2 · Re-evaluate stale members under the lease | PC-8 |
+| G-9 | D-1 · One active item per lane | PC-9 |
+| G-10 | D-1 · Respect the host cap | PC-10 |
+| G-11 | S1.3 · At most one waiting background item | PC-11 |
+| G-12 | D-2 · Replace only with newest work of that kind | PC-12 |
+| G-13 | D-2 · Retain both contributions | PC-13 |
+| G-14 | S1.3 · Merged arrivals wait for their recipient | PC-14 |
+| G-15 | D-1 · Next eligible slot goes to the open | PC-15 |
+| G-16 | S1.4 · Retry joins a different waiting kind | PC-16 |
+| G-17 | S1.4 · Ready kind can run during backoff | PC-17 |
+| G-18 | S1.4 · Preserve the failed kind's deadline | PC-18 |
+| G-19 | S1.4 · Successful work leaves the retry | PC-19 |
+| G-20 | S1.4 · Retain retry budget to counted failure | PC-20 |
+| G-21 | S1.4 · Original completion follows covering work | PC-21 |
+| G-22 | S1.4 · Mixed item cannot settle on partial success | PC-22 |
+| G-23 | S1.4 · Never revive superseded same-kind work | PC-23 |
+| G-24 | S1.4 · A background retry yields to commands | PC-24 |
+| G-25 | S1.4 · A foreground retry retains FIFO position | PC-25 |
+| G-26 | S2.2 · Restart at N, including on a fresh group | PC-26 |
+| G-27 | S2.2 · No handoff until the save returns | PC-27 |
+| G-28 | S2.2 · Save failure prevents admission | PC-28 |
+| G-29 | D-3 · Commit only each partition's finished prefix | PC-29 |
+| G-30 | D-3 · Shutdown work remains unfinished | PC-30 |
+| G-31 | D-3 · Refused enqueue stays replayable | PC-31 |
+| G-32 | D-2 · Apply the live head on replay | PC-32 |
+| G-33 | S2.2 · Revocation forgets partition membership | PC-33 |
+| G-34 | S2.3 · Duplicate joins unfinished work | PC-34 |
+| G-35 | S2.3 · Duplicate cannot repeat side effects | PC-35 |
+| G-36 | S1.2, S2.3 · Receipt includes every worker | PC-36 |
+| G-37 | S2.3 · No waiting inside duplicate dispatch | PC-37 |
+| G-38 | S2.3 · Interrupted handoff releases its key | PC-38 |
+
+### Positive controls
+
+**38 guards, 38 mapped, 0 missing, 0 duplicate PC maps.** Each row is one compiling production defect and one independent variant. All are `higher-tier-required` (`binding-missing`), **binding required after Code**. Use the [mechanical contract](../../mechanical-pc-contract.md) at the confirmed landing. Bind literal paths, unique edits, preimages, hashes, exact case roster, assertions and commands to landed bytes before execution. Code runs V/R. Review judges the design and ordinary evidence. Post-land Mutation runs every PC, with forced baseline green, break/red, exact restoration and forced restored green. Keep separate evidence per phase outside source.
+
+The final column gives the start of each Shouldly message and the expected change. Use one assertion per shared label, give earlier assertions messages too and compare observations in the indicated order. Use `tests/Antiphon.Server.Review.Tests` and the indicated method only. V-1 selects both argument rows, each must fail at the specified assertion. Bind the unique method prefix with trailing star if required for expanded arguments. All other methods select one result. Phase exits 0/1/0, zero skips, all selected results pass/fail/pass respectively. Reject wrong failures, unexercised faults, fixture or build errors, timeouts and empty rosters. The schedules in R-1–R-7 make the named observation before later checks can mask it.
+
+| PC | Case | Variant and reachable defect | Detecting filter | Expected red, good → defective |
+|---|---|---|---|---|
+| PC-1 | V-1 | hint-only · Return only the named row on a named check. Both have matching heads. | `/*/*/ReviewRefreshWorkersTests/C2572_named_check_reaches_siblings` | `named runs` · first selection [7,8] → [7] |
+| PC-2 | V-1 | foreign · Omit repository equality on head candidates. 11 shares the SHA. | `/*/*/ReviewRefreshWorkersTests/C2572_named_check_reaches_siblings` | `named runs` · first selection [7,8] → [7,8,11] |
+| PC-3 | V-1 | closed · Admit ClosedWithPr on the head path. Assert before the handler can ignore it. | `/*/*/ReviewRefreshWorkersTests/C2572_named_check_reaches_siblings` | `named runs` · first selection [7,8] → [7,8,10] |
+| PC-4 | V-1 | wrong-head · Accept any head of an open local sibling. 9 has a different SHA. | `/*/*/ReviewRefreshWorkersTests/C2572_named_check_reaches_siblings` | `named runs` · first selection [7,8] → [7,8,9] |
+| PC-5 | V-1 | moved · Require matching head even for the named PR. Use the second snapshot. | `/*/*/ReviewRefreshWorkersTests/C2572_named_check_reaches_siblings` | `moved hint` · named selection after move [7,8] → [8] |
+| PC-6 | V-1 | scope · Return all applicable runs to each worker on the first wave. One slot serialises the duplicate reads. | `/*/*/ReviewRefreshWorkersTests/C2572_named_check_reaches_siblings` | `first saves` · first-wave save count 2 → 4 |
+| PC-7 | V-1 | lease · Omit EnterPrAsync in queued work. No other reader in the first wave. | `/*/*/ReviewRefreshWorkersTests/C2572_named_check_reaches_siblings` | `lease readers` · first live read's readers 1 → 0 |
+| PC-8 | V-1 | stale · Use the admitted run filtered to this worker instead of resolving current eligibility. Move 8 under the pass. | `/*/*/ReviewRefreshWorkersTests/C2572_named_check_reaches_siblings` | `current saves` · second-wave saved PRs [7] → [7,8] |
+| PC-9 | V-2 | overlap · Ignore lane.Running in Pump. Gate both PR 1 callbacks with spare capacity. | `/*/*/ReviewRefreshWorkersTests/C2572_mixed_burst_yields_to_opened` | `lane overlap` · early (running,waiting) (1,1) → (2,0) |
+| PC-10 | V-2 | host · Use global limit for the host. Hold all base entrants through the snapshot. | `/*/*/ReviewRefreshWorkersTests/C2572_mixed_burst_yields_to_opened` | `host limit` · running before open 4 → 6 |
+| PC-11 | V-2 | split · Match only an item already containing the incoming kind. Checks arrive last. | `/*/*/ReviewRefreshWorkersTests/C2572_mixed_burst_yields_to_opened` | `mixed depth` · waiting 8 → 16 |
+| PC-12 | V-2 | old · Ignore same-kind base replacements but count the merges. PR 5 never ran during admission. | `/*/*/ReviewRefreshWorkersTests/C2572_mixed_burst_yields_to_opened` | `newest base` · first base sequence on 5, 20 → 1 |
+| PC-13 | V-2 | loss · Count the first check merge but omit its callback. Check execution is independent of base. | `/*/*/ReviewRefreshWorkersTests/C2572_mixed_burst_yields_to_opened` | `checks received` · check callbacks 8 → 0 |
+| PC-14 | V-2 | early · Return a completed task on merge only. All workers are held. | `/*/*/ReviewRefreshWorkersTests/C2572_mixed_burst_yields_to_opened` | `pending arrivals` · settled arrivals before open 0 → 156 |
+| PC-15 | V-2 | priority · Compare age alone. Queue PR 1's successor before the other waiters and open 9 last. | `/*/*/ReviewRefreshWorkersTests/C2572_mixed_burst_yields_to_opened` | `next slot` · next entry opened 9 → base 20 on 1 |
+| PC-16 | V-3 | split-retry · Reinsert a separate failed-base item ahead of checks. The marker owns the sole slot. | `/*/*/ReviewRefreshWorkersTests/C2572_failed_base_and_waiting_checks_share_one_successor` | `retry depth` · waiters at marker 1 → 2 |
+| PC-17 | V-3 | delay · Delay the entire mixed item to the failed base's deadline. Observe idle after marker. | `/*/*/ReviewRefreshWorkersTests/C2572_failed_base_and_waiting_checks_share_one_successor` | `ready checks` · checks by t=0, 1 → 0 |
+| PC-18 | V-3 | due · Change the initial backoff from five seconds to four. Hold retry entry until sampled. | `/*/*/ReviewRefreshWorkersTests/C2572_failed_base_and_waiting_checks_share_one_successor` | `retry clock` · running at +4 s, 0 → 1 |
+| PC-19 | V-3 | repeat · Retain successful checks as due with base at +5 s and run checks before base. The successful retry arm runs first. | `/*/*/ReviewRefreshWorkersTests/C2572_failed_base_and_waiting_checks_share_one_successor` | `checks after retry` · checks after success 1 → 2 |
+| PC-20 | V-3 | budget · Reset base attempts when carrying it into the check item. Fail it again. | `/*/*/ReviewRefreshWorkersTests/C2572_failed_base_and_waiting_checks_share_one_successor` | `retry exhaustion` · (failed,waiting) after +5 s (1,0) → (0,1) |
+| PC-21 | V-3 | unlink · Set the failed base's completion when it joins waiting checks. Sample the original task while the marker holds. | `/*/*/ReviewRefreshWorkersTests/C2572_failed_base_and_waiting_checks_share_one_successor` | `base pending` · original task complete false → true |
+| PC-22 | V-3 | partial-success · Signal the joined item after checks succeed despite outstanding base. Sample the check task at idle. | `/*/*/ReviewRefreshWorkersTests/C2572_failed_base_and_waiting_checks_share_one_successor` | `checks pending` · check task complete false → true |
+| PC-23 | V-3 | supersede · Replace a queued newer base callback with the failed one, keeping the newer item's ready time. Let the old callback succeed on reuse. | `/*/*/ReviewRefreshWorkersTests/C2572_failed_base_and_waiting_checks_share_one_successor` | `replacement base` · replacement base entry newest → old |
+| PC-24 | V-4 | hide · Insert the failed background item first on its lane. The other marker is ready. | `/*/*/ReviewRefreshWorkersTests/C2572_background_retry_cannot_hide_a_command` | `foreground order` · entries through marker [command,marker] → [marker] |
+| PC-25 | V-4 | fifo · Place the failed command after the later foreground item. Both precede background. | `/*/*/ReviewRefreshWorkersTests/C2572_background_retry_cannot_hide_a_command` | `foreground order` · entries through marker [command,marker] → [command,later,marker] |
+| PC-26 | V-5 | next · Save the first offset plus one. Use a nonzero offset and a blocked read. | `/*/*/ReviewKafkaTriggerTests/C2572_first_record_keeps_its_restart_position` | `first handoff` · first journal save P0/10 → P0/11 |
+| PC-27 | V-5 | late · Move the initial save to just after dispatch, leaving its value intact. Observe the first two journal entries. | `/*/*/ReviewKafkaTriggerTests/C2572_first_record_keeps_its_restart_position` | `first handoff` · save then route → route then save |
+| PC-28 | V-5 | fail-open · Swallow the injected initial commit exception and continue. Only the first attempt throws. | `/*/*/ReviewKafkaTriggerTests/C2572_first_record_keeps_its_restart_position` | `failed save` · route count on failed save 0 → 1 |
+| PC-29 | V-5 | gap · Let a queued completed successor advance the prefix over a busy head. Deliver P0/11 while 10 is held. | `/*/*/ReviewKafkaTriggerTests/C2572_first_record_keeps_its_restart_position` | `blocked prefix` · P0 before release [10] → [10,12] |
+| PC-30 | V-5 | cancel · Complete the running item in the lifetime cancellation branch before Finish. Re-read the captured receipt's completion after worker exit. | `/*/*/ReviewKafkaTriggerTests/C2572_first_record_keeps_its_restart_position` | `shutdown receipt` · cancelled item settled false → true |
+| PC-31 | V-5 | refused · Return a completed task on the disposed-queue path. Pump P0/11 while down. | `/*/*/ReviewKafkaTriggerTests/C2572_first_record_keeps_its_restart_position` | `refused enqueue` · last saved P0 position 10 → 12 |
+| PC-32 | V-5 | head · In ReviewService.RefreshAsync replace the live PR head with the run's old subject head after intake. The host has advanced. | `/*/*/ReviewKafkaTriggerTests/C2572_first_record_keeps_its_restart_position` | `replayed head` · replay saved subject B → A |
+| PC-33 | V-6 | drop · Clear the revoked FIFO but retain its dictionary entry. Reuse the offsets object. | `/*/*/ReviewKafkaTriggerTests/C2572_reassignment_joins_unfinished_delivery` | `assignment saves` · assignment saves [10,10] → [10] |
+| PC-34 | V-6 | join · Keep the ignored result but omit attaching the cached completion. Both workers are unfinished. | `/*/*/ReviewKafkaTriggerTests/C2572_reassignment_joins_unfinished_delivery` | `duplicate prefix` · commits above 10 at replay 0 → 1 |
+| PC-35 | V-6 | twice · Forget a successfully dispatched key before the duplicate. Keep the same live process. | `/*/*/ReviewKafkaTriggerTests/C2572_reassignment_joins_unfinished_delivery` | `apply once` · route calls for the delivery after replay 1 → 2 |
+| PC-36 | V-6 | partial · Have receipt Completion return just the first raw task for nonempty work. Both are enqueued, only the first has returned. | `/*/*/ReviewKafkaTriggerTests/C2572_reassignment_joins_unfinished_delivery` | `second pending` · P0 after first save and pump stays 10 → 13 |
+| PC-37 | V-6 | await · Await the held completion when joining the duplicate. The proxy and duplicate path otherwise return synchronously. | `/*/*/ReviewKafkaTriggerTests/C2572_reassignment_joins_unfinished_delivery` | `duplicate handoff` · duplicate returned before release true → false |
+| PC-38 | V-7 | poison · Propagate the first route cancellation without removing its key. Keep the dispatcher. | `/*/*/ReviewKafkaTriggerTests/C2572_cancelled_handoff_allows_redelivery` | `retry route` · route entries after fresh-token retry 2 → 1 |
+
+### Out of scope
+
+A scripted broker and store prove Antiphon's commit, replay and recipient decisions. Broker retention, network rebalance timing, database isolation, actual process kill, the full PR creation transaction and UI rendering stay outside this Unit selection. The existing API test covers real persisted check advancement. See [risks](#risks-and-known-issues) for replay limits. Outside writers to owned paths are unsupported under CARD-2590. A run's tracking can legitimately change while its PR waits, so the post-lease lookup answers a different question from admission.
+
+### Existing tests affected
+
+Including both test files in CARD-1782 also selects `TestFixtureCleanupGuardTests`. The six production paths still select `C1729LayeringGuardTests` and `DelegationDispatchRecoveryBoundaryTests.C1149_C1150_Statement_budgets*`. No migration, public route or DTO, operation label, remote script function, budget or Windows-only impact. Keep those additional classes with rc.
+
+### Cost
+
+- **Measured refinement.** Same retained-report rules as [Performance budget](#performance-budget), extending through `20261217-202021-5965`. 99 Debian builds still give 273.46 s execution p95. Pair each green Review project row of 1–25 results with its producing build, excluding slot waits. Nearest-rank n=55 gives median 193.34 s and p95 315.37 s (`20261216-204535-45d6`, `c3a5cceaca5f2601ea931affea9bb8008f703768`, load 33.11). Twice that is 10.51 min. The 15 rows containing either class include suites up to 488 tests, with paired p95 520.77 s and test-driver p95 28.73 s. Use the size-matched proxy for the four narrow rows. No comparable Windows or new-method samples. Keep the CARD-1404 collection window above.
+- **Code floor 40 min**, four isolated builds on four different commits at 10 min each. Expected work still about 20 min total. The table supersedes the preliminary 5-minute estimates for budgeting. Use `--row-timeout 10m` for the shared build and row override, avoiding the importer's 30-minute default. The tool cannot split this override. Retain the 60 s test execution target and separate admission targets above. Derived total `max(30, 2 × sum + 10)` gives 30 min per selected After, 90 min for the full import. Never run all four on one tree.
+- **Mutation floor 570 min** estimated serial work. Allow 5 min per method-filter phase including forced build, fixture and host (about 270 + 30 s), with the same 10-minute execution ceiling. 38 red/restore-green pairs cost 380 min, 38 baselines another 190 min. **Combined floors 610 min**, including setup. Record binding, slot waits, reruns and reporting separately. These are independent phases, never one long batch. Escalate any selection, batch or run expected or observed over 30 min to Debug.
+- **[R10 and R11](../../test-performance-standards.md#r10-cheap-seams).** Every V-1 argument and V-2–V-7 case costs 0 setup, 0 product and 0 cleanup child starts on either OS, hence 0 s Windows launch penalty. Use the assembly hooks once, private in-memory seeds and signals per case, no process limiter, shared mutable state, real CLI or speed assertions. Parallel cases own their clocks and logs. Drive deadlines explicitly. Allow 1 s per new body provisionally and keep a separate 2 s hang guard for the new signals. Record the phases, spans and unknown remainder per the budget above.
+- Keep just one sibling and the exclusion rows, one two-partition log, and the requested eight-by-twenty burst. One event scan plus indexed worker lookups avoids quadratic rescans. Keep per-lane work bounded by kind. Reuse recorded saves and the same host graph within a case until a restart cut. No cold build can be shared across source changes. Grouping the seven new methods by slice for red and green saves ten builds (14 down to 4), about 27.5 min at the measured build median. S2.1 supplies the only new seam. No unresolved budget dependency.
+
 ### Checkpoints
 
-Portable **Any** lane. Checked `GET /api/runner-defaults` and `GET /api/session-runners`. Linux and Windows are eligible. Leave host and OS unpinned. Each exact class name occurs once in the project. No OR or prefix expansion. S1 adds five results to nine. S2 adds three to twenty. Run one row at a time with `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-17-card-2572-review-refresh-workers-plan.md --after <After> --expected-source-sha <committed-HEAD>`. Wait through exit 75. Report exit 4 as unrun. Keep each CHECKPOINT line, fresh TRX roster and build provenance. Zero skips in all rows. A compile failure, timeout or wrong failing assertion cannot count as red.
+Portable **Any** lane. Checked `GET /api/runner-defaults` and `GET /api/session-runners`. Linux and Windows are eligible. Leave host and OS unpinned. Each exact class name occurs once in the project. No OR or prefix expansion. S1 adds five results to nine. S2 adds three to twenty. Run one row at a time with `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-17-card-2572-review-refresh-workers-plan.md --after <After> --row-timeout 10m --expected-source-sha <committed-HEAD>`. Wait through exit 75. Report exit 4 as unrun. Keep each CHECKPOINT line, fresh TRX roster and build provenance. Zero skips in all rows. A compile failure, timeout or wrong failing assertion cannot count as red.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1-red | `tests/Antiphon.Server.Review.Tests -> bin-c2572-workers-red/` | workers-red | `/*/Antiphon.Tests.Review/ReviewRefreshWorkersTests/*` | V-1 to V-4 | 14 executed, 9 pass, 5 fail | 14 | 5 |
-| CP-2 | S1-green | `tests/Antiphon.Server.Review.Tests -> bin-c2572-workers-green/` | workers-green | `/*/Antiphon.Tests.Review/ReviewRefreshWorkersTests/*` | V-1 to V-4 | 14 pass, 0 fail | 14 | 5 |
-| CP-3 | S2-red | `tests/Antiphon.Server.Review.Tests -> bin-c2572-replay-red/` | replay-red | `/*/Antiphon.Tests.Review/ReviewKafkaTriggerTests/*` | V-5 to V-7 | 23 executed, 20 pass, 3 fail | 23 | 5 |
-| CP-4 | S2-green | `tests/Antiphon.Server.Review.Tests -> bin-c2572-replay-green/` | replay-green | `/*/Antiphon.Tests.Review/ReviewKafkaTriggerTests/*` | V-5 to V-7 | 23 pass, 0 fail | 23 | 5 |
+| CP-1 | S1-red | `tests/Antiphon.Server.Review.Tests -> bin-c2572-workers-red/` | workers-red | `/*/Antiphon.Tests.Review/ReviewRefreshWorkersTests/*` | V-1–V-4, R-1–R-4 | 14 executed, 9 pass, 5 fail | 14 | 10 |
+| CP-2 | S1-green | `tests/Antiphon.Server.Review.Tests -> bin-c2572-workers-green/` | workers-green | `/*/Antiphon.Tests.Review/ReviewRefreshWorkersTests/*` | V-1–V-4, R-1–R-4 | 14 pass, 0 fail | 14 | 10 |
+| CP-3 | S2-red | `tests/Antiphon.Server.Review.Tests -> bin-c2572-replay-red/` | replay-red | `/*/Antiphon.Tests.Review/ReviewKafkaTriggerTests/*` | V-5–V-7, R-5–R-7 | 23 executed, 20 pass, 3 fail | 23 | 10 |
+| CP-4 | S2-green | `tests/Antiphon.Server.Review.Tests -> bin-c2572-replay-green/` | replay-green | `/*/Antiphon.Tests.Review/ReviewKafkaTriggerTests/*` | V-5–V-7, R-5–R-7 | 23 pass, 0 fail | 23 | 10 |
