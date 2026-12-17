@@ -9,6 +9,8 @@ import type { ReviewTriggerStatusDto } from '../../../api/reviewEngine'
 export function TriggerText({ t, now }: { t: ReviewTriggerStatusDto; now: number }) {
   const counts = (m: Record<string, number>) => Object.entries(m).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'
   const partitions = Object.entries(t.partitionLag).map(([p, n]) => `partition ${p}: ${n}`).join(', ')
+  const r = t.refresh
+  const seconds = (s: number | null) => (s == null ? '-' : `${s < 10 ? s.toFixed(1) : Math.round(s)}s`)
   const label = [
     `Handled: ${counts(t.handled)}`,
     `Ignored: ${counts(t.ignored)}`,
@@ -17,13 +19,17 @@ export function TriggerText({ t, now }: { t: ReviewTriggerStatusDto; now: number
     partitions && `Lag by ${partitions}`,
     t.lastCatchUpAt && `Catch-up poll ${fmtAgo(t.lastCatchUpAt, now)}: ${t.lastCatchUpReason}`,
     t.lastError && `Last error: ${t.lastError}`,
+    r && `Refresh workers (GitHub #322): ${r.running}/${r.limit} running, ${r.waiting} waiting`
+      + (r.oldestWaitingSince ? `, oldest since ${fmtAgo(r.oldestWaitingSince, now)}` : '')
+      + `; ${r.done} done, ${r.failed} failed, ${r.retried} retried, ${r.coalesced} merged; p50 ${seconds(r.p50Seconds)}, p95 ${seconds(r.p95Seconds)}`,
   ].filter(Boolean).join('\n')
   return (
     <Tooltip multiline w={420} label={label} style={{ whiteSpace: 'pre-line' }}>
-      <Text size="xs" c={t.healthy ? 'dimmed' : 'warning.4'} data-testid="review-triggers-state">
+      <Text size="xs" c={t.healthy && !r?.backlogged ? 'dimmed' : 'warning.4'} data-testid="review-triggers-state">
         events {t.state}
         {t.lastMessageAt ? ` · last ${fmtAgo(t.lastMessageAt, now)}` : ''}
         {t.lag > 0 ? ` · ${t.lag} waiting` : ''}
+        {r && r.waiting > 0 ? ` · ${r.waiting} refreshes waiting${r.backlogged ? ` since ${fmtAgo(r.oldestWaitingSince!, now)}` : ''}` : ''}
         { ` · ${t.unrecognised} unrecognised · ${t.fallbackPolls} fallback polls · ${t.missed} missed · ${t.late} late` }
       </Text>
     </Tooltip>

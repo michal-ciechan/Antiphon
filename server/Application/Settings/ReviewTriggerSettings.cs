@@ -6,6 +6,21 @@ public sealed class ReviewTriggerSettings
     public const string SectionName = "Review:Triggers";
 
     public ReviewKafkaTriggerSettings Kafka { get; set; } = new();
+
+    /// <summary>
+    /// GitHub #322: review runs refreshed at once on the trigger workers (an event's refreshes leave the Kafka consumer, which moves
+    /// on); at least 1.
+    /// </summary>
+    public int RefreshConcurrency { get; set; } = 4;
+
+    /// <summary>GitHub #322: at most this many of them against one code host; 0 leaves only <see cref="RefreshConcurrency"/>.</summary>
+    public int RefreshConcurrencyPerHost { get; set; }
+
+    /// <summary>GitHub #322: tries per refresh (backing off 5 s, then 30 s, ...) before it counts as failed; at least 1.</summary>
+    public int RefreshAttempts { get; set; } = 3;
+
+    /// <summary>GitHub #322: the trigger status and the runs page strip warn once a refresh has waited this long.</summary>
+    public int RefreshBacklogWarnSeconds { get; set; } = 300;
 }
 
 /// <summary>

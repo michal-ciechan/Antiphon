@@ -43,7 +43,7 @@ public sealed partial class ReviewPoller(
     TimeProvider time,
     ILogger<ReviewPoller> logger,
     ReviewTriggerHealth? triggers = null,
-    ReviewTriggerLedger? ledger = null, ReviewTriggerSnapshot? policy = null) : BackgroundService
+    ReviewTriggerLedger? ledger = null, ReviewTriggerSnapshot? policy = null, ReviewRefreshQueue? refreshes = null) : BackgroundService
 {
     /// <summary>The <c>author_association</c> values whose commands are acted on.</summary>
     public static readonly IReadOnlySet<string> TrustedAssociations =
@@ -232,16 +232,8 @@ public sealed partial class ReviewPoller(
             }
             repositoryState.Identify(repositoryKey);
             binding = binding with { Target = binding.Target with { Repository = repository } };
-            var gate = state.GateForIdentity(repositoryKey);
-            await gate.WaitAsync(ct);
-            try
-            {
+            using (await state.GateForIdentity(repositoryKey).EnterAllAsync(ct))
                 await PollVerifiedRepositoryAsync(store, scope.ServiceProvider.GetService<IReviewTriggerStore>(), work, binding, repo, name, repositoryKey, settings, repositoryState, tally, ct);
-            }
-            finally
-            {
-                gate.Release();
-            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -979,9 +971,10 @@ public sealed partial class ReviewPoller(
 public sealed class ReviewPollingState
 {
     private readonly ConcurrentDictionary<(ReviewHost Host, string Repo), RepositoryState> _repos = new();
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _identityGates = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, ReviewRepositoryLock> _identityGates = new(StringComparer.Ordinal);
 
-    internal SemaphoreSlim GateForIdentity(string repositoryKey) => _identityGates.GetOrAdd(repositoryKey, _ => new SemaphoreSlim(1, 1));
+    /// <summary>GitHub #322: the repository's lock: a pass takes all of it, one PR's work takes that PR.</summary>
+    internal ReviewRepositoryLock GateForIdentity(string repositoryKey) => _identityGates.GetOrAdd(repositoryKey, _ => new ReviewRepositoryLock());
 
     private static (ReviewHost, string) Key(ReviewPollingRepo repo) => (repo.Host, repo.Repo.Trim().ToLowerInvariant());
 

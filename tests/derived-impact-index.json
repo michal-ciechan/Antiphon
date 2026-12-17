@@ -23666,9 +23666,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 817,
+      "classes": 818,
       "reason": "cap",
-      "owed": 792,
+      "owed": 793,
       "first": [
         "WorktreeIgnoredContentClassifierTests",
         "ChannelInboundRecoveryTests",
@@ -24283,6 +24283,7 @@
         "ReviewQueueFilterServiceTests",
         "ReviewQueueSectionServiceTests",
         "ReviewReadScopeTests",
+        "ReviewRefreshWorkersTests",
         "ReviewRegexCheckTests",
         "ReviewReplyDeferralTests",
         "ReviewReplyIntentsTests",
@@ -34298,6 +34299,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewKafkaOffsets.cs",
+      "classes": [
+        "ReviewRefreshWorkersTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewKafkaTriggerConsumer.cs",
       "classes": [
         "ReviewBackgroundLiveSettingsTests",
@@ -34487,6 +34494,7 @@
         "ReviewPauseWordingTests",
         "ReviewPollingApiTests",
         "ReviewPollingPathMatchTests",
+        "ReviewRefreshWorkersTests",
         "ReviewSignInApiTests",
         "ReviewTriggerPolicyApiTests"
       ]
@@ -34500,6 +34508,7 @@
         "ReviewPauseWordingTests",
         "ReviewPollingApiTests",
         "ReviewPollingPathMatchTests",
+        "ReviewRefreshWorkersTests",
         "ReviewSignInApiTests",
         "ReviewTriggerPolicyApiTests"
       ]
@@ -34513,6 +34522,7 @@
         "ReviewPauseWordingTests",
         "ReviewPollingApiTests",
         "ReviewPollingPathMatchTests",
+        "ReviewRefreshWorkersTests",
         "ReviewSignInApiTests",
         "ReviewTriggerPolicyApiTests"
       ]
@@ -34528,6 +34538,7 @@
         "ReviewPauseWordingTests",
         "ReviewPollingApiTests",
         "ReviewPollingPathMatchTests",
+        "ReviewRefreshWorkersTests",
         "ReviewSignInApiTests",
         "ReviewTriggerPolicyApiTests"
       ]
@@ -34618,6 +34629,13 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewRefreshQueue.cs",
+      "classes": [
+        "ReviewPollingApiTests",
+        "ReviewRefreshWorkersTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewRegexChecks.cs",
       "classes": [
         "ReviewRegexCheckTests"
@@ -34635,6 +34653,12 @@
       "classes": [
         "ReviewReplyDeferralTests",
         "ReviewReplyIntentsTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewRepositoryLock.cs",
+      "classes": [
+        "ReviewRefreshWorkersTests"
       ]
     },
     {
@@ -35258,6 +35282,7 @@
         "ReviewChecksWaitTests",
         "ReviewKafkaTriggerTests",
         "ReviewPollingApiTests",
+        "ReviewRefreshWorkersTests",
         "ReviewTriggerPolicyApiTests",
         "TeamHomeUnitTests"
       ]
@@ -43040,6 +43065,7 @@
         "ReviewKafkaTriggerTests",
         "ReviewOidcSignInApiTests",
         "ReviewPollingApiTests",
+        "ReviewRefreshWorkersTests",
         "ReviewSignInApiTests",
         "SettingOverridesApiTests"
       ]

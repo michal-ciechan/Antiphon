@@ -102,29 +102,21 @@ public sealed partial class ReviewPoller
         var router = services.GetRequiredService<CodeHostRouter>();
         var repo = new ReviewPollingRepo { Host = run.Subject.Host, Repo = run.Subject.Repo };
         var binding = router.Resolve(repo.Host, repo.Repo, number, null, null);
-        // The same per-repository gate as a command or an event for this PR, so a pause and a push decision do not interleave.
-        var gate = state.GateForIdentity(repositoryId);
-        await gate.WaitAsync(ct);
-        try
-        {
-            // An auto-resume ends only the pause that expired: a person may have resumed it, or paused again, meanwhile.
-            if (expired is not null && ReviewPause.Of(await decisions.ActiveOverridesAsync(repositoryId, number, ct))?.Id != expired.Id)
-                return;
-            var pr = await ReadPrAsync(binding, repositoryId, number, ct);
-            binding = router.AuditWrites(binding with { Target = binding.Target with { Repository = pr.Repository, PrNumber = number } });
-            var enrolled = policy is null || policy.IsEnrolled(await policy.GetAsync(ct), repositoryId, repo);
-            var command = new ReviewCommand(pause ? ReviewCommand.Pause : ReviewCommand.Resume, why);
-            await ChangePrPolicyAsync(services.GetRequiredService<IReviewPollingStore>(), decisions, binding, repo, repositoryId,
-                OpenPr(number, pr), ReviewTrackedState.Open, run.Id, actor, command, enrolled, pr, ct, until);
-            if (binding.Host.Capabilities.CanPostConversation)
-                await BestEffortAsync(() => binding.Host.PostConversationCommentAsync(binding.Target with { HeadRef = pr.HeadSha },
-                    expired is null ? PauseComment(pause, actor, why, until) : AutoResumeComment(expired), ct), repo.Repo, $"pause:{run.Id}");
-            await UpdatePauseStatusAsync(binding, run.Id, pause, actor, ct);
-        }
-        finally
-        {
-            gate.Release();
-        }
+        // The same PR lock as a command or an event for this PR, so a pause and a push decision do not interleave (GitHub #322).
+        using var lease = await state.GateForIdentity(repositoryId).EnterPrAsync(number, ct);
+        // An auto-resume ends only the pause that expired: a person may have resumed it, or paused again, meanwhile.
+        if (expired is not null && ReviewPause.Of(await decisions.ActiveOverridesAsync(repositoryId, number, ct))?.Id != expired.Id)
+            return;
+        var pr = await ReadPrAsync(binding, repositoryId, number, ct);
+        binding = router.AuditWrites(binding with { Target = binding.Target with { Repository = pr.Repository, PrNumber = number } });
+        var enrolled = policy is null || policy.IsEnrolled(await policy.GetAsync(ct), repositoryId, repo);
+        var command = new ReviewCommand(pause ? ReviewCommand.Pause : ReviewCommand.Resume, why);
+        await ChangePrPolicyAsync(services.GetRequiredService<IReviewPollingStore>(), decisions, binding, repo, repositoryId,
+            OpenPr(number, pr), ReviewTrackedState.Open, run.Id, actor, command, enrolled, pr, ct, until);
+        if (binding.Host.Capabilities.CanPostConversation)
+            await BestEffortAsync(() => binding.Host.PostConversationCommentAsync(binding.Target with { HeadRef = pr.HeadSha },
+                expired is null ? PauseComment(pause, actor, why, until) : AutoResumeComment(expired), ct), repo.Repo, $"pause:{run.Id}");
+        await UpdatePauseStatusAsync(binding, run.Id, pause, actor, ct);
     }
 
     // Read the committed behind head under the repository gate. A caught-up approval or a human hold owns its own status.

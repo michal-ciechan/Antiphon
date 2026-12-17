@@ -582,7 +582,7 @@ polling. Antiphon needs no public endpoint and holds no webhook secret.
 
 | Setting (default) | Meaning |
 |---|---|
-| `Enabled` (false), `BootstrapServers`, `Topic`, `GroupId` (`antiphon-review`) | The topic to consume. Offsets are committed after each event is handled. |
+| `Enabled` (false), `BootstrapServers`, `Topic`, `GroupId` (`antiphon-review`) | The topic to consume. An event's offset is committed once the work it handed to the refresh workers is done (GitHub #322, below). |
 | `SecurityProtocol` (`Plaintext`), `SaslMechanism`, `SaslUsernameConfigKey`, `SaslSecretConfigKey`, `SslCaLocation` | Connection security. Credentials are read through config keys, never inline. |
 | `AutoOffsetReset` (`Latest`), `MaxMessageBytes` (16 MiB) | Where a new group starts, and the largest message fetched. |
 | `Envelope:Kind` (`Raw`), `EventType` (`header:X-GitHub-Event`), `Payload` (`value`), `DeliveryId` (`header:X-GitHub-Delivery`), `Redacted` (`none`) | Where each part is. A location is `field:<dotted path>` in the value, `header:<name>`, `key`, `value` or `none`. With no event type found, the message key is used. A value that is a JSON string holding the envelope is unwrapped. For a wrapped envelope such as `{ eventType, payload, isRedacted }`: `Kind: Wrapped`, `EventType: field:eventType`, `Payload: field:payload`, `DeliveryId: none`, `Redacted: field:isRedacted`. |
@@ -611,6 +611,38 @@ keeps its reviewed head and records the new head as behind. Its pending approval
 both say “New commits since the review; comment /antiphon recheck”. Starting a later round clears the
 behind state. Reconciliation uses the same update policy, and checks tracked PRs in unenrolled
 repos individually.
+
+#### Refresh workers: one PR's work at a time, many PRs at once (GitHub #322)
+
+The consumer only decides what an event means: which tracked runs it touches, or which PR it may start. It hands each affected
+PR's work to the refresh workers and reads the next message, so one slow refresh no longer holds every later event.
+
+- **One lane per PR.** A PR's items run one at a time, in order. Lanes run in parallel up to `RefreshConcurrency`.
+- **Locks.** An item takes its PR's lock, so the PRs of one repository refresh side by side. A command, a pause, a sync and a
+  debounced round take the same PR lock. A polling pass still takes the whole repository: it waits for PR work under way, and
+  new PR work waits for it.
+- **Coalescing.** A base-branch push merges into a waiting base push for the same run, and a completed check or status merges
+  into a waiting checks refresh; the newest event's work is kept. Twenty pushes in an hour leave at most one waiting refresh
+  per run.
+- **Priority.** A PR event (opened, a push, a re-request), a comment or command and a review go before base moves and checks,
+  on the PR's lane and across lanes.
+- **Retries and restarts.** A failed item is retried after 5 s, then 30 s, up to `RefreshAttempts` tries; then it counts as
+  failed and the polling fallback reconciles the run. The offset of an event is committed only once all its items are done
+  or given up, so a restart hands unfinished work over again. Each refresh reads the PR live, so a replayed event cannot put
+  a run on an older head. Past 10,000 uncommitted events the consumer waits for the oldest.
+- **Status.** `GET /api/review-triggers` keeps the consumer's `lag` (messages not yet read) apart from `refresh`: the limits,
+  running and waiting items, the oldest waiting one, done, failed, retried and merged counts, p50 and p95 time per item, and
+  utilisation. The runs page strip shows "N refreshes waiting" and turns amber when the oldest has waited longer than
+  `RefreshBacklogWarnSeconds`.
+
+| `Review:Triggers` setting (default) | Meaning |
+|---|---|
+| `RefreshConcurrency` (4) | PR lanes refreshing at once; at least 1. |
+| `RefreshConcurrencyPerHost` (0) | At most this many against one code host; 0 leaves only `RefreshConcurrency`. |
+| `RefreshAttempts` (3) | Tries per item before it counts as failed; at least 1. |
+| `RefreshBacklogWarnSeconds` (300) | The status warns once a refresh has waited this long. |
+
+All four are read live, so a database override applies to the next item.
 
 #### The pending round: when it starts, a maximum wait, restarts (GitHub #308)
 

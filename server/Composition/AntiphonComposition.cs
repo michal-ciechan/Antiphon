@@ -1957,6 +1957,8 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<ReviewPollingState>();
         builder.Services.Configure<ReviewTriggerSettings>(builder.Configuration.GetSection(ReviewTriggerSettings.SectionName));
         builder.Services.AddSingleton<ReviewTriggerHealth>();
+        // GitHub #322: the Kafka consumer hands each affected PR's refresh to these workers.
+        builder.Services.AddSingleton<ReviewRefreshQueue>();
         builder.Services.AddSingleton<ReviewTriggerCoverage>();
         builder.Services.AddSingleton<ReviewTriggerLedger>();
         builder.Services.AddHostedService<ReviewTriggerCoverageWorker>();

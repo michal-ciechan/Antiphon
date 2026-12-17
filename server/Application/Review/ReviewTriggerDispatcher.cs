@@ -8,7 +8,10 @@ using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review;
 
-/// <summary>The trigger source's state (GitHub #100), for <c>GET /api/review-triggers</c>.</summary>
+/// <summary>
+/// The trigger source's state (GitHub #100), for <c>GET /api/review-triggers</c>. GitHub #322: <c>Lag</c> is the consumer's (messages not
+/// yet read); <c>Refresh</c> is the work it handed to the refresh workers, apart from it.
+/// </summary>
 public sealed record ReviewTriggerStatusDto(
     bool Enabled,
     bool Healthy,
@@ -25,7 +28,7 @@ public sealed record ReviewTriggerStatusDto(
     IReadOnlyDictionary<string, int> Ignored,
     IReadOnlyDictionary<string, int> Failed,
     int PollingIntervalSeconds,
-    int Unrecognised, int FallbackPolls, int Missed, int Late);
+    int Unrecognised, int FallbackPolls, int Missed, int Late, ReviewRefreshQueueDto? Refresh = null);
 
 /// <summary>
 /// GitHub #100: the Kafka trigger source's health, shared with the poller. Healthy means the consumer is running, has a
@@ -34,7 +37,8 @@ public sealed record ReviewTriggerStatusDto(
 /// every empty <c>Consume</c> still beats), and is not lagging past <c>MaxLagSecondsBeforePollingFallback</c>. While
 /// healthy, polling slows to <c>PollingWhenHealthySeconds</c>.
 /// </summary>
-public sealed class ReviewTriggerHealth(IOptions<ReviewTriggerSettings> settings, IOptions<ReviewPollingSettings> polling, TimeProvider time)
+public sealed class ReviewTriggerHealth(IOptions<ReviewTriggerSettings> settings, IOptions<ReviewPollingSettings> polling, TimeProvider time,
+    ReviewRefreshQueue? refreshes = null)
 {
     private static readonly TimeSpan Heartbeat = TimeSpan.FromMinutes(2);
 
@@ -157,7 +161,7 @@ public sealed class ReviewTriggerHealth(IOptions<ReviewTriggerSettings> settings
         !settings.Value.Kafka.Enabled ? "off" : !Running ? "stopped" : Healthy ? "healthy" : "unhealthy",
         LastMessageAt, LastConsumeAt, Lag, LastError, _decodeFailures, new Dictionary<int, long>(_partitionLag), LastCatchUpAt, LastCatchUpReason,
         new Dictionary<string, int>(_handled), new Dictionary<string, int>(_ignored), new Dictionary<string, int>(_failed),
-        (int)PollingInterval.TotalSeconds, _unrecognised, _fallbackPolls, _missed, _late);
+        (int)PollingInterval.TotalSeconds, _unrecognised, _fallbackPolls, _missed, _late, refreshes?.ToDto());
 }
 
 public sealed record ReviewTriggerRoute(ReviewPollingRepo Repo, string RepositoryId, bool Enrolled, IReadOnlyList<ReviewTrackedPr> Tracked);

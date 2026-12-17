@@ -1653,6 +1653,28 @@ export interface ReviewTriggerStatusDto {
   fallbackPolls: number
   missed: number
   late: number
+  /** GitHub #322: the refresh workers the consumer hands each affected PR's work to, apart from its lag */
+  refresh?: ReviewRefreshQueueDto | null
+}
+
+/** GitHub #322: the trigger refresh workers: limits, what runs and waits, the oldest waiting item, counts and time per item. */
+export interface ReviewRefreshQueueDto {
+  limit: number
+  perHostLimit: number
+  running: number
+  waiting: number
+  lanes: number
+  oldestWaitingSince: string | null
+  oldestWaitingSeconds: number | null
+  /** the oldest waiting refresh is past Review:Triggers:RefreshBacklogWarnSeconds */
+  backlogged: boolean
+  done: number
+  failed: number
+  retried: number
+  coalesced: number
+  p50Seconds: number | null
+  p95Seconds: number | null
+  utilisation: number
 }
 
 /** `GET /api/review-polling` (contract v0.5): the polling settings and the last pass, kept in memory. */

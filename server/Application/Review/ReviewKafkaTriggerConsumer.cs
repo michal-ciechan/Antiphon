@@ -103,9 +103,25 @@ public sealed class ReviewKafkaTriggerConsumer(
     private async Task ConsumeAsync(ReviewKafkaTriggerSettings kafka, CancellationToken ct)
     {
         var connection = Connection(kafka);
+        var topic = kafka.Topic.Trim();
+        // GitHub #322: the consumed events whose work is still on the refresh workers; their offsets wait for it.
+        var offsets = new ReviewKafkaOffsets();
         using var consumer = new ConsumerBuilder<string, string>(Config(kafka))
             .SetErrorHandler((_, e) => health.Error(e.Reason))
             .SetPartitionsAssignedHandler((c, partitions) => _catchUp ??= AgedOut(c, partitions))
+            .SetPartitionsRevokedHandler((c, partitions) =>
+            {
+                try
+                {
+                    Commit(c, offsets, topic);
+                }
+                catch (KafkaException ex)
+                {
+                    logger.LogWarning("Review Kafka triggers: could not commit before the partitions were revoked ({Reason})", ex.Error.Reason);
+                }
+                // Whoever holds them now handles their uncommitted events again.
+                offsets.Drop(partitions.Select(partition => partition.Partition.Value));
+            })
             .Build();
         consumer.Subscribe(kafka.Topic.Trim());
         health.Started();
@@ -133,6 +149,7 @@ public sealed class ReviewKafkaTriggerConsumer(
                 var result = consumer.Consume(TimeSpan.FromSeconds(1));
                 if (result is null || result.IsPartitionEOF)
                 {
+                    Commit(consumer, offsets, topic);
                     health.Idle(Lag(consumer));
                     await Task.Yield();
                     continue;
@@ -151,23 +168,52 @@ public sealed class ReviewKafkaTriggerConsumer(
                     }
                 }
                 var (evt, error) = ReviewWebhookEvents.Decode(result.Message.Key, headers, result.Message.Value, current.Envelope, out var partial);
+                var work = Task.CompletedTask;
                 if (evt is null)
                 {
                     await dispatcher.DecodeFailedAsync(error ?? "decode failed", partial, ct);
                 }
                 else
                 {
-                    await dispatcher.HandleAsync(ReviewWebhookEvents.Map(evt, polling.Value.Prefix), ct,
-                        evt with { ProducedAt = timestamp });
+                    // GitHub #322: the event's PR work goes to the refresh workers; its offset is committed once that work is done.
+                    var receipt = new ReviewTriggerReceipt();
+                    using (receipt.Enter())
+                        await dispatcher.HandleAsync(ReviewWebhookEvents.Map(evt, polling.Value.Prefix), ct,
+                            evt with { ProducedAt = timestamp });
+                    work = receipt.Completion;
                 }
 
-                consumer.Commit(result);
+                offsets.Add(result.Partition.Value, result.Offset.Value, work);
+                Commit(consumer, offsets, topic);
+                // Back-pressure: past this many uncommitted events the consumer waits for the oldest one's work.
+                if (offsets.Uncommitted >= MaxUncommittedEvents && offsets.Oldest() is { } oldest)
+                    await oldest.WaitAsync(ct);
             }
         }
         finally
         {
+            // GitHub #322: what finished is committed, so a reconnect replays only the events whose work did not.
+            try
+            {
+                Commit(consumer, offsets, topic);
+            }
+            catch (KafkaException ex)
+            {
+                logger.LogWarning("Review Kafka triggers: could not commit finished events on stopping ({Reason})", ex.Error.Reason);
+            }
             consumer.Close();
         }
+    }
+
+    /// <summary>GitHub #322: events consumed whose work is not done yet, at most, before the consumer waits.</summary>
+    internal const int MaxUncommittedEvents = 10_000;
+
+    /// <summary>GitHub #322: commits each partition past its consumed events whose work is done.</summary>
+    private static void Commit(IConsumer<string, string> consumer, ReviewKafkaOffsets offsets, string topic)
+    {
+        var ready = offsets.Committable();
+        if (ready.Count > 0)
+            consumer.Commit(ready.Select(item => new TopicPartitionOffset(topic, new Partition(item.Partition), new Offset(item.Next))));
     }
 
     /// <summary>Messages waiting across the assigned partitions (high watermark minus position), from cached watermarks.</summary>

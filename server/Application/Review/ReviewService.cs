@@ -707,10 +707,10 @@ public sealed class ReviewService(
     {
         // Only discover the gate key outside the lock. The tracked walk and host snapshot must both
         // follow any check or push that wins the gate, including its behind head and notice.
-        var identity = poller is null ? null : await store.FindRunAsync(Scope, id, ReviewRunGraph.Run, tracked: false, ct)
+        var identity = poller is null ? null : await store.FindRunAsync(Scope, id, ReviewRunGraph.Subject, tracked: false, ct)
             ?? throw reads.RunNotFound(id);
         using var syncGate = poller is not null && identity?.GitHubRepositoryKey is { } key
-            ? await poller.EnterSyncAsync(key, ct) : null;
+            ? await poller.EnterSyncAsync(key, identity.Subject?.PrNumber, ct) : null;
         await RefreshAsync(id, null, ct);
     }
 

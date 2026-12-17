@@ -13,8 +13,11 @@ public sealed partial class ReviewPoller
     private readonly Dictionary<Guid, PendingRefresh> _pendingRefreshes = [];
     private readonly CancellationTokenSource _refreshLifetime = new();
 
-    /// <summary>A debounced refresh. <paramref name="RepositoryKey"/> names the event gate its failure fallback takes (CARD-2479).</summary>
-    private sealed record PendingRefresh(DateTimeOffset Due, string Head, string? RepositoryKey, Func<CancellationToken, Task> Refresh)
+    /// <summary>
+    /// A debounced refresh. <paramref name="RepositoryKey"/> and <paramref name="Pr"/> name the lock its failure fallback takes (CARD-2479;
+    /// GitHub #322: that PR's).
+    /// </summary>
+    private sealed record PendingRefresh(DateTimeOffset Due, string Head, string? RepositoryKey, int Pr, Func<CancellationToken, Task> Refresh)
     {
         // A later delivery may replace the work while the first delivery's timer is still waiting.
         public CodeHostCallContext Calls { get; } = CodeHostCallContext.Current;
@@ -27,33 +30,74 @@ public sealed partial class ReviewPoller
         base.Dispose();
     }
 
+    /// <summary>
+    /// An event for the tracked runs it touches (or its PR). GitHub #322: from the Kafka consumer (a <see cref="ReviewTriggerReceipt"/> is
+    /// open) each affected PR's work goes to the refresh workers, under that PR's lock, and the consumer moves on; otherwise the event is
+    /// handled here, holding the repository.
+    /// </summary>
     internal async Task ApplyEventAsync(ReviewTriggerRoute route, ReviewTriggerAction action, ReviewWebhookEvent? evt, CancellationToken ct)
     {
-        var gate = state.GateForIdentity(route.RepositoryId);
-        await gate.WaitAsync(ct);
-        try
+        if (refreshes is not null && ReviewTriggerReceipt.Current is { } receipt)
         {
-            if (policy is not null)
-            {
-                var current = await policy.GetAsync(ct);
-                route = route with
-                {
-                    Enrolled = policy.IsEventEnrolled(current, route.RepositoryId),
-                    Tracked = current.RelevantRuns(route.RepositoryId, action.PrNumber, action.Branch, action.HeadSha),
-                };
-            }
-            var tally = new Tally(route.Repo.Repo, "event", ledger);
-            foreach (var tracked in route.Tracked)
-                await ApplyPrEventAsync(route, tracked.Pr, tracked, action, evt, tally, ct);
+            route = await CurrentRouteAsync(route, action, ct);
+            var prs = route.Tracked.Select(tracked => tracked.Pr).Distinct().ToList();
+            if (prs.Count == 0 && action.PrNumber is { } only)
+                prs.Add(only);
+            var (priority, coalesce) = RefreshLane(action);
+            var reason = action.Action is { Length: > 0 } verb ? $"{action.EventType}.{verb}" : action.EventType;
+            foreach (var pr in prs)
+                receipt.Add(refreshes.EnqueueAsync(new ReviewRefreshKey(route.Repo.Host, route.RepositoryId, pr), priority, reason, coalesce,
+                    token => ApplyQueuedEventAsync(route, pr, action, evt, token)));
+            return;
+        }
 
-            if (route.Tracked.Count == 0 && action.PrNumber is { } number)
-                await ApplyPrEventAsync(route, number, null, action, evt, tally, ct);
-        }
-        finally
-        {
-            gate.Release();
-        }
+        using var repository = await state.GateForIdentity(route.RepositoryId).EnterAllAsync(ct);
+        route = await CurrentRouteAsync(route, action, ct);
+        var tally = new Tally(route.Repo.Repo, "event", ledger);
+        foreach (var tracked in route.Tracked)
+            await ApplyPrEventAsync(route, tracked.Pr, tracked, action, evt, tally, ct);
+
+        if (route.Tracked.Count == 0 && action.PrNumber is { } number)
+            await ApplyPrEventAsync(route, number, null, action, evt, tally, ct);
     }
+
+    /// <summary>GitHub #322: one PR's share of an event, on its worker: the runs it touches are read again under the PR's lock.</summary>
+    private async Task ApplyQueuedEventAsync(ReviewTriggerRoute route, int pr, ReviewTriggerAction action, ReviewWebhookEvent? evt,
+        CancellationToken ct)
+    {
+        using var lease = await state.GateForIdentity(route.RepositoryId).EnterPrAsync(pr, ct);
+        route = await CurrentRouteAsync(route, action, ct);
+        var tracked = route.Tracked.Where(run => run.Pr == pr).ToList();
+        route = route with { Tracked = tracked };
+        var tally = new Tally(route.Repo.Repo, "event", ledger);
+        foreach (var run in tracked)
+            await ApplyPrEventAsync(route, pr, run, action, evt, tally, ct);
+        if (tracked.Count == 0 && action.PrNumber == pr)
+            await ApplyPrEventAsync(route, pr, null, action, evt, tally, ct);
+    }
+
+    private async Task<ReviewTriggerRoute> CurrentRouteAsync(ReviewTriggerRoute route, ReviewTriggerAction action, CancellationToken ct)
+    {
+        if (policy is null)
+            return route;
+        var current = await policy.GetAsync(ct);
+        return route with
+        {
+            Enrolled = policy.IsEventEnrolled(current, route.RepositoryId),
+            Tracked = current.RelevantRuns(route.RepositoryId, action.PrNumber, action.Branch, action.HeadSha),
+        };
+    }
+
+    /// <summary>
+    /// GitHub #322: a base-branch push and a completed check are background work, each merging into a waiting one of its kind on the
+    /// PR's lane (a burst leaves one); a PR event, a comment or command and a review go first, in order.
+    /// </summary>
+    internal static (ReviewRefreshPriority Priority, string? Coalesce) RefreshLane(ReviewTriggerAction action) => action.EventType switch
+    {
+        "push" => (ReviewRefreshPriority.Background, "base"),
+        "check_run" or "check_suite" or "status" => (ReviewRefreshPriority.Background, "checks"),
+        _ => (ReviewRefreshPriority.Foreground, null),
+    };
 
     private async Task ApplyPrEventAsync(ReviewTriggerRoute route, int number, ReviewTrackedPr? tracked,
         ReviewTriggerAction action, ReviewWebhookEvent? evt, Tally tally, CancellationToken ct, bool afterDebounce = false)
@@ -210,10 +254,9 @@ public sealed partial class ReviewPoller
                 || due <= now)
                 return false;
             await RecordDecisionAsync(decisions, repo, route.RepositoryId, number, head, trigger, outcome, ct);
-            QueueRefresh(tracked.RunId, head, route.RepositoryId, new DateTimeOffset(due, TimeSpan.Zero), reset: true, async token =>
+            QueueRefresh(tracked.RunId, head, route.RepositoryId, number, new DateTimeOffset(due, TimeSpan.Zero), reset: true, async token =>
             {
-                var gate = state.GateForIdentity(route.RepositoryId);
-                await gate.WaitAsync(token);
+                using var lease = await state.GateForIdentity(route.RepositoryId).EnterPrAsync(number, token);
                 try
                 {
                     if (await RoundStillPendingAsync(tracked.RunId, head, token))
@@ -222,7 +265,6 @@ public sealed partial class ReviewPoller
                 finally
                 {
                     await ReleaseRoundAsync(tracked.RunId, head, token);
-                    gate.Release();
                 }
             });
             // The pushed head gets its pending status now ("starts at 15:20 UTC"), not only when another event refreshes the run.
@@ -327,18 +369,10 @@ public sealed partial class ReviewPoller
             pr.HeadSha, closed ? pr.ClosedAt ?? pr.UpdatedAt : pr.UpdatedAt ?? fallback);
     }
 
-    // Sync joins the same critical section as a pause. Polling and check deliveries already hold this gate.
-    internal async Task<IDisposable> EnterSyncAsync(string repositoryId, CancellationToken ct)
-    {
-        var gate = state.GateForIdentity(repositoryId);
-        await gate.WaitAsync(ct);
-        return new SyncLease(gate);
-    }
-
-    private sealed class SyncLease(SemaphoreSlim gate) : IDisposable
-    {
-        public void Dispose() => gate.Release();
-    }
+    // Sync joins the same critical section as a pause of its PR (GitHub #322: the PR's lock; the whole repository when the PR is
+    // unknown). Polling and check deliveries already hold it.
+    internal Task<IDisposable> EnterSyncAsync(string repositoryId, int? pr, CancellationToken ct) =>
+        pr is { } number ? state.GateForIdentity(repositoryId).EnterPrAsync(number, ct) : state.GateForIdentity(repositoryId).EnterAllAsync(ct);
 
     /// <summary>
     /// CARD-2554: a refresh that discovers a push or base move during intake has no prior trigger decision.
@@ -380,13 +414,12 @@ public sealed partial class ReviewPoller
             {
                 if (!fromEvent)
                     ObserveChange(tally, number, pr);
-                QueueRefresh(id, pr.HeadSha, pr.Repository?.Key, new DateTimeOffset(at, TimeSpan.Zero), reset: fromEvent, async token =>
+                QueueRefresh(id, pr.HeadSha, pr.Repository?.Key, number, new DateTimeOffset(at, TimeSpan.Zero), reset: fromEvent, async token =>
                 {
                     var repository = pr.Repository;
                     if (repository is null)
                         return;
-                    var gate = state.GateForIdentity(repository.Key);
-                    await gate.WaitAsync(token);
+                    using var lease = await state.GateForIdentity(repository.Key).EnterPrAsync(number, token);
                     try
                     {
                         if (await RoundStillPendingAsync(id, pr.HeadSha, token))
@@ -405,7 +438,6 @@ public sealed partial class ReviewPoller
                     finally
                     {
                         await ReleaseRoundAsync(id, pr.HeadSha, token);
-                        gate.Release();
                     }
                 });
                 return;
@@ -496,14 +528,14 @@ public sealed partial class ReviewPoller
     /// Queues the debounced refresh for <paramref name="head"/> at <paramref name="due"/> (GitHub #308: the run's persisted due time). A
     /// queued refresh for the same head stays unless <paramref name="reset"/> (a new push event).
     /// </summary>
-    private void QueueRefresh(Guid id, string head, string? repositoryKey, DateTimeOffset due, bool reset, Func<CancellationToken, Task> refresh)
+    private void QueueRefresh(Guid id, string head, string? repositoryKey, int pr, DateTimeOffset due, bool reset, Func<CancellationToken, Task> refresh)
     {
         lock (_debounceGate)
         {
             var running = _pendingRefreshes.TryGetValue(id, out var previous);
             if (running && !reset && SameHead(previous!.Head, head))
                 return;
-            _pendingRefreshes[id] = new(due, head, repositoryKey, refresh);
+            _pendingRefreshes[id] = new(due, head, repositoryKey, pr, refresh);
             if (!running)
                 _ = RunPendingRefreshAsync(id, _refreshLifetime.Token);
         }
@@ -563,7 +595,7 @@ public sealed partial class ReviewPoller
         {
             if (snapshot.TrackedRuns.FirstOrDefault(r => r.RunId == row.RunId && r.State == ReviewTrackedState.Open) is not { } tracked)
                 continue;
-            QueueRefresh(row.RunId, row.Head, tracked.RepositoryId, new DateTimeOffset(row.DueAt, TimeSpan.Zero), reset: false,
+            QueueRefresh(row.RunId, row.Head, tracked.RepositoryId, tracked.Pr, new DateTimeOffset(row.DueAt, TimeSpan.Zero), reset: false,
                 token => DueRoundAsync(tracked, row.Head, token));
             armed++;
         }
@@ -575,8 +607,7 @@ public sealed partial class ReviewPoller
     private async Task DueRoundAsync(ReviewTrackedPr tracked, string head, CancellationToken ct)
     {
         using var attribution = CodeHostCallContext.Refresh(tracked.RunId);
-        var gate = state.GateForIdentity(tracked.RepositoryId);
-        await gate.WaitAsync(ct);
+        using var lease = await state.GateForIdentity(tracked.RepositoryId).EnterPrAsync(tracked.Pr, ct);
         try
         {
             if (!await RoundStillPendingAsync(tracked.RunId, head, ct))
@@ -604,7 +635,6 @@ public sealed partial class ReviewPoller
         finally
         {
             await ReleaseRoundAsync(tracked.RunId, head, ct);
-            gate.Release();
         }
     }
 
@@ -663,26 +693,17 @@ public sealed partial class ReviewPoller
             return;
         try
         {
-            var gate = missed.RepositoryKey is { } key ? state.GateForIdentity(key) : null;
-            if (gate is not null)
-                await gate.WaitAsync(ct);
-            try
+            using var lease = missed.RepositoryKey is { } key ? await state.GateForIdentity(key).EnterPrAsync(missed.Pr, ct) : null;
+            lock (_debounceGate)
             {
-                lock (_debounceGate)
-                {
-                    if (_pendingRefreshes.ContainsKey(id))
-                        return;
-                }
-                await WithServiceAsync(PollerActor, async service =>
-                {
-                    await service.AnnounceMissedRoundAsync(id, missed.Head, ct);
-                    return true;
-                });
+                if (_pendingRefreshes.ContainsKey(id))
+                    return;
             }
-            finally
+            await WithServiceAsync(PollerActor, async service =>
             {
-                gate?.Release();
-            }
+                await service.AnnounceMissedRoundAsync(id, missed.Head, ct);
+                return true;
+            });
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)
