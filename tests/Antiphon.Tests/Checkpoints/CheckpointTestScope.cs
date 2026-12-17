@@ -244,6 +244,7 @@ internal sealed class CheckpointTestScope : IAsyncDisposable
     // .ClearReadOnly clears.
     private RootInventory? SafeTreeInventory(string root, int maxEntries)
     {
+        if (_io is CheckpointNativeIo && OperatingSystem.IsWindows()) return ListedTreeInventory(root, maxEntries);
         var inventory = new RootInventory([], []);
         var pending = new Stack<string>();
         pending.Push(Path.GetFullPath(root));
@@ -269,6 +270,55 @@ internal sealed class CheckpointTestScope : IAsyncDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { return null; }
+    }
+
+    // Windows, native IO: the same walk, with each child's attributes taken from the directory listing that names it
+    // (NtQueryDirectoryFile, the dwFileAttributes GetFileAttributesEx returns: reparse point, directory, read-only)
+    // instead of one attribute read per entry, which was about a third of the per-entry teardown cost (group-110 round
+    // 34). The root's own attributes are still read directly. Same entry bound, the root counted; the listing skips no
+    // attribute and stops on an inaccessible directory, as Enumerate does; a reparse point anywhere, or an IO/access
+    // failure, refuses (null).
+    private RootInventory? ListedTreeInventory(string root, int maxEntries)
+    {
+        var inventory = new RootInventory([], []);
+        var options = new EnumerationOptions
+        {
+            AttributesToSkip = 0, IgnoreInaccessible = false, RecurseSubdirectories = false, ReturnSpecialDirectories = false,
+        };
+        var full = Path.GetFullPath(root);
+        var count = 0;
+        try
+        {
+            var own = _io.Attributes(full);
+            if (!Classify(full, own)) return null;
+            var pending = new Stack<string>();
+            if ((own & FileAttributes.Directory) != 0) pending.Push(full);
+            while (pending.Count > 0)
+            {
+                var directory = pending.Pop();
+                var listing = new System.IO.Enumeration.FileSystemEnumerable<(string Path, FileAttributes Attributes)>(directory,
+                    (ref System.IO.Enumeration.FileSystemEntry entry) => (entry.ToFullPath(), entry.Attributes), options);
+                foreach (var (path, attributes) in listing)
+                {
+                    if (!Classify(path, attributes)) return null;
+                    if ((attributes & FileAttributes.Directory) != 0) pending.Push(path);
+                }
+            }
+            return inventory;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { return null; }
+
+        bool Classify(string path, FileAttributes attributes)
+        {
+            if (++count > maxEntries) return false;
+            if ((attributes & FileAttributes.ReparsePoint) != 0) return false;
+            if ((attributes & FileAttributes.ReadOnly) != 0) inventory.ReadOnly.Add(path);
+            if ((attributes & FileAttributes.Directory) == 0
+                && string.Equals(Path.GetFileName(path), RunOwnershipStore.FileName, _context.PathComparison))
+                inventory.Journals.Add(path);
+            return true;
+        }
     }
 }
 

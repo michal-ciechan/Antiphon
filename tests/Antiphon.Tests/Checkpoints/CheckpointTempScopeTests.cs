@@ -41,6 +41,50 @@ public sealed class CheckpointTempScopeTests : CheckpointTestBase
     }
 
     [Test]
+    public async Task teardown_retains_a_root_that_holds_a_nested_link_and_never_enters_it()
+    {
+        var target = TempDir();
+        File.WriteAllText(Path.Combine(target, "sentinel"), "outside");
+        var scope = new CheckpointTestScope();
+        var root = scope.TempDir();
+        File.WriteAllText(Path.Combine(root, "payload"), "inside");
+        var link = Path.Combine(root, "a", "b", "link");
+        Directory.CreateDirectory(Path.GetDirectoryName(link)!);
+        DirectoryLinkHelper.Create(link, target);
+        try
+        {
+            var failure = await Should.ThrowAsync<IOException>(async () => await scope.DisposeAsync());
+            failure.Message.ShouldContain("linked or incomplete root inventory", Case.Sensitive, "linked-root-refused");
+            File.ReadAllText(Path.Combine(root, "payload")).ShouldBe("inside", "linked-root-retained");
+            File.ReadAllText(Path.Combine(target, "sentinel")).ShouldBe("outside", "link-target-untouched");
+        }
+        finally
+        {
+            // The link itself, never its target.
+            if (Directory.Exists(link)) Directory.Delete(link);
+        }
+        await scope.DisposeAsync();
+        Directory.Exists(root).ShouldBeFalse("unlinked-root-released");
+        File.ReadAllText(Path.Combine(target, "sentinel")).ShouldBe("outside", "link-target-untouched");
+    }
+
+    [Test]
+    public async Task teardown_retains_a_root_whose_nested_run_custody_is_invalid()
+    {
+        var scope = new CheckpointTestScope();
+        var root = scope.TempDir();
+        var journal = Path.Combine(root, "x", "run", RunOwnershipStore.FileName);
+        Directory.CreateDirectory(Path.GetDirectoryName(journal)!);
+        File.WriteAllText(journal, "not a run ownership record");
+        var failure = await Should.ThrowAsync<IOException>(async () => await scope.DisposeAsync());
+        failure.Message.ShouldContain("invalid nested run custody", Case.Sensitive, "nested-custody-refused");
+        File.Exists(journal).ShouldBeTrue("nested-custody-root-retained");
+        File.Delete(journal);
+        await scope.DisposeAsync();
+        Directory.Exists(root).ShouldBeFalse("released-after-custody-removed");
+    }
+
+    [Test]
     public async Task unfinished_registered_work_retains_roots(CancellationToken cancellationToken)
     {
         using var timing = new CheckpointTimingHarness(nameof(unfinished_registered_work_retains_roots), "two-roots", cancellationToken);
