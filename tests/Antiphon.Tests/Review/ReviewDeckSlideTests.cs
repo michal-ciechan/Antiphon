@@ -269,7 +269,9 @@ public sealed class ReviewDeckSlideTests
             deck = (await service.GenerateAsync(run, new(null, Rebuild: true), default)).Id;
             var original = (await service.GetAsync(run, deck, default)).Story;
             var questions = original.GetProperty("slides").EnumerateArray().ToList().FindIndex(s => s.GetProperty("kicker").GetString() == "Questions");
-            await service.RegenerateSlideAsync(run, deck, questions + 1, default);
+            var current = await service.RegenerateSlideAsync(run, deck, questions + 1, default);
+            current.Version.Content.GetRawText().ShouldContain("\"source\":\"finding\"");
+            (await service.DownloadAsync(run, deck, default)).Html.ShouldContain("1 verified findings");
 
             // Persist the old wire shapes at today's head and prompt, including an earlier slide version.
             var context = sp.GetRequiredService<AppDbContext>();
@@ -296,6 +298,8 @@ public sealed class ReviewDeckSlideTests
         var embedded = download.Html.Split("id=\"story\">")[1].Split("</script>")[0];
         foreach (var json in new[] { detail.Story.GetRawText(), embedded })
         {
+            using var presented = JsonDocument.Parse(json);
+            ReviewDeckSchema.Validate(presented.RootElement).ShouldBeEmpty();
             json.ShouldContain("Unscored subtotal");
             json.ShouldContain("unverified", Case.Insensitive);
             json.ShouldNotContain("1 verified findings");

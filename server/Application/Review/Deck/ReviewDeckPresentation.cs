@@ -29,11 +29,14 @@ internal sealed record ReviewDeckPresentation(DeckEvidenceCompatibility Evidence
         return new(evidence, JsonSerializer.SerializeToElement(history, ReviewWalk.Json));
     }
 
-    // A version has no evidence of its own. Only the exact current slide can share the story's verdict.
+    // A version has no evidence of its own. Match the displayed blocks, since the story can
+    // store shared diff coverage once while the version keeps its own coverage.
     internal ReviewDeckSlideVersion Version(ReviewDeckSlideVersion version)
     {
         if (Evidence == DeckEvidenceCompatibility.Compatible && Story.TryGetProperty("slides", out var slides)
-            && version.Slide >= 0 && version.Slide < slides.GetArrayLength() && JsonElement.DeepEquals(slides[version.Slide], version.Content))
+            && version.Slide >= 0 && version.Slide < slides.GetArrayLength()
+            && slides[version.Slide].TryGetProperty("columns", out var current)
+            && version.Content.TryGetProperty("columns", out var saved) && JsonElement.DeepEquals(current, saved))
             return version;
         var slide = version.Content.Deserialize<DeckSlide>(ReviewWalk.Json);
         return slide is null ? version : version with { Content = JsonSerializer.SerializeToElement(HistoricalSlide(slide), ReviewWalk.Json) };
