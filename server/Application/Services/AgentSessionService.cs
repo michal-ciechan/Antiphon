@@ -55,10 +55,12 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     private readonly DispatchBriefRecoveryAdmission? _briefRecovery;
 
     // Per invocation so concurrent launches cannot exchange cleanup obligations.
-    private sealed class LaunchFailure
+    private sealed class LaunchFailure : IAsyncDisposable
     {
         public LaunchCleanupKill? Cleanup { get; set; }
         public string? StartupOutcome { get; set; }
+        public IAgentProtocolAdapter? ExitWatcher { get; set; }
+        public ValueTask DisposeAsync() => ExitWatcher?.DisposeAsync() ?? ValueTask.CompletedTask;
     }
 
     private readonly record struct LaunchCleanupKill(
@@ -433,7 +435,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         generation = new DateTime(generation.Ticks - generation.Ticks % 10, generation.Kind);
         if (session.StartedAt.Ticks / 10 != generation.Ticks / 10) return;
 
-        var failure = new LaunchFailure();
+        await using var failure = new LaunchFailure();
         try
         {
             await LaunchInteractiveProcessAsync(
@@ -797,7 +799,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                     || _herdr.IsNativeSessionMissing(ex));
             failure.StartupOutcome = adapter?.StartupFailureOutcome;
             if (adapter is not null)
-                failure.Cleanup = await PrepareLaunchCleanupAsync(session, adapter, acceptedGeneration);
+                failure.Cleanup = await PrepareLaunchCleanupAsync(session, adapter, acceptedGeneration, failure);
 
             if (resumeTargetMissing)
             {
@@ -891,14 +893,16 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     }
 
     private async Task<LaunchCleanupKill?> PrepareLaunchCleanupAsync(
-        AgentSession session, IAgentProtocolAdapter adapter, DateTime generation)
+        AgentSession session, IAgentProtocolAdapter adapter, DateTime generation, LaunchFailure? failure = null)
     {
         if (string.IsNullOrWhiteSpace(session.RunnerId))
             return await KillAndDisposeAsync(adapter, generation);
 
-        // A phone-home command can outlive its waiter. Release the adapter here and
-        // let the committed generation intent authorize the actual stop.
-        await adapter.DisposeAsync();
+        // Keep the interactive exit watch through the first stop attempt. Cancelling
+        // its outstanding Get early drops exit evidence and changes RPC admission.
+        // The launch scope releases it even if the failure transaction rolls back.
+        if (failure is null) await adapter.DisposeAsync();
+        else failure.ExitWatcher = adapter;
         return LaunchCleanupKill.Unconfirmed(generation);
     }
 
