@@ -203,7 +203,7 @@ public sealed class SessionReconciliationService
         foreach (var session in pending)
         {
             if (_ownership?.OwnsGeneration(session.Id, session.StartedAt) == true
-                || session.RunnerStoreId is not Guid storeId || session.CardId is not Guid cardId)
+                || session.RunnerStoreId is not Guid storeId)
                 continue;
 
             try
@@ -211,7 +211,7 @@ public sealed class SessionReconciliationService
                 if (!await _directory!.Resolve(runnerId)
                     .CancelLaunchGenerationAsync(session.Id, session.StartedAt, storeId, ct))
                     continue;
-                if (!await _store.CompleteCancellationAsync(session.Id, cardId, session.StartedAt, now, ct))
+                if (!await _store.CompleteCancellationAsync(session.Id, session.CardId, session.StartedAt, now, ct))
                     continue;
 
                 if (_workspaceAdmission is not null)

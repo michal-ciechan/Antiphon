@@ -461,11 +461,31 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             // Superseded work has settled. Do not turn its failure into evidence or
             // a queued-launch alert attached to the newer generation.
             if (session.StartedAt != generation) return;
+            var stoppedCheck = session.TerminationSource == SessionTerminationSource.OperatorRequest;
+            // The Start API already flipped the agent to Running before this background launch ran.
+            // Roll that back even when the stop owns the session's terminal write.
+            var agent = await _store.FindAgentTrackedAsync(agentId, CancellationToken.None);
+            if (agent is not null
+                && agent.Status == AgentStatus.Running
+                && string.Equals(agent.PersistentSessionId, sessionId.ToString("D"), StringComparison.OrdinalIgnoreCase))
+            {
+                agent.Status = stoppedCheck ? AgentStatus.Stopped : AgentStatus.Failed;
+                agent.UpdatedAt = UtcNow();
+            }
+
+            // The runner can reject the launch after the stop. Leave the fence (or its
+            // acknowledged completion) intact and never replace it with an ordinary kill.
+            if (DirectResumeCancellation.IsPending(session)
+                || (stoppedCheck && session.RunnerStoreId.HasValue && session.Status == SessionStatus.Stopped))
+            {
+                await CommitLaunchFailureAsync(session, null, evidenceTransaction, CancellationToken.None);
+                await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(agentId), CancellationToken.None);
+                throw;
+            }
             var cleanupKill = failure.Cleanup;
             var startupFailure = failure.StartupOutcome;
             session.RestartFailureKind = new RestartFailurePolicy().Classify(ex);
             _herdr.RecordLaunchFailureEvidence(session, ex);
-            var stoppedCheck = session.TerminationSource == SessionTerminationSource.OperatorRequest;
             // CARD-1190: clear ProcessExit only when it is the exit this cleanup's kill produced.
             // A stamp from another generation, one whose time predates the kill, or a natural
             // ProcessExited cause must not become SystemRequest / "did not become ready".
@@ -508,18 +528,6 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 session.LaunchBlock = GrokSignInIncident.ToSessionBlock(blocked.Block.Kind);
                 if (blocked.Block.Kind == AgentLaunchBlockKind.ProviderSignInRequired)
                     await RecordProviderSignInRequiredAsync(session.Id, blocked, CancellationToken.None, agentId);
-            }
-
-            // The Start API already flipped the agent to Running before this background launch ran.
-            // Without rolling that back the UI shows a phantom "Running" agent with no live session
-            // and no error. Failed makes the outcome visible and re-enables the Start button.
-            var agent = await _store.FindAgentTrackedAsync(agentId, CancellationToken.None);
-            if (agent is not null
-                && agent.Status == AgentStatus.Running
-                && string.Equals(agent.PersistentSessionId, sessionId.ToString("D"), StringComparison.OrdinalIgnoreCase))
-            {
-                agent.Status = stoppedCheck ? AgentStatus.Stopped : AgentStatus.Failed;
-                agent.UpdatedAt = UtcNow();
             }
 
             if (!stoppedCheck && session.RestartFailureKind == RestartFailureKind.ContinuityUnavailable
@@ -2073,9 +2081,9 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             if (!await store.ReloadStillTrackedAsync(session, ct) || session.RunnerId != runner
                 || DirectResumeCancellation.IsPending(session)
                 || !SessionGeneration.Equal(session.StartedAt, generation)) return false;
-            // A remote card resume can still be in provider preflight. Missing cannot
+            // A remote launch can still be in provider preflight. Missing cannot
             // discharge it. Transfer the launch to the same durable owner as caller cancellation.
-            var fenceResume = session.Status == SessionStatus.Starting && session.CardId.HasValue
+            var fenceLaunch = session.Status == SessionStatus.Starting
                 && session.RunnerStoreId.HasValue && runner != PhoneHomeProtocol.LocalRunnerId;
             finished = session.Status is SessionStatus.Stopped or SessionStatus.Failed;
             if (!finished)
@@ -2084,7 +2092,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 session.Status = SessionStatus.Stopping;
                 session.LastSeenAt = UtcNow();
             }
-            if (fenceResume)
+            if (fenceLaunch)
             {
                 session.FailureReason = DirectResumeCancellation.PendingReason;
                 await store.SaveAsync(ct);
@@ -2110,7 +2118,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 return false;
             }
 
-            if (!await store.CompleteDirectResumeCancellationAsync(id, session.CardId!.Value, generation, UtcNow(), ct))
+            if (!await store.CompleteDirectResumeCancellationAsync(id, session.CardId, generation, UtcNow(), ct))
                 return false;
 
             session.Status = SessionStatus.Stopped;

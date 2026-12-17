@@ -16,7 +16,7 @@ public sealed class SessionReconciliationStore(AppDbContext db) : ISessionReconc
                 && s.FailureReason == DirectResumeCancellation.PendingReason)
             .ToListAsync(ct);
 
-    public Task<bool> CompleteCancellationAsync(Guid sessionId, Guid cardId, DateTime generation, DateTime now, CancellationToken ct) =>
+    public Task<bool> CompleteCancellationAsync(Guid sessionId, Guid? cardId, DateTime generation, DateTime now, CancellationToken ct) =>
         DirectResumeCancellationWrites.CompleteAsync(db, sessionId, cardId, generation, now, ct);
 
     // The pickup drain owns its running HTTP recipient across restarts. It has no runner

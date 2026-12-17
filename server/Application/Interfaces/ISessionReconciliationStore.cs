@@ -7,7 +7,7 @@ public interface ISessionReconciliationStore
 {
     Task<List<AgentSession>> ListPendingCancellationsAsync(string runnerId, CancellationToken ct);
 
-    Task<bool> CompleteCancellationAsync(Guid sessionId, Guid cardId, DateTime generation, DateTime now, CancellationToken ct);
+    Task<bool> CompleteCancellationAsync(Guid sessionId, Guid? cardId, DateTime generation, DateTime now, CancellationToken ct);
 
     Task<List<AgentSession>> ListLiveAsync(SessionStatus[] liveStatuses, string? ownerRunnerId, CancellationToken ct);
 

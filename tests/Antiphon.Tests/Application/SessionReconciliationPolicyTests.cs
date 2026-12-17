@@ -145,7 +145,7 @@ public sealed class SessionReconciliationPolicyTests
 
         public Task<List<AgentSession>> ListPendingCancellationsAsync(string runnerId, CancellationToken ct) => throw new NotSupportedException();
 
-        public Task<bool> CompleteCancellationAsync(Guid sessionId, Guid cardId, DateTime generation, DateTime now, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> CompleteCancellationAsync(Guid sessionId, Guid? cardId, DateTime generation, DateTime now, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<List<AgentSession>> ListLiveAsync(SessionStatus[] liveStatuses, string? ownerRunnerId, CancellationToken ct) {
             _trackedSessions = _sessions.Snapshot().Where(s => s.RunnerId == ownerRunnerId

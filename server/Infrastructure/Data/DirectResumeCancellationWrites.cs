@@ -19,7 +19,7 @@ internal static class DirectResumeCancellationWrites
                     ? SessionTerminationSource.SystemRequest : s.TerminationSource), ct);
 
     internal static async Task<bool> CompleteAsync(
-        AppDbContext db, Guid sessionId, Guid cardId, DateTime generation, DateTime now, CancellationToken ct)
+        AppDbContext db, Guid sessionId, Guid? cardId, DateTime generation, DateTime now, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var changed = await GenerationRow(db, sessionId, cardId, generation)
@@ -32,16 +32,17 @@ internal static class DirectResumeCancellationWrites
         if (changed != 1)
             return false;
 
-        await db.Cards.Where(c => c.Id == cardId && c.OwnerSessionId == sessionId)
-            .ExecuteUpdateAsync(u => u
-                .SetProperty(c => c.OwnerSessionId, (Guid?)null)
-                .SetProperty(c => c.ConcurrencyToken, Guid.NewGuid())
-                .SetProperty(c => c.UpdatedAt, now), ct);
+        if (cardId is Guid card)
+            await db.Cards.Where(c => c.Id == card && c.OwnerSessionId == sessionId)
+                .ExecuteUpdateAsync(u => u
+                    .SetProperty(c => c.OwnerSessionId, (Guid?)null)
+                    .SetProperty(c => c.ConcurrencyToken, Guid.NewGuid())
+                    .SetProperty(c => c.UpdatedAt, now), ct);
         await transaction.CommitAsync(ct);
         return true;
     }
 
     private static IQueryable<AgentSession> GenerationRow(
-        AppDbContext db, Guid sessionId, Guid cardId, DateTime generation) =>
+        AppDbContext db, Guid sessionId, Guid? cardId, DateTime generation) =>
         db.AgentSessions.Where(s => s.Id == sessionId && s.CardId == cardId && s.StartedAt == generation);
 }
