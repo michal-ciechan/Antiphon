@@ -166,7 +166,9 @@ public partial class ReviewPollingApiTests
 
             await RecoverSummaryAsync(log, router);
             github.Writes.Count.ShouldBe(1, "the host retained the accepted summary on repository page eleven");
-            github.PrPages.ShouldBe(Enumerable.Range(1, crowdedPr ? 10 : 2).ToList());
+            // A capped history stops at ten pages. Both pages of a complete history
+            // must be read twice to verify the offset boundary stayed put.
+            github.PrPages.ShouldBe(crowdedPr ? Enumerable.Range(1, 10).ToList() : new List<int> { 1, 2, 1, 2 });
             (await claims.SingleAsync()).AcknowledgedAt.HasValue.ShouldBe(!crowdedPr);
             if (crowdedPr)
                 log.Entries.ShouldContain(e => e.Message.Contains("TooLarge"));
