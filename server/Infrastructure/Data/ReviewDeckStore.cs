@@ -51,22 +51,32 @@ public sealed class ReviewDeckStore(AppDbContext db) : IReviewDeckStore
         return deck;
     }
 
-    public async Task<IReadOnlyList<ReviewDeckHeader>> ListAsync(Guid runId, string repo, int? prNumber, CancellationToken ct)
+    // A run pins its provider identity. Only two legacy runs can match by name alone.
+    private IQueryable<Guid> SamePrRuns(Guid runId, int? prNumber) =>
+        db.ReviewRuns.Where(r => r.Subject.PrNumber == prNumber && db.ReviewRuns.Any(source =>
+            source.Id == runId && source.Subject.Host == r.Subject.Host &&
+            source.Subject.ProviderRepositoryKey == r.Subject.ProviderRepositoryKey &&
+            (source.Subject.ProviderRepositoryKey != null || source.Subject.Repo.ToLower() == r.Subject.Repo.ToLower())))
+            .Select(r => r.Id);
+
+    // Lookup and listing use the same spelling and identity. A stored member with a
+    // run ID is already pinned, so its PR's history remains accessible from that run.
+    private IQueryable<ReviewDeck> PrDecks(Guid runId, string repo, int? prNumber, bool includeMemberships = false)
     {
         var name = repo.ToLowerInvariant();
-        var samePr = db.ReviewRuns.Where(r => r.Subject.PrNumber == prNumber && db.ReviewRuns.Any(source =>
-            source.Id == runId && source.Subject.Host == r.Subject.Host &&
-            (source.Subject.ProviderRepositoryKey != null && r.Subject.ProviderRepositoryKey != null
-                ? source.Subject.ProviderRepositoryKey == r.Subject.ProviderRepositoryKey
-                : r.Subject.Repo.ToLower() == name))).Select(r => r.Id);
-        return await Headers(db.ReviewDecks.AsNoTracking()
-            .Where(d => d.RunId == runId || prNumber != null && (samePr.Contains(d.RunId)
-                || db.ReviewDeckMembers.Any(m => m.DeckId == d.Id && m.PrNumber == prNumber
-                    && (m.RunId != null ? samePr.Contains(m.RunId.Value) : m.Repo.ToLower() == name))))
+        var samePr = SamePrRuns(runId, prNumber);
+        return db.ReviewDecks.AsNoTracking()
+            .Where(d => d.RunId == runId || prNumber != null && (
+                d.Repo.ToLower() == name && d.PrNumber == prNumber && samePr.Contains(d.RunId)
+                || includeMemberships && db.ReviewDeckMembers.Any(m => m.DeckId == d.Id && m.PrNumber == prNumber
+                    && (m.RunId != null ? samePr.Contains(m.RunId.Value) : m.Repo.ToLower() == name))));
+    }
+
+    public async Task<IReadOnlyList<ReviewDeckHeader>> ListAsync(Guid runId, string repo, int? prNumber, CancellationToken ct) =>
+        await Headers(PrDecks(runId, repo, prNumber, includeMemberships: true)
             .OrderByDescending(d => d.CreatedAt)
             .Take(200))
             .ToListAsync(ct);
-    }
 
     public async Task AddMembersAsync(IReadOnlyList<ReviewDeckMember> members, CancellationToken ct)
     {
@@ -119,18 +129,16 @@ public sealed class ReviewDeckStore(AppDbContext db) : IReviewDeckStore
 
     public async Task<IReadOnlyList<ReviewDeckHeader>> FindCachedAsync(Guid runId, string repo, int? prNumber, string headSha, string kind,
         string promptVersion, CancellationToken ct, string? finding = null) =>
-        await Headers(db.ReviewDecks.AsNoTracking()
+        await Headers(PrDecks(runId, repo, prNumber)
             .Where(d => d.HeadSha == headSha && d.Kind == kind && d.PromptVersion == promptVersion && d.Finding == finding)
-            .Where(d => d.RunId == runId || prNumber != null && d.Repo == repo && d.PrNumber == prNumber)
             .OrderByDescending(d => d.CreatedAt)
             .Take(20))
             .ToListAsync(ct);
 
     public async Task<IReadOnlyList<ReviewDeckHeader>> FindPreviousAsync(Guid runId, string repo, int? prNumber, string headSha, string kind,
         CancellationToken ct) =>
-        await Headers(db.ReviewDecks.AsNoTracking()
+        await Headers(PrDecks(runId, repo, prNumber)
             .Where(d => d.HeadSha != headSha && d.Kind == kind)
-            .Where(d => d.RunId == runId || prNumber != null && d.Repo == repo && d.PrNumber == prNumber)
             .OrderByDescending(d => d.CreatedAt)
             .Take(20))
             .ToListAsync(ct);

@@ -377,7 +377,8 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
         var walk = await ReadyWalkAsync(run, ct);
         var head = walk.WholeRange.HeadSha;
         var promptVersion = await PromptVersionAsync(run, deckKind, walk.Workflow, ct);
-        var key = $"{run.Subject.Repo}|{run.Subject.PrNumber?.ToString() ?? run.Id.ToString("N")}|{head}|{deckKind}|{promptVersion}";
+        var key = $"{run.Subject.Host}|{run.Subject.ProviderRepositoryKey}|{run.Subject.Repo.ToLowerInvariant()}|"
+            + $"{run.Subject.PrNumber?.ToString() ?? run.Id.ToString("N")}|{head}|{deckKind}|{promptVersion}";
         var gate = Generating.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
         try
