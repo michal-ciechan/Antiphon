@@ -1,9 +1,15 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Review;
+using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -118,6 +124,119 @@ public partial class ReviewPollingApiTests
             var other = number + 1000;
             factory.Host.ContainsPullRequest = (target, candidate) => target.Repo == Repo && (candidate == number || candidate == other);
             factory.Host.Comment(other, $"{number}2", "antiphon", "NONE", marker);
+        }
+    }
+
+    [Test]
+    [Arguments(25747, false)]
+    [Arguments(25748, true)]
+    public async Task C2571_summary_never_reposts_beyond_the_github_listing_cap(int number, bool crowdedPr)
+    {
+        var (client, _, id, _) = await DisputableRunAsync(number);
+        using var http = client;
+        var executor = factory.Services.GetRequiredService<IOptions<ReviewExecutorSettings>>().Value;
+        var enabled = executor.Enabled;
+        factory.Decisions.Reset();
+        factory.Decisions.Pick("fix_f1", "not-fixed", DecisionQuestionKind.Choice);
+        using var observer = factory.Services.CreateScope();
+        var claims = SummaryClaims(observer, number);
+        using var github = new SummaryHistory(number, crowdedPr);
+        using var transport = new HttpClient(github);
+        var settings = new ReviewCodeHostSettings();
+        settings.Hosts["github"] = new ReviewCodeHost
+        {
+            Kind = ReviewHost.GitHub, BaseUrl = DefaultIdentity.Issuer.AbsoluteUri, Token = "fixture", PostingLogin = ReviewWalk.BotLogin,
+        };
+        var options = Options.Create(settings);
+        var router = new CodeHostRouter([new GitHubCodeHost(transport, options, new CodeHostResponseCache())], options);
+        var log = new RecordingLogger<ReviewPublications>();
+        executor.Enabled = false;
+        try
+        {
+            using (var scope = factory.Services.CreateScope())
+            {
+                var service = ActivatorUtilities.CreateInstance<ReviewService>(scope.ServiceProvider, new ReviewViewer("ops", null, []));
+                await service.CheckFixesCoreAsync(Guid.Parse(id), null, default);
+            }
+            await RecoverSummaryAsync(log, router);
+            var pending = await claims.SingleAsync();
+            pending.AcknowledgedAt.ShouldBeNull();
+            github.Writes.ShouldHaveSingleItem().ShouldContain(ReviewCommand.AnswerTag(pending.CommentId));
+
+            await RecoverSummaryAsync(log, router);
+            github.Writes.Count.ShouldBe(1, "the host retained the accepted summary on repository page eleven");
+            github.PrPages.ShouldBe(Enumerable.Range(1, crowdedPr ? 10 : 2).ToList());
+            (await claims.SingleAsync()).AcknowledgedAt.HasValue.ShouldBe(!crowdedPr);
+            if (crowdedPr)
+                log.Entries.ShouldContain(e => e.Message.Contains("TooLarge"));
+            factory.Decisions.Requests.ShouldHaveSingleItem();
+        }
+        finally
+        {
+            executor.Enabled = enabled;
+            await claims.Where(c => c.AcknowledgedAt == null).ExecuteDeleteAsync();
+        }
+    }
+
+    private static IQueryable<ReviewPollingCommandClaim> SummaryClaims(IServiceScope scope, int number) =>
+        scope.ServiceProvider.GetRequiredService<AppDbContext>().Set<ReviewPollingCommandClaim>().AsNoTracking()
+            .Where(c => c.RepositoryKey == DefaultIdentity.Key && c.PrNumber == number && c.CommentId.StartsWith(IReviewPollingStore.FixSummaryPrefix));
+
+    private async Task RecoverSummaryAsync(RecordingLogger<ReviewPublications> log, CodeHostRouter? router = null)
+    {
+        using var worker = factory.Services.CreateScope();
+        var sp = worker.ServiceProvider;
+        var publications = new ReviewPublications(sp.GetRequiredService<IReviewPollingStore>(),
+            sp.GetRequiredService<IReviewFindingSyncStore>(), sp.GetRequiredService<IUnitOfWork>(),
+            router ?? sp.GetRequiredService<CodeHostRouter>(), sp.GetRequiredService<TimeProvider>(), log);
+        await publications.RecoverAsync(default);
+    }
+
+    private sealed class SummaryHistory(int number, bool crowdedPr) : HttpMessageHandler
+    {
+        public List<string> Writes { get; } = [];
+        public List<int> PrPages { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var uri = request.RequestUri!;
+            var prPath = $"/api/v3/repositories/301/issues/{number}/comments";
+            if (request.Method == HttpMethod.Post)
+            {
+                uri.AbsolutePath.ShouldBe(prPath);
+                using var post = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+                Writes.Add(post.RootElement.GetProperty("body").GetString()!);
+                if (Writes.Count == 1)
+                    throw new HttpRequestException("Lost response after GitHub accepted the summary");
+                return Json(new { id = 1002 });
+            }
+
+            request.Method.ShouldBe(HttpMethod.Get);
+            var scoped = uri.AbsolutePath == prPath;
+            if (!scoped)
+                uri.AbsolutePath.ShouldBe("/api/v3/repositories/301/issues/comments");
+            if (Writes.Count == 0)
+                return Json(Array.Empty<object>());
+
+            var page = int.Parse(System.Web.HttpUtility.ParseQueryString(uri.Query)["page"]!);
+            if (scoped)
+                PrPages.Add(page);
+            // 1,000 older comments. Either 100 or all 1,000 are on this PR.
+            var older = scoped && !crowdedPr ? 100 : 1000;
+            return Json(Enumerable.Range(1, older).Select(i =>
+                    Comment(i, crowdedPr || i <= 100 ? number : number + 1, "older"))
+                .Append(Comment(1001, number, Writes[0])).Skip(100 * (page - 1)).Take(100));
+
+            static object Comment(int id, int pr, string body) => new
+            {
+                id, body, html_url = $"https://github.example/acme/widgets/pull/{pr}#issuecomment-{id}",
+                user = new { login = "antiphon" },
+            };
+
+            HttpResponseMessage Json(object value) => new(HttpStatusCode.OK)
+            {
+                RequestMessage = request, Content = JsonContent.Create(value),
+            };
         }
     }
 }
