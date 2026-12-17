@@ -811,6 +811,8 @@ public sealed class ReviewDeckSlideTests
             var rewritten = regenerate ? (await service.RegenerateSlideAsync(id, deck, index + 1, default)).Deck
                 : (await service.OpenSlideAsync(id, deck, index + 1, default)).Deck;
             rewritten.Story.GetProperty("slides")[index].GetRawText().ShouldContain("Reopened subtotal");
+            rewritten.Story.GetProperty("slides")[0].GetRawText().ShouldContain("worst verified finding is major");
+            rewritten.Deck.Stale.ShouldBeFalse();
             model.Requests.Last().Inputs.Single(i => i.Name == "deck.seeded-questions").Body
                 .ShouldBe("q1 [major, finding] Reopened subtotal at Invoice.cs:1");
             var stored = await context.ReviewDecks.AsNoTracking().SingleAsync(d => d.Id == deck);

@@ -15,7 +15,8 @@ internal enum DeckEvidenceCompatibility { Unknown, Incompatible, Compatible }
 // to the actual pending evidence. The live set also changes when a finding is closed.
 internal sealed record ReviewDeckEvidence(Guid? PublicationId, IReadOnlyList<FindingCandidate> Findings)
 {
-    internal string Key { get; } = Hash(new { PublicationId, Findings = Findings.OrderBy(f => f.Cid, StringComparer.Ordinal) });
+    // Older writers could copy a key across incompatible slide edits. Those stories are history.
+    internal string Key { get; } = Hash(new { Revision = 2, PublicationId, Findings = Findings.OrderBy(f => f.Cid, StringComparer.Ordinal) });
 
     internal static string Hash(object value) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value, ReviewWalk.Json)));
