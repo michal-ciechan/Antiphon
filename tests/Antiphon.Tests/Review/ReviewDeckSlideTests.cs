@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Checks;
@@ -794,6 +795,114 @@ public sealed class ReviewDeckSlideTests
         (await service.OpenAsync(run, default)).Deck.Iteration.ShouldBe(2);
         var seeds = model.Requests.Single().Inputs.Single(i => i.Name == "deck.seeded-questions").Body;
         seeds.Split('\n').ShouldBe(["q1 [major, finding] Rounding at subtotal at Invoice.cs:1", "q2 [check, check] Currency rule"]);
+    }
+
+    [Test, NotInParallel]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Linked_deck_follows_a_new_same_head_run_and_its_recheck(bool replaceOwner)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var model = new ScriptedCompletions();
+        await using var services = Services(schema.ConnectionString, new(), model);
+        ((ScriptedCodeHost)services.GetRequiredService<ICodeHost>()).Open(8, "Checkout", "dana", "base", "head", [], "");
+        var request = new ReviewDeckMultiRequest("linked", [replaceOwner ? "#8" : "#7"]);
+        var suspect = Candidate("A", "Disproved subtotal");
+        Guid original, other, old, replacement;
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var sp = scope.ServiceProvider;
+            other = await SeedAsync(sp, (row, _) => row.Subject.PrNumber = 8);
+            original = await SeedAsync(sp, (row, db) =>
+            {
+                row.Nodes = [Output(1, 1, "publish", ReviewNodeKind.Code, VerifiedPublication("F1"))];
+                db.ReviewFindings.Add(OpenFinding(row, suspect));
+            });
+            var decks = sp.GetRequiredService<ReviewDeckService>();
+            var owner = replaceOwner ? original : other;
+            old = (await decks.MultiAsync(owner, request, default)).Deck.Id;
+            var initial = await decks.GetAsync(owner, old, default);
+            initial.Story.GetRawText().ShouldContain(suspect.Title);
+            initial.Story.GetRawText().ShouldContain("\"source\":\"finding\"");
+            initial.Story.GetRawText().ShouldContain("highest code risk (medium)");
+            (await decks.ListAsync(other, default)).Kinds!.Single(k => k.Kind == "linked").CurrentDeckId.ShouldBe(old);
+
+            var reviews = sp.GetRequiredService<ReviewService>();
+            replacement = (await reviews.CreateRunAsync(new(ReviewHost.GitHub, "acme/widgets", 7, NewRun: true), default)).Id;
+            replacement.ShouldNotBe(original);
+            var db = sp.GetRequiredService<AppDbContext>();
+            var retry = await db.ReviewRuns.SingleAsync(r => r.Id == replacement);
+            retry.StartedAt.ShouldBeGreaterThan((await db.ReviewRuns.SingleAsync(r => r.Id == original)).StartedAt);
+            retry.Status = ReviewRunStatus.Failed;
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+            await reviews.RequestRoundAsync(replacement, null, "dana", default);
+            db.ChangeTracker.Clear();
+            var iterations = await db.ReviewIterations.Where(i => i.RunId == replacement).OrderBy(i => i.Iteration).ToListAsync();
+            iterations.Select(i => i.HeadSha).ShouldBe(["head", "head"]);
+            (iterations.Last().Iteration, iterations.Last().Trigger).ShouldBe((2, "recheck"));
+            var current = await db.ReviewRuns.SingleAsync(r => r.Id == replacement);
+            current.Status = ReviewRunStatus.Running;
+            current.Stage = ReviewStage.Publish;
+            ReviewNodeExecution[] decisions =
+            [
+                Output(2, 3, "categorise", ReviewNodeKind.Decision, new CategorisationOutcome("bugfix", 1, 1, 1, 1, 1, 1, ["correctness"])),
+                Selection(2, 4, Check("rounding", "Rounding rule")),
+                Output(2, 5, "collate", ReviewNodeKind.Join, new CollateOutput([suspect], [], [])),
+                Output(2, 6, "verify", ReviewNodeKind.Completion, new VerifyOutput([],
+                    [new(suspect.Group, suspect.Check, suspect.File, suspect.Anchor, "disproved by the verifier")], true)),
+            ];
+            foreach (var node in decisions)
+                node.RunId = replacement;
+            db.ReviewNodeExecutions.AddRange(decisions);
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+            await PublishAsync(sp, replacement, sp.GetRequiredService<ReviewWorkflowService>().Default);
+            (await db.ReviewFindings.AnyAsync(f => f.RunId == replacement)).ShouldBeFalse();
+        }
+
+        await using var fresh = services.CreateAsyncScope();
+        var service = fresh.ServiceProvider.GetRequiredService<ReviewDeckService>();
+        var oldOwner = replaceOwner ? original : other;
+        var newOwner = replaceOwner ? replacement : other;
+        foreach (var id in new[] { replacement, original, other })
+        {
+            var list = await service.ListAsync(id, default);
+            var row = list.Decks.Single(d => d.Id == old);
+            row.Members!.Single(m => m.PrNumber == 7).RunId.ShouldBe(original);
+            row.Members!.ShouldAllBe(m => m.CurrentHeadSha == "head" && !m.Moved);
+            var kind = list.Kinds!.Single(k => k.Kind == "linked");
+            (kind.State, kind.CurrentDeckId, row.Stale).ShouldBe(("stale", (Guid?)null, true));
+        }
+        var historical = await service.GetAsync(oldOwner, old, default);
+        historical.Deck.Stale.ShouldBeTrue();
+        foreach (var content in new[] { historical.Story.GetRawText(), (await service.DownloadAsync(oldOwner, old, default)).Html })
+        {
+            content.ShouldContain("Review evidence unverified");
+            content.ShouldNotContain("\"source\":\"finding\"");
+            content.ShouldNotContain("highest code risk");
+        }
+        if (replaceOwner)
+            (await Should.ThrowAsync<ConflictException>(() => service.MultiAsync(original, request, default))).Code
+                .ShouldBe("review_deck_stale_owner");
+        var updated = await service.MultiAsync(newOwner, request, default);
+        (updated.Cached, updated.ModelCalls, updated.Deck.RunId).ShouldBe((false, 1, newOwner));
+        updated.Deck.Id.ShouldNotBe(old);
+        updated.Deck.Members!.Single(m => m.PrNumber == 7).RunId.ShouldBe(replacement);
+        var story = (await service.GetAsync(newOwner, updated.Deck.Id, default)).Story.GetRawText();
+        story.ShouldNotContain(suspect.Title);
+        story.ShouldContain("Rounding rule");
+        story.ShouldContain("highest code risk (low)");
+        var cached = await service.MultiAsync(newOwner, request, default);
+        (cached.Cached, cached.ModelCalls, cached.Deck.Id).ShouldBe((true, 0, updated.Deck.Id));
+        foreach (var id in new[] { original, replacement, other })
+        {
+            var list = await service.ListAsync(id, default);
+            list.Decks.Single(d => d.Id == old).Stale.ShouldBeTrue();
+            var kind = list.Kinds!.Single(k => k.Kind == "linked");
+            (kind.State, kind.CurrentDeckId).ShouldBe(("ready", (Guid?)updated.Deck.Id));
+        }
+        model.Requests.Count.ShouldBe(2);
     }
 
     // Keep the first use of the bounded PR-reference regex out of the concurrent database fixture starts.
