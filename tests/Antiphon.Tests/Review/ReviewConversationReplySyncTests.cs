@@ -182,6 +182,26 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
             [("comment 41", "author", Stamp.AddMinutes(2)), ("review 42", "live", Stamp.AddMinutes(3))], ct);
     }
 
+    [Test]
+    [Arguments(257411, false)]
+    [Arguments(257412, true)]
+    public async Task C2574_author_settlement_holds_once_when_a_review_arrives_during_sync(int number, bool mixed, CancellationToken ct)
+    {
+        var run = NewRun(number, Stamp);
+        using var github = new ReplyHandler(run);
+        var submitted = Stamp.AddHours(2).AddSeconds(1);
+        github.Reviews = [github.Review(51, "live", "NONE", "F8: by design", submitted)];
+        if (mixed)
+        {
+            github.Comments = [github.Comment(52, "live", "MEMBER", body: "F8: by design")];
+            github.Reviews = [.. github.Reviews, github.Review(53, "peer", "COLLABORATOR", "F8: by design", submitted.AddSeconds(1))];
+        }
+
+        await AssertDecisionAndReplayAsync(run, github, "hold", ReviewFindingStatus.Disputed, "author-held",
+            mixed ? [("comment 52", "live", Stamp.AddMinutes(3)), ("review 51", "live", submitted), ("review 53", "peer", submitted.AddSeconds(1))]
+                  : [("review 51", "live", submitted)], ct);
+    }
+
     private async Task AssertDecisionAndReplayAsync(ReviewRun run, ReplyHandler github, string mode, ReviewFindingStatus status,
         string decision, (string Source, string Actor, DateTime At)[] disputes, CancellationToken ct)
     {
@@ -300,9 +320,9 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
             return Comments.Where(c => c.GetProperty("updated_at").GetDateTimeOffset() > since).ToArray();
         }
 
-        public object Review(int id, string login, string association, string body = Body) => new
+        public object Review(int id, string login, string association, string body = Body, DateTime? submitted = null) => new
         {
-            id, user = new { login }, author_association = association, body, submitted_at = Stamp.AddMinutes(3), state = "COMMENTED",
+            id, user = new { login }, author_association = association, body, submitted_at = submitted ?? Stamp.AddMinutes(3), state = "COMMENTED",
         };
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
