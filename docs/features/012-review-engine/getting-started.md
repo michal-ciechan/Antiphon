@@ -658,9 +658,10 @@ All four are read live, so a database override applies to the next item.
 
 Thread sync reads the PR's review threads even when Antiphon has no findings of its own. In that case it skips conversation
 comments, submitted review bodies and the extra PR lookup for the author's login. Otherwise it lists the PR's comments
-(`issues/{n}/comments`) from Antiphon's oldest finding and reads submitted reviews. It checks the live PR author only when
-a participant other than the posting bot lacks a trusted association. If that lookup fails, only owners, members and
-collaborators can answer findings through these listings.
+(`issues/{n}/comments`) starting one second before Antiphon's oldest finding to include replies from that same second.
+It also reads submitted reviews. For replies from anyone other than the posting bot, it checks the live PR author when
+a participant lacks a trusted association or the author's dispute policy is `accept` or `hold`. If that lookup fails,
+owners, members and collaborators can still answer findings, but no reply gets the author's dispute policy.
 
 The fix check and layer evidence recovery also read comments per PR. The polling pass still reads repository-wide comments
 to discover commands across PRs and recover pending acknowledgements.
@@ -2130,6 +2131,10 @@ your own reply does when it says a non-blocker is by design or an accepted risk:
 - `accept` settles it like a resolved thread.
 - `adjudicate` (the default) sends it to the adjudicator, like any other dispute.
 - `hold` keeps it disputed until a person settles it.
+
+Antiphon processes PR comments and submitted reviews together in timestamp order. If a collaborator disputes a
+finding first, your by-design reply can still settle that dispute in the same sync. If a trusted reviewer has
+already deferred the finding, your later reply is recorded and the finding stays deferred.
 
 A blocker always goes to the adjudicator. The same policy applies to an answer in a PR comment as to a
 thread reply.

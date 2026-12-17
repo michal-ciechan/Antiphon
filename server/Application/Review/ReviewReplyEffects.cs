@@ -42,13 +42,17 @@ public static class ReviewReplyEffects
     /// <paramref name="disputes"/> is the repo's <c>Review:Policy:Disputes</c>; null applies no author policy and reads accepted as quiet.
     /// </summary>
     public static void Apply(ReviewRun run, ReviewFinding finding, ReviewFindingEvent evt, bool trusted, ReviewDisputeSettings? disputes, DateTime now,
-        Action<ReviewFindingEvent> addEvent) =>
-        Apply(finding, evt, trusted, ReviewDisputes.IsAuthor(run, evt.ActorLogin) ? evt : null, disputes, now, addEvent);
+        Action<ReviewFindingEvent> addEvent)
+    {
+        if (ApplyStatus(finding, evt, trusted, disputes, now, addEvent))
+            ReviewDisputes.ApplyAuthorPolicy(run, finding, evt, disputes, now, addEvent);
+    }
 
-    // The verified author's dispute can be a different reply in the same conversation batch.
-    internal static void Apply(ReviewFinding finding, ReviewFindingEvent evt, bool trusted, ReviewFindingEvent? authorDispute,
+    // Returns true only when this reply opened a dispute. Each source supplies its own author proof.
+    internal static bool ApplyStatus(ReviewFinding finding, ReviewFindingEvent evt, bool trusted,
         ReviewDisputeSettings? disputes, DateTime now, Action<ReviewFindingEvent> addEvent)
     {
+        var openedDispute = false;
         switch (evt.Action)
         {
             case ReviewFindingAction.Fixed when finding.Status == ReviewFindingStatus.Open:
@@ -56,8 +60,7 @@ public static class ReviewReplyEffects
                 break;
             case ReviewFindingAction.Dispute when finding.Status is ReviewFindingStatus.Open or ReviewFindingStatus.WillFix:
                 (finding.Status, finding.UpdatedAt) = (ReviewFindingStatus.Disputed, now);
-                // GitHub #228: the author's own accepted-risk reply on a non-blocker, by the repo's AuthorAcceptsRisk policy.
-                ReviewDisputes.ApplyAuthorPolicyIfVerified(finding, authorDispute, disputes, now, addEvent);
+                openedDispute = true;
                 break;
             case ReviewFindingAction.Defer when ReviewRoundsPolicy.OpenStatuses.Contains(finding.Status):
                 (finding.Status, finding.UpdatedAt) = (ReviewFindingStatus.Deferred, now);
@@ -74,13 +77,14 @@ public static class ReviewReplyEffects
         }
 
         if (!trusted || evt.Intent is null)
-            return;
+            return openedDispute;
         var acknowledged = evt.Intent is ReviewReplyIntent.Accepted or ReviewReplyIntent.Deferred
             && ReviewRoundsPolicy.OpenStatuses.Contains(finding.Status);
         if (acknowledged != finding.Flags.Contains(AcknowledgedFlag, StringComparer.OrdinalIgnoreCase))
             finding.Flags = acknowledged
                 ? [.. finding.Flags, AcknowledgedFlag]
                 : finding.Flags.Where(f => !string.Equals(f, AcknowledgedFlag, StringComparison.OrdinalIgnoreCase)).ToList();
+        return openedDispute;
     }
 
     /// <summary>

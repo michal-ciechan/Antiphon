@@ -233,7 +233,8 @@ public static class ReviewConversationReplies
         }
 
         var pending = new List<PendingReply>();
-        foreach (var source in direct)
+        // Merge comments, submitted reviews and mapped statements before applying any of their effects.
+        foreach (var source in direct.OrderBy(s => s.At == DateTime.MinValue ? now : s.At))
         {
             foreach (var finding in source.Findings)
             {
@@ -287,19 +288,20 @@ public static class ReviewConversationReplies
             recorded.Add((item.Finding, evt, item.Source.IsLiveAuthor));
         }
 
-        // Keep reply effects in order, but the one transition to Disputed uses the verified author's
-        // by-design reply from either listing, even when a collaborator disputed the finding first.
-        foreach (var batch in recorded.GroupBy(r => r.Finding))
+        // A live author can settle a dispute opened earlier in this sync, at the author's own
+        // reply. An intervening deferral closes the finding before that reply can settle it.
+        var openedHere = new HashSet<ReviewFinding>();
+        foreach (var (finding, reply, isLiveAuthor) in recorded)
         {
-            var authorDispute = batch.Where(r => r.IsLiveAuthor && r.Reply.Intent == ReviewReplyIntent.ByDesign)
-                .Select(r => r.Reply).FirstOrDefault();
-            // Sync started before the reads. The settlement marker must cover even the last dispute
-            // submitted during them, or IsPending will send an author hold to the adjudicator.
-            var latest = authorDispute is null ? null : ReviewDisputes.LatestDispute(batch.Key);
-            var disputeAt = latest is not null && latest.CreatedAt > now ? latest.CreatedAt : now;
-            foreach (var (_, reply, _) in batch)
-                ReviewReplyEffects.Apply(batch.Key, reply, trusted: true, authorDispute, disputes,
-                    reply.Action == ReviewFindingAction.Dispute ? disputeAt : now, addEvent);
+            if (ReviewReplyEffects.ApplyStatus(finding, reply, trusted: true, disputes, now, addEvent))
+                openedHere.Add(finding);
+            if (!isLiveAuthor || reply.Intent != ReviewReplyIntent.ByDesign || !openedHere.Remove(finding))
+                continue;
+
+            // A hold must cover even disputes submitted after sync began, or IsPending will escalate it.
+            var latest = ReviewDisputes.LatestDispute(finding);
+            var decisionAt = latest is not null && latest.CreatedAt > now ? latest.CreatedAt : now;
+            ReviewDisputes.ApplyAuthorPolicyIfVerified(finding, reply, disputes, decisionAt, addEvent);
         }
     }
 
