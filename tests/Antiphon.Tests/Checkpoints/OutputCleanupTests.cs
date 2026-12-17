@@ -253,17 +253,25 @@ public sealed class OutputCleanupTests : CheckpointTestBase
     [Test]
     public void file_added_after_seal_is_refused_and_kept()
     {
-        var (root, output, exited) = ExternalBuild("bin-c1242");
-        SafeWrite.Require(OwnedOutputLedger.Seal(output, exited));
-        var late = Path.Combine(output, "runtimes", "late.txt");
-        File.WriteAllText(late, "USER");
+        // A Linux filename containing a backslash must never resolve to a recorded sibling
+        // outside the root covered by the tracked-path lookup.
+        foreach (var relative in new[] { "runtimes/late.txt", @"..\peer.txt" })
+        {
+            var (root, output, exited) = ExternalBuild("bin-c1242");
+            SafeWrite.Require(OwnedOutputLedger.Seal(output, exited));
+            var peer = Path.Combine(root, "peer.txt");
+            SafeWrite.Require(SafeWrite.Text(peer, "PEER", SafeWrite.Under(root)));
+            var late = Path.Combine(output, relative);
+            File.WriteAllText(late, "USER");
 
-        var result = OutputCleanup.CleanOwnedOutputs(root, ["bin-c1242"], 0, false, false, createdPaths: [output]);
+            var result = OutputCleanup.CleanOwnedOutputs(root, ["bin-c1242"], 0, false, false, createdPaths: [output]);
 
-        result.Refusals.ShouldBe(["output-ledger-mismatch; left in place: " + late]);
-        result.Deleted.ShouldBeEmpty();
-        File.ReadAllText(late).ShouldBe("USER");
-        File.ReadAllText(Path.Combine(output, "app.dll")).ShouldBe("COMPILER");
+            File.ReadAllText(peer).ShouldBe("PEER");
+            result.Refusals.ShouldBe(["output-ledger-mismatch; left in place: " + late]);
+            result.Deleted.ShouldBeEmpty();
+            File.ReadAllText(late).ShouldBe("USER");
+            File.ReadAllText(Path.Combine(output, "app.dll")).ShouldBe("COMPILER");
+        }
     }
 
     [Test]
