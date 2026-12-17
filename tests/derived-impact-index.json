@@ -3416,9 +3416,9 @@
     },
     {
       "path": "server/Application/Interfaces/ICodeHost.cs",
-      "classes": 79,
+      "classes": 80,
       "reason": "cap",
-      "owed": 54,
+      "owed": 55,
       "first": [
         "ReviewShippedDeltaDetectionTests",
         "ReviewShippedRangeSelectionTests",
@@ -3444,6 +3444,7 @@
         "ReviewContextPlanTests",
         "ReviewContextPrefetchTests",
         "ReviewDeckKindsTests",
+        "ReviewDeckOutlineTests",
         "ReviewDeckSlideTests",
         "ReviewDeckTests",
         "ReviewDelegationRunnerApiTests",
@@ -3747,18 +3748,18 @@
     },
     {
       "path": "server/Application/Review/Execution/ReviewReviewSteps.cs",
-      "classes": 41,
+      "classes": 42,
       "reason": "cap",
-      "owed": 16,
+      "owed": 17,
       "first": [
+        "ReviewTraceCostTests",
         "ReviewTraceExportTests",
         "ReviewTraceOtlpExporterTests",
         "ReviewTraceSessionSpansTests",
         "ReviewTranscriptTraceApiTests",
         "ReviewLayerReviewerCountTests",
         "ReviewRegexCheckTests",
-        "ReviewCallCapWorkflowTests",
-        "ReviewCrossCheckDedupeTests"
+        "ReviewCallCapWorkflowTests"
       ],
       "owedClasses": [
         "ApiReviewAgentRunnerTests",
@@ -3773,6 +3774,7 @@
         "ReviewParsedDataProducerTests",
         "ReviewRegexCheckTests",
         "ReviewShippedRangeSelectionTests",
+        "ReviewTraceCostTests",
         "ReviewTraceExportTests",
         "ReviewTraceOtlpExporterTests",
         "ReviewTraceSessionSpansTests",
@@ -3793,9 +3795,9 @@
     },
     {
       "path": "server/Application/Review/Execution/ReviewWalk.cs",
-      "classes": 75,
+      "classes": 76,
       "reason": "cap",
-      "owed": 50,
+      "owed": 51,
       "first": [
         "ReviewShippedDeltaDetectionTests",
         "ReviewShippedLinksTests",
@@ -3818,6 +3820,7 @@
         "ReviewCliFailureWorkflowTests",
         "ReviewConversationRepliesTests",
         "ReviewDeckKindsTests",
+        "ReviewDeckOutlineTests",
         "ReviewDeckTests",
         "ReviewDisputesTests",
         "ReviewEndToEndApiTests",
@@ -3857,6 +3860,18 @@
         "ReviewTranscriptTraceApiTests",
         "ReviewWalkUnitTests",
         "ReviewWorkflowApiTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewPolicySettingsValidator.cs",
+      "classes": 26,
+      "reason": "cap",
+      "owed": 1,
+      "first": [
+        "ReviewRunQueryTests"
+      ],
+      "owedClasses": [
+        "ReviewRunQueryTests"
       ]
     },
     {
@@ -9720,9 +9735,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
-      "classes": 86,
+      "classes": 87,
       "reason": "cap",
-      "owed": 61,
+      "owed": 62,
       "first": [
         "ReviewThreadRulesTests",
         "ReviewApprovalRationaleTests",
@@ -9751,6 +9766,7 @@
         "ReviewConversationRepliesTests",
         "ReviewCredentialProfileTests",
         "ReviewDeckDiffTests",
+        "ReviewDeckOutlineTests",
         "ReviewDeckSlideTests",
         "ReviewDeckTests",
         "ReviewDeltaReviewedHeadTests",
@@ -32820,6 +32836,7 @@
         "ReviewDeckDiffTests",
         "ReviewDeckGenerationTests",
         "ReviewDeckKindsTests",
+        "ReviewDeckOutlineTests",
         "ReviewDeckPromptTests",
         "ReviewDeckSlideTests",
         "ReviewDeckTests",
@@ -32857,6 +32874,7 @@
       "classes": [
         "ReviewDeckDiffTests",
         "ReviewDeckKindsTests",
+        "ReviewDeckOutlineTests",
         "ReviewEndToEndApiTests"
       ]
     },
@@ -32865,6 +32883,7 @@
       "classes": [
         "ReviewDeckDiffTests",
         "ReviewDeckKindsTests",
+        "ReviewDeckOutlineTests",
         "ReviewDeckPromptTests",
         "ReviewDeckSlideTests",
         "ReviewEndToEndApiTests"
@@ -32876,6 +32895,7 @@
         "ReviewDeckDiffTests",
         "ReviewDeckEvalTests",
         "ReviewDeckKindsTests",
+        "ReviewDeckOutlineTests",
         "ReviewDeckTests",
         "ReviewEndToEndApiTests"
       ]
@@ -32888,9 +32908,16 @@
       ]
     },
     {
+      "path": "server/Application/Review/Deck/ReviewDeckOutline.cs",
+      "classes": [
+        "ReviewDeckOutlineTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/Deck/ReviewDeckPrompts.cs",
       "classes": [
         "ReviewDeckDiffTests",
+        "ReviewDeckOutlineTests",
         "ReviewDeckPromptTests"
       ]
     },
@@ -33138,6 +33165,7 @@
         "ReviewCommandNodeTests",
         "ReviewContextPlanTests",
         "ReviewCostFooterTests",
+        "ReviewDeckOutlineTests",
         "ReviewDeckTests",
         "ReviewEndToEndApiTests",
         "ReviewExecutionArtifactApiTests",
@@ -33152,7 +33180,6 @@
         "ReviewReviewerRowsTests",
         "ReviewRoutedGroupingTests",
         "ReviewSummaryDetailsTests",
-        "ReviewTraceCostTests",
         "ReviewTraceExportApiTests",
         "ReviewVerificationTests",
         "ReviewVerifyUnitsTests"
@@ -33663,6 +33690,7 @@
       "classes": [
         "ReviewCategorisationTests",
         "ReviewCategoriseSamplingTests",
+        "ReviewDeckOutlineTests",
         "ReviewDeckTests",
         "ReviewDiffWindowTests",
         "ReviewEndToEndApiTests",
@@ -34028,6 +34056,7 @@
         "ReviewContextPlanTests",
         "ReviewDeckDiffTests",
         "ReviewDeckKindsTests",
+        "ReviewDeckOutlineTests",
         "ReviewDeckPromptTests",
         "ReviewDeckSlideTests",
         "ReviewDeckTests",
@@ -34381,6 +34410,7 @@
         "ReviewCostSummaryTests",
         "ReviewDeckDiffTests",
         "ReviewDeckGenerationTests",
+        "ReviewDeckOutlineTests",
         "ReviewFactsBlockTests",
         "ReviewFileConventionsTests",
         "ReviewFixEvidenceTests",
@@ -34392,7 +34422,6 @@
         "ReviewRiskTierTests",
         "ReviewRoundsPolicyTests",
         "ReviewRoutedGroupingTests",
-        "ReviewRunQueryTests",
         "ReviewSizeTests",
         "ReviewSummaryLayoutTests",
         "ReviewThreadVerdictTests",

@@ -172,8 +172,13 @@ public static class ReviewDeckBuilder
         "Configuration" => "config",
         "Rollback" => "rollback",
         "Watch after release" => "watch",
+        ReviewDeckOutline.StoryKicker => "story",
         _ => null,
     };
+
+    /// <summary>GitHub #314: how many flows the slides before <paramref name="index"/> hold (a story slide holds one, as a call path does).</summary>
+    internal static int FlowsBefore(DeckStory story, int index) =>
+        story.Slides.Take(index).Sum(s => s.Columns.Sum(c => c.Count(b => b is DeckFlowBlock)));
 
     /// <summary>GitHub #219: the kicker of the slide a section is made into, in a deck of <paramref name="kind"/>.</summary>
     private static string KickerOf(string section, string kind) => section switch
@@ -184,6 +189,7 @@ public static class ReviewDeckBuilder
         "config" => "Configuration",
         "rollback" => "Rollback",
         "watch" => "Watch after release",
+        "story" => ReviewDeckOutline.StoryKicker,
         _ => "Rollout",
     };
 
@@ -316,6 +322,7 @@ public static class ReviewDeckBuilder
             "config" => "config (the configuration and deployment changes)",
             "rollback" => "rollback (the rollback plan)",
             "watch" => "watch (what to watch after release)",
+            "story" => "summary, and flows with exactly one flow: its first node the state before the change, its last node the state after",
             _ => "rollout and contracts",
         };
         var files = string.Join("\n", draft.Hunks.Files.Select(f =>
@@ -359,6 +366,9 @@ public static class ReviewDeckBuilder
 
         reason = section switch
         {
+            "story" when answer?.Summary is not { Headline.Length: > 0, Why: not null, Risk.Level: { } storyLevel } || !ReviewDeckSchema.RiskLevels.Contains(storyLevel)
+                || answer.Flows is not { Count: > 0 } storyFlows || (storyFlows[0].Nodes?.Count ?? 0) == 0
+                => "story needs summary (headline, why, risk.level) and one flow with nodes.",
             "summary" when answer?.Summary is not { Headline.Length: > 0, Why: not null, Risk.Level: { } level } || !ReviewDeckSchema.RiskLevels.Contains(level)
                 => "summary needs headline, why and risk.level low, medium or high.",
             "flows" when answer?.Flows is not { Count: > 0 } flows || (flows[0].Nodes?.Count ?? 0) == 0 => "flows needs one flow with nodes.",
@@ -384,8 +394,8 @@ public static class ReviewDeckBuilder
             throw new FormatException(reason);
         var filled = answer with
         {
-            Summary = section == "summary" ? answer.Summary : new AnswerSummary("-", "", null, [], new AnswerRisk("low", "")),
-            Flows = section == "flows" ? answer.Flows!.Take(1).ToList() : [],
+            Summary = section is "summary" or "story" ? answer.Summary : new AnswerSummary("-", "", null, [], new AnswerRisk("low", "")),
+            Flows = section is "flows" or "story" ? answer.Flows!.Take(1).ToList() : [],
             Asks = section == "questions" ? answer.Asks : [],
             Questions = section == "questions" ? answer.Questions ?? [] : [],
             Rollout = section == "rollout" ? answer.Rollout : [],
@@ -395,12 +405,15 @@ public static class ReviewDeckBuilder
             Watch = section == "watch" ? answer.Watch : [],
         };
         var result = await AssembleAsync(draft, filled, readFile, ct);
+        // GitHub #314: under a layer's outline the one flow may sit on the story slide, so the flow is found on any slide.
+        var made = result.Story.Slides.SelectMany(s => s.Columns.SelectMany(c => c)).ToList();
+        var flow = made.OfType<DeckFlowBlock>().FirstOrDefault() is { } first ? first with { Id = $"flow{flowIndex + 1}" } : null;
         var slide = section switch
         {
-            "flows" => result.Story.Slides.FirstOrDefault(s => s.Kicker == "Call path") is { } call
-                && call.Columns.SelectMany(c => c).OfType<DeckFlowBlock>().FirstOrDefault() is { } flow
-                ? call with { Columns = [[flow with { Id = $"flow{flowIndex + 1}" }]] }
-                : null,
+            "flows" => flow is null ? null : FlowSlide(flow),
+            "story" => result.Story.Slides.FirstOrDefault(s => s.Kicker == ReviewDeckOutline.StoryKicker) is { } story
+                ? story with { Columns = story.Columns.Select(c => (IReadOnlyList<DeckBlock>)c.Select(b => b is DeckFlowBlock && flow is not null ? flow : b).ToList()).ToList() }
+                : made.OfType<DeckSummaryBlock>().FirstOrDefault() is { } summary ? StorySlide(summary, flow) : null,
             _ => result.Story.Slides.FirstOrDefault(s => s.Kicker == KickerOf(section, draft.Kind)),
         };
         return (slide is null ? null : slide with { DiffCoverage = draft.SlideDiff.Coverage }, result.Problems);
@@ -723,6 +736,8 @@ public static class ReviewDeckBuilder
         var slides = draft.Kind switch
         {
             ReviewDeckKinds.Summary => [new DeckSlide("Summary card", summary.Headline.Text, "single", [[summary]])],
+            // GitHub #314: a layer's outline sets the slides and their order.
+            _ when draft.Prompt?.Outline is { } outline => OutlineSlides(draft, outline, summary, flows, questions, rollout, contracts, answer, problems),
             ReviewDeckKinds.Release => ReleaseSlides(draft, summary, rollout, contracts, answer),
             _ => Slides(draft, summary, flows, questions, rollout, contracts),
         };
@@ -758,63 +773,130 @@ public static class ReviewDeckBuilder
     /// post-release test rows code found (a <c>missing</c> row when there are none).
     /// </summary>
     private static List<DeckSlide> ReleaseSlides(ReviewDeckDraft draft, DeckSummaryBlock summary, List<DeckText> rollout, List<string> contracts,
-        DeckAnswer answer)
+        DeckAnswer answer) =>
+    [
+        ChangeSlide(draft, summary, true),
+        RolloutSlide(rollout, contracts, "Rollout order"),
+        ConfigSlide(draft, answer),
+        RollbackSlide(answer),
+        WatchSlide(answer),
+        PostReleaseSlide(draft),
+    ];
+
+    private static List<DeckSlide> Slides(ReviewDeckDraft draft, DeckSummaryBlock summary, List<DeckFlowBlock> flows,
+        List<DeckQuestionBlock> questions, List<DeckText> rollout, List<string> contracts)
     {
-        var slides = new List<DeckSlide>
+        var slides = new List<DeckSlide> { ChangeSlide(draft, summary, true) };
+        slides.AddRange(flows.Select(FlowSlide));
+        if (ReadFirstSlide(draft) is { } readFirst)
+            slides.Add(readFirst);
+        if (QuestionsSlide(questions) is { } asked)
+            slides.Add(asked);
+        slides.Add(RolloutSlide(rollout, contracts, "How it ships"));
+        slides.Add(TestsSlide(draft));
+        return slides;
+    }
+
+    /// <summary>
+    /// GitHub #314: the slides of a layer's outline, in its order, from the same pieces as the built-in sets. A story slide takes the
+    /// first flow (the flow slides then show the rest); a slide with a word limit is fitted to it.
+    /// </summary>
+    private static List<DeckSlide> OutlineSlides(ReviewDeckDraft draft, IReadOnlyList<ReviewDeckOutlineSlide> outline, DeckSummaryBlock summary,
+        List<DeckFlowBlock> flows, List<DeckQuestionBlock> questions, List<DeckText> rollout, List<string> contracts, DeckAnswer answer,
+        List<string> problems)
+    {
+        var release = draft.Kind == ReviewDeckKinds.Release;
+        var storyTakesFlow = outline.Any(s => s.Slide == ReviewDeckOutline.Story) && flows.Count > 0;
+        var slides = new List<DeckSlide>();
+        foreach (var entry in outline)
         {
-            new("The change", summary.Headline.Text, "two", [[summary], [new DeckFilesBlock(draft.Hunks.Files.Select(f => f.Path).ToList())]]),
-        };
+            var made = entry.Slide switch
+            {
+                ReviewDeckOutline.Change => [ChangeSlide(draft, summary, entry.Files)],
+                ReviewDeckOutline.Story => [StorySlide(summary, flows.FirstOrDefault())],
+                ReviewDeckOutline.Flows => flows.Skip(storyTakesFlow ? 1 : 0).Select(FlowSlide).ToList(),
+                ReviewDeckOutline.ReadFirst => ReadFirstSlide(draft) is { } readFirst ? [readFirst] : [],
+                ReviewDeckOutline.Questions => QuestionsSlide(questions) is { } asked ? [asked] : [],
+                ReviewDeckOutline.Rollout => [RolloutSlide(rollout, contracts, release ? "Rollout order" : "How it ships")],
+                ReviewDeckOutline.Tests => [TestsSlide(draft)],
+                ReviewDeckOutline.Config => [ConfigSlide(draft, answer)],
+                ReviewDeckOutline.Rollback => [RollbackSlide(answer)],
+                ReviewDeckOutline.Watch => [WatchSlide(answer)],
+                ReviewDeckOutline.PostRelease => [PostReleaseSlide(draft)],
+                _ => new List<DeckSlide>(),
+            };
+            slides.AddRange(entry.Words is { } words ? made.Select(s => ReviewDeckOutline.Fit(s, words, problems)) : made);
+        }
+
+        if (outline.Any(s => s.Slide == ReviewDeckOutline.Story) && flows.Count == 0)
+            problems.Add($"{ReviewDeckOutline.StoryKicker}: the answer has no flow, so the slide shows the summary alone.");
+        return slides;
+    }
+
+    private static DeckSlide ChangeSlide(ReviewDeckDraft draft, DeckSummaryBlock summary, bool files) => files
+        ? new("The change", summary.Headline.Text, "two", [[summary], [new DeckFilesBlock(draft.Hunks.Files.Select(f => f.Path).ToList())]])
+        : new("The change", summary.Headline.Text, "single", [[summary]]);
+
+    /// <summary>GitHub #314: the summary and one flow on one slide (before and after); the summary alone when there is no flow.</summary>
+    internal static DeckSlide StorySlide(DeckSummaryBlock summary, DeckFlowBlock? flow) => flow is null
+        ? new(ReviewDeckOutline.StoryKicker, summary.Headline.Text, "single", [[summary]])
+        : new(ReviewDeckOutline.StoryKicker, summary.Headline.Text, "two", [[summary], [flow]]);
+
+    private static DeckSlide FlowSlide(DeckFlowBlock flow) => new("Call path", flow.Title, "single", [[flow]]);
+
+    private static DeckSlide? ReadFirstSlide(ReviewDeckDraft draft)
+    {
+        if (draft.FocusFile is not { } focus)
+            return null;
+        List<DeckBlock> focusBlocks = [new DeckCardBlock("Why this file first", new DeckText(draft.FocusReason, "verified"))];
+        focusBlocks.AddRange(draft.Hunks.Hunks.Where(h => h.Path == focus).Take(4).Select(h => new DeckHunkBlock(h.Id, null)));
+        return new("Read first", focus, "single", [focusBlocks]);
+    }
+
+    private static DeckSlide? QuestionsSlide(List<DeckQuestionBlock> questions)
+    {
+        if (questions.Count == 0)
+            return null;
+        var half = (questions.Count + 1) / 2;
+        return new("Questions", "What to ask the author", questions.Count > 2 ? "two-even" : "single",
+            questions.Count > 2 ? [questions.Take(half).ToList<DeckBlock>(), questions.Skip(half).ToList<DeckBlock>()] : [questions.ToList<DeckBlock>()]);
+    }
+
+    private static DeckSlide RolloutSlide(List<DeckText> rollout, List<string> contracts, string title)
+    {
         List<DeckBlock> plan = [new DeckPlanBlock(rollout)];
         if (contracts.Count > 0)
             plan.Add(new DeckCardBlock("Contracts a person should check", new DeckText(string.Join("\n", contracts), "inferred")));
-        slides.Add(new("Rollout", "Rollout order", "single", [plan]));
+        return new("Rollout", title, "single", [plan]);
+    }
 
+    private static DeckSlide TestsSlide(ReviewDeckDraft draft) =>
+        new("Test plan", "What is tested, and what is not", "single", [[new DeckTestsBlock(draft.Tests)]]);
+
+    private static DeckSlide ConfigSlide(ReviewDeckDraft draft, DeckAnswer answer)
+    {
         var configFiles = draft.Hunks.Files.Where(f => f.Kind == "config" || IsDeployPath(f.Path)).Select(f => f.Path).ToList();
         List<DeckBlock> config = [new DeckPlanBlock(Steps(answer.Config, configFiles.Count == 0
             ? "No configuration or deployment change in the diff."
             : "The model said nothing about these configuration and deployment files."))];
         if (configFiles.Count > 0)
             config.Insert(0, new DeckFilesBlock(configFiles));
-        slides.Add(new("Configuration", "Configuration and deployment changes", "single", [config]));
-        slides.Add(new("Rollback", "How to roll back", "single", [[new DeckPlanBlock(Steps(answer.Rollback, "No rollback plan in the PR body or the diff."))]]));
-        slides.Add(new("Watch after release", "What to watch after release", "single",
-            [[new DeckPlanBlock(Steps(answer.Watch, "Nothing to watch named in the PR body or the diff."))]]));
+        return new("Configuration", "Configuration and deployment changes", "single", [config]);
+    }
+
+    private static DeckSlide RollbackSlide(DeckAnswer answer) =>
+        new("Rollback", "How to roll back", "single", [[new DeckPlanBlock(Steps(answer.Rollback, "No rollback plan in the PR body or the diff."))]]);
+
+    private static DeckSlide WatchSlide(DeckAnswer answer) =>
+        new("Watch after release", "What to watch after release", "single",
+            [[new DeckPlanBlock(Steps(answer.Watch, "Nothing to watch named in the PR body or the diff."))]]);
+
+    private static DeckSlide PostReleaseSlide(ReviewDeckDraft draft)
+    {
         var postRelease = draft.Tests.Where(t => t.Layer == "post-release").ToList();
         if (postRelease.Count == 0)
             postRelease.Add(new DeckTestRow("post-release", "missing", "No post-release check named in the PR body or the diff.", null, null));
-        slides.Add(new("Post-release tests", "Post-release test rows", "single", [[new DeckTestsBlock(postRelease)]]));
-        return slides;
-    }
-
-    private static List<DeckSlide> Slides(ReviewDeckDraft draft, DeckSummaryBlock summary, List<DeckFlowBlock> flows,
-        List<DeckQuestionBlock> questions, List<DeckText> rollout, List<string> contracts)
-    {
-        var slides = new List<DeckSlide>
-        {
-            new("The change", summary.Headline.Text, "two", [[summary], [new DeckFilesBlock(draft.Hunks.Files.Select(f => f.Path).ToList())]]),
-        };
-        foreach (var flow in flows)
-            slides.Add(new("Call path", flow.Title, "single", [[flow]]));
-        if (draft.FocusFile is { } focus)
-        {
-            List<DeckBlock> focusBlocks = [new DeckCardBlock("Why this file first", new DeckText(draft.FocusReason, "verified"))];
-            focusBlocks.AddRange(draft.Hunks.Hunks.Where(h => h.Path == focus).Take(4).Select(h => new DeckHunkBlock(h.Id, null)));
-            slides.Add(new("Read first", focus, "single", [focusBlocks]));
-        }
-
-        if (questions.Count > 0)
-        {
-            var half = (questions.Count + 1) / 2;
-            slides.Add(new("Questions", "What to ask the author", questions.Count > 2 ? "two-even" : "single",
-                questions.Count > 2 ? [questions.Take(half).ToList<DeckBlock>(), questions.Skip(half).ToList<DeckBlock>()] : [questions.ToList<DeckBlock>()]));
-        }
-
-        List<DeckBlock> plan = [new DeckPlanBlock(rollout)];
-        if (contracts.Count > 0)
-            plan.Add(new DeckCardBlock("Contracts a person should check", new DeckText(string.Join("\n", contracts), "inferred")));
-        slides.Add(new("Rollout", "How it ships", "single", [plan]));
-        slides.Add(new("Test plan", "What is tested, and what is not", "single", [[new DeckTestsBlock(draft.Tests)]]));
-        return slides;
+        return new("Post-release tests", "Post-release test rows", "single", [[new DeckTestsBlock(postRelease)]]);
     }
 
     internal static DeckPr PrBlock(ReviewDeckInputs inputs, string? focus)

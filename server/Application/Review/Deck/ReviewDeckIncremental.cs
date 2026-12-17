@@ -173,6 +173,7 @@ public static class ReviewDeckIncremental
                 "Rollback" => "rollback",
                 "Watch after release" => "watch",
                 "Post-release tests" => "post-release",
+                ReviewDeckOutline.StoryKicker => "story",
                 var other => other.ToLowerInvariant().Replace(' ', '-'),
             };
             keys.Add(keys.Contains(key) ? $"{key}-{keys.Count + 1}" : key);
@@ -181,7 +182,7 @@ public static class ReviewDeckIncremental
         return keys;
     }
 
-    internal static bool DeckWide(string key) => key is "change" or "rollout" or "rollback" or "watch" or "card";
+    internal static bool DeckWide(string key) => key is "change" or "rollout" or "rollback" or "watch" or "card" or "story";
 
     /// <summary>The changed files a slide shows or refers to (deck-wide slides list every file).</summary>
     internal static HashSet<string> PathsOf(DeckSlide slide, DeckHunks hunks)
@@ -512,7 +513,9 @@ public static class ReviewDeckIncremental
             var key = keys[i];
             string? origin = key;
             var stateKey = key;
-            if (slides[i].Kicker == "Call path")
+            // GitHub #314: a story slide holds the first flow, so it takes the first flow entry as a call path does.
+            if (slides[i].Kicker == "Call path"
+                || (slides[i].Kicker == ReviewDeckOutline.StoryKicker && slides[i].Columns.Any(c => c.Any(b => b is DeckFlowBlock))))
             {
                 var entry = flow < flows.Count ? flows[flow] : default;
                 flow++;

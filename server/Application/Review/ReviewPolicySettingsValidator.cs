@@ -241,6 +241,41 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             problems.Add($"{prefix}:Deck:Chain is empty; leave it unset to use the default completion chain.");
         if (deck?.TimeoutSeconds is { } timeout && timeout < ReviewDeckPolicySettings.MinTimeoutSeconds)
             problems.Add($"{prefix}:Deck:TimeoutSeconds {timeout} is below {ReviewDeckPolicySettings.MinTimeoutSeconds}.");
+        DeckOutlines(problems, prefix, deck?.Outlines);
+    }
+
+    /// <summary>
+    /// GitHub #314: each Deck:Outlines entry is a reviewer or release deck; its slides are ones that kind makes, each at most once; a
+    /// word limit is within the bounds; Files is set only on the change slide.
+    /// </summary>
+    private static void DeckOutlines(List<string> problems, string prefix, Dictionary<string, List<ReviewDeckOutlineSlideSettings>>? outlines)
+    {
+        foreach (var (kind, slides) in outlines ?? [])
+        {
+            var at = $"{prefix}:Deck:Outlines:{kind}";
+            var allowed = Antiphon.Server.Application.Review.Deck.ReviewDeckOutline.SlidesOf(kind);
+            if (allowed.Count == 0)
+            {
+                problems.Add($"{at}: only the reviewer and release decks take an outline.");
+                continue;
+            }
+
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            for (var i = 0; i < (slides?.Count ?? 0); i++)
+            {
+                var slide = slides![i];
+                if (slide is null || !allowed.Contains(slide.Slide))
+                    problems.Add($"{at}:{i}:Slide '{slide?.Slide}' is not a {kind} deck slide ({string.Join(", ", allowed)}).");
+                else if (!seen.Add(slide.Slide))
+                    problems.Add($"{at}:{i}:Slide '{slide.Slide}' is listed twice.");
+                if (slide?.Words is { } words
+                    && (words < Antiphon.Server.Application.Review.Deck.ReviewDeckOutline.MinWords || words > Antiphon.Server.Application.Review.Deck.ReviewDeckOutline.MaxWords))
+                    problems.Add($"{at}:{i}:Words {words} is not between {Antiphon.Server.Application.Review.Deck.ReviewDeckOutline.MinWords} and "
+                        + $"{Antiphon.Server.Application.Review.Deck.ReviewDeckOutline.MaxWords}.");
+                if (slide?.Files is not null && slide.Slide != Antiphon.Server.Application.Review.Deck.ReviewDeckOutline.Change)
+                    problems.Add($"{at}:{i}:Files applies only to the change slide.");
+            }
+        }
     }
 
     /// <summary>

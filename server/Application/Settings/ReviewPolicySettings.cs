@@ -958,6 +958,33 @@ public sealed class ReviewDeckPolicySettings
 
     /// <summary>The smallest <see cref="TimeoutSeconds"/> accepted.</summary>
     public const int MinTimeoutSeconds = 5;
+
+    /// <summary>
+    /// GitHub #314: <c>deck.outlines</c>, per per-PR kind (<c>reviewer</c>, <c>release</c>), the deck's slides in order in place of the
+    /// built-in set. Each entry names one slide (<c>change</c>, <c>story</c>, <c>flows</c>, <c>read-first</c>, <c>questions</c>,
+    /// <c>rollout</c>, <c>tests</c>; on a release deck also <c>config</c>, <c>rollback</c>, <c>watch</c>, <c>post-release</c>), with an
+    /// optional word limit; a slide left out is not made. Null, or no entry for a kind, keeps that kind's built-in slides.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, List<ReviewDeckOutlineSlideSettings>>? Outlines { get; set; }
+}
+
+/// <summary>GitHub #314: one slide of a <c>deck.outlines</c> entry.</summary>
+public sealed class ReviewDeckOutlineSlideSettings
+{
+    /// <summary>The slide: <c>change</c>, <c>story</c>, <c>flows</c>, <c>read-first</c>, <c>questions</c>, <c>rollout</c>, <c>tests</c>, ...</summary>
+    public string Slide { get; set; } = "";
+
+    /// <summary>
+    /// The most words of prose the slide may hold (summary, plan steps, questions, cards); the model is told, and code leaves out the
+    /// last items over it. Flows, hunks, file lists and test rows are not counted. Null: no limit.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? Words { get; set; }
+
+    /// <summary>On the <c>change</c> slide: false leaves out the file list. Null reads as true.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Files { get; set; }
 }
 
 /// <summary>

@@ -25,7 +25,10 @@ public sealed record ReviewDeckPromptStamp(string Version, IReadOnlyList<ReviewD
 public sealed record ReviewDeckPrompt(string Kind, string Instructions, string Version, bool StyleChanged, bool SlideChanged, string StyleText,
     ReviewDeckPromptStamp Stamp)
 {
-    public bool Changed => StyleChanged || SlideChanged;
+    public bool Changed => StyleChanged || SlideChanged || Outline is not null;
+
+    /// <summary>GitHub #314: the layer's slide set and order for this kind (<c>deck.outlines</c>); null keeps the built-in slides.</summary>
+    public IReadOnlyList<ReviewDeckOutlineSlide>? Outline { get; init; }
 
     internal int DiffChars { get; init; } = ReviewDeckPolicySettings.DefaultDiffChars;
 
@@ -91,6 +94,9 @@ public static class ReviewDeckPrompts
     public static string ForCall(string builtIn, ReviewDeckPrompt? prompt, string call)
     {
         var text = WithStyle(builtIn, prompt);
+        // GitHub #314: the layer's outline: the slides and which fields stay empty (outline call), or the slide's word limit.
+        if (prompt?.Outline is { } outline && ReviewDeckOutline.CallNote(outline, prompt.Kind, call) is { } note)
+            text = $"{text.TrimEnd()}\n{note}\n";
         if (prompt is not { SlideChanged: true })
             return text;
         var guidance = prompt.CallSections.GetValueOrDefault(call) ?? prompt.SlideGuidance;
@@ -166,7 +172,7 @@ public static class ReviewDeckPrompts
     /// the built-in prompt and its version.
     /// </summary>
     public static ReviewDeckPrompt Resolve(string kind, IReadOnlyList<ReviewBundle>? bundles = null, IReadOnlyDictionary<string, string>? instanceFiles = null,
-        int? diffChars = null)
+        int? diffChars = null, ReviewDeckPolicySettings? deck = null)
     {
         var id = ReviewDeckKinds.Find(kind)?.Id ?? (string.IsNullOrWhiteSpace(kind) ? ReviewDeckKinds.Reviewer : kind);
         var ordered = new List<ReviewBundle>();
@@ -183,7 +189,12 @@ public static class ReviewDeckPrompts
         var styleChanged = style.Text != ReviewDeckBuilder.Rules;
         var slideChanged = slide.Text != builtInSlide;
         var instructions = styleChanged || slideChanged ? Compose(id, slide.Text, style.Text) : builtInSlide;
-        var version = styleChanged || slideChanged ? VersionOf(id, instructions, diffChars) : ReviewDeckKinds.PromptVersionWithBudget(id, diffChars);
+        // GitHub #314: a layer's outline follows the instructions, so the model knows the slides, and changes the version (the cache key).
+        var outline = ReviewDeckOutline.Of(deck, id);
+        if (outline is not null)
+            instructions = $"{instructions.TrimEnd()}\n{ReviewDeckOutline.Note(outline, id)}\n";
+        var version = styleChanged || slideChanged || outline is not null
+            ? VersionOf(id, instructions, diffChars) : ReviewDeckKinds.PromptVersionWithBudget(id, diffChars);
         // GitHub #313: the changed slide file's per-call sections, and the rest of it, for the outline, write and regenerate calls.
         var callSections = new Dictionary<string, string>(StringComparer.Ordinal);
         string? guidance = null;
@@ -203,6 +214,7 @@ public static class ReviewDeckPrompts
             CallSections = callSections,
             SlideGuidance = guidance,
             SlideLayer = slide.Part.Layer,
+            Outline = outline,
         };
     }
 
@@ -211,7 +223,8 @@ public static class ReviewDeckPrompts
     {
         var files = InstanceFiles(walk.Services);
         var bundles = await walk.BundlesAsync(ct);
-        return Resolve(kind, bundles, files, ReviewDeckSteps.DeckPolicy(walk)?.DiffChars);
+        var deck = ReviewDeckSteps.DeckPolicy(walk);
+        return Resolve(kind, bundles, files, deck?.DiffChars, deck);
     }
 
     /// <summary>The instance deck-prompt folder (<see cref="ReviewLayerSettings.DeckPromptsPath"/>); empty when it is unset or unreadable.</summary>

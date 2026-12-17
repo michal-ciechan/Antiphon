@@ -1,0 +1,164 @@
+using System.Text.Json;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Deck;
+using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Enums;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Review;
+
+/// <summary>
+/// GitHub #314: a layer's <c>deck.outlines</c> sets a per-PR deck's slides and their order from the slides the engine makes: a story
+/// slide (the summary and the first flow together, before and after) can open the deck, Read first and the Test plan can be left
+/// out, and a word limit is told to the model and kept by code. Without an outline the built-in slides are unchanged.
+/// </summary>
+[Category("Unit")]
+public sealed class ReviewDeckOutlineTests
+{
+    private const string Head = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    private const string Diff = """
+        diff --git a/src/Retry.cs b/src/Retry.cs
+        --- a/src/Retry.cs
+        +++ b/src/Retry.cs
+        @@ -10,4 +10,5 @@ public sealed class RetryController
+             public IActionResult Retry(string id)
+             {
+        -        return _retries.Run(id);
+        +        var limit = overrides?.MaxAttempts ?? 3;
+        +        return _retries.Run(id, limit);
+             }
+        diff --git a/tests/RetryTests.cs b/tests/RetryTests.cs
+        new file mode 100644
+        --- /dev/null
+        +++ b/tests/RetryTests.cs
+        @@ -0,0 +1,3 @@
+        +public class RetryTests
+        +{
+        +}
+        """;
+
+    private static readonly IReadOnlyList<CodeHostChangedFile> Files =
+    [
+        new("src/Retry.cs", CodeHostFileStatus.Modified, 2, 1),
+        new("tests/RetryTests.cs", CodeHostFileStatus.Added, 3, 0),
+    ];
+
+    [Test]
+    public async Task C314_an_approver_outline_sets_the_slides_and_their_order_and_a_story_slide_opens_the_deck()
+    {
+        var prompt = ReviewDeckPrompts.Resolve(ReviewDeckKinds.Reviewer, deck: Policy("""
+            {"reviewer":[{"slide":"story","words":24},{"slide":"rollout"}]}
+            """));
+        prompt.Changed.ShouldBeTrue();
+        prompt.Version.ShouldNotBe(ReviewDeckBuilder.PromptVersion, "the outline is part of the cache key");
+        prompt.Instructions.ShouldContain("This deck's slides are set by its layer (deck.outlines), in this order:\n1. Before and after:", Case.Sensitive);
+        prompt.Instructions.ShouldContain("At most 24 words.", Case.Sensitive);
+        prompt.Instructions.ShouldContain("Write exactly one flow, for the Before and after slide.", Case.Sensitive);
+        prompt.Instructions.ShouldContain("There is no Questions slide: answer asks and questions as [].", Case.Sensitive);
+
+        var draft = ReviewDeckBuilder.Prepare(Inputs(), ReviewFileClassifier.Default, prompt: prompt);
+        draft.Request.Instructions.ShouldBe(prompt.Instructions);
+        var result = await ReviewDeckBuilder.AssembleAsync(draft, Answer(), Read, CancellationToken.None);
+
+        result.Story.Slides.Select(s => s.Kicker).ShouldBe([ReviewDeckOutline.StoryKicker, "Rollout"],
+            "no Read first, Questions or Test plan: the outline leaves them out");
+        var story = result.Story.Slides[0];
+        story.Layout.ShouldBe("two");
+        var summary = story.Columns[0].ShouldHaveSingleItem().ShouldBeOfType<DeckSummaryBlock>();
+        story.Columns[1].ShouldHaveSingleItem().ShouldBeOfType<DeckFlowBlock>().Title.ShouldBe("Retry request");
+        summary.Points.ShouldBeEmpty("the summary point is left out to keep the slide within 24 words");
+        story.Columns.Sum(c => c.Sum(ReviewDeckOutline.Words)).ShouldBeLessThanOrEqualTo(24);
+        result.Problems.ShouldContain(p => p.StartsWith("Before and after: 1 item(s) left out to keep the slide within 24 words", StringComparison.Ordinal)
+            && !p.Contains("still over", StringComparison.Ordinal));
+        ReviewDeckBuilder.SectionOf(story).ShouldBe("story");
+        ReviewDeckIncremental.Keys(result.Story).ShouldBe(["story", "rollout"]);
+
+        // No outline: the built-in slides, as before.
+        var plain = ReviewDeckBuilder.Prepare(Inputs(), ReviewFileClassifier.Default, prompt: ReviewDeckPrompts.Resolve(ReviewDeckKinds.Reviewer));
+        (await ReviewDeckBuilder.AssembleAsync(plain, Answer(), Read, CancellationToken.None)).Story.Slides.Select(s => s.Kicker)
+            .ShouldBe(["The change", "Call path", "Read first", "Questions", "Rollout", "Test plan"]);
+    }
+
+    [Test]
+    public async Task C314_an_outline_first_deck_writes_the_story_slide_with_its_summary_and_flow_and_the_next_flow_keeps_its_id()
+    {
+        var prompt = ReviewDeckPrompts.Resolve(ReviewDeckKinds.Reviewer, deck: Policy("""
+            {"reviewer":[{"slide":"story","words":120},{"slide":"flows"},{"slide":"change","files":false},{"slide":"tests"}]}
+            """));
+        var draft = ReviewDeckBuilder.Prepare(Inputs(), ReviewFileClassifier.Default, prompt: prompt);
+        ReviewDeckBuilder.OutlineRequest(draft).Instructions.ShouldContain("1. Before and after:", Case.Sensitive);
+
+        const string outline = "{\"headline\":\"Retry overrides\",\"flows\":[{\"title\":\"Request path\"},{\"title\":\"Worker path\"}],\"questions\":false}";
+        var story = (await ReviewDeckBuilder.AssembleOutlineAsync(draft, outline, Read, CancellationToken.None)).Story;
+        story.Slides.Select(s => s.Kicker).ShouldBe([ReviewDeckOutline.StoryKicker, "Call path", "The change", "Test plan"]);
+        story.Slides[2].Layout.ShouldBe("single", "files: false leaves the file list out");
+        story.Pending.ShouldBe([0, 1, 2]);
+
+        var write = ReviewDeckBuilder.SlideRequest(draft, story, 0, "story", first: true);
+        write.Inputs[0].Body.ShouldContain("write: summary, and flows with exactly one flow", Case.Sensitive);
+        write.Instructions.ShouldContain("This slide holds at most 120 words of prose", Case.Sensitive);
+        ReviewDeckBuilder.RejectSlideAnswer("story")("""{"summary":{"headline":"x","why":"y","risk":{"level":"low"}}}""").ShouldNotBeNull();
+
+        var (written, _) = await ReviewDeckBuilder.AssembleSlideAsync(draft, Answer(), "story", ReviewDeckBuilder.FlowsBefore(story, 0), Read, CancellationToken.None);
+        written.ShouldNotBeNull().Kicker.ShouldBe(ReviewDeckOutline.StoryKicker);
+        written.Columns[0].ShouldHaveSingleItem().ShouldBeOfType<DeckSummaryBlock>().Headline.Text.ShouldBe("Retry takes optional overrides");
+        written.Columns[1].ShouldHaveSingleItem().ShouldBeOfType<DeckFlowBlock>().Id.ShouldBe("flow1");
+
+        ReviewDeckBuilder.FlowsBefore(story, 1).ShouldBe(1, "the story slide holds the first flow");
+        var (flow, _) = await ReviewDeckBuilder.AssembleSlideAsync(draft, Answer(), "flows", ReviewDeckBuilder.FlowsBefore(story, 1), Read, CancellationToken.None);
+        flow.ShouldNotBeNull().Kicker.ShouldBe("Call path");
+        flow.Columns.ShouldHaveSingleItem().ShouldHaveSingleItem().ShouldBeOfType<DeckFlowBlock>().Id.ShouldBe("flow2");
+    }
+
+    [Test]
+    public void C314_the_validator_names_a_kind_without_outlines_an_unknown_or_repeated_slide_a_word_limit_and_files_off_the_change_slide()
+    {
+        var invalid = JsonSerializer.Deserialize<ReviewPolicySettings>("""
+            {"deck":{"outlines":{"summary":[{"slide":"change"}],
+              "reviewer":[{"slide":"story"},{"slide":"story"},{"slide":"config"},{"slide":"rollout","words":5,"files":false}]}},
+             "repos":{"acme/widgets":{"deck":{"outlines":{"release":[{"slide":"flows"}]}}}}}
+            """, ReviewWalk.Json)!;
+        var problems = ReviewPolicySettingsValidator.Problems(invalid);
+        problems.ShouldContain(p => p.Contains("Policy:Deck:Outlines:summary: only the reviewer and release decks take an outline.", StringComparison.Ordinal));
+        problems.ShouldContain(p => p.Contains("Deck:Outlines:reviewer:1:Slide 'story' is listed twice.", StringComparison.Ordinal));
+        problems.ShouldContain(p => p.Contains("Deck:Outlines:reviewer:2:Slide 'config' is not a reviewer deck slide", StringComparison.Ordinal));
+        problems.ShouldContain(p => p.Contains("Deck:Outlines:reviewer:3:Words 5 is not between 20 and 1000.", StringComparison.Ordinal));
+        problems.ShouldContain(p => p.Contains("Deck:Outlines:reviewer:3:Files applies only to the change slide.", StringComparison.Ordinal));
+        problems.ShouldContain(p => p.Contains("Repos:acme/widgets:Deck:Outlines:release:0:Slide 'flows' is not a release deck slide", StringComparison.Ordinal));
+
+        var valid = JsonSerializer.Deserialize<ReviewPolicySettings>("""
+            {"deck":{"outlines":{"reviewer":[{"slide":"story","words":120},{"slide":"change","files":false}],"release":[{"slide":"rollout"}]}}}
+            """, ReviewWalk.Json)!;
+        ReviewPolicySettingsValidator.Problems(valid).ShouldNotContain(p => p.Contains("Outlines", StringComparison.Ordinal));
+    }
+
+    private static ReviewDeckPolicySettings Policy(string outlines) =>
+        new() { Outlines = JsonSerializer.Deserialize<Dictionary<string, List<ReviewDeckOutlineSlideSettings>>>(outlines, ReviewWalk.Json) };
+
+    private static Task<string?> Read(string path, CancellationToken ct) =>
+        Task.FromResult<string?>(string.Join("\n", Enumerable.Range(1, 60).Select(i => $"line {i}")));
+
+    private static ReviewDeckInputs Inputs() => new("GitHub", "acme/widgets", 7, "Retry overrides", new string('a', 40), Head, "dana",
+        "https://github.example/acme/widgets/pull/7", "Adds optional overrides.", Diff, Files,
+        new CategorisationOutcome("feature", 3, 2, 1, 2, 1, 2, ["api"]), null,
+        [new FindingCandidate("c1", "g", "SEED-0001", ReviewSeverity.Major, 0.9, "src/Retry.cs", 12, null, true, "var limit", "Unbounded default",
+            "body", null, [], null)],
+        "S", null, null);
+
+    private static string Answer() => """
+        {"summary":{"headline":"Retry takes optional overrides","why":"Callers need a per-request limit","whyLabel":"documented",
+          "points":[{"text":"Defaults stay at three","label":"verified"}],"risk":{"level":"low","reason":"small"}},
+         "flows":[{"title":"Retry request","nodes":[
+            {"id":"api","label":"POST /retry","state":"same"},
+            {"id":"run","label":"RetryService.Run","state":"changed","symbol":"_retries.Run","hunks":["h1"],"path":"src/Retry.cs","line":13}],
+           "edges":[{"from":"api","to":"run","state":"same"}]}],
+         "asks":[{"id":"q1","ask":"Why three attempts by default?"}],
+         "questions":[],
+         "rollout":[{"text":"Ship behind no flag; defaults unchanged","label":"inferred"}],
+         "contracts":[]}
+        """;
+}

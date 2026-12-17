@@ -20,7 +20,8 @@ import {
 import { DeckShell } from './DeckShell'
 
 /** The slides the model writes (code writes "Read first" and "Test plan" from the diff alone, so they cannot be regenerated). */
-const MODEL_SLIDES = new Set(['The change', 'Call path', 'Questions', 'Rollout', 'Summary card', 'Configuration', 'Rollback', 'Watch after release'])
+// GitHub #314: 'Before and after' is a layer outline's story slide (the summary and one flow).
+const MODEL_SLIDES = new Set(['The change', 'Call path', 'Questions', 'Rollout', 'Summary card', 'Configuration', 'Rollback', 'Watch after release', 'Before and after'])
 
 /** GitHub #219: a deck over several pull requests is updated whole, not slide by slide. */
 const MULTI_KINDS = new Set(['linked', 'release-range'])

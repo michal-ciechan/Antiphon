@@ -120,7 +120,8 @@ public static class ReviewDeckSteps
         var slide = story.Slides[index];
         var section = ReviewDeckBuilder.SectionOf(slide)
             ?? throw new InvalidOperationException($"Slide {index + 1} ({slide.Kicker}) is written by code from the diff, not by the model.");
-        var flowIndex = story.Slides.Take(index).Count(s => s.Kicker == "Call path");
+        // GitHub #314: the flows on earlier slides (a story slide holds one too), so the flow keeps its id.
+        var flowIndex = ReviewDeckBuilder.FlowsBefore(story, index);
         var inputs = await InputsAsync(walk, deck.FocusFile, ct);
         var prompt = await ReviewDeckPrompts.ForWalkAsync(walk, deck.Kind, ct);
         var draft = ReviewDeckBuilder.Prepare(inputs, walk.Services.GetRequiredService<ReviewFileClassifier>(), deck.Kind, prompt);
@@ -560,7 +561,8 @@ public static class ReviewDeckSteps
         var slide = story.Slides[index];
         var section = ReviewDeckBuilder.SectionOf(slide)
             ?? throw new InvalidOperationException($"Slide {index + 1} ({slide.Kicker}) is written by code from the diff, not by the model; there is nothing to regenerate.");
-        var flowIndex = story.Slides.Take(index).Count(s => s.Kicker == "Call path");
+        // GitHub #314: the flows on earlier slides (a story slide holds one too), so the flow keeps its id.
+        var flowIndex = ReviewDeckBuilder.FlowsBefore(story, index);
 
         var inputs = await InputsAsync(walk, deck.FocusFile, ct);
         var prompt = await ReviewDeckPrompts.ForWalkAsync(walk, deck.Kind, ct);

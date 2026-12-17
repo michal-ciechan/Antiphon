@@ -1049,9 +1049,46 @@ calls. Those calls keep their own instructions and answer shape, which the engin
 follows them with a line naming the file and the layer. The call's answer shape always wins over any shape in the
 layer's text. A section named for the call is used in place of the rest of the file: `<!-- @section: outline -->`
 for the outline call, `<!-- @section: slide-summary -->` (or `slide-flows`, `slide-questions`, `slide-rollout`,
-`slide-config`, `slide-rollback`, `slide-watch`) for writing or regenerating that slide. Without one, the call
+`slide-config`, `slide-rollback`, `slide-watch`, `slide-story`) for writing or regenerating that slide. Without one, the call
 gets the file's other sections. A whole-deck call gets the whole file, as before. A style file alone changes only
 the rules, as before.
+
+**A layer sets the slides and their order (GitHub #314).** `deck.outlines` (`Review:Policy:Deck:Outlines`, in a
+layer's `policy.yaml` or a repo entry) replaces the built-in slide set of a reviewer or release deck with a list of
+slides in order, built from the slides the engine already makes. A slide left out is not made, so Read first and
+the Test plan are optional:
+
+```yaml
+deck:
+  outlines:
+    reviewer:                    # a story deck for the person who approves at the gate
+      - { slide: story, words: 120 }
+      - { slide: flows, words: 120 }
+      - { slide: change, files: false, words: 120 }
+      - { slide: rollout, words: 120 }
+```
+
+| Slide | What it shows |
+|---|---|
+| `change` | The change: the summary, and the file list unless `files: false` |
+| `story` | Before and after (reviewer only): the summary and the first flow on one two-column slide; the model is asked for a flow whose first node is the state before the change and whose last node the state after |
+| `flows` | Call path: one slide per flow (after a story slide, the flows after the first) |
+| `read-first` | Read first: the focus file and its hunks (code-written) |
+| `questions` | Questions: the seeded and the model's questions |
+| `rollout` | Rollout: the plan and contracts |
+| `tests` | Test plan: the test rows (code-written) |
+| `config`, `rollback`, `watch`, `post-release` | The release deck's slides (release only) |
+
+`words` (20 to 1000) limits a slide's prose: the summary, plan steps, questions and cards; flows, hunks, file lists
+and test rows are not counted. The model is told each slide's limit, and code keeps it: it leaves out a trailing
+contracts card, then the last questions, plan steps and summary points (one of each stays), and lists what it left
+out in the deck's `problems`. The deck instructions name the slides in order, and the fields no slide shows (for
+example "there is no Questions slide: answer asks and questions as []"), so the model writes only what is shown.
+The outline is part of the prompt version, so changing it marks the kind's stored decks stale. The story slide is
+written by the model like the other model slides: in an outline-first deck it is pending until opened (one call
+for its summary and flow), and Regenerate rewrites both. The settings validator names an outline for any other
+kind, a slide the kind does not make, a slide listed twice, a word limit out of range and `files` on any slide but
+`change`. An image block (for the PR's screenshots) is not part of this change.
 
 **Chain and timeout.** `deck.chain` names the completion chain deck calls run on when the workflow has no deck
 node (default: `completions-cheap`, the chain verify uses), so decks can use a slower model than verify.
