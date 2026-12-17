@@ -65,6 +65,9 @@ public partial class ReviewPollingApiTests
             }, "ops", clock.GetUtcNow(), default);
             await SendPr(first);
             await SendPr(second);
+            // The skipped list is chronological. Give the two refusals distinct instants so
+            // equal CreatedAt values cannot leave their order to the database query plan.
+            clock.Advance(TimeSpan.FromSeconds(1));
             await SendPr(third);
             (await RunsByPrInRepoAsync(client, repo, first, second, third)).Keys.ShouldBe([first]);
 
@@ -83,6 +86,8 @@ public partial class ReviewPollingApiTests
             var notice = caps.EnumerateArray().Single(n => n.GetProperty("key").GetString() == "cap-org");
             (notice.GetProperty("event").GetString(), notice.GetProperty("blocked").GetInt32()).ShouldBe(("reached", 2));
             notice.GetProperty("skipped").EnumerateArray().Select(s => s.GetProperty("pr").GetInt32()).ShouldBe([second, third]);
+            notice.GetProperty("skipped")[1].GetProperty("at").GetDateTimeOffset()
+                .ShouldBeGreaterThan(notice.GetProperty("skipped")[0].GetProperty("at").GetDateTimeOffset());
             notice.GetProperty("text").GetString()!.ShouldStartWith("Review cap reached: org cap-org used 1 of its 1 automatic runs today (UTC).");
 
             var mark = messaging.SentReplies.Count;
