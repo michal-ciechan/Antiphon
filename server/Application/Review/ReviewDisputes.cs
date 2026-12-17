@@ -138,10 +138,14 @@ public static partial class ReviewDisputes
     /// settled or held the finding.
     /// </summary>
     public static bool ApplyAuthorPolicy(ReviewRun run, ReviewFinding finding, ReviewFindingEvent dispute, ReviewDisputeSettings? settings, DateTime now,
-        Action<ReviewFindingEvent> addEvent)
+        Action<ReviewFindingEvent> addEvent) =>
+        ApplyAuthorPolicyIfVerified(IsAuthor(run, dispute.ActorLogin), finding, dispute, settings, now, addEvent);
+
+    internal static bool ApplyAuthorPolicyIfVerified(bool isAuthor, ReviewFinding finding, ReviewFindingEvent dispute,
+        ReviewDisputeSettings? settings, DateTime now, Action<ReviewFindingEvent> addEvent)
     {
-        if (settings is null || dispute.Intent != ReviewReplyIntent.ByDesign || finding.Severity == ReviewSeverity.Blocker
-            || finding.Status != ReviewFindingStatus.Disputed || !IsAuthor(run, dispute.ActorLogin))
+        if (!isAuthor || settings is null || dispute.Intent != ReviewReplyIntent.ByDesign || finding.Severity == ReviewSeverity.Blocker
+            || finding.Status != ReviewFindingStatus.Disputed)
             return false;
         switch (settings.AuthorMode())
         {

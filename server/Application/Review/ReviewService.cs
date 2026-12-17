@@ -2460,7 +2460,7 @@ public sealed class ReviewService(
                 .Where(c => c.PrNumber == run.Subject.PrNumber).ToList();
             var reviews = await binding.Host.ListSubmittedReviewsAsync(binding.Target, ct);
             CodeHostPullRequest? pr = null;
-            if (ReviewConversationReplies.NeedsPullRequestAuthor(comments, reviews, postingLogin))
+            if (ReviewConversationReplies.NeedsPullRequestAuthor(comments, reviews, postingLogin, repoPolicy.Disputes))
             {
                 try
                 {
