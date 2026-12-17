@@ -212,7 +212,10 @@ public partial class ReviewPollingApiTests
         var enabled = executor.Enabled;
         var login = factory.Host.PostingLogin;
         var log = new RecordingLogger<ReviewPublications>();
-        var reads = 0;
+        // A command pass also reads the login for thread sync. Count the PR history reads
+        // made by the summary sender, including the one healthy read without a marker.
+        var firstListing = factory.Host.CommentListings.Count;
+        int HistoryReads() => factory.Host.CommentListings.Skip(firstListing).Count(since => since == DateTime.UnixEpoch);
         var oldest = DateTime.UtcNow.AddHours(-1);
         const int blocked = 20;
         var rows = Enumerable.Range(1, blocked + 1).Select(i =>
@@ -240,11 +243,10 @@ public partial class ReviewPollingApiTests
             {
                 if (target.PrNumber != number)
                     return ReviewWalk.BotLogin;
-                reads++;
                 throw new CodeHostException(CodeHostFailureKind.Unavailable, "Permanent identity read failure");
             };
             await PassQueueAsync();
-            reads.ShouldBe(blocked);
+            HistoryReads().ShouldBe(blocked);
             pr.Read(p => p.ConversationReplies.Count).ShouldBe(0);
             for (var i = 0; i < 6; i++)
                 await PassQueueAsync();
@@ -255,9 +257,9 @@ public partial class ReviewPollingApiTests
             var oldIds = rows.Take(blocked).Select(c => c.CommentId).ToArray();
             (await claims.CountAsync(c => oldIds.Contains(c.CommentId) && c.AckAttempts == 0 && c.AcknowledgedAt == null))
                 .ShouldBe(blocked);
-            reads.ShouldBe(blocked * 6);
+            HistoryReads().ShouldBe(blocked * 6 + 1);
             await PassQueueAsync();
-            reads.ShouldBe(blocked * 6, "automatic work must stop for the blocked deliveries");
+            HistoryReads().ShouldBe(blocked * 6 + 1, "automatic work must stop for the blocked deliveries");
             if (!command)
                 log.Entries.ShouldContain(e => e.Level == LogLevel.Warning && e.Message.Contains("exhausted")
                     && e.Message.Contains(rows[0].CommentId));

@@ -35,6 +35,7 @@ directory. Unmeasured phases are unknown.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
+| CP-25 | queues | `tests/Antiphon.Tests -> bin-c2571-2405-queues/` | queue-red | `/*/*/ReviewPollingApiTests/C2571_failed_reads_cannot_starve_the_next_summary` | R-13 separate thread sync reads | healthy claim stranded before fix | 2 | 14 |
 | CP-23 | red | `tests/Antiphon.Tests -> bin-c2571-2405-red/` | blockers | `/*/*/ReviewPollingApiTests/(C2571_quoted_command_tags_cannot_acknowledge_a_summary*)\|(C2571_exhausted_replay_defers_on_a_moving_github_listing*)\|(C2571_failed_reads_cannot_starve_the_next_summary*)\|(C2571_explicit_check_replays_the_original_exhausted_delivery*)` | R-11 to R-14 | four defects before repair | 19 | 14 |
 | CP-24 | repair | `tests/Antiphon.Tests -> bin-c2571-2405-green/` | blockers | `/*/*/ReviewPollingApiTests/(C2571_quoted_command_tags_cannot_acknowledge_a_summary*)\|(C2571_exhausted_replay_defers_on_a_moving_github_listing*)\|(C2571_failed_reads_cannot_starve_the_next_summary*)\|(C2571_explicit_check_replays_the_original_exhausted_delivery*)` | R-11 to R-14 | 0 failed/skipped | 19 | 14 |
 | CP-9 | repair | CP-24 | polling | `/*/*/ReviewPollingApiTests/*` | V-1, V-2, V-3, R-1, R-2, R-3, R-6 to R-14, C282 | 0 failed/skipped | 115 | 3 |
