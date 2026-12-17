@@ -17,19 +17,33 @@ namespace Antiphon.Tests.Checkpoints;
 public sealed class OutputCleanupTests : CheckpointTestBase
 {
     [Test]
-    public void Scheduled_cleanup_rechecks_owned_files_without_a_duplicate_inventory_read()
+    [Arguments(false)]
+    [Arguments(true)]
+    public void Scheduled_cleanup_checks_tracked_paths_and_hashes_each_owned_file_once(bool dryRun)
     {
         var fixture = new HostCleanupCheckpointFixture();
+        var nested = Path.Combine(fixture.Root, "child", "app.dll");
+        fixture.Io.CreateDirectory(Path.GetDirectoryName(nested)!);
+        fixture.Io.Put(nested, "compiled");
         fixture.Seal();
         fixture.Io.Events.Clear();
+        fixture.Io.GitRequests.Clear();
 
         var result = new CheckpointOutputCleanup(fixture.Context).CleanOwnedOutputs(
-            fixture.Parent, ["bin-owned"], 0, cleanOnRed: false, dryRun: false, createdPaths: [fixture.Root]);
+            fixture.Parent, ["bin-owned"], 0, cleanOnRed: false, dryRun: dryRun, createdPaths: [fixture.Root]);
 
         result.Refusals.ShouldBeEmpty();
         result.Deleted.ShouldBe([fixture.Root]);
-        fixture.Io.DirectoryExists(fixture.Root).ShouldBeFalse();
-        fixture.Io.Count("open-read", fixture.Payload).ShouldBe(3);
+        fixture.Io.DirectoryExists(fixture.Root).ShouldBe(dryRun);
+        fixture.Io.GitRequests.Where(request => request.Arguments.Contains("ls-files"))
+            .Select(request => request.Arguments[^1]).ShouldBe([fixture.Root]);
+        foreach (var path in new[] { fixture.Payload, nested, Path.Combine(fixture.Root, ".checkpoint-output-owner.json"),
+                     Path.Combine(fixture.Root, ".checkpoint-output-ledger.json") })
+        {
+            fixture.Io.Count("open-read", path).ShouldBe(1, path);
+            fixture.Io.Count("stream", path).ShouldBe(1, path);
+            fixture.Io.Count("unlink", path).ShouldBe(dryRun ? 0 : 1, path);
+        }
     }
 
     [Test]

@@ -337,21 +337,21 @@ public sealed class HostCleanupCheckpointCustodyTests
     [Test]
     public void Individual_deletes_preserve_late_additions()
     {
-        var f = new HostCleanupCheckpointFixture(); f.Seal(); var reads = 0;
-        f.Io.Before = (op, path) => { if (op == "open-read" && path == f.Payload && ++reads == 2) f.Io.Put(path, "changed!"); };
-        f.Ledger.Remove(f.Root).ShouldStartWith("left in place", Case.Sensitive, "C987.Individual_deletes_preserve_late_additions.final-file");
-        f.Io.Count("unlink", f.Payload).ShouldBe(0, "C987.Individual_deletes_preserve_late_additions.final-file:entry");
+        var f = new HostCleanupCheckpointFixture(); f.Seal();
+        f.Io.AfterRead = path => { if (path == f.Payload) f.Io.Put(path, "changed!"); };
+        Should.Throw<IOException>(() => f.Ledger.Remove(f.Root)).Message.ShouldBe("anchored-identity-mismatch");
+        f.Io.Count("unlink", f.Payload).ShouldBe(1, "the anchored delete saw the replacement");
         f.Io.Text(f.Payload).ShouldBe("changed!");
         var dir = new HostCleanupCheckpointFixture(); var child = Path.Combine(dir.Root, "child");
-        dir.Io.CreateDirectory(child); dir.Seal(); var linkedAt = -1;
+        dir.Io.CreateDirectory(child); dir.Seal();
+        var outside = Path.Combine(dir.Parent, "outside");
         dir.Io.Before = (op, path) =>
         {
-            if (op == "unlink" && linkedAt < 0)
-            { dir.Io.Nodes[child].Target = Path.Combine(dir.Parent, "outside"); linkedAt = dir.Io.Events.Count; }
+            if (op == "unlink") dir.Io.Nodes[child].Target = outside;
         };
-        dir.Ledger.Remove(dir.Root).ShouldStartWith("left in place", Case.Sensitive, "C987.Individual_deletes_preserve_late_additions.final-directory");
-        dir.Io.Events.Skip(linkedAt).ShouldContain(e => e.Operation == "link" && e.Path == child, "C987.Individual_deletes_preserve_late_additions.final-directory:preflight-entry");
-        dir.Io.Count("rmdir", child).ShouldBe(0, "C987.Individual_deletes_preserve_late_additions.final-directory:entry");
+        Should.Throw<IOException>(() => dir.Ledger.Remove(dir.Root)).Message.ShouldBe("anchored-identity-mismatch");
+        dir.Io.Count("rmdir", child).ShouldBe(1, "the anchored delete saw the link");
+        dir.Io.Nodes[child].Target.ShouldBe(outside);
         var late = new HostCleanupCheckpointFixture(); late.Seal();
         late.Io.Before = (op, path) => { if (op == "rmdir" && path == late.Root) late.Io.Put(Path.Combine(late.Root, "late.txt"), "keep"); };
         late.Ledger.Remove(late.Root).ShouldStartWith("left in place", Case.Sensitive, "C987.Individual_deletes_preserve_late_additions.no-recursion");
