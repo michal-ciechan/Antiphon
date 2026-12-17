@@ -194,7 +194,9 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
     // One tracked-path lookup per write (owner decision 2026-12-17): the write's first check asks it (tracked true);
     // the parent re-walk before the temporary and the CARD-1199 recheck after it (tracked false) repeat every other
     // check (root, links, existence, creation record) but not the lookup. A path that becomes tracked between them is
-    // the accepted residue.
+    // the accepted residue. The lookup takes the destination and each missing ancestor up to the first existing entry,
+    // in the one query: the parent walk then creates those directories without asking again, so a deleted tracked
+    // file a/b refuses a write to a/b/c here.
     internal string? Refusal(string path, WriteOwnership ownership, bool tracked)
     {
         var full = Canonical(path);
@@ -205,7 +207,8 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         var link = LinkRefusal(full);
         if (link is not null)
             return link;
-        var git = SafeDelete.PreflightRoots(full, [full], ownership.GitExecutable, ownership.GitTimeoutMilliseconds, null, tracked);
+        var git = SafeDelete.PreflightRoots(full, tracked ? WithMissingAncestors(full) : [full], ownership.GitExecutable,
+            ownership.GitTimeoutMilliseconds, null, tracked);
         if (git is not null)
             return git;
         if (!Io.Exists(full))
@@ -402,7 +405,12 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
             context.Registry.RecordFreshRoot(full, made.Changed);
         Remember(full);
         RecordContent(full);
-        return Text(Path.Combine(full, ".checkpoint-output-owner.json"), Guid.NewGuid().ToString("N"), Under(full));
+        // The marker sits under the directory whose tracked-path lookup was just made: its first check repeats every
+        // other check but not the lookup (one lookup per CreateFreshDirectory).
+        var marker = Path.Combine(full, ".checkpoint-output-owner.json");
+        reason = Refusal(marker, Under(full), tracked: false);
+        if (reason is not null) return reason;
+        return Text(marker, Guid.NewGuid().ToString("N"), Under(full), firstCheckMade: true);
     }
 
     public string? OpenCreate(string path, WriteOwnership ownership, out Stream? stream)
@@ -553,7 +561,17 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         var link = LinkRefusal(full);
         if (link is not null)
             return link;
-        return SafeDelete.PreflightRoots(full, [full], ownership.GitExecutable, ownership.GitTimeoutMilliseconds);
+        return SafeDelete.PreflightRoots(full, WithMissingAncestors(full), ownership.GitExecutable, ownership.GitTimeoutMilliseconds);
+    }
+
+    // The destination and each ancestor the write's parent walk would create: every one up to (not including) the
+    // first that exists as any entry.
+    private List<string> WithMissingAncestors(string full)
+    {
+        var paths = new List<string> { full };
+        for (var parent = Path.GetDirectoryName(full); !string.IsNullOrEmpty(parent) && !Io.Exists(parent); parent = Path.GetDirectoryName(parent))
+            paths.Add(parent);
+        return paths;
     }
 
     private string? LinkRefusal(string path)

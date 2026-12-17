@@ -44,6 +44,11 @@ public sealed class CheckpointTrackedIndex : ICheckpointTrackedPaths
     /// <summary>Index loads this process has made (each an open and a parse); the contracts count reuse with it.</summary>
     internal static long Loads => TrackedIndexCache.Loads;
 
+    // The cache's bound and its size now (tests check eviction).
+    internal static int CacheCapacity => TrackedIndexCache.Capacity;
+
+    internal static int Cached => TrackedIndexCache.Count;
+
     public CheckpointTrackedAnswer Tracked(string owner, IReadOnlyCollection<string> fullPaths)
     {
         owner = Path.TrimEndingDirectorySeparator(Path.GetFullPath(owner));

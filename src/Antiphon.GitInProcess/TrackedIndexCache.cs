@@ -21,9 +21,13 @@ namespace Antiphon.GitInProcess;
 /// file id: Windows volume serial and file index, whose sequence number changes when a record is reused; Linux device
 /// and inode from statx) and requires that no <c>sharedindex.*</c> sits in the git directory; any difference reloads.
 /// Git writes the index as index.lock and renames it over the old file, so every rewrite gives a new file id. Stamps
-/// are taken before the read, so a rewrite during a load is seen by the next lookup. On Linux an inode can be reused
-/// at once, so an index whose last write lies within two seconds of the load is not reused (reloaded on each lookup
-/// until it ages); on other platforms without a file id nothing is reused.
+/// are taken before the read, so a rewrite during a load is seen by the next lookup. The file id alone is trusted only
+/// on NTFS, whose 64-bit id carries a sequence number. Elsewhere (Linux, where an inode can be reused at once; any
+/// other Windows filesystem, ReFS and FAT included) an index whose change time (ctime, Windows ChangeTime: set by the
+/// system, never put back by a writer) lies within two seconds of the load is not reused (reloaded on each lookup until
+/// it ages); without a file id nothing is reused. A stamp that cannot be read for any reason but a missing name
+/// refuses the question (never "no index"); Windows paths go to CreateFileW with the \\?\ prefix, so a checkout past
+/// MAX_PATH stamps as any other. At most <see cref="Capacity"/> checkouts are held; the least recently used goes.
 /// </para>
 /// <para>
 /// Known limitations, refused (custody leaves the path in place) rather than answered, and documented in
@@ -64,7 +68,14 @@ internal static class TrackedIndexCache
 
     private sealed record Loaded(
         string GitDir, FileStamp DotGit, FileStamp Index, FileStamp Config, FileStamp WorktreeConfig,
-        string Common, string[] Keys, bool Reusable);
+        string Common, string[] Keys, bool Reusable)
+    {
+        public long LastUsed;
+    }
+
+    /// <summary>Checkouts kept at most; past it the least recently used is dropped (it reloads if asked again).</summary>
+    internal const int Capacity = 64;
+    private static long _clock;
 
     /// <summary>
     /// Null with <paramref name="tracked"/> set when answered, else the refusal ("tracked-index-refused: &lt;why&gt;").
@@ -76,7 +87,10 @@ internal static class TrackedIndexCache
         tracked = false;
         string[] keys;
         if (Cache.TryGetValue(owner, out var cached) && cached.Reusable && Current(owner, cached))
+        {
+            Volatile.Write(ref cached.LastUsed, Interlocked.Increment(ref _clock));
             keys = cached.Keys;
+        }
         else
         {
             var loaded = Load(owner, out var refusal);
@@ -85,12 +99,27 @@ internal static class TrackedIndexCache
                 Cache.TryRemove(owner, out _);
                 return Refused + refusal;
             }
+            loaded.LastUsed = Interlocked.Increment(ref _clock);
             Cache[owner] = loaded;
+            Evict();
             keys = loaded.Keys;
         }
         tracked = Contains(keys, relatives);
         return null;
     }
+
+    // Drops the least recently used entries past Capacity. A lookup racing it at worst reloads.
+    private static void Evict()
+    {
+        while (Cache.Count > Capacity)
+        {
+            var oldest = Cache.MinBy(pair => Volatile.Read(ref pair.Value.LastUsed));
+            if (oldest.Key is null || !Cache.TryRemove(oldest)) return;
+        }
+    }
+
+    /// <summary>Checkouts held now (tests check the bound).</summary>
+    internal static int Count => Cache.Count;
 
     private static bool Current(string owner, Loaded cached) =>
         FileStamp.Of(Path.Combine(owner, ".git"), identityOnlyForDirectory: true) == cached.DotGit
@@ -126,6 +155,9 @@ internal static class TrackedIndexCache
             var index = FileStamp.Of(indexPath);
             var config = FileStamp.Of(Path.Combine(common, "config"));
             var worktreeConfig = FileStamp.Of(Path.Combine(gitDir, "config.worktree"));
+            // A stamp that could not be read (anything but a missing name) is a refusal, never "no index".
+            foreach (var (name, stamp) in new[] { (".git", dotGit), ("index", index), ("config", config), ("config.worktree", worktreeConfig) })
+                if (stamp.Failed != 0) { refusal = "stamp " + name + " error " + stamp.Failed; return null; }
             if (Directory.Exists(Path.Combine(common, "reftable"))) { refusal = "reftable"; return null; }
             if (ConfigRefusal(Path.Combine(common, "config"), Path.Combine(gitDir, "config.worktree")) is { } configured)
             {
@@ -157,8 +189,11 @@ internal static class TrackedIndexCache
                 for (var i = 0; i < keys.Length; i++) keys[i] = Fold ? AsciiLower(paths[i]) : paths[i];
                 Array.Sort(keys, StringComparer.Ordinal);
             }
-            var reusable = index.HasId && (OperatingSystem.IsWindows() || !index.Exists
-                || started - DateTime.FromFileTimeUtc(index.Modified) > TimeSpan.FromSeconds(2));
+            // Reused only when a rewrite must show: an NTFS file id (with its sequence number), or, on any other filesystem
+            // (Linux inodes can be reused at once), an index whose last change (ctime / ChangeTime, which the system
+            // sets and a writer cannot put back) is over two seconds before the load.
+            var reusable = index.Exists && index.HasId
+                && (index.UniqueId || started - DateTime.FromFileTimeUtc(index.Changed) > TimeSpan.FromSeconds(2));
             return new Loaded(gitDir, dotGit, index, config, worktreeConfig, common, keys, reusable);
         }
         catch (Exception ex) when (ex is not (OutOfMemoryException or StackOverflowException or OperationCanceledException))
@@ -346,48 +381,92 @@ internal static class TrackedIndexCache
     }
 
     /// <summary>
-    /// A file's identity and change stamp without reading it: size, last-write and change times and the file id.
-    /// <see cref="HasId"/> is false where the platform gives no file id (then nothing stamped by it is reused).
+    /// A file's identity and change stamp without reading it: size, last-write and change times (FILETIME ticks) and
+    /// the file id. Absent (<see cref="Exists"/> false) only when the name does not exist (Windows ERROR_FILE_NOT_FOUND
+    /// or ERROR_PATH_NOT_FOUND, Linux ENOENT or ENOTDIR); any other failure (access denied, delete pending, a path the
+    /// call cannot take) is <see cref="Failed"/> with the error code, and the caller refuses: a stamp that cannot be
+    /// read never reads as "no index". <see cref="HasId"/>: a file id was read (Windows volume serial and file index,
+    /// Linux device and inode). <see cref="UniqueId"/>: that id cannot repeat for a rewritten file (NTFS only, whose
+    /// 64-bit id carries a sequence number); false on Linux (an inode is reused at once) and on any other Windows
+    /// filesystem (ReFS, whose real ids are 128-bit, FAT, network filesystems).
     /// </summary>
-    internal readonly record struct FileStamp(bool Exists, long Size, long Modified, long Changed, ulong Volume, ulong Id, bool HasId)
+    internal readonly record struct FileStamp(bool Exists, long Size, long Modified, long Changed, ulong Volume, ulong Id,
+        bool HasId, bool UniqueId = false, int Failed = 0)
     {
         internal static FileStamp Of(string path, bool identityOnlyForDirectory = false)
         {
             if (OperatingSystem.IsWindows()) return Windows(path, identityOnlyForDirectory);
             if (OperatingSystem.IsLinux()) return Linux(path, identityOnlyForDirectory);
-            var info = new FileInfo(path);
-            return info.Exists ? new(true, info.Length, info.LastWriteTimeUtc.ToFileTimeUtc(), 0, 0, 0, false) : default;
+            try
+            {
+                var attributes = File.GetAttributes(path);
+                var info = new FileInfo(path);
+                return (attributes & FileAttributes.Directory) != 0 && identityOnlyForDirectory
+                    ? new(true, 0, 0, 0, 0, 0, false)
+                    : new(true, info.Length, info.LastWriteTimeUtc.ToFileTimeUtc(), info.LastWriteTimeUtc.ToFileTimeUtc(), 0, 0, false);
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return default; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new(false, 0, 0, 0, 0, 0, false, false, -1); }
         }
+
+        // \\?\ takes the path as is, past MAX_PATH even with long paths disabled (the paths here are full and normalised).
+        internal static string Extended(string path) =>
+            path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path
+            : path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..]
+            : @"\\?\" + path;
+
+        private static readonly ConcurrentDictionary<uint, bool> NtfsVolumes = new();
 
         private static FileStamp Windows(string path, bool identityOnlyForDirectory)
         {
             // FILE_READ_ATTRIBUTES, every share mode, OPEN_EXISTING, backup semantics (directories) and no reparse follow.
-            using var handle = CreateFile(path, 0x80, 7, IntPtr.Zero, 3, 0x02000000 | 0x00200000, IntPtr.Zero);
-            if (handle.IsInvalid) return default;
-            if (!GetFileInformationByHandle(handle, out var info)) return default;
+            using var handle = CreateFile(Extended(path), 0x80, 7, IntPtr.Zero, 3, 0x02000000 | 0x00200000, IntPtr.Zero);
+            if (handle.IsInvalid)
+            {
+                var error = Marshal.GetLastWin32Error();
+                return error is 2 or 3 ? default : new(false, 0, 0, 0, 0, 0, false, false, error);
+            }
+            if (!GetFileInformationByHandle(handle, out var info))
+                return new(false, 0, 0, 0, 0, 0, false, false, Marshal.GetLastWin32Error());
             var id = ((ulong)info.IndexHigh << 32) | info.IndexLow;
+            var unique = NtfsVolumes.GetOrAdd(info.VolumeSerial, _ => FileSystemName(handle) == "NTFS");
             if (identityOnlyForDirectory && (info.Attributes & 0x10) != 0)
-                return new(true, 0, 0, 0, info.VolumeSerial, id, true);
-            return new(true, ((long)info.SizeHigh << 32) | info.SizeLow, info.LastWrite, info.Creation, info.VolumeSerial, id, true);
+                return new(true, 0, 0, 0, info.VolumeSerial, id, true, unique);
+            // ChangeTime (FILE_BASIC_INFO): set by the system on every change, rename included; the creation time is not
+            // (file tunnelling hands a renamed-over name its predecessor's creation time).
+            if (!GetFileInformationByHandleEx(handle, 0, out var basic, Marshal.SizeOf<BasicInformation>()))
+                return new(false, 0, 0, 0, 0, 0, false, false, Marshal.GetLastWin32Error());
+            return new(true, ((long)info.SizeHigh << 32) | info.SizeLow, info.LastWrite, basic.Change, info.VolumeSerial, id, true, unique);
+        }
+
+        private static string? FileSystemName(SafeFileHandle handle)
+        {
+            var name = new StringBuilder(64);
+            return GetVolumeInformationByHandle(handle, null, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, name, name.Capacity)
+                ? name.ToString() : null;
         }
 
         private static FileStamp Linux(string path, bool identityOnlyForDirectory)
         {
             // statx's 256-byte layout is the same on x64 and arm64. AT_FDCWD, AT_SYMLINK_NOFOLLOW, STATX_BASIC_STATS.
             Span<byte> buffer = stackalloc byte[256];
-            if (Statx(-100, path, 0x100, 0x7FF, ref MemoryMarshal.GetReference(buffer)) != 0) return default;
+            if (Statx(-100, path, 0x100, 0x7FF, ref MemoryMarshal.GetReference(buffer)) != 0)
+            {
+                var errno = Marshal.GetLastPInvokeError();
+                return errno is 2 or 20 ? default : new(false, 0, 0, 0, 0, 0, false, false, errno);
+            }
             var mode = BinaryPrimitives.ReadUInt16LittleEndian(buffer[28..]);
             var inode = BinaryPrimitives.ReadUInt64LittleEndian(buffer[32..]);
             var device = ((ulong)BinaryPrimitives.ReadUInt32LittleEndian(buffer[136..]) << 32) | BinaryPrimitives.ReadUInt32LittleEndian(buffer[140..]);
             if (identityOnlyForDirectory && (mode & 0xF000) == 0x4000) return new(true, 0, 0, 0, device, inode, true);
             var size = (long)BinaryPrimitives.ReadUInt64LittleEndian(buffer[40..]);
-            var changed = BinaryPrimitives.ReadInt64LittleEndian(buffer[96..]) * 1_000_000_000 + BinaryPrimitives.ReadUInt32LittleEndian(buffer[104..]);
-            var modifiedSeconds = BinaryPrimitives.ReadInt64LittleEndian(buffer[112..]);
-            var modifiedNanos = BinaryPrimitives.ReadUInt32LittleEndian(buffer[120..]);
-            // Last write as a FILETIME, as Windows reports it (100 ns ticks since 1601), for the reuse age check.
-            var modified = DateTime.UnixEpoch.AddTicks(modifiedSeconds * TimeSpan.TicksPerSecond + modifiedNanos / 100).ToFileTimeUtc();
-            return new(true, size, modified, changed, device, inode, true);
+            return new(true, size, FileTime(buffer[112..]), FileTime(buffer[96..]), device, inode, true);
         }
+
+        // A statx timestamp (seconds, nanoseconds) as a FILETIME, as Windows reports times (100 ns ticks since 1601).
+        private static long FileTime(ReadOnlySpan<byte> timestamp) =>
+            DateTime.UnixEpoch.AddTicks(BinaryPrimitives.ReadInt64LittleEndian(timestamp) * TimeSpan.TicksPerSecond
+                + BinaryPrimitives.ReadUInt32LittleEndian(timestamp[8..]) / 100).ToFileTimeUtc();
 
         [StructLayout(LayoutKind.Sequential, Pack = 4)]
         private struct ByHandleInformation
@@ -396,6 +475,22 @@ internal static class TrackedIndexCache
             public long Creation, LastAccess, LastWrite;
             public uint VolumeSerial, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
         }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct BasicInformation
+        {
+            public long Creation, LastAccess, LastWrite, Change;
+            public uint Attributes;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetFileInformationByHandleEx(SafeFileHandle handle, int informationClass, out BasicInformation info, int size);
+
+        [DllImport("kernel32.dll", EntryPoint = "GetVolumeInformationByHandleW", CharSet = CharSet.Unicode, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetVolumeInformationByHandle(SafeFileHandle handle, StringBuilder? volumeName, int volumeNameSize,
+            IntPtr serial, IntPtr maximumComponentLength, IntPtr flags, StringBuilder fileSystemName, int fileSystemNameSize);
 
         [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern SafeFileHandle CreateFile(string path, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
