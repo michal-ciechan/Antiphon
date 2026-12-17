@@ -134,6 +134,52 @@ public sealed class ReviewDeckPromptTests
         reviewer.Instructions.ShouldNotContain("Custom release deck.");
     }
 
+    /// <summary>
+    /// GitHub #313: a layer's slide file reaches the outline, first-write and regenerate calls, not only a whole-deck call: a section named
+    /// for the call (outline, slide-summary) or else the rest of the file, after the call's own answer shape. With no slide file, and
+    /// with only a style file, those calls stay as they were.
+    /// </summary>
+    [Test]
+    public async Task C313_a_layers_slide_file_reaches_the_outline_write_and_regenerate_calls()
+    {
+        var repo = Bundle(ReviewLayerKinds.Repo, "acme/widgets", RepoSha, new Dictionary<string, string>
+        {
+            ["prompts/pr-deck/slide-reviewer.md"] = "<!-- @section: task -->\nOne flow only, from the HTTP entry point. Questions stay empty.\n"
+                + "<!-- @section: outline -->\nPlan exactly one flow.\n<!-- @section: slide-summary -->\nSummary in three plain sentences.\n",
+        });
+        var prompt = ReviewDeckPrompts.Resolve(ReviewDeckKinds.Reviewer, [repo]);
+        var draft = ReviewDeckBuilder.Prepare(Inputs(), ReviewFileClassifier.Default, prompt: prompt);
+        const string outlineAnswer = "{\"headline\":\"Retry overrides\",\"flows\":[{\"title\":\"Request path\"}],\"questions\":false}";
+        var story = (await ReviewDeckBuilder.AssembleOutlineAsync(draft, outlineAnswer, (_, _) => Task.FromResult<string?>(null),
+            CancellationToken.None)).Story;
+        var summary = story.Slides.ToList().FindIndex(s => s.Kicker == "The change");
+        var flow = story.Slides.ToList().FindIndex(s => s.Kicker == "Call path");
+
+        var outline = ReviewDeckBuilder.OutlineRequest(draft).Instructions;
+        outline.ShouldStartWith(ReviewDeckBuilder.OutlineRequestMarker, Case.Sensitive);
+        outline.ShouldContain(ReviewDeckBuilder.OutlineShape.Trim(), Case.Sensitive);
+        outline.ShouldContain($"(prompts/pr-deck/slide-reviewer.md from {repo.Label})", Case.Sensitive);
+        repo.Label.ShouldStartWith("repo@");
+        outline.ShouldEndWith("Plan exactly one flow.\n", Case.Sensitive);
+        outline.ShouldNotContain("Summary in three plain sentences.", Case.Sensitive);
+
+        var write = ReviewDeckBuilder.SlideRequest(draft, story, summary, "summary", first: true).Instructions;
+        write.ShouldStartWith(ReviewDeckBuilder.WriteSlideRequestMarker, Case.Sensitive);
+        write.ShouldEndWith("Summary in three plain sentences.\n", Case.Sensitive);
+        // No section for flows: the rest of the slide file (without the other calls' sections) applies.
+        var regenerate = ReviewDeckBuilder.SlideRequest(draft, story, flow, "flows").Instructions;
+        regenerate.ShouldStartWith(ReviewDeckBuilder.SlideRequestMarker, Case.Sensitive);
+        regenerate.ShouldEndWith("One flow only, from the HTTP entry point. Questions stay empty.\n", Case.Sensitive);
+        regenerate.ShouldNotContain("Plan exactly one flow.", Case.Sensitive);
+
+        // Built in, or a style file alone: the calls' instructions are unchanged.
+        var plain = ReviewDeckBuilder.Prepare(Inputs(), ReviewFileClassifier.Default, prompt: ReviewDeckPrompts.Resolve(ReviewDeckKinds.Reviewer));
+        var styled = ReviewDeckBuilder.Prepare(Inputs(), ReviewFileClassifier.Default,
+            prompt: ReviewDeckPrompts.Resolve(ReviewDeckKinds.Reviewer, [Bundle(ReviewLayerKinds.Repo, "acme/widgets", RepoSha, Style("House style."))]));
+        ReviewDeckBuilder.OutlineRequest(plain).Instructions.ShouldNotContain("The deck's own instructions");
+        ReviewDeckBuilder.SlideRequest(styled, story, summary, "summary").Instructions.ShouldNotContain("The deck's own instructions");
+    }
+
     [Test]
     public void The_lock_records_a_style_patch_against_the_system_and_a_whole_file_against_its_parent()
     {

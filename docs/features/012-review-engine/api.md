@@ -1043,6 +1043,16 @@ the same slide make one call. `deck.prefetchNext` (off by default) also writes t
 card, a deck over several PRs, a generate, a rebuild and an update of a previous deck stay whole-deck calls; a
 deck with slides still pending is not used as the previous deck of an update.
 
+**A layer's slide file applies to every call (GitHub #313).** A layer's `prompts/pr-deck/slide-<kind>.md` (instance,
+company, team or repo) is used by the outline, first-write and Regenerate slide calls too, not only by whole-deck
+calls. Those calls keep their own instructions and answer shape, which the engine parses, and the layer's text
+follows them with a line naming the file and the layer. The call's answer shape always wins over any shape in the
+layer's text. A section named for the call is used in place of the rest of the file: `<!-- @section: outline -->`
+for the outline call, `<!-- @section: slide-summary -->` (or `slide-flows`, `slide-questions`, `slide-rollout`,
+`slide-config`, `slide-rollback`, `slide-watch`) for writing or regenerating that slide. Without one, the call
+gets the file's other sections. A whole-deck call gets the whole file, as before. A style file alone changes only
+the rules, as before.
+
 **Chain and timeout.** `deck.chain` names the completion chain deck calls run on when the workflow has no deck
 node (default: `completions-cheap`, the chain verify uses), so decks can use a slower model than verify.
 `deck.timeoutSeconds` (minimum 5) replaces each provider's own timeout for deck calls only.

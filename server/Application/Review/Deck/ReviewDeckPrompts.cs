@@ -33,6 +33,18 @@ public sealed record ReviewDeckPrompt(string Kind, string Instructions, string V
 
     internal ReviewPromptStampEntry? SlideEntry { get; init; }
 
+    /// <summary>
+    /// GitHub #313: when a layer changed the slide file, its per-call sections by anchor (<c>outline</c>, <c>slide-summary</c>,
+    /// <c>slide-flows</c>, ...); empty otherwise.
+    /// </summary>
+    internal IReadOnlyDictionary<string, string> CallSections { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>GitHub #313: the rest of a changed slide file (its sections that name no call); null when the slide is built in.</summary>
+    internal string? SlideGuidance { get; init; }
+
+    /// <summary>GitHub #313: the layer that supplied the slide file.</summary>
+    internal string SlideLayer { get; init; } = ReviewPromptAnchors.BuiltIn;
+
     /// <summary>Records the resolved style and slide on the run's config stamp when a layer file or a patch supplied them.</summary>
     public void Record(ReviewWalk walk)
     {
@@ -59,6 +71,35 @@ public static class ReviewDeckPrompts
     public const string SlidePart = "slide";
     public const string ClaimsAnchor = "claims";
     public const string TaskAnchor = "task";
+
+    /// <summary>GitHub #313: the slide file's section for the outline call of an outline-first deck.</summary>
+    public const string OutlineSection = "outline";
+
+    /// <summary>GitHub #313: the prefix of the slide file's section for writing or regenerating one slide (<c>slide-summary</c>, <c>slide-flows</c>).</summary>
+    public const string CallSectionPrefix = "slide-";
+
+    /// <summary>GitHub #313: whether <paramref name="anchor"/> names one call's section rather than the whole deck's instructions.</summary>
+    internal static bool IsCallSection(string? anchor) =>
+        anchor is not null && (anchor == OutlineSection || anchor.StartsWith(CallSectionPrefix, StringComparison.Ordinal));
+
+    /// <summary>
+    /// GitHub #313: an outline, write or regenerate call's instructions. <paramref name="builtIn"/> keeps its marker and its answer shape
+    /// (the engine parses that shape), with the resolved style as before. When a layer changed the slide file, its guidance follows: the
+    /// section named for <paramref name="call"/> (<see cref="OutlineSection"/> or <c>slide-&lt;section&gt;</c>), or else the rest of the
+    /// slide file. An unchanged slide leaves the instructions byte for byte.
+    /// </summary>
+    public static string ForCall(string builtIn, ReviewDeckPrompt? prompt, string call)
+    {
+        var text = WithStyle(builtIn, prompt);
+        if (prompt is not { SlideChanged: true })
+            return text;
+        var guidance = prompt.CallSections.GetValueOrDefault(call) ?? prompt.SlideGuidance;
+        if (string.IsNullOrWhiteSpace(guidance))
+            return text;
+        return $"{text.TrimEnd()}\n\nThe deck's own instructions follow ({FileOf(SlidePrefix + prompt.Kind)} from {prompt.SlideLayer}). Follow what they say "
+            + "about this deck's content, emphasis and wording; answer only in the shape given above, not a shape they give for the whole deck.\n"
+            + guidance.Trim() + "\n";
+    }
 
     private const string InstanceKind = "instance";
 
@@ -143,12 +184,25 @@ public static class ReviewDeckPrompts
         var slideChanged = slide.Text != builtInSlide;
         var instructions = styleChanged || slideChanged ? Compose(id, slide.Text, style.Text) : builtInSlide;
         var version = styleChanged || slideChanged ? VersionOf(id, instructions, diffChars) : ReviewDeckKinds.PromptVersionWithBudget(id, diffChars);
+        // GitHub #313: the changed slide file's per-call sections, and the rest of it, for the outline, write and regenerate calls.
+        var callSections = new Dictionary<string, string>(StringComparer.Ordinal);
+        string? guidance = null;
+        if (slideChanged)
+        {
+            foreach (var section in slide.Sections.Where(s => IsCallSection(s.Anchor)))
+                callSections[section.Anchor!] = section.Text;
+            guidance = string.Concat(slide.Sections.Where(s => !IsCallSection(s.Anchor)).Select(s => s.Text));
+        }
+
         return new ReviewDeckPrompt(id, instructions, version, styleChanged, slideChanged, style.Text,
             new ReviewDeckPromptStamp(version, [style.Part, slide.Part]))
         {
             DiffChars = diffChars ?? ReviewDeckPolicySettings.DefaultDiffChars,
             StyleEntry = style.Entry,
             SlideEntry = slide.Entry,
+            CallSections = callSections,
+            SlideGuidance = guidance,
+            SlideLayer = slide.Part.Layer,
         };
     }
 
@@ -238,7 +292,7 @@ public static class ReviewDeckPrompts
     private static ReviewBundle InstanceBundle(IReadOnlyDictionary<string, string> files) =>
         new(InstanceKind, "local", ReviewHost.Local, "", "", "local", true, null, files, []);
 
-    private sealed record PartResolution(ReviewDeckPromptPart Part, string Text, ReviewPromptStampEntry? Entry);
+    private sealed record PartResolution(ReviewDeckPromptPart Part, string Text, ReviewPromptStampEntry? Entry, IReadOnlyList<ReviewPromptSection> Sections);
 
     private static PartResolution ResolvePart(string target, string file, ReviewPromptDocument builtIn, string builtInText,
         IReadOnlyList<ReviewBundle> ordered, ReviewPromptPatchSet patches)
@@ -274,7 +328,8 @@ public static class ReviewDeckPrompts
         var rendered = resolution.Documents.Count == 0 ? builtInText : resolution.Documents[^1].Doc.Render();
         var part = new ReviewDeckPromptPart(target == StyleTarget ? StylePart : SlidePart, file, layer, layerKind,
             ReviewPromptAnchors.Hash(rendered), resolution.Patched);
-        return new PartResolution(part, rendered, replaced || resolution.Patched ? resolution.Entry() : null);
+        return new PartResolution(part, rendered, replaced || resolution.Patched ? resolution.Entry() : null,
+            resolution.Documents.Count == 0 ? builtIn.Sections : resolution.Documents[^1].Doc.Sections);
     }
 
     private static ReviewPromptDocument Document(string anchor, string body) =>

@@ -232,7 +232,8 @@ public static class ReviewDeckBuilder
         var full = draft.Request;
         var inputs = full.Inputs.Where(i => i.Name is "deck.pr" or "deck.files" or "deck.categorise" or "deck.seeded-questions").ToList();
         inputs.Add(draft.SlideDiff.Input);
-        var instructions = draft.Prompt is { StyleChanged: true } prompt ? ReviewDeckPrompts.WithStyle(OutlineInstructions, prompt) : OutlineInstructions;
+        // GitHub #313: a layer's slide file applies to the outline call too (its outline section, or the rest of the file).
+        var instructions = ReviewDeckPrompts.ForCall(OutlineInstructions, draft.Prompt, ReviewDeckPrompts.OutlineSection);
         return new CompletionRequest(instructions, inputs, "text");
     }
 
@@ -320,7 +321,8 @@ public static class ReviewDeckBuilder
         var files = string.Join("\n", draft.Hunks.Files.Select(f =>
             $"{f.Path} [{f.Kind}, {f.Status}] hunks: {string.Join(",", draft.Hunks.Hunks.Where(h => h.Path == f.Path).Select(h => h.Id))}"));
         var text = first ? WriteSlideInstructions : SlideInstructions;
-        var instructions = draft.Prompt is { StyleChanged: true } prompt ? ReviewDeckPrompts.WithStyle(text, prompt) : text;
+        // GitHub #313: a layer's slide file applies to writing and regenerating one slide (its slide-<section> section, or the rest).
+        var instructions = ReviewDeckPrompts.ForCall(text, draft.Prompt, ReviewDeckPrompts.CallSectionPrefix + section);
         return new CompletionRequest(instructions,
         [
             new("deck.slide", $"slide {index + 1}: {slide.Kicker} - {slide.Title}\nwrite: {fields}"),

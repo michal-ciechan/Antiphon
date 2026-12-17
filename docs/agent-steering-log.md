@@ -1022,6 +1022,20 @@ the sprint's runs reveal is now fixed in its own commit in the same batch, not j
 next change is judged against a green baseline.
 
 ---
+### 2026-12-17 - Card-owned issues are sprint work too
+
+The sprint's backlog had run down to issues the pipeline had already turned into cards (#307, #312-#324: deck prompts, the
+deck context, review fixes). Earlier the agent had recommended skipping them ("Skip deck, do #320+") because a card's own run
+might build the same thing, and the owner had agreed. Then the owner first said "continue with what's already there without
+cards" and next asked "can we start working on issues that are cards but still open?". The agent now builds card-owned issues
+as well, lowest first. It still leaves alone a card whose branch is being committed to right now (CARD-2560, CARD-2568,
+CARD-2571, CARD-2574), since two writers on one change only make conflicts. The agent does not touch the board (the instance's
+API is off-limits), so the owner pulls each card the sprint takes out of the pipeline queue.
+
+**Principle (the agent's reading):** A card is a plan, not a claim. An open issue nobody is working on is backlog, whoever
+queued it; the only real conflict is a branch someone is writing to at the same time.
+
+---
 ## Where the agent's recommendation matched (for contrast)
 
 These were offered as multiple-choice questions and the owner chose the agent's recommendation. They show the
