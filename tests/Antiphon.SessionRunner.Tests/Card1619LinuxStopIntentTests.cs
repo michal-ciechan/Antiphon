@@ -499,12 +499,28 @@ public class Card1619LinuxStopIntentTests
         public async ValueTask DisposeAsync()
         {
             using var phase = TestTiming.BeginPhase(TestPhaseKind.FixtureTeardown, "card1619-runner-stop-owned-join");
-            if (Runtime is not null) await Runtime.DisposeAsync();
-            foreach (var owned in new[] { Child, Host })
-            { if (owned is null) continue; if (!owned.HasExited) owned.Kill(true); await owned.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5)); owned.Dispose(); }
+            // Keep the host connected while it reaps its child. Join the owned
+            // handles directly so a delayed pool continuation cannot lose the race
+            // with the teardown deadline after the process has already exited.
+            try { Join(Child, "child"); }
+            finally
+            {
+                try { Join(Host, "host"); }
+                finally { if (Runtime is not null) await Runtime.DisposeAsync(); }
+            }
             if (Runtime is not null) await Runtime.StopIntents.WorkerCompletion.WaitAsync(TimeSpan.FromSeconds(5));
             if (Store is not null) { Store.Dispose(); await Store.WorkerCompletion.WaitAsync(TimeSpan.FromSeconds(5)); }
             if (Directory.Exists(Root)) Directory.Delete(Root, true);
+
+            static void Join(Process? owned, string role)
+            {
+                if (owned is null) return;
+                using (owned)
+                {
+                    if (!owned.HasExited) owned.Kill(true);
+                    owned.WaitForExit(5_000).ShouldBeTrue($"the owned {role} must exit");
+                }
+            }
         }
     }
 }
