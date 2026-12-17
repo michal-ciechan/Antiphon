@@ -195,30 +195,34 @@ internal sealed class InMemoryCheckpointGit : ICheckpointGit, ICheckpointTracked
     /// <summary>When set, every tracked-path question gets this answer (the model is not consulted).</summary>
     public CheckpointTrackedAnswer? TrackedAnswer { get; set; }
 
-    /// <summary>Every tracked-path question, in order: the owner and the full paths asked.</summary>
-    public List<(string Owner, string[] Paths)> TrackedQuestions { get; } = [];
+    /// <summary>Every tracked-path question, in order: the owner, the full paths asked (equal or under) and the exact
+    /// paths asked (equal only).</summary>
+    public List<(string Owner, string[] Paths, string[] Exact)> TrackedQuestions { get; } = [];
 
-    public CheckpointTrackedAnswer Tracked(string owner, IReadOnlyCollection<string> fullPaths)
+    public CheckpointTrackedAnswer Tracked(string owner, IReadOnlyCollection<string> fullPaths, IReadOnlyCollection<string>? exactPaths = null)
     {
         lock (_gate)
         {
-            TrackedQuestions.Add((owner, fullPaths.ToArray()));
+            TrackedQuestions.Add((owner, fullPaths.ToArray(), exactPaths?.ToArray() ?? []));
             if (Begin(nameof(Tracked)) is { } failed) return CheckpointTrackedAnswer.Refused(failed);
             if (TrackedAnswer is { } pinned) return pinned;
             var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             var spelled = Path.TrimEndingDirectorySeparator(Path.GetFullPath(owner));
             if (!string.Equals(spelled, Root, comparison))
                 return CheckpointTrackedAnswer.Refused("tracked-index-refused: unmodelled-checkout");
-            foreach (var full in fullPaths)
+            var asked = fullPaths.Select(full => (full, exact: false)).Concat((exactPaths ?? []).Select(full => (full, exact: true)));
+            foreach (var (full, exact) in asked)
             {
                 string relative;
                 if (string.Equals(full, spelled, StringComparison.Ordinal)) relative = "";
                 else if (full.StartsWith(spelled + Path.DirectorySeparatorChar, StringComparison.Ordinal))
                     relative = full[(spelled.Length + 1)..].Replace('\\', '/').TrimEnd('/');
                 else return CheckpointTrackedAnswer.Refused("tracked-index-refused: outside-checkout");
+                if (exact && relative.Length == 0) continue;
                 foreach (var entry in Index.Entries.Keys)
-                    if (relative.Length == 0 || SameName(entry, relative)
-                        || entry.Length > relative.Length && entry[relative.Length] == '/' && SameName(entry[..relative.Length], relative))
+                    if (exact ? SameName(entry, relative)
+                        : relative.Length == 0 || SameName(entry, relative)
+                          || entry.Length > relative.Length && entry[relative.Length] == '/' && SameName(entry[..relative.Length], relative))
                         return CheckpointTrackedAnswer.Yes;
             }
             return CheckpointTrackedAnswer.No;

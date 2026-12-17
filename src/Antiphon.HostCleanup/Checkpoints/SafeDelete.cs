@@ -270,7 +270,7 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
             return allowOutsideRepository ? null : "not-a-repository";
         if (trackedChecked)
             return null;
-        if (Answered(owner, [full], gitExecutable, out var answer))
+        if (Answered(owner, [full], [], gitExecutable, out var answer))
             return answer;
 
         var git = string.IsNullOrWhiteSpace(gitExecutable) ? "git" : gitExecutable;
@@ -340,14 +340,14 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
     // The tracked-path question through the context's answerer (CheckpointCleanupContext.TrackedPaths): true with its
     // reason (null untracked, "tracked", or a refusal), or false when git answers instead: a caller that names its own
     // git executable (custom-git), or a context with no answerer (a test's git runner or modelled filesystem).
-    private bool Answered(string owner, IReadOnlyCollection<string> fullPaths, string? gitExecutable, out string? reason)
+    private bool Answered(string owner, IReadOnlyCollection<string> fullPaths, IReadOnlyCollection<string> exactPaths, string? gitExecutable, out string? reason)
     {
         reason = null;
         if (!string.IsNullOrWhiteSpace(gitExecutable) || context.TrackedPaths is not { } answerer)
             return false;
         try
         {
-            reason = answerer.Tracked(owner, fullPaths).Reason;
+            reason = answerer.Tracked(owner, fullPaths, exactPaths).Reason;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -396,7 +396,10 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
     public string? PreflightRoots(string repository, IReadOnlyCollection<string> roots, string? gitExecutable = null, int? timeoutMs = null, int? commandLineBudget = null)
         => PreflightRoots(repository, roots, gitExecutable, timeoutMs, commandLineBudget, tracked: true);
 
-    internal string? PreflightRoots(string repository, IReadOnlyCollection<string> roots, string? gitExecutable, int? timeoutMs, int? commandLineBudget, bool tracked)
+    // exact: paths tracked only when an index entry is equal to one (a write's missing ancestors), asked in the same
+    // query as the roots.
+    internal string? PreflightRoots(string repository, IReadOnlyCollection<string> roots, string? gitExecutable, int? timeoutMs, int? commandLineBudget, bool tracked,
+        IReadOnlyCollection<string>? exact = null)
     {
         if (roots.Count == 0)
             return "git-failed";
@@ -421,13 +424,23 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
         }
         if (!tracked)
             return null;
-        if (Answered(owner, paths, gitExecutable, out var answer))
+        var exactPaths = new List<string>();
+        foreach (var path in exact ?? [])
+        {
+            var full = Canonical(path);
+            if (full is null)
+                return "path-unsafe";
+            exactPaths.Add(full);
+        }
+        if (Answered(owner, paths, exactPaths, gitExecutable, out var answer))
             return answer;
 
         var prefix = LsFiles(owner);
         var batch = new List<string>(prefix);
         var matched = false;
-        foreach (var path in paths)
+        // With exact paths an entry git lists counts only when it is equal to or under a root, or equal to an exact path.
+        var classify = exactPaths.Count == 0 ? null : new ListedClassifier(owner, paths, exactPaths, Io.Platform == CheckpointPlatform.Windows);
+        foreach (var path in paths.Concat(exactPaths))
         {
             if (batch.Count > prefix.Length)
             {
@@ -461,9 +474,60 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
                 return listed.Failure;
             if (listed.ExitCode != 0)
                 return "git-failed";
-            if (listed.Stdout.Length != 0)
+            if (listed.Stdout.Length != 0 && (classify is null || classify.AnyTracked(listed.Stdout)))
                 any = true;
             return null;
+        }
+    }
+
+    // Classifies git's ls-files -z listing (paths relative to the checkout) for a query that mixes roots (an entry equal
+    // or under) with exact paths (an entry equal). ASCII case folded on Windows, as --icase-pathspecs matched.
+    private sealed class ListedClassifier
+    {
+        private readonly List<string>? _roots;
+        private readonly HashSet<string> _exact;
+        private readonly StringComparison _comparison;
+        private readonly bool _windows;
+
+        public ListedClassifier(string owner, IReadOnlyCollection<string> roots, IReadOnlyCollection<string> exact, bool fold)
+        {
+            _comparison = fold ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            _windows = fold;
+            var ownerSlash = Slashed(owner);
+            _roots = [];
+            foreach (var root in roots)
+            {
+                if (Relative(ownerSlash, root) is not { } relative) { _roots = null; break; }
+                _roots.Add(relative);
+            }
+            _exact = new HashSet<string>(fold ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            foreach (var path in exact)
+                if (Relative(ownerSlash, path) is { Length: > 0 } relative) _exact.Add(relative);
+        }
+
+        public bool AnyTracked(string listing)
+        {
+            foreach (var entry in listing.Split('\0', StringSplitOptions.RemoveEmptyEntries))
+            {
+                // A root outside the checkout as spelled cannot be placed: any listed entry is tracked, as before.
+                if (_roots is null || _exact.Contains(entry)) return true;
+                foreach (var root in _roots)
+                    if (root.Length == 0 || string.Equals(entry, root, _comparison)
+                        || entry.Length > root.Length && entry[root.Length] == '/' && entry.StartsWith(root, _comparison))
+                        return true;
+            }
+            return false;
+        }
+
+        // Windows separators become '/'; elsewhere a backslash is part of a name.
+        private string Slashed(string path) => (_windows ? path.Replace('\\', '/') : path).TrimEnd('/');
+
+        private string? Relative(string ownerSlash, string full)
+        {
+            var spelled = Slashed(full);
+            return string.Equals(spelled, ownerSlash, _comparison) ? ""
+                : spelled.StartsWith(ownerSlash + "/", _comparison) ? spelled[(ownerSlash.Length + 1)..]
+                : null;
         }
     }
 

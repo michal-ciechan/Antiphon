@@ -59,10 +59,11 @@ internal static class TrackedIndexCache
     internal const string Refused = "tracked-index-refused: ";
 
     private static readonly ConcurrentDictionary<string, Loaded> Cache = new(StringComparer.Ordinal);
-    private static long _loads;
+    [ThreadStatic] private static long _loads;
 
-    /// <summary>Loads made by this process (each an open and a parse). Tests count reuse with it.</summary>
-    internal static long Loads => Interlocked.Read(ref _loads);
+    /// <summary>Loads (each an open and a parse) made on the calling thread: a lookup loads on its caller's thread, so a
+    /// test counts its own reuse with it, whatever runs beside it.</summary>
+    internal static long Loads => _loads;
 
     private static bool Fold => OperatingSystem.IsWindows();
 
@@ -82,7 +83,7 @@ internal static class TrackedIndexCache
     /// <paramref name="owner"/> is the checkout root as the caller spells it (the cache key); <paramref name="relatives"/>
     /// are '/'-separated paths inside it, "" for the root itself.
     /// </summary>
-    internal static string? Lookup(string owner, IReadOnlyCollection<string> relatives, out bool tracked)
+    internal static string? Lookup(string owner, IReadOnlyCollection<string> relatives, IReadOnlyCollection<string> exact, out bool tracked)
     {
         tracked = false;
         string[] keys;
@@ -104,9 +105,21 @@ internal static class TrackedIndexCache
             Evict();
             keys = loaded.Keys;
         }
-        tracked = Contains(keys, relatives);
+        tracked = Contains(keys, relatives) || ContainsExactly(keys, exact);
         return null;
     }
+
+    /// <summary>
+    /// Whether a load of an index with this stamp, started at <paramref name="started"/>, may be reused: a file id that
+    /// cannot repeat (local NTFS), or else a change time that the filesystem really keeps (above zero and not before the
+    /// last write; FAT and exFAT report zero, a statx without STATX_CTIME leaves it zero) lying over two seconds before
+    /// the load. Anything else is reloaded on every lookup.
+    /// </summary>
+    internal static bool Reusable(FileStamp index, DateTime started) =>
+        index.Exists && index.HasId
+        && (index.UniqueId
+            || index.Changed > 0 && index.Changed >= index.Modified
+               && started - DateTime.FromFileTimeUtc(index.Changed) > TimeSpan.FromSeconds(2));
 
     // Drops the least recently used entries past Capacity. A lookup racing it at worst reloads.
     private static void Evict()
@@ -130,7 +143,7 @@ internal static class TrackedIndexCache
 
     private static Loaded? Load(string owner, out string? refusal)
     {
-        Interlocked.Increment(ref _loads);
+        _loads++;
         refusal = null;
         try
         {
@@ -192,9 +205,7 @@ internal static class TrackedIndexCache
             // Reused only when a rewrite must show: an NTFS file id (with its sequence number), or, on any other filesystem
             // (Linux inodes can be reused at once), an index whose last change (ctime / ChangeTime, which the system
             // sets and a writer cannot put back) is over two seconds before the load.
-            var reusable = index.Exists && index.HasId
-                && (index.UniqueId || started - DateTime.FromFileTimeUtc(index.Changed) > TimeSpan.FromSeconds(2));
-            return new Loaded(gitDir, dotGit, index, config, worktreeConfig, common, keys, reusable);
+            return new Loaded(gitDir, dotGit, index, config, worktreeConfig, common, keys, Reusable(index, started));
         }
         catch (Exception ex) when (ex is not (OutOfMemoryException or StackOverflowException or OperationCanceledException))
         {
@@ -253,6 +264,19 @@ internal static class TrackedIndexCache
             var prefix = relative + "/";
             at = LowerBound(keys, prefix);
             if (at < keys.Length && keys[at].StartsWith(prefix, StringComparison.Ordinal)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Whether a sorted key set holds an entry equal to one of the relative paths (never "", the root).</summary>
+    internal static bool ContainsExactly(string[] keys, IReadOnlyCollection<string> relatives)
+    {
+        foreach (var raw in relatives)
+        {
+            if (raw.Length == 0) continue;
+            var relative = Fold ? AsciiLower(raw) : raw;
+            var at = LowerBound(keys, relative);
+            if (at < keys.Length && string.Equals(keys[at], relative, StringComparison.Ordinal)) return true;
         }
         return false;
     }
@@ -415,7 +439,9 @@ internal static class TrackedIndexCache
             : path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..]
             : @"\\?\" + path;
 
-        private static readonly ConcurrentDictionary<uint, bool> NtfsVolumes = new();
+        // Per volume (serial and mount root): local NTFS, whose file id alone shows a rewrite. A share reporting NTFS
+        // (Samba, a Windows server) is not trusted: its ids are whatever the server maps.
+        private static readonly ConcurrentDictionary<(uint Serial, string Root), bool> LocalNtfsVolumes = new();
 
         private static FileStamp Windows(string path, bool identityOnlyForDirectory)
         {
@@ -429,15 +455,47 @@ internal static class TrackedIndexCache
             if (!GetFileInformationByHandle(handle, out var info))
                 return new(false, 0, 0, 0, 0, 0, false, false, Marshal.GetLastWin32Error());
             var id = ((ulong)info.IndexHigh << 32) | info.IndexLow;
-            var unique = NtfsVolumes.GetOrAdd(info.VolumeSerial, _ => FileSystemName(handle) == "NTFS");
+            var unique = LocalNtfs(path, info.VolumeSerial, handle);
             if (identityOnlyForDirectory && (info.Attributes & 0x10) != 0)
                 return new(true, 0, 0, 0, info.VolumeSerial, id, true, unique);
             // ChangeTime (FILE_BASIC_INFO): set by the system on every change, rename included; the creation time is not
             // (file tunnelling hands a renamed-over name its predecessor's creation time).
-            if (!GetFileInformationByHandleEx(handle, 0, out var basic, Marshal.SizeOf<BasicInformation>()))
+            if (!GetFileInformationByHandleEx(handle, 0, out BasicInformation basic, Marshal.SizeOf<BasicInformation>()))
                 return new(false, 0, 0, 0, 0, 0, false, false, Marshal.GetLastWin32Error());
             return new(true, ((long)info.SizeHigh << 32) | info.SizeLow, info.LastWrite, basic.Change, info.VolumeSerial, id, true, unique);
         }
+
+        // Decided once per (volume serial, path root): not a UNC path, not on a DRIVE_REMOTE root, the opened file has no
+        // remote protocol (a symbolic link into a share), and the filesystem is NTFS.
+        private static bool LocalNtfs(string path, uint serial, SafeFileHandle handle)
+        {
+            if (path.StartsWith(@"\\", StringComparison.Ordinal) || Path.GetPathRoot(path) is not { Length: > 0 } root)
+                return false;
+            return LocalNtfsVolumes.GetOrAdd((serial, root), key =>
+                GetDriveType(key.Root) != 4
+                && !GetFileInformationByHandleEx(handle, 13, out RemoteProtocolInformation _, Marshal.SizeOf<RemoteProtocolInformation>())
+                && FileSystemName(handle) == "NTFS");
+        }
+
+        // FILE_REMOTE_PROTOCOL_INFO (FileRemoteProtocolInfo, class 13): filled only for a file on a remote filesystem.
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RemoteProtocolInformation
+        {
+            public ushort StructureVersion, StructureSize;
+            public uint Protocol;
+            public ushort ProtocolMajorVersion, ProtocolMinorVersion, ProtocolRevision, Reserved;
+            public uint Flags;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 16)] public uint[] GenericReserved;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 16)] public uint[] ProtocolSpecific;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetFileInformationByHandleEx(SafeFileHandle handle, int informationClass, out RemoteProtocolInformation info, int size);
+
+        // DRIVE_REMOTE is 4.
+        [DllImport("kernel32.dll", EntryPoint = "GetDriveTypeW", CharSet = CharSet.Unicode)]
+        private static extern uint GetDriveType(string root);
 
         private static string? FileSystemName(SafeFileHandle handle)
         {
@@ -455,12 +513,16 @@ internal static class TrackedIndexCache
                 var errno = Marshal.GetLastPInvokeError();
                 return errno is 2 or 20 ? default : new(false, 0, 0, 0, 0, 0, false, false, errno);
             }
+            // stx_mask: what the filesystem filled in. No inode, no id; no ctime, Changed 0 (never aged, never reused).
+            var mask = BinaryPrimitives.ReadUInt32LittleEndian(buffer);
+            var hasId = (mask & 0x100) != 0;
             var mode = BinaryPrimitives.ReadUInt16LittleEndian(buffer[28..]);
             var inode = BinaryPrimitives.ReadUInt64LittleEndian(buffer[32..]);
             var device = ((ulong)BinaryPrimitives.ReadUInt32LittleEndian(buffer[136..]) << 32) | BinaryPrimitives.ReadUInt32LittleEndian(buffer[140..]);
-            if (identityOnlyForDirectory && (mode & 0xF000) == 0x4000) return new(true, 0, 0, 0, device, inode, true);
+            if (identityOnlyForDirectory && (mode & 0xF000) == 0x4000) return new(true, 0, 0, 0, device, inode, hasId);
             var size = (long)BinaryPrimitives.ReadUInt64LittleEndian(buffer[40..]);
-            return new(true, size, FileTime(buffer[112..]), FileTime(buffer[96..]), device, inode, true);
+            var changed = (mask & 0x80) != 0 ? FileTime(buffer[96..]) : 0;
+            return new(true, size, FileTime(buffer[112..]), changed, device, inode, hasId);
         }
 
         // A statx timestamp (seconds, nanoseconds) as a FILETIME, as Windows reports times (100 ns ticks since 1601).

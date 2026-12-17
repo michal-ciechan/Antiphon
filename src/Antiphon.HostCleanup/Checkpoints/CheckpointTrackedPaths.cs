@@ -14,9 +14,11 @@ public interface ICheckpointTrackedPaths
 {
     /// <summary>
     /// <paramref name="owner"/>: the checkout root (it holds <c>.git</c>), spelled as the caller found it;
-    /// <paramref name="fullPaths"/>: canonical full paths (no trailing separator).
+    /// <paramref name="fullPaths"/>: canonical full paths (no trailing separator), tracked when an entry is equal to one
+    /// or under it; <paramref name="exactPaths"/>: canonical full paths tracked only when an entry is equal to one (a
+    /// write's missing ancestors: a deleted tracked file there, not an unrelated entry beside the destination).
     /// </summary>
-    CheckpointTrackedAnswer Tracked(string owner, IReadOnlyCollection<string> fullPaths);
+    CheckpointTrackedAnswer Tracked(string owner, IReadOnlyCollection<string> fullPaths, IReadOnlyCollection<string>? exactPaths = null);
 }
 
 /// <summary>An answer (<see cref="Tracked"/>) or a refusal (<see cref="Refusal"/> set): custody leaves the path in place.</summary>
@@ -49,9 +51,18 @@ public sealed class CheckpointTrackedIndex : ICheckpointTrackedPaths
 
     internal static int Cached => TrackedIndexCache.Count;
 
-    public CheckpointTrackedAnswer Tracked(string owner, IReadOnlyCollection<string> fullPaths)
+    public CheckpointTrackedAnswer Tracked(string owner, IReadOnlyCollection<string> fullPaths, IReadOnlyCollection<string>? exactPaths = null)
     {
         owner = Path.TrimEndingDirectorySeparator(Path.GetFullPath(owner));
+        if (Relatives(owner, fullPaths) is not { } relatives || Relatives(owner, exactPaths ?? []) is not { } exact)
+            return CheckpointTrackedAnswer.Refused(TrackedIndexCache.Refused + "outside-checkout");
+        var refusal = TrackedIndexCache.Lookup(owner, relatives, exact, out var tracked);
+        return refusal is null ? new(tracked, null) : CheckpointTrackedAnswer.Refused(refusal);
+    }
+
+    // Each path inside the checkout as spelled, '/'-separated ("" for the checkout itself); null if any is not.
+    private static List<string>? Relatives(string owner, IReadOnlyCollection<string> fullPaths)
+    {
         var relatives = new List<string>(fullPaths.Count);
         foreach (var full in fullPaths)
         {
@@ -61,13 +72,12 @@ public sealed class CheckpointTrackedIndex : ICheckpointTrackedPaths
                      && (full[owner.Length] == Path.DirectorySeparatorChar || owner.EndsWith(Path.DirectorySeparatorChar)))
                 relative = full[owner.Length..].TrimStart(Path.DirectorySeparatorChar).TrimEnd(Path.DirectorySeparatorChar);
             else
-                return CheckpointTrackedAnswer.Refused(TrackedIndexCache.Refused + "outside-checkout");
+                return null;
             if (OperatingSystem.IsWindows()) relative = relative.Replace('\\', '/');
             if (relative.Split('/').Any(part => part is "." or ".."))
-                return CheckpointTrackedAnswer.Refused(TrackedIndexCache.Refused + "outside-checkout");
+                return null;
             relatives.Add(relative);
         }
-        var refusal = TrackedIndexCache.Lookup(owner, relatives, out var tracked);
-        return refusal is null ? new(tracked, null) : CheckpointTrackedAnswer.Refused(refusal);
+        return relatives;
     }
 }

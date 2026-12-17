@@ -194,9 +194,10 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
     // One tracked-path lookup per write (owner decision 2026-12-17): the write's first check asks it (tracked true);
     // the parent re-walk before the temporary and the CARD-1199 recheck after it (tracked false) repeat every other
     // check (root, links, existence, creation record) but not the lookup. A path that becomes tracked between them is
-    // the accepted residue. The lookup takes the destination and each missing ancestor up to the first existing entry,
-    // in the one query: the parent walk then creates those directories without asking again, so a deleted tracked
-    // file a/b refuses a write to a/b/c here.
+    // the accepted residue. The lookup takes the destination (an entry equal or under) and each missing ancestor up to
+    // the first existing entry (an entry equal: a deleted tracked file there) in the one query: the parent walk then
+    // creates those directories without asking again, so a deleted tracked file a/b refuses a write to a/b/c here,
+    // while an unrelated tracked a/x does not.
     internal string? Refusal(string path, WriteOwnership ownership, bool tracked)
     {
         var full = Canonical(path);
@@ -207,8 +208,8 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         var link = LinkRefusal(full);
         if (link is not null)
             return link;
-        var git = SafeDelete.PreflightRoots(full, tracked ? WithMissingAncestors(full) : [full], ownership.GitExecutable,
-            ownership.GitTimeoutMilliseconds, null, tracked);
+        var git = SafeDelete.PreflightRoots(full, [full], ownership.GitExecutable, ownership.GitTimeoutMilliseconds, null, tracked,
+            tracked ? MissingAncestors(full) : null);
         if (git is not null)
             return git;
         if (!Io.Exists(full))
@@ -561,14 +562,15 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         var link = LinkRefusal(full);
         if (link is not null)
             return link;
-        return SafeDelete.PreflightRoots(full, WithMissingAncestors(full), ownership.GitExecutable, ownership.GitTimeoutMilliseconds);
+        return SafeDelete.PreflightRoots(full, [full], ownership.GitExecutable, ownership.GitTimeoutMilliseconds, null, tracked: true,
+            MissingAncestors(full));
     }
 
-    // The destination and each ancestor the write's parent walk would create: every one up to (not including) the
-    // first that exists as any entry.
-    private List<string> WithMissingAncestors(string full)
+    // Each ancestor the write's parent walk would create: every one up to (not including) the first that exists as any
+    // entry.
+    private List<string> MissingAncestors(string full)
     {
-        var paths = new List<string> { full };
+        var paths = new List<string>();
         for (var parent = Path.GetDirectoryName(full); !string.IsNullOrEmpty(parent) && !Io.Exists(parent); parent = Path.GetDirectoryName(parent))
             paths.Add(parent);
         return paths;
