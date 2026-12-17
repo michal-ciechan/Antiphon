@@ -148,7 +148,16 @@ public partial class ReviewEndToEndApiTests
             prior.GetProperty("id").GetGuid().ShouldBe(deck.GetProperty("id").GetGuid());
             var history = await client.GetFromJsonAsync<JsonElement>($"{path}/{prior.GetProperty("id").GetString()}", ct);
             (await db.ReviewDecks.AsNoTracking().Where(d => d.Id == deckId).Select(d => d.StoryJson).SingleAsync(ct)).ShouldBe(stored);
-            history.GetProperty("story").GetRawText().ShouldBe(detail.GetProperty("story").GetRawText());
+            var projected = history.GetProperty("story");
+            history.GetProperty("deck").GetProperty("stale").GetBoolean().ShouldBeTrue();
+            projected.TryGetProperty("findingEvidence", out _).ShouldBeFalse();
+            projected.GetProperty("pr").GetProperty("chips").EnumerateArray().Select(c => c.GetProperty("label").GetString())
+                .ShouldBe(["Review evidence unverified. Open a new deck for current findings.", "feature", "concurrency"]);
+            var summary = projected.GetProperty("slides")[0].GetProperty("columns")[0][0];
+            summary.GetProperty("type").GetString().ShouldBe("card");
+            summary.GetProperty("title").GetString().ShouldBe("Release the lease after the save");
+            projected.GetRawText().ShouldNotContain("highest blast-radius score");
+            projected.GetProperty("pending").GetRawText().ShouldBe(detail.GetProperty("story").GetProperty("pending").GetRawText());
             var reviewer = list.GetProperty("kinds").EnumerateArray().Single(k => k.GetProperty("kind").GetString() == "reviewer");
             foreach (var state in new[] { list, reviewer })
             {
