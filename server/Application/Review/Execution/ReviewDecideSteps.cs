@@ -816,8 +816,8 @@ public static class ReviewDecideSteps
         if (ReviewWalk.Output<ApprovalRecord>(execution) is { ApprovedSha.Length: > 0 })
             return;
         var gate = await walk.Store.ApprovingGateAsync(walk.Key, execution, ct);
-        // GitHub #334: a gate the walk passed on an approval on the code host may not be saved yet; its output names the approver.
-        var hostApproval = GateHostApproval(execution) ?? ReviewHostApproval.Read(gate?.HostApprovalJson);
+        // A later submission can replace the opening flag. Only a gate passed in this walk may still be unsaved.
+        var hostApproval = gate is null ? GateHostApproval(execution) : ReviewHostApproval.Read(gate.HostApprovalJson);
         if (!ReviewHostApproval.Decides(hostApproval))
             hostApproval = null;
         var by = hostApproval?.Login ?? gate?.DecidedBy ?? "a human";
