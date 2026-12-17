@@ -700,6 +700,77 @@ public sealed class ReviewDeckSlideTests
     }
 
     [Test]
+    public async Task Linked_deck_loses_current_status_when_a_member_republishes_at_the_same_head()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var model = new ScriptedCompletions();
+        await using var services = Services(schema.ConnectionString, new(), model);
+        ((ScriptedCodeHost)services.GetRequiredService<ICodeHost>()).Open(8, "Checkout", "dana", "base", "head", [], "");
+        var request = new ReviewDeckMultiRequest("linked", ["#7"]);
+        Guid anchor, member, old;
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var sp = scope.ServiceProvider;
+            var graph = sp.GetRequiredService<ReviewWorkflowService>().Default;
+            anchor = await SeedAsync(sp, (row, _) => row.Subject.PrNumber = 8);
+            var suspect = Candidate("A", "Disproved member subtotal");
+            member = await SeedAsync(sp, (row, db) =>
+            {
+                Pin(row, db, graph);
+                row.Status = ReviewRunStatus.Running;
+                row.Nodes = [Selection(1, 1, Check("rounding", "Rounding rule")),
+                    Output(1, 2, "publish", ReviewNodeKind.Code, VerifiedPublication("F1"))];
+                db.ReviewFindings.Add(OpenFinding(row, suspect));
+            });
+            var service = sp.GetRequiredService<ReviewDeckService>();
+            old = (await service.MultiAsync(anchor, request, default)).Deck.Id;
+            var initial = await service.GetAsync(anchor, old, default);
+            initial.Story.GetRawText().ShouldContain(suspect.Title);
+            initial.Story.GetRawText().ShouldContain("\"source\":\"finding\"");
+            (await service.ListAsync(anchor, default)).Kinds!.Single(k => k.Kind == "linked").CurrentDeckId.ShouldBe(old);
+
+            var context = sp.GetRequiredService<AppDbContext>();
+            var collate = Output(1, 4, "collate", ReviewNodeKind.Join, new CollateOutput([suspect], [], []));
+            var verify = Output(1, 5, "verify", ReviewNodeKind.Completion, new VerifyOutput([],
+                [new(suspect.Group, suspect.Check, suspect.File, suspect.Anchor, "disproved by the verifier")], true));
+            collate.RunId = verify.RunId = member;
+            context.ReviewNodeExecutions.AddRange(collate, verify);
+            await context.SaveChangesAsync();
+            context.ChangeTracker.Clear();
+            await PublishAsync(sp, member, graph);
+        }
+
+        await using var fresh = services.CreateAsyncScope();
+        var decks = fresh.ServiceProvider.GetRequiredService<ReviewDeckService>();
+        foreach (var run in new[] { anchor, member })
+        {
+            var before = await decks.ListAsync(run, default);
+            var row = before.Decks.Single(d => d.Id == old);
+            row.Members!.Count.ShouldBe(2);
+            row.Members!.ShouldAllBe(m => !m.Moved && m.CurrentHeadSha == m.HeadSha);
+            var kind = before.Kinds!.Single(k => k.Kind == "linked");
+            (kind.State, kind.CurrentDeckId, row.Stale).ShouldBe(("stale", (Guid?)null, true));
+        }
+        var history = await decks.GetAsync(anchor, old, default);
+        history.Deck.Stale.ShouldBeTrue();
+        history.Story.GetRawText().ShouldNotContain("\"source\":\"finding\"");
+        history.Story.GetRawText().ShouldNotContain("highest code risk");
+        history.Story.GetRawText().ShouldNotContain("\"risk\":\"medium\"");
+        (await decks.DownloadAsync(anchor, old, default)).Html.ShouldNotContain("\"source\":\"finding\"");
+        var updated = await decks.MultiAsync(anchor, request, default);
+        updated.Deck.Id.ShouldNotBe(old);
+        (updated.Cached, updated.ModelCalls).ShouldBe((false, 1));
+        var story = (await decks.GetAsync(anchor, updated.Deck.Id, default)).Story.GetRawText();
+        story.ShouldNotContain("Disproved member subtotal");
+        story.ShouldContain("Rounding rule");
+        var cached = await decks.MultiAsync(anchor, request, default);
+        (cached.Cached, cached.ModelCalls, cached.Deck.Id).ShouldBe((true, 0, updated.Deck.Id));
+        var after = (await decks.ListAsync(anchor, default)).Kinds!.Single(k => k.Kind == "linked");
+        (after.State, after.CurrentDeckId).ShouldBe(("ready", (Guid?)updated.Deck.Id));
+        model.Requests.Count.ShouldBe(2);
+    }
+
+    [Test]
     [Arguments(true)]
     [Arguments(false)]
     public async Task Fixing_a_finding_again_after_writing_questions_misses_the_rewritten_deck(bool regenerate)

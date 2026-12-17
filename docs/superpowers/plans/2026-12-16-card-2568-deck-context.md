@@ -102,12 +102,22 @@ in test bodies. Keep the existing provisional estimates and timeouts.
   and a summary card. Check automatic and lazy generation, the comment preview,
   the current ID and cache hit after recreating the service provider, and history.
 
+## Read-time compatibility after Review dee42fde
+
+Run CP-2 on the three witness commits together, then the closed table with fresh
+build outputs. D1 checks an unstamped story, slide history and offline download.
+D2a exercises Fixed, WillFix and Fixed again across both Questions writes.
+D2b checks both members' listings after same-head Publish and a new cache hit.
+The four cases reuse the shared template and scripted services, with no new
+processes. Review measured builds of 125, 405 and 40 seconds and a 10.3 second
+service test body. Keep the provisional budgets and timeouts unchanged.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---|---|
 | CP-1 | all | `tests/Antiphon.Server.Review.Tests -> bin-c2568-640b-final-diff/` | context | `/*/*/ReviewDeckDiffTests/*` | V-1, V-2, V-3 | all listed, 0 failed | 24 | 6 |
-| CP-2 | all | `tests/Antiphon.Tests -> bin-c2568-640b-final-service/` | service | `/*/*/ReviewDeckSlideTests/*` | V-2, V-4, R-1, D1-D4 | all listed, 0 failed | 28 | 9 |
+| CP-2 | all | `tests/Antiphon.Tests -> bin-c2568-f51e-red-service/` | service | `/*/*/ReviewDeckSlideTests/*` | V-2, V-4, R-1, D1-D4 | all listed, 0 failed | 32 | 9 |
 | CP-3 | all | `tests/Antiphon.Tests.Invariants -> bin-c2568-640b-final-fixture/` | fixture | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | all listed, 0 failed | 1 | 2 |
 | CP-4 | all | CP-2 | layering | `/*/*/C1729LayeringGuardTests/*` | R-2 | all listed, 0 failed | 12 | 1 |
 | CP-5 | all | CP-2 | final-guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)/*` | R-2 | all listed, 0 failed | 74 | 2 |
