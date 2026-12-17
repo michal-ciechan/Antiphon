@@ -191,4 +191,91 @@ public partial class ReviewPollingApiTests
             };
         }
     }
+    [Test]
+    public async Task C2571_waiting_worker_observes_the_sixth_failed_read_before_sending()
+    {
+        const int number = 25784;
+        var (client, _, id, pr) = await DisputableRunAsync(number);
+        using var http = client;
+        using var observer = factory.Services.CreateScope();
+        var db = observer.ServiceProvider.GetRequiredService<AppDbContext>();
+        var summaries = SummaryClaims(observer, number);
+        var executor = factory.Services.GetRequiredService<IOptions<ReviewExecutorSettings>>().Value;
+        var enabled = executor.Enabled;
+        var login = factory.Host.PostingLogin;
+        executor.Enabled = false;
+        factory.Decisions.Reset();
+        factory.Decisions.Pick("fix_f1", "fixed", DecisionQuestionKind.Choice);
+        using var deadline = new CancellationTokenSource(StepTimeout);
+        var ct = deadline.Token;
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var reads = 0;
+        try
+        {
+            using (var request = factory.Services.CreateScope())
+            {
+                var service = ActivatorUtilities.CreateInstance<ReviewService>(request.ServiceProvider, new ReviewViewer("ops", null, []));
+                await service.CheckFixesCoreAsync(Guid.Parse(id), null, ct);
+            }
+            var summary = await summaries.SingleAsync(ct);
+            factory.Host.Comment(number, "accepted", ReviewWalk.BotLogin, "NONE", summary.Reply!);
+            factory.Host.PostingLogin = _ =>
+            {
+                var attempt = Interlocked.Increment(ref reads);
+                if (attempt == 6)
+                {
+                    reached.SetResult();
+                    release.Wait(ct);
+                }
+                return attempt > 6 ? ReviewWalk.BotLogin : throw new IOException("Cannot verify the author");
+            };
+            for (var i = 0; i < 5; i++)
+                await RecoverSummaryAsync(new RecordingLogger<ReviewPublications>());
+            var failures = CommandClaims(observer, number, "fix-read:" + summary.CommentId);
+            (await failures.SingleAsync(ct)).AckAttempts.ShouldBe(5);
+
+            using var first = factory.Services.CreateScope();
+            using var second = factory.Services.CreateScope();
+            var waitingDb = second.ServiceProvider.GetRequiredService<AppDbContext>();
+            await waitingDb.Database.OpenConnectionAsync(ct);
+            var pid = (await waitingDb.Database.SqlQueryRaw<int>("SELECT pg_backend_pid() AS \"Value\"").ToListAsync(ct)).Single();
+            var holder = first.ServiceProvider.GetRequiredService<ReviewPublications>().RecoverAsync(ct);
+            Task waiter = Task.CompletedTask;
+            try
+            {
+                await reached.Task.WaitAsync(ct);
+                waiter = second.ServiceProvider.GetRequiredService<ReviewPublications>().RecoverAsync(ct);
+                // The second UPDATE must have started before the first transaction commits.
+                while (!waiter.IsCompleted && !(await db.Database.SqlQuery<bool>(
+                           $"SELECT cardinality(pg_blocking_pids({pid})) > 0 AS \"Value\"").ToListAsync(ct)).Single())
+                    await Task.Delay(20, ct);
+                waiter.IsCompleted.ShouldBeFalse();
+            }
+            finally
+            {
+                release.Set();
+                await Task.WhenAll(holder, waiter);
+            }
+
+            reads.ShouldBe(6);
+            (await failures.SingleAsync(ct)).AckAttempts.ShouldBe(6);
+            var suspended = await summaries.SingleAsync(ct);
+            suspended.AckAttempts.ShouldBe(0);
+            suspended.AcknowledgedAt.ShouldBeNull();
+            (await RequestFixCheckAsync(client, id)).Verdicts.ShouldBeEmpty();
+            reads.ShouldBe(7);
+            var confirmed = await summaries.SingleAsync(ct);
+            confirmed.AckAttempts.ShouldBe(1);
+            confirmed.AcknowledgedAt.ShouldNotBeNull();
+            pr.Read(p => p.ConversationReplies.Count).ShouldBe(0);
+            factory.Decisions.Requests.ShouldHaveSingleItem();
+        }
+        finally
+        {
+            factory.Host.PostingLogin = login;
+            executor.Enabled = enabled;
+            await summaries.Where(c => c.AcknowledgedAt == null).ExecuteDeleteAsync();
+        }
+    }
 }
