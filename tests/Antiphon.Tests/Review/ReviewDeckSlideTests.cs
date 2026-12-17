@@ -248,6 +248,91 @@ public sealed class ReviewDeckSlideTests
     }
 
     [Test]
+    [Arguments("regenerate")]
+    [Arguments("first-write")]
+    [Arguments("same-slide")]
+    [Arguments("changed-evidence")]
+    public async Task In_flight_regeneration_merges_independent_writes_and_refuses_stale_results(string concurrent)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var model = new ScriptedCompletions();
+        await using var services = Services(schema.ConnectionString, new(), model, large: concurrent == "regenerate");
+        await using var first = services.CreateAsyncScope();
+        await using var second = services.CreateAsyncScope();
+        var slow = first.ServiceProvider.GetRequiredService<ReviewDeckService>();
+        var fast = second.ServiceProvider.GetRequiredService<ReviewDeckService>();
+        var run = await SeedAsync(first.ServiceProvider, (row, db) =>
+        {
+            row.Nodes = [Selection(1, 1, Check("currency", "Currency rule")),
+                Output(1, 2, "publish", ReviewNodeKind.Code, VerifiedPublication("F1"))];
+            db.ReviewFindings.Add(OpenFinding(row, Candidate("A", "Subtotal issue")));
+        });
+        var outline = await slow.OpenAsync(run, default);
+        var deck = outline.Deck.Id;
+        var original = (await slow.GetAsync(run, deck, default)).Story.Deserialize<DeckStory>(ReviewWalk.Json)!;
+        var questions = original.Slides.ToList().FindIndex(s => s.Kicker == "Questions") + 1;
+        outline.PendingSlides.ShouldContain(1);
+        outline.PendingSlides.ShouldContain(questions);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answer = model.Prompted!;
+        model.Prompted = async (request, options, ct) =>
+        {
+            if (entered.TrySetResult())
+                await release.Task.WaitAsync(ct);
+            return await answer(request, options, ct);
+        };
+
+        var delayed = slow.RegenerateSlideAsync(run, deck, 1, default);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            if (concurrent == "changed-evidence")
+            {
+                var db = second.ServiceProvider.GetRequiredService<AppDbContext>();
+                (await db.ReviewFindings.SingleAsync(f => f.RunId == run)).Status = ReviewFindingStatus.Dismissed;
+                await db.SaveChangesAsync();
+                db.ChangeTracker.Clear();
+            }
+            if (concurrent == "first-write")
+                await fast.OpenSlideAsync(run, deck, questions, default);
+            else
+                await fast.RegenerateSlideAsync(run, deck, concurrent == "same-slide" ? 1 : questions, default);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        var conflict = concurrent is "same-slide" or "changed-evidence";
+        if (conflict)
+            (await Should.ThrowAsync<ConflictException>(() => delayed)).Code.ShouldBe("review_deck_slide_conflict");
+        else
+            (await delayed).Version.Version.ShouldBe(2);
+        await using var fresh = services.CreateAsyncScope();
+        var decks = fresh.ServiceProvider.GetRequiredService<ReviewDeckService>();
+        var saved = await decks.GetAsync(run, deck, default);
+        var story = saved.Story.Deserialize<DeckStory>(ReviewWalk.Json)!;
+        var completed = new[] { 1, questions }.Where(i => i == 1 ? concurrent != "changed-evidence" : concurrent != "same-slide").ToList();
+        (story.Pending ?? []).Select(i => i + 1).ShouldBe(outline.PendingSlides.Except(completed));
+        foreach (var slide in completed)
+        {
+            var versions = saved.SlideVersions!.Where(v => v.Slide == slide - 1).Select(v => v.Version).ToList();
+            versions.ShouldBe(slide == questions && concurrent == "first-write" ? Array.Empty<int>() : new[] { 1, 2 });
+        }
+        saved.Deck.RegenerationCostUsd.ShouldBe(concurrent == "regenerate" ? 0.002m : 0.001m);
+        var calls = concurrent == "first-write" ? 2 : 1;
+        (saved.Deck.CostUsd, saved.Deck.InputTokens, saved.Deck.OutputTokens).ShouldBe((calls * 0.001m, calls * 20L, calls * 10L));
+        saved.Deck.Stale.ShouldBeFalse();
+        if (concurrent == "changed-evidence")
+            saved.Story.GetRawText().ShouldNotContain("Subtotal issue");
+        else
+            saved.Story.GetProperty("slides")[0].GetRawText().ShouldContain("Updated totals");
+        (await decks.OpenAsync(run, default)).Deck.Id.ShouldBe(deck);
+        model.Requests.Count.ShouldBe(3);
+    }
+
+    [Test]
     public async Task Deck_calls_use_the_union_of_selected_checks_and_last_available_categorisation()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
