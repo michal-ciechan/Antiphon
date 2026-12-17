@@ -70,8 +70,7 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
         github.Comments = [github.Comment(11, "team", "MEMBER"), github.Comment(12, "robot", "NONE")];
         github.Reviews = [github.Review(13, "maintainer", "COLLABORATOR")];
         await sync(ct);
-        var events = await ReplyIdsAsync(run, ct);
-        events.ShouldBe(new[] { "pr-comment:11:F8", "pr-review:13:F8" });
+        await AssertRepliesAsync(run, [("comment", 11, "team"), ("review", 13, "maintainer")], ct);
         github.Paths.ShouldBe(new[] { github.Pull, "/api/graphql", github.IssueComments, github.Pull + "/reviews" });
         github.CommentQueries.ShouldHaveSingleItem().ShouldContain("since=2026-12-10T12:02:00Z");
     }
@@ -87,21 +86,21 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
         var sync = await PrepareSyncAsync(scope.ServiceProvider, run, client, ct);
         github.Reviews = [github.Review(21, "live", "NONE"), github.Review(22, "author", "NONE")];
         await sync(ct);
-        (await ReplyIdsAsync(run, ct)).ShouldBe(new[] { "pr-review:21:F8" });
+        await AssertRepliesAsync(run, [("review", 21, "live")], ct);
         github.Reviews = [];
         github.Comments = [github.Comment(23, "live", "CONTRIBUTOR"), github.Comment(24, "author", "NONE")];
         await sync(ct);
-        (await ReplyIdsAsync(run, ct)).ShouldBe(new[] { "pr-comment:23:F8", "pr-review:21:F8" });
+        await AssertRepliesAsync(run, [("comment", 23, "live"), ("review", 21, "live")], ct);
         github.DenyAuthor = true;
         github.Comments = [github.Comment(25, "live", "NONE"), github.Comment(26, "owner", "OWNER")];
         await sync(ct);
-        (await ReplyIdsAsync(run, ct)).ShouldBe(new[] { "pr-comment:23:F8", "pr-comment:26:F8", "pr-review:21:F8" });
+        await AssertRepliesAsync(run, [("comment", 23, "live"), ("comment", 26, "owner"), ("review", 21, "live")], ct);
         var listing = new[] { github.Pull, "/api/graphql", github.IssueComments, github.Pull + "/reviews" };
         github.DenyAuthor = false;
         github.FailReviews = true;
         github.Comments = [github.Comment(27, "live", "NONE"), github.Comment(28, "owner", "OWNER")];
         await sync(ct);
-        (await ReplyIdsAsync(run, ct)).ShouldBe(new[] { "pr-comment:23:F8", "pr-comment:26:F8", "pr-review:21:F8" });
+        await AssertRepliesAsync(run, [("comment", 23, "live"), ("comment", 26, "owner"), ("review", 21, "live")], ct);
         github.Paths.ShouldBe(Enumerable.Range(0, 3).SelectMany(_ => listing.Append(github.Pull)).Concat(listing));
     }
 
@@ -124,12 +123,19 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
         };
     }
 
-    private async Task<string?[]> ReplyIdsAsync(ReviewRun run, CancellationToken ct)
+    private async Task AssertRepliesAsync(ReviewRun run, (string Kind, int Id, string Actor)[] expected, CancellationToken ct)
     {
+        // The synthetic id is transient. Its marker in the reply text survives the save.
+        var ids = run.Findings.SelectMany(f => f.Events).Select(e => e.ImportedCommentId).Order(StringComparer.Ordinal);
+        ids.ShouldBe(expected.Select(r => $"pr-{r.Kind}:{r.Id}:F8"));
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        return await db.ReviewFindings.Where(f => f.RunId == run.Id).SelectMany(f => f.Events)
-            .Select(e => e.ImportedCommentId).OrderBy(id => id).ToArrayAsync(ct);
+        var saved = await db.ReviewFindings.Where(f => f.RunId == run.Id).SelectMany(f => f.Events).AsNoTracking().ToListAsync(ct);
+        saved.Count.ShouldBe(expected.Length);
+        var findingId = run.Findings.Single(f => f.Key == "F8").Id;
+        foreach (var reply in expected)
+            saved.ShouldContain(e => e.FindingId == findingId && e.ActorLogin == reply.Actor
+                && e.Text == $"{Body}\n\n(pr {reply.Kind} {reply.Id} F8)");
     }
 
     private sealed class ReplyHandler(ReviewRun run) : HttpMessageHandler
