@@ -48,6 +48,21 @@ Use a fresh output for the fixed source. CP-1 and CP-2 each gain one case.
 Repeat CP-1 through CP-4 for the repair and use CP-7, CP-8 and CP-10 for the
 Final guard and fixture checks. CP-2 includes the cap order case.
 
+## Integration with GitHub #322
+
+The new subject starts at da4604707f7feecac3cd17a4602bfdfdb3cf1997. Use the
+existing PR lock for Sync, manual rounds and executor notice edits. Take the
+whole repository before unenrolled polling looks up the latest runs and hold
+it through the edits. CP-1 failed all three initial cases at 7886efb7c3 and
+only the unenrolled case at 6925c8a2bb. Keep both host barriers and all
+assertions from the reviewed chain.
+
+CP-2 now includes the #322 status event integration case. CP-12 covers R-1
+with the nine worker cases, including same-PR ordering, independent PRs and
+poll exclusion. Reuse the CP-9 build. The two pre-fix CP-1 groups took 9m08s
+and 9m58s, including the builds. Retain the original budgets and the 46m25s
+serial Review result from c973486c for performance follow-up.
+
 ## Performance budget
 
 Review cab3f146 took 47m07s with four polling builds. Share one polling build
@@ -63,7 +78,7 @@ unknown. No timeout changes.
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S2 | `tests/Antiphon.Tests -> bin-c2555-reconcile/` | integrity | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/C2555_repair_*` | V-1, V-3 | Both resume failures preserve the pause and both delayed edits precede catch-up | 4 | 12 |
-| CP-2 | S2 | CP-1 | polling | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/*` | V-1, V-3, R-1 | 0 failed | 67 | 15 |
+| CP-2 | S2 | CP-1 | polling | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/*` | V-1, V-3, R-1 | 0 failed | 68 | 15 |
 | CP-3 | S2 | CP-2 | resume | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/C2555_resume*` | V-1 | 0 failed | 3 | 1 |
 | CP-4 | S2 | CP-2 | notice | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/C2555_notice*` | V-3 | 0 failed | 1 | 1 |
 | CP-5 | S2 | CP-2 | cap-order | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/A_reached_daily_budget_publishes_one_cap_event_lists_the_skipped_prs_and_resets_the_next_day` | R-1 | 0 failed | 1 | 2 |
@@ -73,3 +88,4 @@ unknown. No timeout changes.
 | CP-9 | S2 | `tests/Antiphon.Server.Review.Tests -> bin-c2555-repair-wording/` | wording | `/*/Antiphon.Tests.Review/ReviewBehindNoticeTests/*` | R-2 | 0 failed | 1 | 5 |
 | CP-10 | S2 | `tests/Antiphon.Tests.Invariants -> bin-c2555-repair-fixture/` | fixture | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-3 | 0 failed | 1 | 2 |
 | CP-11 | S2 | `tests/Antiphon.E2E -> bin-c2555-repair-contracts/` | contracts | `/*/Antiphon.E2E/ContractSnapshotTests/*` | R-3 | 0 failed | 8 | 7 |
+| CP-12 | S2 | CP-9 | workers | `/*/Antiphon.Tests.Review/ReviewRefreshWorkersTests/*` | R-1 | 0 failed | 9 | 1 |
