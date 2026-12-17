@@ -281,18 +281,18 @@ public static class ReviewDeckBuilder
     }
 
     // Use the same count and code risk in the prompt and after replacing Questions, including
-    // already written summaries. Keep the model's prose and any higher inferred risk.
+    // already written summaries. An inferred risk belongs only to the evidence it was written for.
     internal static DeckStory RefreshEvidence(DeckStory story, ReviewDeckDraft draft, bool refreshQuestions = false)
     {
         var inputs = draft.Inputs;
         var (level, reason) = CodeRisk(inputs);
+        var compatible = ReviewDeckEvidence.Compatibility(story, inputs.FindingEvidence) == DeckEvidenceCompatibility.Compatible;
         DeckBlock RefreshRisk(DeckBlock block) => block switch
         {
-            DeckSummaryBlock summary when summary.Risk.Reason.Label == "verified" || Rank(level) >= Rank(summary.Risk.Level) =>
+            DeckSummaryBlock summary when !compatible || summary.Risk.Reason.Label == "verified" || Rank(level) >= Rank(summary.Risk.Level) =>
                 summary with { Risk = new(level, new(reason, "verified")) },
             // The selected file stays pinned, but its original score included the old findings.
-            DeckCardBlock { Title: "Why this file first" } card
-                when ReviewDeckEvidence.Compatibility(story, inputs.FindingEvidence) != DeckEvidenceCompatibility.Compatible =>
+            DeckCardBlock { Title: "Why this file first" } card when !compatible =>
                 card with { Body = new("Selected when the deck was created.", "documented") },
             _ => block,
         };

@@ -9,14 +9,21 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Antiphon.Server.Application.Review.Deck;
 
-internal enum DeckEvidenceCompatibility { Unknown, Incompatible, Compatible }
+internal enum DeckEvidenceCompatibility { Unknown, Incompatible, DecisionsChanged, FindingsChanged, Compatible }
 
 // Include the execution even for an empty publication. Before Publish, bind the deck
 // to the actual pending evidence. The live set also changes when a finding is closed.
-internal sealed record ReviewDeckEvidence(Guid? PublicationId, IReadOnlyList<FindingCandidate> Findings)
+internal sealed record ReviewDeckEvidence(Guid? PublicationId, IReadOnlyList<FindingCandidate> Findings,
+    CategorisationOutcome? Categorisation, SelectOutput? Selection)
 {
-    // Older writers could stamp incompatible partial edits or carry unsupported risk. Those stories are history.
-    internal string Key { get; } = Hash(new { Revision = 3, PublicationId, Findings = Findings.OrderBy(f => f.Cid, StringComparer.Ordinal) });
+    // A Questions write can reconcile live findings only within one publication and decision set.
+    // A whole-deck update across heads can recompute decisions, but needs matching finding evidence.
+    // Older writers emitted one opaque digest and cannot prove either condition.
+    internal string Key { get; } = "4:" + Hash(new
+    {
+        PublicationId, Categorisation,
+        Checks = (Selection?.Candidates ?? []).Select(c => new { c.Id, c.Title, c.Severity, c.Probability }),
+    }) + ":" + Hash(new { PublicationId, Findings = Findings.OrderBy(f => f.Cid, StringComparer.Ordinal) });
 
     internal static string MemberKey(IEnumerable<(string Repo, int Number, Guid? RunId, string? Evidence)> members) =>
         Hash(members.Select(m => new { Repo = m.Repo.ToLowerInvariant(), m.Number, m.RunId, m.Evidence })
@@ -30,7 +37,19 @@ internal sealed record ReviewDeckEvidence(Guid? PublicationId, IReadOnlyList<Fin
     {
         if (story?.FindingEvidence is not { Length: > 0 } recorded || string.IsNullOrEmpty(currentKey))
             return DeckEvidenceCompatibility.Unknown;
-        return recorded == currentKey ? DeckEvidenceCompatibility.Compatible : DeckEvidenceCompatibility.Incompatible;
+        if (recorded == currentKey)
+            return DeckEvidenceCompatibility.Compatible;
+        if (recorded.Split(':') is ["4", var decisions, var findings] && IsDigest(decisions) && IsDigest(findings)
+            && currentKey.Split(':') is ["4", var currentDecisions, var currentFindings])
+        {
+            if (decisions == currentDecisions)
+                return DeckEvidenceCompatibility.FindingsChanged;
+            if (findings == currentFindings)
+                return DeckEvidenceCompatibility.DecisionsChanged;
+        }
+        return DeckEvidenceCompatibility.Incompatible;
+
+        static bool IsDigest(string value) => value.Length == 64 && value.All(char.IsAsciiHexDigitUpper);
     }
 }
 
