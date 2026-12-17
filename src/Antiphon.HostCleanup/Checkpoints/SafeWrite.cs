@@ -212,10 +212,8 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
     public string? Text(string path, string content, WriteOwnership ownership) =>
         Text(path, content, ownership, firstCheckMade: false);
 
-    // firstCheckMade: the caller has itself just made this write's first check and nothing was written since: either
-    // Refusal(path, ownership) answered null, or (a missing destination, Append) every AllowExisting check passed and
-    // the path held no entry, which is all Refusal decides for it. Only that repeat is skipped. The parent walk
-    // (CreateDirectory) still runs before the temporary is created, and the CARD-1199 recheck after it.
+    // Append and the report writer can supply the admission for this destination.
+    // The run owns it through publication, including while we write the temporary.
     internal string? Text(string path, string content, WriteOwnership ownership, bool firstCheckMade)
     {
         var reason = firstCheckMade ? null : Refusal(path, ownership);
@@ -232,29 +230,8 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
                 return reason;
         }
 
-        var temporary = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        var payload = System.Text.Encoding.UTF8.GetBytes(content);
-        var armed = false;
-        try
-        {
-            WriteTemporary(temporary, payload);
-            reason = Refusal(full, ownership);
-            if (reason is not null)
-                return reason;
-            armed = true;
-            ReplacementPublication.Publish(Io, temporary, full, payload);
-            Remember(full);
-            RecordContent(full);
-            return null;
-        }
-        finally
-        {
-            if (!armed && Io.FileExists(temporary))
-            {
-                try { Io.Unlink(temporary); } catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
-            }
-        }
+        Publish(full, System.Text.Encoding.UTF8.GetBytes(content));
+        return null;
     }
 
     public string? Bytes(string path, ReadOnlySpan<byte> content, WriteOwnership ownership)
@@ -271,29 +248,30 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
                 return reason;
         }
 
+        Publish(full, content.ToArray());
+        return null;
+    }
+
+    private void Publish(string full, byte[] payload)
+    {
         var temporary = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        var payload = content.ToArray();
-        var armed = false;
         try
         {
             WriteTemporary(temporary, payload);
-            reason = Refusal(full, ownership);
-            if (reason is not null)
-                return reason;
-            armed = true;
-            ReplacementPublication.Publish(Io, temporary, full, payload);
-            Remember(full);
-            RecordContent(full);
-            return null;
         }
-        finally
+        catch
         {
-            if (!armed && Io.FileExists(temporary))
+            if (Io.FileExists(temporary))
             {
                 try { Io.Unlink(temporary); } catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
             }
+            throw;
         }
+
+        ReplacementPublication.Publish(Io, temporary, full, payload);
+        Remember(full);
+        RecordContent(full);
     }
 
     public string? Append(string path, string content, WriteOwnership ownership)
