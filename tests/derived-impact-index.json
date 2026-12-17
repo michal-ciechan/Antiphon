@@ -5911,7 +5911,7 @@
         "DispatchHoldVisibilityTests",
         "RepositoryMutationLeaseOwnerTests",
         "RolePolicyToolBundleDispatchTests",
-        "ImpactedClassesSelectorTests"
+        "DerivedImpactIndexTests"
       ],
       "owedClasses": [
         "AgentTaskCommitEndpointTests",
@@ -23015,9 +23015,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs",
-      "classes": 66,
+      "classes": 67,
       "reason": "cap",
-      "owed": 41,
+      "owed": 42,
       "first": [
         "TimingJournalTests",
         "CheckpointCleanSourceTests",
@@ -23030,6 +23030,7 @@
       ],
       "owedClasses": [
         "C2368CheckpointSlotLayoutTests",
+        "CheckpointAdmissionGitContractTests",
         "CheckpointAppTests",
         "CheckpointBoundedReaderTests",
         "CheckpointCallerBudgetTests",
@@ -53097,6 +53098,7 @@
     {
       "path": "src/Antiphon.HostCleanup/Checkpoints/CheckpointTrackedPaths.cs",
       "classes": [
+        "CheckpointAdmissionGitContractTests",
         "CheckpointGitFidelityTests",
         "CheckpointTrackedQuestionTests",
         "SafeDeleteTrackedPathDifferentialTests"

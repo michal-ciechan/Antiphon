@@ -34,7 +34,8 @@ namespace Antiphon.GitInProcess;
 /// docs/testing-and-build.md (Tracked-path check): a split index (a <c>link</c> extension or any <c>sharedindex.*</c>);
 /// a sparse index (an <c>sdir</c> extension or a directory entry); any other required (lower-case) index extension; an
 /// index version other than 2, 3 or 4; a checksum that does not match (an all-zero checksum, written with
-/// index.skipHash, is accepted as git and libgit2 accept it); an index of 0 bytes or over 1 GiB, or a directory there;
+/// index.skipHash, is accepted as git and libgit2 accept it); an index of 0 bytes or over 1 GiB, or a directory,
+/// symbolic link or other reparse point there;
 /// an entry name that is empty, absolute, holds a control character, a "." or ".." part or an empty part, or is not
 /// UTF-8; unknown extended entry flags; a bare repository; core.worktree set (submodule git dirs included); a work
 /// tree libgit2 resolves elsewhere than the checkout (a git file into another repository, a stale linked worktree),
@@ -189,6 +190,12 @@ internal static class TrackedIndexCache
             }
             else
             {
+                // The stamp identifies the link itself. Git can replace its target without changing that stamp.
+                if ((File.GetAttributes(indexPath) & FileAttributes.ReparsePoint) != 0)
+                {
+                    refusal = "index-reparse-point";
+                    return null;
+                }
                 if (index.Size <= 0 || index.Size > MaxIndexBytes) { refusal = "index-size"; return null; }
                 byte[] bytes;
                 using (var stream = new FileStream(indexPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
