@@ -288,7 +288,9 @@ public class PhoneHomeLaunchTransportTests
     [Arguments("turn-end")]
     public async Task C2584_Legacy_running_kill_blocks_automatic_briefs_until_a_safe_generation(string wake)
     {
-        await using var world = await LaunchWorld.CreateAsync();
+        // Raw always spills the task into a file. Exercise the complete inline
+        // brief, including the guarded write, composer echo and transcript.
+        await using var world = await LaunchWorld.CreateAsync(kind: AgentKind.ClaudeCode);
         await using var db = world.OpenDb();
         await db.AgentSessions.Where(s => s.Id == world.SessionId)
             .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Running));
@@ -302,6 +304,7 @@ public class PhoneHomeLaunchTransportTests
         await world.DispatchAsync(db);
         var brief = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.ExecutionTaskId == world.TaskId);
         brief.Origin.ShouldBe(QueuedMessageOrigin.Delegation);
+        brief.Body.ShouldContain("Do the thing.");
         await world.RecoverWithFailedEnqueueAsync();
         if (wake == "watchdog")
         {
@@ -325,11 +328,14 @@ public class PhoneHomeLaunchTransportTests
         // obligation is still durable and cannot exclude this recipient.
         var safe = world.Generation.AddMilliseconds(1);
         await db.AgentSessions.Where(s => s.Id == world.SessionId).ExecuteUpdateAsync(u => u.SetProperty(s => s.StartedAt, safe));
-        world.PeerA.Sessions[0] = world.PeerA.Sessions.Single() with { AcceptedStartedAt = safe };
+        world.PeerA.Sessions[0] = world.PeerA.Sessions.Single() with { StartedAt = safe, AcceptedStartedAt = safe };
         await world.RefreshInventoryAsync();
         if (wake == "watchdog") await world.FlushIdleWatchdogAsync();
         else await world.WakeAsync();
         await AssertDeliveredAsync(world, db, brief.Id);
+        world.PeerA.RequestCount(PhoneHomeOperation.ConditionalInput).ShouldBe(2);
+        foreach (var input in world.PeerA.Inputs)
+            input.Payload!.Value.GetProperty("expectedAcceptedStartedAt").GetDateTime().ShouldBe(safe);
         (await world.ReadKillIntentsAsync()).ShouldBe([world.Pending]);
     }
 
@@ -886,6 +892,8 @@ public class PhoneHomeLaunchTransportTests
 
     private sealed class LaunchWorld : IAsyncDisposable
     {
+        private static readonly RunnerCapabilitiesDto InlineCapabilities = new(
+            "UnixPty", "unix", "test", false, Features: [ProviderDialogObservation.Capability]);
         private IsolatedTestSchema _schema = null!;
         private PhoneHomeTestHost _host = null!;
         private BridgeQueueHarness _harness = null!;
@@ -910,7 +918,8 @@ public class PhoneHomeLaunchTransportTests
             // Each case owns an independent connection epoch, admission limit and isolated database.
             using (TestTrace.Span("launch transport host start"))
                 world._host = await PhoneHomeTestHost.StartAsync(clock: wireClock, connectionString: world._schema.ConnectionString, limits: limits);
-            world.PeerA = await world._host.ConnectPeerAsync();
+            world.PeerA = await world._host.ConnectPeerAsync(
+                capabilities: kind == AgentKind.ClaudeCode ? InlineCapabilities : null);
             world._host.Directory.MarkRecovered(await world._host.WaitLiveAsync());
             var phoneHome = PhoneHomeSettings(world._host, launchTransportRetries);
             var host = world._host;
@@ -1063,9 +1072,27 @@ public class PhoneHomeLaunchTransportTests
         {
             // Derive the transcript from actual wire bytes, including the final Enter.
             var input = new System.Text.StringBuilder();
+            var epoch = Guid.NewGuid();
             PeerA.ReplyAsync = async frame =>
             {
-                if (frame.Operation != PhoneHomeOperation.Input) return null;
+                if (Kind == AgentKind.ClaudeCode)
+                {
+                    if (frame.Operation == PhoneHomeOperation.Capabilities) return Result(frame, InlineCapabilities);
+                    var session = PeerA.Sessions.Single();
+                    if (frame.Operation == PhoneHomeOperation.Snapshot)
+                    {
+                        var screen = input.ToString();
+                        var dialog = new ProviderDialogObservation(SessionId, epoch, session.AcceptedStartedAt,
+                            session.LastSequence, PeerA.Inputs.Count, ProviderDialogState.Clear,
+                            InputHistoryKnown: true, ScreenState: ProviderDialogState.Clear);
+                        return Result(frame, new RunnerSnapshotDto(SessionId, screen, screen, session.LastSequence,
+                            session.StartedAt, session.AcceptedStartedAt, dialog));
+                    }
+                    if (frame.Operation != PhoneHomeOperation.ConditionalInput) return null;
+                    PeerA.Inputs.Add(frame);
+                    PeerA.Sessions[0] = session with { LastSequence = session.LastSequence + 1 };
+                }
+                else if (frame.Operation != PhoneHomeOperation.Input) return null;
                 input.Append(frame.Payload!.Value.GetProperty("input").GetString());
                 if (input.ToString().EndsWith('\r'))
                 {
