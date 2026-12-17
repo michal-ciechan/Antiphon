@@ -287,6 +287,61 @@ public partial class ReviewPollingApiTests
     }
 
     [Test]
+    public async Task C2571_a_failed_ordinary_batch_cannot_starve_a_command_summary()
+    {
+        const int number = 25776;
+        const string command = "257761";
+        var (client, poller, _, pr) = await DisputableRunAsync(number);
+        using var http = client;
+        using var observer = factory.Services.CreateScope();
+        var db = observer.ServiceProvider.GetRequiredService<AppDbContext>();
+        var rows = db.Set<ReviewPollingCommandClaim>().AsNoTracking()
+            .Where(c => c.RepositoryKey == DefaultIdentity.Key && c.PrNumber == number);
+        var summary = CommandClaims(observer, number, command);
+        factory.Decisions.Reset();
+        factory.Decisions.Pick("fix_f1", "not-fixed", DecisionQuestionKind.Choice);
+        factory.Host.Comment(number, command, "lee", "COLLABORATOR", "/antiphon check-fixes");
+        factory.Host.BeforeConversationReply = (_, _) => throw new CodeHostException(CodeHostFailureKind.Unavailable, "Not accepted");
+        try
+        {
+            (await PassAsync(poller)).CommandsHandled.ShouldBe(1);
+            factory.Host.BeforeConversationReply = null;
+            var pending = await summary.SingleAsync();
+            pending.AcknowledgedAt.ShouldBeNull();
+            pending.AckAttempts.ShouldBe(1);
+            pending.Reply.ShouldNotBeNull().ShouldContain("F1 still present");
+            var ordinary = Enumerable.Range(1, 20).Select(i => $"{number}{i:D3}").ToArray();
+            db.AddRange(ordinary.Select(id => new ReviewPollingCommandClaim
+            {
+                RepositoryKey = DefaultIdentity.Key, PrNumber = number, CommentId = id,
+                ClaimedAt = pending.ClaimedAt!.Value.AddMinutes(-1),
+                Reply = $"Round 2 queued.\n\n{ReviewCommand.AnswerTag(id)}",
+            }));
+            await db.SaveChangesAsync();
+
+            factory.Host.RepositoryFeedFailure = new CodeHostException(CodeHostFailureKind.Unavailable, "Repository feed outage");
+            for (var pass = 0; pass < 2; pass++)
+            {
+                var result = await poller.PollOnceAsync("test", default);
+                result.Repos.Single().Error.ShouldNotBeNull().ShouldContain("Repository feed outage");
+            }
+            (await rows.CountAsync(c => ordinary.Contains(c.CommentId) && c.AcknowledgedAt == null && c.AckAttempts == 0))
+                .ShouldBe(20);
+            var recovered = await summary.SingleAsync();
+            recovered.AcknowledgedAt.ShouldNotBeNull();
+            recovered.AckAttempts.ShouldBe(2);
+            pr.Read(p => p.ConversationReplies.ShouldHaveSingleItem()).ShouldBe(pending.Reply);
+            factory.Decisions.Requests.ShouldHaveSingleItem();
+        }
+        finally
+        {
+            factory.Host.RepositoryFeedFailure = null;
+            factory.Host.BeforeConversationReply = null;
+            await rows.ExecuteDeleteAsync();
+        }
+    }
+
+    [Test]
     [Arguments(25766, "fixed")]
     [Arguments(25767, "fixed-command")]
     [Arguments(25768, "legacy")]

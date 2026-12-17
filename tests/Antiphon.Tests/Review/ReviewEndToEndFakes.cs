@@ -150,6 +150,7 @@ public sealed class ScriptedCodeHost : ICodeHost
 
     /// <summary>CARD-2412: thrown by the conversation-comment listing when set.</summary>
     public CodeHostException? ListConversationCommentsFailure { get; set; }
+    public CodeHostException? RepositoryFeedFailure { get; set; }
 
     /// <summary>CARD-2412: thrown by the submitted-review listing when set.</summary>
     public CodeHostException? ListSubmittedReviewsFailure { get; set; }
@@ -617,6 +618,8 @@ public sealed class ScriptedCodeHost : ICodeHost
     /// <summary>Comments created at or after <paramref name="since"/> (they are never edited), oldest first.</summary>
     public Task<IReadOnlyList<CodeHostConversationComment>> ListConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct)
     {
+        if (target.PrNumber is null && RepositoryFeedFailure is { } outage)
+            throw outage;
         if (ListConversationCommentsFailure is { } failure)
             throw failure;
         lock (_comments)
