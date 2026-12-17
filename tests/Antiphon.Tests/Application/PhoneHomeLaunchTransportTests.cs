@@ -39,6 +39,45 @@ public class PhoneHomeLaunchTransportTests
     [Test]
     [Arguments(true)]
     [Arguments(false)]
+    public async Task C2584_Initial_kill_ack_requires_exit_before_inventory_and_workspace_release(bool listFailed)
+    {
+        await using var world = await LaunchWorld.CreateAsync(kind: AgentKind.Codex);
+        var peer = world.PeerA;
+        peer.Reply = request => request.Operation switch
+        {
+            PhoneHomeOperation.Snapshot => Refusal(request),
+            PhoneHomeOperation.KillGeneration => Result(request, new RunnerKillGenerationResult(
+                world.SessionId, true, KillGenerationOutcomes.Killed, world.Generation)),
+            PhoneHomeOperation.List when listFailed => Refusal(request),
+            _ => null,
+        };
+
+        (await world.AdvanceUntilEndedAsync(world.Launch())).ShouldNotBeNull();
+        peer.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(1);
+        peer.Sessions.Single().Status.ShouldBe("Running");
+        (await world.ReadSessionAsync()).Status.ShouldBe(SessionStatus.Failed);
+        world.Directory.LiveRemoteSessionIds().ShouldContain(world.SessionId);
+        listFailed = false;
+        await world.RefreshInventoryAsync();
+        world.Directory.LiveRemoteSessionIds().ShouldContain(world.SessionId);
+        (await world.ReadKillIntentsAsync()).ShouldBe([world.Pending]);
+        await using var db = world.OpenDb();
+        var slots = new WorkspaceSlotReleaseStore(db);
+        (await slots.SessionHoldsSeatAsync(world.SessionId, default)).ShouldBeTrue();
+
+        peer.Sessions[0] = peer.Sessions.Single() with { Status = "Exited", ExitReason = "KilledByRequest" };
+        world.Clock.Advance(TimeSpan.FromMinutes(2));
+        (await world.ReapAsync()).ShouldBe(1);
+        (await world.ReadKillIntentsAsync()).ShouldBe(["reconciled"]);
+        world.Directory.LiveRemoteSessionIds().ShouldNotContain(world.SessionId);
+        (await slots.SessionHoldsSeatAsync(world.SessionId, default)).ShouldBeFalse();
+        await world.SettleDeadTaskAsync();
+        (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == world.TaskId)).Status.ShouldBe(AgentTaskStatus.Failed);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
     public async Task C2584_Restart_with_a_committed_kill_never_delivers_the_outstanding_brief(bool busy)
     {
         await using var world = await LaunchWorld.CreateAsync();
@@ -555,6 +594,12 @@ public class PhoneHomeLaunchTransportTests
                 ConnectionString = world._schema.ConnectionString,
                 ConfigureServices = s =>
                 {
+                    s.AddPhase9DispatcherStore();
+                    s.AddSingleton<DelegationWorkspaceResolver>();
+                    s.AddDelegationWorktreeGraph(new GitSettings { WorktreeBasePath = Path.GetTempPath() });
+                    s.AddScoped<IDelegateSessionStopper>(sp => sp.GetRequiredService<AgentSessionService>());
+                    s.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
+                    s.AddScoped<AgentTaskService>();
                     s.TryAddScoped<IAgentSessionStore, AgentSessionStore>();
                     s.AddScoped(sp => ActivatorUtilities.CreateInstance<AgentSessionService>(sp, world.Clock));
                     s.AddSingleton<IAgentProtocolAdapterFactory>(sp => new AgentProtocolAdapterFactory(
@@ -691,6 +736,25 @@ public class PhoneHomeLaunchTransportTests
                 stop.Cancel();
                 await pump.EndPumpForTest().WaitAsync(LoadTimeoutBounds.PhoneHomeSignalWait);
             }
+        }
+
+        public async Task RefreshInventoryAsync()
+        {
+            var live = _host.Directory.SnapshotLive()!;
+            var stamp = live.BeginInventoryRead();
+            var listed = await Directory.Resolve(RunnerId).ListAsync(default);
+            live.ReplaceKnownLiveSessions(listed.Where(s => s.Status == "Running")
+                .Select(s => (s.SessionId, s.AcceptedStartedAt)), stamp);
+        }
+
+        public async Task SettleDeadTaskAsync()
+        {
+            using var scope = _harness.Provider.CreateScope();
+            var dispatcher = ActivatorUtilities.CreateInstance<AgentTaskDispatcher>(
+                scope.ServiceProvider, Clock, Directory.Resolve(RunnerId), new DeadSessionFirstSeenState());
+            (await dispatcher.FailDeadSessionTasksAsync(default)).ShouldBe(0);
+            Clock.Advance(TimeSpan.FromMinutes(5));
+            (await dispatcher.FailDeadSessionTasksAsync(default)).ShouldBe(1);
         }
 
         public Task Launch()
