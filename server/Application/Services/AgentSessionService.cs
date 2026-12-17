@@ -1047,8 +1047,15 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         var session = await _store.FindSessionAsync(sessionId, ct)
             ?? throw new NotFoundException(nameof(AgentSession), sessionId);
 
+        // Both attach paths run provider readiness before the queue. Readiness
+        // can itself write a trust answer or composer probe, and Starting can
+        // be promoted, so a queue admission check cannot authorize this attach.
+        if (session.Status is not (SessionStatus.Starting or SessionStatus.Running)
+            || await RunnerSlotService.HasDeferredKillAsync(_store.RunnerSlots, session, ct))
+            return;
+
         // CARD-1150: a Running delegate whose current brief is absent or never attempted is
-        // recovered here, before the Starting-only return. This branch never starts a process,
+        // recovered here. This branch never starts a process,
         // restamps the launch clocks, republishes SessionStarted, or replays rules bootstrap,
         // and a fault here does not enter the kill below.
         if (session.Status == SessionStatus.Running)
@@ -1075,12 +1082,6 @@ public sealed class AgentSessionService : IDelegateSessionStopper
 
             return;
         }
-
-        // A legacy Starting generation awaiting termination must never be
-        // promoted to Running. The queue owns input admission for Running seats.
-        if (session.Status != SessionStatus.Starting
-            || await RunnerSlotService.HasDeferredKillAsync(_store.RunnerSlots, session, ct))
-            return;
 
         // CARD-0574 D-9: capture the attached generation before attach. A replacement that
         // restamps StartedAt must not be the kill target if this resume later fails.
