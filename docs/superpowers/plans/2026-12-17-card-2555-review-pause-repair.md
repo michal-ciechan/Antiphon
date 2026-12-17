@@ -1,0 +1,54 @@
+# CARD-2555 round 1 integrity repairs
+
+This Final repair starts at e4fc58d64061836a4015677a2672d0385c3d10b2. Retain the
+[original plan](2026-12-16-card-2555-review-pause.md) and Review cab3f146's historical
+results. The repair reuses its verification design and adds two failure sequences.
+
+- V-1 keeps the original reason and rendering cases. D1 sends an embedded NUL and
+  injects a PostgreSQL constraint failure on a valid Resume decision. Check the HTTP
+  result, original override, run reason, decisions, enabled event outbox, announcement
+  and the next push.
+- V-2 keeps both queue roles, cancellation, refusal, badges and refresh.
+- V-3 keeps the comparison and fallback cases. D2 holds the second behind edit at
+  the host while a person asks for a round. Check the final edit, cleared state and
+  the next episode's single active notice.
+- R-1 covers the entire polling class including pause expiry, commands, Sync,
+  completed checks, manual rounds and cap order.
+- R-2 covers the run banner, menu, gate and wording.
+- R-3 covers the original guard batch, full classification policy sweep, fixture
+  cleanup and contract snapshots.
+
+S1 groups the separate D1 and D2 red commits. S2 groups their separate fixes.
+Run CP-1 again on the fixed tip with a fresh output, then the remaining S2 rows.
+Original CP-1, CP-7 and CP-13 retain their exact method filters in CP-3 to CP-5.
+The identical polling selections CP-3 and CP-8 now share CP-2. Original command
+rows CP-2, CP-4, CP-5 and CP-6 were the same client selection across earlier UI
+slices. Run that selection once at the repaired tip in CP-6. CP-7 to CP-11 cover
+original CP-9 to CP-12 and the Review policy supplement. No separate manual
+acceptance, migration or OS branch. Mutation owns control discovery.
+
+## Performance budget
+
+Review cab3f146 took 47m07s with four polling builds. Share one polling build
+per source group and separate the smaller project rows. Estimates are provisional
+from that Review, with timings retained under .antiphon/checkpoints/ for CARD-2555.
+Use the existing shared host and PostgreSQL fixture with isolated PRs, no new
+process starts per case, fake host barriers and the existing step deadline.
+Record slot waits separately from build and test times. Missing phase data stays
+unknown. No timeout changes.
+
+### Checkpoints
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
+|---|---|---|---|---|---|---|---:|---:|
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2555-repair-red/` | integrity | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/C2555_repair_*` | V-1, V-3 | Both failures lose the pause and the delayed edit lands last before repair, then 0 failed | 3 | 12 |
+| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2555-repair/` | polling | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/*` | V-1, V-3, R-1 | 0 failed | 66 | 15 |
+| CP-3 | S2 | CP-2 | resume | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/C2555_resume*` | V-1 | 0 failed | 3 | 1 |
+| CP-4 | S2 | CP-2 | notice | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/C2555_notice*` | V-3 | 0 failed | 1 | 1 |
+| CP-5 | S2 | CP-2 | cap-order | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/A_reached_daily_budget_publishes_one_cap_event_lists_the_skipped_prs_and_resets_the_next_day` | R-1 | 0 failed | 1 | 2 |
+| CP-6 | S2 | n/a | client | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review/run src/features/review/run/RunPause.test.tsx` | V-1, V-2, R-2 | 13 passed, lint and typecheck clean | n/a | 6 |
+| CP-7 | S2 | CP-2 | guards | `/*/*/(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(TestLaneCategoryGuardTests*)/*` | R-3 | 0 failed | 41 | 2 |
+| CP-8 | S2 | CP-2 | policy | `/*/*/TestClassificationPolicyTests/*` | R-3 | 0 failed | 45 | 2 |
+| CP-9 | S2 | `tests/Antiphon.Server.Review.Tests -> bin-c2555-repair-wording/` | wording | `/*/Antiphon.Tests.Review/ReviewBehindNoticeTests/*` | R-2 | 0 failed | 1 | 5 |
+| CP-10 | S2 | `tests/Antiphon.Tests.Invariants -> bin-c2555-repair-fixture/` | fixture | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-3 | 0 failed | 1 | 2 |
+| CP-11 | S2 | `tests/Antiphon.E2E -> bin-c2555-repair-contracts/` | contracts | `/*/Antiphon.E2E/ContractSnapshotTests/*` | R-3 | 0 failed | 8 | 7 |
