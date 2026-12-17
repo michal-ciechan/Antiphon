@@ -214,6 +214,40 @@ public sealed class ReviewDeckSlideTests
     }
 
     [Test]
+    public async Task Posted_preview_and_summary_share_the_last_categorisation_when_the_current_route_skips_it()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var services = Services(schema.ConnectionString, new() { CommentCard = true }, new ScriptedCompletions());
+        services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl = "https://antiphon.test";
+        var graph = SelectOnSimpleChange(services.GetRequiredService<ReviewWorkflowService>().Default);
+        await using var scope = services.CreateAsyncScope();
+        var sp = scope.ServiceProvider;
+        var run = await SeedAsync(sp, (row, db) =>
+        {
+            Pin(row, db, graph);
+            StartSecondRound(row);
+            row.Status = ReviewRunStatus.Running;
+            row.Nodes =
+            [
+                Output(1, 1, "categorise", ReviewNodeKind.Decision, new CategorisationOutcome("feature", 5, 1, 1, 1, 1, 1, ["billing"])),
+                SimpleChange(2, 2),
+                Selection(2, 3, Check("rounding", "Rounding rule")),
+                Output(2, 4, "collate", ReviewNodeKind.Join, new CollateOutput([Candidate("A", "Subtotal rounding")], [], [])),
+                Output(2, 5, "verify", ReviewNodeKind.Completion, new VerifyOutput(["A"], [], true)),
+            ];
+        });
+        await PublishAsync(sp, run, graph);
+        var comment = ((ScriptedCodeHost)services.GetRequiredService<ICodeHost>()).Pr(7).Reviews.Single().Body;
+        var service = sp.GetRequiredService<ReviewDeckService>();
+        var card = await service.GenerateAsync(run, new(null, Kind: "summary"), default);
+        var story = (await service.GetAsync(run, card.Id, default)).Story.Deserialize<DeckStory>(ReviewWalk.Json)!;
+        var risk = story.Slides.SelectMany(s => s.Columns).SelectMany(c => c).OfType<DeckSummaryBlock>().Single().Risk;
+        risk.Level.ShouldBe("high");
+        risk.Reason.Text.ShouldBe("Categorise's highest blast-radius score is 5 of 5. The worst verified finding is major.");
+        comment.ShouldContain($"kind=summary>): {risk.Level} risk. {risk.Reason.Text}");
+    }
+
+    [Test]
     public async Task Deck_calls_use_the_union_of_selected_checks_and_last_available_categorisation()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
