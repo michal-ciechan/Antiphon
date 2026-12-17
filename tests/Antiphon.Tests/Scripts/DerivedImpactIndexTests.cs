@@ -105,26 +105,8 @@ public sealed class DerivedImpactIndexTests
         "WaitForQuietAfterVisibleTests",
     ];
 
-    private static readonly (string Id, string Sha, string? ClassName)[] Replay =
-    [
-        ("1", "4d91773c122186930a3da485dd2a3221a1e960cd", "AgentTaskLandDeliveryE2ETests"),
-        ("2", "be4c317a38568a37b15d41ae985fee6f8054ef1d", "ProcessSpawnLimitTests"),
-        ("3", "5e21b61a2d3b05d919edee81d71e43dd65f34751", "Card1277PtyHostFixtureTests"),
-        ("4", "dff78584d636fa49eca37652f2c3f14a48002a92", "RepositoryMutationLeaseTests"),
-        ("5", "1ea3ce114a65ee190b6860d2afbb60ed60b759ed", "WholeMigrationHistoryTests"),
-        ("6", "ae5b545d9ac9091f42847734b88bf8e202cf2814", "PreDispatchFailureDeliveryTests"),
-        ("7", "de3c59991297c9d49d18bba0b7ad6d25ea270156", "C1677TempFamilyRegistryTests"),
-        ("8", "86902399c084f51e2cc7021dcf1cbaa9f7353c00", "CapabilityScriptTests"),
-        ("9", "bc96c71bef39761b4dbc5c05e1030312396a0e16", "LandGraphEvaluationTests"),
-        ("10", "f5cc4facfacdc4e4a72a6d098d225305624dac12", null),
-        ("11", "6db9130dfd4ced7a9751fe673628e4f5138bb651", "AgentTaskLandNotificationReconcileLoadTests"),
-        ("12", "1d3c34ff062f6cebcffa60110baaa8dc09e3b4b4", "RemoteWorkspacePreparerTests"),
-        ("13", "6a371bc38888a77325fbdc24e55e61850ed05e68", "NightlyCoreGoldenTests"),
-        ("14", "a930059d8b82f259549925120fda3abf196fa08e", "NightlyCoreGoldenTests"),
-        ("15", "6a371bc38888a77325fbdc24e55e61850ed05e68", "WriteBehindFileSystemTests"),
-        ("16", "fabda595738775bfc98b4a487dce5543288e7883", "TestLaneCategoryGuardTests"),
-        ("17", "c8fc4a413cafc76f5e52c2262ba9419794f196ad", "TestLaneCategoryGuardTests"),
-    ];
+    // Each change records its path and any added literals read by the hand table.
+    private sealed record ReplayCase(string Id, string? ClassName, Dictionary<string, string> Changes);
 
     // CARD-1838. A stale committed index is rewritten by the Merge command, and a second run
     // is a no-op. The command runs in this process and starts the driver staged by the test build.
@@ -548,6 +530,12 @@ public sealed class DerivedImpactIndexTests
     public async Task s1_replay_matches_declaration_and_index_edges()
     {
         var root = RepoRoot();
+        var replayPath = Path.Combine(root, "tests", "fixtures", "s1-impact-replay.json");
+        var replay = JsonSerializer.Deserialize<ReplayCase[]>(await File.ReadAllTextAsync(replayPath)).ShouldNotBeNull();
+        replay.Length.ShouldBe(17);
+
+        using var fixture = new Fixture();
+        var ranges = CreateReplayRanges(fixture, root, replay);
         var indexPath = Path.Combine(root, "tests", "derived-impact-index.json");
         File.Exists(indexPath).ShouldBeTrue(indexPath);
         using var index = JsonDocument.Parse(await File.ReadAllTextAsync(indexPath));
@@ -563,18 +551,18 @@ public sealed class DerivedImpactIndexTests
         };
 
         var slowest = TimeSpan.Zero;
-        foreach (var row in Replay)
+        foreach (var (row, range) in replay.Zip(ranges))
         {
-            var range = row.Sha + "^.." + row.Sha;
             var started = Stopwatch.StartNew();
-            var ran = await SelectAsync(root, "--range", range, "--json");
+            var ran = await SelectAsync(fixture.Root, "--range", range, "--json");
             started.Stop();
             if (started.Elapsed > slowest)
                 slowest = started.Elapsed;
             ran.Exit.ShouldBe(0, row.Id + " " + ran.Text);
             started.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(60), row.Id + " selector budget");
             using var selected = JsonDocument.Parse(ran.Stdout);
-            var names = Git(root, "diff", "--name-only", range);
+            var names = Git(fixture.Root, "diff", "--name-only", range);
+            names.ShouldBe(row.Changes.Keys.Order(StringComparer.Ordinal), "replay " + row.Id + " changed paths");
             var classes = Strings(selected.RootElement, "classes").ToHashSet(StringComparer.Ordinal);
             var windows = WholeClasses(selected.RootElement, "windowsFilters");
             var skipped = Strings(selected.RootElement, "skippedByCap").ToHashSet(StringComparer.Ordinal);
@@ -612,6 +600,35 @@ public sealed class DerivedImpactIndexTests
         }
 
         Console.WriteLine("REPLAY slowest=" + slowest.TotalSeconds.ToString("0.0") + "s");
+    }
+
+    private static List<string> CreateReplayRanges(Fixture fixture, string root, ReplayCase[] replay)
+    {
+        fixture.Add("replay-base", "S1 replay base\n");
+        fixture.Commit();
+        var ranges = new List<string>();
+        foreach (var row in replay)
+        {
+            foreach (var (path, addedLines) in row.Changes)
+                fixture.Add(path, $"Replay {row.Id}\n{addedLines}\n");
+            fixture.Commit();
+            var sha = Git(fixture.Root, "rev-parse", "HEAD").Single();
+            ranges.Add(sha + "^.." + sha);
+        }
+
+        // The selector compares each old diff to today's declarations, hand table and index.
+        // Populate its working tree after recording the synthetic diffs.
+        Git(fixture.Root, "rm", "-qrf", "--", "tests");
+        var selectorInputs = Git(root, "ls-files", "--", "tests/*.cs");
+        selectorInputs.AddRange([
+            Path.Combine("tests", "impacted-classes.json"),
+            Path.Combine("tests", "derived-impact-index.json"),
+            Path.Combine("tests", "test-selection-policy.json"),
+        ]);
+        foreach (var path in selectorInputs)
+            fixture.Add(path, File.ReadAllText(Path.Combine(root, path)));
+
+        return ranges;
     }
 
     [Test]
