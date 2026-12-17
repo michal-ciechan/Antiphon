@@ -21,9 +21,12 @@ internal sealed class ReviewInputResolver(ReviewWalk walk, ReviewNodeExecution c
         return Preceding.Where(row => ids.Contains(row.NodeId)).MaxBy(row => row.Sequence);
     }
 
+    public static bool CanRead(ReviewNodeExecution? row) =>
+        row?.Status is ReviewNodeStatus.Succeeded or ReviewNodeStatus.Skipped or ReviewNodeStatus.FailedContinued;
+
     public static T? Read<T>(ReviewNodeExecution? row) where T : class
     {
-        if (row?.Status is not (ReviewNodeStatus.Succeeded or ReviewNodeStatus.Skipped or ReviewNodeStatus.FailedContinued))
+        if (!CanRead(row))
             return null;
 
         try
@@ -37,7 +40,7 @@ internal sealed class ReviewInputResolver(ReviewWalk walk, ReviewNodeExecution c
     }
 }
 
-internal sealed record ReviewPublishInputs(CollateOutput Collate, ReviewNodeExecution VerifyRow, VerifyOutput Verify,
+internal sealed record ReviewPublishInputs(ReviewNodeExecution CollateRow, CollateOutput Collate, ReviewNodeExecution VerifyRow, VerifyOutput Verify,
     CategorisationOutcome? Categorisation, SelectOutput? Selection)
 {
     /// <summary>The declared Prompt's accepted text, or null when the Prompt is absent, failed or continued after a failure.</summary>
@@ -80,7 +83,7 @@ internal sealed record ReviewPublishInputs(CollateOutput Collate, ReviewNodeExec
 
         var categorisation = ReviewInputResolver.Read<CategorisationOutcome>(resolver.Latest(configuration.Categorise));
         var selection = ReviewInputResolver.Read<SelectOutput>(resolver.Latest(configuration.Select));
-        inputs = new(collate, verifyRow, verify,
+        inputs = new(collateRow, collate, verifyRow, verify,
             categorisation is { ChangeKind: not null, Categories: not null } ? categorisation : null,
             selection?.Candidates is { } candidates && candidates.All(c => c is { Id: not null, Title: not null }) ? selection : null)
         {

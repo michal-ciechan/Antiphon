@@ -344,6 +344,11 @@ public sealed record PublishOutput(IReadOnlyList<string> Inline, IReadOnlyList<s
     /// <summary>The extra checks of each finding created by this publication. Older outputs have no such evidence.</summary>
     public IReadOnlyDictionary<string, IReadOnlyList<string>>? AlsoChecksByFinding { get; init; }
 
+    // Automatic decks run before the executor persists this output and the new findings.
+    // Hand off the verified subset in memory only. Saved decks read the stored findings by key.
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal IReadOnlyList<FindingCandidate> VerifiedSurvivors { get; init; } = [];
+
     /// <summary>GitHub #93: findings posted as threads on a proxy diff line: key, real location, host line and the rule that chose it.</summary>
     public IReadOnlyList<string> Proxied { get; init; } = [];
 
@@ -1595,12 +1600,14 @@ public static class ReviewReviewSteps
             return NodeResult.Fail("Publish has invalid declared inputs.");
 
         ReviewPublishInputs? inputs = null;
+        ReviewNodeExecution? collate;
         CollateOutput? collated;
         VerifyOutput? verification;
         ReviewNodeExecution? verify;
         if (configuration is null)
         {
-            collated = ReviewWalk.Output<CollateOutput>(walk.LatestOf(ReviewWorkflowSteps.CollateFindings));
+            collate = walk.LatestOf(ReviewWorkflowSteps.CollateFindings);
+            collated = ReviewWalk.Output<CollateOutput>(collate);
             verify = walk.LatestOf("VerifyFindings");
             verification = ReviewWalk.Output<VerifyOutput>(verify);
         }
@@ -1608,7 +1615,8 @@ public static class ReviewReviewSteps
         {
             if (!ReviewPublishInputs.TryResolve(walk, execution, configuration, out inputs, out var failure))
                 return NodeResult.Fail(failure!);
-            collated = inputs!.Collate;
+            collate = inputs!.CollateRow;
+            collated = inputs.Collate;
             verify = inputs.VerifyRow;
             verification = inputs.Verify;
         }
@@ -1616,6 +1624,7 @@ public static class ReviewReviewSteps
         var keptIds = verification?.Kept ?? collated?.Candidates.Select(c => c.Cid).ToList() ?? [];
         // GitHub #224: a verifier fold updates the survivor (severity, checks, body) on the verify output.
         var candidates = (verification?.Candidates ?? collated?.Candidates ?? []).Where(c => keptIds.Contains(c.Cid)).ToList();
+        var verifiedSurvivors = Deck.ReviewDeckSteps.VerifiedCandidates(collate, collated, verify, verification, candidates);
         var policy = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
         var run = walk.Run;
         var bar = ReviewRoundsPolicy.BarFor(policy, run.Round);
@@ -1815,7 +1824,7 @@ public static class ReviewReviewSteps
         {
             var runLink = walk.PublicRunLink;
             // GitHub #219: deck.commentCard links the run's summary card (opened lazily) with a short preview, after the run link.
-            if (runLink is not null && await Deck.ReviewDeckSteps.SummaryCardLinkAsync(walk, ct) is { } cardLink)
+            if (runLink is not null && await Deck.ReviewDeckSteps.SummaryCardLinkAsync(walk, verifiedSurvivors, ct) is { } cardLink)
                 runLink = $"{runLink} · {cardLink}";
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(10));
@@ -1990,6 +1999,7 @@ public static class ReviewReviewSteps
             {
                 Proxied = proxied, ProxyHosts = proxyHosts.Values.ToList(), VerificationByFinding = verificationByFinding, ExternalReplies = externalReplies,
                 AlsoChecksByFinding = alsoChecksByFinding,
+                VerifiedSurvivors = verifiedSurvivors,
                 NoDiff = noDiff.Order(StringComparer.Ordinal).ToList(),
             }, proxyUsage);
     }
