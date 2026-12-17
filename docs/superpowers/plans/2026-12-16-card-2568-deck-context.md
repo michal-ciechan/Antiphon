@@ -118,13 +118,27 @@ The standalone replay's 32 passes received no credit because output custody
 failed. Isolate the linked case from concurrent setup and run the same closed
 table serially on fresh outputs. Keep the input, timeouts and assertions.
 
+## Publication on master after Review db157fc2
+
+Run CP-2 on the witness commits together and the closed table serially on the
+repairs, with fresh outputs. Keep the existing budgets, shared database template,
+scripted services and timeouts. Review measured builds of 242, 360 and 28 seconds
+and a service test body of 9.9 seconds. The new cases start zero CLI processes.
+
+- B1 checks an unchanged summary after a push. Legacy and incompatible stories
+  require fresh generation. A compatible story still needs current code risk.
+- B2 replaces the linked owner or another member at the same head, then rechecks
+  in a new iteration. Check both listings, history, download and replacement reuse.
+- The integration checks cover the selected question mode, labels, hidden chip
+  and verified single-finding presentation introduced on master.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---|---|
-| CP-1 | all | `tests/Antiphon.Server.Review.Tests -> bin-c2568-f51e-serial-diff/` | context | `/*/*/ReviewDeckDiffTests/*` | V-1, V-2, V-3 | all listed, 0 failed | 24 | 6 |
-| CP-2 | all | `tests/Antiphon.Tests -> bin-c2568-f51e-serial-service/` | service | `/*/*/ReviewDeckSlideTests/*` | V-2, V-4, R-1, D1-D4 | all listed, 0 failed | 32 | 9 |
-| CP-3 | all | `tests/Antiphon.Tests.Invariants -> bin-c2568-f51e-serial-fixture/` | fixture | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | all listed, 0 failed | 1 | 2 |
+| CP-1 | all | `tests/Antiphon.Server.Review.Tests -> bin-c2568-8800-red-diff/` | context | `/*/*/ReviewDeckDiffTests/*` | V-1, V-2, V-3 | all listed, 0 failed | 24 | 6 |
+| CP-2 | all | `tests/Antiphon.Tests -> bin-c2568-8800-red-service/` | service | `/*/*/ReviewDeckSlideTests/*` | V-2, V-4, R-1, D1-D4 | all listed, 0 failed | 39 | 9 |
+| CP-3 | all | `tests/Antiphon.Tests.Invariants -> bin-c2568-8800-red-fixture/` | fixture | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | all listed, 0 failed | 1 | 2 |
 | CP-4 | all | CP-2 | layering | `/*/*/C1729LayeringGuardTests/*` | R-2 | all listed, 0 failed | 12 | 1 |
 | CP-5 | all | CP-2 | final-guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)/*` | R-2 | all listed, 0 failed | 74 | 2 |
 | CP-6 | all | CP-2 | recheck | `/*/*/ReviewDeckSlideTests/(Published_folds_come_from_the_declared_verifier_even_when_a_decoy_runs_later*)\|(Same_round_recheck_leaves_checks_folded_only_in_the_failed_attempt_unanswered*)` | R-1, D2 | all listed, 0 failed | 3 | 1 |

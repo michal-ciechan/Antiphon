@@ -253,6 +253,52 @@ public sealed class ReviewDeckSlideTests
     }
 
     [Test]
+    public async Task Refreshing_questions_respects_the_selected_checks_and_hidden_findings_chip()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var model = new ScriptedCompletions();
+        await using var services = Services(schema.ConnectionString, new() { Questions = "checks", FindingsChip = false }, model);
+        await using var scope = services.CreateAsyncScope();
+        var run = await SeedAsync(scope.ServiceProvider, (row, db) =>
+        {
+            row.Nodes = [Selection(1, 1, Check("ROUNDING", "Already answered"), Check("currency", "Currency rule")),
+                Output(1, 2, "publish", ReviewNodeKind.Code, VerifiedPublication("F1"))];
+            db.ReviewFindings.Add(OpenFinding(row, Candidate("A", "Verified subtotal")));
+        });
+        var decks = scope.ServiceProvider.GetRequiredService<ReviewDeckService>();
+        var opened = await decks.OpenAsync(run, default);
+        var outline = await decks.GetAsync(run, opened.Deck.Id, default);
+        outline.Story.GetProperty("pr").GetRawText().ShouldNotContain("verified findings");
+        var index = outline.Story.GetProperty("slides").EnumerateArray().ToList().FindIndex(s => s.GetProperty("kicker").GetString() == "Questions");
+        var written = await decks.OpenSlideAsync(run, opened.Deck.Id, index + 1, default);
+        var questions = written.Deck.Story.GetProperty("slides")[index].GetRawText();
+        questions.ShouldContain("\"text\":\"Currency rule\",\"label\":\"check\"");
+        questions.ShouldNotContain("Already answered");
+        questions.ShouldNotContain("Verified subtotal");
+        written.Deck.Story.GetProperty("pr").GetRawText().ShouldNotContain("verified findings");
+        model.Requests.Last().Inputs.Single(i => i.Name == "deck.story").Body.ShouldNotContain("verified findings");
+    }
+
+    [Test]
+    public async Task A_current_verified_single_finding_deck_keeps_its_claim_on_read_and_download()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var services = Services(schema.ConnectionString, new(), new ScriptedCompletions());
+        await using var scope = services.CreateAsyncScope();
+        var run = await SeedAsync(scope.ServiceProvider, (row, db) =>
+        {
+            row.Nodes = [Output(1, 1, "publish", ReviewNodeKind.Code, VerifiedPublication("F1"))];
+            db.ReviewFindings.Add(OpenFinding(row, Candidate("A", "Verified subtotal")));
+        });
+        var decks = scope.ServiceProvider.GetRequiredService<ReviewDeckService>();
+        var opened = await decks.OpenFindingAsync(run, "F1", default);
+        var detail = await decks.GetAsync(run, opened.Deck.Id, default);
+        detail.Deck.Stale.ShouldBeFalse();
+        detail.Story.GetRawText().ShouldContain("worst verified finding is major");
+        (await decks.DownloadAsync(run, opened.Deck.Id, default)).Html.ShouldContain("worst verified finding is major");
+    }
+
+    [Test]
     public async Task Unstamped_history_is_readable_without_attesting_to_an_unverified_finding()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
