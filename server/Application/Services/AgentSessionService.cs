@@ -2489,7 +2489,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         WorkspaceReservationSnapshot? reservation = null;
         var startingPublished = false;
         var runningPublished = false;
-        var reservationOwnedByRuntime = false;
+        var releaseReservation = false;
         var enrichReadinessFailure = false;
         try
         {
@@ -2535,7 +2535,6 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 if (transaction is not null)
                     await transaction.CommitAsync(CancellationToken.None);
                 runningPublished = true;
-                reservationOwnedByRuntime = true;
             }
 
             // Reflect the bulk update in the tracked entity without staging a second write.
@@ -2578,7 +2577,6 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 {
                     // A canceled WebSocket waiter says nothing about runner admission. Transfer
                     // custody to a durable stop intent until the runner fences this generation.
-                    reservationOwnedByRuntime = true;
                     try
                     {
                         var recorded = await _store.RecordDirectResumeCancellationAsync(sessionId, cardId, generation,
@@ -2587,10 +2585,9 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                             && await _directory.Resolve(runnerId)
                             .CancelLaunchGenerationAsync(sessionId, generation, runnerStoreId, CancellationToken.None))
                         {
-                            reservationOwnedByRuntime = false;
-                            if (!await _store.CompleteDirectResumeCancellationAsync(sessionId, cardId, generation,
-                                    UtcNow(), CancellationToken.None))
-                                await EndDirectResumeClaimAsync(session, cardId, generation, SessionStatus.Stopping,
+                            releaseReservation = await _store.CompleteDirectResumeCancellationAsync(sessionId, cardId,
+                                generation, UtcNow(), CancellationToken.None)
+                                || await EndDirectResumeClaimAsync(session, cardId, generation, SessionStatus.Stopping,
                                     failureReason: null, CancellationToken.None);
                         }
                     }
@@ -2611,7 +2608,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                     {
                         // Even a canceled initial save can have committed. Inspect the durable
                         // claim and release it only if it belongs to this generation.
-                        await EndDirectResumeClaimAsync(session, cardId, generation, SessionStatus.Starting,
+                        releaseReservation = await EndDirectResumeClaimAsync(session, cardId, generation, SessionStatus.Starting,
                             failureReason: null, CancellationToken.None, cleanup);
                     }
                 }
@@ -2624,7 +2621,6 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         }
         catch (Exception ex) when (startingPublished && ex is not OperationCanceledException)
         {
-            reservationOwnedByRuntime = false;
             _logger.LogWarning(ex, "Failed to resume agent session {SessionId}", session.Id);
             // Same evidence-then-teardown order as the interactive launch: read the adapter's output
             // for the not-found needle, then kill what this resume started (KillAndDisposeAsync —
@@ -2634,7 +2630,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             var notReady = ex is AgentNotReadyException && !sessionNotFound;
 
             var publishedStatus = runningPublished ? SessionStatus.Running : SessionStatus.Starting;
-            await EndDirectResumeClaimAsync(session, cardId, generation, publishedStatus,
+            releaseReservation = await EndDirectResumeClaimAsync(session, cardId, generation, publishedStatus,
                 sessionNotFound ? ClaudeSessionNotFoundFailureReason : ex.Message, CancellationToken.None,
                 notReady || cleanupKill is { KilledThisGeneration: false } ? cleanupKill : null);
 
@@ -2648,7 +2644,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         {
             try
             {
-                if (!reservationOwnedByRuntime && reservation is not null)
+                if (releaseReservation && reservation is not null)
                 {
                     await using var scope = _scopeFactory.CreateAsyncScope();
                     await scope.ServiceProvider.GetRequiredService<WorkspaceUseAdmission>()
@@ -2664,15 +2660,21 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         }
     }
 
-    private async Task EndDirectResumeClaimAsync(AgentSession session, Guid cardId, DateTime generation,
+    /// <returns>Whether this caller may release its own workspace reservation.</returns>
+    private async Task<bool> EndDirectResumeClaimAsync(AgentSession session, Guid cardId, DateTime generation,
         SessionStatus expectedStatus, string? failureReason, CancellationToken ct, LaunchCleanupKill? cleanupKill = null)
     {
         await using var transaction = await _store.BeginIfNoneAsync(ct);
         await _store.LockSessionRowAsync(session.Id, ct);
-        if (!await _store.ReloadStillTrackedAsync(session, ct) || !SessionGeneration.Equal(session.StartedAt, generation)
-            || session.CardId != cardId
+        if (!await _store.ReloadStillTrackedAsync(session, ct) || !SessionGeneration.Equal(session.StartedAt, generation))
+            return true;
+        // An operator stop can own this generation even when the launch caller
+        // received a rejection. Only fence completion may release its workspace.
+        if (DirectResumeCancellation.IsPending(session))
+            return false;
+        if (session.CardId != cardId
             || (session.Status != expectedStatus && session.Status is not (SessionStatus.Stopped or SessionStatus.Failed)))
-            return;
+            return true;
 
         var endedAt = UtcNow();
         var boundToThisKill = LaunchKillOwnsProcessExit(session, cleanupKill, generation);
@@ -2695,6 +2697,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             session.Card.UpdatedAt = endedAt;
         }
         await CommitLaunchFailureAsync(session, cleanupKill, transaction, ct);
+        return true;
     }
 
     private static ConflictException DirectResumeSuperseded(Guid sessionId) =>
