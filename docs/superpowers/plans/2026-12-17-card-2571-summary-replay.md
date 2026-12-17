@@ -24,6 +24,17 @@ R-10 post budgets and C282 remain in CP-9. R-4 and R-5 cover fixture cleanup and
 
 No new OS branch, startup path or separate manual environment. All positive controls and discovery stay pending for Mutation.
 
+## Interface placement
+
+Master's #321 added an incremental PR refresh at the same insertion points as the new delivery read.
+Group the delivery method and audited forwarding method with write evidence instead. The signatures,
+implementations and mandatory complete-history contract stay unchanged. CP-26 and CP-27 add the remaining
+pre-land impact classes for the two declaration moves. The 54 capped readers belong to rc qualification.
+On this final commit run the repair rows in two groups (`--rows CP-9,CP-14,CP-2,CP-26`
+and `--rows CP-3,CP-4,CP-13,CP-8,CP-27`). CP-9 contains all 19 focused CP-24 cases already proven
+separately on the behavioral fix. The extra cases share the existing builds and class fixtures. Budget
+another eight minutes provisionally for the application readers and two for review readers.
+
 ## Recovery
 
 This supersedes the exhausted delivery instructions in the earlier publication plan. Check the delivery's
@@ -52,11 +63,13 @@ directory. Unmeasured phases are unknown.
 |---|---|---|---|---|---|---|---:|---:|
 | CP-25 | queues | `tests/Antiphon.Tests -> bin-c2571-2405-queues/` | queue-red | `/*/*/ReviewPollingApiTests/C2571_failed_reads_cannot_starve_the_next_summary` | R-13 separate thread sync reads | healthy claim stranded before fix | 2 | 14 |
 | CP-23 | red | `tests/Antiphon.Tests -> bin-c2571-2405-red/` | blockers | `/*/*/ReviewPollingApiTests/(C2571_quoted_command_tags_cannot_acknowledge_a_summary*)\|(C2571_exhausted_replay_defers_on_a_moving_github_listing*)\|(C2571_failed_reads_cannot_starve_the_next_summary*)\|(C2571_explicit_check_replays_the_original_exhausted_delivery*)` | R-11 to R-14 | four defects before repair | 19 | 14 |
-| CP-24 | repair | `tests/Antiphon.Tests -> bin-c2571-2405-green/` | blockers | `/*/*/ReviewPollingApiTests/(C2571_quoted_command_tags_cannot_acknowledge_a_summary*)\|(C2571_exhausted_replay_defers_on_a_moving_github_listing*)\|(C2571_failed_reads_cannot_starve_the_next_summary*)\|(C2571_explicit_check_replays_the_original_exhausted_delivery*)` | R-11 to R-14 | 0 failed/skipped | 19 | 14 |
+| CP-24 | repair | `tests/Antiphon.Tests -> bin-c2571-2405-tip-green/` | blockers | `/*/*/ReviewPollingApiTests/(C2571_quoted_command_tags_cannot_acknowledge_a_summary*)\|(C2571_exhausted_replay_defers_on_a_moving_github_listing*)\|(C2571_failed_reads_cannot_starve_the_next_summary*)\|(C2571_explicit_check_replays_the_original_exhausted_delivery*)` | R-11 to R-14 | 0 failed/skipped | 19 | 14 |
 | CP-9 | repair | CP-24 | polling | `/*/*/ReviewPollingApiTests/*` | V-1, V-2, V-3, R-1, R-2, R-3, R-6 to R-14, C282 | 0 failed/skipped | 115 | 3 |
 | CP-14 | repair | CP-9 | github | `/*/*/GitHubCodeHostTests/*` | R-9 | 0 failed/skipped | 45 | 1 |
 | CP-2 | repair | CP-9 | final-guards | `/*/*/(C1729LayeringGuardTests*)\|(TestLaneCategoryGuardTests*)\|(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)/*` | Final guards | all listed, 0 failed/skipped | 86 | 2 |
-| CP-3 | repair | `tests/Antiphon.Tests.Invariants -> bin-c2571-2405-fixtures/` | fixture-cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-4 | all listed, 0 failed/skipped | 1 | 1 |
-| CP-4 | repair | `tests/Antiphon.E2E -> bin-c2571-2405-contract/` | contract | `/*/*/ContractSnapshotTests/*` | R-5 | all listed, 0 failed/skipped | 8 | 4 |
-| CP-13 | repair | `tests/Antiphon.Server.Persistence.Tests -> bin-c2571-2405-store/` | claims-and-model | `/*/*/(AppDbContextModelTests*)\|(SessionTranscriptSummaryMigrationInvariantTests*)\|(Phase9ReviewPollingStoreTests*)/*` | R-10, persistence | 0 failed/skipped | 14 | 4 |
-| CP-8 | repair | `tests/Antiphon.Server.Review.Tests -> bin-c2571-2405-review/` | adapter-impact | `/*/*/(GitHubThreadResolutionTests*)\|(ReviewChecksWaitTests*)\|(ReviewConversationRepliesTests*)/*` | related host calls | 0 failed/skipped | 3 | 3 |
+| CP-3 | repair | `tests/Antiphon.Tests.Invariants -> bin-c2571-2405-tip-fixtures/` | fixture-cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-4 | all listed, 0 failed/skipped | 1 | 1 |
+| CP-4 | repair | `tests/Antiphon.E2E -> bin-c2571-2405-tip-contract/` | contract | `/*/*/ContractSnapshotTests/*` | R-5 | all listed, 0 failed/skipped | 8 | 4 |
+| CP-13 | repair | `tests/Antiphon.Server.Persistence.Tests -> bin-c2571-2405-tip-store/` | claims-and-model | `/*/*/(AppDbContextModelTests*)\|(SessionTranscriptSummaryMigrationInvariantTests*)\|(Phase9ReviewPollingStoreTests*)/*` | R-10, persistence | 0 failed/skipped | 14 | 4 |
+| CP-8 | repair | `tests/Antiphon.Server.Review.Tests -> bin-c2571-2405-tip-review/` | adapter-impact | `/*/*/(GitHubThreadResolutionTests*)\|(ReviewChecksWaitTests*)\|(ReviewConversationRepliesTests*)/*` | related host calls | 0 failed/skipped | 3 | 3 |
+| CP-26 | repair | CP-9 | host-readers | `/*/*/(ChangeUnitTests*)\|(ReviewBotRoundLimitGateHoldTests*)\|(ReviewCodeHostAuditTests*)\|(ReviewConversationReplySyncTests*)\|(ReviewEndToEndApiTests*)\|(ReviewExecutorApiTests*)\|(ReviewTriggerPolicyApiTests*)/*` | ICodeHost readers | 0 failed/skipped | 7 | 8 |
+| CP-27 | repair | CP-8 | review-readers | `/*/*/(ReviewDeltaReviewedHeadTests*)\|(ReviewDependencyGraphTests*)\|(ReviewDiffSourceTests*)\|(ReviewFileConventionsTests*)\|(ReviewFixVerifierTests*)\|(ReviewIntakeResolverTests*)\|(ReviewLayerBundleTests*)\|(ReviewLayerDriftTests*)\|(ReviewPackageSourcesTests*)\|(ReviewShippedChangesTests*)\|(ReviewSizeTests*)\|(ReviewThreadRulesTests*)\|(ReviewThreadVerdictTests*)/*` | ICodeHost readers | 0 failed/skipped | 13 | 2 |

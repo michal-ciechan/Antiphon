@@ -73,9 +73,6 @@ internal sealed class ReviewAuditedCodeHost(
     public Task<IReadOnlyList<CodeHostConversationComment>> ListConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct) =>
         inner.ListConversationCommentsAsync(target, since, ct);
 
-    public Task<IReadOnlyList<CodeHostConversationComment>> ListPullRequestCommentsAsync(CodeHostTarget target, CancellationToken ct) =>
-        inner.ListPullRequestCommentsAsync(target, ct);
-
     public Task<IReadOnlyList<CodeHostSubmittedReview>> ListSubmittedReviewsAsync(CodeHostTarget target, CancellationToken ct) =>
         inner.ListSubmittedReviewsAsync(target, ct);
 
@@ -132,6 +129,9 @@ internal sealed class ReviewAuditedCodeHost(
     public Task AddCommentReactionAsync(CodeHostTarget target, string commentId, string reaction, CancellationToken ct) =>
         WriteAsync(target, "reaction_added", headSha ?? target.HeadRef, _ => inner.AddCommentReactionAsync(target, commentId, reaction, ct), ct,
             new { commentId, reaction }, resourceId: commentId, matchValue: reaction);
+
+    public Task<IReadOnlyList<CodeHostConversationComment>> ListPullRequestCommentsAsync(CodeHostTarget target, CancellationToken ct) =>
+        inner.ListPullRequestCommentsAsync(target, ct);
 
     public Task<CodeHostWriteEvidence?> FindWriteAsync(CodeHostTarget target, CodeHostWriteIntent intent, CancellationToken ct) =>
         inner.FindWriteAsync(target, intent, ct);
