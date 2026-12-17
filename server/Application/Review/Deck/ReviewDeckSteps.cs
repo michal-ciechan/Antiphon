@@ -109,7 +109,7 @@ public static class ReviewDeckSteps
     /// and asks for that slide's fields only, checked against the diff like a whole deck. Returns the slide and the call; the caller
     /// stores it (under its own lock, so two slides written at once do not overwrite each other).
     /// </summary>
-    internal static async Task<(DeckSlide Slide, CompletionChainResult Answered, ReviewDeckInputs Inputs)> WriteSlideAsync(ReviewWalk walk, ReviewDeck deck, int index,
+    internal static async Task<(DeckSlide Slide, CompletionChainResult Answered, ReviewDeckDraft Draft)> WriteSlideAsync(ReviewWalk walk, ReviewDeck deck, int index,
         string chain, CancellationToken ct)
     {
         var story = JsonSerializer.Deserialize<DeckStory>(deck.StoryJson, ReviewWalk.Json)
@@ -132,12 +132,13 @@ public static class ReviewDeckSteps
             (path, token) => walk.ReadReviewFileAsync(head, path, token), ct);
         if (made is null)
             throw new FormatException($"The answer made no {slide.Kicker} slide.");
-        return (WithCoverageOverride(story, made), answered, inputs);
+        return (WithCoverageOverride(story, made), answered, draft);
     }
 
     // Apply to the latest stored story under the caller's lock. Regeneration also completes a pending slide.
-    internal static DeckStory ReplaceSlide(DeckStory story, int index, DeckSlide written, ReviewDeckInputs inputs)
+    internal static DeckStory ReplaceSlide(DeckStory story, int index, DeckSlide written, ReviewDeckDraft draft)
     {
+        var inputs = draft.Inputs;
         var slides = story.Slides.ToList();
         slides[index] = written;
         var pending = story.Pending?.Where(p => p != index).ToList();
@@ -152,7 +153,7 @@ public static class ReviewDeckSteps
         // set of findings. A different partial write (or an unknown source) stays history only.
         if (written.Kicker != "Questions" || evidence == DeckEvidenceCompatibility.Unknown || slides.Count(s => s.Kicker == "Questions") != 1)
             return updated;
-        return ReviewDeckBuilder.RefreshEvidence(updated, inputs) with { FindingEvidence = inputs.FindingEvidence };
+        return ReviewDeckBuilder.RefreshEvidence(updated, draft) with { FindingEvidence = inputs.FindingEvidence };
     }
 
     // Avoid repeating a large PR's complete path list on every slide written from the same diff as its outline.
@@ -584,7 +585,7 @@ public static class ReviewDeckSteps
             answered.Calls.Sum(c => c.InputTokens), answered.Calls.Sum(c => c.OutputTokens), answered.CostUsd, createdBy, now, problems);
         versions.Add(version);
 
-        var updated = ReplaceSlide(story, index, WithCoverageOverride(story, made), inputs);
+        var updated = ReplaceSlide(story, index, WithCoverageOverride(story, made), draft);
         deck.StoryJson = JsonSerializer.Serialize(updated with { Prompts = prompt.Stamp }, ReviewWalk.Json);
         prompt.Record(walk);
         deck.SlideVersionsJson = JsonSerializer.Serialize(versions, ReviewWalk.Json);
