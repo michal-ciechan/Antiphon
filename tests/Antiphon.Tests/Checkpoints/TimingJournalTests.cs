@@ -181,9 +181,8 @@ public sealed class TimingJournalTests : CheckpointTestBase
         var root = Fresh("torn-stage");
         var journal = CheckpointBuildObservation.JournalRoot(root);
         var spool = Path.Combine(journal, "spool");
-        var script = WriteJournalChild(root);
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        using var producer = StartJournalChild(script, "stage", journal);
+        using var producer = StartJournalChild(root, "stage", journal);
         string partial;
         try
         {
@@ -225,10 +224,9 @@ public sealed class TimingJournalTests : CheckpointTestBase
         var journal = TimingJournal.Open(path);
         journal.Fault = TimingFault.AfterSpoolBeforeAppend;
         await Should.ThrowAsync<TimingPersistenceException>(() => journal.AppendAsync(Event("pending", "fixture", "run")));
-        var script = WriteJournalChild(root);
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        using var first = StartJournalChild(script, "recover", path);
-        using var second = StartJournalChild(script, "recover", path);
+        using var first = StartJournalChild(root, "recover", path);
+        using var second = StartJournalChild(root, "recover", path);
         try
         {
             while (!File.Exists(Path.Combine(root, "ready-" + first.Id)) ||
@@ -267,11 +265,10 @@ public sealed class TimingJournalTests : CheckpointTestBase
         var root = Directory.CreateDirectory(Path.Combine(task, "run")).FullName;
         var journal = CheckpointBuildObservation.JournalRoot(root);
         var spool = Directory.CreateDirectory(Path.Combine(journal, "spool")).FullName;
-        var script = WriteJournalChild(task);
 
         async Task AssertRefusedAsync(string name)
         {
-            using var child = StartJournalChild(script, "replay", root);
+            using var child = StartJournalChild(task, "replay", root);
             try
             {
                 using var startup = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -328,52 +325,20 @@ public sealed class TimingJournalTests : CheckpointTestBase
         await AssertRefusedAsync("directory.json");
     }
 
-    private static string WriteJournalChild(string root)
+    // The child is the staged script harness host (checkpoint-timing-journal): the same tool build, loaded from its file,
+    // in a process of its own. It replaced a pwsh script that made the same calls at several times the startup CPU.
+    private static Process StartJournalChild(string workingDirectory, string mode, string journalRoot)
     {
-        var script = Path.Combine(root, "journal-child.ps1");
-        File.WriteAllText(script, """
-            param([string]$assembly, [string]$mode, [string]$journalRoot)
-            $ErrorActionPreference = 'Stop'
-            [void][Reflection.Assembly]::LoadFrom($assembly)
-            $journal = [Antiphon.Checkpoints.TimingJournal]::Open($journalRoot)
-            if ($mode -eq 'replay') {
-                $flags = [Reflection.BindingFlags]'NonPublic,Static'
-                $method = $journal.GetType().Assembly.GetType('Antiphon.Checkpoints.BuildObservationReplay').GetMethod('ReadAsync', $flags)
-                [Console]::WriteLine('ready')
-                $result = $method.Invoke($null, @($journalRoot, [Threading.CancellationToken]::None, $null)).GetAwaiter().GetResult()
-                [Console]::WriteLine($result.CoverageReason)
-                exit 0
-            }
-            if ($mode -eq 'stage') {
-                $inputPath = [Linq.Expressions.Expression]::Parameter([string], 'path')
-                $blocked = [Linq.Expressions.Expression]::Constant([Threading.Tasks.Task]::Delay(30000), [Threading.Tasks.Task])
-                $journal.AfterPartialStage = [Linq.Expressions.Expression]::Lambda(
-                    [Func[string,Threading.Tasks.Task]], $blocked, [Linq.Expressions.ParameterExpression[]]@($inputPath)).Compile()
-                $event = [Antiphon.Checkpoints.TimingEvent]::new()
-                $event.EventId = 'partial'
-                $event.RunId = 'run'
-                $event.EventKind = 'build-observed'
-                [void]$journal.AppendAsync($event, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
-                exit 0
-            }
-            $root = Split-Path $journalRoot
-            [IO.File]::WriteAllText((Join-Path $root "ready-$PID"), '')
-            while (!(Test-Path (Join-Path $root 'go'))) { Start-Sleep -Milliseconds 25 }
-            [void]$journal.ImportSpoolAsync([Threading.CancellationToken]::None).GetAwaiter().GetResult()
-            """);
-        return script;
-    }
-
-    private static Process StartJournalChild(string script, string mode, string journalRoot)
-    {
-        var start = new ProcessStartInfo("pwsh")
+        var host = Path.Combine(AppContext.BaseDirectory, "script-harness-host", "Antiphon.ScriptHarnessHost.dll");
+        File.Exists(host).ShouldBeTrue("the script harness host must be staged by the build");
+        var start = new ProcessStartInfo("dotnet")
         {
-            WorkingDirectory = Path.GetDirectoryName(script)!,
+            WorkingDirectory = workingDirectory,
             UseShellExecute = false,
             RedirectStandardError = true,
             RedirectStandardOutput = mode == "replay",
         };
-        foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-File", script,
+        foreach (var argument in new[] { "exec", host, "checkpoint-timing-journal",
                      typeof(TimingJournal).Assembly.Location, mode, journalRoot })
             start.ArgumentList.Add(argument);
         return Process.Start(start)!;

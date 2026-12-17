@@ -13,12 +13,13 @@ internal static class CheckpointProbes
 
     public static bool Matches(string[] args) =>
         args.Length == 7 && args[0] == "checkpoint-bounded-reader"
-        || args.Length == 4 && args[0] is "checkpoint-git-encoding" or "checkpoint-stamp";
+        || args.Length == 4 && args[0] is "checkpoint-git-encoding" or "checkpoint-stamp" or "checkpoint-timing-journal";
 
     public static int Run(string[] args) => args[0] switch
     {
         "checkpoint-bounded-reader" => BoundedReader(Load(args[1]), args[2], args[3], args[4] == "held", int.Parse(args[5]), args[6]),
         "checkpoint-git-encoding" => GitEncoding(Load(args[1]), args[2], args[3]),
+        "checkpoint-timing-journal" => TimingJournalChild(Load(args[1]), args[2], args[3]),
         _ => Stamp(Load(args[1]), args[2], args[3]),
     };
 
@@ -220,6 +221,50 @@ internal static class CheckpointProbes
         if (shape is "fifo" or "symlink" or "dangling") File.Delete(path);
         Console.WriteLine($"tool/{shape} PASS");
         return 0;
+    }
+
+    // C2103 (TimingJournalTests): a second process writing or reading the same timing journal, the cross-process half of
+    // the journal's custody. It replaced the pwsh child journal-child.ps1, which loaded the same tool build and made the
+    // same calls; a dotnet child starts in a fraction of pwsh's CPU. replay: print "ready", then the replay's coverage
+    // reason. stage: append one event whose partial stage is held open (the test kills this process). recover: write
+    // ready-<pid> beside the journal, wait for "go" there, then import the spool (two run at once).
+    private static int TimingJournalChild(Assembly tool, string mode, string journalRoot)
+    {
+        var journalType = tool.GetType("Antiphon.Checkpoints.TimingJournal", throwOnError: true)!;
+        var journal = journalType.GetMethod("Open", BindingFlags.Static | BindingFlags.Public, [typeof(string)])!.Invoke(null, [journalRoot])!;
+        switch (mode)
+        {
+            case "replay":
+            {
+                var read = tool.GetType("Antiphon.Checkpoints.BuildObservationReplay", throwOnError: true)!.GetMethod("ReadAsync", Private)!;
+                Console.WriteLine("ready");
+                var task = (Task)read.Invoke(null, [journalRoot, CancellationToken.None, null])!;
+                task.GetAwaiter().GetResult();
+                var result = task.GetType().GetProperty("Result")!.GetValue(task)!;
+                Console.WriteLine(Field(result, "CoverageReason"));
+                return 0;
+            }
+            case "stage":
+            {
+                var blocked = Task.Delay(30_000);
+                journalType.GetProperty("AfterPartialStage")!.SetValue(journal, new Func<string, Task>(_ => blocked));
+                var ev = Activator.CreateInstance(tool.GetType("Antiphon.Checkpoints.TimingEvent", throwOnError: true)!)!;
+                ev.GetType().GetProperty("EventId")!.SetValue(ev, "partial");
+                ev.GetType().GetProperty("RunId")!.SetValue(ev, "run");
+                ev.GetType().GetProperty("EventKind")!.SetValue(ev, "build-observed");
+                ((Task)journalType.GetMethod("AppendAsync")!.Invoke(journal, [ev, CancellationToken.None])!).GetAwaiter().GetResult();
+                return 0;
+            }
+            case "recover":
+            {
+                var root = Path.GetDirectoryName(journalRoot)!;
+                File.WriteAllText(Path.Combine(root, "ready-" + Environment.ProcessId), "");
+                while (!File.Exists(Path.Combine(root, "go"))) Thread.Sleep(25);
+                ((Task)journalType.GetMethod("ImportSpoolAsync")!.Invoke(journal, [CancellationToken.None])!).GetAwaiter().GetResult();
+                return 0;
+            }
+            default: throw new ArgumentException("unknown mode " + mode);
+        }
     }
 
     private static string Git(string root, params string[] args) => Run("git", root, args);
