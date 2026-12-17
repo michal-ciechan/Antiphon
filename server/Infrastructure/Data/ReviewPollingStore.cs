@@ -62,6 +62,13 @@ internal sealed class ReviewPollingStore(AppDbContext db) : IReviewPollingStore
             .OrderBy(claim => claim.ClaimedAt).ThenBy(claim => claim.CommentId)
             .Take(limit).ToListAsync(ct);
 
+    // Only an explicit check of the same verdict may select an exhausted claim. A command
+    // owns the delivery under its original comment id, with the verdict tag last in Reply.
+    public Task<ReviewPollingCommandClaim?> UndeliveredSummaryAsync(string repositoryKey, int prNumber, string key,
+        string verdictTag, CancellationToken ct) => db.Set<ReviewPollingCommandClaim>().AsNoTracking()
+        .SingleOrDefaultAsync(c => c.RepositoryKey == repositoryKey && c.PrNumber == prNumber
+            && c.AcknowledgedAt == null && c.Reply != null && (c.CommentId == key || c.Reply.EndsWith(verdictTag)), ct);
+
     private IQueryable<ReviewPollingCommandClaim> Pending(int maxAttempts) => db.Set<ReviewPollingCommandClaim>().AsNoTracking()
         .Where(claim => claim.Reply != null && claim.AcknowledgedAt == null && claim.PrNumber != null && claim.AckAttempts < maxAttempts);
 

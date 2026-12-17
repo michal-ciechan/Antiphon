@@ -39,12 +39,15 @@ public sealed class ReviewPublications
         var subject = run.Subject;
         var repository = RepositoryKey(run.Id, subject);
         var now = Now();
-        if (subject.PrNumber is not { } pr || !await _claims.TryClaimAsync(repository, key, pr, now, ct))
+        if (subject.PrNumber is not { } pr)
             return null;
+        var verdictTag = ReviewCommand.AnswerTag(key);
+        if (!await _claims.TryClaimAsync(repository, key, pr, now, ct))
+            return await _claims.UndeliveredSummaryAsync(repository, pr, key, verdictTag, ct);
 
         var deliveryId = commandId ?? key;
         var commandTag = commandId is null ? "" : ReviewCommand.AnswerTag(commandId) + "\n";
-        var reply = $"{comment}\n\n{commandTag}{ReviewCommand.AnswerTag(key)}";
+        var reply = $"{comment}\n\n{commandTag}{verdictTag}";
         await _claims.SetReplyAsync(repository, deliveryId, reply, ct);
         return new ReviewPollingCommandClaim
         {
@@ -85,32 +88,53 @@ public sealed class ReviewPublications
     internal async Task DeliverAsync(ReviewPollingCommandClaim claim, Func<CodeHostBinding> resolve, CancellationToken ct)
     {
         await using var transaction = await _unit.BeginAsync(ct, joinExisting: false);
-        if (!await _claims.TryBeginAcknowledgementAsync(claim.RepositoryKey, claim.CommentId, ReviewPoller.MaxAcknowledgementAttempts, ct))
+        // Background selectors only return claims below the limit. An explicit replay grants
+        // one more attempt against the observed count, without resetting the automatic budget.
+        var limit = Math.Max(ReviewPoller.MaxAcknowledgementAttempts, claim.AckAttempts + 1);
+        if (!await _claims.TryBeginAcknowledgementAsync(claim.RepositoryKey, claim.CommentId, limit, ct))
             return;
+        CodeHostBinding binding;
+        Marker marker;
         try
         {
-            var binding = resolve();
+            binding = resolve();
             if (binding.Target.Repository?.Key != claim.RepositoryKey || binding.Target.PrNumber != claim.PrNumber)
                 throw new CodeHostException(CodeHostFailureKind.Rejected, "Fix summary target does not match its claim.");
             // Another sender can win after commit, even before the original sender reaches this lock.
             var comments = await binding.Host.ListPullRequestCommentsAsync(binding.Target, ct);
-            var marker = await FindMarkerAsync(binding, ReviewCommand.AnswerTag(claim.CommentId),
+            marker = await FindMarkerAsync(binding, ReviewCommand.AnswerTag(claim.CommentId),
                 comments.Where(c => c.PrNumber == claim.PrNumber).Select(c => (c.Body, c.AuthorLogin)), ct);
-            if (marker == Marker.Ambiguous)
-                _logger.LogWarning("Fix summary marker for {CommentId} has ambiguous ownership. Leaving delivery unacknowledged.", claim.CommentId);
-            else
+        }
+        catch (CodeHostException ex)
+        {
+            // Disposing without commit releases the lock and rolls back the tentative increment.
+            _logger.LogWarning("Fix summary reconciliation for {CommentId} deferred ({Kind})", claim.CommentId, ex.Kind);
+            return;
+        }
+
+        if (marker == Marker.Ambiguous)
+            _logger.LogWarning("Fix summary marker for {CommentId} has ambiguous ownership. Leaving delivery unacknowledged.", claim.CommentId);
+        else
+        {
+            try
             {
                 if (marker == Marker.Missing)
                     await binding.Host.PostConversationCommentAsync(binding.Target, claim.Reply!, ct);
                 await _claims.MarkAcknowledgedAsync(claim.RepositoryKey, claim.CommentId, Now(), onlyPending: true, ct);
+                await transaction.CommitAsync(ct);
+                return;
+            }
+            catch (CodeHostException ex)
+            {
+                _logger.LogWarning("Fix summary post for {CommentId} failed ({Kind})", claim.CommentId, ex.Kind);
             }
         }
-        catch (CodeHostException ex)
-        {
-            _logger.LogWarning("Fix summary for {CommentId} could not be delivered ({Kind}); attempt {Attempt} of {Limit}",
-                claim.CommentId, ex.Kind, claim.AckAttempts + 1, ReviewPoller.MaxAcknowledgementAttempts);
-        }
+
+        var attempts = await _claims.AcknowledgementAttemptsAsync(claim.RepositoryKey, claim.CommentId, ct);
         await transaction.CommitAsync(ct);
+        if (attempts >= ReviewPoller.MaxAcknowledgementAttempts)
+            _logger.LogWarning("Fix summary {CommentId} for {RepositoryKey} PR {PrNumber} exhausted automatic delivery after {Attempts} attempts. "
+                + "Request the same fix check to reconcile and retry once.", claim.CommentId, claim.RepositoryKey, claim.PrNumber, attempts);
     }
 
     internal static async Task PostThreadReplyAsync(CodeHostBinding binding, string parent, string body, string key, bool reconcile,
