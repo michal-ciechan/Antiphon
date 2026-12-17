@@ -166,6 +166,104 @@ public sealed class ReviewDeckSlideTests
         story.GetProperty("slides")[0].GetRawText().ShouldContain("worst verified finding is major");
     }
 
+    private static async Task<Guid> PublishAsync(IServiceProvider sp, Guid id, WorkflowDefinition graph)
+    {
+        var db = sp.GetRequiredService<AppDbContext>();
+        var run = await db.ReviewRuns.Include(r => r.Subject).Include(r => r.Iterations).Include(r => r.Nodes).SingleAsync(r => r.Id == id);
+        var walk = new ReviewWalk(sp, sp.GetRequiredService<IReviewWalkStore>(), sp.GetRequiredService<IUnitOfWork>(),
+            run, run.Iterations.MaxBy(i => i.Iteration)!, graph, TimeProvider.System);
+        var publish = graph.Node("publish")!;
+        var execution = walk.NewExecution(publish.Id, publish.Kind);
+        execution.Status = ReviewNodeStatus.Running;
+        await db.SaveChangesAsync();
+        var result = await ReviewReviewSteps.PublishAsync(walk, publish, execution, default);
+        result.Kind.ShouldBe(NodeResultKind.Succeeded, result.Summary);
+        result = await ReviewDeckSteps.AfterPublishAsync(walk, publish, execution, result, default);
+        execution.OutputJson = ReviewWalk.ToJson(result.Output!);
+        execution.Status = ReviewNodeStatus.Succeeded;
+        await db.SaveChangesAsync();
+        return execution.Id;
+    }
+
+    [Test]
+    public async Task Partial_publication_preserves_verdicts_through_rebuild_and_slide_regeneration()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var model = new ScriptedCompletions();
+        await using var services = Services(schema.ConnectionString, new() { Generation = "auto" }, model);
+        Guid id, execution;
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var graph = services.GetRequiredService<ReviewWorkflowService>().Default;
+            var rounding = Candidate("A", "Rounding at subtotal");
+            var currency = Candidate("B", "Untested conversion") with { Check = "currency", Severity = ReviewSeverity.Blocker };
+            var regex = Candidate("C", "Matching pattern") with { Group = ReviewRegexChecks.Group, Check = "pattern", Severity = ReviewSeverity.Minor };
+            id = await SeedAsync(scope.ServiceProvider, (row, db) =>
+            {
+                Pin(row, db, graph);
+                row.Nodes =
+                [
+                    Selection(1, 1, Check("rounding", "Rounding rule"), Check("currency", "Currency rule")),
+                    Output(1, 2, "collate", ReviewNodeKind.Join, new CollateOutput([rounding, currency, regex], [], [])),
+                    Output(1, 3, "verify", ReviewNodeKind.Completion, new VerifyOutput(["A", "B", "C"], [], false)
+                    {
+                        Assessments = new Dictionary<string, ReviewVerification>
+                        {
+                            ["A"] = new(0.98, 0.9, null, null), ["B"] = new(null, 0.9, null, null),
+                        },
+                        Decisions = [new(rounding.File, 1, rounding.Title, "kept"), new(currency.File, 1, currency.Title, "unverified")],
+                    }),
+                ];
+            });
+            execution = await PublishAsync(scope.ServiceProvider, id, graph);
+        }
+
+        await using var fresh = services.CreateAsyncScope();
+        var context = fresh.ServiceProvider.GetRequiredService<AppDbContext>();
+        var rows = await context.ReviewFindings.AsNoTracking().Where(f => f.RunId == id).OrderBy(f => f.Key).ToListAsync();
+        rows.Select(f => f.CheckId).ShouldBe(["rounding", "currency", "pattern"]);
+        rows.ShouldAllBe(f => f.Status == ReviewFindingStatus.Open);
+        var service = fresh.ServiceProvider.GetRequiredService<ReviewDeckService>();
+        var rebuilt = await service.GenerateAsync(id, new(null, Rebuild: true), default);
+        var story = (await service.GetAsync(id, rebuilt.Id, default)).Story;
+        var questions = story.GetProperty("slides").EnumerateArray().ToList().FindIndex(s => s.GetProperty("kicker").GetString() == "Questions");
+        var rewritten = await service.RegenerateSlideAsync(id, rebuilt.Id, questions + 1, default);
+        model.Requests.Count.ShouldBe(3);
+        foreach (var call in model.Requests)
+            call.Inputs.Single(i => i.Name == "deck.seeded-questions").Body.Split('\n').ShouldBe([
+                "q1 [major, finding] Rounding at subtotal at Invoice.cs:1", "q2 [minor, finding] Matching pattern at Invoice.cs:1",
+                "q3 [check, check] Currency rule"]);
+        foreach (var deck in new[] { story, rewritten.Deck.Story })
+        {
+            deck.GetRawText().ShouldNotContain("Untested conversion");
+            deck.GetProperty("pr").GetRawText().ShouldContain("2 verified findings");
+            deck.GetProperty("slides")[0].GetRawText().ShouldContain("worst verified finding is major");
+        }
+        var output = await context.ReviewNodeExecutions.AsNoTracking().SingleAsync(n => n.Id == execution);
+        using var json = JsonDocument.Parse(output.OutputJson!);
+        var flags = json.RootElement.GetProperty("verifiedByFinding");
+        rows.Select(f => flags.GetProperty(f.Key).GetBoolean()).ShouldBe([true, false, true]);
+    }
+
+    [Test]
+    public async Task Legacy_publication_without_eligibility_does_not_answer_a_check()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var model = new ScriptedCompletions();
+        await using var services = Services(schema.ConnectionString, new(), model);
+        await using var scope = services.CreateAsyncScope();
+        var id = await SeedAsync(scope.ServiceProvider, (row, db) =>
+        {
+            row.Nodes = [Selection(1, 1, Check("rounding", "Rounding rule")),
+                Output(1, 2, "publish", ReviewNodeKind.Code, new PublishOutput(["F1"], [], [], null, null))];
+            db.ReviewFindings.Add(OpenFinding(row, Candidate("A", "Legacy claim")));
+        });
+        var service = scope.ServiceProvider.GetRequiredService<ReviewDeckService>();
+        var opened = await service.OpenAsync(id, default);
+        model.Requests.Single().Inputs.Single(i => i.Name == "deck.seeded-questions").Body.ShouldBe("q1 [check, check] Rounding rule");
+        (await service.GetAsync(id, opened.Deck.Id, default)).Story.GetProperty("pr").GetRawText().ShouldContain("no verified findings");
+    }
+
     [Test]
     [Arguments("missing")]
     [Arguments("running")]
