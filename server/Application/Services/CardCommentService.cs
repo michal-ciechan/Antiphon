@@ -38,7 +38,14 @@ public sealed class CardCommentService
     public async Task<CardDiscussionCommentDto> CreateAsync(
         Guid cardId,
         CreateCardDiscussionRequest request,
-        CancellationToken ct)
+        CancellationToken ct) => await CreateCoreAsync(cardId, request, null, ct);
+
+    internal Task<CardDiscussionCommentDto> CreatePickupAsync(Guid cardId, string body,
+        GitHubReviewPickup pickup, CancellationToken ct) =>
+        CreateCoreAsync(cardId, new(body, "Review verification"), pickup, ct);
+
+    private async Task<CardDiscussionCommentDto> CreateCoreAsync(Guid cardId, CreateCardDiscussionRequest request,
+        GitHubReviewPickup? pickup, CancellationToken ct)
     {
         if (request is null || string.IsNullOrWhiteSpace(request.Body))
             throw new ValidationException(nameof(CreateCardDiscussionRequest.Body), "Comment body is required.");
@@ -72,6 +79,11 @@ public sealed class CardCommentService
             Card = card
         };
 
+        if (pickup != null)
+        {
+            pickup.CommentId = comment.Id;
+            pickup.Disposition = ReviewPickupDisposition.Reported;
+        }
         _store.AddComment(comment);
         await _work.SaveAsync(ct);
         await _eventBus.PublishToAllAsync("BoardChanged", new { boardId = card.BoardId }, ct);

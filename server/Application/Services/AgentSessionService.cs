@@ -1050,6 +1050,15 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         {
             try
             {
+                if (session.DefinitionName == GitHubReviewWorker.Definition)
+                {
+                    if (await _store.LatestDispatchedTaskAsync(sessionId, ct) is { DispatchedAt: { } dispatch } task
+                        && task.AgentId == agentId)
+                        await _messageQueue.EnsureDispatchBriefAsync(new DispatchBriefEnsureRequest(
+                            task.Id, task.Attempt, sessionId, dispatch, session.StartedAt), ct);
+                    await _messageQueue.FlushIfIdleAsync(sessionId, ct);
+                    return;
+                }
                 await RecoverRunningDispatchBriefAsync(session, agentId, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)

@@ -94,6 +94,7 @@ public static class ResilienceOperations
 
     public const string GitHubIssuesByStates = "github-issues.fetch-by-states";
     public const string GitHubIssuesByIds = "github-issues.fetch-by-ids";
+    public const string GitHubReviewEvidence = "github-issues.review-evidence";
     public const string GitHubReviewIssues = "github-issues.review";
     public const string GitHubIssueEvents = "github-issues.events";
     public const string GitHubIssuePermission = "github-issues.permission";
@@ -155,6 +156,7 @@ public static class ResilienceOperations
 
         Add(ResilienceDependencies.GitHubIssues, GitHubIssuesByStates, "GET");
         Add(ResilienceDependencies.GitHubIssues, GitHubIssuesByIds, "GET");
+        Add(ResilienceDependencies.GitHubIssues, GitHubReviewEvidence, "GET");
         Add(ResilienceDependencies.GitHubIssues, GitHubReviewIssues, "GET");
         Add(ResilienceDependencies.GitHubIssues, GitHubIssueEvents, "GET");
         Add(ResilienceDependencies.GitHubIssues, GitHubIssuePermission, "GET");

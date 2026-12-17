@@ -339,10 +339,15 @@ public sealed class AgentTaskService
         CreateCoreAsync(request, caller, null, ct, WorkspaceAdmissionWaitPolicy.Background,
             reviewerBinding: new ReviewPackTaskBinding(location.RunId, location.Iteration, "", location.ExecutionId, attempt));
 
+    internal Task<AgentTaskCreatedDto> CreateReviewPickupAsync(CreateAgentTaskRequest request, Caller caller,
+        Func<AgentTask, CancellationToken, Task> stage, CancellationToken ct) =>
+        CreateCoreAsync(request, caller, null, ct, WorkspaceAdmissionWaitPolicy.Background, pickup: stage);
+
     private async Task<AgentTaskCreatedDto> CreateCoreAsync(
         CreateAgentTaskRequest request, Caller caller, Guid? handoffActionId, CancellationToken ct,
         WorkspaceAdmissionWaitPolicy admissionWait, bool acceptSpend = false, Guid? reservedTaskId = null,
-        ReviewPackTaskBinding? reviewerBinding = null)
+        ReviewPackTaskBinding? reviewerBinding = null,
+        Func<AgentTask, CancellationToken, Task>? pickup = null)
     {
         if (handoffActionId is not null && !acceptSpend)
             throw new ConflictException("The caller must explicitly accept this child request's spend.", "handoff_spend_held");
@@ -1860,6 +1865,12 @@ public sealed class AgentTaskService
                 await _interimPolicy!.LatchOwnerLockedAsync(verificationAdmission.SubjectTaskId, ct);
 
         await AdmitWorkspaceAsync(task, ct, admissionWait);
+        if (pickup != null)
+        {
+            if (gateTx == null || admissionCard == null)
+                throw new ConflictException("Review pickup requires a card transaction.");
+            await pickup(task, ct);
+        }
         _store.AddTask(task);
         _store.AddTaskEvent(new AgentTaskEvent
         {
