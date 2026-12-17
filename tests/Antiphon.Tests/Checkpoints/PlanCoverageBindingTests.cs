@@ -161,4 +161,30 @@ public sealed class PlanCoverageBindingTests : CheckpointTestBase
         foreach (var report in new[] { red, labeled, missing })
             report.Pcs.Single().Reachability.ShouldBe("unproven", "c1046-pc-order");
     }
+
+    // Group-110 round 31 cached the const-field walk; the alias still resolves only in the outer class, first tree first.
+    [Test]
+    public void const_field_aliases_resolve_in_the_outer_class_across_sources()
+    {
+        CoverageSource Source(string path, string text) => new(path, text);
+        var plan = PlanCoverageFixture.Plan();
+        var partial = new PlanCoverageAnalyzer().Analyze("plan.md", plan, [
+            Source("A.cs", "partial class Demo { void Check() { value.ShouldBe(1, Label); } }"),
+            Source("B.cs", "class Other { const string Label = \"other-label\"; } partial class Demo { const string Label = \"target-label\"; }"),
+            Source("C.cs", "partial class Demo { const string Label = \"late-label\"; }"),
+        ]);
+        partial.Diagnostics.ShouldBeEmpty("coverage-const-outer-class");
+        partial.ExitCode.ShouldBe(0, "coverage-const-outer-class");
+        var foreign = new PlanCoverageAnalyzer().Analyze("plan.md", plan, [
+            Source("A.cs", "class Demo { void Check() { value.ShouldBe(1, Label); } }"),
+            Source("B.cs", "class Other { const string Label = \"target-label\"; }"),
+        ]);
+        foreign.Diagnostics.ShouldContain(d => d.Code == "MISSING_LABEL", "coverage-const-foreign-class");
+        var late = new PlanCoverageAnalyzer().Analyze("plan.md", plan, [
+            Source("A.cs", "partial class Demo { void Check() { value.ShouldBe(1, Label); } }"),
+            Source("B.cs", "partial class Demo { const string Label = \"late-label\"; }"),
+            Source("C.cs", "partial class Demo { const string Label = \"target-label\"; }"),
+        ]);
+        late.Diagnostics.ShouldContain(d => d.Code == "MISSING_LABEL", "coverage-const-first-declaration");
+    }
 }

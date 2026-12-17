@@ -216,9 +216,16 @@ public sealed class TestAssertionIndex
         var declared = method switch { MethodDeclarationSyntax m => m.ParameterList, LocalFunctionStatementSyntax l => l.ParameterList, _ => null };
         if (declared?.Parameters.Any(p => p.Identifier.ValueText == name) == true) return null;
         // Only literal const fields in the enclosing/partial class are traced.
-        return _trees.SelectMany(t => t.Root.DescendantNodes().OfType<FieldDeclarationSyntax>()).Where(f => f.Modifiers.Any(SyntaxKind.ConstKeyword)
-            && OuterClass(f) == OuterClass(method)).SelectMany(f => f.Declaration.Variables).FirstOrDefault(v => v.Identifier.ValueText == name)?.Initializer?.Value;
+        var outer = OuterClass(method);
+        return ConstFields().Where(f => f.Outer == outer).SelectMany(f => f.Field.Declaration.Variables)
+            .FirstOrDefault(v => v.Identifier.ValueText == name)?.Initializer?.Value;
     }
+    // The const fields of every tree, in tree then document order, with their outer class: the trees never change after
+    // the constructor, so one walk replaces a walk of every tree per unresolved identifier (group-110 round 31).
+    private List<(string Outer, FieldDeclarationSyntax Field)>? _constFields;
+    private List<(string Outer, FieldDeclarationSyntax Field)> ConstFields() => _constFields ??= _trees
+        .SelectMany(t => t.Root.DescendantNodes().OfType<FieldDeclarationSyntax>()).Where(f => f.Modifiers.Any(SyntaxKind.ConstKeyword))
+        .Select(f => (OuterClass(f), f)).ToList();
     private List<string> Members(ExpressionSyntax expression, SyntaxNode method, SyntaxNode site, Dictionary<string, ExpressionSyntax> parameters, HashSet<string> seen, int depth)
     {
         var result = expression.DescendantNodesAndSelf().OfType<MemberAccessExpressionSyntax>().Select(m => m.Name.Identifier.ValueText).ToList();
