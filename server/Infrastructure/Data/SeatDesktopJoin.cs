@@ -141,7 +141,8 @@ internal static class SeatDesktopJoin
                 open?.Id,
                 bound,
                 blockedTime,
-                pooledIds.Contains(id),
+                // A failed task can leave an Idle pointer while its launch still needs reaping.
+                pooledIds.Contains(id) && latest?.Status != AgentTaskStatus.Failed,
                 hasReceipt,
                 CurrentPark(parkRows, open));
         }

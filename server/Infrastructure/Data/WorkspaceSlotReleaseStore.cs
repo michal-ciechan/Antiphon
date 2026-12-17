@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -31,9 +32,15 @@ public sealed class WorkspaceSlotReleaseStore(AppDbContext db) : IWorkspaceSlotR
         db.AgentTaskEvents.AsNoTracking().Where(e => e.AgentTaskId == taskId
             && e.Type == AgentTaskEventType.Warning && e.Detail != null && e.Detail.StartsWith(prefix));
 
+    // A failed launch may still own the working directory until its deferred generation kill settles.
     public Task<bool> SessionHoldsSeatAsync(Guid sessionId, CancellationToken ct) =>
-        db.AgentSessions.AsNoTracking().AnyAsync(s => s.Id == sessionId
-            && s.Status != SessionStatus.Stopped && s.Status != SessionStatus.Failed, ct);
+        db.AgentSessions.AsNoTracking().Where(s => s.Id == sessionId
+                && s.Status != SessionStatus.Stopped && s.Status != SessionStatus.Failed)
+            .Select(s => s.Id)
+            .Concat(RunnerSlotStore.PendingIntents(db)
+                .Where(i => i.SessionId == sessionId && i.FailureReason!.StartsWith(RunnerSlotIntentMarkers.KillGeneration))
+                .Select(i => i.Id))
+            .AnyAsync(ct);
 
     public Task<List<OpenSyncDebt>> ListOpenDebtsAsync(Guid taskId, CancellationToken ct) =>
         db.AgentTaskSyncDebts.AsNoTracking().Where(d => d.TaskId == taskId

@@ -696,7 +696,8 @@ The only kill remains the StreamingTurn scanner.
 
 OccupiesCapacity is true for any non-empty runner status other than Exited or Failed.
 OpenTaskId is the owner task: the latest Queued, Dispatched, Working or Blocked task bound to the session, so a live Blocked or Queued owner reads orphan=false (CARD-1124).
-A warm pool delegate is excluded from that orphan flag.
+A warm pool delegate is excluded from that orphan flag unless its latest task Failed (CARD-2584).
+The orphan flag alone never authorizes a kill.
 The slot DTO carries park: null, or the owner's current-attempt park id, state, reason code, release id and sync state. It is display-only and never release authority.
 An unavailable runner inventory records inventoryState unavailable and does not zero desktop in-flight sessions.
 A confirmed Exited or Failed status, or absence from a listed catalogue, drops that seat.
@@ -1105,7 +1106,11 @@ isolates each item and reports errors after processing the remaining batch.
   `phone_home_connection_closed_before_send`. A remote adapter routes every call to the current
   connection, and `Resolve` refuses a connection whose socket closed. A failed launch whose kill
   cannot be sent records a generation-conditional `pending:kill-generation:` intent that the slot
-  reconcile sends once the runner is back.
+  reconcile sends once the runner is back. A phone-home request-limit refusal before send or
+  a runner 429 on the cleanup kill creates the same intent (CARD-2584). The slot job makes one
+  attempt per pass, on startup, reconnect and the configured schedule (every two minutes by
+  default). A pending generation kill holds the workspace even after the launch is marked Failed.
+  A kill acknowledgement while the runner still lists the process as running leaves it pending.
 
 - **A live phone-home session is live to every `ListLiveSessions()` caller (CARD-0679 D-10).**
   `AgentSessionRuntime.ListLiveSessions()` unions the local runner's List, the in-process test

@@ -71,7 +71,10 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         DateTime IssuedAt,
         AgentExitReason? ObservedReason,
         int? ObservedExitCode,
-        int? ObservedExitSignal);
+        int? ObservedExitSignal)
+    {
+        public bool DeferredKillWriteFailed { get; init; }
+    }
 
     public AgentSessionService(
         IAgentSessionStore store,
@@ -462,6 +465,10 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             var startupFailure = _pendingStartupFailureOutcome;
             _pendingStartupFailureOutcome = null;
             if (session.StartedAt != generation) return;
+            // A remote launch can be terminal with an outstanding kill only after the
+            // generation-specific obligation is durable. Preserve the original launch error.
+            if (cleanupKill is { DeferredKillWriteFailed: true })
+                throw;
             session.RestartFailureKind = new RestartFailurePolicy().Classify(ex);
             _herdr.RecordLaunchFailureEvidence(session, ex);
             var stoppedCheck = session.TerminationSource == SessionTerminationSource.OperatorRequest;
@@ -939,6 +946,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     {
         var issuedAt = UtcNow();
         bool? killedGeneration = null;
+        var deferredKillWriteFailed = false;
         AdapterGenerationKill? generationKill = null;
         try
         {
@@ -950,13 +958,14 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         }
         catch (Exception ex) when (acceptedGeneration is { } generation
             && !string.IsNullOrWhiteSpace(session?.RunnerId)
-            && PhoneHomeTransportLoss.Is(ex))
+            && (PhoneHomeTransportLoss.Is(ex)
+                || ex is PhoneHomeTransportException { Code: PhoneHomeProblemTypes.RequestLimit }
+                    or ConflictException { Code: PhoneHomeProblemTypes.RequestLimit }))
         {
-            // CARD-0679 D-7: no phone-home connection could carry the kill, and the runner may hold
-            // the session. Record it as a generation-conditional kill intent; the reconcile sends it
-            // when the runner is back, instead of leaving a live orphan behind a Failed row.
+            // CARD-2584: the server can refuse before send, or the runner can answer 429.
+            // Both defer cleanup without treating admission pressure as a launch transport loss.
             _logger.LogWarning(ex,
-                "Killing remote session {SessionId} on runner {RunnerId} after a failed launch could not be sent; "
+                "Cleanup kill for remote session {SessionId} on runner {RunnerId} was not confirmed; "
                 + "recording a deferred generation kill", session!.Id, session.RunnerId);
             try
             {
@@ -966,6 +975,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             }
             catch (Exception recordEx)
             {
+                deferredKillWriteFailed = true;
                 _logger.LogError(recordEx,
                     "Recording the deferred kill for remote session {SessionId} failed", session.Id);
             }
@@ -996,6 +1006,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         return acceptedGeneration is { } killedGenerationId
             ? new LaunchCleanupKill(
                 killedGeneration == true, killedGenerationId, issuedAt, observedReason, observedExitCode, observedExitSignal)
+                { DeferredKillWriteFailed = deferredKillWriteFailed }
             : null;
     }
 
