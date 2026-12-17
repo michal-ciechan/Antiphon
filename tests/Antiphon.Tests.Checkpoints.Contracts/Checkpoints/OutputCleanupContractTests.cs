@@ -12,8 +12,8 @@ using TUnit.Core;
 namespace Antiphon.Tests.Checkpoints;
 
 // Custody half of OutputCleanupTests (group-110 round 22): real NTFS custody (the Windows seal's change time, DACL,
-// hard link, junction and sharing-violation witnesses, a junction out of the isolated root) and real git's answer to
-// corrupted repository metadata. The cleanup logic stays in OutputCleanupTests. It runs in the checkpoint contracts
+// hard link, junction and sharing-violation witnesses, a junction out of the isolated root) and the tracked index's
+// refusal of corrupted repository metadata. The cleanup logic stays in OutputCleanupTests. It runs in the checkpoint contracts
 // suite, selected when the custody or cleanup sources change, and in rc Full.
 [Category("Unit")]
 public sealed class OutputCleanupContractTests : CheckpointTestBase
@@ -34,7 +34,7 @@ public sealed class OutputCleanupContractTests : CheckpointTestBase
 
         File.ReadAllText(sentinel).ShouldBe("keep");
         result.Deleted.ShouldBeEmpty();
-        result.Refusals.ShouldContain("not-a-repository");
+        result.Refusals.ShouldHaveSingleItem().ShouldStartWith("tracked-index-refused: open RepositoryNotFoundException: ");
     }
 
     [Test]
