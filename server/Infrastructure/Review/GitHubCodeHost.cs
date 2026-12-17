@@ -984,10 +984,12 @@ public sealed class GitHubCodeHost(
             throw new CodeHostException(CodeHostFailureKind.Unavailable, $"GitHub did not report thread {id} as resolved.");
     }
 
+    // GraphQL combines the count and node selections on the same comments connection.
     private const string ThreadDetail = """
         nodes {
+          comments(first: 50) { totalCount }
           id isResolved isOutdated path line originalLine
-          comments(first: 50) { totalCount nodes { databaseId body createdAt url authorAssociation author { login } } }
+          comments(first: 50) { nodes { databaseId body createdAt url authorAssociation author { login } } }
         }
         """;
 
@@ -1112,8 +1114,8 @@ public sealed class GitHubCodeHost(
                     node.TryGetProperty("isOutdated", out var o) && o.ValueKind == JsonValueKind.True,
                     Text(node, "path"), Line("line") ?? Line("originalLine"), comments)
                 {
-                    CommentsIncomplete = c.ValueKind != JsonValueKind.Object || !c.TryGetProperty("totalCount", out var total)
-                        || total.GetInt32() != comments.Count,
+                    CommentsIncomplete = c.ValueKind != JsonValueKind.Object || !c.TryGetProperty("totalCount", out var commentTotal)
+                        || commentTotal.GetInt32() != comments.Count,
                 });
             }
 

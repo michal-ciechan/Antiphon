@@ -22,6 +22,14 @@ Set writable isolated DataProtection__KeyRingPath and Review__Auth__KeyRingPath 
   remain with rc. No migration, OS branch or manual environment. SourceLanding Mutation owns
   discovery and all controls.
 
+## Integration with GitHub #335
+
+The reaction reader on master added a method next to the delivery read and a field next to
+the comment count. Group the two conversation reads together and keep the count on the same
+GraphQL connection as the nodes. Name its local variable commentTotal to distinguish it from
+the reaction count. The original repair passed all 1,274 cases at 64dd78c404. Use fresh outputs
+for the shared interface and adapter at the new tip.
+
 ## Performance budget
 
 Share the existing host and PostgreSQL setup across isolated PRs with scripted HTTP and no new
@@ -36,7 +44,7 @@ with the run. Unavailable phases are unknown. The earlier 60m27s Review needs pe
 |---|---|---|---|---|---|---|---:|---:|
 | CP-37 | red | `tests/Antiphon.Tests -> bin-c2571-3366-red/` | capped | `/*/*/ReviewPollingApiTests/C2571_capped_history_*` | R-22, R-23 | three failures before repair | 3 | 15 |
 | CP-38 | sync | `tests/Antiphon.Tests -> bin-c2571-3366-sync/` | sync | `/*/*/ReviewPollingApiTests/C2571_capped_history_sync_imports_the_early_comment_and_submitted_review` | R-23 | missing durable imports before repair | 1 | 11 |
-| CP-9 | repair | `tests/Antiphon.Tests -> bin-c2571-3366-main/` | polling | `/*/*/ReviewPollingApiTests/*` | V-1 to V-3, R-1 to R-3, R-6 to R-23, C282 | 0 failed/skipped | 141 | 14 |
+| CP-9 | repair | `tests/Antiphon.Tests -> bin-c2571-3366-tip-main/` | polling | `/*/*/ReviewPollingApiTests/*` | V-1 to V-3, R-1 to R-3, R-6 to R-23, C282 | 0 failed/skipped | 141 | 14 |
 | CP-26 | repair | CP-9 | readers | `/*/*/(ChangeUnitTests*)\|(ReviewBotRoundLimitGateHoldTests*)\|(ReviewCodeHostAuditTests*)\|(ReviewConversationReplySyncTests*)\|(ReviewTriggerPolicyApiTests*)/*` | CP-26 sign-in and host readers | 0 failed/skipped | 33 | 4 |
 | CP-14 | repair | CP-9 | github | `/*/*/(GitHubCodeHostTests*)\|(ReviewReplyIntentsTests*)/*` | R-1, R-9, R-12, R-21 | 0 failed/skipped | 85 | 1 |
 | CP-2 | repair | CP-9 | guards | `/*/*/(C1729LayeringGuardTests*)\|(TestLaneCategoryGuardTests*)\|(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)/*` | Final guards | 0 failed/skipped | 86 | 2 |
@@ -44,6 +52,6 @@ with the run. Unavailable phases are unknown. The earlier 60m27s Review needs pe
 | CP-32 | repair | CP-9 | impact-32 | `/*/*/(AgentServiceIntegrationTests*)\|(AwayDigestNotifierUnitTests*)\|(FlowApiTests*)\|(GuidesApiTests*)\|(LandRecoveryWitnessUnitTests*)\|(PublishedBranchDeletionDependentsUnitTests*)\|(RemoteControlModalWatchServiceUnitTests*)\|(RemoteWorkspaceServiceUnitTests*)\|(RetrySchedulerUnitTests*)\|(ReviewCallCapWorkflowTests*)/*` | impact | 0 failed/skipped | 10 | 5 |
 | CP-33 | repair | CP-9 | impact-33 | `/*/*/(ReviewCompactSummaryWiringTests*)\|(ReviewDeckSlideTests*)\|(ReviewDelegationRunnerApiTests*)\|(ReviewEvalBudgetTests*)\|(ReviewExecutorApiTests*)\|(ReviewEvalsTests*)\|(ReviewLayerReviewerCountTests*)\|(ReviewPollingPathMatchTests*)/*` | impact | 0 failed/skipped | 8 | 5 |
 | CP-34 | repair | CP-9 | impact-34 | `/*/*/(ReviewRunCloseApiTests*)\|(ReviewSignInApiTests*)\|(ScheduledDelegatesUnitTests*)\|(SessionContextUsageUnitTests*)\|(SessionRunnerCatalogueUnitTests*)\|(SourceLandingAdmissionTests*)/*` | impact | 0 failed/skipped | 6 | 5 |
-| CP-3 | repair | `tests/Antiphon.Tests.Invariants -> bin-c2571-3366-fixtures/` | fixtures | `/*/*/(TestFixtureCleanupGuardTests*)/*` | R-4 | 0 failed/skipped | 1 | 1 |
-| CP-4 | repair | `tests/Antiphon.E2E -> bin-c2571-3366-contract/` | contract | `/*/*/ContractSnapshotTests/*` | R-5 | 0 failed/skipped | 8 | 4 |
-| CP-8 | repair | `tests/Antiphon.Server.Review.Tests -> bin-c2571-3366-review/` | review | `/*/*/(CardGrillUpstreamWatchTests*)\|(GitHubThreadResolutionTests*)\|(ReviewBackgroundLiveSettingsTests*)\|(ReviewCarryForwardTests*)\|(ReviewChecksWaitTests*)\|(ReviewCodeOwnersTests*)\|(ReviewConversationRepliesTests*)\|(ReviewCostFooterTests*)\|(ReviewDeltaReviewedHeadTests*)\|(ReviewDependencyGraphTests*)\|(ReviewDiffSourceTests*)\|(ReviewDisputesTests*)\|(ReviewDryRunStatusParseTests*)\|(ReviewFileConventionsTests*)\|(ReviewFixEvidenceTests*)\|(ReviewFixVerifierTests*)\|(ReviewGuardTests*)\|(ReviewIntakeResolverTests*)\|(ReviewKafkaTriggerTests*)\|(ReviewLayerBundleTests*)\|(ReviewLayerDriftTests*)\|(ReviewLayerReMergeTests*)\|(ReviewLayerSelectionTests*)\|(ReviewPackageSourcesTests*)\|(ReviewPauseWordingTests*)\|(ReviewRefreshWorkersTests*)\|(ReviewReviewerRowsTests*)\|(ReviewShippedChangesTests*)\|(ReviewSizeTests*)\|(ReviewSourceConversionTests*)\|(ReviewThreadRulesTests*)\|(ReviewThreadVerdictTests*)\|(ReviewVerifyUnitsTests*)/*` | sync, verifier, impact | 0 failed/skipped | 33 | 4 |
+| CP-3 | repair | `tests/Antiphon.Tests.Invariants -> bin-c2571-3366-tip-fixtures/` | fixtures | `/*/*/(TestFixtureCleanupGuardTests*)/*` | R-4 | 0 failed/skipped | 1 | 1 |
+| CP-4 | repair | `tests/Antiphon.E2E -> bin-c2571-3366-tip-contract/` | contract | `/*/*/ContractSnapshotTests/*` | R-5 | 0 failed/skipped | 8 | 4 |
+| CP-8 | repair | `tests/Antiphon.Server.Review.Tests -> bin-c2571-3366-tip-review/` | review | `/*/*/(CardGrillUpstreamWatchTests*)\|(GitHubThreadResolutionTests*)\|(ReviewBackgroundLiveSettingsTests*)\|(ReviewCarryForwardTests*)\|(ReviewChecksWaitTests*)\|(ReviewCodeOwnersTests*)\|(ReviewConversationRepliesTests*)\|(ReviewCostFooterTests*)\|(ReviewDeltaReviewedHeadTests*)\|(ReviewDependencyGraphTests*)\|(ReviewDiffSourceTests*)\|(ReviewDisputesTests*)\|(ReviewDryRunStatusParseTests*)\|(ReviewFileConventionsTests*)\|(ReviewFixEvidenceTests*)\|(ReviewFixVerifierTests*)\|(ReviewGuardTests*)\|(ReviewIntakeResolverTests*)\|(ReviewKafkaTriggerTests*)\|(ReviewLayerBundleTests*)\|(ReviewLayerDriftTests*)\|(ReviewLayerReMergeTests*)\|(ReviewLayerSelectionTests*)\|(ReviewPackageSourcesTests*)\|(ReviewPauseWordingTests*)\|(ReviewRefreshWorkersTests*)\|(ReviewReviewerRowsTests*)\|(ReviewShippedChangesTests*)\|(ReviewSizeTests*)\|(ReviewSourceConversionTests*)\|(ReviewThreadRulesTests*)\|(ReviewThreadVerdictTests*)\|(ReviewVerifyUnitsTests*)/*` | sync, verifier, impact | 0 failed/skipped | 33 | 4 |
