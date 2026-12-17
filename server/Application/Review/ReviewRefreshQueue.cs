@@ -28,8 +28,8 @@ public sealed record ReviewRefreshQueueDto(
 /// GitHub #322: the trigger consumer decides what an event means and hands each affected PR's work here, so a slow refresh no longer
 /// holds the next message. One lane per PR runs its items one at a time, in order; lanes run in parallel up to
 /// <c>Review:Triggers:RefreshConcurrency</c> (and <c>RefreshConcurrencyPerHost</c> for one code host), foreground work first. A
-/// background item with a coalescing key merges into a waiting item of the same key on its lane (the newest work, the reasons
-/// added), so a burst of base pushes leaves one waiting refresh per run. A failed item is retried with backoff up to
+/// background item keeps the newest work per kind and all reasons in one waiting refresh per PR.
+/// Each failed contribution is retried with backoff up to
 /// <c>RefreshAttempts</c> tries, then counted failed (the polling fallback reconciles). The task an enqueue returns completes when
 /// the work is done or given up; shutdown leaves it incomplete, so the consumer keeps the event's offset uncommitted and the restart
 /// handles it again. The limits are read live.
@@ -52,8 +52,8 @@ public sealed class ReviewRefreshQueue(IOptions<ReviewTriggerSettings> settings,
 
     /// <summary>
     /// Queues <paramref name="work"/> on <paramref name="key"/>'s lane. A foreground item goes ahead of the lane's waiting background
-    /// items (behind its earlier foreground ones); a background item with <paramref name="coalesce"/> merges into a waiting one of the
-    /// same key. Returns when the work is done (or given up).
+    /// items (behind its earlier foreground ones). A keyed background arrival replaces only its own kind of work.
+    /// Returns when the work is done (or given up).
     /// </summary>
     public Task EnqueueAsync(ReviewRefreshKey key, ReviewRefreshPriority priority, string reason, string? coalesce,
         Func<CancellationToken, Task> work)
@@ -65,19 +65,21 @@ public sealed class ReviewRefreshQueue(IOptions<ReviewTriggerSettings> settings,
             if (!_lanes.TryGetValue(key, out var lane))
                 _lanes[key] = lane = new Lane();
             var now = time.GetUtcNow();
-            if (coalesce is not null && lane.Waiting.FirstOrDefault(i => i.Coalesce == coalesce) is { } same)
+            var part = new Contribution(coalesce, work, now);
+            if (priority == ReviewRefreshPriority.Background && coalesce is not null && lane.Background is { } same)
             {
-                // Newer work for the same refresh: it replaces the waiting one, which keeps its place and its age.
-                same.Work = work;
+                var index = same.Parts.FindIndex(p => p.Kind == coalesce);
+                if (index < 0)
+                    same.Parts.Add(part);
+                else
+                    same.Parts[index] = part;
                 same.Reasons.Add(reason);
-                same.Attempts = 0;
-                same.NotBefore = now;
                 _coalesced++;
                 Pump();
                 return same.Done.Task;
             }
 
-            var item = new Item(priority, coalesce, work, now) { Reasons = { reason } };
+            var item = new Item(priority, now) { Parts = { part }, Reasons = { reason } };
             if (priority == ReviewRefreshPriority.Foreground)
             {
                 var after = lane.Waiting.Last;
@@ -191,21 +193,30 @@ public sealed class ReviewRefreshQueue(IOptions<ReviewTriggerSettings> settings,
     private async Task RunAsync(ReviewRefreshKey key, Lane lane, Item item)
     {
         var started = time.GetTimestamp();
-        Exception? failure = null;
-        try
+        // Only this worker owns the removed item. A new arrival can only change its successor.
+        var unfinished = new List<(Contribution Part, Exception? Failure)>();
+        foreach (var part in item.Parts)
         {
-            await item.Work(_lifetime.Token);
-        }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
-        {
-            // Shutdown: the item stays undone, so its event's offset stays uncommitted and the restart handles it again.
-            lock (_sync)
-                Finish(key, lane);
-            return;
-        }
-        catch (Exception ex)
-        {
-            failure = ex;
+            if (part.NotBefore > time.GetUtcNow())
+            {
+                unfinished.Add((part, null));
+                continue;
+            }
+            try
+            {
+                await part.Work(_lifetime.Token);
+            }
+            catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+            {
+                // Shutdown leaves the receipt unfinished for replay.
+                lock (_sync)
+                    Finish(key, lane);
+                return;
+            }
+            catch (Exception ex)
+            {
+                unfinished.Add((part, ex));
+            }
         }
 
         var seconds = time.GetElapsedTime(started).TotalSeconds;
@@ -215,34 +226,56 @@ public sealed class ReviewRefreshQueue(IOptions<ReviewTriggerSettings> settings,
             _durations[_durationNext] = seconds;
             _durationNext = (_durationNext + 1) % Samples;
             _durationCount = Math.Min(Samples, _durationCount + 1);
-            if (failure is null)
+            var newer = item.Mergeable ? lane.Background : null;
+            var covered = false;
+            item.Parts.Clear();
+            foreach (var (part, failure) in unfinished)
             {
-                _done++;
-                item.Done.TrySetResult();
+                if (newer?.Parts.Any(p => p.Kind == part.Kind) == true)
+                {
+                    covered = true; // Even on its last try, this kind follows its waiting replacement.
+                    continue;
+                }
+                if (failure is not null)
+                {
+                    if (++part.Attempts >= Math.Max(1, settings.Value.RefreshAttempts))
+                    {
+                        item.Failed = true;
+                        logger.LogWarning(failure, "Review refresh for {Repo}#{Pr} failed after {Attempts} tries; the polling fallback reconciles it.",
+                            key.RepositoryId, key.Pr, part.Attempts);
+                        continue;
+                    }
+                    var backoff = TimeSpan.FromSeconds(Math.Min(300, 5 * Math.Pow(6, part.Attempts - 1)));
+                    part.NotBefore = time.GetUtcNow() + backoff;
+                    _retried++;
+                    logger.LogWarning(failure, "Review refresh for {Repo}#{Pr} failed (try {Attempt}); retrying in {Seconds}s.",
+                        key.RepositoryId, key.Pr, part.Attempts, backoff.TotalSeconds);
+                }
+                item.Parts.Add(part);
             }
-            else if (item.Coalesce is not null && lane.Waiting.FirstOrDefault(i => i.Coalesce == item.Coalesce) is { } newer)
+
+            if (newer is not null && (covered || item.Parts.Count > 0))
             {
-                // Newer work for the same refresh is waiting already: it covers this one, which ends with it.
-                logger.LogWarning(failure, "Review refresh for {Repo}#{Pr} failed; the newer refresh waiting for it covers it.", key.RepositoryId, key.Pr);
-                _ = newer.Done.Task.ContinueWith(_ => item.Done.TrySetResult(), CancellationToken.None,
-                    TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                newer.Parts.AddRange(item.Parts);
+                newer.Reasons.UnionWith(item.Reasons);
+                newer.Failed |= item.Failed;
+                _ = newer.Done.Task.ContinueWith(static (_, done) => ((TaskCompletionSource)done!).TrySetResult(),
+                    item.Done, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             }
-            else if (item.Attempts + 1 < Math.Max(1, settings.Value.RefreshAttempts))
+            else if (item.Parts.Count > 0)
             {
-                item.Attempts++;
-                var backoff = TimeSpan.FromSeconds(Math.Min(300, 5 * Math.Pow(6, item.Attempts - 1)));
-                item.NotBefore = time.GetUtcNow() + backoff;
-                _retried++;
-                lane.Waiting.AddFirst(item);
+                if (item.Priority == ReviewRefreshPriority.Foreground)
+                    lane.Waiting.AddFirst(item);
+                else
+                    lane.Waiting.AddLast(item);
                 _lanes[key] = lane;
-                logger.LogWarning(failure, "Review refresh for {Repo}#{Pr} failed (try {Attempt}); retrying in {Seconds}s.", key.RepositoryId, key.Pr,
-                    item.Attempts, backoff.TotalSeconds);
             }
             else
             {
-                _failed++;
-                logger.LogWarning(failure, "Review refresh for {Repo}#{Pr} failed after {Attempts} tries; the polling fallback reconciles it.",
-                    key.RepositoryId, key.Pr, item.Attempts + 1);
+                if (item.Failed)
+                    _failed++;
+                else
+                    _done++;
                 item.Done.TrySetResult();
             }
 
@@ -263,17 +296,26 @@ public sealed class ReviewRefreshQueue(IOptions<ReviewTriggerSettings> settings,
     private sealed class Lane
     {
         public LinkedList<Item> Waiting { get; } = new();
+        public Item? Background => Waiting.LastOrDefault(i => i.Mergeable);
         public bool Running { get; set; }
     }
 
-    private sealed class Item(ReviewRefreshPriority priority, string? coalesce, Func<CancellationToken, Task> work, DateTimeOffset enqueuedAt)
+    private sealed class Contribution(string? kind, Func<CancellationToken, Task> work, DateTimeOffset ready)
+    {
+        public string? Kind { get; } = kind;
+        public Func<CancellationToken, Task> Work { get; } = work;
+        public DateTimeOffset NotBefore { get; set; } = ready;
+        public int Attempts { get; set; }
+    }
+
+    private sealed class Item(ReviewRefreshPriority priority, DateTimeOffset enqueuedAt)
     {
         public ReviewRefreshPriority Priority { get; } = priority;
-        public string? Coalesce { get; } = coalesce;
-        public Func<CancellationToken, Task> Work { get; set; } = work;
         public DateTimeOffset EnqueuedAt { get; } = enqueuedAt;
-        public DateTimeOffset NotBefore { get; set; } = enqueuedAt;
-        public int Attempts { get; set; }
+        public List<Contribution> Parts { get; } = [];
+        public bool Mergeable => Priority == ReviewRefreshPriority.Background && Parts[0].Kind is not null;
+        public DateTimeOffset NotBefore => Parts.Min(p => p.NotBefore);
+        public bool Failed { get; set; }
         public HashSet<string> Reasons { get; } = new(StringComparer.Ordinal);
         public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
