@@ -1131,8 +1131,8 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
         }
         if (missing.All(settled.ContainsKey))
             return;
-        var since = missing.Min(f => CommentSince(f.CreatedAt));
-        var comments = await host.ListConversationCommentsAsync(target, since, ct);
+        var since = missing.Where(f => !settled.ContainsKey(f)).Min(f => CommentSince(f.CreatedAt));
+        var comments = await host.ListPrConversationCommentsAsync(target, since, ct);
         foreach (var comment in comments.Where(c => c.PrNumber == target.PrNumber))
             Take(comment.AuthorLogin, comment.CreatedAt, comment.Body);
         if (!missing.All(settled.ContainsKey))

@@ -2303,6 +2303,8 @@ An authored Publish template must include `{{fixCheck}}`, or a custom layout mus
 If a summary is missing, repeat the authorized check on the same open run and PR head. Each check
 tries every outstanding verdict once, oldest first, even if the last fix left no findings. Automatic
 recovery stops for an individual delivery after five send attempts or six failed reconciliation reads.
+An interrupted post counts as a send. On an unenrolled repository, redeliver the original webhook after
+a restart to recover a pending command summary, even after a push. Without redelivery there is no polling fallback.
 The warning names the affected delivery. Recovery reads the PR conversation under the delivery lock.
 An existing marker prevents another post. Only the stored reply from the exact REST posting account
 (including the app's `[bot]` suffix) can confirm a previous delivery. Ambiguous legacy commands remain pending.
@@ -2315,6 +2317,8 @@ the PR author's replies recorded on it, including replies saved before this feat
 read it as agreement or deferral. The reply must say the fix is done and name a 7–40 digit hexadecimal
 commit ID. Quoted text, comment IDs, other people's replies and findings from other reviewers do not qualify.
 Agreement alone, a promise, “Not fixed in abc1234” and a bare “Fixed” leave the finding alone.
+On-demand checks look for new claims in the PR's own conversation. If ten full pages leave that
+history incomplete, the check reports an error and publishes no verdict.
 
 The usual fix check judges the evidence. A confirmed fix or removal records a bot `Fixed` event and
 finding sync resolves the thread. A still-present or partial fix gets a reply once per verdict at that
