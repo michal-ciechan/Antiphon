@@ -28,8 +28,9 @@ is unverified.
 This is a client's Vitest interaction test. It took 11.51 to 14.48 seconds across
 the three isolated runs, so even a pre-land run that selected the file could pass.
 The loaded replay exposed the combined cost of locating controls across the
-full form and exercising the editor. Waiting for the query cache to settle and
-reusing the added path group reduces that work.
+full form and exercising the editor. The test dispatches the input changes
+and clicks it asserts, reuses the added path group, and waits for the query
+cache to settle after each request.
 
 ## Cheapest pre-land check
 
