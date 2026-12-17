@@ -564,7 +564,7 @@ public sealed partial class ReviewPoller(
     /// <summary>
     /// Resends the stored replies of commands this repository accepted but never acknowledged (a
     /// crash after commit, or a failed send), oldest first and at most
-    /// <see cref="MaxAcknowledgementsPerPass"/> a pass. A reply already on the PR (its answer tag is in
+    /// <see cref="MaxAcknowledgementsPerPass"/> per queue per pass. An ordinary reply already on the PR (its answer tag is in
     /// a comment listed since the claim) is stamped instead. The command itself is never run again.
     /// </summary>
     private async Task ReconcileAcknowledgementsAsync(IReviewPollingStore store, IUnitOfWork work, CodeHostBinding binding, string name, string repositoryKey,
@@ -572,14 +572,14 @@ public sealed partial class ReviewPoller(
     {
         if (!binding.Host.Capabilities.CanPostConversation)
             return;
+        // Apply independent limits in the store. An unavailable repository feed can leave the
+        // same ordinary replies pending indefinitely while PR-specific summary history works.
+        var summaries = await store.PendingCommandSummariesAsync(repositoryKey, MaxAcknowledgementAttempts,
+            MaxAcknowledgementsPerPass, ct);
+        foreach (var summary in summaries)
+            await DeliverCommandSummaryAsync(binding, summary, open.GetValueOrDefault(summary.PrNumber!.Value)?.HeadSha, ct);
         var pending = await store.PendingAcknowledgementsAsync(repositoryKey, MaxAcknowledgementAttempts,
             MaxAcknowledgementsPerPass, ct);
-        // Summary evidence must be read under its own claim lock, never from the batch below.
-        foreach (var summary in pending.Where(ReviewPublications.IsCommandSummary).ToList())
-        {
-            await DeliverCommandSummaryAsync(binding, summary, open.GetValueOrDefault(summary.PrNumber!.Value)?.HeadSha, ct);
-            pending.Remove(summary);
-        }
         if (pending.Count == 0)
             return;
 

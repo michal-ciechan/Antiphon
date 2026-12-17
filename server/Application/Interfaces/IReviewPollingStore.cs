@@ -20,6 +20,7 @@ internal interface IReviewPollingStore
     Task<bool> TryClaimAsync(string repositoryKey, string commentId, int prNumber, DateTime now, CancellationToken ct);
     Task SetReplyAsync(string repositoryKey, string commentId, string reply, CancellationToken ct);
     Task<List<ReviewPollingCommandClaim>> PendingAcknowledgementsAsync(string repositoryKey, int maxAttempts, int limit, CancellationToken ct);
+    Task<List<ReviewPollingCommandClaim>> PendingCommandSummariesAsync(string repositoryKey, int maxAttempts, int limit, CancellationToken ct);
     Task<List<ReviewPollingCommandClaim>> PendingFixSummariesAsync(int maxAttempts, int limit, CancellationToken ct);
     Task<List<ReviewPollingCommandClaim>> SummaryClaimsAsync(string repositoryKey, int prNumber, CancellationToken ct);
     Task<bool> TryBeginAcknowledgementAsync(string repositoryKey, string commentId, int maxAttempts, CancellationToken ct);

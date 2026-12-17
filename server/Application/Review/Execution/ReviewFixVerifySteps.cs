@@ -262,7 +262,8 @@ public static class ReviewFixVerifySteps
             .Select(o => Settled(o.Finding, o, null)));
         if (lines.Count == 0)
             return null;
-        return "**Fix check**" + string.Concat(lines.Select(line => "\n- " + line));
+        // The poller recognizes both legacy and tagged command summaries by this stored heading.
+        return IReviewPollingStore.FixSummaryHeading + string.Join("\n- ", lines);
 
         static string Settled(string key, ReviewerRowOutcome outcome, FixVerdict? verdict)
         {

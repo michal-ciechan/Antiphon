@@ -96,9 +96,6 @@ public sealed class ReviewPublications
         return last?.StartsWith(IReviewPollingStore.FixSummaryPrefix, StringComparison.Ordinal) == true ? last : null;
     }
 
-    internal static bool IsCommandSummary(ReviewPollingCommandClaim claim) =>
-        VerdictKey(claim.Reply!) is not null || claim.Reply!.StartsWith(IReviewPollingStore.FixSummaryHeading, StringComparison.Ordinal);
-
     internal async Task RecoverAsync(CancellationToken ct)
     {
         var pending = await _claims.PendingFixSummariesAsync(ReviewPoller.MaxAcknowledgementAttempts, ReviewPoller.MaxAcknowledgementsPerPass, ct);

@@ -51,10 +51,15 @@ internal sealed class ReviewPollingStore(AppDbContext db) : IReviewPollingStore
             """, ct);
 
     public Task<List<ReviewPollingCommandClaim>> PendingAcknowledgementsAsync(string repositoryKey, int maxAttempts,
-        int limit, CancellationToken ct) => Pending(maxAttempts)
-        .Where(claim => claim.RepositoryKey == repositoryKey && !claim.CommentId.StartsWith(IReviewPollingStore.FixSummaryPrefix))
-        .Take(limit)
-        .ToListAsync(ct);
+        int limit, CancellationToken ct) => PendingCommands(repositoryKey, maxAttempts)
+        .Where(c => !c.Reply!.StartsWith(IReviewPollingStore.FixSummaryHeading)).Take(limit).ToListAsync(ct);
+
+    public Task<List<ReviewPollingCommandClaim>> PendingCommandSummariesAsync(string repositoryKey, int maxAttempts,
+        int limit, CancellationToken ct) => PendingCommands(repositoryKey, maxAttempts)
+        .Where(c => c.Reply!.StartsWith(IReviewPollingStore.FixSummaryHeading)).Take(limit).ToListAsync(ct);
+
+    private IQueryable<ReviewPollingCommandClaim> PendingCommands(string repositoryKey, int maxAttempts) =>
+        Pending(maxAttempts).Where(c => c.RepositoryKey == repositoryKey && !c.CommentId.StartsWith(IReviewPollingStore.FixSummaryPrefix));
 
     public Task<List<ReviewPollingCommandClaim>> PendingFixSummariesAsync(int maxAttempts, int limit, CancellationToken ct) =>
         Pending(maxAttempts).Where(claim => claim.CommentId.StartsWith(IReviewPollingStore.FixSummaryPrefix))
