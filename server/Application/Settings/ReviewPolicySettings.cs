@@ -306,9 +306,10 @@ public sealed class ReviewPolicySettings
     public string? WaitForChecks { get; set; }
 
     /// <summary>
-    /// GitHub #334: what a person's approval on the code host does at an open human gate: <c>approve</c> (unset) decides the gate when a
-    /// person who may decide it approved the reviewed head (or an older head whose later commits hold no open finding), <c>flag</c> only
-    /// shows the approval on the gate and in its round summary, <c>ignore</c> leaves gates alone. Unset is left out of the policy tree.
+    /// GitHub #334: what a person's approval on the code host does at an open human gate: <c>approve</c> decides the gate when a person who
+    /// may decide it approved the reviewed head (or an older head whose later commits hold no open finding), <c>flag</c> (unset, GitHub
+    /// #333) only shows the approval on the gate, in the queue, the digest and its round summary, <c>ignore</c> leaves gates alone. Unset
+    /// is left out of the policy tree.
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? AcceptHostApproval { get; set; }
@@ -2163,6 +2164,27 @@ public sealed class ReviewChaserSettings
 
     /// <summary>[20] An identical list (the same PRs and actions) is not sent again within this many hours.</summary>
     public double? RepeatAfterHours { get; set; }
+
+    /// <summary>
+    /// GitHub #333, team digest only: [one section, the team's clean PRs at a gate] the digest's sections, each a review list query
+    /// (GitHub #280) in which <c>@team</c> stands for the team. A PR is listed in the first section it matches; <see cref="QuietWhenEmpty"/>
+    /// leaves an empty section out. A layer that sets it replaces the whole list.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<ReviewChaserSectionSettings>? Sections { get; set; }
+}
+
+/// <summary>GitHub #333: one section of a team digest: its heading, the list query it shows and its lines before "+N more".</summary>
+public sealed class ReviewChaserSectionSettings
+{
+    /// <summary>The section's heading, for example <c>Waiting for the team to decide a gate</c>.</summary>
+    public string? Title { get; set; }
+
+    /// <summary>A review list query; <c>@team</c> is the team, for example <c>owner:@team gate:human-review,approval clean:false</c>.</summary>
+    public string? Query { get; set; }
+
+    /// <summary>[the chaser's MaxLines] Lines listed before "+N more" (1 to 50).</summary>
+    public int? MaxLines { get; set; }
 }
 
 /// <summary>GitHub #298: <c>Review:Policy:StatsDigests</c>: the team and personal review stats digests.</summary>

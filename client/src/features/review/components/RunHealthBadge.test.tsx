@@ -37,6 +37,25 @@ const checks = (state: ReviewRunChecksDto['state'], lines: ReviewRunChecksDto['c
   checks: lines,
 })
 
+describe('GH333 checks that could not be read', () => {
+  it('GH333_ci_unknown_has_its_own_segment_and_a_behind_run_shows_the_latest_heads_checks_beside_it', async () => {
+    const unknown: ReviewRunChecksDto = {
+      ...checks('pending', []),
+      summary: 'CI unknown: cannot read the required checks (HTTP 404)',
+      unknown: true,
+    }
+    expect(healthParts(await aRun({ checks: unknown })).map((p) => p.label)).toEqual(['❔ CI unknown'])
+    const passed = { ...checks('passed', [{ name: 'build', state: 'passed', url: null }, { name: 'lint', state: 'passed', url: null }]), headSha: 'latest' }
+    expect(healthParts(await aRun({ checks: { ...unknown, latest: passed }, behindHeadSha: 'latest' })).map((p) => p.label)).toEqual([
+      '❔ reviewed head: CI unknown · latest head: ✅ CI 2/2 passed',
+    ])
+    const red = { ...checks('failed', [{ name: 'lint', state: 'failed', url: null }]), headSha: 'latest' }
+    expect(healthParts(await aRun({ checks: { ...unknown, latest: red }, behindHeadSha: 'latest' })).map((p) => p.label)).toEqual([
+      '❔ reviewed head: CI unknown · latest head: 🔴 CI failed: lint',
+    ])
+  })
+})
+
 describe('GH283 run health badge', () => {
   it('GH283_findings_by_severity_checks_state_and_a_human_gate_each_get_a_segment', async () => {
     expect(healthParts(await aRun({ clean: true, checks: checks('passed', [{ name: 'build', state: 'passed', url: null }]) })).map((p) => p.label)).toEqual([

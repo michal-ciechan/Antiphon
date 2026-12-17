@@ -32,6 +32,9 @@ public static class ReviewChecksWait
     /// <summary>Antiphon's own statuses (<c>antiphon/review</c>, <c>antiphon/approval</c>): never awaited, so approval cannot wait on itself.</summary>
     public const string OwnPrefix = "antiphon/";
 
+    /// <summary>GitHub #333: how the summary of checks that could not be read starts (CARD-2534: they stay pending).</summary>
+    public const string UnknownPrefix = "CI unknown";
+
     private static readonly IReadOnlyList<string> Modes = [Required, All, Off];
 
     /// <summary>What the wait awaits, from the policy of the run's repo.</summary>
@@ -109,7 +112,7 @@ public static class ReviewChecksWait
         if (read is null)
             return declared.Count == 0
                 ? new(Verdict.Passed, [], "The code host reports no checks")
-                : new(Verdict.Pending, [], $"CI unknown: the code host reports no checks, and RequiredChecks names {string.Join(", ", declared)}");
+                : new(Verdict.Pending, [], $"{UnknownPrefix}: the code host reports no checks, and RequiredChecks names {string.Join(", ", declared)}");
 
         var reported = read.Checks.Where(c => !Ignored(c.Name, spec)).ToList();
         var awaited = new List<Line>();
@@ -148,7 +151,7 @@ public static class ReviewChecksWait
             return new(Verdict.Failed, awaited, $"{counts}, {Names(failed)} failed" + (waiting.Count > 0 ? $", {Names(waiting)} still running" : ""));
         if (unknown is not null)
             return new(Verdict.Pending, awaited,
-                $"CI unknown: cannot read the required checks ({unknown}); set RequiredChecks, or WaitForChecks off for a repo without CI");
+                $"{UnknownPrefix}: cannot read the required checks ({unknown}); set RequiredChecks, or WaitForChecks off for a repo without CI");
         if (awaited.Count == 0)
             return new(Verdict.Passed, [], "No checks are required");
         if (waiting.Count > 0)
@@ -160,11 +163,14 @@ public static class ReviewChecksWait
     /// GitHub #283: the checks as the run keeps them (<see cref="ReviewRun.ChecksJson"/>): the head, where they stand, the counts and
     /// each awaited check (at most 50).
     /// </summary>
-    public static string Record(State state, Spec spec, string headSha, DateTime now)
+    public static string Record(State state, Spec spec, string headSha, DateTime now) => ReviewWalk.ToJson(Kept(state, spec, headSha, now));
+
+    /// <summary>GitHub #333: the checks as <see cref="Record"/> keeps them, before they are written.</summary>
+    public static ReviewRunChecksDto Kept(State state, Spec spec, string headSha, DateTime now)
     {
         var word = spec.Mode == Off ? "off" : state.Checks.Count == 0 && state.Verdict == Verdict.Passed ? "none" : state.Verdict.ToString().ToLowerInvariant();
-        return ReviewWalk.ToJson(new ReviewRunChecksDto(headSha, word, state.Checks.Count(c => c.State == "passed"), state.Checks.Count, state.Summary, now,
-            state.Checks.Take(50).Select(c => new ReviewRunCheckDto(c.Name, c.State, c.Url)).ToList()));
+        return new ReviewRunChecksDto(headSha, word, state.Checks.Count(c => c.State == "passed"), state.Checks.Count, state.Summary, now,
+            state.Checks.Take(50).Select(c => new ReviewRunCheckDto(c.Name, c.State, c.Url)).ToList());
     }
 
     /// <summary>GitHub #283: the kept checks when they were read on <paramref name="headSha"/>; null otherwise, or when none were kept.</summary>
@@ -199,7 +205,7 @@ public static class ReviewChecksWait
     }
 
     /// <summary>The state when the checks could not be read: pending (CARD-2534: never passed), so the wait reads them again.</summary>
-    public static State Unreadable(string problem) => new(Verdict.Pending, [], $"CI unknown: cannot read the checks ({problem})");
+    public static State Unreadable(string problem) => new(Verdict.Pending, [], $"{UnknownPrefix}: cannot read the checks ({problem})");
 
     /// <summary>The PR comment for failed checks: each named with its link, and how the run goes on.</summary>
     public static string FailureComment(State state, string headSha) =>

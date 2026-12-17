@@ -38,6 +38,10 @@ export interface ReviewRunChecksDto {
   summary: string
   readAt: string
   checks: ReviewRunCheckDto[]
+  /** GitHub #333: the checks could not be read ("CI unknown"); a refresh or a poll reads them again. */
+  unknown?: boolean
+  /** GitHub #333: for a run behind the PR head, the checks on the latest head, read beside the reviewed head's. */
+  latest?: ReviewRunChecksDto | null
 }
 
 export type ReviewHost = 'GitHub' | 'Local'

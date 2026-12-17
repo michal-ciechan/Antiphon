@@ -58,7 +58,8 @@ public sealed class ReviewService(
     IOptions<ReviewLayerSettings>? overlayLayers = null,
     ReviewActivationEvalGate? activation = null,
     ReviewActivationEvalContext? activationInputs = null,
-    ReviewPoller? poller = null)
+    ReviewPoller? poller = null,
+    IOptions<ReviewPollingSettings>? polling = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
@@ -913,6 +914,9 @@ public sealed class ReviewService(
             }
             await unit.SaveAsync(ct);
             await claimed.CommitAsync(ct);
+            // GitHub #333: a run left behind the new head reads its checks again (outside the run write lock: code-host calls).
+            if (moved && !roundComing)
+                await SaveBehindChecksAsync(run, pr.HeadSha, now, ct);
             if (retargeted)
                 triggerSnapshot?.TrackingChanged();
             ReportSync();
@@ -1028,6 +1032,8 @@ public sealed class ReviewService(
             if (moved && await HoldBotRoundLimitHeadAsync(run, pr, now, comment: run.BehindHeadSha is null, ct))
             {
                 await iterationWrite!.CommitAsync(ct);
+                // GitHub #333: the held run's checks, the reviewed head's and the new head's, read again after the commit.
+                await SaveBehindChecksAsync(run, pr.HeadSha, now, ct);
                 ReportSync();
                 onChange?.Invoke(pr);
                 await PublishAsync(id, ct);
@@ -2700,6 +2706,25 @@ public sealed class ReviewService(
     }
 
     /// <summary>
+    /// GitHub #333: a behind run's checks read again (<see cref="ReviewGateChecks.ReadBehindAsync"/>: the reviewed head's while they are not
+    /// settled, a <c>CI unknown</c> included, and the latest head's beside them) and saved. Polls refresh a behind run each pass, so this is
+    /// also the periodic re-read, at most once per <see cref="ReviewPollingSettings.GateChecksRefreshMinutes"/>.
+    /// </summary>
+    private async Task SaveBehindChecksAsync(ReviewRun run, string latestHead, DateTime now, CancellationToken ct)
+    {
+        if (run.Subject.PrNumber is null)
+            return;
+        var binding = router.Resolve(run.Subject);
+        var json = await ReviewGateChecks.ReadBehindAsync(binding.Host, binding.Target, run.Subject.BaseRef, run.Subject.HeadSha, latestHead,
+            run.ChecksJson, run.Status == ReviewRunStatus.AtGate, ReviewChecksWait.For(PolicyFor(run).ForRepo(run.Subject.Repo).Policy), now,
+            polling?.Value.GateChecksRefreshMinutes ?? 10, ct);
+        if (json is null)
+            return;
+        run.ChecksJson = json;
+        await unit.SaveAsync(ct);
+    }
+
+    /// <summary>
     /// Records the new head on an open bot-round-limit gate and leaves the gate open. Returns false when
     /// this run has no such gate, so the caller keeps today's supersede or <see cref="AnnounceBehindAsync"/>.
     /// The caller holds the run write lock. The status and the one comment are best-effort, as the behind
@@ -4304,7 +4329,10 @@ public sealed class ReviewService(
         PendingRound = ReviewPendingRounds.Dto(run, paused is not null),
         TriggerPolicyReason = run.TriggerPolicyReason,
         Paused = paused,
-        Checks = ReviewChecksWait.Snapshot(run.ChecksJson, run.Subject.HeadSha),
+        Checks = ReviewChecksWait.Snapshot(run.ChecksJson, run.Subject.HeadSha) is { } checks
+            // GitHub #333: the latest head's checks belong to the head the run is behind now.
+            ? checks.Latest is { } latest && !string.Equals(latest.HeadSha, run.BehindHeadSha, StringComparison.OrdinalIgnoreCase) ? checks with { Latest = null } : checks
+            : null,
     };
 
     private ReviewRunDetailDto ToDetail(

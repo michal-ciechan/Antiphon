@@ -34,13 +34,35 @@ public static class ReviewChasers
     /// <summary>A chaser with its defaults applied.</summary>
     public sealed record Config(bool Enabled, IReadOnlyList<TimeOnly> Times, int Days, string TimeZone, string? Channel, double MinWaitHours,
         IReadOnlyList<string> ExcludeAuthors, IReadOnlyList<string> ExcludeRepos, bool QuietWhenEmpty, int MaxLines, bool MentionOwners,
-        double RepeatAfterHours);
+        double RepeatAfterHours)
+    {
+        /// <summary>GitHub #333: the team digest's configured sections, their queries as written (<c>@team</c> unresolved); empty is the one default.</summary>
+        public IReadOnlyList<Section> Sections { get; init; } = [];
+    }
+
+    /// <summary>GitHub #333: one section of a team digest: its heading (null for the default section), its list query and its lines.</summary>
+    public sealed record Section(string? Title, string Query, int MaxLines);
+
+    /// <summary>GitHub #333: one rendered section: its heading, query, link and lines.</summary>
+    public sealed record SectionDigest(string Title, string Query, string Link, IReadOnlyList<Item> Items, int MaxLines, string? Problem = null);
+
+    /// <summary>GitHub #333: the heading of the default section (the team's clean PRs at a gate) when a digest has several.</summary>
+    public const string DefaultSectionTitle = "Ready, waiting for an approval or a merge";
+
+    /// <summary>GitHub #333: at most this many sections in one team digest.</summary>
+    public const int MaxSections = 10;
+
+    private static readonly Regex TeamPlaceholder = new(@"@team(?![\w/-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
 
     /// <summary>One PR in a digest: since when it waits and what is asked.</summary>
     public sealed record Item(Guid RunId, string Repo, int? PrNumber, string Title, string Author, DateTime Since, string Action, string Link);
 
     /// <summary>A rendered digest: its items, the query and link that open the same list, the message and the hash of its list.</summary>
-    public sealed record Digest(string Kind, string Target, IReadOnlyList<Item> Items, int Total, string Query, string Link, string Text, string Hash);
+    public sealed record Digest(string Kind, string Target, IReadOnlyList<Item> Items, int Total, string Query, string Link, string Text, string Hash)
+    {
+        /// <summary>GitHub #333: a team digest's sections, each with its own items and link (the one default section when none is set).</summary>
+        public IReadOnlyList<SectionDigest> Sections { get; init; } = [];
+    }
 
     // ---- configuration ----
 
@@ -68,7 +90,7 @@ public static class ReviewChasers
                 var name = key.ToLowerInvariant() switch { "times" => "times", "days" => "days", "timezone" => "timeZone", "channel" => "channel",
                     "channels" => "channels", "minwaithours" => "minWaitHours", "excludeauthors" => "excludeAuthors", "excluderepos" => "excludeRepos",
                     "quietwhenempty" => "quietWhenEmpty", "maxlines" => "maxLines", "mentionowners" => "mentionOwners",
-                    "repeatafterhours" => "repeatAfterHours", "enabled" => "enabled", "off" => "off", _ => null };
+                    "repeatafterhours" => "repeatAfterHours", "enabled" => "enabled", "off" => "off", "sections" => "sections", _ => null };
                 if (name is null)
                     continue;
                 if (name == "off")
@@ -196,7 +218,13 @@ public static class ReviewChasers
         s.QuietWhenEmpty ?? true,
         Math.Clamp(s.MaxLines ?? 10, 1, 50),
         s.MentionOwners ?? false,
-        Math.Clamp(s.RepeatAfterHours ?? 20, 0, 24 * 30));
+        Math.Clamp(s.RepeatAfterHours ?? 20, 0, 24 * 30))
+    {
+        Sections = kind != TeamKind ? [] : (s.Sections ?? []).Where(section => !string.IsNullOrWhiteSpace(section?.Query)).Take(MaxSections)
+            .Select(section => new Section(string.IsNullOrWhiteSpace(section.Title) ? null : section.Title.Trim(), section.Query!.Trim(),
+                Math.Clamp(section.MaxLines ?? s.MaxLines ?? 10, 1, 50)))
+            .ToList(),
+    };
 
     private static List<string> Clean(List<string>? values) =>
         values?.Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => v.Trim().TrimStart('@')).Distinct(StringComparer.OrdinalIgnoreCase).ToList() ?? [];
@@ -243,6 +271,56 @@ public static class ReviewChasers
                 yield return $"{at}:MaxLines: {chaser.MaxLines} is outside 1 to 50.";
             if (chaser.RepeatAfterHours is < 0 or > 720)
                 yield return $"{at}:RepeatAfterHours: {chaser.RepeatAfterHours} is outside 0 to 720.";
+            if (chaser.Sections is { } sections)
+            {
+                if (name != "Team")
+                    yield return $"{at}:Sections: only the team digest has sections.";
+                else
+                {
+                    foreach (var problem in SectionProblems(at, sections))
+                        yield return problem;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// GitHub #333: the problems of a team digest's sections: at most <see cref="MaxSections"/>, each with a query that parses (<c>@team</c>
+    /// read as a team), lines within 1 to 50 and a heading of at most 120 characters.
+    /// </summary>
+    public static IEnumerable<string> SectionProblems(string at, IReadOnlyList<ReviewChaserSectionSettings?> sections)
+    {
+        if (sections.Count > MaxSections)
+            yield return $"{at}:Sections: {sections.Count} sections; at most {MaxSections}.";
+        for (var i = 0; i < sections.Count; i++)
+        {
+            var section = sections[i];
+            if (section?.Query is not { } query || string.IsNullOrWhiteSpace(query))
+            {
+                yield return $"{at}:Sections:{i}:Query is blank.";
+                continue;
+            }
+
+            if (QueryProblem(WithTeam(query, "acme/team")) is { } problem)
+                yield return $"{at}:Sections:{i}:Query '{query}': {problem}";
+            if (section.MaxLines is < 1 or > 50)
+                yield return $"{at}:Sections:{i}:MaxLines: {section.MaxLines} is outside 1 to 50.";
+            if (section.Title is { Length: > 120 })
+                yield return $"{at}:Sections:{i}:Title is longer than 120 characters.";
+        }
+    }
+
+    /// <summary>Why <paramref name="query"/> does not parse as a review list query; null when it does.</summary>
+    public static string? QueryProblem(string query)
+    {
+        try
+        {
+            ReviewRunQuery.Parse(query);
+            return null;
+        }
+        catch (ReviewQueryException ex)
+        {
+            return ex.Message;
         }
     }
 
@@ -355,6 +433,18 @@ public static class ReviewChasers
     public static string PersonalQuery(Config config) =>
         $"author:@me (waiting:me OR checks:failed OR gate:merge OR behind:true){Exclusions(config)}";
 
+    /// <summary>
+    /// GitHub #333: the team digest's sections as queries for <paramref name="team"/>: the configured ones with <c>@team</c> read as the team
+    /// and the exclusions added, else the one default section (<see cref="TeamQuery"/>).
+    /// </summary>
+    public static IReadOnlyList<Section> TeamSections(string team, Config config) =>
+        config.Sections.Count == 0
+            ? [new Section(null, TeamQuery(team, config), config.MaxLines)]
+            : config.Sections.Select(s => s with { Title = s.Title ?? s.Query, Query = WithTeam(s.Query, team) + Exclusions(config) }).ToList();
+
+    /// <summary>GitHub #333: <paramref name="query"/> with each <c>@team</c> read as <c>@org/team</c>.</summary>
+    public static string WithTeam(string query, string team) => TeamPlaceholder.Replace(query, "@" + team);
+
     private static string Exclusions(Config config) =>
         string.Concat(config.ExcludeAuthors.Select(a => $" -author:{Quote(a)}").Concat(config.ExcludeRepos.Select(r => $" -repo:{Quote(r)}")));
 
@@ -371,13 +461,23 @@ public static class ReviewChasers
                     ReviewGateKind.ApprovalGate => $"needs {Who(gate, team)} approval",
                     ReviewGateKind.ReviewGate => $"needs a review by {Who(gate, team)}",
                     ReviewGateKind.MergeGate => "ready to merge",
-                    _ => "approved, waiting for the merge",
+                    // GitHub #333: a section may list runs at no gate.
+                    _ => run.Status switch
+                    {
+                        ReviewRunStatus.AwaitingFixes => "waiting for the author's fixes",
+                        ReviewRunStatus.AwaitingChecks => "waiting for CI",
+                        ReviewRunStatus.Queued or ReviewRunStatus.Running => "being reviewed",
+                        _ => "approved, waiting for the merge",
+                    },
                 };
                 if (gate?.ReasonDetails is { Count: > 0 } reasons)
                     action += $" ({Short(reasons[0].Text, 80)})";
                 // GitHub #334: an approval on GitHub the gate only shows (AcceptHostApproval flag, or of an earlier head).
                 if (gate?.HostApproval is { DismissedAt: null } seen)
                     action += $" · already approved on GitHub by @{seen.Login}";
+                // GitHub #333: a section may list PRs that are not clean; the line says what stands in the way.
+                if (!run.Clean && NotClean(run) is { Length: > 0 } notClean)
+                    action += " · " + notClean;
                 if (config.MentionOwners)
                 {
                     var users = run.Subject.Owners.Where(o => o.Kind == "User").Select(o => "@" + o.Name.TrimStart('@')).Take(5).ToList();
@@ -395,13 +495,8 @@ public static class ReviewChasers
         runs.Select(run =>
             {
                 var parts = new List<string>();
-                var aboveBar = run.OpenFindings - run.OpenBelowBar - run.OpenAdvice;
-                if (aboveBar > 0)
-                {
-                    var counts = new[] { (run.OpenBlockers, "blocker"), (run.OpenMajors, "major"), (run.OpenMinors, "minor"), (run.OpenNits, "nit") }
-                        .Where(c => c.Item1 > 0).Select(c => $"{c.Item1} {c.Item2}").ToList();
-                    parts.Add($"{(counts.Count > 0 ? string.Join(", ", counts) : aboveBar.ToString(CultureInfo.InvariantCulture))} open");
-                }
+                if (Open(run) is { } open)
+                    parts.Add(open);
 
                 var gate = run.OpenGate;
                 if (gate?.Kind == ReviewGateKind.DisputedFindings)
@@ -422,6 +517,35 @@ public static class ReviewChasers
             .Where(item => nowUtc - item.Since >= TimeSpan.FromHours(config.MinWaitHours))
             .OrderBy(item => item.Since).ThenBy(item => item.RunId).ToList();
 
+    /// <summary>The open findings above the bar, by severity (<c>1 blocker, 2 minor open</c>); null when there are none.</summary>
+    private static string? Open(ReviewRunSummaryDto run)
+    {
+        var aboveBar = run.OpenFindings - run.OpenBelowBar - run.OpenAdvice;
+        if (aboveBar <= 0)
+            return null;
+        var counts = new[] { (run.OpenBlockers, "blocker"), (run.OpenMajors, "major"), (run.OpenMinors, "minor"), (run.OpenNits, "nit") }
+            .Where(c => c.Item1 > 0).Select(c => $"{c.Item1} {c.Item2}").ToList();
+        return $"{(counts.Count > 0 ? string.Join(", ", counts) : aboveBar.ToString(CultureInfo.InvariantCulture))} open";
+    }
+
+    /// <summary>GitHub #333: what keeps a run from clean: its open findings, CI that has not passed, and commits not reviewed yet.</summary>
+    private static string NotClean(ReviewRunSummaryDto run)
+    {
+        var notes = new List<string>();
+        if (Open(run) is { } open)
+            notes.Add(open);
+        var checks = run.CurrentChecks;
+        if (checks is { State: "failed" })
+            notes.Add("CI failed");
+        else if (checks is null or { Unknown: true })
+            notes.Add("CI unknown");
+        else if (checks.State == "pending")
+            notes.Add("CI running");
+        if (run.BehindHeadSha is not null)
+            notes.Add(run.BehindCommits is { } commits ? $"{commits} new commit{(commits == 1 ? "" : "s")} not reviewed" : "new commits not reviewed");
+        return string.Join(", ", notes);
+    }
+
     private static string Who(ReviewOpenGateDto gate, string team) =>
         gate.AssigneeLogin is { Length: > 0 } assignee ? "@" + assignee : "@" + team;
 
@@ -430,7 +554,7 @@ public static class ReviewChasers
     /// <summary>The digest as it is sent: a heading, up to <see cref="Config.MaxLines"/> lines and "+N more", and the link to the list.</summary>
     public static Digest Render(string kind, string target, IReadOnlyList<Item> items, Config config, string query, DateTime nowUtc, string baseUrl)
     {
-        var link = $"{baseUrl}/reviews?q={Uri.EscapeDataString(query)}";
+        var link = ListLink(baseUrl, query);
         var text = new StringBuilder();
         var count = items.Count == 1 ? "1 PR" : $"{items.Count} PRs";
         if (kind == TeamKind)
@@ -446,12 +570,7 @@ public static class ReviewChasers
         }
 
         foreach (var item in items.Take(config.MaxLines))
-        {
-            text.Append("\n- ").Append(item.PrNumber is { } pr ? $"{item.Repo}#{pr}" : item.Repo).Append(" · ").Append(Short(item.Title, 80));
-            if (kind == TeamKind)
-                text.Append(" · waiting ").Append(Waited(nowUtc - item.Since));
-            text.Append(" · ").Append(item.Action).Append(" · [").Append(kind == TeamKind ? "run" : "open").Append("](").Append(item.Link).Append(')');
-        }
+            Line(text, kind, item, nowUtc);
 
         if (items.Count > config.MaxLines)
             text.Append("\n+").Append(items.Count - config.MaxLines).Append(" more");
@@ -459,6 +578,97 @@ public static class ReviewChasers
             text.Append("\nAll of them: ").Append(link);
         var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', items.Select(i => $"{i.RunId:N}|{i.Action}")))));
         return new Digest(kind, target, items, items.Count, query, link, text.ToString(), hash);
+    }
+
+    /// <summary>
+    /// GitHub #333: the team digest from its sections. The one default section renders as before (<see cref="Render"/>); several (or a titled
+    /// one) render under one heading, each section with its count, up to its lines, "+N more" and its link. With
+    /// <see cref="Config.QuietWhenEmpty"/> an empty section is left out, else it says none.
+    /// </summary>
+    public static Digest RenderTeam(string team, IReadOnlyList<SectionDigest> sections, Config config, DateTime nowUtc, string baseUrl)
+    {
+        if (sections is [{ Title: DefaultSectionTitle, Problem: null } only] && config.Sections.Count == 0)
+            return Render(TeamKind, team, only.Items, config with { MaxLines = only.MaxLines }, only.Query, nowUtc, baseUrl) with { Sections = sections };
+
+        var items = sections.SelectMany(s => s.Items).ToList();
+        var text = new StringBuilder(items.Count == 0
+            ? $"**Review chaser for {team}: no PR is waiting on the team.**"
+            : $"**Review chaser for {team}: {(items.Count == 1 ? "1 PR" : $"{items.Count} PRs")} waiting on the team** (oldest first)");
+        foreach (var section in sections)
+        {
+            if (section.Problem is not null)
+            {
+                text.Append("\n\n**").Append(section.Title).Append("**: the query does not parse: ").Append(section.Problem);
+                continue;
+            }
+
+            if (section.Items.Count == 0)
+            {
+                if (!config.QuietWhenEmpty)
+                    text.Append("\n\n**").Append(section.Title).Append("** · none");
+                continue;
+            }
+
+            text.Append("\n\n**").Append(section.Title).Append("** · ").Append(section.Items.Count.ToString(CultureInfo.InvariantCulture));
+            foreach (var item in section.Items.Take(section.MaxLines))
+                Line(text, TeamKind, item, nowUtc);
+            if (section.Items.Count > section.MaxLines)
+                text.Append("\n+").Append(section.Items.Count - section.MaxLines).Append(" more");
+            text.Append("\nAll of them: ").Append(section.Link);
+        }
+
+        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n',
+            sections.SelectMany((s, index) => s.Items.Select(i => $"{index}|{i.RunId:N}|{i.Action}"))))));
+        var first = sections.FirstOrDefault();
+        return new Digest(TeamKind, team, items, items.Count, first?.Query ?? "", first?.Link ?? $"{baseUrl}/reviews", text.ToString(), hash)
+        {
+            Sections = sections,
+        };
+    }
+
+    /// <summary>
+    /// GitHub #333: the team digest, section by section: each section lists the runs its query matches that no earlier section listed (oldest
+    /// wait first, as <see cref="TeamItems"/>). A section whose query does not parse (a layer is not checked when it is saved) says so in the
+    /// digest instead of stopping it.
+    /// </summary>
+    public static Digest BuildTeam(IEnumerable<ReviewRunSummaryDto> runs, string team, Config config, ReviewQueryContext queryContext, DateTime nowUtc,
+        string baseUrl)
+    {
+        var all = runs.ToList();
+        var listed = new HashSet<Guid>();
+        var sections = new List<SectionDigest>();
+        foreach (var section in TeamSections(team, config))
+        {
+            var title = section.Title ?? DefaultSectionTitle;
+            var link = ListLink(baseUrl, section.Query);
+            ReviewRunQuery parsed;
+            try
+            {
+                parsed = ReviewRunQuery.Parse(section.Query);
+            }
+            catch (ReviewQueryException ex)
+            {
+                sections.Add(new SectionDigest(title, section.Query, link, [], section.MaxLines, ex.Message));
+                continue;
+            }
+
+            var items = TeamItems(all.Where(run => !listed.Contains(run.Id) && parsed.Matches(run, queryContext)), team, config, nowUtc, baseUrl);
+            listed.UnionWith(items.Select(i => i.RunId));
+            sections.Add(new SectionDigest(title, section.Query, link, items, section.MaxLines));
+        }
+
+        return RenderTeam(team, sections, config, nowUtc, baseUrl);
+    }
+
+    /// <summary>GitHub #333: the link that opens <paramref name="query"/> as a review list.</summary>
+    public static string ListLink(string baseUrl, string query) => $"{baseUrl}/reviews?q={Uri.EscapeDataString(query)}";
+
+    private static void Line(StringBuilder text, string kind, Item item, DateTime nowUtc)
+    {
+        text.Append("\n- ").Append(item.PrNumber is { } pr ? $"{item.Repo}#{pr}" : item.Repo).Append(" · ").Append(Short(item.Title, 80));
+        if (kind == TeamKind)
+            text.Append(" · waiting ").Append(Waited(nowUtc - item.Since));
+        text.Append(" · ").Append(item.Action).Append(" · [").Append(kind == TeamKind ? "run" : "open").Append("](").Append(item.Link).Append(')');
     }
 
     /// <summary>A wait as people say it: 40m, 5h, 2d.</summary>

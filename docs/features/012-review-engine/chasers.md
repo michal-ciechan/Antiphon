@@ -115,6 +115,43 @@ it lists any). Only the switch comes from a layer: times, days, `MinWaitHours` a
 settings (the defaults when it is not set), and each person's opt-out and time zone still apply. A layer whose `chasers` only sets
 `personal` leaves its team digest alone.
 
+### Team digest sections (GitHub #333)
+
+The default team digest lists only clean PRs, so a PR that waits on the team but is not clean (open minors, CI unknown, new
+commits) is not in it, even at a gate only the team can decide. `sections` lists the digest's sections instead, each a review list
+query in which `@team` stands for the team:
+
+```yaml
+chasers:
+  team:
+    sections:
+      - title: Ready, waiting for an approval or a merge
+        query: "owner:@team clean:true (gate:approval,human-review,merge OR status:awaiting-merge)"
+      - title: Approved on GitHub, Antiphon gate still open
+        query: "owner:@team hostapproved:true"
+      - title: Waiting for the team to decide a gate
+        query: "owner:@team gate:human-review,approval -clean:true"
+        maxLines: 5
+      - title: "Behind: new commits not reviewed"
+        query: "owner:@team behind:true"
+```
+
+- A PR is listed in the **first** section it matches, so each PR appears once.
+- `ExcludeAuthors`, `ExcludeRepos` and `MinWaitHours` apply to every section. `maxLines` defaults to the chaser's `MaxLines`.
+- With `QuietWhenEmpty` (the default) an empty section is left out, and nothing is sent when every section is empty. With it off,
+  an empty section says "none".
+- A line for a PR that is not clean says what stands in the way, for example `4 minor open, CI unknown, 3 new commits not
+  reviewed`. A line for a PR at no gate says the run's step, for example `waiting for the author's fixes`.
+- A layer that sets `sections` replaces the whole list. Without it, the digest is the one default list, unchanged.
+- At most 10 sections. `Review:Policy:Chasers:Team:Sections` is checked when the settings load: every query must parse, and
+  `maxLines` must be 1 to 50. A layer is not checked when it is saved, so a section whose query does not parse says so in the digest,
+  and the other sections still go out.
+- `hostapproved:true` lists PRs whose open gate shows an approval on GitHub by a person who may decide it
+  (`Review:Policy:AcceptHostApproval` `flag`, the default; see getting-started section 7.3). Those PRs need a click, not a review.
+
+The preview and the `review.digest.ready` event carry `sections`, each with its `title`, `query`, `link`, `items`, `total`, and a
+`problem` when its query does not parse.
+
 ## Opt-outs
 
 - **A person:** *Inbox > preferences*, "Send me a review chaser" (`PUT /api/asks/preferences { "chasers": false }`). Their own
@@ -148,7 +185,8 @@ A team without a channel, or an author without a linked chat account, gets no ch
 `GET /api/review-chasers/preview?team=org/team` or `?login=dana` (no argument: your own digest) returns the digest as it would go out
 now, without sending it:
 
-- the exact `text`, its `items`, `total`, `query` and `link`;
+- the exact `text`, its `items`, `total`, `query` and `link`, and `sections` (GitHub #333): each section's `title`, `query`, `link`,
+  `items` and `total`;
 - `sendsTo` (the channel, or the linked chat accounts);
 - `wouldSend`, and `reason` when delivery is off, the author opted out or falls outside `Personal:Teams`, the list is empty,
   or the same list was sent recently;

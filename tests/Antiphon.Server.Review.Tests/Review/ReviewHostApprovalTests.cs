@@ -117,7 +117,7 @@ public sealed class ReviewHostApprovalTests
     [Test]
     public void The_mode_is_one_of_three_exact_spellings()
     {
-        ReviewHostApproval.Mode(null).ShouldBe(ReviewHostApproval.Approve);
+        ReviewHostApproval.Mode(null).ShouldBe(ReviewHostApproval.Flag, "GitHub #333: unset only shows the approval");
         ReviewHostApproval.Problems("Review:Policy", "flag").ShouldBeEmpty();
         ReviewHostApproval.Problems("Review:Policy", "Flag").ShouldHaveSingleItem()
             .ShouldBe("Review:Policy:AcceptHostApproval 'Flag' is not approve, flag, ignore.");

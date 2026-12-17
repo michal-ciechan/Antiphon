@@ -54,8 +54,8 @@ public static class ReviewHostApproval
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    /// <summary>The configured mode; unset is <see cref="Approve"/>.</summary>
-    public static string Mode(string? configured) => configured ?? Approve;
+    /// <summary>The configured mode; unset is <see cref="Flag"/> (GitHub #333: a person still clicks, the approval is shown).</summary>
+    public static string Mode(string? configured) => configured ?? Flag;
 
     /// <summary>The policy check: a known mode.</summary>
     public static IEnumerable<string> Problems(string prefix, string? mode)

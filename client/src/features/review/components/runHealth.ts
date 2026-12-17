@@ -1,4 +1,4 @@
-import type { ReviewRunSummaryDto } from '../../../api/reviewEngine'
+import type { ReviewRunChecksDto, ReviewRunSummaryDto } from '../../../api/reviewEngine'
 
 /** GitHub #283: one segment of a row's health badge. */
 export interface HealthPart {
@@ -27,10 +27,24 @@ export function healthParts(run: ReviewRunSummaryDto): HealthPart[] {
     parts.push({ key: 'findings', label: `${run.openBlockers > 0 ? '❌' : '⚠️'} ${label || `${openAboveBar(run)} open`}`, color: run.openBlockers > 0 ? 'danger' : 'warning' })
   }
   const checks = run.checks
-  if (checks?.state === 'failed') {
-    const failed = checks.checks.filter((c) => c.state === 'failed').map((c) => c.name)
-    parts.push({ key: 'checks', label: `🔴 CI failed: ${failed.slice(0, 2).join(', ')}${failed.length > 2 ? ` +${failed.length - 2}` : ''}`, color: 'danger' })
-  } else if (checks?.state === 'pending') parts.push({ key: 'checks', label: `⏳ CI running (${checks.passed}/${checks.total})`, color: 'cyan' })
+  // GitHub #333: a behind run whose reviewed head could not be read shows the latest head's checks beside it.
+  const latest = checks?.unknown && checks.latest ? checks.latest : null
+  const segment = checksSegment(latest ?? checks)
+  if (latest) {
+    const settled = latest.state === 'off' ? 'not waiting for checks' : latest.state === 'none' ? '✅ no checks required' : `✅ CI ${latest.passed}/${latest.total} passed`
+    parts.push({ key: 'checks', label: `❔ reviewed head: CI unknown · latest head: ${segment?.label ?? settled}`, color: segment?.color ?? 'success' })
+  } else if (segment) parts.push(segment)
   if (run.status === 'AtGate' && run.openGate) parts.push({ key: 'gate', label: '👤 needs approval', color: 'pink' })
   return parts
+}
+
+/** One head's checks as a badge segment: failed, could not be read, or still running; null when settled (passed, none, off). */
+function checksSegment(checks: ReviewRunChecksDto | null | undefined): HealthPart | null {
+  if (checks?.state === 'failed') {
+    const failed = checks.checks.filter((c) => c.state === 'failed').map((c) => c.name)
+    return { key: 'checks', label: `🔴 CI failed: ${failed.slice(0, 2).join(', ')}${failed.length > 2 ? ` +${failed.length - 2}` : ''}`, color: 'danger' }
+  }
+  if (checks?.unknown) return { key: 'checks', label: '❔ CI unknown', color: 'gray' }
+  if (checks?.state === 'pending') return { key: 'checks', label: `⏳ CI running (${checks.passed}/${checks.total})`, color: 'cyan' }
+  return null
 }

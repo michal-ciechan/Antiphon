@@ -33,7 +33,7 @@ public partial class ReviewPollingApiTests
         string? id = null;
         try
         {
-            id = await StartGatedAsync(client, number, new { humanRequiredCategories = new[] { "bugfix" } });
+            id = await StartGatedAsync(client, number, new { humanRequiredCategories = new[] { "bugfix" }, acceptHostApproval = "approve" });
             await WaitForAsync(client, id, "AtGate", iterations: 1);
             pr.Read(p => p.ConversationReplies.ToList()).ShouldContain(c => c.Contains("A human approval is still required"));
 
@@ -82,7 +82,7 @@ public partial class ReviewPollingApiTests
         string? id = null;
         try
         {
-            id = await StartGatedAsync(client, number, new { humanRequiredCategories = new[] { "bugfix" } });
+            id = await StartGatedAsync(client, number, new { humanRequiredCategories = new[] { "bugfix" }, acceptHostApproval = "approve" });
             await WaitForStatusAsync(pr, head, "Approved by lee on GitHub (review 93402)");
 
             var replies = pr.Read(p => p.ConversationReplies.ToList());
@@ -102,7 +102,7 @@ public partial class ReviewPollingApiTests
     }
 
     /// <summary>
-    /// GitHub #334, AcceptHostApproval <c>flag</c>: the approval is shown on the open gate and said on the PR, and the gate still waits for a
+    /// GitHub #334, AcceptHostApproval <c>flag</c> (unset: the default, GitHub #333): the approval is shown on the open gate and said on the PR, and the gate still waits for a
     /// decision; when the review is dismissed the gate says so. Each event is its own trigger decision.
     /// </summary>
     [Test]
@@ -116,7 +116,7 @@ public partial class ReviewPollingApiTests
         string? id = null;
         try
         {
-            id = await StartGatedAsync(client, number, new { humanRequiredCategories = new[] { "bugfix" }, acceptHostApproval = "flag" });
+            id = await StartGatedAsync(client, number, new { humanRequiredCategories = new[] { "bugfix" } });
             await WaitForAsync(client, id, "AtGate", iterations: 1);
 
             factory.Host.Approval("lee", DateTime.UtcNow, head, "93403", "MEMBER", number);

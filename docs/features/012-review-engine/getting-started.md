@@ -2056,8 +2056,8 @@ Antiphon. `Review:Policy:AcceptHostApproval` (also per repo, and in a run's poli
 
 | Value | What an approval of the reviewed head does at an open `human-approve` or `human-review` gate |
 |---|---|
-| `approve` (unset) | Decides the gate **Approve** as that person. The PR comment and `antiphon/approval` say "approved by X on GitHub (review N)". |
-| `flag` | Shows "already approved on GitHub by X" on the gate, in the queue, on the run page and in the team digest, and says so on the PR. The gate still waits for a decision. |
+| `approve` | Decides the gate **Approve** as that person. The PR comment and `antiphon/approval` say "approved by X on GitHub (review N)". |
+| `flag` (unset, GitHub #333) | Shows "already approved on GitHub by X" on the gate, in the queue, on the run page and in the team digest, and says so on the PR. The gate still waits for a decision. |
 | `ignore` | Nothing. |
 
 - **Who counts.** Not a bot, not the PR's author (unless `AuthorMayDecideRepos` lists the repo), and a member of one of
@@ -2068,7 +2068,8 @@ Antiphon. `Review:Policy:AcceptHostApproval` (also per repo, and in a run's poli
   then touch no file with an open finding: a base merge, for example. That approval is applied the same way. Any other
   approval is only shown, with the number of commits since.
 - **When.** The `pull_request_review` event is handled within one trigger pass. When a later round opens a new gate,
-  for example after a base merge, the gate reads the PR's current approvals first and does not ask the team again.
+  for example after a base merge, the gate reads the PR's current approvals first: with `approve` it does not ask the
+  team again, and with `flag` its round summary says "already approved on GitHub by X".
   The approve decision goes through the same checks as a click: the author rule, `HeaderViewerRequiredRepoPermission`,
   and a moved head at the bot-round-limit gate. When a check refuses it, the approval is shown on the gate instead.
 - **Dismissed.** When the approving review is dismissed on GitHub, the gate is marked and the PR is told. A decision

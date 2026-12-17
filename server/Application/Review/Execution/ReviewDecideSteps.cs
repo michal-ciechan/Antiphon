@@ -628,7 +628,8 @@ public static class ReviewDecideSteps
         var gate = await walk.Store.TrackedOpenGateAsync(walk.Key, new ReviewWalkNodeKey(node.Id), ct);
         var opened = gate is null;
         // GitHub #334: a person who may decide the gate may already have approved on the code host (this head, or an earlier one whose
-        // later commits hold no open finding): the gate takes that approval instead of asking the team again.
+        // later commits hold no open finding): with AcceptHostApproval approve the gate takes it instead of asking the team again; with
+        // flag (the default) the round summary names it.
         var hostApproval = opened && kind is ReviewGateKind.ApprovalGate or ReviewGateKind.ReviewGate ? await HostApprovalAsync(walk, ct) : null;
         var approveRule = node.Decisions.Select(ReviewGateRule.Find).OfType<ReviewGateRule>()
             .FirstOrDefault(rule => rule.Decision == ReviewGateDecision.Approve);

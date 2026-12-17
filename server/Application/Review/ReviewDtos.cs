@@ -79,7 +79,20 @@ public sealed record BlastRadiusDto(int Reach, int ExternalContract, int Data, i
 /// <c>none</c> (nothing awaited) or <c>off</c> (WaitForChecks off), the counts, and each awaited check with its link.
 /// </summary>
 public sealed record ReviewRunChecksDto(string HeadSha, string State, int Passed, int Total, string Summary, DateTime ReadAt,
-    IReadOnlyList<ReviewRunCheckDto> Checks);
+    IReadOnlyList<ReviewRunCheckDto> Checks)
+{
+    /// <summary>
+    /// GitHub #333: the checks could not be read (<c>CI unknown</c>: the code host refused, or the required list could not be read). They
+    /// stay pending, and a refresh or a poll reads them again.
+    /// </summary>
+    public bool Unknown => State == "pending" && Summary.StartsWith(Execution.ReviewChecksWait.UnknownPrefix, StringComparison.Ordinal);
+
+    /// <summary>
+    /// GitHub #333: for a run behind the PR head (no round for the new commits yet), the checks on the PR's latest head, read beside the
+    /// reviewed head's; null otherwise.
+    /// </summary>
+    public ReviewRunChecksDto? Latest { get; init; }
+}
 
 /// <summary>GitHub #283: one awaited check: <c>passed</c>, <c>failed</c>, <c>pending</c> or <c>expected</c> (not reported yet).</summary>
 public sealed record ReviewRunCheckDto(string Name, string State, string? Url);
@@ -113,7 +126,14 @@ public class ReviewRunSummaryDto
     /// GitHub #283: no open finding above the bar (below-bar and advice findings left out) and every required check passed on the current
     /// head (or none is required): what the row's clean mark shows. False while the checks have not been read on this head.
     /// </summary>
-    public bool Clean => Checks is { State: "passed" or "none" or "off" } && OpenFindings - OpenBelowBar - OpenAdvice <= 0;
+    public bool Clean => CurrentChecks is { State: "passed" or "none" or "off" } && OpenFindings - OpenBelowBar - OpenAdvice <= 0;
+
+    /// <summary>
+    /// GitHub #333: the checks that say where CI stands: the reviewed head's, or the latest head's when the reviewed head's could not be read
+    /// and the run is behind (so an old read error does not stay on the badge, <c>clean:</c> and the digest).
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ReviewRunChecksDto? CurrentChecks => Checks is { Unknown: true, Latest: { } latest } ? latest : Checks;
 
     public string? BehindHeadSha { get; init; }
     public DateTime? BehindSince { get; init; }
