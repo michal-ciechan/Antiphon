@@ -9,6 +9,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Antiphon.Server.Application.Review.Deck;
 
+internal enum DeckEvidenceCompatibility { Unknown, Incompatible, Compatible }
+
 // Include the execution even for an empty publication. Before Publish, bind the deck
 // to the actual pending evidence. The live set also changes when a finding is closed.
 internal sealed record ReviewDeckEvidence(Guid? PublicationId, IReadOnlyList<FindingCandidate> Findings)
@@ -18,11 +20,12 @@ internal sealed record ReviewDeckEvidence(Guid? PublicationId, IReadOnlyList<Fin
     internal static string Hash(object value) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value, ReviewWalk.Json)));
 
-    internal static bool Matches(ReviewDeck deck, string key)
+    // The only authority for reusing a stored story or displaying its findings as verified.
+    internal static DeckEvidenceCompatibility Compatibility(DeckStory? story, string? currentKey)
     {
-        using var story = JsonDocument.Parse(deck.StoryJson);
-        return story.RootElement.TryGetProperty("findingEvidence", out var stamp)
-            && stamp.ValueKind == JsonValueKind.String && stamp.ValueEquals(key);
+        if (story?.FindingEvidence is not { Length: > 0 } recorded || string.IsNullOrEmpty(currentKey))
+            return DeckEvidenceCompatibility.Unknown;
+        return recorded == currentKey ? DeckEvidenceCompatibility.Compatible : DeckEvidenceCompatibility.Incompatible;
     }
 }
 
@@ -34,7 +37,8 @@ internal static class ReviewDeckReadiness
     internal static async Task<ReviewDeck?> ReusableAsync(ReviewWalk current, IReviewDeckStore decks, ReviewDeckHeader header,
         ReviewDeckEvidence evidence, CancellationToken ct)
     {
-        if (await decks.FindAsync(header.Id, ct) is not { } deck || !ReviewDeckEvidence.Matches(deck, evidence.Key))
+        if (await decks.FindAsync(header.Id, ct) is not { } deck ||
+            ReviewDeckEvidence.Compatibility(DeckStory.Read(deck.StoryJson), evidence.Key) != DeckEvidenceCompatibility.Compatible)
             return null;
         if (header.Iteration == current.Iteration.Iteration)
             return deck;

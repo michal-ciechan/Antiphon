@@ -1,4 +1,6 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
+using Antiphon.Server.Application.Review.Execution;
 
 namespace Antiphon.Server.Application.Review.Deck;
 
@@ -43,6 +45,18 @@ public sealed record DeckStory(int Version, DeckPr Pr, IReadOnlyList<DeckSlide> 
     /// <summary>GitHub #311: the whole-deck or outline call's deck.diff. Absent on older decks and updates that omit this input.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<DeckDiffFile>? DiffCoverage { get; init; }
+
+    internal static DeckStory? Read(string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<DeckStory>(json, ReviewWalk.Json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     // Leave cache metadata and potentially large per-file provenance out of the model context.
     internal DeckStory WithoutCoverage() => this with
