@@ -278,4 +278,89 @@ public partial class ReviewPollingApiTests
             await summaries.Where(c => c.AcknowledgedAt == null).ExecuteDeleteAsync();
         }
     }
+    [Test]
+    [Arguments(25785, false)]
+    [Arguments(25786, true)]
+    public async Task C2571_on_demand_claims_use_the_targets_incremental_github_history(int number, bool crowdedPr)
+    {
+        var (client, _, id, pr) = await DisputableRunAsync(number);
+        using var http = client;
+        using var observer = factory.Services.CreateScope();
+        var db = observer.ServiceProvider.GetRequiredService<AppDbContext>();
+        var finding = await db.ReviewFindings.SingleAsync(f => f.RunId == Guid.Parse(id));
+        finding.Status = ReviewFindingStatus.Accepted;
+        await db.SaveChangesAsync();
+        factory.Decisions.Reset();
+        factory.Decisions.Pick("fix_f1", "not-fixed", DecisionQuestionKind.Choice);
+        using var history = new ClaimHistory(number, crowdedPr, finding.CreatedAt);
+        using var transport = new HttpClient(history);
+        var settings = new ReviewCodeHostSettings();
+        settings.Hosts["github"] = new ReviewCodeHost { Kind = ReviewHost.GitHub, BaseUrl = DefaultIdentity.Issuer.AbsoluteUri, Token = "fixture" };
+        factory.Host.ConversationReader = new GitHubCodeHost(transport, Options.Create(settings), new CodeHostResponseCache());
+        try
+        {
+            if (crowdedPr)
+            {
+                using var response = await client.PostAsync($"/api/review-runs/{id}/fix-check", null);
+                response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+                (await response.Content.ReadAsStringAsync()).ShouldContain("review_code_host_too_large");
+                factory.Decisions.Requests.ShouldBeEmpty();
+                pr.Read(p => p.ConversationReplies.Count).ShouldBe(0);
+                (await SummaryClaims(observer, number).AnyAsync()).ShouldBeFalse();
+            }
+            else
+            {
+                var report = await RequestFixCheckAsync(client, id);
+                var verdict = report.Verdicts.ShouldHaveSingleItem();
+                (verdict.Key, verdict.Verdict).ShouldBe(("F1", "not-fixed"));
+                factory.Decisions.Requests.ShouldHaveSingleItem().State.ShouldContain("abc1234");
+                var receipt = await SummaryClaims(observer, number).SingleAsync();
+                receipt.AcknowledgedAt.ShouldNotBeNull();
+                pr.Read(p => p.ConversationReplies.ShouldHaveSingleItem()).ShouldBe(receipt.Reply);
+                receipt.Reply.ShouldNotBeNull().ShouldContain("F1 still present");
+            }
+            history.RepositoryPages.ShouldBe(0);
+            history.Since.ShouldBe(Enumerable.Repeat(finding.CreatedAt.ToString("yyyy-MM-ddTHH:mm:ssZ"), crowdedPr ? 10 : 1));
+        }
+        finally
+        {
+            factory.Host.ConversationReader = null;
+        }
+    }
+
+    private sealed class ClaimHistory(int number, bool crowdedPr, DateTime created) : HttpMessageHandler
+    {
+        public int RepositoryPages { get; private set; }
+        public List<string> Since { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var uri = request.RequestUri!;
+            var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
+            var page = int.Parse(query["page"]!);
+            var scoped = uri.AbsolutePath == $"/api/v3/repositories/301/issues/{number}/comments";
+            if (!scoped)
+            {
+                uri.AbsolutePath.ShouldBe("/api/v3/repositories/301/issues/comments");
+                RepositoryPages++;
+            }
+            else if (query["since"] is { } since)
+                Since.Add(since);
+
+            // In the repo feed the claim is on page 11. Only a crowded target PR needs that many pages itself.
+            var older = scoped && !crowdedPr ? 0 : 1000;
+            var entries = Enumerable.Range(1, older).Select(i => Comment(i, crowdedPr ? number : number + 1, "other"))
+                .Append(Comment(1001, number, "F1: Fixed in abc1234.")).Skip(100 * (page - 1)).Take(100);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                RequestMessage = request, Content = JsonContent.Create(entries),
+            });
+
+            object Comment(int id, int pr, string body) => new
+            {
+                id, body, html_url = $"https://github.example/acme/widgets/pull/{pr}#issuecomment-{id}",
+                user = new { login = "dana" }, created_at = created.AddSeconds(id),
+            };
+        }
+    }
 }
