@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Execution;
@@ -104,13 +105,9 @@ public static class ReviewDeckSteps
         return new ReviewDeckGenerated(deck, result.Problems, NodeUsage.From(answered.Calls, answered.CostUsd));
     }
 
-    /// <summary>
-    /// GitHub #218 (reopened): writes pending slide <paramref name="index"/> of an outline-first deck: one call that sends the deck so far
-    /// and asks for that slide's fields only, checked against the diff like a whole deck. Returns the slide and the call; the caller
-    /// stores it (under its own lock, so two slides written at once do not overwrite each other).
-    /// </summary>
-    internal static async Task<(DeckSlide Slide, CompletionChainResult Answered, ReviewDeckDraft Draft)> WriteSlideAsync(ReviewWalk walk, ReviewDeck deck, int index,
-        string chain, CancellationToken ct)
+    /// <summary>Write or regenerate a slide from its snapshot, then merge it into the latest story.</summary>
+    internal static async Task<(ReviewDeck Deck, int Calls, ReviewDeckSlideVersion? Version)> WriteSlideAsync(
+        ReviewWalk walk, ReviewDeck deck, int index, string chain, bool first, string? createdBy, CancellationToken ct)
     {
         var story = JsonSerializer.Deserialize<DeckStory>(deck.StoryJson, ReviewWalk.Json)
             ?? throw new InvalidOperationException("The deck's story cannot be read.");
@@ -124,19 +121,73 @@ public static class ReviewDeckSteps
         var inputs = await InputsAsync(walk, deck.FocusFile, ct);
         var prompt = await ReviewDeckPrompts.ForWalkAsync(walk, deck.Kind, ct);
         var draft = ReviewDeckBuilder.Prepare(inputs, walk.Services.GetRequiredService<ReviewFileClassifier>(), deck.Kind, prompt);
-        var request = ReviewDeckBuilder.SlideRequest(draft, story, index, section, first: true);
+        var request = ReviewDeckBuilder.SlideRequest(draft, story, index, section, first);
+        var operation = first ? "open" : "slide";
         var answered = await walk.Services.GetRequiredService<CompletionChain>().CompleteAsync(chain,
-            Timed(walk, request) with { CorrelationId = $"deck-open-{deck.Id:N}-{index + 1}" }, ReviewDeckBuilder.RejectSlideAnswer(section), 0, ct);
+            Timed(walk, request) with { CorrelationId = $"deck-{operation}-{deck.Id:N}-{index + 1}" }, ReviewDeckBuilder.RejectSlideAnswer(section), 0, ct);
         var head = inputs.HeadSha;
-        var (made, _) = await ReviewDeckBuilder.AssembleSlideAsync(draft, answered.Text, section, flowIndex,
+        var (made, problems) = await ReviewDeckBuilder.AssembleSlideAsync(draft, answered.Text, section, flowIndex,
             (path, token) => walk.ReadReviewFileAsync(head, path, token), ct);
         if (made is null)
             throw new FormatException($"The answer made no {slide.Kicker} slide.");
-        return (WithCoverageOverride(story, made), answered, draft);
+        var input = answered.Calls.Sum(c => c.InputTokens);
+        var output = answered.Calls.Sum(c => c.OutputTokens);
+
+        // No row lock while the model or host is running. Use a fresh scope so even a tracked
+        // row from an earlier write cannot supply stale costs or parts after the lock is granted.
+        await using var scope = walk.Services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var decks = services.GetRequiredService<IReviewDeckStore>();
+        await using var transaction = await services.GetRequiredService<IUnitOfWork>().BeginAsync(ct);
+        if (!await services.GetRequiredService<IRowLocks>().LockAsync<ReviewDeck>(deck.Id, ct)
+            || await decks.FindAsync(deck.Id, ct) is not { } current)
+            throw new NotFoundException("Review deck", deck.Id);
+        var latest = DeckStory.Read(current.StoryJson)
+            ?? throw new ConflictException("The deck's story cannot be read.", "review_deck_unreadable");
+        var versions = ReviewDeckSlideVersion.Read(current.SlideVersionsJson);
+        var prior = versions.Where(v => v.Slide == index).ToList();
+        // A first write changes Pending. A regeneration adds a version even for identical prose.
+        // Questions can also refresh the summary's risk and invalidate an in-flight answer.
+        if (latest.FindingEvidence != story.FindingEvidence
+            || (latest.Pending?.Contains(index) == true) != (story.Pending?.Contains(index) == true)
+            || prior.Count != ReviewDeckSlideVersion.Read(deck.SlideVersionsJson).Count(v => v.Slide == index)
+            || index >= latest.Slides.Count || ReviewWalk.ToJson(latest.Slides[index]) != ReviewWalk.ToJson(slide)
+            || ReviewDeckBuilder.FlowsBefore(latest, index) != flowIndex)
+            throw new ConflictException("The slide or its evidence changed. Refresh the deck and retry.", "review_deck_slide_conflict");
+
+        var updated = ReplaceSlide(latest, index, WithCoverageOverride(latest, made), draft);
+        ReviewDeckSlideVersion? version = null;
+        if (first)
+        {
+            current.StoryJson = ReviewWalk.ToJson(updated);
+            current.CostUsd += answered.CostUsd;
+            current.InputTokens += input;
+            current.OutputTokens += output;
+            current.Model ??= answered.ServedBy.ResolvedModel;
+            await decks.UpdateOpenedSlideAsync(deck.Id, current.StoryJson, answered.CostUsd, input, output, current.Model, ct);
+        }
+        else
+        {
+            if (prior.Count == 0)
+                versions.Add(new(index, 1, slide.Kicker, slide.Title, JsonSerializer.SerializeToElement(slide, ReviewWalk.Json),
+                    "deck", current.Model, 0, 0, 0m, current.CreatedBy, current.CreatedAt, []));
+            version = new(index, prior.Count == 0 ? 2 : prior.Max(v => v.Version) + 1, made.Kicker, made.Title,
+                JsonSerializer.SerializeToElement(made, ReviewWalk.Json), "regenerate", answered.ServedBy.ResolvedModel,
+                input, output, answered.CostUsd, createdBy, walk.Now(), problems);
+            versions.Add(version);
+            current.StoryJson = ReviewWalk.ToJson(updated with { Prompts = prompt.Stamp });
+            current.SlideVersionsJson = ReviewWalk.ToJson(versions);
+            current.RegenerationCostUsd += answered.CostUsd;
+            await decks.UpdateSlidesAsync(deck.Id, current.StoryJson, current.SlideVersionsJson, current.RegenerationCostUsd, ct);
+        }
+        await transaction.CommitAsync(ct);
+        if (!first)
+            prompt.Record(walk);
+        return (current, answered.Calls.Count, version);
     }
 
     // Apply to the latest stored story under the caller's lock. Regeneration also completes a pending slide.
-    internal static DeckStory ReplaceSlide(DeckStory story, int index, DeckSlide written, ReviewDeckDraft draft)
+    private static DeckStory ReplaceSlide(DeckStory story, int index, DeckSlide written, ReviewDeckDraft draft)
     {
         var inputs = draft.Inputs;
         var slides = story.Slides.ToList();
@@ -543,59 +594,6 @@ public static class ReviewDeckSteps
     {
         var line = text.Replace('\n', ' ').Replace('\r', ' ').Trim();
         return line.Length <= 160 ? line : line[..157] + "...";
-    }
-
-    /// <summary>
-    /// GitHub #218: regenerates slide <paramref name="index"/> of <paramref name="deck"/>: one call that sends the deck so far as context and
-    /// asks for that slide's fields only, checked against the diff like a whole deck. The other slides are unchanged; the slide's earlier
-    /// versions are kept (the first is the deck's own). Throws <see cref="InvalidOperationException"/> for a slide code writes alone.
-    /// </summary>
-    internal static async Task<(ReviewDeck Deck, ReviewDeckSlideVersion Version)> RegenerateSlideAsync(ReviewWalk walk, ReviewDeck deck, int index,
-        string chain, string? createdBy, CancellationToken ct)
-    {
-        if (ReviewDeckKinds.IsMulti(deck.Kind))
-            throw new InvalidOperationException("A deck over several pull requests is regenerated whole (Update deck), not slide by slide.");
-        var story = JsonSerializer.Deserialize<DeckStory>(deck.StoryJson, ReviewWalk.Json)
-            ?? throw new InvalidOperationException("The deck's story cannot be read.");
-        if (index < 0 || index >= story.Slides.Count)
-            throw new ArgumentOutOfRangeException(nameof(index), $"The deck has {story.Slides.Count} slides.");
-        var slide = story.Slides[index];
-        var section = ReviewDeckBuilder.SectionOf(slide)
-            ?? throw new InvalidOperationException($"Slide {index + 1} ({slide.Kicker}) is written by code from the diff, not by the model; there is nothing to regenerate.");
-        // GitHub #314: the flows on earlier slides (a story slide holds one too), so the flow keeps its id.
-        var flowIndex = ReviewDeckBuilder.FlowsBefore(story, index);
-
-        var inputs = await InputsAsync(walk, deck.FocusFile, ct);
-        var prompt = await ReviewDeckPrompts.ForWalkAsync(walk, deck.Kind, ct);
-        var draft = ReviewDeckBuilder.Prepare(inputs, walk.Services.GetRequiredService<ReviewFileClassifier>(), deck.Kind, prompt);
-        var request = ReviewDeckBuilder.SlideRequest(draft, story, index, section);
-        var answered = await walk.Services.GetRequiredService<CompletionChain>().CompleteAsync(chain,
-            Timed(walk, request) with { CorrelationId = $"deck-slide-{deck.Id:N}-{index + 1}" }, ReviewDeckBuilder.RejectSlideAnswer(section), 0, ct);
-        var head = inputs.HeadSha;
-        var (made, problems) = await ReviewDeckBuilder.AssembleSlideAsync(draft, answered.Text, section, flowIndex,
-            (path, token) => walk.ReadReviewFileAsync(head, path, token), ct);
-        if (made is null)
-            throw new FormatException($"The answer made no {slide.Kicker} slide.");
-
-        var versions = ReviewDeckSlideVersion.Read(deck.SlideVersionsJson);
-        var now = walk.Now();
-        if (!versions.Any(v => v.Slide == index))
-            versions.Add(new ReviewDeckSlideVersion(index, 1, slide.Kicker, slide.Title, JsonSerializer.SerializeToElement(slide, ReviewWalk.Json), "deck",
-                deck.Model, 0, 0, 0m, deck.CreatedBy, deck.CreatedAt, []));
-        var version = new ReviewDeckSlideVersion(index, versions.Where(v => v.Slide == index).Max(v => v.Version) + 1, made.Kicker, made.Title,
-            JsonSerializer.SerializeToElement(made, ReviewWalk.Json), "regenerate", answered.ServedBy.ResolvedModel,
-            answered.Calls.Sum(c => c.InputTokens), answered.Calls.Sum(c => c.OutputTokens), answered.CostUsd, createdBy, now, problems);
-        versions.Add(version);
-
-        var updated = ReplaceSlide(story, index, WithCoverageOverride(story, made), draft);
-        deck.StoryJson = JsonSerializer.Serialize(updated with { Prompts = prompt.Stamp }, ReviewWalk.Json);
-        prompt.Record(walk);
-        deck.SlideVersionsJson = JsonSerializer.Serialize(versions, ReviewWalk.Json);
-        deck.RegenerationCostUsd += answered.CostUsd;
-        await using (var scope = walk.Services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope())
-            await scope.ServiceProvider.GetRequiredService<IReviewDeckStore>().UpdateSlidesAsync(deck.Id, deck.StoryJson, deck.SlideVersionsJson,
-                deck.RegenerationCostUsd, ct);
-        return (deck, version);
     }
 
     /// <summary>

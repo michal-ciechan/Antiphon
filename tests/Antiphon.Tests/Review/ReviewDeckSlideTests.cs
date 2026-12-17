@@ -1696,6 +1696,7 @@ public sealed class ReviewDeckSlideTests
             .AddSingleton<IReviewTaskGateway, ReviewDelegationRunnerApiTests.ScriptedTaskGateway>()
             .AddScoped<IReviewWalkStore, ReviewWalkStore>()
             .AddScoped<IUnitOfWork, EfUnitOfWork>()
+            .AddScoped<IRowLocks, EfRowLocks>()
             .AddScoped<IReviewDeckStore, ReviewDeckStore>()
             .AddScoped<IReviewUserPreferenceStore, ReviewUserPreferenceStore>()
             .AddScoped<ReviewDeckService>()
