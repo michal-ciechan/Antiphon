@@ -29,6 +29,14 @@ slices. Run that selection once at the repaired tip in CP-6. CP-7 to CP-11 cover
 original CP-9 to CP-12 and the Review policy supplement. No separate manual
 acceptance, migration or OS branch. Mutation owns control discovery.
 
+At 173adeb93ec9e08214ea347d5428ed551b798a27 the D1 checks reached the final
+status assertion. With the outbox enabled the exact status includes a write
+marker. Check it against the stored event. CP-2 also returned reversed skipped
+PRs for equal fake timestamps. Isolated CP-5 and the original CP-13 diagnostic
+at the task base both passed. Keep all three exact order assertions and advance
+the fake clock between refusals. Rerun CP-1 through CP-8 on a fresh build to
+obtain a clean receipt after the failed report, then finish CP-9 through CP-11.
+
 ## Performance budget
 
 Review cab3f146 took 47m07s with four polling builds. Share one polling build
@@ -43,7 +51,7 @@ unknown. No timeout changes.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S2 | `tests/Antiphon.Tests -> bin-c2555-repair/` | integrity | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/C2555_repair_*` | V-1, V-3 | Both failures lose the pause and the delayed edit lands last before repair, then 0 failed | 3 | 12 |
+| CP-1 | S2 | `tests/Antiphon.Tests -> bin-c2555-repair-final/` | integrity | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/C2555_repair_*` | V-1, V-3 | Both failures lose the pause and the delayed edit lands last before repair, then 0 failed | 3 | 12 |
 | CP-2 | S2 | CP-1 | polling | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/*` | V-1, V-3, R-1 | 0 failed | 66 | 15 |
 | CP-3 | S2 | CP-2 | resume | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/C2555_resume*` | V-1 | 0 failed | 3 | 1 |
 | CP-4 | S2 | CP-2 | notice | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/C2555_notice*` | V-3 | 0 failed | 1 | 1 |
