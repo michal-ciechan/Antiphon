@@ -43,6 +43,9 @@ internal sealed class ReviewAuditedCodeHost(
 
     public Task<string?> ReadFileAsync(CodeHostTarget target, string sha, string path, CancellationToken ct) => inner.ReadFileAsync(target, sha, path, ct);
 
+    public Task<byte[]?> ReadFileBytesAsync(CodeHostTarget target, string sha, string path, int maxBytes, CancellationToken ct) =>
+        inner.ReadFileBytesAsync(target, sha, path, maxBytes, ct);
+
     public Task<IReadOnlyList<CodeHostOpenPullRequest>> ListOpenPullRequestsAsync(CodeHostTarget target, CancellationToken ct) =>
         inner.ListOpenPullRequestsAsync(target, ct);
 

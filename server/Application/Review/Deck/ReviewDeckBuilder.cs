@@ -37,6 +37,12 @@ public sealed record ReviewDeckDraft(ReviewDeckInputs Inputs, DeckHunks Hunks, I
 {
     /// <summary>GitHub #220: the resolved deck prompt, when generation resolved one. Null keeps the built-in request.</summary>
     public ReviewDeckPrompt? Prompt { get; init; }
+
+    /// <summary>GitHub #315: the screenshots of the PR body whose files are in the PR's repository, paired before/after.</summary>
+    public IReadOnlyList<DeckImageBlock> Images { get; init; } = [];
+
+    /// <summary>GitHub #315: the body's images left out because their file is not in the PR's repository.</summary>
+    public int ImagesDropped { get; init; }
 }
 
 /// <summary>An assembled deck and the engine's notes on what it dropped or downgraded from the model's answer.</summary>
@@ -434,10 +440,13 @@ public static class ReviewDeckBuilder
         var (focus, reason) = Focus(inputs, hunks);
         var seeds = Seeds(inputs, hunks);
         var instructions = prompt is { Changed: true } ? prompt.Instructions : null;
+        var images = ReviewDeckImages.Parse(inputs.Body, inputs.Repo, inputs.Url, out var dropped);
         return new ReviewDeckDraft(inputs, hunks, tests, focus, reason, seeds,
             Request(inputs, hunks, tests, focus, seeds, kind, diff.Input, instructions), diff, shortDiff, kind)
         {
             Prompt = prompt,
+            Images = images,
+            ImagesDropped = dropped,
         };
     }
 
@@ -741,6 +750,8 @@ public static class ReviewDeckBuilder
             ReviewDeckKinds.Release => ReleaseSlides(draft, summary, rollout, contracts, answer),
             _ => Slides(draft, summary, flows, questions, rollout, contracts),
         };
+        if (draft.ImagesDropped > 0 && slides.Any(s => s.Kicker == ImagesKicker))
+            problems.Add($"{ImagesKicker}: {draft.ImagesDropped} image(s) of the PR body left out: their files are not in {inputs.Repo}.");
         var story = new DeckStory(ReviewDeckSchema.Version, PrBlock(inputs, draft.FocusFile), slides)
         {
             Kind = draft.Kind == ReviewDeckKinds.Reviewer ? null : draft.Kind,
@@ -787,6 +798,9 @@ public static class ReviewDeckBuilder
         List<DeckQuestionBlock> questions, List<DeckText> rollout, List<string> contracts)
     {
         var slides = new List<DeckSlide> { ChangeSlide(draft, summary, true) };
+        // GitHub #315: the PR body's screenshots come right after the change.
+        if (ImagesSlide(draft) is { } images)
+            slides.Add(images);
         slides.AddRange(flows.Select(FlowSlide));
         if (ReadFirstSlide(draft) is { } readFirst)
             slides.Add(readFirst);
@@ -823,6 +837,7 @@ public static class ReviewDeckBuilder
                 ReviewDeckOutline.Rollback => [RollbackSlide(answer)],
                 ReviewDeckOutline.Watch => [WatchSlide(answer)],
                 ReviewDeckOutline.PostRelease => [PostReleaseSlide(draft)],
+                ReviewDeckOutline.Images => ImagesSlide(draft) is { } images ? [images] : [],
                 _ => new List<DeckSlide>(),
             };
             slides.AddRange(entry.Words is { } words ? made.Select(s => ReviewDeckOutline.Fit(s, words, problems)) : made);
@@ -843,6 +858,27 @@ public static class ReviewDeckBuilder
         : new(ReviewDeckOutline.StoryKicker, summary.Headline.Text, "two", [[summary], [flow]]);
 
     private static DeckSlide FlowSlide(DeckFlowBlock flow) => new("Call path", flow.Title, "single", [[flow]]);
+
+    /// <summary>GitHub #315: the kicker of the screenshots slide (code-written).</summary>
+    public const string ImagesKicker = "Screenshots";
+
+    /// <summary>
+    /// GitHub #315: the PR body's screenshots: before and after side by side (the before images in the first column, the after images
+    /// in the second, the unpaired ones under the column with fewer) when the body pairs them, else in one column. Null with none.
+    /// </summary>
+    internal static DeckSlide? ImagesSlide(ReviewDeckDraft draft)
+    {
+        var images = draft.Images;
+        if (images.Count == 0)
+            return null;
+        var before = images.Where(i => i.Pair == ReviewDeckImages.Before).ToList<DeckBlock>();
+        var after = images.Where(i => i.Pair == ReviewDeckImages.After).ToList<DeckBlock>();
+        if (before.Count == 0 || after.Count == 0)
+            return new(ImagesKicker, images.Count == 1 ? images[0].Caption : "From the pull request", "single", [images.ToList<DeckBlock>()]);
+        foreach (var other in images.Where(i => i.Pair is null))
+            (before.Count <= after.Count ? before : after).Add(other);
+        return new(ImagesKicker, "Before and after", "two-even", [before, after]);
+    }
 
     private static DeckSlide? ReadFirstSlide(ReviewDeckDraft draft)
     {

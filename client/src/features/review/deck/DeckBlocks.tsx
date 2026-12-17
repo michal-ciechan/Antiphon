@@ -15,6 +15,8 @@ export interface DeckContext {
   prs?: readonly DeckPr[] | null
   /** GitHub #219: the member PRs pushed since the deck pinned them (`owner/name#12`, lower case). */
   moved?: ReadonlySet<string>
+  /** GitHub #315: the address a screenshot block is shown from (the deck's image route). */
+  imageUrl?: (id: string) => string
 }
 
 const LABEL_COLOR: Record<DeckLabel, string> = { verified: 'teal', documented: 'yellow', inferred: 'grape', missing: 'red' }

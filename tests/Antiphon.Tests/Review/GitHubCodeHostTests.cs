@@ -1672,6 +1672,30 @@ public class GitHubCodeHostTests
         (await host.IsTeamMemberAsync(Target, "acme", "payments", "ada", default)).ShouldBeFalse();
     }
 
+    /// <summary>
+    /// GitHub #315: a deck screenshot is read as raw bytes from the contents API with the host's token; a missing file, or one over the
+    /// cap, is null.
+    /// </summary>
+    [Test]
+    public async Task C315_file_bytes_are_read_raw_with_the_token_and_a_missing_file_or_one_over_the_cap_is_null()
+    {
+        byte[] png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
+        var handler = new FakeHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            var p when p.EndsWith("/contents/docs/before.png", StringComparison.Ordinal) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(png) },
+            var p when p.EndsWith("/contents/docs/big.png", StringComparison.Ordinal) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[64]) },
+            _ => Json(HttpStatusCode.NotFound, """{"message":"Not Found"}"""),
+        });
+        var host = Host(handler);
+
+        (await host.ReadFileBytesAsync(Target, "abc123", "docs/before.png", 1000, default)).ShouldBe(png);
+        handler.Requests[0].Uri.ShouldBe("https://ghe.example/api/v3/repos/acme/widgets/contents/docs/before.png?ref=abc123");
+        handler.Requests[0].Accept.ShouldBe(GitHubCodeHost.RawMediaType);
+        handler.Requests[0].Authorization.ShouldNotBeNull().ShouldContain("tok-ghe");
+        (await host.ReadFileBytesAsync(Target, "abc123", "docs/big.png", 32, default)).ShouldBeNull();
+        (await host.ReadFileBytesAsync(Target, "abc123", "docs/missing.png", 1000, default)).ShouldBeNull();
+    }
+
     private static GitHubCodeHost Host(FakeHandler handler) =>
         new(new HttpClient(handler), Options.Create(Settings()), new CodeHostResponseCache());
 

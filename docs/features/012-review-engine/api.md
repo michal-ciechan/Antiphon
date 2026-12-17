@@ -448,6 +448,7 @@ on the `kind` field. See the
 | PUT | `/api/review-preferences/people-display` | `{ peopleDisplay }`: `avatar`, `letters`, `full`, `auto` or null | GitHub #329: how the viewer sees people in the queue, the runs list and the run page: `avatar` (avatars only), `letters` (avatar and initials), `full` (full names where there is room) or `auto` (full names in wide places, avatar and initials in table columns, bare avatars where space is tight). A chip steps down while its place is too narrow. Null or blank follows the instance's `People:Avatars:Display`. 400 (`invalid_people_display`) for any other value, in any other spelling. |
 | GET | `/api/review-runs/{id}/decks/{deckId}` | | GitHub #217: one deck: `{ deck, story, hunks, problems }`. `story` follows `GET /api/review-decks/schema`. For per-PR decks, optional `story.diffCoverage` lists `{ path, state }` for the whole-deck or outline call. Each state is `full`, `headers`, `summarised` or `noText`. A slide can override this list with its own `diffCoverage`. Policy `deck.diffChars` budgets full sections (default 24000, minimum 500, one third for outlines, individual slides and summary cards). `hunks` lists the changed files (path, status, +/- counts, `diff-<sha256 of path>` anchor, file class) and every hunk with old and new line numbers; `problems` are the engine's notes on references it dropped or claims it downgraded. GitHub #218 follow-up: `update` (null for a first deck) is `{ mode, previousDeckId, previousHeadSha, interdiff (interdiff or full-diff), interdiffNote, interdiffFiles, budgetChars, inputChars, split (single, named-inputs or multi-call), calls: [{ name, model, inputTokens, outputTokens, costUsd, inputChars }], changes: [{ slide, id, kicker, title, status (unchanged, updated, added or removed), note, carriedFrom }] }`; a deck stored in parts is assembled whole. `Cache-Control: no-store`. 403/404 as for the list; 404 for a deck of another run. |
 | GET | `/api/review-runs/{id}/decks/{deckId}/download` | | GitHub #217: the deck as one self-contained HTML file (CSS, JS, story and hunks inlined; no CDN), `text/html` attachment named `<repo>-pr<n>-<sha7>-deck.html`. Opens offline; keyboard navigation, `#/N` slide URLs, Before/After (B) and the hunk drawer work in it. 403/404 as for the deck. |
+| GET | `/api/review-runs/{id}/decks/{deckId}/images/{image}` | `image`: the image block's id (`img1`, ...) | GitHub #315: one screenshot of the deck, read through the code host with the run's credentials from the PR's own repository (the block's address is only mapped to a commit and path). PNG, JPEG, GIF or WebP of at most 5 MB; `private, max-age=3600`, `nosniff`. 404 when the deck has no such image or it cannot be read; the run's read scope as the deck (403) |
 | GET | `/api/review-decks/schema` | | GitHub #217: the published JSON Schema (2020-12) of the deck's story JSON; `$defs/answer` is the part the model writes, the deck node's output schema. `application/schema+json`. |
 | GET | `/api/review-runs/{id}/executions/{executionId}/trace` | Optional `?format=`: `otlp` (default) or `jsonl`. Optional `?attempt=N` (one retained attempt, 1 or more), `?part=` (`transcript`, `transcript-native` or `transcript-range-{id}`: map only that transcript) and `?content=true` (default `false`). | GitHub #147. One execution's retained attempts and transcripts (Claude Code session JSONL, `claude -p` stream-json, Codex rollouts and `codex exec --json`, Grok session updates) as one trace, in the run's trace (trace id = run id; the root is the execution's own run-trace span, same span id). Read through the viewer's scope first, then the attempts under the artifact routes' rules (no transcripts while `Review:Artifacts:ExcludePullRequestText`; a delegated reviewer's brief and answer from its task when the store keeps none). Content off by default; with `content=true`, redacted and capped. `Cache-Control: no-store`. 404 (masked with sign-in) when the run or execution is out of scope or missing, or the execution belongs to another run; 422 for another `format`, `attempt` below 1 or a `part` that is not a transcript part; 400 when `content` is not a boolean. Span model: [Transcript traces](#transcript-traces-github-147). |
 | GET | `/api/review-runs/{id}/findings` | `?status=` | `{ items: ReviewFindingDto[], total }`. GitHub #167: each finding's `placement`, `placementReason` and `roundBar` (see `ReviewFindingDto`). |
@@ -1078,6 +1079,7 @@ deck:
 | `rollout` | Rollout: the plan and contracts |
 | `tests` | Test plan: the test rows (code-written) |
 | `config`, `rollback`, `watch`, `post-release` | The release deck's slides (release only) |
+| `images` | Screenshots: the PR body's screenshots (GitHub #315; code-written) |
 
 `words` (20 to 1000) limits a slide's prose: the summary, plan steps, questions and cards; flows, hunks, file lists
 and test rows are not counted. The model is told each slide's limit, and code keeps it: it leaves out a trailing
@@ -1088,7 +1090,23 @@ The outline is part of the prompt version, so changing it marks the kind's store
 written by the model like the other model slides: in an outline-first deck it is pending until opened (one call
 for its summary and flow), and Regenerate rewrites both. The settings validator names an outline for any other
 kind, a slide the kind does not make, a slide listed twice, a word limit out of range and `files` on any slide but
-`change`. An image block (for the PR's screenshots) is not part of this change.
+`change`.
+
+**Screenshots from the PR body (GitHub #315).** Code reads the PR body's images (Markdown `![alt](src)` and
+`<img src alt>`) and keeps only files of the PR's own repository: a relative path (read at the head), or a
+`blob`/`raw` link of the same repository on the code host (`raw.githubusercontent.com` too when the code host is
+github.com), read at the commit the link names, else at the head, trying each split of a branch name that holds
+slashes. Any other address (another host, another repository, `http`, `data:`) is dropped and counted in the
+deck's `problems`; at most 8 images. Each becomes an `image` block `{ id, src, alt, caption, pair }`: the pair is
+`before` or `after` from its table column header (Markdown or HTML table), its alt text or the line above it
+(`**Before**`); the caption is the alt text, else the column header, else the file name. A reviewer deck shows them
+on a Screenshots slide right after The change, before and after side by side when the body pairs them; an outline
+places it with `images`. The model never writes an image address. The Deck tab and the standalone page load each
+image from `GET .../decks/{deckId}/images/{id}`, which reads the file through the code host with the run's
+credentials (so a private or self-hosted repository works) and serves only PNG, JPEG, GIF and WebP of at most 5 MB
+(SVG is refused); the download inlines them as `data:` URIs (at most 15 MB in all), and an image it could not read
+shows its caption and address. Images uploaded to GitHub's attachment store (`user-attachments`) are not files of
+the repository, so they are not shown.
 
 **Chain and timeout.** `deck.chain` names the completion chain deck calls run on when the workflow has no deck
 node (default: `completions-cheap`, the chain verify uses), so decks can use a slower model than verify.

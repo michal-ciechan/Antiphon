@@ -80,6 +80,13 @@ public interface ICodeHost
     /// <summary>A file's text at <paramref name="sha"/>, or null when it does not exist there.</summary>
     Task<string?> ReadFileAsync(CodeHostTarget target, string sha, string path, CancellationToken ct);
 
+    /// <summary>
+    /// GitHub #315: a file's bytes at <paramref name="sha"/> (a deck's screenshot), or null when it does not exist there, is larger than
+    /// <paramref name="maxBytes"/>, or the host cannot read bytes.
+    /// </summary>
+    Task<byte[]?> ReadFileBytesAsync(CodeHostTarget target, string sha, string path, int maxBytes, CancellationToken ct) =>
+        Task.FromResult<byte[]?>(null);
+
     /// <summary>GitHub #80: code scanning results for the commit as SARIF, or null when the host has none.</summary>
     Task<string?> GetCodeScanningSarifAsync(CodeHostTarget target, string sha, CancellationToken ct) => Task.FromResult<string?>(null);
 

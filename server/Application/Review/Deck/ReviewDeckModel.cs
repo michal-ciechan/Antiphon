@@ -88,6 +88,7 @@ public sealed record DeckRef(string Path, int Line, bool InDiff)
 [JsonDerivedType(typeof(DeckPlanBlock), "plan")]
 [JsonDerivedType(typeof(DeckCardBlock), "card")]
 [JsonDerivedType(typeof(DeckPrsBlock), "prs")]
+[JsonDerivedType(typeof(DeckImageBlock), "image")]
 public abstract record DeckBlock;
 
 /// <summary>Production and test +/- totals, counted by code from the diff.</summary>
@@ -130,6 +131,13 @@ public sealed record DeckTestsBlock(IReadOnlyList<DeckTestRow> Rows) : DeckBlock
 public sealed record DeckPlanBlock(IReadOnlyList<DeckText> Steps) : DeckBlock;
 
 public sealed record DeckCardBlock(string Title, DeckText Body) : DeckBlock;
+
+/// <summary>
+/// GitHub #315: a screenshot from the pull request's body, written by code: <see cref="Src"/> as the body gives it (a file of the PR's
+/// repository; the server reads it through the code host, never from the address as such), its alt text, a caption and its pair
+/// (<c>before</c>, <c>after</c> or null). The deck shows it from <c>GET .../decks/{deckId}/images/{id}</c>; a download inlines it.
+/// </summary>
+public sealed record DeckImageBlock(string Id, string Src, string Alt, string Caption, string? Pair) : DeckBlock;
 
 /// <summary>
 /// GitHub #219: one pull request of a deck over several: where it is, the head SHA the deck pinned, its area, its risk badge

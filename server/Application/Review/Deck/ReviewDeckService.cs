@@ -211,7 +211,79 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         var (run, deck) = await DeckAsync(runId, deckId, ct);
         RequireEnabled(await SettingAsync(run, ct, deck.Kind));
         var name = $"{deck.Repo.Replace('/', '-')}{(deck.PrNumber is { } n ? $"-pr{n}" : "")}-{deck.HeadSha[..Math.Min(7, deck.HeadSha.Length)]}-deck.html";
-        return (ReviewDeckHtml.Render(deck), name);
+        return (ReviewDeckHtml.Render(deck, await InlineImagesAsync(run, deck, ct)), name);
+    }
+
+    /// <summary>
+    /// GitHub #315: one screenshot of a deck, read through the code host with the run's credentials from the PR's own repository (the
+    /// block's address is only mapped to a commit and path, never fetched as such). PNG, JPEG, GIF or WebP of at most
+    /// <see cref="ReviewDeckImages.MaxBytes"/>; 404 when the deck has no such image or it cannot be read.
+    /// </summary>
+    public async Task<(byte[] Bytes, string ContentType)> ImageAsync(Guid runId, Guid deckId, string imageId, CancellationToken ct)
+    {
+        var (run, deck) = await DeckAsync(runId, deckId, ct);
+        RequireEnabled(await SettingAsync(run, ct, deck.Kind));
+        var story = StoryOf(deck);
+        var image = ImagesOf(story).FirstOrDefault(i => i.Id == imageId) ?? throw new NotFoundException("Deck image", imageId);
+        var walk = await WalkForAsync(run, ct);
+        return await ReviewDeckImages.ReadAsync(image, deck.Repo, story!.Pr.Url, deck.HeadSha,
+                   (sha, path, token) => walk.ReadReviewFileBytesAsync(sha, path, ReviewDeckImages.MaxBytes, token), ct)
+               ?? throw new NotFoundException("Deck image", imageId);
+    }
+
+    private static IEnumerable<DeckImageBlock> ImagesOf(DeckStory? story) =>
+        (story?.Slides ?? []).Where(s => s?.Columns is not null).SelectMany(s => s.Columns.Where(c => c is not null).SelectMany(c => c))
+        .OfType<DeckImageBlock>();
+
+    /// <summary>The stored story, or null when it cannot be read (a download then inlines nothing).</summary>
+    private static DeckStory? StoryOf(ReviewDeck deck)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<DeckStory>(deck.StoryJson, ReviewWalk.Json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>GitHub #315: the deck's screenshots as <c>data:</c> URIs for the download, at most <see cref="ReviewDeckImages.MaxDownloadBytes"/> in all.</summary>
+    private async Task<Dictionary<string, string>> InlineImagesAsync(ReviewRun run, ReviewDeck deck, CancellationToken ct)
+    {
+        var inlined = new Dictionary<string, string>(StringComparer.Ordinal);
+        var story = StoryOf(deck);
+        var images = ImagesOf(story).ToList();
+        if (images.Count == 0 || run.Iterations.Count == 0)
+            return inlined;
+        var walk = await WalkForAsync(run, ct);
+        var total = 0;
+        foreach (var image in images)
+        {
+            try
+            {
+                if (await ReviewDeckImages.ReadAsync(image, deck.Repo, story!.Pr.Url, deck.HeadSha,
+                        (sha, path, token) => walk.ReadReviewFileBytesAsync(sha, path, ReviewDeckImages.MaxBytes, token), ct) is not { } read
+                    || total + read.Bytes.Length > ReviewDeckImages.MaxDownloadBytes)
+                    continue;
+                total += read.Bytes.Length;
+                inlined[image.Id] = $"data:{read.ContentType};base64,{Convert.ToBase64String(read.Bytes)}";
+            }
+            catch (CodeHostException)
+            {
+                // An image the code host cannot serve now shows its caption and address in the download.
+            }
+        }
+
+        return inlined;
+    }
+
+    private async Task<ReviewWalk> WalkForAsync(ReviewRun run, CancellationToken ct)
+    {
+        var iteration = run.Iterations.MaxBy(i => i.Iteration)
+            ?? throw new ConflictException("The run has no iteration to explain yet.", "review_deck_no_iteration");
+        var workflow = await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
+        return new ReviewWalk(services, walkStore, work, run, iteration, workflow, time);
     }
 
     /// <summary>

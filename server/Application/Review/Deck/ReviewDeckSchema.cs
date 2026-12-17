@@ -12,7 +12,7 @@ public static class ReviewDeckSchema
     public const int Version = 1;
     public static readonly IReadOnlyList<string> Layouts = ["single", "two", "two-even"];
     public static readonly IReadOnlyList<string> Labels = ["verified", "documented", "inferred", "missing"];
-    public static readonly IReadOnlyList<string> BlockTypes = ["summary", "files", "flow", "hunk", "question", "tests", "plan", "card", "prs"];
+    public static readonly IReadOnlyList<string> BlockTypes = ["summary", "files", "flow", "hunk", "question", "tests", "plan", "card", "prs", "image"];
     public static readonly IReadOnlyList<string> NodeStates = ["added", "changed", "removed", "same"];
     public static readonly IReadOnlyList<string> RiskLevels = ["low", "medium", "high"];
     public static readonly IReadOnlyList<string> QuestionLevels = ["blocker", "major", "minor", "nit", "check", "question"];
@@ -75,7 +75,7 @@ public static class ReviewDeckSchema
             "block": {
               "type": "object",
               "required": ["type"],
-              "properties": { "type": { "enum": ["summary", "files", "flow", "hunk", "question", "tests", "plan", "card", "prs"] } },
+              "properties": { "type": { "enum": ["summary", "files", "flow", "hunk", "question", "tests", "plan", "card", "prs", "image"] } },
               "allOf": [
                 { "if": { "properties": { "type": { "const": "summary" } } }, "then": { "required": ["headline", "why", "points", "totals", "risk"] } },
                 { "if": { "properties": { "type": { "const": "files" } } }, "then": { "required": ["paths"] } },
@@ -93,6 +93,8 @@ public static class ReviewDeckSchema
                       "status": { "enum": ["in-pr", "documented", "inferred", "missing"] } } } } } } },
                 { "if": { "properties": { "type": { "const": "plan" } } }, "then": { "required": ["steps"] } },
                 { "if": { "properties": { "type": { "const": "card" } } }, "then": { "required": ["title", "body"] } },
+                { "if": { "properties": { "type": { "const": "image" } } }, "then": { "required": ["id", "src", "alt", "caption"],
+                  "properties": { "pair": { "enum": ["before", "after", null] } } } },
                 { "if": { "properties": { "type": { "const": "prs" } } }, "then": { "required": ["rows"],
                   "properties": { "rows": { "type": "array", "items": { "type": "object", "required": ["repo", "title", "risk", "tests", "testsTone"],
                     "properties": { "risk": { "enum": ["low", "medium", "high", "unknown"] }, "testsTone": { "enum": ["ok", "info", "warn", "risk"] } } } } } } }
@@ -204,6 +206,7 @@ public static class ReviewDeckSchema
             "tests" => ["rows"],
             "plan" => ["steps"],
             "prs" => ["rows"],
+            "image" => ["id", "src", "alt", "caption"],
             _ => ["title", "body"],
         };
         foreach (var key in required.Where(key => !block.TryGetProperty(key, out _)))

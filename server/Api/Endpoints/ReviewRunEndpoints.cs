@@ -554,6 +554,16 @@ public static class ReviewRunEndpoints
             return Results.File(System.Text.Encoding.UTF8.GetBytes(html), "text/html; charset=utf-8", name);
         }).AllowRepositoryReview();
 
+        // GitHub #315: a deck's screenshot, read through the code host from the PR's own repository.
+        runs.MapGet("/{id:guid}/decks/{deckId:guid}/images/{image}", async (Guid id, Guid deckId, string image, HttpContext http, ReviewDeckService decks,
+            CancellationToken ct) =>
+        {
+            var (bytes, type) = await decks.ImageAsync(id, deckId, image, ct);
+            http.Response.Headers.CacheControl = "private, max-age=3600";
+            http.Response.Headers.XContentTypeOptions = "nosniff";
+            return Results.File(bytes, type);
+        }).AllowRepositoryReview();
+
         review.MapGet("/api/review-decks/schema", () => Results.Content(ReviewDeckSchema.Json, "application/schema+json"))
             .AllowRepositoryReview();
 

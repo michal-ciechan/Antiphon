@@ -583,6 +583,22 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
     internal Task<string?> ReadPinnedReviewFileAsync(string path, CancellationToken ct) =>
         ReadReviewFileAsync(WholeRange.BaseSha, path, ct);
 
+    /// <summary>GitHub #315: a file's bytes at <paramref name="sha"/> (a deck's screenshot), at most <paramref name="maxBytes"/>; null when unread.</summary>
+    internal async Task<byte[]?> ReadReviewFileBytesAsync(string sha, string path, int maxBytes, CancellationToken ct)
+    {
+        if (!Host.Capabilities.CanReadFiles || string.IsNullOrEmpty(sha))
+            return null;
+        try
+        {
+            return await Host.ReadFileBytesAsync(Binding.Target, sha, path, maxBytes, ct).WaitAsync(ct);
+        }
+        catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.Unsupported or CodeHostFailureKind.TooLarge
+                                           or CodeHostFailureKind.InvalidRequest)
+        {
+            return null;
+        }
+    }
+
     internal async Task<string?> ReadReviewFileAsync(string sha, string path, CancellationToken ct)
     {
         if (!Host.Capabilities.CanReadFiles || string.IsNullOrEmpty(sha))

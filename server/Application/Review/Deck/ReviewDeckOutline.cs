@@ -25,6 +25,7 @@ public static class ReviewDeckOutline
     public const string Rollback = "rollback";
     public const string Watch = "watch";
     public const string PostRelease = "post-release";
+    public const string Images = "images";
 
     /// <summary>The kicker of the story slide: the summary and one flow on one slide, its first node the state before, its last the state after.</summary>
     public const string StoryKicker = "Before and after";
@@ -35,8 +36,8 @@ public static class ReviewDeckOutline
     /// <summary>The slides an outline of <paramref name="kind"/> may name; empty for a kind with no outline (summary card, multi-PR decks).</summary>
     public static IReadOnlyList<string> SlidesOf(string kind) => kind switch
     {
-        ReviewDeckKinds.Reviewer => [Change, Story, Flows, ReadFirst, Questions, Rollout, Tests],
-        ReviewDeckKinds.Release => [Change, Rollout, Config, Rollback, Watch, PostRelease, ReadFirst, Tests],
+        ReviewDeckKinds.Reviewer => [Change, Story, Flows, ReadFirst, Questions, Rollout, Tests, Images],
+        ReviewDeckKinds.Release => [Change, Rollout, Config, Rollback, Watch, PostRelease, ReadFirst, Tests, Images],
         _ => [],
     };
 
@@ -124,6 +125,7 @@ public static class ReviewDeckOutline
         Rollback => "Rollback: the rollback plan.",
         Watch => "Watch after release: what to watch after release.",
         PostRelease => "Post-release tests: the post-release test rows (written by code).",
+        Images => "Screenshots: the pull request's own screenshots (shown by code).",
         var other => other,
     };
 

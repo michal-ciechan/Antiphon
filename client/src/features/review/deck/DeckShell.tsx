@@ -17,7 +17,7 @@ import {
   type DeckContext,
 } from './DeckBlocks'
 import { DeckCoverageBadge } from './DeckCoverage'
-import { deckSlideIndex, type DeckBlock, type DeckDetail, type DeckDiffFile, type DeckFlowNode, type DeckSlide } from './deckApi'
+import { deckImageUrl, deckSlideIndex, type DeckBlock, type DeckDetail, type DeckDiffFile, type DeckFlowNode, type DeckSlide } from './deckApi'
 import { FlowDiagram } from './FlowDiagram'
 import { slideForKey } from './deckNav'
 import { deckFileKey } from './deckLinks'
@@ -96,6 +96,25 @@ function Block({ block, ctx, after, setAfter, open }: { block: DeckBlock; ctx: D
           <PrTable title={block.title} rows={block.rows} moved={ctx.moved} />
         </BlockCard>
       )
+    case 'image':
+      // GitHub #315: a screenshot from the PR body, served by the deck's image route (never loaded from the body's address).
+      return (
+        <BlockCard testId="block-image">
+          <figure style={{ margin: 0 }}>
+            {ctx.imageUrl ? (
+              <img src={ctx.imageUrl(block.id)} alt={block.alt || block.caption} loading="lazy" style={{ maxWidth: '100%', borderRadius: 4 }} />
+            ) : null}
+            <Text component="figcaption" size="xs" c="dimmed" mt={4}>
+              {block.pair ? (
+                <Badge size="xs" variant="light" color={block.pair === 'before' ? 'gray' : 'teal'} mr={6}>
+                  {block.pair}
+                </Badge>
+              ) : null}
+              {block.caption}
+            </Text>
+          </figure>
+        </BlockCard>
+      )
   }
 }
 
@@ -160,8 +179,9 @@ export function DeckShell({
       hunks: new Map(hunks.hunks.map((h) => [h.id, h])),
       prs: story.prs,
       moved: new Set((members ?? []).filter((m) => m.moved).map((m) => `${m.repo}#${m.prNumber}`.toLowerCase())),
+      imageUrl: (id: string) => deckImageUrl(detail.deck, id),
     }),
-    [story.pr, story.prs, hunks, members],
+    [story.pr, story.prs, hunks, members, detail.deck],
   )
 
   const go = useCallback(

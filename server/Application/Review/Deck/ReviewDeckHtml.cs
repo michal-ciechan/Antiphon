@@ -13,8 +13,13 @@ namespace Antiphon.Server.Application.Review.Deck;
 /// </summary>
 public static class ReviewDeckHtml
 {
-    public static string Render(ReviewDeck deck) =>
+    /// <summary>
+    /// The single-file deck. GitHub #315: <paramref name="images"/> maps an image block's id to its <c>data:</c> URI, so the screenshots
+    /// show offline; an image not in it shows its caption and address only.
+    /// </summary>
+    public static string Render(ReviewDeck deck, IReadOnlyDictionary<string, string>? images = null) =>
         Template
+            .Replace("{{IMAGES}}", Inline(JsonSerializer.Serialize(images ?? new Dictionary<string, string>())), StringComparison.Ordinal)
             .Replace("{{CHANGES}}", Changes(deck), StringComparison.Ordinal)
             .Replace("{{TITLE}}", WebUtility.HtmlEncode(deck.Title), StringComparison.Ordinal)
             .Replace("{{STORY}}", Inline(deck.StoryJson), StringComparison.Ordinal)
@@ -105,9 +110,10 @@ public static class ReviewDeckHtml
         <div id="help"><b>Keys</b><br>&larr; &rarr; PgUp PgDn Space: previous / next<br>Home End: first / last<br>1-9: go to slide<br>B: Before / After<br>Enter on a flow node: its hunks<br>Esc: close<br>?: this help</div>
         <script type="application/json" id="story">{{STORY}}</script>
         <script type="application/json" id="hunks">{{HUNKS}}</script>
+        <script type="application/json" id="images">{{IMAGES}}</script>
         <script>
         (function(){
-        var S=JSON.parse(document.getElementById('story').textContent),H=JSON.parse(document.getElementById('hunks').textContent);
+        var S=JSON.parse(document.getElementById('story').textContent),H=JSON.parse(document.getElementById('hunks').textContent),I=JSON.parse(document.getElementById('images').textContent);
         var files={};(H.files||[]).forEach(function(f){files[f.repo?f.repo.toLowerCase()+':'+f.path:f.path]=f});var hunks={};(H.hunks||[]).forEach(function(h){hunks[h.id]=h});
         var pr=S.pr,after=true,cur=0;
         function prOf(repo){if(!repo||!S.prs)return pr;for(var i=0;i<S.prs.length;i++)if(S.prs[i].repo.toLowerCase()===repo.toLowerCase())return S.prs[i];return pr}
@@ -148,6 +154,7 @@ public static class ReviewDeckHtml
             b.rows.forEach(function(r){var tr=el('tr');tr.appendChild(el('td','',r.layer));tr.appendChild(el('td','lbl '+(r.status==='in-pr'?'verified':r.status),r.status));tr.appendChild(el('td','',r.name));
               var td=el('td');if(r.ref)td.appendChild(link(r.ref));else if(r.detail)td.textContent=r.detail;tr.appendChild(td);tt.appendChild(tr)});c.appendChild(tt)}
           else if(b.type==='plan'){var ol=el('ol');b.steps.forEach(function(s){var li=el('li');li.appendChild(lbl(s));ol.appendChild(li)});c.appendChild(ol)}
+          else if(b.type==='image'){var src=I[b.id];if(src&&src.indexOf('data:image/')===0){var im=el('img');im.src=src;im.alt=b.alt||b.caption;im.style.maxWidth='100%';c.appendChild(im)}else c.appendChild(el('p','n','Image not inlined: '+b.src));c.appendChild(el('p','n',(b.pair?b.pair+': ':'')+b.caption))}
           else if(b.type==='card'){c.appendChild(el('b','',b.title));c.appendChild(el('br'));c.appendChild(lbl(b.body))}
           else if(b.type==='prs'){if(b.title)c.appendChild(el('b','',b.title));var pt=el('table');b.rows.forEach(function(r){var tr=el('tr');var td=el('td');var la=r.repo+'#'+(r.number||'');
             if(r.url){var pa=el('a','',la);pa.href=r.url;pa.target='_blank';pa.rel='noreferrer';td.appendChild(pa)}else td.appendChild(document.createTextNode(la));

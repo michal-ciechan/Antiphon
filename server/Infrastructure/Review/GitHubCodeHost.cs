@@ -586,6 +586,73 @@ public sealed class GitHubCodeHost(
     }
 
     /// <summary>
+    /// GitHub #315: <c>GET contents/{path}?ref={sha}</c> as raw bytes (a deck's screenshot), never cached; a 404, or a file over
+    /// <paramref name="maxBytes"/>, is null.
+    /// </summary>
+    public async Task<byte[]?> ReadFileBytesAsync(CodeHostTarget target, string sha, string path, int maxBytes, CancellationToken ct)
+    {
+        var host = Host(target);
+        var apiPath = $"{RepoPath(target)}/contents/{EscapeRef(path)}?ref={Uri.EscapeDataString(sha)}";
+        var uri = new Uri(ApiRoot(host.BaseUrl), apiPath);
+        var issuer = target.Repository?.Issuer;
+        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(RawMediaType));
+        request.Headers.UserAgent.Add(new ProductInfoHeaderValue("Antiphon-Review", "1.0"));
+        request.Headers.TryAddWithoutValidation("X-GitHub-Api-Version", ApiVersion);
+        await AuthorizeAsync(request, target, host, ct);
+
+        var seconds = Math.Max(1, host.TimeoutSeconds);
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(TimeSpan.FromSeconds(seconds));
+        try
+        {
+            using var call = new HttpCall(_time, request, apiPath, logger);
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token);
+            if (issuer is not null && (response.RequestMessage?.RequestUri is not { } responseUri || !issuer.IsBaseOf(responseUri) || responseUri != uri))
+                throw new CodeHostException(CodeHostFailureKind.Rejected, "GitHub did not answer from the expected API endpoint.");
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                call.Complete(response, "");
+                return null;
+            }
+
+            if (!response.IsSuccessStatusCode)
+                throw Failure(response, await call.ReadBodyAsync(response, budget.Token), "GET", apiPath);
+            if (response.Content.Headers.ContentLength > maxBytes)
+            {
+                call.Complete(response, "");
+                return null;
+            }
+
+            await using var stream = await response.Content.ReadAsStreamAsync(budget.Token);
+            using var bytes = new MemoryStream();
+            var chunk = new byte[81920];
+            int read;
+            while ((read = await stream.ReadAsync(chunk, budget.Token)) > 0)
+            {
+                if (bytes.Length + read > maxBytes)
+                {
+                    call.Complete(response, "");
+                    return null;
+                }
+
+                bytes.Write(chunk, 0, read);
+            }
+
+            call.Complete(response, "");
+            return bytes.ToArray();
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new CodeHostException(CodeHostFailureKind.Unavailable, $"GitHub GET {apiPath}: {ex.Message}");
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new CodeHostException(CodeHostFailureKind.Unavailable, $"GitHub GET {apiPath}: no response within {seconds}s.");
+        }
+    }
+
+    /// <summary>
     /// GitHub #80: the newest code scanning analysis for the commit, as SARIF (<c>code-scanning/analyses?sha=</c>, then the
     /// analysis with <c>application/sarif+json</c>), or null when there is none or code scanning is off or not permitted.
     /// </summary>

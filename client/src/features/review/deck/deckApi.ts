@@ -71,6 +71,8 @@ export type DeckBlock =
   | { type: 'plan'; steps: DeckText[] }
   | { type: 'card'; title: string; body: DeckText }
   | { type: 'prs'; title?: string | null; rows: DeckPrRow[] }
+  /** GitHub #315: a screenshot from the PR body (a file of the PR's repository), shown through the deck's image route. */
+  | { type: 'image'; id: string; src: string; alt: string; caption: string; pair?: 'before' | 'after' | null }
 /** GitHub #219: one pull request of a deck over several, at the head SHA the deck pinned, with its risk badge and test status. */
 export interface DeckPrRow {
   repo: string
@@ -528,6 +530,11 @@ export function slideChange(detail: DeckDetail, index: number): DeckSlideChange 
 /** The browser URL of a deck's single-file download (a plain link, so the browser saves it). */
 export function deckDownloadUrl(deck: DeckSummary): string {
   return deck.downloadPath
+}
+
+/** GitHub #315: a deck screenshot, read by the server through the code host (`GET .../decks/{deckId}/images/{id}`). */
+export function deckImageUrl(deck: Pick<DeckSummary, 'runId' | 'id'>, imageId: string): string {
+  return `/api/review-runs/${encodeURIComponent(deck.runId)}/decks/${encodeURIComponent(deck.id)}/images/${encodeURIComponent(imageId)}`
 }
 
 /** The standalone page of a deck, optionally at one slide (1-based): `/reviews/{run}/decks/{deck}#/3`. */
