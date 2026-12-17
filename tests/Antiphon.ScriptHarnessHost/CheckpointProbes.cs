@@ -19,7 +19,7 @@ internal static class CheckpointProbes
     {
         "checkpoint-bounded-reader" => BoundedReader(Load(args[1]), args[2], args[3], args[4] == "held", int.Parse(args[5]), args[6]),
         "checkpoint-git-encoding" => GitEncoding(Load(args[1]), args[2], args[3]),
-        "checkpoint-timing-journal" => TimingJournalChild(Load(args[1]), args[2], args[3]),
+        "checkpoint-timing-journal" => Reported(() => TimingJournalChild(Load(args[1]), args[2], args[3])),
         _ => Stamp(Load(args[1]), args[2], args[3]),
     };
 
@@ -228,6 +228,18 @@ internal static class CheckpointProbes
     // same calls; a dotnet child starts in a fraction of pwsh's CPU. replay: print "ready", then the replay's coverage
     // reason. stage: append one event whose partial stage is held open (the test kills this process). recover: write
     // ready-<pid> beside the journal, wait for "go" there, then import the spool (two run at once).
+    // A failure is written to stderr and exits 1: an unhandled exception would abort the process (SIGABRT, a core dump
+    // on Linux) and the test would see a signal instead of the reason.
+    private static int Reported(Func<int> probe)
+    {
+        try { return probe(); }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine((ex is TargetInvocationException { InnerException: { } inner } ? inner : ex).ToString());
+            return 1;
+        }
+    }
+
     private static int TimingJournalChild(Assembly tool, string mode, string journalRoot)
     {
         var journalType = tool.GetType("Antiphon.Checkpoints.TimingJournal", throwOnError: true)!;

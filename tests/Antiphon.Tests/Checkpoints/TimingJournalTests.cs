@@ -189,7 +189,9 @@ public sealed class TimingJournalTests : CheckpointTestBase
             do
             {
                 await Task.Delay(25, deadline.Token);
-                producer.HasExited.ShouldBeFalse("producer holds the partial stage open");
+                if (producer.HasExited)
+                    throw new ShouldAssertException("producer holds the partial stage open, but it exited with "
+                        + producer.ExitCode + ": " + await producer.StandardError.ReadToEndAsync(CancellationToken.None));
                 partial = Directory.Exists(spool)
                     ? Directory.EnumerateFiles(spool).FirstOrDefault(path => new FileInfo(path).Length > 0) ?? ""
                     : "";
