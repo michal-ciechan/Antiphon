@@ -32,8 +32,9 @@ internal sealed class CheckpointFixtureGitEnvironment : IDisposable
         "GIT_CEILING_DIRECTORIES",
     ];
 
-    private static bool _ready;
-    private static bool _restoreReady;
+    // Read outside Gate on the fast path (double-checked): volatile so a reader that sees true sees the fields set before it.
+    private static volatile bool _ready;
+    private static volatile bool _restoreReady;
     private static string[] _queriedRemovals = [];
     private static string _cliHome = "";
     private static string _packages = "";
@@ -246,6 +247,8 @@ internal sealed class CheckpointFixtureGitEnvironment : IDisposable
         start.ArgumentList.Add(prefix + _restorePath);
     }
 
+    // Apply readies the restore config only for a dotnet child. A child of another name that may still run MSBuild or a
+    // restore (a script, a shell, a wrapper around dotnet) must call EnsureRestoreConfig (read RestoreConfigPath) first.
     private static bool IsDotnet(ProcessStartInfo start)
     {
         var name = Path.GetFileName(start.FileName);

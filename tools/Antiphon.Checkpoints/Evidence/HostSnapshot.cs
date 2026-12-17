@@ -111,25 +111,44 @@ public static class HostSnapshot
         return key.ToString();
     }
 
-    private static string ProbeDotnetVersion()
+    private static string ProbeDotnetVersion() =>
+        ProbeVersion(new ProcessStartInfo("dotnet", "--version") { RedirectStandardOutput = true, UseShellExecute = false },
+            TimeSpan.FromSeconds(15));
+
+    /// <summary>
+    /// The trimmed stdout of <paramref name="start"/>, or "unknown" when it cannot start, fails, or has not both closed its
+    /// stdout and exited within <paramref name="timeout"/> (then its tree is killed). Group-110 round 40: stdout is
+    /// read asynchronously inside the same bound; a blocking read before the wait never timed out a child that hung
+    /// with its stdout open, and every caller sharing the probe (CachedDotnetVersion) would wait with it.
+    /// </summary>
+    internal static string ProbeVersion(ProcessStartInfo start, TimeSpan timeout)
     {
         try
         {
-            using var process = Process.Start(new ProcessStartInfo("dotnet", "--version")
-            {
-                RedirectStandardOutput = true,
-                UseShellExecute = false,
-            });
+            using var process = Process.Start(start);
             if (process is null)
                 return "unknown";
-            var output = process.StandardOutput.ReadToEnd().Trim();
-            if (!process.WaitForExit(15000))
+            var clock = Stopwatch.StartNew();
+            var read = process.StandardOutput.ReadToEndAsync();
+            var done = false;
+            try
             {
-                process.Kill(entireProcessTree: true);
-                return "unknown";
-            }
+                if (read.Wait(timeout))
+                {
+                    var left = timeout - clock.Elapsed;
+                    done = process.WaitForExit(left > TimeSpan.Zero ? left : TimeSpan.Zero);
+                }
 
-            return output;
+                return done ? read.Result.Trim() : "unknown";
+            }
+            finally
+            {
+                if (!done)
+                {
+                    try { process.Kill(entireProcessTree: true); }
+                    catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+                }
+            }
         }
         catch
         {

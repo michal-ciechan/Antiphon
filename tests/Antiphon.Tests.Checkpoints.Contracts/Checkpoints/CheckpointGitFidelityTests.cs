@@ -145,6 +145,18 @@ public sealed class CheckpointGitFidelityTests : CheckpointTestBase
         if (route == Route.GitChild)
             expected = expected.Replace("ReadSource: throws root_invalid\n", "ReadSource: throws git_exit\n", StringComparison.Ordinal);
         Real(route, outside, null).ShouldBe(expected);
+
+        // Group-110 round 40: the head capture a run records for such a folder (CheckpointImportTests' run test now
+        // passes this observation in instead of capturing it): unknown, git_exit, on either route.
+        SourceObservation captured;
+        if (route == Route.LibGit2) captured = SourceSnapshot.CaptureHead(outside);
+        else
+        {
+            using var gitChild = ToolLibGit2.ForceGitChild();
+            captured = SourceSnapshot.CaptureHead(outside);
+        }
+        captured.CaptureStatus.ShouldBe("unknown");
+        captured.ErrorCode.ShouldBe("git_exit");
     }
 
     // Custody's tracked-path question (group-110 round 36): the fake (InMemoryCheckpointGit as ICheckpointTrackedPaths)

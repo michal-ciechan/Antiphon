@@ -226,9 +226,18 @@ public sealed class EvidenceFolderTests : CheckpointTestBase
 
         var first = Task.Run(() => HostSnapshot.CachedDotnetVersion(key, Probe), cancellationToken);
         started.Wait(cancellationToken);
-        var second = Task.Run(() => HostSnapshot.CachedDotnetVersion(key, Probe), cancellationToken);
-        // A second probe, if the cache let one start, counts within this bound; a waiter never does.
-        SpinWait.SpinUntil(() => Volatile.Read(ref probes) > 1 || second.IsCompleted, 300);
+        Thread? secondThread = null;
+        var second = Task.Run(() =>
+        {
+            Volatile.Write(ref secondThread, Thread.CurrentThread);
+            return HostSnapshot.CachedDotnetVersion(key, Probe);
+        }, cancellationToken);
+        // The first probe is released only once the second caller is inside CachedDotnetVersion: blocked waiting (on
+        // the shared probe; with a cache that let it start its own, inside that probe's wait, which counts a second
+        // probe) or done. Only the thread's own state is read; the product has no hook for this.
+        SpinWait.SpinUntil(() => second.IsCompleted || Volatile.Read(ref probes) > 1
+            || Volatile.Read(ref secondThread) is { } thread && (thread.ThreadState & System.Threading.ThreadState.WaitSleepJoin) != 0, 20_000)
+            .ShouldBeTrue("the second caller never reached the cache");
         release.Set();
         (await first).ShouldBe("9.0.100");
         (await second).ShouldBe("9.0.100");

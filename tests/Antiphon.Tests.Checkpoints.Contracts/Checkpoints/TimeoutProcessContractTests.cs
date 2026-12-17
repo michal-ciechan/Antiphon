@@ -15,6 +15,30 @@ namespace Antiphon.Tests.Checkpoints;
 [ParallelLimiter<CheckpointToolSpawnLimit>]
 public sealed class TimeoutProcessContractTests : CheckpointTestBase
 {
+    // Group-110 round 40: HostSnapshot's version probe is bounded even when the child keeps its stdout open (it used to
+    // read to the end before its timed wait, so such a child held every caller sharing the probe). A child that writes
+    // and exits gives its trimmed stdout; one that keeps running with stdout open is killed at the bound and reads as
+    // "unknown" long before it would have exited by itself (30 s).
+    [Test]
+    [Timeout(60_000)]
+    public void version_probe_is_bounded_while_the_child_keeps_stdout_open(CancellationToken cancellationToken)
+    {
+        static ProcessStartInfo Start(string file, params string[] args)
+        {
+            var start = new ProcessStartInfo(file) { RedirectStandardOutput = true, UseShellExecute = false };
+            foreach (var arg in args) start.ArgumentList.Add(arg);
+            return start;
+        }
+
+        var quick = OperatingSystem.IsWindows() ? Start("cmd.exe", "/d", "/c", "echo 9.0.100") : Start("sh", "-c", "echo 9.0.100");
+        HostSnapshot.ProbeVersion(quick, TimeSpan.FromSeconds(20)).ShouldBe("9.0.100");
+
+        var hung = OperatingSystem.IsWindows() ? Start("ping.exe", "-n", "30", "127.0.0.1") : Start("sleep", "30");
+        var clock = Stopwatch.StartNew();
+        HostSnapshot.ProbeVersion(hung, TimeSpan.FromMilliseconds(500)).ShouldBe("unknown");
+        clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(20), "the probe waited for the child instead of its bound");
+    }
+
     [Test]
     [Timeout(60_000)]
     public async Task windows_quick_row_finishes_beside_a_slow_row(CancellationToken cancellationToken)
