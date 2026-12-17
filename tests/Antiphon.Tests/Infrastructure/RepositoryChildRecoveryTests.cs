@@ -406,6 +406,11 @@ public sealed class RepositoryChildRecoveryTests
         start.ArgumentList.Add(typeof(RepositoryChildRecoveryTests).Assembly.Location);
         start.Environment[RepositoryJournalCrashWorker.Marker] = JsonSerializer.Serialize(
             new RepositoryJournalCrashWorker.Request(repository, ready, cut));
+        // Start the first-save worker before discovery so the readiness deadline covers the crash fixture.
+        // A caller-supplied startup hook keeps its usual order and the assembly hook handles dispatch.
+        if (cut == "first"
+            && (!start.Environment.TryGetValue(StartupHook.Variable, out var hooks) || string.IsNullOrEmpty(hooks)))
+            start.Environment[StartupHook.Variable] = typeof(StartupHook).Assembly.Location;
         using var child = Process.Start(start)!;
         var output = child.StandardOutput.ReadToEndAsync();
         var error = child.StandardError.ReadToEndAsync();
