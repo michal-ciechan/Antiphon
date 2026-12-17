@@ -1469,16 +1469,43 @@ public sealed class GitHubCodeHost(
         RequireCapturedRepository(target);
         var number = RequirePr(target);
         var path = $"{RepoPath(target)}/issues/{number}/comments";
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(TimeSpan.FromSeconds(Math.Max(1, Host(target).TimeoutSeconds)));
+        try
+        {
+            // A deletion can move the next unread comment behind an offset. A short final
+            // page alone proves nothing across requests. Require an identical second view,
+            // including the authors and bodies, before using any multi-page evidence.
+            var comments = await ReadHistoryAsync(target, path, number, budget.Token);
+            if (comments.Count >= PageSize && !comments.SequenceEqual(await ReadHistoryAsync(target, path, number, budget.Token)))
+                throw new CodeHostException(CodeHostFailureKind.Unavailable, "Pull request comments changed during reconciliation.");
+            return comments;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new CodeHostException(CodeHostFailureKind.Unavailable, "Pull request comment reconciliation timed out.");
+        }
+    }
+
+    private async Task<List<CodeHostConversationComment>> ReadHistoryAsync(CodeHostTarget target, string path, int number, CancellationToken ct)
+    {
         var comments = new List<CodeHostConversationComment>();
+        long previous = 0;
         for (var page = 1; page <= MaxListingPages; page++)
         {
             var body = await GetAsync(target, $"{path}?per_page={PageSize}&page={page}", JsonMediaType, ct);
             using var entries = ParseArray(body, "pull request comments");
+            if (entries.RootElement.GetArrayLength() > PageSize)
+                throw new CodeHostException(CodeHostFailureKind.Unavailable, "Unexpected pull request comment page size.");
             foreach (var entry in entries.RootElement.EnumerateArray())
             {
+                // The issue's comment feed is in ascending immutable comment ID order.
                 if (entry.ValueKind != JsonValueKind.Object || Text(entry, "body") is null
+                    || !entry.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.Number
+                    || !id.TryGetInt64(out var current) || current <= previous
                     || ParseConversationComment(entry) is not { } comment || comment.PrNumber != number)
                     throw new CodeHostException(CodeHostFailureKind.Unavailable, "Incomplete pull request comment evidence.");
+                previous = current;
                 comments.Add(comment);
             }
             if (entries.RootElement.GetArrayLength() < PageSize)
