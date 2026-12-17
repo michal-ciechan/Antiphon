@@ -3,7 +3,7 @@ import { HttpResponse, http } from 'msw'
 import { Route, Routes } from 'react-router'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { server } from '../../../test/mocks/server'
-import { renderWithProviders, screen, userEvent, waitFor } from '../../../test/utils'
+import { pasteInto, renderWithProviders, screen, userEvent, waitFor } from '../../../test/utils'
 import type { TriggerRuleSettings } from '../../../api/reviewEngine'
 import { createSeed, runIdFor } from '../fake/seed'
 import { ReviewRunPage } from '../ReviewRunPage'
@@ -345,14 +345,14 @@ test('edits, reorders, previews and removes path entries, and shows the server e
   renderWithProviders(<TriggerRuleEditor scope="repo" ruleKey="widget" />)
   await user.click(await screen.findByRole('button', { name: 'Add path entry' }))
   const entry = (number: number) => within(screen.getByRole('group', { name: `Path entry ${number}` }))
-  await user.type(entry(2).getByLabelText('Match patterns'), 'docs/**{enter}*.md')
-  await user.type(entry(2).getByLabelText('Owners'), '@acme/docs, alice')
+  await pasteInto(entry(2).getByLabelText('Match patterns'), 'docs/**\n*.md')
+  await pasteInto(entry(2).getByLabelText('Owners'), '@acme/docs, alice')
   await user.selectOptions(entry(2).getByLabelText('Updates'), 'Auto')
   await user.selectOptions(entry(2).getByLabelText('Base moved'), 'Auto')
   await user.type(entry(2).getByLabelText('Update debounce (seconds)'), '30')
-  await user.type(screen.getByLabelText('Test a path'), 'docs/guide.md')
+  await pasteInto(screen.getByLabelText('Test a path'), 'docs/guide.md')
   expect(screen.getByText('Matches path entry 1.')).toBeVisible()
-  await user.type(screen.getByLabelText('Code owners for test path'), '@ALICE')
+  await pasteInto(screen.getByLabelText('Code owners for test path'), '@ALICE')
   expect(screen.getByText('Matches path entry 2.')).toBeVisible()
   await user.click(entry(2).getByRole('button', { name: 'Move up' }))
   expect(entry(1).getByLabelText('Owners')).toHaveValue('@acme/docs, alice')
@@ -365,7 +365,7 @@ test('edits, reorders, previews and removes path entries, and shows the server e
   await waitFor(() => expect(screen.getByRole('button', { name: 'Save rule' })).toBeEnabled())
   const patterns = entry(1).getByLabelText('Match patterns')
   await user.clear(patterns)
-  await user.type(patterns, 'docs/**{enter}[[invalid]')
+  await pasteInto(patterns, 'docs/**\n[invalid]')
   await user.click(screen.getByRole('button', { name: 'Save rule' }))
   expect(await entry(1).findByRole('alert')).toHaveTextContent(message)
   expect(entry(2).queryByRole('alert')).toBeNull()
