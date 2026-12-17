@@ -458,10 +458,10 @@ public static class ReviewDeckSteps
 
         try
         {
-            // An empty publication is authoritative too. Never substitute a different verifier's candidates.
-            var survivors = (result.Output as PublishOutput)?.VerifiedSurvivors ?? [];
+            if (result.Output is not PublishOutput publication)
+                return result;
             var previous = await PreviousAsync(walk, null, ct, kind);
-            var inputs = await InputsAsync(walk, null, survivors, ct);
+            var inputs = await InputsAsync(walk, null, publication, ct);
             var made = await GenerateAsync(walk, ChainFor(walk, walk.Workflow), inputs, AutoSource, execution.Id, null, previous, false, kind, ct);
             return result with
             {
@@ -490,7 +490,8 @@ public static class ReviewDeckSteps
     /// never when the summary card's generation is <c>never</c>; null otherwise (the comment is unchanged). The link opens the card
     /// lazily (<c>/reviews/{run}/decks/current?kind=summary</c>), so posting the comment makes no model call.
     /// </summary>
-    internal static async Task<string?> SummaryCardLinkAsync(ReviewWalk walk, IReadOnlyList<FindingCandidate> findings, CancellationToken ct)
+    internal static async Task<string?> SummaryCardLinkAsync(ReviewWalk walk, IReadOnlyList<ReviewFinding> rows,
+        IReadOnlyDictionary<string, bool> verifiedByFinding, CancellationToken ct)
     {
         var policy = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
         if (policy.Deck?.CommentCard != true || SettingOf(walk, ReviewDeckKinds.Summary).Disabled)
@@ -522,6 +523,7 @@ public static class ReviewDeckSteps
 
         if (preview is null)
         {
+            var findings = Findings(walk, rows, verifiedByFinding, null, published: true);
             var inputs = new ReviewDeckInputs("", walk.Run.Subject.Repo, walk.Run.Subject.PrNumber, walk.Run.Subject.Title, "", "", null, null, null, null, [],
                 ReviewInputResolver.Read<CategorisationOutcome>(walk.LatestOf("Categorise")), null, findings, null, null, null);
             var (level, reason) = ReviewDeckBuilder.CodeRisk(inputs);
@@ -612,7 +614,7 @@ public static class ReviewDeckSteps
     internal static Task<ReviewDeckInputs> InputsAsync(ReviewWalk walk, string? focus, CancellationToken ct) =>
         InputsAsync(walk, focus, null, ct);
 
-    private static async Task<ReviewDeckInputs> InputsAsync(ReviewWalk walk, string? focus, IReadOnlyList<FindingCandidate>? publishing,
+    private static async Task<ReviewDeckInputs> InputsAsync(ReviewWalk walk, string? focus, PublishOutput? publishing,
         CancellationToken ct)
     {
         var subject = walk.Run.Subject;
@@ -723,17 +725,35 @@ public static class ReviewDeckSteps
     private static (int Round, string Print, string Check) Identity(int round, string file, string anchor, string check) =>
         (round, ReviewReviewSteps.Fingerprint(file, anchor), check.ToUpperInvariant());
 
-    private static async Task<IReadOnlyList<FindingCandidate>> FindingsAsync(ReviewWalk walk, IReadOnlyList<FindingCandidate>? publishing,
-        CancellationToken ct)
+    private static async Task<IReadOnlyList<FindingCandidate>> FindingsAsync(ReviewWalk walk, PublishOutput? publishing, CancellationToken ct)
     {
         var publish = walk.LatestOf("Publish");
-        var published = publishing is null && publish?.Status == ReviewNodeStatus.Succeeded;
-        var alsoChecks = published ? ReviewInputResolver.Read<PublishOutput>(publish)?.AlsoChecksByFinding : null;
-        var stored = published ? await ReviewIntakeSteps.OpenFindingsAsync(walk, ct) : await walk.Store.TrackedFindingsAsync(walk.Run, ct);
+        var published = publishing is not null || publish?.Status == ReviewNodeStatus.Succeeded;
+        var output = publishing ?? (published ? ReviewInputResolver.Read<PublishOutput>(publish) : null);
+        var stored = output?.TrackedFindings ?? (published ? await ReviewIntakeSteps.OpenFindingsAsync(walk, ct)
+            : await walk.Store.TrackedFindingsAsync(walk.Run, ct));
+        return Findings(walk, stored, output?.VerifiedByFinding, output?.AlsoChecksByFinding, published);
+    }
+
+    private static IReadOnlyList<FindingCandidate> Findings(ReviewWalk walk, IReadOnlyList<ReviewFinding> stored,
+        IReadOnlyDictionary<string, bool>? current, IReadOnlyDictionary<string, IReadOnlyList<string>>? alsoChecks, bool published)
+    {
+        // Finding keys are run-wide. A carried finding keeps its last explicit verdict, even across
+        // workflow renames. Never infer one from posting, placement, or a missing legacy field.
+        var verified = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (var row in walk.Run.Nodes.Where(n => n.Iteration < walk.Iteration.Iteration && n.ItemKey is null
+                     && n.Kind == ReviewNodeKind.Code && n.Status == ReviewNodeStatus.Succeeded).OrderBy(n => n.Sequence))
+            if (ReviewInputResolver.Read<PublishOutput>(row)?.VerifiedByFinding is { } prior)
+                foreach (var (key, eligible) in prior)
+                    verified[key] = eligible;
+        if (current is not null)
+            foreach (var (key, eligible) in current)
+                verified[key] = eligible;
+
         var pending = new Dictionary<(int Round, string Print, string Check), FindingCandidate>();
         if (!published)
         {
-            foreach (var c in publishing ?? PendingCandidates(walk))
+            foreach (var c in PendingCandidates(walk))
                 pending.TryAdd(Identity(walk.Iteration.Round, c.File, c.Anchor, c.Check), c);
         }
 
@@ -743,13 +763,13 @@ public static class ReviewDeckSteps
             // Identity deduplicates pending findings. Only this publication can attest to a stored finding's folds.
             var check = row.CheckId ?? "none";
             pending.Remove(Identity(row.RoundRaised, row.FilePath, row.Anchor, check));
-            if (ReviewRoundsPolicy.OpenStatuses.Contains(row.Status))
+            if (verified.GetValueOrDefault(row.Key) && ReviewRoundsPolicy.OpenStatuses.Contains(row.Status))
                 findings.Add(new(row.Key, "", check, row.Severity, row.Confidence, row.FilePath, row.LineStart ?? 0, row.LineEnd,
                     false, row.Anchor, row.Title, row.Body, row.Suggestion, row.Flags, row.Hunk,
                     alsoChecks?.GetValueOrDefault(row.Key)));
         }
 
-        // The workflow node can precede Publish, and auto generation runs before Publish's unit of work is saved.
+        // The workflow node or a manual open can precede Publish.
         findings.AddRange(pending.Values);
         return findings;
     }
