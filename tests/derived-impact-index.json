@@ -55757,7 +55757,8 @@
         "C1677TempSweepTests",
         "C2126CloneFamilySweepTests",
         "C2126EvidenceRetentionTests",
-        "DerivedImpactIndexTests"
+        "DerivedImpactIndexTests",
+        "ImpactedClassesSelectorTests"
       ]
     },
     {
@@ -58048,12 +58049,6 @@
         "C1677TempSweepDispatchTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.SessionRunner.Tests/C1677TempFamilyRegistryTests.cs",
-      "classes": [
-        "DerivedImpactIndexTests"
       ]
     },
     {

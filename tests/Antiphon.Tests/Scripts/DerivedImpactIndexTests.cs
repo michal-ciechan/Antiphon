@@ -257,6 +257,7 @@ public sealed class DerivedImpactIndexTests
     [Test]
     public async Task one_hop_path_selects_the_temp_family_class()
     {
+        const string registryClass = "C1677TempFamilyRegistryTests";
         using var fixture = new Fixture();
         fixture.Add("src/Antiphon.SessionRunner/RunnerTempSweep.cs", """
             public sealed class RunnerTempSweep
@@ -265,18 +266,19 @@ public sealed class DerivedImpactIndexTests
             }
             """);
         fixture.Add("tests/Antiphon.SessionRunner.Tests/PtyHostLeakSweep.cs", "public class PtyHostLeakSweep { }\n");
-        fixture.Add("tests/Antiphon.SessionRunner.Tests/C1677TempFamilyRegistryTests.cs", """
+        // Interpolate the name so the line-based selector census only sees the declaration in the fixture repo.
+        fixture.Add($"tests/Antiphon.SessionRunner.Tests/{registryClass}.cs", $$"""
             [Category("Unit")]
-            public sealed class C1677TempFamilyRegistryTests
+            public sealed class {{registryClass}}
             {
                 public void NamesTheSweep() { var families = RunnerTempSweep.Owned; }
             }
             """);
-        fixture.Add("tests/impacted-classes.json", AnchorTable("C1677TempFamilyRegistryTests"));
+        fixture.Add("tests/impacted-classes.json", AnchorTable(registryClass));
         fixture.Commit();
         var selected = await SelectBuiltAsync(fixture, LeakSweepPath);
-        Strings(selected, "classes").ShouldContain("C1677TempFamilyRegistryTests");
-        Strings(selected, "derivedClasses").ShouldContain("C1677TempFamilyRegistryTests");
+        Strings(selected, "classes").ShouldContain(registryClass);
+        Strings(selected, "derivedClasses").ShouldContain(registryClass);
     }
 
     [Test]
