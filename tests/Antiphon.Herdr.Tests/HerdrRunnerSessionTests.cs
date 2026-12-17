@@ -12,6 +12,7 @@ namespace Antiphon.SessionRunner.Tests;
 /// by relying on herdr's own sticky <c>pane.revision</c>. Cases (i)–(v) from the design plan §9.
 /// </summary>
 [NotInParallel("HerdrRunnerSession")]
+[ParallelLimiter<ProcessSpawnLimit>]
 public class HerdrRunnerSessionTests
 {
     [Test]

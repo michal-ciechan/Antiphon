@@ -65,4 +65,6 @@
     <ProjectReference Include="..\..\src\Antiphon.Agents.Pty.Codex\Antiphon.Agents.Pty.Codex.csproj" />
   </ItemGroup>
 
+  <Import Project="../Shared/OwnedPtyHost.targets" />
+
 </Project>
