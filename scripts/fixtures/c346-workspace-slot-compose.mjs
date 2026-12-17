@@ -10,6 +10,7 @@ import { withComposeFixture } from './compose-fixture-root.mjs';
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 await withComposeFixture('c346-compose-', async root => {
 const key = 'PhoneHome__WorkspaceSlots__Enabled';
+const budgetKey = 'PhoneHome__WorkspaceSlots__PoolDiskBudgetGiB';
 const source = fs.readFileSync(path.join(repo, 'scripts/c590-remote.sh'), 'utf8');
 function extract(name) {
   const start = source.indexOf('\n' + name + '() {');
@@ -31,6 +32,7 @@ const env = { ...process.env, CHECKOUT: repo, CASE_DIR: root, SERVER2_ENV: root 
   RUNNER_GIT_USER_EMAIL: 'fixture@example.invalid', FIXTURE_ROOT: root };
 // Absence must be real: neither an inherited flag nor Compose's ambient file selection may mask it.
 delete env[key];
+delete env[budgetKey];
 delete env.C1008_CONTEXT;
 delete env.C1008_COMPOSE_DIR;
 delete env.C1008_RESUME;
@@ -81,6 +83,25 @@ sudo() {
   printf 'Filesystem blocks used available capacity mount\\nfixture 99999999 0 99999999 0%% /\\n'
 }
 `;
+let budgetCases = 0;
+for (const [file, wrapper, phase, expected] of [
+  [env.SERVER2_ENV, 'compose_host', 'case_deploy_parent', '200'],
+  [env.SERVER2_TEMP_ENV, 'compose_temp', 'case_deploy_temp_runner', '64'],
+]) {
+  save(env.SERVER2_ENV, undefined);
+  save(env.SERVER2_TEMP_ENV, undefined);
+  fs.appendFileSync(env.SERVER2_ENV, budgetKey + '=200\n');
+  for (const rewritten of [false, true]) {
+    if (rewritten) {
+      bash(phaseStubs + '\n' + phase + '\n', 77);
+      assert.ok(fs.readFileSync(file, 'utf8').split('\n').includes(budgetKey + '=' + expected));
+    }
+    const model = JSON.parse(bash(wrapper + ' config --format json\n'));
+    assert.equal(model.services['session-runner'].environment[budgetKey], expected);
+    budgetCases++;
+  }
+}
+console.log(`PASS budget-cases=${budgetCases}`);
 // Refusals exercise the complete production phases and wrappers. Every boundary that could
 // start/change anything leaves a marker and exits; checking the fixture tree catches writes too.
 const malformed = [
@@ -236,6 +257,9 @@ for (const [name, value] of Object.entries({
 assert.equal(current.services['session-runner'].environment[key], 'false');
 assert.equal(Object.hasOwn(base.services['session-runner'].environment, key), false);
 delete current.services['session-runner'].environment[key];
+assert.equal(current.services['session-runner'].environment[budgetKey], '64');
+assert.equal(Object.hasOwn(base.services['session-runner'].environment, budgetKey), false);
+delete current.services['session-runner'].environment[budgetKey];
 // CARD-1906 adds a separately verified OFF setting; retain the historical slot-only comparison.
 assert.equal(current.services['session-runner'].environment.ANTIPHON_LINUX_COMPILER_POLICY, '0');
 delete current.services['session-runner'].environment.ANTIPHON_LINUX_COMPILER_POLICY;
