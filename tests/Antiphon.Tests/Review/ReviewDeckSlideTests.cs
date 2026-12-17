@@ -79,6 +79,76 @@ public sealed class ReviewDeckSlideTests
         model.Requests.Count.ShouldBe(3);
     }
 
+    [Test, NotInParallel]
+    [Arguments("owner")]
+    [Arguments("member")]
+    [Arguments("legacy")]
+    [Arguments("rename")]
+    [Arguments("evaluation")]
+    [Arguments("pin")]
+    [Arguments("other-repository")]
+    [Arguments("other-host")]
+    public async Task Linked_decks_follow_only_live_reviews_of_the_same_repository(string scenario)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var model = new ScriptedCompletions();
+        await using var services = Services(schema.ConnectionString, new(), model);
+        var host = (ScriptedCodeHost)services.GetRequiredService<ICodeHost>();
+        host.Open(8, "Checkout", "dana", "base", "head", [], "");
+        var identity = new CodeHostRepositoryIdentity(new Uri("https://github.com"), 1001);
+        host.RepositoryIdentity = _ => identity;
+        var key = scenario == "legacy" ? null : identity.Key;
+        var replaces = scenario is "owner" or "member" or "legacy" or "rename";
+        var request = new ReviewDeckMultiRequest("linked", [scenario == "member" ? "#7" : "#8"]);
+        await using var scope = services.CreateAsyncScope();
+        var sp = scope.ServiceProvider;
+        var decks = sp.GetRequiredService<ReviewDeckService>();
+        var other = await SeedAsync(sp, (row, _) =>
+        {
+            row.Subject.PrNumber = 8;
+            row.Subject.ProviderRepositoryKey = key;
+        });
+        var live = await SeedAsync(sp, (row, _) => row.Subject.ProviderRepositoryKey = key);
+        var owner = scenario == "member" ? other : live;
+        var original = await decks.MultiAsync(owner, request, default);
+        original.Deck.Members!.Single(m => m.PrNumber == 7).RunId.ShouldBe(live);
+        var newer = await SeedAsync(sp, (row, _) =>
+        {
+            row.StartedAt = row.StartedAt.AddMinutes(1);
+            row.Subject.ProviderRepositoryKey = scenario == "other-repository" ? "https://github.com/|2002" : key;
+            if (scenario == "other-host")
+                row.Subject.Host = ReviewHost.Local;
+            if (replaces)
+                row.Subject.Repo = scenario == "rename" ? "acme/renamed" : "Acme/Widgets";
+            if (scenario is "evaluation" or "pin")
+            {
+                row.DryRun = true;
+                if (scenario == "evaluation")
+                    row.EvalId = "0123456789ab";
+                row.Subject.HeadSha = row.Iterations.Single().HeadSha = "earlier";
+                row.Nodes = [Output(1, 1, "intake", ReviewNodeKind.Code,
+                    new ReviewIntake.IntakeOutput(null, Pin: new("base", "earlier", "head")))];
+            }
+        });
+
+        var after = await decks.ListAsync(owner, default);
+        after.Decks.Single(d => d.Id == original.Deck.Id).Stale.ShouldBe(replaces);
+        (await decks.GetAsync(owner, original.Deck.Id, default)).Deck.Stale.ShouldBe(replaces);
+        if (replaces && owner == live)
+            (await Should.ThrowAsync<ConflictException>(() => decks.MultiAsync(owner, request, default))).Code
+                .ShouldBe("review_deck_stale_owner");
+        var currentOwner = replaces && owner == live ? newer : owner;
+        var current = await decks.MultiAsync(currentOwner, request, default);
+        current.Cached.ShouldBe(!replaces);
+        current.Deck.RunId.ShouldBe(currentOwner);
+        current.Deck.Members!.Single(m => m.PrNumber == 7).RunId.ShouldBe(replaces ? newer : live);
+        current.Deck.Members!.ShouldAllBe(m => m.CurrentHeadSha == "head");
+        foreach (var id in new[] { currentOwner, other, live }.Distinct())
+            (await decks.ListAsync(id, default)).Kinds!.Single(k => k.Kind == "linked").CurrentDeckId.ShouldBe(current.Deck.Id);
+        (await decks.MultiAsync(currentOwner, request, default)).Cached.ShouldBeTrue();
+        model.Requests.Count.ShouldBe(replaces ? 2 : 1);
+    }
+
     [Test]
     public async Task Deck_calls_use_the_union_of_selected_checks_and_last_available_categorisation()
     {
