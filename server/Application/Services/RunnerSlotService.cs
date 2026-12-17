@@ -122,7 +122,7 @@ public static partial class RunnerSlotService
 
                 if (TryParseKillGeneration(intent.FailureReason!, out var killRunnerId, out var generation))
                 {
-                    if (await KillGenerationAsync(directory, store, work, intent.Id, killRunnerId, sessionId, generation, clock, ct))
+                    if (await KillGenerationAsync(directory, store, work, intent.Id, killRunnerId, sessionId, generation, clock, ct) is not null)
                         finished.Add(sessionId);
                     continue;
                 }
@@ -230,10 +230,8 @@ public static partial class RunnerSlotService
     }
 
     /// <summary>
-    /// CARD-0679 D-7 / CARD-2584: a failed remote launch whose cleanup kill could not be sent
-    /// or was refused at admission leaves this intent. Each reconcile pass attempts one
-    /// generation-conditional kill when the runner resolves. A session with the same id
-    /// under another generation is a replacement and is never killed.
+    /// Record remote termination authority in the same transaction as the non-resumable
+    /// state. The first attempt and every retry use the same locked generation intent.
     /// </summary>
     public static async Task<Guid> RecordDeferredKillAsync(
         IRunnerSlotStore store, IUnitOfWork work, string runnerId, Guid sessionId, DateTime acceptedGeneration, string reason,
@@ -249,9 +247,9 @@ public static partial class RunnerSlotService
     private static string KillMarker(string runnerId, DateTime generation) =>
         PendingKillGenerationPrefix + runnerId + ":" + generation.Ticks;
 
-    internal static async Task<bool> HasDeferredKillAsync(IRunnerSlotStore store, string runnerId, Guid sessionId,
-        DateTime generation, CancellationToken ct) =>
-        await store.FindObligationAsync(sessionId, KillMarker(runnerId, generation), null, ct) is not null;
+    internal static async Task<bool> HasDeferredKillAsync(IRunnerSlotStore store, AgentSession session, CancellationToken ct) =>
+        !string.IsNullOrWhiteSpace(session.RunnerId) && await store.FindObligationAsync(session.Id,
+            KillMarker(session.RunnerId, SessionGeneration.Normalize(session.StartedAt)), null, ct) is not null;
 
     // FailureReason is the stable lookup and deduplication key. Keep the deadline
     // in a single replaceable first line of this intent's operator-visible message.
@@ -295,7 +293,7 @@ public static partial class RunnerSlotService
     /// intent pending (the caller's per-intent catch). A killed, already-exited or unknown session
     /// finishes the intent with an audit naming the outcome; a generation mismatch fails it.
     /// </summary>
-    private static async Task<bool> KillGenerationAsync(
+    internal static async Task<RunnerKillGenerationResult?> KillGenerationAsync(
         ISessionRunnerDirectory directory, IRunnerSlotStore store, IUnitOfWork work, Guid intentId, string runnerId,
         Guid sessionId, DateTime generation, TimeProvider clock, CancellationToken ct)
     {
@@ -307,7 +305,7 @@ public static partial class RunnerSlotService
         if (current is null || current.Kind != AgentIncidentKind.RunnerSlotReleaseIntent
             || current.SessionId != sessionId || current.FailureReason != KillMarker(runnerId, generation)
             || ReadKillDeadline(current.Message, out var reason) > clock.GetUtcNow().UtcDateTime)
-            return false;
+            return null;
 
         RunnerKillGenerationResult? result = null;
         try
@@ -318,9 +316,10 @@ public static partial class RunnerSlotService
                 && (await runner.ListAsync(ct)).Any(s => s.SessionId == sessionId && s.Status != "Exited"))
                 result = null;
         }
-        catch (Exception) when (!ct.IsCancellationRequested)
+        catch (Exception)
         {
-            // Admission refusals and inconclusive observations retain the same obligation.
+            // Cancellation can cut either the command or the legacy verification List.
+            // Finish recording the retry deadline before propagating cancellation.
             result = null;
         }
 
@@ -329,16 +328,17 @@ public static partial class RunnerSlotService
             await store.MarkPendingAsync(intentId,
                 FailedPrefix + $"runner holds session {sessionId:D} under another generation; nothing killed", ct);
             await transaction.CommitAsync(ct);
-            return false;
+            return null;
         }
 
         if (result?.SessionId != sessionId || result is not
             ({ Outcome: KillGenerationOutcomes.Killed, Killed: true } or
              { Outcome: KillGenerationOutcomes.Missing or KillGenerationOutcomes.AlreadyExited }))
         {
-            await store.SetRetryMessageAsync(intentId, KillRetryMessage(clock.GetUtcNow().UtcDateTime, reason), ct);
-            await transaction.CommitAsync(ct);
-            return false;
+            await store.SetRetryMessageAsync(intentId, KillRetryMessage(clock.GetUtcNow().UtcDateTime, reason), CancellationToken.None);
+            await transaction.CommitAsync(CancellationToken.None);
+            ct.ThrowIfCancellationRequested();
+            return null;
         }
 
         await store.MarkPendingAsync(intentId, ReconciledMarker, ct);
@@ -357,7 +357,7 @@ public static partial class RunnerSlotService
         });
         await work.SaveAsync(ct);
         await transaction.CommitAsync(ct);
-        return true;
+        return result;
     }
 
     private const string PendingPrefix = RunnerSlotIntentMarkers.Pending;

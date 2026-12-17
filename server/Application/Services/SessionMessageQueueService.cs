@@ -2533,6 +2533,10 @@ public sealed partial class SessionMessageQueueService
         if (rulesSession is null || rulesSession.Status != SessionStatus.Running
             || rulesSession.GrokRulesState == GrokRulesState.Failed
             || !await _runtime.IsLiveOrUnknownAsync(rulesSession, ct)) return FlushResult.Nothing;
+        // A legacy launch could commit Running and the kill before publishing
+        // failure. Fence every automatic wake before rules input or attempt charge.
+        if (await RunnerSlotService.HasDeferredKillAsync(store.RunnerSlots, rulesSession, ct))
+            return TemporaryBlock();
         try { await _runtime.EnsureInputTransportAvailableAsync(rulesSession, ct); }
         catch (ServiceUnavailableException ex) when (ex.Code == PhoneHomeProblemTypes.Unavailable)
         {

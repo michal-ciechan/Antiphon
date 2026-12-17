@@ -38,6 +38,8 @@ public sealed partial class SessionMessageQueueStore : ISessionMessageQueueStore
 
     public IUnitOfWork UnitOfWork { get; }
 
+    public IRunnerSlotStore RunnerSlots => new RunnerSlotStore(db);
+
     public IAgentTaskReplyStore Replies { get; }
 
     public ISessionDeliveryProfileStore DeliveryProfiles { get; }
