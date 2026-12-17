@@ -4,6 +4,7 @@ using System.Text;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Review.Stats;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Composition;
 using Antiphon.Server.Domain.Entities;
@@ -1731,7 +1732,8 @@ public partial class GitHubCodeHostTests
             var p when p.EndsWith("/contents/docs/big.png", StringComparison.Ordinal) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[64]) },
             _ => Json(HttpStatusCode.NotFound, """{"message":"Not Found"}"""),
         });
-        var host = Host(handler);
+        var stats = new CodeHostCallStats();
+        var host = new GitHubCodeHost(new HttpClient(handler), Options.Create(Settings()), new CodeHostResponseCache(), callStats: stats);
 
         (await host.ReadFileBytesAsync(Target, "abc123", "docs/before.png", 1000, default)).ShouldBe(png);
         handler.Requests[0].Uri.ShouldBe("https://ghe.example/api/v3/repos/acme/widgets/contents/docs/before.png?ref=abc123");
@@ -1739,6 +1741,11 @@ public partial class GitHubCodeHostTests
         handler.Requests[0].Authorization.ShouldNotBeNull().ShouldContain("tok-ghe");
         (await host.ReadFileBytesAsync(Target, "abc123", "docs/big.png", 32, default)).ShouldBeNull();
         (await host.ReadFileBytesAsync(Target, "abc123", "docs/missing.png", 1000, default)).ShouldBeNull();
+
+        var report = stats.Read(null, null, null);
+        report.ByEndpoint.ShouldHaveSingleItem().Key.ShouldBe("GET /repositories/{id}/contents/{path}");
+        report.Recent.Select(call => call.Status).ToArray().ShouldBe(new[] { "404", "200", "200" });
+        report.Recent[2].ResponseBytes.ShouldBe(png.LongLength);
     }
 
     private static GitHubCodeHost Host(FakeHandler handler) =>
