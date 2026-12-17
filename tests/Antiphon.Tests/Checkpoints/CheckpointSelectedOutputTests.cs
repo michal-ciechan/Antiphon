@@ -12,6 +12,12 @@ namespace Antiphon.Tests.Checkpoints;
 // FakeDrivers with fixture host and git snapshots: a whole-class run starts no child process (job-object census).
 public sealed class CheckpointSelectedOutputTests : CheckpointTestBase
 {
+    // Custody's tracked-path question for the fixture repository comes from the shared in-memory model (group-110
+    // round 37): the run's writes and cleanup are untracked outputs; the real index cache's answers are pinned in the
+    // contracts (CheckpointGitFidelityTests.tracked_path_answers_alike, SafeDeleteTrackedPathDifferentialTests). The
+    // repository stays real for the source capture and the selected commits.
+    private CustodyCheckouts? _custody;
+
     [Test]
     [Arguments(true)]
     [Arguments(false)]
@@ -145,6 +151,8 @@ public sealed class CheckpointSelectedOutputTests : CheckpointTestBase
             File.WriteAllText(Path.Combine(repo, project, project + ".csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
         }
         CommitSelection(repo, "A");
+        (_custody ??= CustodyCheckouts.Answer())
+            .Model(repo, ".gitignore", "dependency/dependency.csproj", "sample/sample.csproj", "selection.txt");
         return repo;
     }
 

@@ -18,6 +18,14 @@ namespace Antiphon.Tests.Checkpoints;
 // child starts in the shared checkout, and no case changes the environment, the current directory or a file of the checkout.
 public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
 {
+    // Custody's tracked-path question for the fixture repositories (freshly initialised, nothing tracked) comes from the
+    // shared in-memory model (group-110 round 37); the real index cache's answers are pinned in the contracts
+    // (CheckpointGitFidelityTests.tracked_path_answers_alike, SafeDeleteTrackedPathDifferentialTests). The repositories
+    // stay real for the tool's own git (git.txt).
+    private CustodyCheckouts? _custody;
+
+    private CustodyCheckouts Custody => _custody ??= CustodyCheckouts.Answer();
+
     private static readonly string OtherSha = new('b', 40);
     [Test]
     public async Task host_written_entries_under_the_row_output_are_adopted_and_cleaned_on_green()
@@ -25,6 +33,7 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
         var source = Observe(Sha, 0);
         var repo = TempDir();
         _ = FixtureGitInProcess.TryRun(repo, ["init", "-b", "card1368"]) ?? CheckpointFixtureProcess.Git(repo, "init", "-b", "card1368");
+        Custody.Model(repo);
         Directory.CreateDirectory(Path.Combine(repo, "sample"));
         File.WriteAllText(Path.Combine(repo, "sample", "sample.csproj"),
             "<Project Sdk=\"Microsoft.NET.Sdk\" />");
@@ -90,6 +99,7 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
         var source = Observe(Sha, 0);
         var repo = TempDir();
         _ = FixtureGitInProcess.TryRun(repo, ["init", "-b", "card2191"]) ?? CheckpointFixtureProcess.Git(repo, "init", "-b", "card2191");
+        Custody.Model(repo);
         Directory.CreateDirectory(Path.Combine(repo, "sample"));
         File.WriteAllText(Path.Combine(repo, "sample", "sample.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
         var manifest = new CheckpointManifest
@@ -1022,6 +1032,7 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
         var source = Observe(Sha, 0);
         var repo = TempDir();
         _ = FixtureGitInProcess.TryRun(repo, ["init", "-b", "card1570"]) ?? CheckpointFixtureProcess.Git(repo, "init", "-b", "card1570");
+        Custody.Model(repo);
         Directory.CreateDirectory(Path.Combine(repo, "sample"));
         File.WriteAllText(Path.Combine(repo, "sample", "sample.csproj"),
             "<Project Sdk=\"Microsoft.NET.Sdk\" />");
