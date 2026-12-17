@@ -289,7 +289,12 @@ export function TestMatrix({ rows, ctx }: { rows: DeckTestRow[]; ctx: DeckContex
                 {row.status}
               </Badge>
             </Table.Td>
-            <Table.Td>{row.name}</Table.Td>
+            <Table.Td>
+              {row.name}
+              {row.ref && row.detail && row.detail !== 'test method' && (
+                <Text size="xs" c="dimmed">{row.detail}</Text>
+              )}
+            </Table.Td>
             <Table.Td>{row.ref ? <RefLink refTo={row.ref} ctx={ctx} /> : <Text size="xs" c="dimmed">{row.detail}</Text>}</Table.Td>
           </Table.Tr>
         ))}
