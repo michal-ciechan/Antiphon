@@ -595,7 +595,7 @@ namespace Antiphon.Checkpoints
                         if (File.Exists(Path.Combine(directory, executable))) { exists = true; break; }
                 if (!exists) throw new System.ComponentModel.Win32Exception(2);
             }
-            start.UseShellExecute = false; start.RedirectStandardOutput = true; start.RedirectStandardError = true; start.CreateNoWindow = true;
+            start.UseShellExecute = false; start.RedirectStandardOutput = true; start.RedirectStandardError = true; start.CreateNoWindow = ChildNeedsOwnConsole();
             if (OperatingSystem.IsLinux())
             {
                 // A private session keeps descendants addressable after the direct child exits.
@@ -632,6 +632,16 @@ namespace Antiphon.Checkpoints
             }
         }
 
+        // Whether a child with redirected output needs a console of its own (CreateNoWindow). On Windows a child
+        // started with CREATE_NO_WINDOW gets a new hidden console, and with it a conhost.exe process, even when the
+        // parent already has one; a child started without it shares the parent's console and starts no conhost. So the
+        // child gets its own console only when this process has none (a service, a detached or console-less parent),
+        // where sharing is impossible and a console-less CreateProcess would open a visible window. A shared console
+        // also delivers the console's Ctrl+C/Ctrl+Break/close events to the child, as for any child a shell starts.
+        // Off Windows CreateNoWindow has no effect and stays true.
+        public static bool ChildNeedsOwnConsole() =>
+            !OperatingSystem.IsWindows() || GetConsoleProcessList(new uint[1], 1) == 0;
+
         private static bool Exited(Process process)
         {
             try { return process.HasExited; }
@@ -643,5 +653,6 @@ namespace Antiphon.Checkpoints
         [DllImport("kernel32.dll")] private static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
         [DllImport("kernel32.dll")] private static extern bool TerminateJobObject(IntPtr job, uint exitCode);
         [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+        [DllImport("kernel32.dll")] private static extern uint GetConsoleProcessList(uint[] processList, uint processCount);
     }
 }

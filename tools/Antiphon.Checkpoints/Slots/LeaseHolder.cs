@@ -44,19 +44,7 @@ public sealed class ProcessLeaseHolder : ILeaseHolder
     public static ProcessLeaseHolder Start(int parentPid, Func<Process, DateTime>? startTimeReader = null)
     {
         var dll = Path.Combine(AppContext.BaseDirectory, "Antiphon.Checkpoints.dll");
-        var psi = new ProcessStartInfo
-        {
-            FileName = "dotnet",
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        psi.ArgumentList.Add(dll);
-        psi.ArgumentList.Add("hold");
-        psi.ArgumentList.Add("--parent");
-        psi.ArgumentList.Add(parentPid.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        var process = Process.Start(psi) ?? throw new InvalidOperationException("slot holder did not start");
+        var process = OperatingSystem.IsWindows() ? StartWindows(dll, parentPid) : StartRedirected(dll, parentPid);
         try
         {
             var started = (startTimeReader ?? (child => child.StartTime))(process);
@@ -77,6 +65,32 @@ public sealed class ProcessLeaseHolder : ILeaseHolder
             }
             throw;
         }
+    }
+
+    // The holder reads nothing and writes nothing. On Windows it starts with no console at all: a console of its own
+    // (CreateNoWindow) costs a conhost.exe per holder, and sharing this process's console would deliver a console
+    // Ctrl+C to the holder, which has no handler and would exit, releasing the slot while the build it covers may
+    // still be stopping. It inherits no handles, so it cannot keep another child's output pipe open either.
+    private static Process StartWindows(string dll, int parentPid) =>
+        DetachedLauncher.StartRetained(new LaunchRequest("dotnet",
+            [dll, "hold", "--parent", parentPid.ToString(System.Globalization.CultureInfo.InvariantCulture)],
+            Environment.CurrentDirectory));
+
+    private static Process StartRedirected(string dll, int parentPid)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = "dotnet",
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        psi.ArgumentList.Add(dll);
+        psi.ArgumentList.Add("hold");
+        psi.ArgumentList.Add("--parent");
+        psi.ArgumentList.Add(parentPid.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return Process.Start(psi) ?? throw new InvalidOperationException("slot holder did not start");
     }
 
     public async ValueTask DisposeAsync()

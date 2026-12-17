@@ -204,7 +204,8 @@ public static class GitSnapshot
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
-                CreateNoWindow = true,
+                // A console of its own (and its conhost.exe) only when this process has none to share.
+                CreateNoWindow = CheckpointProcessRunner.ChildNeedsOwnConsole(),
             };
             foreach (var arg in args)
                 psi.ArgumentList.Add(arg);
