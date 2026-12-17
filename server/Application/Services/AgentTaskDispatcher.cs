@@ -243,10 +243,12 @@ public sealed partial class AgentTaskDispatcher
         // Codex boundary: optional for hand-built harnesses, which get the launch-only default.
         IAgentKindIntegrations? kindIntegrations = null,
         // Null keeps today's unconditional running-brief handoff.
-        DispatchBriefRecoveryAdmission? admission = null)
+        DispatchBriefRecoveryAdmission? admission = null,
+        IGitHubReviewPickupStore? pickupStore = null)
     {
         _kindIntegrations = kindIntegrations ?? AgentKindIntegrations.Default;
         _admission = admission;
+        _pickupStore = pickupStore;
         _refOnlyGate = refOnlyGate;
         _refOnlyProvisioner = refOnlyProvisioner;
         _queuedAdmissionAlerts = queuedAdmissionAlerts ?? new QueuedAdmissionAlertCursor();
@@ -5839,6 +5841,10 @@ public sealed partial class AgentTaskDispatcher
                 });
             }
         }
+
+        if (claimed.Role == AgentTaskRole.Debug && _pickupStore is not null
+            && await _pickupStore.ForTaskAsync(claimed.Id, ct) is not null)
+            return await DispatchPickupAsync(claimed, now, candidate, ct);
 
         // Reuse before spawn: a warm delegate already sitting in this directory takes the task
         // without a cold start. Shared tasks only — a worktree task's directory doesn't exist yet.

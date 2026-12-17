@@ -93,6 +93,7 @@ internal sealed class PickupPilot(PickupFixture fixture) : IReviewApiModel
             services.AddSingleton(Options.Create(new SubscriptionQuotaGateSettings()));
             services.AddScoped<SubscriptionQuotaGate>();
             services.AddScoped<AgentTaskService>();
+            services.AddScoped<GitHubReviewWorker>();
             services.AddPhase9DispatcherStore();
             services.AddScoped<AgentTaskDispatcher>();
             services.AddScoped<ICardCommentStore, CardCommentStore>();

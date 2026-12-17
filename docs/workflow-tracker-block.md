@@ -27,6 +27,53 @@ Parsed by `IssueTrackerConfigParser.TryParse` / `TryResolveBoardTrackerKind`.
 Any other scalar key under `tracker:` is retained in `IssueTrackerConfig.Options` (that is how
 `sync_out_create`, `export_since` and `import_column` are read).
 
+## GitHub review pickup pilot
+
+Pickup is off by default. Set `review_pickup_accept_spend` to `true` only on a GitHub.com
+workflow whose project checkout and repository match and whose Backlog column is inactive.
+Saving the workflow starts eligibility. A minimal disabled configuration looks like this.
+
+```yaml
+tracker:
+  kind: github
+  repository: owner/repo
+  review_pickup_accept_spend: false
+  review_pickup_mode: verify_only
+  review_pickup_actors: owner_or_write
+  review_pickup_backfill: false
+```
+
+Only `verify_only` and no backfill are supported. The newest unambiguous `status:review`
+label event must be strictly newer than activation. Removing pickup or changing repositories
+invalidates old pending work. Ordinary edits and restarts preserve the cutoff. The export
+watermark and ordinary issue import are independent. The labeler must have write or admin
+permission at pickup, verified by GitHub account ID. A YAML list of positive account IDs
+replaces that rule and `[]` denies everyone. Issue authorship and `operator_logins` confer
+no pickup authority. Polling can miss transient labels and cannot fence later GitHub edits.
+
+Server options under `Orchestrator:GitHubReviewPickup` default to `PollIntervalMinutes=5`
+(1–5), `MaxInFlight=1` (fixed), `MaxPerUtcDay=6` (1–6), `AgentKind=Codex` and
+`ModelLevel=High` (Sol). The orchestrator must be enabled and unpaused. The database
+counts each admitted repository, issue and label event once across all boards, including
+failures. Queued, Dispatched, Working and Blocked hold the slot across midnight.
+Resolve or cancel unexpected Blocked work. There is no automatic seat release deadline
+while parking is off.
+
+The ephemeral Debug worker uses a single tool-free model request. The server uses
+`Llm:Providers:openai` for Codex or `Llm:Providers:anthropic` for explicitly selected
+ClaudeCode. Configure the provider credential through server secret configuration and
+ensure the endpoint accepts the chosen launch model alias and effort. Without a supported
+route pickup defers. There is no terminal, checkout access, environment inheritance,
+delegation or fallback to a standing agent. Enabling pickup sends bounded issue, card
+and same-repository PR text and ref evidence to the selected model as untrusted input.
+
+The server reads GitHub with the tracker's credentials. It compares a unique merged
+cross-referenced PR's fix against master and the newest dated `rc/YYYY-MM-DD` head.
+Missing, ambiguous or unsupported evidence yields an unverified finding. Pickup never
+moves cards or writes to GitHub. A settled finding is recorded once in the linked
+card discussion, even after opt-out. The next explicit bidirectional sync can post it
+to the issue. Remote delivery is outside the local transaction.
+
 ## Landing column
 
 New open issues land where manual creates land: the board's `CardStatus.Backlog` column

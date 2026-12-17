@@ -62,6 +62,91 @@ public sealed partial class GitHubIssuesTracker
         }
     }
 
+    public async Task<GitHubReviewEvidence> ReadEvidenceAsync(
+        IssueTrackerConfig config, GitHubReviewScope scope, CancellationToken ct)
+    {
+        var repository = RequireRepository(config).ToLowerInvariant();
+        var number = scope.Number;
+        var repo = $"repos/{repository}";
+        var budget = ReadBudget();
+        using var deadline = new CancellationTokenSource(budget.Duration, _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, ct);
+        var token = linked.Token;
+        async Task<JsonElement> ReadAsync(string operation, string path)
+        {
+            scope.Require(operation, repository, number, scope.CardId);
+            using var response = await SendAsync(config, HttpMethod.Get, $"{repo}/{path}", token,
+                operation: ResilienceOperations.GitHubReviewEvidence, budget: budget);
+            using var stream = await response.Content.ReadAsStreamAsync(token);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: token);
+            return doc.RootElement.Clone();
+        }
+
+        static string Bound(string text) => text[..Math.Min(4000, text.Length)];
+        static string? Sha(JsonElement value) =>
+            value.GetString() is { Length: 40 } sha && sha.All(char.IsAsciiHexDigit) ? sha : null;
+
+        var raw = await ReadAsync("issue", $"issues/{number}");
+        if (raw.TryGetProperty("pull_request", out _) || raw.GetProperty("number").GetInt32() != number)
+            throw new InvalidOperationException("Issue identity changed.");
+        var issue = ParseIssue(repository, raw);
+        var text = Bound(issue.Title + "\n" + issue.Description);
+        string? pull = null, fix = null;
+        int? pullNumber = null;
+        try
+        {
+            // Only a same-repository timeline reference can select a PR. Never dereference a URL in prose.
+            var timeline = await ReadAsync("pull", $"issues/{number}/timeline?per_page=100");
+            var candidates = timeline.EnumerateArray()
+                .Where(e => e.GetProperty("event").GetString() == "cross-referenced")
+                .Select(e => e.GetProperty("source").GetProperty("issue"))
+                .Where(i => i.TryGetProperty("pull_request", out _) && string.Equals(
+                    i.GetProperty("repository").GetProperty("full_name").GetString(), repository, StringComparison.OrdinalIgnoreCase))
+                .Select(i => i.GetProperty("number").GetInt32()).Where(n => n > 0).Distinct().ToArray();
+            if (candidates is [var pr] && timeline.GetArrayLength() < 100)
+            {
+                var data = await ReadAsync("pull", $"pulls/{pr}");
+                if (data.GetProperty("number").GetInt32() == pr && data.GetProperty("merged").GetBoolean()
+                    && string.Equals(data.GetProperty("base").GetProperty("repo").GetProperty("full_name").GetString(),
+                        repository, StringComparison.OrdinalIgnoreCase))
+                {
+                    pull = Bound(data.GetProperty("title").GetString() + "\n" + data.GetProperty("body").GetString());
+                    pullNumber = pr;
+                    fix = Sha(data.GetProperty("merge_commit_sha"));
+                }
+            }
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound) { }
+
+        async Task<ReviewRefEvidence> ObserveAsync(bool master)
+        {
+            var name = master ? "master" : "rc/unknown";
+            string? tip = null;
+            try
+            {
+                var refs = await ReadAsync("refs", master ? "git/ref/heads/master" : "git/matching-refs/heads/rc/");
+                var head = master ? refs : refs.EnumerateArray()
+                    .Where(r => DateOnly.TryParseExact(r.GetProperty("ref").GetString(), "'refs/heads/rc/'yyyy-MM-dd",
+                        System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _))
+                    .OrderByDescending(r => r.GetProperty("ref").GetString(), StringComparer.Ordinal).FirstOrDefault();
+                if (head.ValueKind != JsonValueKind.Object)
+                    return new(name, null, null);
+                if (!master)
+                    name = head.GetProperty("ref").GetString()!["refs/heads/".Length..];
+                if (head.GetProperty("ref").GetString() == $"refs/heads/{name}")
+                    tip = Sha(head.GetProperty("object").GetProperty("sha"));
+                if (tip != null && fix != null)
+                {
+                    var comparison = await ReadAsync("refs", $"compare/{fix}...{tip}?per_page=1");
+                    return new(name, tip, comparison.GetProperty("status").GetString());
+                }
+            }
+            catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound) { }
+            return new(name, tip, null);
+        }
+        return new(text, pull, pullNumber, fix, await ObserveAsync(true), await ObserveAsync(false));
+    }
+
     private sealed record Transition(long Id, DateTime At, bool Added, long ActorId, string? Login);
 
     private static Transition? Latest(IEnumerable<JsonElement> events)

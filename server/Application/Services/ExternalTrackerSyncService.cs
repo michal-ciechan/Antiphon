@@ -15,6 +15,7 @@ public sealed partial class ExternalTrackerSyncService
     private readonly IUnitOfWork _work;
     private readonly IGitHubReviewPickupStore? _pickups;
     private readonly TrackerTokenResolver? _tokens;
+    private readonly IServiceProvider? _services;
     private readonly IReadOnlyDictionary<TrackerKind, IIssueTracker> _trackers;
     private readonly IEventBus _eventBus;
     private readonly ILogger<ExternalTrackerSyncService> _logger;
@@ -38,11 +39,13 @@ public sealed partial class ExternalTrackerSyncService
         ILogger<ExternalTrackerSyncService> logger,
         CardTaskSettlement? taskSettlement = null,
         IGitHubReviewPickupStore? pickups = null,
-        TrackerTokenResolver? tokens = null)
+        TrackerTokenResolver? tokens = null,
+        IServiceProvider? services = null)
     {
         _store = store;
         _pickups = pickups;
         _tokens = tokens;
+        _services = services;
         _work = work;
         _trackers = trackers.ToDictionary(t => t.Kind);
         _eventBus = eventBus;
@@ -102,7 +105,7 @@ public sealed partial class ExternalTrackerSyncService
             }
 
             var blockedIssueIds = await ResolveBlockedIssueIdsAsync(board.Id, tracker, config, cache, issues, ct);
-            if (await UpsertIssuesAsync(board, config, issues, blockedIssueIds, utcNow, ct))
+            if (await UpsertIssuesAsync(board, config, issues, blockedIssueIds, utcNow, false, ct))
                 changedBoardIds.Add(board.Id);
             if (await ReconcileStaleIssuesAsync(board, tracker, config, cache, issues, utcNow, ct))
                 changedBoardIds.Add(board.Id);
@@ -152,6 +155,7 @@ public sealed partial class ExternalTrackerSyncService
         IReadOnlyList<TrackedIssue> issues,
         IReadOnlySet<string> blockedIssueIds,
         DateTime utcNow,
+        bool pickup,
         CancellationToken ct)
     {
         if (issues.Count == 0)
@@ -191,6 +195,7 @@ public sealed partial class ExternalTrackerSyncService
 
             if (existingRefs.TryGetValue(issue.ExternalId, out var existingRef))
             {
+                if (pickup) continue; // Concurrent import. Retry from a fresh link on the next pass.
                 if (existingRef.Card.BoardId != board.Id)
                 {
                     _logger.LogWarning(
@@ -220,7 +225,7 @@ public sealed partial class ExternalTrackerSyncService
             // CARD-0166: an issue whose body already carries an Antiphon card marker for an
             // unlinked card on this board is a create-phase orphan, not a fresh import. Link it
             // instead of spawning a duplicate card.
-            if (TrackerSyncMarkers.TryReadCardMarker(issue.Description, out var markedCardId))
+            if (!pickup && TrackerSyncMarkers.TryReadCardMarker(issue.Description, out var markedCardId))
             {
                 var existingCard = board.Cards.FirstOrDefault(c => c.Id == markedCardId && c.ExternalIssueRef is null);
                 if (existingCard is null)

@@ -2528,6 +2528,8 @@ public sealed partial class SessionMessageQueueService
 
         if (!await CanWriteResumeInputAsync(store, sessionId, ct)) return TemporaryBlock();
         var rulesSession = await store.FindSessionUntrackedAsync(sessionId, ct);
+        if (rulesSession?.DefinitionName == GitHubReviewWorker.Definition)
+            return await DeliverPickupAsync(rulesSession, ct);
         if (rulesSession is null || rulesSession.Status != SessionStatus.Running
             || rulesSession.GrokRulesState == GrokRulesState.Failed
             || !await _runtime.IsLiveOrUnknownAsync(rulesSession, ct)) return FlushResult.Nothing;

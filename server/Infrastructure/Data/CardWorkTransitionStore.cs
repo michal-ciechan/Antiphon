@@ -15,7 +15,8 @@ public sealed class CardWorkTransitionStore(AppDbContext db) : ICardWorkTransiti
                 && (c.Status == CardStatus.Backlog
                     || c.Status == CardStatus.InProgress
                     || c.Status == CardStatus.Review)
-                && db.AgentTasks.Where(AgentTaskRoles.NotSpecialist).Any(t => t.CardId == c.Id))
+                && db.AgentTasks.Where(AgentTaskRoles.NotSpecialist).Any(t => t.CardId == c.Id
+                    && !db.GitHubReviewPickups.Any(p => p.TaskId == t.Id)))
             .Select(c => new { c.Id, c.Identifier, c.Status, c.UpdatedAt })
             .ToListAsync(ct);
         return rows.Select(c => new CardWorkTransitionCandidateRow(c.Id, c.Identifier, c.Status, c.UpdatedAt)).ToList();
@@ -26,6 +27,7 @@ public sealed class CardWorkTransitionStore(AppDbContext db) : ICardWorkTransiti
         var rows = await db.AgentTasks.AsNoTracking()
             .Where(t => t.CardId != null && cardIds.Contains(t.CardId!.Value))
             .Where(AgentTaskRoles.NotSpecialist)
+            .Where(t => !db.GitHubReviewPickups.Any(p => p.TaskId == t.Id))
             .Select(t => new
             {
                 t.Id,

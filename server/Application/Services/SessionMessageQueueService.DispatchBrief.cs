@@ -155,7 +155,8 @@ public sealed partial class SessionMessageQueueService
         // as in EnqueueAsync, so a failed probe cannot roll back the only brief (CARD-1150 F1).
         if (staged is not null)
             _remoteSpills?.Ack(request.SessionId, staged);
-        if (probe is not null && await _runtime.IsLiveOrUnknownAsync(probe, ct)
+        if (probe is not null && probe.DefinitionName != GitHubReviewWorker.Definition
+            && await _runtime.IsLiveOrUnknownAsync(probe, ct)
             && !await ReadWorkingAsync(store, probe.Id, ct))
         {
             using var deadline = new CancellationTokenSource(DispatchBriefHandoffDeadline, _timeProvider);
@@ -173,10 +174,11 @@ public sealed partial class SessionMessageQueueService
         DispatchBriefEnsureRequest request,
         CancellationToken ct)
     {
-        var reported = await RunnerBoundDelivery.ReportedBackendAsync(_runners, session.RunnerId, ct);
+        var pickup = session.DefinitionName == GitHubReviewWorker.Definition;
+        var reported = pickup ? null : await RunnerBoundDelivery.ReportedBackendAsync(_runners, session.RunnerId, ct);
         var ceilings = AgentTaskDispatcher.CeilingsForBrief(
             _ptyProfile?.Ceilings, session.RunnerCwd, _delegationSettings, reported);
-        var fitted = AgentTaskDispatcher.FitBriefForTyping(
+        var fitted = pickup ? GitHubReviewWorker.Brief(task) : AgentTaskDispatcher.FitBriefForTyping(
             task,
             _delegationSettings,
             ceilings,
