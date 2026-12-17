@@ -60,12 +60,14 @@ internal sealed class ReviewPollingStore(AppDbContext db) : IReviewPollingStore
         Pending(maxAttempts).Where(claim => claim.CommentId.StartsWith(IReviewPollingStore.FixSummaryPrefix))
             .Take(limit).ToListAsync(ct);
 
-    // Only an explicit check of the same verdict may select an exhausted claim. A command
-    // owns the delivery under its original comment id, with the verdict tag last in Reply.
-    public Task<ReviewPollingCommandClaim?> UndeliveredSummaryAsync(string repositoryKey, int prNumber, string key,
-        string verdictTag, CancellationToken ct) => db.Set<ReviewPollingCommandClaim>().AsNoTracking()
-        .SingleOrDefaultAsync(c => c.RepositoryKey == repositoryKey && c.PrNumber == prNumber
-            && c.AcknowledgedAt == null && c.Reply != null && (c.CommentId == key || c.Reply.EndsWith(verdictTag)), ct);
+    // Include completed commands and verdict keys across heads. Omitting either can
+    // make an ambiguous pre-tag association look unique.
+    public Task<List<ReviewPollingCommandClaim>> SummaryClaimsAsync(string repositoryKey, int prNumber, CancellationToken ct) =>
+        db.Set<ReviewPollingCommandClaim>().AsNoTracking()
+            .Where(c => c.RepositoryKey == repositoryKey && c.PrNumber == prNumber
+                && (c.CommentId.StartsWith(IReviewPollingStore.FixSummaryPrefix)
+                    || c.Reply != null && c.Reply.StartsWith(IReviewPollingStore.FixSummaryHeading)))
+            .ToListAsync(ct);
 
     // A separate null-reply claim records read failures, never a send. Move each failed
     // read behind already waiting work and stop selecting it once its own budget is spent.
