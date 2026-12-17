@@ -311,13 +311,13 @@ public sealed class ReviewRefreshWorkersTests
         Match(named.PrNumber).ShouldBe([7, 8], "named runs");
         Match(null).ShouldBe([7, 8], "status runs");
         snapshot.RelevantRuns(f.Id, 10, null).Single().Pr.ShouldBe(10, "reopen");
-        snapshot.RelevantRuns(f.Id, 7, "main", "abc").Select(r => r.Pr).Order().ShouldBe([7, 8, 9, 10], "branch");
+        snapshot.RelevantRuns(f.Id, 7, "main", "abc").Select(r => r.Pr).Order().ToArray().ShouldBe([7, 8, 9, 10], "branch");
         var readers = new List<int>();
         f.Host.BeforeGetPullRequest = (_, _) => { readers.Add(f.Gate.Peek().Readers); return Task.CompletedTask; };
         await (await Dispatch(Check(first))).WaitAsync(Guard);
         f.Saves.Count.ShouldBe(2, "first saves");
         readers.ShouldBe([1, 1], "lease readers");
-        f.Saves.OrderBy(s => s.Pr).ShouldBe([new RefreshFixture.Save(first, f.Id, 7, seven, "live 7", "abc"),
+        f.Saves.OrderBy(s => s.Pr).ToArray().ShouldBe([new RefreshFixture.Save(first, f.Id, 7, seven, "live 7", "abc"),
             new RefreshFixture.Save(first, f.Id, 8, eight, "live 8", "ABC")], "first recipients");
 
         f.Move(7, "B");
