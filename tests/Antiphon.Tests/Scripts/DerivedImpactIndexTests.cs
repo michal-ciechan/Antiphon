@@ -560,7 +560,7 @@ public sealed class DerivedImpactIndexTests
             started.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(60), row.Id + " selector budget");
             using var selected = JsonDocument.Parse(ran.Stdout);
             var names = Git(fixture.Root, "diff", "--name-only", range);
-            names.ShouldBe(row.Changes.Keys.Order(StringComparer.Ordinal), "replay " + row.Id + " changed paths");
+            names.ToArray().ShouldBe(row.Changes.Keys.Order(StringComparer.Ordinal).ToArray(), "replay " + row.Id + " changed paths");
             var classes = Strings(selected.RootElement, "classes").ToHashSet(StringComparer.Ordinal);
             var windows = WholeClasses(selected.RootElement, "windowsFilters");
             var skipped = Strings(selected.RootElement, "skippedByCap").ToHashSet(StringComparer.Ordinal);
