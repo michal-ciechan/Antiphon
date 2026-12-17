@@ -283,6 +283,8 @@ public sealed partial class ReviewPoller
     {
         foreach (var group in snapshot.TrackedRuns.Where(r => !policy!.IsEventEnrolled(snapshot, r.RepositoryId)).GroupBy(r => (r.RepositoryId, r.Repo)))
         {
+            // Configured polling has released its gates. Order this group's reads and notice edits with manual rounds.
+            using var lease = await state.GateForIdentity(group.Key.RepositoryId).EnterAllAsync(ct);
             var repo = new ReviewPollingRepo { Repo = group.Key.Repo };
             var tally = new Tally(repo.Repo, trigger, ledger);
             await using var repoScope = scopes.CreateAsyncScope();
