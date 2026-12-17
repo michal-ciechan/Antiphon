@@ -61353,6 +61353,7 @@
       "path": "tests/Antiphon.Tests/Checkpoints/InMemoryCheckpointGit.cs",
       "classes": [
         "C2446RetainedPackTrxTests",
+        "CheckpointCleanSourceTests",
         "CheckpointConfinementLedgerTests",
         "CheckpointGitFidelityTests",
         "CheckpointLargeStampTests"
