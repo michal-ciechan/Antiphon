@@ -1,7 +1,10 @@
+using Antiphon.Server.Domain.Enums;
+
 namespace Antiphon.Server.Application.Settings;
 
 public sealed class OrchestratorSettings
 {
+    public GitHubReviewPickupSettings GitHubReviewPickup { get; set; } = new();
     public bool Enabled { get; set; } = true;
     public int PollIntervalSeconds { get; set; } = 30;
     public int MaxDispatchesPerTick { get; set; } = 25;
@@ -19,4 +22,13 @@ public sealed class OrchestratorSettings
     /// 0 = every tick (pre-CARD-0166 behaviour).
     /// </summary>
     public int TrackerSyncIntervalMinutes { get; set; } = 30;
+}
+
+public sealed class GitHubReviewPickupSettings
+{
+    public int PollIntervalMinutes { get; set; } = 5;
+    public int MaxInFlight { get; set; } = 1;
+    public int MaxPerUtcDay { get; set; } = 6;
+    public AgentKind AgentKind { get; set; } = AgentKind.Codex;
+    public AgentModelLevel ModelLevel { get; set; } = AgentModelLevel.High;
 }

@@ -21,6 +21,7 @@ public class Board
     /// after a temporary removal — it is the export watermark for gated OUT creates (CARD-0166).
     /// </summary>
     public DateTime? TrackerActivatedAt { get; set; }
+    public DateTime? ReviewPickupEnabledAtUtc { get; set; }
 
     /// <summary>
     /// Repo-wide comments-pull cursor (<c>since</c>). Advanced to the pull's start time on success.
