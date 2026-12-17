@@ -647,7 +647,8 @@ public sealed class ScriptedCodeHost : ICodeHost
     /// <summary>CARD-2412: submitted review bodies, in the order they were scripted.</summary>
     public Task<IReadOnlyList<CodeHostSubmittedReview>> ListSubmittedReviewsAsync(CodeHostTarget target, CancellationToken ct)
     {
-        _ = ct;
+        if (ConversationReader is { } reader)
+            return reader.ListSubmittedReviewsAsync(target, ct);
         if (ListSubmittedReviewsFailure is { } failure)
             throw failure;
         // GitHub lists one pull request's reviews (pulls/{n}/reviews); listing every PR's let a test that ran earlier on the same host
