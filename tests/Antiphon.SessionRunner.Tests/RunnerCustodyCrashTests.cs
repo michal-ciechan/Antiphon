@@ -49,7 +49,9 @@ public class RunnerCustodyCrashTests
     }
 
     [Test]
-    public async Task Producer_receipt_survives_both_process_crashes_before_runner_import()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Producer_receipt_survives_both_process_crashes_before_runner_import(bool holdPublicationHandle)
     {
         await using var fixture = new RunnerCustodyTests.CustodyFixture();
         await using var first = await LocalHttpRunner.StartAsync(fixture.Settings);
@@ -68,6 +70,15 @@ public class RunnerCustodyCrashTests
         ledger.ReadFinal(fixture.Binding).ShouldBeNull("the runner process is dead before import");
         fixture.Host!.Kill();
         await fixture.Host.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
+
+        // Keep the rename's DELETE access outstanding through the replacement runner's import.
+        var path = ledger.Store.PathFor(fixture.Binding.ExecutionId, "producer-receipt.json");
+        using var publisher = holdPublicationHandle
+            ? File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, FileOptions.DeleteOnClose)
+            : null;
+        if (holdPublicationHandle)
+            Should.Throw<IOException>(() => File.ReadAllBytes(path)).HResult.ShouldBe(unchecked((int)0x80070020));
+
         await using var second = await LocalHttpRunner.StartAsync(fixture.Settings);
         var final = await second.Http.GetFromJsonAsync<VerificationCustodyStatus>(ReadRoute(fixture.Binding));
         final!.State.ShouldBe(VerificationCustodyState.Exited);
