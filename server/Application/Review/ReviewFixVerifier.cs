@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Execution;
@@ -149,6 +150,9 @@ public static class FixVerifyVerdicts
         new(Outdated, "the code the finding is about no longer exists or no longer applies"),
     ];
 }
+
+internal sealed class IncompleteFixHistoryException() : ServiceUnavailableException(
+    "The pull request conversation reached the page limit and may be incomplete. No findings were checked.", "review_code_host_too_large");
 
 /// <summary>
 /// GitHub #115: verifies fixes of still-open findings (Open, WillFix, Disputed) on every re-review, and in reconcile and the
@@ -1133,6 +1137,8 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
             return;
         var since = missing.Where(f => !settled.ContainsKey(f)).Min(f => CommentSince(f.CreatedAt));
         var comments = await host.ListPrConversationCommentsAsync(target, since, ct);
+        if (comments.Capped)
+            throw new IncompleteFixHistoryException();
         foreach (var comment in comments.Where(c => c.PrNumber == target.PrNumber))
             Take(comment.AuthorLogin, comment.CreatedAt, comment.Body);
         if (!missing.All(settled.ContainsKey))

@@ -2317,8 +2317,10 @@ the PR author's replies recorded on it, including replies saved before this feat
 read it as agreement or deferral. The reply must say the fix is done and name a 7–40 digit hexadecimal
 commit ID. Quoted text, comment IDs, other people's replies and findings from other reviewers do not qualify.
 Agreement alone, a promise, “Not fixed in abc1234” and a bare “Fixed” leave the finding alone.
-On-demand checks look for new claims in the PR's own conversation. If ten full pages leave that
-history incomplete, the check reports an error and publishes no verdict.
+On-demand checks look for new claims in the PR's own conversation. If the listing fills ten pages,
+the API returns HTTP 503 and a `check-fixes` command gets one refusal. Neither publishes a verdict.
+Later commands can proceed. Ordinary sync still imports replies from those pages and submitted reviews,
+and automatic verification can use the comments it read.
 
 The usual fix check judges the evidence. A confirmed fix or removal records a bot `Fixed` event and
 finding sync resolves the thread. A still-present or partial fix gets a reply once per verdict at that

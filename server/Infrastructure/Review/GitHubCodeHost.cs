@@ -1511,14 +1511,14 @@ public sealed class GitHubCodeHost(
     /// <c>html_url</c> has <c>/pull/</c>, or the comment carries a <c>pull_request_url</c>. The URL only
     /// changes when <paramref name="since"/> does, so a caller that keeps its cursor still gets 304s.
     /// </summary>
-    public Task<IReadOnlyList<CodeHostConversationComment>> ListConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct) =>
-        ListCommentsAsync(target, null, since, ct);
+    public async Task<IReadOnlyList<CodeHostConversationComment>> ListConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct) =>
+        await ListCommentsAsync(target, null, since, ct);
 
     /// <summary>GitHub #321: <c>GET issues/{n}/comments?since=</c>, the PR's own conversation comments.</summary>
-    public Task<IReadOnlyList<CodeHostConversationComment>> ListPrConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct) =>
+    public Task<CodeHostConversationListing> ListPrConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct) =>
         ListCommentsAsync(target, RequirePr(target), since, ct);
 
-    private async Task<IReadOnlyList<CodeHostConversationComment>> ListCommentsAsync(CodeHostTarget target, int? prNumber, DateTime since,
+    private async Task<CodeHostConversationListing> ListCommentsAsync(CodeHostTarget target, int? prNumber, DateTime since,
         CancellationToken ct)
     {
         var path = prNumber is null ? $"{RepoPath(target)}/issues/comments" : $"{RepoPath(target)}/issues/{prNumber}/comments";
@@ -1538,13 +1538,10 @@ public sealed class GitHubCodeHost(
             }
 
             if (count < PageSize)
-                return comments;
+                return new(comments, capped: false);
         }
 
-        // Repository polling advances a cursor. A PR check has no subsequent page on which to find a missed claim.
-        if (prNumber is not null)
-            throw new CodeHostException(CodeHostFailureKind.TooLarge, "The pull request conversation may be incomplete.");
-        return comments;
+        return new(comments, capped: true);
     }
 
     public async Task<IReadOnlyList<CodeHostConversationComment>> ListPullRequestCommentsAsync(CodeHostTarget target, CancellationToken ct)

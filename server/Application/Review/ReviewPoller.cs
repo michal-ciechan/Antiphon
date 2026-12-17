@@ -700,7 +700,7 @@ public sealed partial class ReviewPoller(
                     service => service.CheckFixesCoreAsync(latest.Id, command.Steer, comment.Id, ct), ct);
                 return new(check.Report.Verdicts.Count == 0 ? "No findings to check." : "Fix check recorded.", latest.Id, Summaries: check.Summaries);
             }
-            catch (HttpException ex) when (ex.StatusCode is 400 or 403 or 404 or 409 or 422)
+            catch (HttpException ex) when (ex is IncompleteFixHistoryException || ex.StatusCode is 400 or 403 or 404 or 409 or 422)
             {
                 return new($"Fix check refused: {ex.Message}", Refused: true);
             }

@@ -618,9 +618,9 @@ public sealed class ScriptedCodeHost : ICodeHost
     /// <summary>Exercise the real host's conversation pagination with the rest of the PR scripted.</summary>
     public ICodeHost? ConversationReader { get; set; }
 
-    public async Task<IReadOnlyList<CodeHostConversationComment>> ListPrConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct) =>
+    public async Task<CodeHostConversationListing> ListPrConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct) =>
         ConversationReader is { } reader ? await reader.ListPrConversationCommentsAsync(target, since, ct)
-            : (await ListConversationCommentsAsync(target, since, ct)).Where(c => c.PrNumber == target.PrNumber).ToList();
+            : new([.. (await ListConversationCommentsAsync(target, since, ct)).Where(c => c.PrNumber == target.PrNumber)], capped: false);
 
     /// <summary>Comments created at or after <paramref name="since"/> (they are never edited), oldest first.</summary>
     public Task<IReadOnlyList<CodeHostConversationComment>> ListConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct)
