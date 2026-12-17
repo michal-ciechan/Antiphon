@@ -241,9 +241,16 @@ public static partial class RunnerSlotService
         var message = string.IsNullOrWhiteSpace(reason) ? "deferred kill after a failed remote launch" : reason.Trim();
         if (message.Length > AgentIncident.MessageMaxLength)
             message = message[..AgentIncident.MessageMaxLength];
-        var reasonKey = PendingKillGenerationPrefix + runnerId + ":" + acceptedGeneration.Ticks;
+        var reasonKey = KillMarker(runnerId, acceptedGeneration);
         return await RecordPendingOnceAsync(store, work, NewIntent(sessionId, message, reasonKey), ct);
     }
+
+    private static string KillMarker(string runnerId, DateTime generation) =>
+        PendingKillGenerationPrefix + runnerId + ":" + generation.Ticks;
+
+    internal static async Task<bool> HasDeferredKillAsync(IRunnerSlotStore store, string runnerId, Guid sessionId,
+        DateTime generation, CancellationToken ct) =>
+        await store.FindObligationAsync(sessionId, KillMarker(runnerId, generation), null, ct) is not null;
 
     private static bool TryParseKillGeneration(string failureReason, out string runnerId, out DateTime generation)
     {

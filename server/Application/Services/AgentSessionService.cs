@@ -54,16 +54,12 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     private readonly IAgentKindIntegrations _kindIntegrations;
     private readonly DispatchBriefRecoveryAdmission? _briefRecovery;
 
-    /// <summary>
-    /// Provenance of the kill <see cref="LaunchInteractiveProcessAsync"/> just issued for the
-    /// catch below. Scoped to this service instance; cleared when that catch reads it.
-    /// </summary>
-    private LaunchCleanupKill? _pendingCleanupKill;
-
-    /// <summary>
-    /// CARD-1508. Copied off the adapter before dispose. Null leaves the process-exit sentence unchanged.
-    /// </summary>
-    private string? _pendingStartupFailureOutcome;
+    // Per invocation so concurrent launches cannot exchange cleanup obligations.
+    private sealed class LaunchFailure
+    {
+        public LaunchCleanupKill? Cleanup { get; set; }
+        public string? StartupOutcome { get; set; }
+    }
 
     private readonly record struct LaunchCleanupKill(
         bool KilledThisGeneration,
@@ -73,7 +69,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         int? ObservedExitCode,
         int? ObservedExitSignal)
     {
-        public bool DeferredKillWriteFailed { get; init; }
+        public static LaunchCleanupKill Unconfirmed(DateTime generation) =>
+            new(false, generation, default, null, null, null);
     }
 
     public AgentSessionService(
@@ -437,11 +434,12 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         generation = new DateTime(generation.Ticks - generation.Ticks % 10, generation.Kind);
         if (session.StartedAt.Ticks / 10 != generation.Ticks / 10) return;
 
+        var failure = new LaunchFailure();
         try
         {
             await LaunchInteractiveProcessAsync(
                 session, agentId, launchSpec, remoteControlName,
-                resume ? AgentSessionResumeMode.Resume : null, notes, initialPrompt, generation, ct);
+                resume ? AgentSessionResumeMode.Resume : null, notes, initialPrompt, generation, failure, ct);
         }
         catch (Exception ex) when (ex is not (WorkspaceAdmissionBusyException or RunnerLaunchDeferredException)
             && (!ct.IsCancellationRequested || ex is AgentNotReadyException))
@@ -460,15 +458,10 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             await _store.ReloadAsync(session, CancellationToken.None);
             // Superseded work has settled. Do not turn its failure into evidence or
             // a queued-launch alert attached to the newer generation.
-            var cleanupKill = _pendingCleanupKill;
-            _pendingCleanupKill = null;
-            var startupFailure = _pendingStartupFailureOutcome;
-            _pendingStartupFailureOutcome = null;
             if (session.StartedAt != generation) return;
-            // A remote launch can be terminal with an outstanding kill only after the
-            // generation-specific obligation is durable. Preserve the original launch error.
-            if (cleanupKill is { DeferredKillWriteFailed: true })
-                throw;
+            var cleanupKill = failure.Cleanup;
+            var startupFailure = failure.StartupOutcome;
+            await RecordCleanupDebtAsync(session, cleanupKill, CancellationToken.None);
             session.RestartFailureKind = new RestartFailurePolicy().Classify(ex);
             _herdr.RecordLaunchFailureEvidence(session, ex);
             var stoppedCheck = session.TerminationSource == SessionTerminationSource.OperatorRequest;
@@ -563,6 +556,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         LaunchNotes? notes,
         string? initialPrompt,
         DateTime acceptedGeneration,
+        LaunchFailure failure,
         CancellationToken ct)
     {
         IAgentProtocolAdapter? adapter = null;
@@ -598,7 +592,6 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             var waited = TimeSpan.Zero;
             var reattach = false;
             var receiptCaptured = false;
-            var launchMayHaveLanded = false;
             for (var attempt = 1; ; attempt++)
             {
                 var acked = reattach;
@@ -633,6 +626,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 // on the runner to kill, so the adapter is released without the kill path.
                 catch (RemoteLaunchAlreadyExitedException exited) when (remoteRunnerId is not null)
                 {
+                    failure.Cleanup = null;
                     _logger.LogWarning(
                         "Remote launch of session {SessionId} on runner {RunnerId} already ran and exited "
                         + "(exit code {ExitCode}, reason {ExitReason}) before its re-send on attempt {Attempt}",
@@ -652,8 +646,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                     // The loss itself, not the attach wrapper, whose text says the runner does not
                     // know a session it does hold.
                     var loss = PhoneHomeTransportLoss.Is(ex) ? ex : ex.InnerException!;
-                    launchMayHaveLanded |= acked
-                        || loss is PhoneHomeTransportException { Code: PhoneHomeProblemTypes.ConnectionClosedInFlight };
+                    if (acked || loss is PhoneHomeTransportException { Code: PhoneHomeProblemTypes.ConnectionClosedInFlight })
+                        failure.Cleanup = LaunchCleanupKill.Unconfirmed(acceptedGeneration);
                     // Never a kill: the session the runner holds is the one a retry re-attaches to.
                     var attachable = adapter is null or IAttachableProtocolAdapter;
                     if (adapter is not null)
@@ -675,13 +669,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                         timedOutAfter = Math.Max(1, _phoneHome.LaunchReattachWaitSeconds);
                     }
 
-                    var lost = new RemoteLaunchTransportLostException(
+                    throw new RemoteLaunchTransportLostException(
                         remoteRunnerId, phase, attempt, retries, waited, timedOutAfter, loss);
-                    // The runner holds (or may hold) the session under this generation and no
-                    // connection can carry the kill now, so it is sent when the runner is back.
-                    if (launchMayHaveLanded)
-                        await RecordLaunchDeferredKillAsync(session, remoteRunnerId, acceptedGeneration, lost);
-                    throw lost;
                 }
             }
 
@@ -810,9 +799,9 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 && resumeMode == AgentSessionResumeMode.Resume
                 && (IsClaudeSessionNotFound(adapter, ex)
                     || _herdr.IsNativeSessionMissing(ex));
-            _pendingStartupFailureOutcome = adapter?.StartupFailureOutcome;
+            failure.StartupOutcome = adapter?.StartupFailureOutcome;
             if (adapter is not null)
-                _pendingCleanupKill = await KillAndDisposeAsync(adapter, acceptedGeneration, session);
+                failure.Cleanup = await KillAndDisposeAsync(adapter, acceptedGeneration);
 
             if (resumeTargetMissing)
             {
@@ -895,20 +884,15 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         }
     }
 
-    private async Task RecordLaunchDeferredKillAsync(
-        AgentSession session, string runnerId, DateTime acceptedGeneration, RemoteLaunchTransportLostException lost)
+    // RecordDeferredKillAsync joins the terminal writer's transaction. A failed write
+    // must abort that transaction, including the session, agent and card changes.
+    private async Task RecordCleanupDebtAsync(AgentSession session, LaunchCleanupKill? cleanup, CancellationToken ct)
     {
-        try
-        {
-            await RunnerSlotService.RecordDeferredKillAsync(
-                _store.RunnerSlots, _store.UnitOfWork, runnerId, session.Id, acceptedGeneration,
-                $"failed launch after transport loss: {lost.Message}", CancellationToken.None);
-        }
-        catch (Exception recordEx)
-        {
-            _logger.LogError(recordEx,
-                "Recording the deferred kill for remote session {SessionId} failed", session.Id);
-        }
+        if (cleanup is not { KilledThisGeneration: false } pending || string.IsNullOrWhiteSpace(session.RunnerId))
+            return;
+
+        await RunnerSlotService.RecordDeferredKillAsync(_store.RunnerSlots, _store.UnitOfWork,
+            session.RunnerId, session.Id, pending.Generation, "failed launch clean-up: exit unconfirmed", ct);
     }
 
     private async Task RequireCurrentCheckLaunchAsync(AgentSession expected, Guid agentId, DateTime acceptedGeneration, CancellationToken ct)
@@ -942,11 +926,10 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     /// longer knows.
     /// </summary>
     private async Task<LaunchCleanupKill?> KillAndDisposeAsync(
-        IAgentProtocolAdapter adapter, DateTime? acceptedGeneration = null, AgentSession? session = null)
+        IAgentProtocolAdapter adapter, DateTime? acceptedGeneration = null)
     {
         var issuedAt = UtcNow();
         bool? killedGeneration = null;
-        var deferredKillWriteFailed = false;
         AdapterGenerationKill? generationKill = null;
         try
         {
@@ -955,30 +938,6 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 generationKill = await adapter.KillGenerationAsync(generation, grace, CancellationToken.None);
             else
                 await adapter.KillAsync(grace, CancellationToken.None);
-        }
-        catch (Exception ex) when (acceptedGeneration is { } generation
-            && !string.IsNullOrWhiteSpace(session?.RunnerId)
-            && (PhoneHomeTransportLoss.Is(ex)
-                || ex is PhoneHomeTransportException { Code: PhoneHomeProblemTypes.RequestLimit }
-                    or ConflictException { Code: PhoneHomeProblemTypes.RequestLimit }))
-        {
-            // CARD-2584: the server can refuse before send, or the runner can answer 429.
-            // Both defer cleanup without treating admission pressure as a launch transport loss.
-            _logger.LogWarning(ex,
-                "Cleanup kill for remote session {SessionId} on runner {RunnerId} was not confirmed; "
-                + "recording a deferred generation kill", session!.Id, session.RunnerId);
-            try
-            {
-                await RunnerSlotService.RecordDeferredKillAsync(
-                    _store.RunnerSlots, _store.UnitOfWork, session.RunnerId!, session.Id, generation,
-                    $"failed launch clean-up: {ex.Message}", CancellationToken.None);
-            }
-            catch (Exception recordEx)
-            {
-                deferredKillWriteFailed = true;
-                _logger.LogError(recordEx,
-                    "Recording the deferred kill for remote session {SessionId} failed", session.Id);
-            }
         }
         catch (Exception ex)
         {
@@ -1006,7 +965,6 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         return acceptedGeneration is { } killedGenerationId
             ? new LaunchCleanupKill(
                 killedGeneration == true, killedGenerationId, issuedAt, observedReason, observedExitCode, observedExitSignal)
-                { DeferredKillWriteFailed = deferredKillWriteFailed }
             : null;
     }
 
@@ -1052,6 +1010,13 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     {
         var session = await _store.FindSessionAsync(sessionId, ct)
             ?? throw new NotFoundException(nameof(AgentSession), sessionId);
+
+        // Older servers could commit the generation kill and crash before failing
+        // the launch. Neither recovery arm may attach or type into that generation.
+        if (!string.IsNullOrWhiteSpace(session.RunnerId)
+            && await RunnerSlotService.HasDeferredKillAsync(_store.RunnerSlots, session.RunnerId,
+                session.Id, SessionGeneration.Normalize(session.StartedAt), ct))
+            return;
 
         // CARD-1150: a Running delegate whose current brief is absent or never attempted is
         // recovered here, before the Starting-only return. This branch never starts a process,
@@ -1112,7 +1077,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                     return;
                 }
 
-                await KillRunnerSessionAsync(session.Id);
+                var cleanup = await StopUnattachedLaunchAsync(session, resumedGeneration);
                 await adapter.DisposeAsync();
                 adapter = null;
                 await FailInterruptedLaunchAsync(
@@ -1120,10 +1085,10 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                     agentId,
                     "Launch was interrupted by a server restart before the session became ready. "
                     + "Its launch notes, remote-control name and initial prompt are not durable, "
-                    + "so the process was stopped for a clean relaunch.",
+                    + "so the process must stop before a clean relaunch.",
                     startingSeconds,
                     blocked: null,
-                    ct);
+                    ct, cleanup);
                 return;
             }
 
@@ -1229,12 +1194,13 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Resumed launch after a server restart failed for session {SessionId}", sessionId);
+            LaunchCleanupKill? cleanup = null;
             if (attached && adapter is not null)
-                await KillAndDisposeAsync(adapter, resumedGeneration, session);
+                cleanup = await KillAndDisposeAsync(adapter, resumedGeneration);
             else
             {
                 if (await NewerRunnerGenerationAsync(session, resumedGeneration, CancellationToken.None) is null)
-                    await KillRunnerSessionAsync(session.Id);
+                    cleanup = await StopUnattachedLaunchAsync(session, resumedGeneration);
                 if (adapter is not null)
                     await adapter.DisposeAsync();
             }
@@ -1245,7 +1211,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 "Resumed launch after a server restart failed: " + ex.Message,
                 startingSeconds,
                 ex as AgentLaunchBlockedException,
-                CancellationToken.None);
+                CancellationToken.None, cleanup);
             if (ex is AgentNotReadyException)
                 await EnrichReadinessFailureAsync(session.Id, resumedGeneration, session.FailureReason, ct);
             throw;
@@ -1582,8 +1548,17 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         string reason,
         int startingSeconds,
         AgentLaunchBlockedException? blocked,
-        CancellationToken ct)
+        CancellationToken ct,
+        LaunchCleanupKill? cleanup = null)
     {
+        await using var transaction = await _store.BeginIfNoneAsync(ct);
+        if (cleanup is { } attempted && !string.IsNullOrWhiteSpace(session.RunnerId))
+        {
+            await _store.LockSessionForUpdateAsync(session.Id, ct);
+            await _store.ReloadAsync(session, ct);
+            if (!SessionGeneration.Equal(session.StartedAt, attempted.Generation)) return;
+            await RecordCleanupDebtAsync(session, attempted, ct);
+        }
         session.Status = SessionStatus.Failed;
         session.FailureReason = reason;
         session.EndedAt = UtcNow();
@@ -1606,6 +1581,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         }
 
         await _store.SaveAsync(ct);
+        if (transaction is not null)
+            await transaction.CommitAsync(ct);
         await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(agentId), ct);
         await RecordLaunchInterruptedByRestartAsync(
             agentId,
@@ -1624,8 +1601,14 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         return SessionGeneration.Normalize(accepted) > SessionGeneration.Normalize(generation) ? accepted : null;
     }
 
-    private async Task KillRunnerSessionAsync(Guid sessionId)
+    private async Task<LaunchCleanupKill?> StopUnattachedLaunchAsync(AgentSession session, DateTime generation)
     {
+        // A failed attach cannot establish the adapter's identity. Leave the remote
+        // generation to the conditional reaper instead of stopping by session id.
+        if (!string.IsNullOrWhiteSpace(session.RunnerId))
+            return LaunchCleanupKill.Unconfirmed(generation);
+
+        var sessionId = session.Id;
         try
         {
             await _runtime.KillAsync(
@@ -1637,6 +1620,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         {
             _logger.LogWarning(ex, "Killing interrupted-launch runner session {SessionId} threw", sessionId);
         }
+        return null;
     }
 
     private async Task RecordLaunchInterruptedByRestartAsync(
@@ -2008,7 +1992,22 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         if (!SessionGeneration.Equal(session.StartedAt, expectedGeneration))
             return killed;
 
-        var runnerSession = await _runtime.GetSessionAsync(sessionId, ct);
+        SessionRunnerSessionDto runnerSession;
+        try
+        {
+            runnerSession = await _runtime.GetSessionAsync(sessionId, ct);
+        }
+        catch (Exception ex) when (!string.IsNullOrWhiteSpace(session.RunnerId))
+        {
+            await RecordUndeliveredKillAsync(isolated, session, ex);
+            throw;
+        }
+        if (!string.IsNullOrWhiteSpace(session.RunnerId) && runnerSession.Status != "Exited")
+        {
+            await RecordUndeliveredKillAsync(isolated, session,
+                new InvalidOperationException("Remote generation exit was not confirmed."));
+            return false;
+        }
         SessionExitEvidence.Apply(session, runnerSession.ExitCode, runnerSession.ExitSignal, runnerSession.ExitStopIntent);
         await _runtime.DisposeSessionAsync(sessionId);
         session.Status = killed ? SessionStatus.Stopped : SessionStatus.Failed;
@@ -2448,17 +2447,18 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 }
                 else
                 {
+                    LaunchCleanupKill? cleanup = null;
                     try
                     {
                         if (adapter is not null)
-                            await KillAndDisposeAsync(adapter, generation, session);
+                            cleanup = await KillAndDisposeAsync(adapter, generation);
                     }
                     finally
                     {
                         // Even a canceled initial save can have committed. Inspect the durable
                         // claim and release it only if it belongs to this generation.
                         await EndDirectResumeClaimAsync(session, cardId, generation, SessionStatus.Starting,
-                            failureReason: null, CancellationToken.None);
+                            failureReason: null, CancellationToken.None, cleanup);
                     }
                 }
             }
@@ -2476,13 +2476,13 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             // for the not-found needle, then kill what this resume started (KillAndDisposeAsync —
             // disposing alone leaks the process).
             var sessionNotFound = IsClaudeSessionNotFound(adapter, ex);
-            var cleanupKill = adapter is null ? null : await KillAndDisposeAsync(adapter, generation, session);
+            var cleanupKill = adapter is null ? null : await KillAndDisposeAsync(adapter, generation);
             var notReady = ex is AgentNotReadyException && !sessionNotFound;
 
             var publishedStatus = runningPublished ? SessionStatus.Running : SessionStatus.Starting;
             await EndDirectResumeClaimAsync(session, cardId, generation, publishedStatus,
                 sessionNotFound ? ClaudeSessionNotFoundFailureReason : ex.Message, CancellationToken.None,
-                notReady ? cleanupKill : null);
+                notReady || cleanupKill is { KilledThisGeneration: false } ? cleanupKill : null);
 
             if (sessionNotFound)
                 throw new ConflictException(ClaudeSessionNotFoundFailureReason);
@@ -2520,6 +2520,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             || (session.Status != expectedStatus && session.Status is not (SessionStatus.Stopped or SessionStatus.Failed)))
             return;
 
+        await RecordCleanupDebtAsync(session, cleanupKill, ct);
         var endedAt = UtcNow();
         var boundToThisKill = LaunchKillOwnsProcessExit(session, cleanupKill, generation);
         if (session.Status == expectedStatus || boundToThisKill)

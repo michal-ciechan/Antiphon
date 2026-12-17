@@ -299,7 +299,7 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
     public async Task<IReadOnlyList<SessionRunnerSessionDto>> ListAsync(CancellationToken ct)
     {
         var frame = await _connection.RequestAsync(PhoneHomeOperation.List, null, ct);
-        var dtos = Read<IReadOnlyList<RunnerSessionDto>>(frame) ?? [];
+        var dtos = Read<IReadOnlyList<RunnerSessionDto>>(frame) ?? throw Missing("list");
         _connection.NoteListed(dtos);
         return dtos.Select(_mapper.Map).ToArray();
     }
@@ -861,7 +861,14 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
             new { sessionId, expectedAcceptedStartedAt },
             ct);
         var result = Read<RunnerKillGenerationResult>(frame) ?? throw Missing("kill-generation");
-        if (result.Killed)
+        // Older runners acknowledge even when their exit wait expires. Check this same
+        // connection before publishing a tombstone that would suppress a later live List.
+        if (result.Killed && (result.Outcome != KillGenerationOutcomes.Killed
+            || (await ListAsync(ct)).Any(s => s.SessionId == sessionId && s.Status != "Exited")))
+            return result with { Killed = false, Outcome = KillGenerationOutcomes.ExitUnconfirmed, ExitReason = null };
+
+        if (result.SessionId == sessionId && (result.Killed || result.Outcome is
+            KillGenerationOutcomes.AlreadyExited or KillGenerationOutcomes.Missing))
             _connection.NoteSessionGone(sessionId, expectedAcceptedStartedAt);
         return result;
     }

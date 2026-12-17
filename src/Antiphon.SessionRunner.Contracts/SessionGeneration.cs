@@ -44,6 +44,7 @@ public static class SessionGeneration
 public static class KillGenerationOutcomes
 {
     public const string Killed = "killed";
+    public const string ExitUnconfirmed = "exit-unconfirmed";
     public const string Mismatch = "mismatch";
     public const string Missing = "missing";
     public const string AlreadyExited = "already-exited";
