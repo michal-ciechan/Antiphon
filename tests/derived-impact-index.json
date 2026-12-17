@@ -20248,20 +20248,21 @@
     },
     {
       "path": "src/Antiphon.HostCleanup/Checkpoints/SafeWrite.cs",
-      "classes": 34,
+      "classes": 35,
       "reason": "cap",
-      "owed": 9,
+      "owed": 10,
       "first": [
+        "AnchoredPathDeleteWitnessTests",
         "CheckpointWindowsAnchoredPathDeleteWitnessTests",
         "CheckpointWarmBuildContractTests",
         "CheckpointWindowsAnchoredDeleteTests",
         "UnsafeDeleteRecoveryTests",
         "OutputCleanupContractTests",
         "CheckpointOwnedOutputTests",
-        "CheckpointRecoveryWindowsTests",
-        "CheckpointLargeStampTests"
+        "CheckpointRecoveryWindowsTests"
       ],
       "owedClasses": [
+        "AnchoredPathDeleteWitnessTests",
         "CheckpointLargeStampTests",
         "CheckpointOwnedOutputTests",
         "CheckpointRecoveryWindowsTests",
@@ -52324,6 +52325,12 @@
       ]
     },
     {
+      "path": "src/Antiphon.GitInProcess/TrackedIndexCache.cs",
+      "classes": [
+        "TrackedIndexReuseTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj",
       "classes": [
         "CheckpointToolCommandTests",
@@ -52620,7 +52627,6 @@
     {
       "path": "src/Antiphon.HostCleanup/Checkpoints/SafeWrite.cs",
       "classes": [
-        "AnchoredPathDeleteWitnessTests",
         "C1307ToolRemovalTests",
         "CheckpointAdmissionGitContractTests",
         "CheckpointBuildBindingPathTests",
@@ -52643,6 +52649,7 @@
         "OutputCleanupTests",
         "PhaseJournalKillDiagnosticTests",
         "RowRunnerTests",
+        "SafeDeleteTrackedPathDifferentialTests",
         "ScriptsLaneRepairTests",
         "WaitCommandTests"
       ]
@@ -53966,7 +53973,8 @@
       "path": "src/Antiphon.SessionRunner.Abstractions/TerminalSeatReleaseObservation.cs",
       "classes": [
         "BlockedParkWireTests",
-        "TerminalSeatReleaseTests"
+        "TerminalSeatReleaseTests",
+        "TrackedIndexReuseTests"
       ]
     },
     {
