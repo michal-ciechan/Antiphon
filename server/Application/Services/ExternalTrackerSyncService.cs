@@ -9,10 +9,12 @@ namespace Antiphon.Server.Application.Services;
 /// The read half of the external tracker sync. CARD-1729 Phase 9: the tracked reads and adds go through
 /// <see cref="IExternalTrackerSyncStore"/> and the save through <see cref="IUnitOfWork"/>.
 /// </summary>
-public sealed class ExternalTrackerSyncService
+public sealed partial class ExternalTrackerSyncService
 {
     private readonly IExternalTrackerSyncStore _store;
     private readonly IUnitOfWork _work;
+    private readonly IGitHubReviewPickupStore? _pickups;
+    private readonly TrackerTokenResolver? _tokens;
     private readonly IReadOnlyDictionary<TrackerKind, IIssueTracker> _trackers;
     private readonly IEventBus _eventBus;
     private readonly ILogger<ExternalTrackerSyncService> _logger;
@@ -34,9 +36,13 @@ public sealed class ExternalTrackerSyncService
         IEnumerable<IIssueTracker> trackers,
         IEventBus eventBus,
         ILogger<ExternalTrackerSyncService> logger,
-        CardTaskSettlement? taskSettlement = null)
+        CardTaskSettlement? taskSettlement = null,
+        IGitHubReviewPickupStore? pickups = null,
+        TrackerTokenResolver? tokens = null)
     {
         _store = store;
+        _pickups = pickups;
+        _tokens = tokens;
         _work = work;
         _trackers = trackers.ToDictionary(t => t.Kind);
         _eventBus = eventBus;

@@ -315,6 +315,13 @@ public sealed partial class WorkflowDefinitionLoader
             .Where(d => d.IsActive)
             .OrderByDescending(d => d.Version)
             .FirstOrDefault();
+        var repo = IssueTrackerConfigParser.PickupRepository(content);
+        if (repo is null || board.TrackerKind != TrackerKind.GitHubIssues)
+            board.ReviewPickupEnabledAtUtc = null;
+        else if (board.ReviewPickupEnabledAtUtc is null || repo != IssueTrackerConfigParser.PickupRepository(active?.Content))
+            board.ReviewPickupEnabledAtUtc = now;
+
+
         if (active is not null && active.Content == content)
         {
             // Content unchanged, but TrackerKind may still need persisting (e.g. DB was hand-edited
@@ -366,7 +373,8 @@ public sealed partial class WorkflowDefinitionLoader
             var field = error is not null
                 && error.Contains("import_column", StringComparison.OrdinalIgnoreCase)
                 ? "tracker.import_column"
-                : "tracker.kind";
+                : error?.StartsWith("Review pickup", StringComparison.Ordinal) == true
+                    ? "tracker.review_pickup" : "tracker.kind";
             throw new ValidationException(field, error ?? "Tracker kind is invalid.");
         }
 

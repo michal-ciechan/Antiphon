@@ -82,6 +82,9 @@ public sealed class OrchestratorService
             return pausedResult;
         }
 
+        if (_controlState.TryStartPickup(now, _settings.GitHubReviewPickup.PollIntervalMinutes))
+            await _externalTrackerSyncService.PickUpReviewsAsync(_settings.GitHubReviewPickup, ct);
+
         if (ShouldRunTrackerSync(now))
         {
             await _externalTrackerSyncService.SyncAsync(now, ct);

@@ -1,3 +1,4 @@
+using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Settings;
@@ -26,6 +27,12 @@ public sealed class OrchestratorSettingsValidator : IValidateOptions<Orchestrato
             failures.Add("Orchestrator:StartingSessionGraceSeconds must be positive.");
         if (options.TrackerSyncIntervalMinutes < 0)
             failures.Add("Orchestrator:TrackerSyncIntervalMinutes must be zero or positive.");
+
+        var pickup = options.GitHubReviewPickup;
+        if (pickup.PollIntervalMinutes is < 1 or > 5 || pickup.MaxInFlight != 1 || pickup.MaxPerUtcDay is < 1 or > 6)
+            failures.Add("Orchestrator:GitHubReviewPickup requires 1-5 minutes, 1 in flight and 1-6 admissions per UTC day.");
+        if (pickup.AgentKind is not (AgentKind.Codex or AgentKind.ClaudeCode) || !Enum.IsDefined(pickup.ModelLevel))
+            failures.Add("Orchestrator:GitHubReviewPickup requires Codex or ClaudeCode and a supported model level.");
 
         return failures.Count == 0
             ? ValidateOptionsResult.Success
