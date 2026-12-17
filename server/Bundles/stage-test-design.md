@@ -1,7 +1,7 @@
 Append verification to the landed plan; do not rewrite the fix design.
-KEEP IT SIMPLE. Flag repeated checks on owned paths as complexity. Never list them as guards or assign a PC-n.
+KEEP IT SIMPLE. Flag rechecks on owned paths as complexity. Never list them as guards or assign a PC-n.
 Every guard that protects a safety-critical assertion gets a PC-n positive control.
-Read changed tests + nearest fixture. Require recipe/variant/case/oracle/reachability/classification. Bind unbound payloads after Code.
+Read changed tests + nearest fixture. Require recipe/variant/case/oracle/reachability/classification. Unbound payloads: binding required after Code.
 
 ## Verification design
 ### Inspection
@@ -30,4 +30,4 @@ Isolated build + exact filter per row. Union=ordinary scope. Min=--min-executed.
 - docs/test-performance-standards.md#r10-cheap-seams. Count setup/code process starts per test. Note seam/budget gaps.
 
 Handoff: guards=N, mapped=N, missing=0, duplicate PC maps=0. Mutation runs all PCs. Numeric Cost.
-Commit/push plan. next: code if complete, plan for gaps, decide for human choices.
+Commit/push. next: code if complete, plan for gaps, decide for human choices.
