@@ -67,13 +67,13 @@ public sealed class ReviewPublications
         foreach (var (claim, id, head) in summaries)
         {
             if (runs.TryGetValue(id, out var run) && run.Subject.PrNumber == claim.PrNumber && RepositoryKey(id, run.Subject) == claim.RepositoryKey)
-                await DeliverAsync(claim, id, head, run.Subject, reconcile: true, ct);
+                await DeliverAsync(claim, id, head, run.Subject, ct);
             else
                 _logger.LogWarning("Fix summary no longer matches the repository or pull request of run {RunId}", id);
         }
     }
 
-    internal async Task DeliverAsync(ReviewPollingCommandClaim claim, Guid id, string head, ReviewSubject subject, bool reconcile, CancellationToken ct)
+    internal async Task DeliverAsync(ReviewPollingCommandClaim claim, Guid id, string head, ReviewSubject subject, CancellationToken ct)
     {
         await using var transaction = await _unit.BeginAsync(ct, joinExisting: false);
         if (!await _claims.TryBeginAcknowledgementAsync(claim.RepositoryKey, claim.CommentId, ReviewPoller.MaxAcknowledgementAttempts, ct))
@@ -81,10 +81,18 @@ public sealed class ReviewPublications
         try
         {
             var binding = _router.AuditWrites(_router.Resolve(subject), id, head);
-            // The host may have accepted the comment just before a crash lost our local acknowledgement.
-            if (!reconcile || !await AlreadyPostedAsync(binding, claim, ct))
-                await binding.Host.PostConversationCommentAsync(binding.Target, claim.Reply!, ct);
-            await _claims.MarkAcknowledgedAsync(claim.RepositoryKey, claim.CommentId, Now(), onlyPending: true, ct);
+            // The worker can publish as soon as the verdict commits, even before the HTTP sender gets here.
+            var comments = await binding.Host.ListConversationCommentsAsync(binding.Target, claim.ClaimedAt!.Value.AddMinutes(-1), ct);
+            var marker = await FindMarkerAsync(binding, ReviewCommand.AnswerTag(claim.CommentId),
+                comments.Where(c => c.PrNumber == claim.PrNumber).Select(c => (c.Body, c.AuthorLogin)), ct);
+            if (marker == Marker.Ambiguous)
+                _logger.LogWarning("Fix summary marker on run {RunId} has ambiguous ownership. Leaving delivery unacknowledged.", id);
+            else
+            {
+                if (marker == Marker.Missing)
+                    await binding.Host.PostConversationCommentAsync(binding.Target, claim.Reply!, ct);
+                await _claims.MarkAcknowledgedAsync(claim.RepositoryKey, claim.CommentId, Now(), onlyPending: true, ct);
+            }
         }
         catch (CodeHostException ex)
         {
@@ -92,17 +100,6 @@ public sealed class ReviewPublications
                 id, ex.Kind, claim.AckAttempts + 1, ReviewPoller.MaxAcknowledgementAttempts);
         }
         await transaction.CommitAsync(ct);
-    }
-
-    private static async Task<bool> AlreadyPostedAsync(CodeHostBinding binding, ReviewPollingCommandClaim claim, CancellationToken ct)
-    {
-        var host = binding.Host;
-        var comments = await host.ListConversationCommentsAsync(binding.Target, claim.ClaimedAt!.Value.AddMinutes(-1), ct);
-        var matching = comments.Where(c => c.PrNumber == claim.PrNumber && ReviewCommand.AnsweredIds(c.Body).Contains(claim.CommentId)).ToList();
-        if (matching.Count == 0)
-            return false;
-        var login = await host.GetPostingLoginAsync(binding.Target, ct);
-        return matching.Any(c => ReviewThreadSync.IsPostingIdentity(c.AuthorLogin, login));
     }
 
     internal static async Task PostThreadReplyAsync(CodeHostBinding binding, string parent, string body, string key, bool reconcile,
@@ -118,22 +115,34 @@ public sealed class ReviewPublications
         var threads = await binding.Host.ListReviewThreadsAsync(binding.Target, ct);
         var thread = threads.FirstOrDefault(t => t.Comments.FirstOrDefault()?.CommentId == parent)
             ?? throw new CodeHostException(CodeHostFailureKind.Unavailable, "Could not locate the thread to reconcile a pending reply.");
-        var login = await binding.Host.GetPostingLoginAsync(binding.Target, ct);
-        // A marker rules out resending even if the author disappeared or the posting account changed.
-        // The optional write audit can append another marker, so the event marker need not be last.
-        var marked = thread.Comments.Skip(1).Where(c => c.Body.Contains(marker, StringComparison.Ordinal)).ToList();
-        if (marked.Count > 0)
+        var found = await FindMarkerAsync(binding, marker, thread.Comments.Skip(1).Select(c => (c.Body, c.AuthorLogin)), ct);
+        return found switch
         {
-            // Neither GitHub's missing-author sentinel nor the default bot login proves ownership.
-            if (string.IsNullOrWhiteSpace(login) || marked.Any(c => string.IsNullOrWhiteSpace(c.AuthorLogin)
-                || ReviewThreadSync.Bare(c.AuthorLogin).Equals("ghost", StringComparison.OrdinalIgnoreCase)
-                || !ReviewThreadSync.IsPostingIdentity(c.AuthorLogin, login)))
-                throw new CodeHostException(CodeHostFailureKind.Rejected,
-                    "Existing reply marker has ambiguous ownership. Refusing to resend or acknowledge the reply.");
-            return true;
-        }
-        if (thread.CommentsIncomplete)
-            throw new CodeHostException(CodeHostFailureKind.TooLarge, "Incomplete thread history cannot rule out a previous reply.");
-        return false;
+            Marker.Verified => true,
+            Marker.Ambiguous => throw new CodeHostException(CodeHostFailureKind.Rejected,
+                "Existing reply marker has ambiguous ownership. Refusing to resend or acknowledge the reply."),
+            _ when thread.CommentsIncomplete => throw new CodeHostException(CodeHostFailureKind.TooLarge,
+                "Incomplete thread history cannot rule out a previous reply."),
+            _ => false,
+        };
+    }
+
+    private enum Marker { Missing, Verified, Ambiguous }
+
+    // Any marker blocks a resend. Acknowledgement needs verified ownership of every match.
+    // The write audit can append another marker, so ours need not be last.
+    private static async Task<Marker> FindMarkerAsync(CodeHostBinding binding, string marker,
+        IEnumerable<(string Body, string AuthorLogin)> comments, CancellationToken ct)
+    {
+        var authors = comments.Where(c => c.Body.Contains(marker, StringComparison.Ordinal)).Select(c => c.AuthorLogin).ToList();
+        if (authors.Count == 0)
+            return Marker.Missing;
+        var login = await binding.Host.GetPostingLoginAsync(binding.Target, ct);
+        // Neither GitHub's missing-author sentinel nor the default bot login proves ownership.
+        if (string.IsNullOrWhiteSpace(login) || authors.Any(author => string.IsNullOrWhiteSpace(author)
+            || ReviewThreadSync.Bare(author).Equals("ghost", StringComparison.OrdinalIgnoreCase)
+            || !ReviewThreadSync.IsPostingIdentity(author, login)))
+            return Marker.Ambiguous;
+        return Marker.Verified;
     }
 }
