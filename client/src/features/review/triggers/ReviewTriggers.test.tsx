@@ -346,10 +346,10 @@ test('explains conflicts, lock provenance and a PR override', async () => {
   expect(table.getByRole('cell', { name: 'docs/100.md' })).toBeVisible()
 })
 
-test('edits, reorders, previews and removes path entries, and shows the server error on its entry', async () => {
+function serveRepoPathRule(paths: NonNullable<TriggerRuleSettings['paths']>) {
   const url = `${policy}/rules/repo/widget`
   const origin = { scope: 'Repo', key: 'widget', source: 'database' }
-  let settings: TriggerRuleSettings = { paths: [{ match: ['docs/'], start: 'Off' }] }
+  let settings: TriggerRuleSettings = { paths }
   const writes: TriggerRuleSettings[] = []
   const message = 'Invalid CODEOWNERS pattern "[invalid]".'
   server.use(
@@ -365,11 +365,17 @@ test('edits, reorders, previews and removes path entries, and shows the server e
       return HttpResponse.json({ origin, settings })
     }),
   )
+  return { writes, message }
+}
+
+const repoPathEntry = (number: number) => within(screen.getByRole('group', { name: `Path entry ${number}` }))
+
+test('edits, reorders and previews repository path entries', async () => {
+  const { writes } = serveRepoPathRule([{ match: ['docs/'], start: 'Off' }])
   const { queryClient } = renderWithProviders(<TriggerRuleEditor scope="repo" ruleKey="widget" />)
   await settleQueries(queryClient)
   fireEvent.click(screen.getByText('Add path entry'))
-  const entry = (number: number) => within(screen.getByRole('group', { name: `Path entry ${number}` }))
-  const addedEntry = entry(2)
+  const addedEntry = repoPathEntry(2)
   fireEvent.change(addedEntry.getByLabelText('Match patterns'), { target: { value: 'docs/**\n*.md' } })
   fireEvent.change(addedEntry.getByLabelText('Owners'), { target: { value: '@acme/docs, alice' } })
   fireEvent.change(addedEntry.getByLabelText('Updates'), { target: { value: 'Auto' } })
@@ -380,7 +386,7 @@ test('edits, reorders, previews and removes path entries, and shows the server e
   fireEvent.change(screen.getByLabelText('Code owners for test path'), { target: { value: '@ALICE' } })
   expect(screen.getByText('Matches path entry 2.')).toBeVisible()
   fireEvent.click(addedEntry.getByRole('button', { name: 'Move up' }))
-  expect(entry(1).getByLabelText('Owners')).toHaveValue('@acme/docs, alice')
+  expect(repoPathEntry(1).getByLabelText('Owners')).toHaveValue('@acme/docs, alice')
   expect(screen.getByText('Matches path entry 2.')).toBeVisible()
   fireEvent.click(screen.getByText('Save rule'))
   await settleQueries(queryClient)
@@ -389,15 +395,24 @@ test('edits, reorders, previews and removes path entries, and shows the server e
     { match: ['docs/'], start: 'Off' },
   ] }])
   expect(screen.getByText('Save rule').closest('button')).toBeEnabled()
-  const editedEntry = entry(1)
+})
+
+test('shows a server validation error on the edited repository path entry and removes it', async () => {
+  const { writes, message } = serveRepoPathRule([
+    { match: ['docs/**', '*.md'], owners: ['@acme/docs', 'alice'] },
+    { match: ['docs/'], start: 'Off' },
+  ])
+  const { queryClient } = renderWithProviders(<TriggerRuleEditor scope="repo" ruleKey="widget" />)
+  await settleQueries(queryClient)
+  const editedEntry = repoPathEntry(1)
   fireEvent.change(editedEntry.getByLabelText('Match patterns'), { target: { value: 'docs/**\n[invalid]' } })
   fireEvent.click(screen.getByText('Save rule'))
   await settleQueries(queryClient)
   expect(editedEntry.getByRole('alert')).toHaveTextContent(message)
-  expect(entry(2).queryByRole('alert')).toBeNull()
+  expect(repoPathEntry(2).queryByRole('alert')).toBeNull()
   fireEvent.click(editedEntry.getByRole('button', { name: 'Remove entry' }))
   expect(screen.queryByRole('group', { name: 'Path entry 2' })).toBeNull()
-  expect(entry(1).getByLabelText('Match patterns')).toHaveValue('docs/')
+  expect(repoPathEntry(1).getByLabelText('Match patterns')).toHaveValue('docs/')
   fireEvent.click(screen.getByText('Save rule'))
   await settleQueries(queryClient)
   expect(writes.at(-1)).toEqual({ paths: [{ match: ['docs/'], start: 'Off' }] })
