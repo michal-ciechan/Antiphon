@@ -476,6 +476,16 @@ A split plan carries a `### Checkpoints` table with the columns of the sample ch
 - `guards`: reuse the `stayed` build with `/*/*/(TestClassificationPolicyTests*)|(C1729LayeringGuardTests*)|(ImpactedClassesSelectorTests*)|(TestSelectionCatalogTests*)/*`. That covers policy, layering, this project map and the catalog pins.
 - `land-graph`: `scripts/antiphon land-graph-audit --check` (`scripts\antiphon.cmd` on Windows), expect exit 0.
 
+#### Rebasing a branch: `rebase-onto` regenerates the index
+
+Nearly every branch rewrites `tests/derived-impact-index.json`, so nearly every rebase onto master stops on it. Run `scripts/antiphon rebase-onto origin/master` (`scripts\antiphon.cmd rebase-onto origin/master` on Windows) instead of `git rebase`. It does what the land protocol does for a card:
+
+- A stop where the index is the only conflict: the index is checked out from HEAD (the rebased side), regenerated over the tree of that commit, staged, and the rebase goes on. No editor opens.
+- A stop on any other file is handed back with the paths named, and the rebase stays where git left it. Resolve and `git add` those files, then run `scripts/antiphon rebase-onto --continue`. It regenerates that commit's index too, also when `git add -A` staged the index with its conflict markers.
+- When the rebase has finished, the index is regenerated once more. If two sides merged cleanly as text but the result is not the regenerated index, it is left changed in the working tree and the command exits 1: commit it.
+
+The index driver is built once per call (`--no-build` skips it). `--repo <dir>` rebases another checkout with this one's driver. Exit 0 means rebased with the index current; 1 a stop handed back, a git or regeneration failure, or an index left changed; 2 usage. The code is `scripts/lib/Antiphon.Nightly/RebaseOnto.cs`, tested in `RebaseOntoTests` with real git and a fake driver.
+
 ### Offline rolling harness jq receipts (CARD-0983)
 
 The offline rolling roster of the deleted `scripts/test-deploy-server2.ps1` and the

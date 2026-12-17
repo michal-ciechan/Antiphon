@@ -22982,9 +22982,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/NightlyFixture.cs",
-      "classes": 75,
+      "classes": 76,
       "reason": "cap",
-      "owed": 50,
+      "owed": 51,
       "first": [
         "CliEntryTests",
         "NightlyHostTests",
@@ -23030,6 +23030,7 @@
         "RcFailureHistoryTests",
         "RcImpactSelectionTests",
         "RcProjectSelectionTests",
+        "RebaseOntoTests",
         "ReleaseGateAuthorityContractTests",
         "ReleaseGateE2EEvidenceTests",
         "ReleaseGateFollowupTests",
@@ -23106,20 +23107,21 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/RecordingLauncher.cs",
-      "classes": 63,
+      "classes": 64,
       "reason": "cap",
-      "owed": 38,
+      "owed": 39,
       "first": [
+        "AutostartInstallTests",
         "BootstrapCheckTests",
         "CheckpointToolCommandTests",
         "ClassCostMeasurementTests",
         "ClaudeSessionCleanupTests",
         "ClientChecksTests",
         "ClientModeTests",
-        "DaemonBuildCheckTests",
-        "DelegateWatchScriptTests"
+        "DaemonBuildCheckTests"
       ],
       "owedClasses": [
+        "AutostartInstallTests",
         "BootstrapCheckTests",
         "CheckpointToolCommandTests",
         "ClassCostMeasurementTests",
@@ -23623,9 +23625,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs",
-      "classes": 155,
+      "classes": 156,
       "reason": "cap",
-      "owed": 130,
+      "owed": 131,
       "first": [
         "AgentTaskLandRemoteSourceRetentionATests",
         "AgentTaskLandRemoteSourceRetentionBTests",
@@ -23737,6 +23739,7 @@
         "RcLedgerStatusTests",
         "RcReleaseBaselineTests",
         "RealGitRepositoryContractTests",
+        "RebaseOntoTests",
         "RepairSourceDispatchTests",
         "RepairSourceLandRefusalTests",
         "RepairSourceRecoveryLandingTests",
@@ -62732,7 +62735,6 @@
         "AntiphonCliLauncherTests",
         "AntiphonLogsTests",
         "AppHostWorktreeGuardTests",
-        "AutostartInstallTests",
         "C1744G3PhoneHomeSupervisionTests",
         "Card0490BootDiskTests",
         "DaemonSupervisorTests",
@@ -62746,6 +62748,7 @@
         "PostgresJitWindowTests",
         "PostgresSnapshotJobTests",
         "QualificationTimingTests",
+        "RebaseOntoTests",
         "RegisterPostgresSnapshotTests",
         "ReleaseCutTests",
         "ReleaseGateLibraryTests",
@@ -65686,6 +65689,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/RetirementWorkerStartupHook.cs",
       "classes": [
+        "RepositoryChildRecoveryTests",
         "WorktreeResidueRecoveryTests"
       ]
     },
@@ -66754,6 +66758,7 @@
         "RcInputManifestTests",
         "RcInputOwnersMapTests",
         "RcProjectSelectionTests",
+        "RebaseOntoTests",
         "ReleaseImpactEnvelopeTests",
         "SiblingToolReportBoundaryTests",
         "SolutionImpactTests"
