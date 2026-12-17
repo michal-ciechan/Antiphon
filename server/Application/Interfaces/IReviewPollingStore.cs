@@ -11,6 +11,7 @@ internal interface IReviewPollingStore
 {
     // These claims are delivered by finding sync even on instances that never poll repositories.
     const string FixSummaryPrefix = "fix-check:";
+    const int MaxSummaryReadFailures = 6;
 
     Task<Dictionary<int, ReviewPollingRunHead>> LatestRunsAsync(ReviewHost host, string repositoryKey, CancellationToken ct);
     Task<List<Guid>> UnboundRunIdsAsync(ReviewHost host, string repo, CancellationToken ct);
@@ -22,6 +23,7 @@ internal interface IReviewPollingStore
     Task<ReviewPollingCommandClaim?> UndeliveredSummaryAsync(string repositoryKey, int prNumber, string key,
         string verdictTag, CancellationToken ct);
     Task<bool> TryBeginAcknowledgementAsync(string repositoryKey, string commentId, int maxAttempts, CancellationToken ct);
+    Task<int> RecordSummaryReadFailureAsync(string repositoryKey, string commentId, DateTime now, CancellationToken ct);
     Task<int> AcknowledgementAttemptsAsync(string repositoryKey, string commentId, CancellationToken ct);
     Task MarkAcknowledgedAsync(string repositoryKey, string commentId, DateTime now, bool onlyPending, CancellationToken ct);
 
