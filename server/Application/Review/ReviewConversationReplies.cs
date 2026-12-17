@@ -181,13 +181,14 @@ public static class ReviewConversationReplies
     internal static bool CanReceiveReply(ReviewFinding finding) =>
         !finding.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase);
 
-    // The posting identity is ignored. For everyone else only an association outside the trusted set
-    // can make the live PR author's login relevant to the trust decision.
+    // Association can admit a reply, but only the live PR author can settle a dispute under accept or hold.
     internal static bool NeedsPullRequestAuthor(IReadOnlyList<CodeHostConversationComment> comments,
-        IReadOnlyList<CodeHostSubmittedReview> reviews, string? postingLogin)
+        IReadOnlyList<CodeHostSubmittedReview> reviews, string? postingLogin, ReviewDisputeSettings disputes)
     {
+        var authorCanSettle = disputes.AuthorMode() is ReviewDisputeSettings.Accept or ReviewDisputeSettings.Hold;
         bool NeedsAuthor(string login, string association) =>
-            !ReviewThreadSync.IsPostingIdentity(login, postingLogin) && !ReviewPoller.TrustedAssociations.Contains(association);
+            !ReviewThreadSync.IsPostingIdentity(login, postingLogin)
+            && (authorCanSettle || !ReviewPoller.TrustedAssociations.Contains(association));
 
         return comments.Any(c => NeedsAuthor(c.AuthorLogin, c.AuthorAssociation))
             || reviews.Any(r => IsSubmitted(r) && NeedsAuthor(r.AuthorLogin, r.AuthorAssociation));
@@ -282,8 +283,7 @@ public static class ReviewConversationReplies
             if (!item.Finding.Events.Contains(evt))
                 item.Finding.Events.Add(evt);
             addSignal?.Invoke(ReviewReplyIntents.Signal(run, item.Finding, evt, replies[i].Comment, classification, now));
-            // GitHub #254: the same effects as a thread reply, the author policy of a dispute (#228) included.
-            ReviewReplyEffects.Apply(run, item.Finding, evt, trusted: true, disputes, now, addEvent);
+            ReviewReplyEffects.Apply(item.Finding, evt, trusted: true, isAuthor: item.Source.IsLiveAuthor, disputes, now, addEvent);
         }
     }
 
@@ -312,7 +312,10 @@ public static class ReviewConversationReplies
     private static void Take(List<ReplySource> direct, List<ReplySource> ambiguous, List<ReviewFinding> own, string kind, string hostId,
         string author, string association, DateTime at, string body, string? postingLogin, string? pullRequestAuthor, bool pullRequestKnown)
     {
-        if (ReviewThreadSync.IsPostingIdentity(author, postingLogin) || !Trusted(author, association, pullRequestAuthor, pullRequestKnown))
+        var isLiveAuthor = pullRequestKnown && !string.IsNullOrWhiteSpace(pullRequestAuthor)
+            && string.Equals(author, pullRequestAuthor, StringComparison.OrdinalIgnoreCase);
+        if (ReviewThreadSync.IsPostingIdentity(author, postingLogin)
+            || (!isLiveAuthor && !ReviewPoller.TrustedAssociations.Contains(association)))
             return;
         foreach (var statement in Statements(body))
         {
@@ -323,7 +326,7 @@ public static class ReviewConversationReplies
             var binding = Bind(statement, own);
             if (binding is null)
                 continue;
-            var source = new ReplySource(kind, hostId, author, at, binding.Text, binding.Findings);
+            var source = new ReplySource(kind, hostId, author, isLiveAuthor, at, binding.Text, binding.Findings);
             (binding.Ambiguous ? ambiguous : direct).Add(source);
         }
     }
@@ -331,10 +334,6 @@ public static class ReviewConversationReplies
     /// <summary>GitHub #228: true for a statement that is a command, not a reply.</summary>
     public static bool IsCommand(string body) =>
         body.TrimStart().StartsWith('/') || ReviewCommand.Parse(body, ReviewPollingSettings.DefaultCommandPrefix) is not null;
-
-    private static bool Trusted(string author, string association, string? pullRequestAuthor, bool pullRequestKnown) =>
-        pullRequestKnown && !string.IsNullOrEmpty(pullRequestAuthor) && string.Equals(author, pullRequestAuthor, StringComparison.OrdinalIgnoreCase)
-        || ReviewPoller.TrustedAssociations.Contains(association);
 
     private static List<ReviewFinding> MatchKeys(string text, IReadOnlyList<ReviewFinding> findings)
     {
@@ -395,7 +394,8 @@ public static class ReviewConversationReplies
     private static string Synthetic(string kind, string hostId, string key) =>
         kind == "review" ? $"pr-review:{hostId}:{key}" : $"pr-comment:{hostId}:{key}";
 
-    private sealed record ReplySource(string Kind, string HostId, string Author, DateTime At, string Statement, IReadOnlyList<ReviewFinding> Findings);
+    private sealed record ReplySource(string Kind, string HostId, string Author, bool IsLiveAuthor, DateTime At, string Statement,
+        IReadOnlyList<ReviewFinding> Findings);
 
     private sealed record PendingReply(ReplySource Source, ReviewFinding Finding, string Marker, string SyntheticId);
 }
