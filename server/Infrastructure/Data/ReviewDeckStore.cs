@@ -51,13 +51,22 @@ public sealed class ReviewDeckStore(AppDbContext db) : IReviewDeckStore
         return deck;
     }
 
-    public async Task<IReadOnlyList<ReviewDeckHeader>> ListAsync(Guid runId, string repo, int? prNumber, CancellationToken ct) =>
-        await Headers(db.ReviewDecks.AsNoTracking()
-            .Where(d => d.RunId == runId || prNumber != null && d.Repo == repo && d.PrNumber == prNumber
-                || prNumber != null && db.ReviewDeckMembers.Any(m => m.DeckId == d.Id && m.Repo == repo && m.PrNumber == prNumber))
+    public async Task<IReadOnlyList<ReviewDeckHeader>> ListAsync(Guid runId, string repo, int? prNumber, CancellationToken ct)
+    {
+        var name = repo.ToLowerInvariant();
+        var samePr = db.ReviewRuns.Where(r => r.Subject.PrNumber == prNumber && db.ReviewRuns.Any(source =>
+            source.Id == runId && source.Subject.Host == r.Subject.Host &&
+            (source.Subject.ProviderRepositoryKey != null && r.Subject.ProviderRepositoryKey != null
+                ? source.Subject.ProviderRepositoryKey == r.Subject.ProviderRepositoryKey
+                : r.Subject.Repo.ToLower() == name))).Select(r => r.Id);
+        return await Headers(db.ReviewDecks.AsNoTracking()
+            .Where(d => d.RunId == runId || prNumber != null && (samePr.Contains(d.RunId)
+                || db.ReviewDeckMembers.Any(m => m.DeckId == d.Id && m.PrNumber == prNumber
+                    && (m.RunId != null ? samePr.Contains(m.RunId.Value) : m.Repo.ToLower() == name))))
             .OrderByDescending(d => d.CreatedAt)
             .Take(200))
             .ToListAsync(ct);
+    }
 
     public async Task AddMembersAsync(IReadOnlyList<ReviewDeckMember> members, CancellationToken ct)
     {
@@ -76,20 +85,27 @@ public sealed class ReviewDeckStore(AppDbContext db) : IReviewDeckStore
     {
         if (prs.Count == 0)
             return [];
-        var repos = prs.Select(p => p.Repo).Distinct().ToList();
+        var repos = prs.Select(p => p.Repo.ToLowerInvariant()).Distinct().ToList();
         var numbers = prs.Select(p => (int?)p.PrNumber).Distinct().ToList();
-        var wanted = prs.ToHashSet();
-        var rows = await PrRuns(db.ReviewRuns.AsNoTracking().Where(r => repos.Contains(r.Subject.Repo) && numbers.Contains(r.Subject.PrNumber)))
+        // A stored pin may use an earlier name. Include the provider identity captured at intake
+        // before limiting the candidates, even when the new spelling no longer resembles the old.
+        var known = db.ReviewSubjects.Where(s => repos.Contains(s.Repo.ToLower()));
+        return await PrRuns(LiveRuns().Where(r => numbers.Contains(r.Subject.PrNumber)
+                && (repos.Contains(r.Subject.Repo.ToLower()) || r.Subject.ProviderRepositoryKey != null
+                    && known.Any(s => s.Host == r.Subject.Host && s.ProviderRepositoryKey == r.Subject.ProviderRepositoryKey))))
             .Take(500).ToListAsync(ct);
-        return rows.Where(r => wanted.Contains((r.Repo, r.PrNumber))).ToList();
     }
+
+    private IQueryable<ReviewRun> LiveRuns() => ReviewHeadRunQueries.NonEvaluationRuns(db)
+        .Where(r => !r.Nodes.Any(n => n.NodeId == "intake" && n.ItemKey == null && n.OutputJson != null
+            && EF.Functions.JsonExists(n.OutputJson, "pin")));
 
     public async Task<IReadOnlyList<ReviewDeckPrRun>> FindRunsMentioningAsync(string text, int take, CancellationToken ct)
     {
         var needle = text.Trim().ToLowerInvariant();
         if (needle.Length == 0)
             return [];
-        return await PrRuns(db.ReviewRuns.AsNoTracking().Where(r => r.Subject.PrNumber != null
+        return await PrRuns(LiveRuns().Where(r => r.Subject.PrNumber != null
                 && (r.Subject.Title.ToLower().Contains(needle) || r.Subject.HeadRef.ToLower().Contains(needle))))
             .Take(Math.Clamp(take, 1, 100)).ToListAsync(ct);
     }
@@ -99,7 +115,7 @@ public sealed class ReviewDeckStore(AppDbContext db) : IReviewDeckStore
             .Select(r => new ReviewDeckPrRun(r.Id, r.Subject.Repo, r.Subject.PrNumber ?? 0, r.Subject.Title,
                 r.Iterations.OrderByDescending(i => i.Iteration).Select(i => i.HeadSha).FirstOrDefault() ?? r.Subject.HeadSha,
                 r.Iterations.OrderByDescending(i => i.Iteration).Select(i => i.BaseSha).FirstOrDefault() ?? r.Subject.BaseSha,
-                r.Subject.Url, r.StartedAt));
+                r.Subject.Url, r.StartedAt, r.Subject.Host, r.Subject.ProviderRepositoryKey));
 
     public async Task<IReadOnlyList<ReviewDeckHeader>> FindCachedAsync(Guid runId, string repo, int? prNumber, string headSha, string kind,
         string promptVersion, CancellationToken ct, string? finding = null) =>

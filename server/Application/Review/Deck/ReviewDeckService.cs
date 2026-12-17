@@ -208,7 +208,27 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
             selected?.Url);
     }
 
-    // An owner is a historical pin. Only a unique newest readable run can establish current evidence.
+    // A pin identifies the repository, never the winning run. A name alone is ambiguous if the
+    // provider has assigned it to two repositories. Legacy runs have only the spelling to compare.
+    private static IReadOnlyList<ReviewDeckPrRun> Candidates(IReadOnlyList<ReviewDeckPrRun> runs, ReviewSubject subject,
+        string repo, int number, Guid? pin = null)
+    {
+        bool SameName(string name) => string.Equals(name, repo, StringComparison.OrdinalIgnoreCase);
+        var possible = runs.Where(r => r.Host == subject.Host && r.PrNumber == number).ToList();
+        var key = possible.FirstOrDefault(r => r.RunId == pin)?.ProviderRepositoryKey
+            ?? (SameName(subject.Repo) ? subject.ProviderRepositoryKey : null);
+        if (key is null)
+        {
+            var keys = possible.Where(r => SameName(r.Repo)).Select(r => r.ProviderRepositoryKey).OfType<string>().Distinct().ToList();
+            if (keys.Count > 1)
+                return [];
+            key = keys.SingleOrDefault();
+        }
+        return possible.Where(r => key is not null && r.ProviderRepositoryKey is not null
+            ? r.ProviderRepositoryKey == key : SameName(r.Repo)).ToList();
+    }
+
+    // Only a unique newest readable run can establish current evidence.
     private async Task<ReviewDeckPrRun?> MemberRunAsync(IEnumerable<ReviewDeckPrRun> candidates,
         Dictionary<Guid, bool> visible, CancellationToken ct)
     {
@@ -237,7 +257,6 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
             return [];
         var rows = await decks.ListMembersAsync(multi.Keys, ct);
         var runs = await decks.FindPrRunsAsync(rows.Select(m => (m.Repo, m.PrNumber)).Distinct().ToList(), ct);
-        var byPr = runs.ToLookup(r => (r.Repo.ToLowerInvariant(), r.PrNumber));
         var visible = new Dictionary<Guid, bool> { [run.Id] = true };
         var keys = new Dictionary<Guid, string?>();
         var result = new Dictionary<Guid, MemberGroup>();
@@ -248,7 +267,7 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
             var available = header.Kind != ReviewDeckKinds.Linked || group.Any(m => m.RunId == header.RunId);
             foreach (var m in group.OrderBy(m => m.Ordinal))
             {
-                var candidates = byPr[(m.Repo.ToLowerInvariant(), m.PrNumber)];
+                var candidates = Candidates(runs, run.Subject, m.Repo, m.PrNumber, m.RunId);
                 var chosen = await MemberRunAsync(candidates, visible, ct);
                 members.Add(MemberDto(m, chosen));
                 // A release range can deliberately include a PR with no review (and unknown risk).
@@ -749,7 +768,7 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
                 var pattern = RunPolicy(run).ForRepo(repo).Policy.Facts?.ChangeTicketPattern;
                 foreach (var ticket in ReviewDeckMulti.Tickets(pattern, run.Subject.Title, body, run.Subject.HeadRef).Take(3))
                     foreach (var other in await decks.FindRunsMentioningAsync(ticket, 20, ct))
-                        if (await store.RunVisibleAsync(scope, other.RunId, ct))
+                        if (other.Host == run.Subject.Host && await store.RunVisibleAsync(scope, other.RunId, ct))
                             Want(other.Repo, other.PrNumber, false);
             }
 
@@ -764,7 +783,7 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
         var classifier = services.GetRequiredService<ReviewFileClassifier>();
         foreach (var (r, n, named) in wanted)
         {
-            var candidates = runs.Where(x => string.Equals(x.Repo, r, StringComparison.OrdinalIgnoreCase) && x.PrNumber == n).ToList();
+            var candidates = Candidates(runs, run.Subject, r, n);
             var chosen = await MemberRunAsync(candidates, visible, ct);
             if (!range && r == repo && n == run.Subject.PrNumber && chosen?.RunId != run.Id)
                 throw new ConflictException("Open the linked deck from the current review run of this pull request.", "review_deck_stale_owner");
