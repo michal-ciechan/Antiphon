@@ -24,6 +24,62 @@ namespace Antiphon.Tests.Review;
 public sealed class ReviewDeckSlideTests
 {
     [Test]
+    public async Task Rewriting_questions_cannot_certify_inferred_risk_from_an_obsolete_writer()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var model = new ScriptedCompletions();
+        await using var services = Services(schema.ConnectionString, new() { PerSlide = false }, model);
+        Guid run, deck;
+        int questions;
+        const string oldReason = "Categorise's highest blast-radius score is 5 of 5.";
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var sp = scope.ServiceProvider;
+            run = await SeedAsync(sp, (row, _) => row.Nodes = [Selection(1, 1, Check("currency", "Currency rule"))]);
+            deck = (await sp.GetRequiredService<ReviewDeckService>().GenerateAsync(run, new(null), default)).Id;
+            var db = sp.GetRequiredService<AppDbContext>();
+            var stored = await db.ReviewDecks.SingleAsync(d => d.Id == deck);
+            var story = JsonSerializer.Deserialize<DeckStory>(stored.StoryJson, ReviewWalk.Json)!;
+            questions = story.Slides.ToList().FindIndex(s => s.Kicker == "Questions") + 1;
+            questions.ShouldBeGreaterThan(1);
+            var slides = story.Slides.ToList();
+            slides[0] = slides[0] with
+            {
+                Columns = slides[0].Columns.Select(c => c.Select(b => b is DeckSummaryBlock summary
+                    ? summary with { Risk = new("high", new(oldReason, "inferred")) } : b).ToList()).ToList(),
+            };
+            // 76b19366 hashed {"revision":2,"findings":[]} and could carry old code risk as inferred.
+            stored.StoryJson = ReviewWalk.ToJson(story with
+            {
+                Slides = slides, FindingEvidence = "639464D113A608A5FF1472CB4E742699980F94DFE546E99C02B2F93F78F14E06",
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await using var fresh = services.CreateAsyncScope();
+        var decks = fresh.ServiceProvider.GetRequiredService<ReviewDeckService>();
+        (await decks.ListAsync(run, default)).CurrentDeckId.ShouldBeNull();
+        var rewritten = await decks.RegenerateSlideAsync(run, deck, questions, default);
+        rewritten.Deck.Deck.Stale.ShouldBeTrue();
+        rewritten.Deck.Story.TryGetProperty("findingEvidence", out _).ShouldBeFalse();
+        (await decks.ListAsync(run, default)).CurrentDeckId.ShouldBeNull();
+        foreach (var json in new[] { (await decks.GetAsync(run, deck, default)).Story.GetRawText(),
+                     (await decks.DownloadAsync(run, deck, default)).Html })
+        {
+            json.ShouldContain("Review evidence unverified");
+            json.ShouldNotContain("highest blast-radius score is 5");
+        }
+        var replacement = await decks.OpenAsync(run, default);
+        (replacement.Cached, replacement.ModelCalls).ShouldBe((false, 1));
+        replacement.Deck.Id.ShouldNotBe(deck);
+        var current = (await decks.GetAsync(run, replacement.Deck.Id, default)).Story.GetRawText();
+        current.ShouldContain("highest blast-radius score is 1");
+        current.ShouldContain("\"level\":\"low\"");
+        (await decks.OpenAsync(run, default)).Cached.ShouldBeTrue();
+        model.Requests.Count.ShouldBe(3);
+    }
+
+    [Test]
     public async Task Deck_calls_use_the_union_of_selected_checks_and_last_available_categorisation()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
