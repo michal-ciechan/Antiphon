@@ -26,8 +26,8 @@ Name classes (CARD-1782) or none for migrations, public DTOs/routes, operation l
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 Isolated build + exact filter per row. Union=ordinary scope. Min=--min-executed. EstimatedMinutes target 2x p95. total=max(30,2*sum+10) else totalTimeoutOverrideReason. Unit shards share build. TRX per row. See docs/testing-and-build.md.
 ### Cost
-- ordinary V/R floor (Code)=sum EstimatedMinutes. PC floor (Mutation). Filters/minutes. Estimate/measure build+setup+V/R+PC cycles. Quantify savings or justify zero.
-- Apply docs/test-performance-standards.md#r10-cheap-seams. Count setup/code process starts per test. Note seam/budget gaps.
+- ordinary V/R floor (Code)=sum EstimatedMinutes. PC floor (Mutation). Filters/minutes. Estimate/measure build+setup+V/R+PC cycles. Minutes saved or why zero.
+- Apply docs/test-performance-standards.md#r10-cheap-seams. Count setup/code process starts per test. Note seam/budget gaps. Answer R11.
 
 Handoff: guards=N, mapped=N, missing=0, duplicate PC maps=0. Mutation runs all PCs. Numeric Cost.
 Commit/push. next: code if complete, plan for gaps, decide for human choices.

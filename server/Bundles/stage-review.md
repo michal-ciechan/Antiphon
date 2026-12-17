@@ -10,8 +10,8 @@ subjectTaskId: <reviewed source task's full GUID: owner unless brief names --fro
 reviewedSourceSha: <full SHA actually reviewed>
 reviewedSourceClean: ?
 ordinaryScopeCompleted: <Full|Interim|None>
-reviewRound: <1|2|3>
-reviewedRange: <a>..<tip>
+reviewRound: <1-3>
+reviewedRange: <a..b>
 Full only when the whole required selection ran. The caller lands that owner with --expected-source-sha from this evidence.
 Platform: GET /api/runner-defaults, GET /api/session-runners; embed no fleet location. Omit --runner unless pinning one host. Omit --platform unless OS needed; --platform Any unpins.
 next: land for clean Final; review (Final) for clean Interim; code when there are defects (name them in `handoff:`); decide for a blocking human choice.
@@ -19,4 +19,5 @@ MIGRATION: run downgrade selector; report its count. +impacted rows
 scripts/antiphon evidence-diff --base <candidate base>
 For changed input waits: what releases the waiting session, after how long? Parking disabled means no automatic release deadline (CARD-1083).
 docs/testing-and-build.md#os-branch-witnesses, #performance-standards.
-KISS.
+Do R11
+KISS

@@ -105,6 +105,10 @@ Every Plan includes `## Performance budget`, even when TestDesign follows separa
 - Phase budgets for container start/readiness, data preparation, host startup, migrations,
   snapshot/restore/clone, test body and teardown; build and admission/slot wait reported separately.
 - Once-per-run/assembly/session setup ownership, per-test isolation and any fresh-start witness.
+- Child process starts per test in setup, product code and teardown, including launcher
+  children, with the expected cost on Windows as well as Linux.
+- The fake-clock seam for each product deadline a test exercises, or how the work fits that
+  deadline on the slowest supported host.
 - Recording artifact location, per-test/group membership and external-call spans/bounds.
 - Every timeout set, its approximately 2x measured-p95 derivation, and card/justification for an
   exception or provisional sample. Reference the Debug task for any duration over 30 minutes.
@@ -114,8 +118,18 @@ from measurements; this section does not add checkpoint columns or alter receipt
 
 ### Review performance checklist
 
-For each new or changed test/fixture and its Plan budget, Review checks:
+For each new or changed test or fixture, answer the [R11 Review questions](test-performance-standards.md#review)
+against the diff and the Plan budget. Check [R10](test-performance-standards.md#r10-cheap-seams)
+alongside setup and timing.
 
+- The budget counts process starts per test across setup, product code and teardown, including
+  helpers and launchers. It accounts for Windows costs even when measurements come from Linux.
+- Assertions check intent or outcome and allow equivalent implementations. Flag dependencies
+  on exact command text or counts.
+- Real CLI tests live in a separate CLI contract project and share assertions with the
+  in-process implementation. Any real CLI process elsewhere has a stated justification.
+- Host speed cannot decide pass or fail. Each product deadline has a fake clock or evidence
+  that the work fits on the slowest supported host.
 - Expensive AppHost/web-host/container/migration/seed setup is shared once per run/assembly/session;
   per-test isolation uses snapshots/templates/clones/transactions, with explicit startup-test exceptions.
 - Test and row timeouts track about 2x measured p95; longer limits and provisional samples carry
