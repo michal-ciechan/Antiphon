@@ -39,6 +39,111 @@ public class PhoneHomeLaunchTransportTests
     private const int ReattachWaitSeconds = 90;
 
     [Test]
+    [Arguments("kill")]
+    [Arguments("list")]
+    [Arguments("reload")]
+    public async Task C2584_Cancelled_conditional_stop_retains_the_committed_retry_identity(string cut)
+    {
+        using var stop = new CancellationTokenSource();
+        var reload = new CancelOnSessionRead(stop);
+        await using var world = await LaunchWorld.CreateAsync(fault: reload);
+        await using var db = world.OpenDb();
+        await db.AgentSessions.Where(s => s.Id == world.SessionId)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Running));
+        var peer = world.PeerA;
+        peer.Sessions.Add(new(world.SessionId, 1, world.Generation, "Running", null, "", 0,
+            AcceptedStartedAt: world.Generation));
+        Guid? committed = null;
+        SessionStatus? statusAtRequest = null;
+        peer.ReplyAsync = async request =>
+        {
+            if (request.Operation == PhoneHomeOperation.KillGeneration)
+            {
+                statusAtRequest = (await world.ReadSessionAsync()).Status;
+                committed = await db.AgentIncidents.AsNoTracking().Where(i => i.SessionId == world.SessionId
+                    && i.FailureReason == world.Pending).Select(i => (Guid?)i.Id).SingleOrDefaultAsync();
+                if (cut == "kill") stop.Cancel();
+                return Result(request, new RunnerKillGenerationResult(
+                    world.SessionId, true, KillGenerationOutcomes.Killed, world.Generation));
+            }
+            if (request.Operation == PhoneHomeOperation.List)
+            {
+                if (cut == "list") stop.Cancel();
+                if (cut == "reload") reload.Armed = true;
+            }
+            return null;
+        };
+        await Should.ThrowAsync<OperationCanceledException>(() => world.StopAsync(stop.Token));
+        statusAtRequest.ShouldBe(SessionStatus.Stopping);
+        committed.ShouldNotBeNull("the peer must already have a durable retry obligation at the first RPC");
+        peer.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(1);
+        if (cut != "kill") peer.RequestCount(PhoneHomeOperation.List).ShouldBe(1);
+        if (cut == "reload") reload.Fired.ShouldBeTrue();
+        (await world.ReadSessionAsync()).Status.ShouldBe(SessionStatus.Stopping);
+        (await world.ReadKillIntentsAsync()).ShouldBe([world.Pending]);
+        (await world.ReapAsync()).ShouldBe(0);
+        peer.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(1);
+
+        peer.ReplyAsync = null;
+        peer.Reply = request =>
+        {
+            if (request.Operation != PhoneHomeOperation.KillGeneration) return null;
+            var target = request.Payload!.Value.GetProperty("expectedAcceptedStartedAt").GetDateTime();
+            if (target != world.Generation) return Refusal(request);
+            peer.Sessions[0] = peer.Sessions.Single() with { Status = "Exited" };
+            return Result(request, new RunnerKillGenerationResult(world.SessionId, true, KillGenerationOutcomes.Killed, target));
+        };
+        world.Clock.Advance(TimeSpan.FromMinutes(2));
+        (await world.ReapAsync()).ShouldBe(1);
+        peer.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(2);
+        (await world.ReadKillIntentsAsync()).ShouldBe(["reconciled"]);
+        (await db.AgentIncidents.AsNoTracking().SingleAsync(i => i.Id == committed)).FailureReason.ShouldBe("reconciled");
+    }
+
+    private sealed class CancelOnSessionRead(CancellationTokenSource stop) : DbCommandInterceptor
+    {
+        public bool Armed { get; set; }
+        public bool Fired { get; private set; }
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (Armed && command.CommandText.Contains("FROM \"AgentSessions\"", StringComparison.Ordinal))
+            {
+                Fired = true;
+                stop.Cancel();
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    [Test]
+    public async Task C2584_Rejected_remote_stop_insert_rolls_back_stopping_and_sends_nothing()
+    {
+        await using var world = await LaunchWorld.CreateAsync();
+        await using var db = world.OpenDb();
+        await db.AgentSessions.Where(s => s.Id == world.SessionId)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Running));
+        await db.Database.ExecuteSqlRawAsync("""
+            ALTER TABLE "AgentIncidents" ADD CONSTRAINT reject_stop
+            CHECK ("FailureReason" NOT LIKE 'pending:kill-generation:%') NOT VALID
+            """);
+        world.PeerA.Sessions.Add(new(world.SessionId, 1, world.Generation, "Running", null, "", 0,
+            AcceptedStartedAt: world.Generation));
+        world.PeerA.Reply = request => request.Operation == PhoneHomeOperation.KillGeneration ? Refusal(request) : null;
+        var failure = await Should.ThrowAsync<DbUpdateException>(() => world.StopAsync(default));
+        failure.GetBaseException().Message.ShouldContain("reject_stop");
+        (await world.ReadSessionAsync()).Status.ShouldBe(SessionStatus.Running);
+        (await world.ReadKillIntentsAsync()).ShouldBeEmpty();
+        world.PeerA.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(0);
+        await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "AgentIncidents" DROP CONSTRAINT reject_stop""");
+        (await world.StopAsync(default)).ShouldBeFalse();
+        (await world.ReadSessionAsync()).Status.ShouldBe(SessionStatus.Stopping);
+        (await world.ReadKillIntentsAsync()).ShouldBe([world.Pending]);
+        world.PeerA.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(1);
+    }
+
+    [Test]
     public async Task C2584_Refused_reattach_before_adapter_binding_still_reaps_the_accepted_generation()
     {
         await using var world = await LaunchWorld.CreateAsync();
@@ -1015,6 +1120,13 @@ public class PhoneHomeLaunchTransportTests
             (await dispatcher.FailDeadSessionTasksAsync(default)).ShouldBe(0);
             Clock.Advance(TimeSpan.FromMinutes(5));
             (await dispatcher.FailDeadSessionTasksAsync(default)).ShouldBe(1);
+        }
+
+        public async Task<bool> StopAsync(CancellationToken ct)
+        {
+            using var scope = _harness.Provider.CreateScope();
+            return await scope.ServiceProvider.GetRequiredService<AgentSessionService>()
+                .KillGenerationAsync(SessionId, Generation, SessionTerminationSource.SystemRequest, ct);
         }
 
         public Task Launch()
