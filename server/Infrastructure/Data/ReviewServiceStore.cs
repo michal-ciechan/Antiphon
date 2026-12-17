@@ -63,7 +63,7 @@ public sealed class ReviewServiceStore(AppDbContext db) : IReviewServiceStore
         return rows.Select(r => new ReviewCredentialUsageRow(r.Profile, r.Cost, r.Input, r.Output, r.Count)).ToList();
     }
 
-    public Task<decimal> CredentialSpendAsync(string? profile, int? days, DateTime now, CancellationToken ct) =>
+    public Task<decimal> SpentAsync(string? profile, int? days, DateTime now, CancellationToken ct) =>
         ReviewCredentialSpendQuery.SpentAsync(db, profile, days, now, ct);
 
     public Task<bool> NewerIterationAsync(Guid runId, int iteration, CancellationToken ct) =>

@@ -10,13 +10,23 @@ internal sealed record ReviewPollingRunHead(Guid Id, int PrNumber, ReviewRunStat
 
 internal interface IReviewPollingStore
 {
+    // These claims are delivered by finding sync even on instances that never poll repositories.
+    const string FixSummaryPrefix = "fix-check:";
+    const string FixSummaryHeading = "**Fix check**\n- ";
+    const int MaxSummaryReadFailures = 6;
+
     Task<Dictionary<int, ReviewPollingRunHead>> LatestRunsAsync(ReviewHost host, string repositoryKey, CancellationToken ct);
     Task<List<Guid>> UnboundRunIdsAsync(ReviewHost host, string repo, CancellationToken ct);
     Task<bool> HasHandledCommandAsync(ReviewHost host, string repositoryKey, string marker, CancellationToken ct);
     Task<bool> TryClaimAsync(string repositoryKey, string commentId, int prNumber, DateTime now, CancellationToken ct);
     Task SetReplyAsync(string repositoryKey, string commentId, string reply, CancellationToken ct);
     Task<List<ReviewPollingCommandClaim>> PendingAcknowledgementsAsync(string repositoryKey, int maxAttempts, int limit, CancellationToken ct);
+    Task<List<ReviewPollingCommandClaim>> PendingCommandSummariesAsync(string repositoryKey, int maxAttempts, int limit, CancellationToken ct);
+    Task<List<ReviewPollingCommandClaim>> PendingFixSummariesAsync(int maxAttempts, int limit, CancellationToken ct);
+    Task<List<ReviewPollingCommandClaim>> SummaryClaimsAsync(string repositoryKey, int prNumber, CancellationToken ct);
     Task<bool> TryBeginAcknowledgementAsync(string repositoryKey, string commentId, int maxAttempts, CancellationToken ct);
+    Task<bool> SummaryReadsExhaustedAsync(string repositoryKey, string commentId, CancellationToken ct);
+    Task<int> RecordSummaryReadFailureAsync(string repositoryKey, string commentId, DateTime now, CancellationToken ct);
     Task<int> AcknowledgementAttemptsAsync(string repositoryKey, string commentId, CancellationToken ct);
     Task MarkAcknowledgedAsync(string repositoryKey, string commentId, DateTime now, bool onlyPending, CancellationToken ct);
 

@@ -161,6 +161,7 @@ public sealed class ScriptedCodeHost : ICodeHost
 
     /// <summary>CARD-2412: thrown by the conversation-comment listing when set.</summary>
     public CodeHostException? ListConversationCommentsFailure { get; set; }
+    public CodeHostException? RepositoryFeedFailure { get; set; }
 
     /// <summary>CARD-2412: thrown by the submitted-review listing when set.</summary>
     public CodeHostException? ListSubmittedReviewsFailure { get; set; }
@@ -526,6 +527,7 @@ public sealed class ScriptedCodeHost : ICodeHost
         lock (pr)
         {
             pr.Replies.Add((commentId, body));
+            pr.AfterReplyAccepted?.Invoke(commentId, body);
             return Task.FromResult(new CodeHostThreadReply($"reply{pr.Replies.Count}", null));
         }
     }
@@ -533,6 +535,8 @@ public sealed class ScriptedCodeHost : ICodeHost
     public Task ResolveThreadAsync(CodeHostTarget target, string threadId, CancellationToken ct)
     {
         var pr = Of(target);
+        if (pr.ResolveFailure?.Invoke() is { } failure)
+            throw failure;
         lock (pr)
             pr.Resolved.Add(threadId);
         return Task.CompletedTask;
@@ -655,9 +659,20 @@ public sealed class ScriptedCodeHost : ICodeHost
             .ToList();
     }
 
+    /// <summary>Exercise the real host's conversation pagination with the rest of the PR scripted.</summary>
+    public ICodeHost? ConversationReader { get; set; }
+
+    public async Task<CodeHostConversationListing> ListPrConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct) =>
+        ConversationReader is { } reader ? await reader.ListPrConversationCommentsAsync(target, since, ct)
+            : new([.. (await ListConversationCommentsAsync(target, since, ct)).Where(c => c.PrNumber == target.PrNumber)], capped: false);
+
     /// <summary>Comments created at or after <paramref name="since"/> (they are never edited), oldest first.</summary>
     public Task<IReadOnlyList<CodeHostConversationComment>> ListConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct)
     {
+        if (ConversationReader is { } reader)
+            return reader.ListConversationCommentsAsync(target, since, ct);
+        if (target.PrNumber is null && RepositoryFeedFailure is { } outage)
+            throw outage;
         if (ListConversationCommentsFailure is { } failure)
             throw failure;
         lock (_comments)
@@ -669,10 +684,15 @@ public sealed class ScriptedCodeHost : ICodeHost
         }
     }
 
+    public async Task<IReadOnlyList<CodeHostConversationComment>> ListPullRequestCommentsAsync(CodeHostTarget target, CancellationToken ct) =>
+        ConversationReader is { } reader ? await reader.ListPullRequestCommentsAsync(target, ct)
+            : (await ListConversationCommentsAsync(target, DateTime.UnixEpoch, ct)).Where(c => c.PrNumber == target.PrNumber).ToList();
+
     /// <summary>CARD-2412: submitted review bodies, in the order they were scripted.</summary>
     public Task<IReadOnlyList<CodeHostSubmittedReview>> ListSubmittedReviewsAsync(CodeHostTarget target, CancellationToken ct)
     {
-        _ = ct;
+        if (ConversationReader is { } reader)
+            return reader.ListSubmittedReviewsAsync(target, ct);
         if (ListSubmittedReviewsFailure is { } failure)
             throw failure;
         // GitHub lists one pull request's reviews (pulls/{n}/reviews); listing every PR's let a test that ran earlier on the same host
@@ -838,6 +858,8 @@ public sealed class ScriptedPr(int number, string title, string author, string b
 
     public List<string> ApprovalBodies { get; } = [];
     public List<(string CommentId, string Body)> Replies { get; } = [];
+    public Action<string, string>? AfterReplyAccepted { get; set; }
+    public Func<CodeHostException?>? ResolveFailure { get; set; }
     public List<string> Resolved { get; } = [];
     public List<string> BranchUpdates { get; } = [];
     public List<(string HeadSha, string Method)> Merges { get; } = [];
@@ -901,6 +923,7 @@ public sealed class ScriptedDecisions : IDecisionModel
     private readonly ConcurrentDictionary<string, DecisionAnswer> _answers = new(StringComparer.Ordinal);
 
     public ConcurrentQueue<DecisionRequest> Requests { get; } = new();
+    public Action<DecisionOptions>? BeforeDecision { get; set; }
 
     /// <summary>Serves no dialect, like an instance with no Jev key and no seats: every decision chain fails.</summary>
     public bool Offline { get; set; }
@@ -912,6 +935,7 @@ public sealed class ScriptedDecisions : IDecisionModel
         _answers.Clear();
         Requests.Clear();
         Offline = false;
+        BeforeDecision = null;
     }
 
     public ScriptedDecisions Yes(string name, double probability)
@@ -921,9 +945,9 @@ public sealed class ScriptedDecisions : IDecisionModel
         return this;
     }
 
-    public ScriptedDecisions Pick(string name, string value, DecisionQuestionKind kind = DecisionQuestionKind.Score)
+    public ScriptedDecisions Pick(string name, string value, DecisionQuestionKind kind = DecisionQuestionKind.Score, double confidence = 0.9)
     {
-        _answers[name] = new DecisionAnswer(name, kind, value, 0.9, null, false);
+        _answers[name] = new DecisionAnswer(name, kind, value, confidence, null, false);
         return this;
     }
 
@@ -942,6 +966,7 @@ public sealed class ScriptedDecisions : IDecisionModel
 
     public Task<DecisionResult> DecideAsync(DecisionRequest request, DecisionOptions options, CancellationToken ct)
     {
+        BeforeDecision?.Invoke(options);
         Requests.Enqueue(request);
         var answers = request.Questions.Where(q => _answers.ContainsKey(q.Name)).ToDictionary(q => q.Name, q => _answers[q.Name]);
         return Task.FromResult(new DecisionResult(answers, new DecisionUsage(100 * request.Questions.Count, 0), 0.0001m * request.Questions.Count,

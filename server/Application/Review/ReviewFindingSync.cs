@@ -18,7 +18,8 @@ namespace Antiphon.Server.Application.Review;
 /// thread and posts nothing.
 /// </summary>
 public sealed class ReviewFindingSync(IReviewFindingSyncStore store, IUnitOfWork work, CodeHostRouter router, IEventBus events, TimeProvider time,
-    IOptions<ReviewSettings> settings, ILogger<ReviewFindingSync> logger, IOptions<ReviewPolicySettings> policy)
+    IOptions<ReviewSettings> settings, ILogger<ReviewFindingSync> logger, IOptions<ReviewPolicySettings> policy,
+    ReviewPublications? publications = null)
 {
     public const int MaxEventsPerPass = IReviewFindingSyncStore.MaxEventsPerPass;
 
@@ -28,6 +29,17 @@ public sealed class ReviewFindingSync(IReviewFindingSyncStore store, IUnitOfWork
     /// <summary>Syncs pending responses on runs resolved through a code host. Returns the responses handled.</summary>
     public async Task<int> SyncAsync(CancellationToken ct)
     {
+        if (publications is not null)
+        {
+            try
+            {
+                await publications.RecoverAsync(ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                logger.LogWarning("Summary recovery interrupted ({Kind}). Continuing finding sync.", ex.GetType().Name);
+            }
+        }
         var pending = await store.PendingFindingIdsAsync(ct);
         if (pending.Count == 0)
             return 0;
@@ -84,9 +96,9 @@ public sealed class ReviewFindingSync(IReviewFindingSyncStore store, IUnitOfWork
                     new(finding.Id, evt.Id, finding.ExternalThreadId, finding.ExternalCommentId, finding.ExternalThreadUrl));
                 try
                 {
-                    if (!resolveOnly)
-                        await audited.Host.ReplyToThreadAsync(audited.Target, finding.ExternalCommentId, reply, ct);
                     var resolves = Resolves(evt, trustAuthor);
+                    if (!resolveOnly)
+                        await ReplyOnceAsync(run, evt.Id, audited, finding.ExternalCommentId, reply, ct);
                     // A thread id not recorded at publish is looked up by the comment that started it (GitHub GraphQL).
                     if (resolves && binding.Host.Capabilities.CanResolveThreads && (finding.ExternalThreadId ?? finding.ExternalCommentId) is { } thread)
                     {
@@ -102,7 +114,8 @@ public sealed class ReviewFindingSync(IReviewFindingSyncStore store, IUnitOfWork
                 }
                 catch (CodeHostException ex)
                 {
-                    logger.LogWarning("Review finding {Key}: reply rejected by the code host ({Message})", finding.Key, ex.Message);
+                    logger.LogWarning("Reply sync failed for finding {Key} on run {RunId}, event {EventId} ({Message})",
+                        finding.Key, finding.RunId, evt.Id, ex.Message);
                     evt.SyncState = ReviewSyncState.Failed;
                 }
             }
@@ -118,6 +131,22 @@ public sealed class ReviewFindingSync(IReviewFindingSyncStore store, IUnitOfWork
         foreach (var runId in runIds)
             await events.PublishToAllAsync(ReviewService.RunChangedEvent, new ReviewRunChangedEvent(runId), ct);
         return handled;
+    }
+
+    // The attempt must survive a lost response or a rollback. Re-read it under the row lock so even
+    // two workers that recorded attempts before either took the lock serialize the host check and send.
+    private async Task ReplyOnceAsync(ReviewFindingSyncRun run, Guid eventId, CodeHostBinding binding, string parent, string body, CancellationToken ct)
+    {
+        var repository = ReviewPublications.RepositoryKey(run.Id, run.Subject);
+        var key = $"thread-reply:{eventId:N}";
+        if (!await store.RecordThreadReplyAttemptAsync(repository, key, run.Subject.PrNumber!.Value, time.GetUtcNow().UtcDateTime, ct))
+            return;
+
+        await using var transaction = await work.BeginAsync(ct, joinExisting: false);
+        if (await store.ClaimThreadReplyAsync(repository, key, time.GetUtcNow().UtcDateTime, ct) is not { } attempts)
+            return;
+        await ReviewPublications.PostThreadReplyAsync(binding, parent, body, key, reconcile: attempts > 1, ct);
+        await transaction.CommitAsync(ct);
     }
 
     /// <summary>

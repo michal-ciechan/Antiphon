@@ -57,6 +57,10 @@ public static class ReviewRoundsPolicy
     public static readonly IReadOnlyList<ReviewFindingStatus> OpenStatuses =
         [ReviewFindingStatus.Open, ReviewFindingStatus.WillFix, ReviewFindingStatus.Disputed];
 
+    /// <summary>The verifier needs reply history to select claims. Settled findings still never block a round.</summary>
+    internal static readonly IReadOnlyList<ReviewFindingStatus> FixCheckStatuses =
+        [.. OpenStatuses, ReviewFindingStatus.Fixed, ReviewFindingStatus.Accepted, ReviewFindingStatus.Deferred];
+
     /// <summary>
     /// GitHub #267: the flag on a major the verifier rated below <see cref="ReviewPolicySettings.WorthAdviceBelow"/> when it was
     /// raised: advice, never blocking (<see cref="IsBlocking"/>), and counted apart from the run's open findings.

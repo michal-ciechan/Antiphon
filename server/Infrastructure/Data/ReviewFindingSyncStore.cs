@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Infrastructure.Data;
 
-/// <summary>CARD-1729 Phase 9, round (d): <see cref="IReviewFindingSyncStore"/>, the sync's three reads with their captured names.</summary>
+/// <summary>CARD-1729 Phase 9, round (d): <see cref="IReviewFindingSyncStore"/>, the sync's reads and thread reply receipts.</summary>
 public sealed class ReviewFindingSyncStore(AppDbContext db) : IReviewFindingSyncStore
 {
     public Task<List<Guid>> PendingFindingIdsAsync(CancellationToken ct) =>
@@ -27,4 +27,27 @@ public sealed class ReviewFindingSyncStore(AppDbContext db) : IReviewFindingSync
                 r.Id, r.Subject, r.EffectivePolicy,
                 r.Iterations.OrderByDescending(i => i.Iteration).Select(i => i.HeadSha).FirstOrDefault()))
             .ToDictionaryAsync(r => r.Id, ct);
+
+    // Commit before the send transaction. Leave Reply null so the PR command poller never delivers a thread reply.
+    public async Task<bool> RecordThreadReplyAttemptAsync(string repositoryKey, string key, int prNumber, DateTime now, CancellationToken ct) =>
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "ReviewPollingCommandClaims" AS claim ("RepositoryKey", "CommentId", "PrNumber", "ClaimedAt", "AckAttempts")
+            VALUES ({repositoryKey}, {key}, {prNumber}, {now}, 1)
+            ON CONFLICT ("RepositoryKey", "CommentId") DO UPDATE SET "AckAttempts" = claim."AckAttempts" + 1
+            WHERE claim."AcknowledgedAt" IS NULL
+            """, ct) != 0;
+
+    public async Task<int?> ClaimThreadReplyAsync(string repositoryKey, string key, DateTime now, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("A thread reply receipt needs the send transaction.");
+
+        // The conditional update takes the row lock. The receipt becomes visible only on commit after delivery.
+        var attempts = await db.Database.SqlQuery<int?>($"""
+            UPDATE "ReviewPollingCommandClaims" SET "AcknowledgedAt" = {now}
+            WHERE "RepositoryKey" = {repositoryKey} AND "CommentId" = {key} AND "AcknowledgedAt" IS NULL
+            RETURNING "AckAttempts" AS "Value"
+            """).ToListAsync(ct);
+        return attempts.SingleOrDefault();
+    }
 }
