@@ -20,3 +20,10 @@ B delegation-review-credential-overlay | server/Application/Review/DelegationRev
 # with their own composer reader (Claude, Codex) must stay constants in the expression tree, so
 # moving the Codex term behind the integration would change the generated SQL.
 F delivery-composerless-recovery | server/Infrastructure/Data/SessionMessageQueueStore.Queue.cs | AgentKind.Codex@ComposerlessUnknownAttempts
+
+# GitHub review pickup (docs/superpowers/plans/2026-12-17-card-0000-github-review-issue-pickup-plan.md): the pickup
+# runs only Codex or Claude, by its own setting. The validator admits just those two kinds, and the verdict call picks
+# the provider, request dialect and default URL from the kind. Moving both behind IAgentKindIntegration (a review-API
+# member) is the pickup work's follow-up; these rows keep master green until then (2026-12-17).
+D pickup-agent-kind-admission | server/Application/Settings/OrchestratorSettingsValidator.cs | AgentKind.Codex@Validate
+B pickup-review-api-endpoint | server/Application/Services/GitHubReviewWorker.cs | AgentKind.Codex@Resolve
