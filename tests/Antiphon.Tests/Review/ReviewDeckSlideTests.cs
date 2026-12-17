@@ -252,6 +252,71 @@ public sealed class ReviewDeckSlideTests
     }
 
     [Test]
+    public async Task Unstamped_history_is_readable_without_attesting_to_an_unverified_finding()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var services = Services(schema.ConnectionString, new(), new ScriptedCompletions());
+        Guid run, deck;
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var sp = scope.ServiceProvider;
+            run = await SeedAsync(sp, (row, db) =>
+            {
+                row.Nodes = [Output(1, 1, "publish", ReviewNodeKind.Code, VerifiedPublication("F1"))];
+                db.ReviewFindings.Add(OpenFinding(row, Candidate("A", "Unscored subtotal")));
+            });
+            var service = sp.GetRequiredService<ReviewDeckService>();
+            deck = (await service.GenerateAsync(run, new(null, Rebuild: true), default)).Id;
+            var original = (await service.GetAsync(run, deck, default)).Story;
+            var questions = original.GetProperty("slides").EnumerateArray().ToList().FindIndex(s => s.GetProperty("kicker").GetString() == "Questions");
+            await service.RegenerateSlideAsync(run, deck, questions + 1, default);
+
+            // Persist the old wire shapes at today's head and prompt, including an earlier slide version.
+            var context = sp.GetRequiredService<AppDbContext>();
+            var stored = await context.ReviewDecks.SingleAsync(d => d.Id == deck);
+            var story = JsonSerializer.Deserialize<DeckStory>(stored.StoryJson, ReviewWalk.Json)!;
+            stored.StoryJson = ReviewWalk.ToJson(story with { FindingEvidence = null });
+            stored.StoryJson.ShouldContain("1 verified findings");
+            stored.StoryJson.ShouldContain("worst verified finding is major");
+            stored.StoryJson.ShouldContain("Unscored subtotal");
+            stored.StoryJson.ShouldNotContain("findingEvidence");
+            var publish = await context.ReviewNodeExecutions.SingleAsync(n => n.RunId == run && n.NodeId == "publish");
+            publish.OutputJson = ReviewWalk.ToJson(new PublishOutput(["F1"], [], [], null, null));
+            await context.SaveChangesAsync();
+        }
+
+        await using var fresh = services.CreateAsyncScope();
+        var decks = fresh.ServiceProvider.GetRequiredService<ReviewDeckService>();
+        var detail = await decks.GetAsync(run, deck, default);
+        var download = await decks.DownloadAsync(run, deck, default);
+        var list = await decks.ListAsync(run, default);
+        (detail.Deck.HeadSha, detail.Deck.PromptVersion).ShouldBe((list.HeadSha, list.PromptVersion));
+        detail.Deck.Stale.ShouldBeTrue();
+        list.CurrentDeckId.ShouldBeNull();
+        var embedded = download.Html.Split("id=\"story\">")[1].Split("</script>")[0];
+        foreach (var json in new[] { detail.Story.GetRawText(), embedded })
+        {
+            json.ShouldContain("Unscored subtotal");
+            json.ShouldContain("unverified", Case.Insensitive);
+            json.ShouldNotContain("1 verified findings");
+            json.ShouldNotContain("worst verified finding");
+            json.ShouldNotContain("\"source\":\"finding\"");
+            json.ShouldNotContain("\"text\":\"Unscored subtotal\",\"label\":\"verified\"");
+        }
+        detail.SlideVersions!.Count.ShouldBe(2);
+        foreach (var version in detail.SlideVersions!)
+        {
+            version.Content.GetRawText().ShouldContain("Unscored subtotal");
+            version.Content.GetRawText().ShouldNotContain("\"source\":\"finding\"");
+        }
+        var replacement = await decks.OpenAsync(run, default);
+        replacement.Deck.Id.ShouldNotBe(deck);
+        (await decks.GetAsync(run, replacement.Deck.Id, default)).Story.GetRawText().ShouldNotContain("Unscored subtotal");
+        var untouched = await fresh.ServiceProvider.GetRequiredService<AppDbContext>().ReviewDecks.AsNoTracking().SingleAsync(d => d.Id == deck);
+        untouched.StoryJson.ShouldContain("1 verified findings");
+    }
+
+    [Test]
     public async Task Legacy_publication_without_eligibility_does_not_answer_a_check()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
