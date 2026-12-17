@@ -77,10 +77,9 @@ public static class ReviewDeckSteps
     /// needed), stored with code's slides written and the model's slides pending. Each pending slide is written the first time someone
     /// opens it (<see cref="WriteSlideAsync"/>).
     /// </summary>
-    internal static async Task<ReviewDeckGenerated> OutlineAsync(ReviewWalk walk, string chain, string source, string? createdBy, string kind,
-        CancellationToken ct)
+    private static async Task<ReviewDeckGenerated> OutlineAsync(ReviewWalk walk, string chain, ReviewDeckInputs inputs, string source,
+        string? createdBy, string kind, CancellationToken ct)
     {
-        var inputs = await InputsAsync(walk, null, ct);
         var prompt = await ReviewDeckPrompts.ForWalkAsync(walk, kind, ct);
         var draft = ReviewDeckBuilder.Prepare(inputs, walk.Services.GetRequiredService<ReviewFileClassifier>(), kind, prompt);
         var answered = await walk.Services.GetRequiredService<CompletionChain>().CompleteAsync(chain,
@@ -161,19 +160,6 @@ public static class ReviewDeckSteps
         story.DiffCoverage is { } shared && slide.DiffCoverage is { } files && files.SequenceEqual(shared)
             ? slide.WithoutCoverage() : slide;
 
-    /// <summary>GitHub #218 (reopened): whether a deck's story still has slides an outline-first deck has not written.</summary>
-    internal static bool HasPending(string storyJson)
-    {
-        try
-        {
-            return JsonSerializer.Deserialize<DeckStory>(storyJson, ReviewWalk.Json)?.Pending is { Count: > 0 };
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
-    }
-
     /// <summary>GitHub #218: the run's deck generation setting for <paramref name="kind"/> (no viewer preference: the run's own).</summary>
     internal static ReviewDeckGenerationSetting SettingOf(ReviewWalk walk, string kind = ReviewerKind) =>
         ReviewDeckGeneration.Resolve(walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy, walk.Run.EffectivePolicy, kind, null);
@@ -195,9 +181,8 @@ public static class ReviewDeckSteps
         var chain = walk.ChainName(node);
         try
         {
-            var previous = await PreviousAsync(walk, null, ct, kind);
             var inputs = await InputsAsync(walk, node.StringParam("focus"), ct);
-            var made = await GenerateAsync(walk, chain, inputs, NodeSource, execution.Id, null, previous, false, kind, ct);
+            var made = await GenerateAsync(walk, chain, inputs, NodeSource, execution.Id, null, kind, null, rebuild: false, outline: false, ct);
             return NodeResult.Ok(null, $"Deck written: {made.Deck.Slides} slides at {Short(made.Deck.HeadSha)}"
                     + (made.Problems.Count > 0 ? $"; {made.Problems.Count} model reference(s) dropped or downgraded" : ""),
                 new ReviewDeckNodeOutput(made.Deck.Id, made.Deck.Title, made.Deck.HeadSha, made.Deck.Slides, made.Problems), made.Usage);
@@ -210,17 +195,20 @@ public static class ReviewDeckSteps
     }
 
     /// <summary>
-    /// Builds, checks and stores one deck from the caller's evidence for the walk's iteration. GitHub #218
-    /// follow-up: with <paramref name="previous"/> (a deck of the same PR and kind at an earlier head) the deck is an incremental update of
-    /// it; <paramref name="rebuild"/> records a deck a person asked to write from scratch.
+    /// Builds, checks and stores one deck. Choose the generation path using the same evidence that
+    /// will stamp the result, including an automatic deck's not-yet-saved Publish verdict.
     /// </summary>
     internal static async Task<ReviewDeckGenerated> GenerateAsync(ReviewWalk walk, string chain, ReviewDeckInputs inputs, string source, Guid? executionId,
-        string? createdBy, ReviewDeck? previous, bool rebuild, string kind, CancellationToken ct)
+        string? createdBy, string kind, Func<Guid, Task<bool>>? visible, bool rebuild, bool outline, CancellationToken ct)
     {
+        var previous = rebuild ? null : await PreviousAsync(walk, kind, inputs.FindingEvidence, visible, ct);
+        if (outline && previous is null)
+            return await OutlineAsync(walk, chain, inputs, source, createdBy, kind, ct);
+
         var prompt = await ReviewDeckPrompts.ForWalkAsync(walk, kind, ct);
         var draft = ReviewDeckBuilder.Prepare(inputs, walk.Services.GetRequiredService<ReviewFileClassifier>(), kind, prompt);
-        if (!rebuild && previous is not null && ReviewDeckPrevious.Parse(previous) is { } parsed)
-            return await UpdateAsync(walk, chain, draft, parsed, source, executionId, createdBy, ct);
+        if (previous is not null)
+            return await UpdateAsync(walk, chain, draft, previous, source, executionId, createdBy, ct);
 
         var completions = walk.Services.GetRequiredService<CompletionChain>();
         var correlation = kind == ReviewerKind ? $"deck-{walk.Run.Id:N}-{walk.Iteration.Iteration}" : $"deck-{kind}-{walk.Run.Id:N}-{walk.Iteration.Iteration}";
@@ -272,8 +260,8 @@ public static class ReviewDeckSteps
     /// head whose story this engine can read, when <c>deck.incremental</c> is on (the default). <paramref name="visible"/> filters another
     /// run's decks by the viewer's read scope (null: the engine itself, every run of the PR).
     /// </summary>
-    internal static async Task<ReviewDeck?> PreviousAsync(ReviewWalk walk, Func<Guid, Task<bool>>? visible, CancellationToken ct,
-        string kind = ReviewerKind)
+    private static async Task<ReviewDeckPrevious?> PreviousAsync(ReviewWalk walk, string kind, string? currentKey,
+        Func<Guid, Task<bool>>? visible, CancellationToken ct)
     {
         if (!ReviewDeckIncrementalSettings.Of(walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy).Enabled)
             return null;
@@ -285,8 +273,9 @@ public static class ReviewDeckSteps
             if (header.RunId != walk.Run.Id && visible is not null && !await visible(header.RunId))
                 continue;
             // GitHub #218 (reopened): an outline-first deck with slides still pending holds placeholders, not slides to carry forward.
-            if (await store.FindAsync(header.Id, ct) is { } deck && ReviewDeckPrevious.Parse(deck) is not null && !HasPending(deck.StoryJson))
-                return deck;
+            if (await store.FindAsync(header.Id, ct) is { } deck && ReviewDeckPrevious.Parse(deck) is { } previous
+                && previous.Story.Pending is not { Count: > 0 })
+                return ReviewDeckEvidence.Compatibility(previous.Story, currentKey) == DeckEvidenceCompatibility.Compatible ? previous : null;
         }
 
         return null;
@@ -453,9 +442,9 @@ public static class ReviewDeckSteps
 
         try
         {
-            var previous = await PreviousAsync(walk, null, ct, kind);
             var inputs = await InputsAsync(walk, null, evidence, ct);
-            var made = await GenerateAsync(walk, ChainFor(walk, walk.Workflow), inputs, AutoSource, execution.Id, null, previous, false, kind, ct);
+            var made = await GenerateAsync(walk, ChainFor(walk, walk.Workflow), inputs, AutoSource, execution.Id, null, kind, null,
+                rebuild: false, outline: false, ct);
             return result with
             {
                 Summary = $"{result.Summary}\n{label} written: {made.Deck.Slides} slides at {Short(head)} ("

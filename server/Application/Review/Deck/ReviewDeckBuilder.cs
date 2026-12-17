@@ -806,10 +806,9 @@ public static class ReviewDeckBuilder
             hunks.Files.Where(f => f.Kind == "production").Sum(f => f.Additions), hunks.Files.Where(f => f.Kind == "production").Sum(f => f.Deletions),
             hunks.Files.Where(f => f.Kind == "test").Sum(f => f.Additions), hunks.Files.Where(f => f.Kind == "test").Sum(f => f.Deletions));
         var (codeRisk, codeReason) = CodeRisk(inputs);
-        var modelRisk = answer.Summary!.Risk!.Level!;
-        var risk = Rank(codeRisk) >= Rank(modelRisk)
-            ? new DeckRisk(codeRisk, new DeckText(codeReason, "verified"))
-            : new DeckRisk(modelRisk, Text(answer.Summary.Risk.Reason ?? "", "inferred", false));
+        var risk = answer.Summary!.Risk is { Level: { } modelRisk } model && Rank(modelRisk) > Rank(codeRisk)
+            ? new DeckRisk(modelRisk, Text(model.Reason ?? "", "inferred", false))
+            : new DeckRisk(codeRisk, new DeckText(codeReason, "verified"));
         var summary = new DeckSummaryBlock(
             Text(answer.Summary.Headline!, "inferred", false),
             Text(answer.Summary.Why!, answer.Summary.WhyLabel ?? "inferred", false),
