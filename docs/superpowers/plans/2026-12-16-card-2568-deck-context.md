@@ -87,13 +87,28 @@ finding. Use the existing shared database template and in-process model and host
 Review measured 153 s, 566 s and 41 s for builds. Keep the existing provisional
 budgets and timeouts. CP-7 shares CP-2's build and repeats two service cases.
 
+## Persisted verification and cache repair after Review e4156f38
+
+Run CP-2 first on the D1 witnesses, then on the D1 fix and D2 witnesses together.
+Run the closed Final table on the D2 fix with fresh outputs. Preserve the previous
+assertions and give synthetic confirmed findings explicit publication evidence.
+The service build took 585 s and 420 s in the two red runs, with 6.8 s and 8.8 s
+in test bodies. Keep the existing provisional estimates and timeouts.
+
+- D1 follows partial verification through Publish, a new scope, rebuild and slide
+  regeneration. Check flags by finding key, the deterministic survivor, the
+  unanswered currency check, risk, count and the fail-safe legacy read.
+- D2 rechecks a pinned failed review at its original head after caching a deck
+  and a summary card. Check automatic and lazy generation, the comment preview,
+  the current ID and cache hit after recreating the service provider, and history.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---|---|
-| CP-1 | all | `tests/Antiphon.Server.Review.Tests -> bin-c2568-5c73-final-diff/` | context | `/*/*/ReviewDeckDiffTests/*` | V-1, V-2, V-3 | all listed, 0 failed | 24 | 6 |
-| CP-2 | all | `tests/Antiphon.Tests -> bin-c2568-640b-d2-red-service/` | service | `/*/*/ReviewDeckSlideTests/*` | V-2, V-4, R-1, D1-D4 | all listed, 0 failed | 28 | 9 |
-| CP-3 | all | `tests/Antiphon.Tests.Invariants -> bin-c2568-5c73-final-fixture/` | fixture | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | all listed, 0 failed | 1 | 2 |
+| CP-1 | all | `tests/Antiphon.Server.Review.Tests -> bin-c2568-640b-final-diff/` | context | `/*/*/ReviewDeckDiffTests/*` | V-1, V-2, V-3 | all listed, 0 failed | 24 | 6 |
+| CP-2 | all | `tests/Antiphon.Tests -> bin-c2568-640b-final-service/` | service | `/*/*/ReviewDeckSlideTests/*` | V-2, V-4, R-1, D1-D4 | all listed, 0 failed | 28 | 9 |
+| CP-3 | all | `tests/Antiphon.Tests.Invariants -> bin-c2568-640b-final-fixture/` | fixture | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | all listed, 0 failed | 1 | 2 |
 | CP-4 | all | CP-2 | layering | `/*/*/C1729LayeringGuardTests/*` | R-2 | all listed, 0 failed | 12 | 1 |
 | CP-5 | all | CP-2 | final-guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)/*` | R-2 | all listed, 0 failed | 74 | 2 |
 | CP-6 | all | CP-2 | recheck | `/*/*/ReviewDeckSlideTests/(Published_folds_come_from_the_declared_verifier_even_when_a_decoy_runs_later*)\|(Same_round_recheck_leaves_checks_folded_only_in_the_failed_attempt_unanswered*)` | R-1, D2 | all listed, 0 failed | 3 | 1 |

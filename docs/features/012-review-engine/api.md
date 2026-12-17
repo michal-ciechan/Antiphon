@@ -894,7 +894,10 @@ including their primary and folded checks, even before the executor saves the fi
 deck can use pending evidence from a single collator and verifier. With competing producers, it
 leaves the checks open until Publish binds the candidates.
 A partial result can supply a scored survivor or a deterministic check. Disproved candidates and unverified
-pass-throughs do not count. Next come high-risk (major or blocker) checks that no finding answers.
+pass-throughs do not count. Publish records `verifiedByFinding` in its output, keyed by finding
+key. Only an explicit true value qualifies a stored finding. Carried findings keep their last
+recorded verdict. A legacy finding without one leaves its check unanswered. Next come high-risk
+(major or blocker) checks that no finding answers.
 Publish records the extra check IDs of each new finding in its result. The deck uses only the current
 iteration's successful Publish result for these IDs. A carried finding or an older result without that
 evidence leaves secondary questions open. A check selected
@@ -973,9 +976,11 @@ run writes no deck content at the end of its workflow, and the first open of the
 that returns every slide. The tab shows a placeholder until the deck arrives (the completion adapters do not
 stream, so the slides arrive together). The deck is cached under repo, PR, head SHA, deck kind and deck prompt
 version. The per-PR prompt hash covers the instructions, context format, diff selection algorithm and effective `deck.diffChars`.
-A later open at the same head and prompt version by anyone who can read the run makes no model call.
-A new push (another head SHA) or a prompt version change marks the cached deck
-stale: it stays readable, labelled with the SHA it describes, and the next open generates a new one (never on push).
+The story's `findingEvidence` hash binds the eligible findings and the successful Publish execution
+ID when present. A deck covering multiple pull requests binds each member's evidence. A cache hit
+requires matching evidence as well as the head and prompt version. Automatic generation and the
+PR comment's summary preview check the publication in progress. A recheck that publishes again
+invalidates the earlier deck even at the same head. Older and unstamped decks stay readable by ID.
 **Regenerate slide** (`POST .../decks/{deckId}/slides/{n}/regenerate`) reruns one model-written slide (the change,
 a call path, the questions or the rollout; the read-first and test-plan slides are written by code) with one call
 that sends the deck so far as context and asks for that slide's fields only, checked against the diff like a whole

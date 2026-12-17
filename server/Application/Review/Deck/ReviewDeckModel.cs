@@ -14,6 +14,10 @@ public sealed record DeckStory(int Version, DeckPr Pr, IReadOnlyList<DeckSlide> 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Guid? WorkflowRevisionId { get; init; }
 
+    /// <summary>Publication and eligible findings used for this story. Unstamped decks are history only.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FindingEvidence { get; init; }
+
     /// <summary>GitHub #219: the deck kind (<c>release</c>, <c>summary</c>, <c>linked</c>, <c>release-range</c>); null for a reviewer deck.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Kind { get; init; }
@@ -40,9 +44,10 @@ public sealed record DeckStory(int Version, DeckPr Pr, IReadOnlyList<DeckSlide> 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<DeckDiffFile>? DiffCoverage { get; init; }
 
-    // Per-file provenance is for readers. It can exceed the entire model context on a large PR.
+    // Leave cache metadata and potentially large per-file provenance out of the model context.
     internal DeckStory WithoutCoverage() => this with
     {
+        FindingEvidence = null,
         DiffCoverage = null,
         Slides = Slides.Select(s => s.WithoutCoverage()).ToList(),
     };
