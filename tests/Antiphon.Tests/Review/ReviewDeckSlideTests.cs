@@ -321,6 +321,99 @@ public sealed class ReviewDeckSlideTests
     }
 
     [Test]
+    [Arguments("legacy")]
+    [Arguments("incompatible")]
+    [Arguments("compatible")]
+    public async Task An_unchanged_summary_cannot_carry_code_risk_across_heads(string source)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var model = new ScriptedCompletions();
+        await using var services = Services(schema.ConnectionString, new() { PerSlide = false }, model);
+        var pr = ((ScriptedCodeHost)services.GetRequiredService<ICodeHost>()).Pr(7);
+        pr.HeadSha = "old";
+        var compatible = source == "compatible";
+        Guid run, previous;
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var sp = scope.ServiceProvider;
+            run = await SeedAsync(sp, (row, db) =>
+            {
+                row.Subject.HeadSha = row.Iterations.Single().HeadSha = "old";
+                if (compatible)
+                {
+                    // Same empty finding set at both heads, but categorisation alone used to make the risk high.
+                    row.Nodes = [Output(1, 1, "categorise", ReviewNodeKind.Decision,
+                        new CategorisationOutcome("bugfix", 4, 1, 1, 1, 1, 1, ["correctness"]))];
+                    return;
+                }
+                row.Nodes = [Output(1, 1, "publish", ReviewNodeKind.Code, VerifiedPublication("F1"))];
+                db.ReviewFindings.Add(OpenFinding(row, Candidate("A", "Disproved subtotal")));
+            });
+            var service = sp.GetRequiredService<ReviewDeckService>();
+            previous = (await service.GenerateAsync(run, new(null), default)).Id;
+            var db = sp.GetRequiredService<AppDbContext>();
+            var stored = await db.ReviewDecks.SingleAsync(d => d.Id == previous);
+            stored.HeadSha.ShouldBe("old");
+            var story = JsonSerializer.Deserialize<DeckStory>(stored.StoryJson, ReviewWalk.Json)!;
+            story.Pending.ShouldBeNull();
+            story.FindingEvidence.ShouldNotBeNullOrEmpty();
+            stored.StoryJson.ShouldContain(compatible ? "highest blast-radius score is 4" : "worst verified finding is major");
+            if (source == "legacy")
+                stored.StoryJson = ReviewWalk.ToJson(story with { FindingEvidence = null });
+
+            pr.HeadSha = "head";
+            var current = await db.ReviewRuns.Include(r => r.Subject).SingleAsync(r => r.Id == run);
+            current.Subject.HeadSha = pr.HeadSha;
+            current.Round = 2;
+            db.ReviewIterations.Add(new() { Id = Guid.NewGuid(), RunId = run, Iteration = 2, Round = 2, Trigger = "push",
+                BaseSha = "base", HeadSha = pr.HeadSha, StartedAt = DateTime.UtcNow });
+            var nodes = new List<ReviewNodeExecution>
+            {
+                Output(2, 4, "categorise", ReviewNodeKind.Decision, new CategorisationOutcome("bugfix", 1, 1, 1, 1, 1, 1, ["correctness"])),
+                Selection(2, 5),
+            };
+            if (!compatible)
+                nodes.Add(Output(2, 6, "publish", ReviewNodeKind.Code, VerifiedPublication("F1") with
+                {
+                    VerifiedByFinding = new Dictionary<string, bool> { ["F1"] = false },
+                }));
+            foreach (var node in nodes)
+                node.RunId = run;
+            db.ReviewNodeExecutions.AddRange(nodes);
+            await db.SaveChangesAsync();
+        }
+
+        var full = model.Prompted!;
+        model.Prompted = (request, options, ct) => request.Inputs.Any(i => i.Name == "deck.previous")
+            ? Task.FromResult<CompletionResult?>(new CompletionResult("""{"changes":[{"id":"change","change":"unchanged"}]}""",
+                new DecisionUsage(20, 10), 0.001m, "actual", new DecisionServedBy(options.ProviderId, "Http", ScriptedCompletions.Model)))
+            : full(request, options, ct);
+        await using var fresh = services.CreateAsyncScope();
+        var decks = fresh.ServiceProvider.GetRequiredService<ReviewDeckService>();
+        var opened = await decks.OpenAsync(run, default);
+        (opened.Cached, opened.ModelCalls, opened.Deck.HeadSha).ShouldBe((false, 1, "head"));
+        opened.Deck.Id.ShouldNotBe(previous);
+        var detail = await decks.GetAsync(run, opened.Deck.Id, default);
+        detail.Deck.Stale.ShouldBeFalse();
+        var html = (await decks.DownloadAsync(run, opened.Deck.Id, default)).Html;
+        foreach (var json in new[] { detail.Story.GetRawText(), html.Split("id=\"story\">")[1].Split("</script>")[0] })
+        {
+            var replacement = JsonSerializer.Deserialize<DeckStory>(json, ReviewWalk.Json)!;
+            replacement.Pr.Chips.Select(c => c.Label).ShouldContain("no verified findings");
+            var risk = replacement.Slides.SelectMany(s => s.Columns).SelectMany(c => c).OfType<DeckSummaryBlock>().Single().Risk;
+            (risk.Level, risk.Reason.Label, risk.Reason.Text).ShouldBe(("low", "verified", "Categorise's highest blast-radius score is 1 of 5."));
+            json.ShouldNotContain("worst verified finding");
+            json.ShouldNotContain("Disproved subtotal");
+        }
+        opened.Deck.PreviousDeckId.ShouldBe(compatible ? previous : (Guid?)null);
+        model.Requests.Last().Inputs.Any(i => i.Name == "deck.previous").ShouldBe(compatible);
+        (await decks.ListAsync(run, default)).CurrentDeckId.ShouldBe(opened.Deck.Id);
+        var cached = await decks.OpenAsync(run, default);
+        (cached.Cached, cached.ModelCalls, cached.Deck.Id).ShouldBe((true, 0, opened.Deck.Id));
+        model.Requests.Count.ShouldBe(2);
+    }
+
+    [Test]
     public async Task Legacy_publication_without_eligibility_does_not_answer_a_check()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
