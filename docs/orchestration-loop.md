@@ -698,6 +698,11 @@ The operator's standing rules for every orchestrator seat, in full. The `orchest
     Delete only by exact literal path: `Remove-Item -LiteralPath` in a loop that re-verifies each path (expected parent, exact leaf pattern, the directory is not a link, `GetFullPath` equals the string, and the path is not held open). Run that loop through a Custom delegate on the owning host, with explicit authority, a list regenerated fresh, and a report of counts and bytes freed.
     Never `rm` a variable or a glob, never `rm -rf` a computed parent (the safety watchdog stops it), and never delete live worktrees or sessions, `.git` of a live repo, databases, Docker volumes, `/state`, secrets or credentials, anything younger than the threshold, or anything with no identified owner. Worked examples: [server2 /tmp growth](investigations/2026-11-19-server2-tmp-growth.md), [server2 housekeeping census](investigations/2026-11-19-server2-housekeeping-census.md).
 13. **Fast-track lane (operator, 2026-11-20).** `[fast]` in a task title is a request; the classifier decides; a mislabelled `[fast]` is demoted to NORMAL and noted. Full rules: [Fast-track lane](#fast-track-lane-operator-2026-11-20).
+14. **KEEP IT SIMPLE (operator, 2026-12-17, CARD-2590).** Check an invariant once at the trust boundary, when admitting a path before the first write or delete. Under [sole ownership](project-context.md#threat-model-operator-decision-2026-11-29), outside writes are **UNSUPPORTED**. Document that risk instead of repeating checks before and after an operation or paying for git calls, process starts or hashes on every write.
+    - **Plan** must name a writer outside the run that the threat model covers to justify a repeat. Otherwise flag unnecessary complexity, drop the repeat and document the race under Known issues.
+    - **TestDesign** flags such a repeat as complexity. Never inventory it as a guard or assign it a PC-n.
+    - **Code** implements the single check. Add no unplanned recheck. Removing a redundant check is a valid slice.
+    - **Review** flags redundant checks in the diff as complexity. Never request or block on a recheck for an outside writer to an owned location (NOTE at most).
 
 <a id="fast-track-lane-operator-2026-11-20"></a>
 #### Fast-track lane (operator 2026-11-20)

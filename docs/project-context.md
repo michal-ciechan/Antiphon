@@ -16,6 +16,8 @@ The following remain blocker classes:
 - **Secrets, credentials and authentication**. Never print, log or commit secrets or credentials. Reject unauthenticated callers.
 - **Write-side authorization** when a write can cause data loss or integrity damage.
 
+**Sole ownership (CARD-2590).** A task owns its worktree for its lifetime. A checkpoint run likewise owns its run, output and evidence folders. Only git operations the owner runs, such as merges and commits, may touch them concurrently. Check each invariant once when admitting the path, before the first write or delete. Another process creating, linking, staging or replacing files there is **UNSUPPORTED** and can cause unexpected state and behaviour at the operator's own risk. A stale-generation overwrite that requires such an outside writer merits at most a **NOTE**. Never demand a TOCTOU recheck for it.
+
 ## Tech Stack
 
 | Layer | Technology | Version |

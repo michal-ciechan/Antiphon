@@ -8,6 +8,12 @@ description: Turn an external review prompt, agent skill or checklist into Antip
 The owner is the guide [Importing an external review prompt or skill](../../../docs/features/012-review-engine/getting-started.md#importing-an-external-review-prompt-or-skill-github-70),
 and the check format is in section 9 of the same file. Read both before writing a check.
 
+**KEEP IT SIMPLE (CARD-2590).** Check each invariant once at the trust boundary, before the first
+write or delete. Under [sole ownership](../../../docs/project-context.md#threat-model-operator-decision-2026-11-29),
+outside writes to paths the task or run owns are **UNSUPPORTED**. Never import or request a
+TOCTOU recheck for such a writer or block on its absence (NOTE at most). Flag redundant checks
+as complexity, especially git calls, process starts or hashes repeated per write.
+
 1. Read the source in full. Sort every item into one of three kinds:
    - one defect class: one check;
    - a rule for every check ("do not flag X", comment shape, writing style): the reviewer instructions
