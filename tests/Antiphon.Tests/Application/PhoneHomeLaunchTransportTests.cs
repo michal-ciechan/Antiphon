@@ -332,7 +332,8 @@ public class PhoneHomeLaunchTransportTests
         await world.RefreshInventoryAsync();
         if (wake == "watchdog") await world.FlushIdleWatchdogAsync();
         else await world.WakeAsync();
-        await AssertDeliveredAsync(world, db, brief.Id);
+        await AssertDeliveredAsync(world, db, brief.Id, brief.Body);
+        world.PeerA.RequestCount(PhoneHomeOperation.Input).ShouldBe(0);
         world.PeerA.RequestCount(PhoneHomeOperation.ConditionalInput).ShouldBe(2);
         foreach (var input in world.PeerA.Inputs)
             input.Payload!.Value.GetProperty("expectedAcceptedStartedAt").GetDateTime().ShouldBe(safe);
@@ -432,7 +433,7 @@ public class PhoneHomeLaunchTransportTests
         await AssertDeliveredAsync(world, db, brief);
     }
 
-    private static async Task AssertDeliveredAsync(LaunchWorld world, AppDbContext db, Guid brief)
+    private static async Task AssertDeliveredAsync(LaunchWorld world, AppDbContext db, Guid brief, string? original = null)
     {
         var row = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.Id == brief);
         world.PeerA.Inputs.Count.ShouldBe(2);
@@ -441,6 +442,7 @@ public class PhoneHomeLaunchTransportTests
         var prompt = await db.TranscriptEntries.SingleAsync(e =>
             e.AgentSessionId == world.SessionId && e.Kind == TranscriptKinds.UserPrompt);
         prompt.Text.ShouldBe(row.Body);
+        if (original is not null) prompt.Text.ShouldBe(original);
         prompt.Text.ShouldNotBeNull().ShouldContain("Do the thing.");
     }
 
@@ -945,6 +947,10 @@ public class PhoneHomeLaunchTransportTests
                         localClient ?? sp.GetRequiredService<ISessionRunnerClient>(),
                         directory: host.Directory));
                     s.AddSingleton<ISessionRunnerDirectory>(host.Directory);
+                    // Resolve the same runner-reported write envelope at dispatch
+                    // and queue flush, including after an interrupted launch.
+                    s.AddSingleton<PtyDeliveryProfile>();
+                    s.AddSingleton<SessionDeliveryProfile>();
                     s.AddSingleton<IOptions<PhoneHomeRunnerSettings>>(Options.Create(phoneHome));
                     s.AddSingleton<IOptions<AgentSessionSettings>>(Options.Create(new AgentSessionSettings
                     {
