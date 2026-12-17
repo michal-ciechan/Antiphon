@@ -443,9 +443,10 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
         try
         {
             RequireReady(walk);
-            var (updated, version) = await ReviewDeckSteps.RegenerateSlideAsync(walk, deck, slide - 1, ChainOf(walk, workflow), viewer.Login, ct);
+            var (updated, _, version) = await ReviewDeckSteps.WriteSlideAsync(walk, deck, slide - 1, ChainOf(walk, workflow),
+                first: false, viewer.Login, ct);
             var detail = await DetailAsync(walkRun, updated, ct);
-            return new ReviewDeckSlideRegeneratedDto(detail, detail.SlideVersions!.Single(v => v.Slide == version.Slide && v.Version == version.Version));
+            return new ReviewDeckSlideRegeneratedDto(detail, detail.SlideVersions!.Single(v => v.Slide == version!.Slide && v.Version == version.Version));
         }
         catch (ArgumentOutOfRangeException ex)
         {
@@ -556,10 +557,8 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
         }
     }
 
-    // GitHub #218 (reopened): one write of a slide at a time per deck and slide (two viewers opening it make one call), and one story save
-    // at a time per deck (two slides written at once both land).
+    // Coalesce concurrent first opens in this process. All writers serialize the final save in the database.
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> WritingSlide = new(StringComparer.Ordinal);
-    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> SavingStory = new();
 
     /// <summary>
     /// GitHub #218 (reopened): opens slide <paramref name="slide"/> (1-based) of a deck. A written slide is served with no call; a pending
@@ -592,12 +591,10 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
             var walk = new ReviewWalk(services, walkStore, work, run, iteration, workflow, time);
             RequireReady(walk);
             var chain = ChainOf(walk, workflow);
-            DeckSlide written;
-            CompletionChainResult answered;
-            ReviewDeckDraft draft;
             try
             {
-                (written, answered, draft) = await ReviewDeckSteps.WriteSlideAsync(walk, deck, index, chain, ct);
+                var (current, calls, _) = await ReviewDeckSteps.WriteSlideAsync(walk, deck, index, chain, first: true, viewer.Login, ct);
+                return await OpenedAsync(current, false, calls);
             }
             catch (DecisionChainException ex)
             {
@@ -607,29 +604,6 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
             catch (FormatException ex)
             {
                 throw new ServiceUnavailableException($"The deck chain gave no usable slide: {ex.Message}", "review_deck_model_failed");
-            }
-
-            var save = SavingStory.GetOrAdd(deckId, _ => new SemaphoreSlim(1, 1));
-            await save.WaitAsync(ct);
-            try
-            {
-                // The story as stored now (another slide may have been written meanwhile), with this slide in place.
-                var current = await decks.FindAsync(deckId, ct) ?? throw new NotFoundException("Review deck", deckId);
-                var story = JsonSerializer.Deserialize<DeckStory>(current.StoryJson, ReviewWalk.Json)
-                    ?? throw new ConflictException("The deck's story cannot be read.", "review_deck_unreadable");
-                var json = JsonSerializer.Serialize(ReviewDeckSteps.ReplaceSlide(story, index, written, draft), ReviewWalk.Json);
-                var (input, output) = (answered.Calls.Sum(c => c.InputTokens), answered.Calls.Sum(c => c.OutputTokens));
-                await decks.UpdateOpenedSlideAsync(deckId, json, answered.CostUsd, input, output, answered.ServedBy.ResolvedModel, ct);
-                current.StoryJson = json;
-                current.CostUsd += answered.CostUsd;
-                current.InputTokens += input;
-                current.OutputTokens += output;
-                current.Model ??= answered.ServedBy.ResolvedModel;
-                return await OpenedAsync(current, false, answered.Calls.Count);
-            }
-            finally
-            {
-                save.Release();
             }
         }
         finally
