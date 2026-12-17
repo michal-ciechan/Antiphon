@@ -27,10 +27,10 @@ public sealed class ReviewPublications
 
     internal static string RepositoryKey(Guid id, ReviewSubject subject) => subject.ProviderRepositoryKey ?? $"run:{id:N}";
 
-    // Claim inside the verdict transaction. A PR command already has an acknowledgement row in the
-    // same transaction, so only the API needs a separate delivery. Ignore order, confidence and wording.
+    // The verdict key deduplicates across both entry points. For commands the existing comment
+    // claim owns delivery, including after a poller restart. Keep both identities in its stored reply.
     internal async Task<ReviewPollingCommandClaim?> QueueSummaryAsync(ReviewRun run, FixVerifyReport report, string comment,
-        bool command, CancellationToken ct)
+        string? commandId, CancellationToken ct)
     {
         var verdicts = report.Verdicts.OrderBy(v => v.Key, StringComparer.Ordinal)
             .Select(v => new { v.Key, v.Verdict, v.Leaning, v.RetainedStatus });
@@ -42,14 +42,20 @@ public sealed class ReviewPublications
         if (subject.PrNumber is not { } pr || !await _claims.TryClaimAsync(repository, key, pr, now, ct))
             return null;
 
-        var reply = command ? comment : $"{comment}\n\n{ReviewCommand.AnswerTag(key)}";
-        if (!command)
-            await _claims.SetReplyAsync(repository, key, reply, ct);
+        var deliveryId = commandId ?? key;
+        var commandTag = commandId is null ? "" : ReviewCommand.AnswerTag(commandId) + "\n";
+        var reply = $"{comment}\n\n{commandTag}{ReviewCommand.AnswerTag(key)}";
+        await _claims.SetReplyAsync(repository, deliveryId, reply, ct);
         return new ReviewPollingCommandClaim
         {
-            RepositoryKey = repository, CommentId = key, PrNumber = pr, ClaimedAt = now, Reply = reply,
+            RepositoryKey = repository, CommentId = deliveryId, PrNumber = pr, ClaimedAt = now, Reply = reply,
         };
     }
+
+    // Pending command rows predate the verdict tag. Their only discriminator is the stored heading.
+    internal static bool IsCommandSummary(ReviewPollingCommandClaim claim) =>
+        ReviewCommand.AnsweredIds(claim.Reply!).LastOrDefault()?.StartsWith(IReviewPollingStore.FixSummaryPrefix, StringComparison.Ordinal) == true
+        || claim.Reply!.StartsWith("**Fix check**\n- ", StringComparison.Ordinal);
 
     internal async Task RecoverAsync(CancellationToken ct)
     {
@@ -73,20 +79,25 @@ public sealed class ReviewPublications
         }
     }
 
-    internal async Task DeliverAsync(ReviewPollingCommandClaim claim, Guid id, string head, ReviewSubject subject, CancellationToken ct)
+    internal Task DeliverAsync(ReviewPollingCommandClaim claim, Guid id, string head, ReviewSubject subject, CancellationToken ct) =>
+        DeliverAsync(claim, () => _router.AuditWrites(_router.Resolve(subject), id, head), ct);
+
+    internal async Task DeliverAsync(ReviewPollingCommandClaim claim, Func<CodeHostBinding> resolve, CancellationToken ct)
     {
         await using var transaction = await _unit.BeginAsync(ct, joinExisting: false);
         if (!await _claims.TryBeginAcknowledgementAsync(claim.RepositoryKey, claim.CommentId, ReviewPoller.MaxAcknowledgementAttempts, ct))
             return;
         try
         {
-            var binding = _router.AuditWrites(_router.Resolve(subject), id, head);
-            // The worker can publish as soon as the verdict commits, even before the HTTP sender gets here.
+            var binding = resolve();
+            if (binding.Target.Repository?.Key != claim.RepositoryKey || binding.Target.PrNumber != claim.PrNumber)
+                throw new CodeHostException(CodeHostFailureKind.Rejected, "Fix summary target does not match its claim.");
+            // Another sender can win after commit, even before the original sender reaches this lock.
             var comments = await binding.Host.ListConversationCommentsAsync(binding.Target, claim.ClaimedAt!.Value.AddMinutes(-1), ct);
             var marker = await FindMarkerAsync(binding, ReviewCommand.AnswerTag(claim.CommentId),
                 comments.Where(c => c.PrNumber == claim.PrNumber).Select(c => (c.Body, c.AuthorLogin)), ct);
             if (marker == Marker.Ambiguous)
-                _logger.LogWarning("Fix summary marker on run {RunId} has ambiguous ownership. Leaving delivery unacknowledged.", id);
+                _logger.LogWarning("Fix summary marker for {CommentId} has ambiguous ownership. Leaving delivery unacknowledged.", claim.CommentId);
             else
             {
                 if (marker == Marker.Missing)
@@ -96,8 +107,8 @@ public sealed class ReviewPublications
         }
         catch (CodeHostException ex)
         {
-            _logger.LogWarning("Fix summary on run {RunId} could not be delivered ({Kind}); attempt {Attempt} of {Limit}",
-                id, ex.Kind, claim.AckAttempts + 1, ReviewPoller.MaxAcknowledgementAttempts);
+            _logger.LogWarning("Fix summary for {CommentId} could not be delivered ({Kind}); attempt {Attempt} of {Limit}",
+                claim.CommentId, ex.Kind, claim.AckAttempts + 1, ReviewPoller.MaxAcknowledgementAttempts);
         }
         await transaction.CommitAsync(ct);
     }

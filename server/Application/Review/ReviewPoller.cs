@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.FileSystemGlobbing;
 using Microsoft.Extensions.DependencyInjection;
@@ -459,7 +460,9 @@ public sealed partial class ReviewPoller(
                 continue;
             }
 
-            if (answered.Contains(comment.Id))
+            // Only the durable claim can suppress a fix check. A repository listing can include
+            // a copied tag from another PR or a comment with no verifiable author.
+            if (command.Verb != ReviewCommand.CheckFixes && answered.Contains(comment.Id))
             {
                 memory.Remember(comment.Id);
                 continue;
@@ -504,6 +507,7 @@ public sealed partial class ReviewPoller(
         // reply is sent only after commit, so it never announces work that a lost connection rolled
         // back; a reply lost after commit is resent by a later pass, never the command (GH-56 D-4).
         string? reply;
+        ReviewPollingCommandClaim? summary;
         var refused = false;
         await using (var claim = await work.BeginAsync(ct, joinExisting: false))
         {
@@ -519,10 +523,11 @@ public sealed partial class ReviewPoller(
 
             var result = await ActOnCommandAsync(store, decisions, work, binding, repo, name, repositoryKey, open, comment, command, marker, tally, ct, enrolled, fresh);
             refused = result.Refused;
+            summary = result.Summary;
             // GitHub #234: an accepted review or recheck is answered by the reaction and the commit status. Its reply is stored empty, so
             // the acknowledgement marks it answered without posting (the GitHub #135 empty-reply path) and it is never resent.
             var text = result.Quiet && !options.Value.AcknowledgeSuccessWithComment ? "" : result.Reply;
-            reply = conversation ? (text.Length == 0 ? "" : $"{text}\n\n{ReviewCommand.AnswerTag(comment.Id)}") : null;
+            reply = conversation && summary is null ? (text.Length == 0 ? "" : $"{text}\n\n{ReviewCommand.AnswerTag(comment.Id)}") : null;
             if (reply is not null)
                 await store.SetReplyAsync(repositoryKey, comment.Id, reply, ct);
             await claim.CommitAsync(ct);
@@ -530,12 +535,15 @@ public sealed partial class ReviewPoller(
                 await AnnounceAsync(runId, name, ct);
         }
 
-        if (reply is not null)
+        if (summary is not null || reply is not null)
         {
             // GitHub #234: a refused or failed command gets a distinct reaction, so the outcome shows at a glance.
             await BestEffortAsync(() => binding.Host.AddCommentReactionAsync(target, comment.Id, refused ? RefusedReaction : AcceptedReaction, ct),
                 name, comment.Id);
-            await AcknowledgeAsync(store, work, binding, name, repositoryKey, comment.Id, comment.PrNumber, reply, ct, headSha);
+            if (summary is not null)
+                await DeliverCommandSummaryAsync(binding, summary, headSha, ct);
+            else
+                await AcknowledgeAsync(store, work, binding, name, repositoryKey, comment.Id, comment.PrNumber, reply!, ct, headSha);
         }
 
         // Publish only after the override and its command claim have committed, even on a host without replies.
@@ -544,6 +552,13 @@ public sealed partial class ReviewPoller(
                 comment.AuthorLogin, ct);
 
         return true;
+    }
+
+    private async Task DeliverCommandSummaryAsync(CodeHostBinding binding, ReviewPollingCommandClaim claim, string? headSha, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var target = binding.Target with { PrNumber = claim.PrNumber, HeadRef = headSha };
+        await scope.ServiceProvider.GetRequiredService<ReviewPublications>().DeliverAsync(claim, () => binding with { Target = target }, ct);
     }
 
     /// <summary>
@@ -559,6 +574,12 @@ public sealed partial class ReviewPoller(
             return;
         var pending = await store.PendingAcknowledgementsAsync(repositoryKey, MaxAcknowledgementAttempts,
             MaxAcknowledgementsPerPass, ct);
+        // Summary evidence must be read under its own claim lock, never from the batch below.
+        foreach (var summary in pending.Where(ReviewPublications.IsCommandSummary).ToList())
+        {
+            await DeliverCommandSummaryAsync(binding, summary, open.GetValueOrDefault(summary.PrNumber!.Value)?.HeadSha, ct);
+            pending.Remove(summary);
+        }
         if (pending.Count == 0)
             return;
 
@@ -629,7 +650,8 @@ public sealed partial class ReviewPoller(
     /// or recheck, which the reaction and the commit status already show, so its reply is posted only with
     /// <see cref="ReviewPollingSettings.AcknowledgeSuccessWithComment"/>.
     /// </summary>
-    private sealed record CommandResult(string Reply, Guid? ChangedRun = null, bool Refused = false, bool Quiet = false);
+    private sealed record CommandResult(string Reply, Guid? ChangedRun = null, bool Refused = false, bool Quiet = false,
+        ReviewPollingCommandClaim? Summary = null);
 
     /// <summary>
     /// Starts a run or asks for a round inside the claim transaction, returning the queued run. A
@@ -651,8 +673,8 @@ public sealed partial class ReviewPoller(
             try
             {
                 var check = await WithClaimedServiceAsync(store, comment.AuthorLogin,
-                    service => service.CheckFixesCoreAsync(latest.Id, command.Steer, ct), ct);
-                return new(check.Summary?.Reply ?? (check.Report.Verdicts.Count == 0 ? "No findings to check." : "Fix check recorded."), latest.Id);
+                    service => service.CheckFixesCoreAsync(latest.Id, command.Steer, comment.Id, ct), ct);
+                return new(check.Report.Verdicts.Count == 0 ? "No findings to check." : "Fix check recorded.", latest.Id, Summary: check.Summary);
             }
             catch (HttpException ex) when (ex.StatusCode is 400 or 403 or 404 or 409 or 422)
             {
