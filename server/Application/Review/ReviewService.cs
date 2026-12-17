@@ -2453,7 +2453,10 @@ public sealed class ReviewService(
 
         try
         {
-            var comments = (await binding.Host.ListPrConversationCommentsAsync(binding.Target, first.CreatedAt, ct))
+            // GitHub's since is exclusive on update time, but creation at the finding's second is eligible.
+            // Overlap one second here. Binding still checks creation time against each finding.
+            var since = first.CreatedAt.Ticks >= TimeSpan.TicksPerSecond ? first.CreatedAt.AddSeconds(-1) : DateTime.MinValue;
+            var comments = (await binding.Host.ListPrConversationCommentsAsync(binding.Target, since, ct))
                 .Where(c => c.PrNumber == run.Subject.PrNumber).ToList();
             var reviews = await binding.Host.ListSubmittedReviewsAsync(binding.Target, ct);
             CodeHostPullRequest? pr = null;
