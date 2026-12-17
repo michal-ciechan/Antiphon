@@ -2,7 +2,8 @@
 
 Base `2761b0ceefe3fd11aa4abb131e3724af05cb132b`. Run
 `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-17-card-2571-summary-replay.md --after red --expected-source-sha "$(git rev-parse HEAD)"`
-on the group of four separate test commits before any production change. Use `--after repair` after the four fixes.
+on the group of four separate test commits before any production change. CP-25 (`--after queues`) isolates
+the queue witnesses after separating summary reads from the thread sync login read. Use `--after repair` after the four fixes.
 CP-24 repeats the red selection. CP-9 includes every earlier polling regression, including CP-18 through CP-22 from
 [the publication repair](2026-12-17-card-2571-publication-repair.md).
 
@@ -22,6 +23,20 @@ R-10 post budgets and C282 remain in CP-9. R-4 and R-5 cover fixture cleanup and
   and check host acceptance under the delivery lock. Ambiguous associations and other heads must stay pending.
 
 No new OS branch, startup path or separate manual environment. All positive controls and discovery stay pending for Mutation.
+
+## Recovery
+
+This supersedes the exhausted delivery instructions in the earlier publication plan. Check the delivery's
+`ReviewPollingCommandClaims` row for its stored reply, null acknowledgement and five or more send attempts.
+For reconciliation failures, a separate row on the same repository and PR has the delivery ID prefixed by
+`fix-read:`, a null reply, the last read failure time in `ClaimedAt` and the failure count in `AckAttempts`.
+Six failures suspend automatic delivery. A receipt on the original delivery settles it.
+
+Repeat the authorized fix check on the same open run and head, via HTTP or a trusted PR command. When there
+is no new summary, it selects one pending delivery, preferring the requested verdict if available. It uses
+the same claim lock and checks host acceptance before posting the original reply. For a pre-tag command,
+only a unique remaining command and verdict key across the whole PR establish the association. Ambiguous
+legacy associations stay pending. Conflicting markers or incomplete history cannot authorize a post or receipt.
 
 ## Performance budget
 

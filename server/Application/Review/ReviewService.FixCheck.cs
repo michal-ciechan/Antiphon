@@ -60,7 +60,7 @@ public sealed partial class ReviewService
                 ?? throw new ConflictException("No fix verifier is available.", "review_fix_check_unavailable");
         }
         var report = result.Report;
-        var comment = AllowsFixSummary(run, workflow, effective) ? ReviewFixVerifySteps.SummarySection(report) : null;
+        var canPublish = binding.Host.Capabilities.CanPostConversation && AllowsFixSummary(run, workflow, effective);
 
         // A long model call must not hold the run lock or publish a verdict for a superseded review.
         var current = await ReadIntakeAsync(() => binding.Host.GetPullRequestAsync(binding.Target, ct));
@@ -104,9 +104,11 @@ public sealed partial class ReviewService
             CostSource = usage?.CostSource,
         });
         await DropRepeatedBotEventsAsync(ct, report);
-        // Only the PR command joins a caller's transaction. Its acknowledgement stores the winning summary.
-        var summary = comment is not null && binding.Host.Capabilities.CanPostConversation
-            ? await publications.QueueSummaryAsync(run, report, comment, commandId, ct) : null;
+        // A confirmed fix can leave no findings to check. An authorized request at the
+        // same live head can still reconcile the original delivery after this commit.
+        var summary = canPublish
+            ? await publications.QueueSummaryAsync(run, report, ReviewFixVerifySteps.SummarySection(report), commandId, ct)
+            : null;
         await unit.SaveAsync(ct);
         await transaction.CommitAsync(ct);
         return (report, summary, run.Subject);

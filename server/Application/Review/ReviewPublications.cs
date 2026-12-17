@@ -29,25 +29,27 @@ public sealed class ReviewPublications
 
     // The verdict key deduplicates across both entry points. For commands the existing comment
     // claim owns delivery, including after a poller restart. Keep both identities in its stored reply.
-    internal async Task<ReviewPollingCommandClaim?> QueueSummaryAsync(ReviewRun run, FixVerifyReport report, string comment,
+    internal async Task<ReviewPollingCommandClaim?> QueueSummaryAsync(ReviewRun run, FixVerifyReport report, string? comment,
         string? commandId, CancellationToken ct)
     {
+        if (run.Subject.PrNumber is not { } pr)
+            return null;
+        var repository = RepositoryKey(run.Id, run.Subject);
+        var prefix = $"{IReviewPollingStore.FixSummaryPrefix}{run.Id:N}:{report.Head}:";
+        if (comment is null)
+            return await ReplayAsync(repository, pr, prefix, null, ct);
+
         var verdicts = report.Verdicts.OrderBy(v => v.Key, StringComparer.Ordinal)
             .Select(v => new { v.Key, v.Verdict, v.Leaning, v.RetainedStatus });
         var digest = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(verdicts)));
-        var key = $"{IReviewPollingStore.FixSummaryPrefix}{run.Id:N}:{report.Head}:{digest}";
-        var subject = run.Subject;
-        var repository = RepositoryKey(run.Id, subject);
+        var key = prefix + digest;
         var now = Now();
-        if (subject.PrNumber is not { } pr)
-            return null;
-        var verdictTag = ReviewCommand.AnswerTag(key);
         if (!await _claims.TryClaimAsync(repository, key, pr, now, ct))
-            return await _claims.UndeliveredSummaryAsync(repository, pr, key, verdictTag, ct);
+            return await ReplayAsync(repository, pr, prefix, key, ct);
 
         var deliveryId = commandId ?? key;
         var commandTag = commandId is null ? "" : ReviewCommand.AnswerTag(commandId) + "\n";
-        var reply = $"{comment}\n\n{commandTag}{verdictTag}";
+        var reply = $"{comment}\n\n{commandTag}{ReviewCommand.AnswerTag(key)}";
         await _claims.SetReplyAsync(repository, deliveryId, reply, ct);
         return new ReviewPollingCommandClaim
         {
@@ -55,10 +57,47 @@ public sealed class ReviewPublications
         };
     }
 
-    // Pending command rows predate the verdict tag. Their only discriminator is the stored heading.
+    // A verdict key either owns its HTTP reply or was committed with one command reply.
+    // Match all tagged commands first. Only a single remaining key and single remaining
+    // command on the entire PR establish a legacy pair, even after a head or run change.
+    private async Task<ReviewPollingCommandClaim?> ReplayAsync(string repository, int pr, string prefix, string? requestedKey,
+        CancellationToken ct)
+    {
+        var claims = await _claims.SummaryClaimsAsync(repository, pr, ct);
+        var keys = claims.Where(c => c.CommentId.StartsWith(IReviewPollingStore.FixSummaryPrefix, StringComparison.Ordinal)).ToList();
+        var unpaired = keys.Where(c => c.Reply is null).Select(c => c.CommentId).ToHashSet(StringComparer.Ordinal);
+        var deliveries = keys.Where(c => c.Reply is not null).Select(c => (Key: c.CommentId, Claim: c)).ToList();
+        var legacy = new List<ReviewPollingCommandClaim>();
+        foreach (var command in claims.Where(c => !c.CommentId.StartsWith(IReviewPollingStore.FixSummaryPrefix, StringComparison.Ordinal)))
+        {
+            var tag = ReviewCommand.AnswerTag(command.CommentId);
+            var reply = command.Reply!;
+            if (reply.EndsWith("\n\n" + tag, StringComparison.Ordinal))
+                legacy.Add(command);
+            else if (VerdictKey(reply) is { } key && reply.EndsWith($"\n\n{tag}\n{ReviewCommand.AnswerTag(key)}", StringComparison.Ordinal)
+                && unpaired.Remove(key))
+                deliveries.Add((key, command));
+            else
+                return null;
+        }
+        if (legacy.Count == 1 && unpaired.Count == 1)
+            deliveries.Add((unpaired.Single(), legacy.Single()));
+
+        return deliveries.Where(d => d.Claim.AcknowledgedAt is null && d.Key.StartsWith(prefix, StringComparison.Ordinal))
+            .OrderByDescending(d => d.Key == requestedKey).ThenBy(d => d.Claim.AckAttempts).ThenBy(d => d.Claim.ClaimedAt)
+            .Select(d => d.Claim).FirstOrDefault();
+    }
+
+    private static string? VerdictKey(string reply)
+    {
+        // Only the final stored line identifies the verdict. A citation in the body
+        // may itself contain quoted or incomplete tags.
+        var last = ReviewCommand.AnsweredIds(reply[(reply.LastIndexOf('\n') + 1)..]).LastOrDefault();
+        return last?.StartsWith(IReviewPollingStore.FixSummaryPrefix, StringComparison.Ordinal) == true ? last : null;
+    }
+
     internal static bool IsCommandSummary(ReviewPollingCommandClaim claim) =>
-        ReviewCommand.AnsweredIds(claim.Reply!).LastOrDefault()?.StartsWith(IReviewPollingStore.FixSummaryPrefix, StringComparison.Ordinal) == true
-        || claim.Reply!.StartsWith("**Fix check**\n- ", StringComparison.Ordinal);
+        VerdictKey(claim.Reply!) is not null || claim.Reply!.StartsWith(IReviewPollingStore.FixSummaryHeading, StringComparison.Ordinal);
 
     internal async Task RecoverAsync(CancellationToken ct)
     {
@@ -152,9 +191,7 @@ public sealed class ReviewPublications
     {
         var expected = claim.Reply!;
         var deliveryTag = ReviewCommand.AnswerTag(claim.CommentId);
-        var last = ReviewCommand.AnsweredIds(expected).LastOrDefault();
-        var verdictTag = last?.StartsWith(IReviewPollingStore.FixSummaryPrefix, StringComparison.Ordinal) == true
-            ? ReviewCommand.AnswerTag(last) : null;
+        var verdictTag = VerdictKey(expected) is { } key ? ReviewCommand.AnswerTag(key) : null;
         var matches = comments.Where(c => c.PrNumber == claim.PrNumber
             && (c.Body.Contains(deliveryTag, StringComparison.Ordinal)
                 || verdictTag is not null && c.Body.Contains(verdictTag, StringComparison.Ordinal))).ToList();
