@@ -277,6 +277,8 @@ public sealed class ReviewDeckSlideTests
         questions.ShouldNotContain("Verified subtotal");
         written.Deck.Story.GetProperty("pr").GetRawText().ShouldNotContain("verified findings");
         model.Requests.Last().Inputs.Single(i => i.Name == "deck.story").Body.ShouldNotContain("verified findings");
+        (await decks.OpenAsync(run, default)).Cached.ShouldBeTrue();
+        (await decks.ListAsync(run, default)).CurrentDeckId.ShouldBe(opened.Deck.Id);
     }
 
     [Test]
@@ -643,7 +645,7 @@ public sealed class ReviewDeckSlideTests
             .SelectMany(c => c).OfType<DeckQuestionBlock>().ToList();
         questions.Count.ShouldBe(2);
         (questions[0].Source, questions[0].CheckId, questions[0].Body).ShouldBe(("finding", "rounding", new DeckText(published.Title, "verified")));
-        (questions[1].Source, questions[1].CheckId, questions[1].Body).ShouldBe(("check", "currency", new DeckText("Currency rule", "missing")));
+        (questions[1].Source, questions[1].CheckId, questions[1].Body).ShouldBe(("check", "currency", new DeckText("Currency rule", "check")));
         model.Requests.Single().Inputs.Single(i => i.Name == "deck.seeded-questions").Body.Split('\n')
             .ShouldBe(["q1 [major, finding] Rounding at subtotal at Invoice.cs:1", "q2 [check, check] Currency rule"]);
     }

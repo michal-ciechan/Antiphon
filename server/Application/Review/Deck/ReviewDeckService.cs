@@ -568,10 +568,10 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
             var chain = ChainOf(walk, workflow);
             DeckSlide written;
             CompletionChainResult answered;
-            ReviewDeckInputs inputs;
+            ReviewDeckDraft draft;
             try
             {
-                (written, answered, inputs) = await ReviewDeckSteps.WriteSlideAsync(walk, deck, index, chain, ct);
+                (written, answered, draft) = await ReviewDeckSteps.WriteSlideAsync(walk, deck, index, chain, ct);
             }
             catch (DecisionChainException ex)
             {
@@ -591,7 +591,7 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
                 var current = await decks.FindAsync(deckId, ct) ?? throw new NotFoundException("Review deck", deckId);
                 var story = JsonSerializer.Deserialize<DeckStory>(current.StoryJson, ReviewWalk.Json)
                     ?? throw new ConflictException("The deck's story cannot be read.", "review_deck_unreadable");
-                var json = JsonSerializer.Serialize(ReviewDeckSteps.ReplaceSlide(story, index, written, inputs), ReviewWalk.Json);
+                var json = JsonSerializer.Serialize(ReviewDeckSteps.ReplaceSlide(story, index, written, draft), ReviewWalk.Json);
                 var (input, output) = (answered.Calls.Sum(c => c.InputTokens), answered.Calls.Sum(c => c.OutputTokens));
                 await decks.UpdateOpenedSlideAsync(deckId, json, answered.CostUsd, input, output, answered.ServedBy.ResolvedModel, ct);
                 current.StoryJson = json;
@@ -964,8 +964,9 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
     /// </summary>
     private async Task<IReadOnlyDictionary<string, string>> PromptVersionsAsync(ReviewRun run, Workflows.WorkflowDefinition? workflow, CancellationToken ct)
     {
-        var diffChars = RunPolicy(run).ForRepo(run.Subject.Repo).Policy.Deck?.DiffChars;
-        Dictionary<string, string> Fallback() => ReviewDeckKinds.All.ToDictionary(k => k.Id, k => ReviewDeckKinds.PromptVersionWithBudget(k.Id, diffChars));
+        var deck = RunPolicy(run).ForRepo(run.Subject.Repo).Policy.Deck;
+        Dictionary<string, string> Fallback() => ReviewDeckKinds.All.ToDictionary(k => k.Id,
+            k => ReviewDeckPrompts.Resolve(k.Id, diffChars: deck?.DiffChars, deck: deck).Version);
         try
         {
             var path = services.GetService<IOptions<ReviewSettings>>()?.Value.Layers.DeckPromptsPath;

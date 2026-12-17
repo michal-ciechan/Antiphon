@@ -262,7 +262,7 @@ public static class ReviewDeckBuilder
             : string.Join("\n", runs.Select(r => $"{r.Name}: {r.Conclusion ?? r.Status}"))));
         if (story is not null)
         {
-            var current = RefreshEvidence(story, draft.Inputs, draft.Seeds).WithoutCoverage();
+            var current = RefreshEvidence(story, draft, refreshQuestions: true).WithoutCoverage();
             context.Insert(0, new("deck.story", JsonSerializer.Serialize(current, ReviewWalk.Json)));
         }
 
@@ -282,8 +282,9 @@ public static class ReviewDeckBuilder
 
     // Use the same count and code risk in the prompt and after replacing Questions, including
     // already written summaries. Keep the model's prose and any higher inferred risk.
-    internal static DeckStory RefreshEvidence(DeckStory story, ReviewDeckInputs inputs, IReadOnlyList<ReviewDeckSeed>? promptSeeds = null)
+    internal static DeckStory RefreshEvidence(DeckStory story, ReviewDeckDraft draft, bool refreshQuestions = false)
     {
+        var inputs = draft.Inputs;
         var (level, reason) = CodeRisk(inputs);
         DeckBlock RefreshRisk(DeckBlock block) => block switch
         {
@@ -298,8 +299,9 @@ public static class ReviewDeckBuilder
 
         DeckSlide Refresh(DeckSlide slide)
         {
-            if (promptSeeds is not null && slide.Kicker == "Questions")
+            if (refreshQuestions && slide.Kicker == "Questions")
             {
+                var promptSeeds = draft.Seeds;
                 var previous = slide.Columns.SelectMany(c => c).OfType<DeckQuestionBlock>().Where(q => q.Source != "model").ToList();
                 if (previous.Count != promptSeeds.Count || previous.Zip(promptSeeds).Any(pair =>
                         pair.First.Source != pair.Second.Source || pair.First.CheckId != pair.Second.CheckId
@@ -312,7 +314,7 @@ public static class ReviewDeckBuilder
 
         return story with
         {
-            Pr = story.Pr with { Chips = PrBlock(inputs, story.Pr.FocusFile).Chips },
+            Pr = story.Pr with { Chips = PrBlock(inputs, story.Pr.FocusFile, draft.FindingsChip).Chips },
             Slides = story.Slides.Select(Refresh).ToList(),
         };
     }
