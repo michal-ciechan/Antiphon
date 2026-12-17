@@ -412,7 +412,7 @@ public static partial class ReviewDeckMulti
 
                 var reference = await CheckRef(node.Repo, node.Path, node.Line, where);
                 var repo = reference?.Repo ?? node.Repo?.Trim();
-                var label = Clip(node.Label, 80) is { Length: > 0 } l ? l : id;
+                var label = FlowLabel(node.Label, id);
                 if (repo is { Length: > 0 } && !label.Contains(repo, StringComparison.OrdinalIgnoreCase))
                     label = $"{repo[(repo.IndexOf('/') + 1)..]}: {label}";
                 var state = ReviewDeckSchema.NodeStates.Contains(node.State ?? "") ? node.State! : "same";
