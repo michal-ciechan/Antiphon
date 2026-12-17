@@ -103,7 +103,7 @@ for (const [file, wrapper, phase, expected] of [
 }
 console.log(`PASS budget-cases=${budgetCases}`);
 let budgetRefusals = 0;
-for (const value of ['0', '-1', '2147483648', '200\n' + budgetKey + '=64']) {
+for (const value of ['0', '-1', '2147483648', '200\r', '200\n' + budgetKey + '=64']) {
   save(env.SERVER2_ENV, undefined);
   fs.appendFileSync(env.SERVER2_ENV, budgetKey + '=' + value + '\n');
   for (const action of ['compose_host', 'case_deploy_parent']) {
