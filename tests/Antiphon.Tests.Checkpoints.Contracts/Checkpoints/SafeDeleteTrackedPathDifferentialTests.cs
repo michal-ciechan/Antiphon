@@ -424,6 +424,21 @@ public sealed class SafeDeleteTrackedPathDifferentialTests : CheckpointTestBase
         asked.ShouldBe(1);
         new CheckpointDelete(counting).PreflightRoots(repo, [Path.Combine(repo, "b.txt")]).ShouldBeNull();
         asked.ShouldBe(1, "without a custom executable the supplied answerer answers");
+
+        // Group-110 round 37: a test's flow answerer (CustodyCheckouts) moves only the real cache's questions. Inside
+        // it a custom executable is still git's (a.txt is tracked though the model's index is empty), a supplied git
+        // runner keeps the git route, and the model is never asked for either.
+        using (var flow = CustodyCheckouts.Answer())
+        {
+            flow.Model(repo);
+            Native().TrackedPaths.ShouldBeSameAs(flow);
+            ForcedGit().TrackedPaths.ShouldBeNull("a supplied git runner is asked instead, inside a flow answerer too");
+            new CheckpointDelete(Native()).PreflightRoots(repo, [Path.Combine(repo, "a.txt")], "git").ShouldBe("tracked");
+            flow.Questions.ShouldBe(0);
+            new CheckpointDelete(Native()).PreflightRoots(repo, [Path.Combine(repo, "a.txt")]).ShouldBeNull("the empty model answers");
+            flow.Questions.ShouldBe(1);
+        }
+        Native().TrackedPaths.ShouldBe(CheckpointTrackedIndex.Instance);
         await Task.CompletedTask;
     }
 

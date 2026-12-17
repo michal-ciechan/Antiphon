@@ -126,4 +126,68 @@ public sealed class CheckpointTrackedQuestionTests : CheckpointTestBase
         write.Text(Path.Combine(other, "x"), "x", write.Under(other)).ShouldBe("tracked-index-refused: unmodelled-checkout");
         File.Exists(Path.Combine(other, "x")).ShouldBeFalse();
     }
+
+    // Group-110 round 37: a test moves its flow's real-index questions to the shared model
+    // (CheckpointCleanupContext.AnswerTrackedPathsInThisFlow through CustodyCheckouts): the process default behind the
+    // static facades, a tool run's Runtime context and any context on the real git and filesystem ask the model; a
+    // context with its own answerer or its own git runner keeps its route; outside the flow, and after disposal, the
+    // real cache answers again.
+    [Test]
+    public async Task a_flow_answerer_takes_the_real_index_questions_of_this_flow_only()
+    {
+        var real = new CheckpointCleanupContext(new CheckpointNativeIo(), new CheckpointNativeGitRunner());
+        var own = new InMemoryCheckpointGit(Path.Combine(TempDir(), "own"));
+        var supplied = new CheckpointCleanupContext(new CheckpointNativeIo(), new CheckpointNativeGitRunner(), trackedPaths: own);
+        var observed = new CheckpointCleanupContext(new CheckpointNativeIo(),
+            new CheckpointNativeGitRunner((_, _, _) => throw new InvalidOperationException("not run")));
+        real.TrackedPaths.ShouldBeSameAs(CheckpointTrackedIndex.Instance);
+        CheckpointCleanupDefaults.Context.TrackedPaths.ShouldBeSameAs(CheckpointTrackedIndex.Instance);
+
+        using (var custody = CustodyCheckouts.Answer())
+        {
+            real.TrackedPaths.ShouldBeSameAs(custody);
+            CheckpointCleanupDefaults.Context.TrackedPaths.ShouldBeSameAs(custody);
+            new CheckpointApp.Runtime().CleanupContext.TrackedPaths.ShouldBeSameAs(custody);
+            supplied.TrackedPaths.ShouldBeSameAs(own, "a context's own answerer stays");
+            observed.TrackedPaths.ShouldBeNull("a test's git runner still takes the git route");
+            (await Task.Run(() => real.TrackedPaths)).ShouldBeSameAs(custody, "tasks the flow starts follow it");
+            Task<ICheckpointTrackedPaths?> elsewhere;
+            using (ExecutionContext.SuppressFlow())
+                elsewhere = Task.Run(() => real.TrackedPaths);
+            (await elsewhere).ShouldBeSameAs(CheckpointTrackedIndex.Instance, "another flow keeps the real cache");
+        }
+
+        real.TrackedPaths.ShouldBeSameAs(CheckpointTrackedIndex.Instance, "disposal restores the real cache");
+        CheckpointCleanupDefaults.Context.TrackedPaths.ShouldBeSameAs(CheckpointTrackedIndex.Instance);
+    }
+
+    // The static facades a tool run writes through (SafeWrite, SafeDelete) ask the flow's model: a modelled checkout's
+    // tracked file is refused and an untracked output is written and deleted; an unmodelled checkout is refused.
+    [Test]
+    public void static_custody_facades_answer_from_the_flow_model()
+    {
+        var root = Path.Combine(TempDir(), "checkout");
+        Directory.CreateDirectory(Path.Combine(root, ".git"));
+        var tracked = Path.Combine(root, "src", "x.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(tracked)!);
+        File.WriteAllText(tracked, "tracked\n");
+        using var custody = CustodyCheckouts.Answer();
+        var model = custody.Model(root, "src/x.cs");
+
+        SafeWrite.Text(tracked, "overwrite", SafeWrite.Under(root)).ShouldBe("tracked");
+        File.ReadAllText(tracked).ShouldBe("tracked\n");
+        model.TrackedQuestions.Count.ShouldBe(1);
+        var output = Path.Combine(root, "bin-flow");
+        SafeWrite.Require(SafeWrite.CreateFreshDirectory(output, SafeWrite.Under(root)));
+        SafeWrite.Text(Path.Combine(output, "state.json"), "{}", SafeWrite.Under(root)).ShouldBeNull();
+        OwnedOutputLedger.Seal(output).ShouldBeNull();
+        SafeDelete.DeleteCreatedTree(output).Disposition.ShouldBe(DeleteDisposition.Deleted);
+        Directory.Exists(output).ShouldBeFalse();
+        custody.Questions.ShouldBe(model.TrackedQuestions.Count);
+
+        var other = Path.Combine(TempDir(), "unmodelled");
+        Directory.CreateDirectory(Path.Combine(other, ".git"));
+        SafeWrite.Text(Path.Combine(other, "x"), "x", SafeWrite.Under(other)).ShouldBe("tracked-index-refused: unmodelled-checkout");
+        File.Exists(Path.Combine(other, "x")).ShouldBeFalse();
+    }
 }
