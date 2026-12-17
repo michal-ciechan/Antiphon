@@ -36,16 +36,56 @@ export const DECISION_COPY: Record<'default' | 'DisputedFindings' | 'MergeGate',
     AnotherRound: { label: 'Another round', description: 'Resets the bot-only counter. The optional steer goes into every reviewer pack.' },
     Close: { label: 'Close run', description: 'Stops reviewing this PR. Open findings stay on the PR.' },
   },
+  // GitHub #336: says which side each choice agrees with, and that closing the gate leaves the finding disputed.
   DisputedFindings: {
-    Approve: { label: 'Uphold the dispute', description: 'The disputed findings are dismissed.' },
-    AnotherRound: { label: 'Keep the finding', description: 'It stays open and is re-reviewed in the next round.' },
-    Close: { label: 'Close the item', description: 'No change to the findings.' },
+    Approve: {
+      label: 'Agree with the author: dismiss the finding',
+      description: "The finding is dismissed with the author's reason (a blocker is cleared), and the reason is recorded for the learn loop.",
+    },
+    AnotherRound: {
+      label: 'Agree with the review: keep the finding open',
+      description: 'The finding stays open and is re-checked next round.',
+    },
+    Close: {
+      label: 'Leave undecided: close this gate',
+      description: 'The finding stays disputed; Antiphon does not ask about this dispute again.',
+    },
   },
   MergeGate: {
     Approve: { label: 'Merge', description: 'Antiphon brings the branch up to date with the base, then merges it by rebase at the approved head.' },
     AnotherRound: { label: 'Another round', description: 'Resets the bot-only counter. The optional steer goes into every reviewer pack.' },
     Close: { label: "Don't merge", description: 'Closes the review. The PR stays open and approved; anyone can still merge it on GitHub.' },
   },
+}
+
+/** GitHub #336: the short choices on each finding of a disputed findings gate. */
+export const DISPUTE_CHOICE: Record<GateDecision, string> = {
+  Approve: 'Dismiss',
+  AnotherRound: 'Keep open',
+  Close: 'Undecided',
+}
+
+/**
+ * GitHub #336: how a listed finding was settled, as a phrase: a status it moved to elsewhere ("dismissed"), or the decision taken on
+ * it on the gate ("dismissed on this gate"). Null while it waits for a decision.
+ */
+export function settledPhrase(settled: string | null | undefined): string | null {
+  switch (settled) {
+    case null:
+    case undefined:
+    case '':
+      return null
+    case 'upheld':
+      return 'dismissed on this gate (agreed with the author)'
+    case 'kept':
+      return 'kept open on this gate (agreed with the review)'
+    case 'closed':
+      return 'left disputed (gate closed undecided)'
+    case 'willfix':
+      return 'will fix'
+    default:
+      return settled
+  }
 }
 
 export function decisionCopy(kind: GateKind) {

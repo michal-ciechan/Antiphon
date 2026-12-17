@@ -221,7 +221,7 @@ interface HostApprovalNote {
   seenAt: string; dismissedAt: string | null
 }
 
-interface GateDecisionRequest { decision: GateDecision; steerPrompt?: string }
+interface GateDecisionRequest { decision: GateDecision; steerPrompt?: string; findings?: Record<string, GateDecision> /* GitHub #336: DisputedFindings only */ }
 
 interface QueueItemDto {
   gate: ReviewGateDto; run: ReviewRunSummaryDto
@@ -317,14 +317,21 @@ interface ReviewIntakeResolutionDto {
 // `high-severity check X was marked unverified ...`) carries the check's id, title and severity from the run's selection.
 // The same list is on the run's `openGate.reasonDetails` (runs list and detail) and, for the needs-human-approval and gate
 // executions, on `nodes[].reasonDetails`; a gate stored before #227 gives its text reasons with the ids found by pattern.
-interface GateReason { kind: 'check-requires-human' | 'check-unverified' | 'text' | 'disputed-finding'; text: string; checkId?: string; title?: string; severity?: string; findingKey?: string }
+interface GateReason { kind: 'check-requires-human' | 'check-unverified' | 'text' | 'disputed-finding'; text: string; checkId?: string; title?: string; severity?: string; findingKey?: string; settled?: string; settledBy?: string; settledAt?: string }
 ```
 
 GitHub #228: a `DisputedFindings` gate lists each escalated dispute as a `disputed-finding` reason, with the finding's
 `findingKey`, check, title and severity. Its decisions are `Approve` (uphold: each listed finding still disputed is dismissed,
 a blocker cleared with NotABlocker, with the dispute's reason), `AnotherRound` (keep: the findings are open again) and `Close`
 (no change: the findings stay disputed and the adjudicator does not ask again). The PR author may not decide it unless the
-repo lets authors decide gates. It closes by itself once every finding it lists is settled another way.
+repo lets authors decide gates. GitHub #336: `GateDecisionRequest.findings` (`{ "F5": "Approve", "F10": "AnotherRound" }`)
+decides listed findings one by one, and `decision` covers the rest; a key the gate does not list is 400, and `findings` on any
+other gate kind is 400. A listed finding that leaves `Disputed` another way (its page, an ask, a PR command, a resolved
+thread, the fix check, the author policy) gets `settled` (the status it moved to, lower case: `dismissed`, `accepted`,
+`fixed`, `open`, ...; `removed` for a finding the run no longer has), `settledBy` and `settledAt` on its reason: at once
+for a response, at the next sync otherwise. A decision on the gate sets `settled` to `upheld`, `kept` or `closed`. Once
+every listed finding is settled the gate closes by itself (`status` `Done`, no `decision`) with the text reason
+`superseded: every disputed finding on it was settled`.
 
 `NodeExecutionDto.decision` (GH-61) is additive and may be absent or `null`. The server reads it by
 shape from the stored output of a Decision execution: a `changeKind` with the six scores and

@@ -659,7 +659,11 @@ public sealed record CodeHostReaction(string Login, string Content, DateTime Cre
 
 /// <summary>A PR review thread (GitHub #64): its node id, state, place and comments, the first one opening it.</summary>
 public sealed record CodeHostReviewThread(string ThreadId, bool IsResolved, bool IsOutdated, string? Path, int? Line,
-    IReadOnlyList<CodeHostThreadComment> Comments);
+    IReadOnlyList<CodeHostThreadComment> Comments)
+{
+    /// <summary>GitHub #336: the login that resolved the thread, when it is resolved and the code host says who.</summary>
+    public string? ResolvedBy { get; init; }
+}
 
 public enum CodeHostStatusState
 {

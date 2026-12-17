@@ -77,10 +77,13 @@ public class ReviewThreadRulesTests
         blocker.Status.ShouldBe(ReviewFindingStatus.Open, "a resolved thread never clears a blocker (design 11.6)");
         major.Status.ShouldBe(ReviewFindingStatus.Accepted);
         result.Resolved.ShouldBe(1);
-        var note = events.ShouldHaveSingleItem("recorded once, not on every sync");
-        note.FindingId.ShouldBe(blocker.Id);
+        var note = events.Where(e => e.FindingId == blocker.Id).ShouldHaveSingleItem("recorded once, not on every sync");
         note.Text!.ShouldContain("resolved on the code host");
         note.SyncState.ShouldBe(ReviewSyncState.NotApplicable);
+        // GitHub #336: the major's move to Accepted is an event too, once, and never posted.
+        var accepted = events.Where(e => e.FindingId == major.Id).ShouldHaveSingleItem();
+        accepted.Text!.ShouldStartWith("The thread was resolved on GitHub, so the finding is accepted.");
+        accepted.SyncState.ShouldBe(ReviewSyncState.NotApplicable);
     }
 
     [Test]
@@ -276,9 +279,13 @@ public class ReviewThreadRulesTests
             new CodeHostReviewThread("T62", IsResolved: false, IsOutdated: true, "src/Lease.cs", 4, [Comment("962", "erin", "The save has no timeout.")]),
         };
 
-        ReviewThreadSync.Apply(run, [bot, person], threads, Now, _ => { }, events.Add);
+        ReviewThreadSync.Apply(run, [bot, person], threads, Now, _ => { }, e => { events.Add(e); (e.FindingId == bot.Id ? bot : person).Events.Add(e); });
         (bot.Status, person.Status).ShouldBe((ReviewFindingStatus.Outdated, ReviewFindingStatus.Outdated));
-        events.ShouldBeEmpty("the sync path posts nothing for an outdated thread");
+        events.ShouldAllBe(e => e.SyncState == ReviewSyncState.NotApplicable, "the sync path posts nothing for an outdated thread");
+        // GitHub #336: each move to Outdated is recorded once, as a state event.
+        events.Select(e => e.FindingId).ShouldBe([bot.Id, person.Id]);
+        events.ShouldAllBe(e => ReviewThreadSync.IsStateEvent(e) && e.Text!.StartsWith("The thread is outdated on GitHub"));
+        events.Clear();
 
         var model = new ScriptedDecisions();
         var settings = new ReviewDecisionSettings();
@@ -318,8 +325,11 @@ public class ReviewThreadRulesTests
         var bot = External(run, "F1", "coderabbit[bot]", "971");
         var person = External(run, "F2", "erin", "972");
         var events = new List<ReviewFindingEvent>();
-        ReviewThreadSync.Apply(run, [bot, person], [OutdatedThread("971", "coderabbit[bot]"), OutdatedThread("972", "erin")], Now, _ => { }, events.Add);
-        events.ShouldBeEmpty("the sync path posts nothing for an outdated thread");
+        ReviewThreadSync.Apply(run, [bot, person], [OutdatedThread("971", "coderabbit[bot]"), OutdatedThread("972", "erin")], Now, _ => { },
+            e => { events.Add(e); (e.FindingId == bot.Id ? bot : person).Events.Add(e); });
+        events.ShouldAllBe(e => e.SyncState == ReviewSyncState.NotApplicable && ReviewThreadSync.IsStateEvent(e),
+            "the sync path posts nothing for an outdated thread (GitHub #336: it records the move to Outdated)");
+        events.Clear();
         (bot.Status, person.Status).ShouldBe((ReviewFindingStatus.Outdated, ReviewFindingStatus.Outdated));
 
         var (chain, model) = Chain();

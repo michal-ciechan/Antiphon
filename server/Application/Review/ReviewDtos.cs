@@ -808,7 +808,12 @@ public sealed record ReviewGateDto(
 
 public sealed record GatePassDto(string Login, string Reason, DateTime At);
 
-public sealed record GateDecisionRequest(ReviewGateDecision Decision, string? SteerPrompt = null);
+/// <param name="Findings">
+/// GitHub #336: a disputed findings gate only: a decision for each listed finding by key (<c>{"F5": "Approve", "F10": "AnotherRound"}</c>);
+/// <see cref="Decision"/> covers every listed finding not in it ("apply to all").
+/// </param>
+public sealed record GateDecisionRequest(ReviewGateDecision Decision, string? SteerPrompt = null,
+    IReadOnlyDictionary<string, ReviewGateDecision>? Findings = null);
 
 public sealed record GateAssignRequest(string? Login = null);
 

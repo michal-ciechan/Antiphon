@@ -17,8 +17,16 @@ namespace Antiphon.Server.Application.Review;
 /// </param>
 /// <param name="Text">The reason as it has always read (for example <c>check SOME_CHECK requires a human</c>).</param>
 /// <param name="FindingKey">GitHub #228: the disputed finding a <see cref="ReviewGateReasons.DisputedFinding"/> reason is about (<c>F1</c>).</param>
+/// <param name="Settled">
+/// GitHub #336: how a listed disputed finding was settled, once it was: the status it left <c>Disputed</c> for (<c>dismissed</c>,
+/// <c>accepted</c>, <c>fixed</c>, <c>open</c>, ...; <c>removed</c> for a finding the run no longer has), or the decision taken on it on
+/// this gate (<see cref="ReviewDisputes.Upheld"/>, <see cref="ReviewDisputes.Kept"/>, <see cref="ReviewDisputes.Closed"/>). Null while it
+/// waits for a decision.
+/// </param>
+/// <param name="SettledBy">GitHub #336: who settled it (a login; Antiphon's bot login for the fix check or a policy), when known.</param>
+/// <param name="SettledAt">GitHub #336: when it was settled.</param>
 public sealed record ReviewGateReason(string Kind, string Text, string? CheckId = null, string? Title = null, string? Severity = null,
-    string? FindingKey = null);
+    string? FindingKey = null, string? Settled = null, string? SettledBy = null, DateTime? SettledAt = null);
 
 public static partial class ReviewGateReasons
 {

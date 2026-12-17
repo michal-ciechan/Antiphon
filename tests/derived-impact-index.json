@@ -3420,18 +3420,18 @@
     },
     {
       "path": "server/Application/Interfaces/ICodeHost.cs",
-      "classes": 88,
+      "classes": 89,
       "reason": "cap",
-      "owed": 63,
+      "owed": 64,
       "first": [
+        "ReviewLayerBundleTests",
         "ChangeUnitTests",
         "GitHubThreadResolutionTests",
         "ReviewCodeOwnersResolveTests",
         "ReviewShippedDeltaDetectionTests",
         "ReviewShippedRangeSelectionTests",
         "ReviewDeckKindsTests",
-        "ReviewReplyIntentsTests",
-        "ReviewSourceConversionTests"
+        "ReviewReplyIntentsTests"
       ],
       "owedClasses": [
         "AfterMergeApiTests",
@@ -3467,6 +3467,7 @@
         "ReviewGateChecksTests",
         "ReviewGuardTests",
         "ReviewHostApprovalTests",
+        "ReviewLayerBundleTests",
         "ReviewLayerReMergeTests",
         "ReviewLayerSelectionTests",
         "ReviewLiveGitHubTests",
@@ -3831,9 +3832,9 @@
     },
     {
       "path": "server/Application/Review/Execution/ReviewWalk.cs",
-      "classes": 81,
+      "classes": 82,
       "reason": "cap",
-      "owed": 56,
+      "owed": 57,
       "first": [
         "ReviewRegexCheckTests",
         "ReviewShippedDeltaDetectionTests",
@@ -3862,6 +3863,7 @@
         "ReviewDeckOutlineTests",
         "ReviewDeckQuestionsTests",
         "ReviewDeckTests",
+        "ReviewDisputedGateSettlementTests",
         "ReviewDisputesTests",
         "ReviewEndToEndApiTests",
         "ReviewEvalCaseFormatTests",
@@ -9608,18 +9610,18 @@
     },
     {
       "path": "server/Application/Settings/ReviewCodeHostSettings.cs",
-      "classes": 80,
+      "classes": 81,
       "reason": "cap",
-      "owed": 55,
+      "owed": 56,
       "first": [
+        "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
         "ReviewLayerReviewerCountTests",
         "ReviewPromptNodeTests",
         "OidcActivationModeTests",
         "ReviewBaseMovedScopeTests",
         "ReviewCodeOwnersTests",
-        "ReviewCommandNodeTests",
-        "ReviewCompactSummaryWiringTests"
+        "ReviewCommandNodeTests"
       ],
       "owedClasses": [
         "AgentTaskAssignmentEndpointTests",
@@ -9643,6 +9645,7 @@
         "ReviewFileConventionsTests",
         "ReviewFinalPromptCacheHitTests",
         "ReviewFinalPromptServiceUnitTests",
+        "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
         "ReviewLayerReviewerCountTests",
         "ReviewLearnBackfillServiceUnitTests",
@@ -9808,9 +9811,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
-      "classes": 94,
+      "classes": 95,
       "reason": "cap",
-      "owed": 69,
+      "owed": 70,
       "first": [
         "ReviewPolicyLayeringTests",
         "ReviewShippedChangesTests",
@@ -9846,6 +9849,7 @@
         "ReviewDeckSlideTests",
         "ReviewDeckTests",
         "ReviewDeltaReviewedHeadTests",
+        "ReviewDisputedGateSettlementTests",
         "ReviewDisputesTests",
         "ReviewExtensionTests",
         "ReviewExternalTwinsTests",
@@ -12400,18 +12404,18 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 208,
+      "classes": 209,
       "reason": "cap",
-      "owed": 183,
+      "owed": 184,
       "first": [
+        "ReviewFindingSyncUnitTests",
         "ReviewPublishSummaryTests",
         "ReviewReplyIntentsTests",
         "ReviewReviewerActivityTests",
         "ReviewTraceOtlpExporterTests",
         "ReviewVerifyUnitsTests",
         "ReviewWorkflowApiTests",
-        "Phase9ReviewEvalScoreStoreTests",
-        "Phase9ReviewWorkflowExecutorStoreTests"
+        "Phase9ReviewEvalScoreStoreTests"
       ],
       "owedClasses": [
         "AfterMergeApiTests",
@@ -12506,6 +12510,7 @@
         "ReviewFinalPromptServiceUnitTests",
         "ReviewFindingPlacementSchemaTests",
         "ReviewFindingPlacementViewTests",
+        "ReviewFindingSyncUnitTests",
         "ReviewFixEvidenceTests",
         "ReviewGateAskIdentityDeliveryTests",
         "ReviewGateReasonEventTests",
@@ -23752,9 +23757,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 821,
+      "classes": 822,
       "reason": "cap",
-      "owed": 796,
+      "owed": 797,
       "first": [
         "WorktreeIgnoredContentClassifierTests",
         "ChannelInboundRecoveryTests",
@@ -24322,6 +24327,7 @@
         "ReviewDeckTests",
         "ReviewDeltaReviewedHeadTests",
         "ReviewDiffSourceTests",
+        "ReviewDisputedGateSettlementTests",
         "ReviewDisputesTests",
         "ReviewEvalBudgetTests",
         "ReviewEvalCaseSnapshotTests",
@@ -31538,12 +31544,12 @@
         "ReviewDeltaReviewedHeadTests",
         "ReviewDependencyGraphTests",
         "ReviewDiffSourceTests",
+        "ReviewDisputedGateSettlementTests",
         "ReviewEndToEndApiTests",
         "ReviewExecutorApiTests",
         "ReviewFileConventionsTests",
         "ReviewFixVerifierTests",
         "ReviewIntakeResolverTests",
-        "ReviewLayerBundleTests",
         "ReviewLayerDriftTests",
         "ReviewPackageSourcesTests",
         "ReviewPollingApiTests",
@@ -33980,6 +33986,7 @@
       "path": "server/Application/Review/ReviewConversationReplies.cs",
       "classes": [
         "ReviewConversationRepliesTests",
+        "ReviewDisputedGateSettlementTests",
         "ReviewReplyDeferralTests"
       ]
     },
@@ -34066,6 +34073,7 @@
       "path": "server/Application/Review/ReviewDisputes.cs",
       "classes": [
         "ReviewConversationReplySyncTests",
+        "ReviewDisputedGateSettlementTests",
         "ReviewDisputesTests",
         "ReviewReplyDeferralTests"
       ]
@@ -34367,6 +34375,7 @@
       "path": "server/Application/Review/ReviewGateReasons.cs",
       "classes": [
         "ReviewChasersTests",
+        "ReviewDisputedGateSettlementTests",
         "ReviewDisputesTests",
         "ReviewGateReasonsTests"
       ]
@@ -35162,6 +35171,7 @@
       "classes": [
         "ReviewConversationReplySyncTests",
         "ReviewCostReportTests",
+        "ReviewDisputedGateSettlementTests",
         "ReviewEndToEndApiTests",
         "ReviewExternalTwinsTests",
         "ReviewFindingPlacementViewTests",
@@ -42948,9 +42958,9 @@
         "ReviewCliFailureWorkflowTests",
         "ReviewConversationRepliesTests",
         "ReviewConversationReplySyncTests",
+        "ReviewDisputedGateSettlementTests",
         "ReviewFindingSyncUnitTests",
         "ReviewImageRevisionReaderTests",
-        "ReviewIntakeGitTests",
         "ReviewLayerBundleTests",
         "ReviewLayerDriftTests",
         "ReviewLayerReMergeTests",
@@ -45373,11 +45383,11 @@
         "ReviewCostFooterTests",
         "ReviewCostSummaryTests",
         "ReviewDeckSlideTests",
+        "ReviewDisputedGateSettlementTests",
         "ReviewDisputesTests",
         "ReviewEndToEndApiTests",
         "ReviewEvalServiceUnitTests",
         "ReviewExtensionTests",
-        "ReviewFindingSyncUnitTests",
         "ReviewFixVerifierTests",
         "ReviewLearnBackfillServiceUnitTests",
         "ReviewOutboxNodeEffectsTests",
@@ -51127,7 +51137,8 @@
         "GitHubThreadResolutionTests",
         "ReviewChecksWaitTests",
         "ReviewConversationRepliesTests",
-        "ReviewConversationReplySyncTests"
+        "ReviewConversationReplySyncTests",
+        "ReviewDisputedGateSettlementTests"
       ]
     },
     {
@@ -61279,6 +61290,7 @@
         "PolicyRefreshServiceTests",
         "ReviewConversationRepliesTests",
         "ReviewDelegationRunnerApiTests",
+        "ReviewDisputedGateSettlementTests",
         "ReviewReplyDeferralTests",
         "ScheduleCardActionTests",
         "SpecialistToolPolicyLaunchTests"

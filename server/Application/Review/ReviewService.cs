@@ -2558,17 +2558,23 @@ public sealed class ReviewService(
                 logger?.LogInformation("Review run {RunId}: dispute on {Key} {Outcome} ({Detail})", run.Id, outcome.Key, outcome.Outcome, outcome.Detail);
         }
 
-        // A gate whose disputes were all settled another way (a command, the review page, a resolved thread) has nothing left to decide.
+        // GitHub #336: a listed finding settled another way (a command, the review page, a resolved thread, the fix check) is marked
+        // settled on the gate, and a gate with nothing left to decide closes as superseded.
         if (gate is { Status: not ReviewQueueItemStatus.Done } open)
-        {
-            var keys = ReviewDisputes.GateFindingKeys(open);
-            if (keys.Count > 0 && !findings.Any(f => keys.Contains(f.Key) && f.Status == ReviewFindingStatus.Disputed))
-            {
-                open.Status = ReviewQueueItemStatus.Done;
-                open.DecidedAt = now;
-                open.Reasons = [.. open.Reasons, "superseded: every disputed finding on it was settled"];
-            }
-        }
+            ReviewDisputes.Reconcile(open, findings, now);
+    }
+
+    /// <summary>
+    /// GitHub #336: after a response moved a disputed finding (the review page, an ask, a PR command), the run's open disputed findings
+    /// gate is brought up to date at once (<see cref="ReviewDisputes.Reconcile"/>), not at the next sync. The caller saves.
+    /// </summary>
+    private async Task ReconcileDisputedGateAsync(Guid runId, CancellationToken ct)
+    {
+        if (await work.OpenDisputedFindingsGateTrackedAsync(runId, ct) is not { } gate)
+            return;
+        var findings = await work.FindingsWithEventsByKeysTrackedAsync(runId, ReviewDisputes.GateFindingKeys(gate), ct);
+        if (ReviewDisputes.Reconcile(gate, findings, Now()) && gate.Status == ReviewQueueItemStatus.Done)
+            logger?.LogInformation("Review run {RunId}: disputed findings gate {GateId} superseded: every finding on it was settled", runId, gate.Id);
     }
 
     internal const string BehindDescription = "New commits since the review; comment /antiphon recheck";
@@ -3175,7 +3181,10 @@ public sealed class ReviewService(
         var run = await store.FindRunAsync(Scope, finding.RunId, ReviewRunGraph.Run, tracked: true, ct)
             ?? throw reads.NotFound("Review finding", findingId);
         EnsureRespondable(run);
+        var wasDisputed = finding.Status == ReviewFindingStatus.Disputed;
         Apply(finding, request);
+        if (wasDisputed && finding.Status != ReviewFindingStatus.Disputed)
+            await ReconcileDisputedGateAsync(run.Id, ct);
         run.BotOnlyRounds = 0;
         run.UpdatedAt = Now();
         await unit.SaveAsync(ct);
@@ -3197,7 +3206,10 @@ public sealed class ReviewService(
         var run = await store.FindRunAsync(Scope, finding.RunId, ReviewRunGraph.Run, tracked: true, ct)
             ?? throw reads.NotFound("Review finding", findingId);
         EnsureRespondable(run);
+        var wasDisputed = finding.Status == ReviewFindingStatus.Disputed;
         var evt = Apply(finding, request);
+        if (wasDisputed && finding.Status != ReviewFindingStatus.Disputed)
+            await ReconcileDisputedGateAsync(run.Id, ct);
         var classification = new ReviewReplyClassification(intent, false, null, null, null, null, AskClassifier);
         ReviewReplyIntents.Stamp(evt, classification);
         work.AddLearnSignal(new ReviewLearnSignal
@@ -3285,7 +3297,10 @@ public sealed class ReviewService(
             done = $"{key} accepted by {viewer.Login}: {reason}.";
         }
 
+        var wasDisputed = finding.Status == ReviewFindingStatus.Disputed;
         var evt = Apply(finding, request);
+        if (wasDisputed)
+            await ReconcileDisputedGateAsync(run.Id, ct);
         ReviewReplyIntents.Stamp(evt, new ReviewReplyClassification(ReviewReplyIntent.ByDesign, false, null, null, null, null, CommandClassifier));
         work.AddLearnSignal(new ReviewLearnSignal
         {
@@ -3323,14 +3338,20 @@ public sealed class ReviewService(
 
         var ids = request.Responses.Select(r => r.FindingId).Distinct().ToList();
         var findings = await store.FindFindingsAsync(Scope, ids, ct);
+        var settledDispute = false;
         foreach (var response in request.Responses)
         {
             if (!findings.TryGetValue(response.FindingId, out var finding))
                 throw reads.NotFound("Review finding", response.FindingId);
             if (finding.RunId != runId)
                 throw new ValidationException("responses", $"Finding {response.FindingId} belongs to another run.");
+            var wasDisputed = finding.Status == ReviewFindingStatus.Disputed;
             Apply(finding, response.ToRequest());
+            settledDispute |= wasDisputed && finding.Status != ReviewFindingStatus.Disputed;
         }
+
+        if (settledDispute)
+            await ReconcileDisputedGateAsync(runId, ct);
 
         // A submitted review is human involvement: the bot-only counter starts again (design 5).
         run.BotOnlyRounds = 0;
@@ -3681,6 +3702,8 @@ public sealed class ReviewService(
         CancellationToken ct)
     {
         var gate = await OpenGateAsync(gateId, ct);
+        if (request.Findings is { Count: > 0 } && gate.Kind != ReviewGateKind.DisputedFindings)
+            throw new ValidationException("findings", "Only a disputed findings gate takes a decision per finding.");
         if (gate.Kind == ReviewGateKind.LearnProposal)
             return await DecideLearnProposalAsync(gate, request, ct);
         if (gate.Kind == ReviewGateKind.DisputedFindings)
@@ -3961,7 +3984,9 @@ public sealed class ReviewService(
     /// dismissed (a blocker cleared with NotABlocker) with the dispute's reason, and a learn signal records it. AnotherRound keeps the
     /// findings: they are open again. Close leaves them as they are, settled so the adjudicator does not ask again. Every finding gets a
     /// reply on its thread. The PR author may not decide (unless the repo lets authors decide gates), and the run's repo permission
-    /// rule applies, as for any gate.
+    /// rule applies, as for any gate. GitHub #336: <see cref="GateDecisionRequest.Findings"/> decides listed findings one by one (the
+    /// request's decision covers the rest), each decision is recorded on its finding's reason, and a finding already settled another
+    /// way is left as it is and marked settled.
     /// </summary>
     private async Task<ReviewRunDetailDto> DecideDisputedFindingsAsync(ReviewGate gate, GateDecisionRequest request, CancellationToken ct)
     {
@@ -3981,10 +4006,25 @@ public sealed class ReviewService(
         var now = Now();
         var who = viewer.Login + ReviewViewer.Via(viewer.ByoaKeyId);
         var keys = ReviewDisputes.GateFindingKeys(tracked);
+        if (request.Findings is { Count: > 0 } perFinding)
+        {
+            if (perFinding.Keys.FirstOrDefault(k => !keys.Contains(k, StringComparer.Ordinal)) is { } unknown)
+                throw new ValidationException("findings", $"{unknown} is not listed on this disputed findings gate.");
+            if (perFinding.Values.Where(d => !Enum.IsDefined(d)).Select(d => (ReviewGateDecision?)d).FirstOrDefault() is { } bad)
+                throw new ConflictException($"Gate {gate.Id} does not allow {bad}.", "review_gate_decision_not_allowed");
+        }
+
         var findings = await work.FindingsWithEventsByKeysTrackedAsync(run.Id, keys, ct);
         foreach (var finding in findings.Where(f => f.Status == ReviewFindingStatus.Disputed).OrderBy(f => f.Key))
         {
-            switch (request.Decision)
+            var decision = request.Findings is not null && request.Findings.TryGetValue(finding.Key, out var chosen) ? chosen : request.Decision;
+            ReviewDisputes.MarkDecided(tracked, finding.Key, decision switch
+            {
+                ReviewGateDecision.Approve => ReviewDisputes.Upheld,
+                ReviewGateDecision.AnotherRound => ReviewDisputes.Kept,
+                _ => ReviewDisputes.Closed,
+            }, viewer.Login, now);
+            switch (decision)
             {
                 case ReviewGateDecision.Approve:
                 {
@@ -4026,6 +4066,8 @@ public sealed class ReviewService(
             }
         }
 
+        // A listed finding settled before this decision (its page, its thread, the fix check) is marked so, not decided again.
+        ReviewDisputes.Reconcile(tracked, findings, now, close: false);
         (tracked.Status, tracked.Decision, tracked.DecidedAt, tracked.DecidedBy, tracked.DecidedViaByoaKeyId) =
             (ReviewQueueItemStatus.Done, request.Decision, now, viewer.Login, viewer.ByoaKeyId);
         tracked.SteerPrompt = string.IsNullOrWhiteSpace(request.SteerPrompt) ? null : request.SteerPrompt.Trim();

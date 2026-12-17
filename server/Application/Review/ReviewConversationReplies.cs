@@ -103,6 +103,74 @@ public static class ReviewConversationReplies
         return BindText(text, findings);
     }
 
+    /// <summary>
+    /// GitHub #336: the bindings of one statement of a PR comment or a submitted review body. A statement that opens with a quote of a
+    /// finding (the first quoted line names one, as a GitHub quote reply of a summary line does) binds as <see cref="Bind"/> does. One
+    /// that opens with a quote of anything else, such as the whole review body, takes no binding from the quote: the quote is context,
+    /// and the answer binds by what it names itself. A statement whose items (lines, sentences, <c>;</c>-separated clauses) name
+    /// different findings is split by item, so in "cache race fixed in abc; F4 removed the duplicate block" only the second item goes
+    /// to F4. An item that opens with a key (<c>F4:</c>, <c>- **F4**</c>) is that finding's; an item that names none stays with the
+    /// item before it, and leading ones bind to nothing. A statement that names nothing is a general reply and binds to no finding.
+    /// </summary>
+    public static IReadOnlyList<ReviewStatementBinding> BindItems(string statement, IReadOnlyList<ReviewFinding> findings)
+    {
+        var text = statement.Trim();
+        if (text.Length == 0 || findings.Count == 0)
+            return [];
+        var lines = text.Split('\n');
+        if (!IsQuote(lines[0]))
+            return Items(text, findings);
+        var opening = lines.Select(l => l.TrimStart().TrimStart('>').Trim()).FirstOrDefault(l => l.Length > 0);
+        if (opening is not null && BindText(opening, findings) is not null)
+            return Bind(text, findings) is { } quoted ? [quoted] : [];
+        var answer = string.Join('\n', lines.Where(l => !IsQuote(l))).Trim();
+        return answer.Length == 0 ? [] : Statements(answer).SelectMany(s => Items(s, findings)).ToList();
+    }
+
+    private static readonly Regex ItemBreak = new(@"(?<=[;.!?])\s+", RegexOptions.CultureInvariant);
+    private static readonly Regex LeadingKey = new(@"^(?:[-*+]\s+|\d+[.)]\s+)?(?:\*\*|`)?(?<key>F\d+)(?:\*\*|`)?(?::|\s|$)", RegexOptions.CultureInvariant);
+
+    private static IReadOnlyList<ReviewStatementBinding> Items(string text, IReadOnlyList<ReviewFinding> findings)
+    {
+        var whole = BindText(text, findings);
+        if (whole is null || whole.Ambiguous || whole.Findings.Count < 2)
+            return whole is null ? [] : [whole];
+
+        var groups = new List<(StringBuilder Text, ReviewStatementBinding? Binding)>();
+        foreach (var (item, newLine) in SplitItems(text))
+        {
+            var binding = LeadingKey.Match(item) is { Success: true } lead
+                && findings.FirstOrDefault(f => f.Key == lead.Groups["key"].Value) is { } keyed
+                    ? new ReviewStatementBinding(item, [keyed], false)
+                    : BindText(item, findings);
+            if (binding is not null || groups.Count == 0)
+                groups.Add((new StringBuilder(item), binding));
+            else
+                groups[^1].Text.Append(newLine ? "\n" : " ").Append(item);
+        }
+
+        var bound = groups.Where(g => g.Binding is not null).ToList();
+        if (bound.Select(g => string.Join(",", g.Binding!.Findings.Select(f => f.Key))).Distinct().Count() < 2)
+            return [whole];
+        return bound.Select(g => g.Binding! with { Text = g.Text.ToString() }).ToList();
+    }
+
+    private static IEnumerable<(string Item, bool NewLine)> SplitItems(string text)
+    {
+        foreach (var line in text.Split('\n'))
+        {
+            var first = true;
+            foreach (var part in ItemBreak.Split(line))
+            {
+                var item = part.Trim();
+                if (item.Length == 0)
+                    continue;
+                yield return (item, first);
+                first = false;
+            }
+        }
+    }
+
     private static ReviewStatementBinding? BindText(string text, IReadOnlyList<ReviewFinding> findings)
     {
         var byKey = MatchKeys(text, findings);
@@ -339,11 +407,12 @@ public static class ReviewConversationReplies
             // acts on it. A statement that starts with a slash is a command by convention, whatever the configured prefix.
             if (IsCommand(statement))
                 continue;
-            var binding = Bind(statement, own);
-            if (binding is null)
-                continue;
-            var source = new ReplySource(kind, hostId, author, isLiveAuthor, at, binding.Text, binding.Findings);
-            (binding.Ambiguous ? ambiguous : direct).Add(source);
+            // GitHub #336: item by item, so a summary of every fix gives each finding only what it says about that finding.
+            foreach (var binding in BindItems(statement, own))
+            {
+                var source = new ReplySource(kind, hostId, author, isLiveAuthor, at, binding.Text, binding.Findings);
+                (binding.Ambiguous ? ambiguous : direct).Add(source);
+            }
         }
     }
 

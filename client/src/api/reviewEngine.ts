@@ -261,6 +261,14 @@ export interface GateReasonDto {
   severity?: string | null
   /** GitHub #228: the disputed finding a 'disputed-finding' reason is about (F1). */
   findingKey?: string | null
+  /**
+   * GitHub #336: how the listed finding was settled, once it was: the status it moved to ('dismissed', 'accepted', 'fixed', 'open', ...,
+   * 'removed'), or the decision taken on it on the gate ('upheld', 'kept', 'closed'). Absent while it waits for a decision.
+   */
+  settled?: string | null
+  /** GitHub #336: who settled it (a login), when known. */
+  settledBy?: string | null
+  settledAt?: string | null
 }
 
 export interface ReviewOpenGateDto {
@@ -1273,6 +1281,8 @@ export type RunFindingResponse = FindingResponseRequest & { findingId: string }
 export interface GateDecisionRequest {
   decision: GateDecision
   steerPrompt?: string
+  /** GitHub #336: a disputed findings gate only: a decision per listed finding by key; `decision` covers the rest. */
+  findings?: Record<string, GateDecision>
 }
 
 /** GitHub #288: `POST /api/review-gates/{id}/nudge`: who the author's nudge went to and the chat destinations it reached. */

@@ -1189,8 +1189,15 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         gate.steerPrompt = request.decision === 'AnotherRound' ? request.steerPrompt?.trim() || null : null
 
         if (gate.kind === 'DisputedFindings') {
-          for (const f of findingsOf(run.id).filter((x) => x.status === 'Disputed')) {
-            f.status = request.decision === 'Approve' ? 'Dismissed' : request.decision === 'AnotherRound' ? 'Open' : f.status
+          // GitHub #336: a decision per listed finding, the request's decision for the rest, each recorded on the finding's reason.
+          const listed = new Set((gate.reasonDetails ?? []).map((r) => r.findingKey).filter(Boolean))
+          for (const f of findingsOf(run.id).filter((x) => x.status === 'Disputed' && (listed.size === 0 || listed.has(x.key)))) {
+            const decision = request.findings?.[f.key] ?? request.decision
+            f.status = decision === 'Approve' ? 'Dismissed' : decision === 'AnotherRound' ? 'Open' : f.status
+            const outcome = decision === 'Approve' ? 'upheld' : decision === 'AnotherRound' ? 'kept' : 'closed'
+            gate.reasonDetails = (gate.reasonDetails ?? []).map((r) =>
+              r.findingKey === f.key && !r.settled ? { ...r, settled: outcome, settledBy: gate.decidedBy, settledAt: gate.decidedAt } : r,
+            )
           }
           touch(run)
           emit(run.id)

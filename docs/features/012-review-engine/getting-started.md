@@ -2040,7 +2040,7 @@ on your own PRs.
 | `human-approve` | A clean round needs a person. The reasons include a human-required category, a large or risky change, an unverified high-severity finding, or conceded disputes (section 8). Once one round of a PR needs a person, every later round of that PR does too. | Approve, another round (with an optional steer), close | No |
 | `human-review` | The bot-only round limit is reached (`HumanGateAfterBotOnlyRounds`, default 3), or a loop goes past its iteration limit | Approve, another round, close | No |
 | `merge-gate` | After every approval, from the bot or a person | Merge, don't merge | Yes (`optional: true`) |
-| Disputed findings | The dispute adjudicator escalates a disputed finding to a person (section 7.7) | Uphold the dispute, keep the finding, close the item | No; `Review:Policy:Disputes:Enabled: false` stops the adjudicator, and disputes then wait for a person |
+| Disputed findings | The dispute adjudicator escalates a disputed finding to a person (section 7.7) | Per finding, or for all at once: agree with the author (dismiss it), agree with the review (keep it open), or leave it undecided (close the gate; it stays disputed) | No; `Review:Policy:Disputes:Enabled: false` stops the adjudicator, and disputes then wait for a person |
 
 What each decision does:
 - **Approve** on `human-approve` or `human-review` sets `antiphon/approval` to success at the reviewed
@@ -2141,15 +2141,25 @@ When you think a finding is wrong, or the risk it names is accepted, you have th
   - It **concedes**: the finding is dismissed (false positive, by design or accepted risk), the thread
     is resolved, and the concession is recorded for the learn loop.
   - It **holds**: the finding is open again, with a reply that says why.
-  - It **escalates**: a person decides on the review's disputed findings gate. They uphold the dispute
-    (the finding is dismissed), keep the finding, or close the item with no change.
+  - It **escalates**: a person decides on the review's disputed findings gate. For each finding on it
+    they **agree with the author** (the finding is dismissed), **agree with the review** (it stays open
+    and is re-checked next round), or **leave it undecided** (the gate closes and the finding stays
+    disputed). "Apply to all" picks one choice for every finding; each can then be changed, so two
+    findings that lean opposite ways get opposite decisions (GitHub #336).
+
+  The gate follows its findings (GitHub #336). A finding on it that is settled another way (dismissed
+  or accepted on its page, its thread resolved, fixed, a PR command, the author policy) shows as
+  settled there at once, with how and by whom ("Settled: dismissed by lee"). When the last one is
+  settled, the gate closes by itself as "superseded: every disputed finding on it was settled".
 
   The adjudicator escalates instead of deciding when it is unsure (below
   `Review:Policy:Disputes:Threshold`), when it would concede a blocker (a person clears a blocker),
   and when you dispute a finding again after it was held. While a finding is disputed, the fix
   check does not reply "still present" on its thread; the dispute settles it.
 - **Resolve the thread** on GitHub. A non-blocker is then accepted. A blocker stays open until a
-  round verifies a fix or a reviewer clears it.
+  round verifies a fix or a reviewer clears it. GitHub #336: the finding gets an event that says so
+  ("The thread was resolved on GitHub by lee, so the finding is accepted"), and a thread reopened
+  later gets one too.
 - **Comment** `/antiphon accept F1 <reason>` or `/antiphon wontfix F1 <reason>` (section 7.5).
 - **Dismiss it on the run page**, with a reason.
 
@@ -2185,6 +2195,13 @@ records the verdict as a note on the finding and in the round summary ("still pr
 A GitHub quote reply in a PR comment (`> **F4** ...`, a blank line, the answer) is one answer to the
 quoted finding: the paragraphs after the quote stay with it until the next quote or `F8:` line, and a key
 the answer mentions in passing ("together with F3") does not move it to that other finding.
+
+A reply on the review body is read item by item (GitHub #336). A quote of the review body itself (a
+quote that does not open on a finding) is only context: it does not tie the answer to the findings the
+body lists. Each line, sentence or `;`-separated item of the answer goes to the finding it names by key,
+title or `path:line`, so "cache race fixed in abc1234; F4 removed the duplicate block" gives F4 only "F4
+removed the duplicate block". An item that names no finding stays with the item before it, and a reply
+that names none is a general reply: it disputes nothing, even a finding listed only in the review body.
 
 ### 7.8 Reacting to a finding (GitHub #335)
 

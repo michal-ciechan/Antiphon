@@ -986,7 +986,7 @@ public sealed class GitHubCodeHost(
 
     private const string ThreadDetail = """
         nodes {
-          id isResolved isOutdated path line originalLine
+          id isResolved isOutdated path line originalLine resolvedBy { login }
           comments(first: 50) { nodes { databaseId body createdAt url authorAssociation author { login } } }
           opening: comments(first: 1) { nodes { reactions { totalCount } } }
         }
@@ -1116,10 +1116,14 @@ public sealed class GitHubCodeHost(
                     comments[0] = comments[0] with { Reactions = total.GetInt32() };
 
                 int? Line(string name) => node.TryGetProperty(name, out var l) && l.ValueKind == JsonValueKind.Number ? l.GetInt32() : null;
-                list.Add(new CodeHostReviewThread(nodeId,
-                    node.TryGetProperty("isResolved", out var r) && r.ValueKind == JsonValueKind.True,
+                var isResolved = node.TryGetProperty("isResolved", out var r) && r.ValueKind == JsonValueKind.True;
+                list.Add(new CodeHostReviewThread(nodeId, isResolved,
                     node.TryGetProperty("isOutdated", out var o) && o.ValueKind == JsonValueKind.True,
-                    Text(node, "path"), Line("line") ?? Line("originalLine"), comments));
+                    Text(node, "path"), Line("line") ?? Line("originalLine"), comments)
+                {
+                    // GitHub #336: who resolved it, for the event that says how the finding was settled.
+                    ResolvedBy = isResolved && node.TryGetProperty("resolvedBy", out var by) && by.ValueKind == JsonValueKind.Object ? Text(by, "login") : null,
+                });
             }
 
             var info = threads.GetProperty("pageInfo");

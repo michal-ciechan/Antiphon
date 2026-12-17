@@ -333,6 +333,85 @@ public static partial class ReviewDisputes
         ReviewGateReasons.Read(gate.ReasonDetailsJson, gate.Reasons)
             .Where(r => r.Kind == ReviewGateReasons.DisputedFinding && r.FindingKey is not null).Select(r => r.FindingKey!).Distinct().ToList();
 
+    /// <summary>The reason a DisputedFindings gate closes with when nothing listed on it is left to decide.</summary>
+    public const string SupersededReason = "superseded: every disputed finding on it was settled";
+
+    /// <summary>
+    /// GitHub #336: brings an open DisputedFindings gate up to date with its findings. Each listed finding that is no longer
+    /// <c>Disputed</c> (dismissed, accepted or reopened from its page, its thread resolved, fixed, a command, the author policy) is
+    /// marked settled on the gate: the status it moved to, who moved it and when. Once every listed finding is settled the gate closes
+    /// as superseded. <paramref name="findings"/> must hold every finding the gate lists: one it does not hold is read as removed.
+    /// Returns true when the gate changed. A finding escalated again is listed afresh, unsettled (<see cref="ListOnGate"/>).
+    /// <paramref name="close"/> false only marks (the gate is being decided).
+    /// </summary>
+    public static bool Reconcile(ReviewGate gate, IReadOnlyList<ReviewFinding> findings, DateTime now, bool close = true)
+    {
+        if (gate.Kind != ReviewGateKind.DisputedFindings || gate.Status == ReviewQueueItemStatus.Done)
+            return false;
+        var details = ReviewGateReasons.Read(gate.ReasonDetailsJson, gate.Reasons).ToList();
+        var changed = false;
+        for (var i = 0; i < details.Count; i++)
+        {
+            var reason = details[i];
+            if (reason.Kind != ReviewGateReasons.DisputedFinding || reason.FindingKey is not { } key || reason.Settled is not null)
+                continue;
+            var finding = findings.FirstOrDefault(f => string.Equals(f.Key, key, StringComparison.Ordinal));
+            if (finding?.Status == ReviewFindingStatus.Disputed)
+                continue;
+            var settler = finding is null ? null : Settler(finding);
+            details[i] = reason with
+            {
+                Settled = finding?.Status.ToString().ToLowerInvariant() ?? "removed",
+                SettledBy = settler?.ActorLogin,
+                SettledAt = settler?.CreatedAt ?? now,
+            };
+            changed = true;
+        }
+
+        var listed = details.Where(r => r.Kind == ReviewGateReasons.DisputedFinding && r.FindingKey is not null).ToList();
+        if (close && listed.Count > 0 && listed.All(r => r.Settled is not null))
+        {
+            gate.Status = ReviewQueueItemStatus.Done;
+            gate.DecidedAt = now;
+            gate.Reasons = [.. gate.Reasons, SupersededReason];
+            details.Add(new ReviewGateReason(ReviewGateReasons.Text, SupersededReason));
+            changed = true;
+        }
+
+        if (changed)
+            gate.ReasonDetailsJson = ReviewGateReasons.Serialize(details);
+        return changed;
+    }
+
+    /// <summary>
+    /// GitHub #336: records the decision a person took on the gate for one listed finding (<see cref="Upheld"/>, <see cref="Kept"/> or
+    /// <see cref="Closed"/>) on its reason. The caller saves.
+    /// </summary>
+    public static void MarkDecided(ReviewGate gate, string key, string outcome, string by, DateTime now)
+    {
+        var details = ReviewGateReasons.Read(gate.ReasonDetailsJson, gate.Reasons)
+            .Select(r => r.Kind == ReviewGateReasons.DisputedFinding && r.FindingKey == key && r.Settled is null
+                ? r with { Settled = outcome, SettledBy = by, SettledAt = now }
+                : r)
+            .ToList();
+        gate.ReasonDetailsJson = ReviewGateReasons.Serialize(details);
+    }
+
+    /// <summary>
+    /// The event that moved a finding out of <c>Disputed</c>: the latest since its latest dispute that changes a status (a response,
+    /// a thread resolved or reopened, a settlement), else the latest since the dispute; null when there is none.
+    /// </summary>
+    internal static ReviewFindingEvent? Settler(ReviewFinding finding)
+    {
+        var dispute = LatestDispute(finding);
+        var since = dispute?.CreatedAt ?? DateTime.MinValue;
+        var after = finding.Events.Where(e => e != dispute && e.CreatedAt >= since).OrderBy(e => e.CreatedAt).ToList();
+        return after.LastOrDefault(e => e.Action is ReviewFindingAction.Dismiss or ReviewFindingAction.NotABlocker or ReviewFindingAction.Fixed
+                   or ReviewFindingAction.WillFix or ReviewFindingAction.Defer
+                   || ReviewThreadSync.IsStateEvent(e) || IsSettlement(e))
+            ?? after.LastOrDefault();
+    }
+
     /// <summary>What a person can still do to accept the finding: worded for a blocker or a non-blocker.</summary>
     public static string HowToAccept(ReviewFinding finding) => finding.Severity == ReviewSeverity.Blocker
         ? $"A blocker stays open until a round verifies a fix, or a reviewer clears it (`/antiphon accept {finding.Key} <reason>` from a collaborator, or NotABlocker in Antiphon)."
