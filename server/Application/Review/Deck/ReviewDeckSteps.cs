@@ -634,7 +634,7 @@ public static class ReviewDeckSteps
         CodeHostPullRequestSignals? signals;
         try
         {
-            signals = await walk.Host.GetPullRequestSignalsAsync(walk.Binding.Target, range.HeadSha, ct);
+            signals = await SignalsAsync(walk, range.HeadSha, ct);
         }
         catch (CodeHostException)
         {
@@ -653,4 +653,29 @@ public static class ReviewDeckSteps
     }
 
     private static string Short(string sha) => sha.Length > 7 ? sha[..7] : sha;
+
+    /// <summary>GitHub #318: the PR's check runs and review states, without the engine's own reviews (its account is not a reviewer).</summary>
+    private static async Task<CodeHostPullRequestSignals?> SignalsAsync(ReviewWalk walk, string headSha, CancellationToken ct)
+    {
+        // A host that cannot read signals answers null.
+        var signals = await walk.Host.GetPullRequestSignalsAsync(walk.Binding.Target, headSha, ct);
+        if (signals?.Reviews is not { Count: > 0 })
+            return signals;
+        string? own;
+        try
+        {
+            own = await walk.Host.GetPostingLoginAsync(walk.Binding.Target, ct);
+        }
+        catch (CodeHostException)
+        {
+            own = null;
+        }
+
+        return WithoutOwnReviews(signals, own);
+    }
+
+    internal static CodeHostPullRequestSignals WithoutOwnReviews(CodeHostPullRequestSignals signals, string? own) =>
+        string.IsNullOrWhiteSpace(own)
+            ? signals
+            : signals with { Reviews = [.. signals.Reviews.Where(r => !string.Equals(r.Login, own.Trim(), StringComparison.OrdinalIgnoreCase))] };
 }

@@ -65,7 +65,8 @@ export type DeckBlock =
   | { type: 'summary'; headline: DeckText; why: DeckText; points: DeckText[]; totals: DeckTotals; risk: { level: 'low' | 'medium' | 'high'; reason: DeckText } }
   | { type: 'files'; paths: string[] }
   | { type: 'flow'; id: string; title: string; nodes: DeckFlowNode[]; edges: DeckFlowEdge[] }
-  | { type: 'hunk'; hunk: string; note?: DeckText | null }
+  /** GitHub #318: `from` is the first new-side line shown; the lines above it are folded behind a "show" control. */
+  | { type: 'hunk'; hunk: string; note?: DeckText | null; from?: number | null }
   | { type: 'question'; level: string; body: DeckText; ask: string; refs: DeckRef[]; source: string; checkId?: string | null }
   | { type: 'tests'; rows: DeckTestRow[] }
   | { type: 'plan'; steps: DeckText[] }

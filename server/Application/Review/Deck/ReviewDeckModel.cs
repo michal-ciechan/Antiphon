@@ -112,7 +112,15 @@ public sealed record DeckFlowEdge(string From, string To, string State);
 
 public sealed record DeckFlowBlock(string Id, string Title, IReadOnlyList<DeckFlowNode> Nodes, IReadOnlyList<DeckFlowEdge> Edges) : DeckBlock;
 
-public sealed record DeckHunkBlock(string Hunk, DeckText? Note) : DeckBlock;
+public sealed record DeckHunkBlock(string Hunk, DeckText? Note) : DeckBlock
+{
+    /// <summary>
+    /// GitHub #318: the first new-side line to show; the lines above it are folded (a "show" control opens them). Read first sets it
+    /// on a long hunk at the top of a file (a new file) to the declaration the change is about, not its usings.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? From { get; init; }
+}
 
 /// <summary>
 /// A reviewer question. <see cref="Level"/> is a severity (<c>blocker</c>, <c>major</c>, <c>minor</c>, <c>nit</c>) or <c>check</c> for a

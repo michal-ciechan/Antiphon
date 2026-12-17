@@ -3417,9 +3417,9 @@
     },
     {
       "path": "server/Application/Interfaces/ICodeHost.cs",
-      "classes": 81,
+      "classes": 82,
       "reason": "cap",
-      "owed": 56,
+      "owed": 57,
       "first": [
         "ReviewCodeOwnersResolveTests",
         "ReviewShippedDeltaDetectionTests",
@@ -3444,6 +3444,7 @@
         "ReviewConfigBaselineTests",
         "ReviewContextPlanTests",
         "ReviewContextPrefetchTests",
+        "ReviewDeckDisplayTests",
         "ReviewDeckImagesTests",
         "ReviewDeckKindsTests",
         "ReviewDeckOutlineTests",
@@ -3751,9 +3752,9 @@
     },
     {
       "path": "server/Application/Review/Execution/ReviewReviewSteps.cs",
-      "classes": 42,
+      "classes": 43,
       "reason": "cap",
-      "owed": 17,
+      "owed": 18,
       "first": [
         "ReviewTraceCostTests",
         "ReviewTraceExportTests",
@@ -3769,6 +3770,7 @@
         "ReviewCallCapWorkflowTests",
         "ReviewConfigBaselineTests",
         "ReviewCrossCheckDedupeTests",
+        "ReviewDeckDisplayTests",
         "ReviewDiffWindowTests",
         "ReviewExternalTwinsTests",
         "ReviewFileConventionsTests",
@@ -32870,6 +32872,7 @@
       "path": "server/Application/Review/Deck/ReviewDeckBuilder.cs",
       "classes": [
         "ReviewDeckDiffTests",
+        "ReviewDeckDisplayTests",
         "ReviewDeckGenerationTests",
         "ReviewDeckImagesTests",
         "ReviewDeckKindsTests",
@@ -32903,6 +32906,7 @@
     {
       "path": "server/Application/Review/Deck/ReviewDeckHunksBuilder.cs",
       "classes": [
+        "ReviewDeckDisplayTests",
         "ReviewDeckTests",
         "ReviewEndToEndApiTests"
       ]
@@ -32969,6 +32973,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/Deck/ReviewDeckReadFirst.cs",
+      "classes": [
+        "ReviewDeckDisplayTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/Deck/ReviewDeckSchema.cs",
       "classes": [
         "ReviewDeckDiffTests",
@@ -32991,6 +33001,7 @@
       "path": "server/Application/Review/Deck/ReviewDeckSteps.cs",
       "classes": [
         "ReviewDeckDiffTests",
+        "ReviewDeckDisplayTests",
         "ReviewDeckGenerationTests",
         "ReviewDeckKindsTests",
         "ReviewEndToEndApiTests"
@@ -32999,6 +33010,7 @@
     {
       "path": "server/Application/Review/Deck/ReviewDeckTestPlan.cs",
       "classes": [
+        "ReviewDeckDisplayTests",
         "ReviewDeckTests"
       ]
     },
@@ -33739,6 +33751,7 @@
       "classes": [
         "ReviewCategorisationTests",
         "ReviewCategoriseSamplingTests",
+        "ReviewDeckDisplayTests",
         "ReviewDeckOutlineTests",
         "ReviewDeckSlideTests",
         "ReviewDeckTests",
@@ -34107,6 +34120,7 @@
       "classes": [
         "ReviewContextPlanTests",
         "ReviewDeckDiffTests",
+        "ReviewDeckDisplayTests",
         "ReviewDeckImagesTests",
         "ReviewDeckKindsTests",
         "ReviewDeckOutlineTests",

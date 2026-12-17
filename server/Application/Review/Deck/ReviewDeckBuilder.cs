@@ -75,8 +75,10 @@ public static class ReviewDeckBuilder
     internal const string Rules = """
         Label every prose claim: "verified" only when the diff shows it, "documented" when only the PR body claims it, "inferred" for
         your own reading, "missing" when there is no evidence. Flow nodes name real identifiers from the diff in "symbol" and the hunk
-        ids (h1, h2, ...) they come from; a node's state is added (after only), removed (before only), changed or same. Every path and
-        line you give must be a changed file and a line of the diff at the head, or of the file at the head.
+        ids (h1, h2, ...) they come from; a node's state is added (after only), removed (before only), changed or same. A node's "label"
+        names the step in at most five words (under 40 characters), never a sentence. A summary point stays "verified" only when it
+        names its identifiers in backticks and each is in the diff. Every path and line you give must be a changed file and a line of
+        the diff at the head, or of the file at the head.
         """;
 
     private static readonly string Instructions = $"""
@@ -727,7 +729,8 @@ public static class ReviewDeckBuilder
         var summary = new DeckSummaryBlock(
             Text(answer.Summary.Headline!, "inferred", false),
             Text(answer.Summary.Why!, answer.Summary.WhyLabel ?? "inferred", false),
-            (answer.Summary.Points ?? []).Take(6).Select(p => Text(p.Text ?? "", p.Label, false)).Where(p => p.Text.Length > 0).ToList(),
+            (answer.Summary.Points ?? []).Take(6).Select(p => Text(p.Text ?? "", p.Label, IdentifiersInDiff(p.Text, diffText)))
+                .Where(p => p.Text.Length > 0).ToList(),
             totals, risk);
 
         var rollout = Steps(answer.Rollout, "No rollout plan in the PR body or the diff.");
@@ -885,7 +888,8 @@ public static class ReviewDeckBuilder
         if (draft.FocusFile is not { } focus)
             return null;
         List<DeckBlock> focusBlocks = [new DeckCardBlock("Why this file first", new DeckText(draft.FocusReason, "verified"))];
-        focusBlocks.AddRange(draft.Hunks.Hunks.Where(h => h.Path == focus).Take(4).Select(h => new DeckHunkBlock(h.Id, null)));
+        focusBlocks.AddRange(draft.Hunks.Hunks.Where(h => h.Path == focus).Take(4)
+            .Select(h => new DeckHunkBlock(h.Id, null) { From = ReviewDeckReadFirst.StartOf(h, draft.Inputs.Findings) }));
         return new("Read first", focus, "single", [focusBlocks]);
     }
 
@@ -943,7 +947,11 @@ public static class ReviewDeckBuilder
         if (inputs.Categorisation is { ChangeKind.Length: > 0 } c)
         {
             chips.Add(new(c.ChangeKind, "info"));
-            chips.AddRange(c.Categories.Take(4).Select(category => new DeckChip(category, "warn")));
+            // GitHub #318: a category the change kind already names is not a second chip.
+            chips.AddRange(c.Categories.Where(category => !string.IsNullOrWhiteSpace(category))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Where(category => !string.Equals(category, c.ChangeKind, StringComparison.OrdinalIgnoreCase))
+                .Take(4).Select(category => new DeckChip(category, "warn")));
         }
 
         var blocking = inputs.Findings.Count(f => f.Severity >= ReviewSeverity.Major);
@@ -978,6 +986,18 @@ public static class ReviewDeckBuilder
     internal static int Rank(string level) => level switch { "high" => 2, "medium" => 1, _ => 0 };
 
     /// <summary>A model-written prose field: its own label, with <c>verified</c> kept only when its references checked out.</summary>
+    /// <summary>
+    /// GitHub #318: a summary point can stay verified when it names identifiers in backticks and every one of them is in the diff, as a
+    /// flow node's symbol is checked; a point with none is the model's reading.
+    /// </summary>
+    internal static bool IdentifiersInDiff(string? text, string diffText)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+        var names = System.Text.RegularExpressions.Regex.Matches(text, @"`([^`\r\n]{2,120})`").Select(m => m.Groups[1].Value.Trim()).ToList();
+        return names.Count > 0 && names.All(name => name.Length > 0 && diffText.Contains(name, StringComparison.Ordinal));
+    }
+
     internal static DeckText Text(string text, string? label, bool referenced)
     {
         var known = ReviewDeckSchema.Labels.Contains(label ?? "") ? label! : "inferred";

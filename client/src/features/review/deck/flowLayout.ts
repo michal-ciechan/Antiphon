@@ -36,3 +36,13 @@ export function layout(nodes: DeckFlowNode[], edges: { from: string; to: string 
     }),
   )
 }
+
+/**
+ * GitHub #318: the node's second line in its 190px box: the state, the symbol unless the label already names it, the provenance
+ * only when it is not verified, and the hunk count. The full detail is in the node's tooltip.
+ */
+export function subtitle(node: DeckFlowNode): string {
+  const symbol = node.symbol && !node.label.toLowerCase().includes(node.symbol.toLowerCase()) ? node.symbol : null
+  const hunks = node.hunks.length > 0 ? `${node.hunks.length} hunk${node.hunks.length > 1 ? 's' : ''}` : null
+  return [node.state, symbol, node.provenance === 'verified' ? null : node.provenance, hunks].filter(Boolean).join(' · ')
+}

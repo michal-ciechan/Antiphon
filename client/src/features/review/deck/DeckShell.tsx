@@ -63,7 +63,7 @@ function Block({ block, ctx, after, setAfter, open }: { block: DeckBlock; ctx: D
     case 'hunk':
       return (
         <Box mb="sm">
-          <DiffHunk hunk={ctx.hunks.get(block.hunk)} ctx={ctx} note={block.note} />
+          <DiffHunk hunk={ctx.hunks.get(block.hunk)} ctx={ctx} note={block.note} from={block.from} />
         </Box>
       )
     case 'question':

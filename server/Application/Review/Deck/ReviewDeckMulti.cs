@@ -453,7 +453,8 @@ public static partial class ReviewDeckMulti
             ? new DeckRisk(worst.Risk, new DeckText($"{worst.Repo}#{worst.Number} has the highest code risk ({worst.Risk}).", "verified"))
             : new DeckRisk(modelRisk, Text(answer.Summary.Risk.Reason ?? "", "inferred", false));
         var summary = new DeckSummaryBlock(Text(answer.Summary.Headline!, "inferred", false), Text(answer.Summary.Why!, answer.Summary.WhyLabel ?? "inferred", false),
-            (answer.Summary.Points ?? []).Take(6).Select(p => Text(p.Text ?? "", p.Label, false)).Where(p => p.Text.Length > 0).ToList(), totals, risk);
+            (answer.Summary.Points ?? []).Take(6).Select(p => Text(p.Text ?? "", p.Label, ReviewDeckBuilder.IdentifiersInDiff(p.Text, diffText)))
+                .Where(p => p.Text.Length > 0).ToList(), totals, risk);
 
         var slides = draft.Kind == ReviewDeckKinds.ReleaseRange
             ? RangeSlides(draft, summary, answer)

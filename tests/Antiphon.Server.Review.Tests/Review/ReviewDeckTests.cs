@@ -88,7 +88,8 @@ public sealed class ReviewDeckTests
         var hunks = ReviewDeckHunksBuilder.Build(Diff, Files, ReviewFileClassifier.Default, Head);
         var rows = ReviewDeckTestPlan.Build(hunks, "Adds overrides.\n\n- [x] Tested manually against staging.");
 
-        rows.Where(r => r.Layer == "unit").Select(r => (r.Status, r.Name)).ShouldBe([("in-pr", "case (2)"), ("in-pr", "Retry_uses_the_override")]);
+        // GitHub #318: the parameterised method is one row that counts its cases.
+        rows.Where(r => r.Layer == "unit").Select(r => (r.Status, r.Name, r.Detail)).ShouldBe([("in-pr", "Retry_uses_the_override", "test method, 1 case")]);
         rows.Single(r => r.Name == "Retry_uses_the_override").Ref.ShouldBe(new DeckRef("tests/RetryTests.cs", 5, true));
         rows.Single(r => r.Layer == "manual").Status.ShouldBe("documented");
         rows.Single(r => r.Layer == "manual").Name.ShouldBe("Tested manually against staging.");

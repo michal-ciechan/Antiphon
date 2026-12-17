@@ -3,7 +3,7 @@ import { Handle, MarkerType, Position, ReactFlow, type Edge, type Node, type Nod
 import '@xyflow/react/dist/style.css'
 import { useMemo, type KeyboardEvent } from 'react'
 import type { DeckBlock, DeckFlowNode } from './deckApi'
-import { flowView, layout, STATE_COLORS } from './flowLayout'
+import { flowView, layout, STATE_COLORS, subtitle } from './flowLayout'
 
 type FlowBlock = Extract<DeckBlock, { type: 'flow' }>
 
@@ -27,6 +27,7 @@ function DeckFlowNodeView({ data }: NodeProps<Node<DeckNodeData>>) {
       role="button"
       tabIndex={0}
       aria-label={`${node.label} (${node.state})`}
+      title={[node.label, [node.state, node.symbol, node.provenance].filter(Boolean).join(' · ')].join('\n')}
       onKeyDown={open}
       data-testid={`flow-node-${node.id}`}
       data-state={node.state}
@@ -37,9 +38,7 @@ function DeckFlowNodeView({ data }: NodeProps<Node<DeckNodeData>>) {
         {node.label}
       </Text>
       <Text size="xs" c="dimmed" lineClamp={1}>
-        {node.state}
-        {node.symbol ? ` · ${node.symbol}` : ''} · {node.provenance}
-        {node.hunks.length > 0 ? ` · ${node.hunks.length} hunk${node.hunks.length > 1 ? 's' : ''}` : ''}
+        {subtitle(node)}
       </Text>
       <Handle type="source" position={Position.Right} style={{ opacity: 0 }} />
     </div>

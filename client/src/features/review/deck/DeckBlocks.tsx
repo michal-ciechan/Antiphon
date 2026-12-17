@@ -1,8 +1,8 @@
-import { Anchor, Badge, Group, List, Paper, Stack, Table, Text, Title } from '@mantine/core'
+import { Anchor, Badge, Group, List, Paper, Stack, Table, Text, Title, UnstyledButton } from '@mantine/core'
 import { prLabel } from '../../../shared/prLinks'
 import hljs from 'highlight.js/lib/common'
 import 'highlight.js/styles/github-dark.css'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { DeckBlock, DeckFile, DeckHunk, DeckLabel, DeckPr, DeckPrRow, DeckRef, DeckTestRow, DeckText, DeckTotals } from './deckApi'
 import { deckFileUrl, deckRefUrl } from './deckLinks'
 
@@ -176,9 +176,23 @@ function highlightLine(text: string, language: string | undefined): string {
 }
 
 /** GitHub #221: a diff hunk with old and new line numbers, highlighted by highlight.js, its added and removed lines marked. */
-export function DiffHunk({ hunk, ctx, note }: { hunk: DeckHunk | undefined; ctx: DeckContext; note?: DeckText | null }) {
+export function DiffHunk({
+  hunk,
+  ctx,
+  note,
+  from,
+}: {
+  hunk: DeckHunk | undefined
+  ctx: DeckContext
+  note?: DeckText | null
+  /** GitHub #318: the first new-side line to show; the lines above it stay folded until opened. */
+  from?: number | null
+}) {
+  const [unfolded, setUnfolded] = useState(false)
   if (!hunk) return <Text size="xs" c="dimmed">This hunk is not in the diff.</Text>
   const language = LANGUAGES[hunk.path.split('.').pop()?.toLowerCase() ?? '']
+  const folded = !unfolded && from ? hunk.lines.filter((line) => (line.new ?? line.old ?? 0) < from).length : 0
+  const lines = folded > 0 ? hunk.lines.filter((line) => (line.new ?? line.old ?? 0) >= from!) : hunk.lines
   return (
     <Paper withBorder radius="sm" p={0} data-testid={`hunk-${hunk.id}`}>
       <Group justify="space-between" px="xs" py={4} bg="var(--mantine-color-default-hover)">
@@ -192,8 +206,20 @@ export function DiffHunk({ hunk, ctx, note }: { hunk: DeckHunk | undefined; ctx:
           <Prose text={note} size="xs" />
         </Text>
       )}
+      {folded > 0 && (
+        <UnstyledButton
+          px="xs"
+          py={2}
+          w="100%"
+          onClick={() => setUnfolded(true)}
+          data-testid={`hunk-${hunk.id}-unfold`}
+          style={{ fontSize: 12, opacity: 0.75, borderBottom: '1px dashed var(--mantine-color-default-border)' }}
+        >
+          Show {folded} line{folded === 1 ? '' : 's'} above (usings, imports and the start of the file)
+        </UnstyledButton>
+      )}
       <pre className="hljs" style={{ margin: 0, padding: '4px 0', fontSize: 12, overflowX: 'auto' }}>
-        {hunk.lines.map((line, i) => (
+        {lines.map((line, i) => (
           <div
             key={i}
             data-kind={line.kind}

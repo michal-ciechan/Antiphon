@@ -1108,6 +1108,20 @@ credentials (so a private or self-hosted repository works) and serves only PNG, 
 shows its caption and address. Images uploaded to GitHub's attachment store (`user-attachments`) are not files of
 the repository, so they are not shown.
 
+**What code writes on the slides (GitHub #318).** The PR block's chips name the change kind once (a category equal to it is
+left out, and categories differ by more than case) and the review state of each reviewer except the engine's own account
+(the code host's posting login). A test-plan row is one test method; a parameterised method counts its cases in the
+row's detail (`test method, 3 cases`), and cases added to a method the diff does not show are one row (`2 new cases`). A
+file whose added lines use a browser driver (`@playwright/test`, Cypress, `page.goto(`) or that sits in a
+`playwright`, `cypress`, `e2e` or `browser-tests` folder is a browser end-to-end test, in the integration layer; a JSX
+test file or one rendering through Testing Library is a component test (unit layer, named in the detail). On Read first a
+hunk of 30 lines or more at the top of a file (a new file) opens at the declaration the change is about (the one holding
+the file's most severe kept finding, else the first method-like declaration, with its doc comment and attributes), with
+the lines above folded behind "Show N lines above": a `hunk` block's `from` is that first line. The built-in prompt asks
+for flow node labels of at most five words, and a summary point stays `verified` only when it names its identifiers in
+backticks and each is in the diff (else it is stored `inferred`). A flow node's second line leaves out a symbol its label
+already names and a `verified` provenance; its tooltip has the full label, state, symbol and provenance.
+
 **Chain and timeout.** `deck.chain` names the completion chain deck calls run on when the workflow has no deck
 node (default: `completions-cheap`, the chain verify uses), so decks can use a slower model than verify.
 `deck.timeoutSeconds` (minimum 5) replaces each provider's own timeout for deck calls only.
