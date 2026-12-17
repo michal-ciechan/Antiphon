@@ -19,9 +19,22 @@ public sealed class SessionReconciliationStore(AppDbContext db) : ISessionReconc
     public Task<bool> CompleteCancellationAsync(Guid sessionId, Guid cardId, DateTime generation, DateTime now, CancellationToken ct) =>
         DirectResumeCancellationWrites.CompleteAsync(db, sessionId, cardId, generation, now, ct);
 
+    // The pickup drain owns its running HTTP recipient across restarts. It has no runner
+    // process to lose or reattach. A user-supplied session definition alone proves nothing.
+    private IQueryable<AgentSession> RunnerSessions()
+    {
+        var inProcess = from pickup in db.GitHubReviewPickups
+                        join task in db.AgentTasks on pickup.TaskId equals task.Id
+                        where pickup.Disposition == ReviewPickupDisposition.Admitted
+                            && (task.Status == AgentTaskStatus.Dispatched || task.Status == AgentTaskStatus.Working
+                                || task.Status == AgentTaskStatus.Blocked)
+                        select task.AgentSessionId;
+        return db.AgentSessions.Where(s => s.Status != SessionStatus.Running || !inProcess.Any(id => id == s.Id));
+    }
+
     public Task<List<AgentSession>> ListLiveAsync(SessionStatus[] liveStatuses, string? ownerRunnerId, CancellationToken ct)
     {
-        var liveSessionsQuery = db.AgentSessions.Where(s => liveStatuses.Contains(s.Status));
+        var liveSessionsQuery = RunnerSessions().Where(s => liveStatuses.Contains(s.Status));
         liveSessionsQuery = ownerRunnerId is null
             ? liveSessionsQuery.Where(s => s.RunnerId == null)
             : liveSessionsQuery.Where(s => s.RunnerId == ownerRunnerId);
@@ -49,7 +62,7 @@ public sealed class SessionReconciliationStore(AppDbContext db) : ISessionReconc
 
     public Task<List<InterruptedLaunchCandidate>> ListInterruptedLaunchCandidatesAsync(string? owner, CancellationToken ct)
     {
-        var query = db.AgentSessions.Where(s =>
+        var query = RunnerSessions().Where(s =>
             s.Status == SessionStatus.Starting
             || (s.Status == SessionStatus.Running
                 && db.AgentTasks.Any(t =>

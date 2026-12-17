@@ -124,24 +124,39 @@ public sealed partial class GitHubIssuesTracker
             string? tip = null;
             try
             {
-                var refs = await ReadAsync("refs", master ? "git/ref/heads/master" : "git/matching-refs/heads/rc/");
-                var head = master ? refs : refs.EnumerateArray()
-                    .Where(r => DateOnly.TryParseExact(r.GetProperty("ref").GetString(), "'refs/heads/rc/'yyyy-MM-dd",
-                        System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _))
-                    .OrderByDescending(r => r.GetProperty("ref").GetString(), StringComparer.Ordinal).FirstOrDefault();
-                if (head.ValueKind != JsonValueKind.Object)
-                    return new(name, null, null);
-                if (!master)
-                    name = head.GetProperty("ref").GetString()!["refs/heads/".Length..];
-                if (head.GetProperty("ref").GetString() == $"refs/heads/{name}")
-                    tip = Sha(head.GetProperty("object").GetProperty("sha"));
+                if (master)
+                {
+                    var head = await ReadAsync("refs", "git/ref/heads/master");
+                    if (head.GetProperty("ref").GetString() == "refs/heads/master")
+                        tip = Sha(head.GetProperty("object").GetProperty("sha"));
+                }
+                else
+                {
+                    // Cutting a branch does not activate it. Require both the deployed line and its exact tip.
+                    if (scope.ProductionRelease is not { } active || !ReviewRefEvidence.IsReleaseLine(active.Name))
+                        return new(name, null, null);
+                    var refs = await ReadAsync("refs", "git/matching-refs/heads/rc/");
+                    if (refs.ValueKind != JsonValueKind.Array)
+                        return new(name, null, null);
+                    var expected = $"refs/heads/{active.Name}";
+                    var matches = refs.EnumerateArray()
+                        .Where(r => r.ValueKind == JsonValueKind.Object && r.TryGetProperty("ref", out var path)
+                            && path.ValueKind == JsonValueKind.String && path.ValueEquals(expected)).Take(2).ToArray();
+                    if (matches is not [var current] || !current.TryGetProperty("object", out var target)
+                        || target.ValueKind != JsonValueKind.Object || !target.TryGetProperty("sha", out var sha)
+                        || sha.ValueKind != JsonValueKind.String || Sha(sha) != active.Sha)
+                        return new(name, null, null);
+                    name = active.Name;
+                    tip = active.Sha;
+                }
                 if (tip != null && fix != null)
                 {
                     var comparison = await ReadAsync("refs", $"compare/{fix}...{tip}?per_page=1");
                     return new(name, tip, comparison.GetProperty("status").GetString());
                 }
             }
-            catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound) { }
+            catch (HttpRequestException ex) when (!master || ex.StatusCode == System.Net.HttpStatusCode.NotFound) { }
+            catch (JsonException) when (!master) { }
             return new(name, tip, null);
         }
         return new(text, pull, pullNumber, fix, await ObserveAsync(true), await ObserveAsync(false));
