@@ -176,6 +176,11 @@ public sealed class ReviewKafkaTriggerConsumer(
     internal async Task HandleRecordAsync(IConsumer<string, string> consumer, ReviewKafkaOffsets offsets,
         ConsumeResult<string, string> result, string topic, ReviewKafkaEnvelopeSettings envelope, CancellationToken ct)
     {
+        // Without a saved offset, Latest could skip this assignment's first unfinished delivery on restart.
+        // Save N before admission. Commit(result) would acknowledge it by saving N + 1.
+        if (!offsets.HasPartition(result.Partition.Value))
+            consumer.Commit([result.TopicPartitionOffset]);
+
         var timestamp = result.Message.Timestamp.Type == TimestampType.NotAvailable
             ? (DateTime?)null : result.Message.Timestamp.UtcDateTime;
         health.Consumed(timestamp, Lag(consumer));
