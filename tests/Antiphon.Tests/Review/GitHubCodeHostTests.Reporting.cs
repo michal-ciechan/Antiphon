@@ -12,6 +12,7 @@ using Antiphon.Server.Composition;
 using Antiphon.Server.Infrastructure.Review;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -34,29 +35,39 @@ public partial class GitHubCodeHostTests
         builder.WebHost.UseTestServer();
         builder.Configuration[ObservabilityComposition.PrometheusKey] = "false";
         builder.AddAntiphonOpenTelemetry();
-        builder.Services.Configure<ReviewSettings>(s =>
-        {
-            s.Auth.Mode = ReviewAuthModes.GitHub;
-            s.WorkflowEditors = ["ops"];
-        });
-        var login = "reader";
-        builder.Services.AddScoped(_ => new ReviewViewer(login, null, []));
+        // Share the gate's settings with the viewer and read scope as this server switches sign-in modes.
+        builder.Services.AddSingleton(sp => Options.Create(sp.GetRequiredService<IOptionsMonitor<ReviewSettings>>().CurrentValue));
+        builder.Services.AddHttpContextAccessor();
+        builder.Services.AddScoped(sp => ReviewViewer.Resolve(sp.GetRequiredService<IOptions<ReviewSettings>>().Value,
+            null, "ops", sp.GetRequiredService<IHttpContextAccessor>().HttpContext!.User));
         builder.Services.AddScoped(sp => new ReviewReadScope(null!, sp.GetRequiredService<IOptions<ReviewSettings>>(), null!));
         builder.Services.AddScoped<ReviewStatsQuery>();
         builder.Services.AddScoped<ReviewStatsService>();
         await using var app = builder.Build();
         app.UseMiddleware<ExceptionMiddleware>();
+        var login = "";
         app.Use(async (context, next) =>
         {
             if (login.Length > 0)
-                context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ReviewViewer.AllReposClaim, "true")], ReviewViewer.AuthScheme));
+                context.User = new ClaimsPrincipal(new ClaimsIdentity(
+                    [new Claim(ClaimTypes.Name, login), new Claim(ReviewViewer.AllReposClaim, "true")], ReviewViewer.AuthScheme));
             await next(context);
         });
         app.UseMiddleware<ReviewSignInGateMiddleware>();
         app.MapReviewStatsEndpoints();
         await app.StartAsync(ct);
         using var client = app.GetTestClient();
-        login = "";
+        var settings = app.Services.GetRequiredService<IOptions<ReviewSettings>>().Value;
+        settings.Auth.Mode.ShouldBe(ReviewAuthModes.None);
+        settings.WorkflowEditors.ShouldBeEmpty();
+        using (var unsigned = await client.GetAsync(ReportPath, ct))
+        {
+            unsigned.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+            (await unsigned.Content.ReadAsByteArrayAsync(ct)).ShouldBeEmpty();
+        }
+
+        settings.Auth.Mode = ReviewAuthModes.GitHub;
+        settings.WorkflowEditors = ["ops"];
         (await client.GetAsync(ReportPath, ct)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
         login = "reader";
         (await client.GetAsync(ReportPath, ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
