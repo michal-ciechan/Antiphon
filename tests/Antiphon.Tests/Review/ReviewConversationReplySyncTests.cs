@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Web;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -118,8 +119,59 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
         github.Paths.ShouldBe(Enumerable.Range(0, 3).SelectMany(_ => listing.Append(github.Pull)).Concat(listing));
     }
 
+    [Test]
+    [Arguments(257404, "comment", "author", HttpStatusCode.OK, "accept", ReviewFindingStatus.Disputed, "escalated")]
+    [Arguments(257405, "review", "opener", HttpStatusCode.Forbidden, "accept", ReviewFindingStatus.Disputed, "escalated")]
+    [Arguments(257406, "comment", "LIVE", HttpStatusCode.OK, "accept", ReviewFindingStatus.Accepted, "author-accepted")]
+    [Arguments(257407, "comment", "author", HttpStatusCode.ServiceUnavailable, "hold", ReviewFindingStatus.Disputed, "escalated")]
+    [Arguments(257408, "review", "live", HttpStatusCode.OK, "hold", ReviewFindingStatus.Disputed, "author-held")]
+    public async Task C2574_author_settlement_requires_live_proof_even_for_collaborators(int number, string kind, string actor,
+        HttpStatusCode lookup, string mode, ReviewFindingStatus status, string settlement, CancellationToken ct)
+    {
+        const string dispute = "F8: by design";
+        var run = NewRun(number, Stamp);
+        run.Subject.OpenedByLogin = "opener";
+        run.Findings.Add(NewFinding(run, Stamp));
+        await using var scope = factory.Services.CreateAsyncScope();
+        using var github = new ReplyHandler(run);
+        using var client = new HttpClient(github);
+        // Route ordinary disputes straight to the gate so no adjudicator decision can mask author settlement.
+        var policy = Options.Create(new ReviewPolicySettings { Disputes = new() { AuthorAcceptsRisk = mode, MaxHolds = 0 } });
+        var sync = await PrepareSyncAsync(scope.ServiceProvider, run, client, policy, ct);
+        github.PullResponses.Enqueue(HttpStatusCode.OK);
+        github.PullResponses.Enqueue(lookup);
+        if (kind == "comment")
+            github.Comments = [github.Comment(31, actor, "COLLABORATOR", body: dispute)];
+        else
+            github.Reviews = [github.Review(31, actor, "COLLABORATOR", dispute)];
+        // Force the failed reads even on the old path that skipped association-trusted batches.
+        if (lookup != HttpStatusCode.OK)
+            github.Comments = [.. github.Comments, github.Comment(32, "live", "NONE")];
+
+        await sync(ct);
+
+        await using var read = factory.Services.CreateAsyncScope();
+        var db = read.ServiceProvider.GetRequiredService<AppDbContext>();
+        var saved = await db.ReviewFindings.AsNoTracking().Include(f => f.Events).SingleAsync(f => f.RunId == run.Id, ct);
+        saved.Events.Count.ShouldBe(2);
+        var reply = saved.Events.Single(e => e.Action == ReviewFindingAction.Dispute);
+        reply.ActorLogin.ShouldBe(actor);
+        reply.Intent.ShouldBe(ReviewReplyIntent.ByDesign);
+        reply.Text.ShouldBe($"{dispute}\n\n(pr {kind} 31 F8)");
+        var settled = saved.Events.Single(e => e.Action == ReviewFindingAction.Reply);
+        settled.ActorLogin.ShouldBe(ReviewWalk.BotLogin);
+        saved.Status.ShouldBe(status);
+        settled.Text!.ShouldEndWith($"<!-- antiphon:dispute:{settlement} -->");
+        github.PullResponses.ShouldBeEmpty();
+        github.Paths.ShouldBe(new[] { github.Pull, "/api/graphql", github.IssueComments, github.Pull + "/reviews", github.Pull });
+    }
+
+    private static Task<Func<CancellationToken, Task<ReviewThreadSyncResult>>> PrepareSyncAsync(
+        IServiceProvider services, ReviewRun run, HttpClient client, CancellationToken ct) =>
+        PrepareSyncAsync(services, run, client, services.GetRequiredService<IOptions<ReviewPolicySettings>>(), ct);
+
     private static async Task<Func<CancellationToken, Task<ReviewThreadSyncResult>>> PrepareSyncAsync(
-        IServiceProvider services, ReviewRun run, HttpClient client, CancellationToken ct)
+        IServiceProvider services, ReviewRun run, HttpClient client, IOptions<ReviewPolicySettings> policy, CancellationToken ct)
     {
         var db = services.GetRequiredService<AppDbContext>();
         run.Subject.ProviderRepositoryKey = "https://ghe.example/api/v3/|501";
@@ -128,7 +180,7 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
         var options = Options.Create(new ReviewCodeHostSettings());
         options.Value.Hosts["github"] = new ReviewCodeHost { BaseUrl = "https://ghe.example/api/v3/", PostingLogin = "robot[bot]" };
         var router = new CodeHostRouter([new GitHubCodeHost(client, options, new CodeHostResponseCache())], options);
-        var service = ActivatorUtilities.CreateInstance<ReviewService>(services, new ReviewViewer("ops", null, []), router);
+        var service = ActivatorUtilities.CreateInstance<ReviewService>(services, new ReviewViewer("ops", null, []), router, policy);
         return async token =>
         {
             var result = await service.SyncThreadsAsync(run, Stamp.AddHours(2), token);
@@ -164,12 +216,12 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
         public Queue<HttpStatusCode> PullResponses { get; } = new();
         public bool FailReviews { get; set; }
 
-        public JsonElement Comment(int id, string login, string association, DateTime? created = null, DateTime? updated = null)
+        public JsonElement Comment(int id, string login, string association, DateTime? created = null, DateTime? updated = null, string body = Body)
         {
             var at = created ?? Stamp.AddMinutes(3);
             return JsonSerializer.SerializeToElement(new
             {
-                id, user = new { login }, author_association = association, body = Body, created_at = at, updated_at = updated ?? at,
+                id, user = new { login }, author_association = association, body, created_at = at, updated_at = updated ?? at,
                 html_url = $"https://ghe.example/acme/widgets/pull/{run.Subject.PrNumber}#issuecomment-{id}",
             });
         }
@@ -181,9 +233,9 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
             return Comments.Where(c => c.GetProperty("updated_at").GetDateTimeOffset() > since).ToArray();
         }
 
-        public object Review(int id, string login, string association) => new
+        public object Review(int id, string login, string association, string body = Body) => new
         {
-            id, user = new { login }, author_association = association, body = Body, submitted_at = Stamp.AddMinutes(3), state = "COMMENTED",
+            id, user = new { login }, author_association = association, body, submitted_at = Stamp.AddMinutes(3), state = "COMMENTED",
         };
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
