@@ -981,6 +981,8 @@ ID when present. A deck covering multiple pull requests binds each member's evid
 requires matching evidence as well as the head and prompt version. Automatic generation and the
 PR comment's summary preview check the publication in progress. A recheck that publishes again
 invalidates the earlier deck even at the same head. Older and unstamped decks stay readable by ID.
+When the server cannot confirm the stored evidence, detail, slide history and HTML show a warning
+and suppress verification badges, counts and risk claims. The stored story stays intact.
 **Regenerate slide** (`POST .../decks/{deckId}/slides/{n}/regenerate`) reruns one model-written slide (the change,
 a call path, the questions or the rollout; the read-first and test-plan slides are written by code) with one call
 that sends the deck so far as context and asks for that slide's fields only, checked against the diff like a whole
@@ -1006,9 +1008,11 @@ that viewer and `lazy` allows on-demand generation where the policy does; `auto`
 raises a layer's `never`. A graph's `ExplainerDeck` node keeps its #217 behaviour while no layer sets
 `deck.generation`; once a layer sets `lazy` or `never`, the node records "No deck written" and makes no call.
 
-**Incremental updates (GitHub #218 follow-up).** When a deck is generated (lazy open, auto, the node or Generate
-deck) for a PR that already has a readable deck of the same kind at an earlier head SHA, the new deck is an
-update of the newest such deck, not a rebuild. The call gets:
+**Incremental updates (GitHub #218 follow-up).** Lazy open, auto, the node and Generate deck can update
+the newest readable, completed deck of the same kind at an earlier head SHA. Its evidence must match
+the new generation's inputs. Missing or different evidence starts a fresh deck without sending the
+old story. Even for a compatible source, an unchanged summary gets its risk from the current code.
+Only a new model answer can raise it. The update call receives the following inputs.
 
 - the latest pack: the same `deck.*` inputs as a first deck call at the new head (PR, body, files, categorise,
   checks, seeded questions, tests, diff);
@@ -1159,25 +1163,25 @@ model writes: the path to the line as the code runs now, and with the suggested 
 `added` and the ones it removes `removed`), Evidence (the hunk at the finding's line, then up to three changed hunks
 that call the method or function the line is in, with a `missing` card when the line is not a changed line at this head
 or no changed hunk calls it), What verify checked (the verifier's facts and worth scores with its reasons, from the
-latest verify output, else the scores stored on the finding; `Not verified` when there are none; and the check's
-reason) and Questions (the finding's question for the author, worded by the model, plus at most one more). The model
-gets the finding as the `deck.finding` input; only that finding seeds a question. The deck is written whole in one call
+publication by finding key, or the current verification before publication, falling back to stored scores)
+and Questions. The model gets the finding as the `deck.finding` input. Only a currently eligible finding seeds a
+verified question and contributes to code risk. The deck is written whole in one call
 (no outline, no incremental update, no slide-by-slide regeneration: 409 `review_deck_slide_code_written`). Its cache key
 is the run, the head SHA, the prompt version and the finding's key and lines (`F3@src/Lease.cs:40-44`, stored in the
-deck's `Finding` column), so the same finding at the same head and lines is served with no call, a new push marks it
+deck's `Finding` column). Reuse also requires current evidence. A new push marks the deck
 stale and a finding whose lines moved gets a new deck on its next open. Only the run's own finding decks are reused (a
 key is per run). Generation is `deck.kinds.finding` over `deck.generation` (lazy by default; `never` hides the comment
 link and refuses the open with 409 `review_deck_disabled`). The run's deck list shows finding decks with their kind; the
 kind row has scope `finding`.
 
-The outline, first write and regeneration calls include the PR description (`deck.body`, at most 6,000
+**Context for per-PR slides.** The outline, first write and regeneration calls include the PR description (`deck.body`, at most 6,000
 characters), selected review checks (`deck.checks`), host check conclusions or current statuses
 (`deck.check-runs`) and test rows (`deck.tests`). These inputs share 12,000 characters with the current
 story (`deck.story`) when writing a slide. Shorter inputs leave more room for longer ones. The story
 omits deck and slide coverage before budgeting. The ranked diff keeps its separate one-third allowance.
 
 Slide requests refresh the question seeds, status chips and code risk from current review evidence.
-Writing or regenerating Questions updates the stored chips and any pending summary's risk. If the last
+Writing or regenerating Questions respects the chip setting and refreshes code risk even on written summaries. If the last
 finding closes and the model supplies no further questions, the slide displays **No open questions**.
 Its position and earlier versions remain available.
 
@@ -1195,7 +1199,7 @@ what they change, the rollback plan, what to watch after release, and the post-r
 `missing` when there are none) and the **summary card** (one slide: headline, why, up to three points and the
 risk). The Deck tab has a kind picker; each kind opens lazily (`POST .../decks/open?kind=release`, standalone
 `/reviews/{id}/decks/current?kind=summary`), is cached by repo, PR, head SHA, kind and that kind's prompt
-version, goes stale on a push, and its next open is an incremental update of its own previous deck (the
+version, goes stale on a push, and can update its own previous deck when the evidence matches (the
 update call names the kind and its slide ids in `deck.kind`). The `ExplainerDeck` node takes a `kind` param
 (reviewer by default). Generation resolves `deck.kinds.<kind>` over `deck.generation`; a general `auto`
 writes only the reviewer deck at publish (another kind is written at publish only by its own
@@ -1220,9 +1224,11 @@ that repo's diff (and the file at its head), so its deep link goes to that repo 
 deck lists every merged PR grouped by area (the top-level folder of its production files; `unknown` with no
 review run, risk `unknown`), with an area note, the rollout order, the rollback plan and what to watch. Each
 deck pins every PR's head SHA in `ReviewDeckMembers`; a later head of any of them (a push) marks the deck
-stale and the listing names which PR moved and to what. The same PRs at the same heads and prompt version are
-served from the cache; after a push the next request updates the deck (the previous deck and which PRs moved
-go to the model; slides that come out the same are carried). The deck lists on the run page of every member
+stale and the listing names which PR moved and to what. A linked deck also requires an unambiguous newest
+readable run for each PR, including its owner. A newer run at the same head invalidates the old pin.
+Generation from a superseded owner returns 409 `review_deck_stale_owner`. Open from the current run.
+Matching runs, heads, evidence and prompt version permit a cache hit. After a push, compatible evidence
+allows the model to update the previous deck. The deck lists on the run page of every member
 PR. Decks over several pull requests are only made on request (no `auto`); `deck.kinds.linked` or
 `deck.kinds.release-range: never` turns them off. A slide of such a deck is not regenerated alone.
 
