@@ -13,9 +13,16 @@ public sealed class PlanCoverageCensusTests : CheckpointTestBase
 {
     private const string Two = "namespace One;\nclass A {\n[Test] void First() {}\n[Test] void Second() {}\nvoid Helper() {}\n}\n";
     private sealed record World(string Root, string Plan, string Source, string Checklist);
+    // One checkpoint root per test; each world is a fresh, empty folder of it (group-110 round 34). The coverage command
+    // reads only below its --repo-root, so a sibling world is never in view; a test made up to 44 roots, each with its
+    // own marker, index entry and teardown.
+    private string? _worlds;
+    private int _worldCount;
     private World Make(string source = Two, string filter = "/*/*/A/*", string[]? roster = null, string? flag = "true", bool inline = false, string? rows = null)
     {
-        var root = TempDir(); Directory.CreateDirectory(Path.Combine(root, "tests/Sample"));
+        var root = Path.Combine(_worlds ??= TempDir(), "w" + ++_worldCount);
+        Directory.Exists(root).ShouldBeFalse("fresh-world");
+        Directory.CreateDirectory(Path.Combine(root, "tests/Sample"));
         var world = new World(root, Path.Combine(root, "plan.md"), Path.Combine(root, "tests/Sample/A.cs"), Path.Combine(root, "checklist.json"));
         File.WriteAllText(world.Source, source);
         File.WriteAllText(world.Plan, Plan(filter, rows));
