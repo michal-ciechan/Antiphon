@@ -47,7 +47,7 @@ public sealed partial class ReviewPoller
     }
 
     private async Task<(string Reply, Guid? QueuedRun)> ChangePrPolicyAsync(IReviewPollingStore pollingStore,
-        IReviewTriggerStore decisions, CodeHostBinding binding, ReviewPollingRepo repo, string id, CodeHostOpenPullRequest pr,
+        IReviewTriggerStore decisions, IUnitOfWork work, CodeHostBinding binding, ReviewPollingRepo repo, string id, CodeHostOpenPullRequest pr,
         ReviewTrackedState tracked, Guid? runId, string actor, ReviewCommand command, bool enrolled,
         CodeHostPullRequest? fresh, CancellationToken ct, DateTimeOffset? until = null)
     {
@@ -65,6 +65,9 @@ public sealed partial class ReviewPoller
         var rules = await RulesAsync(repo, id, pr.AuthorLogin, ct);
         var facts = await FileFactsAsync(binding, id, pr.Number, Facts(pr), enrolled, tracked, rules, fresh, ct);
         var before = Decide(enrolled, tracked, facts, trigger, rules);
+        // Join a PR command's claim or own the run-page transaction. The override, decision,
+        // run reason and outbox must commit together before either caller announces the change.
+        await using var change = await work.BeginAsync(ct);
         var active = await decisions.ActiveOverridesAsync(id, pr.Number, ct);
         var previous = active.LastOrDefault(item => item.Fields.Contains(field));
         var origin = previous?.Rule ?? before.Locks?.GetValueOrDefault(field) ?? before.Provenance[field];
@@ -91,6 +94,7 @@ public sealed partial class ReviewPoller
         var outcome = Decide(enrolled, tracked, facts, trigger, rules,
             overrides: active.Concat(changed).ToArray()) with { Reason = reason, DecidingRule = origin };
         await RecordDecisionAsync(decisions, repo, id, pr, trigger, outcome, ct);
+        await change.CommitAsync(ct);
 
         if (trigger != ReviewTriggerEvent.Unskip)
             return (reply, null);

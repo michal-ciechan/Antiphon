@@ -13,7 +13,15 @@ public sealed partial class ReviewPoller
 {
     /// <summary>Length limit for pause and resume reasons.</summary>
     public const int MaxPauseReasonLength = 500;
-    private static string PauseReasonTooLong => $"A pause reason is at most {MaxPauseReasonLength} characters.";
+
+    private static string? PauseReasonError(string reason, bool pause)
+    {
+        var action = pause ? "pause" : "resume";
+        if (reason.Length > MaxPauseReasonLength)
+            return $"A {action} reason is at most {MaxPauseReasonLength} characters.";
+        // PostgreSQL cannot represent U+0000 in either the override text or the decision's jsonb.
+        return reason.Contains('\0') ? $"A {action} reason cannot contain a null character." : null;
+    }
 
     /// <summary>GitHub #297: the most expired pauses one auto-resume pass takes; the rest wait for the next pass.</summary>
     internal const int MaxAutoResumesPerPass = 50;
@@ -36,8 +44,8 @@ public sealed partial class ReviewPoller
         if (run.Subject.PrNumber is null || string.IsNullOrEmpty(run.Subject.RepositoryKey))
             throw new ConflictException($"Review run {run.Id} is not on a pull request; it has no automatic rounds.", "review_run_not_pr");
         var why = reason?.Trim() ?? "";
-        if (why.Length > MaxPauseReasonLength)
-            throw new BadRequestException(pause ? PauseReasonTooLong : $"A resume reason is at most {MaxPauseReasonLength} characters.");
+        if (PauseReasonError(why, pause) is { } error)
+            throw new BadRequestException(error);
         if (pause && until is { } at)
         {
             var now = time.GetUtcNow();
@@ -114,8 +122,8 @@ public sealed partial class ReviewPoller
             binding = router.AuditWrites(binding with { Target = binding.Target with { Repository = pr.Repository, PrNumber = number } });
             var enrolled = policy is null || policy.IsEnrolled(await policy.GetAsync(ct), repositoryId, repo);
             var command = new ReviewCommand(pause ? ReviewCommand.Pause : ReviewCommand.Resume, why);
-            await ChangePrPolicyAsync(services.GetRequiredService<IReviewPollingStore>(), decisions, binding, repo, repositoryId,
-                OpenPr(number, pr), ReviewTrackedState.Open, run.Id, actor, command, enrolled, pr, ct, until);
+            await ChangePrPolicyAsync(services.GetRequiredService<IReviewPollingStore>(), decisions, services.GetRequiredService<IUnitOfWork>(),
+                binding, repo, repositoryId, OpenPr(number, pr), ReviewTrackedState.Open, run.Id, actor, command, enrolled, pr, ct, until);
             if (binding.Host.Capabilities.CanPostConversation)
                 await BestEffortAsync(() => binding.Host.PostConversationCommentAsync(binding.Target with { HeadRef = pr.HeadSha },
                     expired is null ? PauseComment(pause, actor, why, until) : AutoResumeComment(expired), ct), repo.Repo, $"pause:{run.Id}");

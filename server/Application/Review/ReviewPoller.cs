@@ -522,7 +522,7 @@ public sealed partial class ReviewPoller(
                 return false;
             }
 
-            var result = await ActOnCommandAsync(store, decisions, binding, repo, name, repositoryKey, open, comment, command, marker, tally, ct, enrolled, fresh);
+            var result = await ActOnCommandAsync(store, decisions, work, binding, repo, name, repositoryKey, open, comment, command, marker, tally, ct, enrolled, fresh);
             refused = result.Refused;
             // GitHub #234: an accepted review or recheck is answered by the reaction and the commit status. Its reply is stored empty, so
             // the acknowledgement marks it answered without posting (the GitHub #135 empty-reply path) and it is never resent.
@@ -640,7 +640,8 @@ public sealed partial class ReviewPoller(
     /// Starts a run or asks for a round inside the claim transaction, returning the queued run. A
     /// finished, gated or busy run returns a refusal and no run.
     /// </summary>
-    private async Task<CommandResult> ActOnCommandAsync(IReviewPollingStore store, IReviewTriggerStore? decisions, CodeHostBinding binding, ReviewPollingRepo repo, string name, string repositoryKey,
+    private async Task<CommandResult> ActOnCommandAsync(IReviewPollingStore store, IReviewTriggerStore? decisions, IUnitOfWork work,
+        CodeHostBinding binding, ReviewPollingRepo repo, string name, string repositoryKey,
         IReadOnlyDictionary<int, CodeHostOpenPullRequest> open, CodeHostConversationComment comment, ReviewCommand command, string marker, Tally tally,
         CancellationToken ct, bool enrolled, CodeHostPullRequest? fresh)
     {
@@ -664,10 +665,10 @@ public sealed partial class ReviewPoller(
         {
             if (decisions is null)
                 return new("PR trigger overrides are unavailable.", Refused: true);
-            if (command is { Verb: ReviewCommand.Pause, Steer.Length: > MaxPauseReasonLength })
-                return new(PauseReasonTooLong, Refused: true);
+            if (command is { Verb: ReviewCommand.Pause, Steer: { } reason } && PauseReasonError(reason, pause: true) is { } error)
+                return new(error, Refused: true);
             // A policy command says what it changed, which no reaction can; a skip with no reason is refused.
-            var (changed, queued) = await ChangePrPolicyAsync(store, decisions, binding, repo, repositoryKey, pr, tracked, latest?.Id,
+            var (changed, queued) = await ChangePrPolicyAsync(store, decisions, work, binding, repo, repositoryKey, pr, tracked, latest?.Id,
                 comment.AuthorLogin, command, enrolled, fresh, ct);
             // Keep the short audit reason separate from the one tagged reply saved with this claim.
             var reply = command.Verb == ReviewCommand.Pause ? PauseComment(true, comment.AuthorLogin, command.Steer ?? "") : changed;
