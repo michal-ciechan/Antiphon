@@ -45,12 +45,48 @@ public sealed class ReviewHostApprovalTests
     {
         var host = new ScriptedCodeHost();
         host.Approval("erin", Now.AddHours(-4), Head, "1", "MEMBER", Pr);
-        host.Approval("antiphon[bot]", Now.AddHours(-3), Head, "2", "NONE", Pr);
+        host.Approval("antiphon[bot]", Now.AddHours(-3), Head, "2", "MEMBER", Pr);
         host.Approval("lee", Now.AddHours(-2), Head, "3", "MEMBER", Pr, current: false);
         host.Approval("visitor", Now.AddHours(-1), Head, "4", "CONTRIBUTOR", Pr);
 
         (await EvaluateAsync(host, ReviewHostApproval.Approve)).ShouldBeNull("erin wrote the PR; the others may not decide");
-        (await EvaluateAsync(host, ReviewHostApproval.Approve, authorMayDecide: true)).ShouldNotBeNull().Login.ShouldBe("erin");
+    }
+
+    [Test]
+    public async Task C2597_Named_owners_require_proof()
+    {
+        var host = new ScriptedCodeHost();
+        host.Approval("lee", Now, Head, "70", "MEMBER", Pr);
+        (await EvaluateAsync(host, ReviewHostApproval.Approve, ["@acme/payments"])).ShouldBeNull();
+
+        host.Capabilities = host.Capabilities with { CanReadTeamMembership = true };
+        host.TeamMembership = (_, team, login) => team == "other" ? login == "lee" : throw new CodeHostException(CodeHostFailureKind.Rejected, "private");
+        (await EvaluateAsync(host, ReviewHostApproval.Approve, ["@acme/payments"])).ShouldBeNull();
+        host.Approval("payments", Now, Head, "73", "NONE", Pr);
+        (await EvaluateAsync(host, ReviewHostApproval.Approve, ["@payments"])).ShouldBeNull();
+        (await EvaluateAsync(host, ReviewHostApproval.Approve, ["@acme/payments", "@acme/other"])).ShouldNotBeNull().Login.ShouldBe("lee");
+    }
+
+    [Test]
+    public async Task C2597_Submission_matches_one_current_review()
+    {
+        var host = new ScriptedCodeHost();
+        var hint = new ReviewHostReviewHint("71", "lee", "approved", Head, "submitted", "MEMBER");
+        Task<ReviewHostApprovalNote?> Submit(ReviewHostReviewHint review) => EvaluateAsync(host, ReviewHostApproval.Approve, hint: review);
+
+        host.Approval("lee", Now, Head, "72", "MEMBER", Pr);
+        (await Submit(hint)).ShouldBeNull();
+        host.Approval("lee", Now, Head, "71", "MEMBER", Pr, current: false);
+        (await Submit(hint)).ShouldBeNull();
+        host.RemoveApproval("71");
+        host.RemoveApproval("72");
+        host.Approval("lee", Now, Head, "71", "MEMBER", Pr);
+        (await Submit(hint with { Login = "kim" })).ShouldBeNull();
+        (await Submit(hint with { CommitSha = Earlier })).ShouldBeNull();
+        (await Submit(hint with { CommitSha = null })).ShouldBeNull();
+        (await Submit(hint with { Login = "LEE", CommitSha = Head.ToUpperInvariant() })).ShouldNotBeNull().ReviewId.ShouldBe("71");
+        host.ListApprovalsFailure = new CodeHostException(CodeHostFailureKind.Rejected, "private");
+        (await Submit(hint)).ShouldBeNull();
     }
 
     [Test]
@@ -89,6 +125,12 @@ public sealed class ReviewHostApprovalTests
         older.Action.ShouldBe(ReviewHostApproval.Older);
         ReviewHostApproval.Decides(older).ShouldBeFalse();
         ReviewHostApproval.Describe(older).ShouldEndWith("; 2 commits since, with open findings in them");
+
+        var key = (Target.Repo, Earlier, Head);
+        host.PrComparisons[key] = host.PrComparisons[key] with { BehindBy = 1 };
+        ReviewHostApproval.Decides(await EvaluateAsync(host, ReviewHostApproval.Approve, open: ["src/Lease.cs"])).ShouldBeFalse();
+        host.PrComparisonFailure = (_, _) => new CodeHostException(CodeHostFailureKind.NotFound, "unavailable");
+        ReviewHostApproval.Decides(await EvaluateAsync(host, ReviewHostApproval.Approve, open: ["src/Lease.cs"])).ShouldBeFalse();
     }
 
     [Test]
@@ -136,9 +178,9 @@ public sealed class ReviewHostApprovalTests
     }
 
     private static Task<ReviewHostApprovalNote?> EvaluateAsync(ScriptedCodeHost host, string mode, IReadOnlyList<string>? owners = null,
-        IReadOnlyList<string>? open = null, bool authorMayDecide = false) =>
-        ReviewHostApproval.EvaluateAsync(host, Target, new ReviewHostApproval.Input(mode, "erin", authorMayDecide, Head, owners ?? [],
-            new HashSet<string>(open ?? [], StringComparer.Ordinal), Now), CancellationToken.None);
+        IReadOnlyList<string>? open = null, ReviewHostReviewHint? hint = null) =>
+        ReviewHostApproval.EvaluateAsync(host, Target, new ReviewHostApproval.Input(mode, "erin", false, Head, owners ?? [],
+            new HashSet<string>(open ?? [], StringComparer.Ordinal), Now, hint?.ReviewId), CancellationToken.None);
 
     private static ReviewTriggerAction Map(string action, string state) =>
         ReviewWebhookEvents.Map(new ReviewWebhookEvent("pull_request_review", action, JsonSerializer.SerializeToElement(new

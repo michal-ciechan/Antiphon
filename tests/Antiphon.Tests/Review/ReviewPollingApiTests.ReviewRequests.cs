@@ -20,6 +20,11 @@ public partial class ReviewPollingApiTests
         public Task<ReviewRepositoryPermission?> GetPermissionAsync(string repo, GitHubSignInUser user, CancellationToken ct) =>
             Task.FromResult<ReviewRepositoryPermission?>(null);
 
+        public Func<string, string?>? GatePermission { get; set; }
+
+        public Task<string?> GetLoginPermissionAsync(string repo, string login, CancellationToken ct) =>
+            Task.FromResult(repo == Repo ? GatePermission?.Invoke(login) : null);
+
         public Task<string?> GetLoginPermissionAsync(string repo, string repositoryKey, string login, CancellationToken ct) =>
             Task.FromResult<string?>(repo == Repo && repositoryKey == DefaultIdentity.Key && login == "lee" ? "write" : "read");
     }

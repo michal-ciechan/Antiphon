@@ -307,6 +307,46 @@ test('replaces a CODEOWNERS layer team and clears the explicit assignment', asyn
   expect(assignments).toEqual([{ team: 'acme/platform' }, { team: null }])
 })
 
+test('C2597_explain_approval_history', async () => {
+  const events = [
+    { id: 'a', createdAt: when, headSha: 'abcde012345', event: 'Approval', result: 'UpdateRun', reason: 'Dismissed <em>review 71</em>' },
+    { id: 'b', createdAt: '2026-11-30T09:00:00Z', headSha: 'def789abcde', event: 'Approval', result: 'Ignore', reason: 'No gate for review 58' },
+  ]
+  server.use(
+    http.get(`${policy}/repos`, () => HttpResponse.json([repo])),
+    http.get(`${policy}/decisions`, () => HttpResponse.json([])),
+    http.post(`${policy}/explain`, async ({ request }) => {
+      const { pr } = await request.json() as { pr: number }
+      return HttpResponse.json({
+        result: 'Ignore', reason: `Review skipped for PR ${pr}`, effective: { start: 'Auto' }, provenance: { start: instance },
+        approvalEvents: pr === 612 ? events : undefined,
+      })
+    }),
+  )
+  const user = userEvent.setup()
+  renderWithProviders(<ReviewReposPage />)
+  await user.click(await screen.findByRole('button', { name: 'Decisions and explain' }))
+  const input = screen.getByRole('textbox', { name: 'PR number' })
+  await user.type(input, '612')
+  await user.click(screen.getByRole('button', { name: 'Explain PR' }))
+  expect(await screen.findByText(/Review skipped for PR 612/)).toBeVisible()
+  expect(screen.getByRole('cell', { name: 'Instance default' })).toBeVisible()
+  for (const event of events) {
+    const row = screen.getByText(event.reason).closest('tr')
+    expect(row).toBeVisible()
+    expect(row).toHaveTextContent(new Date(event.createdAt).toLocaleString())
+    expect(row).toHaveTextContent(event.headSha.slice(0, 8))
+    expect(row).toHaveTextContent(event.event)
+    expect(row).toHaveTextContent(event.result)
+    expect(row?.querySelector('em')).toBeNull()
+  }
+  await user.clear(input)
+  await user.type(input, '613')
+  await user.click(screen.getByRole('button', { name: 'Explain PR' }))
+  expect(await screen.findByText(/Review skipped for PR 613/)).toBeVisible()
+  for (const event of events) expect(screen.queryByText(event.reason)).toBeNull()
+})
+
 test('explains conflicts, lock provenance and a PR override', async () => {
   server.use(
     http.get(`${policy}/repos`, () => HttpResponse.json([repo])),
