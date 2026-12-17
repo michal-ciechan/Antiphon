@@ -353,14 +353,14 @@
       "reason": "cap",
       "owed": 164,
       "first": [
+        "CheckpointOutputConfinementTests",
+        "CheckpointSelectedOutputTests",
         "CheckpointSourceStateTests",
         "CheckpointTrackedBaselineTests",
-        "CheckpointWarmBuildTests",
         "DelegationWorktreeTests",
         "LibGit2VsGitInspectionTests",
         "QualificationCheckoutSourceTests",
-        "RunnerInProcessGitTests",
-        "VolumeRetirementContentTests"
+        "RunnerInProcessGitTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -427,6 +427,7 @@
         "CheckpointCleanSourceBuildContractTests",
         "CheckpointColdBuildTests",
         "CheckpointCrossShaParityTests",
+        "CheckpointOutputConfinementTests",
         "CheckpointScriptedBuildFidelityTests",
         "CheckpointSelectedOutputTests",
         "CheckpointShapeConflictTests",
@@ -435,7 +436,6 @@
         "CheckpointTrackedBaselineBuildContractTests",
         "CheckpointTrackedBaselineTests",
         "CheckpointTrackedQuestionTests",
-        "CheckpointWarmBuildTests",
         "ClosingReportNudgeLifecycleTests",
         "CompletedCardWorkspaceRemovalTests",
         "DelegateCheckProbeTests",
@@ -26403,7 +26403,7 @@
         "CheckpointGitFidelityTests",
         "CheckpointHeadSourceInProcessTests",
         "CheckpointLargeStampTests",
-        "CheckpointOutputConfinementTests",
+        "CheckpointWarmBuildTests",
         "GatedCommitServiceTests",
         "GitIgnorePreviewTests",
         "LandGraphEvaluationTests",
@@ -52489,6 +52489,7 @@
       "path": "src/Antiphon.HostCleanup/Checkpoints/CheckpointTrackedPaths.cs",
       "classes": [
         "CheckpointGitFidelityTests",
+        "CheckpointTrackedQuestionTests",
         "SafeDeleteTrackedPathDifferentialTests"
       ]
     },
@@ -61464,6 +61465,16 @@
         "CheckpointScriptedBuildFidelityTests",
         "CheckpointWarmBuildContractTests",
         "CheckpointWarmCompilerTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Checkpoints/CustodyCheckouts.cs",
+      "classes": [
+        "CheckpointSelectedOutputTests",
+        "CheckpointSourceExecutionTests",
+        "CheckpointTrackedQuestionTests",
+        "CheckpointWarmBuildTests",
+        "SafeDeleteTrackedPathDifferentialTests"
       ]
     },
     {
