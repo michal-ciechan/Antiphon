@@ -17,7 +17,11 @@ public sealed record ReviewDeckHeader(Guid Id, Guid RunId, string Repo, int? PrN
 /// latest iteration's head, else the subject's).
 /// </summary>
 public sealed record ReviewDeckPrRun(Guid RunId, string Repo, int PrNumber, string Title, string HeadSha, string BaseSha, string? Url,
-    DateTime StartedAt, ReviewHost Host, string? ProviderRepositoryKey);
+    DateTime StartedAt, ReviewHost Host, string? ProviderRepositoryKey, bool NameReused, bool CurrentName)
+{
+    public (ReviewHost Host, string Repository, int Number) Identity =>
+        (Host, ProviderRepositoryKey ?? Repo.ToLowerInvariant(), PrNumber);
+}
 
 /// <summary>GitHub #217: the stored PR explainer decks (run artifacts keyed by repo, PR and head SHA).</summary>
 public interface IReviewDeckStore
@@ -31,7 +35,8 @@ public interface IReviewDeckStore
     Task<IReadOnlyList<ReviewDeckMember>> ListMembersAsync(IReadOnlyCollection<Guid> deckIds, CancellationToken ct);
 
     /// <summary>
-    /// GitHub #219: live candidates for these names and their provider identities, newest first.
+    /// GitHub #219: live candidates for these exact names, newest first. Name reuse and renames
+    /// are determined from all captured repository identities, independently of PR number.
     /// The caller matches each pin's host, repository and PR and applies the viewer's read scope.
     /// </summary>
     Task<IReadOnlyList<ReviewDeckPrRun>> FindPrRunsAsync(IReadOnlyCollection<(string Repo, int PrNumber)> prs, CancellationToken ct);

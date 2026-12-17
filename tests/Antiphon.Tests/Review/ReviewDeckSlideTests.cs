@@ -272,12 +272,27 @@ public sealed class ReviewDeckSlideTests
             (await Should.ThrowAsync<ConflictException>(() => decks.MultiAsync(owner, request, default))).Code
                 .ShouldBe("review_deck_stale_owner");
         var currentOwner = replaces && owner == live ? newer : owner;
+        // After a rename, #8 also needs a review captured under the current name.
+        var currentOther = other;
+        if (scenario == "rename")
+        {
+            (await Should.ThrowAsync<BadRequestException>(() =>
+                decks.MultiAsync(currentOwner, new("linked", ["acme/widgets#8"]), default))).StatusCode.ShouldBe(400);
+            model.Requests.Count.ShouldBe(1);
+            currentOther = await SeedAsync(sp, (row, _) =>
+            {
+                row.Subject.PrNumber = 8;
+                row.Subject.Repo = "acme/renamed";
+                row.Subject.ProviderRepositoryKey = key;
+            });
+        }
         var current = await decks.MultiAsync(currentOwner, request, default);
         current.Cached.ShouldBe(!replaces);
         current.Deck.RunId.ShouldBe(currentOwner);
         current.Deck.Members!.Single(m => m.PrNumber == 7).RunId.ShouldBe(replaces ? newer : live);
+        current.Deck.Members!.Single(m => m.PrNumber == 8).RunId.ShouldBe(currentOther);
         current.Deck.Members!.ShouldAllBe(m => m.CurrentHeadSha == "head");
-        foreach (var id in new[] { currentOwner, other, live }.Distinct())
+        foreach (var id in new[] { currentOwner, currentOther, other, live }.Distinct())
             (await decks.ListAsync(id, default)).Kinds!.Single(k => k.Kind == "linked").CurrentDeckId.ShouldBe(current.Deck.Id);
         (await decks.MultiAsync(currentOwner, request, default)).Cached.ShouldBeTrue();
         model.Requests.Count.ShouldBe(replaces ? 2 : 1);
