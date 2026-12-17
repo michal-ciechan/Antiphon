@@ -313,40 +313,31 @@ public sealed class HostCleanupCheckpointReceiptTests
         }
     }
 
-    // The pre-check is report.md's first check: its write does not repeat it, and still rechecks after its temporary
-    // (CARD-1199). report.md is replaced before report.json's write, so report.json keeps both of its own checks.
     [Test]
-    public void Report_pair_checks_report_md_once_before_its_temporary()
+    public void Report_pair_checks_each_destination_once_before_writing_either()
     {
-        const string label = "C987.Report_pair_checks_report_md_once_before_its_temporary.";
+        const string label = "C987.Report_pair_checks_each_destination_once_before_writing_either.";
         foreach (var seed in new[] { false, true })
         {
             var f = new HostCleanupReceiptFixture(seed: seed);
             f.Io.GitRequests.Clear();
             ReportWriter.WriteFiles(f.Context, f.Run, f.Report);
             f.Io.GitRequests.Select(request => Path.GetFileName(request.Arguments[^1]))
-                .ShouldBe(["report.md", "report.json", "report.md", "report.json", "report.json"], label + "queries:" + seed);
+                .ShouldBe(["report.md", "report.json"], label + "queries:" + seed);
             f.Io.Text(f.MarkdownPath).ShouldBe(ReportWriter.Markdown(f.Context, f.Report), label + "markdown:" + seed);
         }
 
-        // The recheck after report.md's temporary still refuses a destination that became tracked meanwhile.
-        var raced = new HostCleanupReceiptFixture(seed: false);
-        var markdownQueries = 0;
-        raced.Io.GitResult = request => new(0,
-            request.Arguments[^1] == raced.MarkdownPath && ++markdownQueries == 2 ? raced.MarkdownPath + "\0" : "", "", false);
-        Should.Throw<IOException>(() => ReportWriter.WriteFiles(raced.Context, raced.Run, raced.Report), label + "recheck")
-            .Message.ShouldBe("refused: required report.md receipt-write-failed: tracked", label + "recheck");
-        markdownQueries.ShouldBe(2, label + "recheck:queries");
-        raced.Io.Nodes.Keys.Where(key => key.StartsWith(raced.MarkdownPath, StringComparison.Ordinal))
-            .ShouldBeEmpty(label + "recheck:no-markdown-or-temporary");
-
-        // A tracked report.md at the pre-check refuses before anything is written.
-        var tracked = new HostCleanupReceiptFixture(seed: false);
-        tracked.Io.GitResult = request => new(0, request.Arguments[^1] == tracked.MarkdownPath ? tracked.MarkdownPath + "\0" : "", "", false);
-        Should.Throw<IOException>(() => ReportWriter.WriteFiles(tracked.Context, tracked.Run, tracked.Report), label + "pre-check")
-            .Message.ShouldBe("refused: required report.md receipt-write-failed: tracked", label + "pre-check");
-        tracked.Io.Nodes.Keys.Where(key => key.StartsWith(tracked.Run + Path.DirectorySeparatorChar + "report", StringComparison.Ordinal))
-            .ShouldBeEmpty(label + "pre-check:nothing-written");
+        foreach (var name in new[] { "report.md", "report.json" })
+        {
+            var tracked = new HostCleanupReceiptFixture(seed: false);
+            var path = Path.Combine(tracked.Run, name);
+            tracked.Io.GitResult = request => new(0, request.Arguments[^1] == path ? path + "\0" : "", "", false);
+            Should.Throw<IOException>(() => ReportWriter.WriteFiles(tracked.Context, tracked.Run, tracked.Report), label + name)
+                .Message.ShouldBe("refused: required " + name + " receipt-write-failed: tracked", label + name);
+            tracked.Io.Count("write").ShouldBe(0, label + name + ":no-temporary");
+            tracked.Io.Nodes.Keys.Where(key => key.StartsWith(tracked.Run + Path.DirectorySeparatorChar + "report", StringComparison.Ordinal))
+                .ShouldBeEmpty(label + name + ":nothing-written");
+        }
     }
 
     [Test]
