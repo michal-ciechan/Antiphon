@@ -212,8 +212,8 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
     // Group-110 round 12: the subject is fixture reuse (a restored receipt pair answers exactly like a fresh one), so
     // the fresh, first-reuse and second-reuse legs all run the CLI dispatch in-process (Program.RunAsync, as
     // RunReceiptCommandAsync). The out-of-process contract for each verb stays in
-    // malformed_state_shape_by_verb_table_matches_documented_exits (one native child per verb) and
-    // receipt_row_and_build_identities_refuse_blank_without_writing. This test used 21 dotnet children (18 s).
+    // malformed_state_shape_by_verb_table_matches_documented_exits (one native child per verb). This test used 21
+    // dotnet children (18 s).
     [Test]
     public async Task reused_state_fixture_matches_a_fresh_fixture_refusal()
     {
@@ -287,10 +287,11 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
             json[collection]![0]!["id"] = identity;
             File.WriteAllText(path, json.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
             var before = Directory.GetFiles(run).ToDictionary(file => file, File.ReadAllBytes);
-            // Exercise both receipt entry points in a fresh process for each identity.
-            // The remaining combinations check the same CLI dispatch without repeated runtime startup.
-            var native = collection == "rows" && (receipt, verb) is ("state.json", "status") or ("report.json", "validate");
-            var result = native ? await Child(root, run, verb) : await RunReceiptCommandAsync(root, run, verb);
+            // Group-110 round 33: every combination runs the CLI dispatch in-process (Program.RunAsync). The identity
+            // refusal is decided inside RunAsync; the out-of-process path (Main, stdout, exit code) for each verb is
+            // pinned by malformed_state_shape_by_verb_table_matches_documented_exits (one native child per verb). This
+            // test used 8 dotnet children (state.json status and report.json validate for each identity).
+            var result = await RunReceiptCommandAsync(root, run, verb);
             var expected = valid && verb != "clean" ? 0 : 2;
             if (result.Exit != expected)
                 failures.Add($"{receipt}/{collection}/{verb}: expected={expected} exit={result.Exit} {result.Output}");
