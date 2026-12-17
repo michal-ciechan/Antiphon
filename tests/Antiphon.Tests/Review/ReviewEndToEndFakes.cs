@@ -260,6 +260,17 @@ public sealed class ScriptedCodeHost : ICodeHost
         return Task.FromResult(target.PrNumber is { } n && Threads.TryGetValue(n, out var threads) ? threads : (IReadOnlyList<CodeHostReviewThread>)[]);
     }
 
+    /// <summary>GitHub #335: the reactions on an inline review comment, by comment id; none when not scripted. Each read is counted.</summary>
+    public ConcurrentDictionary<string, IReadOnlyList<CodeHostReaction>> Reactions { get; } = new(StringComparer.Ordinal);
+
+    public ConcurrentDictionary<string, int> ReactionReads { get; } = new(StringComparer.Ordinal);
+
+    public Task<IReadOnlyList<CodeHostReaction>> ListReviewCommentReactionsAsync(CodeHostTarget target, string commentId, CancellationToken ct)
+    {
+        ReactionReads.AddOrUpdate(commentId, 1, (_, n) => n + 1);
+        return Task.FromResult(Reactions.TryGetValue(commentId, out var reactions) ? reactions : (IReadOnlyList<CodeHostReaction>)[]);
+    }
+
     /// <summary>Comparisons of a repo's refs with no PR (GitHub #68), keyed by (repo, from, to).</summary>
     public ConcurrentDictionary<(string Repo, string From, string To), CodeHostComparison> RefComparisons { get; } = new();
 

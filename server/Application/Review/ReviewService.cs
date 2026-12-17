@@ -2364,6 +2364,48 @@ public sealed class ReviewService(
         return report;
     }
 
+    /// <summary>
+    /// GitHub #335: the reactions on Antiphon's own inline finding comments. The thread listing carries each opening comment's reaction count;
+    /// a finding whose count differs from its last read reads the comment's reactions (at most <see cref="ReviewReactionSettings.MaxReadsPerSync"/>
+    /// per sync), keeps them on the finding and writes a learn signal for each counted reaction seen for the first time. The sync points
+    /// are those of the thread sync: every refresh (a push's round, Sync from code host, a merge or close) and polls.
+    /// </summary>
+    private async Task SyncReactionsAsync(ReviewRun run, List<ReviewFinding> findings, IReadOnlyList<CodeHostReviewThread> threads, CodeHostBinding binding,
+        string? postingLogin, ReviewReactionSettings settings, DateTime now, CancellationToken ct)
+    {
+        if (!settings.Enabled || settings.MaxReadsPerSync <= 0)
+            return;
+        var counts = new Dictionary<string, int?>(StringComparer.Ordinal);
+        foreach (var thread in threads.Where(t => t.Comments.Count > 0))
+            counts.TryAdd(thread.Comments[0].CommentId, thread.Comments[0].Reactions);
+        var reads = 0;
+        foreach (var finding in findings.Where(f => f.ExternalCommentId is not null
+                     && !f.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase)))
+        {
+            if (!counts.TryGetValue(finding.ExternalCommentId!, out var count) || !ReviewReactions.Due(finding.ReactionsJson, count))
+                continue;
+            if (reads++ >= settings.MaxReadsPerSync)
+                break;
+            IReadOnlyList<CodeHostReaction> read;
+            try
+            {
+                read = await binding.Host.ListReviewCommentReactionsAsync(binding.Target, finding.ExternalCommentId!, ct);
+            }
+            catch (CodeHostException ex)
+            {
+                logger?.LogInformation("Review run {RunId}: the reactions on {Finding} were not read: {Reason}", run.Id, finding.Key, ex.Message);
+                continue;
+            }
+
+            var (reactions, added, removed) = ReviewReactions.ApplyAll(finding.ReactionsJson, read, postingLogin, settings, now);
+            finding.ReactionsJson = ReviewReactions.Write(reactions);
+            // The PR author as intake stored it (CARD-2574 reads the pull request only when a reply needs it; a reaction does not).
+            foreach (var signal in ReviewReactions.Signals(run, finding, reactions, added, removed, login => ReviewDisputes.IsAuthor(run, login),
+                         settings, now))
+                work.AddLearnSignal(signal);
+        }
+    }
+
     /// <summary>GitHub #64: a thread sync on its own, for a polling pass that finds nothing else to refresh; saves only on change.</summary>
     internal async Task<ReviewThreadSyncResult?> SyncRunThreadsAsync(Guid id, CancellationToken ct)
     {
@@ -2440,6 +2482,10 @@ public sealed class ReviewService(
             threadResult = ReviewThreadSync.Apply(run, findings, threads, now, f => work.AddFinding(f), e => work.AddFindingEvent(e), postingLogin,
                 repoPolicy.FixVerify.TrustAuthorFixed, classified, s => work.AddLearnSignal(s), repoPolicy.Disputes, repoPolicy);
         }
+
+        // GitHub #335: people's reactions on Antiphon's finding comments, read only where a comment's count changed.
+        if (threadsListed)
+            await SyncReactionsAsync(run, findings, threads, binding, postingLogin, repoPolicy.Reactions ?? new(), now, ct);
 
         await SyncConversationRepliesAsync(run, findings, binding, postingLogin, repoPolicy, now, ct);
 
@@ -4523,6 +4569,7 @@ public sealed class ReviewService(
             Placement = placement.Placement,
             PlacementReason = placement.Reason,
             RoundBar = placement.RoundBar,
+            Reactions = ReviewReactions.Read(f.ReactionsJson) is { } reactions ? ReviewFindingReactionsDto.From(reactions) : null,
         };
     }
 

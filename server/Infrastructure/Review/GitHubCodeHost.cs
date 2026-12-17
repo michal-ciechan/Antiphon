@@ -988,6 +988,7 @@ public sealed class GitHubCodeHost(
         nodes {
           id isResolved isOutdated path line originalLine
           comments(first: 50) { nodes { databaseId body createdAt url authorAssociation author { login } } }
+          opening: comments(first: 1) { nodes { reactions { totalCount } } }
         }
         """;
 
@@ -1105,6 +1106,14 @@ public sealed class GitHubCodeHost(
                             Text(comment, "authorAssociation")));
                     }
                 }
+
+                // GitHub #335: the opening comment's reaction count (only the opening one is read: a count per comment would cost a
+                // connection per comment), so a sync reads who reacted only when it changed.
+                if (comments.Count > 0 && node.TryGetProperty("opening", out var opening) && opening.TryGetProperty("nodes", out var openingNodes)
+                    && openingNodes.ValueKind == JsonValueKind.Array && openingNodes.GetArrayLength() > 0
+                    && openingNodes[0].TryGetProperty("reactions", out var reactions) && reactions.ValueKind == JsonValueKind.Object
+                    && reactions.TryGetProperty("totalCount", out var total) && total.ValueKind == JsonValueKind.Number)
+                    comments[0] = comments[0] with { Reactions = total.GetInt32() };
 
                 int? Line(string name) => node.TryGetProperty(name, out var l) && l.ValueKind == JsonValueKind.Number ? l.GetInt32() : null;
                 list.Add(new CodeHostReviewThread(nodeId,
@@ -1632,6 +1641,28 @@ public sealed class GitHubCodeHost(
         await SendAsync(RequireCapturedRepository(target), HttpMethod.Patch, $"{RepoPath(target)}/issues/comments/{Uri.EscapeDataString(commentId)}",
             new { body }, ct);
         return true;
+    }
+
+    /// <summary>GitHub #335: <c>GET pulls/comments/{id}/reactions</c>, every page: each reaction's content, who left it and when.</summary>
+    public async Task<IReadOnlyList<CodeHostReaction>> ListReviewCommentReactionsAsync(CodeHostTarget target, string commentId, CancellationToken ct)
+    {
+        var path = $"{RepoPath(target)}/pulls/comments/{Uri.EscapeDataString(commentId)}/reactions";
+        var reactions = new List<CodeHostReaction>();
+        for (var page = 1; page <= MaxListingPages; page++)
+        {
+            using var entries = ParseArray(await GetAsync(target, $"{path}?per_page={PageSize}&page={page}", JsonMediaType, ct), "reactions");
+            foreach (var entry in entries.RootElement.EnumerateArray())
+            {
+                if (entry.ValueKind == JsonValueKind.Object && Text(entry, "content") is { Length: > 0 } content
+                    && entry.TryGetProperty("user", out var user) && user.ValueKind == JsonValueKind.Object && Text(user, "login") is { Length: > 0 } login)
+                    reactions.Add(new CodeHostReaction(login, content, Time(entry, "created_at") ?? DateTime.MinValue));
+            }
+
+            if (entries.RootElement.GetArrayLength() < PageSize)
+                break;
+        }
+
+        return reactions;
     }
 
     /// <summary><c>POST issues/comments/{id}/reactions</c>.</summary>

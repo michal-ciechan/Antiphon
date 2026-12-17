@@ -1107,7 +1107,25 @@ export interface ReviewRoundBarDto {
   scoredBy: ReviewPlacedBy
 }
 
+/** GitHub #335: one reaction on a finding's comment. `meaning` follows Review:Policy:Reactions. */
+export interface ReviewFindingReactionDto {
+  login: string
+  /** GitHub's REST name: +1, -1, laugh, hooray, confused, heart, rocket, eyes */
+  content: string
+  meaning: 'positive' | 'negative' | 'ignored'
+  reactedAt: string
+}
+
+/** GitHub #335: people's reactions on the finding's comment, as the last sync read them. */
+export interface ReviewFindingReactionsDto {
+  positive: number
+  negative: number
+  items: ReviewFindingReactionDto[]
+}
+
 export interface ReviewFindingDto {
+  /** GitHub #335: null until a reaction was seen */
+  reactions?: ReviewFindingReactionsDto | null
   verification?: ReviewVerification | null
   /** GitHub #155: the verifier's facts score as stored on the finding */
   verifierFacts?: number | null

@@ -259,6 +259,13 @@ public interface ICodeHost
     /// </summary>
     Task AddCommentReactionAsync(CodeHostTarget target, string commentId, string reaction, CancellationToken ct);
 
+    /// <summary>
+    /// GitHub #335: the reactions people left on an inline review comment (<c>+1</c>, <c>-1</c>, <c>laugh</c>, <c>hooray</c>, <c>confused</c>,
+    /// <c>heart</c>, <c>rocket</c>, <c>eyes</c>), each with who and when. A host that cannot read reactions returns none.
+    /// </summary>
+    Task<IReadOnlyList<CodeHostReaction>> ListReviewCommentReactionsAsync(CodeHostTarget target, string commentId, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<CodeHostReaction>>([]);
+
     /// <summary>Finds evidence of a previously attempted write without repeating it.</summary>
     Task<CodeHostWriteEvidence?> FindWriteAsync(CodeHostTarget target, CodeHostWriteIntent intent, CancellationToken ct) =>
         Task.FromResult<CodeHostWriteEvidence?>(null);
@@ -641,7 +648,14 @@ public sealed record CodeHostCommit(string Sha, IReadOnlyList<string> Parents, s
 /// <param name="AuthorAssociation">GitHub #254: the author's association with the repository (<c>OWNER</c>, <c>MEMBER</c>,
 /// <c>COLLABORATOR</c>, ...), when the host reports it; null when it does not.</param>
 public sealed record CodeHostThreadComment(string CommentId, string AuthorLogin, string Body, DateTime CreatedAt, string? Url,
-    string? AuthorAssociation = null);
+    string? AuthorAssociation = null)
+{
+    /// <summary>GitHub #335: how many reactions the comment has (read for a thread's opening comment); null when not read.</summary>
+    public int? Reactions { get; init; }
+}
+
+/// <summary>GitHub #335: one reaction on a comment: who left it, its content (GitHub's REST name, <c>+1</c>) and when.</summary>
+public sealed record CodeHostReaction(string Login, string Content, DateTime CreatedAt);
 
 /// <summary>A PR review thread (GitHub #64): its node id, state, place and comments, the first one opening it.</summary>
 public sealed record CodeHostReviewThread(string ThreadId, bool IsResolved, bool IsOutdated, string? Path, int? Line,

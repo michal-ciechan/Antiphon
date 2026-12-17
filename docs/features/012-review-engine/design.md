@@ -1451,7 +1451,9 @@ links (getting-started, "Model call artifacts"). Operator detail is in getting-s
 
 It covers:
 - PR metadata and commits; compare; file at a ref
-- threads, comments and reactions; post a review with many comments; reply; resolve a thread
+- threads and comments; post a review with many comments; reply; resolve a thread
+- reactions: add one to a conversation comment (command acks), and read the reactions on an inline review comment
+  (GitHub #335; reactions on a review body are not read)
 - commit statuses
 - the authenticated identity
 - org, team and membership listing; CODEOWNERS

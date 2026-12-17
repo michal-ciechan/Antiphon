@@ -57,21 +57,24 @@ public static class ReviewLearnProposals
 
     /// <summary>
     /// The signals a change can come from: per reply, the latest reading (a person's correction replaces the classifier's), and only
-    /// dismissals (false positive, by design, wrong direction) and standing instructions beyond the pull request.
+    /// dismissals (false positive, by design, wrong direction) and standing instructions beyond the pull request. GitHub #335: per
+    /// person and finding, the latest reaction signal (a withdrawn reaction's <see cref="ReviewReplyIntent.Other"/> replaces it).
     /// </summary>
     public static IReadOnlyList<ReviewLearnSignal> Effective(IEnumerable<ReviewLearnSignal> signals) => signals
-        .GroupBy(s => s.FindingEventId ?? s.Id)
+        .GroupBy(s => s.Kind == ReviewReactions.SignalKind ? $"{ReviewReactions.SignalKind}|{s.FindingId}|{s.ActorLogin.ToLowerInvariant()}"
+            : (s.FindingEventId ?? s.Id).ToString())
         .Select(g => g.OrderByDescending(s => s.CreatedAt).First())
         .Where(s => IsDismissal(s.Outcome) || IsStanding(s))
         .ToList();
 
     /// <summary>
     /// The signals grouped by repo, check and path. A group is proposed for when it has a standing instruction, or at least
-    /// <paramref name="minDismissals"/> dismissals; its layer is the team when a signal's scope is the team, else the repo.
+    /// <paramref name="minDismissals"/> dismissals; its layer is the team when a signal's scope is the team, else the repo. GitHub #335: a
+    /// reaction counts its weight (the PR author's <c>Reactions:AuthorWeight</c>), any other dismissal 1.
     /// </summary>
     public static IReadOnlyList<ReviewLearnGroup> Group(IEnumerable<ReviewLearnSignal> signals, int minDismissals) => signals
         .GroupBy(s => (s.Repo, Check: s.CheckId ?? "", Path: s.Scope == ReviewInstructionScope.Path ? s.ScopePath ?? "" : ""))
-        .Where(g => g.Any(IsStanding) || g.Count(s => IsDismissal(s.Outcome)) >= Math.Max(1, minDismissals))
+        .Where(g => g.Any(IsStanding) || g.Where(s => IsDismissal(s.Outcome)).Sum(ReviewReactions.Weight) >= Math.Max(1, minDismissals) - 1e-9)
         .Select(g => new ReviewLearnGroup(g.Key.Repo, g.Key.Check.Length == 0 ? null : g.Key.Check, g.Key.Path.Length == 0 ? null : g.Key.Path,
             g.Any(s => s.Scope == ReviewInstructionScope.Team) ? ReviewLayerKinds.Team : ReviewLayerKinds.Repo,
             g.OrderBy(s => s.CreatedAt).ToList()))

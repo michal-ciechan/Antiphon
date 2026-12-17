@@ -714,7 +714,23 @@ public sealed record ReviewFindingDto(
 
     /// <summary>GitHub #167: the posting bar of the round it was placed in, and the score compared; null when not known.</summary>
     public ReviewRoundBarDto? RoundBar { get; init; }
+
+    /// <summary>GitHub #335: people's reactions on the finding's comment, as the last sync read them; null when none was seen.</summary>
+    public ReviewFindingReactionsDto? Reactions { get; init; }
 }
+
+/// <summary>
+/// GitHub #335: the reactions on a finding's comment: how many say it was useful (<see cref="Positive"/>), how many that it may be noise
+/// (<see cref="Negative"/>), and each one still there (who, which, what it meant, when). Removed reactions are not counted or listed.
+/// </summary>
+public sealed record ReviewFindingReactionsDto(int Positive, int Negative, IReadOnlyList<ReviewFindingReactionDto> Items)
+{
+    public static ReviewFindingReactionsDto From(ReviewFindingReactions reactions) => new(reactions.Positive, reactions.Negative,
+        reactions.Items.Where(i => i.RemovedAt is null).Select(i => new ReviewFindingReactionDto(i.Login, i.Content, i.Meaning, i.ReactedAt)).ToList());
+}
+
+/// <summary>GitHub #335: one reaction: who, its content (<c>+1</c>), what it meant (<c>positive</c>, <c>negative</c>, <c>ignored</c>) and when.</summary>
+public sealed record ReviewFindingReactionDto(string Login, string Content, string Meaning, DateTime ReactedAt);
 
 /// <summary>
 /// A candidate dropped before publishing (GitHub #79): <c>Stage</c> is <c>collate</c> (a duplicate, or an

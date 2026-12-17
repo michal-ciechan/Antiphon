@@ -183,6 +183,25 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
                                     findingId = finding.Id, finding.Key, threadId, finding.ExternalThreadUrl, source = "code_host",
                                 });
                     }
+
+                    // GitHub #335: a reaction seen or removed on the finding's comment (ReviewFindingReactions as JSON).
+                    if (!added && Changed(nameof(finding.ReactionsJson)) && Reactions(finding.ReactionsJson) is { } reactions)
+                    {
+                        var before = Reactions((string?)entry.OriginalValues[nameof(finding.ReactionsJson)]) ?? [];
+                        bool WasThere(StoredReaction r) => before.Any(b => b.RemovedAt is null && b.Login == r.Login && b.Content == r.Content);
+                        var seen = reactions.Where(r => r.RemovedAt is null && !WasThere(r)).ToList();
+                        var removed = reactions.Where(r => r.RemovedAt is not null && WasThere(r)).ToList();
+                        if (seen.Count > 0 || removed.Count > 0)
+                            Enqueue(db, finding.RunId, "review.finding.reacted", new
+                            {
+                                findingId = finding.Id, finding.Key, finding.CheckId, finding.ExternalCommentId, finding.ExternalThreadUrl,
+                                positive = reactions.Count(r => r.RemovedAt is null && r.Meaning == "positive"),
+                                negative = reactions.Count(r => r.RemovedAt is null && r.Meaning == "negative"),
+                                added = seen.Select(r => new { r.Login, r.Content, r.Meaning, r.ReactedAt }),
+                                removed = removed.Select(r => new { r.Login, r.Content, r.Meaning }),
+                            });
+                    }
+
                     break;
                 case ReviewFindingEvent response when added:
                     // Both the UI response path and the thread importer track the parent finding.
@@ -359,6 +378,26 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
             return text;
         var length = char.IsHighSurrogate(text[maxLength - 1]) ? maxLength - 1 : maxLength;
         return text[..length];
+    }
+
+    /// <summary>GitHub #335: one kept reaction, as <c>ReviewFinding.ReactionsJson</c> stores it (the Application's ReviewFindingReaction).</summary>
+    private sealed record StoredReaction(string Login, string Content, string Meaning, DateTime ReactedAt, DateTime? RemovedAt);
+
+    private sealed record StoredReactions(List<StoredReaction>? Items);
+
+    /// <summary>GitHub #335: the reactions kept on a finding; null when none or unreadable.</summary>
+    private static List<StoredReaction>? Reactions(string? json)
+    {
+        if (string.IsNullOrEmpty(json))
+            return null;
+        try
+        {
+            return JsonSerializer.Deserialize<StoredReactions>(json, Json)?.Items;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static JsonElement? DecisionAnswers(string? output) => OutputProperty(output, "decisionAnswers", JsonValueKind.Array);

@@ -10774,6 +10774,9 @@ namespace Antiphon.Server.Migrations
                     b.Property<bool>("Posted")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("ReactionsJson")
+                        .HasColumnType("jsonb");
+
                     b.Property<int>("RoundRaised")
                         .HasColumnType("integer");
 

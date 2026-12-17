@@ -13,6 +13,7 @@ import { FindingStatusBadge, FlagBadges, SeverityBadge, SyncBadge } from '../../
 import { ACTION_META, REASON_META, SCOPE_META } from '../../reviewMeta'
 import { fmtAgo } from '../../reviewFormat'
 import type { Draft } from './drafts'
+import { FindingReactions } from './FindingReactions'
 import { ReplyIntentLine } from './ReplyIntentLine'
 import { ResponseComposer } from './ResponseComposer'
 import { ViaByoaMark } from '../../../byoa/ViaByoaMark'
@@ -171,6 +172,7 @@ export function FindingDetail({
               <TbPresentation size={11} /> Explain in a deck
             </Group>
           </Anchor>
+          <FindingReactions reactions={f.reactions} testId={`finding-${f.key}-reactions`} />
         </Group>
       </Box>
 

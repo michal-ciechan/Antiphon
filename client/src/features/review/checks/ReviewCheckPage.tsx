@@ -154,10 +154,13 @@ function Stats({ detail }: { detail: CheckDetail }) {
     ['Findings', String(s.findings)],
     ['Dismissed', `${s.dismissed}${s.disputed ? ` (+${s.disputed} disputed)` : ''}`],
     ['Dismissal rate', percent(s.dismissalRate)],
+    // GitHub #335: people's reactions on the check's GitHub finding comments.
+    ['Reactions', `\u{1F44D} ${s.reactionsPositive ?? 0} \u00B7 \u{1F44E} ${s.reactionsNegative ?? 0}`],
+    ['Reaction precision', percent(s.reactionPrecision)],
   ]
   return (
     <Stack gap={4} data-testid="check-stats">
-      <SimpleGrid cols={{ base: 2, sm: 3, md: 6 }} spacing="xs">
+      <SimpleGrid cols={{ base: 2, sm: 4, md: 8 }} spacing="xs">
         {tiles.map(([label, value]) => (
           <Paper key={label} withBorder p="xs">
             <Text size="xs" c="dimmed">

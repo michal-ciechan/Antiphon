@@ -491,6 +491,12 @@ public sealed class ReviewPolicySettings
     public ReviewReplyIntentSettings ReplyIntent { get; set; } = new();
 
     /// <summary>
+    /// GitHub #335: what a person's reaction on Antiphon's finding comment means (useful, noise, or nothing) and how much it counts.
+    /// Instance-wide (<c>Review:Policy:Reactions</c>).
+    /// </summary>
+    public ReviewReactionSettings Reactions { get; set; } = new();
+
+    /// <summary>
     /// GitHub #228: how a disputed finding is settled (<c>Review:Policy:Disputes</c>): the dispute adjudicator, and what the PR
     /// author's own accepted-risk or by-design reply does on a non-blocker. Settable per repo
     /// (<c>Review:Policy:Repos:&lt;repo&gt;:Disputes</c>) and in policy layers.
@@ -2172,6 +2178,38 @@ public sealed class ReviewChaserSettings
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public List<ReviewChaserSectionSettings>? Sections { get; set; }
+}
+
+/// <summary>
+/// GitHub #335: <c>Review:Policy:Reactions</c>. A reaction on a finding comment that is in <see cref="Positive"/> says the finding was
+/// useful, one in <see cref="Negative"/> says it may be noise or a false positive; any other (by default <c>eyes</c>, which Antiphon uses
+/// for command acks, and <c>laugh</c>) is ignored. Each counted reaction writes a learn signal. Reactions never close or dismiss a finding.
+/// </summary>
+public sealed class ReviewReactionSettings
+{
+    /// <summary>GitHub's reaction names, as its REST API spells them.</summary>
+    public static readonly IReadOnlyList<string> Names = ["+1", "-1", "laugh", "hooray", "confused", "heart", "rocket", "eyes"];
+
+    /// <summary>[true] false stops reading reactions.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>[+1, heart, rocket, hooray] Reactions that say the finding was useful.</summary>
+    public List<string>? Positive { get; set; }
+
+    /// <summary>[-1, confused] Reactions that say the finding may be noise or a false positive.</summary>
+    public List<string>? Negative { get; set; }
+
+    public static readonly IReadOnlyList<string> DefaultPositive = ["+1", "heart", "rocket", "hooray"];
+    public static readonly IReadOnlyList<string> DefaultNegative = ["-1", "confused"];
+
+    /// <summary>
+    /// [0.5] How much the PR author's reaction counts toward a learn proposal, against 1 for anyone else's (the author's own "not a
+    /// problem" weighs less, as their accepted-risk reply does at a dispute).
+    /// </summary>
+    public double AuthorWeight { get; set; } = 0.5;
+
+    /// <summary>[20] At most this many comments' reactions are read in one sync (only those whose count changed are read at all).</summary>
+    public int MaxReadsPerSync { get; set; } = 20;
 }
 
 /// <summary>GitHub #333: one section of a team digest: its heading, the list query it shows and its lines before "+N more".</summary>

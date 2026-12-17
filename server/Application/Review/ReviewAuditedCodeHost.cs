@@ -64,6 +64,10 @@ internal sealed class ReviewAuditedCodeHost(
     public Task<IReadOnlyList<CodeHostReviewThread>> ListReviewThreadsAsync(CodeHostTarget target, CancellationToken ct) =>
         inner.ListReviewThreadsAsync(target, ct);
 
+    /// <summary>GitHub #335: a read, passed through.</summary>
+    public Task<IReadOnlyList<CodeHostReaction>> ListReviewCommentReactionsAsync(CodeHostTarget target, string commentId, CancellationToken ct) =>
+        inner.ListReviewCommentReactionsAsync(target, commentId, ct);
+
     public Task<IReadOnlyList<CodeHostCommit>?> ListCommitsAsync(CodeHostTarget target, string baseSha, string headSha, CancellationToken ct) =>
         inner.ListCommitsAsync(target, baseSha, headSha, ct);
 

@@ -4,7 +4,16 @@ import { apiGet } from './client'
 export interface StatsCount { key: string; count: number }
 export interface StatsPr { runId: string; repo: string; prNumber: number | null; title: string; author: string; costUsd: number; url?: string | null }
 export interface StatsWaiting { runId: string; repo: string; prNumber: number | null; title: string; gate: string; workingHours: number; url?: string | null }
-export interface StatsCheck { checkId: string; findings: number; dismissed: number; dismissalRate: number }
+export interface StatsCheck {
+  checkId: string
+  findings: number
+  dismissed: number
+  dismissalRate: number
+  /** GitHub #335: people's reactions on the check's findings, and positive over both (null without any). */
+  reactionsPositive?: number
+  reactionsNegative?: number
+  reactionPrecision?: number | null
+}
 export interface StatsPerson { login: string; count: number; medianWorkingHours: number | null }
 export interface StatsAuthorRounds { login: string; pullRequests: number; roundsPerPrMedian: number }
 
@@ -26,7 +35,8 @@ export interface StatsNumbers {
     deferredShare: number; dismissedShare: number; disputedShare: number; missedByAntiphon: number; verifierDrops: number
   }
   cost: { costUsd: number; costPerPr: number; costPerRound: number; topPrs: StatsPr[]; capUsd: number | null; capShare: number | null }
-  hotspots: { repos: StatsCount[]; checks: StatsCount[]; oftenDismissed: StatsCheck[] }
+  /** GitHub #335: noisyByReactions, the checks people's reactions call noisy. */
+  hotspots: { repos: StatsCount[]; checks: StatsCount[]; oftenDismissed: StatsCheck[]; noisyByReactions?: StatsCheck[] }
   people: { topApprovers: StatsPerson[]; gatePickUps: StatsPerson[]; manyRounds: StatsAuthorRounds[] }
   handled: {
     gates: number; approvals: number; pickUpWorkingHoursMedian: number | null; team: string | null; teamRoundsPerPrMedian: number | null
