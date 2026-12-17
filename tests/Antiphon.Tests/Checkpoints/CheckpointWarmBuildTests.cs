@@ -19,7 +19,10 @@ namespace Antiphon.Tests.Checkpoints;
 // ScriptedGraphs) or a FakeDriver; a whole-class run starts four git children in fixture-owned repositories and no
 // build, tool process, pwsh or test host (job-object census). Not unlimited: with no limiter its 29 cases ran at once
 // and overlapping_build_keeps_first_rows_partition missed its 5 s watchdog (measured, round 26).
+// Group-110 round 31: dispatched first so the lane's longest class starts at 0 s instead of queueing behind
+// CheckpointShapeConflictTests (TUnit dispatches in class-name order); the lane was the run's tail (measured).
 [ParallelLimiter<CheckpointGitSpawnLimit>]
+[ExecutionPriority(TUnit.Core.Enums.Priority.High)]
 public sealed class CheckpointWarmBuildTests : CheckpointTestBase
 {
     [Test]
