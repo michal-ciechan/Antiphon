@@ -15,6 +15,7 @@ Read the PR author after both listings succeed when a non-bot source lacks indep
 - V-3 · `C2574_author_only_replies*` checks untrusted associations in each source separately, a different stored login, a later 403 with both previous and stored logins and a review listing failure. Inspect the persisted replies and exact send sequence.
 - V-4 · `C2574_author_settlement*` checks the stored author and opener against the live author, a 403, a 503 and confirmed mixed-case and exact logins. A collaborator's dispute persists in every case. Check the persisted status and bot settlement for both author modes and the ordinary gate path.
   Round 2 repair (Review cec0ee7f) covers a collaborator comment before an author review (B2a) and a review one second after sync starts, alone or with multiple disputes (B2b). Retain every reply and exactly one author decision with no escalation, including after reload and replay.
+- V-5 · `C2574_author_settlement_respects_an_intervening_member_deferral` covers B3 (Review 83ea69d5). Apply replies in timestamp order across both listings. A collaborator disputes F4, a member defers to TICKET-12 and the verified author disputes it by design. Check both author modes and both placements of the deferral (comment or submitted review). Persist all three events, Defer/FixLater, Deferred status, no author marker or gate, and identical event IDs on replay.
 - R-1 · Retain the class's posting-login, author, thread and listing failure cases. Inspect eligibility against binding, reply times, cancellation, thread effects, dispute settlement and scope of all remaining repository reads.
 - R-2 · Run mandated Final policy, mechanical, platform and changed-glob guards. Inspect the final diff and fresh TRX, OS inventory, evidence-diff and merge tree.
 
@@ -29,6 +30,7 @@ Use the existing shared Integration fixture, isolated PR numbers and the real ad
 - PC-3 (V-3) omit the review or comment author check, use the stored author, reuse previous trust on denial, drop independently trusted replies on denial, fetch the author before a failed listing, or ingest a partial batch.
 - PC-4 (V-4) skip the policy lookup on trusted batches, let association alone settle, substitute the stored author or opener on mismatch or failure, drop the dispute on failure, or omit confirmed accept or hold.
   Also let the first collaborator suppress the author, settle each author reply separately, or let the hold predate the last dispute in the batch.
+- PC-5 (V-5) apply the later author decision to the first dispute, process comments before earlier reviews, or let an author dispute reopen a Deferred finding.
 
 ### Checkpoints
 
@@ -40,11 +42,13 @@ Round 1 repair (Review e0768c56) runs CP-6 then CP-7 for B1 and CP-8 for B2 befo
 
 For round 2 repair, run CP-9 after both test commits (S7), then CP-2 through CP-4 and CP-10 (S3) after the fix. CP-2 adds four cases to the previous ten. CP-10 covers the four review classes selected by `impacted-classes` for the shared reply effects and dispute code. Budget six additional minutes provisionally for the smaller review project build and in-process checks.
 
+New subject at `d63d4f6adf6ab0a217c0a1af41d6680ddac06d54` after replaying the unlanded chain. Run CP-11 (S8) before the chronological repair and CP-2 through CP-4 and CP-10 (S3) after it. CP-2 includes the four CP-11 variants. Reuse the class fixture and in-process decision model within the same provisional server budget.
+
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2574-replies-red3/` | red | `/*/Antiphon.Tests.Review/ReviewConversationReplySyncTests/*` | V-1, V-2, V-3, R-1 | 2 passed, 3 excess read failures | 5 | 14 | false |
 | CP-5 | S2 | `tests/Antiphon.Tests -> bin-c2574-replies-auth/` | author-red | `/*/Antiphon.Tests.Review/ReviewConversationReplySyncTests/C2574_author_only_replies_require_a_live_read_after_both_listings_and_fail_closed` | V-3 | 1 request sequence failure | 1 | 14 | false |
-| CP-2 | S3 | `tests/Antiphon.Tests -> bin-c2574-replies-green/` | green | `/*/Antiphon.Tests.Review/ReviewConversationReplySyncTests/*` | V-1, V-2, V-3, V-4, R-1 | 14 passed | 14 | 14 | false |
+| CP-2 | S3 | `tests/Antiphon.Tests -> bin-c2574-replies-green/` | green | `/*/Antiphon.Tests.Review/ReviewConversationReplySyncTests/*` | V-1, V-2, V-3, V-4, V-5, R-1 | 18 passed | 18 | 14 | false |
 | CP-3 | S3 | CP-2 | guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(TestLaneCategoryGuardTests*)/*` | R-2 | 86 passed | 86 | 3 | false |
 | CP-4 | S3 | `tests/Antiphon.Tests.Invariants -> bin-c2574-replies-cleanup/` | cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | 1 passed | 1 | 2 | false |
 | CP-6 | S4 | `tests/Antiphon.Tests -> bin-c2574-bound-red/` | boundary-red | `/*/Antiphon.Tests.Review/ReviewConversationReplySyncTests/C2574_mixed_findings_list_from_the_oldest_own_finding_and_trusted_replies_need_no_author_read` | V-2 | 1 missing boundary reply failure | 1 | 14 | false |
@@ -52,3 +56,4 @@ For round 2 repair, run CP-9 after both test commits (S7), then CP-2 through CP-
 | CP-8 | S6 | `tests/Antiphon.Tests -> bin-c2574-settle-red/` | settlement-red | `/*/Antiphon.Tests.Review/ReviewConversationReplySyncTests/C2574_author_settlement_requires_live_proof_even_for_collaborators` | V-4 | 5 stored identity failures | 5 | 14 | false |
 | CP-9 | S7 | `tests/Antiphon.Tests -> bin-c2574-batch-red/` | batch-red | `/*/Antiphon.Tests.Review/ReviewConversationReplySyncTests/(C2574_author_settlement_survives_an_earlier_collaborator_dispute*)\|(C2574_author_settlement_holds_once_when_a_review_arrives_during_sync*)` | V-4 | 2 missed decisions and 2 duplicate settlements | 4 | 14 | false |
 | CP-10 | S3 | `tests/Antiphon.Server.Review.Tests -> bin-c2574-batch-review/` | review | `/*/*/(ReviewConversationRepliesTests*)\|(ReviewDisputesTests*)\|(ReviewFixVerifierTests*)\|(ReviewReplyDeferralTests*)/*` | R-1, R-2 | 76 passed | 76 | 6 | false |
+| CP-11 | S8 | `tests/Antiphon.Tests -> bin-c2574-order-red/` | order-red | `/*/Antiphon.Tests.Review/ReviewConversationReplySyncTests/C2574_author_settlement_respects_an_intervening_member_deferral` | V-5 | 2 premature accepts and 2 contradictory holds | 4 | 14 | false |
