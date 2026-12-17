@@ -18,6 +18,9 @@ public static class ReviewStatsEndpoints
             CodeHostCallStats calls, ReviewReadScope reads, ReviewViewer viewer, HttpContext http) =>
         {
             http.Response.Headers.CacheControl = "no-store";
+            // With sign-in off the default viewer can satisfy IsOperator without a credential.
+            if (!viewer.IsAuthenticated)
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (!reads.IsOperator(viewer))
                 throw new ForbiddenException("Code host calls require review operator access.", "review_operator_required");
             return Results.Ok(calls.Read(endpoint, caller, before));
