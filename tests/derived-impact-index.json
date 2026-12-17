@@ -23443,20 +23443,21 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/CheckpointToolSpawnLimit.cs",
-      "classes": 55,
+      "classes": 56,
       "reason": "cap",
-      "owed": 30,
+      "owed": 31,
       "first": [
+        "CheckpointRecoveryFixtureTests",
         "CheckpointRecoveryLinuxTests",
         "CheckpointRecoveryWindowsTests",
         "CheckpointScriptedBuildFidelityTests",
         "CheckpointShadowCustodyTests",
         "CheckpointShapeConflictTests",
         "CheckpointSlotExecutorTests",
-        "CheckpointSourceGitBoundsTests",
-        "CheckpointSourceStateTests"
+        "CheckpointSourceGitBoundsTests"
       ],
       "owedClasses": [
+        "CheckpointRecoveryFixtureTests",
         "CheckpointRecoveryLinuxTests",
         "CheckpointRecoveryWindowsTests",
         "CheckpointScriptedBuildFidelityTests",
@@ -61580,9 +61581,11 @@
     {
       "path": "tests/Antiphon.Tests/Checkpoints/FixtureGitInProcess.cs",
       "classes": [
+        "CheckpointFixtureGitEncodingTests",
         "CheckpointSelectedOutputTests",
         "CheckpointSourceExecutionTests",
         "CheckpointTaskOwnershipTests",
+        "EvidenceFolderTests",
         "OutputCleanupContractTests",
         "OutputCleanupTests"
       ]
@@ -63753,6 +63756,7 @@
         "CheckpointAdmissionGitContractTests",
         "CheckpointAppTests",
         "CheckpointBoundedReaderTests",
+        "CheckpointChildConsoleTests",
         "CheckpointCleanSourceBuildContractTests",
         "CheckpointCleanSourceTests",
         "CheckpointColdBuildTests",
@@ -63769,7 +63773,6 @@
         "CheckpointOwnedOutputTests",
         "CheckpointReceiptSafetyTests",
         "CheckpointReceiptStallBudgetTests",
-        "CheckpointRecoveryFixtureTests",
         "TimingJournalTests"
       ]
     },
@@ -64004,6 +64007,7 @@
         "FakeLlmApiSelfTests",
         "LandGraphAuditCleanupTests",
         "LandingRemovalPolicyControlTests",
+        "OutputCleanupTests",
         "TempRootSweepAnchoredDeleteTests",
         "WorktreeGuardedCleanupTests"
       ]
