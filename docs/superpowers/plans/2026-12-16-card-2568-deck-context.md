@@ -163,15 +163,26 @@ budgets and unchanged timeouts.
 - D5 controls completion order for two slide calls, including competing writes and
   changed evidence. Check the stored story, pending slides, versions and accounting.
 
+The red run at 3a9cea429c passed 40 of 58 service cases, including the same-input
+control. D1, D2, D3, D4 and D5 failed 1, 8, 4, 1 and 4 cases respectively.
+Storage was unchanged and CP-8 failed on the historical public JSON equality.
+The build took 525 seconds, the service cases 20.2 seconds and the API host
+reported 60.7 seconds. Run CP-2 and CP-4 through CP-8 serially on the service
+build. Run CP-1, CP-3 and CP-9 separately from that group to bound wall time.
+CP-9 covers the persistence-model-checks glob and the four direct deck-store
+classes. Its estimate is provisional for this repair. Capture all four Final
+builds and the TRX phase timings without changing any timeouts.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---|---|
-| CP-1 | all | `tests/Antiphon.Server.Review.Tests -> bin-c2568-8800-counted-diff/` | context | `/*/*/ReviewDeckDiffTests/*` | V-1, V-2, V-3 | all listed, 0 failed | 24 | 6 |
-| CP-2 | all | `tests/Antiphon.Tests -> bin-c2568-dc71-red/` | service | `/*/*/ReviewDeckSlideTests/*` | V-2, V-4, R-1, D1-D5 | all listed, 0 failed | 58 | 9 |
-| CP-3 | all | `tests/Antiphon.Tests.Invariants -> bin-c2568-8800-counted-fixture/` | fixture | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | all listed, 0 failed | 1 | 2 |
+| CP-1 | all | `tests/Antiphon.Server.Review.Tests -> bin-c2568-dc71-final-diff/` | context | `/*/*/ReviewDeckDiffTests/*` | V-1, V-2, V-3 | all listed, 0 failed | 24 | 6 |
+| CP-2 | all | `tests/Antiphon.Tests -> bin-c2568-dc71-final-service/` | service | `/*/*/ReviewDeckSlideTests/*` | V-2, V-4, R-1, D1-D5 | all listed, 0 failed | 58 | 9 |
+| CP-3 | all | `tests/Antiphon.Tests.Invariants -> bin-c2568-dc71-final-fixture/` | fixture | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | all listed, 0 failed | 1 | 2 |
 | CP-4 | all | CP-2 | layering | `/*/*/C1729LayeringGuardTests/*` | R-2 | all listed, 0 failed | 12 | 1 |
 | CP-5 | all | CP-2 | final-guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)/*` | R-2 | all listed, 0 failed | 74 | 2 |
 | CP-6 | all | CP-2 | recheck | `/*/*/ReviewDeckSlideTests/(Published_folds_come_from_the_declared_verifier_even_when_a_decoy_runs_later*)\|(Same_round_recheck_leaves_checks_folded_only_in_the_failed_attempt_unanswered*)` | R-1, D2 | all listed, 0 failed | 3 | 1 |
 | CP-7 | all | CP-2 | survivors | `/*/*/ReviewDeckSlideTests/Disagreeing_verifiers_only_supply_the_survivors_bound_by_publish` | R-1, D2 | all listed, 0 failed | 2 | 1 |
 | CP-8 | all | CP-2 | history | `/*/*/ReviewEndToEndApiTests/C2561_Intake_refuses_without_spending_then_same_head_retry_uses_both_inputs_and_only_then_caches` | V-4, R-1 | all listed, 0 failed | 1 | 1 |
+| CP-9 | all | `tests/Antiphon.Server.Persistence.Tests -> bin-c2568-dc71-final-store/` | persistence | `/*/*/(AppDbContextModelTests*)\|(ReviewDeckIncrementalSchemaTests*)\|(ReviewDeckLazyGenerationSchemaTests*)\|(ReviewDeckMembersSchemaTests*)\|(ReviewDecksSchemaTests*)\|(SessionTranscriptSummaryMigrationInvariantTests*)/*` | R-2, D2, D5 | all listed, 0 failed | 28 | 4 |
