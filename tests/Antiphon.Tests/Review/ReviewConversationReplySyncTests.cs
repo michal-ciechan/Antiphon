@@ -1,13 +1,17 @@
+using System.Net;
+using System.Net.Http.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Review;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -25,6 +29,152 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
 {
     private const string Body = "F8: fixed in abc1234";
     private static readonly DateTime Stamp = new(2026, 12, 10, 12, 0, 0, DateTimeKind.Utc);
+
+    [Test]
+    public async Task C2574_no_own_findings_still_imports_and_tracks_external_threads_without_conversation_reads(CancellationToken ct)
+    {
+        var run = NewRun(257401, Stamp);
+        await using var scope = factory.Services.CreateAsyncScope();
+        using var github = new ReplyHandler(run);
+        using var client = new HttpClient(github);
+        var sync = await PrepareSyncAsync(scope.ServiceProvider, run, client, ct);
+        github.Threads = [new
+        {
+            id = "external-thread", path = "file.cs", line = 7,
+            comments = new { nodes = new[] { new { databaseId = 99, author = new { login = "peer" }, body = "Check this", createdAt = Stamp } } }
+        }];
+        var first = await sync(ct);
+        (first.Threads, first.Imported).ShouldBe((1, 1));
+        var imported = run.Findings.ShouldHaveSingleItem();
+        imported.ExternalCommentId.ShouldBe("99");
+        imported.Flags.ShouldContain(ReviewThreadSync.ExternalFlag);
+        var second = await sync(ct);
+        (second.Threads, second.Imported).ShouldBe((1, 0));
+        github.Paths.ShouldBe(new[] { github.Pull, "/graphql", github.Pull, "/graphql" });
+    }
+
+    [Test]
+    public async Task C2574_mixed_findings_list_from_the_oldest_own_finding_and_trusted_replies_need_no_author_read(CancellationToken ct)
+    {
+        var run = NewRun(257402, Stamp);
+        run.Findings.Add(new ReviewFinding
+        {
+            Id = Guid.NewGuid(), RunId = run.Id, Key = "F1", Flags = ["EXTERNAL"], CreatedAt = Stamp, UpdatedAt = Stamp,
+        });
+        run.Findings.Add(NewFinding(run, Stamp.AddMinutes(2)));
+        run.Findings.Add(NewFinding(run, Stamp.AddMinutes(4), "F9"));
+        await using var scope = factory.Services.CreateAsyncScope();
+        using var github = new ReplyHandler(run);
+        using var client = new HttpClient(github);
+        var sync = await PrepareSyncAsync(scope.ServiceProvider, run, client, ct);
+        github.Comments = [github.Comment(11, "team", "MEMBER"), github.Comment(12, "robot", "NONE")];
+        github.Reviews = [github.Review(13, "maintainer", "COLLABORATOR")];
+        await sync(ct);
+        var events = await ReplyIdsAsync(run, ct);
+        events.ShouldBe(new[] { "pr-comment:11:F8", "pr-review:13:F8" });
+        github.Paths.ShouldBe(new[] { github.Pull, "/graphql", github.IssueComments, github.Pull + "/reviews" });
+        github.CommentQueries.ShouldHaveSingleItem().ShouldContain("since=2026-12-10T12:02:00Z");
+    }
+
+    [Test]
+    public async Task C2574_author_only_replies_require_a_live_read_after_both_listings_and_fail_closed(CancellationToken ct)
+    {
+        var run = NewRun(257403, Stamp);
+        run.Findings.Add(NewFinding(run, Stamp));
+        await using var scope = factory.Services.CreateAsyncScope();
+        using var github = new ReplyHandler(run);
+        using var client = new HttpClient(github);
+        var sync = await PrepareSyncAsync(scope.ServiceProvider, run, client, ct);
+        github.Reviews = [github.Review(21, "live", "NONE"), github.Review(22, "author", "NONE")];
+        await sync(ct);
+        (await ReplyIdsAsync(run, ct)).ShouldBe(new[] { "pr-review:21:F8" });
+        github.Reviews = [];
+        github.Comments = [github.Comment(23, "live", "CONTRIBUTOR"), github.Comment(24, "author", "NONE")];
+        await sync(ct);
+        (await ReplyIdsAsync(run, ct)).ShouldBe(new[] { "pr-comment:23:F8", "pr-review:21:F8" });
+        github.DenyAuthor = true;
+        github.Comments = [github.Comment(25, "live", "NONE"), github.Comment(26, "owner", "OWNER")];
+        await sync(ct);
+        (await ReplyIdsAsync(run, ct)).ShouldBe(new[] { "pr-comment:23:F8", "pr-comment:26:F8", "pr-review:21:F8" });
+        var listing = new[] { github.Pull, "/graphql", github.IssueComments, github.Pull + "/reviews" };
+        github.DenyAuthor = false;
+        github.FailReviews = true;
+        github.Comments = [github.Comment(27, "live", "NONE"), github.Comment(28, "owner", "OWNER")];
+        await sync(ct);
+        (await ReplyIdsAsync(run, ct)).ShouldBe(new[] { "pr-comment:23:F8", "pr-comment:26:F8", "pr-review:21:F8" });
+        github.Paths.ShouldBe(Enumerable.Range(0, 3).SelectMany(_ => listing.Append(github.Pull)).Concat(listing));
+    }
+
+    private static async Task<Func<CancellationToken, Task<ReviewThreadSyncResult>>> PrepareSyncAsync(
+        IServiceProvider services, ReviewRun run, HttpClient client, CancellationToken ct)
+    {
+        var db = services.GetRequiredService<AppDbContext>();
+        run.Subject.ProviderRepositoryKey = "https://ghe.example/api/v3/|501";
+        db.ReviewRuns.Add(run);
+        await db.SaveChangesAsync(ct);
+        var options = Options.Create(new ReviewCodeHostSettings());
+        options.Value.Hosts["github"] = new ReviewCodeHost { BaseUrl = "https://ghe.example/api/v3/", PostingLogin = "robot[bot]" };
+        var router = new CodeHostRouter([new GitHubCodeHost(client, options, new CodeHostResponseCache())], options);
+        var service = ActivatorUtilities.CreateInstance<ReviewService>(services, new ReviewViewer("ops", null, []), router);
+        return async token =>
+        {
+            var result = await service.SyncThreadsAsync(run, Stamp.AddHours(2), token);
+            await db.SaveChangesAsync(token);
+            return result.ShouldNotBeNull();
+        };
+    }
+
+    private async Task<string?[]> ReplyIdsAsync(ReviewRun run, CancellationToken ct)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await db.ReviewFindings.Where(f => f.RunId == run.Id).SelectMany(f => f.Events)
+            .Select(e => e.ImportedCommentId).OrderBy(id => id).ToArrayAsync(ct);
+    }
+
+    private sealed class ReplyHandler(ReviewRun run) : HttpMessageHandler
+    {
+        public string Pull => $"/api/v3/repositories/501/pulls/{run.Subject.PrNumber}";
+        public string IssueComments => $"/api/v3/repositories/501/issues/{run.Subject.PrNumber}/comments";
+        public List<string> Paths { get; } = [];
+        public List<string> CommentQueries { get; } = [];
+        public object[] Threads { get; set; } = [];
+        public object[] Comments { get; set; } = [];
+        public object[] Reviews { get; set; } = [];
+        public bool DenyAuthor { get; set; }
+        public bool FailReviews { get; set; }
+
+        public object Comment(int id, string login, string association) => new
+        {
+            id, user = new { login }, author_association = association, body = Body, created_at = Stamp.AddMinutes(3),
+            html_url = $"https://ghe.example/acme/widgets/pull/{run.Subject.PrNumber}#issuecomment-{id}",
+        };
+
+        public object Review(int id, string login, string association) => new
+        {
+            id, user = new { login }, author_association = association, body = Body, submitted_at = Stamp.AddMinutes(3), state = "COMMENTED",
+        };
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            var authorRead = path == Pull && (Paths.LastOrDefault() == Pull + "/reviews" || Paths.LastOrDefault() == "/graphql");
+            Paths.Add(path);
+            if (path == IssueComments)
+                CommentQueries.Add(request.RequestUri.Query);
+            var status = authorRead && DenyAuthor ? HttpStatusCode.Forbidden
+                : path == Pull + "/reviews" && FailReviews ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK;
+            object body = path switch
+            {
+                "/graphql" => new { data = new { node = new { reviewThreads = new { nodes = Threads, pageInfo = new { hasNextPage = false } } } } },
+                _ when path == Pull => new { number = run.Subject.PrNumber, node_id = "pr", user = new { login = "live" }, @base = new { }, head = new { } },
+                _ when path == IssueComments => Comments,
+                _ when path == Pull + "/reviews" => Reviews,
+                _ => throw new InvalidOperationException(path),
+            };
+            return Task.FromResult(new HttpResponseMessage(status) { RequestMessage = request, Content = JsonContent.Create(body) });
+        }
+    }
 
     [Test]
     public async Task Empty_thread_list_still_records_the_named_comment()
@@ -110,44 +260,9 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
         host.Open(number, "widgets", "author", new string('a', 40), new string('b', 40), [], "");
         arrange(host);
 
-        var run = new ReviewRun
-        {
-            Id = Guid.NewGuid(),
-            Status = ReviewRunStatus.AwaitingFixes,
-            Stage = ReviewStage.Review,
-            DryRun = false,
-            Round = 1,
-            StartedAt = created,
-            UpdatedAt = created,
-            Subject = new ReviewSubject
-            {
-                Id = Guid.NewGuid(),
-                Host = ReviewHost.GitHub,
-                Repo = "acme/widgets",
-                PrNumber = number,
-                Title = "widgets",
-                AuthorLogin = "author",
-                CreatedAt = created,
-                BaseSha = new string('a', 40),
-                HeadSha = new string('b', 40),
-            },
-        };
-        var finding = new ReviewFinding
-        {
-            Id = Guid.NewGuid(),
-            RunId = run.Id,
-            Key = "F8",
-            Severity = ReviewSeverity.Major,
-            FilePath = "src/App.csproj",
-            LineStart = 12,
-            Anchor = "PackageReference",
-            Title = "unrelated package bump on a reference that is still declared twice",
-            Body = "The duplicate entries are still declared.",
-            Status = ReviewFindingStatus.Open,
-            CreatedAt = created,
-            UpdatedAt = created,
-            ExternalCommentId = host.Threads.ContainsKey(number) ? "c-bot-" + number : null,
-        };
+        var run = NewRun(number, created);
+        var finding = NewFinding(run, created);
+        finding.ExternalCommentId = host.Threads.ContainsKey(number) ? "c-bot-" + number : null;
         run.Findings.Add(finding);
 
         await using var scope = factory.Services.CreateAsyncScope();
@@ -170,6 +285,45 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
         var readDb = read.ServiceProvider.GetRequiredService<AppDbContext>();
         return await readDb.ReviewFindingEvents.AsNoTracking().Where(e => e.FindingId == finding.Id).ToListAsync();
     }
+
+    private static ReviewRun NewRun(int number, DateTime created) => new()
+    {
+        Id = Guid.NewGuid(),
+        Status = ReviewRunStatus.AwaitingFixes,
+        Stage = ReviewStage.Review,
+        DryRun = false,
+        Round = 1,
+        StartedAt = created,
+        UpdatedAt = created,
+        Subject = new ReviewSubject
+        {
+            Id = Guid.NewGuid(),
+            Host = ReviewHost.GitHub,
+            Repo = "acme/widgets",
+            PrNumber = number,
+            Title = "widgets",
+            AuthorLogin = "author",
+            CreatedAt = created,
+            BaseSha = new string('a', 40),
+            HeadSha = new string('b', 40),
+        },
+    };
+
+    private static ReviewFinding NewFinding(ReviewRun run, DateTime created, string key = "F8") => new()
+    {
+        Id = Guid.NewGuid(),
+        RunId = run.Id,
+        Key = key,
+        Severity = ReviewSeverity.Major,
+        FilePath = "src/App.csproj",
+        LineStart = 12,
+        Anchor = "PackageReference",
+        Title = "unrelated package bump on a reference that is still declared twice",
+        Body = "The duplicate entries are still declared.",
+        Status = ReviewFindingStatus.Open,
+        CreatedAt = created,
+        UpdatedAt = created,
+    };
 
     public sealed class Factory : AntiphonWebAppFactory
     {
