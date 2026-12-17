@@ -105,7 +105,11 @@ public sealed class ReviewDeckDiffTests
     public void Large_inputs_share_the_slide_context_budget_without_losing_a_source()
     {
         var longText = new string('x', 15_000);
-        var inputs = Inputs(Section("tests/InvoiceTests.cs", $"[Arguments({longText})]")) with
+        // #318 summarises arguments as a count. Use a long test title to exercise the test-row budget too.
+        var diff = Section("tests/InvoiceTests.cs", $"[Arguments({longText})]")
+            + Section("tests/InvoiceTotals.test.ts", "test('case insensitive currency codes', () => {})")
+            + Section("tests/Validation.test.ts", $"test('rejects long invoice number {longText}', () => {{}})");
+        var inputs = Inputs(diff) with
         {
             Body = "Rollout " + longText,
             Selection = new SelectOutput("repo", [], [new("CHK", longText, "api", ReviewSeverity.Minor, 0.9, true, "")]),
@@ -122,7 +126,10 @@ public sealed class ReviewDeckDiffTests
         context["deck.body"].ShouldStartWith("Rollout");
         context["deck.checks"].ShouldStartWith("CHK");
         context["deck.check-runs"].ShouldContain("build: success");
-        context["deck.tests"].ShouldContain("unit in-pr: case");
+        draft.Request.Inputs.Single(i => i.Name == "deck.tests").Body.Length.ShouldBeGreaterThan(12_000);
+        context["deck.tests"].ShouldContain("unit in-pr: 1 new case");
+        context["deck.tests"].ShouldContain("unit in-pr: case insensitive currency codes");
+        context["deck.tests"].ShouldEndWith("[Truncated]");
     }
 
     [Test]
