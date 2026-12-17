@@ -28,12 +28,21 @@ namespace Antiphon.Tests.Review;
 public partial class ReviewPollingApiTests
 {
     [Test]
-    public async Task C2555_repair_manual_round_orders_catch_up_after_an_in_flight_behind_edit()
+    public Task C2555_repair_manual_round_orders_catch_up_after_an_in_flight_behind_edit() =>
+        AssertManualCatchUpAsync(25562, reconcileUnenrolled: false);
+
+    [Test]
+    public Task C2555_repair_unenrolled_poll_cannot_overwrite_manual_catch_up() =>
+        AssertManualCatchUpAsync(25563, reconcileUnenrolled: true);
+
+    private async Task AssertManualCatchUpAsync(int number, bool reconcileUnenrolled)
     {
-        const int number = 25562;
+        var repo = reconcileUnenrolled ? "acme/unpolled-notices" : Repo;
+        var identity = reconcileUnenrolled ? new CodeHostRepositoryIdentity(DefaultIdentity.Issuer, number) : DefaultIdentity;
+        var originalIdentity = factory.Host.RepositoryIdentity;
         var second = new string('d', 40);
         var next = new string('e', 40);
-        var pr = OpenCleanPr(number);
+        var pr = OpenCleanPr(number, repo);
         using var client = factory.CreateClient();
         var poller = factory.Services.GetRequiredService<ReviewPoller>();
         var editing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -42,15 +51,24 @@ public partial class ReviewPollingApiTests
         string? id = null;
         try
         {
+            if (reconcileUnenrolled)
+                factory.Host.RepositoryIdentity = target => target.Repo == repo ? identity : originalIdentity!(target);
             factory.Host.RequiredChecks = ["build"];
             factory.Host.Checks[HeadSha] = [new CodeHostCheck("build", CodeHostCheckState.Pending)];
             factory.Host.Checks[second] = [new CodeHostCheck("build", CodeHostCheckState.Pending)];
-            id = await StartRunAsync(client, number);
+            id = await StartRunAsync(client, number, repo);
             await WaitForAsync(client, id, "AwaitingChecks", iterations: 1);
             var path = $"/api/review-runs/{id}";
             (await client.PostAsJsonAsync($"{path}/pause", new { reason = "pairing" })).EnsureSuccessStatusCode();
+            if (reconcileUnenrolled)
+            {
+                var policy = factory.Services.GetRequiredService<ReviewTriggerSnapshot>();
+                var snapshot = await policy.GetAsync(default);
+                policy.IsEventEnrolled(snapshot, identity.Key).ShouldBeFalse();
+                snapshot.Tracked[(identity.Key, number)].ShouldBe(ReviewTrackedState.Open);
+            }
             pr.Push(FixedHeadSha, FixFiles, FixDiff);
-            (await client.PostAsync($"{path}/refresh", null)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
+            await RefreshAsync(default);
             Notices().ShouldHaveSingleItem().ShouldContain(FixedHeadSha[..7]);
 
             using var deadline = new CancellationTokenSource(StepTimeout);
@@ -64,14 +82,14 @@ public partial class ReviewPollingApiTests
                 }
             };
             pr.Push(second, FixFiles, FixDiff);
-            var refresh = client.PostAsync($"{path}/refresh", null, ct);
+            var refresh = RefreshAsync(ct);
             Task<HttpResponseMessage>? manual = null;
             try
             {
                 await editing.Task.WaitAsync(ct);
                 poller.BeforeSyncWait = key =>
                 {
-                    if (key == DefaultIdentity.Key)
+                    if (key == identity.Key)
                         waiting.TrySetResult();
                 };
                 manual = client.PostAsJsonAsync($"{path}/rounds", new { }, ct);
@@ -87,20 +105,44 @@ public partial class ReviewPollingApiTests
                 else
                     await refresh;
             }
-            (await refresh).StatusCode.ShouldBe(HttpStatusCode.Accepted);
-            (await manual).EnsureSuccessStatusCode();
+            using var round = await manual;
+            round.EnsureSuccessStatusCode();
             var run = await WaitForAsync(client, id, "AwaitingChecks", iterations: 2);
             run.GetProperty("behindHeadSha").ValueKind.ShouldBe(JsonValueKind.Null);
             run.GetProperty("iterations")[1].GetProperty("headSha").GetString().ShouldBe(second);
+            await using (var scope = factory.Services.CreateAsyncScope())
+            {
+                var stored = await scope.ServiceProvider.GetRequiredService<AppDbContext>()
+                    .ReviewRuns.SingleAsync(r => r.Id == Guid.Parse(id));
+                stored.BehindHeadSha.ShouldBeNull();
+                stored.BehindSince.ShouldBeNull();
+                stored.BehindCommits.ShouldBeNull();
+                stored.BehindNoticeCommentId.ShouldBeNull();
+            }
             var caughtUp = Notices().ShouldHaveSingleItem();
             pr.Push(next, FixFiles, FixDiff);
-            (await client.PostAsync($"{path}/refresh", null)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
-            caughtUp.ShouldStartWith($"~~**Antiphon review is behind**~~\n\nRound 2 is reviewing the new commits (`{second[..7]}`)");
+            await RefreshAsync(default);
+            caughtUp.ReplaceLineEndings("\n").ShouldStartWith(
+                $"~~**Antiphon review is behind**~~\n\nRound 2 is reviewing the new commits (`{second[..7]}`); no recheck is needed.");
             var notices = Notices();
             notices.Length.ShouldBe(2);
             notices.ShouldContain(caughtUp);
             notices.Where(body => body.StartsWith("**Antiphon review is behind**", StringComparison.Ordinal))
                 .ShouldHaveSingleItem().ShouldContain(next[..7]);
+
+            async Task RefreshAsync(CancellationToken token)
+            {
+                if (reconcileUnenrolled)
+                {
+                    var pass = await poller.PollOnceAsync("timer", token);
+                    var result = pass.Repos.Single(r => r.Repo == repo);
+                    result.Error.ShouldBeNull();
+                    result.RunsRefreshed.ShouldBe(1);
+                    return;
+                }
+                using var response = await client.PostAsync($"{path}/refresh", null, token);
+                response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+            }
         }
         finally
         {
@@ -109,8 +151,9 @@ public partial class ReviewPollingApiTests
             factory.Host.RequiredChecks = null;
             factory.Host.Checks.Clear();
             factory.Host.ContainsPullRequest = null;
+            factory.Host.RepositoryIdentity = originalIdentity;
             if (id is not null)
-                await RetireSeededRunsAsync(number, Guid.Parse(id));
+                await RetireSeededRunsAsync(number, Guid.Parse(id), identity.Key);
         }
 
         string[] Notices() => pr.Read(x => x.ConversationReplies.Where(body => body.Contains("Antiphon review is behind")).ToArray());
@@ -1024,11 +1067,11 @@ public partial class ReviewPollingApiTests
     }
 
     /// <summary>Closes the seeded run as <see cref="ResetAsync"/> retires a case's runs, and removes any pause left on the PR.</summary>
-    private async Task RetireSeededRunsAsync(int number, Guid id)
+    private async Task RetireSeededRunsAsync(int number, Guid id, string? repositoryKey = null)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>()
-            .ChangePrOverrideAsync(DefaultIdentity.Key, number, "updates", null, "ops", DateTimeOffset.UtcNow, default);
+            .ChangePrOverrideAsync(repositoryKey ?? DefaultIdentity.Key, number, "updates", null, "ops", DateTimeOffset.UtcNow, default);
         var expired = DateTime.UtcNow.AddDays(-31);
         await scope.ServiceProvider.GetRequiredService<AppDbContext>().ReviewRuns.Where(r => r.Id == id)
             .ExecuteUpdateAsync(update => update.SetProperty(r => r.Status, ReviewRunStatus.Closed).SetProperty(r => r.UpdatedAt, expired));
