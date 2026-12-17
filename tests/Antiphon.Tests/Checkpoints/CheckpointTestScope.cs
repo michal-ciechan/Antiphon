@@ -282,11 +282,11 @@ internal sealed class CheckpointTestScope : IAsyncDisposable
 /// Admitted only when all of these hold, otherwise the roots stay in <see cref="Path.GetTempPath"/> as before:
 /// Windows; <c>ANTIPHON_CHECKPOINT_TEST_ROOT</c> is not <c>0</c>; the temp root is still the per-user default
 /// (a caller that set TEMP to a sandbox keeps it); the folder and its ancestors are plain directories (no link);
-/// the folder is owned by this user (the token user or its default owner); and no <c>.git</c> exists at the folder or
-/// any ancestor (a fixture must not discover an outer repository, round 19). The default folder is created with a
-/// protected ACL that grants only this user and SYSTEM, and an existing one must still carry such an ACL.
-/// <c>ANTIPHON_CHECKPOINT_TEST_ROOT=&lt;absolute path&gt;</c> names another folder (same link, owner and repository
-/// checks, no ACL requirement) for an A/B. Linux and macOS keep /tmp, which is already shallow.
+/// no <c>.git</c> exists at the folder or any ancestor (a fixture must not discover an outer repository, round 19);
+/// the folder is owned by this user (the token user or its default owner); and its ACL is protected and allows nobody
+/// but this user, the token's default owner and SYSTEM. A missing folder is created with exactly that ACL in one call.
+/// <c>ANTIPHON_CHECKPOINT_TEST_ROOT=&lt;absolute path&gt;</c> names another folder for an A/B, under the same checks.
+/// A refusal is written once to stderr. Linux and macOS keep /tmp, which is already shallow.
 /// </para>
 /// </summary>
 internal static class CheckpointTestTemp
@@ -296,7 +296,15 @@ internal static class CheckpointTestTemp
 
     internal sealed record Choice(string? Path, string? Declined);
 
-    private static readonly Lazy<Choice> Chosen = new(() => Choose(create: true));
+    private static readonly Lazy<Choice> Chosen = new(() =>
+    {
+        var choice = Choose(create: true);
+        // A planted or damaged folder silently disabling the speed-up is visible once per host; a deliberate opt-out
+        // or a sandbox TEMP (whose child stderr a test may read) stays quiet.
+        if (choice.Declined is { } reason && reason is not ("platform" or "switch" or "caller-temp"))
+            Console.Error.WriteLine("checkpoint test roots stay in %TEMP%: " + reason);
+        return choice;
+    });
 
     /// <summary>The parent of this process's default roots: the admitted shallow folder, else the OS temp root.</summary>
     internal static string Root => Chosen.Value.Path ?? Path.GetTempPath();
@@ -315,22 +323,21 @@ internal static class CheckpointTestTemp
     {
         if (!OperatingSystem.IsWindows()) return new(null, "platform");
         if (setting == "0") return new(null, "switch");
-        var explicitRoot = !string.IsNullOrEmpty(setting);
-        string candidate;
-        if (explicitRoot) candidate = setting!;
-        else
-        {
-            if (string.IsNullOrEmpty(localAppData)) return new(null, "no-local-app-data");
-            if (!string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(localAppData, "Temp"))),
-                    Path.TrimEndingDirectorySeparator(Path.GetFullPath(osTemp)), StringComparison.OrdinalIgnoreCase))
-                return new(null, "caller-temp");
-            if (systemDrive is not { Length: 2 } || systemDrive[1] != ':' || !char.IsAsciiLetter(systemDrive[0]))
-                return new(null, "no-system-drive");
-            candidate = systemDrive + "\\" + ShallowName;
-        }
         try
         {
-            var refused = Admit(candidate, create, ownAcl: !explicitRoot);
+            string candidate;
+            if (!string.IsNullOrEmpty(setting)) candidate = setting;
+            else
+            {
+                if (string.IsNullOrEmpty(localAppData)) return new(null, "no-local-app-data");
+                if (!string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(localAppData, "Temp"))),
+                        Path.TrimEndingDirectorySeparator(Path.GetFullPath(osTemp)), StringComparison.OrdinalIgnoreCase))
+                    return new(null, "caller-temp");
+                if (systemDrive is not { Length: 2 } || systemDrive[1] != ':' || !char.IsAsciiLetter(systemDrive[0]))
+                    return new(null, "no-system-drive");
+                candidate = systemDrive + "\\" + ShallowName;
+            }
+            var refused = Admit(candidate, create);
             return refused is null ? new(Path.TrimEndingDirectorySeparator(Path.GetFullPath(candidate)), null) : new(null, refused);
         }
         catch (Exception ex)
@@ -342,7 +349,7 @@ internal static class CheckpointTestTemp
 
     /// <summary>Null when <paramref name="candidate"/> may hold roots; otherwise the refusal.</summary>
     [SupportedOSPlatform("windows")]
-    internal static string? Admit(string candidate, bool create, bool ownAcl)
+    internal static string? Admit(string candidate, bool create)
     {
         if (!Path.IsPathFullyQualified(candidate) || candidate.StartsWith(@"\\", StringComparison.Ordinal)) return "not-local-absolute";
         var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(candidate));
@@ -354,6 +361,12 @@ internal static class CheckpointTestTemp
             if ((attributes & FileAttributes.ReparsePoint) != 0 || (attributes & FileAttributes.Directory) == 0)
                 return "linked-ancestor";
         }
+        // Before any creation: a folder inside a repository is never made only to be refused.
+        for (var at = full; at is not null; at = Path.GetDirectoryName(at))
+        {
+            var git = Path.Combine(at, ".git");
+            if (File.Exists(git) || Directory.Exists(git)) return "inside-repository";
+        }
         using var identity = WindowsIdentity.GetCurrent();
         var user = identity.User ?? throw new InvalidOperationException("no token user");
         var tokenOwner = identity.Owner ?? user;
@@ -361,18 +374,15 @@ internal static class CheckpointTestTemp
         if (!Directory.Exists(full) && !File.Exists(full))
         {
             if (!create) return "absent";
-            if (ownAcl)
-            {
-                // Created with its ACL in one call: no window in which another user may add entries.
-                var security = new DirectorySecurity();
-                security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-                foreach (var sid in new[] { user, system })
-                    security.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl,
-                        InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None,
-                        AccessControlType.Allow));
-                new DirectoryInfo(full).Create(security);
-            }
-            else Directory.CreateDirectory(full);
+            // Created with its ACL in one call: no window in which another user may add entries, and no inherited
+            // grant (C:\ gives Authenticated Users Modify on new subfolders).
+            var security = new DirectorySecurity();
+            security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+            foreach (var sid in new[] { user, system })
+                security.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl,
+                    InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None,
+                    AccessControlType.Allow));
+            new DirectoryInfo(full).Create(security);
         }
         var own = File.GetAttributes(full);
         if ((own & FileAttributes.ReparsePoint) != 0) return "linked";
@@ -380,20 +390,14 @@ internal static class CheckpointTestTemp
         var acl = new DirectoryInfo(full).GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access);
         var owner = acl.GetOwner(typeof(SecurityIdentifier));
         if (owner is null || (!owner.Equals(user) && !owner.Equals(tokenOwner))) return "foreign-owner";
-        if (ownAcl)
-        {
-            if (!acl.AreAccessRulesProtected) return "inherited-acl";
-            foreach (FileSystemAccessRule rule in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
-                if (rule.AccessControlType == AccessControlType.Allow && !rule.IdentityReference.Equals(user)
-                    && !rule.IdentityReference.Equals(tokenOwner) && !rule.IdentityReference.Equals(system))
-                    return "shared-acl";
-        }
-        for (var at = full; at is not null; at = Path.GetDirectoryName(at))
-        {
-            var git = Path.Combine(at, ".git");
-            if (File.Exists(git) || Directory.Exists(git)) return "inside-repository";
-        }
-        return null;
+        if (!acl.AreAccessRulesProtected) return "inherited-acl";
+        foreach (FileSystemAccessRule rule in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+            if (rule.AccessControlType == AccessControlType.Allow && !rule.IdentityReference.Equals(user)
+                && !rule.IdentityReference.Equals(tokenOwner) && !rule.IdentityReference.Equals(system))
+                return "shared-acl";
+        // A .git created inside between the first check and now.
+        var inner = Path.Combine(full, ".git");
+        return File.Exists(inner) || Directory.Exists(inner) ? "inside-repository" : null;
     }
 }
 

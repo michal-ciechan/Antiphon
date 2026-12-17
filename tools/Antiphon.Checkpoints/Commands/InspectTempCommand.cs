@@ -21,6 +21,13 @@ internal static class InspectTempCommand
             return ExitCodes.Invalid;
         }
         var tempRoot = Path.GetFullPath(options.Get("temp-root") is { Length: > 0 } given ? given : Path.GetTempPath());
+        // Windows checkpoint test hosts may keep their roots in a shallow folder instead (group-110 round 30,
+        // docs/testing-and-build.md); stdout stays the JSON inventory, so the hint goes to stderr.
+        if (options.Get("temp-root") is not { Length: > 0 } && OperatingSystem.IsWindows()
+            && Environment.GetEnvironmentVariable("SystemDrive") is { Length: 2 } drive
+            && Directory.Exists(drive + @"\antiphon-checkpoint-tests"))
+            Console.Error.WriteLine("hint: checkpoint test roots may also be under " + drive
+                + @"\antiphon-checkpoint-tests (inspect it with --temp-root)");
         var roots = new List<Dictionary<string, object>>();
         var examined = 0;
         var truncated = false;

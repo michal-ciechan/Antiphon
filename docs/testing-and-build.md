@@ -2339,14 +2339,18 @@ scope puts them in `%SystemDrive%\antiphon-checkpoint-tests` (one level below th
 `%TEMP%`, because every custody write check walks each ancestor to the drive root. The folder is shared by every
 checkpoint test host of the user, as `%TEMP%` is, and keeps the same marker, `.checkpoint-temp-roots` index and sweep
 rules. It is used only when the temp root is still the per-user default (a host whose TEMP names a sandbox keeps the
-sandbox), the folder and its ancestors are plain directories (no link), the folder is owned by the user (token user or
-its default owner), carries the protected owner-and-SYSTEM-only ACL it is created with, and no `.git` exists at it or
-above it. Anything else, including any error, keeps the roots in `%TEMP%` as before. Set
-`ANTIPHON_CHECKPOINT_TEST_ROOT=0` to keep `%TEMP%` (the A/B baseline), or to an absolute folder to use that folder
-(same link, owner and repository checks, no ACL check). Linux and macOS keep `/tmp`. An elevated and a non-elevated
-session have different default owners, so the folder created by one is refused (falls back to `%TEMP%`) in the other.
-The assembly startup hook sweeps both `%TEMP%` and an existing admitted folder; it never creates the folder. Inspect
-leftovers there with `inspect-temp --temp-root %SystemDrive%\antiphon-checkpoint-tests`. Other test scratch
+sandbox), the folder and its ancestors are plain directories (no link), no `.git` exists at it or above it (checked
+before the folder is created), the folder is owned by the user (token user or its default owner), and its ACL is
+protected and allows nobody but the user, the token's default owner and SYSTEM. A missing folder is created with that
+ACL in one call, so it never inherits the drive root's Authenticated Users grant. Anything else, including any error,
+keeps the roots in `%TEMP%` as before; a refusal of the folder itself (not the opt-out or a sandbox TEMP) is written once to stderr
+(`checkpoint test roots stay in %TEMP%: <reason>`). Set `ANTIPHON_CHECKPOINT_TEST_ROOT=0` to keep `%TEMP%` (the A/B
+baseline), or to an absolute folder to use that folder under the same checks (created the same way when missing).
+Linux and macOS keep `/tmp`. An elevated session's default owner is the Administrators group, so a folder it creates is
+refused (falls back to `%TEMP%`) in a later non-elevated session; an elevated session admits a non-elevated session's
+folder, which the user owns. The assembly startup hook sweeps both `%TEMP%` and an existing admitted folder; it never
+creates the folder. `inspect-temp` without `--temp-root` prints a stderr hint when the folder exists; inspect leftovers
+there with `inspect-temp --temp-root %SystemDrive%\antiphon-checkpoint-tests`. Other test scratch
 (`antiphon-owned-*`, `c835-*`, `c1199-*` and similar) stays in `%TEMP%`.
 
 The assembly startup hook admits a bounded sweep every five minutes. Registration

@@ -263,13 +263,14 @@ public sealed class CheckpointTempScopeTests : CheckpointTestBase
 
     // Group-110 round 30: the shallow root's switch and fallbacks.
     [Test]
-    public void shallow_root_declines_opt_out_caller_temp_and_other_platforms()
+    public void shallow_root_declines_opt_out_caller_temp_errors_and_other_platforms()
     {
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var defaultTemp = Path.Combine(string.IsNullOrEmpty(local) ? Path.GetTempPath() : local, "Temp");
         if (!OperatingSystem.IsWindows())
         {
             CheckpointTestTemp.Choose(null, Path.GetTempPath(), local, null, create: false).Declined.ShouldBe("platform");
+            CheckpointTestTemp.Root.ShouldBe(Path.GetTempPath());
             return;
         }
         CheckpointTestTemp.Choose("0", defaultTemp, local, "C:", create: false).ShouldBe(new CheckpointTestTemp.Choice(null, "switch"));
@@ -278,9 +279,19 @@ public sealed class CheckpointTempScopeTests : CheckpointTestBase
         CheckpointTestTemp.Choose("relative", defaultTemp, local, "C:", create: true).Declined.ShouldBe("not-local-absolute");
         CheckpointTestTemp.Choose(@"\\server\share\roots", defaultTemp, local, "C:", create: true).Declined.ShouldBe("not-local-absolute");
         CheckpointTestTemp.Choose(@"C:\", defaultTemp, local, "C:", create: true).Declined.ShouldBe("drive-root");
-        // The scope's default parent is the admitted folder or the OS temp root, never anything else.
-        var root = Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(TempDir())!);
-        root.ShouldBe(Path.TrimEndingDirectorySeparator(CheckpointTestTemp.Root), StringCompareShould.IgnoreCase);
+        // Any error while proving the folder falls back to %TEMP%: an invalid temp path throws in GetFullPath.
+        CheckpointTestTemp.Choose(null, "bad\0temp", local, "C:", create: true)
+            .ShouldBe(new CheckpointTestTemp.Choice(null, "error ArgumentException"));
+        // This host's choice: admitted means the configured folder (the override, else %SystemDrive%\antiphon-checkpoint-tests),
+        // declined means the OS temp root; and the default scope allocates directly under it.
+        var setting = Environment.GetEnvironmentVariable(CheckpointTestTemp.Variable);
+        var expected = CheckpointTestTemp.Declined is not null ? Path.GetTempPath()
+            : !string.IsNullOrEmpty(setting) ? setting
+            : Environment.GetEnvironmentVariable("SystemDrive") + "\\" + CheckpointTestTemp.ShallowName;
+        Path.TrimEndingDirectorySeparator(CheckpointTestTemp.Root)
+            .ShouldBe(Path.TrimEndingDirectorySeparator(Path.GetFullPath(expected)), StringCompareShould.IgnoreCase);
+        Path.GetDirectoryName(TempDir())!
+            .ShouldBe(Path.TrimEndingDirectorySeparator(CheckpointTestTemp.Root), StringCompareShould.IgnoreCase);
     }
 
     [Test]
@@ -288,38 +299,55 @@ public sealed class CheckpointTempScopeTests : CheckpointTestBase
     {
         if (!OperatingSystem.IsWindows()) { Skip.Test("Windows ACL ownership"); return; }
         var candidate = Path.Combine(TempDir(), "shallow");
-        CheckpointTestTemp.Admit(candidate, create: false, ownAcl: true).ShouldBe("absent");
+        CheckpointTestTemp.Admit(candidate, create: false).ShouldBe("absent");
         Directory.Exists(candidate).ShouldBeFalse();
-        CheckpointTestTemp.Admit(candidate, create: true, ownAcl: true).ShouldBeNull();
+        CheckpointTestTemp.Admit(candidate, create: true).ShouldBeNull();
         var acl = new DirectoryInfo(candidate).GetAccessControl();
         acl.AreAccessRulesProtected.ShouldBeTrue();
         using var identity = WindowsIdentity.GetCurrent();
         var allowed = new[] { identity.User!, identity.Owner ?? identity.User!, new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null) };
         foreach (FileSystemAccessRule rule in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
             allowed.ShouldContain((SecurityIdentifier)rule.IdentityReference);
-        CheckpointTestTemp.Admit(candidate, create: true, ownAcl: true).ShouldBeNull();
-        CheckpointTestTemp.Choose(candidate, Path.GetTempPath(), null, null, create: false)
-            .ShouldBe(new CheckpointTestTemp.Choice(candidate, null));
+        CheckpointTestTemp.Admit(candidate, create: true).ShouldBeNull();
+        // The override is created and checked the same way as the default folder.
+        var named = Path.Combine(Path.GetDirectoryName(candidate)!, "named");
+        CheckpointTestTemp.Choose(named, Path.GetTempPath(), null, null, create: true)
+            .ShouldBe(new CheckpointTestTemp.Choice(named, null));
+        new DirectoryInfo(named).GetAccessControl().AreAccessRulesProtected.ShouldBeTrue();
+        // "foreign-owner" (a folder another account owns) needs a second account and is not exercised here.
     }
 
     [Test]
-    public void shallow_root_refuses_inherited_acl_link_and_repository()
+    public void shallow_root_refuses_inherited_or_shared_acl_file_link_and_repository()
     {
         if (!OperatingSystem.IsWindows()) { Skip.Test("Windows ACL ownership and junctions"); return; }
         var sandbox = TempDir();
         var plain = Directory.CreateDirectory(Path.Combine(sandbox, "plain")).FullName;
-        CheckpointTestTemp.Admit(plain, create: false, ownAcl: true).ShouldBe("inherited-acl");
-        CheckpointTestTemp.Admit(plain, create: false, ownAcl: false).ShouldBeNull();
+        CheckpointTestTemp.Admit(plain, create: false).ShouldBe("inherited-acl");
+        CheckpointTestTemp.Choose(plain, Path.GetTempPath(), null, null, create: true).ShouldBe(new CheckpointTestTemp.Choice(null, "inherited-acl"));
+        var shared = Path.Combine(sandbox, "shared");
+        CheckpointTestTemp.Admit(shared, create: true).ShouldBeNull();
+        var info = new DirectoryInfo(shared);
+        var acl = info.GetAccessControl();
+        acl.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.WorldSid, null),
+            FileSystemRights.Modify, AccessControlType.Allow));
+        info.SetAccessControl(acl);
+        info.GetAccessControl().AreAccessRulesProtected.ShouldBeTrue();
+        CheckpointTestTemp.Admit(shared, create: false).ShouldBe("shared-acl");
+        var file = Path.Combine(sandbox, "file");
+        File.WriteAllText(file, "not a folder");
+        CheckpointTestTemp.Admit(file, create: true).ShouldBe("not-directory");
         var repository = Path.Combine(sandbox, "repository");
         Directory.CreateDirectory(Path.Combine(repository, ".git"));
-        CheckpointTestTemp.Admit(Path.Combine(repository, "inner"), create: true, ownAcl: false).ShouldBe("inside-repository");
-        CheckpointTestTemp.Admit(repository, create: false, ownAcl: false).ShouldBe("inside-repository");
+        CheckpointTestTemp.Admit(Path.Combine(repository, "inner"), create: true).ShouldBe("inside-repository");
+        Directory.Exists(Path.Combine(repository, "inner")).ShouldBeFalse("refused before creation");
+        CheckpointTestTemp.Admit(repository, create: false).ShouldBe("inside-repository");
         var link = Path.Combine(sandbox, "link");
         DirectoryLinkHelper.Create(link, plain);
         try
         {
-            CheckpointTestTemp.Admit(link, create: false, ownAcl: false).ShouldBe("linked");
-            CheckpointTestTemp.Admit(Path.Combine(link, "child"), create: true, ownAcl: false).ShouldBe("linked-ancestor");
+            CheckpointTestTemp.Admit(link, create: false).ShouldBe("linked");
+            CheckpointTestTemp.Admit(Path.Combine(link, "child"), create: true).ShouldBe("linked-ancestor");
             Directory.Exists(Path.Combine(plain, "child")).ShouldBeFalse();
             CheckpointTestTemp.Choose(link, Path.GetTempPath(), null, null, create: false).ShouldBe(new CheckpointTestTemp.Choice(null, "linked"));
         }
