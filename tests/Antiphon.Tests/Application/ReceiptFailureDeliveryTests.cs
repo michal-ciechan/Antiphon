@@ -10,6 +10,7 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using Npgsql;
 using Shouldly;
 using TUnit.Core;
@@ -76,6 +77,12 @@ public class ReceiptFailureDeliveryTests
             schema.ConnectionString, workspace.Path, agentId, AgentModelLevel.High, "locked admission");
 
         var clock = new OffsetClock();
+        // Only the admission pass has a fixed logical instant. The PostgreSQL
+        // lock timeout and the queue's polling clock remain real.
+        Task<AgentTaskDispatcher.TickResult> TickAsync(IServiceProvider scope) =>
+            ActivatorUtilities.CreateInstance<AgentTaskDispatcher>(scope, new FakeTimeProvider(clock.GetUtcNow()))
+                .TickAsync(default);
+
         await using var db = CreateContext(schema);
         await db.AgentTasks.Where(t => t.Id == task.Id).ExecuteUpdateAsync(s => s
             .SetProperty(t => t.ReplyTo, AgentTaskReplyTo.Session)
@@ -107,7 +114,8 @@ public class ReceiptFailureDeliveryTests
                 // retains the retry count and the grant generation.
                 await using var restarted = CreateProvider(schema, new LockedAdmission(task.Id), clock);
                 await using var scope = restarted.CreateAsyncScope();
-                var result = await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickAsync(default);
+                var result = await TickAsync(scope.ServiceProvider);
+                result.AdmissionStorageFailures.ShouldBe(1);
                 result.Dispatched.ShouldBe(0);
                 var retry = await db.AgentTaskAdmissionRetries.AsNoTracking()
                     .SingleAsync(r => r.TaskId == task.Id && r.Revision == revision);
@@ -132,7 +140,8 @@ public class ReceiptFailureDeliveryTests
         await using (var restarted = CreateProvider(schema, null, clock))
         await using (var scope = restarted.CreateAsyncScope())
         {
-            var result = await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickAsync(default);
+            var result = await TickAsync(scope.ServiceProvider);
+            result.AdmissionStorageFailures.ShouldBe(0);
             result.Dispatched.ShouldBe(0);
         }
         var failed = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id);
