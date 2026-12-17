@@ -342,6 +342,100 @@ public partial class ReviewPollingApiTests
     }
 
     [Test]
+    [Arguments(25777, false)]
+    [Arguments(25778, true)]
+    public async Task C2571_a_suspended_delivery_cannot_hide_an_exhausted_fixed_verdict(int number, bool byCommand)
+    {
+        var (client, poller, id, pr) = await DisputableRunAsync(number);
+        using var http = client;
+        using var observer = factory.Services.CreateScope();
+        var rows = observer.ServiceProvider.GetRequiredService<AppDbContext>().Set<ReviewPollingCommandClaim>().AsNoTracking()
+            .Where(c => c.RepositoryKey == DefaultIdentity.Key && c.PrNumber == number);
+        var summaries = SummaryClaims(observer, number);
+        var executor = factory.Services.GetRequiredService<IOptions<ReviewExecutorSettings>>().Value;
+        var enabled = executor.Enabled;
+        var login = factory.Host.PostingLogin;
+        var log = new RecordingLogger<ReviewPublications>();
+        var outage = new CodeHostException(CodeHostFailureKind.Unavailable, "Unavailable");
+        executor.Enabled = false;
+        factory.Decisions.Reset();
+        factory.Decisions.Pick("fix_f1", "not-fixed", DecisionQuestionKind.Choice);
+        factory.Host.AfterConversationReply = (_, comment, body) =>
+        {
+            factory.Host.Comment(number, comment, ReviewWalk.BotLogin, "NONE", body);
+            throw outage;
+        };
+        try
+        {
+            (await RequestFixCheckAsync(client, id)).Verdicts.ShouldHaveSingleItem().Verdict.ShouldBe("not-fixed");
+            factory.Host.AfterConversationReply = null;
+            var first = await summaries.SingleAsync();
+            first.AcknowledgedAt.ShouldBeNull();
+            first.AckAttempts.ShouldBe(1);
+            var failures = rows.Where(c => c.CommentId == "fix-read:" + first.CommentId);
+            factory.Host.PostingLogin = target => target.PrNumber == number ? throw outage : ReviewWalk.BotLogin;
+            for (var i = 0; i < 6; i++)
+                await RecoverSummaryAsync(log);
+            (await failures.SingleAsync()).AckAttempts.ShouldBe(6);
+            log.Entries.ShouldContain(e => e.Level == LogLevel.Warning && e.Message.Contains("exhausted")
+                && e.Message.Contains(first.CommentId));
+
+            // Commit the new verdict, then let the worker exhaust only its delivery.
+            factory.Decisions.Pick("fix_f1", "fixed", DecisionQuestionKind.Choice);
+            using (var scope = factory.Services.CreateScope())
+            {
+                var service = ActivatorUtilities.CreateInstance<ReviewService>(scope.ServiceProvider, new ReviewViewer("ops", null, []));
+                var check = await service.CheckFixesCoreAsync(Guid.Parse(id), null, default);
+                check.Report.Verdicts.ShouldHaveSingleItem().Verdict.ShouldBe("fixed");
+            }
+            var posts = 0;
+            factory.Host.BeforeConversationReply = (_, _) =>
+            {
+                posts++;
+                throw outage;
+            };
+            for (var i = 0; i < 5; i++)
+                await RecoverSummaryAsync(log);
+            factory.Host.BeforeConversationReply = null;
+            await RecoverSummaryAsync(log);
+            posts.ShouldBe(5);
+            (await failures.SingleAsync()).AckAttempts.ShouldBe(6);
+            var later = summaries.Where(c => c.CommentId != first.CommentId);
+            var decisive = await later.SingleAsync();
+            decisive.AcknowledgedAt.ShouldBeNull();
+            decisive.AckAttempts.ShouldBe(5);
+            decisive.Reply.ShouldNotBeNull().ShouldContain("F1 fixed");
+            pr.Read(p => p.ConversationReplies.ShouldHaveSingleItem()).ShouldBe(first.Reply);
+
+            if (byCommand)
+            {
+                factory.Host.Comment(number, $"{number}1", "lee", "COLLABORATOR", "/antiphon check-fixes");
+                (await PassAsync(poller)).CommandsHandled.ShouldBe(1);
+            }
+            else
+                (await RequestFixCheckAsync(client, id)).Verdicts.ShouldBeEmpty();
+
+            (await failures.SingleAsync()).AckAttempts.ShouldBe(7);
+            var suspended = await summaries.SingleAsync(c => c.CommentId == first.CommentId);
+            suspended.AcknowledgedAt.ShouldBeNull();
+            suspended.AckAttempts.ShouldBe(1);
+            var recovered = await later.SingleAsync();
+            recovered.AcknowledgedAt.ShouldNotBeNull();
+            recovered.AckAttempts.ShouldBe(6);
+            pr.Read(p => p.ConversationReplies.ToArray()).ShouldBe(new[] { first.Reply!, decisive.Reply! });
+            factory.Decisions.Requests.Count.ShouldBe(2);
+        }
+        finally
+        {
+            factory.Host.AfterConversationReply = null;
+            factory.Host.BeforeConversationReply = null;
+            factory.Host.PostingLogin = login;
+            executor.Enabled = enabled;
+            await rows.ExecuteDeleteAsync();
+        }
+    }
+
+    [Test]
     [Arguments(25766, "fixed")]
     [Arguments(25767, "fixed-command")]
     [Arguments(25768, "legacy")]
