@@ -85,8 +85,12 @@ public sealed partial class ExternalTrackerSyncService
                 await using var observer = _services.CreateAsyncScope();
                 var saved = await observer.ServiceProvider.GetRequiredService<IGitHubReviewPickupStore>().FindAsync(key, ct);
                 if (saved?.TaskId == null)
-                    _logger.LogInformation("GitHub pickup {Repo}#{Issue} event {Id} deferred ({Type}, {Source})",
-                        key.Repository, key.IssueNumber, key.EventId, ex.GetType().Name, ex.TargetSite?.DeclaringType?.Name);
+                {
+                    _logger.LogInformation("GitHub pickup {Repo}#{Issue} event {Id} deferred ({Type})",
+                        key.Repository, key.IssueNumber, key.EventId, ex.GetType().Name);
+                    // Report call sites without exception messages, which may contain remote input.
+                    _logger.LogDebug("Pickup admission stack {Stack}", ex.StackTrace);
+                }
             }
         }
     }
