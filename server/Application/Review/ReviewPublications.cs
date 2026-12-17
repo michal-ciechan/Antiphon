@@ -71,6 +71,8 @@ public sealed class ReviewPublications
         {
             if (claim.CommentId.Split(':') is [_, var run, var head, _] && Guid.TryParseExact(run, "N", out var id))
                 summaries.Add((claim, id, head));
+            else
+                await DeliverAsync(claim, MissingTarget, ct);
         }
         var runs = await _runs.RunsAsync(summaries.Select(s => s.RunId).Distinct().ToList(), ct);
         foreach (var (claim, id, head) in summaries)
@@ -78,8 +80,11 @@ public sealed class ReviewPublications
             if (runs.TryGetValue(id, out var run) && run.Subject.PrNumber == claim.PrNumber && RepositoryKey(id, run.Subject) == claim.RepositoryKey)
                 await DeliverAsync(claim, id, head, run.Subject, ct);
             else
-                _logger.LogWarning("Fix summary no longer matches the repository or pull request of run {RunId}", id);
+                await DeliverAsync(claim, MissingTarget, ct);
         }
+
+        static CodeHostBinding MissingTarget() =>
+            throw new CodeHostException(CodeHostFailureKind.Rejected, "Missing or mismatched fix summary target.");
     }
 
     internal Task DeliverAsync(ReviewPollingCommandClaim claim, Guid id, string head, ReviewSubject subject, CancellationToken ct) =>
@@ -104,10 +109,14 @@ public sealed class ReviewPublications
             var comments = await binding.Host.ListPullRequestCommentsAsync(binding.Target, ct);
             marker = await FindSummaryAsync(binding, claim, comments, ct);
         }
-        catch (CodeHostException ex)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            // Disposing without commit releases the lock and rolls back the tentative increment.
-            _logger.LogWarning("Fix summary reconciliation for {CommentId} deferred ({Kind})", claim.CommentId, ex.Kind);
+            var failures = await _claims.RecordSummaryReadFailureAsync(claim.RepositoryKey, claim.CommentId, Now(), ct);
+            await transaction.CommitAsync(ct);
+            _logger.LogWarning("Fix summary reconciliation for {CommentId} on {RepositoryKey} PR {PrNumber} {State} after {Count} read failures ({Kind})",
+                claim.CommentId, claim.RepositoryKey, claim.PrNumber,
+                failures >= IReviewPollingStore.MaxSummaryReadFailures ? "exhausted automatic reads" : "deferred",
+                failures, ex is CodeHostException host ? host.Kind.ToString() : ex.GetType().Name);
             return;
         }
 
