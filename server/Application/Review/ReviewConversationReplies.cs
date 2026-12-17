@@ -256,6 +256,7 @@ public static class ReviewConversationReplies
         var replies = pending.Select(p => new ReviewPendingReply(p.Finding,
             new CodeHostThreadComment(p.SyntheticId, p.Source.Author, AnswerOf(p.Source.Statement), p.Source.At, null))).ToList();
         var classified = await ReviewReplyIntents.ClassifyAsync(replies, settings, decisions, completions, ct);
+        var recorded = new List<(ReviewFinding Finding, ReviewFindingEvent Reply, bool IsLiveAuthor)>(pending.Count);
         for (var i = 0; i < pending.Count; i++)
         {
             var item = pending[i];
@@ -283,7 +284,22 @@ public static class ReviewConversationReplies
             if (!item.Finding.Events.Contains(evt))
                 item.Finding.Events.Add(evt);
             addSignal?.Invoke(ReviewReplyIntents.Signal(run, item.Finding, evt, replies[i].Comment, classification, now));
-            ReviewReplyEffects.Apply(item.Finding, evt, trusted: true, isAuthor: item.Source.IsLiveAuthor, disputes, now, addEvent);
+            recorded.Add((item.Finding, evt, item.Source.IsLiveAuthor));
+        }
+
+        // Keep reply effects in order, but the one transition to Disputed uses the verified author's
+        // by-design reply from either listing, even when a collaborator disputed the finding first.
+        foreach (var batch in recorded.GroupBy(r => r.Finding))
+        {
+            var authorDispute = batch.Where(r => r.IsLiveAuthor && r.Reply.Intent == ReviewReplyIntent.ByDesign)
+                .Select(r => r.Reply).FirstOrDefault();
+            // Sync started before the reads. The settlement marker must cover even the last dispute
+            // submitted during them, or IsPending will send an author hold to the adjudicator.
+            var latest = authorDispute is null ? null : ReviewDisputes.LatestDispute(batch.Key);
+            var disputeAt = latest is not null && latest.CreatedAt > now ? latest.CreatedAt : now;
+            foreach (var (_, reply, _) in batch)
+                ReviewReplyEffects.Apply(batch.Key, reply, trusted: true, authorDispute, disputes,
+                    reply.Action == ReviewFindingAction.Dispute ? disputeAt : now, addEvent);
         }
     }
 

@@ -38,7 +38,7 @@ The S1 run at `1b045f6093868d8f6d7f1c5e569424f1975d6f39` confirmed the two exces
 
 Round 1 repair (Review e0768c56) runs CP-6 then CP-7 for B1 and CP-8 for B2 before its fix. Rerun CP-2 through CP-4 at the repair tip, including the strengthened V-2 and V-3 negatives. CP-2 originally covered five tests and now includes five V-4 cases.
 
-For round 2 repair, run CP-9 after both test commits (S7), then CP-2 through CP-4 (S3) after the fix. CP-2 adds four cases to the previous ten.
+For round 2 repair, run CP-9 after both test commits (S7), then CP-2 through CP-4 and CP-10 (S3) after the fix. CP-2 adds four cases to the previous ten. CP-10 covers the four review classes selected by `impacted-classes` for the shared reply effects and dispute code. Budget six additional minutes provisionally for the smaller review project build and in-process checks.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
@@ -51,3 +51,4 @@ For round 2 repair, run CP-9 after both test commits (S7), then CP-2 through CP-
 | CP-7 | S5 | `tests/Antiphon.Tests -> bin-c2574-bound-green/` | boundary-green | `/*/Antiphon.Tests.Review/ReviewConversationReplySyncTests/C2574_mixed_findings_list_from_the_oldest_own_finding_and_trusted_replies_need_no_author_read` | V-2 | 1 passed | 1 | 14 | false |
 | CP-8 | S6 | `tests/Antiphon.Tests -> bin-c2574-settle-red/` | settlement-red | `/*/Antiphon.Tests.Review/ReviewConversationReplySyncTests/C2574_author_settlement_requires_live_proof_even_for_collaborators` | V-4 | 5 stored identity failures | 5 | 14 | false |
 | CP-9 | S7 | `tests/Antiphon.Tests -> bin-c2574-batch-red/` | batch-red | `/*/Antiphon.Tests.Review/ReviewConversationReplySyncTests/(C2574_author_settlement_survives_an_earlier_collaborator_dispute*)\|(C2574_author_settlement_holds_once_when_a_review_arrives_during_sync*)` | V-4 | 2 missed decisions and 2 duplicate settlements | 4 | 14 | false |
+| CP-10 | S3 | `tests/Antiphon.Server.Review.Tests -> bin-c2574-batch-review/` | review | `/*/*/(ReviewConversationRepliesTests*)\|(ReviewDisputesTests*)\|(ReviewFixVerifierTests*)\|(ReviewReplyDeferralTests*)/*` | R-1, R-2 | 76 passed | 76 | 6 | false |
