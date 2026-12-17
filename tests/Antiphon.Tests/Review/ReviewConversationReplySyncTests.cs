@@ -1,5 +1,8 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
+using System.Web;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
@@ -61,18 +64,27 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
         {
             Id = Guid.NewGuid(), RunId = run.Id, Key = "F1", Flags = ["EXTERNAL"], CreatedAt = Stamp, UpdatedAt = Stamp,
         });
-        run.Findings.Add(NewFinding(run, Stamp.AddMinutes(2)));
+        var first = Stamp.AddMinutes(2);
+        run.Findings.Add(NewFinding(run, first));
         run.Findings.Add(NewFinding(run, Stamp.AddMinutes(4), "F9"));
         await using var scope = factory.Services.CreateAsyncScope();
         using var github = new ReplyHandler(run);
         using var client = new HttpClient(github);
         var sync = await PrepareSyncAsync(scope.ServiceProvider, run, client, ct);
-        github.Comments = [github.Comment(11, "team", "MEMBER"), github.Comment(12, "robot", "NONE")];
+        github.Comments =
+        [
+            github.Comment(11, "team", "MEMBER"),
+            github.Comment(12, "robot", "NONE"),
+            github.Comment(14, "peer", "MEMBER", created: first),
+            // An edit can put an older comment in the listing without making it a reply to F8.
+            github.Comment(15, "early", "MEMBER", created: first.AddSeconds(-1), updated: first.AddSeconds(1)),
+            github.Comment(16, "robot", "MEMBER"),
+        ];
         github.Reviews = [github.Review(13, "maintainer", "COLLABORATOR")];
         await sync(ct);
-        await AssertRepliesAsync(run, [("comment", 11, "team"), ("review", 13, "maintainer")], ct);
+        await AssertRepliesAsync(run, [("comment", 11, "team"), ("comment", 14, "peer"), ("review", 13, "maintainer")], ct);
         github.Paths.ShouldBe(new[] { github.Pull, "/api/graphql", github.IssueComments, github.Pull + "/reviews" });
-        github.CommentQueries.ShouldHaveSingleItem().ShouldContain("since=2026-12-10T12:02:00Z");
+        github.CommentQueries.ShouldHaveSingleItem().ShouldContain("since=2026-12-10T12:01:59Z");
     }
 
     [Test]
@@ -94,7 +106,7 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
         // Both reads use the same endpoint. Allow the thread node lookup, then deny the author lookup.
         github.PullResponses.Enqueue(HttpStatusCode.OK);
         github.PullResponses.Enqueue(HttpStatusCode.Forbidden);
-        github.Comments = [github.Comment(25, "live", "NONE"), github.Comment(26, "owner", "OWNER")];
+        github.Comments = [github.Comment(25, "live", "NONE"), github.Comment(26, "owner", "OWNER"), github.Comment(29, "author", "NONE")];
         await sync(ct);
         await AssertRepliesAsync(run, [("comment", 23, "live"), ("comment", 26, "owner"), ("review", 21, "live")], ct);
         var listing = new[] { github.Pull, "/api/graphql", github.IssueComments, github.Pull + "/reviews" };
@@ -147,16 +159,27 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
         public List<string> Paths { get; } = [];
         public List<string> CommentQueries { get; } = [];
         public object[] Threads { get; set; } = [];
-        public object[] Comments { get; set; } = [];
+        public JsonElement[] Comments { get; set; } = [];
         public object[] Reviews { get; set; } = [];
         public Queue<HttpStatusCode> PullResponses { get; } = new();
         public bool FailReviews { get; set; }
 
-        public object Comment(int id, string login, string association) => new
+        public JsonElement Comment(int id, string login, string association, DateTime? created = null, DateTime? updated = null)
         {
-            id, user = new { login }, author_association = association, body = Body, created_at = Stamp.AddMinutes(3),
-            html_url = $"https://ghe.example/acme/widgets/pull/{run.Subject.PrNumber}#issuecomment-{id}",
-        };
+            var at = created ?? Stamp.AddMinutes(3);
+            return JsonSerializer.SerializeToElement(new
+            {
+                id, user = new { login }, author_association = association, body = Body, created_at = at, updated_at = updated ?? at,
+                html_url = $"https://ghe.example/acme/widgets/pull/{run.Subject.PrNumber}#issuecomment-{id}",
+            });
+        }
+
+        private JsonElement[] ListComments(string query)
+        {
+            CommentQueries.Add(query);
+            var since = DateTimeOffset.Parse(HttpUtility.ParseQueryString(query)["since"]!, CultureInfo.InvariantCulture);
+            return Comments.Where(c => c.GetProperty("updated_at").GetDateTimeOffset() > since).ToArray();
+        }
 
         public object Review(int id, string login, string association) => new
         {
@@ -167,15 +190,13 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
         {
             var path = request.RequestUri!.AbsolutePath;
             Paths.Add(path);
-            if (path == IssueComments)
-                CommentQueries.Add(request.RequestUri.Query);
             var status = path == Pull && PullResponses.TryDequeue(out var next) ? next
                 : path == Pull + "/reviews" && FailReviews ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK;
             object body = path switch
             {
                 "/api/graphql" => new { data = new { node = new { reviewThreads = new { nodes = Threads, pageInfo = new { hasNextPage = false } } } } },
                 _ when path == Pull => new { number = run.Subject.PrNumber, node_id = "pr", user = new { login = "live" }, @base = new { }, head = new { } },
-                _ when path == IssueComments => Comments,
+                _ when path == IssueComments => ListComments(request.RequestUri.Query),
                 _ when path == Pull + "/reviews" => Reviews,
                 _ => throw new InvalidOperationException(path),
             };

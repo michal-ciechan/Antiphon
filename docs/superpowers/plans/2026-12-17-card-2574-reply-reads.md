@@ -11,8 +11,8 @@ Read the PR author after both listings succeed, only when a non-bot source lacks
 ## Verification design
 
 - V-1 · `ReviewConversationReplySyncTests.C2574_no_own_findings*` counts real adapter sends across an empty and then external-only run. Check successful thread import and repeat sync without duplication.
-- V-2 · `C2574_mixed_findings*` checks the per-PR path and since bound with an older external and two own findings. Preserve trusted comment and review events while ignoring a bot and omitting the author lookup.
-- V-3 · `C2574_author_only_replies*` checks untrusted associations in each source separately, a different stored login, a later 403 and a review listing failure. Inspect the persisted replies and exact send sequence.
+- V-2 · `C2574_mixed_findings*` checks the per-PR path with an older external and two own findings. GitHub filters by update time strictly after `since`. Overlap one second at the oldest own finding, clamped at the minimum timestamp. Persist a same-second reply, exclude an older edited comment and the posting identity with either NONE or MEMBER association, and omit the author lookup.
+- V-3 · `C2574_author_only_replies*` checks untrusted associations in each source separately, a different stored login, a later 403 with both previous and stored logins and a review listing failure. Inspect the persisted replies and exact send sequence.
 - R-1 · Retain the class's posting-login, author, thread and listing failure cases. Inspect eligibility against binding, reply times, cancellation, thread effects, dispute settlement and scope of all remaining repository reads.
 - R-2 · Run mandated Final policy, mechanical, platform and changed-glob guards. Inspect the final diff and fresh TRX, OS inventory, evidence-diff and merge tree.
 
@@ -23,7 +23,7 @@ Use the existing shared Integration fixture, isolated PR numbers and the real ad
 ## Pending for SourceLanding Mutation
 
 - PC-1 (V-1) restore unconditional conversation reads, skip thread import, or skip subsequent external-only sync.
-- PC-2 (V-2) include external findings in the lower bound, use the latest finding, use the repo listing, always read the author, drop either listing, or ingest the posting identity.
+- PC-2 (V-2) include external findings in the lower bound, use the latest finding, omit the overlap, ignore creation time, use the repo listing, always read the author, drop either listing, or ingest the posting identity.
 - PC-3 (V-3) omit the review or comment author check, use the stored author, reuse previous trust on denial, drop independently trusted replies on denial, fetch the author before a failed listing, or ingest a partial batch.
 
 ### Checkpoints
@@ -39,3 +39,5 @@ The S1 run at `1b045f6093868d8f6d7f1c5e569424f1975d6f39` confirmed the two exces
 | CP-2 | S3 | `tests/Antiphon.Tests -> bin-c2574-replies-green/` | green | `/*/Antiphon.Tests.Review/ReviewConversationReplySyncTests/*` | V-1, V-2, V-3, R-1 | 5 passed | 5 | 14 | false |
 | CP-3 | S3 | CP-2 | guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(TestLaneCategoryGuardTests*)/*` | R-2 | 86 passed | 86 | 3 | false |
 | CP-4 | S3 | `tests/Antiphon.Tests.Invariants -> bin-c2574-replies-cleanup/` | cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | 1 passed | 1 | 2 | false |
+| CP-6 | S4 | `tests/Antiphon.Tests -> bin-c2574-bound-red/` | boundary-red | `/*/Antiphon.Tests.Review/ReviewConversationReplySyncTests/C2574_mixed_findings_list_from_the_oldest_own_finding_and_trusted_replies_need_no_author_read` | V-2 | 1 missing boundary reply failure | 1 | 14 | false |
+| CP-7 | S5 | `tests/Antiphon.Tests -> bin-c2574-bound-green/` | boundary-green | `/*/Antiphon.Tests.Review/ReviewConversationReplySyncTests/C2574_mixed_findings_list_from_the_oldest_own_finding_and_trusted_replies_need_no_author_read` | V-2 | 1 passed | 1 | 14 | false |
