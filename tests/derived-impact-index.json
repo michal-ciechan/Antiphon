@@ -52531,6 +52531,7 @@
         "CheckpointRecoveryWindowsTests",
         "CheckpointRunOwnershipTests",
         "CheckpointShadowCustodyTests",
+        "CheckpointTempScopeTests",
         "CheckpointTerminalReceiptTests",
         "CheckpointToolCopyCleanupTests",
         "CheckpointWindowsAnchoredPathDeleteWitnessTests",
