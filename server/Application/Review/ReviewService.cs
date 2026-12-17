@@ -2436,8 +2436,9 @@ public sealed class ReviewService(
 
         try
         {
+            // GitHub #321: the PR's own comments (one page for most PRs), not every page of the repository's listing.
             var since = findings.Count == 0 ? DateTime.UnixEpoch : findings.Min(f => f.CreatedAt);
-            var comments = await binding.Host.ListConversationCommentsAsync(binding.Target, since, ct);
+            var comments = await binding.Host.ListPrConversationCommentsAsync(binding.Target, since, ct);
             var reviews = await binding.Host.ListSubmittedReviewsAsync(binding.Target, ct);
             var prNumber = run.Subject.PrNumber.Value;
             await ReviewConversationReplies.ApplyAsync(run, findings, comments.Where(c => c.PrNumber == prNumber).ToList(), reviews, postingLogin,

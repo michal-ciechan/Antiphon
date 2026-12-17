@@ -21,6 +21,35 @@ public sealed class ReviewTriggerSettings
 
     /// <summary>GitHub #322: the trigger status and the runs page strip warn once a refresh has waited this long.</summary>
     public int RefreshBacklogWarnSeconds { get; set; } = 300;
+
+    /// <summary>GitHub #321: when the operator hears that review triggers fell behind.</summary>
+    public ReviewTriggerAlertSettings Alert { get; set; } = new();
+}
+
+/// <summary>
+/// GitHub #321: <c>Review:Triggers:Alert</c>. Behind is an unhealthy consumer, more than <see cref="LagMessages"/> waiting, the newest
+/// message consumed older than <see cref="NewestMessageMinutes"/> while messages wait, or a refresh backlog (GitHub #322). After
+/// <see cref="ForMinutes"/> of it one notice goes to <see cref="Channel"/> and <see cref="Users"/>, and one when it clears.
+/// </summary>
+public sealed class ReviewTriggerAlertSettings
+{
+    /// <summary>Watch at all (only while Kafka triggers are on).</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Behind when more messages than this wait.</summary>
+    public int LagMessages { get; set; } = 500;
+
+    /// <summary>Behind when the newest message consumed was produced longer ago than this, while messages wait.</summary>
+    public int NewestMessageMinutes { get; set; } = 10;
+
+    /// <summary>How long it stays behind before the notice goes; at least 1.</summary>
+    public int ForMinutes { get; set; } = 15;
+
+    /// <summary>A chat channel for the notices, as a cap notice's <c>notify.channel</c> (GitHub #303).</summary>
+    public string? Channel { get; set; }
+
+    /// <summary>People told in their personal chaser channel.</summary>
+    public List<string> Users { get; set; } = [];
 }
 
 /// <summary>

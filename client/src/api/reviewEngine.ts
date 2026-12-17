@@ -1655,6 +1655,8 @@ export interface ReviewTriggerStatusDto {
   late: number
   /** GitHub #322: the refresh workers the consumer hands each affected PR's work to, apart from its lag */
   refresh?: ReviewRefreshQueueDto | null
+  /** GitHub #321: when the newest message consumed was produced */
+  lastMessageProducedAt?: string | null
 }
 
 /** GitHub #322: the trigger refresh workers: limits, what runs and waits, the oldest waiting item, counts and time per item. */

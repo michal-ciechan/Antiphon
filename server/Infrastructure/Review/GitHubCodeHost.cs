@@ -1505,14 +1505,22 @@ public sealed class GitHubCodeHost(
     /// <c>html_url</c> has <c>/pull/</c>, or the comment carries a <c>pull_request_url</c>. The URL only
     /// changes when <paramref name="since"/> does, so a caller that keeps its cursor still gets 304s.
     /// </summary>
-    public async Task<IReadOnlyList<CodeHostConversationComment>> ListConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct)
+    public Task<IReadOnlyList<CodeHostConversationComment>> ListConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct) =>
+        ListCommentsAsync(target, $"{RepoPath(target)}/issues/comments", since, ct);
+
+    /// <summary>GitHub #321: <c>GET issues/{n}/comments?since=</c>, the PR's own conversation comments.</summary>
+    public Task<IReadOnlyList<CodeHostConversationComment>> ListPrConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct) =>
+        ListCommentsAsync(target, $"{RepoPath(target)}/issues/{RequirePr(target)}/comments", since, ct);
+
+    private async Task<IReadOnlyList<CodeHostConversationComment>> ListCommentsAsync(CodeHostTarget target, string path, DateTime since,
+        CancellationToken ct)
     {
         var utc = since.Kind == DateTimeKind.Local ? since.ToUniversalTime() : DateTime.SpecifyKind(since, DateTimeKind.Utc);
         var stamp = utc.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture);
         var comments = new List<CodeHostConversationComment>();
         for (var page = 1; page <= MaxListingPages; page++)
         {
-            var body = await GetAsync(target, $"{RepoPath(target)}/issues/comments?since={stamp}&per_page={PageSize}&page={page}", JsonMediaType, ct);
+            var body = await GetAsync(target, $"{path}?since={stamp}&per_page={PageSize}&page={page}", JsonMediaType, ct);
             using var doc = ParseArray(body, "comment list");
             var count = 0;
             foreach (var comment in doc.RootElement.EnumerateArray())

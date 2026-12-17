@@ -224,7 +224,7 @@ internal sealed class ReviewLayerEvidenceRecovery(IReviewLayerEvidenceStore stor
             }
             else
             {
-                var comments = await binding.Host.ListConversationCommentsAsync(binding.Target, row.CreatedAt, ct);
+                var comments = await binding.Host.ListPrConversationCommentsAsync(binding.Target, row.CreatedAt, ct);
                 id = comments.FirstOrDefault(c => c.PrNumber == row.PullRequestNumber && c.Body == body)?.Id;
             }
         }

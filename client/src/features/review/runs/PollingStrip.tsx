@@ -17,6 +17,7 @@ export function TriggerText({ t, now }: { t: ReviewTriggerStatusDto; now: number
     `Failed: ${counts(t.failed)}`,
     `Decode failures: ${t.decodeFailures}`,
     partitions && `Lag by ${partitions}`,
+    t.lastMessageProducedAt && `Newest message consumed was produced ${fmtAgo(t.lastMessageProducedAt, now)}`,
     t.lastCatchUpAt && `Catch-up poll ${fmtAgo(t.lastCatchUpAt, now)}: ${t.lastCatchUpReason}`,
     t.lastError && `Last error: ${t.lastError}`,
     r && `Refresh workers (GitHub #322): ${r.running}/${r.limit} running, ${r.waiting} waiting`

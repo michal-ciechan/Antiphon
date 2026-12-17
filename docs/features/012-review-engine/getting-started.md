@@ -644,6 +644,31 @@ PR's work to the refresh workers and reads the next message, so one slow refresh
 
 All four are read live, so a database override applies to the next item.
 
+#### When triggers fall behind: an alert and timings (GitHub #321)
+
+A run's refresh reads only its PR's conversation comments (`issues/{n}/comments`, from its oldest finding), one page for most
+PRs. Before, it paged through the repository's comment listing (every page on a busy repository, and from the epoch for a run
+with no findings), which was nearly half the time spent on GitHub. The fix check and the layer evidence recovery read the PR's
+listing too; the polling pass still reads the repository's once for all its PRs' commands.
+
+The operator hears when triggers fall behind. Behind is any of: the consumer is not healthy, more than `LagMessages` messages
+wait, the newest message consumed was produced over `NewestMessageMinutes` ago while messages wait, or a refresh has waited past
+`RefreshBacklogWarnSeconds`. Once that holds for `ForMinutes`, one notice goes out: a `review.triggers.behind` event (with
+Kafka events on) and a chat message to `Channel` and to each of `Users` (their personal chaser channel). When it clears, one
+`review.triggers.recovered` event and message follow. Both events carry `behindSince`, `at`, `reasons` and `text`, with partition
+key `triggers:health`.
+
+| `Review:Triggers:Alert` setting (default) | Meaning |
+|---|---|
+| `Enabled` (true) | Watch at all, while Kafka triggers are on. |
+| `LagMessages` (500), `NewestMessageMinutes` (10) | The lag and the age of the newest consumed message that count as behind. |
+| `ForMinutes` (15) | How long it must stay behind before the notice. |
+| `Channel`, `Users` | Where the notices go, as a cap notice's `notify` (GitHub #303). |
+
+Each event's handling time is logged (Information past a second, else Debug) with its type, repository and tracked-run count.
+The `Antiphon.Review.Triggers` meter has `antiphon.review.triggers.handle_duration` (seconds, by `event`) and gauges for the
+consumer's `lag` and the refresh workers' `refresh_waiting`, `refresh_running` and `refresh_oldest_waiting`.
+
 #### The pending round: when it starts, a maximum wait, restarts (GitHub #308)
 
 A debounced round is kept on the run, not only in the server's memory:

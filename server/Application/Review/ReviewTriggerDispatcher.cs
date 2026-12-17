@@ -28,7 +28,8 @@ public sealed record ReviewTriggerStatusDto(
     IReadOnlyDictionary<string, int> Ignored,
     IReadOnlyDictionary<string, int> Failed,
     int PollingIntervalSeconds,
-    int Unrecognised, int FallbackPolls, int Missed, int Late, ReviewRefreshQueueDto? Refresh = null);
+    int Unrecognised, int FallbackPolls, int Missed, int Late, ReviewRefreshQueueDto? Refresh = null,
+    DateTime? LastMessageProducedAt = null);
 
 /// <summary>
 /// GitHub #100: the Kafka trigger source's health, shared with the poller. Healthy means the consumer is running, has a
@@ -161,7 +162,10 @@ public sealed class ReviewTriggerHealth(IOptions<ReviewTriggerSettings> settings
         !settings.Value.Kafka.Enabled ? "off" : !Running ? "stopped" : Healthy ? "healthy" : "unhealthy",
         LastMessageAt, LastConsumeAt, Lag, LastError, _decodeFailures, new Dictionary<int, long>(_partitionLag), LastCatchUpAt, LastCatchUpReason,
         new Dictionary<string, int>(_handled), new Dictionary<string, int>(_ignored), new Dictionary<string, int>(_failed),
-        (int)PollingInterval.TotalSeconds, _unrecognised, _fallbackPolls, _missed, _late, refreshes?.ToDto());
+        (int)PollingInterval.TotalSeconds, _unrecognised, _fallbackPolls, _missed, _late, refreshes?.ToDto(), LastMessageTimestamp);
+
+    /// <summary>GitHub #321: the refresh workers this health reports, for the meter.</summary>
+    internal ReviewRefreshQueue? Refreshes => refreshes;
 }
 
 public sealed record ReviewTriggerRoute(ReviewPollingRepo Repo, string RepositoryId, bool Enrolled, IReadOnlyList<ReviewTrackedPr> Tracked);
@@ -239,7 +243,15 @@ public sealed class ReviewTriggerDispatcher(IReviewTriggerActions actions, Revie
             if (evt is not null && ledger is not null)
                 await ledger.EventAsync(route.Repo.Repo, evt, action, ct, route.Repo.RequireLabel);
 
+            // GitHub #321: the time per event, by type (with #322 the decision and hand-over; the refresh time is the workers').
+            var clock = time ?? TimeProvider.System;
+            var started = clock.GetTimestamp();
             await actions.ApplyAsync(route, action, evt, ct);
+            var elapsed = clock.GetElapsedTime(started);
+            ReviewTriggerMetrics.HandleDuration.Record(elapsed.TotalSeconds, new KeyValuePair<string, object?>("event", action.EventType));
+            logger.Log(elapsed > TimeSpan.FromSeconds(1) ? LogLevel.Information : LogLevel.Debug,
+                "Review trigger {EventType} for {Repo} handled in {Milliseconds} ms ({Tracked} tracked runs)",
+                action.EventType, route.Repo.Repo, (long)elapsed.TotalMilliseconds, route.Tracked.Count);
             health.Count(action, true);
             return true;
         }

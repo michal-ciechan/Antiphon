@@ -300,6 +300,14 @@ public sealed partial class ReviewTriggerStore(AppDbContext db,
         };
     }
 
+    public async Task RecordTriggerHealthAsync(string type, object data, CancellationToken ct)
+    {
+        if (!kafka.Value.Enabled)
+            return;
+        Enqueue(type, data, "triggers:health");
+        await db.SaveChangesAsync(ct);
+    }
+
     private void Enqueue(string type, object data, string key, string? repo = null, int? pr = null)
     {
         if (kafka.Value.Enabled)

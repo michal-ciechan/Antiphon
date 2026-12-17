@@ -428,7 +428,7 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
             var listedSince = unlistened.Min(item => CommentSince(item.Finding.CreatedAt));
             try
             {
-                comments = await host.ListConversationCommentsAsync(target, listedSince, ct);
+                comments = await host.ListPrConversationCommentsAsync(target, listedSince, ct);
             }
             catch (CodeHostException)
             {

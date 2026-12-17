@@ -4,6 +4,9 @@ namespace Antiphon.Server.Application.Interfaces;
 
 public interface IReviewTriggerStore
 {
+    /// <summary>GitHub #321: a <c>review.triggers.behind</c> or <c>review.triggers.recovered</c> event, when Kafka events are on.</summary>
+    Task RecordTriggerHealthAsync(string type, object data, CancellationToken ct);
+
     Task<IReadOnlyList<ReviewTriggerRepository>> RepositoriesAsync(CancellationToken ct);
     Task<IReadOnlyList<ReviewTriggerRule>> RulesAsync(CancellationToken ct);
     Task<IReadOnlyList<ReviewTrackedPr>> TrackedAsync(DateTimeOffset floor, CancellationToken ct);

@@ -1970,6 +1970,8 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<IReviewTriggerActions, ReviewTriggerActions>();
         builder.Services.AddSingleton<ReviewTriggerDispatcher>();
         builder.Services.AddHostedService<ReviewKafkaTriggerConsumer>();
+        // GitHub #321: tells the operator when review triggers fall behind, and when they catch up.
+        builder.Services.AddHostedService<ReviewTriggerAlertWorker>();
         builder.Services.AddHostedService<ReviewKafkaEventPublisher>();
         builder.Services.AddHostedService<ReviewCodeHostWriteReconciler>();
         // GitHub #125: review run spans to an OTLP receiver, read from committed review state. No redirects (the headers may hold

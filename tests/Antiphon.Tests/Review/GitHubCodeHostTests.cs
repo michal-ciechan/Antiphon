@@ -86,6 +86,7 @@ public class GitHubCodeHostTests
         var host = Host(new FakeHandler(request => request.RequestUri!.AbsolutePath switch
         {
             "/api/v3/repositories/501/issues/comments" => Json(HttpStatusCode.OK, "[]"),
+            "/api/v3/repositories/501/issues/42/comments" => Json(HttpStatusCode.OK, "[]"),
             "/api/v3/repositories/501/commits/private-head/check-runs" => Json(HttpStatusCode.Forbidden, "{}"),
             _ => throw new InvalidOperationException("Unexpected verification request"),
         }));
@@ -99,8 +100,9 @@ public class GitHubCodeHostTests
         checks.Problem.ShouldNotBeNull();
         (await host.ListConversationCommentsAsync(Bound, DateTime.UnixEpoch, ct)).ShouldBeEmpty();
 
+        // GitHub #321: the fix check reads the PR's own comments.
         const string comments = "/repositories/{id}/issues/comments";
-        metrics.Check("GET", comments, "200", [2], caller: "fix-check");
+        metrics.Check("GET", "/repositories/{id}/issues/{number}/comments", "200", [2], caller: "fix-check");
         metrics.Check("GET", "/repositories/{id}/commits/{sha}/check-runs", "403", [2], caller: "checks");
         metrics.Check("GET", comments, "200", [2], caller: "other");
         metrics.CheckTotal(3);
@@ -238,6 +240,30 @@ public class GitHubCodeHostTests
             if (Throw)
                 throw new InvalidOperationException("broken logger");
         }
+    }
+
+    /// <summary>GitHub #321: a run's refresh lists its own PR's conversation comments (issues/{n}/comments), not the repository's.</summary>
+    [Test]
+    public async Task C321_a_prs_comments_are_listed_from_its_own_issue_not_the_repository()
+    {
+        var paths = new List<string>();
+        var host = Host(new FakeHandler(request =>
+        {
+            lock (paths)
+                paths.Add(request.RequestUri!.PathAndQuery);
+            return Json(HttpStatusCode.OK, """
+                [{"id":7,"html_url":"https://ghe.example/acme/widgets/pull/42#issuecomment-7","user":{"login":"dana"},
+                  "author_association":"MEMBER","body":"done","created_at":"2026-12-17T09:00:00Z"}]
+                """);
+        }));
+
+        var comments = await host.ListPrConversationCommentsAsync(Bound, new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc), default);
+
+        var comment = comments.ShouldHaveSingleItem();
+        (comment.PrNumber, comment.AuthorLogin, comment.Body).ShouldBe((42, "dana", "done"));
+        paths.ShouldBe(["/api/v3/repositories/501/issues/42/comments?since=2026-12-01T00:00:00Z&per_page=100&page=1"],
+            "one page: it held fewer than a full page");
+        await Should.ThrowAsync<CodeHostException>(() => host.ListPrConversationCommentsAsync(Bound with { PrNumber = null }, DateTime.UnixEpoch, default));
     }
 
     [Test, NotInParallel]

@@ -217,6 +217,15 @@ public interface ICodeHost
     Task<IReadOnlyList<CodeHostConversationComment>> ListConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct);
 
     /// <summary>
+    /// GitHub #321: the conversation comments of the target's PR only, created or edited at or after <paramref name="since"/>, oldest
+    /// first. A run's refresh reads these, not the repository's listing (on a busy repository every page of it, from the run's oldest
+    /// finding). A host with no per-PR listing filters the repository's.
+    /// </summary>
+    async Task<IReadOnlyList<CodeHostConversationComment>> ListPrConversationCommentsAsync(CodeHostTarget target, DateTime since,
+        CancellationToken ct) =>
+        [.. (await ListConversationCommentsAsync(target, since, ct)).Where(comment => comment.PrNumber == target.PrNumber)];
+
+    /// <summary>
     /// CARD-2412: submitted pull-request reviews on this PR (<c>COMMENTED</c>, <c>CHANGES_REQUESTED</c>, <c>APPROVED</c>).
     /// Pending reviews and empty bodies are left out. A host that cannot list them returns none.
     /// </summary>
