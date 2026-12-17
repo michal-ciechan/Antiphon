@@ -12,6 +12,9 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Git;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
+using Hangfire;
+using Hangfire.Common;
+using Hangfire.States;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,6 +35,83 @@ namespace Antiphon.Tests.Application;
 public class PhoneHomeLaunchTransportTests
 {
     private const int ReattachWaitSeconds = 90;
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task C2584_Restart_with_a_committed_kill_never_delivers_the_outstanding_brief(bool busy)
+    {
+        await using var world = await LaunchWorld.CreateAsync();
+        await using var db = world.OpenDb();
+        var brief = await world.SeedBriefAsync(db, busy);
+        // Crash image from the old writer, after the intent committed but before Failed.
+        world.PeerA.Sessions.Add(new(world.SessionId, 1, world.Generation, "Running", null, "", 0,
+            AcceptedStartedAt: world.Generation));
+        await RunnerSlotService.RecordDeferredKillAsync(new RunnerSlotStore(db), new EfUnitOfWork(db),
+            world.RunnerId, world.SessionId, world.Generation, "cleanup", default);
+
+        await world.RecoverWithFailedEnqueueAsync();
+
+        world.PeerA.Inputs.ShouldBeEmpty();
+        world.PeerA.RequestCount(PhoneHomeOperation.ConditionalInput).ShouldBe(0);
+        (await world.ReadSessionAsync()).Status.ShouldBe(SessionStatus.Starting);
+        (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == world.TaskId)).Status.ShouldBe(AgentTaskStatus.Dispatched);
+        var row = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.Id == brief);
+        row.Status.ShouldBe(QueuedMessageStatus.Pending);
+        row.DeliveryAttempts.ShouldBe(0);
+        row.DeliveryVerdict.ShouldBeNull();
+        (await world.ReadKillIntentsAsync()).ShouldBe([world.Pending]);
+    }
+
+    [Test]
+    public async Task C2584_Failure_write_rollback_leaves_no_kill_and_the_recovered_brief_has_a_full_prompt()
+    {
+        await using var world = await LaunchWorld.CreateAsync();
+        await using var db = world.OpenDb();
+        var brief = await world.SeedBriefAsync(db, busy: false);
+        await db.Database.ExecuteSqlRawAsync("""
+            ALTER TABLE "AgentSessions" ADD CONSTRAINT fail_terminal_write CHECK ("EndedAt" IS NULL) NOT VALID
+            """);
+        world.PeerA.Reply = request => request.Operation is PhoneHomeOperation.Snapshot or PhoneHomeOperation.KillGeneration
+            ? Refusal(request) : null;
+        var failure = await world.AdvanceUntilEndedAsync(world.Launch());
+        failure.ShouldNotBeNull();
+        failure.GetBaseException().Message.ShouldContain("fail_terminal_write");
+        world.PeerA.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(1);
+        var debtAtRestart = await world.ReadKillIntentsAsync();
+        (await world.ReadSessionAsync()).Status.ShouldBe(SessionStatus.Starting);
+        await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "AgentSessions" DROP CONSTRAINT fail_terminal_write""");
+        world.PeerA.Reply = null;
+
+        await world.RecoverWithFailedEnqueueAsync();
+
+        if (debtAtRestart.Count != 0)
+            world.PeerA.Inputs.ShouldBeEmpty("recovery typed while the generation was marked for termination");
+        debtAtRestart.ShouldBeEmpty();
+        (await world.ReadSessionAsync()).Status.ShouldBe(SessionStatus.Running);
+        var row = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.Id == brief);
+        row.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+        row.DeliveryAttempts.ShouldBe(1);
+        var prompt = await db.TranscriptEntries.SingleAsync(e =>
+            e.AgentSessionId == world.SessionId && e.Kind == TranscriptKinds.UserPrompt);
+        prompt.Text.ShouldBe(row.Body);
+        prompt.Text.ShouldContain("Do the thing.");
+    }
+
+    private static PhoneHomeFrame Refusal(PhoneHomeFrame request) =>
+        new(PhoneHomeFrameKind.Error, request.Epoch, request.RequestId, request.Operation,
+            ErrorCode: PhoneHomeProblemTypes.RequestLimit, ErrorDetail: "In-flight request limit reached.", StatusCode: 429);
+
+    private sealed class FailingReconcileJobs : IBackgroundJobClient
+    {
+        public int Attempts { get; private set; }
+        public string Create(Job job, IState state)
+        {
+            if (job.Type == typeof(RunnerSlotReconcileJob)) Attempts++;
+            throw new InvalidOperationException("reconcile unavailable");
+        }
+        public bool ChangeState(string jobId, IState state, string expectedState) => false;
+    }
 
     [Test]
     [Arguments(true)]
@@ -462,7 +542,9 @@ public class PhoneHomeLaunchTransportTests
         {
             var world = new LaunchWorld { Kind = kind };
             world._schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-            world._host = await PhoneHomeTestHost.StartAsync(connectionString: world._schema.ConnectionString, limits: limits);
+            // Each case owns an independent connection epoch, admission limit and isolated database.
+            using (TestTrace.Span("launch transport host start"))
+                world._host = await PhoneHomeTestHost.StartAsync(connectionString: world._schema.ConnectionString, limits: limits);
             world.PeerA = await world._host.ConnectPeerAsync();
             world._host.Directory.MarkRecovered(await world._host.WaitLiveAsync());
             var phoneHome = PhoneHomeSettings(world._host, launchTransportRetries);
@@ -556,6 +638,59 @@ public class PhoneHomeLaunchTransportTests
                 .SetProperty(a => a.PersistentSessionId, SessionId.ToString("D")));
             var startedAt = (await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == SessionId)).StartedAt;
             Generation = new DateTime(startedAt.Ticks - startedAt.Ticks % 10, DateTimeKind.Utc);
+        }
+
+        public string Pending => $"pending:kill-generation:{RunnerId}:{Generation.Ticks}";
+
+        public async Task<Guid> SeedBriefAsync(AppDbContext db, bool busy)
+        {
+            var body = DelegationReportFormatter.TaskMarker(TaskId) + "\n\nDo the thing.";
+            var id = await _harness.SeedPendingMessageAsync(body, SessionId,
+                createdAtUtc: DateTime.UtcNow, origin: QueuedMessageOrigin.Delegation);
+            await db.SessionQueuedMessages.Where(m => m.Id == id).ExecuteUpdateAsync(u => u
+                .SetProperty(m => m.ExecutionTaskId, TaskId).SetProperty(m => m.SourceTaskId, TaskId));
+            if (busy) await _harness.MarkWorkingAsync(SessionId);
+            // Derive the transcript from actual wire bytes, including the final Enter.
+            var input = new System.Text.StringBuilder();
+            PeerA.ReplyAsync = async frame =>
+            {
+                if (frame.Operation != PhoneHomeOperation.Input) return null;
+                input.Append(frame.Payload!.Value.GetProperty("input").GetString());
+                if (input.ToString().EndsWith('\r'))
+                {
+                    var submitted = input.ToString().TrimEnd('\r').Replace("\u001b[200~", "").Replace("\u001b[201~", "");
+                    await _harness.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, submitted, sessionId: SessionId,
+                        timestamp: DateTime.UtcNow);
+                    input.Clear();
+                }
+                return null;
+            };
+            return id;
+        }
+
+        public async Task RecoverWithFailedEnqueueAsync()
+        {
+            var jobs = new FailingReconcileJobs();
+            using var stop = new CancellationTokenSource();
+            using var pump = new PhoneHomeRecoveryPump(_host.Directory, Options.Create(PhoneHomeSettings(_host, null)),
+                _harness.Provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<PhoneHomeRecoveryPump>.Instance, jobs);
+            try
+            {
+                (await pump.RunCycleAsync(stop.Token)).ShouldBeTrue();
+                jobs.Attempts.ShouldBe(1);
+                await using var db = OpenDb();
+                var queue = _harness.Provider.GetRequiredService<AgentSessionLaunchQueue>();
+                var scan = SessionReconciliationServiceTests.BuildService(db, _host.Local, new MockEventBus(),
+                    ownership: queue, directory: _host.Directory);
+                await scan.ScanAsync(stop.Token);
+                await queue.WaitForIdleAsync(LoadTimeoutBounds.RestartScanIdleWait, stop.Token);
+                queue.Owns(SessionId).ShouldBeFalse();
+            }
+            finally
+            {
+                stop.Cancel();
+                await pump.EndPumpForTest().WaitAsync(LoadTimeoutBounds.PhoneHomeSignalWait);
+            }
         }
 
         public Task Launch()
