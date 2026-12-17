@@ -18,7 +18,11 @@ internal sealed record ReviewDeckEvidence(Guid? PublicationId, IReadOnlyList<Fin
     // Older writers could copy a key across incompatible slide edits. Those stories are history.
     internal string Key { get; } = Hash(new { Revision = 2, PublicationId, Findings = Findings.OrderBy(f => f.Cid, StringComparer.Ordinal) });
 
-    internal static string Hash(object value) =>
+    internal static string MemberKey(IEnumerable<(string Repo, int Number, Guid? RunId, string? Evidence)> members) =>
+        Hash(members.Select(m => new { Repo = m.Repo.ToLowerInvariant(), m.Number, m.RunId, m.Evidence })
+            .OrderBy(m => m.Repo, StringComparer.Ordinal).ThenBy(m => m.Number));
+
+    private static string Hash(object value) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value, ReviewWalk.Json)));
 
     // The only authority for reusing a stored story or displaying its findings as verified.
@@ -33,13 +37,19 @@ internal sealed record ReviewDeckEvidence(Guid? PublicationId, IReadOnlyList<Fin
 /// <summary>Decisions needed to use a per-PR deck in this iteration of the pinned workflow.</summary>
 internal static class ReviewDeckReadiness
 {
+    internal static async Task<ReviewDeck?> CompatibleAsync(IReviewDeckStore decks, ReviewDeckHeader header, string? currentKey, CancellationToken ct)
+    {
+        if (currentKey is null || await decks.FindAsync(header.Id, ct) is not { } deck)
+            return null;
+        return ReviewDeckEvidence.Compatibility(DeckStory.Read(deck.StoryJson), currentKey) == DeckEvidenceCompatibility.Compatible ? deck : null;
+    }
+
     // Callers have already checked the owner's current decisions. A same-head hit can
     // still be unusable if the slide writer cannot recover its original graph.
     internal static async Task<ReviewDeck?> ReusableAsync(ReviewWalk current, IReviewDeckStore decks, ReviewDeckHeader header,
         ReviewDeckEvidence evidence, CancellationToken ct)
     {
-        if (await decks.FindAsync(header.Id, ct) is not { } deck ||
-            ReviewDeckEvidence.Compatibility(DeckStory.Read(deck.StoryJson), evidence.Key) != DeckEvidenceCompatibility.Compatible)
+        if (await CompatibleAsync(decks, header, evidence.Key, ct) is not { } deck)
             return null;
         if (header.Iteration == current.Iteration.Iteration)
             return deck;
