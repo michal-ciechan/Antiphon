@@ -1104,12 +1104,16 @@ isolates each item and reports errors after processing the remaining batch.
   (CARD-0679 D-5/D-6).** A request whose frame was written fails with
   `phone_home_connection_closed_in_flight` (the runner may have acted); one never written fails with
   `phone_home_connection_closed_before_send`. A remote adapter routes every call to the current
-  connection, and `Resolve` refuses a connection whose socket closed. A failed launch whose kill
-  cannot be sent records a generation-conditional `pending:kill-generation:` intent that the slot
-  reconcile sends once the runner is back. A phone-home request-limit refusal before send or
-  a runner 429 on the cleanup kill creates the same intent (CARD-2584). Launch failure and
-  the intent commit together. Interrupted launch recovery also refuses a generation with an
-  older pending kill, even if reconnect could not enqueue the slot job.
+  connection, and `Resolve` refuses a connection whose socket closed. A remote launch failure
+  or stop commits its non-resumable state and `pending:kill-generation:` intent together
+  before the first kill RPC (CARD-2584). The first attempt and the slot job lock the same
+  intent. Cancellation, admission refusal, a 429 or loss of the reply leaves that obligation
+  pending. Direct resume cancellation keeps its dedicated generation and launch fence in
+  the Stopping row until the runner acknowledges it.
+  A legacy Starting generation with a pending kill cannot be promoted. The queue checks
+  the exact runner, session and generation before any automatic input or attempt charge,
+  including dispatch, watchdog and turn-end delivery to a legacy Running session.
+  Reattaching to a remote process preserves a working turn until its actual end.
   Startup, reconnect and scheduled sweeps share a two-minute retry deadline after an
   unconfirmed attempt. The job reads and updates the deadline on the locked intent. A
   transport loss before any kill attempt still permits immediate cleanup on reconnect.

@@ -11,6 +11,8 @@ public partial interface ISessionMessageQueueStore
 {
     IUnitOfWork UnitOfWork { get; }
 
+    IRunnerSlotStore RunnerSlots { get; }
+
     IAgentTaskReplyStore Replies { get; }
 
     ISessionDeliveryProfileStore DeliveryProfiles { get; }
