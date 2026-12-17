@@ -298,9 +298,7 @@ public static class ReviewConversationReplies
             if (!isLiveAuthor || reply.Intent != ReviewReplyIntent.ByDesign || !openedHere.Remove(finding))
                 continue;
 
-            // A hold must cover even disputes submitted after sync began, or IsPending will escalate it.
-            var latest = ReviewDisputes.LatestDispute(finding);
-            var decisionAt = latest is not null && latest.CreatedAt > now ? latest.CreatedAt : now;
+            var decisionAt = ReviewDisputes.SettlementTime(finding, now);
             ReviewDisputes.ApplyAuthorPolicyIfVerified(finding, reply, disputes, decisionAt, addEvent);
         }
     }
