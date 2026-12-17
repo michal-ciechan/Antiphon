@@ -3,7 +3,7 @@ import { Route, Routes } from 'react-router'
 import { describe, expect, test } from 'vitest'
 import { server } from '../../../test/mocks/server'
 import { renderWithProviders, screen, settleQueries, userEvent } from '../../../test/utils'
-import { focusFromLocation, slideFromHash } from './deckApi'
+import { findingDeckUrl, focusFromLocation, slideFromHash } from './deckApi'
 import { DeckStandalonePage } from './DeckStandalonePage'
 
 const runId = '11111111-1111-1111-1111-111111111111'
@@ -88,6 +88,21 @@ describe('the current-deck sentence (GitHub #218)', () => {
     expect(await screen.findByText('Generation is off.')).toBeInTheDocument()
     expect(kinds).toEqual(['summary', 'summary'])
     expect(screen.queryByRole('button', { name: 'Retry opening deck' })).not.toBeInTheDocument()
+  })
+
+  test('a finding deck link names its finding when it opens (GitHub #317)', async () => {
+    const opened: string[] = []
+    server.use(
+      http.get('/api/review-runs/:id/decks', () => HttpResponse.json({ runId, decks: [], state: 'none' })),
+      http.post('/api/review-runs/:id/decks/open', ({ request }) => {
+        opened.push(new URL(request.url).search)
+        return HttpResponse.json({ code: 'review_deck_disabled', detail: 'Finding decks are off.' }, { status: 409 })
+      }),
+    )
+    expect(findingDeckUrl(runId, 'F3')).toBe(`/reviews/${runId}/decks/current?kind=finding&finding=F3`)
+    renderAt(findingDeckUrl(runId, 'F3'))
+    expect(await screen.findByText('Finding decks are off.')).toBeInTheDocument()
+    expect(opened).toEqual(['?kind=finding&finding=F3'])
   })
 
   function holdOpen() {

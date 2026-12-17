@@ -10323,6 +10323,10 @@ namespace Antiphon.Server.Migrations
                     b.Property<Guid?>("ExecutionId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Finding")
+                        .HasMaxLength(1200)
+                        .HasColumnType("character varying(1200)");
+
                     b.Property<string>("FocusFile")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");

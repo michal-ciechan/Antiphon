@@ -1,11 +1,12 @@
 import { Alert, Anchor, Box, Button, Code, Collapse, Divider, Group, Paper, Stack, Text, Tooltip, UnstyledButton } from '@mantine/core'
 import { useState } from 'react'
-import { TbChevronDown, TbChevronRight, TbCloudOff, TbExternalLink, TbFileCode, TbRefresh } from 'react-icons/tb'
+import { TbChevronDown, TbChevronRight, TbCloudOff, TbExternalLink, TbFileCode, TbPresentation, TbRefresh } from 'react-icons/tb'
 import { PlacementScores, VerificationDetails } from './VerificationDetails'
 import type { FindingEventDto, ReviewFindingDto, ReviewSubjectDto } from '../../../../api/reviewEngine'
 import { RenderedMarkdown } from '../../../../shared/RenderedMarkdown'
 import { linkifyPrRefs } from '../../../../shared/prLinks'
 import { CheckLink } from '../../checks/CheckLink'
+import { findingDeckUrl } from '../../deck/deckApi'
 import { DiffHunk } from '../../components/DiffHunk'
 import { PersonChip } from '../../components/PersonChip'
 import { FindingStatusBadge, FlagBadges, SeverityBadge, SyncBadge } from '../../components/ReviewBadges'
@@ -164,6 +165,12 @@ export function FindingDetail({
               </Group>
             </Anchor>
           )}
+          {/* GitHub #317: the deck for this one finding (opened, or written on first open), in its own tab. */}
+          <Anchor href={findingDeckUrl(f.runId, f.key)} target="_blank" rel="noreferrer" size="xs" data-testid={`finding-${f.key}-deck`}>
+            <Group gap={2} wrap="nowrap">
+              <TbPresentation size={11} /> Explain in a deck
+            </Group>
+          </Anchor>
         </Group>
       </Box>
 

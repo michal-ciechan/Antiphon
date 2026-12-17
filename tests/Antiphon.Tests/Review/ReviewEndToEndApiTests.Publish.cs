@@ -455,7 +455,8 @@ public partial class ReviewEndToEndApiTests
                 : "_These findings were not verified: no verifier is configured._";
             string[] backlink = configured ? [link, ""] : [];
             string[] findingLink = configured
-                ? [$"[View this finding in Antiphon](<https://antiphon.test/review-base/reviews/{runId:D}?tab=findings&finding=F1>)", ""]
+                ? [$"[View this finding in Antiphon](<https://antiphon.test/review-base/reviews/{runId:D}?tab=findings&finding=F1>)"
+                   + $" · [Explain it in a deck](<https://antiphon.test/review-base/reviews/{runId:D}/decks/current?kind=finding&finding=F1>)", ""]
                 : [];
             review.Body.ShouldBe(Lines(["**Antiphon review**, round 1 (iteration 1)", "", ..backlink, "Findings:",
                 "- **F1** major · \x60src/Lease.cs\x60: Inline <literal>", "", AnswerHintLine("F2", "F3"), "Listed here only:",
@@ -563,8 +564,10 @@ public partial class ReviewEndToEndApiTests
 
     private static string FixtureRunLink(Guid id) => $"[View this review in Antiphon](<https://antiphon.test/reviews/{id:D}>)";
 
+    // GitHub #317: an inline comment's finding link is followed by the link to the finding's deck.
     private static string FixtureFindingLink(Guid id, string key) =>
-        $"[View this finding in Antiphon](<https://antiphon.test/reviews/{id:D}?tab=findings&finding={key}>)";
+        $"[View this finding in Antiphon](<https://antiphon.test/reviews/{id:D}?tab=findings&finding={key}>)"
+        + $" · [Explain it in a deck](<https://antiphon.test/reviews/{id:D}/decks/current?kind=finding&finding={key}>)";
 
     private static string Lines(params string[] lines) => string.Join(Environment.NewLine, lines);
 

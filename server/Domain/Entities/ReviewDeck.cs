@@ -30,6 +30,12 @@ public sealed class ReviewDeck
     public string Title { get; set; } = "";
     public string? FocusFile { get; set; }
 
+    /// <summary>
+    /// GitHub #317: a <c>finding</c> deck's finding and the lines it explained, <c>F3@src/Leg.cs:40-44</c>; part of its cache key, so a
+    /// finding whose lines moved misses the cache. Null for every other kind.
+    /// </summary>
+    public string? Finding { get; set; }
+
     /// <summary><c>node</c> (the workflow's deck node) or <c>on-demand</c> (the run page).</summary>
     public string Source { get; set; } = "";
 

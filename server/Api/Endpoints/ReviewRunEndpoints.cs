@@ -520,8 +520,11 @@ public static class ReviewRunEndpoints
 
         // GitHub #218: the first open of the deck (lazy): the cached deck at the run's head and prompt version, else one generation call.
         // GitHub #219: ?kind= picks a per-PR deck kind (reviewer, release, summary); each kind has its own cache key and deck.
-        runs.MapPost("/{id:guid}/decks/open", async (Guid id, string? kind, ReviewDeckService decks, CancellationToken ct) =>
-            Results.Ok(await decks.OpenAsync(id, ct, kind))).AllowRepositoryReview();
+        // GitHub #317: ?kind=finding&finding=F3 opens the deck for one finding of the run (its key or id), cached by finding and lines.
+        runs.MapPost("/{id:guid}/decks/open", async (Guid id, string? kind, string? finding, ReviewDeckService decks, CancellationToken ct) =>
+            Results.Ok(ReviewDeckKinds.IsFinding(kind ?? "") || !string.IsNullOrWhiteSpace(finding)
+                ? await decks.OpenFindingAsync(id, finding, ct)
+                : await decks.OpenAsync(id, ct, kind))).AllowRepositoryReview();
 
         // GitHub #219: a deck over several pull requests (a linked change, or every PR merged between two refs): served from the cache
         // when the same PRs are pinned at the same heads, else one generation call.

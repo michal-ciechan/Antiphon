@@ -23,8 +23,8 @@ import { DeckShell } from './DeckShell'
 // GitHub #314: 'Before and after' is a layer outline's story slide (the summary and one flow).
 const MODEL_SLIDES = new Set(['The change', 'Call path', 'Questions', 'Rollout', 'Summary card', 'Configuration', 'Rollback', 'Watch after release', 'Before and after'])
 
-/** GitHub #219: a deck over several pull requests is updated whole, not slide by slide. */
-const MULTI_KINDS = new Set(['linked', 'release-range'])
+/** GitHub #219: a deck over several pull requests is updated whole, not slide by slide. GitHub #317: so is a finding deck. */
+const MULTI_KINDS = new Set(['linked', 'release-range', 'finding'])
 
 /**
  * GitHub #221: one stored deck (story and hunks JSON) rendered with the client's React stack. GitHub #218: each model-written slide has

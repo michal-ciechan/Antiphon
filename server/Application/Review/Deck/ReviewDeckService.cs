@@ -99,7 +99,7 @@ public sealed record ReviewDeckSlideRegeneratedDto(ReviewDeckDto Deck, ReviewDec
 /// one generation call the first time; <c>deck.generation: never</c> (a layer, or the viewer's own preference) refuses generation and the
 /// download.
 /// </summary>
-public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks, ReviewReadScope reads, ReviewViewer viewer,
+public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckStore decks, ReviewReadScope reads, ReviewViewer viewer,
     IServiceProvider services, IReviewWalkStore walkStore, IUnitOfWork work, ReviewWorkflowService workflows, TimeProvider time,
     IOptions<ReviewPolicySettings> policy, IReviewUserPreferenceStore preferences)
 {
@@ -406,6 +406,10 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
     {
         if (ReviewDeckKinds.IsMulti(deck.Kind))
             throw new ConflictException("A deck over several pull requests is regenerated whole (Update deck), not slide by slide.",
+                "review_deck_slide_code_written");
+        // GitHub #317: a finding deck is written whole from its one finding.
+        if (ReviewDeckKinds.IsFinding(deck.Kind))
+            throw new ConflictException("A finding deck is written whole from its finding, not slide by slide: open it again from the finding.",
                 "review_deck_slide_code_written");
         if (run.Iterations.MaxBy(i => i.Iteration) is { } latest && latest.Iteration == deck.Iteration)
             return (latest, await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct));
@@ -897,7 +901,7 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
 
     private static ReviewDeckHeader Header(ReviewDeck d) => new(d.Id, d.RunId, d.Repo, d.PrNumber, d.HeadSha, d.Iteration, d.Kind, d.Title,
         d.FocusFile, d.Source, d.CreatedBy, d.Slides, d.Model, d.CostUsd, d.CreatedAt, d.PromptVersion, d.InputTokens, d.OutputTokens,
-        d.RegenerationCostUsd, d.PreviousDeckId, d.PreviousHeadSha, d.UpdateMode, d.BaseSha);
+        d.RegenerationCostUsd, d.PreviousDeckId, d.PreviousHeadSha, d.UpdateMode, d.BaseSha, d.Finding);
 
     /// <summary>
     /// GitHub #220: each kind's prompt version for this run. With no instance folder and no config bundles this is the built-in version,

@@ -9,7 +9,7 @@ namespace Antiphon.Server.Application.Interfaces;
 public sealed record ReviewDeckHeader(Guid Id, Guid RunId, string Repo, int? PrNumber, string HeadSha, int Iteration, string Kind, string Title,
     string? FocusFile, string Source, string? CreatedBy, int Slides, string? Model, decimal CostUsd, DateTime CreatedAt,
     string PromptVersion = "", long InputTokens = 0, long OutputTokens = 0, decimal RegenerationCostUsd = 0,
-    Guid? PreviousDeckId = null, string? PreviousHeadSha = null, string? UpdateMode = null, string BaseSha = "");
+    Guid? PreviousDeckId = null, string? PreviousHeadSha = null, string? UpdateMode = null, string BaseSha = "", string? Finding = null);
 
 /// <summary>
 /// GitHub #219: a review run of one pull request, for a deck over several: the run, the PR, its title and URL, and its head now (the
@@ -55,10 +55,11 @@ public interface IReviewDeckStore
 
     /// <summary>
     /// GitHub #218: the decks stored under the cache key (repo, PR, head SHA, kind and prompt version), newest first: of run
-    /// <paramref name="runId"/>, plus any run of the same PR; the caller filters them by the viewer's read scope.
+    /// <paramref name="runId"/>, plus any run of the same PR; the caller filters them by the viewer's read scope. GitHub #317: a finding
+    /// deck's key also holds its finding and lines (<paramref name="finding"/>; null for every other kind).
     /// </summary>
     Task<IReadOnlyList<ReviewDeckHeader>> FindCachedAsync(Guid runId, string repo, int? prNumber, string headSha, string kind, string promptVersion,
-        CancellationToken ct);
+        CancellationToken ct, string? finding = null);
 
     /// <summary>GitHub #218: stores a regenerated slide: the deck's story, its slide versions and the regenerations' total cost.</summary>
     Task UpdateSlidesAsync(Guid id, string storyJson, string slideVersionsJson, decimal regenerationCostUsd, CancellationToken ct);

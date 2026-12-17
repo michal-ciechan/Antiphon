@@ -325,9 +325,19 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
     public string? PublicRunLink =>
         ReviewRunUrl.Link(Services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl, Run.Id);
 
-    /// <summary>The recipient backlink to one finding of this run, or null without a valid public base URL.</summary>
-    public string? PublicFindingLink(string findingKey) =>
-        ReviewRunUrl.FindingLink(Services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl, Run.Id, findingKey);
+    /// <summary>
+    /// The recipient backlink to one finding of this run, or null without a valid public base URL. GitHub #317: followed by the link to
+    /// the finding's deck, unless finding decks are off for the run (<c>deck.kinds.finding</c> or <c>deck.generation</c> never).
+    /// </summary>
+    public string? PublicFindingLink(string findingKey)
+    {
+        var publicBaseUrl = Services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl;
+        if (ReviewRunUrl.FindingLink(publicBaseUrl, Run.Id, findingKey) is not { } link)
+            return null;
+        return Deck.ReviewDeckSteps.SettingOf(this, Deck.ReviewDeckKinds.Finding).Disabled
+            ? link
+            : $"{link} · {ReviewRunUrl.FindingDeckLink(publicBaseUrl, Run.Id, findingKey)}";
+    }
 
     /// <summary>
     /// GitHub #202: links check ids in this run's PR comments to their detail pages, titled from the run's latest check selection; null

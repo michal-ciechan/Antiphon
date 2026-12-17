@@ -84,3 +84,25 @@ test('GH265_selecting_a_finding_writes_it_to_the_url', async () => {
   expect(screen.getByTestId(`review-finding-${picked.key}`)).toHaveAttribute('aria-current', 'true')
   expect(scrolled.mock.calls.length).toBe(scrolls)
 })
+
+test('GH317_the_selected_finding_links_its_deck', async () => {
+  const linked = run.items[run.items.length - 1]
+  server.use(
+    http.get('/api/review-me', () => HttpResponse.json({ login: 'asmith', displayName: 'A Smith', teams: [] })),
+    http.get('/api/review-runs/:id', () => HttpResponse.json(run.r)),
+    http.get('/api/review-runs/:id/findings', () => HttpResponse.json({ items: run.items, total: run.items.length })),
+  )
+  vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {})
+  window.history.replaceState(null, '', `/reviews/${run.r.id}?tab=findings&finding=${encodeURIComponent(linked.key)}`)
+  const { queryClient } = renderWithProviders(
+    <Routes>
+      <Route path="/reviews/:runId" element={<ReviewRunPage />} />
+    </Routes>,
+  )
+  await settleQueries(queryClient)
+
+  const link = screen.getByTestId(`finding-${linked.key}-deck`)
+  expect(link).toHaveTextContent('Explain in a deck')
+  expect(link).toHaveAttribute('href', `/reviews/${run.r.id}/decks/current?kind=finding&finding=${encodeURIComponent(linked.key)}`)
+  expect(link).toHaveAttribute('target', '_blank')
+})

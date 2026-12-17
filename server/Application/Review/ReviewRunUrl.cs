@@ -52,4 +52,13 @@ internal static class ReviewRunUrl
         Create(publicBaseUrl, runId) is { } url
             ? $"[View this finding in Antiphon](<{url}?tab=findings&finding={Uri.EscapeDataString(findingKey)}>)"
             : null;
+
+    /// <summary>
+    /// GitHub #317: the link to the deck for one finding (the standalone deck page, which opens or writes it), or null when
+    /// <paramref name="publicBaseUrl"/> is absent or invalid.
+    /// </summary>
+    public static string? FindingDeckLink(string? publicBaseUrl, Guid runId, string findingKey) =>
+        Create(publicBaseUrl, runId) is { } url
+            ? $"[Explain it in a deck](<{url}/decks/current?kind=finding&finding={Uri.EscapeDataString(findingKey)}>)"
+            : null;
 }

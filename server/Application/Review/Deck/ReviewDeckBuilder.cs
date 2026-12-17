@@ -43,6 +43,9 @@ public sealed record ReviewDeckDraft(ReviewDeckInputs Inputs, DeckHunks Hunks, I
 
     /// <summary>GitHub #315: the body's images left out because their file is not in the PR's repository.</summary>
     public int ImagesDropped { get; init; }
+
+    /// <summary>GitHub #317: the finding a <c>finding</c> deck explains; null for every other kind.</summary>
+    public ReviewDeckFindingFacts? Finding { get; init; }
 }
 
 /// <summary>An assembled deck and the engine's notes on what it dropped or downgraded from the model's answer.</summary>
@@ -129,6 +132,7 @@ public static class ReviewDeckBuilder
     {
         ReviewDeckKinds.Release => ReleaseInstructions,
         ReviewDeckKinds.Summary => SummaryInstructions,
+        ReviewDeckKinds.Finding => ReviewDeckFinding.Instructions,
         _ => Instructions,
     };
 
@@ -177,6 +181,7 @@ public static class ReviewDeckBuilder
         "Questions" => "questions",
         "Rollout" => "rollout",
         "Summary card" => "summary",
+        ReviewDeckFinding.ClaimKicker => "summary",
         "Configuration" => "config",
         "Rollback" => "rollback",
         "Watch after release" => "watch",
@@ -191,7 +196,7 @@ public static class ReviewDeckBuilder
     /// <summary>GitHub #219: the kicker of the slide a section is made into, in a deck of <paramref name="kind"/>.</summary>
     private static string KickerOf(string section, string kind) => section switch
     {
-        "summary" => kind == ReviewDeckKinds.Summary ? "Summary card" : "The change",
+        "summary" => kind == ReviewDeckKinds.Summary ? "Summary card" : kind == ReviewDeckKinds.Finding ? ReviewDeckFinding.ClaimKicker : "The change",
         "flows" => "Call path",
         "questions" => "Questions",
         "config" => "Configuration",
@@ -748,6 +753,8 @@ public static class ReviewDeckBuilder
         var slides = draft.Kind switch
         {
             ReviewDeckKinds.Summary => [new DeckSlide("Summary card", summary.Headline.Text, "single", [[summary]])],
+            // GitHub #317: one finding: the claim, its path, the evidence, what verify checked and the question.
+            ReviewDeckKinds.Finding => ReviewDeckFinding.Slides(draft, summary, flows, questions),
             // GitHub #314: a layer's outline sets the slides and their order.
             _ when draft.Prompt?.Outline is { } outline => OutlineSlides(draft, outline, summary, flows, questions, rollout, contracts, answer, problems),
             ReviewDeckKinds.Release => ReleaseSlides(draft, summary, rollout, contracts, answer),

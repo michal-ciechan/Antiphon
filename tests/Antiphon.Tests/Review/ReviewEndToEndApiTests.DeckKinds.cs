@@ -124,7 +124,7 @@ public partial class ReviewEndToEndApiTests
             using var client = factory.CreateClient();
             var list = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}/decks");
             var kinds = list.GetProperty("kinds").EnumerateArray().ToDictionary(k => k.GetProperty("kind").GetString()!);
-            kinds.Keys.ShouldBe(["reviewer", "release", "summary", "linked", "release-range"]);
+            kinds.Keys.ShouldBe(["reviewer", "release", "summary", "linked", "release-range", "finding"]);
             kinds.Values.ShouldAllBe(k => k.GetProperty("state").GetString() == "none");
             kinds["release"].GetProperty("outline").EnumerateArray().Select(o => o.GetString()).ShouldBe(
                 ["The change", "Rollout", "Configuration", "Rollback", "Watch after release", "Post-release tests"]);

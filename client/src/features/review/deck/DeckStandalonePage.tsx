@@ -12,6 +12,7 @@ import { DeckView } from './DeckView'
  * GitHub #218: `/reviews/:runId/decks/current` opens the deck at the run's head lazily (the cached deck, or one outline) and
  * then moves to that deck's own URL. Each slide is written when it is opened. With `perSlide` false, one model call writes every slide.
  * With `deck.generation: never` it offers no generation and no download.
+ * GitHub #317: `/decks/current?kind=finding&finding=F3` opens (or writes) the deck for that finding of the run.
  */
 export function DeckStandalonePage() {
   const { runId = '', deckId = '' } = useParams<{ runId: string; deckId: string }>()
@@ -21,20 +22,21 @@ export function DeckStandalonePage() {
   // GitHub #219: `/decks/current?kind=summary` opens that kind's deck lazily (the PR comment's summary card link).
   const [search] = useSearchParams()
   const kind = search.get('kind') ?? undefined
+  const finding = search.get('finding') ?? undefined
   const wantsCurrent = deckId === 'current'
   const disabled = list.data?.state === 'disabled'
   const started = useRef<string | null>(null)
-  const openCurrent = () => open.mutate(kind, {
+  const openCurrent = () => open.mutate(finding ? { kind, finding } : kind, {
     onSuccess: (result) => navigate({ pathname: result.deck.standalonePath, hash: window.location.hash }, { replace: true }),
   })
 
   useEffect(() => {
-    const key = `${runId}/${kind ?? 'reviewer'}`
+    const key = `${runId}/${kind ?? 'reviewer'}/${finding ?? ''}`
     if (!wantsCurrent || !list.data || disabled || started.current === key) return
     started.current = key
     openCurrent()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wantsCurrent, list.data, disabled, runId, kind])
+  }, [wantsCurrent, list.data, disabled, runId, kind, finding])
 
   const deck = list.data?.decks.find((d) => d.id === deckId) ?? null
   const back = (

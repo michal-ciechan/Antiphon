@@ -290,6 +290,8 @@ public partial class AppDbContext
             e.Property(d => d.Kind).HasMaxLength(32);
             e.Property(d => d.Title).HasMaxLength(512);
             e.Property(d => d.FocusFile).HasMaxLength(1000);
+            // GitHub #317: a finding deck's finding key and lines (part of its cache key).
+            e.Property(d => d.Finding).HasMaxLength(1200);
             e.Property(d => d.Source).HasMaxLength(16);
             e.Property(d => d.CreatedBy).HasMaxLength(200);
             e.Property(d => d.Model).HasMaxLength(200);

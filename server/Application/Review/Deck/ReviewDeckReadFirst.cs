@@ -60,6 +60,33 @@ public static partial class ReviewDeckReadFirst
         return start == 0 ? null : lines[start].New;
     }
 
+    // The name a declaration line declares: the first identifier (not a keyword) right before a "(", after any generic arguments.
+    [GeneratedRegex(@"\b(?!(?:func|function|def|fun|if|for|foreach|while|switch|catch|using|lock|return|new)\b)([A-Za-z_]\w*)\s*(?:<[^<>()=;]*>)?\s*\(",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex DeclaredName();
+
+    /// <summary>
+    /// GitHub #317: the name of the method or function enclosing new-side line <paramref name="line"/> of <paramref name="hunk"/>, read
+    /// from the nearest declaration at or above it in the hunk; null when the hunk shows none.
+    /// </summary>
+    public static string? EnclosingName(DeckHunk hunk, int line)
+    {
+        var lines = hunk.Lines.Where(l => l.New is not null && l.New <= line).ToList();
+        for (var i = lines.Count - 1; i >= 0; i--)
+        {
+            if (Declaration().Match(lines[i].Text) is { Success: true } declaration
+                && DeclaredName().Match(lines[i].Text, declaration.Index) is { Success: true } name)
+                return name.Groups[1].Value;
+        }
+
+        return null;
+    }
+
+    /// <summary>GitHub #317: whether a line calls <paramref name="name"/> (a declaration of that name is not a call).</summary>
+    public static bool Calls(string text, string name) =>
+        !Declaration().IsMatch(text)
+        && Regex.IsMatch(text, $@"(?<![\w.]){Regex.Escape(name)}\s*(?:<[^<>()=;]*>)?\s*\(|\.{Regex.Escape(name)}\s*(?:<[^<>()=;]*>)?\s*\(", RegexOptions.CultureInvariant);
+
     private static int? Index(List<DeckLine> lines, int? line)
     {
         if (line is not { } wanted)

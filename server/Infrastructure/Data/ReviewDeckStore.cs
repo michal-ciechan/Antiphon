@@ -102,9 +102,9 @@ public sealed class ReviewDeckStore(AppDbContext db) : IReviewDeckStore
                 r.Subject.Url, r.StartedAt));
 
     public async Task<IReadOnlyList<ReviewDeckHeader>> FindCachedAsync(Guid runId, string repo, int? prNumber, string headSha, string kind,
-        string promptVersion, CancellationToken ct) =>
+        string promptVersion, CancellationToken ct, string? finding = null) =>
         await Headers(db.ReviewDecks.AsNoTracking()
-            .Where(d => d.HeadSha == headSha && d.Kind == kind && d.PromptVersion == promptVersion)
+            .Where(d => d.HeadSha == headSha && d.Kind == kind && d.PromptVersion == promptVersion && d.Finding == finding)
             .Where(d => d.RunId == runId || prNumber != null && d.Repo == repo && d.PrNumber == prNumber)
             .OrderByDescending(d => d.CreatedAt)
             .Take(20))
@@ -173,7 +173,7 @@ public sealed class ReviewDeckStore(AppDbContext db) : IReviewDeckStore
     private static IQueryable<ReviewDeckHeader> Headers(IQueryable<ReviewDeck> decks) =>
         decks.Select(d => new ReviewDeckHeader(d.Id, d.RunId, d.Repo, d.PrNumber, d.HeadSha, d.Iteration, d.Kind, d.Title, d.FocusFile, d.Source,
             d.CreatedBy, d.Slides, d.Model, d.CostUsd, d.CreatedAt, d.PromptVersion, d.InputTokens, d.OutputTokens, d.RegenerationCostUsd,
-            d.PreviousDeckId, d.PreviousHeadSha, d.UpdateMode, d.BaseSha));
+            d.PreviousDeckId, d.PreviousHeadSha, d.UpdateMode, d.BaseSha, d.Finding));
 
     private static List<ReviewDeckPart> Parts(Guid id, string story, string hunks) =>
         [.. Split(id, story, "story", "slide/", "slides", 0), .. Split(id, hunks, "hunks", "hunks/", "hunks", 100_000, byPath: true)];

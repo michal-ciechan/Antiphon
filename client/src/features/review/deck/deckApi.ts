@@ -213,7 +213,7 @@ export interface DeckMember {
 export interface DeckKindState {
   kind: string
   label: string
-  scope: 'pr' | 'multi'
+  scope: 'pr' | 'multi' | 'finding'
   outline: string[]
   description: string
   state: DeckState
@@ -358,8 +358,8 @@ export const deckApi = {
   get: (runId: string, deckId: string) => apiGet<DeckDetail>(`/review-runs/${enc(runId)}/decks/${enc(deckId)}`),
   generate: (runId: string, focus?: string, rebuild = false, kind?: string) =>
     apiPost<DeckSummary>(`/review-runs/${enc(runId)}/decks`, { focus: focus ?? null, rebuild, ...(kind && kind !== 'reviewer' ? { kind } : {}) }),
-  open: (runId: string, kind?: string) =>
-    apiPost<DeckOpen>(`/review-runs/${enc(runId)}/decks/open${kind && kind !== 'reviewer' ? `?kind=${enc(kind)}` : ''}`, {}),
+  open: (runId: string, kind?: string, finding?: string) =>
+    apiPost<DeckOpen>(`/review-runs/${enc(runId)}/decks/open${openQuery(kind, finding)}`, {}),
   multi: (runId: string, request: DeckMultiRequest) => apiPost<DeckOpen>(`/review-runs/${enc(runId)}/decks/multi`, request),
   regenerateSlide: (runId: string, deckId: string, slide: number) =>
     apiPost<DeckSlideRegenerated>(`/review-runs/${enc(runId)}/decks/${enc(deckId)}/slides/${slide}/regenerate`, {}),
@@ -376,11 +376,26 @@ export function deckInputsPending(error: unknown): boolean {
     (body.code === 'review_deck_inputs_pending' || body.code === 'review_deck_no_iteration')
 }
 
+/** GitHub #317: a finding deck's open names its finding (`kind=finding&finding=F3`); a per-PR kind is named alone. */
+function openQuery(kind?: string, finding?: string): string {
+  if (finding) return `?kind=finding&finding=${enc(finding)}`
+  return kind && kind !== 'reviewer' ? `?kind=${enc(kind)}` : ''
+}
+
+/** GitHub #317: the standalone page that opens (or writes) the deck for one finding of a run. */
+export function findingDeckUrl(runId: string, findingKey: string): string {
+  return `/reviews/${encodeURIComponent(runId)}/decks/current?kind=finding&finding=${encodeURIComponent(findingKey)}`
+}
+
+/** What an open names: a per-PR kind (reviewer when none), or GitHub #317 a finding. */
+export type DeckOpenRequest = string | undefined | { kind?: string; finding?: string }
+
 /** GitHub #218: opens the deck lazily: the cached deck at the run's head and prompt version, else the one generation call. */
 export function useOpenDeck(runId: string) {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: (kind?: string) => deckApi.open(runId, kind),
+    mutationFn: (request?: DeckOpenRequest) =>
+      typeof request === 'object' ? deckApi.open(runId, request.kind, request.finding) : deckApi.open(runId, request),
     onSuccess: () => void client.invalidateQueries({ queryKey: deckKeys.list(runId) }),
   })
 }
