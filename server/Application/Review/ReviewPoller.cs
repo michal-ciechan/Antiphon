@@ -500,7 +500,6 @@ public sealed partial class ReviewPoller(
             return false;
         var headSha = subject?.HeadSha;
         var target = binding.Target with { PrNumber = comment.PrNumber, HeadRef = headSha };
-        var conversation = binding.Host.Capabilities.CanPostConversation;
         // One transaction holds the claim, the review write (ActOnCommandAsync joins it) and the reply
         // text: a second server blocks on the uncommitted claim row and either finds it committed with
         // the work and its pending reply, or takes it after a rollback that also removed the work. The
@@ -524,26 +523,30 @@ public sealed partial class ReviewPoller(
             var result = await ActOnCommandAsync(store, decisions, work, binding, repo, name, repositoryKey, open, comment, command, marker, tally, ct, enrolled, fresh);
             refused = result.Refused;
             summaries = result.Summaries ?? [];
+            // A fix summary already owns its stored reply, including during explicit recovery.
+            var conversation = binding.Host.Capabilities.CanPostConversation && summaries.Count == 0;
             // GitHub #234: an accepted review or recheck is answered by the reaction and the commit status. Its reply is stored empty, so
             // the acknowledgement marks it answered without posting (the GitHub #135 empty-reply path) and it is never resent.
             var text = result.Quiet && !options.Value.AcknowledgeSuccessWithComment ? "" : result.Reply;
-            reply = conversation && summaries.Count == 0 ? (text.Length == 0 ? "" : $"{text}\n\n{ReviewCommand.AnswerTag(comment.Id)}") : null;
+            reply = conversation ? (text.Length == 0 ? "" : $"{text}\n\n{ReviewCommand.AnswerTag(comment.Id)}") : null;
             if (reply is not null)
                 await store.SetReplyAsync(repositoryKey, comment.Id, reply, ct);
             await claim.CommitAsync(ct);
-            if (result.ChangedRun is { } runId)
+            if (result.QueuedRun is { } runId)
                 await AnnounceAsync(runId, name, ct);
         }
 
-        if (summaries.Count > 0 || reply is not null)
+        if (reply is not null)
         {
             // GitHub #234: a refused or failed command gets a distinct reaction, so the outcome shows at a glance.
             await BestEffortAsync(() => binding.Host.AddCommentReactionAsync(target, comment.Id, refused ? RefusedReaction : AcceptedReaction, ct),
                 name, comment.Id);
-            if (summaries.Count > 0)
-                await DeliverCommandSummariesAsync(binding, summaries, open, tally, ct);
-            else
-                await AcknowledgeAsync(store, work, binding, name, repositoryKey, comment.Id, comment.PrNumber, reply!, ct, headSha);
+            await AcknowledgeAsync(store, work, binding, name, repositoryKey, comment.Id, comment.PrNumber, reply, ct, headSha);
+        }
+        else if (summaries.Count > 0)
+        {
+            await BestEffortAsync(() => binding.Host.AddCommentReactionAsync(target, comment.Id, AcceptedReaction, ct), name, comment.Id);
+            await DeliverCommandSummariesAsync(binding, summaries, open, tally, ct);
         }
 
         // Publish only after the override and its command claim have committed, even on a host without replies.
@@ -652,12 +655,12 @@ public sealed partial class ReviewPoller(
     internal const string RefusedReaction = "confused";
 
     /// <summary>
-    /// GitHub #234: what a command did. <paramref name="Reply"/> is its text; <paramref name="ChangedRun"/> the run to announce
+    /// GitHub #234: what a command did. <paramref name="Reply"/> is its text; <paramref name="QueuedRun"/> the run to announce
     /// after commit; <paramref name="Refused"/> a refusal or failure (a <c>confused</c> reaction); <paramref name="Quiet"/> an accepted review
     /// or recheck, which the reaction and the commit status already show, so its reply is posted only with
     /// <see cref="ReviewPollingSettings.AcknowledgeSuccessWithComment"/>.
     /// </summary>
-    private sealed record CommandResult(string Reply, Guid? ChangedRun = null, bool Refused = false, bool Quiet = false,
+    private sealed record CommandResult(string Reply, Guid? QueuedRun = null, bool Refused = false, bool Quiet = false,
         IReadOnlyList<ReviewPollingCommandClaim>? Summaries = null);
 
     /// <summary>
@@ -1095,9 +1098,9 @@ public sealed class ReviewPollingState
 /// </summary>
 public sealed partial record ReviewCommand(string Verb, string? Steer)
 {
+    public const string CheckFixes = "check-fixes";
     public const string Review = "review";
     public const string Recheck = "recheck";
-    public const string CheckFixes = "check-fixes";
     public const string Skip = "skip";
     public const string Unskip = "unskip";
     public const string Pause = "pause";
