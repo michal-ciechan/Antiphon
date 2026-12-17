@@ -243,6 +243,93 @@ public sealed class ReviewDeckSlideTests
             "q2 [check, check] Still unanswered", "q3 [check, check] Currency rule"]);
     }
 
+    private static WorkflowDefinition TwoVerifiers(WorkflowDefinition workflow, bool declareInputs = true)
+    {
+        var publish = workflow.Node("publish")! with
+        {
+            Params = declareInputs ? new Dictionary<string, object?> { ["inputs"] = new[] { "collate", "verify" } }
+                : new Dictionary<string, object?>(),
+        };
+        return workflow with
+        {
+            Nodes = [.. workflow.Nodes.Where(n => n.Id != "publish"), workflow.Node("verify")! with { Id = "verify-decoy" }, publish],
+            Edges = [.. workflow.Edges.Where(e => e.From != "verify"),
+                new("verify", "verify-decoy", null, null, null, null), new("verify-decoy", "publish", null, null, null, null)],
+        };
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Disagreeing_verifiers_only_supply_the_survivors_bound_by_publish(bool automatic)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var model = new ScriptedCompletions();
+        await using var services = Services(schema.ConnectionString, new() { Generation = "auto" }, model);
+        await using var scope = services.CreateAsyncScope();
+        var sp = scope.ServiceProvider;
+        var service = sp.GetRequiredService<ReviewDeckService>();
+        var graph = TwoVerifiers(sp.GetRequiredService<ReviewWorkflowService>().Default, declareInputs: automatic);
+        var rounding = Candidate("A", "Rounding at subtotal");
+        var currency = Candidate("B", "Disproved conversion") with { Check = "currency", Severity = ReviewSeverity.Blocker };
+        var id = await SeedAsync(sp, (row, db) =>
+        {
+            Pin(row, db, graph);
+            row.Nodes =
+            [
+                Selection(1, 1, Check("rounding", "Rounding rule"), Check("currency", "Currency rule"), Check("tax", "Tax rule")),
+                Output(1, 2, "collate", ReviewNodeKind.Join, new CollateOutput([rounding, currency], [], [])),
+                Output(1, 3, "verify", ReviewNodeKind.Completion, new VerifyOutput(["A"], [], true)
+                    { Candidates = [rounding with { AlsoChecks = ["tax"] }] }),
+                Output(1, 4, "verify-decoy", ReviewNodeKind.Completion, new VerifyOutput(["B"], [], true)),
+            ];
+        });
+
+        if (!automatic)
+        {
+            // No Publish execution binds these competing producers yet. Every check remains unanswered.
+            var early = await service.OpenAsync(id, default);
+            var story = (await service.GetAsync(id, early.Deck.Id, default)).Story;
+            story.GetProperty("pr").GetRawText().ShouldContain("no verified findings");
+            model.Requests.Single().Inputs.Single(i => i.Name == "deck.seeded-questions").Body.Split('\n')
+                .ShouldBe(["q1 [check, check] Rounding rule", "q2 [check, check] Currency rule", "q3 [check, check] Tax rule"]);
+            return;
+        }
+
+        var context = sp.GetRequiredService<AppDbContext>();
+        var run = await context.ReviewRuns.Include(r => r.Subject).Include(r => r.Iterations).Include(r => r.Nodes).SingleAsync(r => r.Id == id);
+        var walk = new ReviewWalk(sp, sp.GetRequiredService<IReviewWalkStore>(), sp.GetRequiredService<IUnitOfWork>(),
+            run, run.Iterations.Single(), graph, TimeProvider.System);
+        var publish = graph.Node("publish")!;
+        var execution = walk.NewExecution(publish.Id, publish.Kind);
+        execution.Status = ReviewNodeStatus.Running;
+        await context.SaveChangesAsync();
+        var result = await ReviewReviewSteps.PublishAsync(walk, publish, execution, default);
+        result.Kind.ShouldBe(NodeResultKind.Succeeded, result.Summary);
+        result = await ReviewDeckSteps.AfterPublishAsync(walk, publish, execution, result, default);
+        var generated = await context.ReviewDecks.AsNoTracking().SingleAsync(d => d.RunId == id);
+        (generated.Source, generated.ExecutionId).ShouldBe(("auto", (Guid?)execution.Id));
+        (await context.ReviewFindings.AnyAsync(f => f.RunId == id)).ShouldBeFalse();
+        execution.OutputJson = ReviewWalk.ToJson(result.Output!);
+        execution.Status = ReviewNodeStatus.Succeeded;
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var published = await context.ReviewFindings.AsNoTracking().SingleAsync(f => f.RunId == id);
+        (published.CheckId, published.Title, published.Posted).ShouldBe(("rounding", rounding.Title, true));
+        var opened = await service.OpenAsync(id, default);
+        (opened.Cached, opened.ModelCalls, opened.Deck.Id).ShouldBe((true, 0, generated.Id));
+        var cached = (await service.GetAsync(id, opened.Deck.Id, default)).Story;
+        cached.GetRawText().ShouldNotContain(currency.Title);
+        var questions = cached.Deserialize<DeckStory>(ReviewWalk.Json)!.Slides.SelectMany(s => s.Columns)
+            .SelectMany(c => c).OfType<DeckQuestionBlock>().ToList();
+        questions.Count.ShouldBe(2);
+        (questions[0].Source, questions[0].CheckId, questions[0].Body).ShouldBe(("finding", "rounding", new DeckText(published.Title, "verified")));
+        (questions[1].Source, questions[1].CheckId, questions[1].Body).ShouldBe(("check", "currency", new DeckText("Currency rule", "missing")));
+        model.Requests.Single().Inputs.Single(i => i.Name == "deck.seeded-questions").Body.Split('\n')
+            .ShouldBe(["q1 [major, finding] Rounding at subtotal at Invoice.cs:1", "q2 [check, check] Currency rule"]);
+    }
+
     [Test]
     [Arguments(false)]
     [Arguments(true)]
@@ -253,17 +340,8 @@ public sealed class ReviewDeckSlideTests
         await using var services = Services(schema.ConnectionString, new(), model);
         await using var scope = services.CreateAsyncScope();
         var sp = scope.ServiceProvider;
-        var workflow = sp.GetRequiredService<ReviewWorkflowService>().Default;
-        var publish = workflow.Node("publish")! with
-        {
-            Params = new Dictionary<string, object?> { ["inputs"] = new[] { "collate", "verify" } },
-        };
-        var graph = workflow with
-        {
-            Nodes = [.. workflow.Nodes.Where(n => n.Id != "publish"), workflow.Node("verify")! with { Id = "verify-decoy" }, publish],
-            Edges = [.. workflow.Edges.Where(e => e.From != "verify"),
-                new("verify", "verify-decoy", null, null, null, null), new("verify-decoy", "publish", null, null, null, null)],
-        };
+        var graph = TwoVerifiers(sp.GetRequiredService<ReviewWorkflowService>().Default);
+        var publish = graph.Node("publish")!;
         var primary = Candidate("C1", "Rounding at subtotal");
         var folded = primary with { AlsoChecks = ["currency"] };
         var id = await SeedAsync(sp, (row, db) =>
@@ -597,7 +675,7 @@ public sealed class ReviewDeckSlideTests
                 ? """{"headline":"Outline for invoices"}"""
                 : request.Inputs.Any(i => i.Name == "deck.slide" && i.Body.Contains("write: asks and questions"))
                 ? """{"asks":[],"questions":[]}"""
-                : """{"summary":{"headline":"Updated totals","why":"Round only after summing","risk":{"level":"low","reason":"local"}}}""",
+                : """{"summary":{"headline":"Updated totals","why":"Round only after summing","risk":{"level":"low","reason":"local"}},"flows":[],"questions":[],"rollout":[]}""",
             new DecisionUsage(20, 10), 0.001m, "actual", new DecisionServedBy(options.ProviderId, "Http", ScriptedCompletions.Model)));
 
         return new ServiceCollection().AddLogging()

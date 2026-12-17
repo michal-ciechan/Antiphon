@@ -76,13 +76,25 @@ Run CP-2 before the repair and the complete Final table on fresh outputs afterwa
 CP-6 covers both verifier outcomes and the retry on the service build. Review measured
 173 s, 314 s and 58 s for the builds. Keep the provisional estimates and timeouts.
 
+## Second publication after Review bb8b4cab
+
+D2 covers competing verifiers that keep different primary findings. Run CP-7 alone
+before the fix, then all rows with fresh outputs. Check the auto request before the
+executor saves Publish, then the published finding and cached story. Only the named
+rounding survivor answers rounding and its folded tax check. Currency stays open.
+Without a binding before Publish, keep all three checks open and show no verified
+finding. Use the existing shared database template and in-process model and host.
+Review measured 153 s, 566 s and 41 s for builds. Keep the existing provisional
+budgets and timeouts. CP-7 shares CP-2's build and repeats two service cases.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---|---|
-| CP-1 | all | `tests/Antiphon.Server.Review.Tests -> bin-c2568-2460-final-diff/` | context | `/*/*/ReviewDeckDiffTests/*` | V-1, V-2, V-3 | all listed, 0 failed | 24 | 6 |
-| CP-2 | all | `tests/Antiphon.Tests -> bin-c2568-2460-final-service/` | service | `/*/*/ReviewDeckSlideTests/*` | V-2, V-4, R-1, D1-D4 | all listed, 0 failed | 22 | 9 |
-| CP-3 | all | `tests/Antiphon.Tests.Invariants -> bin-c2568-2460-final-fixture/` | fixture | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | all listed, 0 failed | 1 | 2 |
+| CP-1 | all | `tests/Antiphon.Server.Review.Tests -> bin-c2568-5c73-red-diff/` | context | `/*/*/ReviewDeckDiffTests/*` | V-1, V-2, V-3 | all listed, 0 failed | 24 | 6 |
+| CP-2 | all | `tests/Antiphon.Tests -> bin-c2568-5c73-red-service/` | service | `/*/*/ReviewDeckSlideTests/*` | V-2, V-4, R-1, D1-D4 | all listed, 0 failed | 24 | 9 |
+| CP-3 | all | `tests/Antiphon.Tests.Invariants -> bin-c2568-5c73-red-fixture/` | fixture | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | all listed, 0 failed | 1 | 2 |
 | CP-4 | all | CP-2 | layering | `/*/*/C1729LayeringGuardTests/*` | R-2 | all listed, 0 failed | 12 | 1 |
 | CP-5 | all | CP-2 | final-guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)/*` | R-2 | all listed, 0 failed | 74 | 2 |
 | CP-6 | all | CP-2 | recheck | `/*/*/ReviewDeckSlideTests/(Published_folds_come_from_the_declared_verifier_even_when_a_decoy_runs_later*)\|(Same_round_recheck_leaves_checks_folded_only_in_the_failed_attempt_unanswered*)` | R-1, D2 | all listed, 0 failed | 3 | 1 |
+| CP-7 | all | CP-2 | survivors | `/*/*/ReviewDeckSlideTests/Disagreeing_verifiers_only_supply_the_survivors_bound_by_publish` | R-1, D2 | all listed, 0 failed | 2 | 1 |
