@@ -19,7 +19,7 @@ function extract(name) {
   assert.ok(end > start);
   return source.slice(start + 1, end + 2);
 }
-const functions = ['stack_env_value', 'runner_workspace_slots_enabled', 'runner_linux_compiler_policy', 'deployed_sha12',
+const functions = ['stack_env_value', 'runner_workspace_slots_setting', 'runner_linux_compiler_policy', 'deployed_sha12',
   'broker_sha12', 'compose_host', 'compose_temp', 'case_deploy_parent', 'case_deploy_temp_runner']
   .map(extract).join('\n');
 const env = { ...process.env, CHECKOUT: repo, CASE_DIR: root, SERVER2_ENV: root + '/stack.env',
@@ -102,6 +102,18 @@ for (const [file, wrapper, phase, expected] of [
   }
 }
 console.log(`PASS budget-cases=${budgetCases}`);
+let budgetRefusals = 0;
+for (const value of ['0', '-1', '2147483648', '200\n' + budgetKey + '=64']) {
+  save(env.SERVER2_ENV, undefined);
+  fs.appendFileSync(env.SERVER2_ENV, budgetKey + '=' + value + '\n');
+  for (const action of ['compose_host', 'case_deploy_parent']) {
+    const before = fs.readFileSync(env.SERVER2_ENV);
+    assert.equal(bash(phaseStubs + '\n' + action + '\n', 2), 'RunnerWorkspaceSlotsSettingInvalid\n');
+    assert.deepEqual(fs.readFileSync(env.SERVER2_ENV), before);
+    budgetRefusals++;
+  }
+}
+console.log(`PASS budget-refusals=${budgetRefusals}`);
 // Refusals exercise the complete production phases and wrappers. Every boundary that could
 // start/change anything leaves a marker and exits; checking the fixture tree catches writes too.
 const malformed = [
@@ -230,7 +242,7 @@ for (const temp of [false, true]) {
   }
 }
 // Missing file also defaults false; no env file is sourced.
-assert.equal(bash('runner_workspace_slots_enabled "$FIXTURE_ROOT/nonexistent.env"\n').trim(), 'false');
+assert.equal(bash('runner_workspace_slots_setting "$FIXTURE_ROOT/nonexistent.env"\n').trim(), 'false');
 save(env.SERVER2_ENV, undefined);
 save(env.SERVER2_TEMP_ENV, undefined);
 const current = JSON.parse(bash('compose_host config --format json\n'));
