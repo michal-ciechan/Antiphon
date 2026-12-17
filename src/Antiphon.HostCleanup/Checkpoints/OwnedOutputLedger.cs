@@ -220,7 +220,9 @@ public sealed class CheckpointOutputLedger(CheckpointCleanupContext context)
                 if (!Io.PlainlyNotReparsePoint(path)
                     && (Io.LinkTarget(path) is not null || (Io.Attributes(path) & FileAttributes.ReparsePoint) != 0))
                     throw new IOException("linked output");
-                var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
+                // Only normalize real separators. On Unix a literal backslash belongs to
+                // the name, and interpreting it as a separator could escape the admitted root.
+                var relative = Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/');
                 if (relative == Ledger) continue;
                 if (Io.DirectoryExists(path)) { entries.Add(relative, "directory"); queue.Enqueue(path); }
                 else { entries.Add(relative, "file-size:" + Io.Length(path)); }
