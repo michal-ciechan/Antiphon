@@ -1,6 +1,7 @@
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Deck;
 using Antiphon.Server.Application.Review.Layers;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Shouldly;
 using TUnit.Core;
@@ -178,6 +179,96 @@ public sealed class ReviewDeckPromptTests
             prompt: ReviewDeckPrompts.Resolve(ReviewDeckKinds.Reviewer, [Bundle(ReviewLayerKinds.Repo, "acme/widgets", RepoSha, Style("House style."))]));
         ReviewDeckBuilder.OutlineRequest(plain).Instructions.ShouldNotContain("The deck's own instructions");
         ReviewDeckBuilder.SlideRequest(styled, story, summary, "summary").Instructions.ShouldNotContain("The deck's own instructions");
+    }
+
+    [Test]
+    [Arguments(ReviewDeckKinds.Reviewer, "")]
+    [Arguments(ReviewDeckKinds.Reviewer, "slide-guidance")]
+    [Arguments(ReviewDeckKinds.Release, "slide-guidance")]
+    public async Task C2567_shared_slide_text_and_style_reach_all_three_calls(string kind, string anchor)
+    {
+        var policy = new ReviewPolicySettings { Deck = new() { PerSlide = true } };
+        ReviewDeckSteps.PerSlide(policy, kind).ShouldBeTrue();
+        const string guidance = "Lead with the retry limit and describe one flow.";
+        const string voice = "Use the team's vocabulary.";
+        var file = $"prompts/pr-deck/slide-{kind}.md";
+        var team = Bundle(ReviewLayerKinds.Team, "acme/payments", OrgSha, Style(voice));
+        var repo = Bundle(ReviewLayerKinds.Repo, "acme/widgets", RepoSha, new()
+        {
+            [file] = anchor.Length == 0 ? guidance : $"<!-- @section: {anchor} -->\n{guidance}",
+        });
+        var prompt = ReviewDeckPrompts.Resolve(kind, [team, repo], deck: policy.Deck);
+        var slide = prompt.Stamp.Parts.Single(p => p.Part == ReviewDeckPrompts.SlidePart);
+        (slide.File, slide.Layer).ShouldBe((file, repo.Label));
+        prompt.Stamp.Version.ShouldNotBe(ReviewDeckPrompts.Resolve(kind, [team], deck: policy.Deck).Version);
+
+        var calls = await SummaryCalls(prompt, kind);
+        foreach (var instructions in new[] { calls.Outline, calls.Write, calls.Regenerate })
+        {
+            instructions.ShouldContain(voice, Case.Sensitive);
+            instructions.ShouldEndWith(guidance + "\n", Case.Sensitive);
+            instructions.ShouldContain($"({file} from {repo.Label})", Case.Sensitive);
+            instructions.ShouldNotContain("@section");
+        }
+    }
+
+    [Test]
+    public async Task C2567_moving_text_between_calls_invalidates_the_deck_even_when_whole_deck_text_is_identical()
+    {
+        const string guidance = "Keep the headline short.";
+        ReviewDeckPrompt Resolve(string anchor) => ReviewDeckPrompts.Resolve(ReviewDeckKinds.Reviewer, instanceFiles: new Dictionary<string, string>
+        {
+            ["prompts/pr-deck/slide-reviewer.md"] = $"<!-- @section: {anchor} -->\n{guidance}",
+        });
+
+        var outline = Resolve("outline");
+        var summary = Resolve("slide-summary");
+        outline.Instructions.ShouldBe(summary.Instructions);
+        var before = await SummaryCalls(outline);
+        var after = await SummaryCalls(summary);
+        before.Outline.ShouldContain(guidance);
+        before.Write.ShouldNotContain(guidance);
+        after.Outline.ShouldNotContain(guidance);
+        after.Write.ShouldContain(guidance);
+        after.Regenerate.ShouldContain(guidance);
+        summary.Version.ShouldNotBe(outline.Version);
+        summary.Stamp.Version.ShouldBe(summary.Version);
+    }
+
+    [Test]
+    public async Task C2567_without_a_slide_file_only_the_style_changes()
+    {
+        var deck = new ReviewDeckPolicySettings { PerSlide = true };
+        var builtIn = await SummaryCalls(null);
+        (await SummaryCalls(ReviewDeckPrompts.Resolve(ReviewDeckKinds.Reviewer, deck: deck))).ShouldBe(builtIn);
+        const string voice = "Use plain language.";
+        var styled = await SummaryCalls(ReviewDeckPrompts.Resolve(ReviewDeckKinds.Reviewer, instanceFiles: Style(voice), deck: deck));
+        styled.Outline.ShouldBe(builtIn.Outline + "\n\n" + voice + "\n");
+        styled.Write.ShouldBe(builtIn.Write.Replace(ReviewDeckBuilder.Rules, voice + "\n", StringComparison.Ordinal));
+        styled.Regenerate.ShouldBe(builtIn.Regenerate.Replace(ReviewDeckBuilder.Rules, voice + "\n", StringComparison.Ordinal));
+    }
+
+    private static async Task<(string Outline, string Write, string Regenerate)> SummaryCalls(ReviewDeckPrompt? prompt,
+        string kind = ReviewDeckKinds.Reviewer)
+    {
+        var draft = ReviewDeckBuilder.Prepare(Inputs(), ReviewFileClassifier.Default, kind, prompt);
+        var outline = ReviewDeckBuilder.OutlineRequest(draft).Instructions;
+        var story = (await ReviewDeckBuilder.AssembleOutlineAsync(draft, """{"headline":"Retry overrides"}""",
+            (_, _) => Task.FromResult<string?>(null), CancellationToken.None)).Story;
+        var index = story.Pending.ShouldNotBeNull().Single(i => ReviewDeckBuilder.SectionOf(story.Slides[i]) == "summary");
+        var write = ReviewDeckBuilder.SlideRequest(draft, story, index, "summary", first: true).Instructions;
+        const string answer = """{"summary":{"headline":"Retry override","why":"Set a limit","risk":{"level":"low"}}}""";
+        var (written, _) = await ReviewDeckBuilder.AssembleSlideAsync(draft, answer, "summary", 0,
+            (_, _) => Task.FromResult<string?>(null), CancellationToken.None);
+        var slides = story.Slides.ToList();
+        slides[index] = written.ShouldNotBeNull();
+        story = story with { Slides = slides, Pending = story.Pending!.Except([index]).ToList() };
+        var regenerate = ReviewDeckBuilder.SlideRequest(draft, story, index, "summary", first: false).Instructions;
+        outline.ShouldStartWith(ReviewDeckBuilder.OutlineRequestMarker, Case.Sensitive);
+        outline.ShouldContain(ReviewDeckBuilder.OutlineShape, Case.Sensitive);
+        write.ShouldStartWith(ReviewDeckBuilder.WriteSlideRequestMarker, Case.Sensitive);
+        regenerate.ShouldStartWith(ReviewDeckBuilder.SlideRequestMarker, Case.Sensitive);
+        return (outline, write, regenerate);
     }
 
     [Test]
