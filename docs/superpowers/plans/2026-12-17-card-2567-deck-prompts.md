@@ -10,6 +10,11 @@ The only feature class is ReviewDeckPromptTests. Final also covers the two
 matching impact globs and the named verification profile guards in one filter
 per project. No native branch, migration, live provider or UI step is involved.
 
+At 8bd4acd11d23867274c3cc8a03b832adb7c22d60 CP-1 passed 10 of 13. Both
+`slide-guidance` cases lost their text and the two call assignments shared one
+version. The plain file and fallback cases passed. Slot admission took 120 s,
+the build 184 s and tests 0.41 s. S2 uses a fresh CP-1 output.
+
 ## Performance budget
 
 The adjacent CARD-2568 plan observed builds of 173, 58 and 314 seconds for
@@ -37,6 +42,6 @@ Uninstrumented phases remain unknown.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---|---|
-| CP-1 | all | `tests/Antiphon.Server.Review.Tests -> bin-c2567-red/` | prompts | `/*/*/ReviewDeckPromptTests/*` | V-1, V-2, R-1 | all listed, 0 failed | 13 | 6 |
+| CP-1 | all | `tests/Antiphon.Server.Review.Tests -> bin-c2567-prompts/` | prompts | `/*/*/ReviewDeckPromptTests/*` | V-1, V-2, R-1 | all listed, 0 failed | 13 | 6 |
 | CP-2 | all | `tests/Antiphon.Tests.Invariants -> bin-c2567-fixture/` | fixture | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | all listed, 0 failed | 1 | 2 |
 | CP-3 | all | `tests/Antiphon.Tests -> bin-c2567-final/` | guards | `/*/*/(C1729LayeringGuardTests*)\|(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)/*` | R-2 | all listed, 0 failed | 86 | 10 |
