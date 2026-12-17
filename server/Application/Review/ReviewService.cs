@@ -705,13 +705,19 @@ public sealed class ReviewService(
     /// </summary>
     public async Task RefreshAsync(Guid id, CancellationToken ct)
     {
+        using var syncGate = await EnterRunSyncAsync(id, ct);
+        await RefreshAsync(id, null, ct);
+    }
+
+    private async Task<IDisposable?> EnterRunSyncAsync(Guid id, CancellationToken ct)
+    {
+        if (poller is null)
+            return null;
         // Only discover the gate key outside the lock. The tracked walk and host snapshot must both
         // follow any check or push that wins the gate, including its behind head and notice.
-        var identity = poller is null ? null : await store.FindRunAsync(Scope, id, ReviewRunGraph.Subject, tracked: false, ct)
+        var identity = await store.FindRunAsync(Scope, id, ReviewRunGraph.Subject, tracked: false, ct)
             ?? throw reads.RunNotFound(id);
-        using var syncGate = poller is not null && identity?.GitHubRepositoryKey is { } key
-            ? await poller.EnterSyncAsync(key, identity.Subject?.PrNumber, ct) : null;
-        await RefreshAsync(id, null, ct);
+        return identity.GitHubRepositoryKey is { } key ? await poller.EnterSyncAsync(key, identity.Subject?.PrNumber, ct) : null;
     }
 
     /// <summary>
@@ -1289,8 +1295,13 @@ public sealed class ReviewService(
     /// <c>POST /api/review-runs/{id}/rounds</c>: a signed-in person's round request. GitHub #310: at a human gate it is that gate's
     /// Another round, decided as them; pushes, commands and reconciliation stay refused there.
     /// </summary>
-    public Task<ReviewRunDetailDto> RequestRoundAsync(Guid runId, string? steerPrompt, string actor, CancellationToken ct) =>
-        RequestRoundAsync(runId, steerPrompt, actor, null, ct, fresh: null, byPerson: true);
+    public async Task<ReviewRunDetailDto> RequestRoundAsync(Guid runId, string? steerPrompt, string actor, CancellationToken ct)
+    {
+        // Wait for any in-flight behind edit and keep the gate through the caught-up edit.
+        // Poller commands and reconciliation already own this gate and call the inner overload.
+        using var syncGate = await EnterRunSyncAsync(runId, ct);
+        return await RequestRoundAsync(runId, steerPrompt, actor, null, ct, fresh: null, byPerson: true);
+    }
 
     /// <summary>
     /// A manual review round (<c>POST /api/review-runs/{id}/rounds</c>, or a <c>/antiphon review</c>
@@ -2578,7 +2589,7 @@ public sealed class ReviewService(
                 logger?.LogWarning(ex, "Could not set behind status for review run {RunId}", run.Id);
             }
         }
-        // A manual round can catch up while compare or the status write is in flight.
+        // Keep the persisted-head check as well as ordering the host writes under the PR lock.
         if (!binding.Host.Capabilities.CanPostConversation || await work.RunBehindHeadShaAsync(run.Id, ct) != head)
             return;
         var body = ReviewBehindNotice.Comment(head, refusal, commits);

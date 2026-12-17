@@ -19,7 +19,9 @@ results. The repair reuses its verification design and adds two failure sequence
   cleanup and contract snapshots.
 
 S1 groups the separate D1 and D2 red commits. S2 groups their separate fixes.
-Run CP-1 again on the fixed tip with a fresh output, then the remaining S2 rows.
+CP-1 ran on 296bc2ff0f696aa519d41a6c8dde15e89e8c8e7f using bin-c2555-repair-red/.
+All three failed on the expected assertions. Rerun CP-1 on the fixed tip with
+the same filter and a fresh output shared by the S2 rows.
 Original CP-1, CP-7 and CP-13 retain their exact method filters in CP-3 to CP-5.
 The identical polling selections CP-3 and CP-8 now share CP-2. Original command
 rows CP-2, CP-4, CP-5 and CP-6 were the same client selection across earlier UI
@@ -41,8 +43,8 @@ unknown. No timeout changes.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2555-repair-red/` | integrity | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/C2555_repair_*` | V-1, V-3 | Both failures lose the pause and the delayed edit lands last before repair, then 0 failed | 3 | 12 |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2555-repair/` | polling | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/*` | V-1, V-3, R-1 | 0 failed | 66 | 15 |
+| CP-1 | S2 | `tests/Antiphon.Tests -> bin-c2555-repair/` | integrity | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/C2555_repair_*` | V-1, V-3 | Both failures lose the pause and the delayed edit lands last before repair, then 0 failed | 3 | 12 |
+| CP-2 | S2 | CP-1 | polling | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/*` | V-1, V-3, R-1 | 0 failed | 66 | 15 |
 | CP-3 | S2 | CP-2 | resume | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/C2555_resume*` | V-1 | 0 failed | 3 | 1 |
 | CP-4 | S2 | CP-2 | notice | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/C2555_notice*` | V-3 | 0 failed | 1 | 1 |
 | CP-5 | S2 | CP-2 | cap-order | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/A_reached_daily_budget_publishes_one_cap_event_lists_the_skipped_prs_and_resets_the_next_day` | R-1 | 0 failed | 1 | 2 |

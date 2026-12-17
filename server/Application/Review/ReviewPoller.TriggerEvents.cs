@@ -372,7 +372,7 @@ public sealed partial class ReviewPoller
     // Lets an interleaving test release the in-flight host write once a second request is waiting.
     internal Action<string>? BeforeSyncWait { get; set; }
 
-    // Sync joins the same critical section as a pause of its PR (GitHub #322: the PR's lock; the whole repository when the PR is
+    // Sync and catch-up join the same critical section as a pause (GitHub #322: the PR's lock; the whole repository when the PR is
     // unknown). Polling and check deliveries already hold it.
     internal Task<IDisposable> EnterSyncAsync(string repositoryId, int? pr, CancellationToken ct)
     {
