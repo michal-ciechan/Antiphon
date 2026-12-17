@@ -80,6 +80,11 @@ public static class ReviewDeckFinding
         var source = candidates.FirstOrDefault(c => c.File == finding.FilePath && c.Anchor == finding.Anchor
             && string.Equals(c.Check, check, StringComparison.OrdinalIgnoreCase));
         var assessment = source is null ? null : verify?.Assessments?.GetValueOrDefault(source.Cid);
+        return FactsOf(finding, assessment);
+    }
+
+    private static ReviewDeckFindingFacts FactsOf(ReviewFinding finding, ReviewVerification? assessment)
+    {
         var facts = assessment?.Facts ?? finding.VerifierFacts;
         var worth = assessment?.Worth ?? finding.VerifierWorth;
         var verification = facts is null && worth is null && assessment is null
@@ -111,7 +116,7 @@ public static class ReviewDeckFinding
     internal static List<DeckSlide> Slides(ReviewDeckDraft draft, DeckSummaryBlock summary, List<DeckFlowBlock> flows, List<DeckQuestionBlock> questions)
     {
         var facts = draft.Finding ?? throw new InvalidOperationException("A finding deck is made from its finding.");
-        var slides = new List<DeckSlide> { ClaimSlide(summary, facts) };
+        var slides = new List<DeckSlide> { ClaimSlide(summary, facts, draft.Inputs.Findings.Count > 0) };
         slides.AddRange(flows.Select(f => new DeckSlide("Call path", f.Title, "single", [[f]])));
         slides.Add(EvidenceSlide(draft, facts));
         slides.Add(VerifySlide(facts));
@@ -121,12 +126,12 @@ public static class ReviewDeckFinding
         return slides;
     }
 
-    private static DeckSlide ClaimSlide(DeckSummaryBlock summary, ReviewDeckFindingFacts facts)
+    private static DeckSlide ClaimSlide(DeckSummaryBlock summary, ReviewDeckFindingFacts facts, bool verified)
     {
         List<DeckBlock> claim =
         [
             new DeckCardBlock($"{facts.Key} · {facts.Severity}" + (facts.CheckId is { } check ? $" · {check}" : ""),
-                new DeckText($"{facts.Title}\n{Where(facts)}", "verified")),
+                new DeckText($"{facts.Title}\n{Where(facts)}", verified ? "verified" : "documented")),
             new DeckCardBlock("What the review found", new DeckText(Clip(facts.Body, 1_200), "inferred")),
         ];
         if (!string.IsNullOrWhiteSpace(facts.Suggestion))
@@ -200,9 +205,15 @@ public static class ReviewDeckFinding
         string? createdBy, CancellationToken ct)
     {
         var all = await ReviewDeckSteps.InputsAsync(walk, finding.FilePath, ct);
-        var facts = FactsOf(finding, all.Findings, ReviewWalk.Output<VerifyOutput>(walk.LatestOf("VerifyFindings")));
-        // Only this finding seeds a question; no selected check adds one.
-        var inputs = all with { Findings = [CandidateOf(finding)], Selection = null };
+        // Publish maps the verifier's candidate IDs to persistent finding keys. The two ID
+        // spaces are independent. Never use a stored finding key to look up a candidate score.
+        var publication = ReviewInputResolver.Read<PublishOutput>(walk.LatestOf("Publish"));
+        var facts = publication is null
+            ? FactsOf(finding, ReviewDeckSteps.PendingCandidates(walk), ReviewWalk.Output<VerifyOutput>(walk.LatestOf("VerifyFindings")))
+            : FactsOf(finding, publication.VerificationByFinding?.GetValueOrDefault(finding.Key));
+        // A closed or unverified finding can be explained without accrediting it as a current finding.
+        var eligible = all.Findings.Any(c => c.Cid == finding.Key && c.File == finding.FilePath && c.Anchor == finding.Anchor);
+        var inputs = all with { Findings = eligible ? [CandidateOf(finding)] : [], Selection = null };
         var prompt = await ReviewDeckPrompts.ForWalkAsync(walk, ReviewDeckKinds.Finding, ct);
         var draft = ReviewDeckBuilder.Prepare(inputs, walk.Services.GetRequiredService<ReviewFileClassifier>(), ReviewDeckKinds.Finding, prompt);
         draft = draft with

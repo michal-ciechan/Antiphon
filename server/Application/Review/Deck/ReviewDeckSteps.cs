@@ -670,7 +670,7 @@ public static class ReviewDeckSteps
         return rounds[0] with { Candidates = checks };
     }
 
-    private static IReadOnlyList<FindingCandidate> PendingCandidates(ReviewWalk walk)
+    internal static IReadOnlyList<FindingCandidate> PendingCandidates(ReviewWalk walk)
     {
         // Until Publish binds its inputs, competing producers cannot attest to primary or folded checks.
         if (walk.NodesOf(ReviewWorkflowSteps.CollateFindings).Count != 1 || walk.NodesOf(ReviewPublishConfiguration.VerifyStep).Count != 1)
