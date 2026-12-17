@@ -1066,6 +1066,10 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
 
             session.StopIntents = StopIntents;
             await session.KillAsync(timeout, ct);
+            // The bounded exit wait can finish while the child still owns its seat.
+            if (!session.HasExited)
+                return new RunnerKillGenerationResult(
+                    sessionId, false, KillGenerationOutcomes.ExitUnconfirmed, session.AcceptedStartedAt);
             return new RunnerKillGenerationResult(
                 sessionId, true, KillGenerationOutcomes.Killed, session.AcceptedStartedAt, session.ToDto().ExitReason);
         }
