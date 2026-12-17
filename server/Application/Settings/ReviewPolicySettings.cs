@@ -69,6 +69,21 @@ public sealed class ReviewPolicySettings
     /// </summary>
     public ReviewSizeExcludeSettings? SizeExclude { get; set; }
 
+    /// <summary>
+    /// GitHub #338: how a file the PR deletes outright counts toward the counted size: <c>full</c> (every line, as before),
+    /// <c>weighted:&lt;0..1&gt;</c> (that share of its lines) or <c>none</c>. Null is <see cref="DefaultSizeCountDeletedFiles"/>
+    /// (<c>none</c>): a removal PR is judged on what it adds and changes, and the risk of a removal (what still depends on the code) is
+    /// the categoriser's and the checks', not the line count's. Lines a modified file loses still count. Set per repo under
+    /// <c>Repos:&lt;repo&gt;</c> and in policy layers (<c>sizeCountDeletedFiles</c>); lowering it in a layer is a gate change.
+    /// </summary>
+    public string? SizeCountDeletedFiles { get; set; }
+
+    /// <summary>
+    /// GitHub #338: the default <see cref="SizeCountDeletedFiles"/>: files deleted outright do not count, so the size gate reads the
+    /// added and modified lines (the issue's "the gate reads the first number by default").
+    /// </summary>
+    public const string DefaultSizeCountDeletedFiles = NoneSentinel;
+
     /// <summary><c>approval.humanRequiredWhen.concededDisputes</c>.</summary>
     public int HumanRequiredConcededDisputesAtLeast { get; set; } = 2;
 
@@ -586,6 +601,7 @@ public sealed class ReviewPolicySettings
         policy.HumanRequiredCategories = entry.HumanRequiredCategories ?? HumanRequiredCategories;
         policy.ApprovalExtensionCalls = entry.ApprovalExtensionCalls ?? ApprovalExtensionCalls;
         policy.LargeSizes = entry.LargeSizes ?? LargeSizes;
+        policy.SizeCountDeletedFiles = entry.SizeCountDeletedFiles ?? SizeCountDeletedFiles;
         policy.SizeExclude = entry.SizeExclude is { } sizeExclude
             ? new ReviewSizeExcludeSettings { Classes = sizeExclude.Classes ?? SizeExclude?.Classes, Globs = sizeExclude.Globs ?? SizeExclude?.Globs }
             : SizeExclude;
@@ -726,6 +742,9 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #137: each member set replaces the instance member; a member left unset keeps the instance value.</summary>
     public ReviewSizeExcludeSettings? SizeExclude { get; set; }
+
+    /// <summary>GitHub #338: this repo's <see cref="ReviewPolicySettings.SizeCountDeletedFiles"/>; unset keeps the instance value.</summary>
+    public string? SizeCountDeletedFiles { get; set; }
 
     public int? HumanRequiredExternalContractAtLeast { get; set; }
 
