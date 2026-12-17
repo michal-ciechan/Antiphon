@@ -32,7 +32,7 @@ Run `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-17-c
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2574-replies-red/` | red | `/*/Antiphon.Tests.Review/ReviewConversationReplySyncTests/*` | V-1, V-2, V-3, R-1 | 2 passed, 3 excess read failures | 5 | 14 | false |
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2574-replies-red2/` | red | `/*/Antiphon.Tests.Review/ReviewConversationReplySyncTests/*` | V-1, V-2, V-3, R-1 | 2 passed, 3 excess read failures | 5 | 14 | false |
 | CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2574-replies-green/` | green | `/*/Antiphon.Tests.Review/ReviewConversationReplySyncTests/*` | V-1, V-2, V-3, R-1 | 5 passed | 5 | 14 | false |
 | CP-3 | S2 | CP-2 | guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(TestLaneCategoryGuardTests*)/*` | R-2 | 86 passed | 86 | 3 | false |
 | CP-4 | S2 | `tests/Antiphon.Tests.Invariants -> bin-c2574-replies-cleanup/` | cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | 1 passed | 1 | 2 | false |
