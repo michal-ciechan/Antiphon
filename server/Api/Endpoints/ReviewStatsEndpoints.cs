@@ -13,6 +13,16 @@ public static class ReviewStatsEndpoints
 {
     public static void MapReviewStatsEndpoints(this WebApplication app)
     {
+        // This window spans every repository on the instance. Keep it outside the repository-scoped group.
+        app.MapGet("/api/review-stats/code-host", (string? endpoint, string? caller, long? before,
+            CodeHostCallStats calls, ReviewReadScope reads, ReviewViewer viewer, HttpContext http) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            if (!reads.IsOperator(viewer))
+                throw new ForbiddenException("Code host calls require review operator access.", "review_operator_required");
+            return Results.Ok(calls.Read(endpoint, caller, before));
+        }).WithTags("Review engine");
+
         var group = app.MapGroup("/api/review-stats").WithTags("Review engine")
             .WithMetadata(new RepositoryReviewEndpoint());
 

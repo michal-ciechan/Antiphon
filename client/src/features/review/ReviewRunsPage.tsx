@@ -128,6 +128,7 @@ function RunsSkeleton() {
 /** /reviews — every review run: KPI filter cards, a dense table (default) or a board, search. */
 export function ReviewRunsPage() {
   useReviewLiveUpdates()
+  const me = useReviewMe().data
   // GitHub #265: filters, search and view in the URL, in step with the store.
   useRunsFiltersInUrl()
   const now = useNow()
@@ -265,6 +266,9 @@ export function ReviewRunsPage() {
             <Button component={Link} to="/reviews/routing" size="xs" variant="default">Reviewer routing</Button>
             <Button component={Link} to="/reviews/evals" size="xs" variant="default">Evals</Button>
             <Button component={Link} to="/reviews/costs" size="xs" variant="default">Costs</Button>
+            {me?.maySaveInstanceWorkflow && (
+              <Button component={Link} to="/reviews/stats/code-host" size="xs" variant="default">Code host calls</Button>
+            )}
             <Button component={Link} to="/reviews/settings" size="xs" variant="default">My review settings</Button>
           </>}
           <Button size="xs" variant="default" onClick={() => setExtensionsOpen(true)}>Extensions</Button>
