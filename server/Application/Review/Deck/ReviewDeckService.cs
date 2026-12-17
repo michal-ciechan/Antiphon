@@ -488,15 +488,10 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
         var chain = ChainOf(walk, walk.Workflow);
         try
         {
-            // GitHub #218 follow-up: an update of the newest readable deck of the PR at an earlier head, unless rebuilding or deck.incremental is off.
             var scope = reads.ScopeFor(viewer);
-            var previous = rebuild ? null : await ReviewDeckSteps.PreviousAsync(walk, id => store.RunVisibleAsync(scope, id, ct), ct, kind);
-            // GitHub #218 (reopened): a first deck of the PR opened lazily is written outline first; an update of a previous deck stays one
-            // update (its unchanged slides are carried, so there is little left to write).
-            if (outline && previous is null)
-                return await ReviewDeckSteps.OutlineAsync(walk, chain, source, viewer.Login, kind, ct);
             var inputs = await ReviewDeckSteps.InputsAsync(walk, focus, ct);
-            return await ReviewDeckSteps.GenerateAsync(walk, chain, inputs, source, null, viewer.Login, previous, rebuild, kind, ct);
+            return await ReviewDeckSteps.GenerateAsync(walk, chain, inputs, source, null, viewer.Login, kind,
+                id => store.RunVisibleAsync(scope, id, ct), rebuild, outline, ct);
         }
         catch (DecisionChainException ex)
         {

@@ -453,8 +453,10 @@ public static class ReviewDeckIncremental
                 switch (block)
                 {
                     case DeckSummaryBlock s:
+                        // The old risk combined code and model evidence at another head. Only a
+                        // fresh answer can raise the risk above what today's code establishes.
                         state.Summary = new AnswerSummary(s.Headline.Text, s.Why.Text, s.Why.Label, s.Points.Select(p => new AnswerText(p.Text, p.Label)).ToList(),
-                            new AnswerRisk(s.Risk.Level, s.Risk.Reason.Text));
+                            Risk: null);
                         break;
                     case DeckFlowBlock f:
                         state.Flows.Add((key, key, new AnswerFlow(f.Title,
