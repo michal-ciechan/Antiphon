@@ -130,6 +130,9 @@ public partial class ReviewEndToEndApiTests
             (await OpenAsync(client, id, "lee")).GetProperty("cached").GetBoolean().ShouldBeTrue();
 
             // A recheck at the same head must not borrow either the first iteration's decisions or its cache hit.
+            var deckId = deck.GetProperty("id").GetGuid();
+            var stored = await db.ReviewDecks.AsNoTracking().Where(d => d.Id == deckId).Select(d => d.StoryJson).SingleAsync(ct);
+            stored.ShouldContain("findingEvidence");
             db.ReviewIterations.Add(new ReviewIteration
             {
                 Id = Guid.NewGuid(), RunId = id, Iteration = 2, Round = 2, Trigger = "recheck", BaseSha = BaseSha,
@@ -144,6 +147,7 @@ public partial class ReviewEndToEndApiTests
             var prior = list.GetProperty("decks")[0];
             prior.GetProperty("id").GetGuid().ShouldBe(deck.GetProperty("id").GetGuid());
             var history = await client.GetFromJsonAsync<JsonElement>($"{path}/{prior.GetProperty("id").GetString()}", ct);
+            (await db.ReviewDecks.AsNoTracking().Where(d => d.Id == deckId).Select(d => d.StoryJson).SingleAsync(ct)).ShouldBe(stored);
             history.GetProperty("story").GetRawText().ShouldBe(detail.GetProperty("story").GetRawText());
             var reviewer = list.GetProperty("kinds").EnumerateArray().Single(k => k.GetProperty("kind").GetString() == "reviewer");
             foreach (var state in new[] { list, reviewer })

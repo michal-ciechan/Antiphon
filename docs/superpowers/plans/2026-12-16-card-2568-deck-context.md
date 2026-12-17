@@ -145,14 +145,33 @@ and supply a long test title to verify truncation. The other six rows failed
 receipt validation with `report_failed` on the mixed report. Run all seven with
 fresh outputs, unchanged selections and timeouts.
 
+## Republication repair after Review 6ef08fa2
+
+Run CP-2 and CP-8 serially on the witness commits together. CP-8 isolates the
+reported pending-history assertion. Check byte-identical storage before and
+after the recheck, then check the public warning and suppressed claims.
+Use fresh output paths for Final. The service row retains the shared database
+template and in-process model. Review measured 357 seconds for its build and
+15.3 seconds for its tests. CP-8 uses the existing isolated API fixture and
+shares the build. Collect both runs for this card at the same provisional
+budgets and unchanged timeouts.
+
+- D1 retains the revision 2 inferred high risk in history only after rewriting Questions.
+- D2 checks provider identity, casing, host, legacy names, evaluation and pinned runs.
+- D3 checks changed and matching effective decisions before Publish on the same head.
+- D4 checks the posted preview and generated summary when categorisation was skipped.
+- D5 controls completion order for two slide calls, including competing writes and
+  changed evidence. Check the stored story, pending slides, versions and accounting.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---|---|
 | CP-1 | all | `tests/Antiphon.Server.Review.Tests -> bin-c2568-8800-counted-diff/` | context | `/*/*/ReviewDeckDiffTests/*` | V-1, V-2, V-3 | all listed, 0 failed | 24 | 6 |
-| CP-2 | all | `tests/Antiphon.Tests -> bin-c2568-8800-counted-service/` | service | `/*/*/ReviewDeckSlideTests/*` | V-2, V-4, R-1, D1-D4 | all listed, 0 failed | 39 | 9 |
+| CP-2 | all | `tests/Antiphon.Tests -> bin-c2568-dc71-red/` | service | `/*/*/ReviewDeckSlideTests/*` | V-2, V-4, R-1, D1-D5 | all listed, 0 failed | 58 | 9 |
 | CP-3 | all | `tests/Antiphon.Tests.Invariants -> bin-c2568-8800-counted-fixture/` | fixture | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | all listed, 0 failed | 1 | 2 |
 | CP-4 | all | CP-2 | layering | `/*/*/C1729LayeringGuardTests/*` | R-2 | all listed, 0 failed | 12 | 1 |
 | CP-5 | all | CP-2 | final-guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)/*` | R-2 | all listed, 0 failed | 74 | 2 |
 | CP-6 | all | CP-2 | recheck | `/*/*/ReviewDeckSlideTests/(Published_folds_come_from_the_declared_verifier_even_when_a_decoy_runs_later*)\|(Same_round_recheck_leaves_checks_folded_only_in_the_failed_attempt_unanswered*)` | R-1, D2 | all listed, 0 failed | 3 | 1 |
 | CP-7 | all | CP-2 | survivors | `/*/*/ReviewDeckSlideTests/Disagreeing_verifiers_only_supply_the_survivors_bound_by_publish` | R-1, D2 | all listed, 0 failed | 2 | 1 |
+| CP-8 | all | CP-2 | history | `/*/*/ReviewEndToEndApiTests/C2561_Intake_refuses_without_spending_then_same_head_retry_uses_both_inputs_and_only_then_caches` | V-4, R-1 | all listed, 0 failed | 1 | 1 |
