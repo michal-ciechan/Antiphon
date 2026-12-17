@@ -57,8 +57,10 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
             });
         });
 
-        var exit = await CheckpointApp.ExecuteAsync(run, CancellationToken.None, Runtime(driver, _ => source));
+        var exit = await CheckpointApp.ExecuteAsync(run, CancellationToken.None, Runtime(driver, _ => source, realSnapshots: true));
         var report = Read(run);
+        // The one case here that writes host.txt and git.txt for real: git answers the unborn fixture HEAD (git children).
+        File.ReadAllText(Path.Combine(run, "git.txt")).ShouldStartWith("HEAD=git-failed 128");
         // Preserve the nested receipt in the outer TRX before the fixture removes its scratch root.
         Console.WriteLine("W-1 nested receipt: " + ReportWriter.JsonText(report));
         exit.ShouldBe(0, "host-output-cleanup");
@@ -1089,9 +1091,15 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
         Checkpoints = [new CheckpointSpec { Id = "CP-1", After = ["all"], Command = "true", EstimatedMinutes = 1 }],
     };
 
-    private static CheckpointApp.Runtime Runtime(FakeDriver driver, Func<string, SourceObservation> capture) => new()
+    // Group-110 round 33: host.txt and git.txt are fixture text (as in CheckpointAdmissionContractTests and
+    // CheckpointTaskOwnershipTests); no case here reads them beyond the appended source line. Real snapshots (dotnet
+    // --version, and five git children in an unborn fixture repository) stay in
+    // host_written_entries_under_the_row_output_are_adopted_and_cleaned_on_green; GitSnapshot itself is pinned by
+    // EvidenceFolderTests and EvidenceFolderGitContractTests.
+    private static CheckpointApp.Runtime Runtime(FakeDriver driver, Func<string, SourceObservation> capture, bool realSnapshots = false) => new()
     {
         Driver = driver, Slots = new FixedSlotClient("off"), SourceCapture = capture,
+        HostSnapshotText = realSnapshots ? null : "fixture", GitSnapshotText = realSnapshots ? null : "fixture",
     };
 
     private static ReportModel Read(string run) => JsonSerializer.Deserialize<ReportModel>(
