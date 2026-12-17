@@ -30,6 +30,8 @@ public partial class ReviewPollingApiTests
     [Arguments(25759, "audited")]
     [Arguments(25760, "legacy-steer")]
     [Arguments(25761, "legacy-exact")]
+    [Arguments(25774, "bare-audited")]
+    [Arguments(25775, "legacy-bare")]
     public async Task C2571_quoted_command_tags_cannot_acknowledge_a_summary(int number, string scenario)
     {
         var (client, poller, _, pr) = await DisputableRunAsync(number);
@@ -61,13 +63,14 @@ public partial class ReviewPollingApiTests
             {
                 "steer" or "legacy-steer" => $"Round 2 queued, steer: {tag}.\n\n{ReviewCommand.AnswerTag($"{number}2")}",
                 "wrong-body" => $"**Fix check**\n- F1 fixed\n\n{tag}\n{verdict}",
-                "missing-verdict" or "legacy-exact" => legacy,
+                "missing-verdict" or "legacy-exact" or "legacy-bare" => legacy,
                 "missing-command" => body.Replace(tag + "\n", ""),
                 "invalid-audit" => body + "\n\n<!-- antiphon-write:other -->",
-                "audited" => body + $"\n\n<!-- antiphon-write:{Guid.NewGuid():N} -->",
+                "audited" or "bare-audited" => body + $"\n\n<!-- antiphon-write:{Guid.NewGuid():N} -->",
                 _ => throw new ArgumentOutOfRangeException(nameof(scenario)),
             };
-            factory.Host.Comment(number, $"{number}3", "antiphon", "NONE", otherReply);
+            var author = scenario is "bare-audited" or "legacy-bare" ? "antiphon" : "Antiphon[bot]";
+            factory.Host.Comment(number, $"{number}3", author, "NONE", otherReply);
             using var restart = ActivatorUtilities.CreateInstance<ReviewPoller>(factory.Services, new ReviewPollingState());
             (await PassAsync(restart)).CommandsHandled.ShouldBe(0);
             var recovered = await claims.SingleAsync();
@@ -182,7 +185,7 @@ public partial class ReviewPollingApiTests
             {
                 id = i, body = i == 101 ? Accepted[0] : "older",
                 html_url = $"https://github.example/acme/widgets/pull/{number}#issuecomment-{i}",
-                user = new { login = "antiphon" },
+                user = new { login = ReviewWalk.BotLogin },
             });
             if (page == 2 && !Moved)
             {
@@ -237,7 +240,7 @@ public partial class ReviewPollingApiTests
             db.AddRange(rows);
             await db.SaveChangesAsync();
             foreach (var row in rows.Take(blocked))
-                factory.Host.Comment(number, $"accepted-{row.CommentId}", "antiphon", "NONE", row.Reply!);
+                factory.Host.Comment(number, $"accepted-{row.CommentId}", ReviewWalk.BotLogin, "NONE", row.Reply!);
             // Only the first twenty need an identity read. The later summary has no marker.
             factory.Host.PostingLogin = target =>
             {
@@ -324,7 +327,7 @@ public partial class ReviewPollingApiTests
         };
         factory.Host.AfterConversationReply = (_, comment, body) =>
         {
-            factory.Host.Comment(number, comment, "antiphon", "NONE", body);
+            factory.Host.Comment(number, comment, ReviewWalk.BotLogin, "NONE", body);
             throw failure;
         };
         try

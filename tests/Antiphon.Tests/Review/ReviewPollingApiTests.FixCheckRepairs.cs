@@ -191,10 +191,11 @@ public partial class ReviewPollingApiTests
     }
 
     [Test]
-    [Arguments(25731, "antiphon", ReviewWalk.BotLogin, false, true)]
+    [Arguments(25731, ReviewWalk.BotLogin, ReviewWalk.BotLogin, false, true)]
     [Arguments(25732, "", ReviewWalk.BotLogin, false, false)]
-    [Arguments(25733, "antiphon", "new-writer[bot]", false, false)]
-    [Arguments(25734, "antiphon", ReviewWalk.BotLogin, true, true)]
+    [Arguments(25733, ReviewWalk.BotLogin, "new-writer[bot]", false, false)]
+    [Arguments(25734, ReviewWalk.BotLogin, ReviewWalk.BotLogin, true, true)]
+    [Arguments(25773, "antiphon", ReviewWalk.BotLogin, false, false)]
     public async Task C2571_an_accepted_summary_is_never_reposted_after_interruption(
         int number, string author, string login, bool delayedHttp, bool acknowledge)
     {

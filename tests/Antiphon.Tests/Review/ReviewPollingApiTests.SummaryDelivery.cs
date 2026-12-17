@@ -62,7 +62,7 @@ public partial class ReviewPollingApiTests
                     {
                         target.Repository.ShouldBe(DefaultIdentity);
                         target.PrNumber.ShouldBe(number);
-                        factory.Host.Comment(number, id, scenario == "missing-author" ? "" : "antiphon", "NONE", body);
+                        factory.Host.Comment(number, id, scenario == "missing-author" ? "" : ReviewWalk.BotLogin, "NONE", body);
                         throw new IOException("Interrupted after acceptance");
                     };
 
@@ -124,7 +124,7 @@ public partial class ReviewPollingApiTests
         {
             var other = number + 1000;
             factory.Host.ContainsPullRequest = (target, candidate) => target.Repo == Repo && (candidate == number || candidate == other);
-            factory.Host.Comment(other, $"{number}2", "antiphon", "NONE", marker);
+            factory.Host.Comment(other, $"{number}2", ReviewWalk.BotLogin, "NONE", marker);
         }
     }
 
@@ -233,7 +233,7 @@ public partial class ReviewPollingApiTests
             static object Comment(int id, int pr, string body) => new
             {
                 id, body, html_url = $"https://github.example/acme/widgets/pull/{pr}#issuecomment-{id}",
-                user = new { login = "antiphon" },
+                user = new { login = ReviewWalk.BotLogin },
             };
 
             HttpResponseMessage Json(object value) => new(HttpStatusCode.OK)
@@ -278,7 +278,7 @@ public partial class ReviewPollingApiTests
         };
         factory.Host.AfterConversationReply = (_, comment, body) =>
         {
-            factory.Host.Comment(number, comment, "antiphon", "NONE", body);
+            factory.Host.Comment(number, comment, ReviewWalk.BotLogin, "NONE", body);
             if (fault is "lost-response" or "posting-login")
                 throw unavailable;
         };
