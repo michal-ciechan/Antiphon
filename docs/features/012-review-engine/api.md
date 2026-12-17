@@ -889,13 +889,15 @@ switch, the focus file's hunks, reviewer questions with file:line links, the rol
 change kind, categories, verified findings, check runs and review states), the files list, the hunks JSON and
 the test rows found in the diff (test methods and test-case rows are `in-pr`; a layer the PR body alone claims
 is `documented`; a layer with no evidence is `missing`). Questions start from the run's open findings through
-the deck's round. Before publication the deck also includes verified survivors of the current collation.
+the deck's round. Automatic generation uses the verified survivors from Publish's resolved inputs,
+including their primary and folded checks, even before the executor saves the findings. An earlier
+deck can use pending evidence from a single collator and verifier. With competing producers, it
+leaves the checks open until Publish binds the candidates.
 A partial result can supply a scored survivor or a deterministic check. Disproved candidates and unverified
 pass-throughs do not count. Next come high-risk (major or blocker) checks that no finding answers.
 Publish records the extra check IDs of each new finding in its result. The deck uses only the current
 iteration's successful Publish result for these IDs. A carried finding or an older result without that
-evidence leaves secondary questions open. Before Publish, a verified candidate can answer its own
-folded checks when the workflow has a single collator and verifier. A check selected
+evidence leaves secondary questions open. A check selected
 in any iteration through the deck's iteration counts once, using its latest selected description. The deck
 uses the last available categorisation through that iteration, even across workflow node renames.
 The model writes the summary, the flows, the questions'
