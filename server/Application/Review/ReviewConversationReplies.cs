@@ -178,6 +178,24 @@ public static class ReviewConversationReplies
         return chosen;
     }
 
+    internal static bool CanReceiveReply(ReviewFinding finding) =>
+        !finding.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase);
+
+    // The posting identity is ignored. For everyone else only an association outside the trusted set
+    // can make the live PR author's login relevant to the trust decision.
+    internal static bool NeedsPullRequestAuthor(IReadOnlyList<CodeHostConversationComment> comments,
+        IReadOnlyList<CodeHostSubmittedReview> reviews, string? postingLogin)
+    {
+        bool NeedsAuthor(string login, string association) =>
+            !ReviewThreadSync.IsPostingIdentity(login, postingLogin) && !ReviewPoller.TrustedAssociations.Contains(association);
+
+        return comments.Any(c => NeedsAuthor(c.AuthorLogin, c.AuthorAssociation))
+            || reviews.Any(r => IsSubmitted(r) && NeedsAuthor(r.AuthorLogin, r.AuthorAssociation));
+    }
+
+    private static bool IsSubmitted(CodeHostSubmittedReview review) =>
+        SubmittedStates.Contains(review.State) && !string.IsNullOrWhiteSpace(review.Body);
+
     /// <summary>Records each trusted statement that names a non-external finding. The same host id is not recorded twice.</summary>
     /// <param name="disputes">
     /// GitHub #254: <c>Review:Policy:Disputes</c>, for the PR author's accepted-risk reply (<c>AuthorAcceptsRisk</c>, as on a thread) and
@@ -188,14 +206,14 @@ public static class ReviewConversationReplies
         ReviewReplyIntentSettings settings, DecisionChain? decisions, CompletionChain? completions, DateTime now,
         Action<ReviewFindingEvent> addEvent, Action<ReviewLearnSignal>? addSignal, CancellationToken ct, ReviewDisputeSettings? disputes = null)
     {
-        var own = findings.Where(f => !f.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase)).ToList();
+        var own = findings.Where(CanReceiveReply).ToList();
         var direct = new List<ReplySource>();
         var ambiguous = new List<ReplySource>();
         foreach (var comment in comments)
             Take(direct, ambiguous, own, "comment", comment.Id, comment.AuthorLogin, comment.AuthorAssociation, comment.CreatedAt, comment.Body, postingLogin, pullRequestAuthor, pullRequestKnown);
         foreach (var review in reviews)
         {
-            if (!SubmittedStates.Contains(review.State) || string.IsNullOrWhiteSpace(review.Body))
+            if (!IsSubmitted(review))
                 continue;
             Take(direct, ambiguous, own, "review", review.Id, review.AuthorLogin, review.AuthorAssociation, review.SubmittedAt, review.Body, postingLogin, pullRequestAuthor, pullRequestKnown);
         }

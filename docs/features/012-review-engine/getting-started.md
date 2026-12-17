@@ -656,10 +656,14 @@ All four are read live, so a database override applies to the next item.
 
 #### When triggers fall behind: an alert and timings (GitHub #321)
 
-A run's refresh reads only its PR's conversation comments (`issues/{n}/comments`, from its oldest finding), one page for most
-PRs. Before, it paged through the repository's comment listing (every page on a busy repository, and from the epoch for a run
-with no findings), which was nearly half the time spent on GitHub. The fix check and the layer evidence recovery read the PR's
-listing too; the polling pass still reads the repository's once for all its PRs' commands.
+Thread sync reads the PR's review threads even when Antiphon has no findings of its own. In that case it skips conversation
+comments, submitted review bodies and the extra PR lookup for the author's login. Otherwise it lists the PR's comments
+(`issues/{n}/comments`) from Antiphon's oldest finding and reads submitted reviews. It checks the live PR author only when
+a participant other than the posting bot lacks a trusted association. If that lookup fails, only owners, members and
+collaborators can answer findings through these listings.
+
+The fix check and layer evidence recovery also read comments per PR. The polling pass still reads repository-wide comments
+to discover commands across PRs and recover pending acknowledgements.
 
 The operator hears when triggers fall behind. Behind is any of: the consumer is not healthy, more than `LagMessages` messages
 wait, the newest message consumed was produced over `NewestMessageMinutes` ago while messages wait, or a refresh has waited past
