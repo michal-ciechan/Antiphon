@@ -2,7 +2,9 @@
 
 Repair base `46dc24d57eae700d2a2c267b5b2795b8ef69ae18`. Run
 `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-17-card-2571-capped-history.md --after red --expected-source-sha "$(git rev-parse HEAD)"`
-on the unchanged production tree. Use `--after repair` for the repaired commit.
+on the unchanged production tree. CP-37 reproduced both command failures. Its sync case
+queried the unmapped ImportedCommentId. Use `--after sync` for the corrected red witness
+against persistent markers, then `--after repair` for the repaired commit.
 Set writable isolated DataProtection__KeyRingPath and Review__Auth__KeyRingPath outside build outputs.
 
 ## Verification design
@@ -33,7 +35,8 @@ with the run. Unavailable phases are unknown. The earlier 60m27s Review needs pe
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-37 | red | `tests/Antiphon.Tests -> bin-c2571-3366-red/` | capped | `/*/*/ReviewPollingApiTests/C2571_capped_history_*` | R-22, R-23 | three failures before repair | 3 | 15 |
-| CP-9 | repair | `tests/Antiphon.Tests -> bin-c2571-3366-main/` | polling | `/*/*/ReviewPollingApiTests/*` | V-1 to V-3, R-1 to R-3, R-6 to R-23, C282 | 0 failed/skipped | 141 | 17 |
+| CP-38 | sync | `tests/Antiphon.Tests -> bin-c2571-3366-sync/` | sync | `/*/*/ReviewPollingApiTests/C2571_capped_history_sync_imports_the_early_comment_and_submitted_review` | R-23 | missing durable imports before repair | 1 | 11 |
+| CP-9 | repair | `tests/Antiphon.Tests -> bin-c2571-3366-main/` | polling | `/*/*/ReviewPollingApiTests/*` | V-1 to V-3, R-1 to R-3, R-6 to R-23, C282 | 0 failed/skipped | 141 | 14 |
 | CP-26 | repair | CP-9 | readers | `/*/*/(ChangeUnitTests*)\|(ReviewBotRoundLimitGateHoldTests*)\|(ReviewCodeHostAuditTests*)\|(ReviewConversationReplySyncTests*)\|(ReviewTriggerPolicyApiTests*)/*` | CP-26 sign-in and host readers | 0 failed/skipped | 33 | 4 |
 | CP-14 | repair | CP-9 | github | `/*/*/(GitHubCodeHostTests*)\|(ReviewReplyIntentsTests*)/*` | R-1, R-9, R-12, R-21 | 0 failed/skipped | 85 | 1 |
 | CP-2 | repair | CP-9 | guards | `/*/*/(C1729LayeringGuardTests*)\|(TestLaneCategoryGuardTests*)\|(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)/*` | Final guards | 0 failed/skipped | 86 | 2 |

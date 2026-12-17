@@ -135,12 +135,15 @@ public partial class ReviewPollingApiTests
             using var observer = factory.Services.CreateScope();
             var db = observer.ServiceProvider.GetRequiredService<AppDbContext>();
             var finding = await db.ReviewFindings.SingleAsync(f => f.RunId == Guid.Parse(id));
+            // ImportedCommentId is transient. Sync deduplicates by the source marker stored in Text.
             var saved = await db.ReviewFindingEvents.AsNoTracking()
-                .Where(e => e.FindingId == finding.Id && e.ImportedCommentId != null).ToListAsync();
+                .Where(e => e.FindingId == finding.Id && e.ActorLogin == "dana").ToListAsync();
             history.PrPages.ShouldBe(Enumerable.Range(1, 10));
             saved.Count.ShouldBe(2);
-            saved.Single(e => e.ImportedCommentId == $"pr-comment:{history.Id(2)}:F1").Text.ShouldContain("F1: fixed in abc1234");
-            saved.Single(e => e.ImportedCommentId == $"pr-review:{history.Id(1002)}:F1").Text.ShouldContain("F1: fixed in def5678");
+            saved.Select(e => e.Text.ShouldNotBeNull().ReplaceLineEndings("\n")).Order().ShouldBe([
+                $"F1: fixed in abc1234\n\n(pr comment {history.Id(2)} F1)",
+                $"F1: fixed in def5678\n\n(pr review {history.Id(1002)} F1)",
+            ]);
         }
         finally
         {
