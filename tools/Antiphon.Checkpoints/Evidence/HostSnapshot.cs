@@ -51,19 +51,30 @@ public static class HostSnapshot
     }
 
     // `dotnet --version` answered once per host process for each set of inputs that can change it (round 8a: a test
-    // host captured it 53 times with one answer). A failed probe ("unknown") is not kept.
-    private static readonly ConcurrentDictionary<string, string> DotnetVersions = new(StringComparer.Ordinal);
+    // host captured it 53 times with one answer). A failed probe ("unknown") is not kept. Group-110 round 40: one
+    // probe per key at a time; callers that arrive while it runs share its answer (two parallel captures started two).
+    private static readonly ConcurrentDictionary<string, Lazy<string>> DotnetVersions = new(StringComparer.Ordinal);
 
     private static string ReadDotnetVersion() =>
         CachedDotnetVersion(DotnetVersionKey(Environment.CurrentDirectory, Environment.GetEnvironmentVariables()), ProbeDotnetVersion);
 
     internal static string CachedDotnetVersion(string key, Func<string> probe)
     {
-        if (DotnetVersions.TryGetValue(key, out var known))
-            return known;
-        var read = probe();
-        if (read.Length > 0 && read != "unknown")
-            DotnetVersions[key] = read;
+        var entry = DotnetVersions.GetOrAdd(key, _ => new Lazy<string>(probe, LazyThreadSafetyMode.ExecutionAndPublication));
+        string read;
+        try
+        {
+            read = entry.Value;
+        }
+        catch
+        {
+            DotnetVersions.TryRemove(new KeyValuePair<string, Lazy<string>>(key, entry));
+            throw;
+        }
+
+        // A failure is shared by the callers that waited for it, then dropped: the next caller probes again.
+        if (read.Length == 0 || read == "unknown")
+            DotnetVersions.TryRemove(new KeyValuePair<string, Lazy<string>>(key, entry));
         return read;
     }
 

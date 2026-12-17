@@ -206,6 +206,35 @@ public sealed class EvidenceFolderTests : CheckpointTestBase
         probes.ShouldBe(3);
     }
 
+    // Group-110 round 40: two captures that miss the cache together start one `dotnet --version`, not two (the chunk's
+    // first parallel row starts did); the waiter gets the probe's answer.
+    [Test]
+    [Timeout(30_000)]
+    public async Task concurrent_dotnet_version_callers_share_one_probe(CancellationToken cancellationToken)
+    {
+        var key = "test-key-" + Guid.NewGuid().ToString("N");
+        var probes = 0;
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        string Probe()
+        {
+            Interlocked.Increment(ref probes);
+            started.Set();
+            release.Wait(cancellationToken);
+            return "9.0.100";
+        }
+
+        var first = Task.Run(() => HostSnapshot.CachedDotnetVersion(key, Probe), cancellationToken);
+        started.Wait(cancellationToken);
+        var second = Task.Run(() => HostSnapshot.CachedDotnetVersion(key, Probe), cancellationToken);
+        // A second probe, if the cache let one start, counts within this bound; a waiter never does.
+        SpinWait.SpinUntil(() => Volatile.Read(ref probes) > 1 || second.IsCompleted, 300);
+        release.Set();
+        (await first).ShouldBe("9.0.100");
+        (await second).ShouldBe("9.0.100");
+        probes.ShouldBe(1);
+    }
+
     [Test]
     public void dotnet_version_key_follows_global_json_path_and_dotnet_variables()
     {
