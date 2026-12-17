@@ -141,6 +141,13 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
                 if (await ReviewDeckReadiness.CompatibleAsync(decks, h, group?.Key, ct) is null)
                     row = row with { Stale = true, StaleReason = ReviewDeckPresentation.Warning };
             }
+            else if (!row.Stale && ReviewDeckKinds.IsFinding(row.Kind))
+            {
+                if (walk is not null && h.RunId == runId)
+                    evidence ??= await ReviewDeckSteps.EvidenceAsync(walk, ct);
+                if (h.RunId != runId || await ReviewDeckReadiness.CompatibleAsync(decks, h, evidence?.Key, ct) is null)
+                    row = row with { Stale = true, StaleReason = ReviewDeckPresentation.Warning };
+            }
             else if (!row.Stale && ReviewDeckKinds.IsPerPr(row.Kind))
             {
                 if (walk is null)
@@ -933,7 +940,7 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
     {
         var group = (await MembersAsync(run, [Header(deck)], ct)).GetValueOrDefault(deck.Id);
         var currentKey = group?.Key;
-        if (ReviewDeckKinds.IsPerPr(deck.Kind) && run.Iterations.Count > 0)
+        if ((ReviewDeckKinds.IsPerPr(deck.Kind) || ReviewDeckKinds.IsFinding(deck.Kind)) && run.Iterations.Count > 0)
         {
             var walk = await WalkForAsync(run, ct);
             if (ReviewDeckReadiness.MissingInputs(walk).Count == 0)

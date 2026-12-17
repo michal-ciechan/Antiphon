@@ -50,10 +50,10 @@ internal sealed record ReviewDeckPresentation(DeckEvidenceCompatibility Evidence
 
     private static DeckSlide HistoricalSlide(DeckSlide slide) => slide with
     {
-        Columns = slide.Columns.Select(column => column.Select(HistoricalBlock).ToList()).ToList(),
+        Columns = slide.Columns.Select(column => column.Select(block => HistoricalBlock(slide.Kicker, block)).ToList()).ToList(),
     };
 
-    private static DeckBlock HistoricalBlock(DeckBlock block) => block switch
+    private static DeckBlock HistoricalBlock(string kicker, DeckBlock block) => block switch
     {
         // The client derives the "verified finding" badge from Source, independently of Body.Label.
         DeckQuestionBlock { Source: "finding" } q => new DeckCardBlock("Unverified finding",
@@ -62,6 +62,8 @@ internal sealed record ReviewDeckPresentation(DeckEvidenceCompatibility Evidence
         DeckSummaryBlock s => new DeckCardBlock(s.Headline.Text,
             new(string.Join(" ", s.Points.Select(p => p.Text).Prepend(s.Why.Text)), "inferred")),
         DeckPrsBlock prs => prs with { Rows = prs.Rows.Select(row => row with { Risk = "unknown" }).ToList() },
+        DeckCardBlock { Body.Label: "verified" } card when kicker == ReviewDeckFinding.ClaimKicker =>
+            card with { Body = card.Body with { Label = "documented" } },
         DeckCardBlock { Title: "Why this file first" or "No open questions" } card =>
             card with { Body = card.Body with { Label = "missing" } },
         _ => block,

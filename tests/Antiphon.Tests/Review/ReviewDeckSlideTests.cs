@@ -289,15 +289,38 @@ public sealed class ReviewDeckSlideTests
         await using var scope = services.CreateAsyncScope();
         var run = await SeedAsync(scope.ServiceProvider, (row, db) =>
         {
-            row.Nodes = [Output(1, 1, "publish", ReviewNodeKind.Code, VerifiedPublication("F1"))];
+            row.Nodes = [Output(1, 1, "publish", ReviewNodeKind.Code, VerifiedPublication("F1") with
+            {
+                VerificationByFinding = new Dictionary<string, ReviewVerification>
+                {
+                    ["F1"] = new(0.98, 0.9, "Subtotal differs after rounding.", "Incorrect total."),
+                },
+            })];
             db.ReviewFindings.Add(OpenFinding(row, Candidate("A", "Verified subtotal")));
         });
         var decks = scope.ServiceProvider.GetRequiredService<ReviewDeckService>();
         var opened = await decks.OpenFindingAsync(run, "F1", default);
         var detail = await decks.GetAsync(run, opened.Deck.Id, default);
         detail.Deck.Stale.ShouldBeFalse();
+        detail.Story.GetRawText().ShouldContain("Subtotal differs after rounding.");
         detail.Story.GetRawText().ShouldContain("worst verified finding is major");
         (await decks.DownloadAsync(run, opened.Deck.Id, default)).Html.ShouldContain("worst verified finding is major");
+        (await decks.OpenFindingAsync(run, "F1", default)).Cached.ShouldBeTrue();
+
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        (await context.ReviewFindings.SingleAsync(f => f.RunId == run)).Status = ReviewFindingStatus.Fixed;
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+        (await decks.ListAsync(run, default)).Kinds!.Single(k => k.Kind == "finding").CurrentDeckId.ShouldBeNull();
+        var history = await decks.GetAsync(run, opened.Deck.Id, default);
+        history.Deck.Stale.ShouldBeTrue();
+        history.Story.GetRawText().ShouldNotContain("worst verified finding");
+        var replacement = await decks.OpenFindingAsync(run, "F1", default);
+        replacement.Cached.ShouldBeFalse();
+        var explanation = (await decks.GetAsync(run, replacement.Deck.Id, default)).Story.GetRawText();
+        explanation.ShouldContain("Verified subtotal");
+        explanation.ShouldNotContain("worst verified finding");
+        explanation.ShouldNotContain("\"source\":\"finding\"");
     }
 
     [Test]
