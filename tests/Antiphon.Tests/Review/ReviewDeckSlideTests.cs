@@ -80,6 +80,65 @@ public sealed class ReviewDeckSlideTests
     }
 
     [Test, NotInParallel]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Linked_deck_counts_a_renamed_pull_request_once_before_generation(bool includeSecond)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var model = new ScriptedCompletions();
+        await using var services = Services(schema.ConnectionString, new(), model);
+        var host = (ScriptedCodeHost)services.GetRequiredService<ICodeHost>();
+        var identity = new CodeHostRepositoryIdentity(new Uri("https://github.com"), 1001);
+        host.RepositoryIdentity = _ => identity;
+        await using var scope = services.CreateAsyncScope();
+        var sp = scope.ServiceProvider;
+        var decks = sp.GetRequiredService<ReviewDeckService>();
+        await SeedAsync(sp, (row, _) => row.Subject.ProviderRepositoryKey = identity.Key);
+        var owner = await SeedAsync(sp, (row, _) =>
+        {
+            row.StartedAt = row.StartedAt.AddMinutes(1);
+            row.Subject.Repo = "acme/renamed";
+            row.Subject.ProviderRepositoryKey = identity.Key;
+        });
+        var request = new ReviewDeckMultiRequest("linked", ["acme/widgets#7"]);
+        var db = sp.GetRequiredService<AppDbContext>();
+        if (!includeSecond)
+        {
+            (await Should.ThrowAsync<BadRequestException>(() => decks.MultiAsync(owner, request, default))).StatusCode.ShouldBe(400);
+            model.Requests.ShouldBeEmpty();
+            (await db.ReviewDecks.AnyAsync()).ShouldBeFalse();
+            return;
+        }
+
+        host.Open(8, "Checkout", "dana", "base", "head", [], "");
+        var second = await SeedAsync(sp, (row, _) =>
+        {
+            row.Subject.PrNumber = 8;
+            row.Subject.Repo = "acme/renamed";
+            row.Subject.ProviderRepositoryKey = identity.Key;
+        });
+        var opened = await decks.MultiAsync(owner, request with { Prs = ["acme/widgets#7", "#8"] }, default);
+        (opened.Cached, opened.ModelCalls).ShouldBe((false, 1));
+        Guid?[] expected = [owner, second];
+        opened.Deck.Members!.Select(m => m.RunId).ShouldBe(expected);
+        var prs = model.Requests.Single().Inputs.Single(i => i.Name == "deck.prs").Body.Split('\n');
+        prs.Length.ShouldBe(2);
+        prs[0].ShouldStartWith("p1 acme/renamed#7 ");
+        prs[1].ShouldStartWith("p2 acme/renamed#8 ");
+        (await db.ReviewDeckMembers.OrderBy(m => m.Ordinal).Select(m => m.RunId).ToListAsync()).ShouldBe(expected);
+        foreach (var member in new[] { owner, second })
+        {
+            var list = await decks.ListAsync(member, default);
+            list.Kinds!.Single(k => k.Kind == "linked").CurrentDeckId.ShouldBe(opened.Deck.Id);
+            list.Decks.Single().Members!.Select(m => m.RunId).ShouldBe(expected);
+        }
+        var cached = await decks.MultiAsync(owner, new("linked", ["#8"]), default);
+        (cached.Cached, cached.ModelCalls, cached.Deck.Id).ShouldBe((true, 0, opened.Deck.Id));
+        cached.Deck.Members!.Select(m => m.RunId).ShouldBe(expected);
+        model.Requests.Count.ShouldBe(1);
+    }
+
+    [Test, NotInParallel]
     [Arguments("owner")]
     [Arguments("member")]
     [Arguments("legacy")]
