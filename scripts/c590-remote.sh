@@ -1127,7 +1127,8 @@ runner_workspace_slots_setting() {
         pattern='^[1-9][0-9]*$'
     fi
     if [ ! -e "$1" ]; then printf '%s\n' "$default_value"; return 0; fi
-    awk -v key="$key" -v default_value="$default_value" -v pattern="$pattern" '
+    # Git for Windows awk otherwise translates CRLF before validating the saved assignment.
+    awk -v BINMODE=3 -v key="$key" -v default_value="$default_value" -v pattern="$pattern" '
         {
             candidate=$0
             sub(/^[[:space:]]*/, "", candidate)
