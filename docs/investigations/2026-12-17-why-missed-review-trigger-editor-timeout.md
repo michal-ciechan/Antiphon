@@ -1,0 +1,38 @@
+# Why the review trigger editor test timed out in rc
+
+## Introducing commit
+
+GitHub #100 phase 4b introduced the path editor and its interaction test in
+`c219cf3b100d21bb5b24c6698fcbcec84cc0f3c9`. The test entered several complete strings
+one character at a time, rendering the editor after each change. The assertions cover
+the completed inputs and the resulting previews and writes.
+
+Windows rc run `9a770974` at `e41c1e8d1f0f75fd664fe87dfcdf0aebdebd2939` reported
+`STACK_TRACE_ERROR`. On Linux, the pinned file passed three isolated runs and the
+review folder passed all 304 tests. With Vitest and a competing process sharing one CPU,
+the pinned test hit the existing 20-second Vitest timeout at 20.88 seconds. Vitest
+printed the timeout to the console and recorded `STACK_TRACE_ERROR` in JSON. The
+loaded test issued no unhandled MSW requests.
+
+## Approving reviews
+
+The introducing commit and available repository history provide no approving review
+task, Full or Interim scope, or executed selection. The historical test selection
+is unverified.
+
+## Why a scoped run could pass
+
+This is a client's Vitest interaction test. It took 11.51 to 14.48 seconds across
+the three isolated runs, so even a pre-land run that selected the file could pass.
+The loaded replay exposed the cost of per-character input in the editor.
+
+## Cheapest pre-land check
+
+`client/src/features/review/triggers/Trigger{Path,Rule}Editor.tsx` →
+`scripts/antiphon test-client ReviewTriggers.test.tsx -t '^edits, reorders, previews and removes path entries, and shows the server error on its entry$'`
+under controlled CPU contention.
+
+## Related investigation
+
+CARD-1246 documented the same per-character rendering cost in large client forms
+and added the shared `pasteInto` helper. [CARD-1246 evidence](../superpowers/evidence/2026-10-15-card-1246-code.md)
