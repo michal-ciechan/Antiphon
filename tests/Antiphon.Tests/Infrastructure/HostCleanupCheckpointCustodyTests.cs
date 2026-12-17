@@ -11,8 +11,7 @@ namespace Antiphon.Tests.Infrastructure;
 [Category("Unit")]
 public sealed class HostCleanupCheckpointCustodyTests
 {
-    // Append to a missing file has made Text's first check (AllowExisting, then no entry at the path), so Text does not
-    // repeat it: one tracked query before the temporary and the recheck after it (CARD-1199). An existing file: one.
+    // AllowExisting admits both an append and the first write to a missing journal.
     [Test]
     public void Append_to_a_missing_file_checks_once_before_its_temporary()
     {
@@ -21,21 +20,11 @@ public sealed class HostCleanupCheckpointCustodyTests
         var journal = Path.Combine(f.Root, "journal.jsonl");
         f.Write.Append(journal, "first\n", f.Write.Under(f.Root)).ShouldBeNull(label + "created");
         f.Io.Text(journal).ShouldBe("first\n", label + "created:content");
-        f.Io.GitRequests.Select(request => request.Arguments[^1]).ShouldBe([journal, journal], label + "created:queries");
+        f.Io.GitRequests.Select(request => request.Arguments[^1]).ShouldBe([journal], label + "created:queries");
         f.Io.GitRequests.Clear();
         f.Write.Append(journal, "second\n", f.Write.Under(f.Root)).ShouldBeNull(label + "appended");
         f.Io.Text(journal).ShouldBe("first\nsecond\n", label + "appended:content");
         f.Io.GitRequests.Select(request => request.Arguments[^1]).ShouldBe([journal], label + "appended:queries");
-
-        // The recheck after the temporary still refuses a destination that became tracked meanwhile.
-        var raced = new HostCleanupCheckpointFixture();
-        var racedJournal = Path.Combine(raced.Root, "journal.jsonl");
-        var queries = 0;
-        raced.Io.GitResult = _ => new(0, ++queries == 2 ? racedJournal + "\0" : "", "", false);
-        raced.Write.Append(racedJournal, "first\n", raced.Write.Under(raced.Root)).ShouldBe("tracked", label + "recheck");
-        queries.ShouldBe(2, label + "recheck:queries");
-        raced.Io.Nodes.Keys.Where(key => key.StartsWith(racedJournal, StringComparison.Ordinal))
-            .ShouldBeEmpty(label + "recheck:no-file-or-temporary");
 
         // Tracked at the first query: refused before anything is created, with no second query.
         var tracked = new HostCleanupCheckpointFixture();
@@ -92,18 +81,35 @@ public sealed class HostCleanupCheckpointCustodyTests
         Should.Throw<IOException>(() => f.Write.OpenCreate(marker, f.Write.Under(f.Root), out _), "C987.Existing_directory_cannot_gain_creation_authority.open-create:race");
         f.Io.Opens.Single().Mode.ShouldBe(FileMode.CreateNew, "C987.Existing_directory_cannot_gain_creation_authority.open-create");
         f.Io.Text(marker).ShouldBe("foreign-marker");
-        f.Io.Before = null;
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void Atomic_write_admits_the_destination_once_before_writing(bool binary)
+    {
+        var f = new HostCleanupCheckpointFixture();
         var destination = Path.Combine(f.Root, "destination");
-        f.Io.Before = (op, path) =>
-        {
-            if (op == "write" && path.EndsWith(".tmp", StringComparison.Ordinal))
-            {
-                f.Io.Put(destination, "tracked");
-                f.Io.GitResult = _ => new(0, destination + "\0", "", false);
-            }
-        };
-        f.Write.Text(destination, "new", f.Write.Under(f.Root)).ShouldBe("tracked", "C987.Existing_directory_cannot_gain_creation_authority.move-recheck");
-        f.Io.Count("move", destination).ShouldBe(0, "C987.Existing_directory_cannot_gain_creation_authority.move-recheck:entry");
+        var ownership = f.Write.Under(f.Root);
+        string? Write() => binary
+            ? f.Write.Bytes(destination, "new"u8, ownership)
+            : f.Write.Text(destination, "new", ownership);
+
+        Write().ShouldBeNull();
+        f.Io.GitRequests.Select(request => request.Arguments[^1]).ShouldBe([destination]);
+        f.Io.Events.FindIndex(e => e.Operation == "git").ShouldBeLessThan(f.Io.Events.FindIndex(e => e.Operation == "write"));
+        f.Io.Count("move", destination).ShouldBe(1);
+        f.Io.Text(destination).ShouldBe("new");
+
+        // Even a run-created destination must be admitted on the next write.
+        f.Io.Put(destination, "tracked");
+        f.Io.GitResult = _ => new(0, destination + "\0", "", false);
+        f.Io.GitRequests.Clear();
+        f.Io.Events.Clear();
+        Write().ShouldBe("tracked");
+        f.Io.GitRequests.Select(request => request.Arguments[^1]).ShouldBe([destination]);
+        f.Io.Count("write").ShouldBe(0);
+        f.Io.Count("move", destination).ShouldBe(0);
         f.Io.Text(destination).ShouldBe("tracked");
     }
 
