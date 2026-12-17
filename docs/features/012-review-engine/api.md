@@ -1226,6 +1226,7 @@ review run, risk `unknown`), with an area note, the rollout order, the rollback 
 deck pins every PR's head SHA in `ReviewDeckMembers`; a later head of any of them (a push) marks the deck
 stale and the listing names which PR moved and to what. A linked deck also requires an unambiguous newest
 readable run for each PR, including its owner. A newer run at the same head invalidates the old pin.
+Linked decks do not follow repository renames. Review and reference each PR by its current repository name.
 Generation from a superseded owner returns 409 `review_deck_stale_owner`. Open from the current run.
 Matching runs, heads, evidence and prompt version permit a cache hit. After a push, compatible evidence
 allows the model to update the previous deck. The deck lists on the run page of every member

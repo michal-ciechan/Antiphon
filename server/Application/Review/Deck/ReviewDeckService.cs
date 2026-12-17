@@ -208,25 +208,12 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
             selected?.Url);
     }
 
-    // A pin identifies the repository, never the winning run. A name alone is ambiguous if the
-    // provider has assigned it to two repositories. Legacy runs have only the spelling to compare.
-    private static IReadOnlyList<ReviewDeckPrRun> Candidates(IReadOnlyList<ReviewDeckPrRun> runs, ReviewSubject subject,
-        string repo, int number, Guid? pin = null)
-    {
-        bool SameName(string name) => string.Equals(name, repo, StringComparison.OrdinalIgnoreCase);
-        var possible = runs.Where(r => r.Host == subject.Host && r.PrNumber == number).ToList();
-        var key = possible.FirstOrDefault(r => r.RunId == pin)?.ProviderRepositoryKey
-            ?? (SameName(subject.Repo) ? subject.ProviderRepositoryKey : null);
-        if (key is null)
-        {
-            var keys = possible.Where(r => SameName(r.Repo)).Select(r => r.ProviderRepositoryKey).OfType<string>().Distinct().ToList();
-            if (keys.Count > 1)
-                return [];
-            key = keys.SingleOrDefault();
-        }
-        return possible.Where(r => key is not null && r.ProviderRepositoryKey is not null
-            ? r.ProviderRepositoryKey == key : SameName(r.Repo)).ToList();
-    }
+    // The owner's own PR and relative #number references already have a repository pin.
+    // A name alone must identify one repository on this host. Never follow another spelling.
+    private static List<ReviewDeckPrRun> Candidates(IReadOnlyList<ReviewDeckPrRun> runs, ReviewHost host,
+        string repo, int number, string? repositoryKey) =>
+        runs.Where(r => r.Host == host && r.PrNumber == number && string.Equals(r.Repo, repo, StringComparison.OrdinalIgnoreCase)
+            && (repositoryKey is null ? !r.NameReused : r.ProviderRepositoryKey == repositoryKey)).ToList();
 
     // Only a unique newest readable run can establish current evidence.
     private async Task<ReviewDeckPrRun?> MemberRunAsync(IEnumerable<ReviewDeckPrRun> candidates,
@@ -263,17 +250,23 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
         foreach (var group in rows.GroupBy(m => m.DeckId))
         {
             var header = multi[group.Key];
+            var anchor = runs.FirstOrDefault(r => r.RunId == header.RunId);
             var members = new List<ReviewDeckMemberDto>();
+            var seen = new HashSet<(ReviewHost, string, int)>();
             var available = header.Kind != ReviewDeckKinds.Linked || group.Any(m => m.RunId == header.RunId);
             foreach (var m in group.OrderBy(m => m.Ordinal))
             {
-                var candidates = Candidates(runs, run.Subject, m.Repo, m.PrNumber, m.RunId);
+                var repositoryKey = string.Equals(m.Repo, header.Repo, StringComparison.OrdinalIgnoreCase)
+                    ? anchor?.ProviderRepositoryKey : null;
+                var candidates = Candidates(runs, run.Subject.Host, m.Repo, m.PrNumber, repositoryKey);
                 var chosen = await MemberRunAsync(candidates, visible, ct);
+                if (chosen is { CurrentName: false })
+                    chosen = null;
                 members.Add(MemberDto(m, chosen));
                 // A release range can deliberately include a PR with no review (and unknown risk).
                 if (chosen is null && m.RunId is null && header.Kind == ReviewDeckKinds.ReleaseRange)
                     continue;
-                if (chosen is null || chosen.RunId != m.RunId || string.IsNullOrEmpty(chosen.HeadSha)
+                if (chosen is null || !seen.Add(chosen.Identity) || chosen.RunId != m.RunId || string.IsNullOrEmpty(chosen.HeadSha)
                     || !string.Equals(chosen.HeadSha, m.HeadSha, StringComparison.OrdinalIgnoreCase))
                 {
                     available = false;
@@ -678,13 +671,14 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
         var repo = run.Subject.Repo;
         var range = kind == ReviewDeckKinds.ReleaseRange;
         string? from = null, to = null;
-        var wanted = new List<(string Repo, int Number, bool Named)>();
+        var wanted = new List<(string Repo, int Number, bool Named, string? RepositoryKey)>();
         var commitTitles = new Dictionary<int, string>();
 
+        // An empty default in References keeps relative #number distinct from a spelled-out name.
         void Want(string r, int n, bool named)
         {
-            if (!wanted.Any(w => string.Equals(w.Repo, r, StringComparison.OrdinalIgnoreCase) && w.Number == n))
-                wanted.Add((r, n, named));
+            var local = r.Length == 0;
+            wanted.Add((local ? repo : r, n, named, local ? run.Subject.ProviderRepositoryKey : null));
         }
 
         if (range)
@@ -709,7 +703,7 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
                 if (ReviewDeckMulti.MergedPullRequests([commit]) is [var merged])
                     commitTitles.TryAdd(merged, commit.Message.Split('\n', 2)[0].Trim());
             foreach (var n in ReviewDeckMulti.MergedPullRequests(commits).Take(ReviewDeckMulti.MaxOf(kind)))
-                Want(repo, n, true);
+                Want("", n, true);
             if (wanted.Count == 0)
                 throw new ConflictException($"No pull request was merged between {from} and {to}.", "review_deck_range_empty");
         }
@@ -717,10 +711,10 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
         {
             if (run.Subject.PrNumber is not { } ownNumber)
                 throw new ConflictException("A linked change starts from a pull request's review run.", "review_deck_no_pr");
-            Want(repo, ownNumber, true);
+            Want("", ownNumber, true);
             foreach (var named in request.Prs ?? [])
             {
-                var refs = ReviewDeckMulti.References(named, repo);
+                var refs = ReviewDeckMulti.References(named, "");
                 if (refs.Count == 0)
                     throw new BadRequestException($"'{named}' names no pull request (owner/name#12, a pull request URL or #12).");
                 foreach (var (r, n) in refs)
@@ -738,7 +732,7 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
                 {
                 }
 
-                foreach (var (r, n) in ReviewDeckMulti.References(body, repo))
+                foreach (var (r, n) in ReviewDeckMulti.References(body, ""))
                     Want(r, n, false);
                 var pattern = RunPolicy(run).ForRepo(repo).Policy.Facts?.ChangeTicketPattern;
                 foreach (var ticket in ReviewDeckMulti.Tickets(pattern, run.Subject.Title, body, run.Subject.HeadRef).Take(3))
@@ -746,33 +740,52 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
                         if (other.Host == run.Subject.Host && await store.RunVisibleAsync(scope, other.RunId, ct))
                             Want(other.Repo, other.PrNumber, false);
             }
-
-            if (wanted.Count > ReviewDeckMulti.MaxOf(kind))
-                wanted = wanted.Take(ReviewDeckMulti.MaxOf(kind)).ToList();
         }
 
         // The same current members as listing and historical presentation, even for the requesting PR.
         var runs = await decks.FindPrRunsAsync(wanted.Select(w => (w.Repo, w.Number)).ToList(), ct);
-        var members = new List<ReviewDeckMemberSource>();
+        var resolved = new List<(string Repo, int Number, ReviewDeckPrRun? Run)>();
+        var seen = new HashSet<(ReviewHost, string, int)>();
         var visible = new Dictionary<Guid, bool> { [run.Id] = true };
-        var classifier = services.GetRequiredService<ReviewFileClassifier>();
-        foreach (var (r, n, named) in wanted)
+        foreach (var (r, n, named, repositoryKey) in wanted)
         {
-            var candidates = Candidates(runs, run.Subject, r, n);
+            var candidates = Candidates(runs, run.Subject.Host, r, n, repositoryKey);
             var chosen = await MemberRunAsync(candidates, visible, ct);
-            if (!range && r == repo && n == run.Subject.PrNumber && chosen?.RunId != run.Id)
+            if (!range && resolved.Count == 0 && (chosen?.RunId != run.Id || !chosen.CurrentName))
                 throw new ConflictException("Open the linked deck from the current review run of this pull request.", "review_deck_stale_owner");
             if (chosen is null)
             {
                 if (range)
-                    members.Add(new ReviewDeckMemberSource(r, n, commitTitles.GetValueOrDefault(n) ?? $"#{n}", null, "", "", null, null, null));
+                    resolved.Add((r, n, null));
                 else if (named && candidates.Count > 0)
                     throw new ForbiddenException($"You cannot read the review run of {r}#{n}, so it cannot be in your deck.", "review_deck_forbidden");
                 else if (named)
-                    throw new BadRequestException($"Antiphon has no review run of {r}#{n}; review it first so the deck can read its diff.");
+                    throw new BadRequestException($"Antiphon cannot uniquely identify {r}#{n}. Review it under its current repository name.");
                 continue;
             }
 
+            if (!chosen.CurrentName)
+            {
+                if (named && !seen.Contains(chosen.Identity))
+                    throw new BadRequestException($"Reference {r}#{n} by its current repository name.");
+                continue;
+            }
+            if (seen.Add(chosen.Identity))
+                resolved.Add((r, n, chosen));
+        }
+
+        if (!range && resolved.Count < 2)
+            throw new BadRequestException("A linked change needs at least two pull requests with a review run: name them, or share a ticket key or cross-link them in the PR bodies.");
+
+        var members = new List<ReviewDeckMemberSource>();
+        var classifier = services.GetRequiredService<ReviewFileClassifier>();
+        foreach (var (r, n, chosen) in resolved.Take(ReviewDeckMulti.MaxOf(kind)))
+        {
+            if (chosen is null)
+            {
+                members.Add(new ReviewDeckMemberSource(r, n, commitTitles.GetValueOrDefault(n) ?? $"#{n}", null, "", "", null, null, null));
+                continue;
+            }
             var memberRun = chosen.RunId == run.Id ? run : await store.FindRunAsync(scope, chosen.RunId, ReviewRunGraph.Walk, tracked: false, ct);
             if (memberRun?.Iterations.MaxBy(i => i.Iteration) is not { } memberIteration || string.IsNullOrEmpty(chosen.HeadSha)
                 || !string.Equals(HeadOf(memberRun), chosen.HeadSha, StringComparison.OrdinalIgnoreCase))
@@ -785,9 +798,6 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
                 inputs.Url ?? memberRun.Subject.Url, ReviewDeckBuilder.Prepare(inputs, classifier),
                 (path, token) => memberWalk.ReadReviewFileAsync(head, path, token)));
         }
-
-        if (!range && members.Count < 2)
-            throw new BadRequestException("A linked change needs at least two pull requests with a review run: name them, or share a ticket key or cross-link them in the PR bodies.");
 
         // The cache: this run's deck of the kind over the same PRs (and refs) at the same heads and prompt version; else the newest one
         // over the same PRs is the previous deck an update starts from.

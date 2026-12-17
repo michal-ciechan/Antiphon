@@ -52,24 +52,25 @@ public sealed class ReviewDeckStore(AppDbContext db) : IReviewDeckStore
     }
 
     // A run pins its provider identity. Only two legacy runs can match by name alone.
-    private IQueryable<Guid> SamePrRuns(Guid runId, int? prNumber) =>
-        db.ReviewRuns.Where(r => r.Subject.PrNumber == prNumber && db.ReviewRuns.Any(source =>
+    private IQueryable<ReviewRun> SameRepository(Guid runId) =>
+        db.ReviewRuns.Where(r => db.ReviewRuns.Any(source =>
             source.Id == runId && source.Subject.Host == r.Subject.Host &&
             source.Subject.ProviderRepositoryKey == r.Subject.ProviderRepositoryKey &&
-            (source.Subject.ProviderRepositoryKey != null || source.Subject.Repo.ToLower() == r.Subject.Repo.ToLower())))
-            .Select(r => r.Id);
+            (source.Subject.ProviderRepositoryKey != null || source.Subject.Repo.ToLower() == r.Subject.Repo.ToLower())));
 
     // Lookup and listing use the same spelling and identity. A stored member with a
     // run ID is already pinned, so its PR's history remains accessible from that run.
     private IQueryable<ReviewDeck> PrDecks(Guid runId, string repo, int? prNumber, bool includeMemberships = false)
     {
         var name = repo.ToLowerInvariant();
-        var samePr = SamePrRuns(runId, prNumber);
+        var sameRepo = SameRepository(runId);
+        var samePr = sameRepo.Where(r => r.Subject.PrNumber == prNumber).Select(r => r.Id);
         return db.ReviewDecks.AsNoTracking()
             .Where(d => d.RunId == runId || prNumber != null && (
                 d.Repo.ToLower() == name && d.PrNumber == prNumber && samePr.Contains(d.RunId)
                 || includeMemberships && db.ReviewDeckMembers.Any(m => m.DeckId == d.Id && m.PrNumber == prNumber
-                    && (m.RunId != null ? samePr.Contains(m.RunId.Value) : m.Repo.ToLower() == name))));
+                    && (m.RunId != null ? samePr.Contains(m.RunId.Value)
+                        : m.Repo.ToLower() == name && sameRepo.Any(r => r.Id == d.RunId)))));
     }
 
     public async Task<IReadOnlyList<ReviewDeckHeader>> ListAsync(Guid runId, string repo, int? prNumber, CancellationToken ct) =>
@@ -97,12 +98,7 @@ public sealed class ReviewDeckStore(AppDbContext db) : IReviewDeckStore
             return [];
         var repos = prs.Select(p => p.Repo.ToLowerInvariant()).Distinct().ToList();
         var numbers = prs.Select(p => (int?)p.PrNumber).Distinct().ToList();
-        // A stored pin may use an earlier name. Include the provider identity captured at intake
-        // before limiting the candidates, even when the new spelling no longer resembles the old.
-        var known = db.ReviewSubjects.Where(s => repos.Contains(s.Repo.ToLower()));
-        return await PrRuns(LiveRuns().Where(r => numbers.Contains(r.Subject.PrNumber)
-                && (repos.Contains(r.Subject.Repo.ToLower()) || r.Subject.ProviderRepositoryKey != null
-                    && known.Any(s => s.Host == r.Subject.Host && s.ProviderRepositoryKey == r.Subject.ProviderRepositoryKey))))
+        return await PrRuns(LiveRuns().Where(r => numbers.Contains(r.Subject.PrNumber) && repos.Contains(r.Subject.Repo.ToLower())))
             .Take(500).ToListAsync(ct);
     }
 
@@ -120,12 +116,18 @@ public sealed class ReviewDeckStore(AppDbContext db) : IReviewDeckStore
             .Take(Math.Clamp(take, 1, 100)).ToListAsync(ct);
     }
 
-    private static IQueryable<ReviewDeckPrRun> PrRuns(IQueryable<ReviewRun> runs) =>
+    // Consult the whole subject table for identity, never the bounded page of PR runs.
+    private IQueryable<ReviewDeckPrRun> PrRuns(IQueryable<ReviewRun> runs) =>
         runs.OrderByDescending(r => r.StartedAt)
             .Select(r => new ReviewDeckPrRun(r.Id, r.Subject.Repo, r.Subject.PrNumber ?? 0, r.Subject.Title,
                 r.Iterations.OrderByDescending(i => i.Iteration).Select(i => i.HeadSha).FirstOrDefault() ?? r.Subject.HeadSha,
                 r.Iterations.OrderByDescending(i => i.Iteration).Select(i => i.BaseSha).FirstOrDefault() ?? r.Subject.BaseSha,
-                r.Subject.Url, r.StartedAt, r.Subject.Host, r.Subject.ProviderRepositoryKey));
+                r.Subject.Url, r.StartedAt, r.Subject.Host, r.Subject.ProviderRepositoryKey,
+                db.ReviewSubjects.Any(s => s.Host == r.Subject.Host && s.Repo.ToLower() == r.Subject.Repo.ToLower()
+                    && s.ProviderRepositoryKey != null && s.ProviderRepositoryKey != r.Subject.ProviderRepositoryKey),
+                r.Subject.ProviderRepositoryKey == null || !db.ReviewSubjects.Any(s => s.Host == r.Subject.Host
+                    && s.ProviderRepositoryKey == r.Subject.ProviderRepositoryKey && s.CreatedAt >= r.Subject.CreatedAt
+                    && s.Repo.ToLower() != r.Subject.Repo.ToLower())));
 
     public async Task<IReadOnlyList<ReviewDeckHeader>> FindCachedAsync(Guid runId, string repo, int? prNumber, string headSha, string kind,
         string promptVersion, CancellationToken ct, string? finding = null) =>
