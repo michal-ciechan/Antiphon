@@ -33061,6 +33061,7 @@
       "path": "server/Application/Review/Deck/ReviewDeckKinds.cs",
       "classes": [
         "ReviewDeckDiffTests",
+        "ReviewDeckDisplayTests",
         "ReviewDeckFindingTests",
         "ReviewDeckImagesTests",
         "ReviewDeckKindsTests",
@@ -33075,6 +33076,7 @@
       "path": "server/Application/Review/Deck/ReviewDeckModel.cs",
       "classes": [
         "ReviewDeckDiffTests",
+        "ReviewDeckDisplayTests",
         "ReviewDeckEvalTests",
         "ReviewDeckFindingTests",
         "ReviewDeckImagesTests",
@@ -33089,6 +33091,7 @@
     {
       "path": "server/Application/Review/Deck/ReviewDeckMulti.cs",
       "classes": [
+        "ReviewDeckDisplayTests",
         "ReviewDeckKindsTests",
         "ReviewEndToEndApiTests"
       ]
