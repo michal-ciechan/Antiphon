@@ -1080,15 +1080,17 @@ the same slide make one call. `deck.prefetchNext` (off by default) also writes t
 card, a deck over several PRs, a generate, a rebuild and an update of a previous deck stay whole-deck calls; a
 deck with slides still pending is not used as the previous deck of an update.
 
-**A layer's slide file applies to every call (GitHub #313).** A layer's `prompts/pr-deck/slide-<kind>.md` (instance,
-company, team or repo) is used by the outline, first-write and Regenerate slide calls too, not only by whole-deck
-calls. Those calls keep their own instructions and answer shape, which the engine parses, and the layer's text
-follows them with a line naming the file and the layer. The call's answer shape always wins over any shape in the
-layer's text. A section named for the call is used in place of the rest of the file: `<!-- @section: outline -->`
-for the outline call, `<!-- @section: slide-summary -->` (or `slide-flows`, `slide-questions`, `slide-rollout`,
-`slide-config`, `slide-rollback`, `slide-watch`, `slide-story`) for writing or regenerating that slide. Without one, the call
-gets the file's other sections. A whole-deck call gets the whole file, as before. A style file alone changes only
-the rules, as before.
+**Layer instructions for PR decks (GitHub #313).** The outline, the first write of a pending slide and
+**Regenerate slide** use the resolved `prompts/pr-deck/slide-<kind>.md` alongside the layer style. Each call
+keeps its own answer shape and names the file and layer before the guidance. A plain file supplies the same
+guidance to all three calls. With no slide file, each call keeps its built-in instructions and any style override.
+
+To override the shared guidance for one call, use `<!-- @section: outline -->` for the outline or
+`<!-- @section: slide-summary -->` for both writing and regenerating the summary. The other slide sections are
+`slide-flows`, `slide-questions`, `slide-rollout`, `slide-config`, `slide-rollback`, `slide-watch` and `slide-story`.
+All remaining text, including sections with other names such as `slide-guidance`, is shared by calls without
+an override. Whole-deck generation uses the entire file. Moving text between calls changes the prompt version
+even when the whole-deck text stays the same.
 
 **A layer sets the slides and their order (GitHub #314).** `deck.outlines` (`Review:Policy:Deck:Outlines`, in a
 layer's `policy.yaml` or a repo entry) replaces the built-in slide set of a reviewer or release deck with a list of
