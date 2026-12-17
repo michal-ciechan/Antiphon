@@ -170,8 +170,15 @@ public partial class ReviewPollingApiTests
             payload.RootElement.GetProperty("event").GetString().ShouldBe("Pause");
             held.GetProperty("iterations").GetArrayLength().ShouldBe(1);
             held.GetProperty("behindHeadSha").GetString().ShouldBe(FixedHeadSha);
-            pr.Status(ReviewWalk.ApprovalStatusContext, FixedHeadSha).ShouldNotBeNull()
-                .Description.ShouldBe(ReviewPause.StatusDescription("ops"));
+            // Enabling the outbox also prefixes the status with the host write's recorded key.
+            using var statusEvent = JsonDocument.Parse(await db.ReviewOutboxEvents.AsNoTracking()
+                .Where(e => e.Type == "review.codehost.status_set" && e.PrNumber == number)
+                .Select(e => e.Data).SingleAsync());
+            statusEvent.RootElement.GetProperty("sha").GetString().ShouldBe(FixedHeadSha);
+            var key = statusEvent.RootElement.GetProperty("idempotencyKey").GetGuid();
+            var status = pr.Status(ReviewWalk.ApprovalStatusContext, FixedHeadSha).ShouldNotBeNull();
+            status.State.ShouldBe(CodeHostStatusState.Pending);
+            status.Description.ShouldBe($"antiphon-write:{key:N} {ReviewPause.StatusDescription("ops")}");
         }
         finally
         {
