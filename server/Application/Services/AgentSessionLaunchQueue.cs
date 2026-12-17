@@ -58,9 +58,9 @@ public sealed class AgentSessionLaunchQueue : ILaunchOwnership, ILaunchDrain
     {
         var owner = new LaunchOwner(SessionGeneration.Normalize(acceptedGeneration));
         if (!_owned.TryAdd(sessionId, owner)) return;
-        var launch = Task.Run(() => LaunchInteractiveSessionAsync(
-            sessionId, agentId, acceptedGeneration, spec, remoteControlName, resume, notes, initialPrompt, owner));
-        TrackLaunch(launch, sessionId, agentId, owner, interactive: true);
+        TrackLaunch(() => LaunchInteractiveSessionAsync(
+            sessionId, agentId, acceptedGeneration, spec, remoteControlName, resume, notes, initialPrompt, owner),
+            sessionId, agentId, owner, interactive: true);
     }
 
     public bool Owns(Guid sessionId) => _owned.ContainsKey(sessionId);
@@ -93,8 +93,7 @@ public sealed class AgentSessionLaunchQueue : ILaunchOwnership, ILaunchDrain
         if (!_owned.TryAdd(sessionId, owner))
             return;
 
-        var launch = Task.Run(() => ResumeOwnedAsync(sessionId, agentId));
-        TrackLaunch(launch, sessionId, agentId, owner, interactive: false);
+        TrackLaunch(() => ResumeOwnedAsync(sessionId, agentId), sessionId, agentId, owner, interactive: false);
     }
 
     private async Task ResumeOwnedAsync(Guid sessionId, Guid agentId)
@@ -111,8 +110,15 @@ public sealed class AgentSessionLaunchQueue : ILaunchOwnership, ILaunchDrain
         }
     }
 
-    private void TrackLaunch(Task launch, Guid sessionId, Guid agentId, LaunchOwner owner, bool interactive)
+    private void TrackLaunch(Func<Task> run, Guid sessionId, Guid agentId, LaunchOwner owner, bool interactive)
     {
+        // WaitForIdleAsync treats a completed task as settled. Release its exact
+        // registration before completion becomes observable to the waiter.
+        var launch = Task.Run(async () =>
+        {
+            try { await run(); }
+            finally { Unregister(sessionId, owner); }
+        });
         lock (_gate)
             _launches.Add(launch);
 
@@ -121,7 +127,6 @@ public sealed class AgentSessionLaunchQueue : ILaunchOwnership, ILaunchDrain
             {
                 lock (_gate)
                     _launches.Remove(task);
-                Unregister(sessionId, owner);
 
                 if (task.Exception is not null)
                 {
