@@ -1117,13 +1117,22 @@ Compose merges the temp overlay's environment mapping by key: its runner id
 overrides the base, while the workspace-slot entry inherits from the base.
 Each wrapper supplies its own stack file's flag, so temp can be `true` while standing
 remains `false`. A runner container recreation through the named phase is required;
-editing a stack file alone does not change the running process. No additional
-runner-side slot keys are required. The separate server flag
+editing a stack file alone does not change the running process. The separate server flag
 `Delegation:WorkspaceSlotsEnabled` and role gate must also permit leases; runner-only
 enablement keeps new work on legacy mirrors until that server gate is enabled.
 For rollback with outstanding leases, set server roles to `none` first and keep
 runner support enabled until release finishes, then set the saved flag to `false`
 and recreate the runner.
+
+The overflow disk budget defaults to 64 GiB. For the standing server2 runner,
+set `PhoneHome__WorkspaceSlots__PoolDiskBudgetGiB=200` in
+`/home/mc/antiphon-server2/secrets/stack.env` after confirming disk capacity.
+The temp runner reads its own `secrets/stack.temp.env`. The named phases preserve
+the saved budgets independently and reject malformed or duplicate assignments
+before deployment. Use a positive whole number of GiB, as an unquoted assignment.
+The runner also requires free space of at least 20 GiB or 10% of the filesystem,
+whichever is larger, plus twice the slot size estimate. The new budget takes effect
+when the named phase recreates the runner.
 
 With `PhoneHome:WorkspaceSlots:Enabled=true` (default false) a runner keeps reusable task directories
 `/work/worktrees/ws-NN` beside the legacy `task-<8hex>` mirrors. A re-homed slot lives at
@@ -1176,7 +1185,7 @@ at the next `deploy-temp`, not when standing server2 is recreated. These are the
 2026-11-16 operational settings, not new repository defaults. The local development
 JSON and secret stack files are not committed. The parsing/exclusion contract is
 [WorkspaceSlotRoles.cs](../server/Application/Settings/WorkspaceSlotRoles.cs);
-`runner_workspace_slots_enabled`, `case_deploy_temp_runner` and `case_deploy_parent`
+`runner_workspace_slots_setting`, `case_deploy_temp_runner` and `case_deploy_parent`
 in [c590-remote.sh](../scripts/c590-remote.sh) read each stack file independently.
 
 On 2026-11-16, `ws-01` and `ws-04` re-homed to `ws-01-d2` and `ws-04-d2`.
