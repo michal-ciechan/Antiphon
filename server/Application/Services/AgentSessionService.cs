@@ -2065,7 +2065,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         var id = session.Id;
         var generation = SessionGeneration.Normalize(session.StartedAt);
         var runner = session.RunnerId!;
-        Guid intent;
+        Guid? intent = null;
         bool finished;
         await using (var transaction = await store.BeginAsync(ct))
         {
@@ -2073,6 +2073,10 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             if (!await store.ReloadStillTrackedAsync(session, ct) || session.RunnerId != runner
                 || DirectResumeCancellation.IsPending(session)
                 || !SessionGeneration.Equal(session.StartedAt, generation)) return false;
+            // A remote card resume can still be in provider preflight. Missing cannot
+            // discharge it. Transfer the launch to the same durable owner as caller cancellation.
+            var fenceResume = session.Status == SessionStatus.Starting && session.CardId.HasValue
+                && session.RunnerStoreId.HasValue && runner != PhoneHomeProtocol.LocalRunnerId;
             finished = session.Status is SessionStatus.Stopped or SessionStatus.Failed;
             if (!finished)
             {
@@ -2080,14 +2084,45 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 session.Status = SessionStatus.Stopping;
                 session.LastSeenAt = UtcNow();
             }
-            intent = await RunnerSlotService.RecordDeferredKillAsync(store.RunnerSlots, store.UnitOfWork,
-                runner, id, generation, "remote session stop", ct);
+            if (fenceResume)
+            {
+                session.FailureReason = DirectResumeCancellation.PendingReason;
+                await store.SaveAsync(ct);
+            }
+            else
+                intent = await RunnerSlotService.RecordDeferredKillAsync(store.RunnerSlots, store.UnitOfWork,
+                    runner, id, generation, "remote session stop", ct);
             await transaction.CommitAsync(ct);
         }
 
         if (_directory is null || store.HasAmbientOrContextTransaction) return false;
+        if (intent is not Guid killIntent)
+        {
+            try
+            {
+                if (!await _directory.Resolve(runner).CancelLaunchGenerationAsync(
+                        id, generation, session.RunnerStoreId!.Value, ct))
+                    return false;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Stop of remote resume for session {SessionId} remains pending", id);
+                return false;
+            }
+
+            if (!await store.CompleteDirectResumeCancellationAsync(id, session.CardId!.Value, generation, UtcNow(), ct))
+                return false;
+
+            session.Status = SessionStatus.Stopped;
+            if (publish)
+                await PublishKillCompletionAsync(store, session, null, ct);
+            else
+                await ReleaseSessionConsumersAsync(id);
+            // A fence acknowledges absence, not that a process was killed.
+            return false;
+        }
         var result = await RunnerSlotService.KillGenerationAsync(_directory, store.RunnerSlots, store.UnitOfWork,
-            intent, runner, id, generation, _timeProvider, ct);
+            killIntent, runner, id, generation, _timeProvider, ct);
         var killed = result?.Killed == true;
         if (finished) return killed;
 
