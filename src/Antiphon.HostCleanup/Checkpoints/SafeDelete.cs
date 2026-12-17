@@ -73,33 +73,34 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
         Func<string?>? inventoryCheck, ToolCopyAuthority? toolAuthority)
     {
         var full = Canonical(path);
-        var reason = full is null ? "path-unsafe" : Evaluate(full, ownership);
-        if (reason is not null)
-            return new DeleteResult { Disposition = DeleteDisposition.Refused, Path = full ?? path, Reason = reason };
-        if (!Exists(full!))
-            return new DeleteResult { Disposition = DeleteDisposition.Skipped, Path = full!, Reason = null };
+        DeleteResult Result(DeleteDisposition disposition, string? reason = null) =>
+            new() { Disposition = disposition, Path = full ?? path, Reason = reason };
+
+        if (full is null) return Result(DeleteDisposition.Refused, "path-unsafe");
+        if (Evaluate(full, ownership) is { } refusal) return Result(DeleteDisposition.Refused, refusal);
+        if (!Exists(full)) return Result(DeleteDisposition.Skipped);
+
+        if (!ownership.FileOnly && toolAuthority is null)
+        {
+            var custody = inventoryCheck?.Invoke()
+                ?? OwnedOutputLedger.Remove(full, ownership.DryRun, rootAdmitted: true, beforeDelete);
+            if (custody is not null) return Result(DeleteDisposition.Refused, custody);
+            return Result(ownership.DryRun ? DeleteDisposition.DryRun : DeleteDisposition.Deleted);
+        }
 
         beforeDelete?.Invoke();
-        reason = Evaluate(full!, ownership) ?? inventoryCheck?.Invoke();
-        if (reason is not null)
-            return new DeleteResult { Disposition = DeleteDisposition.Refused, Path = full!, Reason = reason };
-        if (ownership.DryRun)
-            return new DeleteResult { Disposition = DeleteDisposition.DryRun, Path = full!, Reason = null };
+        if (inventoryCheck?.Invoke() is { } reason) return Result(DeleteDisposition.Refused, reason);
+        if (ownership.DryRun) return Result(DeleteDisposition.DryRun);
 
         if (ownership.FileOnly)
         {
-            if (!SafeWrite.MatchesCreation(full!))
-                return new DeleteResult { Disposition = DeleteDisposition.Refused, Path = full!, Reason = "left in place: " + full + "; current-process creation record missing or changed" };
-            if (context.Registry.Identity(full!) is not { } expected)
-                return new DeleteResult { Disposition = DeleteDisposition.Refused, Path = full!, Reason = "left in place: " + full + "; current-process creation record missing or changed" };
-            Io.DeleteAnchored(full!, expected, directory: false);
+            if (!SafeWrite.MatchesCreation(full) || context.Registry.Identity(full) is not { } expected)
+                return Result(DeleteDisposition.Refused, "left in place: " + full + "; current-process creation record missing or changed");
+            Io.DeleteAnchored(full, expected, directory: false);
         }
-        else
-        {
-            var custody = toolAuthority is null ? OwnedOutputLedger.Remove(full!) : toolAuthority.Remove(full!);
-            if (custody is not null) return new DeleteResult { Disposition = DeleteDisposition.Refused, Path = full!, Reason = custody };
-        }
-        return new DeleteResult { Disposition = DeleteDisposition.Deleted, Path = full!, Reason = null };
+        else if (toolAuthority!.Remove(full) is { } stopped)
+            return Result(DeleteDisposition.Refused, stopped);
+        return Result(DeleteDisposition.Deleted);
     }
 
     public string? Refusal(string path, DeleteOwnership ownership)

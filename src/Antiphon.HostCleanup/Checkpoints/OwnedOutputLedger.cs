@@ -119,54 +119,46 @@ public sealed class CheckpointOutputLedger(CheckpointCleanupContext context)
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return 0; }
     }
 
-    public string? Check(string root)
+    public string? Check(string root) => Remove(root, dryRun: true);
+
+    public string? Remove(string root, bool dryRun = false) =>
+        Remove(root, dryRun, rootAdmitted: false, beforeDelete: null);
+
+    // CheckpointDelete.Evaluate admits the whole tree, including tracked descendants.
+    // Direct ledger callers still need their own root preflight.
+    internal string? Remove(string root, bool dryRun, bool rootAdmitted, Action? beforeDelete)
     {
+        Dictionary<string, string> entries;
         try
         {
-            var preflight = SafeWrite.Preflight(root, [root]);
-            if (preflight is not null) return preflight;
+            if (!rootAdmitted && SafeWrite.Preflight(root, [root]) is { } preflight) return preflight;
             if (!Io.FileExists(Path.Combine(root, Ledger))) return "output-ledger-missing";
             if (!SafeWrite.WasCreated(root)) return "output-memory-authority-missing; left in place: " + root + "; remove it manually";
             if (!SafeWrite.MatchesIdentity(root)) return "output-identity-mismatch; left in place: " + root;
-            var actual = Inventory(root);
-            foreach (var path in actual.Keys.Append(Ledger))
+            entries = Inventory(root);
+            entries.Add(Ledger, "file");
+            foreach (var path in entries.Keys)
                 if (!SafeWrite.MatchesCreation(Path.Combine(root, path)))
                     return "output-ledger-mismatch; left in place: " + Path.Combine(root, path);
-            return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         { return "output-inventory-failed"; }
-    }
 
-    public string? Remove(string root, bool dryRun = false)
-    {
-        var refusal = Check(root);
-        if (refusal is not null || dryRun) return refusal;
-        // No recursive deletion: an unrecorded late addition keeps its directory alive.
-        var entries = Inventory(root).Keys.Append(Ledger).OrderByDescending(path => path.Count(c => c == '/')).ToList();
-        foreach (var relative in entries.Where(path => !Io.DirectoryExists(Path.Combine(root, path))))
+        beforeDelete?.Invoke();
+        if (dryRun) return null;
+        // Delete only the inventory just verified. Files go first, then directories
+        // deepest first. A late addition keeps its directory alive.
+        foreach (var (relative, kind) in entries.OrderBy(entry => entry.Value == "directory")
+                     .ThenByDescending(entry => entry.Key.Count(c => c == '/')))
         {
-            var stopped = DeleteRecorded(root, Path.Combine(root, relative), directory: false);
+            var stopped = DeleteRecorded(Path.Combine(root, relative), directory: kind == "directory");
             if (stopped is not null) return stopped;
         }
-        foreach (var relative in entries.Where(path => Io.DirectoryExists(Path.Combine(root, path))))
-        {
-            var stopped = DeleteRecorded(root, Path.Combine(root, relative), directory: true);
-            if (stopped is not null) return stopped;
-        }
-        return DeleteRecorded(root, root, directory: true);
+        return DeleteRecorded(root, directory: true);
     }
 
-    private string? DeleteRecorded(string root, string full, bool directory)
+    private string? DeleteRecorded(string full, bool directory)
     {
-        // CARD-1520: the persisted refusal must keep which gate stopped the
-        // unlink. Preflight already names tracked, link, and git outcomes.
-        // A content or creation-record mismatch is a different fact.
-        var stage = directory ? "directory" : "file";
-        if (SafeWrite.Preflight(root, [full]) is { } preflight)
-            return PerEntryRefusal(full, stage, "preflight=" + preflight);
-        if (!SafeWrite.MatchesCreation(full))
-            return PerEntryRefusal(full, stage, "content-or-creation-record-mismatch");
         if (context.Registry.Identity(full) is not { } expected)
             return "left in place: " + full;
         try
@@ -179,9 +171,6 @@ public sealed class CheckpointOutputLedger(CheckpointCleanupContext context)
         }
         return null;
     }
-
-    private static string PerEntryRefusal(string full, string stage, string detail) =>
-        "left in place: " + full + "; stage=" + stage + "; " + detail;
 
     // Linux ENOTEMPTY is errno 39. Windows ERROR_DIR_NOT_EMPTY is 145. The virtual
     // fixture says "directory not empty". The code must be the whole token: win32=145
