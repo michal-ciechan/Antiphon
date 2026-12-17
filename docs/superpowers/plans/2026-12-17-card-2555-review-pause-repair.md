@@ -37,6 +37,17 @@ at the task base both passed. Keep all three exact order assertions and advance
 the fake clock between refusals. Rerun CP-1 through CP-8 on a fresh build to
 obtain a clean receipt after the failed report, then finish CP-9 through CP-11.
 
+## Round 2 follow-up
+
+Review 1a88b9ec closed D1 at 0cc1296c5b20cd9cb5f18d6a4a28b0fcfeb54963.
+For D2, V-3 also runs the delayed edit through timer polling of an unenrolled
+tracked PR. CP-1 at 442fc90d106740d9be2837d7a42ff40f3646bf54 used
+bin-c2555-repair-final/. Three cases passed and only the new case failed.
+The host still showed the active notice after round 2 cleared the stored ID.
+Use a fresh output for the fixed source. CP-1 and CP-2 each gain one case.
+Repeat CP-1 through CP-4 for the repair and use CP-7, CP-8 and CP-10 for the
+Final guard and fixture checks. CP-2 includes the cap order case.
+
 ## Performance budget
 
 Review cab3f146 took 47m07s with four polling builds. Share one polling build
@@ -51,8 +62,8 @@ unknown. No timeout changes.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S2 | `tests/Antiphon.Tests -> bin-c2555-repair-final/` | integrity | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/C2555_repair_*` | V-1, V-3 | Both failures lose the pause and the delayed edit lands last before repair, then 0 failed | 3 | 12 |
-| CP-2 | S2 | CP-1 | polling | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/*` | V-1, V-3, R-1 | 0 failed | 66 | 15 |
+| CP-1 | S2 | `tests/Antiphon.Tests -> bin-c2555-reconcile/` | integrity | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/C2555_repair_*` | V-1, V-3 | Both resume failures preserve the pause and both delayed edits precede catch-up | 4 | 12 |
+| CP-2 | S2 | CP-1 | polling | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/*` | V-1, V-3, R-1 | 0 failed | 67 | 15 |
 | CP-3 | S2 | CP-2 | resume | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/C2555_resume*` | V-1 | 0 failed | 3 | 1 |
 | CP-4 | S2 | CP-2 | notice | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/C2555_notice*` | V-3 | 0 failed | 1 | 1 |
 | CP-5 | S2 | CP-2 | cap-order | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/A_reached_daily_budget_publishes_one_cap_event_lists_the_skipped_prs_and_resets_the_next_day` | R-1 | 0 failed | 1 | 2 |
