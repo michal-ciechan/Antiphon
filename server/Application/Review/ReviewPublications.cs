@@ -53,13 +53,13 @@ public sealed class ReviewPublications
 
         // The same snapshot includes a newly queued delivery, a repeated verdict and previously
         // exhausted deliveries, even when a confirmed fix left no more findings to verify.
-        return PendingForHead(await _claims.SummaryClaimsAsync(repository, pr, ct), prefix);
+        return PendingSummaries(await _claims.SummaryClaimsAsync(repository, pr, ct), prefix);
     }
 
     // A verdict key either owns its HTTP reply or was committed with one command reply.
     // Match all tagged commands first. Only a single remaining key and single remaining
     // command on the entire PR establish a legacy pair, even after a head or run change.
-    private static IReadOnlyList<ReviewPollingCommandClaim> PendingForHead(List<ReviewPollingCommandClaim> claims, string prefix)
+    internal static IReadOnlyList<ReviewPollingCommandClaim> PendingSummaries(List<ReviewPollingCommandClaim> claims, string prefix)
     {
         var keys = claims.Where(c => c.CommentId.StartsWith(IReviewPollingStore.FixSummaryPrefix, StringComparison.Ordinal)).ToList();
         var unpaired = keys.Where(c => c.Reply is null).Select(c => c.CommentId).ToHashSet(StringComparer.Ordinal);

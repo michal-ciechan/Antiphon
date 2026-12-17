@@ -511,7 +511,20 @@ public sealed partial class ReviewPoller(
         await using (var claim = await work.BeginAsync(ct, joinExisting: false))
         {
             if (!await store.TryClaimAsync(repositoryKey, comment.Id, comment.PrNumber, Now(), ct))
+            {
+                // An unenrolled PR may only see this command again through webhook redelivery.
+                // Its original verdict still owns the reply even if the PR has since moved.
+                if (fresh is not null && command.Verb == ReviewCommand.CheckFixes && binding.Host.Capabilities.CanPostConversation)
+                {
+                    await claim.CommitAsync(ct);
+                    var prior = await store.SummaryClaimsAsync(repositoryKey, comment.PrNumber, ct);
+                    var delivery = ReviewPublications.PendingSummaries(prior, IReviewPollingStore.FixSummaryPrefix)
+                        .SingleOrDefault(c => c.CommentId == comment.Id);
+                    if (delivery is not null)
+                        await DeliverCommandSummariesAsync(binding, [delivery], open, tally, ct);
+                }
                 return false;
+            }
 
             // A marker with no claim row predates the shared transaction; the command is already handled.
             if (await store.HasHandledCommandAsync(repo.Host, repositoryKey, marker, ct))
