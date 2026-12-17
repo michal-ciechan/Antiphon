@@ -1,4 +1,5 @@
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Interfaces;
 
@@ -15,7 +16,8 @@ public sealed record ReviewDeckHeader(Guid Id, Guid RunId, string Repo, int? PrN
 /// GitHub #219: a review run of one pull request, for a deck over several: the run, the PR, its title and URL, and its head now (the
 /// latest iteration's head, else the subject's).
 /// </summary>
-public sealed record ReviewDeckPrRun(Guid RunId, string Repo, int PrNumber, string Title, string HeadSha, string BaseSha, string? Url, DateTime StartedAt);
+public sealed record ReviewDeckPrRun(Guid RunId, string Repo, int PrNumber, string Title, string HeadSha, string BaseSha, string? Url,
+    DateTime StartedAt, ReviewHost Host, string? ProviderRepositoryKey);
 
 /// <summary>GitHub #217: the stored PR explainer decks (run artifacts keyed by repo, PR and head SHA).</summary>
 public interface IReviewDeckStore
@@ -29,8 +31,8 @@ public interface IReviewDeckStore
     Task<IReadOnlyList<ReviewDeckMember>> ListMembersAsync(IReadOnlyCollection<Guid> deckIds, CancellationToken ct);
 
     /// <summary>
-    /// GitHub #219: every review run of these pull requests, newest first, with its head now; the caller filters them by the viewer's read
-    /// scope and takes the newest per PR.
+    /// GitHub #219: live candidates for these names and their provider identities, newest first.
+    /// The caller matches each pin's host, repository and PR and applies the viewer's read scope.
     /// </summary>
     Task<IReadOnlyList<ReviewDeckPrRun>> FindPrRunsAsync(IReadOnlyCollection<(string Repo, int PrNumber)> prs, CancellationToken ct);
 

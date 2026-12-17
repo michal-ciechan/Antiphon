@@ -22,8 +22,11 @@ public static class ReviewHeadRunQueries
 
     private const int MaxRuns = 50;
 
+    internal static IQueryable<ReviewRun> NonEvaluationRuns(AppDbContext db) =>
+        db.ReviewRuns.AsNoTracking().Where(r => r.EvalId == null);
+
     private static IQueryable<ReviewRun> OfPullRequest(AppDbContext db, ReviewHost host, string repo, string? repositoryKey, int prNumber, Guid? exclude) =>
-        db.ReviewRuns.AsNoTracking().Where(r => r.Subject.Host == host && r.Subject.PrNumber == prNumber && r.EvalId == null
+        NonEvaluationRuns(db).Where(r => r.Subject.Host == host && r.Subject.PrNumber == prNumber
             && (r.Subject.Repo == repo || (repositoryKey != null && r.Subject.ProviderRepositoryKey == repositoryKey))
             && (exclude == null || r.Id != exclude));
 
