@@ -591,7 +591,7 @@ polling. Antiphon needs no public endpoint and holds no webhook secret.
 
 | Setting (default) | Meaning |
 |---|---|
-| `Enabled` (false), `BootstrapServers`, `Topic`, `GroupId` (`antiphon-review`) | The topic to consume. An event's offset is committed once the work it handed to the refresh workers is done (GitHub #322, below). |
+| `Enabled` (false), `BootstrapServers`, `Topic`, `GroupId` (`antiphon-review`) | The topic and consumer group. Each partition advances past a record only after its work and all earlier work in that partition have settled. |
 | `SecurityProtocol` (`Plaintext`), `SaslMechanism`, `SaslUsernameConfigKey`, `SaslSecretConfigKey`, `SslCaLocation` | Connection security. Credentials are read through config keys, never inline. |
 | `AutoOffsetReset` (`Latest`), `MaxMessageBytes` (16 MiB) | Where a new group starts, and the largest message fetched. |
 | `Envelope:Kind` (`Raw`), `EventType` (`header:X-GitHub-Event`), `Payload` (`value`), `DeliveryId` (`header:X-GitHub-Delivery`), `Redacted` (`none`) | Where each part is. A location is `field:<dotted path>` in the value, `header:<name>`, `key`, `value` or `none`. With no event type found, the message key is used. A value that is a JSON string holding the envelope is unwrapped. For a wrapped envelope such as `{ eventType, payload, isRedacted }`: `Kind: Wrapped`, `EventType: field:eventType`, `Payload: field:payload`, `DeliveryId: none`, `Redacted: field:isRedacted`. |
@@ -636,11 +636,14 @@ PR's work to the refresh workers and reads the next message, so one slow refresh
   An arrival during a refresh joins the next item.
 - **Priority.** A PR event (opened, a push, a re-request), a comment or command and a review go before base moves and checks,
   on the PR's lane and across lanes. Running work keeps its slot. A failed command keeps its place ahead of later commands.
-- **Retries and restarts.** Only failed work retries after 5 s, then 30 s, up to `RefreshAttempts` tries. Ready checks can run
+- **Retries.** Only failed work retries after 5 s, then 30 s, up to `RefreshAttempts` tries. Ready checks can run
   while a base retry waits. A newer event of the same kind replaces that retry. After the last failure, polling reconciles
-  the run. The offset of an event is committed only once all its items are done
-  or given up, so a restart hands unfinished work over again. Each refresh reads the PR live, so a replayed event cannot put
-  a run on an older head. Past 10,000 uncommitted events the consumer waits for the oldest.
+  the run.
+- **Restart and reassignment.** Before dispatching the first record on each assigned partition, the consumer saves that
+  record's offset as the restart position. If the save fails, the consumer reconnects before handing off any work.
+  A duplicate delivery remembered by this process shares the original workers' completion. A restart rebuilds unfinished
+  work from retained Kafka records and current tracking. Each refresh reads the live PR. Replay can repeat a completed
+  operation if its offset had yet to advance. At 10,000 uncommitted events the consumer waits for the oldest.
 - **Status.** `GET /api/review-triggers` keeps the consumer's `lag` (messages not yet read) apart from `refresh`: the limits,
   running and waiting items, the oldest waiting one, done, failed, retried and merged counts, p50 and p95 time per item, and
   utilisation. The runs page strip shows "N refreshes waiting" and turns amber when the oldest has waited longer than

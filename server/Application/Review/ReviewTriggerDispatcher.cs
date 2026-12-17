@@ -185,8 +185,13 @@ public sealed class ReviewTriggerDispatcher(IReviewTriggerActions actions, Revie
     IScheduleEventSink? scheduleEvents = null, TimeProvider? time = null)
 {
     private const int MaxRemembered = 10_000;
-    private readonly ConcurrentDictionary<string, byte> _seen = new(StringComparer.Ordinal);
-    private readonly ConcurrentQueue<string> _order = new();
+    private sealed class Delivery
+    {
+        public Task Completion { get; set; } = Task.CompletedTask;
+    }
+
+    private readonly ConcurrentDictionary<string, Delivery> _seen = new(StringComparer.Ordinal);
+    private readonly ConcurrentQueue<KeyValuePair<string, Delivery>> _order = new();
 
     internal async Task DecodeFailedAsync(string reason, ReviewWebhookEvent? partial, CancellationToken ct)
     {
@@ -204,18 +209,26 @@ public sealed class ReviewTriggerDispatcher(IReviewTriggerActions actions, Revie
     public async Task<bool> HandleAsync(ReviewTriggerAction action, CancellationToken ct, ReviewWebhookEvent? evt = null)
     {
         using var attribution = CodeHostCallContext.Trigger(action);
-        if (!Remember(action.DedupeKey))
+        var delivery = new Delivery();
+        var prior = _seen.GetOrAdd(action.DedupeKey, delivery);
+        if (prior != delivery)
         {
+            // Reassignment can replay a delivery while this process still owns its workers.
+            if (!prior.Completion.IsCompleted)
+                ReviewTriggerReceipt.Current?.Add(prior.Completion);
             health.Count(action with { Kind = ReviewTriggerKind.Ignore }, null);
             return false;
         }
 
-        // GitHub #185: a pull request's new push is a schedule event too (enrolled for review or not); the code host's
-        // webhooks reach the schedules through this one receiver.
-        RaisePrPushed(action, evt);
+        var entry = KeyValuePair.Create(action.DedupeKey, delivery);
+        _order.Enqueue(entry);
+        while (_order.Count > MaxRemembered && _order.TryDequeue(out var old))
+            _seen.TryRemove(old);
 
         try
         {
+            // GitHub #185: a pull request's new push is a schedule event too (enrolled for review or not).
+            RaisePrPushed(action, evt);
             if (action.Kind == ReviewTriggerKind.TeamMembershipChanged && evt is not null)
             {
                 actions.MembershipChanged(evt);
@@ -248,6 +261,9 @@ public sealed class ReviewTriggerDispatcher(IReviewTriggerActions actions, Revie
             var clock = time ?? TimeProvider.System;
             var started = clock.GetTimestamp();
             await actions.ApplyAsync(route, action, evt, ct);
+            // The consume loop awaits this handoff before dispatching again. Cache only the completion.
+            if (ReviewTriggerReceipt.Current is { } receipt)
+                delivery.Completion = receipt.Completion;
             var elapsed = clock.GetElapsedTime(started);
             ReviewTriggerMetrics.HandleDuration.Record(elapsed.TotalSeconds, new KeyValuePair<string, object?>("event", action.EventType));
             logger.Log(elapsed > TimeSpan.FromSeconds(1) ? LogLevel.Information : LogLevel.Debug,
@@ -256,10 +272,12 @@ public sealed class ReviewTriggerDispatcher(IReviewTriggerActions actions, Revie
             health.Count(action, true);
             return true;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
-            // The polling fallback reconciles; a failed hint is counted, not retried here.
-            _seen.TryRemove(action.DedupeKey, out _);
+            _seen.TryRemove(entry);
+            if (ex is OperationCanceledException)
+                throw;
+            // Polling reconciles ordinary failed hints.
             health.Count(action, false);
             logger.LogWarning(ex, "Review trigger {EventType} for {Repo} failed: {Reason}", action.EventType, action.Repo, action.Reason);
             return false;
@@ -278,16 +296,6 @@ public sealed class ReviewTriggerDispatcher(IReviewTriggerActions actions, Revie
             ["pr.number"] = pr.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["pr.head"] = head,
         }, (time ?? TimeProvider.System).GetUtcNow().UtcDateTime));
-    }
-
-    private bool Remember(string key)
-    {
-        if (!_seen.TryAdd(key, 0))
-            return false;
-        _order.Enqueue(key);
-        while (_order.Count > MaxRemembered && _order.TryDequeue(out var old))
-            _seen.TryRemove(old, out _);
-        return true;
     }
 
     private async Task UnrecognisedAsync(ReviewTriggerAction action, ReviewWebhookEvent? evt, ReviewPollingRepo? repo, CancellationToken ct)

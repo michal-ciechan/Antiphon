@@ -12,6 +12,9 @@ internal sealed class ReviewKafkaOffsets
     /// <summary>Events consumed and not yet committed.</summary>
     public int Uncommitted { get; private set; }
 
+    // A drained queue still belongs to this assignment. Only Drop forgets its saved restart position.
+    public bool HasPartition(int partition) => _partitions.ContainsKey(partition);
+
     public void Add(int partition, long offset, Task work)
     {
         if (!_partitions.TryGetValue(partition, out var queue))
