@@ -8906,7 +8906,7 @@ public sealed class RemoteScriptContractTests
     // Both deploy phases read saved settings before side effects. Extracted harnesses
     // include both production readers, without replacing their validation.
     private static string WorkspaceSlotsReader(string remote) =>
-        Block(remote, "runner_workspace_slots_enabled") + "\n" +
+        Block(remote, "runner_workspace_slots_setting") + "\n" +
         Block(remote, "runner_linux_compiler_policy") + "\n";
 
     // Production copies c1008-retirement.sh beside the remote script. Extracted

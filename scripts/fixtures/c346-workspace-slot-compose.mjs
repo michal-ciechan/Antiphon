@@ -10,6 +10,7 @@ import { withComposeFixture } from './compose-fixture-root.mjs';
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 await withComposeFixture('c346-compose-', async root => {
 const key = 'PhoneHome__WorkspaceSlots__Enabled';
+const budgetKey = 'PhoneHome__WorkspaceSlots__PoolDiskBudgetGiB';
 const source = fs.readFileSync(path.join(repo, 'scripts/c590-remote.sh'), 'utf8');
 function extract(name) {
   const start = source.indexOf('\n' + name + '() {');
@@ -18,7 +19,7 @@ function extract(name) {
   assert.ok(end > start);
   return source.slice(start + 1, end + 2);
 }
-const functions = ['stack_env_value', 'runner_workspace_slots_enabled', 'runner_linux_compiler_policy', 'deployed_sha12',
+const functions = ['stack_env_value', 'runner_workspace_slots_setting', 'runner_linux_compiler_policy', 'deployed_sha12',
   'broker_sha12', 'compose_host', 'compose_temp', 'case_deploy_parent', 'case_deploy_temp_runner']
   .map(extract).join('\n');
 const env = { ...process.env, CHECKOUT: repo, CASE_DIR: root, SERVER2_ENV: root + '/stack.env',
@@ -31,6 +32,7 @@ const env = { ...process.env, CHECKOUT: repo, CASE_DIR: root, SERVER2_ENV: root 
   RUNNER_GIT_USER_EMAIL: 'fixture@example.invalid', FIXTURE_ROOT: root };
 // Absence must be real: neither an inherited flag nor Compose's ambient file selection may mask it.
 delete env[key];
+delete env[budgetKey];
 delete env.C1008_CONTEXT;
 delete env.C1008_COMPOSE_DIR;
 delete env.C1008_RESUME;
@@ -81,6 +83,37 @@ sudo() {
   printf 'Filesystem blocks used available capacity mount\\nfixture 99999999 0 99999999 0%% /\\n'
 }
 `;
+let budgetCases = 0;
+for (const [file, wrapper, phase, expected] of [
+  [env.SERVER2_ENV, 'compose_host', 'case_deploy_parent', '200'],
+  [env.SERVER2_TEMP_ENV, 'compose_temp', 'case_deploy_temp_runner', '64'],
+]) {
+  save(env.SERVER2_ENV, undefined);
+  save(env.SERVER2_TEMP_ENV, undefined);
+  fs.appendFileSync(env.SERVER2_ENV, budgetKey + '=200\n');
+  for (const rewritten of [false, true]) {
+    if (rewritten) {
+      bash(phaseStubs + '\n' + phase + '\n', 77);
+      assert.ok(fs.readFileSync(file, 'utf8').split('\n').includes(budgetKey + '=' + expected));
+    }
+    const model = JSON.parse(bash(wrapper + ' config --format json\n'));
+    assert.equal(model.services['session-runner'].environment[budgetKey], expected);
+    budgetCases++;
+  }
+}
+console.log(`PASS budget-cases=${budgetCases}`);
+let budgetRefusals = 0;
+for (const value of ['0', '-1', '2147483648', '200\n' + budgetKey + '=64']) {
+  save(env.SERVER2_ENV, undefined);
+  fs.appendFileSync(env.SERVER2_ENV, budgetKey + '=' + value + '\n');
+  for (const action of ['compose_host', 'case_deploy_parent']) {
+    const before = fs.readFileSync(env.SERVER2_ENV);
+    assert.equal(bash(phaseStubs + '\n' + action + '\n', 2), 'RunnerWorkspaceSlotsSettingInvalid\n');
+    assert.deepEqual(fs.readFileSync(env.SERVER2_ENV), before);
+    budgetRefusals++;
+  }
+}
+console.log(`PASS budget-refusals=${budgetRefusals}`);
 // Refusals exercise the complete production phases and wrappers. Every boundary that could
 // start/change anything leaves a marker and exits; checking the fixture tree catches writes too.
 const malformed = [
@@ -209,7 +242,7 @@ for (const temp of [false, true]) {
   }
 }
 // Missing file also defaults false; no env file is sourced.
-assert.equal(bash('runner_workspace_slots_enabled "$FIXTURE_ROOT/nonexistent.env"\n').trim(), 'false');
+assert.equal(bash('runner_workspace_slots_setting "$FIXTURE_ROOT/nonexistent.env"\n').trim(), 'false');
 save(env.SERVER2_ENV, undefined);
 save(env.SERVER2_TEMP_ENV, undefined);
 const current = JSON.parse(bash('compose_host config --format json\n'));
@@ -236,6 +269,9 @@ for (const [name, value] of Object.entries({
 assert.equal(current.services['session-runner'].environment[key], 'false');
 assert.equal(Object.hasOwn(base.services['session-runner'].environment, key), false);
 delete current.services['session-runner'].environment[key];
+assert.equal(current.services['session-runner'].environment[budgetKey], '64');
+assert.equal(Object.hasOwn(base.services['session-runner'].environment, budgetKey), false);
+delete current.services['session-runner'].environment[budgetKey];
 // CARD-1906 adds a separately verified OFF setting; retain the historical slot-only comparison.
 assert.equal(current.services['session-runner'].environment.ANTIPHON_LINUX_COMPILER_POLICY, '0');
 delete current.services['session-runner'].environment.ANTIPHON_LINUX_COMPILER_POLICY;
