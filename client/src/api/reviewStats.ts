@@ -61,6 +61,43 @@ export interface ReviewStats {
 /** The period: since .. until (ISO), or the days before until (default now). */
 export interface StatsPeriod { since?: string | null; until?: string | null; days?: number | null }
 
+export interface CodeHostCallGroup {
+  key: string
+  count: number
+  totalMs: number
+  p50Ms: number
+  p95Ms: number
+  maxMs: number
+  requestBytes: number
+  responseBytes: number
+}
+
+export interface CodeHostCall {
+  sequence: number
+  at: string
+  endpoint: string
+  caller: string
+  status: string
+  durationMs: number
+  requestBytes: number
+  responseBytes: number
+  runId?: string | null
+  eventType?: string | null
+  deliveryId?: string | null
+}
+
+export interface CodeHostCallReport {
+  observed: number
+  retained: number
+  oldestAt: string | null
+  newestAt: string | null
+  matched: number
+  byEndpoint: CodeHostCallGroup[]
+  byCaller: CodeHostCallGroup[]
+  recent: CodeHostCall[]
+  nextBefore?: number | null
+}
+
 function query(period: StatsPeriod) {
   const params = new URLSearchParams()
   if (period.since) params.set('since', period.since)
@@ -71,6 +108,13 @@ function query(period: StatsPeriod) {
 }
 
 export const reviewStatsApi = {
+  codeHost: (endpoint: string | null, caller: string | null, before: string | null) => {
+    const params = new URLSearchParams()
+    if (endpoint) params.set('endpoint', endpoint)
+    if (caller) params.set('caller', caller)
+    if (before) params.set('before', before)
+    return apiGet<CodeHostCallReport>(`/review-stats/code-host${params.size ? '?' + params.toString() : ''}`)
+  },
   team: (team: string, period: StatsPeriod) =>
     apiGet<ReviewStats>(`/review-stats/teams/${team.split('/').map(encodeURIComponent).join('/')}${query(period)}`),
   person: (login: string, period: StatsPeriod) => apiGet<ReviewStats>(`/review-stats/people/${encodeURIComponent(login)}${query(period)}`),

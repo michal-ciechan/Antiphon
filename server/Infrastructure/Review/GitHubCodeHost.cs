@@ -7,6 +7,7 @@ using System.Text.Json;
 using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Stats;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.Logging;
@@ -28,7 +29,8 @@ public sealed class GitHubCodeHost(
     CodeHostResponseCache cache,
     GitHubAppTokens? appTokens = null,
     TimeProvider? time = null,
-    ILogger<GitHubCodeHost>? logger = null) : ICodeHost
+    ILogger<GitHubCodeHost>? logger = null,
+    CodeHostCallStats? callStats = null) : ICodeHost
 {
     private readonly GitHubAppTokens _appTokens = appTokens ?? new GitHubAppTokens();
     private readonly TimeProvider _time = time ?? TimeProvider.System;
@@ -1149,7 +1151,7 @@ public sealed class GitHubCodeHost(
         string body;
         try
         {
-            using var call = new HttpCall(_time, request, "graphql", logger);
+            using var call = new HttpCall(_time, request, "graphql", logger, callStats);
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token);
             if (target.Repository is not null && response.RequestMessage?.RequestUri != endpoint)
                 throw new CodeHostException(CodeHostFailureKind.Rejected, "GitHub GraphQL redirected away from the repository issuer.");
@@ -1862,7 +1864,7 @@ public sealed class GitHubCodeHost(
         budget.CancelAfter(TimeSpan.FromSeconds(seconds));
         try
         {
-            using var call = new HttpCall(_time, request, path, logger);
+            using var call = new HttpCall(_time, request, path, logger, callStats);
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token);
             if (issuer is not null && (response.RequestMessage?.RequestUri is not { } responseUri
                     || !issuer.IsBaseOf(responseUri) || requireExactEndpoint && responseUri != uri))
@@ -1906,7 +1908,7 @@ public sealed class GitHubCodeHost(
         budget.CancelAfter(TimeSpan.FromSeconds(seconds));
         try
         {
-            using var call = new HttpCall(_time, request, path, logger);
+            using var call = new HttpCall(_time, request, path, logger, callStats);
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token);
             if (target.Repository is not null && response.RequestMessage?.RequestUri != uri)
                 throw new CodeHostException(CodeHostFailureKind.Rejected, "GitHub redirected a repository-bound write.");
@@ -1926,7 +1928,8 @@ public sealed class GitHubCodeHost(
     }
 
     /// <summary>One adapter send through the body read, including failed sends and conditional rechecks.</summary>
-    private sealed class HttpCall(TimeProvider clock, HttpRequestMessage request, string path, ILogger<GitHubCodeHost>? logger) : IDisposable
+    private sealed class HttpCall(TimeProvider clock, HttpRequestMessage request, string path, ILogger<GitHubCodeHost>? logger,
+        CodeHostCallStats? callStats) : IDisposable
     {
         // Registration can invoke listeners too. Create the instruments once, inside Complete's guard.
         private static readonly Lazy<Instruments> Metrics = new(() => new Instruments());
@@ -1974,7 +1977,8 @@ public sealed class GitHubCodeHost(
             _completed = true;
             try
             {
-                var seconds = clock.GetElapsedTime(start.Timestamp).TotalSeconds;
+                var elapsed = clock.GetElapsedTime(start.Timestamp);
+                var seconds = elapsed.TotalSeconds;
                 var status = response?.StatusCode;
                 // A 304 can declare the representation's length even though no body was transferred.
                 var responseBytes = response is null || body is null || status == HttpStatusCode.NotModified
@@ -1983,6 +1987,14 @@ public sealed class GitHubCodeHost(
                 var route = Route(path);
                 var outcome = status is { } code ? ((int)code).ToString(System.Globalization.CultureInfo.InvariantCulture) : "error";
                 var context = CodeHostCallContext.Current;
+                try
+                {
+                    callStats?.Record(clock.GetUtcNow(), context, start.Method, route, outcome, elapsed, start.RequestBytes, responseBytes);
+                }
+                catch (Exception)
+                {
+                    // The report's wall clock and history are independent of logging, metrics and the send.
+                }
                 try
                 {
                     if (logger?.IsEnabled(LogLevel.Debug) == true)
@@ -2016,7 +2028,7 @@ public sealed class GitHubCodeHost(
 
         public void Dispose() => Complete(null, null);
 
-        // Only literals reach the meter. Match the adapter's relative paths before any host prefix or redirect.
+        // Only literals reach the meter and report. Match the relative path before any host prefix or redirect.
         private static string Route(string path)
         {
             var query = path.IndexOf('?');

@@ -6,6 +6,7 @@ import { getApiErrorMessage } from '../../../api/client'
 import { reviewStatsApi, type ReviewStats, type StatsNumbers } from '../../../api/reviewStats'
 import { PrRef } from '../../../shared/PrRef'
 import { UserAvatar } from '../../../shared/people/UserAvatar'
+import { CodeHostStats } from './CodeHostStats'
 import { StatsTrend } from './StatsTrend'
 
 /**
@@ -15,11 +16,15 @@ import { StatsTrend } from './StatsTrend'
  */
 export function ReviewStatsPage() {
   const { org, team, login } = useParams()
+  if (!team && !login) return <CodeHostStats />
+  return <PeriodStats login={login} target={login ?? `${org}/${team}`} />
+}
+
+function PeriodStats({ login, target }: { login?: string; target: string }) {
   const [params, setParams] = useSearchParams()
   const since = params.get('since')
   const until = params.get('until')
   const days = Number(params.get('days') ?? '') || 7
-  const target = login ?? `${org}/${team}`
   const kind = login ? 'personal' : 'team'
   const query = useQuery({
     queryKey: ['reviewStats', kind, target, since, until, days],

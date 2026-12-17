@@ -446,6 +446,16 @@ export default function App() {
                   }
                 />
                 <Route
+                  path="reviews/stats/code-host"
+                  element={
+                    <ErrorBoundary fallbackTitle="Code host report error">
+                      <SuspenseBoundary variant="page">
+                        <ReviewStatsPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
                   path="reviews/stats/teams/:org/:team"
                   element={
                     <ErrorBoundary fallbackTitle="Review stats error">
