@@ -322,9 +322,9 @@ public partial class ReviewPollingApiTests
     }
 
     /// <summary>CARD-2534: a PR on this test's number whose review round is clean, so the run walks to await-checks.</summary>
-    private ScriptedPr OpenCleanPr(int number)
+    private ScriptedPr OpenCleanPr(int number, string repo = Repo)
     {
-        factory.Host.ContainsPullRequest = (target, candidate) => target.Repo == Repo && candidate == number;
+        factory.Host.ContainsPullRequest = (target, candidate) => target.Repo == repo && candidate == number;
         var pr = factory.Host.Open(number, "Tidy the lease names", "dana", BaseSha, HeadSha, Files, Diff);
         factory.Decisions.Categorise(externalContract: 0.1);
         factory.Decisions.Yes("applies_seed_0001", 0.9).Yes("applies_seed_0002", 0.1).Yes("applies_seed_0003", 0.05)
@@ -341,9 +341,9 @@ public partial class ReviewPollingApiTests
             ? summary.GetString()
             : null;
 
-    private static async Task<string> StartRunAsync(HttpClient client, int number)
+    private static async Task<string> StartRunAsync(HttpClient client, int number, string repo = Repo)
     {
-        using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = Repo, prNumber = number });
+        using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo, prNumber = number });
         created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
         return (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
     }
