@@ -341,12 +341,25 @@ public sealed partial class ReviewTriggerSnapshot(
 
         internal bool HasTrackedRuns(string id) => _trackedIds.Contains(id);
 
-        internal IReadOnlyList<ReviewTrackedPr> RelevantRuns(string id, int? pr, string? branch, string? headSha = null)
+        internal IReadOnlyList<ReviewTrackedPr> RelevantRuns(string id, int? pr, string? branch, string? headSha = null, int? workerPr = null)
         {
+            // A check names a commit and may also hint at a PR that has moved since the check ran.
+            bool MatchesCheck(ReviewTrackedPr run) => run.RepositoryId == id && run.State == ReviewTrackedState.Open
+                && (run.Pr == pr || string.Equals(run.HeadSha, headSha, StringComparison.OrdinalIgnoreCase));
+
+            if (workerPr is { } worker)
+            {
+                if (!_trackedPrs.TryGetValue((id, worker), out var current))
+                    return [];
+                var matches = branch is not null ? current.BaseRef == branch
+                    : headSha is { Length: > 0 } ? MatchesCheck(current) : worker == pr;
+                return matches ? [current] : [];
+            }
+
             if (branch is not null)
                 return _trackedBases[(id, branch)].ToArray();
-            if (pr is null && headSha is { Length: > 0 } head)
-                return TrackedRuns.Where(r => r.RepositoryId == id && string.Equals(r.HeadSha, head, StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (headSha is { Length: > 0 })
+                return TrackedRuns.Where(MatchesCheck).ToArray();
             return pr is { } number && _trackedPrs.TryGetValue((id, number), out var run) ? [run] : [];
         }
     }

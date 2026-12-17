@@ -40,9 +40,9 @@ public sealed partial class ReviewPoller
     {
         if (refreshes is not null && ReviewTriggerReceipt.Current is { } receipt)
         {
-            route = await CurrentRouteAsync(route, action, ct);
+            // RouteAsync already selected the fan-out. Recheck each member only after acquiring its PR lease.
             var prs = route.Tracked.Select(tracked => tracked.Pr).Distinct().ToList();
-            if (prs.Count == 0 && action.PrNumber is { } only)
+            if (prs.Count == 0 && action.HeadSha is null && action.PrNumber is { } only)
                 prs.Add(only);
             var (priority, coalesce) = RefreshLane(action);
             var reason = action.Action is { Length: > 0 } verb ? $"{action.EventType}.{verb}" : action.EventType;
@@ -53,12 +53,12 @@ public sealed partial class ReviewPoller
         }
 
         using var repository = await state.GateForIdentity(route.RepositoryId).EnterAllAsync(ct);
-        route = await CurrentRouteAsync(route, action, ct);
+        route = await CurrentRouteAsync(route, action, null, ct);
         var tally = new Tally(route.Repo.Repo, "event", ledger);
         foreach (var tracked in route.Tracked)
             await ApplyPrEventAsync(route, tracked.Pr, tracked, action, evt, tally, ct);
 
-        if (route.Tracked.Count == 0 && action.PrNumber is { } number)
+        if (route.Tracked.Count == 0 && action.HeadSha is null && action.PrNumber is { } number)
             await ApplyPrEventAsync(route, number, null, action, evt, tally, ct);
     }
 
@@ -67,30 +67,29 @@ public sealed partial class ReviewPoller
         CancellationToken ct)
     {
         using var lease = await state.GateForIdentity(route.RepositoryId).EnterPrAsync(pr, ct);
-        route = await CurrentRouteAsync(route, action, ct);
-        var tracked = route.Tracked.Where(run => run.Pr == pr).ToList();
-        route = route with { Tracked = tracked };
+        route = await CurrentRouteAsync(route, action, pr, ct);
         var tally = new Tally(route.Repo.Repo, "event", ledger);
-        foreach (var run in tracked)
+        foreach (var run in route.Tracked)
             await ApplyPrEventAsync(route, pr, run, action, evt, tally, ct);
-        if (tracked.Count == 0 && action.PrNumber == pr)
+        if (route.Tracked.Count == 0 && action.HeadSha is null && action.PrNumber == pr)
             await ApplyPrEventAsync(route, pr, null, action, evt, tally, ct);
     }
 
-    private async Task<ReviewTriggerRoute> CurrentRouteAsync(ReviewTriggerRoute route, ReviewTriggerAction action, CancellationToken ct)
+    private async Task<ReviewTriggerRoute> CurrentRouteAsync(ReviewTriggerRoute route, ReviewTriggerAction action,
+        int? workerPr, CancellationToken ct)
     {
         if (policy is null)
-            return route;
+            return workerPr is null ? route : route with { Tracked = route.Tracked.Where(r => r.Pr == workerPr).ToArray() };
         var current = await policy.GetAsync(ct);
         return route with
         {
             Enrolled = policy.IsEventEnrolled(current, route.RepositoryId),
-            Tracked = current.RelevantRuns(route.RepositoryId, action.PrNumber, action.Branch, action.HeadSha),
+            Tracked = current.RelevantRuns(route.RepositoryId, action.PrNumber, action.Branch, action.HeadSha, workerPr),
         };
     }
 
     /// <summary>
-    /// GitHub #322: a base-branch push and a completed check are background work, each merging into a waiting one of its kind on the
+    /// GitHub #322: a base-branch push and a completed check are background work, sharing one waiting item on the
     /// PR's lane (a burst leaves one); a PR event, a comment or command and a review go first, in order.
     /// </summary>
     internal static (ReviewRefreshPriority Priority, string? Coalesce) RefreshLane(ReviewTriggerAction action) => action.EventType switch

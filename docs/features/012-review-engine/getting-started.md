@@ -612,7 +612,7 @@ PR-event count flushed in batches once a minute.
 | `issue_comment` created on a PR | Commands share the poller's trust, claim and reply handling. Other comments reach tracked PRs. |
 | `pull_request_review_comment`, `pull_request_review`, `pull_request_review_thread` | Syncs the tracked run's threads and replies. |
 | `push` to a branch | Applies base-movement and update policy to tracked runs with that base. |
-| `check_run` / `check_suite` completed, `status` not pending | GitHub #282: the tracked runs at that head (a check run's PR, or every run at the status's commit) read their checks again, so a run awaiting checks moves on. Antiphon's own `antiphon/*` statuses are ignored. |
+| `check_run` / `check_suite` completed, `status` not pending | Every open tracked PR in the repository at that commit reads its checks again. A check's named open PR also refreshes if its head has moved. Each worker checks eligibility again under the PR lock. Antiphon's own `antiphon/*` statuses are ignored. |
 | Unused types, known irrelevant actions and redacted events | Ignored. |
 
 With `updates: auto`, successive head pushes reset the per-PR `updateDebounceSeconds` window
@@ -631,13 +631,14 @@ PR's work to the refresh workers and reads the next message, so one slow refresh
 - **Locks.** An item takes its PR's lock, so the PRs of one repository refresh side by side. A command, a pause, a sync and a
   debounced round take the same PR lock. A polling pass still takes the whole repository: it waits for PR work under way, and
   new PR work waits for it.
-- **Coalescing.** A base-branch push merges into a waiting base push for the same run, and a completed check or status merges
-  into a waiting checks refresh; the newest event's work is kept. Twenty pushes in an hour leave at most one waiting refresh
-  per run.
+- **Coalescing.** Each PR has at most one waiting background item. It keeps the latest base push and the latest check or
+  status in order of first arrival. Both can require a live read because base policy and check refresh do different work.
+  An arrival during a refresh joins the next item.
 - **Priority.** A PR event (opened, a push, a re-request), a comment or command and a review go before base moves and checks,
-  on the PR's lane and across lanes.
-- **Retries and restarts.** A failed item is retried after 5 s, then 30 s, up to `RefreshAttempts` tries; then it counts as
-  failed and the polling fallback reconciles the run. The offset of an event is committed only once all its items are done
+  on the PR's lane and across lanes. Running work keeps its slot. A failed command keeps its place ahead of later commands.
+- **Retries and restarts.** Only failed work retries after 5 s, then 30 s, up to `RefreshAttempts` tries. Ready checks can run
+  while a base retry waits. A newer event of the same kind replaces that retry. After the last failure, polling reconciles
+  the run. The offset of an event is committed only once all its items are done
   or given up, so a restart hands unfinished work over again. Each refresh reads the PR live, so a replayed event cannot put
   a run on an older head. Past 10,000 uncommitted events the consumer waits for the oldest.
 - **Status.** `GET /api/review-triggers` keeps the consumer's `lag` (messages not yet read) apart from `refresh`: the limits,
@@ -649,7 +650,7 @@ PR's work to the refresh workers and reads the next message, so one slow refresh
 |---|---|
 | `RefreshConcurrency` (4) | PR lanes refreshing at once; at least 1. |
 | `RefreshConcurrencyPerHost` (0) | At most this many against one code host; 0 leaves only `RefreshConcurrency`. |
-| `RefreshAttempts` (3) | Tries per item before it counts as failed; at least 1. |
+| `RefreshAttempts` (3) | Tries per kind of work before it counts as failed; at least 1. |
 | `RefreshBacklogWarnSeconds` (300) | The status warns once a refresh has waited this long. |
 
 All four are read live, so a database override applies to the next item.
