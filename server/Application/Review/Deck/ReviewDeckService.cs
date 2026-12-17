@@ -148,7 +148,7 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
                     if (await ReusableAsync(walk, h, evidence, ct) is not null)
                         readyKinds.Add(row.Kind);
                     else
-                        row = row with { Stale = true, StaleReason = "Review evidence changed or is unavailable. Open a new deck." };
+                        row = row with { Stale = true, StaleReason = ReviewDeckPresentation.Warning };
                 }
             }
             rows.Add(row);
@@ -182,8 +182,7 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
     public async Task<ReviewDeckDto> GetAsync(Guid runId, Guid deckId, CancellationToken ct)
     {
         var (run, deck) = await DeckAsync(runId, deckId, ct);
-        var members = await MembersAsync([Header(deck)], ct);
-        return Detail(deck, runId, HeadOf(run), members.GetValueOrDefault(deck.Id), await PromptVersionAsync(run, deck.Kind, ct));
+        return await DetailAsync(run, deck, ct);
     }
 
     /// <summary>
@@ -215,7 +214,8 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         var (run, deck) = await DeckAsync(runId, deckId, ct);
         RequireEnabled(await SettingAsync(run, ct, deck.Kind));
         var name = $"{deck.Repo.Replace('/', '-')}{(deck.PrNumber is { } n ? $"-pr{n}" : "")}-{deck.HeadSha[..Math.Min(7, deck.HeadSha.Length)]}-deck.html";
-        return (ReviewDeckHtml.Render(deck, await InlineImagesAsync(run, deck, ct)), name);
+        var (view, _) = await PresentationAsync(run, deck, ct);
+        return (ReviewDeckHtml.Render(deck, view, await InlineImagesAsync(run, deck, ct)), name);
     }
 
     /// <summary>
@@ -227,7 +227,7 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
     {
         var (run, deck) = await DeckAsync(runId, deckId, ct);
         RequireEnabled(await SettingAsync(run, ct, deck.Kind));
-        var story = StoryOf(deck);
+        var story = DeckStory.Read(deck.StoryJson);
         var image = ImagesOf(story).FirstOrDefault(i => i.Id == imageId) ?? throw new NotFoundException("Deck image", imageId);
         var walk = await WalkForAsync(run, ct);
         return await ReviewDeckImages.ReadAsync(image, deck.Repo, story!.Pr.Url, deck.HeadSha,
@@ -239,24 +239,11 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         (story?.Slides ?? []).Where(s => s?.Columns is not null).SelectMany(s => s.Columns.Where(c => c is not null).SelectMany(c => c))
         .OfType<DeckImageBlock>();
 
-    /// <summary>The stored story, or null when it cannot be read (a download then inlines nothing).</summary>
-    private static DeckStory? StoryOf(ReviewDeck deck)
-    {
-        try
-        {
-            return JsonSerializer.Deserialize<DeckStory>(deck.StoryJson, ReviewWalk.Json);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
     /// <summary>GitHub #315: the deck's screenshots as <c>data:</c> URIs for the download, at most <see cref="ReviewDeckImages.MaxDownloadBytes"/> in all.</summary>
     private async Task<Dictionary<string, string>> InlineImagesAsync(ReviewRun run, ReviewDeck deck, CancellationToken ct)
     {
         var inlined = new Dictionary<string, string>(StringComparer.Ordinal);
-        var story = StoryOf(deck);
+        var story = DeckStory.Read(deck.StoryJson);
         var images = ImagesOf(story).ToList();
         if (images.Count == 0 || run.Iterations.Count == 0)
             return inlined;
@@ -366,12 +353,12 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         RequireEnabled(await SettingAsync(walkRun, ct, deck.Kind));
         var (iteration, workflow) = await SlideSourceAsync(walkRun, deck, ct);
         var walk = new ReviewWalk(services, walkStore, work, walkRun, iteration, workflow, time);
-        var currentPrompt = await PromptVersionAsync(walkRun, deck.Kind, ct);
         try
         {
             RequireReady(walk);
             var (updated, version) = await ReviewDeckSteps.RegenerateSlideAsync(walk, deck, slide - 1, ChainOf(walk, workflow), viewer.Login, ct);
-            return new ReviewDeckSlideRegeneratedDto(Detail(updated, runId, HeadOf(walkRun), null, currentPrompt), version);
+            var detail = await DetailAsync(walkRun, updated, ct);
+            return new ReviewDeckSlideRegeneratedDto(detail, detail.SlideVersions!.Single(v => v.Slide == version.Slide && v.Version == version.Version));
         }
         catch (ArgumentOutOfRangeException ex)
         {
@@ -500,12 +487,11 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         var index = slide - 1;
         if (index < 0 || index >= deck.Slides)
             throw new BadRequestException($"The deck has {deck.Slides} slides.");
-        var currentPrompt = await PromptVersionAsync(run, deck.Kind, ct);
-        ReviewDeckSlideOpenedDto Opened(ReviewDeck current, bool cached, int calls) =>
-            new(Detail(current, runId, HeadOf(run), null, currentPrompt), slide, cached, calls);
+        async Task<ReviewDeckSlideOpenedDto> OpenedAsync(ReviewDeck current, bool cached, int calls) =>
+            new(await DetailAsync(run, current, ct), slide, cached, calls);
 
         if (!PendingOf(deck.StoryJson).Contains(slide))
-            return Opened(deck, true, 0);
+            return await OpenedAsync(deck, true, 0);
 
         var gate = WritingSlide.GetOrAdd($"{deckId:N}|{slide}", _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
@@ -514,7 +500,7 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
             // Another viewer may have written it while this one waited.
             deck = await decks.FindAsync(deckId, ct) ?? throw new NotFoundException("Review deck", deckId);
             if (!PendingOf(deck.StoryJson).Contains(slide))
-                return Opened(deck, true, 0);
+                return await OpenedAsync(deck, true, 0);
 
             var (iteration, workflow) = await SlideSourceAsync(run, deck, ct);
             var walk = new ReviewWalk(services, walkStore, work, run, iteration, workflow, time);
@@ -553,7 +539,7 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
                 current.InputTokens += input;
                 current.OutputTokens += output;
                 current.Model ??= answered.ServedBy.ResolvedModel;
-                return Opened(current, false, answered.Calls.Count);
+                return await OpenedAsync(current, false, answered.Calls.Count);
             }
             finally
             {
@@ -767,7 +753,8 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
             var sameHeads = theirs.All(t => members.Any(m => string.Equals(m.Repo, t.Repo, StringComparison.OrdinalIgnoreCase) && m.Number == t.PrNumber
                 && string.Equals(m.HeadSha, t.HeadSha, StringComparison.OrdinalIgnoreCase)));
             if (sameHeads && header.PromptVersion == promptVersion && !request.Rebuild
-                && await decks.FindAsync(header.Id, ct) is { } cached && ReviewDeckEvidence.Matches(cached, findingEvidence))
+                && await decks.FindAsync(header.Id, ct) is { } cached
+                && ReviewDeckEvidence.Compatibility(DeckStory.Read(cached.StoryJson), findingEvidence) == DeckEvidenceCompatibility.Compatible)
             {
                 var dto = Summary(header, runId, anchorHead, (await MembersAsync([header], ct)).GetValueOrDefault(header.Id), promptVersion);
                 return new ReviewDeckOpenDto(dto, true, 0);
@@ -897,12 +884,29 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
         throw reads.RunNotFound(runId);
     }
 
-    private static ReviewDeckDto Detail(ReviewDeck deck, Guid runId, string? head, IReadOnlyList<ReviewDeckMemberDto>? members, string currentPrompt)
+    private async Task<(ReviewDeckPresentation View, IReadOnlyList<ReviewDeckMemberDto>? Members)> PresentationAsync(
+        ReviewRun run, ReviewDeck deck, CancellationToken ct)
     {
-        using var story = JsonDocument.Parse(deck.StoryJson);
+        var members = (await MembersAsync([Header(deck)], ct)).GetValueOrDefault(deck.Id);
+        string? currentKey = null;
+        if (ReviewDeckKinds.IsPerPr(deck.Kind) && run.Iterations.Count > 0)
+        {
+            var walk = await WalkForAsync(run, ct);
+            if (ReviewDeckReadiness.MissingInputs(walk).Count == 0)
+                currentKey = (await ReviewDeckSteps.EvidenceAsync(walk, ct)).Key;
+        }
+        return (ReviewDeckPresentation.Read(deck, currentKey), members);
+    }
+
+    private async Task<ReviewDeckDto> DetailAsync(ReviewRun run, ReviewDeck deck, CancellationToken ct)
+    {
+        var (view, members) = await PresentationAsync(run, deck, ct);
+        var summary = Summary(Header(deck), run.Id, HeadOf(run), members, await PromptVersionAsync(run, deck.Kind, ct));
+        if (view.Evidence != DeckEvidenceCompatibility.Compatible)
+            summary = summary with { Stale = true, StaleReason = summary.StaleReason ?? ReviewDeckPresentation.Warning };
         using var hunks = JsonDocument.Parse(deck.HunksJson);
-        return new ReviewDeckDto(Summary(Header(deck), runId, head, members, currentPrompt), story.RootElement.Clone(), hunks.RootElement.Clone(),
-            JsonSerializer.Deserialize<List<string>>(deck.ProblemsJson) ?? [], ReviewDeckSlideVersion.Read(deck.SlideVersionsJson),
+        return new ReviewDeckDto(summary, view.Story, hunks.RootElement.Clone(),
+            JsonSerializer.Deserialize<List<string>>(deck.ProblemsJson) ?? [], ReviewDeckSlideVersion.Read(deck.SlideVersionsJson).Select(view.Version).ToList(),
             ReviewDeckUpdate.Read(deck.UpdateJson));
     }
 
