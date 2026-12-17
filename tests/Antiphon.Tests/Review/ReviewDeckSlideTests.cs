@@ -1,9 +1,11 @@
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Checks;
 using Antiphon.Server.Application.Review.Deck;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -31,14 +33,16 @@ public sealed class ReviewDeckSlideTests
         var pr = ((ScriptedCodeHost)services.GetRequiredService<ICodeHost>()).Pr(7);
         pr.Description = "Older clients ignore this value. Manual check on staging.";
         pr.Signals = new([new("build-linux", "completed", "failure")], []);
-        var run = await SeedAsync(scope.ServiceProvider, (row, _) =>
+        var run = await SeedAsync(scope.ServiceProvider, (row, db) =>
         {
             StartSecondRound(row);
+            Pin(row, db, SelectOnSimpleChange(services.GetRequiredService<ReviewWorkflowService>().Default));
             row.Nodes =
             [
                 Output(1, 1, "categorise", ReviewNodeKind.Decision, new CategorisationOutcome("billing", 4, 1, 1, 1, 1, 1, ["api"])),
                 Selection(1, 2, Check("old", "Legacy reader"), Check("both", "Old title")),
-                Selection(2, 3, Check("current", "Current reader"), Check("both", "Latest title"),
+                SimpleChange(2, 3),
+                Selection(2, 4, Check("current", "Current reader"), Check("both", "Latest title"),
                     Check("old", "Rejected this time", false), Check("rejected", "Never selected", false)),
             ];
         });
@@ -201,7 +205,7 @@ public sealed class ReviewDeckSlideTests
     [Test]
     [Arguments(true)]
     [Arguments(false)]
-    public async Task Carried_survivor_answers_checks_folded_at_publish_in_its_own_round(bool foldedByVerifier)
+    public async Task Carried_finding_without_stored_folds_leaves_secondary_checks_unanswered(bool foldedByVerifier)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var model = new ScriptedCompletions();
@@ -232,7 +236,67 @@ public sealed class ReviewDeckSlideTests
 
         await service.OpenAsync(run, default);
         var seeds = model.Requests.Single().Inputs.Single(i => i.Name == "deck.seeded-questions").Body;
-        seeds.Split('\n').ShouldBe(["q1 [major, finding] Rounding at subtotal at Invoice.cs:2", "q2 [check, check] Still unanswered"]);
+        seeds.Split('\n').ShouldBe(["q1 [major, finding] Rounding at subtotal at Invoice.cs:2",
+            "q2 [check, check] Still unanswered", "q3 [check, check] Currency rule"]);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Published_folds_come_from_the_declared_verifier_even_when_a_decoy_runs_later(bool namedFolds)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var model = new ScriptedCompletions();
+        await using var services = Services(schema.ConnectionString, new(), model);
+        await using var scope = services.CreateAsyncScope();
+        var sp = scope.ServiceProvider;
+        var workflow = sp.GetRequiredService<ReviewWorkflowService>().Default;
+        var publish = workflow.Node("publish")! with
+        {
+            Params = new Dictionary<string, object?> { ["inputs"] = new[] { "collate", "verify" } },
+        };
+        var graph = workflow with
+        {
+            Nodes = [.. workflow.Nodes.Where(n => n.Id != "publish"), workflow.Node("verify")! with { Id = "verify-decoy" }, publish],
+            Edges = [.. workflow.Edges.Where(e => e.From != "verify"),
+                new("verify", "verify-decoy", null, null, null, null), new("verify-decoy", "publish", null, null, null, null)],
+        };
+        var primary = Candidate("C1", "Rounding at subtotal");
+        var folded = primary with { AlsoChecks = ["currency"] };
+        var id = await SeedAsync(sp, (row, db) =>
+        {
+            Pin(row, db, graph);
+            row.Nodes =
+            [
+                Selection(1, 1, Check("rounding", "Rounding rule"), Check("currency", "Currency rule")),
+                Output(1, 2, "collate", ReviewNodeKind.Join, new CollateOutput([primary], [], [])),
+                Output(1, 3, "verify", ReviewNodeKind.Completion, new VerifyOutput(["C1"], [], true)
+                    { Candidates = [namedFolds ? folded : primary] }),
+                Output(1, 4, "verify-decoy", ReviewNodeKind.Completion, new VerifyOutput(["C1"], [], true)
+                    { Candidates = [namedFolds ? primary : folded] }),
+            ];
+        });
+
+        var context = sp.GetRequiredService<AppDbContext>();
+        var run = await context.ReviewRuns.Include(r => r.Subject).Include(r => r.Iterations).Include(r => r.Nodes).SingleAsync(r => r.Id == id);
+        var walk = new ReviewWalk(sp, sp.GetRequiredService<IReviewWalkStore>(), sp.GetRequiredService<IUnitOfWork>(),
+            run, run.Iterations.Single(), graph, TimeProvider.System);
+        var execution = walk.NewExecution("publish", ReviewNodeKind.Code);
+        var result = await ReviewReviewSteps.PublishAsync(walk, publish, execution, default);
+        result.Kind.ShouldBe(NodeResultKind.Succeeded, result.Summary);
+        result.Output.ShouldBeOfType<PublishOutput>().Inline.ShouldBe(["F1"]);
+        execution.OutputJson = ReviewWalk.ToJson(result.Output!);
+        execution.Status = ReviewNodeStatus.Succeeded;
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        await sp.GetRequiredService<ReviewDeckService>().OpenAsync(id, default);
+        var seeds = model.Requests.Single().Inputs.Single(i => i.Name == "deck.seeded-questions").Body;
+        const string finding = "q1 [major, finding] Rounding at subtotal at Invoice.cs:1";
+        if (namedFolds)
+            seeds.ShouldBe(finding);
+        else
+            seeds.Split('\n').ShouldBe([finding, "q2 [check, check] Currency rule"]);
     }
 
     [Test]
@@ -346,8 +410,9 @@ public sealed class ReviewDeckSlideTests
         await using var scope = services.CreateAsyncScope();
         var service = scope.ServiceProvider.GetRequiredService<ReviewDeckService>();
         var workflow = services.GetRequiredService<ReviewWorkflowService>().Default;
-        var run = await SeedAsync(scope.ServiceProvider, (row, _) =>
+        var run = await SeedAsync(scope.ServiceProvider, (row, db) =>
         {
+            Pin(row, db, workflow);
             row.Iterations.Single().HeadSha = row.Subject.HeadSha = "old";
             row.Nodes =
             [
@@ -359,25 +424,23 @@ public sealed class ReviewDeckSlideTests
         var earlier = reopenEarlier ? await service.OpenAsync(run, default) : null;
 
         static string Rename(string id) => id is "categorise" or "select" ? id + "-new" : id;
-        var graph = workflow with
+        var graph = SelectOnSimpleChange(workflow);
+        graph = graph with
         {
             Nodes = workflow.Nodes.Select(n => n with { Id = Rename(n.Id) }).ToList(),
-            Edges = workflow.Edges.Select(e => e with { From = Rename(e.From), To = Rename(e.To) }).ToList(),
+            Edges = graph.Edges.Select(e => e with { From = Rename(e.From), To = Rename(e.To) }).ToList(),
             Sections = workflow.Sections.Select(s => s with { NodeIds = s.NodeIds.Select(Rename).ToList() }).ToList(),
         };
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var revision = new ReviewWorkflowRevision { Id = Guid.NewGuid(), Name = graph.Name, Hash = graph.Hash(), CreatedAt = DateTime.UtcNow };
-        revision.GraphJson = JsonSerializer.Serialize(ReviewWorkflowService.ToDto(graph, revision.Id), ReviewWorkflowService.GraphJsonOptions);
-        db.ReviewWorkflowRevisions.Add(revision);
         var next = await db.ReviewRuns.Include(r => r.Subject).SingleAsync(r => r.Id == run);
-        next.WorkflowRevisionId = revision.Id;
-        next.WorkflowHash = revision.Hash;
+        Pin(next, db, graph);
         next.Subject.HeadSha = "head";
         next.Round = 2;
-        db.ReviewIterations.Add(new() { Id = Guid.NewGuid(), RunId = run, Iteration = 2, Round = 2, BaseSha = "base", HeadSha = "head", StartedAt = revision.CreatedAt });
-        var selection = Output(2, 4, "select-new", ReviewNodeKind.Decision, new SelectOutput("repo", [], [Check("new", "New policy")]));
-        selection.RunId = run;
-        db.ReviewNodeExecutions.Add(selection);
+        db.ReviewIterations.Add(new() { Id = Guid.NewGuid(), RunId = run, Iteration = 2, Round = 2, BaseSha = "base", HeadSha = "head", StartedAt = DateTime.UtcNow });
+        var simple = SimpleChange(2, 4);
+        var selection = Output(2, 5, "select-new", ReviewNodeKind.Decision, new SelectOutput("repo", [], [Check("new", "New policy")]));
+        simple.RunId = selection.RunId = run;
+        db.ReviewNodeExecutions.AddRange(simple, selection);
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
@@ -395,6 +458,28 @@ public sealed class ReviewDeckSlideTests
             inputs["deck.categorise"].ShouldContain("billing");
             inputs["deck.checks"].Split('\n').ShouldBe(["new [Major] New policy", "old [Major] Old policy"]);
         }
+    }
+
+    private static void Pin(ReviewRun run, AppDbContext db, WorkflowDefinition graph)
+    {
+        var revision = new ReviewWorkflowRevision { Id = Guid.NewGuid(), Name = graph.Name, Hash = graph.Hash(), CreatedAt = DateTime.UtcNow };
+        revision.GraphJson = JsonSerializer.Serialize(ReviewWorkflowService.ToDto(graph, revision.Id), ReviewWorkflowService.GraphJsonOptions);
+        db.ReviewWorkflowRevisions.Add(revision);
+        run.WorkflowRevisionId = revision.Id;
+        run.WorkflowHash = revision.Hash;
+    }
+
+    // A ready second iteration can select checks while skipping categorisation on its simple branch.
+    private static WorkflowDefinition SelectOnSimpleChange(WorkflowDefinition workflow) => workflow with
+    {
+        Edges = workflow.Edges.Select(e => e.From == "simple-change" && e.Label == "simple" ? e with { To = "select" } : e).ToList(),
+    };
+
+    private static ReviewNodeExecution SimpleChange(int iteration, int sequence)
+    {
+        var simple = Output(iteration, sequence, "simple-change", ReviewNodeKind.Code, new { });
+        simple.Outcome = "simple";
+        return simple;
     }
 
     private static void StartSecondRound(ReviewRun run)
@@ -519,6 +604,7 @@ public sealed class ReviewDeckSlideTests
             .AddScoped<ReviewReadScope>()
             .AddSingleton(new ReviewViewer("dana", null, []))
             .AddSingleton(ReviewFileClassifier.Default)
+            .AddSingleton<ReviewCheckCatalogue>()
             .AddSingleton(TimeProvider.System)
             .AddSingleton<ReviewWorkflowService>()
             .AddSingleton(Options.Create(new ReviewPolicySettings { Deck = policy }))
@@ -539,12 +625,6 @@ public sealed class ReviewDeckSlideTests
     {
         var db = services.GetRequiredService<AppDbContext>();
         var now = DateTime.UtcNow;
-        ReviewNodeExecution Decision(string id, int sequence, object output) => new()
-        {
-            Id = Guid.NewGuid(), NodeId = id, Kind = ReviewNodeKind.Decision, Iteration = 1, Sequence = sequence,
-            Status = ReviewNodeStatus.Succeeded, StartedAt = now, CompletedAt = now, OutputJson = ReviewWalk.ToJson(output),
-        };
-
         var run = new ReviewRun
         {
             Id = Guid.NewGuid(), Status = ReviewRunStatus.Closed, Stage = ReviewStage.Publish, WorkflowName = "pr-review",
@@ -555,13 +635,20 @@ public sealed class ReviewDeckSlideTests
                 OpenedByLogin = "dana", BaseRef = "main", HeadRef = "fix", BaseSha = "base", HeadSha = "head", CreatedAt = now,
             },
             Iterations = [new() { Id = Guid.NewGuid(), Iteration = 1, Round = 1, BaseSha = "base", HeadSha = "head", StartedAt = now }],
-            Nodes =
-            [
-                Decision("categorise", 1, new CategorisationOutcome("bugfix", 1, 1, 1, 1, 1, 1, ["correctness"])),
-                Decision("select", 2, new SelectOutput("fixture", [], [])),
-            ],
         };
         arrange?.Invoke(run, db);
+        // Supply the current graph's readiness inputs when the case only arranges findings.
+        var iteration = run.Iterations.Max(i => i.Iteration);
+        var first = run.Nodes.FindIndex(n => n.Iteration == iteration);
+        if (first < 0)
+            first = run.Nodes.Count;
+        if (!run.Nodes.Any(n => n.Iteration == iteration && n.NodeId == "select"))
+            run.Nodes.Insert(first, Selection(iteration, 0));
+        if (!run.Nodes.Any(n => n.Iteration == iteration && n.NodeId is "categorise" or "simple-change"))
+            run.Nodes.Insert(first, Output(iteration, 0, "categorise", ReviewNodeKind.Decision,
+                new CategorisationOutcome("bugfix", 1, 1, 1, 1, 1, 1, ["correctness"])));
+        for (var i = 0; i < run.Nodes.Count; i++)
+            run.Nodes[i].Sequence = i + 1;
         db.ReviewRuns.Add(run);
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
