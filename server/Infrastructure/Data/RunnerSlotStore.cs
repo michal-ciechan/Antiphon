@@ -86,6 +86,10 @@ public sealed class RunnerSlotStore(AppDbContext db) : IRunnerSlotStore
                 && incident.FailureReason.StartsWith(PendingPrefix))
             .ExecuteUpdateAsync(set => set.SetProperty(incident => incident.FailureReason, failureReason), ct);
 
+    public Task SetRetryMessageAsync(Guid intentId, string message, CancellationToken ct) =>
+        PendingIntents(db).Where(i => i.Id == intentId)
+            .ExecuteUpdateAsync(set => set.SetProperty(i => i.Message, message), ct);
+
     public Task<int> ClaimPendingAsync(Guid sessionId, string direct, string swept, CancellationToken ct) =>
         db.AgentIncidents
             .Where(incident => incident.Kind == AgentIncidentKind.RunnerSlotReleaseIntent

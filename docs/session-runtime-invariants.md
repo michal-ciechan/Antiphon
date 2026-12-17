@@ -1107,10 +1107,16 @@ isolates each item and reports errors after processing the remaining batch.
   connection, and `Resolve` refuses a connection whose socket closed. A failed launch whose kill
   cannot be sent records a generation-conditional `pending:kill-generation:` intent that the slot
   reconcile sends once the runner is back. A phone-home request-limit refusal before send or
-  a runner 429 on the cleanup kill creates the same intent (CARD-2584). The slot job makes one
-  attempt per pass, on startup, reconnect and the configured schedule (every two minutes by
-  default). A pending generation kill holds the workspace even after the launch is marked Failed.
-  A kill acknowledgement while the runner still lists the process as running leaves it pending.
+  a runner 429 on the cleanup kill creates the same intent (CARD-2584). Launch failure and
+  the intent commit together. Interrupted launch recovery also refuses a generation with an
+  older pending kill, even if reconnect could not enqueue the slot job.
+  Startup, reconnect and scheduled sweeps share a two-minute retry deadline after an
+  unconfirmed attempt. The job reads and updates the deadline on the locked intent. A
+  transport loss before any kill attempt still permits immediate cleanup on reconnect.
+  The pending generation holds the workspace even after the launch is marked Failed.
+  An expired exit wait returns `exit-unconfirmed`. For compatibility the phone-home client
+  verifies a kill acknowledgement against a fresh List before removing the generation
+  from inventory. A live process or inconclusive read leaves cleanup pending.
 
 - **A live phone-home session is live to every `ListLiveSessions()` caller (CARD-0679 D-10).**
   `AgentSessionRuntime.ListLiveSessions()` unions the local runner's List, the in-process test

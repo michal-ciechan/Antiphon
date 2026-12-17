@@ -21,22 +21,24 @@ public sealed class RunnerSlotReconcileJob
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<RunnerSlotReconcileJob> _logger;
     private readonly TerminalRunnerSeatReleaseService? _terminalSeats;
+    private readonly TimeProvider _clock;
 
     public RunnerSlotReconcileJob(
         ISessionRunnerDirectory directory, IRunnerSlotStore store, IUnitOfWork unitOfWork, ILogger<RunnerSlotReconcileJob> logger,
-        TerminalRunnerSeatReleaseService? terminalSeats = null)
+        TerminalRunnerSeatReleaseService? terminalSeats = null, TimeProvider? clock = null)
     {
         _directory = directory;
         _store = store;
         _unitOfWork = unitOfWork;
         _logger = logger;
         _terminalSeats = terminalSeats;
+        _clock = clock ?? TimeProvider.System;
     }
 
     [AutomaticRetry(Attempts = 0)]
     public async Task<int> ExecuteAsync(CancellationToken cancellationToken)
     {
-        var finished = await RunnerSlotService.ReconcilePendingReleasesAsync(_directory, _store, _unitOfWork, cancellationToken);
+        var finished = await RunnerSlotService.ReconcilePendingReleasesAsync(_directory, _store, _unitOfWork, cancellationToken, _clock);
         if (finished.Count > 0)
             _logger.LogInformation(
                 "Runner slot reconcile audited {Count} pending release(s): {SessionIds}",

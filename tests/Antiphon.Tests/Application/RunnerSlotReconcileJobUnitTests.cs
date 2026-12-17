@@ -57,6 +57,7 @@ public sealed class RunnerSlotReconcileJobUnitTests
             return Task.FromResult(Pending.ToList());
         }
 
+        public Task SetRetryMessageAsync(Guid intentId, string message, CancellationToken ct) => throw new NotSupportedException();
         public Task<int> MarkPendingAsync(Guid intentId, string failureReason, CancellationToken ct)
         {
             Marks.Add((intentId, failureReason));

@@ -35,6 +35,9 @@ public interface IRunnerSlotStore
     /// <summary>Sets the marker of a still-pending release intent; the number of rows changed (0 or 1).</summary>
     Task<int> MarkPendingAsync(Guid intentId, string failureReason, CancellationToken ct);
 
+    /// <summary>Save the next attempt on the locked intent without changing its identity or creation time.</summary>
+    Task SetRetryMessageAsync(Guid intentId, string message, CancellationToken ct);
+
     /// <summary>Marks every pending direct or orphan-sweep intent of the seat reconciled; the number claimed.</summary>
     Task<int> ClaimPendingAsync(Guid sessionId, string direct, string swept, CancellationToken ct);
 

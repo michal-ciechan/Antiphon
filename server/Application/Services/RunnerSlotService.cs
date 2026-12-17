@@ -1,3 +1,4 @@
+using System.Globalization;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -121,7 +122,7 @@ public static partial class RunnerSlotService
 
                 if (TryParseKillGeneration(intent.FailureReason!, out var killRunnerId, out var generation))
                 {
-                    if (await KillGenerationAsync(directory, store, work, intent.Id, killRunnerId, sessionId, generation, intent.Message, ct))
+                    if (await KillGenerationAsync(directory, store, work, intent.Id, killRunnerId, sessionId, generation, clock, ct))
                         finished.Add(sessionId);
                     continue;
                 }
@@ -252,6 +253,26 @@ public static partial class RunnerSlotService
         DateTime generation, CancellationToken ct) =>
         await store.FindObligationAsync(sessionId, KillMarker(runnerId, generation), null, ct) is not null;
 
+    // FailureReason is the stable lookup and deduplication key. Keep the deadline
+    // in a single replaceable first line of this intent's operator-visible message.
+    private const string KillRetryPrefix = "Retry after ";
+
+    internal static string KillRetryMessage(DateTime now, string reason) =>
+        ColumnText.Clip(FormattableString.Invariant($"{KillRetryPrefix}{now.AddMinutes(2):O}\n{reason}"),
+            AgentIncident.MessageMaxLength);
+
+    private static DateTime ReadKillDeadline(string message, out string reason)
+    {
+        reason = message;
+        var end = message.IndexOf('\n');
+        if (end <= KillRetryPrefix.Length || !message.StartsWith(KillRetryPrefix, StringComparison.Ordinal)
+            || !DateTime.TryParseExact(message.AsSpan(KillRetryPrefix.Length, end - KillRetryPrefix.Length),
+                "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var deadline))
+            return default;
+        reason = message[(end + 1)..];
+        return deadline;
+    }
+
     private static bool TryParseKillGeneration(string failureReason, out string runnerId, out DateTime generation)
     {
         runnerId = "";
@@ -276,7 +297,7 @@ public static partial class RunnerSlotService
     /// </summary>
     private static async Task<bool> KillGenerationAsync(
         ISessionRunnerDirectory directory, IRunnerSlotStore store, IUnitOfWork work, Guid intentId, string runnerId,
-        Guid sessionId, DateTime generation, string? reason, CancellationToken ct)
+        Guid sessionId, DateTime generation, TimeProvider clock, CancellationToken ct)
     {
         var runner = directory.Resolve(runnerId);
         await using var transaction = await work.BeginAsync(ct, joinExisting: false);
@@ -284,13 +305,26 @@ public static partial class RunnerSlotService
         // before dispatch, and hold the lock through the bounded runner call and terminal write.
         var current = await store.LockIntentAsync(intentId, ct);
         if (current is null || current.Kind != AgentIncidentKind.RunnerSlotReleaseIntent
-            || current.FailureReason?.StartsWith(PendingPrefix, StringComparison.Ordinal) != true)
+            || current.SessionId != sessionId || current.FailureReason != KillMarker(runnerId, generation)
+            || ReadKillDeadline(current.Message, out var reason) > clock.GetUtcNow().UtcDateTime)
             return false;
 
-        var result = await runner.KillGenerationAsync(sessionId, generation, ct);
-        if (result.SessionId != sessionId)
-            return false;
-        if (result.Outcome == KillGenerationOutcomes.Mismatch)
+        RunnerKillGenerationResult? result = null;
+        try
+        {
+            result = await runner.KillGenerationAsync(sessionId, generation, ct);
+            // Phone-home verifies even legacy acknowledgements before updating inventory.
+            if (result.Outcome == KillGenerationOutcomes.Killed && runner is not IPhoneHomeRunnerClient
+                && (await runner.ListAsync(ct)).Any(s => s.SessionId == sessionId && s.Status != "Exited"))
+                result = null;
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            // Admission refusals and inconclusive observations retain the same obligation.
+            result = null;
+        }
+
+        if (result?.SessionId == sessionId && result.Outcome == KillGenerationOutcomes.Mismatch)
         {
             await store.MarkPendingAsync(intentId,
                 FailedPrefix + $"runner holds session {sessionId:D} under another generation; nothing killed", ct);
@@ -298,15 +332,14 @@ public static partial class RunnerSlotService
             return false;
         }
 
-        // RunnerSession.KillAsync can return when its exit wait expires. Keep the intent
-        // pending if the runner still lists a live seat or cannot confirm the outcome.
-        if (result.Outcome == KillGenerationOutcomes.Killed)
+        if (result?.SessionId != sessionId || result is not
+            ({ Outcome: KillGenerationOutcomes.Killed, Killed: true } or
+             { Outcome: KillGenerationOutcomes.Missing or KillGenerationOutcomes.AlreadyExited }))
         {
-            if (!result.Killed || (await runner.ListAsync(ct)).Any(s => s.SessionId == sessionId && s.Status != "Exited"))
-                return false;
-        }
-        else if (result.Outcome is not (KillGenerationOutcomes.Missing or KillGenerationOutcomes.AlreadyExited))
+            await store.SetRetryMessageAsync(intentId, KillRetryMessage(clock.GetUtcNow().UtcDateTime, reason), ct);
+            await transaction.CommitAsync(ct);
             return false;
+        }
 
         await store.MarkPendingAsync(intentId, ReconciledMarker, ct);
         var message = $"Runner '{runnerId}' session {sessionId:D} generation {generation:O} deferred kill: "

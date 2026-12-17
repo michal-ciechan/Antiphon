@@ -891,8 +891,11 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         if (cleanup is not { KilledThisGeneration: false } pending || string.IsNullOrWhiteSpace(session.RunnerId))
             return;
 
+        const string reason = "failed launch clean-up: exit unconfirmed";
+        // A lost launch with no kill attempt can be reaped on reconnect immediately.
+        var message = pending.IssuedAt == default ? reason : RunnerSlotService.KillRetryMessage(UtcNow(), reason);
         await RunnerSlotService.RecordDeferredKillAsync(_store.RunnerSlots, _store.UnitOfWork,
-            session.RunnerId, session.Id, pending.Generation, "failed launch clean-up: exit unconfirmed", ct);
+            session.RunnerId, session.Id, pending.Generation, message, ct);
     }
 
     private async Task RequireCurrentCheckLaunchAsync(AgentSession expected, Guid agentId, DateTime acceptedGeneration, CancellationToken ct)
