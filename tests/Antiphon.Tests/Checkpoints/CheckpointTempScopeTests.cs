@@ -76,12 +76,47 @@ public sealed class CheckpointTempScopeTests : CheckpointTestBase
         var journal = Path.Combine(root, "x", "run", RunOwnershipStore.FileName);
         Directory.CreateDirectory(Path.GetDirectoryName(journal)!);
         File.WriteAllText(journal, "not a run ownership record");
+        // A hidden, system folder is still walked: the tree check skips no attribute.
+        var hidden = new DirectoryInfo(Path.Combine(root, "x"));
+        hidden.Attributes |= FileAttributes.Hidden | FileAttributes.System;
         var failure = await Should.ThrowAsync<IOException>(async () => await scope.DisposeAsync());
         failure.Message.ShouldContain("invalid nested run custody", Case.Sensitive, "nested-custody-refused");
         File.Exists(journal).ShouldBeTrue("nested-custody-root-retained");
         File.Delete(journal);
         await scope.DisposeAsync();
         Directory.Exists(root).ShouldBeFalse("released-after-custody-removed");
+    }
+
+    [Test]
+    public async Task teardown_retains_a_root_with_a_nested_folder_it_cannot_list()
+    {
+        if (!OperatingSystem.IsWindows()) { Skip.Test("Windows ACL deny"); return; }
+        var scope = new CheckpointTestScope();
+        var root = scope.TempDir();
+        var closed = new DirectoryInfo(Path.Combine(root, "a", "closed"));
+        closed.Create();
+        File.WriteAllText(Path.Combine(closed.FullName, "payload"), "inside");
+        using var identity = WindowsIdentity.GetCurrent();
+        var deny = new FileSystemAccessRule(identity.User!, FileSystemRights.ListDirectory, AccessControlType.Deny);
+        var acl = closed.GetAccessControl();
+        acl.AddAccessRule(deny);
+        closed.SetAccessControl(acl);
+        try
+        {
+            Should.Throw<UnauthorizedAccessException>(() => Directory.EnumerateFileSystemEntries(closed.FullName).ToList(),
+                "deny-ace-effective");
+            var failure = await Should.ThrowAsync<IOException>(async () => await scope.DisposeAsync());
+            failure.Message.ShouldContain("linked or incomplete root inventory", Case.Sensitive, "unlistable-root-refused");
+            Directory.Exists(closed.FullName).ShouldBeTrue("unlistable-root-retained");
+        }
+        finally
+        {
+            var restore = closed.GetAccessControl();
+            restore.RemoveAccessRuleSpecific(deny);
+            closed.SetAccessControl(restore);
+        }
+        await scope.DisposeAsync();
+        Directory.Exists(root).ShouldBeFalse("listable-root-released");
     }
 
     [Test]

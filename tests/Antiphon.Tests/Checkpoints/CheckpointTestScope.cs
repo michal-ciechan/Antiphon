@@ -273,7 +273,8 @@ internal sealed class CheckpointTestScope : IAsyncDisposable
     }
 
     // Windows, native IO: the same walk, with each child's attributes taken from the directory listing that names it
-    // (NtQueryDirectoryFile, the dwFileAttributes GetFileAttributesEx returns: reparse point, directory, read-only)
+    // (NtQueryDirectoryFile: for a single-name entry, the dwFileAttributes GetFileAttributesEx returns: reparse point,
+    // directory, read-only; a hard-linked file's listed copy may lag a change made through another name)
     // instead of one attribute read per entry, which was about a third of the per-entry teardown cost (group-110 round
     // 34). The root's own attributes are still read directly. Same entry bound, the root counted; the listing skips no
     // attribute and stops on an inaccessible directory, as Enumerate does; a reparse point anywhere, or an IO/access
