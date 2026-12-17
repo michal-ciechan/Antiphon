@@ -18,7 +18,7 @@ Read the PR author after both listings succeed, only when a non-bot source lacks
 
 ## Performance budget
 
-Use the existing shared Integration fixture, isolated PR numbers and the real adapter on in-process HTTP responses. No external GitHub, child launches in the new cases, sleeps or timeout changes. Expect seconds per case plus shared test server and database startup. Provisional build estimates use the previous slice's 503 s build and earlier 784 s p90. Allow 14 minutes for each server row including fixture time, 3 for batched guards sharing that build and 2 for the separate cleanup guard. Expected runs under 15 and 20 minutes respectively before queueing. Keep the runner's finite execution and admission limits. No measured p95. Collect both runs for CARD-2574 under `.antiphon/checkpoints/` with membership, slot, phase and test timings. Unmeasured nested phases remain unknown.
+Use the existing shared Integration fixture, isolated PR numbers and the real adapter on in-process HTTP responses. No external GitHub, child launches in the new cases, sleeps or timeout changes. Expect seconds per case plus shared test server and database startup. Provisional build estimates use the previous slice's 503 s build and earlier 784 s p90. Allow 14 minutes for each server row including fixture time, 3 for batched guards sharing that build and 2 for the separate cleanup guard. Expected runs under 15 minutes for each pre-fix run and 20 minutes for green before queueing. Keep the runner's finite execution and admission limits. No measured p95. Collect both runs for CARD-2574 under `.antiphon/checkpoints/` with membership, slot, phase and test timings. Unmeasured nested phases remain unknown.
 
 ## Pending for SourceLanding Mutation
 
@@ -28,11 +28,14 @@ Use the existing shared Integration fixture, isolated PR numbers and the real ad
 
 ### Checkpoints
 
-Run `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-17-card-2574-reply-reads.md --after S1 --expected-source-sha <committed SHA>` before implementation, then S2 at the implementation SHA.
+Run `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-17-card-2574-reply-reads.md --after S1 --expected-source-sha <committed SHA>` before implementation. S2 isolates V-3 with the 403 scripted on the second PR read of the same sync. Use S3 at the implementation SHA.
+
+The S1 run at `1b045f6093868d8f6d7f1c5e569424f1975d6f39` confirmed the two excess-read assertions. Its V-3 denial could hit the first PR read and gets no credit. CP-5 replaces that method's red proof. CP-2 reruns the entire class.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2574-replies-red3/` | red | `/*/Antiphon.Tests.Review/ReviewConversationReplySyncTests/*` | V-1, V-2, V-3, R-1 | 2 passed, 3 excess read failures | 5 | 14 | false |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2574-replies-green/` | green | `/*/Antiphon.Tests.Review/ReviewConversationReplySyncTests/*` | V-1, V-2, V-3, R-1 | 5 passed | 5 | 14 | false |
-| CP-3 | S2 | CP-2 | guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(TestLaneCategoryGuardTests*)/*` | R-2 | 86 passed | 86 | 3 | false |
-| CP-4 | S2 | `tests/Antiphon.Tests.Invariants -> bin-c2574-replies-cleanup/` | cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | 1 passed | 1 | 2 | false |
+| CP-5 | S2 | `tests/Antiphon.Tests -> bin-c2574-replies-auth/` | author-red | `/*/Antiphon.Tests.Review/ReviewConversationReplySyncTests/C2574_author_only_replies_require_a_live_read_after_both_listings_and_fail_closed` | V-3 | 1 request sequence failure | 1 | 14 | false |
+| CP-2 | S3 | `tests/Antiphon.Tests -> bin-c2574-replies-green/` | green | `/*/Antiphon.Tests.Review/ReviewConversationReplySyncTests/*` | V-1, V-2, V-3, R-1 | 5 passed | 5 | 14 | false |
+| CP-3 | S3 | CP-2 | guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(TestLaneCategoryGuardTests*)/*` | R-2 | 86 passed | 86 | 3 | false |
+| CP-4 | S3 | `tests/Antiphon.Tests.Invariants -> bin-c2574-replies-cleanup/` | cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | 1 passed | 1 | 2 | false |

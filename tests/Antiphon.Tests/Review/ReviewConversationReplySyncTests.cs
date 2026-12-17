@@ -91,12 +91,14 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
         github.Comments = [github.Comment(23, "live", "CONTRIBUTOR"), github.Comment(24, "author", "NONE")];
         await sync(ct);
         await AssertRepliesAsync(run, [("comment", 23, "live"), ("review", 21, "live")], ct);
-        github.DenyAuthor = true;
+        // Both reads use the same endpoint. Allow the thread node lookup, then deny the author lookup.
+        github.PullResponses.Enqueue(HttpStatusCode.OK);
+        github.PullResponses.Enqueue(HttpStatusCode.Forbidden);
         github.Comments = [github.Comment(25, "live", "NONE"), github.Comment(26, "owner", "OWNER")];
         await sync(ct);
         await AssertRepliesAsync(run, [("comment", 23, "live"), ("comment", 26, "owner"), ("review", 21, "live")], ct);
         var listing = new[] { github.Pull, "/api/graphql", github.IssueComments, github.Pull + "/reviews" };
-        github.DenyAuthor = false;
+        github.PullResponses.ShouldBeEmpty();
         github.FailReviews = true;
         github.Comments = [github.Comment(27, "live", "NONE"), github.Comment(28, "owner", "OWNER")];
         await sync(ct);
@@ -147,7 +149,7 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
         public object[] Threads { get; set; } = [];
         public object[] Comments { get; set; } = [];
         public object[] Reviews { get; set; } = [];
-        public bool DenyAuthor { get; set; }
+        public Queue<HttpStatusCode> PullResponses { get; } = new();
         public bool FailReviews { get; set; }
 
         public object Comment(int id, string login, string association) => new
@@ -164,11 +166,10 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
-            var authorRead = path == Pull && (Paths.LastOrDefault() == Pull + "/reviews" || Paths.LastOrDefault() == "/api/graphql");
             Paths.Add(path);
             if (path == IssueComments)
                 CommentQueries.Add(request.RequestUri.Query);
-            var status = authorRead && DenyAuthor ? HttpStatusCode.Forbidden
+            var status = path == Pull && PullResponses.TryDequeue(out var next) ? next
                 : path == Pull + "/reviews" && FailReviews ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK;
             object body = path switch
             {
