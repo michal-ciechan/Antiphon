@@ -11,6 +11,42 @@ namespace Antiphon.Tests.Infrastructure;
 [Category("Unit")]
 public sealed class HostCleanupCheckpointCustodyTests
 {
+    // Append to a missing file has made Text's first check (AllowExisting, then no entry at the path), so Text does not
+    // repeat it: one tracked query before the temporary and the recheck after it (CARD-1199). An existing file: one.
+    [Test]
+    public void Append_to_a_missing_file_checks_once_before_its_temporary()
+    {
+        const string label = "C987.Append_to_a_missing_file_checks_once_before_its_temporary.";
+        var f = new HostCleanupCheckpointFixture();
+        var journal = Path.Combine(f.Root, "journal.jsonl");
+        f.Write.Append(journal, "first\n", f.Write.Under(f.Root)).ShouldBeNull(label + "created");
+        f.Io.Text(journal).ShouldBe("first\n", label + "created:content");
+        f.Io.GitRequests.Select(request => request.Arguments[^1]).ShouldBe([journal, journal], label + "created:queries");
+        f.Io.GitRequests.Clear();
+        f.Write.Append(journal, "second\n", f.Write.Under(f.Root)).ShouldBeNull(label + "appended");
+        f.Io.Text(journal).ShouldBe("first\nsecond\n", label + "appended:content");
+        f.Io.GitRequests.Select(request => request.Arguments[^1]).ShouldBe([journal], label + "appended:queries");
+
+        // The recheck after the temporary still refuses a destination that became tracked meanwhile.
+        var raced = new HostCleanupCheckpointFixture();
+        var racedJournal = Path.Combine(raced.Root, "journal.jsonl");
+        var queries = 0;
+        raced.Io.GitResult = _ => new(0, ++queries == 2 ? racedJournal + "\0" : "", "", false);
+        raced.Write.Append(racedJournal, "first\n", raced.Write.Under(raced.Root)).ShouldBe("tracked", label + "recheck");
+        queries.ShouldBe(2, label + "recheck:queries");
+        raced.Io.Nodes.Keys.Where(key => key.StartsWith(racedJournal, StringComparison.Ordinal))
+            .ShouldBeEmpty(label + "recheck:no-file-or-temporary");
+
+        // Tracked at the first query: refused before anything is created, with no second query.
+        var tracked = new HostCleanupCheckpointFixture();
+        var trackedJournal = Path.Combine(tracked.Root, "nested", "journal.jsonl");
+        var trackedQueries = 0;
+        tracked.Io.GitResult = _ => new(0, ++trackedQueries == 1 ? trackedJournal + "\0" : "", "", false);
+        tracked.Write.Append(trackedJournal, "first\n", tracked.Write.Under(tracked.Root)).ShouldBe("tracked", label + "first-query");
+        trackedQueries.ShouldBe(1, label + "first-query:queries");
+        tracked.Io.Nodes.ContainsKey(Path.GetDirectoryName(trackedJournal)!).ShouldBeFalse(label + "first-query:no-directory");
+    }
+
     [Test]
     public void Creation_registries_are_isolated()
     {

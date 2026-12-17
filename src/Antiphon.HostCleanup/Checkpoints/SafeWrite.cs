@@ -209,12 +209,21 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         return "unrecorded-existing";
     }
 
-    public string? Text(string path, string content, WriteOwnership ownership)
+    public string? Text(string path, string content, WriteOwnership ownership) =>
+        Text(path, content, ownership, firstCheckMade: false);
+
+    // firstCheckMade: the caller has itself just made this write's first check and nothing was written since: either
+    // Refusal(path, ownership) answered null, or (a missing destination, Append) every AllowExisting check passed and
+    // the path held no entry, which is all Refusal decides for it. Only that repeat is skipped. The parent walk
+    // (CreateDirectory) still runs before the temporary is created, and the CARD-1199 recheck after it.
+    internal string? Text(string path, string content, WriteOwnership ownership, bool firstCheckMade)
     {
-        var reason = Refusal(path, ownership);
+        var reason = firstCheckMade ? null : Refusal(path, ownership);
         if (reason is not null)
             return reason;
-        var full = Canonical(path)!;
+        var full = Canonical(path);
+        if (full is null)
+            return "path-unsafe";
         var directory = Path.GetDirectoryName(full);
         if (!string.IsNullOrEmpty(directory))
         {
@@ -295,8 +304,9 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         var full = Canonical(path)!;
         if (Io.DirectoryExists(full))
             return "unrecorded-existing";
+        // AllowExisting and the two reads above are Text's first check for a missing destination.
         if (!Io.FileExists(full))
-            return Text(path, content, ownership);
+            return Text(path, content, ownership, firstCheckMade: true);
         Io.AppendText(full, content);
         Remember(full);
         RecordContent(full);
