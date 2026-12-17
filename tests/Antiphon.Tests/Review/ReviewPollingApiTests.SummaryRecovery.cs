@@ -342,6 +342,44 @@ public partial class ReviewPollingApiTests
     }
 
     [Test]
+    public async Task C2571_a_poll_replays_each_summary_at_most_once()
+    {
+        const int number = 25779;
+        const string command = "257791";
+        var (client, poller, _, pr) = await DisputableRunAsync(number);
+        using var http = client;
+        using var observer = factory.Services.CreateScope();
+        var claims = CommandClaims(observer, number, command);
+        factory.Decisions.Reset();
+        factory.Decisions.Pick("fix_f1", "not-fixed", DecisionQuestionKind.Choice);
+        var posts = 0;
+        factory.Host.BeforeConversationReply = (_, _) =>
+        {
+            posts++;
+            throw new CodeHostException(CodeHostFailureKind.Unavailable, "Not accepted");
+        };
+        try
+        {
+            factory.Host.Comment(number, command, "lee", "COLLABORATOR", "/antiphon check-fixes");
+            (await PassAsync(poller)).CommandsHandled.ShouldBe(1);
+            (await claims.SingleAsync()).AckAttempts.ShouldBe(1);
+            factory.Host.Comment(number, "257792", "lee", "COLLABORATOR", "/antiphon check-fixes");
+            (await PassAsync(poller)).CommandsHandled.ShouldBe(1);
+            posts.ShouldBe(2, "the automatic queue and the new command share one pass");
+            var pending = await claims.SingleAsync();
+            pending.AckAttempts.ShouldBe(2);
+            pending.AcknowledgedAt.ShouldBeNull();
+            pr.Read(p => p.ConversationReplies.Count).ShouldBe(0);
+            factory.Decisions.Requests.Count.ShouldBe(2);
+        }
+        finally
+        {
+            factory.Host.BeforeConversationReply = null;
+            await claims.ExecuteDeleteAsync();
+        }
+    }
+
+    [Test]
     [Arguments(25777, false)]
     [Arguments(25778, true)]
     public async Task C2571_a_suspended_delivery_cannot_hide_an_exhausted_fixed_verdict(int number, bool byCommand)

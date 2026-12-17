@@ -137,7 +137,8 @@ public partial class GitHubCodeHostTests
         };
         // The failed posting-login read ends sync before the first store operation.
         var service = new ReviewService(new ReviewServiceStore(null!), null!, null!, null!, new ReviewViewer("ops", null, []),
-            null!, Options.Create(new ReviewSettings()), TimeProvider.System, null!, null!, null!, Router(host), null!, null!);
+            null!, Options.Create(new ReviewSettings()), TimeProvider.System, null!, null!, null!, Router(host), null!, null!,
+            credentialResolver: null!, publications: null!);
         var delivery = Guid.NewGuid();
         var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var actions = new TriggerActions(async (action, token) =>

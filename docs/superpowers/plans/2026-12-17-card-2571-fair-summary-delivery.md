@@ -16,7 +16,7 @@ fresh isolated outputs and reuses its own sealed build per project.
   fails. Two poll passes must produce exactly one copy of the stored summary through the healthy PR endpoint.
 - R-17 loses the first response, observes six failed identity reads and a warning with one send, then exhausts
   five posts of the later fixed verdict. With identity still unavailable, each authorized entry point must
-  try the original once and deliver the later verdict once, without another verification decision.
+  try the original once and deliver the later verdict once, without another verification decision. Automatic recovery and a new command in one poll share one attempt.
 - CP-9 includes all historical polling selections (CP-1, CP-15, CP-18 through CP-25), covering V-1 same head,
   V-2 trusted commands, V-3 author claims, R-1 excluded claims, R-2 publication and resolution, R-3 closed runs,
   R-6 thread ownership, R-7 interrupted HTTP delivery, R-8 command recovery, R-9 listing caps, R-10 exhaustion,
@@ -40,9 +40,9 @@ TRX durations and available phase records with the checkpoint run. Missing phase
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-28 | red | `tests/Antiphon.Tests -> bin-c2571-5a6f-red/` | red | `/*/*/ReviewPollingApiTests/(C2571_quoted_command_tags_cannot_acknowledge_a_summary*)\|(C2571_an_accepted_summary_is_never_reposted_after_interruption*)\|(C2571_a_failed_ordinary_batch_cannot_starve_a_command_summary*)\|(C2571_a_suspended_delivery_cannot_hide_an_exhausted_fixed_verdict*)` | R-15 to R-17 | false receipts and both starvation paths | 18 | 14 |
-| CP-29 | repair | `tests/Antiphon.Tests -> bin-c2571-5a6f-fixed/` | fixed | `/*/*/ReviewPollingApiTests/(C2571_quoted_command_tags_cannot_acknowledge_a_summary*)\|(C2571_an_accepted_summary_is_never_reposted_after_interruption*)\|(C2571_a_failed_ordinary_batch_cannot_starve_a_command_summary*)\|(C2571_a_suspended_delivery_cannot_hide_an_exhausted_fixed_verdict*)` | R-15 to R-17 | 0 failed/skipped | 18 | 14 |
-| CP-9 | repair | CP-29 | polling | `/*/*/ReviewPollingApiTests/*` | V-1 to V-3, R-1 to R-3, R-6 to R-17, C282 | 0 failed/skipped | 121 | 3 |
+| CP-28 | red | `tests/Antiphon.Tests -> bin-c2571-5a6f-before/` | red | `/*/*/ReviewPollingApiTests/(C2571_quoted_command_tags_cannot_acknowledge_a_summary*)\|(C2571_an_accepted_summary_is_never_reposted_after_interruption*)\|(C2571_a_failed_ordinary_batch_cannot_starve_a_command_summary*)\|(C2571_a_poll_replays_each_summary_at_most_once*)\|(C2571_a_suspended_delivery_cannot_hide_an_exhausted_fixed_verdict*)` | R-15 to R-17 | false receipts and both starvation paths | 19 | 14 |
+| CP-29 | repair | `tests/Antiphon.Tests -> bin-c2571-5a6f-fixed/` | fixed | `/*/*/ReviewPollingApiTests/(C2571_quoted_command_tags_cannot_acknowledge_a_summary*)\|(C2571_an_accepted_summary_is_never_reposted_after_interruption*)\|(C2571_a_failed_ordinary_batch_cannot_starve_a_command_summary*)\|(C2571_a_poll_replays_each_summary_at_most_once*)\|(C2571_a_suspended_delivery_cannot_hide_an_exhausted_fixed_verdict*)` | R-15 to R-17 | 0 failed/skipped | 19 | 14 |
+| CP-9 | repair | CP-29 | polling | `/*/*/ReviewPollingApiTests/*` | V-1 to V-3, R-1 to R-3, R-6 to R-17, C282 | 0 failed/skipped | 122 | 3 |
 | CP-14 | repair | CP-29 | github | `/*/*/(GitHubCodeHostTests*)\|(ReviewReplyIntentsTests*)/*` | R-1, R-9, R-12 | 0 failed/skipped | 72 | 1 |
 | CP-2 | repair | CP-29 | guards | `/*/*/(C1729LayeringGuardTests*)\|(TestLaneCategoryGuardTests*)\|(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)/*` | Final guards | 0 failed/skipped | 86 | 2 |
 | CP-26 | repair | CP-29 | readers | `/*/*/(ChangeUnitTests*)\|(ReviewBotRoundLimitGateHoldTests*)\|(ReviewCodeHostAuditTests*)\|(ReviewConversationReplySyncTests*)\|(ReviewTriggerPolicyApiTests*)/*` | ICodeHost readers | 0 failed/skipped | 5 | 4 |
