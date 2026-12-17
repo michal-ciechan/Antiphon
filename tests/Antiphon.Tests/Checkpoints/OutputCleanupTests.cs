@@ -1191,14 +1191,9 @@ public sealed class OutputCleanupTests : CheckpointTestBase
         }
     }
 
-    private static void Junction(string link, string target)
-    {
-        var start = new ProcessStartInfo("cmd.exe");
-        foreach (var arg in new[] { "/d", "/c", "mklink", "/J", link, target })
-            start.ArgumentList.Add(arg);
-        var result = CheckpointFixtureProcess.Run(start, 30_000);
-        result.Exit.ShouldBe(0, result.Stdout + result.Stderr);
-    }
+    // In process (DirectoryLink), as mklink /J writes it; no cmd.exe child (group-110 round 39).
+    private static void Junction(string link, string target) =>
+        DirectoryLink.TryCreate(link, target).ShouldNotBeNull("junction " + link + " -> " + target);
 
     // CARD-1318: the landed Windows seal adopts a regular single-link non-reparse file
     // after the observed exit. Red while the owner doc or this helper still denies that.

@@ -1,11 +1,9 @@
-using System.Diagnostics;
-
 namespace Antiphon.Tests.Checkpoints;
 
 /// <summary>
 /// Creates a directory reparse point for link-rejection tests. A symbolic link needs a privilege an
 /// ordinary Windows account may not hold, so it falls back to a junction (no privilege needed);
-/// both are reparse points the production link checks must reject.
+/// both are reparse points the production link checks must reject. No process starts.
 /// </summary>
 internal static class DirectoryLinkHelper
 {
@@ -23,17 +21,10 @@ internal static class DirectoryLinkHelper
         {
         }
 
-        var start = new ProcessStartInfo("cmd.exe") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
-        start.ArgumentList.Add("/c");
-        start.ArgumentList.Add("mklink");
-        start.ArgumentList.Add("/J");
-        start.ArgumentList.Add(link);
-        start.ArgumentList.Add(target);
-        using var process = Process.Start(start) ?? throw new IOException("cmd.exe did not start for mklink /J");
-        process.StandardOutput.ReadToEnd();
-        var error = process.StandardError.ReadToEnd();
-        process.WaitForExit();
-        if (process.ExitCode != 0 || !Directory.Exists(link))
-            throw new IOException("mklink /J failed: " + error);
+        // Group-110 round 39: the junction is made in process (DirectoryLink: CreateDirectoryW, then
+        // FSCTL_SET_REPARSE_POINT with the mount-point buffer mklink /J writes), not by a cmd.exe child.
+        // DirectoryLinkFixtureWindowsTests pins that junction (a reparse point whose target .NET reads back).
+        if (Antiphon.Tests.TestHelpers.DirectoryLink.TryCreate(link, target) is null || !Directory.Exists(link))
+            throw new IOException("junction " + link + " -> " + target + " could not be made");
     }
 }

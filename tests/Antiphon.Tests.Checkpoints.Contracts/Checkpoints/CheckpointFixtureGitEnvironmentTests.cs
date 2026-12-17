@@ -328,6 +328,20 @@ public sealed class CheckpointFixtureGitEnvironmentTests : CheckpointTestBase
         Real("ls-files", "--", "Lib").Trim().ShouldBe("Lib/bin-probe/Lib.dll");
         Real("status", "--porcelain", "--untracked-files=all").ShouldBeEmpty();
 
+        // The index reads (group-110 round 39), in process and as git prints them: `ls-files -- <path>` for a directory,
+        // a file, a path nothing matches and a prefix that is not a directory; `show :<path>` for a staged blob, its
+        // bytes as stored. (A name that matches only ignoring case goes to git: below.)
+        foreach (var spec in new[] { "App", "App/App.csproj", "App/obj", "Lib", "missing.txt", "App/App" })
+        {
+            git.Git(root, "ls-files", "--", spec).ShouldBe(Real("ls-files", "--", spec), spec);
+            git.GitChildren.ShouldBe(0, spec);
+        }
+        git.Git(root, "show", ":App/Program.cs").ShouldBe(Real("show", ":App/Program.cs"));
+        git.GitChildren.ShouldBe(0, "show :App/Program.cs");
+        git.Git(root, "show", ":App/Program.cs").ShouldBe("class P { }\r\n");
+        git.Git(root, "show", ":.gitignore").ShouldBe(Real("show", ":.gitignore"));
+        git.GitChildren.ShouldBe(0, "the index reads ran in process");
+
         // init -q -b and add -- <paths> (without -f: ignored files under a named directory are left out), in process.
         string RealIn(string at, params string[] args) => CheckpointFixtureProcess.Git(at, args);
         var quiet = Directory.CreateDirectory(Path.Combine(scope, "quiet")).FullName;
@@ -382,6 +396,7 @@ public sealed class CheckpointFixtureGitEnvironmentTests : CheckpointTestBase
         GoesToGit(quiet, "add", "--", "odd.txt/.");
         GoesToGit(quiet, "add", "--", "odd.txt.");
         GoesToGit(quiet, "add", "--", "src/../odd.txt");
+        GoesToGit(root, "ls-files", "--", "app");
         File.WriteAllText(Path.Combine(root, "staged.txt"), "staged\n");
         git.Git(root, "add", "-A");
         Refused(root, "empty commit message", "-c", "user.email=a@example.invalid", "-c", "user.name=a",

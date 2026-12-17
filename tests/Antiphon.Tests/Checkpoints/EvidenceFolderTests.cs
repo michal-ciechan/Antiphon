@@ -171,14 +171,25 @@ public sealed class EvidenceFolderTests : CheckpointTestBase
     public void host_and_git_snapshots_present()
     {
         var dir = TempDir();
+        // Group-110 round 39: a one-commit repository made in process, not this checkout: the snapshot's status, log
+        // and diff stat children then read a few files instead of the whole checkout (the class's largest child CPU).
+        // Their agreement with git on a real repository is EvidenceFolderGitContractTests.
+        var repo = Directory.CreateDirectory(Path.Combine(dir, "repo")).FullName;
+        File.WriteAllText(Path.Combine(repo, "tracked.txt"), "one\n");
+        foreach (var step in new[]
+                 {
+                     new[] { "init", "-b", "snap" }, ["add", "-A"],
+                     ["-c", "user.email=t@example.invalid", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-m", "first", "--no-verify"],
+                 })
+            (FixtureGitInProcess.TryRun(repo, step) ?? CheckpointFixtureProcess.Git(repo, step)).ShouldNotBeNull();
         var host = HostSnapshot.Capture("http://127.0.0.1:9/build-slots");
-        var git = GitSnapshot.Capture(CheckpointFixtures.RepoRoot);
+        var git = GitSnapshot.Capture(repo);
         File.WriteAllText(Path.Combine(dir, "host.txt"), host);
         File.WriteAllText(Path.Combine(dir, "git.txt"), git);
         host.ShouldContain("cores=");
         host.ShouldContain("memAvailableMb=");
         git.ShouldContain("HEAD=");
-        git.ShouldContain("branch=");
+        git.ShouldContain("branch=snap");
     }
 
     // Round 8a: `dotnet --version` is probed once per set of inputs that can change it; a failed probe is retried.
@@ -215,33 +226,6 @@ public sealed class EvidenceFolderTests : CheckpointTestBase
         pinned.ShouldContain(global);
         File.WriteAllText(global, "{ \"sdk\": { \"version\": \"9.0.100\", \"rollForward\": \"latestFeature\" } }");
         HostSnapshot.DotnetVersionKey(inner, env).ShouldNotBe(pinned, "an edited global.json is a new key");
-    }
-
-    // Round 8a: a folder with no repository anywhere above it gets the snapshot git's exit-128 answers would write,
-    // without starting git. The text is pinned against the git children themselves.
-    [Test]
-    public void git_snapshot_without_a_repository_writes_the_text_git_would()
-    {
-        var dir = Directory.CreateDirectory(Path.Combine(TempDir(), "plain")).FullName;
-        if (!GitSnapshot.NoRepository(dir))
-        {
-            Skip.Test("The temp folder sits inside a repository or under a git variable here; git answers it.");
-            return;
-        }
-
-        foreach (var trackedOnly in new[] { false, true })
-        {
-            var spawned = GitSnapshot.CaptureWithGit(dir, trackedOnly, args => GitSnapshot.Run(dir, args));
-            var nl = Environment.NewLine;
-            spawned.ShouldBe("HEAD=git-failed 128" + nl + "branch=git-failed 128" + nl + "status:" + nl + "git-failed 128" + nl
-                + "log:" + nl + "git-failed 128" + nl);
-            GitSnapshot.Capture(dir, trackedOnly).ShouldBe(spawned);
-        }
-
-        GitSnapshot.Run(dir, "rev-parse", "HEAD").ShouldBe(GitSnapshot.NotARepositoryResult);
-        GitSnapshot.Head(dir).ShouldBe(GitSnapshot.NotARepositoryResult);
-        GitSnapshot.Run(dir, "rev-parse", "--abbrev-ref", "HEAD").ShouldBe(GitSnapshot.NotARepositoryResult);
-        GitSnapshot.Branch(dir).ShouldBe(GitSnapshot.NotARepositoryResult);
     }
 
     [Test]

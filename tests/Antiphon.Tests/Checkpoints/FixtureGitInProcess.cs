@@ -17,11 +17,12 @@ internal static class FixtureGitInProcess
 {
     // The fixture setup commands the checkpoint classes run most, done with libgit2 in this process (no git child):
     // `init [-q] -b <branch>`, `add -A`, `add [-f] -- <paths>`, the fixture commit (`-c user.email=.. -c user.name=..
-    // -c commit.gpgsign=false commit -m <message> --no-verify`) and `rev-parse HEAD`. Fixture setup is not what
+    // -c commit.gpgsign=false commit -m <message> --no-verify`), `rev-parse HEAD`, and the index reads
+    // `ls-files -- <path>` and `show :<path>`. Fixture setup is not what
     // these tests prove, and the tool and script under test still read the repository their own way. Null for any
     // other shape, any shape git would refuse or treat specially (an ignored path named without -f, a nested
     // repository), or any failure before the command took effect: git runs it, as before, from where it started.
-    // Output is git's only for rev-parse; the other commands' callers do not read theirs.
+    // Output is git's only for rev-parse and the two index reads; the other commands' callers do not read theirs.
     public static string? TryRun(string repository, string[] args)
     {
         var dotGit = Path.Combine(repository, ".git");
@@ -100,6 +101,49 @@ internal static class FixtureGitInProcess
                 case ["rev-parse", "HEAD"]:
                     using (var repo = new LibGit2Sharp.Repository(repository))
                         return repo.Head.Tip is { } tip ? tip.Sha + "\n" : null;
+                // Index reads the classes assert with (group-110 round 39): `ls-files -- <path>` lists the stage-0
+                // entries at or below one plain path, one name a line in git's (byte) order, nothing when none matches;
+                // `show :<path>` prints one stage-0 blob's bytes. Null (git answers) for anything git might print
+                // another way: a conflicted entry, a name git would quote (core.quotePath), an entry that matches only
+                // ignoring case (core.ignorecase pathspecs), a sparse directory entry, a gitlink to show, a blob that is
+                // not ASCII text (this helper's caller decodes git's output with the console's code page).
+                case ["ls-files", "--", var spec] when PlainIndexPath(spec):
+                    using (var repo = new LibGit2Sharp.Repository(repository))
+                    {
+                        var listed = new List<string>();
+                        foreach (var entry in repo.Index)
+                        {
+                            var path = IndexPath(entry);
+                            if (!Matches(path, spec, StringComparison.OrdinalIgnoreCase)) continue;
+                            if (!Matches(path, spec, StringComparison.Ordinal) || entry.StageLevel != LibGit2Sharp.StageLevel.Staged
+                                || entry.Mode == LibGit2Sharp.Mode.Directory || !PlainName(path))
+                                return null;
+                            listed.Add(path);
+                        }
+                        listed.Sort(StringComparer.Ordinal);
+                        return string.Concat(listed.Select(path => path + "\n"));
+                    }
+                case ["show", var blobSpec] when blobSpec.Length > 1 && blobSpec[0] == ':' && PlainIndexPath(blobSpec[1..]):
+                    using (var repo = new LibGit2Sharp.Repository(repository))
+                    {
+                        var wanted = blobSpec[1..];
+                        LibGit2Sharp.IndexEntry? found = null;
+                        foreach (var entry in repo.Index)
+                        {
+                            var path = IndexPath(entry);
+                            if (!string.Equals(path, wanted, StringComparison.OrdinalIgnoreCase)) continue;
+                            if (!string.Equals(path, wanted, StringComparison.Ordinal) || entry.StageLevel != LibGit2Sharp.StageLevel.Staged
+                                || found is not null)
+                                return null;
+                            found = entry;
+                        }
+                        if (found is null || found.Mode is not (LibGit2Sharp.Mode.NonExecutableFile or LibGit2Sharp.Mode.ExecutableFile))
+                            return null;
+                        var bytes = repo.Lookup(found.Id) is LibGit2Sharp.Blob blob ? ReadAll(blob) : null;
+                        if (bytes is null || bytes.Any(b => b > 0x7e || b < 0x20 && b is not ((byte)'\n' or (byte)'\r' or (byte)'\t')))
+                            return null;
+                        return System.Text.Encoding.ASCII.GetString(bytes);
+                    }
                 default:
                     return null;
             }
@@ -135,6 +179,30 @@ internal static class FixtureGitInProcess
         };
         return branch is { Length: > 0 } && branch != "HEAD" && !branch.StartsWith('-')
                && LibGit2Sharp.Reference.IsValidName("refs/heads/" + branch) ? branch : null;
+    }
+
+    // One path named literally below the root: no pathspec magic (a leading ':'), no pattern or escape character, no
+    // empty, "." or ".." segment, no leading or trailing separator, nothing git would quote.
+    private static bool PlainIndexPath(string spec) =>
+        spec.Length > 0 && spec[0] != ':' && spec[0] != '/' && spec[^1] != '/' && spec.IndexOfAny(['*', '?', '[', ']', '\\']) < 0
+        && PlainName(spec) && spec.Split('/').All(segment => segment.Length > 0 && segment is not ("." or ".."));
+
+    // A name git prints as it is under the default core.quotePath: printable ASCII other than '"' and '\'.
+    private static bool PlainName(string path) => path.All(c => c is >= ' ' and <= '~' and not ('"' or '\\'));
+
+    // LibGit2Sharp gives index paths with the platform's separator.
+    private static string IndexPath(LibGit2Sharp.IndexEntry entry) =>
+        OperatingSystem.IsWindows() ? entry.Path.Replace('\\', '/') : entry.Path;
+
+    private static bool Matches(string path, string spec, StringComparison comparison) =>
+        path.Equals(spec, comparison) || path.StartsWith(spec + "/", comparison);
+
+    private static byte[] ReadAll(LibGit2Sharp.Blob blob)
+    {
+        using var stream = blob.GetContentStream();
+        using var copy = new MemoryStream();
+        stream.CopyTo(copy);
+        return copy.ToArray();
     }
 
     // The default file systems of Windows and macOS ignore case in names; Linux's do not.
