@@ -168,6 +168,12 @@ public sealed class RunnerSlotServiceUnitTests
                 .Select(i => new RunnerSlotIntentHistoryDto(i.Id, i.SessionId, i.Message, i.FailureReason, i.CreatedAt)).ToList());
         }
 
+        public Task SetRetryMessageAsync(Guid intentId, string message, CancellationToken ct)
+        {
+            Pending.Single(i => i.Id == intentId).Message = message;
+            return Task.CompletedTask;
+        }
+
         public Task<int> MarkPendingAsync(Guid intentId, string failureReason, CancellationToken ct)
         {
             var hit = Pending.SingleOrDefault(i => i.Id == intentId);

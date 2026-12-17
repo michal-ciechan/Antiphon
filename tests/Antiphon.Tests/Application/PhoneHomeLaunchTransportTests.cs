@@ -122,18 +122,18 @@ public class PhoneHomeLaunchTransportTests
         world.PeerA.Reply = request => request.Operation == PhoneHomeOperation.KillGeneration ? Refusal(request) : null;
         for (var attempt = 1; attempt <= 2; attempt++)
         {
-            (await world.ReapWithClockAsync()).ShouldBe(0);
+            (await world.ReapAsync()).ShouldBe(0);
             world.PeerA.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(attempt);
-            (await world.ReapWithClockAsync()).ShouldBe(0);
+            (await world.ReapAsync()).ShouldBe(0);
             world.Clock.Advance(TimeSpan.FromSeconds(119));
-            (await world.ReapWithClockAsync()).ShouldBe(0);
+            (await world.ReapAsync()).ShouldBe(0);
             world.PeerA.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(attempt);
             (await world.ReadKillIntentsAsync()).ShouldBe([world.Pending]);
             world.Clock.Advance(TimeSpan.FromSeconds(1));
         }
         world.PeerA.Reply = request => request.Operation == PhoneHomeOperation.KillGeneration
             ? Result(request, new RunnerKillGenerationResult(world.SessionId, false, KillGenerationOutcomes.Missing)) : null;
-        (await world.ReapWithClockAsync()).ShouldBe(1);
+        (await world.ReapAsync()).ShouldBe(1);
         world.PeerA.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(3);
         (await world.ReadKillIntentsAsync()).ShouldBe(["reconciled"]);
     }
@@ -351,11 +351,17 @@ public class PhoneHomeLaunchTransportTests
             world.Clock, NullLogger<WorkspaceSlotReleaseService>.Instance);
 
         (await world.ReapAsync()).ShouldBe(0);
+        peer.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(initialKills);
+        world.Clock.Advance(TimeSpan.FromMinutes(2));
+        (await world.ReapAsync()).ShouldBe(0);
         peer.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(initialKills + 1);
         (await world.ReadKillIntentsAsync()).ShouldBe([pending]);
         (await workspace.ReconcileAsync(default)).ShouldBe(0);
         peer.RequestCount(PhoneHomeOperation.WorkspaceSlotRelease).ShouldBe(0);
 
+        (await world.ReapAsync()).ShouldBe(0);
+        peer.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(initialKills + 1);
+        world.Clock.Advance(TimeSpan.FromMinutes(2));
         (await world.ReapAsync()).ShouldBe(1);
         (await world.ReadKillIntentsAsync()).ShouldBe(["reconciled"]);
         (await world.ReapAsync()).ShouldBe(0);
@@ -921,18 +927,11 @@ public class PhoneHomeLaunchTransportTests
                 .SetProperty(a => a.Status, AgentStatus.Idle).SetProperty(a => a.PoolIdleSince, DateTime.UtcNow));
         }
 
-        public async Task<int> ReapWithClockAsync()
-        {
-            await using var db = OpenDb();
-            return (await RunnerSlotService.ReconcilePendingReleasesAsync(
-                Directory, new RunnerSlotStore(db), new EfUnitOfWork(db), default, Clock)).Count;
-        }
-
         public async Task<int> ReapAsync()
         {
             await using var db = OpenDb();
             return await new RunnerSlotReconcileJob(Directory, new RunnerSlotStore(db), new EfUnitOfWork(db),
-                NullLogger<RunnerSlotReconcileJob>.Instance).ExecuteAsync(default);
+                NullLogger<RunnerSlotReconcileJob>.Instance, clock: Clock).ExecuteAsync(default);
         }
 
         public async Task WaitForRequestOrEndAsync(PhoneHomeScriptedPeer peer, PhoneHomeOperation operation, Task launch)
