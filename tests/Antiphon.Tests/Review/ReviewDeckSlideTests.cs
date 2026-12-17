@@ -96,7 +96,10 @@ public sealed class ReviewDeckSlideTests
                 Finding("F3", 1, "fixed", "Earlier fixed", "fixed", ReviewFindingStatus.Fixed));
             if (published)
             {
-                row.Nodes.Add(Output(2, 5, "publish", ReviewNodeKind.Code, new PublishOutput(["F4", "F5"], [], [], null, null)));
+                row.Nodes.Add(Output(2, 5, "publish", ReviewNodeKind.Code, new PublishOutput(["F4", "F5"], [], [], null, null)
+                {
+                    AlsoChecksByFinding = new Dictionary<string, IReadOnlyList<string>> { ["F4"] = ["folded"], ["F5"] = [] },
+                }));
                 db.ReviewFindings.AddRange(
                     Finding("F4", 2, "current", current.Title, "round", ReviewFindingStatus.Open),
                     Finding("F5", 2, "current", "Already resolved", "resolved", ReviewFindingStatus.Dismissed));
@@ -285,6 +288,9 @@ public sealed class ReviewDeckSlideTests
         var result = await ReviewReviewSteps.PublishAsync(walk, publish, execution, default);
         result.Kind.ShouldBe(NodeResultKind.Succeeded, result.Summary);
         result.Output.ShouldBeOfType<PublishOutput>().Inline.ShouldBe(["F1"]);
+        // Auto generation reads before the executor saves the Publish result.
+        var pending = await ReviewDeckSteps.InputsAsync(walk, null, default);
+        var pendingSeeds = ReviewDeckBuilder.Prepare(pending, ReviewFileClassifier.Default).Seeds;
         execution.OutputJson = ReviewWalk.ToJson(result.Output!);
         execution.Status = ReviewNodeStatus.Succeeded;
         await context.SaveChangesAsync();
@@ -297,6 +303,7 @@ public sealed class ReviewDeckSlideTests
             seeds.ShouldBe(finding);
         else
             seeds.Split('\n').ShouldBe([finding, "q2 [check, check] Currency rule"]);
+        pendingSeeds.Select(s => s.CheckId).ShouldBe(["rounding", "currency"]);
     }
 
     [Test]

@@ -704,64 +704,31 @@ public static class ReviewDeckSteps
     private static (int Round, string Print, string Check) Identity(int round, string file, string anchor, string check) =>
         (round, ReviewReviewSteps.Fingerprint(file, anchor), check.ToUpperInvariant());
 
-    private static Dictionary<string, IReadOnlyList<string>> FoldedChecks(ReviewWalk walk, IReadOnlyList<ReviewFinding> stored)
-    {
-        var folded = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
-        var open = stored.Where(f => ReviewRoundsPolicy.OpenStatuses.Contains(f.Status)).ToDictionary(f => f.Key,
-            f => Identity(f.RoundRaised, f.FilePath, f.Anchor, f.CheckId ?? "none"), StringComparer.Ordinal);
-        var raised = open.Values.Select(id => id.Round).ToHashSet();
-        var rounds = walk.Run.Iterations.Where(i => i.Iteration <= walk.Iteration.Iteration && raised.Contains(i.Round))
-            .ToDictionary(i => i.Iteration, i => i.Round);
-        var history = walk.Run.Nodes.Where(n => rounds.ContainsKey(n.Iteration) && n.ItemKey is null && !n.IsSuperseded
-                && n.Kind is ReviewNodeKind.Join or ReviewNodeKind.Completion or ReviewNodeKind.Code)
-            .OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence).ToList();
-        var byIteration = history.ToLookup(n => n.Iteration);
-
-        // Rechecks share a round and can reuse candidate IDs. Only a successful Publish names the finding keys it produced.
-        foreach (var publish in history.Where(n => n.Kind == ReviewNodeKind.Code && n.Status == ReviewNodeStatus.Succeeded))
-        {
-            if (ReviewInputResolver.Read<PublishOutput>(publish) is not { Inline: not null, SummaryOnly: not null, BelowBar: not null } output)
-                continue;
-            var iteration = byIteration[publish.Iteration];
-            var collate = iteration.FirstOrDefault(n => n.Kind == ReviewNodeKind.Join && n.Sequence < publish.Sequence);
-            if (collate is null || ReviewInputResolver.Read<CollateOutput>(collate)?.Candidates is not { } original)
-                continue;
-
-            // Mirror PublishAsync's choice of survivors, including a verifier's post-fold candidates.
-            var verify = iteration.Where(n => n.Kind == ReviewNodeKind.Completion && n.Sequence > collate.Sequence && n.Sequence < publish.Sequence)
-                .Select(ReviewInputResolver.Read<VerifyOutput>).FirstOrDefault(v => v is { Kept: not null, Dropped: not null });
-            var kept = verify?.Kept.ToHashSet(StringComparer.Ordinal);
-            var survivors = (verify?.Candidates ?? original)
-                .Where(c => c is { Cid.Length: > 0, File: not null, Anchor: not null, Check: not null } && (kept is null || kept.Contains(c.Cid)))
-                .ToLookup(c => Identity(rounds[publish.Iteration], c.File, c.Anchor, c.Check));
-            foreach (var key in output.Inline.Concat(output.SummaryOnly).Concat(output.BelowBar))
-                if (key is not null && open.TryGetValue(key, out var identity) && survivors[identity].FirstOrDefault() is { } survivor)
-                    folded.TryAdd(key, survivor.AlsoChecks ?? []);
-        }
-        return folded;
-    }
-
     private static async Task<IReadOnlyList<FindingCandidate>> FindingsAsync(ReviewWalk walk, CancellationToken ct)
     {
-        var published = walk.LatestOf("Publish")?.Status == ReviewNodeStatus.Succeeded;
+        var publish = walk.LatestOf("Publish");
+        var published = publish?.Status == ReviewNodeStatus.Succeeded;
+        var alsoChecks = published ? ReviewInputResolver.Read<PublishOutput>(publish)?.AlsoChecksByFinding : null;
         var stored = published ? await ReviewIntakeSteps.OpenFindingsAsync(walk, ct) : await walk.Store.TrackedFindingsAsync(walk.Run, ct);
-        var folded = FoldedChecks(walk, stored);
         var pending = new Dictionary<(int Round, string Print, string Check), FindingCandidate>();
         if (!published)
+        {
+            // With competing producers, leave secondary questions open until Publish records its choice.
+            var singleSource = walk.NodesOf(ReviewWorkflowSteps.CollateFindings).Count == 1 && walk.NodesOf("VerifyFindings").Count == 1;
             foreach (var c in VerifiedCandidates(walk.LatestOf(ReviewWorkflowSteps.CollateFindings), walk.LatestOf("VerifyFindings")))
-                pending.TryAdd(Identity(walk.Iteration.Round, c.File, c.Anchor, c.Check), c);
+                pending.TryAdd(Identity(walk.Iteration.Round, c.File, c.Anchor, c.Check), singleSource ? c : c with { AlsoChecks = null });
+        }
 
         var findings = new List<FindingCandidate>();
         foreach (var row in stored.Where(f => f.RoundRaised <= walk.Iteration.Round).OrderBy(f => f.CreatedAt).ThenBy(f => f.Key, StringComparer.Ordinal))
         {
-            // Stored status and location win, but only the candidate carries folded check IDs.
+            // Identity deduplicates pending findings. Only this publication can attest to a stored finding's folds.
             var check = row.CheckId ?? "none";
-            var identity = Identity(row.RoundRaised, row.FilePath, row.Anchor, check);
-            pending.Remove(identity, out var match);
+            pending.Remove(Identity(row.RoundRaised, row.FilePath, row.Anchor, check));
             if (ReviewRoundsPolicy.OpenStatuses.Contains(row.Status))
                 findings.Add(new(row.Key, "", check, row.Severity, row.Confidence, row.FilePath, row.LineStart ?? 0, row.LineEnd,
                     false, row.Anchor, row.Title, row.Body, row.Suggestion, row.Flags, row.Hunk,
-                    match is null ? folded.GetValueOrDefault(row.Key) : match.AlsoChecks));
+                    alsoChecks?.GetValueOrDefault(row.Key)));
         }
 
         // The workflow node can precede Publish, and auto generation runs before Publish's unit of work is saved.
