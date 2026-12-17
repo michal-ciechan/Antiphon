@@ -65,6 +65,8 @@ public sealed partial class SessionMessageQueueService
                 generation = SessionGeneration.Normalize(session.StartedAt);
                 if (!SessionGeneration.Equal(generation, expectedGeneration))
                     return ExpectationSendResult.Refuse("destination_changed");
+                if (await RunnerSlotService.HasDeferredKillAsync(store.RunnerSlots, session, ct))
+                    return ExpectationSendResult.Refuse("destination_stopping");
                 if (GrokRulesRefreshService.IsClosed(session))
                     return ExpectationSendResult.Refuse("rules_closed");
                 if (TryGetForbiddenReason(session.AgentKind, trimmed, out _))
