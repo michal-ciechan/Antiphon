@@ -374,7 +374,7 @@ test('edits, reorders and previews repository path entries', async () => {
   const { writes } = serveRepoPathRule([{ match: ['docs/'], start: 'Off' }])
   const { queryClient } = renderWithProviders(<TriggerRuleEditor scope="repo" ruleKey="widget" />)
   await settleQueries(queryClient)
-  fireEvent.click(screen.getByText('Add path entry'))
+  fireEvent.click(screen.getByRole('button', { name: 'Add path entry' }))
   const addedEntry = repoPathEntry(2)
   fireEvent.change(addedEntry.getByLabelText('Match patterns'), { target: { value: 'docs/**\n*.md' } })
   fireEvent.change(addedEntry.getByLabelText('Owners'), { target: { value: '@acme/docs, alice' } })
@@ -388,13 +388,13 @@ test('edits, reorders and previews repository path entries', async () => {
   fireEvent.click(addedEntry.getByRole('button', { name: 'Move up' }))
   expect(repoPathEntry(1).getByLabelText('Owners')).toHaveValue('@acme/docs, alice')
   expect(screen.getByText('Matches path entry 2.')).toBeVisible()
-  fireEvent.click(screen.getByText('Save rule'))
+  fireEvent.click(screen.getByRole('button', { name: 'Save rule' }))
   await settleQueries(queryClient)
   expect(writes).toEqual([{ paths: [
     { match: ['docs/**', '*.md'], owners: ['@acme/docs', 'alice'], updates: 'Auto', baseMoved: 'Auto', updateDebounceSeconds: 30 },
     { match: ['docs/'], start: 'Off' },
   ] }])
-  expect(screen.getByText('Save rule').closest('button')).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Save rule' })).toBeEnabled()
 })
 
 test('shows a server validation error on the edited repository path entry and removes it', async () => {
@@ -406,14 +406,14 @@ test('shows a server validation error on the edited repository path entry and re
   await settleQueries(queryClient)
   const editedEntry = repoPathEntry(1)
   fireEvent.change(editedEntry.getByLabelText('Match patterns'), { target: { value: 'docs/**\n[invalid]' } })
-  fireEvent.click(screen.getByText('Save rule'))
+  fireEvent.click(screen.getByRole('button', { name: 'Save rule' }))
   await settleQueries(queryClient)
   expect(editedEntry.getByRole('alert')).toHaveTextContent(message)
   expect(repoPathEntry(2).queryByRole('alert')).toBeNull()
   fireEvent.click(editedEntry.getByRole('button', { name: 'Remove entry' }))
   expect(screen.queryByRole('group', { name: 'Path entry 2' })).toBeNull()
   expect(repoPathEntry(1).getByLabelText('Match patterns')).toHaveValue('docs/')
-  fireEvent.click(screen.getByText('Save rule'))
+  fireEvent.click(screen.getByRole('button', { name: 'Save rule' }))
   await settleQueries(queryClient)
   expect(writes.at(-1)).toEqual({ paths: [{ match: ['docs/'], start: 'Off' }] })
 })
