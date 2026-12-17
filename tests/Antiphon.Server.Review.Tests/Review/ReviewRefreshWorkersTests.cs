@@ -1,3 +1,13 @@
+using System.Reflection;
+using System.Text.Json;
+using Antiphon.Server.Application.Core;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Tests.TestHelpers;
+using Antiphon.Tests.TestHelpers.Ports;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
@@ -260,6 +270,294 @@ public sealed class ReviewRefreshWorkersTests
         await completion.WaitAsync(Soon);
     }
 
+    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(2);
+    private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    [Test]
+    [Arguments("check_run")]
+    [Arguments("check_suite")]
+    public async Task C2572_named_check_reaches_siblings(string kind)
+    {
+        using var f = new RefreshFixture();
+        var seven = f.Seed(7);
+        var eight = f.Seed(8, "ABC");
+        f.Seed(9, "def");
+        f.Seed(10, closed: true);
+        f.Seed(11, repository: "foreign");
+        var dispatcher = new ReviewTriggerDispatcher(f.Actions, f.Health, NullLogger<ReviewTriggerDispatcher>.Instance);
+        ReviewWebhookEvent Check(Guid delivery, int pr = 7, string head = "abc")
+        {
+            var body = JsonSerializer.Serialize(new Dictionary<string, object>
+            {
+                ["action"] = "completed", ["repository"] = new { id = 1, full_name = "acme/widgets" },
+                [kind] = new { head_sha = head, pull_requests = new[] { new { number = pr } } },
+            });
+            return ReviewWebhookEvents.Decode(null, new Dictionary<string, string>
+                { ["X-GitHub-Event"] = kind, ["X-GitHub-Delivery"] = delivery.ToString("D") }, body, new()).Event!;
+        }
+        async Task<Task> Dispatch(ReviewWebhookEvent evt)
+        {
+            var receipt = new ReviewTriggerReceipt();
+            using (receipt.Enter())
+                (await dispatcher.HandleAsync(ReviewWebhookEvents.Map(evt, "/antiphon"), default, evt)).ShouldBeTrue("dispatch");
+            return receipt.Completion;
+        }
+
+        var first = Guid.NewGuid();
+        var named = ReviewWebhookEvents.Map(Check(first), "/antiphon");
+        named.PrNumber.ShouldBe(7, "named hint");
+        var snapshot = await f.Snapshot.GetAsync(default);
+        int[] Match(int? hint) => snapshot.RelevantRuns(f.Id, hint, null, named.HeadSha).Select(r => r.Pr).Order().ToArray();
+        Match(named.PrNumber).ShouldBe([7, 8], "named runs");
+        Match(null).ShouldBe([7, 8], "status runs");
+        snapshot.RelevantRuns(f.Id, 10, null).Single().Pr.ShouldBe(10, "reopen");
+        snapshot.RelevantRuns(f.Id, 7, "main", "abc").Select(r => r.Pr).Order().ShouldBe([7, 8, 9, 10], "branch");
+        var readers = new List<int>();
+        f.Host.BeforeGetPullRequest = (_, _) => { readers.Add(f.Gate.Peek().Readers); return Task.CompletedTask; };
+        await (await Dispatch(Check(first))).WaitAsync(Guard);
+        f.Saves.Count.ShouldBe(2, "first saves");
+        readers.ShouldBe([1, 1], "lease readers");
+        f.Saves.OrderBy(s => s.Pr).ShouldBe([new RefreshFixture.Save(first, f.Id, 7, seven, "live 7", "abc"),
+            new RefreshFixture.Save(first, f.Id, 8, eight, "live 8", "ABC")], "first recipients");
+
+        f.Move(7, "B");
+        snapshot = await f.Snapshot.GetAsync(default);
+        Match(7).ShouldBe([7, 8], "moved hint");
+        Match(null).ShouldBe([8], "moved status");
+        var second = Guid.NewGuid();
+        Task pending;
+        using (await f.Gate.EnterAllAsync(default).WaitAsync(Guard))
+        {
+            pending = await Dispatch(Check(second)).WaitAsync(Guard);
+            f.Move(8, "C");
+        }
+        await pending.WaitAsync(Guard);
+        f.Saves.Skip(2).Select(s => s.Pr).ShouldBe([7], "current saves");
+        f.Saves.Last().ShouldBe(new RefreshFixture.Save(second, f.Id, 7, seven, "live 7", "B"), "current recipient");
+        await (await Dispatch(Check(Guid.NewGuid(), 99, "missing"))).WaitAsync(Guard);
+        (f.Saves.Count, f.Queue.ToDto().Failed).ShouldBe((3, 0L), "unmatched check");
+    }
+
+    private static Task Send(ReviewRefreshQueue queue, int pr, string type, Func<Task> work)
+    {
+        var (priority, key) = ReviewPoller.RefreshLane(new(ReviewTriggerKind.RefreshPullRequest, type, "acme/widgets", 1, pr,
+            null, type, Guid.NewGuid().ToString("D"), type == "pull_request" ? "opened" : null));
+        return queue.EnqueueAsync(Run(pr), priority, type, key, _ => work());
+    }
+
+    [Test]
+    public async Task C2572_mixed_burst_yields_to_opened()
+    {
+        var clock = new FakeTimeProvider();
+        var settings = new ReviewTriggerSettings { RefreshConcurrency = 6, RefreshConcurrencyPerHost = 4 };
+        using var queue = Queue(settings, clock);
+        var health = new ReviewTriggerHealth(Options.Create(settings), Options.Create(new ReviewPollingSettings()), clock, queue);
+        var four = Signal();
+        var next = Signal();
+        var releaseOne = Signal();
+        var releaseAll = Signal();
+        var log = new List<(int Pr, string Work)>();
+        var active = new int[10];
+        var most = 0;
+        var tasks = new List<Task>();
+        void Submit(int pr, string type, string work) => tasks.Add(Send(queue, pr, type, async () =>
+        {
+            InterlockedMax(ref most, Interlocked.Increment(ref active[pr]));
+            lock (log)
+            {
+                log.Add((pr, work));
+                if (log.Count == 4) four.TrySetResult();
+                if (log.Count == 5) next.TrySetResult();
+            }
+            if (type == "push")
+                await (pr == 1 && work == "base 1" ? releaseOne : releaseAll).Task;
+            Interlocked.Decrement(ref active[pr]);
+        }));
+
+        try
+        {
+            Submit(1, "push", "base 1");
+            Submit(1, "push", "base 2");
+            var early = queue.ToDto();
+            (early.Running, early.Waiting).ShouldBe((1, 1), "lane overlap");
+            clock.Advance(TimeSpan.FromSeconds(3));
+            for (var pr = 2; pr <= 4; pr++) Submit(pr, "push", "base 1");
+            await four.Task.WaitAsync(Guard);
+            for (var pr = 1; pr <= 8; pr++)
+                for (var n = pr == 1 ? 3 : pr <= 4 ? 2 : 1; n <= 20; n++)
+                    Submit(pr, "push", $"base {n}");
+            for (var pr = 1; pr <= 8; pr++) Submit(pr, "status", "check");
+            var status = health.ToDto().Refresh!;
+            status.Running.ShouldBe(4, "host limit");
+            status.Waiting.ShouldBe(8, "mixed depth");
+            (status.Coalesced, status.Utilisation, status.OldestWaitingSeconds).ShouldBe((156L, 4d / 6, (double?)3), "burst health");
+            tasks.Count(t => t.IsCompleted).ShouldBe(0, "pending arrivals");
+            Submit(9, "pull_request", "opened");
+            releaseOne.TrySetResult();
+            await next.Task.WaitAsync(Guard);
+            lock (log) log[4].ShouldBe((9, "opened"), "next slot");
+        }
+        finally
+        {
+            releaseOne.TrySetResult();
+            releaseAll.TrySetResult();
+            await Task.WhenAll(tasks).WaitAsync(Guard);
+        }
+
+        log.First(x => x.Pr == 5).Work.ShouldBe("base 20", "newest base");
+        log.Count(x => x.Work == "check").ShouldBe(8, "checks received");
+        for (var pr = 1; pr <= 8; pr++)
+            log.Where(x => x.Pr == pr).Select(x => x.Work).ShouldBe(pr <= 4
+                ? new[] { "base 1", "base 20", "check" } : ["base 20", "check"], $"PR {pr}");
+        (tasks.Count, log.Count, most).ShouldBe((169, 21, 1), "burst drain");
+        var end = queue.ToDto();
+        (end.Done, end.Failed, end.Running, end.Waiting).ShouldBe((13L, 0L, 0, 0), "finished items");
+        end.P50Seconds.ShouldNotBeNull();
+        end.P95Seconds.ShouldNotBeNull();
+    }
+
+    private static async Task Idle(ReviewRefreshQueue queue)
+    {
+        using var guard = new CancellationTokenSource(Guard);
+        while (queue.ToDto().Running > 0)
+            await Task.Delay(1, guard.Token);
+    }
+
+    [Test]
+    public async Task C2572_failed_base_and_waiting_checks_share_one_successor()
+    {
+        var settings = new ReviewTriggerSettings { RefreshConcurrency = 1, RefreshAttempts = 2 };
+        foreach (var exhaust in new[] { false, true })
+        {
+            var clock = new FakeTimeProvider();
+            using var queue = Queue(settings, clock);
+            var fail = Signal();
+            var entered = Signal();
+            var marker = Signal();
+            var retry = Signal();
+            int bases = 0, checks = 0;
+            var original = Send(queue, 1, "push", async () =>
+            {
+                if (++bases == 1)
+                {
+                    await fail.Task;
+                    throw new InvalidOperationException();
+                }
+                await retry.Task;
+                if (exhaust) throw new InvalidOperationException();
+            });
+            var check = Send(queue, 1, "status", () => { checks++; return Task.CompletedTask; });
+            var other = Send(queue, 2, "pull_request", () => { entered.TrySetResult(); return marker.Task; });
+            try
+            {
+                fail.SetResult();
+                await entered.Task.WaitAsync(Guard);
+                queue.ToDto().Waiting.ShouldBe(1, "retry depth");
+                original.IsCompleted.ShouldBeFalse("base pending");
+                marker.SetResult();
+                await other.WaitAsync(Guard);
+                await Idle(queue);
+                checks.ShouldBe(1, "ready checks");
+                check.IsCompleted.ShouldBeFalse("checks pending");
+                (bases, original.IsCompleted).ShouldBe((1, false), "base backoff");
+                clock.Advance(TimeSpan.FromSeconds(4));
+                queue.ToDto().Running.ShouldBe(0, "retry clock");
+                clock.Advance(TimeSpan.FromSeconds(1));
+                queue.ToDto().Running.ShouldBe(1, "retry due");
+                retry.SetResult();
+                await Idle(queue);
+                var after = queue.ToDto();
+                checks.ShouldBe(1, "checks after retry");
+                (after.Failed, after.Waiting).ShouldBe((exhaust ? 1L : 0L, 0), "retry exhaustion");
+                (bases, after.Retried).ShouldBe((2, 1L), "base attempts");
+                await Task.WhenAll(original, check).WaitAsync(Guard);
+            }
+            finally
+            {
+                marker.TrySetResult();
+                retry.TrySetResult();
+                await Idle(queue);
+                clock.Advance(TimeSpan.FromSeconds(5));
+                await Idle(queue);
+            }
+        }
+
+        using var replacement = Queue(settings, new FakeTimeProvider());
+        var release = Signal();
+        var baseEntered = Signal();
+        var finish = Signal();
+        var order = new List<string>();
+        var calls = 0;
+        Task Record(string name) { order.Add(name); baseEntered.TrySetResult(); return finish.Task; }
+        var old = Send(replacement, 1, "push", async () =>
+        {
+            if (++calls > 1) { await Record("old"); return; }
+            await release.Task;
+            throw new InvalidOperationException();
+        });
+        var waiting = Send(replacement, 1, "status", () => { order.Add("check"); return Task.CompletedTask; });
+        var newer = Send(replacement, 1, "push", () => Record("newer"));
+        var newest = Send(replacement, 1, "push", () => Record("newest"));
+        try
+        {
+            release.SetResult();
+            await baseEntered.Task.WaitAsync(Guard);
+            order.ShouldBe(["check", "newest"], "replacement base");
+            old.IsCompleted.ShouldBeFalse("replacement pending");
+        }
+        finally
+        {
+            finish.SetResult();
+            await Idle(replacement);
+        }
+        await Task.WhenAll(old, waiting, newer, newest).WaitAsync(Guard);
+        (calls, replacement.ToDto().Retried, replacement.ToDto().Failed).ShouldBe((1, 0L, 0L), "superseded");
+    }
+
+    [Test]
+    public async Task C2572_background_retry_cannot_hide_a_command()
+    {
+        var clock = new FakeTimeProvider();
+        using var queue = Queue(new ReviewTriggerSettings { RefreshConcurrency = 1 }, clock);
+        var fail = Signal();
+        var entered = Signal();
+        var release = Signal();
+        var log = new List<string>();
+        int bases = 0, commands = 0;
+        var background = Send(queue, 1, "push", async () =>
+        {
+            if (++bases == 1) { await fail.Task; throw new InvalidOperationException(); }
+            log.Add("base retry");
+        });
+        clock.Advance(TimeSpan.FromSeconds(1));
+        var command = Send(queue, 1, "issue_comment", () =>
+        {
+            log.Add(++commands == 1 ? "command" : "command retry");
+            if (commands == 1) throw new InvalidOperationException();
+            return Task.CompletedTask;
+        });
+        clock.Advance(TimeSpan.FromSeconds(1));
+        var later = Send(queue, 1, "pull_request", () => { log.Add("later"); return Task.CompletedTask; });
+        clock.Advance(TimeSpan.FromSeconds(1));
+        var marker = Send(queue, 2, "pull_request", () => { log.Add("marker"); entered.TrySetResult(); return release.Task; });
+        try
+        {
+            fail.SetResult();
+            await entered.Task.WaitAsync(Guard);
+            log.ShouldBe(["command", "marker"], "foreground order");
+        }
+        finally
+        {
+            release.SetResult();
+            await Idle(queue);
+            clock.Advance(TimeSpan.FromSeconds(5));
+            await Idle(queue);
+        }
+        await Task.WhenAll(background, command, later, marker).WaitAsync(Guard);
+        log.ShouldBe(["command", "marker", "command retry", "later", "base retry"], "retry order");
+        queue.ToDto().Failed.ShouldBe(0L);
+    }
+
     private static void InterlockedMax(ref int target, int value)
     {
         int seen;
@@ -277,5 +575,142 @@ public sealed class ReviewRefreshWorkersTests
                 throw new TimeoutException("The condition was not met in time.");
             await Task.Delay(10);
         }
+    }
+}
+
+// In-process trigger recipient. Observe immutable saves, including the commit of a moved-head iteration.
+internal sealed class RefreshFixture : IDisposable
+{
+    private const string Repo = "acme/widgets";
+    private readonly ServiceProvider _services;
+    private readonly InMemoryReviewStore _store = new();
+    private readonly List<ReviewTrackedPr> _tracked = [];
+    private readonly CodeHostRepositoryIdentity _identity = new(new Uri("https://api.github.com/"), 1);
+    public string Id => _identity.Key;
+    public ScriptedCodeHost Host { get; } = new();
+    public ReviewTriggerSnapshot Snapshot => _services.GetRequiredService<ReviewTriggerSnapshot>();
+    public ReviewTriggerHealth Health => _services.GetRequiredService<ReviewTriggerHealth>();
+    public ReviewRefreshQueue Queue => _services.GetRequiredService<ReviewRefreshQueue>();
+    public ReviewTriggerActions Actions => _services.GetRequiredService<ReviewTriggerActions>();
+    public ReviewRepositoryLock Gate => _services.GetRequiredService<ReviewPollingState>().GateForIdentity(Id);
+    public record Save(Guid Delivery, string Repository, int Pr, Guid Run, string Title, string Head, string? Iteration = null);
+    public List<Save> Saves { get; } = [];
+
+    public RefreshFixture()
+    {
+        Host.RepositoryIdentity = _ => _identity;
+        _services = new ServiceCollection().AddLogging(b => b.AddConsole())
+            .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build()).AddSingleton<TimeProvider>(new FakeTimeProvider())
+            .Configure<ReviewCodeHostSettings>(o => o.ApplyDefaults())
+            .AddSingleton(Options.Create(new ReviewTriggerSettings { RefreshConcurrency = 1, RefreshAttempts = 1, Kafka = new() { Enabled = true } }))
+            .AddSingleton(Options.Create(new ReviewTriggerRuleSettings { Updates = ReviewUpdateMode.Auto, UpdateDebounceSeconds = 0 }))
+            .AddSingleton<ICodeHost>(Host).AddSingleton<IReviewStore>(_store).AddSingleton<IEventBus, MockEventBus>()
+            .AddSingleton(Port.For<IReviewTriggerStore>(Trigger)).AddSingleton(Port.For<IReviewTaskGateway>(Trigger))
+            .AddScoped(_ => new Writes(this)).AddScoped(sp => Port.For<IUnitOfWork>(sp.GetRequiredService<Writes>().Call))
+            .AddScoped(sp => Port.For<IReviewServiceStore>(sp.GetRequiredService<Writes>().Call))
+            .AddScoped(sp => new ReviewPublications(Port.For<IReviewPollingStore>(), Port.For<IReviewFindingSyncStore>(),
+                sp.GetRequiredService<IUnitOfWork>(), sp.GetRequiredService<CodeHostRouter>(), sp.GetRequiredService<TimeProvider>(),
+                NullLogger<ReviewPublications>.Instance))
+            .AddSingleton<CodeHostRouter>().AddSingleton<ReviewReadScope>().AddSingleton<ReviewIntake>()
+            .AddSingleton<ReviewWorkflowService>().AddSingleton<ReviewExecutorSignal>().AddSingleton<ReviewCredentialKeys>()
+            .AddSingleton<ReviewCredentialResolver>().AddSingleton<ReviewPollingState>().AddSingleton<ReviewTriggerSnapshot>()
+            .AddSingleton<ReviewRefreshQueue>().AddSingleton<ReviewTriggerHealth>().AddSingleton<ReviewPoller>()
+            .AddSingleton<ReviewTriggerActions>().BuildServiceProvider();
+    }
+
+    public Guid Seed(int pr, string head = "abc", Guid? run = null, bool closed = false, string? repository = null)
+    {
+        var id = run ?? Guid.NewGuid();
+        var key = repository ?? Id;
+        Host.Open(pr, $"live {pr}", "dev", "base", head, [], "");
+        _tracked.Add(new(key, pr, closed ? ReviewTrackedState.ClosedWithPr : ReviewTrackedState.Open, id, Repo, "main", head, "dev"));
+        _store.Runs.Add(new ReviewRun
+        {
+            Id = id, Status = closed ? ReviewRunStatus.Closed : ReviewRunStatus.Running, GitHubPrNumber = pr, GitHubRepositoryKey = key,
+            Subject = new() { Host = ReviewHost.GitHub, Repo = Repo, ProviderRepositoryKey = key, PrNumber = pr, Title = "seed", HeadSha = head },
+            Iterations = [new() { RunId = id, Iteration = 1, HeadSha = head }],
+        });
+        return id;
+    }
+
+    public void Move(int pr, string head)
+    {
+        var run = _store.Runs.Single(r => r.GitHubPrNumber == pr);
+        run.Subject.HeadSha = run.Iterations.Single().HeadSha = Host.Pr(pr).HeadSha = head;
+        run.Subject.Title = "moved";
+        var index = _tracked.FindIndex(r => r.Pr == pr);
+        _tracked[index] = _tracked[index] with { HeadSha = head };
+        Snapshot.TrackingChanged();
+    }
+
+    public void Dispose() => _services.Dispose();
+
+    private object Trigger(string method, object?[] args) => method switch
+    {
+        "RepositoriesAsync" => Task.FromResult<IReadOnlyList<ReviewTriggerRepository>>([new(ReviewHost.GitHub, Id, Repo, "acme", true)]),
+        "RulesAsync" => Task.FromResult<IReadOnlyList<ReviewTriggerRule>>([]),
+        "TrackedAsync" => Task.FromResult<IReadOnlyList<ReviewTrackedPr>>(_tracked.ToArray()),
+        "ActiveOverridesAsync" => Task.FromResult<IReadOnlyList<ReviewTriggerOverride>>([]),
+        "ReserveRoundAsync" => Task.FromResult<ReviewTriggerBudget?>(null),
+        "RecordAsync" or "ReconcileSupersededAsync" => Task.CompletedTask,
+        _ => throw new NotSupportedException(method),
+    };
+
+    private sealed class Writes(RefreshFixture fixture) : ITransactionScope
+    {
+        private Save? _pending;
+        private ReviewIteration? _iteration;
+        private bool _transaction;
+        public bool Owned => true;
+
+        public object? Call(string method, object?[] args)
+        {
+            switch (method)
+            {
+                case "get_OverlayStore": return Port.For<IReviewWorkflowOverlayStore>();
+                case "BeginAsync":
+                    _transaction = true;
+                    return Task.FromResult<ITransactionScope>(this);
+                case "LockRunWriteAsync" or "RetireAgentItemsBeforeAsync": return Task.CompletedTask;
+                case "NewerIterationAsync": return Task.FromResult(false);
+                case "OpenGatesTrackedAsync": return Task.FromResult(new List<ReviewGate>());
+                case "OpenReviewersAsync": return Task.FromResult(new List<ReviewOpenReviewerRow>());
+                case "AddIteration": _iteration = (ReviewIteration)args[0]!; return null;
+                case "AddNodeExecution": return null;
+                case "SaveAsync":
+                    var context = CodeHostCallContext.Current;
+                    var run = fixture._store.Runs.Single(r => r.Id == context.RunId);
+                    var subject = run.Subject;
+                    _pending = new(context.DeliveryId!.Value, subject.ProviderRepositoryKey!, subject.PrNumber!.Value, run.Id,
+                        subject.Title, subject.HeadSha, _iteration?.HeadSha);
+                    return _transaction ? Task.CompletedTask : CommitAsync(default);
+                default: throw new NotSupportedException(method);
+            }
+        }
+
+        public Task CommitAsync(CancellationToken ct)
+        {
+            if (_pending is not null)
+                fixture.Saves.Add(_pending);
+            _pending = null;
+            return Task.CompletedTask;
+        }
+
+        public Task RollbackAsync(CancellationToken ct) => throw new NotSupportedException();
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    public class Port : DispatchProxy
+    {
+        private Func<string, object?[], object?>? _call;
+        public static T For<T>(Func<string, object?[], object?>? call = null) where T : class
+        {
+            var port = Create<T, Port>();
+            ((Port)(object)port)._call = call;
+            return port;
+        }
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args) =>
+            _call is null ? throw new NotSupportedException(method!.Name) : _call(method!.Name, args ?? []);
     }
 }
