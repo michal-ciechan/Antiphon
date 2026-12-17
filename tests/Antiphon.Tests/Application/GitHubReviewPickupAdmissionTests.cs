@@ -233,6 +233,7 @@ public class GitHubReviewPickupAdmissionTests
         p.ToolCall = true;
         await Dispatch(h);
         p.Calls.Single().Endpoint.Model.ShouldBe("sonnet");
+        await p.Receipt(explicitRoute);
         (await p.TaskFor(3)).Status.ShouldBe(AgentTaskStatus.Failed);
         p.Calls.Clear();
         f.Add(1, f.Grant(4));
@@ -446,6 +447,11 @@ public class GitHubReviewPickupAdmissionTests
                 var prompt = await db.TranscriptEntries.SingleAsync(t => t.AgentSessionId == session
                     && t.Kind == TranscriptKinds.UserPrompt && t.Sequence > partial.LastDeliveryBaselineSequence);
                 prompt.Text.ShouldBe(partial.Body[..200]);
+                (await db.TranscriptEntries.CountAsync(t => t.Kind == TranscriptKinds.UserPrompt
+                    && t.Text == partial.Body && t.AgentSessionId == session
+                    && t.Sequence <= partial.LastDeliveryBaselineSequence)).ShouldBe(1);
+                (await db.TranscriptEntries.CountAsync(t => t.Kind == TranscriptKinds.UserPrompt
+                    && t.Text == partial.Body && t.AgentSessionId == restart.SessionId)).ShouldBe(1);
                 (await rows.SingleAsync()).DeliveryVerdict.ShouldNotBe(DeliveryVerdict.Delivered);
                 p.Writes.Submissions.ShouldBe(before + 1);
                 break;

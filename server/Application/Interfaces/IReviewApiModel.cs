@@ -89,6 +89,10 @@ public sealed record ReviewApiRequest(ReviewApiEndpoint Endpoint, string System,
     /// load-balancing gateway routes on; a header the credential already sets is kept. Null or empty: none.
     /// </summary>
     public IReadOnlyDictionary<string, string>? Headers { get; init; }
+
+    /// <summary>Observe the first submitted user block after successful transport. Never sent to the model.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Func<string, Task>? OnSubmitted { get; init; }
 }
 
 /// <summary>

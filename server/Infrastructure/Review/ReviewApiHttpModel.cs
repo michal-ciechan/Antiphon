@@ -133,9 +133,10 @@ public sealed class ReviewApiHttpModel : IReviewApiModel
         CancellationToken ct)
     {
         var endpoint = request.Endpoint;
+        var body = AnthropicBody(request);
         using var message = new HttpRequestMessage(HttpMethod.Post, AnthropicMessagesCompletionModel.MessagesEndpoint(credential.BaseUrl))
         {
-            Content = new StringContent(AnthropicBody(request).ToJsonString(), Encoding.UTF8, "application/json"),
+            Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
         };
         ReviewCredentialHttp.AddHeaders(message, credential.Headers);
         AddRequestHeaders(message, request.Headers);
@@ -152,6 +153,8 @@ public sealed class ReviewApiHttpModel : IReviewApiModel
         var (root, response) = await CompletionHttp.SendAsync(http, message, ct);
         using (response)
         {
+            if (request.OnSubmitted is { } submitted && Text(body["messages"]?[0]?["content"]?[0]?["text"]) is { } prompt)
+                await submitted(prompt);
             CompletionHttp.ReadResponseId(root);
             var stop = Text(root["stop_reason"]);
             if (stop == "refusal")
@@ -192,7 +195,14 @@ public sealed class ReviewApiHttpModel : IReviewApiModel
         var messages = new JsonArray();
         if (!string.IsNullOrWhiteSpace(request.System))
             messages.Add(new JsonObject { ["role"] = "system", ["content"] = request.System });
-        messages.Add(new JsonObject { ["role"] = "user", ["content"] = string.Concat(request.User.Select(s => s.Text)) });
+        // A session receipt covers the task envelope alone. Keep it distinct from untrusted reference data.
+        if (request.OnSubmitted is not null)
+        {
+            foreach (var block in request.User)
+                messages.Add(new JsonObject { ["role"] = "user", ["content"] = block.Text });
+        }
+        else
+            messages.Add(new JsonObject { ["role"] = "user", ["content"] = string.Concat(request.User.Select(s => s.Text)) });
         foreach (var turn in request.Turns)
         {
             messages.Add(JsonNode.Parse(turn.AssistantMessageJson));
@@ -232,9 +242,10 @@ public sealed class ReviewApiHttpModel : IReviewApiModel
         var endpoint = request.Endpoint;
         if (string.IsNullOrWhiteSpace(credential.BaseUrl))
             throw NotConfigured(endpoint, "has no base URL");
+        var body = OpenAiBody(request, credential.BaseUrl);
         using var message = new HttpRequestMessage(HttpMethod.Post, OpenAiChatCompletionModel.ChatEndpoint(credential.BaseUrl))
         {
-            Content = new StringContent(OpenAiBody(request, credential.BaseUrl).ToJsonString(), Encoding.UTF8, "application/json"),
+            Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
         };
         ReviewCredentialHttp.AddHeaders(message, credential.Headers);
         AddRequestHeaders(message, request.Headers);
@@ -243,6 +254,9 @@ public sealed class ReviewApiHttpModel : IReviewApiModel
         var (root, response) = await CompletionHttp.SendAsync(http, message, ct);
         using (response)
         {
+            if (request.OnSubmitted is { } submitted && body["messages"] is JsonArray messages
+                && Text(messages.FirstOrDefault(m => Text(m?["role"]) == "user")?["content"]) is { } prompt)
+                await submitted(prompt);
             CompletionHttp.ReadResponseId(root);
             var choice = root["choices"] is JsonArray { Count: > 0 } choices ? choices[0] as JsonObject : null;
             if (choice?["message"] is not JsonObject reply)
