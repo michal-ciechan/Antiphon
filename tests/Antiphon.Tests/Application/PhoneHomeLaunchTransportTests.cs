@@ -178,6 +178,57 @@ public class PhoneHomeLaunchTransportTests
     }
 
     [Test]
+    [Arguments("dispatch")]
+    [Arguments("watchdog")]
+    [Arguments("turn-end")]
+    public async Task C2584_Legacy_running_kill_blocks_automatic_briefs_until_a_safe_generation(string wake)
+    {
+        await using var world = await LaunchWorld.CreateAsync();
+        await using var db = world.OpenDb();
+        await db.AgentSessions.Where(s => s.Id == world.SessionId)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Running));
+        world.PeerA.Sessions.Add(new(world.SessionId, 1, world.Generation, "Running", null, "", 0,
+            AcceptedStartedAt: world.Generation));
+        await world.RefreshInventoryAsync();
+        await RunnerSlotService.RecordDeferredKillAsync(new RunnerSlotStore(db), new EfUnitOfWork(db),
+            world.RunnerId, world.SessionId, world.Generation, "cleanup", default);
+        world.ObserveSubmittedPrompts();
+        if (wake != "dispatch") await world.MarkBusyAsync();
+        await world.DispatchAsync(db);
+        var brief = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.ExecutionTaskId == world.TaskId);
+        brief.Origin.ShouldBe(QueuedMessageOrigin.Delegation);
+        await world.RecoverWithFailedEnqueueAsync();
+        if (wake == "watchdog")
+        {
+            await db.SessionQueuedMessages.Where(m => m.Id == brief.Id).ExecuteUpdateAsync(u => u
+                .SetProperty(m => m.CreatedAt, DateTime.UtcNow.AddMinutes(-5)));
+            await world.FlushIdleWatchdogAsync();
+        }
+        if (wake == "turn-end") await world.WakeAsync();
+
+        world.PeerA.Inputs.ShouldBeEmpty();
+        world.PeerA.RequestCount(PhoneHomeOperation.ConditionalInput).ShouldBe(0);
+        var pending = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.Id == brief.Id);
+        pending.Status.ShouldBe(QueuedMessageStatus.Pending);
+        pending.DeliveryAttempts.ShouldBe(0);
+        pending.LastDeliveryStartedAt.ShouldBeNull();
+        pending.DeliveryVerdict.ShouldBeNull();
+        (await world.ReadKillIntentsAsync()).ShouldBe([world.Pending]);
+        (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == world.TaskId)).Status.ShouldBe(AgentTaskStatus.Dispatched);
+
+        // Same session and pending brief, different accepted generation. The old
+        // obligation is still durable and cannot exclude this recipient.
+        var safe = world.Generation.AddMilliseconds(1);
+        await db.AgentSessions.Where(s => s.Id == world.SessionId).ExecuteUpdateAsync(u => u.SetProperty(s => s.StartedAt, safe));
+        world.PeerA.Sessions[0] = world.PeerA.Sessions.Single() with { AcceptedStartedAt = safe };
+        await world.RefreshInventoryAsync();
+        if (wake == "watchdog") await world.FlushIdleWatchdogAsync();
+        else await world.WakeAsync();
+        await AssertDeliveredAsync(world, db, brief.Id);
+        (await world.ReadKillIntentsAsync()).ShouldBe([world.Pending]);
+    }
+
+    [Test]
     [Arguments(true)]
     [Arguments(false)]
     public async Task C2584_Restart_with_a_committed_kill_never_delivers_the_outstanding_brief(bool busy)
@@ -874,6 +925,23 @@ public class PhoneHomeLaunchTransportTests
             await _harness.Queue.OnTurnEndAsync(SessionId, default);
         }
 
+        public Task MarkBusyAsync() => _harness.MarkWorkingAsync(SessionId);
+
+        public async Task FlushIdleWatchdogAsync()
+        {
+            await _harness.MarkIdleAsync(SessionId);
+            await _harness.Queue.FlushStrandedQueuesAsync(default);
+        }
+
+        public async Task DispatchAsync(AppDbContext db)
+        {
+            using var scope = _harness.Provider.CreateScope();
+            var dispatcher = ActivatorUtilities.CreateInstance<AgentTaskDispatcher>(
+                scope.ServiceProvider, Clock, Directory.Resolve(RunnerId), new DeadSessionFirstSeenState());
+            var task = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == TaskId);
+            await dispatcher.EnsureLaunchBriefAsync(task, SessionId, Generation, default);
+        }
+
         public async Task<Guid> SeedBriefAsync(AppDbContext db, bool busy)
         {
             var body = DelegationReportFormatter.TaskMarker(TaskId) + "\n\nDo the thing.";
@@ -882,6 +950,12 @@ public class PhoneHomeLaunchTransportTests
             await db.SessionQueuedMessages.Where(m => m.Id == id).ExecuteUpdateAsync(u => u
                 .SetProperty(m => m.ExecutionTaskId, TaskId).SetProperty(m => m.SourceTaskId, TaskId));
             if (busy) await _harness.MarkWorkingAsync(SessionId);
+            ObserveSubmittedPrompts();
+            return id;
+        }
+
+        public void ObserveSubmittedPrompts()
+        {
             // Derive the transcript from actual wire bytes, including the final Enter.
             var input = new System.Text.StringBuilder();
             PeerA.ReplyAsync = async frame =>
@@ -897,7 +971,6 @@ public class PhoneHomeLaunchTransportTests
                 }
                 return null;
             };
-            return id;
         }
 
         public async Task RecoverWithFailedEnqueueAsync()
