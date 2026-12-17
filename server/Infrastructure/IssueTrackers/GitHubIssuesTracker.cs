@@ -10,7 +10,7 @@ using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Infrastructure.IssueTrackers;
 
-public sealed class GitHubIssuesTracker : IBidirectionalIssueTracker
+public sealed partial class GitHubIssuesTracker : IBidirectionalIssueTracker, IGitHubReviewPickupReader
 {
     private readonly HttpClient _httpClient;
     private readonly IHttpClientFactory? _httpClientFactory;

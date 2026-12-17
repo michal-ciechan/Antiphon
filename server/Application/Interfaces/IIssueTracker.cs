@@ -39,7 +39,9 @@ public sealed record IssueTrackerConfig(
     /// Tracker logins treated as operators for this board (<c>tracker.operator_logins</c>).
     /// Empty/null: the author rule never fires and nothing is marked for review.
     /// </summary>
-    IReadOnlyList<string>? OperatorLogins = null);
+    IReadOnlyList<string>? OperatorLogins = null,
+    bool ReviewPickupEnabled = false,
+    IReadOnlySet<long>? ReviewPickupActors = null);
 
 public sealed record TrackedIssue(
     string ExternalId,

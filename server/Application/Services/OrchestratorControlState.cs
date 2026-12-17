@@ -5,6 +5,18 @@ public sealed class OrchestratorControlState
     private readonly object _gate = new();
     private bool _paused;
     private DateTime? _lastTrackerSyncAt;
+    private DateTime? _lastPickupAttempt;
+
+    public bool TryStartPickup(DateTime now, int minutes)
+    {
+        lock (_gate)
+        {
+            if (_lastPickupAttempt is { } last && now - last < TimeSpan.FromMinutes(minutes))
+                return false;
+            _lastPickupAttempt = now;
+            return true;
+        }
+    }
 
     public bool IsPaused
     {

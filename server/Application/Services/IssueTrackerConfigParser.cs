@@ -26,15 +26,22 @@ public static class IssueTrackerConfigParser
             return false;
         }
 
+        return TryParseContent(board.TrackerKind, activeDefinition.Content, out config, out error);
+    }
+
+    private static bool TryParseContent(TrackerKind trackerKind, string content, out IssueTrackerConfig? config, out string? error)
+    {
+        config = null;
+        error = null;
         try
         {
             var yaml = WorkflowDefinitionLoader.TryParseContent(
-                activeDefinition.Content,
+                content,
                 out var parsed,
                 out _)
                     && parsed is not null
                 ? parsed.FrontMatter
-                : activeDefinition.Content;
+                : content;
 
             var yamlStream = SafeYaml.Load(yaml);
             if (yamlStream.Documents.Count == 0
@@ -62,13 +69,13 @@ public static class IssueTrackerConfigParser
                     return false;
                 }
 
-                parsedKind = board.TrackerKind;
+                parsedKind = trackerKind;
             }
 
             var kind = parsedKind;
-            if (kind != board.TrackerKind)
+            if (kind != trackerKind)
             {
-                error = $"Tracker kind '{kind}' does not match board tracker kind '{board.TrackerKind}'.";
+                error = $"Tracker kind '{kind}' does not match board tracker kind '{trackerKind}'.";
                 return false;
             }
 
@@ -93,6 +100,9 @@ public static class IssueTrackerConfigParser
                 return false;
             }
 
+            if (!TryReadPickup(trackerNode, out var enabled, out var actors, out error))
+                return false;
+
             config = new IssueTrackerConfig(
                 kind,
                 GetScalar(trackerNode, "base_url")
@@ -109,7 +119,9 @@ public static class IssueTrackerConfigParser
                 options,
                 TokenKeyName: GetScalar(trackerNode, "token_key")
                     ?? GetScalar(trackerNode, "token_key_name"),
-                OperatorLogins: ParseStringList(trackerNode, "operator_logins") ?? []);
+                OperatorLogins: ParseStringList(trackerNode, "operator_logins") ?? [],
+                ReviewPickupEnabled: enabled,
+                ReviewPickupActors: actors);
             return true;
         }
         catch (YamlException ex)
@@ -193,6 +205,9 @@ public static class IssueTrackerConfigParser
                 return false;
             }
 
+            if (!TryReadPickup(trackerNode, out _, out _, out error))
+                return false;
+
             var importColumn = GetScalar(trackerNode, TrackerLandingColumn.OptionKey);
             if (!TrackerLandingColumn.IsValidImportColumn(importColumn))
             {
@@ -207,6 +222,49 @@ public static class IssueTrackerConfigParser
             error = ex.Message;
             return false;
         }
+    }
+
+    private static bool TryReadPickup(YamlMappingNode tracker, out bool enabled,
+        out IReadOnlySet<long>? actors, out string? error)
+    {
+        enabled = false;
+        actors = null;
+        error = "Review pickup requires boolean accept_spend, verify_only mode, no backfill and owner_or_write or a list of positive actor IDs.";
+        if (tracker.Children.TryGetValue("review_pickup_accept_spend", out var spend)
+            && (spend is not YamlScalarNode scalar || !bool.TryParse(scalar.Value, out enabled)))
+            return false;
+        if (tracker.Children.TryGetValue("review_pickup_mode", out var mode)
+            && mode is not YamlScalarNode { Value: "verify_only" })
+            return false;
+        if (tracker.Children.TryGetValue("review_pickup_backfill", out var backfill)
+            && (backfill is not YamlScalarNode flag || !bool.TryParse(flag.Value, out var backfillEnabled) || backfillEnabled))
+            return false;
+        if (tracker.Children.TryGetValue("review_pickup_actors", out var raw)
+            && raw is not YamlScalarNode { Value: "owner_or_write" })
+        {
+            if (raw is not YamlSequenceNode list)
+                return false;
+            var ids = new HashSet<long>();
+            foreach (var node in list)
+            {
+                if (node is not YamlScalarNode item
+                    || !long.TryParse(item.Value, System.Globalization.NumberStyles.None,
+                        System.Globalization.CultureInfo.InvariantCulture, out var id) || id <= 0)
+                    return false;
+                ids.Add(id);
+            }
+            actors = ids;
+        }
+        error = null;
+        return true;
+    }
+
+    internal static string? PickupRepository(string? content)
+    {
+        if (content is null)
+            return null;
+        return TryParseContent(TrackerKind.GitHubIssues, content, out var config, out _) && config is { ReviewPickupEnabled: true }
+            ? config.Repository?.Trim().ToLowerInvariant() : null;
     }
 
     private static IReadOnlyList<string>? ParseStringList(YamlMappingNode mapping, string key)
