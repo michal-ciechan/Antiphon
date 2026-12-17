@@ -82,6 +82,10 @@ public sealed class ReviewDeckSlideTests
             row.Nodes =
             [
                 Selection(1, 1, Check("legacy", "Answered by older finding")),
+                Output(1, 2, "earlier-publish", ReviewNodeKind.Code, new PublishOutput(["F1", "F2", "F3", "F6"], [], [], null, null)
+                {
+                    VerifiedByFinding = new Dictionary<string, bool> { ["F1"] = true, ["F2"] = true, ["F3"] = true, ["F6"] = false },
+                }),
                 Selection(2, 2, Check("folded", "Answered by merged finding")),
                 Output(2, 3, "collate", ReviewNodeKind.Join, new CollateOutput([current,
                     current with { Cid = "C2", Title = "Disproved" }, current with { Cid = "C3", Title = "Already resolved", Anchor = "resolved" }], [], [])),
@@ -93,10 +97,11 @@ public sealed class ReviewDeckSlideTests
             db.ReviewFindings.AddRange(
                 Finding("F1", 1, "legacy", "Earlier risk", "legacy", ReviewFindingStatus.WillFix),
                 Finding("F2", 1, "other", "Still disputed", "other", ReviewFindingStatus.Disputed),
-                Finding("F3", 1, "fixed", "Earlier fixed", "fixed", ReviewFindingStatus.Fixed));
+                Finding("F3", 1, "fixed", "Earlier fixed", "fixed", ReviewFindingStatus.Fixed),
+                Finding("F6", 1, "unverified", "Earlier pass-through", "pass", ReviewFindingStatus.Open));
             if (published)
             {
-                row.Nodes.Add(Output(2, 5, "publish", ReviewNodeKind.Code, new PublishOutput(["F4", "F5"], [], [], null, null)
+                row.Nodes.Add(Output(2, 5, "publish", ReviewNodeKind.Code, VerifiedPublication("F4", "F5") with
                 {
                     AlsoChecksByFinding = new Dictionary<string, IReadOnlyList<string>> { ["F4"] = ["folded"], ["F5"] = [] },
                 }));
@@ -122,6 +127,7 @@ public sealed class ReviewDeckSlideTests
         seeds.ShouldNotContain("Answered by");
         seeds.ShouldNotContain("Already resolved");
         seeds.ShouldNotContain("Earlier fixed");
+        seeds.ShouldNotContain("Earlier pass-through");
         seeds.ShouldNotContain("Disproved");
         (await service.GetAsync(run, opened.Deck.Id, default)).Story.GetProperty("pr").GetRawText().ShouldContain("3 verified findings");
     }
@@ -303,6 +309,11 @@ public sealed class ReviewDeckSlideTests
     private static FindingCandidate Candidate(string id, string title) =>
         new(id, "billing", "rounding", ReviewSeverity.Major, 0.9, "Invoice.cs", 1, null, true, id, title, "detail", null, [], null);
 
+    private static PublishOutput VerifiedPublication(params string[] keys) => new(keys, [], [], null, null)
+    {
+        VerifiedByFinding = keys.ToDictionary(key => key, _ => true),
+    };
+
     [Test]
     [Arguments(true)]
     [Arguments(false)]
@@ -327,7 +338,7 @@ public sealed class ReviewDeckSlideTests
                 {
                     Candidates = foldedByVerifier ? [survivor] : null,
                 }),
-                Output(1, 4, "publish", ReviewNodeKind.Code, new PublishOutput(["F1"], [], [], null, null)),
+                Output(1, 4, "publish", ReviewNodeKind.Code, VerifiedPublication("F1")),
                 Selection(2, 5, Check("separate", "Still unanswered")),
                 Output(2, 6, "collate", ReviewNodeKind.Join, new CollateOutput([sameAnchor], [], [])),
                 Output(2, 7, "verify", ReviewNodeKind.Completion, new VerifyOutput([], [], true)),
@@ -506,7 +517,7 @@ public sealed class ReviewDeckSlideTests
                 Selection(2, 4, Check("rounding", "Rounding rule"), Check("currency", "Currency rule")),
                 Output(2, 5, "collate", ReviewNodeKind.Join, new CollateOutput([primary], [], [])),
                 Output(2, 6, "verify", ReviewNodeKind.Completion, new VerifyOutput(["C1"], [], true)),
-                Output(2, 7, "publish", ReviewNodeKind.Code, new PublishOutput(["F1"], [], [], null, null)),
+                Output(2, 7, "publish", ReviewNodeKind.Code, VerifiedPublication("F1")),
             ];
             db.ReviewFindings.Add(OpenFinding(row, primary));
         });
@@ -535,7 +546,7 @@ public sealed class ReviewDeckSlideTests
         var service = scope.ServiceProvider.GetRequiredService<ReviewDeckService>();
         var run = await SeedAsync(scope.ServiceProvider, (row, db) =>
         {
-            row.Nodes = [Output(1, 1, "publish", ReviewNodeKind.Code, new PublishOutput(["F1"], [], [], null, null))];
+            row.Nodes = [Output(1, 1, "publish", ReviewNodeKind.Code, VerifiedPublication("F1"))];
             db.ReviewFindings.Add(OpenFinding(row, Candidate("C1", "Dismissed subtotal claim")));
         });
 
