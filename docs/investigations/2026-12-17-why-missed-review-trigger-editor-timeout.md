@@ -28,14 +28,14 @@ is unverified.
 This is a client's Vitest interaction test. It took 11.51 to 14.48 seconds across
 the three isolated runs, so even a pre-land run that selected the file could pass.
 The loaded replay exposed the combined cost of locating controls across the
-full form and exercising the editor. The test dispatches the input changes
-and clicks it asserts, reuses the added path group, and waits for the query
-cache to settle after each request.
+full form and exercising the editor. Editing and reordering now run separately
+from validation and removal. Both scenarios dispatch the changes and clicks
+they exercise and wait for the query cache to settle after each request.
 
 ## Cheapest pre-land check
 
 `client/src/features/review/triggers/Trigger{Path,Rule}Editor.tsx` →
-`scripts/antiphon test-client ReviewTriggers.test.tsx -t '^edits, reorders, previews and removes path entries, and shows the server error on its entry$'`
+`scripts/antiphon test-client ReviewTriggers.test.tsx -t '^(edits, reorders and previews repository path entries|shows a server validation error on the edited repository path entry and removes it)$'`
 under controlled CPU contention.
 
 ## Related investigation
