@@ -51,12 +51,24 @@ for the three builds and 3.1 s for the service cases. Inspect both new reports a
 - D4 changes the selection and categorisation node IDs. Check the new outline and
   reopening the earlier iteration, excluding later decisions and unrelated producers.
 
+## Round 2 repair after Review f44b1405
+
+D2 binds folds to the stored key and the surviving candidate in the publication's iteration.
+A failed attempt folded currency into rounding. The same-round retry on the unchanged head
+published rounding alone. The deck must still ask about currency.
+
+CP-2 before the fix ran 20 cases. Only the retry lost the currency question. The service
+build took 520 s and tests took 9.2 s. Run the Final table with fresh output paths.
+CP-6 isolates the retry on the same build as CP-2, which also covers the executor's
+FailedContinued status. Keep the provisional budget and timeouts unchanged.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---|---|
-| CP-1 | all | `tests/Antiphon.Server.Review.Tests -> bin-c2568-r1-final-diff/` | context | `/*/*/ReviewDeckDiffTests/*` | V-1, V-2, V-3 | all listed, 0 failed | 24 | 6 |
-| CP-2 | all | `tests/Antiphon.Tests -> bin-c2568-r1-final-service/` | service | `/*/*/ReviewDeckSlideTests/*` | V-2, V-4, R-1, D1-D4 | all listed, 0 failed | 18 | 9 |
-| CP-3 | all | `tests/Antiphon.Tests.Invariants -> bin-c2568-r1-final-fixture/` | fixture | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | all listed, 0 failed | 1 | 2 |
+| CP-1 | all | `tests/Antiphon.Server.Review.Tests -> bin-c2568-r2-final-diff/` | context | `/*/*/ReviewDeckDiffTests/*` | V-1, V-2, V-3 | all listed, 0 failed | 24 | 6 |
+| CP-2 | all | `tests/Antiphon.Tests -> bin-c2568-r2-final-service/` | service | `/*/*/ReviewDeckSlideTests/*` | V-2, V-4, R-1, D1-D4 | all listed, 0 failed | 20 | 9 |
+| CP-3 | all | `tests/Antiphon.Tests.Invariants -> bin-c2568-r2-final-fixture/` | fixture | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | all listed, 0 failed | 1 | 2 |
 | CP-4 | all | CP-2 | layering | `/*/*/C1729LayeringGuardTests/*` | R-2 | all listed, 0 failed | 12 | 1 |
 | CP-5 | all | CP-2 | final-guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)/*` | R-2 | all listed, 0 failed | 74 | 2 |
+| CP-6 | all | CP-2 | recheck | `/*/*/ReviewDeckSlideTests/Same_round_recheck_leaves_checks_folded_only_in_the_failed_attempt_unanswered` | R-1, D2 | all listed, 0 failed | 1 | 1 |
