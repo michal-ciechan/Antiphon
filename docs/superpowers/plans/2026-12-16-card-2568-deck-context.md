@@ -173,12 +173,27 @@ CP-9 covers the persistence-model-checks glob and the four direct deck-store
 classes. Its estimate is provisional for this repair. Capture all four Final
 builds and the TRX phase timings without changing any timeouts.
 
+## Final repair after Review 251c2e73
+
+Run CP-2 and CP-10 serially before repair. Count members in the prompt, persisted rows,
+both listings and cache hit. Reject a duplicate-only request and an ambiguous
+cross-repository reference without spending. Compare listed and opened per-PR deck
+IDs after a casing change and after a change of identity. Exercise the evaluation
+exclusion without a range pin. CP-10 covers all three same-head workflow switch
+cases, including refusal without a graph pin and the original deck's slide routes.
+
+Use fresh outputs for Final, grouping the service rows serially and running the
+other builds separately. Review measured 580 seconds for the longest build and
+18.4 seconds for CP-2. Use the existing shared template, scripted host and model.
+CP-10 shares the service build. Its two minute estimate is provisional based on
+CP-8's 61 seconds. Collect both reports and TRX timings with unchanged timeouts.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---|---|
 | CP-1 | all | `tests/Antiphon.Server.Review.Tests -> bin-c2568-dc71-final-diff/` | context | `/*/*/ReviewDeckDiffTests/*` | V-1, V-2, V-3 | all listed, 0 failed | 24 | 6 |
-| CP-2 | all | `tests/Antiphon.Tests -> bin-c2568-dc71-final-service/` | service | `/*/*/ReviewDeckSlideTests/*` | V-2, V-4, R-1, D1-D5 | all listed, 0 failed | 58 | 9 |
+| CP-2 | all | `tests/Antiphon.Tests -> bin-c2568-4d8a-red-service/` | service | `/*/*/ReviewDeckSlideTests/*` | V-2, V-4, R-1, D1-D5 | all listed, 0 failed | 63 | 9 |
 | CP-3 | all | `tests/Antiphon.Tests.Invariants -> bin-c2568-dc71-final-fixture/` | fixture | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | all listed, 0 failed | 1 | 2 |
 | CP-4 | all | CP-2 | layering | `/*/*/C1729LayeringGuardTests/*` | R-2 | all listed, 0 failed | 12 | 1 |
 | CP-5 | all | CP-2 | final-guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)/*` | R-2 | all listed, 0 failed | 74 | 2 |
@@ -186,3 +201,4 @@ builds and the TRX phase timings without changing any timeouts.
 | CP-7 | all | CP-2 | survivors | `/*/*/ReviewDeckSlideTests/Disagreeing_verifiers_only_supply_the_survivors_bound_by_publish` | R-1, D2 | all listed, 0 failed | 2 | 1 |
 | CP-8 | all | CP-2 | history | `/*/*/ReviewEndToEndApiTests/C2561_Intake_refuses_without_spending_then_same_head_retry_uses_both_inputs_and_only_then_caches` | V-4, R-1 | all listed, 0 failed | 1 | 1 |
 | CP-9 | all | `tests/Antiphon.Server.Persistence.Tests -> bin-c2568-dc71-final-store/` | persistence | `/*/*/(AppDbContextModelTests*)\|(ReviewDeckIncrementalSchemaTests*)\|(ReviewDeckLazyGenerationSchemaTests*)\|(ReviewDeckMembersSchemaTests*)\|(ReviewDecksSchemaTests*)\|(SessionTranscriptSummaryMigrationInvariantTests*)/*` | R-2, D2, D5 | all listed, 0 failed | 28 | 4 |
+| CP-10 | all | CP-2 | decisions | `/*/*/ReviewEndToEndApiTests/C2561Round_Same_head_revision_switch_keeps_slide_inputs_bound_to_their_own_graph` | V-4, D3 | all listed, 0 failed | 3 | 2 |
