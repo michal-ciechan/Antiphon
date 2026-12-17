@@ -291,9 +291,16 @@ public class GitHubReviewPickupAdmissionTests
         await p.CardAsync(b, "CARD-0001", 3, "acme/other");
         f.Respond = (path, _) => path.Contains("/other/issues?") ? Json(Array.Empty<object>()) : null;
         f.Add(1);
-        p.Commands.BeforeCardLock = Rendezvous();
+        var ready = Rendezvous();
+        int requestsBeforeLocks = -1;
+        p.Commands.BeforeCardLock = async () =>
+        {
+            await ready();
+            Interlocked.CompareExchange(ref requestsBeforeLocks, f.Requests.Count, -1);
+        };
         await Task.WhenAll(p.Pass(h), p.Pass(h));
-        (await p.Tasks()).Length.ShouldBe(1);
+        f.Requests.Count.ShouldBe(requestsBeforeLocks);
+        (await p.Tasks()).Length.ShouldBe(1, string.Join("\n", f.Log.Entries.Select(e => e.Message)));
         p.Commands.Locks.Count(l => l == "card").ShouldBe(2);
         p.Commands.Locks.First().ShouldBe("card");
         p.Commands.Locks.Count(l => l == "github-review-pickup").ShouldBe(2);

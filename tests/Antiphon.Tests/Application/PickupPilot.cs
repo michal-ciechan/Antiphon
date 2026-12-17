@@ -335,7 +335,7 @@ internal sealed class PickupCommands : DbCommandInterceptor
             if (BeforeCardLock != null) await BeforeCardLock();
             Locks.Enqueue("card");
         }
-        if (command.CommandText.Contains("pg_advisory_xact_lock"))
+        if (command.CommandText.Contains("pg_advisory_xact_lock") && command.Parameters.Count > 0)
         {
             Locks.Enqueue(command.Parameters[0].Value!.ToString()!);
         }
