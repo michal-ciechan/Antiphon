@@ -44,7 +44,12 @@ const fields: RuleField[] = [
   { key: 'maxChangedLines', label: 'Maximum changed lines for an automatic start', type: 'number' },
   { key: 'sizeAction', label: 'Larger PRs start by', choices: ['command', 'label'] },
   { key: 'commandsOnUnenrolledRepos', label: 'Commands on unenrolled repos', type: 'boolean' },
+  { key: 'reRequest', label: 'Re-request review on a reviewed head', choices: ['nothing', 'rerun'] },
+  { key: 'reviewRequestTeams', label: 'Teams whose review requests count (org/team)', type: 'list' },
 ]
+
+/** Fields only the instance rule may set. */
+const instanceOnly: (keyof TriggerRuleSettings)[] = ['commandsOnUnenrolledRepos', 'reviewRequestTeams']
 
 function toSetting(field: RuleField, value: string) {
   switch (field.type) {
@@ -106,7 +111,7 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
   rule: TriggerRule | null
   inherited: Awaited<ReturnType<typeof reviewTriggerApi.inherited>>
 }) {
-  const visibleFields = fields.filter(({ key }) => (scope === 'instance' || key !== 'commandsOnUnenrolledRepos')
+  const visibleFields = fields.filter(({ key }) => (scope === 'instance' || !instanceOnly.includes(key))
     && (scope !== 'user' || (key !== 'skipAuthors' && key !== 'onlyAuthors')))
   const [draft, setDraft] = useState<Partial<Record<keyof TriggerRuleSettings, string | null>>>({})
   const [locks, setLocks] = useState(() => rule?.settings.lockedFields ?? [])

@@ -33928,6 +33928,7 @@
       "path": "server/Application/Review/ReviewCostReport.cs",
       "classes": [
         "ReviewCostReportTests",
+        "ReviewPollingApiTests",
         "ReviewStatsTests"
       ]
     },
@@ -34612,6 +34613,20 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewPoller.ReviewRequests.cs",
+      "classes": [
+        "ReviewBackgroundLiveSettingsTests",
+        "ReviewEvalsTests",
+        "ReviewKafkaTriggerTests",
+        "ReviewPauseWordingTests",
+        "ReviewPollingApiTests",
+        "ReviewPollingPathMatchTests",
+        "ReviewRefreshWorkersTests",
+        "ReviewSignInApiTests",
+        "ReviewTriggerPolicyApiTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewPoller.TriggerEvents.cs",
       "classes": [
         "ReviewBackgroundLiveSettingsTests",
@@ -34921,6 +34936,7 @@
         "GitHubCodeHostTests",
         "OidcActivationModeTests",
         "ReviewOidcSignInApiTests",
+        "ReviewPollingApiTests",
         "ReviewSignInApiTests",
         "ReviewSignInServiceUnitTests",
         "ReviewTriggerPolicyApiTests"

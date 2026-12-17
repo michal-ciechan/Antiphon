@@ -16,10 +16,15 @@ public sealed partial class ReviewPoller
 
     private async Task<bool> IsReviewTargetAsync(CodeHostBinding binding, ReviewPollingRepo repo, CodeHostReviewTarget target, CancellationToken ct)
     {
-        var team = target.Login is null
-            ? ReviewTriggerSnapshot.NormalizeTeam($"{ReviewTriggerSnapshot.Owner(repo.Repo)}/{target.TeamSlug}") : null;
-        if (target.Login is null && (team is null || !options.Value.ReviewRequestTeams.Any(name => ReviewTriggerSnapshot.NormalizeTeam(name) == team)))
-            return false;
+        string? team = null;
+        if (target.Login is null)
+        {
+            // The instance trigger rule names the teams (live from the database, GitHub #307).
+            team = ReviewTriggerSnapshot.NormalizeTeam($"{ReviewTriggerSnapshot.Owner(repo.Repo)}/{target.TeamSlug}");
+            var teams = policy is null ? [] : policy.ReviewRequestTeams(await policy.GetAsync(ct));
+            if (team is null || !teams.Any(name => ReviewTriggerSnapshot.NormalizeTeam(name) == team))
+                return false;
+        }
         var login = await binding.Host.GetPostingLoginAsync(binding.Target, ct);
         if (string.IsNullOrWhiteSpace(login))
             return false;

@@ -493,8 +493,6 @@ assign the layer team. Users can write their own rule. Decisions are retained fo
 |---|---|
 | `Enabled` (false), `IntervalSeconds` (120, minimum 30) | The poll timer. `POST /api/review-polling/poll` runs a pass even when the timer is off. |
 | `CommandPrefix` (`/antiphon`) | The prefix for PR comment commands (section 7.5) |
-| `ReRequest` (`nothing`) | When the head is unchanged, GitHub's **Re-request review** gets one “Already reviewed at &lt;sha&gt;; nothing new to review” reply. Set `rerun` to review that commit again. |
-| `ReviewRequestTeams` (empty) | Optional list of `org/team` names. A team request counts only when GitHub confirms that the bot belongs to that team. |
 | `Repos:<n>:Repo` | A repo to watch, as `owner/name` |
 | `Repos:<n>:BaseBranches` (all), `IncludeDrafts` (false), `SkipLabels` (`antiphon:skip`), `RequireLabel` (none), `IncludePaths` (none), `ExcludePaths` (none), `PathMatch` (`any`) | Which PRs get a review (section 4.2) |
 | `SyncThreads` (true) | GitHub #64. Each pass also reads the PR threads of open runs that have nothing to refresh: replies, resolved threads and other reviewers' comments. That is one thread read per run per pass. |
@@ -2075,7 +2073,8 @@ Comments are acted on only when the author is an owner, member or collaborator o
 On GitHub, choose **Re-request review** beside the bot in **Reviewers** to review the latest
 commits immediately. This cancels the pending update debounce, even during a four-hour window.
 The usual pending status acknowledges the request. The round history and summary name the requester.
-If the head is unchanged, `Review:Polling:ReRequest` controls whether the bot replies or reruns.
+If the head is unchanged, the trigger rule's `reRequest` (`nothing` or `rerun`) controls whether the bot replies or
+reruns, and the instance rule's `reviewRequestTeams` lists the teams whose requests count (`trigger-opt-in.md`).
 If the PR has no run, a request starts one under the same start rules as `/antiphon review`,
 including `commandsOnUnenrolledRepos`. GitHub must confirm that the requester has repository write
 access. The PR author's permissions do not qualify another person to request a review.

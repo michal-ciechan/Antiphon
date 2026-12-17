@@ -79,6 +79,18 @@ public sealed record ReviewTriggerRuleSettings
     public bool? AllowSkipLabel { get; init; }
     public bool? CommandsOnUnenrolledRepos { get; init; }
 
+    /// <summary>
+    /// GitHub #307: what GitHub's Re-request review does on a head the run already reviewed: <c>nothing</c> (the default; one
+    /// "Already reviewed" reply) or <c>rerun</c> (another iteration on that commit). A moved head always starts the round.
+    /// </summary>
+    public string? ReRequest { get; init; }
+
+    /// <summary>
+    /// GitHub #307 (instance rule only): <c>org/team</c> names whose GitHub review requests count as a request of the bot, when the
+    /// code host confirms the posting login belongs to the team. Empty: only a request naming the posting login counts.
+    /// </summary>
+    public IReadOnlyList<string>? ReviewRequestTeams { get; init; }
+
     /// <summary>GitHub #273: a PR with more changed files than this gets no automatic start (see <see cref="SizeAction"/>).</summary>
     public int? MaxChangedFiles { get; init; }
 
@@ -90,6 +102,15 @@ public sealed record ReviewTriggerRuleSettings
     /// <c>label</c> (the opt-in label).
     /// </summary>
     public string? SizeAction { get; init; }
+}
+
+/// <summary>GitHub #307: what Re-request review does on a head the run already reviewed.</summary>
+public static class ReviewReRequestModes
+{
+    public const string Nothing = "nothing";
+    public const string Rerun = "rerun";
+
+    public static bool IsKnown(string? value) => value is null or Nothing or Rerun;
 }
 
 /// <summary>GitHub #273: what an oversized PR needs before it starts.</summary>

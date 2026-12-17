@@ -4,7 +4,6 @@ using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -112,7 +111,6 @@ public partial class ReviewPollingApiTests
         var services = factory.Services;
         var snapshot = services.GetRequiredService<ReviewTriggerSnapshot>();
         var dispatcher = services.GetRequiredService<ReviewTriggerDispatcher>();
-        var settings = services.GetRequiredService<IOptions<ReviewPollingSettings>>().Value;
         await using var scope = services.CreateAsyncScope();
         var rules = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
         var at = DateTime.UtcNow;
@@ -142,7 +140,10 @@ public partial class ReviewPollingApiTests
             pr.Read(p => p.ConversationReplies.Count).ShouldBe(2);
             (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}")).GetProperty("iterations").GetArrayLength().ShouldBe(1);
 
-            SetReRequest("rerun");
+            // GitHub #307: reRequest is a trigger rule field, so the database changes it live.
+            await rules.WriteRuleAsync(ReviewTriggerScope.Repo, DefaultIdentity.Key,
+                new() { Start = ReviewStartMode.Command, ReRequest = ReviewReRequestModes.Rerun }, "ops", DateTimeOffset.UtcNow, default);
+            await snapshot.ReloadAsync(default);
             (await SendAsync(dispatcher, RequestEvent(number, "lee", "robot", "rerun", at.AddSeconds(3)))).ShouldBeTrue();
             var rerun = await WaitForAsync(client, id, "AwaitingFixes", 2);
             Iteration(rerun, 2).GetProperty("headSha").GetString().ShouldBe(HeadSha);
@@ -151,15 +152,11 @@ public partial class ReviewPollingApiTests
         }
         finally
         {
-            SetReRequest("nothing");
             factory.Host.PostingLogin = null;
             factory.Host.ContainsPullRequest = null;
             await rules.WriteRuleAsync(ReviewTriggerScope.Repo, DefaultIdentity.Key, null, "ops", DateTimeOffset.UtcNow, default);
             await snapshot.ReloadAsync(default);
         }
-
-        void SetReRequest(string mode) => new ConfigurationBuilder().AddInMemoryCollection(
-            new Dictionary<string, string?> { ["ReRequest"] = mode }).Build().Bind(settings);
     }
 
     private ScriptedPr PrepareRequest(int number)

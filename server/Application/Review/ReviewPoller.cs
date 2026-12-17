@@ -706,7 +706,7 @@ public sealed partial class ReviewPoller(
         }
 
         if (command.IsReviewRequest && outcome.Result == ReviewTriggerResult.NewRound && SameHead(latest?.HeadSha, pr.HeadSha)
-            && !string.Equals(options.Value.ReRequest, "rerun", StringComparison.OrdinalIgnoreCase))
+            && outcome.Effective.ReRequest != ReviewReRequestModes.Rerun)
             return new($"Already reviewed at {pr.HeadSha}; nothing new to review.");
 
         try

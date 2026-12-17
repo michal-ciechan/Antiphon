@@ -44,12 +44,6 @@ public sealed class ReviewPollingSettings
     /// </summary>
     public bool AcknowledgeSuccessWithComment { get; set; }
 
-    /// <summary>GitHub #307: on an unchanged head, "rerun" requests another iteration. "nothing" replies just once.</summary>
-    public string ReRequest { get; set; } = "nothing";
-
-    /// <summary>Also accept requests for these org/team names when the posting login is a member.</summary>
-    public List<string> ReviewRequestTeams { get; set; } = [];
-
     [JsonIgnore]
     public TimeSpan Interval => TimeSpan.FromSeconds(Math.Max(MinimumIntervalSeconds, IntervalSeconds));
 

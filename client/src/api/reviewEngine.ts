@@ -2036,6 +2036,10 @@ export interface TriggerRuleSettings {
   maxChangedFiles?: number | null
   maxChangedLines?: number | null
   sizeAction?: 'command' | 'label' | null
+  /** GitHub #307: what GitHub's Re-request review does on a head the run already reviewed (default nothing: one reply). */
+  reRequest?: 'nothing' | 'rerun' | null
+  /** GitHub #307 (instance rule only): org/team names whose review requests count when the bot belongs to the team. */
+  reviewRequestTeams?: string[] | null
 }
 
 export type TriggerPathBehavior = 'start' | 'updates' | 'updateDebounceSeconds' | 'baseMoved'

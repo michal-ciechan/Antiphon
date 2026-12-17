@@ -135,9 +135,14 @@ public sealed partial class ReviewTriggerSnapshot(
         }
     }
 
-    public bool CommandsOnUnenrolledRepos(Snapshot snapshot) =>
+    public bool CommandsOnUnenrolledRepos(Snapshot snapshot) => InstanceSettings(snapshot).CommandsOnUnenrolledRepos == true;
+
+    /// <summary>GitHub #307: the instance rule's teams whose GitHub review requests count as a request of the bot.</summary>
+    public IReadOnlyList<string> ReviewRequestTeams(Snapshot snapshot) => InstanceSettings(snapshot).ReviewRequestTeams ?? [];
+
+    private ReviewTriggerRuleSettings InstanceSettings(Snapshot snapshot) =>
         ReviewTriggerResolver.Decide(false, ReviewTrackedState.None, new("", false, "", [], ""),
-            ReviewTriggerEvent.Review, Rules(snapshot, new ReviewPollingRepo(), "", "")).Effective.CommandsOnUnenrolledRepos == true;
+            ReviewTriggerEvent.Review, Rules(snapshot, new ReviewPollingRepo(), "", "")).Effective;
 
     internal string? ConfiguredName(string id) =>
         ReviewPollingState.ConfiguredRepositories(polling.Value).FirstOrDefault(repo =>

@@ -93,6 +93,16 @@ Past either budget the push leaves the run behind its head ("...; new commits up
 command starts the round"). The automatic caps do not block `/antiphon review`, `/antiphon recheck` or GitHub **Re-request review**. The rule editor shows
 today's runs, rounds and spend for the scope.
 
+GitHub #307 adds two fields for GitHub's **Re-request review** button beside the bot in a PR's Reviewers panel. A
+request from a person with write access starts a round on the live head at once: the pending update debounce is
+cancelled, so a 4-hour `updateDebounceSeconds` does not hold it back.
+
+- `reRequest`: what a request does when the run already reviewed the live head. `nothing` (the default) replies once,
+  "Already reviewed at <sha>; nothing new to review"; `rerun` reviews that commit again. It can be set at any scope and
+  in the repo file.
+- `reviewRequestTeams` (instance rule only): `org/team` names whose team review requests count as a request of the
+  bot, when GitHub confirms the bot's login belongs to the team. Empty (the default): only a request naming the bot.
+
 ## Scopes and precedence
 
 Rules exist at six scopes. Resolution runs from the least specific to the most specific, and each field takes the
