@@ -3,16 +3,19 @@
 ## Introducing commit
 
 GitHub #100 phase 4b introduced the path editor and its interaction test in
-`c219cf3b100d21bb5b24c6698fcbcec84cc0f3c9`. The test entered several complete strings
-one character at a time, rendering the editor after each change. The assertions cover
-the completed inputs and the resulting previews and writes.
+`c219cf3b100d21bb5b24c6698fcbcec84cc0f3c9`. The test repeatedly queried roles across
+the full form and entered several complete strings one character at a time. The
+assertions cover the completed inputs and the resulting previews and writes.
 
 Windows rc run `9a770974` at `e41c1e8d1f0f75fd664fe87dfcdf0aebdebd2939` reported
 `STACK_TRACE_ERROR`. On Linux, the pinned file passed three isolated runs and the
 review folder passed all 304 tests. With Vitest and a competing process sharing one CPU,
 the pinned test hit the existing 20-second Vitest timeout at 20.88 seconds. Vitest
 printed the timeout to the console and recorded `STACK_TRACE_ERROR` in JSON. The
-loaded test issued no unhandled MSW requests.
+loaded test issued no unhandled MSW requests. Pasting alone still hit the timeout.
+An instrumented replay of that revision spent 9.56 seconds waiting for and
+clicking Add path entry. It spent another 4.56 seconds finding the same group
+and setting its four path and behavior controls before setting the debounce.
 
 ## Approving reviews
 
@@ -24,7 +27,9 @@ is unverified.
 
 This is a client's Vitest interaction test. It took 11.51 to 14.48 seconds across
 the three isolated runs, so even a pre-land run that selected the file could pass.
-The loaded replay exposed the cost of per-character input in the editor.
+The loaded replay exposed the combined cost of locating controls across the
+full form and exercising the editor. Waiting for the query cache to settle and
+reusing the added path group reduces that work.
 
 ## Cheapest pre-land check
 
