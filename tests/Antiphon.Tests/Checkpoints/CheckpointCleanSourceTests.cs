@@ -74,11 +74,23 @@ public sealed class CheckpointCleanSourceTests : CheckpointCleanSourceFixture
     public async Task C2274_head_row_refuses_hidden_index_flags(string flag)
     {
         var (repo, sha) = CreateRepository();
-        CheckpointFixtureProcess.Git(repo, "update-index", flag, Project);
+        // Group-110 round 33: a skip-worktree entry makes the in-process readers decline to git children (18 git per
+        // row). That real path is C2274_nested_head_row_refuses_a_hidden_sibling_edit (skip-worktree, real git, the
+        // same refusal) and the contracts' skip_worktree_edit_is_unknown; here the row reads the flag from the
+        // in-memory git. assume-unchanged stays real: the in-process reader answers it without children.
+        InMemoryCheckpointGit? git = null;
+        if (flag == "--skip-worktree")
+        {
+            git = new InMemoryCheckpointGit(repo, "fixture");
+            git.AddAll();
+            sha = git.Commit();
+            git.SetSkipWorktree(Project);
+        }
+        else CheckpointFixtureProcess.Git(repo, "update-index", flag, Project);
         File.AppendAllText(Path.Combine(repo, Project), "\n<!-- hidden edit -->\n");
         var driver = FailingBuild();
 
-        var result = await RealRow(repo, sha, driver);
+        var result = await RealRowWith(git, repo, sha, driver);
 
         result.Exit.ShouldBe(ExitCodes.Invalid, result.Output);
         result.Report.Source.Start.ErrorCode.ShouldBe("indexed_path_hidden");

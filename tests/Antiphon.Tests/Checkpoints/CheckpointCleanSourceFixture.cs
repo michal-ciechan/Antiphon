@@ -50,13 +50,17 @@ public abstract class CheckpointCleanSourceFixture : CheckpointTestBase
             """.ReplaceLineEndings("\n"));
     }
 
-    private protected static async Task<(int Exit, string Output, ReportModel Report)> RealRow(
-        string repo, string? sha, IDriver? driver, params string[] flags)
+    private protected static Task<(int Exit, string Output, ReportModel Report)> RealRow(
+        string repo, string? sha, IDriver? driver, params string[] flags) => RealRowWith(null, repo, sha, driver, flags);
+
+    // The row verb with its git reads answered by <paramref name="git"/> (null: the real adapter).
+    private protected static async Task<(int Exit, string Output, ReportModel Report)> RealRowWith(
+        ICheckpointGit? git, string repo, string? sha, IDriver? driver, params string[] flags)
     {
         using var output = new StringWriter();
         var results = Path.Combine(repo, ".antiphon/real-row");
         var exit = await Antiphon.Checkpoints.Program.RunAsync(RowArguments(repo, sha, results, flags),
-            new CheckpointApp.Runtime { Driver = driver, Output = output });
+            new CheckpointApp.Runtime { Driver = driver, Output = output, Git = git });
         var report = Directory.GetFiles(results, "report.json", SearchOption.AllDirectories).Single();
         return (exit, output.ToString(), JsonSerializer.Deserialize<ReportModel>(File.ReadAllText(report), CheckpointApp.Json)!);
     }
