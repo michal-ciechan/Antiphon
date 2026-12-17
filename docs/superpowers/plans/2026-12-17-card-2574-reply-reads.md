@@ -1,0 +1,38 @@
+# CARD-2574 · Reduce GitHub reads during review thread sync
+
+Base `d58803e5eeb364c5046cbbd5c73cc31651e95d77` has [call reporting](2026-12-17-card-2574-code-host-report.md), conditional GETs and per-PR comment listing (#321). The repository poll still discovers commands across PRs. Leave it and acknowledgement recovery alone.
+
+## Slice and invariant
+
+Cut redundant reads in the conversation part of `ReviewService.SyncThreadsAsync`. Only Antiphon's own findings can receive PR conversation replies. With none, omit the PR author read and both paged listings. Otherwise start comments at the earliest eligible finding. Keep replay for edits, late answers and failed passes. A last-success timestamp alone could lose replies. Preserve GraphQL, external thread import, posting identity, dispute settlement and the sync result.
+
+Read the PR author after both listings succeed, only when a non-bot source lacks independent trust by association. One live lookup covers the batch. A failed lookup leaves only association-based trust. Never infer authority from the stored subject or a previous pass. Keep the reply eligibility and trust rules with `ReviewConversationReplies`. No new cache, decision about 404 retention, change to approval or merge checks, database migration, OS-specific behavior or refresh budget.
+
+## Verification design
+
+- V-1 · `ReviewConversationReplySyncTests.C2574_no_own_findings*` counts real adapter sends across an empty and then external-only run. Check successful thread import and repeat sync without duplication.
+- V-2 · `C2574_mixed_findings*` checks the per-PR path and since bound with an older external and two own findings. Preserve trusted comment and review events while ignoring a bot and omitting the author lookup.
+- V-3 · `C2574_author_only_replies*` checks untrusted associations in each source separately, a different stored login, a later 403 and a review listing failure. Inspect the persisted replies and exact send sequence.
+- R-1 · Retain the class's posting-login, author, thread and listing failure cases. Inspect eligibility against binding, reply times, cancellation, thread effects, dispute settlement and scope of all remaining repository reads.
+- R-2 · Run mandated Final policy, mechanical, platform and changed-glob guards. Inspect the final diff and fresh TRX, OS inventory, evidence-diff and merge tree.
+
+## Performance budget
+
+Use the existing shared Integration fixture, isolated PR numbers and the real adapter on in-process HTTP responses. No external GitHub, child launches in the new cases, sleeps or timeout changes. Expect seconds per case plus shared test server and database startup. Provisional build estimates use the previous slice's 503 s build and earlier 784 s p90. Allow 14 minutes for each server row including fixture time, 3 for batched guards sharing that build and 2 for the separate cleanup guard. Expected runs under 15 and 20 minutes respectively before queueing. Keep the runner's finite execution and admission limits. No measured p95. Collect both runs for CARD-2574 under `.antiphon/checkpoints/` with membership, slot, phase and test timings. Unmeasured nested phases remain unknown.
+
+## Pending for SourceLanding Mutation
+
+- PC-1 (V-1) restore unconditional conversation reads, skip thread import, or skip subsequent external-only sync.
+- PC-2 (V-2) include external findings in the lower bound, use the latest finding, use the repo listing, always read the author, drop either listing, or ingest the posting identity.
+- PC-3 (V-3) omit the review or comment author check, use the stored author, reuse previous trust on denial, drop independently trusted replies on denial, fetch the author before a failed listing, or ingest a partial batch.
+
+### Checkpoints
+
+Run `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-17-card-2574-reply-reads.md --after S1 --expected-source-sha <committed SHA>` before implementation, then S2 at the implementation SHA.
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
+|---|---|---|---|---|---|---|---:|---:|---|
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2574-replies-red/` | red | `/*/Antiphon.Tests.Review/ReviewConversationReplySyncTests/*` | V-1, V-2, V-3, R-1 | 2 passed, 3 excess read failures | 5 | 14 | false |
+| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2574-replies-green/` | green | `/*/Antiphon.Tests.Review/ReviewConversationReplySyncTests/*` | V-1, V-2, V-3, R-1 | 5 passed | 5 | 14 | false |
+| CP-3 | S2 | CP-2 | guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(TestLaneCategoryGuardTests*)/*` | R-2 | 86 passed | 86 | 3 | false |
+| CP-4 | S2 | `tests/Antiphon.Tests.Invariants -> bin-c2574-replies-cleanup/` | cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | 1 passed | 1 | 2 | false |
