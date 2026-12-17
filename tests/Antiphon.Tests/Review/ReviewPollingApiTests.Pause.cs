@@ -28,6 +28,95 @@ namespace Antiphon.Tests.Review;
 public partial class ReviewPollingApiTests
 {
     [Test]
+    public async Task C2555_repair_manual_round_orders_catch_up_after_an_in_flight_behind_edit()
+    {
+        const int number = 25562;
+        var second = new string('d', 40);
+        var next = new string('e', 40);
+        var pr = OpenCleanPr(number);
+        using var client = factory.CreateClient();
+        var poller = factory.Services.GetRequiredService<ReviewPoller>();
+        var editing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        string? id = null;
+        try
+        {
+            factory.Host.RequiredChecks = ["build"];
+            factory.Host.Checks[HeadSha] = [new CodeHostCheck("build", CodeHostCheckState.Pending)];
+            factory.Host.Checks[second] = [new CodeHostCheck("build", CodeHostCheckState.Pending)];
+            id = await StartRunAsync(client, number);
+            await WaitForAsync(client, id, "AwaitingChecks", iterations: 1);
+            var path = $"/api/review-runs/{id}";
+            (await client.PostAsJsonAsync($"{path}/pause", new { reason = "pairing" })).EnsureSuccessStatusCode();
+            pr.Push(FixedHeadSha, FixFiles, FixDiff);
+            (await client.PostAsync($"{path}/refresh", null)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
+            Notices().ShouldHaveSingleItem().ShouldContain(FixedHeadSha[..7]);
+
+            using var deadline = new CancellationTokenSource(StepTimeout);
+            var ct = deadline.Token;
+            factory.Host.BeforeConversationEdit = async (body, token) =>
+            {
+                if (body.StartsWith("**Antiphon review is behind**", StringComparison.Ordinal) && body.Contains(second[..7]))
+                {
+                    editing.TrySetResult();
+                    await release.Task.WaitAsync(token);
+                }
+            };
+            pr.Push(second, FixFiles, FixDiff);
+            var refresh = client.PostAsync($"{path}/refresh", null, ct);
+            Task<HttpResponseMessage>? manual = null;
+            try
+            {
+                await editing.Task.WaitAsync(ct);
+                poller.BeforeSyncWait = key =>
+                {
+                    if (key == DefaultIdentity.Key)
+                        waiting.TrySetResult();
+                };
+                manual = client.PostAsJsonAsync($"{path}/rounds", new { }, ct);
+                // Without serialization the whole round request finishes while the earlier PATCH is held.
+                // With it the round reaches the occupied gate. Neither ordering depends on a sleep.
+                await Task.WhenAny(waiting.Task, manual).WaitAsync(ct);
+            }
+            finally
+            {
+                release.TrySetResult();
+                if (manual is not null)
+                    await Task.WhenAll(refresh, manual);
+                else
+                    await refresh;
+            }
+            (await refresh).StatusCode.ShouldBe(HttpStatusCode.Accepted);
+            (await manual).EnsureSuccessStatusCode();
+            var run = await WaitForAsync(client, id, "AwaitingChecks", iterations: 2);
+            run.GetProperty("behindHeadSha").ValueKind.ShouldBe(JsonValueKind.Null);
+            run.GetProperty("iterations")[1].GetProperty("headSha").GetString().ShouldBe(second);
+            var caughtUp = Notices().ShouldHaveSingleItem();
+            pr.Push(next, FixFiles, FixDiff);
+            (await client.PostAsync($"{path}/refresh", null)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
+            caughtUp.ShouldStartWith($"~~**Antiphon review is behind**~~\n\nRound 2 is reviewing the new commits (`{second[..7]}`)");
+            var notices = Notices();
+            notices.Length.ShouldBe(2);
+            notices.ShouldContain(caughtUp);
+            notices.Where(body => body.StartsWith("**Antiphon review is behind**", StringComparison.Ordinal))
+                .ShouldHaveSingleItem().ShouldContain(next[..7]);
+        }
+        finally
+        {
+            poller.BeforeSyncWait = null;
+            factory.Host.BeforeConversationEdit = null;
+            factory.Host.RequiredChecks = null;
+            factory.Host.Checks.Clear();
+            factory.Host.ContainsPullRequest = null;
+            if (id is not null)
+                await RetireSeededRunsAsync(number, Guid.Parse(id));
+        }
+
+        string[] Notices() => pr.Read(x => x.ConversationReplies.Where(body => body.Contains("Antiphon review is behind")).ToArray());
+    }
+
+    [Test]
     [Arguments(25560, false)]
     [Arguments(25561, true)]
     public async Task C2555_repair_failed_resume_keeps_the_pause_and_holds_the_next_push(int number, bool failDecision)

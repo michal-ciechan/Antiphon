@@ -369,10 +369,19 @@ public sealed partial class ReviewPoller
             pr.HeadSha, closed ? pr.ClosedAt ?? pr.UpdatedAt : pr.UpdatedAt ?? fallback);
     }
 
+    // Lets an interleaving test release the in-flight host write once a second request is waiting.
+    internal Action<string>? BeforeSyncWait { get; set; }
+
     // Sync joins the same critical section as a pause of its PR (GitHub #322: the PR's lock; the whole repository when the PR is
     // unknown). Polling and check deliveries already hold it.
-    internal Task<IDisposable> EnterSyncAsync(string repositoryId, int? pr, CancellationToken ct) =>
-        pr is { } number ? state.GateForIdentity(repositoryId).EnterPrAsync(number, ct) : state.GateForIdentity(repositoryId).EnterAllAsync(ct);
+    internal Task<IDisposable> EnterSyncAsync(string repositoryId, int? pr, CancellationToken ct)
+    {
+        var gate = state.GateForIdentity(repositoryId);
+        var lease = pr is { } number ? gate.EnterPrAsync(number, ct) : gate.EnterAllAsync(ct);
+        if (!lease.IsCompleted)
+            BeforeSyncWait?.Invoke(repositoryId);
+        return lease;
+    }
 
     /// <summary>
     /// CARD-2554: a refresh that discovers a push or base move during intake has no prior trigger decision.
