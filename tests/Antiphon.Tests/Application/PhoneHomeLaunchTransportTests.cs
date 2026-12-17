@@ -37,6 +37,101 @@ public class PhoneHomeLaunchTransportTests
     private const int ReattachWaitSeconds = 90;
 
     [Test]
+    public async Task C2584_Refused_reattach_before_adapter_binding_still_reaps_the_accepted_generation()
+    {
+        await using var world = await LaunchWorld.CreateAsync();
+        world.PeerA.SilentFor(PhoneHomeOperation.Snapshot);
+        var launch = world.Launch();
+        await world.WaitForRequestOrEndAsync(world.PeerA, PhoneHomeOperation.Snapshot, launch);
+        world.PeerA.Socket.Abort();
+        await world.WaitForLossRecordedOrEndAsync(launch);
+        await using var next = await world.ReconnectAsync(peer =>
+        {
+            peer.Sessions.Add(world.PeerA.Sessions.Single());
+            peer.Reply = request => request.Operation is PhoneHomeOperation.Get or PhoneHomeOperation.KillGeneration
+                ? Refusal(request) : null;
+        });
+        (await world.AdvanceUntilEndedAsync(launch)).ShouldNotBeNull();
+        next.RequestCount(PhoneHomeOperation.Get).ShouldBeGreaterThan(0);
+        next.Launches.ShouldBeEmpty();
+        (await world.ReadSessionAsync()).Status.ShouldBe(SessionStatus.Failed);
+        (await world.ReadKillIntentsAsync()).ShouldBe([world.Pending]);
+        next.Reply = request =>
+        {
+            if (request.Operation != PhoneHomeOperation.KillGeneration) return null;
+            var gen = request.Payload!.Value.GetProperty("expectedAcceptedStartedAt").GetDateTime();
+            if (gen != world.Generation) return Refusal(request);
+            next.Sessions[0] = next.Sessions.Single() with { Status = "Exited" };
+            return Result(request, new RunnerKillGenerationResult(world.SessionId, true, KillGenerationOutcomes.Killed, gen));
+        };
+        world.Clock.Advance(TimeSpan.FromMinutes(2));
+        (await world.ReapAsync()).ShouldBe(1);
+        next.Sessions.Single().Status.ShouldBe("Exited");
+        (await world.ReadKillIntentsAsync()).ShouldBe(["reconciled"]);
+        await world.SettleDeadTaskAsync();
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task C2584_Intent_insert_failure_cannot_publish_a_terminal_session(bool interrupted)
+    {
+        await using var world = await LaunchWorld.CreateAsync(launchTransportRetries: 0);
+        await using var db = world.OpenDb();
+        await db.Database.ExecuteSqlRawAsync("""
+            ALTER TABLE "AgentIncidents" ADD CONSTRAINT fail_intent_write
+            CHECK ("FailureReason" NOT LIKE 'pending:kill-generation:%') NOT VALID
+            """);
+        if (interrupted)
+        {
+            world.PeerA.Sessions.Add(new(world.SessionId, 1, world.Generation, "Running", null, "", 0,
+                AcceptedStartedAt: world.Generation));
+            world.PeerA.Reply = request => request.Operation is PhoneHomeOperation.Snapshot or PhoneHomeOperation.KillGeneration
+                ? Refusal(request) : null;
+            await world.RecoverWithFailedEnqueueAsync();
+            world.PeerA.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(1);
+        }
+        else
+        {
+            world.PeerA.SilentFor(PhoneHomeOperation.Snapshot);
+            var launch = world.Launch();
+            await world.WaitForRequestOrEndAsync(world.PeerA, PhoneHomeOperation.Snapshot, launch);
+            world.PeerA.Socket.Abort();
+            (await world.AdvanceUntilEndedAsync(launch)).ShouldNotBeNull();
+        }
+        world.PeerA.Sessions.Single().Status.ShouldBe("Running");
+        (await world.ReadKillIntentsAsync()).ShouldBeEmpty();
+        (await world.ReadSessionAsync()).Status.ShouldBe(SessionStatus.Starting);
+        (await new WorkspaceSlotReleaseStore(db).SessionHoldsSeatAsync(world.SessionId, default)).ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task C2584_Repeated_sweeps_respect_the_locked_retry_deadline_after_each_429()
+    {
+        await using var world = await LaunchWorld.CreateAsync();
+        await using var db = world.OpenDb();
+        await RunnerSlotService.RecordDeferredKillAsync(new RunnerSlotStore(db), new EfUnitOfWork(db),
+            world.RunnerId, world.SessionId, world.Generation, "cleanup", default);
+        world.PeerA.Reply = request => request.Operation == PhoneHomeOperation.KillGeneration ? Refusal(request) : null;
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            (await world.ReapWithClockAsync()).ShouldBe(0);
+            world.PeerA.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(attempt);
+            (await world.ReapWithClockAsync()).ShouldBe(0);
+            world.Clock.Advance(TimeSpan.FromSeconds(119));
+            (await world.ReapWithClockAsync()).ShouldBe(0);
+            world.PeerA.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(attempt);
+            (await world.ReadKillIntentsAsync()).ShouldBe([world.Pending]);
+            world.Clock.Advance(TimeSpan.FromSeconds(1));
+        }
+        world.PeerA.Reply = request => request.Operation == PhoneHomeOperation.KillGeneration
+            ? Result(request, new RunnerKillGenerationResult(world.SessionId, false, KillGenerationOutcomes.Missing)) : null;
+        (await world.ReapWithClockAsync()).ShouldBe(1);
+        world.PeerA.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(3);
+        (await world.ReadKillIntentsAsync()).ShouldBe(["reconciled"]);
+    }
+
+    [Test]
     [Arguments(true)]
     [Arguments(false)]
     public async Task C2584_Initial_kill_ack_requires_exit_before_inventory_and_workspace_release(bool listFailed)
@@ -778,6 +873,13 @@ public class PhoneHomeLaunchTransportTests
                 .SetProperty(t => t.RemoteWorktreePath, "/work/worktrees/ws-01"));
             await db.Agents.Where(a => a.Id == _harness.AgentId).ExecuteUpdateAsync(u => u
                 .SetProperty(a => a.Status, AgentStatus.Idle).SetProperty(a => a.PoolIdleSince, DateTime.UtcNow));
+        }
+
+        public async Task<int> ReapWithClockAsync()
+        {
+            await using var db = OpenDb();
+            return (await RunnerSlotService.ReconcilePendingReleasesAsync(
+                Directory, new RunnerSlotStore(db), new EfUnitOfWork(db), default, Clock)).Count;
         }
 
         public async Task<int> ReapAsync()
