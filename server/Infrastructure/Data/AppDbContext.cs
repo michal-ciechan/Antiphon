@@ -38,6 +38,7 @@ public partial class AppDbContext : DbContext
     public DbSet<CostLedgerEntry> CostLedgerEntries => Set<CostLedgerEntry>();
     public DbSet<TemplateGroup> TemplateGroups => Set<TemplateGroup>();
     public DbSet<Board> Boards => Set<Board>();
+    public DbSet<GitHubReviewPickup> GitHubReviewPickups => Set<GitHubReviewPickup>();
     public DbSet<BoardColumn> BoardColumns => Set<BoardColumn>();
     public DbSet<Card> Cards => Set<Card>();
     public DbSet<Agent> Agents => Set<Agent>();
