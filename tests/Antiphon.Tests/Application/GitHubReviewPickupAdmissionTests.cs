@@ -457,6 +457,8 @@ public class GitHubReviewPickupAdmissionTests
                 break;
             }
             await using var recovery = await p.Start();
+            if (i is 1 or 2 or 3)
+                await SweepBeforeRecovery(recovery, session);
             async Task Resume()
             {
                 using var scope = recovery.Provider.CreateScope();
@@ -483,6 +485,54 @@ public class GitHubReviewPickupAdmissionTests
         (await db.CardComments.CountAsync()).ShouldBe(0);
         (await p.Tasks()).Length.ShouldBe(5);
         (await f.Ledger()).Count(r => r.AdmittedAtUtc != null).ShouldBe(5);
+
+        // Exercise the scheduled recovery path without changing task status by hand.
+        f.Clock.Advance(TimeSpan.FromDays(1));
+        f.Issues.Clear();
+        f.Add(6);
+        await p.Pass(restart);
+        var originalTask = await p.TaskFor(6);
+        var submissions = p.Writes.Submissions;
+        p.Cuts.LostWakeup = true;
+        await Dispatch(restart);
+        p.Cuts.Fired.ShouldBe(4);
+        var interrupted = await p.TaskFor(6);
+        var sessionId = interrupted.AgentSessionId!.Value;
+        var queued = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.AgentSessionId == sessionId);
+        queued.Status.ShouldBe(QueuedMessageStatus.Pending);
+        p.Writes.Submissions.ShouldBe(submissions);
+        await using var recovered = await p.Start();
+        await SweepBeforeRecovery(recovered, sessionId);
+        f.Clock.Advance(TimeSpan.FromMinutes(5));
+        await p.Pass(recovered);
+        await recovered.Provider.GetRequiredService<AgentSessionLaunchQueue>().WaitForIdleAsync(TimeSpan.FromSeconds(30), default);
+        var settled = await p.TaskFor(6);
+        settled.Id.ShouldBe(originalTask.Id);
+        settled.AgentSessionId.ShouldBe(sessionId);
+        settled.Status.ShouldBe(AgentTaskStatus.Succeeded);
+        settled.AgentId.ShouldBeNull();
+        (await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == sessionId)).Status.ShouldBe(SessionStatus.Stopped);
+        (await db.Agents.AnyAsync(a => a.Id == interrupted.AgentId)).ShouldBeFalse();
+        f.Add(7);
+        await p.Pass(recovered);
+        (await p.TaskFor(7)).Status.ShouldBe(AgentTaskStatus.Queued);
+        (await p.Receipt(originalTask)).Id.ShouldBe(queued.Id);
+        p.Writes.Submissions.ShouldBe(submissions + 1);
+
+        async Task SweepBeforeRecovery(BridgeQueueHarness graph, Guid id)
+        {
+            // A runner-backed namesake still has to be reconciled against the healthy empty list.
+            await db.AgentSessions.Where(s => s.Id == graph.SessionId)
+                .ExecuteUpdateAsync(set => set.SetProperty(s => s.DefinitionName, GitHubReviewWorker.Definition));
+            await using var sweepDb = f.Db();
+            var sweep = SessionReconciliationServiceTests.BuildService(sweepDb, graph.Runner, graph.EventBus,
+                time: f.Clock, ownership: graph.Provider.GetRequiredService<ILaunchOwnership>());
+            await sweep.ScanAsync(default);
+            var sessions = db.AgentSessions.AsNoTracking();
+            (await sessions.SingleAsync(s => s.Id == graph.SessionId)).FailureReason
+                .ShouldBe(SessionReconciliationService.RunnerUnknownSessionReason);
+            (await sessions.SingleAsync(s => s.Id == id)).Status.ShouldBe(SessionStatus.Running);
+        }
     }
 
     [Test]
@@ -494,6 +544,24 @@ public class GitHubReviewPickupAdmissionTests
         await using var h = await p.Start();
         var board = await f.BoardAsync(root: h.TempRoot);
         f.Add(1);
+        await using var db = f.Db();
+        var production = new DeployEnvironment
+        {
+            Id = Guid.NewGuid(), Repo = "Acme/App", Key = "production", Production = true,
+            CreatedAt = f.Now, UpdatedAt = f.Now
+        };
+        db.Add(production);
+        async Task Deploy(string? name, string sha, string status = Deployment.Succeeded)
+        {
+            f.Clock.Advance(TimeSpan.FromSeconds(1));
+            db.Add(new Deployment
+            {
+                Id = Guid.NewGuid(), EnvironmentId = production.Id, Repo = production.Repo, Release = name,
+                Sha = sha, Status = status, CreatedAt = f.Now, FinishedAt = f.Now
+            });
+            await db.SaveChangesAsync();
+        }
+        await Deploy(Release, PickupPilot.Rc);
         await f.Tick(h);
         var first = await p.TaskFor(1);
         var card = first.CardId!.Value;
@@ -530,6 +598,7 @@ public class GitHubReviewPickupAdmissionTests
         var finding = visible.Single();
         finding.Body.ShouldContain($"master @ {Master}: present");
         finding.Body.ShouldContain($"{Release} @ {PickupPilot.Rc}: absent");
+        f.Requests.ShouldNotContain(r => r.Contains($"...{Newer}") || r.Contains($"...{NumberedTip}"));
         finding.Body.ShouldContain(Fix);
         finding.Body.ShouldContain("#88");
         finding.Body.ShouldNotContain(settled.Result!);
@@ -585,17 +654,39 @@ public class GitHubReviewPickupAdmissionTests
         await p.Pass(h);
         await Dispatch(h);
         await p.Pass(h);
-        (await Comments(h, card)).ShouldContain(c => c.Body.Contains("unverified"));
-        f.Add(1, f.Grant(3));
+        (await Comments(h, card)).ShouldContain(c => c.Body.Contains($"{Release} @ {PickupPilot.Rc}: unverified"));
+        p.MissingRc = false;
+        p.Answer = """{"Master":"present","Release":"present"}""";
+
+        async Task CheckRelease(int eventId, string expected)
+        {
+            f.Requests.Clear();
+            f.Add(1, f.Grant(eventId));
+            await p.Pass(h);
+            await Dispatch(h);
+            await p.Pass(h);
+            var commentId = (await f.Ledger()).Single(r => r.EventId == eventId).CommentId;
+            var body = (await Comments(h, card)).Single(c => c.Id == commentId).Body;
+            body.ShouldContain($"master @ {Master}: present");
+            body.ShouldContain(expected);
+            f.Requests.Count(r => r.Contains("/compare/")).ShouldBe(expected.Contains("unverified") ? 1 : 2);
+        }
+
+        await Deploy(Numbered, NumberedTip);
+        await CheckRelease(3, $"{Numbered} @ {NumberedTip}: present");
+        await Deploy(Numbered, Newer); // SHA belongs to another head.
+        await CheckRelease(4, "rc/unknown @ unknown: unverified");
+        await Deploy(Release, PickupPilot.Rc, Deployment.Failed);
+        await CheckRelease(5, "rc/unknown @ unknown: unverified");
+        f.Add(1, f.Grant(6));
         await p.Pass(h);
         await Dispatch(h);
         var transfer = await p.CardAsync(board, "CARD-0123");
-        await using var db = f.Db();
         await db.ExternalIssueRefs.Where(r => r.CardId == card)
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.CardId, transfer.Id));
         await p.Pass(h);
-        (await Comments(h, card)).Count.ShouldBe(2);
+        (await Comments(h, card)).Count.ShouldBe(5);
         (await Comments(h, transfer.Id)).ShouldBeEmpty();
-        (await f.Ledger()).Single(r => r.EventId == 3).Disposition.ShouldBe(ReviewPickupDisposition.Failed);
+        (await f.Ledger()).Single(r => r.EventId == 6).Disposition.ShouldBe(ReviewPickupDisposition.Failed);
     }
 }
