@@ -62,9 +62,21 @@ public sealed class VerificationCustodyFiles(IVerificationCustodyWriteOperations
     private readonly IVerificationCustodyWriteOperations _writes = writes ?? new VerificationCustodyWriteOperations();
     public byte[]? Read(string path)
     {
-        try { return File.ReadAllBytes(path); }
+        try { return ReadPublishedBytes(path); }
         catch (FileNotFoundException) { return null; }
         catch (DirectoryNotFoundException) { return null; }
+    }
+
+    private static byte[] ReadPublishedBytes(string path)
+    {
+        // Windows can expose the final name before the publishing rename releases DELETE access.
+        using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        var length = stream.Length;
+        if (length > Array.MaxLength)
+            throw new IOException("Custody file is too large to read into a byte array.");
+        var bytes = new byte[(int)length];
+        stream.ReadExactly(bytes);
+        return bytes;
     }
 
     public void CommitImmutable(string path, byte[] bytes)
@@ -82,7 +94,7 @@ public sealed class VerificationCustodyFiles(IVerificationCustodyWriteOperations
             catch (IOException) when (File.Exists(path))
             {
                 // A concurrent identical replay is harmless. Never replace terminal bytes.
-                if (!File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes))
+                if (!ReadPublishedBytes(path).AsSpan().SequenceEqual(bytes))
                     throw new VerificationCustodyException("verification_custody_integrity_error");
             }
         }
