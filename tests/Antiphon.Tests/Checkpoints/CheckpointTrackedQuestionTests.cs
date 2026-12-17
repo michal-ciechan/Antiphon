@@ -34,7 +34,8 @@ public sealed class CheckpointTrackedQuestionTests : CheckpointTestBase
         fake.TrackedQuestions.Clear();
         var state = Path.Combine(output, "nested", "state.json");
         write.Text(state, "{}", write.Under(root)).ShouldBeNull();
-        fake.TrackedQuestions.Single().Paths.ShouldBe([state, Path.Combine(output, "nested")]);
+        fake.TrackedQuestions.Single().Paths.ShouldBe([state]);
+        fake.TrackedQuestions.Single().Exact.ShouldBe([Path.Combine(output, "nested")]);
         fake.TrackedQuestions.Single().Owner.ShouldBe(root);
         fake.TrackedQuestions.Clear();
         write.Bytes(Path.Combine(output, "other", "blob.bin"), [1, 2, 3], write.Under(root)).ShouldBeNull();
@@ -68,7 +69,8 @@ public sealed class CheckpointTrackedQuestionTests : CheckpointTestBase
         var destination = Path.Combine(root, "a", "b", "c");
 
         write.Text(destination, "x", write.Under(root)).ShouldBe("tracked");
-        fake.TrackedQuestions.Single().Paths.ShouldBe([destination, Path.Combine(root, "a", "b"), Path.Combine(root, "a")]);
+        fake.TrackedQuestions.Single().Paths.ShouldBe([destination]);
+        fake.TrackedQuestions.Single().Exact.ShouldBe([Path.Combine(root, "a", "b"), Path.Combine(root, "a")]);
         Directory.Exists(Path.Combine(root, "a")).ShouldBeFalse("the parent walk never ran");
         fake.TrackedQuestions.Clear();
         write.Append(destination, "x\n", write.Under(root)).ShouldBe("tracked");
@@ -77,6 +79,12 @@ public sealed class CheckpointTrackedQuestionTests : CheckpointTestBase
         write.CreateDirectory(Path.Combine(root, "a", "b", "d"), write.Under(root)).ShouldBe("tracked");
         fake.TrackedQuestions.Count.ShouldBe(1);
         Directory.Exists(Path.Combine(root, "a")).ShouldBeFalse();
+
+        // A missing ancestor is matched exactly: the tracked a/b beside it does not refuse a write to a/y/z.
+        fake.TrackedQuestions.Clear();
+        write.Text(Path.Combine(root, "a", "y", "z"), "x", write.Under(root)).ShouldBeNull();
+        fake.TrackedQuestions.Count.ShouldBe(1);
+        File.Exists(Path.Combine(root, "a", "y", "z")).ShouldBeTrue();
     }
 
     [Test]

@@ -184,6 +184,46 @@ public sealed class SafeDeleteTrackedPathDifferentialTests : CheckpointTestBase
     }
 
     [Test]
+    public async Task on_linux_an_index_changed_within_two_seconds_is_reloaded_until_it_ages()
+    {
+        if (!OperatingSystem.IsLinux()) Skip.Test("the Linux age rule (an inode can be reused at once); NTFS trusts its file id");
+        var repo = Repository();
+        Seed(repo, ["a.txt", "b.txt"], []);
+        CheckpointFixtureProcess.Git(repo, "add", "--", "a.txt");
+        Answer(repo, "a.txt").ShouldBe(CheckpointTrackedAnswer.Yes);
+        // Just written (ctime within two seconds of the load): every lookup reloads, so a rewrite that keeps the inode,
+        // the size and the last-write time inside one timestamp tick cannot be missed.
+        var loads = CheckpointTrackedIndex.Loads;
+        Answer(repo, "a.txt").ShouldBe(CheckpointTrackedAnswer.Yes);
+        CheckpointTrackedIndex.Loads.ShouldBeGreaterThan(loads, "an index changed within two seconds is not reused");
+
+        // An in-place rewrite (same inode) with its last-write time put back is seen at once.
+        var index = Path.Combine(repo, ".git", "index");
+        var before = File.ReadAllBytes(index);
+        var written = File.GetLastWriteTimeUtc(index);
+        CheckpointFixtureProcess.Git(repo, "add", "--", "b.txt");
+        var after = File.ReadAllBytes(index);
+        CheckpointFixtureProcess.Git(repo, "rm", "-q", "--cached", "--", "b.txt");
+        Answer(repo, "b.txt").ShouldBe(CheckpointTrackedAnswer.No);
+        using (var stream = new FileStream(index, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
+        {
+            stream.SetLength(0);
+            stream.Write(after);
+        }
+        File.SetLastWriteTimeUtc(index, written);
+        Answer(repo, "b.txt").ShouldBe(CheckpointTrackedAnswer.Yes, "the rewritten index is read again");
+        before.Length.ShouldBeLessThan(after.Length);
+
+        // Aged past two seconds since its last change: the next load is kept and reused.
+        await Task.Delay(TimeSpan.FromSeconds(2.2));
+        Answer(repo, "b.txt").ShouldBe(CheckpointTrackedAnswer.Yes);
+        loads = CheckpointTrackedIndex.Loads;
+        Answer(repo, "b.txt").ShouldBe(CheckpointTrackedAnswer.Yes);
+        Answer(repo, "a.txt").ShouldBe(CheckpointTrackedAnswer.Yes);
+        CheckpointTrackedIndex.Loads.ShouldBe(loads, "an aged, unchanged index is reused");
+    }
+
+    [Test]
     public async Task known_limitations_are_refused_never_answered()
     {
         Refuses(Layout(["update-index", "--split-index"]), "split-index");
@@ -312,7 +352,7 @@ public sealed class SafeDeleteTrackedPathDifferentialTests : CheckpointTestBase
 
     private sealed class ThrowingAnswerer : ICheckpointTrackedPaths
     {
-        public CheckpointTrackedAnswer Tracked(string owner, IReadOnlyCollection<string> fullPaths) =>
+        public CheckpointTrackedAnswer Tracked(string owner, IReadOnlyCollection<string> fullPaths, IReadOnlyCollection<string>? exactPaths = null) =>
             throw new InvalidOperationException("answerer failed");
     }
 
@@ -340,6 +380,27 @@ public sealed class SafeDeleteTrackedPathDifferentialTests : CheckpointTestBase
     private sealed class Undo(Action undo) : IDisposable
     {
         public void Dispose() => undo();
+    }
+
+    [Test]
+    public async Task a_write_asks_its_missing_ancestors_for_an_exact_entry_on_both_routes()
+    {
+        // Tracked a/b and a/x, both deleted with their folder: a write to a/b/c is refused (a/b is a tracked file); a
+        // write to a/y/z is not (a holds the unrelated tracked a/x, which an exact ancestor match does not count).
+        var repo = Repository();
+        Seed(repo, ["a/b", "a/x"], []);
+        CheckpointFixtureProcess.Git(repo, "add", "--", ".");
+        Directory.Delete(Path.Combine(repo, "a"), recursive: true);
+        foreach (var (name, context) in new[] { ("index", Native()), ("git", ForcedGit()) })
+        {
+            var write = new CheckpointWrite(context);
+            write.Text(Path.Combine(repo, "a", "b", "c"), "x", write.Under(repo)).ShouldBe("tracked", name);
+            Directory.Exists(Path.Combine(repo, "a")).ShouldBeFalse(name);
+            write.Text(Path.Combine(repo, "a", "y", "z"), "x", write.Under(repo)).ShouldBeNull(name);
+            File.Exists(Path.Combine(repo, "a", "y", "z")).ShouldBeTrue(name);
+            Directory.Delete(Path.Combine(repo, "a"), recursive: true);
+        }
+        await Task.CompletedTask;
     }
 
     [Test]
