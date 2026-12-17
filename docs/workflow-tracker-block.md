@@ -68,8 +68,13 @@ delegation or fallback to a standing agent. Enabling pickup sends bounded issue,
 and same-repository PR text and ref evidence to the selected model as untrusted input.
 
 The server reads GitHub with the tracker's credentials. It compares a unique merged
-cross-referenced PR's fix against master and the newest dated `rc/YYYY-MM-DD` head.
-Missing, ambiguous or unsupported evidence yields an unverified finding. Pickup never
+cross-referenced PR's fix against master and the active rc head independently.
+For rc proof, after-merge tracking must be enabled and the repository must have one
+declared production deployment environment. Its latest completed, successful deployment
+must name the line in `release` (`rc/YYYY-MM-DD` or a numbered line such as
+`rc/2026-12-15.9`) and its full SHA must match that GitHub head. Report every
+activation, including rollbacks. A SHA-only report, a newer failed or pending deployment,
+a tie, or a moved head leaves rc unverified. Pickup never
 moves cards or writes to GitHub. A settled finding is recorded once in the linked
 card discussion, even after opt-out. The next explicit bidirectional sync can post it
 to the issue. Remote delivery is outside the local transaction.

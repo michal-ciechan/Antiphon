@@ -13,7 +13,8 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 internal sealed class GitHubReviewWorker(
     IGitHubReviewPickupStore store, IExternalTrackerSyncStore boards, TrackerTokenResolver tokens,
-    IEnumerable<IIssueTracker> trackers, IEnumerable<IReviewApiModel> models, IOptions<LlmSettings> providers)
+    IEnumerable<IIssueTracker> trackers, IEnumerable<IReviewApiModel> models, IOptions<LlmSettings> providers,
+    IOptionsMonitor<TeamHomeSettings> teamHome)
 {
     internal const string Definition = "github-review-verification";
 
@@ -70,7 +71,11 @@ internal sealed class GitHubReviewWorker(
             || Resolve(task.AgentKind, task.ModelLevel) is not { } route)
             throw new InvalidOperationException("Restricted verification profile unavailable.");
 
-        var scope = new GitHubReviewScope(key.Repository, key.IssueNumber, cardId);
+        var scope = new GitHubReviewScope(key.Repository, key.IssueNumber, cardId)
+        {
+            ProductionRelease = teamHome.CurrentValue.AfterMerge.Enabled
+                ? await store.ProductionReleaseAsync(key.Repository, ct) : null
+        };
         scope.Require("card", key.Repository, key.IssueNumber, cardId);
         var card = await store.LinkedAsync(key, ct);
         var board = (await boards.ListTrackerBoardsAsync(key.BoardId, ct)).Single();

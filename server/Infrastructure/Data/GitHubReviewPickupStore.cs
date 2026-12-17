@@ -41,6 +41,26 @@ public sealed class GitHubReviewPickupStore(AppDbContext db) : IGitHubReviewPick
     public Task<AgentTask> TaskAsync(Guid id, CancellationToken ct) =>
         db.AgentTasks.SingleAsync(t => t.Id == id, ct);
 
+    public async Task<(string Name, string Sha)?> ProductionReleaseAsync(string repository, CancellationToken ct)
+    {
+        var targets = await db.Set<DeployEnvironment>()
+            .Where(e => e.Host == ReviewHost.GitHub && e.Repo.ToLower() == repository
+                && e.Declared && e.Production && e.Kind == DeployEnvironment.KindDeploy)
+            .Select(e => e.Id).Take(2).ToListAsync(ct);
+        if (targets is not [var target])
+            return null;
+
+        // Never fall back to a past success across a failure, pending deployment or ordering tie.
+        var recent = await db.Set<Deployment>().Where(d => d.EnvironmentId == target)
+            .OrderByDescending(d => d.CreatedAt)
+            .Select(d => new { d.CreatedAt, d.FinishedAt, d.Status, d.Release, d.Sha })
+            .Take(2).ToListAsync(ct);
+        if (recent is not [{ Status: Deployment.Succeeded, FinishedAt: not null, Release: { } name } latest, ..]
+            || recent.Count == 2 && recent[1].CreatedAt == latest.CreatedAt)
+            return null;
+        return (name, latest.Sha);
+    }
+
     public Task<Card?> LinkedAsync(GitHubReviewPickup key, CancellationToken ct)
     {
         var external = $"{key.Repository}#{key.IssueNumber}";

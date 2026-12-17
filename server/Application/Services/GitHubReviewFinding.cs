@@ -43,8 +43,7 @@ internal sealed record GitHubReviewFinding(string? Fix, int? Pull, ReviewRefEvid
         try { report = JsonSerializer.Deserialize<GitHubReviewFinding>(result); }
         catch (JsonException) { return null; }
         if (report is not { Master.Name: "master", Release.Name: { } rc }
-            || (rc != "rc/unknown" && !DateOnly.TryParseExact(rc, "'rc/'yyyy-MM-dd", null,
-                System.Globalization.DateTimeStyles.None, out _))
+            || (rc != "rc/unknown" && !ReviewRefEvidence.IsReleaseLine(rc))
             || report.Fix != null && !Sha(report.Fix) || report.Pull <= 0)
             return null;
 
