@@ -66,6 +66,9 @@ public sealed class HostCleanupCheckpointCustodyTests
         var bytes = Path.Combine(f.Root, "other-dir", "blob.bin");
         f.Write.Bytes(bytes, [1, 2, 3], f.Write.Under(f.Root)).ShouldBeNull(label + "bytes");
         LsFiles().ShouldBe(1, label + "bytes:queries");
+        f.Io.GitRequests.Clear();
+        f.Write.CreateFreshDirectory(Path.Combine(f.Root, "fresh-dir"), f.Write.Under(f.Root)).ShouldBeNull(label + "fresh");
+        LsFiles().ShouldBe(1, label + "fresh:queries");
         f.Seal();
         f.Io.GitRequests.Clear();
         f.Delete.DeleteCreatedTree(f.Root).Disposition.ShouldBe(DeleteDisposition.Deleted, label + "delete");

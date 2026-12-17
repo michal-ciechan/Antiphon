@@ -220,6 +220,129 @@ public sealed class SafeDeleteTrackedPathDifferentialTests : CheckpointTestBase
     }
 
     [Test]
+    public async Task a_stamp_or_read_that_fails_refuses_and_a_long_path_is_answered()
+    {
+        // A checkout whose index name reaches past MAX_PATH: every checkout length up to and past the limit is answered
+        // or refused (libgit2 refuses a repository path without room for its longest name), never read as "no index"
+        // (untracked) because a plain CreateFileW could not take the index name: the stamps go through \\?\.
+        var repo = Layout(["status", "--short"]);
+        var prefix = Path.Combine(TempDir(), new string('d', 60));
+        Directory.CreateDirectory(prefix);
+        var answered = 0;
+        for (var length = prefix.Length + 2; length <= 265; length += 3)
+        {
+            var moved = Path.Combine(prefix, new string('r', length - prefix.Length - 1));
+            Directory.Move(repo, moved);
+            repo = moved;
+            var answer = Answer(moved, "a.txt");
+            answer.ShouldNotBe(CheckpointTrackedAnswer.No, "checkout length " + length + " is never untracked");
+            if (answer.Tracked) answered++;
+            Answer(moved, "zzz").Tracked.ShouldBeFalse("checkout length " + length);
+        }
+        answered.ShouldBeGreaterThan(0, "the shorter lengths are answered");
+
+        // A linked worktree whose own git directory (and its index) lies past MAX_PATH under a short checkout and common
+        // directory: answered from that index (or refused), never untracked.
+        var main = Layout(["status", "--short"]);
+        CheckpointFixtureProcess.Git(main, "-c", "user.name=checkpoint", "-c", "user.email=checkpoint@example.invalid",
+            "-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "fixture");
+        var linked = Path.Combine(TempDir(), "wt");
+        CheckpointFixtureProcess.Git(main, "worktree", "add", "-q", linked);
+        var admin = Path.Combine(main, ".git", "worktrees", "wt");
+        var longAdmin = Path.Combine(main, ".git", "worktrees", new string('w', Math.Max(1, 262 - admin.Length)));
+        Directory.Move(admin, longAdmin);
+        File.SetAttributes(Path.Combine(linked, ".git"), FileAttributes.Normal);
+        File.WriteAllText(Path.Combine(linked, ".git"), "gitdir: " + longAdmin.Replace('\\', '/') + "\n");
+        Path.Combine(longAdmin, "index").Length.ShouldBeGreaterThan(260);
+        Answer(linked, "a.txt").ShouldNotBe(CheckpointTrackedAnswer.No, "a linked worktree index past MAX_PATH is never untracked");
+
+        // An index git holds open without sharing: the stamp is read, the read fails, the question is refused.
+        var locked = Layout(["status", "--short"]);
+        using (new FileStream(Path.Combine(locked, ".git", "index"), FileMode.Open, FileAccess.Read, FileShare.None))
+            Answer(locked, "a.txt").Refusal.ShouldStartWith("tracked-index-refused: open IOException: ");
+        Answer(locked, "a.txt").ShouldBe(CheckpointTrackedAnswer.Yes, "released, it is loaded again");
+
+        // An index CreateFileW cannot open while its folder lists as usual (Windows: SYNCHRONIZE denied on the file; the
+        // folder's list right still grants its attributes, so only that right is denied): a stamp error, refused, never
+        // "no index".
+        if (OperatingSystem.IsWindows())
+        {
+            var denied = Layout(["status", "--short"]);
+            using (DenySynchronize(Path.Combine(denied, ".git", "index")))
+                Refuses(denied, "stamp index error 5");
+            Answer(denied, "a.txt").ShouldBe(CheckpointTrackedAnswer.Yes, "restored, it is loaded again");
+        }
+
+        // The answerer itself failing: custody refuses with the failure's type.
+        var throwing = new CheckpointCleanupContext(new CheckpointNativeIo(), new CheckpointNativeGitRunner(), trackedPaths: new ThrowingAnswerer());
+        var plain = Layout(["status", "--short"]);
+        new CheckpointDelete(throwing).PreflightRoots(plain, [Path.Combine(plain, "zzz")])
+            .ShouldBe("tracked-index-refused: error InvalidOperationException");
+        await Task.CompletedTask;
+    }
+
+    [Test]
+    public async Task the_cache_holds_a_bounded_number_of_checkouts()
+    {
+        var template = Layout(["status", "--short"]);
+        var first = Copy(template, "c-first");
+        Answer(first, "a.txt").ShouldBe(CheckpointTrackedAnswer.Yes);
+        for (var i = 0; i < CheckpointTrackedIndex.CacheCapacity; i++)
+            Answer(Copy(template, "c" + i.ToString(System.Globalization.CultureInfo.InvariantCulture)), "a.txt").ShouldBe(CheckpointTrackedAnswer.Yes);
+        CheckpointTrackedIndex.Cached.ShouldBeLessThanOrEqualTo(CheckpointTrackedIndex.CacheCapacity);
+        var loads = CheckpointTrackedIndex.Loads;
+        Answer(first, "a.txt").ShouldBe(CheckpointTrackedAnswer.Yes);
+        CheckpointTrackedIndex.Loads.ShouldBeGreaterThan(loads, "the least recently used checkout was dropped and reloads");
+        await Task.CompletedTask;
+
+        string Copy(string source, string name)
+        {
+            var target = Path.Combine(TempDir(), name);
+            foreach (var directory in Directory.EnumerateDirectories(source, "*", SearchOption.AllDirectories))
+                Directory.CreateDirectory(Path.Combine(target, Path.GetRelativePath(source, directory)));
+            foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+            {
+                var to = Path.Combine(target, Path.GetRelativePath(source, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                File.Copy(file, to);
+            }
+            return target;
+        }
+    }
+
+    private sealed class ThrowingAnswerer : ICheckpointTrackedPaths
+    {
+        public CheckpointTrackedAnswer Tracked(string owner, IReadOnlyCollection<string> fullPaths) =>
+            throw new InvalidOperationException("answerer failed");
+    }
+
+    // An explicit SYNCHRONIZE deny for the current user (FileSystemAccessRule will not express one), put first in the
+    // file's DACL; the original DACL is restored on dispose.
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static IDisposable DenySynchronize(string path)
+    {
+        var file = new FileInfo(path);
+        var security = file.GetAccessControl();
+        var original = security.GetSecurityDescriptorSddlForm(System.Security.AccessControl.AccessControlSections.Access);
+        var user = System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value;
+        var at = original.IndexOf('(', original.IndexOf("D:", StringComparison.Ordinal));
+        security.SetSecurityDescriptorSddlForm(original.Insert(at, "(D;;0x100000;;;" + user + ")"),
+            System.Security.AccessControl.AccessControlSections.Access);
+        file.SetAccessControl(security);
+        return new Undo(() =>
+        {
+            var restore = file.GetAccessControl();
+            restore.SetSecurityDescriptorSddlForm(original, System.Security.AccessControl.AccessControlSections.Access);
+            file.SetAccessControl(restore);
+        });
+    }
+
+    private sealed class Undo(Action undo) : IDisposable
+    {
+        public void Dispose() => undo();
+    }
+
+    [Test]
     public async Task custom_git_and_test_seams_keep_the_git_route()
     {
         var repo = Repository();

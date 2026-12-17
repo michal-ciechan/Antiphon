@@ -25,13 +25,16 @@ public sealed class CheckpointTrackedQuestionTests : CheckpointTestBase
         var context = new CheckpointCleanupContext(new CheckpointNativeIo(), new CheckpointNativeGitRunner(), trackedPaths: fake);
         var write = new CheckpointWrite(context);
         var output = Path.Combine(root, "bin-fake");
+        // A fresh directory and its owner marker: one question, for the directory.
         write.CreateFreshDirectory(output, write.Under(root)).ShouldBeNull();
+        fake.TrackedQuestions.Select(question => question.Paths.Single()).ShouldBe([output]);
 
-        // A write into a missing folder: first check, parent walk, temporary, recheck. One question.
+        // A write into a missing folder: first check, parent walk, temporary, recheck. One question, naming the
+        // destination and the folder the parent walk creates.
         fake.TrackedQuestions.Clear();
         var state = Path.Combine(output, "nested", "state.json");
         write.Text(state, "{}", write.Under(root)).ShouldBeNull();
-        fake.TrackedQuestions.Select(question => question.Paths.Single()).ShouldBe([state]);
+        fake.TrackedQuestions.Single().Paths.ShouldBe([state, Path.Combine(output, "nested")]);
         fake.TrackedQuestions.Single().Owner.ShouldBe(root);
         fake.TrackedQuestions.Clear();
         write.Bytes(Path.Combine(output, "other", "blob.bin"), [1, 2, 3], write.Under(root)).ShouldBeNull();
@@ -46,6 +49,34 @@ public sealed class CheckpointTrackedQuestionTests : CheckpointTestBase
         new CheckpointDelete(context).DeleteCreatedTree(output).Disposition.ShouldBe(DeleteDisposition.Deleted);
         fake.TrackedQuestions.Select(question => question.Paths.Single()).ShouldBe([output]);
         Directory.Exists(output).ShouldBeFalse();
+    }
+
+    [Test]
+    public void a_write_under_a_deleted_tracked_file_is_refused_in_its_one_question()
+    {
+        var root = Path.Combine(TempDir(), "checkout");
+        Directory.CreateDirectory(Path.Combine(root, ".git"));
+        var fake = new InMemoryCheckpointGit(root);
+        var context = new CheckpointCleanupContext(new CheckpointNativeIo(), new CheckpointNativeGitRunner(), trackedPaths: fake);
+        var write = new CheckpointWrite(context);
+        // a/b is a tracked file deleted from the work tree: the index still lists it, and nothing is on disk.
+        Directory.CreateDirectory(Path.Combine(root, "a"));
+        File.WriteAllText(Path.Combine(root, "a", "b"), "tracked\n");
+        fake.Add("a/b");
+        Directory.Delete(Path.Combine(root, "a"), recursive: true);
+        fake.TrackedQuestions.Clear();
+        var destination = Path.Combine(root, "a", "b", "c");
+
+        write.Text(destination, "x", write.Under(root)).ShouldBe("tracked");
+        fake.TrackedQuestions.Single().Paths.ShouldBe([destination, Path.Combine(root, "a", "b"), Path.Combine(root, "a")]);
+        Directory.Exists(Path.Combine(root, "a")).ShouldBeFalse("the parent walk never ran");
+        fake.TrackedQuestions.Clear();
+        write.Append(destination, "x\n", write.Under(root)).ShouldBe("tracked");
+        fake.TrackedQuestions.Count.ShouldBe(1);
+        fake.TrackedQuestions.Clear();
+        write.CreateDirectory(Path.Combine(root, "a", "b", "d"), write.Under(root)).ShouldBe("tracked");
+        fake.TrackedQuestions.Count.ShouldBe(1);
+        Directory.Exists(Path.Combine(root, "a")).ShouldBeFalse();
     }
 
     [Test]
