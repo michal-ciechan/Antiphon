@@ -51,6 +51,9 @@ public static class ReviewIntakeSteps
     {
         if (walk.Run.BehindNoticeCommentId is not { } comment)
             return;
+        // This catch-up runs on the executor, outside the gate held by the request that queued it.
+        using var syncGate = walk.Run.GitHubRepositoryKey is { } key && walk.Services.GetService<ReviewPoller>() is { } poller
+            ? await poller.EnterSyncAsync(key, ct) : null;
         walk.Run.BehindNoticeCommentId = null;
         try
         {
