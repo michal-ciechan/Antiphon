@@ -149,6 +149,70 @@ public sealed class ReviewDeckSlideTests
         model.Requests.Count.ShouldBe(replaces ? 2 : 1);
     }
 
+    [Test, NotInParallel]
+    [Arguments("title")]
+    [Arguments("additional")]
+    [Arguments("risk")]
+    [Arguments("all")]
+    [Arguments("same")]
+    public async Task Same_head_recheck_reuses_only_matching_decisions_before_publish(string change)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var model = new ScriptedCompletions();
+        await using var services = Services(schema.ConnectionString, new() { PerSlide = false }, model);
+        ((ScriptedCodeHost)services.GetRequiredService<ICodeHost>()).Open(8, "Checkout", "dana", "base", "head", [], "");
+        await using var scope = services.CreateAsyncScope();
+        var sp = scope.ServiceProvider;
+        var service = sp.GetRequiredService<ReviewDeckService>();
+        var anchor = await SeedAsync(sp, (row, _) => row.Subject.PrNumber = 8);
+        var run = await SeedAsync(sp, (row, db) =>
+        {
+            Pin(row, db, services.GetRequiredService<ReviewWorkflowService>().Default);
+            row.Nodes = [Selection(1, 2, Check("rounding", "Original rounding"))];
+        });
+        var request = new ReviewDeckMultiRequest("linked", ["#7"]);
+        var old = await service.OpenAsync(run, default);
+        var linked = await service.MultiAsync(anchor, request, default);
+        (await service.GetAsync(run, old.Deck.Id, default)).Story.GetRawText().ShouldContain("Original rounding");
+        var title = change is "title" or "all" ? "Revised rounding" : "Original rounding";
+        var reach = change is "risk" or "all" ? 5 : 1;
+        var extra = change is "additional" or "all";
+        var db = sp.GetRequiredService<AppDbContext>();
+        db.ReviewIterations.Add(new() { Id = Guid.NewGuid(), RunId = run, Iteration = 2, Round = 1, Trigger = "recheck",
+            BaseSha = "base", HeadSha = "head", StartedAt = DateTime.UtcNow });
+        var category = Output(2, 3, "categorise", ReviewNodeKind.Decision,
+            new CategorisationOutcome("bugfix", reach, 1, 1, 1, 1, 1, ["correctness"]));
+        var selected = Selection(2, 4, Check("rounding", title), Check("currency", "Currency rule", extra));
+        category.RunId = selected.RunId = run;
+        db.ReviewNodeExecutions.AddRange(category, selected);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var same = change == "same";
+        var listing = await service.ListAsync(run, default);
+        listing.CurrentDeckId.ShouldBe(same ? old.Deck.Id : (Guid?)null);
+        listing.Kinds!.Single(k => k.Kind == "linked").CurrentDeckId.ShouldBe(same ? linked.Deck.Id : (Guid?)null);
+        (await service.GetAsync(run, old.Deck.Id, default)).Deck.Stale.ShouldBe(!same);
+        var opened = await service.OpenAsync(run, default);
+        var refreshed = await service.MultiAsync(anchor, request, default);
+        (opened.Cached, refreshed.Cached).ShouldBe((same, same));
+        opened.Deck.Iteration.ShouldBe(same ? 1 : 2);
+        var story = (await service.GetAsync(run, opened.Deck.Id, default)).Story.GetRawText();
+        story.ShouldContain($"highest blast-radius score is {reach}");
+        var group = (await service.GetAsync(anchor, refreshed.Deck.Id, default)).Story.GetRawText();
+        group.ShouldContain(reach == 5 ? "highest code risk (high)" : "highest code risk (low)");
+        foreach (var content in new[] { story, group })
+        {
+            content.ShouldContain(title);
+            if (title == "Revised rounding")
+                content.ShouldNotContain("Original rounding");
+            content.Contains("Currency rule").ShouldBe(extra);
+        }
+        (await service.OpenAsync(run, default)).Cached.ShouldBeTrue();
+        (await service.MultiAsync(anchor, request, default)).Cached.ShouldBeTrue();
+        model.Requests.Count.ShouldBe(same ? 2 : 4);
+    }
+
     [Test]
     public async Task Deck_calls_use_the_union_of_selected_checks_and_last_available_categorisation()
     {
