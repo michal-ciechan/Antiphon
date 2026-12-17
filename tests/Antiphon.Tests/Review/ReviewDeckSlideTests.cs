@@ -139,6 +139,42 @@ public sealed class ReviewDeckSlideTests
     }
 
     [Test, NotInParallel]
+    public async Task Linked_deck_refuses_a_reused_name_even_when_only_one_repository_reviewed_the_requested_number()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var model = new ScriptedCompletions();
+        await using var services = Services(schema.ConnectionString, new(), model);
+        var host = (ScriptedCodeHost)services.GetRequiredService<ICodeHost>();
+        host.Open(9, "Checkout", "dana", "base", "head", [], "");
+        var library = new CodeHostRepositoryIdentity(new Uri("https://github.com"), 1001);
+        var checkout = new CodeHostRepositoryIdentity(new Uri("https://github.com"), 3003);
+        host.RepositoryIdentity = target => target.PrNumber == 9 ? checkout : library;
+        await using var scope = services.CreateAsyncScope();
+        var sp = scope.ServiceProvider;
+        var owner = await SeedAsync(sp, (row, _) =>
+        {
+            row.Subject.PrNumber = 9;
+            row.Subject.ProviderRepositoryKey = checkout.Key;
+        });
+        await SeedAsync(sp, (row, _) =>
+        {
+            row.Subject.Repo = "org/lib";
+            row.Subject.ProviderRepositoryKey = library.Key;
+        });
+        await SeedAsync(sp, (row, _) =>
+        {
+            row.Subject.Repo = "Org/Lib";
+            row.Subject.PrNumber = 8;
+            row.Subject.ProviderRepositoryKey = "https://github.com/|2002";
+        });
+        var decks = sp.GetRequiredService<ReviewDeckService>();
+        var error = await Should.ThrowAsync<BadRequestException>(() => decks.MultiAsync(owner, new("linked", ["org/lib#7"]), default));
+        error.StatusCode.ShouldBe(400);
+        model.Requests.ShouldBeEmpty();
+        (await sp.GetRequiredService<AppDbContext>().ReviewDecks.AnyAsync()).ShouldBeFalse();
+    }
+
+    [Test, NotInParallel]
     [Arguments("owner")]
     [Arguments("member")]
     [Arguments("legacy")]
@@ -185,8 +221,9 @@ public sealed class ReviewDeckSlideTests
                 if (scenario == "evaluation")
                     row.EvalId = "0123456789ab";
                 row.Subject.HeadSha = row.Iterations.Single().HeadSha = "earlier";
-                row.Nodes = [Output(1, 1, "intake", ReviewNodeKind.Code,
-                    new ReviewIntake.IntakeOutput(null, Pin: new("base", "earlier", "head")))];
+                if (scenario == "pin")
+                    row.Nodes = [Output(1, 1, "intake", ReviewNodeKind.Code,
+                        new ReviewIntake.IntakeOutput(null, Pin: new("base", "earlier", "head")))];
             }
         });
 
