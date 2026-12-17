@@ -344,10 +344,12 @@ public sealed record PublishOutput(IReadOnlyList<string> Inline, IReadOnlyList<s
     /// <summary>The extra checks of each finding created by this publication. Older outputs have no such evidence.</summary>
     public IReadOnlyDictionary<string, IReadOnlyList<string>>? AlsoChecksByFinding { get; init; }
 
-    // Automatic decks run before the executor persists this output and the new findings.
-    // Hand off the verified subset in memory only. Saved decks read the stored findings by key.
+    /// <summary>Deck eligibility for each published finding, including unverified pass-throughs. Absent in older outputs.</summary>
+    public IReadOnlyDictionary<string, bool>? VerifiedByFinding { get; init; }
+
+    // Automatic decks run before commit. Supply the same rows a later read will load, without flushing the walk.
     [System.Text.Json.Serialization.JsonIgnore]
-    internal IReadOnlyList<FindingCandidate> VerifiedSurvivors { get; init; } = [];
+    internal IReadOnlyList<ReviewFinding>? TrackedFindings { get; init; }
 
     /// <summary>GitHub #93: findings posted as threads on a proxy diff line: key, real location, host line and the rule that chose it.</summary>
     public IReadOnlyList<string> Proxied { get; init; } = [];
@@ -1624,7 +1626,8 @@ public static class ReviewReviewSteps
         var keptIds = verification?.Kept ?? collated?.Candidates.Select(c => c.Cid).ToList() ?? [];
         // GitHub #224: a verifier fold updates the survivor (severity, checks, body) on the verify output.
         var candidates = (verification?.Candidates ?? collated?.Candidates ?? []).Where(c => keptIds.Contains(c.Cid)).ToList();
-        var verifiedSurvivors = Deck.ReviewDeckSteps.VerifiedCandidates(collate, collated, verify, verification, candidates);
+        var verified = Deck.ReviewDeckSteps.VerifiedCandidates(collate, collated, verify, verification, candidates)
+            .Select(c => c.Cid).ToHashSet(StringComparer.Ordinal);
         var policy = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
         var run = walk.Run;
         var bar = ReviewRoundsPolicy.BarFor(policy, run.Round);
@@ -1691,10 +1694,12 @@ public static class ReviewReviewSteps
             alsoChecksByFinding.Add(finding.Key, candidate.AlsoChecks ?? []);
         }
 
+        var verifiedByFinding = new Dictionary<string, bool>(StringComparer.Ordinal);
         var verificationByFinding = new Dictionary<string, ReviewVerification>(StringComparer.Ordinal);
         var verifierSummaryOnly = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (finding, candidate) in created)
         {
+            verifiedByFinding.TryAdd(finding.Key, IsDeterministicGroup(candidate.Group) || verified.Contains(candidate.Cid));
             if (verification?.Assessments?.GetValueOrDefault(candidate.Cid) is not { } assessment)
                 continue;
             verificationByFinding[finding.Key] = assessment;
@@ -1824,7 +1829,7 @@ public static class ReviewReviewSteps
         {
             var runLink = walk.PublicRunLink;
             // GitHub #219: deck.commentCard links the run's summary card (opened lazily) with a short preview, after the run link.
-            if (runLink is not null && await Deck.ReviewDeckSteps.SummaryCardLinkAsync(walk, verifiedSurvivors, ct) is { } cardLink)
+            if (runLink is not null && await Deck.ReviewDeckSteps.SummaryCardLinkAsync(walk, findings, verifiedByFinding, ct) is { } cardLink)
                 runLink = $"{runLink} · {cardLink}";
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(10));
@@ -1999,7 +2004,7 @@ public static class ReviewReviewSteps
             {
                 Proxied = proxied, ProxyHosts = proxyHosts.Values.ToList(), VerificationByFinding = verificationByFinding, ExternalReplies = externalReplies,
                 AlsoChecksByFinding = alsoChecksByFinding,
-                VerifiedSurvivors = verifiedSurvivors,
+                VerifiedByFinding = verifiedByFinding, TrackedFindings = findings,
                 NoDiff = noDiff.Order(StringComparer.Ordinal).ToList(),
             }, proxyUsage);
     }
