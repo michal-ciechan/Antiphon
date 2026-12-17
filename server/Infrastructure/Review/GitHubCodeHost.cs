@@ -608,7 +608,7 @@ public sealed class GitHubCodeHost(
         budget.CancelAfter(TimeSpan.FromSeconds(seconds));
         try
         {
-            using var call = new HttpCall(_time, request, apiPath, logger);
+            using var call = new HttpCall(_time, request, apiPath, logger, callStats);
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token);
             if (issuer is not null && (response.RequestMessage?.RequestUri is not { } responseUri || !issuer.IsBaseOf(responseUri) || responseUri != uri))
                 throw new CodeHostException(CodeHostFailureKind.Rejected, "GitHub did not answer from the expected API endpoint.");
