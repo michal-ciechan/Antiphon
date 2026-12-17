@@ -95,7 +95,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
             State = state, Slots = new FixedSlotClient("granted"), Width = 1,
             Commit = new string('a', 40), ExpectedSourceSha = new string('a', 40),
             TotalTimeout = TimeSpan.FromMinutes(5),
-            Publish = () => published.Add(string.Join(",", state.Rows.Select(row => row.Id + "=" + row.State + "/" + (row.Slot ?? "-")))),
+            Publish = () => published.Add(string.Join(",", state.Rows.Select(row => row.Id + "=" + row.State + "/" + (string.IsNullOrEmpty(row.Slot) ? "-" : row.Slot)))),
         }, CancellationToken.None);
 
         result.ExitCode.ShouldBe(ExitCodes.Green, string.Join(" | ", published));
