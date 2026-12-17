@@ -202,10 +202,72 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
                   : [("review 51", "live", submitted)], ct);
     }
 
-    private async Task AssertDecisionAndReplayAsync(ReviewRun run, ReplyHandler github, string mode, ReviewFindingStatus status,
+    [Test]
+    [Arguments(257413, "accept", false)]
+    [Arguments(257414, "hold", false)]
+    [Arguments(257415, "accept", true)]
+    [Arguments(257416, "hold", true)]
+    public async Task C2574_author_settlement_respects_an_intervening_member_deferral(int number, string mode,
+        bool deferInReview, CancellationToken ct)
+    {
+        const string dispute = "F4: by design";
+        const string defer = "F4: Agreed. Deferred to TICKET-12.";
+        var run = NewRun(number, Stamp);
+        run.Findings.Add(NewFinding(run, Stamp, "F4"));
+        using var github = new ReplyHandler(run);
+        var first = github.Comment(61, "peer", "COLLABORATOR", Stamp.AddMinutes(1), body: dispute);
+        if (deferInReview)
+        {
+            // The comment listing arrives first, but the review predates the author's comment.
+            github.Comments = [first, github.Comment(63, "live", "NONE", Stamp.AddMinutes(3), body: dispute)];
+            github.Reviews = [github.Review(62, "team", "MEMBER", defer, Stamp.AddMinutes(2))];
+        }
+        else
+        {
+            github.Comments = [first, github.Comment(62, "team", "MEMBER", Stamp.AddMinutes(2), body: defer)];
+            github.Reviews = [github.Review(63, "live", "NONE", dispute, Stamp.AddMinutes(3))];
+        }
+
+        await AssertSyncAndReplayAsync(run, github, mode, saved =>
+        {
+            var memberSource = deferInReview ? "review" : "comment";
+            var authorSource = deferInReview ? "comment" : "review";
+            saved.Events.ShouldContain(e => e.ActorLogin == "peer" && e.CreatedAt == Stamp.AddMinutes(1)
+                && e.Action == ReviewFindingAction.Dispute && e.Text == $"{dispute}\n\n(pr comment 61 F4)");
+            saved.Events.ShouldContain(e => e.ActorLogin == "team" && e.CreatedAt == Stamp.AddMinutes(2)
+                && e.Intent == ReviewReplyIntent.Deferred && e.Action == ReviewFindingAction.Defer
+                && e.ReasonCategory == ReviewReasonCategory.FixLater && e.Text == $"{defer}\n\n(pr {memberSource} 62 F4)");
+            saved.Events.ShouldContain(e => e.ActorLogin == "live" && e.CreatedAt == Stamp.AddMinutes(3)
+                && e.Action == ReviewFindingAction.Dispute && e.Intent == ReviewReplyIntent.ByDesign
+                && e.Text == $"{dispute}\n\n(pr {authorSource} 63 F4)");
+            saved.Status.ShouldBe(ReviewFindingStatus.Deferred);
+            saved.Events.ShouldNotContain(e => e.Text!.Contains("<!-- antiphon:dispute:author-"));
+            saved.Events.Count.ShouldBe(3);
+        }, ct);
+    }
+
+    private Task AssertDecisionAndReplayAsync(ReviewRun run, ReplyHandler github, string mode, ReviewFindingStatus status,
         string decision, (string Source, string Actor, DateTime At)[] disputes, CancellationToken ct)
     {
         run.Findings.Add(NewFinding(run, Stamp));
+        return AssertSyncAndReplayAsync(run, github, mode, saved =>
+        {
+            foreach (var dispute in disputes)
+                saved.Events.ShouldContain(e => e.Action == ReviewFindingAction.Dispute && e.Intent == ReviewReplyIntent.ByDesign
+                    && e.ActorLogin == dispute.Actor && e.CreatedAt == dispute.At && e.Text == $"F8: by design\n\n(pr {dispute.Source} F8)");
+            var settlement = saved.Events.Where(e => e.ActorLogin == ReviewWalk.BotLogin).ShouldHaveSingleItem();
+            settlement.Action.ShouldBe(ReviewFindingAction.Reply);
+            settlement.Text!.ShouldEndWith($"<!-- antiphon:dispute:{decision} -->");
+            if (mode == "accept")
+                settlement.Text!.ShouldContain("live says this is by design");
+            saved.Events.Count.ShouldBe(disputes.Length + 1);
+            saved.Status.ShouldBe(status);
+        }, ct);
+    }
+
+    private async Task AssertSyncAndReplayAsync(ReviewRun run, ReplyHandler github, string mode,
+        Action<ReviewFinding> assertFinding, CancellationToken ct)
+    {
         using var client = new HttpClient(github, disposeHandler: false);
         var policy = Options.Create(new ReviewPolicySettings { Disputes = new() { AuthorAcceptsRisk = mode, MaxHolds = 0 } });
         await using (var first = factory.Services.CreateAsyncScope())
@@ -233,16 +295,7 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
             await using var read = factory.Services.CreateAsyncScope();
             var db = read.ServiceProvider.GetRequiredService<AppDbContext>();
             var saved = await db.ReviewFindings.AsNoTracking().Include(f => f.Events).SingleAsync(f => f.RunId == run.Id, ct);
-            foreach (var dispute in disputes)
-                saved.Events.ShouldContain(e => e.Action == ReviewFindingAction.Dispute && e.Intent == ReviewReplyIntent.ByDesign
-                    && e.ActorLogin == dispute.Actor && e.CreatedAt == dispute.At && e.Text == $"F8: by design\n\n(pr {dispute.Source} F8)");
-            var settlement = saved.Events.Where(e => e.ActorLogin == ReviewWalk.BotLogin).ShouldHaveSingleItem();
-            settlement.Action.ShouldBe(ReviewFindingAction.Reply);
-            settlement.Text!.ShouldEndWith($"<!-- antiphon:dispute:{decision} -->");
-            if (mode == "accept")
-                settlement.Text!.ShouldContain("live says this is by design");
-            saved.Events.Count.ShouldBe(disputes.Length + 1);
-            saved.Status.ShouldBe(status);
+            assertFinding(saved);
             (await db.ReviewGates.AnyAsync(g => g.RunId == run.Id && g.Kind == ReviewGateKind.DisputedFindings, ct)).ShouldBeFalse();
             return saved.Events.Select(e => e.Id).Order().ToArray();
         }
@@ -500,6 +553,9 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
         {
             services.RemoveAll<ICodeHost>();
             services.AddSingleton<ICodeHost>(Host);
+            // Only the TICKET-12 reply needs the model. Both disputes use the by-design fast path.
+            services.RemoveAll<IDecisionModel>();
+            services.AddSingleton<IDecisionModel>(new ScriptedDecisions().Pick(ReviewReplyIntents.IntentName(0), "deferred", DecisionQuestionKind.Choice));
             services.PostConfigure<ReviewExecutorSettings>(options => options.Enabled = false);
             services.PostConfigure<ReviewPollingSettings>(options => options.Enabled = false);
             services.PostConfigure<ReviewSettings>(options =>
