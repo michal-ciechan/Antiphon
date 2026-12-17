@@ -58,6 +58,17 @@ describe('GitHub #318 deck display', () => {
     })
   })
 
+  test('C2562 Read first links to the visible declaration until the preamble is unfolded', async () => {
+    const url = 'https://github.example/acme/widgets/pull/7'
+    const file = { path: hunk.path, anchor: 'diff-123', kind: 'production', status: 'added', additions: 8, deletions: 0 }
+    const linked = { ...ctx, pr: { ...ctx.pr, url }, files: new Map([[file.path, file]]) }
+    renderWithProviders(<DiffHunk hunk={hunk} ctx={linked} from={6} />)
+
+    expect(screen.getByRole('link', { name: 'src/LegBuilder.cs:6' })).toHaveAttribute('href', `${url}/files#diff-123R6`)
+    await userEvent.click(screen.getByTestId('hunk-h1-unfold'))
+    expect(screen.getByRole('link', { name: 'src/LegBuilder.cs:1' })).toHaveAttribute('href', `${url}/files#diff-123R1`)
+  })
+
   test('a hunk with a start line folds the lines above it until asked', async () => {
     const { container } = renderWithProviders(<DiffHunk hunk={hunk} ctx={ctx} from={6} />)
 
