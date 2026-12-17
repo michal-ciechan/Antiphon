@@ -151,7 +151,8 @@ public static class ReviewDeckSteps
         };
         // Only a fresh Questions section plus refreshed chips and code risk can cover a changed
         // set of findings. A different partial write (or an unknown source) stays history only.
-        if (written.Kicker != "Questions" || evidence == DeckEvidenceCompatibility.Unknown || slides.Count(s => s.Kicker == "Questions") != 1)
+        if (written.Kicker != "Questions" || evidence is not (DeckEvidenceCompatibility.Compatible or DeckEvidenceCompatibility.FindingsChanged)
+            || slides.Count(s => s.Kicker == "Questions") != 1)
             return updated;
         return ReviewDeckBuilder.RefreshEvidence(updated, draft) with { FindingEvidence = inputs.FindingEvidence };
     }
@@ -276,7 +277,8 @@ public static class ReviewDeckSteps
             // GitHub #218 (reopened): an outline-first deck with slides still pending holds placeholders, not slides to carry forward.
             if (await store.FindAsync(header.Id, ct) is { } deck && ReviewDeckPrevious.Parse(deck) is { } previous
                 && previous.Story.Pending is not { Count: > 0 })
-                return ReviewDeckEvidence.Compatibility(previous.Story, currentKey) == DeckEvidenceCompatibility.Compatible ? previous : null;
+                return ReviewDeckEvidence.Compatibility(previous.Story, currentKey)
+                    is DeckEvidenceCompatibility.Compatible or DeckEvidenceCompatibility.DecisionsChanged ? previous : null;
         }
 
         return null;
@@ -436,7 +438,7 @@ public static class ReviewDeckSteps
 
         var head = walk.WholeRange.HeadSha;
         var label = kind == ReviewerKind ? "Deck" : ReviewDeckKinds.LabelOf(kind);
-        var evidence = new ReviewDeckEvidence(execution.Id, Findings(walk, publication.TrackedFindings ?? [],
+        var evidence = Evidence(walk, execution.Id, Findings(walk, publication.TrackedFindings ?? [],
             publication.VerifiedByFinding, publication.AlsoChecksByFinding, published: true));
         if (await CachedPublicationAsync(walk, kind, evidence, ct) is not null)
             return result;
@@ -506,14 +508,14 @@ public static class ReviewDeckSteps
             return null;
 
         var findings = Findings(walk, rows, verifiedByFinding, alsoChecks, published: true);
-        var evidence = new ReviewDeckEvidence(publicationId, findings);
+        var evidence = Evidence(walk, publicationId, findings);
         var preview = ReviewDeckReadiness.MissingInputs(walk).Count == 0
             && await CachedPublicationAsync(walk, ReviewDeckKinds.Summary, evidence, ct) is { } card ? PreviewOf(card.StoryJson) : null;
 
         if (preview is null)
         {
             var inputs = new ReviewDeckInputs("", walk.Run.Subject.Repo, walk.Run.Subject.PrNumber, walk.Run.Subject.Title, "", "", null, null, null, null, [],
-                ReviewInputResolver.Read<CategorisationOutcome>(walk.LatestOf("Categorise")), null, findings, null, null, null);
+                evidence.Categorisation, evidence.Selection, findings, null, null, null);
             var (level, reason) = ReviewDeckBuilder.CodeRisk(inputs);
             preview = $"{level} risk. {reason}";
         }
@@ -638,36 +640,33 @@ public static class ReviewDeckSteps
             signals = null;
         }
 
-        var categorisation = DecisionHistory<CategorisationOutcome>(walk)
-            .FirstOrDefault(c => c is { ChangeKind: not null, Categories: not null });
         evidence ??= await EvidenceAsync(walk, ct);
         return new ReviewDeckInputs(subject.Host.ToString(), subject.Repo, subject.PrNumber, pr?.Title ?? subject.Title, range.BaseSha, range.HeadSha,
-            pr?.AuthorLogin ?? subject.AuthorLogin, pr?.Url, pr?.Description, diff, files, categorisation, Selection(walk),
+            pr?.AuthorLogin ?? subject.AuthorLogin, pr?.Url, pr?.Description, diff, files, evidence.Categorisation, evidence.Selection,
             evidence.Findings, ReviewWalk.Output<ReviewIntake.IntakeOutput>(walk.LatestOf("Intake"))?.Size?.Bucket, signals, focus)
         {
             FindingEvidence = evidence.Key,
         };
     }
 
-    // The run retains only its current graph. Like NodeDecisionFields, identify historical decisions by
-    // their saved kind and output fields. Read the full records here so projection limits never clip check IDs.
-    private static IEnumerable<T> DecisionHistory<T>(ReviewWalk walk) where T : class =>
-        walk.Run.Nodes.Where(n => n.Iteration <= walk.Iteration.Iteration && n.ItemKey is null && !n.IsSuperseded
+    // Resolve the actual deck inputs once for generation, cache eligibility and the posted preview.
+    // Like NodeDecisionFields, identify historical decisions by their saved kind and output fields.
+    private static ReviewDeckEvidence Evidence(ReviewWalk walk, Guid? publicationId, IReadOnlyList<FindingCandidate> findings,
+        int? decisionIteration = null)
+    {
+        var through = decisionIteration ?? walk.Iteration.Iteration;
+        var history = walk.Run.Nodes.Where(n => n.Iteration <= through && n.ItemKey is null && !n.IsSuperseded
                 && n.Kind == ReviewNodeKind.Decision)
             .OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence)
-            .DistinctBy(n => (n.Iteration, n.NodeId))
-            .Select(ReviewInputResolver.Read<T>).OfType<T>();
-
-    private static SelectOutput? Selection(ReviewWalk walk)
-    {
-        var rounds = DecisionHistory<SelectOutput>(walk)
+            .DistinctBy(n => (n.Iteration, n.NodeId)).ToList();
+        var categorisation = history.Select(ReviewInputResolver.Read<CategorisationOutcome>)
+            .FirstOrDefault(c => c is { ChangeKind.Length: > 0, Categories: not null });
+        var rounds = history.Select(ReviewInputResolver.Read<SelectOutput>).OfType<SelectOutput>()
             .Where(r => r is { Sources: not null, Candidates: not null, Problems: not null }).ToList();
-        if (rounds.Count == 0)
-            return null;
         // A later interdiff can skip a check that still applies to the whole PR. Prefer its latest selected description.
         var checks = rounds.SelectMany(r => r.Candidates).Where(c => c is { Selected: true, Id: not null, Title: not null })
             .DistinctBy(c => c.Id, StringComparer.OrdinalIgnoreCase).ToList();
-        return rounds[0] with { Candidates = checks };
+        return new(publicationId, findings, categorisation, rounds.Count == 0 ? null : rounds[0] with { Candidates = checks });
     }
 
     internal static IReadOnlyList<FindingCandidate> PendingCandidates(ReviewWalk walk)
@@ -717,13 +716,16 @@ public static class ReviewDeckSteps
     private static (int Round, string Print, string Check) Identity(int round, string file, string anchor, string check) =>
         (round, ReviewReviewSteps.Fingerprint(file, anchor), check.ToUpperInvariant());
 
-    internal static async Task<ReviewDeckEvidence> EvidenceAsync(ReviewWalk walk, CancellationToken ct)
+    internal static Task<ReviewDeckEvidence> EvidenceAsync(ReviewWalk walk, CancellationToken ct) => EvidenceAsync(walk, null, ct);
+
+    internal static async Task<ReviewDeckEvidence> EvidenceAsync(ReviewWalk walk, int? decisionIteration, CancellationToken ct)
     {
         var publish = walk.LatestOf("Publish");
         var published = publish?.Status == ReviewNodeStatus.Succeeded;
         var output = published ? ReviewInputResolver.Read<PublishOutput>(publish) : null;
         var stored = published ? await ReviewIntakeSteps.OpenFindingsAsync(walk, ct) : await walk.Store.TrackedFindingsAsync(walk.Run, ct);
-        return new(published ? publish!.Id : null, Findings(walk, stored, output?.VerifiedByFinding, output?.AlsoChecksByFinding, published));
+        return Evidence(walk, published ? publish!.Id : null,
+            Findings(walk, stored, output?.VerifiedByFinding, output?.AlsoChecksByFinding, published), decisionIteration);
     }
 
     private static IReadOnlyList<FindingCandidate> Findings(ReviewWalk walk, IReadOnlyList<ReviewFinding> stored,

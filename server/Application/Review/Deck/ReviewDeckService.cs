@@ -944,7 +944,11 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
         {
             var walk = await WalkForAsync(run, ct);
             if (ReviewDeckReadiness.MissingInputs(walk).Count == 0)
-                currentKey = (await ReviewDeckSteps.EvidenceAsync(walk, ct)).Key;
+            {
+                // History at a different head retains that head's decisions. Still check live finding eligibility.
+                var sameHead = string.Equals(deck.HeadSha, HeadOf(run), StringComparison.OrdinalIgnoreCase);
+                currentKey = (await ReviewDeckSteps.EvidenceAsync(walk, sameHead ? null : deck.Iteration, ct)).Key;
+            }
         }
         return (ReviewDeckPresentation.Read(deck, currentKey), group?.Members);
     }
