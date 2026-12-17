@@ -19,20 +19,21 @@ export function flowView(block: FlowBlock, after: boolean) {
 }
 
 /** A left-to-right layered layout: each node's column is its longest path from a source. */
-export function layout(nodes: DeckFlowNode[], edges: { from: string; to: string }[]) {
+export function layout(nodes: DeckFlowNode[], edges: { from: string; to: string }[], sizes: ReadonlyMap<string, { height: number }>) {
   const depth = new Map(nodes.map((n) => [n.id, 0]))
   for (let pass = 0; pass < nodes.length; pass++)
     for (const e of edges) {
       const next = (depth.get(e.from) ?? 0) + 1
       if (next < nodes.length && next > (depth.get(e.to) ?? 0)) depth.set(e.to, next)
     }
-  const rows = new Map<number, number>()
+  const nextY = new Map<number, number>()
   return new Map(
     nodes.map((n) => {
       const column = depth.get(n.id) ?? 0
-      const row = rows.get(column) ?? 0
-      rows.set(column, row + 1)
-      return [n.id, { x: column * 230, y: row * 90 }] as const
+      const y = nextY.get(column) ?? 0
+      // Keep the usual spacing for short steps and leave a gap below wrapped labels.
+      nextY.set(column, y + Math.max(90, (sizes.get(n.id)?.height ?? 0) + 16))
+      return [n.id, { x: column * 230, y }] as const
     }),
   )
 }

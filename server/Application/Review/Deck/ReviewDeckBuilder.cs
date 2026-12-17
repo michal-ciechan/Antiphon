@@ -766,7 +766,7 @@ public static class ReviewDeckBuilder
                 var reference = await CheckRef(node.Path, node.Line, where);
                 var state = ReviewDeckSchema.NodeStates.Contains(node.State ?? "") ? node.State! : "same";
                 var provenance = symbol is not null || nodeHunks.Count > 0 ? "verified" : "inferred";
-                nodes.Add(new DeckFlowNode(id, Clip(node.Label, 80) is { Length: > 0 } label ? label : id, state, nodeHunks, reference, symbol, provenance));
+                nodes.Add(new DeckFlowNode(id, FlowLabel(node.Label, id), state, nodeHunks, reference, symbol, provenance));
             }
 
             var edges = new List<DeckFlowEdge>();
@@ -1098,6 +1098,8 @@ public static class ReviewDeckBuilder
         var known = ReviewDeckSchema.Labels.Contains(label ?? "") ? label! : "inferred";
         return new DeckText(Clip(text, 600) ?? "", known == "verified" && !referenced ? "inferred" : known);
     }
+
+    internal static string FlowLabel(string? label, string id) => string.IsNullOrWhiteSpace(label) ? id : label.Trim();
 
     internal static string? Clip(string? text, int max) =>
         text is null ? null : text.Trim() is var t && t.Length <= max ? t : t[..(max - 3)] + "...";
