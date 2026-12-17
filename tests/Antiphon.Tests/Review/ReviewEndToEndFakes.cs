@@ -671,9 +671,14 @@ public sealed class ScriptedCodeHost : ICodeHost
         return new CodeHostThreadReply(id, null);
     }
 
+    /// <summary>Hold an edit in flight without blocking other writes to the same PR.</summary>
+    public Func<string, CancellationToken, Task>? BeforeConversationEdit { get; set; }
+
     /// <summary>GitHub #277: an edit replaces the body of a conversation comment this host posted (<c>conversationN</c>).</summary>
-    public Task<bool> EditConversationCommentAsync(CodeHostTarget target, string commentId, string body, CancellationToken ct)
+    public async Task<bool> EditConversationCommentAsync(CodeHostTarget target, string commentId, string body, CancellationToken ct)
     {
+        if (BeforeConversationEdit is { } before)
+            await before(body, ct);
         var pr = Of(target);
         lock (pr)
         {
@@ -682,7 +687,7 @@ public sealed class ScriptedCodeHost : ICodeHost
                 && n >= 1 && n <= pr.ConversationReplies.Count)
                 pr.ConversationReplies[n - 1] = body;
         }
-        return Task.FromResult(true);
+        return true;
     }
 
     public Func<CodeHostTarget, CancellationToken, Task>? BeforeReaction { get; set; }

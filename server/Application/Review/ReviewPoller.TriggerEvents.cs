@@ -322,10 +322,15 @@ public sealed partial class ReviewPoller
             pr.HeadSha, closed ? pr.ClosedAt ?? pr.UpdatedAt : pr.UpdatedAt ?? fallback);
     }
 
+    // Lets an interleaving test release the in-flight host write when a second request reaches its gate.
+    internal Action<string>? BeforeSyncWait { get; set; }
+
     // Sync joins the same critical section as a pause. Polling and check deliveries already hold this gate.
     internal async Task<IDisposable> EnterSyncAsync(string repositoryId, CancellationToken ct)
     {
         var gate = state.GateForIdentity(repositoryId);
+        if (gate.CurrentCount == 0)
+            BeforeSyncWait?.Invoke(repositoryId);
         await gate.WaitAsync(ct);
         return new SyncLease(gate);
     }
