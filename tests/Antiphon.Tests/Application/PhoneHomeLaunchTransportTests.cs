@@ -95,7 +95,7 @@ public class PhoneHomeLaunchTransportTests
             world.PeerA.Reply = request => request.Operation is PhoneHomeOperation.Snapshot or PhoneHomeOperation.KillGeneration
                 ? Refusal(request) : null;
             await world.RecoverWithFailedEnqueueAsync();
-            world.PeerA.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(1);
+            world.PeerA.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(0);
         }
         else
         {
@@ -205,20 +205,34 @@ public class PhoneHomeLaunchTransportTests
     }
 
     [Test]
-    public async Task C2584_Failure_write_rollback_leaves_no_kill_and_the_recovered_brief_has_a_full_prompt()
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task C2584_Failure_write_rollback_leaves_no_kill_and_the_recovered_brief_has_a_full_prompt(bool busy)
     {
-        await using var world = await LaunchWorld.CreateAsync();
+        var wireClock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var world = await LaunchWorld.CreateAsync(wireClock: wireClock);
         await using var db = world.OpenDb();
-        var brief = await world.SeedBriefAsync(db, busy: false);
+        var brief = await world.SeedBriefAsync(db, busy);
         await db.Database.ExecuteSqlRawAsync("""
             ALTER TABLE "AgentSessions" ADD CONSTRAINT fail_terminal_write CHECK ("EndedAt" IS NULL) NOT VALID
             """);
-        world.PeerA.Reply = request => request.Operation is PhoneHomeOperation.Snapshot or PhoneHomeOperation.KillGeneration
-            ? Refusal(request) : null;
-        var failure = await world.AdvanceUntilEndedAsync(world.Launch());
+        // The runner accepted the mutation but cannot execute it yet. Only the server
+        // waiter expires. Reads and input can continue while the command is queued.
+        world.PeerA.SilentFor(PhoneHomeOperation.KillGeneration);
+        world.PeerA.Reply = request => request.Operation == PhoneHomeOperation.Snapshot ? Refusal(request) : null;
+        var launch = world.Launch();
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!launch.IsCompleted && DateTime.UtcNow < deadline && world.PeerA.RequestCount(PhoneHomeOperation.KillGeneration) == 0)
+            await Task.WhenAny(launch, Task.Delay(20));
+        var delayed = world.PeerA.Incoming.SingleOrDefault(f => f.Operation == PhoneHomeOperation.KillGeneration);
+        if (delayed is not null)
+        {
+            delayed.Payload!.Value.GetProperty("expectedAcceptedStartedAt").GetDateTime().ShouldBe(world.Generation);
+            world.ExpireKillWaiter(wireClock);
+        }
+        var failure = await world.AdvanceUntilEndedAsync(launch);
         failure.ShouldNotBeNull();
         failure.GetBaseException().Message.ShouldContain("fail_terminal_write");
-        world.PeerA.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(1);
         var debtAtRestart = await world.ReadKillIntentsAsync();
         (await world.ReadSessionAsync()).Status.ShouldBe(SessionStatus.Starting);
         await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "AgentSessions" DROP CONSTRAINT fail_terminal_write""");
@@ -226,10 +240,21 @@ public class PhoneHomeLaunchTransportTests
 
         await world.RecoverWithFailedEnqueueAsync();
 
-        if (debtAtRestart.Count != 0)
-            world.PeerA.Inputs.ShouldBeEmpty("recovery typed while the generation was marked for termination");
+        if (delayed is not null)
+        {
+            world.PeerA.Sessions[0] = world.PeerA.Sessions.Single() with { Status = "Exited" };
+            await world.PeerA.EmitAsync(Result(delayed, new RunnerKillGenerationResult(
+                world.SessionId, true, KillGenerationOutcomes.Killed, world.Generation)));
+        }
+        world.PeerA.Sessions.Single().Status.ShouldBe("Running", "a rolled back failure must never arm a late kill");
+        world.PeerA.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(0);
         debtAtRestart.ShouldBeEmpty();
         (await world.ReadSessionAsync()).Status.ShouldBe(SessionStatus.Running);
+        if (busy)
+        {
+            world.PeerA.Inputs.ShouldBeEmpty();
+            await world.WakeAsync();
+        }
         await AssertDeliveredAsync(world, db, brief);
     }
 
@@ -721,13 +746,14 @@ public class PhoneHomeLaunchTransportTests
 
         public static async Task<LaunchWorld> CreateAsync(
             int? launchTransportRetries = null, ISessionRunnerClient? localClient = null, bool remote = true,
-            AgentKind kind = AgentKind.Raw, PhoneHomeLimits? limits = null, RejectIntentLock? fault = null)
+            AgentKind kind = AgentKind.Raw, PhoneHomeLimits? limits = null, DbCommandInterceptor? fault = null,
+            TimeProvider? wireClock = null)
         {
             var world = new LaunchWorld { Kind = kind };
             world._schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             // Each case owns an independent connection epoch, admission limit and isolated database.
             using (TestTrace.Span("launch transport host start"))
-                world._host = await PhoneHomeTestHost.StartAsync(connectionString: world._schema.ConnectionString, limits: limits);
+                world._host = await PhoneHomeTestHost.StartAsync(clock: wireClock, connectionString: world._schema.ConnectionString, limits: limits);
             world.PeerA = await world._host.ConnectPeerAsync();
             world._host.Directory.MarkRecovered(await world._host.WaitLiveAsync());
             var phoneHome = PhoneHomeSettings(world._host, launchTransportRetries);
@@ -833,6 +859,20 @@ public class PhoneHomeLaunchTransportTests
         }
 
         public string Pending => $"pending:kill-generation:{RunnerId}:{Generation.Ticks}";
+
+        public void ExpireKillWaiter(FakeTimeProvider clock)
+        {
+            var live = _host.Directory.SnapshotLive()!;
+            var timeout = PhoneHomeLiveConnection.RequestTimeoutFor(PhoneHomeOperation.KillGeneration);
+            live.NoteHeartbeat(clock.GetUtcNow() + timeout);
+            clock.Advance(timeout);
+        }
+
+        public async Task WakeAsync()
+        {
+            await _harness.MarkIdleAsync(SessionId);
+            await _harness.Queue.OnTurnEndAsync(SessionId, default);
+        }
 
         public async Task<Guid> SeedBriefAsync(AppDbContext db, bool busy)
         {
