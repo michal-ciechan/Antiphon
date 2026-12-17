@@ -49,6 +49,29 @@ public class VerificationCustodyStoreTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void Producer_receipt_can_be_read_or_replayed_while_publication_handle_is_open(bool replay)
+    {
+        using var fixture = new StoreFixture();
+        var store = fixture.Store;
+        var bytes = store.SaveProducer(fixture.Receipt);
+        var path = store.PathFor(fixture.Binding.ExecutionId, "producer-receipt.json");
+
+        // On Windows, DeleteOnClose requests DELETE access like the outstanding rename handle.
+        // Elsewhere exercise the same operations with a concurrent reader.
+        using var publisher = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
+            OperatingSystem.IsWindows() ? FileOptions.DeleteOnClose : FileOptions.None);
+        if (OperatingSystem.IsWindows())
+            Should.Throw<IOException>(() => File.ReadAllBytes(path)).HResult.ShouldBe(unchecked((int)0x80070020));
+
+        var actual = replay
+            ? store.SaveProducer(fixture.Receipt)
+            : store.ReadReceipt(fixture.Binding, fixture.Receipt.Host, accepted: false);
+        actual.ShouldBe(bytes);
+    }
+
+    [Test]
     public void Immutable_receipt_replay_preserves_original_bytes_and_rejects_conflict()
     {
         using var fixture = new StoreFixture();
