@@ -93,7 +93,7 @@ public sealed class ReviewPublications
             if (binding.Target.Repository?.Key != claim.RepositoryKey || binding.Target.PrNumber != claim.PrNumber)
                 throw new CodeHostException(CodeHostFailureKind.Rejected, "Fix summary target does not match its claim.");
             // Another sender can win after commit, even before the original sender reaches this lock.
-            var comments = await binding.Host.ListConversationCommentsAsync(binding.Target, claim.ClaimedAt!.Value.AddMinutes(-1), ct);
+            var comments = await binding.Host.ListPullRequestCommentsAsync(binding.Target, ct);
             var marker = await FindMarkerAsync(binding, ReviewCommand.AnswerTag(claim.CommentId),
                 comments.Where(c => c.PrNumber == claim.PrNumber).Select(c => (c.Body, c.AuthorLogin)), ct);
             if (marker == Marker.Ambiguous)

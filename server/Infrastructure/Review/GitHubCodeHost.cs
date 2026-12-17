@@ -1464,6 +1464,29 @@ public sealed class GitHubCodeHost(
         return comments;
     }
 
+    public async Task<IReadOnlyList<CodeHostConversationComment>> ListPullRequestCommentsAsync(CodeHostTarget target, CancellationToken ct)
+    {
+        RequireCapturedRepository(target);
+        var number = RequirePr(target);
+        var path = $"{RepoPath(target)}/issues/{number}/comments";
+        var comments = new List<CodeHostConversationComment>();
+        for (var page = 1; page <= MaxListingPages; page++)
+        {
+            var body = await GetAsync(target, $"{path}?per_page={PageSize}&page={page}", JsonMediaType, ct);
+            using var entries = ParseArray(body, "pull request comments");
+            foreach (var entry in entries.RootElement.EnumerateArray())
+            {
+                if (entry.ValueKind != JsonValueKind.Object || Text(entry, "body") is null
+                    || ParseConversationComment(entry) is not { } comment || comment.PrNumber != number)
+                    throw new CodeHostException(CodeHostFailureKind.Unavailable, "Incomplete pull request comment evidence.");
+                comments.Add(comment);
+            }
+            if (entries.RootElement.GetArrayLength() < PageSize)
+                return comments;
+        }
+        throw new CodeHostException(CodeHostFailureKind.TooLarge, "Incomplete pull request history cannot rule out a previous delivery.");
+    }
+
     /// <summary>CARD-2412: <c>GET pulls/{n}/reviews</c>, page by page, keeping submitted reviews that have a body.</summary>
     public async Task<IReadOnlyList<CodeHostSubmittedReview>> ListSubmittedReviewsAsync(CodeHostTarget target, CancellationToken ct)
     {

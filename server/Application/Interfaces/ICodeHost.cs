@@ -210,6 +210,13 @@ public interface ICodeHost
     Task<IReadOnlyList<CodeHostConversationComment>> ListConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct);
 
     /// <summary>
+    /// Complete conversation evidence for a pending delivery on one repository-bound PR. Throw
+    /// when coverage is incomplete. The capped repository polling feed cannot prove absence.
+    /// </summary>
+    Task<IReadOnlyList<CodeHostConversationComment>> ListPullRequestCommentsAsync(CodeHostTarget target, CancellationToken ct) =>
+        throw new CodeHostException(CodeHostFailureKind.Unsupported, "The host cannot reconcile a conversation delivery.");
+
+    /// <summary>
     /// CARD-2412: submitted pull-request reviews on this PR (<c>COMMENTED</c>, <c>CHANGES_REQUESTED</c>, <c>APPROVED</c>).
     /// Pending reviews and empty bodies are left out. A host that cannot list them returns none.
     /// </summary>

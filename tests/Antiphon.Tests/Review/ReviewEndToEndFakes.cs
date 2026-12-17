@@ -625,6 +625,9 @@ public sealed class ScriptedCodeHost : ICodeHost
         }
     }
 
+    public async Task<IReadOnlyList<CodeHostConversationComment>> ListPullRequestCommentsAsync(CodeHostTarget target, CancellationToken ct) =>
+        (await ListConversationCommentsAsync(target, DateTime.UnixEpoch, ct)).Where(c => c.PrNumber == target.PrNumber).ToList();
+
     /// <summary>CARD-2412: submitted review bodies, in the order they were scripted.</summary>
     public Task<IReadOnlyList<CodeHostSubmittedReview>> ListSubmittedReviewsAsync(CodeHostTarget target, CancellationToken ct)
     {
