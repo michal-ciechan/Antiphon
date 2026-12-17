@@ -3,7 +3,7 @@ import { HttpResponse, http } from 'msw'
 import { Route, Routes } from 'react-router'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { server } from '../../../test/mocks/server'
-import { pasteInto, renderWithProviders, screen, userEvent, waitFor } from '../../../test/utils'
+import { pasteInto, renderWithProviders, screen, settleQueries, userEvent, waitFor } from '../../../test/utils'
 import type { TriggerRuleSettings } from '../../../api/reviewEngine'
 import { createSeed, runIdFor } from '../fake/seed'
 import { ReviewRunPage } from '../ReviewRunPage'
@@ -366,38 +366,44 @@ test('edits, reorders, previews and removes path entries, and shows the server e
     }),
   )
   const user = userEvent.setup()
-  renderWithProviders(<TriggerRuleEditor scope="repo" ruleKey="widget" />)
-  await user.click(await screen.findByRole('button', { name: 'Add path entry' }))
+  const { queryClient } = renderWithProviders(<TriggerRuleEditor scope="repo" ruleKey="widget" />)
+  await settleQueries(queryClient)
+  await user.click(screen.getByText('Add path entry'))
   const entry = (number: number) => within(screen.getByRole('group', { name: `Path entry ${number}` }))
-  await pasteInto(entry(2).getByLabelText('Match patterns'), 'docs/**\n*.md')
-  await pasteInto(entry(2).getByLabelText('Owners'), '@acme/docs, alice')
-  await user.selectOptions(entry(2).getByLabelText('Updates'), 'Auto')
-  await user.selectOptions(entry(2).getByLabelText('Base moved'), 'Auto')
-  await user.type(entry(2).getByLabelText('Update debounce (seconds)'), '30')
+  const addedEntry = entry(2)
+  await pasteInto(addedEntry.getByLabelText('Match patterns'), 'docs/**\n*.md')
+  await pasteInto(addedEntry.getByLabelText('Owners'), '@acme/docs, alice')
+  await user.selectOptions(addedEntry.getByLabelText('Updates'), 'Auto')
+  await user.selectOptions(addedEntry.getByLabelText('Base moved'), 'Auto')
+  await user.type(addedEntry.getByLabelText('Update debounce (seconds)'), '30')
   await pasteInto(screen.getByLabelText('Test a path'), 'docs/guide.md')
   expect(screen.getByText('Matches path entry 1.')).toBeVisible()
   await pasteInto(screen.getByLabelText('Code owners for test path'), '@ALICE')
   expect(screen.getByText('Matches path entry 2.')).toBeVisible()
-  await user.click(entry(2).getByRole('button', { name: 'Move up' }))
+  await user.click(addedEntry.getByRole('button', { name: 'Move up' }))
   expect(entry(1).getByLabelText('Owners')).toHaveValue('@acme/docs, alice')
   expect(screen.getByText('Matches path entry 2.')).toBeVisible()
-  await user.click(screen.getByRole('button', { name: 'Save rule' }))
-  await waitFor(() => expect(writes).toEqual([{ paths: [
+  await user.click(screen.getByText('Save rule'))
+  await settleQueries(queryClient)
+  expect(writes).toEqual([{ paths: [
     { match: ['docs/**', '*.md'], owners: ['@acme/docs', 'alice'], updates: 'Auto', baseMoved: 'Auto', updateDebounceSeconds: 30 },
     { match: ['docs/'], start: 'Off' },
-  ] }]))
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Save rule' })).toBeEnabled())
-  const patterns = entry(1).getByLabelText('Match patterns')
+  ] }])
+  expect(screen.getByText('Save rule').closest('button')).toBeEnabled()
+  const editedEntry = entry(1)
+  const patterns = editedEntry.getByLabelText('Match patterns')
   await user.clear(patterns)
   await pasteInto(patterns, 'docs/**\n[invalid]')
-  await user.click(screen.getByRole('button', { name: 'Save rule' }))
-  expect(await entry(1).findByRole('alert')).toHaveTextContent(message)
+  await user.click(screen.getByText('Save rule'))
+  await settleQueries(queryClient)
+  expect(editedEntry.getByRole('alert')).toHaveTextContent(message)
   expect(entry(2).queryByRole('alert')).toBeNull()
-  await user.click(entry(1).getByRole('button', { name: 'Remove entry' }))
+  await user.click(editedEntry.getByRole('button', { name: 'Remove entry' }))
   expect(screen.queryByRole('group', { name: 'Path entry 2' })).toBeNull()
   expect(entry(1).getByLabelText('Match patterns')).toHaveValue('docs/')
-  await user.click(screen.getByRole('button', { name: 'Save rule' }))
-  await waitFor(() => expect(writes.at(-1)).toEqual({ paths: [{ match: ['docs/'], start: 'Off' }] }))
+  await user.click(screen.getByText('Save rule'))
+  await settleQueries(queryClient)
+  expect(writes.at(-1)).toEqual({ paths: [{ match: ['docs/'], start: 'Off' }] })
 })
 
 test('reopens and saves team owner applicability with layer and author applicability', async () => {
