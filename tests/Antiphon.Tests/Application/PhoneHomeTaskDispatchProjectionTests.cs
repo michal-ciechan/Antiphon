@@ -17,6 +17,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -312,9 +313,14 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
         var taskId = await SeedAsync(schema, workspace.Path, host.AllowedRunnerId, AgentKind.Grok);
         var sink = new RecordingLaunchSink();
         var git = new PushGit();
-        var (dispatcher, _) = CreateDispatcher(schema, host, sink, git, allowDelegatedTasks: false);
-
-        await dispatcher.TickAsync(CancellationToken.None);
+        // Policy refusal and its failure receipt happen in one logical tick.
+        // Keep cold JIT and schema load off the dispatcher's diagnostic clock.
+        var graph = CreateDispatcher(schema, host, sink, git, allowDelegatedTasks: false,
+            dispatcherClock: new FakeTimeProvider(DateTimeOffset.UtcNow));
+        await using var services = graph.Services;
+        var result = await graph.Dispatcher.TickAsync(CancellationToken.None);
+        result.Failures.ShouldBe(1);
+        result.AdmissionStorageFailures.ShouldBe(0);
 
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var task = await db.AgentTasks.SingleAsync(t => t.Id == taskId);
