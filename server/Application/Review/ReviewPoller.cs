@@ -521,7 +521,7 @@ public sealed partial class ReviewPoller(
                     var delivery = ReviewPublications.PendingSummaries(prior, IReviewPollingStore.FixSummaryPrefix)
                         .SingleOrDefault(c => c.CommentId == comment.Id);
                     if (delivery is not null)
-                        await DeliverCommandSummariesAsync(binding, [delivery], open, tally, ct);
+                        await DeliverCommandSummariesAsync(binding, [delivery], open, tally, explicitReplay: false, ct);
                 }
                 return false;
             }
@@ -559,7 +559,7 @@ public sealed partial class ReviewPoller(
         else if (summaries.Count > 0)
         {
             await BestEffortAsync(() => binding.Host.AddCommentReactionAsync(target, comment.Id, AcceptedReaction, ct), name, comment.Id);
-            await DeliverCommandSummariesAsync(binding, summaries, open, tally, ct);
+            await DeliverCommandSummariesAsync(binding, summaries, open, tally, explicitReplay: true, ct);
         }
 
         // Publish only after the override and its command claim have committed, even on a host without replies.
@@ -571,7 +571,7 @@ public sealed partial class ReviewPoller(
     }
 
     private async Task DeliverCommandSummariesAsync(CodeHostBinding binding, IReadOnlyList<ReviewPollingCommandClaim> summaries,
-        IReadOnlyDictionary<int, CodeHostOpenPullRequest> open, Tally tally, CancellationToken ct)
+        IReadOnlyDictionary<int, CodeHostOpenPullRequest> open, Tally tally, bool explicitReplay, CancellationToken ct)
     {
         // A later command in this repository pass may request a delivery already tried by recovery.
         var pending = summaries.Where(c => tally.AttemptedSummaries.Add(c.CommentId)).ToList();
@@ -582,7 +582,7 @@ public sealed partial class ReviewPoller(
         {
             var number = claim.PrNumber!.Value;
             return binding with { Target = binding.Target with { PrNumber = number, HeadRef = open.GetValueOrDefault(number)?.HeadSha } };
-        }, ct);
+        }, explicitReplay, ct);
     }
 
     /// <summary>
@@ -600,7 +600,8 @@ public sealed partial class ReviewPoller(
         // same ordinary replies pending indefinitely while PR-specific summary history works.
         var summaries = await store.PendingCommandSummariesAsync(repositoryKey, MaxAcknowledgementAttempts,
             MaxAcknowledgementsPerPass, ct);
-        await ActAsync(tally, "summary recovery", () => DeliverCommandSummariesAsync(binding, summaries, open, tally, ct), ct);
+        await ActAsync(tally, "summary recovery", () =>
+            DeliverCommandSummariesAsync(binding, summaries, open, tally, explicitReplay: false, ct), ct);
         var pending = await store.PendingAcknowledgementsAsync(repositoryKey, MaxAcknowledgementAttempts,
             MaxAcknowledgementsPerPass, ct);
         if (pending.Count == 0)

@@ -120,13 +120,13 @@ public sealed class ReviewPublications
                 && run.Subject.PrNumber == claim.PrNumber && RepositoryKey(target.RunId, run.Subject) == claim.RepositoryKey)
                 return _router.AuditWrites(_router.Resolve(run.Subject), target.RunId, target.Head);
             throw new CodeHostException(CodeHostFailureKind.Rejected, "Missing or mismatched fix summary target.");
-        }, ct);
+        }, explicitReplay: false, ct);
     }
 
     // Each attempt owns its transaction. Preserve unexpected interruptions for the caller,
     // but only after giving the remaining deliveries their turn. Cancellation stops the pass.
     internal async Task DeliverAllAsync(IReadOnlyList<ReviewPollingCommandClaim> claims,
-        Func<ReviewPollingCommandClaim, CodeHostBinding> resolve, CancellationToken ct)
+        Func<ReviewPollingCommandClaim, CodeHostBinding> resolve, bool explicitReplay, CancellationToken ct)
     {
         ExceptionDispatchInfo? failure = null;
         foreach (var claim in claims)
@@ -134,7 +134,7 @@ public sealed class ReviewPublications
             ct.ThrowIfCancellationRequested();
             try
             {
-                await DeliverAsync(claim, resolve, ct);
+                await DeliverAsync(claim, resolve, explicitReplay, ct);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
@@ -145,13 +145,18 @@ public sealed class ReviewPublications
         failure?.Throw();
     }
 
-    private async Task DeliverAsync(ReviewPollingCommandClaim claim, Func<ReviewPollingCommandClaim, CodeHostBinding> resolve, CancellationToken ct)
+    private async Task DeliverAsync(ReviewPollingCommandClaim claim, Func<ReviewPollingCommandClaim, CodeHostBinding> resolve,
+        bool explicitReplay, CancellationToken ct)
     {
         await using var transaction = await _unit.BeginAsync(ct, joinExisting: false);
-        // Background selectors only return claims below the limit. An explicit replay grants
-        // one more attempt against the observed count, without resetting the automatic budget.
-        var limit = Math.Max(ReviewPoller.MaxAcknowledgementAttempts, claim.AckAttempts + 1);
+        var limit = ReviewPoller.MaxAcknowledgementAttempts;
+        if (explicitReplay)
+            limit = Math.Max(limit, claim.AckAttempts + 1);
         if (!await _claims.TryBeginAcknowledgementAsync(claim.RepositoryKey, claim.CommentId, limit, ct))
+            return;
+        // A waiting UPDATE's snapshot predates the other sender's commit on the separate counter.
+        // Read it under the delivery lock in a fresh statement. Returning rolls back the tentative attempt.
+        if (!explicitReplay && await _claims.SummaryReadsExhaustedAsync(claim.RepositoryKey, claim.CommentId, ct))
             return;
         CodeHostBinding binding;
         Marker marker;

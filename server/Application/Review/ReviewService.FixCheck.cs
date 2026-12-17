@@ -16,7 +16,7 @@ public sealed partial class ReviewService
     {
         var (report, summaries, subject) = await CheckFixesCoreAsync(id, steerPrompt, ct);
         await PublishAsync(id, ct);
-        await publications.DeliverAllAsync(summaries, _ => router.AuditWrites(router.Resolve(subject), id, report.Head), ct);
+        await publications.DeliverAllAsync(summaries, _ => router.AuditWrites(router.Resolve(subject), id, report.Head), explicitReplay: true, ct);
         return report;
     }
 

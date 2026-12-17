@@ -91,6 +91,10 @@ internal sealed class ReviewPollingStore(AppDbContext db) : IReviewPollingStore
                select claim;
     }
 
+    public Task<bool> SummaryReadsExhaustedAsync(string repositoryKey, string commentId, CancellationToken ct) =>
+        db.Set<ReviewPollingCommandClaim>().AnyAsync(c => c.RepositoryKey == repositoryKey
+            && c.CommentId == ReadFailurePrefix + commentId && c.AckAttempts >= IReviewPollingStore.MaxSummaryReadFailures, ct);
+
     public async Task<int> RecordSummaryReadFailureAsync(string repositoryKey, string commentId, DateTime now, CancellationToken ct)
     {
         // The sender still holds the delivery lock. Refund its tentative post attempt

@@ -153,7 +153,7 @@ public partial class ReviewPollingApiTests
             var binding = router.Resolve(check.Subject);
             check.Summaries.ShouldHaveSingleItem();
             await scope.ServiceProvider.GetRequiredService<ReviewPublications>()
-                .DeliverAllAsync(check.Summaries, _ => binding, default);
+                .DeliverAllAsync(check.Summaries, _ => binding, explicitReplay: true, default);
         }
     }
 
