@@ -60,7 +60,14 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
         var exit = await CheckpointApp.ExecuteAsync(run, CancellationToken.None, Runtime(driver, _ => source, realSnapshots: true));
         var report = Read(run);
         // The one case here that writes host.txt and git.txt for real: git answers the unborn fixture HEAD (git children).
-        File.ReadAllText(Path.Combine(run, "git.txt")).ShouldStartWith("HEAD=git-failed 128");
+        // HEAD fails as it would without a repository, but only a real git status lists the untracked fixture project
+        // (GitSnapshot's no-repository shortcut writes "git-failed 128" there).
+        var gitText = File.ReadAllText(Path.Combine(run, "git.txt"));
+        gitText.ShouldStartWith("HEAD=git-failed 128");
+        gitText.ShouldContain("?? sample/");
+        var hostText = File.ReadAllText(Path.Combine(run, "host.txt"));
+        hostText.ShouldNotBe("fixture");
+        hostText.ShouldContain("dotnet=");
         // Preserve the nested receipt in the outer TRX before the fixture removes its scratch root.
         Console.WriteLine("W-1 nested receipt: " + ReportWriter.JsonText(report));
         exit.ShouldBe(0, "host-output-cleanup");

@@ -287,11 +287,16 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
             json[collection]![0]!["id"] = identity;
             File.WriteAllText(path, json.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
             var before = Directory.GetFiles(run).ToDictionary(file => file, File.ReadAllBytes);
-            // Group-110 round 33: every combination runs the CLI dispatch in-process (Program.RunAsync). The identity
-            // refusal is decided inside RunAsync; the out-of-process path (Main, stdout, exit code) for each verb is
-            // pinned by malformed_state_shape_by_verb_table_matches_documented_exits (one native child per verb). This
-            // test used 8 dotnet children (state.json status and report.json validate for each identity).
-            var result = await RunReceiptCommandAsync(root, run, verb);
+            // Group-110 round 33: the identity refusal is decided inside Program.RunAsync, so every combination runs
+            // in process except one: the empty identity's report.json/rows/validate runs as a native child, the one
+            // out-of-process validate that refuses (exit 2, CHECKPOINT SOURCE INVALID). The out-of-process path of the
+            // other verbs (and validate's exit 0) is malformed_state_shape_by_verb_table_matches_documented_exits, one
+            // native child per verb. This test used 8 dotnet children (state.json status and report.json validate for
+            // each identity); now 1.
+            var native = identity == "" && (receipt, collection, verb) is ("report.json", "rows", "validate");
+            var result = native ? await Child(root, run, verb) : await RunReceiptCommandAsync(root, run, verb);
+            if (native && (result.Exit != 2 || !result.Output.Contains("CHECKPOINT SOURCE INVALID reason=", StringComparison.Ordinal)))
+                failures.Add($"native {receipt}/{collection}/{verb}: expected exit=2 CHECKPOINT SOURCE INVALID, exit={result.Exit} {result.Output}");
             var expected = valid && verb != "clean" ? 0 : 2;
             if (result.Exit != expected)
                 failures.Add($"{receipt}/{collection}/{verb}: expected={expected} exit={result.Exit} {result.Output}");
