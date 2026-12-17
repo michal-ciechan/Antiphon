@@ -135,12 +135,15 @@ public sealed class CheckpointOutputLedger(CheckpointCleanupContext context)
             if (!Io.FileExists(Path.Combine(root, Ledger))) return "output-ledger-missing";
             if (!SafeWrite.WasCreated(root)) return "output-memory-authority-missing; left in place: " + root + "; remove it manually";
             if (!SafeWrite.MatchesIdentity(root)) return "output-identity-mismatch; left in place: " + root;
-            entries = Inventory(root);
+            // The outer index cannot describe a nested checkout. Scheduled deletes
+            // already checked for Git metadata in CheckpointDelete.TreeReason.
+            entries = Inventory(root, rejectNestedRepository: !rootAdmitted);
             entries.Add(Ledger, "file");
             foreach (var path in entries.Keys)
                 if (!SafeWrite.MatchesCreation(Path.Combine(root, path)))
                     return "output-ledger-mismatch; left in place: " + Path.Combine(root, path);
         }
+        catch (NestedRepositoryException) { return "nested_repository"; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         { return "output-inventory-failed"; }
 
@@ -197,7 +200,9 @@ public sealed class CheckpointOutputLedger(CheckpointCleanupContext context)
         return false;
     }
 
-    private Dictionary<string, string> Inventory(string root)
+    private sealed class NestedRepositoryException : IOException;
+
+    private Dictionary<string, string> Inventory(string root, bool rejectNestedRepository = false)
     {
         var entries = new Dictionary<string, string>(StringComparer.Ordinal);
         var queue = new Queue<string>();
@@ -206,6 +211,8 @@ public sealed class CheckpointOutputLedger(CheckpointCleanupContext context)
         {
             foreach (var path in Io.Enumerate(directory))
             {
+                if (rejectNestedRepository && CheckpointDelete.IsGitMetadataName(path))
+                    throw new NestedRepositoryException();
                 if (!Io.PlainlyNotReparsePoint(path)
                     && (Io.LinkTarget(path) is not null || (Io.Attributes(path) & FileAttributes.ReparsePoint) != 0))
                     throw new IOException("linked output");

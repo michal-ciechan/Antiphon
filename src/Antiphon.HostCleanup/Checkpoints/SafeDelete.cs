@@ -252,7 +252,7 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
         return null;
     }
 
-    private bool IsGitMetadataName(string path) =>
+    internal static bool IsGitMetadataName(string path) =>
         string.Equals(Path.GetFileName(path), ".git", StringComparison.Ordinal);
 
     // A git answer is required. No metadata is "not a repository", and that is a refusal
