@@ -191,12 +191,13 @@ export function DiffHunk({
   const [unfolded, setUnfolded] = useState(false)
   if (!hunk) return <Text size="xs" c="dimmed">This hunk is not in the diff.</Text>
   const language = LANGUAGES[hunk.path.split('.').pop()?.toLowerCase() ?? '']
-  const folded = !unfolded && from ? hunk.lines.filter((line) => (line.new ?? line.old ?? 0) < from).length : 0
-  const lines = folded > 0 ? hunk.lines.filter((line) => (line.new ?? line.old ?? 0) >= from!) : hunk.lines
+  const folded = !unfolded && from ? hunk.lines.findIndex((line) => line.new === from) : 0
+  const lines = folded > 0 ? hunk.lines.slice(folded) : hunk.lines
+  const start = folded > 0 ? from! : hunk.newStart || 1
   return (
     <Paper withBorder radius="sm" p={0} data-testid={`hunk-${hunk.id}`}>
       <Group justify="space-between" px="xs" py={4} bg="var(--mantine-color-default-hover)">
-        <RefLink refTo={{ path: hunk.path, line: hunk.newStart || 1, inDiff: hunk.newLines > 0, repo: hunk.repo }} ctx={ctx} />
+        <RefLink refTo={{ path: hunk.path, line: start, inDiff: hunk.newLines > 0, repo: hunk.repo }} ctx={ctx} />
         <Text size="xs" c="dimmed" ff="monospace">
           {hunk.header}
         </Text>
@@ -289,7 +290,12 @@ export function TestMatrix({ rows, ctx }: { rows: DeckTestRow[]; ctx: DeckContex
                 {row.status}
               </Badge>
             </Table.Td>
-            <Table.Td>{row.name}</Table.Td>
+            <Table.Td>
+              {row.name}
+              {row.ref && row.detail && row.detail !== 'test method' && (
+                <Text size="xs" c="dimmed">{row.detail}</Text>
+              )}
+            </Table.Td>
             <Table.Td>{row.ref ? <RefLink refTo={row.ref} ctx={ctx} /> : <Text size="xs" c="dimmed">{row.detail}</Text>}</Table.Td>
           </Table.Tr>
         ))}

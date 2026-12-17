@@ -1,4 +1,6 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
+using Antiphon.Server.Application.Review.Execution;
 
 namespace Antiphon.Server.Application.Review.Deck;
 
@@ -13,6 +15,10 @@ public sealed record DeckStory(int Version, DeckPr Pr, IReadOnlyList<DeckSlide> 
     /// <summary>The immutable graph used for this deck's iteration. A later round can replace the run's pin.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Guid? WorkflowRevisionId { get; init; }
+
+    /// <summary>Publication and eligible findings used for this story. Unstamped decks are history only.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FindingEvidence { get; init; }
 
     /// <summary>GitHub #219: the deck kind (<c>release</c>, <c>summary</c>, <c>linked</c>, <c>release-range</c>); null for a reviewer deck.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -40,9 +46,22 @@ public sealed record DeckStory(int Version, DeckPr Pr, IReadOnlyList<DeckSlide> 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<DeckDiffFile>? DiffCoverage { get; init; }
 
-    // Per-file provenance is for readers. It can exceed the entire model context on a large PR.
+    internal static DeckStory? Read(string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<DeckStory>(json, ReviewWalk.Json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    // Leave cache metadata and potentially large per-file provenance out of the model context.
     internal DeckStory WithoutCoverage() => this with
     {
+        FindingEvidence = null,
         DiffCoverage = null,
         Slides = Slides.Select(s => s.WithoutCoverage()).ToList(),
     };

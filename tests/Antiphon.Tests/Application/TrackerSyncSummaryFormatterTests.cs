@@ -275,6 +275,16 @@ public class TrackerSyncSummaryFormatterTests
 
     // ---- helpers ---------------------------------------------------------------------------------
 
+    [Test]
+    public void Cards_moved_to_match_status_labels_get_their_own_line()
+    {
+        var board = Board("B", Change(TrackerSyncChangeKind.MovedFromGitHub, "CARD-0307", "#307"));
+
+        var lines = TrackerSyncSummaryFormatter.Format([(board, GitHubConfig())])!.Split('\n');
+
+        lines[1].ShouldBe("- 1 card moved to match GitHub status labels: CARD-0307 (#307)");
+    }
+
     private static TrackerSyncBoardResult Board(string name, params TrackerSyncChange[] changes) =>
         new(Guid.NewGuid(), name, 0, 0, 0, 0, 0, 0, []) { Changes = changes };
 

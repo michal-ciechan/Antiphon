@@ -79,10 +79,39 @@ public sealed record BlastRadiusDto(int Reach, int ExternalContract, int Data, i
 /// <c>none</c> (nothing awaited) or <c>off</c> (WaitForChecks off), the counts, and each awaited check with its link.
 /// </summary>
 public sealed record ReviewRunChecksDto(string HeadSha, string State, int Passed, int Total, string Summary, DateTime ReadAt,
-    IReadOnlyList<ReviewRunCheckDto> Checks);
+    IReadOnlyList<ReviewRunCheckDto> Checks)
+{
+    /// <summary>
+    /// GitHub #333: the checks could not be read (<c>CI unknown</c>: the code host refused, or the required list could not be read). They
+    /// stay pending, and a refresh or a poll reads them again.
+    /// </summary>
+    public bool Unknown => State == "pending" && Summary.StartsWith(Execution.ReviewChecksWait.UnknownPrefix, StringComparison.Ordinal);
 
-/// <summary>GitHub #283: one awaited check: <c>passed</c>, <c>failed</c>, <c>pending</c> or <c>expected</c> (not reported yet).</summary>
-public sealed record ReviewRunCheckDto(string Name, string State, string? Url);
+    /// <summary>
+    /// GitHub #333: for a run behind the PR head (no round for the new commits yet), the checks on the PR's latest head, read beside the
+    /// reviewed head's; null otherwise.
+    /// </summary>
+    public ReviewRunChecksDto? Latest { get; init; }
+
+    /// <summary>
+    /// GitHub #337: the bot approved this head under <c>WaitForChecks: watch</c> and the run keeps reading its checks (check events, refresh,
+    /// a due poll) after the approval.
+    /// </summary>
+    public bool Watching { get; init; }
+
+    /// <summary>GitHub #337: the failed set a watched run last announced on the PR (head and names), so one failure is announced once.</summary>
+    public string? Announced { get; init; }
+}
+
+/// <summary>
+/// GitHub #283: one awaited check: <c>passed</c>, <c>failed</c>, <c>pending</c> or <c>expected</c> (not reported yet). GitHub #337: with the
+/// code host's description of it (a status's description, a check run's title).
+/// </summary>
+public sealed record ReviewRunCheckDto(string Name, string State, string? Url, string? Description = null)
+{
+    /// <summary>GitHub #337: a waiting check whose description speaks of approvals: it turns green only once enough people approve.</summary>
+    public bool WaitsForApprovals => State is "pending" or "expected" && Execution.ReviewChecksWait.CountsApprovals(Description);
+}
 
 /// <summary>
 /// CARD-2540 (GitHub #297): who paused automatic rounds on the PR, when, and why (null when no reason was given); <c>Until</c> is when
@@ -113,7 +142,14 @@ public class ReviewRunSummaryDto
     /// GitHub #283: no open finding above the bar (below-bar and advice findings left out) and every required check passed on the current
     /// head (or none is required): what the row's clean mark shows. False while the checks have not been read on this head.
     /// </summary>
-    public bool Clean => Checks is { State: "passed" or "none" or "off" } && OpenFindings - OpenBelowBar - OpenAdvice <= 0;
+    public bool Clean => CurrentChecks is { State: "passed" or "none" or "off" } && OpenFindings - OpenBelowBar - OpenAdvice <= 0;
+
+    /// <summary>
+    /// GitHub #333: the checks that say where CI stands: the reviewed head's, or the latest head's when the reviewed head's could not be read
+    /// and the run is behind (so an old read error does not stay on the badge, <c>clean:</c> and the digest).
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ReviewRunChecksDto? CurrentChecks => Checks is { Unknown: true, Latest: { } latest } ? latest : Checks;
 
     public string? BehindHeadSha { get; init; }
     public DateTime? BehindSince { get; init; }
@@ -249,6 +285,9 @@ public sealed record ReviewOpenGateDto(Guid Id, ReviewGateKind Kind, string? Nod
     /// <summary>GitHub #287: the team the gate waits on, so owner chips beside it show that team once, highlighted; null when none resolved.</summary>
     public string? TeamKey { get; init; }
 
+    /// <summary>GitHub #334: an approval on the code host shown on the gate (the digest names it); null when none.</summary>
+    public ReviewHostApprovalNote? HostApproval { get; init; }
+
     /// <summary>
     /// The readable gate name: per kind, with the bot-round-limit review named for what it is; a custom node takes its workflow
     /// node's own title (CARD-2214, GitHub #90 item 3) and keeps its id only when the node has none.
@@ -280,6 +319,7 @@ public sealed record ReviewOpenGateDto(Guid Id, ReviewGateKind Kind, string? Nod
             AssigneeLogin = g.AssigneeLogin,
             ReasonDetails = ReviewGateReasons.Read(g.ReasonDetailsJson, g.Reasons),
             TeamKey = g.TeamKey,
+            HostApproval = ReviewHostApproval.Read(g.HostApprovalJson),
         })
         .FirstOrDefault();
 }
@@ -690,7 +730,23 @@ public sealed record ReviewFindingDto(
 
     /// <summary>GitHub #167: the posting bar of the round it was placed in, and the score compared; null when not known.</summary>
     public ReviewRoundBarDto? RoundBar { get; init; }
+
+    /// <summary>GitHub #335: people's reactions on the finding's comment, as the last sync read them; null when none was seen.</summary>
+    public ReviewFindingReactionsDto? Reactions { get; init; }
 }
+
+/// <summary>
+/// GitHub #335: the reactions on a finding's comment: how many say it was useful (<see cref="Positive"/>), how many that it may be noise
+/// (<see cref="Negative"/>), and each one still there (who, which, what it meant, when). Removed reactions are not counted or listed.
+/// </summary>
+public sealed record ReviewFindingReactionsDto(int Positive, int Negative, IReadOnlyList<ReviewFindingReactionDto> Items)
+{
+    public static ReviewFindingReactionsDto From(ReviewFindingReactions reactions) => new(reactions.Positive, reactions.Negative,
+        reactions.Items.Where(i => i.RemovedAt is null).Select(i => new ReviewFindingReactionDto(i.Login, i.Content, i.Meaning, i.ReactedAt)).ToList());
+}
+
+/// <summary>GitHub #335: one reaction: who, its content (<c>+1</c>), what it meant (<c>positive</c>, <c>negative</c>, <c>ignored</c>) and when.</summary>
+public sealed record ReviewFindingReactionDto(string Login, string Content, string Meaning, DateTime ReactedAt);
 
 /// <summary>
 /// A candidate dropped before publishing (GitHub #79): <c>Stage</c> is <c>collate</c> (a duplicate, or an
@@ -761,11 +817,19 @@ public sealed record ReviewGateDto(
 {
     /// <summary>GitHub #227: <see cref="Reasons"/> as data: a check reason carries the check's id, title and severity.</summary>
     public IReadOnlyList<ReviewGateReason> ReasonDetails { get; init; } = [];
+
+    /// <summary>GitHub #334: a person's approval on the code host the gate saw, and what it did (decided it, or only shown); null when none.</summary>
+    public ReviewHostApprovalNote? HostApproval { get; init; }
 }
 
 public sealed record GatePassDto(string Login, string Reason, DateTime At);
 
-public sealed record GateDecisionRequest(ReviewGateDecision Decision, string? SteerPrompt = null);
+/// <param name="Findings">
+/// GitHub #336: a disputed findings gate only: a decision for each listed finding by key (<c>{"F5": "Approve", "F10": "AnotherRound"}</c>);
+/// <see cref="Decision"/> covers every listed finding not in it ("apply to all").
+/// </param>
+public sealed record GateDecisionRequest(ReviewGateDecision Decision, string? SteerPrompt = null,
+    IReadOnlyDictionary<string, ReviewGateDecision>? Findings = null);
 
 public sealed record GateAssignRequest(string? Login = null);
 

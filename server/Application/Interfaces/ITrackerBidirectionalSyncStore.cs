@@ -35,4 +35,7 @@ public interface ITrackerBidirectionalSyncStore
 
     /// <summary>Stages a new external issue ref for the next save.</summary>
     void AddExternalIssueRef(ExternalIssueRef issueRef);
+
+    /// <summary>The other cards queued for <paramref name="agentId"/>, tracked, for compacting the queue after a card leaves it.</summary>
+    Task<List<Card>> ReadOtherQueuedCardsAsync(Guid agentId, Guid cardId, CancellationToken ct);
 }

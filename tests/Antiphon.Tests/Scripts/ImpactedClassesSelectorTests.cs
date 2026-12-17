@@ -1111,6 +1111,19 @@ public sealed partial class ImpactedClassesSelectorTests
     }
 
     [Test]
+    public async Task Temp_family_registry_merge_filter_uses_its_declaring_project()
+    {
+        var selected = await RunAsync(Root(), "--merge-subset", "--path",
+            "src/Antiphon.SessionRunner/RunnerTempSweep.cs", "--json");
+        selected.Exit.ShouldBe(0, selected.Text);
+        using var json = JsonDocument.Parse(selected.Stdout);
+        FilterRows(json.RootElement, "filters")
+            .Where(row => row.Filter.Contains("(C1677TempFamilyRegistryTests*)", StringComparison.Ordinal))
+            .Select(row => row.Project)
+            .ShouldBe(["tests/Antiphon.SessionRunner.Tests"]);
+    }
+
+    [Test]
     public async Task C1819_nightly_policy_selects_the_live_lane_and_nightly_core_classes()
     {
         await AssertFakeDiff(

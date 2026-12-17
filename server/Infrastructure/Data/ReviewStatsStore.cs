@@ -17,7 +17,7 @@ public sealed class ReviewStatsStore(AppDbContext db) : IReviewStatsStore
         var ids = runIds.ToArray();
         var findings = ids.Length == 0 ? []
             : await db.ReviewFindings.AsNoTracking().Where(f => ids.Contains(f.RunId))
-                .Select(f => new { f.RunId, f.Severity, f.Status, f.CheckId, f.Flags })
+                .Select(f => new { f.RunId, f.Severity, f.Status, f.CheckId, f.Flags, f.ReactionsJson })
                 .ToListAsync(ct);
 
         // The first round's end (CARD-2539 Review f93836fc D-1): the latest completion among the steps of each run's first real iteration
@@ -97,7 +97,7 @@ public sealed class ReviewStatsStore(AppDbContext db) : IReviewStatsStore
             ids.Select(id => new ReviewStatsRunRow(id, first.GetValueOrDefault(id), bot.GetValueOrDefault(id), drops.GetValueOrDefault(id),
                 layers.GetValueOrDefault(id))).ToList(),
             findings.Select(f => new ReviewStatsFindingRow(f.RunId, f.Severity, f.Status, f.CheckId,
-                f.Flags.Contains(ExternalFlag, StringComparer.OrdinalIgnoreCase))).ToList(),
+                f.Flags.Contains(ExternalFlag, StringComparer.OrdinalIgnoreCase), f.ReactionsJson)).ToList(),
             gateRows.OrderBy(g => g.OpenedAt).ThenBy(g => g.GateId).Select(g => g with { LayerTeam = layers.GetValueOrDefault(g.RunId) }).ToList());
     }
 

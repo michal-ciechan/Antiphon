@@ -67,7 +67,7 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
 
     internal DeleteResult ApplyToolCopy(string path, DeleteOwnership ownership, ToolCopyAuthority authority,
         Action? beforeDelete = null) =>
-        ApplyCore(path, ownership, beforeDelete, authority.Check, authority);
+        ApplyCore(path, ownership, beforeDelete, () => authority.Check(tracked: false), authority);
 
     private DeleteResult ApplyCore(string path, DeleteOwnership ownership, Action? beforeDelete,
         Func<string?>? inventoryCheck, ToolCopyAuthority? toolAuthority)
@@ -98,7 +98,7 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
                 return Result(DeleteDisposition.Refused, "left in place: " + full + "; current-process creation record missing or changed");
             Io.DeleteAnchored(full, expected, directory: false);
         }
-        else if (toolAuthority!.Remove(full) is { } stopped)
+        else if (toolAuthority!.Remove(full, trackedChecked: true) is { } stopped)
             return Result(DeleteDisposition.Refused, stopped);
         return Result(DeleteDisposition.Deleted);
     }

@@ -9,6 +9,7 @@ import { SectionLabel } from '../components/SectionLabel'
 import { NODE_STATUS_META, modelColor } from '../reviewMeta'
 import { costSplit, fmtDuration, fmtTokens, shaRange, triggerLabel, type CostSplit } from '../reviewFormat'
 import { iterationInfo, iterationsOf } from './workflow/overlay'
+import { hostApprovalDecides } from './hostApproval'
 
 const LABEL_W = 150
 const LANE_H = 18
@@ -85,7 +86,8 @@ function buildTracks(run: ReviewRunDetailDto, now: number): Track[] {
 function decider(g: ReviewGateDto): string {
   if (!g.decidedBy) return 'someone'
   const who = g.decidedBy === g.assigneeLogin && g.assigneeDisplayName ? g.assigneeDisplayName : `@${g.decidedBy}`
-  // GitHub #133: a decision made through a BYOA key says so.
+  // GitHub #133: a decision made through a BYOA key says so. GitHub #334: so does one an approval on GitHub made.
+  if (hostApprovalDecides(g.hostApproval) && g.hostApproval?.login === g.decidedBy) return `${who} on GitHub`
   return g.decidedViaByoa ? `${who} via BYOA` : who
 }
 

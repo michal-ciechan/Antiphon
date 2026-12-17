@@ -18,6 +18,10 @@ export interface ReviewRunCheckDto {
   name: string
   state: 'passed' | 'failed' | 'pending' | 'expected'
   url: string | null
+  /** GitHub #337: the code host's line about the check (a status's description, a check run's title), e.g. "requires 2 approvals (1 so far)". */
+  description?: string | null
+  /** GitHub #337: a waiting check whose description speaks of approvals: it turns green only once enough people approve. */
+  waitsForApprovals?: boolean
 }
 
 /** CARD-2540 (GitHub #297): automatic rounds on the run's PR are paused: who paused them, since when, and why (null when no reason). */
@@ -38,6 +42,12 @@ export interface ReviewRunChecksDto {
   summary: string
   readAt: string
   checks: ReviewRunCheckDto[]
+  /** GitHub #333: the checks could not be read ("CI unknown"); a refresh or a poll reads them again. */
+  unknown?: boolean
+  /** GitHub #333: for a run behind the PR head, the checks on the latest head, read beside the reviewed head's. */
+  latest?: ReviewRunChecksDto | null
+  /** GitHub #337: the bot approved this head under WaitForChecks watch and the run keeps reading its checks. */
+  watching?: boolean
 }
 
 export type ReviewHost = 'GitHub' | 'Local'
@@ -257,6 +267,14 @@ export interface GateReasonDto {
   severity?: string | null
   /** GitHub #228: the disputed finding a 'disputed-finding' reason is about (F1). */
   findingKey?: string | null
+  /**
+   * GitHub #336: how the listed finding was settled, once it was: the status it moved to ('dismissed', 'accepted', 'fixed', 'open', ...,
+   * 'removed'), or the decision taken on it on the gate ('upheld', 'kept', 'closed'). Absent while it waits for a decision.
+   */
+  settled?: string | null
+  /** GitHub #336: who settled it (a login), when known. */
+  settledBy?: string | null
+  settledAt?: string | null
 }
 
 export interface ReviewOpenGateDto {
@@ -780,6 +798,24 @@ export interface ReviewGateDto {
   passes: GatePassDto[]
   /** GitHub #133: decidedBy decided through a BYOA key ("via BYOA") */
   decidedViaByoa?: boolean
+  /** GitHub #334: a person's approval on the code host the gate saw, and what it did; null when none */
+  hostApproval?: ReviewHostApprovalNote | null
+}
+
+/** GitHub #334: an approval on the code host seen at a gate. */
+export interface ReviewHostApprovalNote {
+  login: string
+  reviewId: string | null
+  /** the head the review approved */
+  commitSha: string | null
+  submittedAt: string
+  /** approved / carried: it decided the gate; flagged / older: shown only */
+  action: 'approved' | 'carried' | 'flagged' | 'older'
+  /** the head the gate is for */
+  reviewedHead: string
+  commitsSince: number | null
+  seenAt: string
+  dismissedAt?: string | null
 }
 
 export interface ReviewIterationDto {
@@ -1085,7 +1121,25 @@ export interface ReviewRoundBarDto {
   scoredBy: ReviewPlacedBy
 }
 
+/** GitHub #335: one reaction on a finding's comment. `meaning` follows Review:Policy:Reactions. */
+export interface ReviewFindingReactionDto {
+  login: string
+  /** GitHub's REST name: +1, -1, laugh, hooray, confused, heart, rocket, eyes */
+  content: string
+  meaning: 'positive' | 'negative' | 'ignored'
+  reactedAt: string
+}
+
+/** GitHub #335: people's reactions on the finding's comment, as the last sync read them. */
+export interface ReviewFindingReactionsDto {
+  positive: number
+  negative: number
+  items: ReviewFindingReactionDto[]
+}
+
 export interface ReviewFindingDto {
+  /** GitHub #335: null until a reaction was seen */
+  reactions?: ReviewFindingReactionsDto | null
   verification?: ReviewVerification | null
   /** GitHub #155: the verifier's facts score as stored on the finding */
   verifierFacts?: number | null
@@ -1233,6 +1287,8 @@ export type RunFindingResponse = FindingResponseRequest & { findingId: string }
 export interface GateDecisionRequest {
   decision: GateDecision
   steerPrompt?: string
+  /** GitHub #336: a disputed findings gate only: a decision per listed finding by key; `decision` covers the rest. */
+  findings?: Record<string, GateDecision>
 }
 
 /** GitHub #288: `POST /api/review-gates/{id}/nudge`: who the author's nudge went to and the chat destinations it reached. */

@@ -1,5 +1,6 @@
 using System.Text;
 using Antiphon.Checkpoints;
+using Antiphon.HostCleanup.Checkpoints;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -144,6 +145,42 @@ public sealed class CheckpointGitFidelityTests : CheckpointTestBase
         if (route == Route.GitChild)
             expected = expected.Replace("ReadSource: throws root_invalid\n", "ReadSource: throws git_exit\n", StringComparison.Ordinal);
         Real(route, outside, null).ShouldBe(expected);
+    }
+
+    // Custody's tracked-path question (group-110 round 36): the fake (InMemoryCheckpointGit as ICheckpointTrackedPaths)
+    // and the real answerer (CheckpointTrackedIndex) over the same checkout give the same answer for every probe, so the
+    // custody logic tests that answer from the fake decide as the real cache would.
+    [Test]
+    public void tracked_path_answers_alike()
+    {
+        using var twin = Twin.Create(TempDir(), Route.LibGit2);
+        foreach (var file in new[] { "a.txt", "dir/b.txt", "dir/sub/c.txt", "dir.txt", "Mixed/Case.txt", "unicodé/É.txt", "untracked/x.txt" })
+            twin.Write(file, file + "\n");
+        foreach (var file in new[] { "a.txt", "dir/b.txt", "dir/sub/c.txt", "dir.txt", "Mixed/Case.txt", "unicodé/É.txt" })
+            twin.Add(file);
+        twin.Commit();
+        var probes = new[]
+        {
+            "", "a.txt", "dir", "dir/sub", "dir/sub/c.txt", "dir.txt", "di", "dirx", "untracked", "untracked/x.txt",
+            "nope/deeper", "DIR", "mixed/case.txt", "MIXED", "A.TXT", "unicodé", "UNICODé", "unicodé/é.txt",
+        };
+        var compared = 0;
+        foreach (var probe in probes)
+        {
+            var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(twin.Root, probe.Replace('/', Path.DirectorySeparatorChar))));
+            var real = CheckpointTrackedIndex.Instance.Tracked(twin.Root, [full]);
+            real.Refusal.ShouldBeNull(probe);
+            twin.Fake.Tracked(twin.Root, [full]).ShouldBe(real, "fake vs real for '" + probe + "'");
+            compared++;
+        }
+        // Several paths at once: tracked when any one is.
+        var many = new[] { "dirx", "nope", "dir/sub" }.Select(p => Path.Combine(twin.Root, p.Replace('/', Path.DirectorySeparatorChar))).ToArray();
+        twin.Fake.Tracked(twin.Root, many).ShouldBe(CheckpointTrackedIndex.Instance.Tracked(twin.Root, many));
+        // Each refuses a path outside the checkout; the fake also refuses any checkout it does not model.
+        var outside = Path.GetDirectoryName(twin.Root)!;
+        twin.Fake.Tracked(twin.Root, [outside]).ShouldBe(CheckpointTrackedIndex.Instance.Tracked(twin.Root, [outside]));
+        twin.Fake.Tracked(outside, [Path.Combine(outside, "x")]).Refusal.ShouldBe("tracked-index-refused: unmodelled-checkout");
+        compared.ShouldBe(probes.Length);
     }
 
     /// <summary>

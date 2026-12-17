@@ -204,7 +204,7 @@ public sealed class ReviewChecksWaitTests
         ReviewChecksWait.For(policy.ForRepo("acme/widgets").Policy).Mode.ShouldBe(ReviewChecksWait.Required);
         ReviewChecksWait.Problems("Review:Policy", "sometimes", 0, [" "], ["x"]).ShouldBe(
         [
-            "Review:Policy:WaitForChecks 'sometimes' is not required, all, off.",
+            "Review:Policy:WaitForChecks 'sometimes' is not required, all, off, watch.",
             "Review:Policy:ChecksTimeoutMinutes 0 is not between 1 and 10080.",
             "Review:Policy:RequiredChecks:0 is blank.",
         ]);

@@ -103,6 +103,74 @@ public static class ReviewConversationReplies
         return BindText(text, findings);
     }
 
+    /// <summary>
+    /// GitHub #336: the bindings of one statement of a PR comment or a submitted review body. A statement that opens with a quote of a
+    /// finding (the first quoted line names one, as a GitHub quote reply of a summary line does) binds as <see cref="Bind"/> does. One
+    /// that opens with a quote of anything else, such as the whole review body, takes no binding from the quote: the quote is context,
+    /// and the answer binds by what it names itself. A statement whose items (lines, sentences, <c>;</c>-separated clauses) name
+    /// different findings is split by item, so in "cache race fixed in abc; F4 removed the duplicate block" only the second item goes
+    /// to F4. An item that opens with a key (<c>F4:</c>, <c>- **F4**</c>) is that finding's; an item that names none stays with the
+    /// item before it, and leading ones bind to nothing. A statement that names nothing is a general reply and binds to no finding.
+    /// </summary>
+    public static IReadOnlyList<ReviewStatementBinding> BindItems(string statement, IReadOnlyList<ReviewFinding> findings)
+    {
+        var text = statement.Trim();
+        if (text.Length == 0 || findings.Count == 0)
+            return [];
+        var lines = text.Split('\n');
+        if (!IsQuote(lines[0]))
+            return Items(text, findings);
+        var opening = lines.Select(l => l.TrimStart().TrimStart('>').Trim()).FirstOrDefault(l => l.Length > 0);
+        if (opening is not null && BindText(opening, findings) is not null)
+            return Bind(text, findings) is { } quoted ? [quoted] : [];
+        var answer = string.Join('\n', lines.Where(l => !IsQuote(l))).Trim();
+        return answer.Length == 0 ? [] : Statements(answer).SelectMany(s => Items(s, findings)).ToList();
+    }
+
+    private static readonly Regex ItemBreak = new(@"(?<=[;.!?])\s+", RegexOptions.CultureInvariant);
+    private static readonly Regex LeadingKey = new(@"^(?:[-*+]\s+|\d+[.)]\s+)?(?:\*\*|`)?(?<key>F\d+)(?:\*\*|`)?(?::|\s|$)", RegexOptions.CultureInvariant);
+
+    private static IReadOnlyList<ReviewStatementBinding> Items(string text, IReadOnlyList<ReviewFinding> findings)
+    {
+        var whole = BindText(text, findings);
+        if (whole is null || whole.Ambiguous || whole.Findings.Count < 2)
+            return whole is null ? [] : [whole];
+
+        var groups = new List<(StringBuilder Text, ReviewStatementBinding? Binding)>();
+        foreach (var (item, newLine) in SplitItems(text))
+        {
+            var binding = LeadingKey.Match(item) is { Success: true } lead
+                && findings.FirstOrDefault(f => f.Key == lead.Groups["key"].Value) is { } keyed
+                    ? new ReviewStatementBinding(item, [keyed], false)
+                    : BindText(item, findings);
+            if (binding is not null || groups.Count == 0)
+                groups.Add((new StringBuilder(item), binding));
+            else
+                groups[^1].Text.Append(newLine ? "\n" : " ").Append(item);
+        }
+
+        var bound = groups.Where(g => g.Binding is not null).ToList();
+        if (bound.Select(g => string.Join(",", g.Binding!.Findings.Select(f => f.Key))).Distinct().Count() < 2)
+            return [whole];
+        return bound.Select(g => g.Binding! with { Text = g.Text.ToString() }).ToList();
+    }
+
+    private static IEnumerable<(string Item, bool NewLine)> SplitItems(string text)
+    {
+        foreach (var line in text.Split('\n'))
+        {
+            var first = true;
+            foreach (var part in ItemBreak.Split(line))
+            {
+                var item = part.Trim();
+                if (item.Length == 0)
+                    continue;
+                yield return (item, first);
+                first = false;
+            }
+        }
+    }
+
     private static ReviewStatementBinding? BindText(string text, IReadOnlyList<ReviewFinding> findings)
     {
         var byKey = MatchKeys(text, findings);
@@ -178,6 +246,25 @@ public static class ReviewConversationReplies
         return chosen;
     }
 
+    internal static bool CanReceiveReply(ReviewFinding finding) =>
+        !finding.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase);
+
+    // Association can admit a reply, but only the live PR author can settle a dispute under accept or hold.
+    internal static bool NeedsPullRequestAuthor(IReadOnlyList<CodeHostConversationComment> comments,
+        IReadOnlyList<CodeHostSubmittedReview> reviews, string? postingLogin, ReviewDisputeSettings disputes)
+    {
+        var authorCanSettle = disputes.AuthorMode() is ReviewDisputeSettings.Accept or ReviewDisputeSettings.Hold;
+        bool NeedsAuthor(string login, string association) =>
+            !ReviewThreadSync.IsPostingIdentity(login, postingLogin)
+            && (authorCanSettle || !ReviewPoller.TrustedAssociations.Contains(association));
+
+        return comments.Any(c => NeedsAuthor(c.AuthorLogin, c.AuthorAssociation))
+            || reviews.Any(r => IsSubmitted(r) && NeedsAuthor(r.AuthorLogin, r.AuthorAssociation));
+    }
+
+    private static bool IsSubmitted(CodeHostSubmittedReview review) =>
+        SubmittedStates.Contains(review.State) && !string.IsNullOrWhiteSpace(review.Body);
+
     /// <summary>Records each trusted statement that names a non-external finding. The same host id is not recorded twice.</summary>
     /// <param name="disputes">
     /// GitHub #254: <c>Review:Policy:Disputes</c>, for the PR author's accepted-risk reply (<c>AuthorAcceptsRisk</c>, as on a thread) and
@@ -188,14 +275,14 @@ public static class ReviewConversationReplies
         ReviewReplyIntentSettings settings, DecisionChain? decisions, CompletionChain? completions, DateTime now,
         Action<ReviewFindingEvent> addEvent, Action<ReviewLearnSignal>? addSignal, CancellationToken ct, ReviewDisputeSettings? disputes = null)
     {
-        var own = findings.Where(f => !f.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase)).ToList();
+        var own = findings.Where(CanReceiveReply).ToList();
         var direct = new List<ReplySource>();
         var ambiguous = new List<ReplySource>();
         foreach (var comment in comments)
             Take(direct, ambiguous, own, "comment", comment.Id, comment.AuthorLogin, comment.AuthorAssociation, comment.CreatedAt, comment.Body, postingLogin, pullRequestAuthor, pullRequestKnown);
         foreach (var review in reviews)
         {
-            if (!SubmittedStates.Contains(review.State) || string.IsNullOrWhiteSpace(review.Body))
+            if (!IsSubmitted(review))
                 continue;
             Take(direct, ambiguous, own, "review", review.Id, review.AuthorLogin, review.AuthorAssociation, review.SubmittedAt, review.Body, postingLogin, pullRequestAuthor, pullRequestKnown);
         }
@@ -214,7 +301,8 @@ public static class ReviewConversationReplies
         }
 
         var pending = new List<PendingReply>();
-        foreach (var source in direct)
+        // Merge comments, submitted reviews and mapped statements before applying any of their effects.
+        foreach (var source in direct.OrderBy(s => s.At == DateTime.MinValue ? now : s.At))
         {
             foreach (var finding in source.Findings)
             {
@@ -237,6 +325,7 @@ public static class ReviewConversationReplies
         var replies = pending.Select(p => new ReviewPendingReply(p.Finding,
             new CodeHostThreadComment(p.SyntheticId, p.Source.Author, AnswerOf(p.Source.Statement), p.Source.At, null))).ToList();
         var classified = await ReviewReplyIntents.ClassifyAsync(replies, settings, decisions, completions, ct);
+        var recorded = new List<(ReviewFinding Finding, ReviewFindingEvent Reply, bool IsLiveAuthor)>(pending.Count);
         for (var i = 0; i < pending.Count; i++)
         {
             var item = pending[i];
@@ -264,8 +353,21 @@ public static class ReviewConversationReplies
             if (!item.Finding.Events.Contains(evt))
                 item.Finding.Events.Add(evt);
             addSignal?.Invoke(ReviewReplyIntents.Signal(run, item.Finding, evt, replies[i].Comment, classification, now));
-            // GitHub #254: the same effects as a thread reply, the author policy of a dispute (#228) included.
-            ReviewReplyEffects.Apply(run, item.Finding, evt, trusted: true, disputes, now, addEvent);
+            recorded.Add((item.Finding, evt, item.Source.IsLiveAuthor));
+        }
+
+        // A live author can settle a dispute opened earlier in this sync, at the author's own
+        // reply. An intervening deferral closes the finding before that reply can settle it.
+        var openedHere = new HashSet<ReviewFinding>();
+        foreach (var (finding, reply, isLiveAuthor) in recorded)
+        {
+            if (ReviewReplyEffects.ApplyStatus(finding, reply, trusted: true, disputes, now, addEvent))
+                openedHere.Add(finding);
+            if (!isLiveAuthor || reply.Intent != ReviewReplyIntent.ByDesign || !openedHere.Remove(finding))
+                continue;
+
+            var decisionAt = ReviewDisputes.SettlementTime(finding, now);
+            ReviewDisputes.ApplyAuthorPolicyIfVerified(finding, reply, disputes, decisionAt, addEvent);
         }
     }
 
@@ -294,7 +396,10 @@ public static class ReviewConversationReplies
     private static void Take(List<ReplySource> direct, List<ReplySource> ambiguous, List<ReviewFinding> own, string kind, string hostId,
         string author, string association, DateTime at, string body, string? postingLogin, string? pullRequestAuthor, bool pullRequestKnown)
     {
-        if (ReviewThreadSync.IsPostingIdentity(author, postingLogin) || !Trusted(author, association, pullRequestAuthor, pullRequestKnown))
+        var isLiveAuthor = pullRequestKnown && !string.IsNullOrWhiteSpace(pullRequestAuthor)
+            && string.Equals(author, pullRequestAuthor, StringComparison.OrdinalIgnoreCase);
+        if (ReviewThreadSync.IsPostingIdentity(author, postingLogin)
+            || (!isLiveAuthor && !ReviewPoller.TrustedAssociations.Contains(association)))
             return;
         foreach (var statement in Statements(body))
         {
@@ -302,21 +407,18 @@ public static class ReviewConversationReplies
             // acts on it. A statement that starts with a slash is a command by convention, whatever the configured prefix.
             if (IsCommand(statement))
                 continue;
-            var binding = Bind(statement, own);
-            if (binding is null)
-                continue;
-            var source = new ReplySource(kind, hostId, author, at, binding.Text, binding.Findings);
-            (binding.Ambiguous ? ambiguous : direct).Add(source);
+            // GitHub #336: item by item, so a summary of every fix gives each finding only what it says about that finding.
+            foreach (var binding in BindItems(statement, own))
+            {
+                var source = new ReplySource(kind, hostId, author, isLiveAuthor, at, binding.Text, binding.Findings);
+                (binding.Ambiguous ? ambiguous : direct).Add(source);
+            }
         }
     }
 
     /// <summary>GitHub #228: true for a statement that is a command, not a reply.</summary>
     public static bool IsCommand(string body) =>
         body.TrimStart().StartsWith('/') || ReviewCommand.Parse(body, ReviewPollingSettings.DefaultCommandPrefix) is not null;
-
-    private static bool Trusted(string author, string association, string? pullRequestAuthor, bool pullRequestKnown) =>
-        pullRequestKnown && !string.IsNullOrEmpty(pullRequestAuthor) && string.Equals(author, pullRequestAuthor, StringComparison.OrdinalIgnoreCase)
-        || ReviewPoller.TrustedAssociations.Contains(association);
 
     private static List<ReviewFinding> MatchKeys(string text, IReadOnlyList<ReviewFinding> findings)
     {
@@ -377,7 +479,8 @@ public static class ReviewConversationReplies
     private static string Synthetic(string kind, string hostId, string key) =>
         kind == "review" ? $"pr-review:{hostId}:{key}" : $"pr-comment:{hostId}:{key}";
 
-    private sealed record ReplySource(string Kind, string HostId, string Author, DateTime At, string Statement, IReadOnlyList<ReviewFinding> Findings);
+    private sealed record ReplySource(string Kind, string HostId, string Author, bool IsLiveAuthor, DateTime At, string Statement,
+        IReadOnlyList<ReviewFinding> Findings);
 
     private sealed record PendingReply(ReplySource Source, ReviewFinding Finding, string Marker, string SyntheticId);
 }

@@ -26,6 +26,14 @@ public sealed class HostCleanupCheckpointCustodyTests
         f.Io.Text(journal).ShouldBe("first\nsecond\n", label + "appended:content");
         f.Io.GitRequests.Select(request => request.Arguments[^1]).ShouldBe([journal], label + "appended:queries");
 
+        var raced = new HostCleanupCheckpointFixture();
+        var racedJournal = Path.Combine(raced.Root, "journal.jsonl");
+        var queries = 0;
+        raced.Io.GitResult = _ => new(0, ++queries == 2 ? racedJournal + "\0" : "", "", false);
+        raced.Write.Append(racedJournal, "first\n", raced.Write.Under(raced.Root)).ShouldBeNull(label + "recheck");
+        queries.ShouldBe(1, label + "recheck:queries");
+        raced.Io.Text(racedJournal).ShouldBe("first\n", label + "recheck:written");
+
         // Tracked at the first query: refused before anything is created, with no second query.
         var tracked = new HostCleanupCheckpointFixture();
         var trackedJournal = Path.Combine(tracked.Root, "nested", "journal.jsonl");
@@ -36,6 +44,28 @@ public sealed class HostCleanupCheckpointCustodyTests
         tracked.Write.Append(trackedJournal, "first\n", tracked.Write.Under(tracked.Root)).ShouldBe("tracked", label + "first-query");
         trackedQueries.ShouldBe(1, label + "first-query:queries");
         tracked.Io.Nodes.ContainsKey(Path.GetDirectoryName(trackedJournal)!).ShouldBeFalse(label + "first-query:no-directory");
+    }
+
+    [Test]
+    public void One_tracked_query_per_write_and_per_delete()
+    {
+        const string label = "C987.One_tracked_query_per_write_and_per_delete.";
+        var f = new HostCleanupCheckpointFixture();
+        int LsFiles() => f.Io.GitRequests.Count(request => request.Arguments.Contains("ls-files"));
+        var text = Path.Combine(f.Root, "new-dir", "state.json");
+        f.Write.Text(text, "{}", f.Write.Under(f.Root)).ShouldBeNull(label + "text");
+        LsFiles().ShouldBe(1, label + "text:queries");
+        f.Io.GitRequests.Clear();
+        var bytes = Path.Combine(f.Root, "other-dir", "blob.bin");
+        f.Write.Bytes(bytes, [1, 2, 3], f.Write.Under(f.Root)).ShouldBeNull(label + "bytes");
+        LsFiles().ShouldBe(1, label + "bytes:queries");
+        f.Io.GitRequests.Clear();
+        f.Write.CreateFreshDirectory(Path.Combine(f.Root, "fresh-dir"), f.Write.Under(f.Root)).ShouldBeNull(label + "fresh");
+        LsFiles().ShouldBe(1, label + "fresh:queries");
+        f.Seal();
+        f.Io.GitRequests.Clear();
+        f.Delete.DeleteCreatedTree(f.Root).Disposition.ShouldBe(DeleteDisposition.Deleted, label + "delete");
+        LsFiles().ShouldBe(1, label + "delete:queries");
     }
 
     [Test]
@@ -85,6 +115,7 @@ public sealed class HostCleanupCheckpointCustodyTests
         f.Io.Text(marker).ShouldBe("foreign-marker");
     }
 
+    // A concurrent writer can create the destination after admission and have its file replaced at publication.
     [Test]
     [Arguments(false)]
     [Arguments(true)]
@@ -102,6 +133,8 @@ public sealed class HostCleanupCheckpointCustodyTests
         f.Io.Events.FindIndex(e => e.Operation == "git").ShouldBeLessThan(f.Io.Events.FindIndex(e => e.Operation == "write"));
         f.Io.Count("move", destination).ShouldBe(1);
         f.Io.Text(destination).ShouldBe("new");
+        var temporary = f.Io.Events.Single(e => e.Operation == "write").Path;
+        f.Io.Nodes.ContainsKey(temporary).ShouldBeFalse();
 
         // Even a run-created destination must be admitted on the next write.
         f.Io.Put(destination, "tracked");

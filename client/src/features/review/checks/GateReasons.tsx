@@ -1,5 +1,6 @@
 import { Stack, Text } from '@mantine/core'
 import type { GateReasonDto } from '../../../api/reviewEngine'
+import { settledPhrase } from '../run/gateRules'
 import { CheckLink } from './CheckLink'
 import { splitCheckReason } from './checkPaths'
 
@@ -14,6 +15,14 @@ export function GateReason({ reason, runId }: { reason: GateReasonDto; runId?: s
           <Text component="span" inherit c="dimmed">
             {' · '}
             {reason.title}
+          </Text>
+        )}
+        {/* GitHub #336: a listed finding settled since (elsewhere, or on the gate) says so, wherever the gate's reasons show. */}
+        {reason.settled && (
+          <Text component="span" inherit c="success.4" data-testid={`disputed-finding-settled-${reason.findingKey ?? ''}`}>
+            {' · settled: '}
+            {settledPhrase(reason.settled)}
+            {reason.settledBy ? ` by ${reason.settledBy}` : ''}
           </Text>
         )}
       </span>

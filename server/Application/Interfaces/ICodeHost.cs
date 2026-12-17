@@ -176,6 +176,12 @@ public interface ICodeHost
     Task ApproveAsync(CodeHostTarget target, string headSha, string body, CancellationToken ct);
 
     /// <summary>
+    /// GitHub #337: dismisses the posting identity's approval at <paramref name="headSha"/> with <paramref name="message"/>. False when there
+    /// is none to dismiss, or the host cannot dismiss one.
+    /// </summary>
+    Task<bool> DismissApprovalAsync(CodeHostTarget target, string headSha, string message, CancellationToken ct) => Task.FromResult(false);
+
+    /// <summary>
     /// GitHub #209: the approval the posting identity (<see cref="GetPostingLoginAsync"/>) already left on the PR at
     /// <paramref name="headSha"/>, so a second run never approves the same head again; null when there is none or the host cannot tell.
     /// </summary>
@@ -258,6 +264,13 @@ public interface ICodeHost
     /// <see cref="CodeHostCapabilities.CanPostConversation"/>.
     /// </summary>
     Task AddCommentReactionAsync(CodeHostTarget target, string commentId, string reaction, CancellationToken ct);
+
+    /// <summary>
+    /// GitHub #335: the reactions people left on an inline review comment (<c>+1</c>, <c>-1</c>, <c>laugh</c>, <c>hooray</c>, <c>confused</c>,
+    /// <c>heart</c>, <c>rocket</c>, <c>eyes</c>), each with who and when. A host that cannot read reactions returns none.
+    /// </summary>
+    Task<IReadOnlyList<CodeHostReaction>> ListReviewCommentReactionsAsync(CodeHostTarget target, string commentId, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<CodeHostReaction>>([]);
 
     /// <summary>Finds evidence of a previously attempted write without repeating it.</summary>
     Task<CodeHostWriteEvidence?> FindWriteAsync(CodeHostTarget target, CodeHostWriteIntent intent, CancellationToken ct) =>
@@ -385,8 +398,12 @@ public enum CodeHostCheckState
     Failed,
 }
 
-/// <summary>GitHub #282: one check on a commit (a check run or a commit status), with its details link and the host's own result word.</summary>
-public sealed record CodeHostCheck(string Name, CodeHostCheckState State, string? Url = null, string? Result = null);
+/// <summary>
+/// GitHub #282: one check on a commit (a check run or a commit status), with its details link and the host's own result word. GitHub #337:
+/// <see cref="Description"/> is the host's line about it (a status's description, a check run's output title), such as
+/// <c>requires 2 approvals (1 so far)</c>.
+/// </summary>
+public sealed record CodeHostCheck(string Name, CodeHostCheckState State, string? Url = null, string? Result = null, string? Description = null);
 
 /// <summary>
 /// GitHub #282: the checks on a commit, newest per name, and the names the base branch requires. <see cref="Required"/> is null when the
@@ -529,7 +546,14 @@ public sealed record CodeHostSubmittedReview(
     string? Url = null);
 
 /// <summary>CARD-2154 (D-7): one <c>APPROVED</c> review: who approved, and when it was submitted.</summary>
-public sealed record CodeHostApproval(string Login, DateTime SubmittedAt);
+/// <param name="CommitSha">GitHub #334: the head the review approved (<c>commit_id</c>), when the host says.</param>
+/// <param name="ReviewId">GitHub #334: the host's review id.</param>
+/// <param name="AuthorAssociation">GitHub #334: the approver's association with the repository (<c>MEMBER</c>, <c>OWNER</c>, ...).</param>
+/// <param name="Current">
+/// GitHub #334: false when the same person's later review requested changes, so the host no longer counts this approval.
+/// </param>
+public sealed record CodeHostApproval(string Login, DateTime SubmittedAt, string? CommitSha = null, string? ReviewId = null,
+    string? AuthorAssociation = null, bool Current = true);
 
 /// <summary><c>from...to</c>: the resolved ends, their merge base, the ahead and behind counts, and the changed files.</summary>
 public sealed record CodeHostComparison(
@@ -634,11 +658,22 @@ public sealed record CodeHostCommit(string Sha, IReadOnlyList<string> Parents, s
 /// <param name="AuthorAssociation">GitHub #254: the author's association with the repository (<c>OWNER</c>, <c>MEMBER</c>,
 /// <c>COLLABORATOR</c>, ...), when the host reports it; null when it does not.</param>
 public sealed record CodeHostThreadComment(string CommentId, string AuthorLogin, string Body, DateTime CreatedAt, string? Url,
-    string? AuthorAssociation = null);
+    string? AuthorAssociation = null)
+{
+    /// <summary>GitHub #335: how many reactions the comment has (read for a thread's opening comment); null when not read.</summary>
+    public int? Reactions { get; init; }
+}
+
+/// <summary>GitHub #335: one reaction on a comment: who left it, its content (GitHub's REST name, <c>+1</c>) and when.</summary>
+public sealed record CodeHostReaction(string Login, string Content, DateTime CreatedAt);
 
 /// <summary>A PR review thread (GitHub #64): its node id, state, place and comments, the first one opening it.</summary>
 public sealed record CodeHostReviewThread(string ThreadId, bool IsResolved, bool IsOutdated, string? Path, int? Line,
-    IReadOnlyList<CodeHostThreadComment> Comments);
+    IReadOnlyList<CodeHostThreadComment> Comments)
+{
+    /// <summary>GitHub #336: the login that resolved the thread, when it is resolved and the code host says who.</summary>
+    public string? ResolvedBy { get; init; }
+}
 
 public enum CodeHostStatusState
 {

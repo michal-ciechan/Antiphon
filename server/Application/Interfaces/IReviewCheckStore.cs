@@ -3,7 +3,8 @@ using Antiphon.Server.Domain.Enums;
 namespace Antiphon.Server.Application.Interfaces;
 
 /// <summary>GitHub #202: one finding a check raised, for its detail page's recent runs and rates.</summary>
-public sealed record ReviewCheckFindingRow(Guid RunId, string Key, string Title, ReviewSeverity Severity, ReviewFindingStatus Status, DateTime CreatedAt);
+public sealed record ReviewCheckFindingRow(Guid RunId, string Key, string Title, ReviewSeverity Severity, ReviewFindingStatus Status, DateTime CreatedAt,
+    string? ReactionsJson = null);
 
 /// <summary>GitHub #202: a run's top-level node output that names a check (its check selection), for the check's recent runs.</summary>
 public sealed record ReviewCheckOutputRow(Guid RunId, int Iteration, int Sequence, DateTime? At, string OutputJson);

@@ -37,6 +37,25 @@ const checks = (state: ReviewRunChecksDto['state'], lines: ReviewRunChecksDto['c
   checks: lines,
 })
 
+describe('GH333 checks that could not be read', () => {
+  it('GH333_ci_unknown_has_its_own_segment_and_a_behind_run_shows_the_latest_heads_checks_beside_it', async () => {
+    const unknown: ReviewRunChecksDto = {
+      ...checks('pending', []),
+      summary: 'CI unknown: cannot read the required checks (HTTP 404)',
+      unknown: true,
+    }
+    expect(healthParts(await aRun({ checks: unknown })).map((p) => p.label)).toEqual(['❔ CI unknown'])
+    const passed = { ...checks('passed', [{ name: 'build', state: 'passed', url: null }, { name: 'lint', state: 'passed', url: null }]), headSha: 'latest' }
+    expect(healthParts(await aRun({ checks: { ...unknown, latest: passed }, behindHeadSha: 'latest' })).map((p) => p.label)).toEqual([
+      '❔ reviewed head: CI unknown · latest head: ✅ CI 2/2 passed',
+    ])
+    const red = { ...checks('failed', [{ name: 'lint', state: 'failed', url: null }]), headSha: 'latest' }
+    expect(healthParts(await aRun({ checks: { ...unknown, latest: red }, behindHeadSha: 'latest' })).map((p) => p.label)).toEqual([
+      '❔ reviewed head: CI unknown · latest head: 🔴 CI failed: lint',
+    ])
+  })
+})
+
 describe('GH283 run health badge', () => {
   it('GH283_findings_by_severity_checks_state_and_a_human_gate_each_get_a_segment', async () => {
     expect(healthParts(await aRun({ clean: true, checks: checks('passed', [{ name: 'build', state: 'passed', url: null }]) })).map((p) => p.label)).toEqual([
@@ -80,5 +99,40 @@ describe('GH283 run health badge', () => {
     const card = await screen.findByTestId('review-run-health-card')
     expect(within(card).getByRole('link', { name: 'build' })).toHaveAttribute('href', 'https://ci.example/build/7')
     expect(within(card).getAllByTestId('review-run-health-check').map((c) => c.dataset.state)).toEqual(['failed', 'passed'])
+  })
+})
+
+describe('GH337 watched checks and check descriptions', () => {
+  it('GH337_a_watched_run_says_its_checks_are_read_after_the_approval', async () => {
+    const running = { ...checks('pending', [{ name: 'build', state: 'pending', url: null }]), watching: true }
+    expect(healthParts(await aRun({ status: 'AtGate', checks: running })).map((p) => p.label)).toEqual(['⏳ CI running after approval (0/1)'])
+    const red = { ...checks('failed', [{ name: 'build', state: 'failed', url: null }]), watching: true }
+    expect(healthParts(await aRun({ status: 'AtGate', checks: red })).map((p) => p.label)).toEqual(['🔴 CI failed after approval: build'])
+  })
+
+  it('GH337_the_hover_card_shows_each_checks_description_and_calls_out_one_that_waits_for_approvals', async () => {
+    const run = await aRun({
+      checks: checks('pending', [
+        { name: 'build', state: 'passed', url: null, description: 'Build succeeded' },
+        {
+          name: 'approval-bot/bot-review',
+          state: 'pending',
+          url: null,
+          description: 'Bot PR by renovate requires 2 approvals (1 so far)',
+          waitsForApprovals: true,
+        },
+      ]),
+    })
+    renderWithProviders(<RunHealthBadge run={run} />)
+
+    await userEvent.setup().hover(screen.getByTestId('review-run-health'))
+
+    const card = await screen.findByTestId('review-run-health-card')
+    expect(within(card).getAllByTestId('review-run-health-check-description').map((d) => d.textContent)).toEqual([
+      ' · Build succeeded',
+      ' · Bot PR by renovate requires 2 approvals (1 so far)',
+    ])
+    expect(within(card).getAllByTestId('review-run-health-check-approvals')).toHaveLength(1)
+    expect(within(card).queryByTestId('review-run-health-watching')).toBeNull()
   })
 })

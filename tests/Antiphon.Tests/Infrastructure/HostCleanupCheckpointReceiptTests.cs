@@ -327,6 +327,14 @@ public sealed class HostCleanupCheckpointReceiptTests
             f.Io.Text(f.MarkdownPath).ShouldBe(ReportWriter.Markdown(f.Context, f.Report), label + "markdown:" + seed);
         }
 
+        var raced = new HostCleanupReceiptFixture(seed: false);
+        var markdownQueries = 0;
+        raced.Io.GitResult = request => new(0,
+            request.Arguments[^1] == raced.MarkdownPath && ++markdownQueries == 2 ? raced.MarkdownPath + "\0" : "", "", false);
+        ReportWriter.WriteFiles(raced.Context, raced.Run, raced.Report);
+        markdownQueries.ShouldBe(1, label + "recheck:queries");
+        raced.Io.Text(raced.MarkdownPath).ShouldBe(ReportWriter.Markdown(raced.Context, raced.Report), label + "recheck:written");
+
         foreach (var name in new[] { "report.md", "report.json" })
         {
             var tracked = new HostCleanupReceiptFixture(seed: false);

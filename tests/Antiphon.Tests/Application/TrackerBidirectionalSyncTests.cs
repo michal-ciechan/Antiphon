@@ -975,6 +975,92 @@ public class TrackerBidirectionalSyncTests
     }
 
     [Test]
+    public async Task Status_review_label_moves_a_backlog_card_to_Review_once_and_leaves_the_label()
+    {
+        await using var db = CreateContext();
+        var tempRoot = NewTempRoot();
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 8, 24, 12, 0, 0, TimeSpan.Zero));
+        try
+        {
+            var graph = await SeedLinkedBoardAsync(db, tempRoot, clock);
+            var review = Col(graph.Board, "review", "Review", 3, CardStatus.Review, active: false, terminal: false,
+                clock.GetUtcNow().UtcDateTime);
+            db.Add(review);
+            await db.SaveChangesAsync();
+            var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                Candidates = [Issue("acme/app#1", "open", "Title", "Body", ["bug", "status:review"])]
+            };
+            var sut = NewSut(db, fake, clock);
+
+            var first = (await sut.RunAsync(graph.Board.Id, CancellationToken.None)).Boards.Single();
+
+            graph.Card.Status.ShouldBe(CardStatus.Review, "the board follows a status label that is further along");
+            graph.Card.BoardColumnId.ShouldBe(review.Id);
+            graph.Card.AutoDispatchHeldAt.ShouldBeNull("Review starts no agent");
+            first.StatusAdvances.ShouldBe(1);
+            first.Changes.Single(c => c.Kind == TrackerSyncChangeKind.MovedFromGitHub).ExternalKey.ShouldBe("#1");
+            var move = graph.Card.Revisions.Single(r => r.Kind == CardRevisionKind.Move);
+            move.EditedBy.ShouldBe(TrackerCardStatePushService.TrackerActor);
+            move.Reason.ShouldBe("#1 is labelled status:review on the tracker");
+            fake.AddLabelCalls.ShouldBe(0);
+            fake.RemoveLabelCalls.ShouldBe(0);
+            fake.ReplaceLabelCalls.ShouldBe(0);
+
+            clock.Advance(TimeSpan.FromHours(3));
+            var second = (await sut.RunAsync(graph.Board.Id, CancellationToken.None)).Boards.Single();
+            second.StatusAdvances.ShouldBe(0);
+            second.Changes.ShouldNotContain(c => c.Kind == TrackerSyncChangeKind.MovedFromGitHub
+                || c.Kind == TrackerSyncChangeKind.LabelsChanged);
+            graph.Card.Revisions.Count(r => r.Kind == CardRevisionKind.Move).ShouldBe(1);
+        }
+        finally
+        {
+            await CleanupAsync(tempRoot);
+        }
+    }
+
+    [Test]
+    [Arguments("status:in-progress", true)]
+    [Arguments("status:done", false)]
+    public async Task Status_label_moves_into_the_active_column_held_from_dispatch_but_never_completes_a_card(string label, bool moves)
+    {
+        await using var db = CreateContext();
+        var tempRoot = NewTempRoot();
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 8, 24, 12, 0, 0, TimeSpan.Zero));
+        try
+        {
+            var graph = await SeedLinkedBoardAsync(db, tempRoot, clock);
+            var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                Candidates = [Issue("acme/app#1", "open", "Title", "Body", [label])]
+            };
+
+            var result = (await NewSut(db, fake, clock).RunAsync(graph.Board.Id, CancellationToken.None)).Boards.Single();
+
+            if (moves)
+            {
+                graph.Card.BoardColumnId.ShouldBe(graph.ActiveColumn.Id);
+                graph.Card.Status.ShouldBe(CardStatus.InProgress);
+                graph.Card.AutoDispatchHeldAt.ShouldBe(clock.GetUtcNow().UtcDateTime,
+                    "the work is happening on the tracker, so no board agent may start for it");
+                graph.Card.StartedAt.ShouldNotBeNull();
+                result.StatusAdvances.ShouldBe(1);
+            }
+            else
+            {
+                graph.Card.BoardColumnId.ShouldBe(graph.BacklogColumn.Id, "only closing the issue completes the card");
+                graph.Card.CompletedAt.ShouldBeNull();
+                result.StatusAdvances.ShouldBe(0);
+            }
+        }
+        finally
+        {
+            await CleanupAsync(tempRoot);
+        }
+    }
+
+    [Test]
     public async Task Case_insensitive_label_steady_state_records_no_delta()
     {
         await using var db = CreateContext();

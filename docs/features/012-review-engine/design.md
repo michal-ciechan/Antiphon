@@ -465,7 +465,10 @@ rest of the summary verbatim.
   classifier of 4.3.1) and files matching its globs do not count. The intake summary shows both, for
   example `size M (170 counted lines; 1478 total, XL, incl. 218 snapshot/fixture files)`, and the intake
   output stores both under `size` (counted and total files and lines, both buckets, and the excluded
-  files per class). The size bucket is the counted one; the large-PR gate (4.10) reads it.
+  files per class). The size bucket is the counted one; the large-PR gate (4.10) reads it. GitHub #338:
+  files the PR deletes outright count at `Review:Policy:SizeCountDeletedFiles`'s weight (`none` by
+  default; `full` or `weighted:<0..1>`), so a removal PR is sized by what it adds and changes; the size
+  text and the gate reason say what the deleted files counted, and `size` stores them apart.
 - Code-only tags: languages, `antiphon.areas.json` areas, path-glob classes, size bucket,
   generated-file detection, and every code owner (team or user) of the changed paths (11.4).
 - The base tip is pinned too. When a drift was recorded while fixes were awaited, this is the base
@@ -1451,7 +1454,9 @@ links (getting-started, "Model call artifacts"). Operator detail is in getting-s
 
 It covers:
 - PR metadata and commits; compare; file at a ref
-- threads, comments and reactions; post a review with many comments; reply; resolve a thread
+- threads and comments; post a review with many comments; reply; resolve a thread
+- reactions: add one to a conversation comment (command acks), and read the reactions on an inline review comment
+  (GitHub #335; reactions on a review body are not read)
 - commit statuses
 - the authenticated identity
 - org, team and membership listing; CODEOWNERS

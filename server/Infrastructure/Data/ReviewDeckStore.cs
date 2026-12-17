@@ -51,10 +51,30 @@ public sealed class ReviewDeckStore(AppDbContext db) : IReviewDeckStore
         return deck;
     }
 
+    // A run pins its provider identity. Only two legacy runs can match by name alone.
+    private IQueryable<ReviewRun> SameRepository(Guid runId) =>
+        db.ReviewRuns.Where(r => db.ReviewRuns.Any(source =>
+            source.Id == runId && source.Subject.Host == r.Subject.Host &&
+            source.Subject.ProviderRepositoryKey == r.Subject.ProviderRepositoryKey &&
+            (source.Subject.ProviderRepositoryKey != null || source.Subject.Repo.ToLower() == r.Subject.Repo.ToLower())));
+
+    // Lookup and listing use the same spelling and identity. A stored member with a
+    // run ID is already pinned, so its PR's history remains accessible from that run.
+    private IQueryable<ReviewDeck> PrDecks(Guid runId, string repo, int? prNumber, bool includeMemberships = false)
+    {
+        var name = repo.ToLowerInvariant();
+        var sameRepo = SameRepository(runId);
+        var samePr = sameRepo.Where(r => r.Subject.PrNumber == prNumber).Select(r => r.Id);
+        return db.ReviewDecks.AsNoTracking()
+            .Where(d => d.RunId == runId || prNumber != null && (
+                d.Repo.ToLower() == name && d.PrNumber == prNumber && samePr.Contains(d.RunId)
+                || includeMemberships && db.ReviewDeckMembers.Any(m => m.DeckId == d.Id && m.PrNumber == prNumber
+                    && (m.RunId != null ? samePr.Contains(m.RunId.Value)
+                        : m.Repo.ToLower() == name && sameRepo.Any(r => r.Id == d.RunId)))));
+    }
+
     public async Task<IReadOnlyList<ReviewDeckHeader>> ListAsync(Guid runId, string repo, int? prNumber, CancellationToken ct) =>
-        await Headers(db.ReviewDecks.AsNoTracking()
-            .Where(d => d.RunId == runId || prNumber != null && d.Repo == repo && d.PrNumber == prNumber
-                || prNumber != null && db.ReviewDeckMembers.Any(m => m.DeckId == d.Id && m.Repo == repo && m.PrNumber == prNumber))
+        await Headers(PrDecks(runId, repo, prNumber, includeMemberships: true)
             .OrderByDescending(d => d.CreatedAt)
             .Take(200))
             .ToListAsync(ct);
@@ -76,45 +96,51 @@ public sealed class ReviewDeckStore(AppDbContext db) : IReviewDeckStore
     {
         if (prs.Count == 0)
             return [];
-        var repos = prs.Select(p => p.Repo).Distinct().ToList();
+        var repos = prs.Select(p => p.Repo.ToLowerInvariant()).Distinct().ToList();
         var numbers = prs.Select(p => (int?)p.PrNumber).Distinct().ToList();
-        var wanted = prs.ToHashSet();
-        var rows = await PrRuns(db.ReviewRuns.AsNoTracking().Where(r => repos.Contains(r.Subject.Repo) && numbers.Contains(r.Subject.PrNumber)))
+        return await PrRuns(LiveRuns().Where(r => numbers.Contains(r.Subject.PrNumber) && repos.Contains(r.Subject.Repo.ToLower())))
             .Take(500).ToListAsync(ct);
-        return rows.Where(r => wanted.Contains((r.Repo, r.PrNumber))).ToList();
     }
+
+    private IQueryable<ReviewRun> LiveRuns() => ReviewHeadRunQueries.NonEvaluationRuns(db)
+        .Where(r => !r.Nodes.Any(n => n.NodeId == "intake" && n.ItemKey == null && n.OutputJson != null
+            && EF.Functions.JsonExists(n.OutputJson, "pin")));
 
     public async Task<IReadOnlyList<ReviewDeckPrRun>> FindRunsMentioningAsync(string text, int take, CancellationToken ct)
     {
         var needle = text.Trim().ToLowerInvariant();
         if (needle.Length == 0)
             return [];
-        return await PrRuns(db.ReviewRuns.AsNoTracking().Where(r => r.Subject.PrNumber != null
+        return await PrRuns(LiveRuns().Where(r => r.Subject.PrNumber != null
                 && (r.Subject.Title.ToLower().Contains(needle) || r.Subject.HeadRef.ToLower().Contains(needle))))
             .Take(Math.Clamp(take, 1, 100)).ToListAsync(ct);
     }
 
-    private static IQueryable<ReviewDeckPrRun> PrRuns(IQueryable<ReviewRun> runs) =>
+    // Consult the whole subject table for identity, never the bounded page of PR runs.
+    private IQueryable<ReviewDeckPrRun> PrRuns(IQueryable<ReviewRun> runs) =>
         runs.OrderByDescending(r => r.StartedAt)
             .Select(r => new ReviewDeckPrRun(r.Id, r.Subject.Repo, r.Subject.PrNumber ?? 0, r.Subject.Title,
                 r.Iterations.OrderByDescending(i => i.Iteration).Select(i => i.HeadSha).FirstOrDefault() ?? r.Subject.HeadSha,
                 r.Iterations.OrderByDescending(i => i.Iteration).Select(i => i.BaseSha).FirstOrDefault() ?? r.Subject.BaseSha,
-                r.Subject.Url, r.StartedAt));
+                r.Subject.Url, r.StartedAt, r.Subject.Host, r.Subject.ProviderRepositoryKey,
+                db.ReviewSubjects.Any(s => s.Host == r.Subject.Host && s.Repo.ToLower() == r.Subject.Repo.ToLower()
+                    && s.ProviderRepositoryKey != null && s.ProviderRepositoryKey != r.Subject.ProviderRepositoryKey),
+                r.Subject.ProviderRepositoryKey == null || !db.ReviewSubjects.Any(s => s.Host == r.Subject.Host
+                    && s.ProviderRepositoryKey == r.Subject.ProviderRepositoryKey && s.CreatedAt >= r.Subject.CreatedAt
+                    && s.Repo.ToLower() != r.Subject.Repo.ToLower())));
 
     public async Task<IReadOnlyList<ReviewDeckHeader>> FindCachedAsync(Guid runId, string repo, int? prNumber, string headSha, string kind,
         string promptVersion, CancellationToken ct, string? finding = null) =>
-        await Headers(db.ReviewDecks.AsNoTracking()
+        await Headers(PrDecks(runId, repo, prNumber)
             .Where(d => d.HeadSha == headSha && d.Kind == kind && d.PromptVersion == promptVersion && d.Finding == finding)
-            .Where(d => d.RunId == runId || prNumber != null && d.Repo == repo && d.PrNumber == prNumber)
             .OrderByDescending(d => d.CreatedAt)
             .Take(20))
             .ToListAsync(ct);
 
     public async Task<IReadOnlyList<ReviewDeckHeader>> FindPreviousAsync(Guid runId, string repo, int? prNumber, string headSha, string kind,
         CancellationToken ct) =>
-        await Headers(db.ReviewDecks.AsNoTracking()
+        await Headers(PrDecks(runId, repo, prNumber)
             .Where(d => d.HeadSha != headSha && d.Kind == kind)
-            .Where(d => d.RunId == runId || prNumber != null && d.Repo == repo && d.PrNumber == prNumber)
             .OrderByDescending(d => d.CreatedAt)
             .Take(20))
             .ToListAsync(ct);

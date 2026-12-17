@@ -69,6 +69,21 @@ public sealed class ReviewPolicySettings
     /// </summary>
     public ReviewSizeExcludeSettings? SizeExclude { get; set; }
 
+    /// <summary>
+    /// GitHub #338: how a file the PR deletes outright counts toward the counted size: <c>full</c> (every line, as before),
+    /// <c>weighted:&lt;0..1&gt;</c> (that share of its lines) or <c>none</c>. Null is <see cref="DefaultSizeCountDeletedFiles"/>
+    /// (<c>none</c>): a removal PR is judged on what it adds and changes, and the risk of a removal (what still depends on the code) is
+    /// the categoriser's and the checks', not the line count's. Lines a modified file loses still count. Set per repo under
+    /// <c>Repos:&lt;repo&gt;</c> and in policy layers (<c>sizeCountDeletedFiles</c>); lowering it in a layer is a gate change.
+    /// </summary>
+    public string? SizeCountDeletedFiles { get; set; }
+
+    /// <summary>
+    /// GitHub #338: the default <see cref="SizeCountDeletedFiles"/>: files deleted outright do not count, so the size gate reads the
+    /// added and modified lines (the issue's "the gate reads the first number by default").
+    /// </summary>
+    public const string DefaultSizeCountDeletedFiles = NoneSentinel;
+
     /// <summary><c>approval.humanRequiredWhen.concededDisputes</c>.</summary>
     public int HumanRequiredConcededDisputesAtLeast { get; set; } = 2;
 
@@ -300,10 +315,29 @@ public sealed class ReviewPolicySettings
     /// <summary>
     /// GitHub #282: whether bot approval waits for the PR's status checks: <c>required</c> (the base branch's required checks and
     /// <see cref="RequiredChecks"/>), <c>all</c> (every check reported on the head) or <c>off</c>. Unset is <c>required</c>. Unset values
-    /// of the five checks keys are left out of the policy tree, so no policy hash moves.
+    /// of the five checks keys are left out of the policy tree, so no policy hash moves. GitHub #337: <c>watch</c> reads the same checks as
+    /// <c>required</c> but approves while they run (a failed one still holds the approval) and keeps reading them after the approval
+    /// (<see cref="WatchOnFailure"/>); the merge step still merges only once they passed.
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? WaitForChecks { get; set; }
+
+    /// <summary>
+    /// GitHub #337: under <c>WaitForChecks: watch</c>, what a required check that fails after the bot approved does: <c>comment</c> (unset)
+    /// posts one PR comment naming it; <c>status</c> also sets <c>antiphon/approval</c> to failure, and back to success once every awaited
+    /// check passed; <c>dismiss</c> also dismisses the bot's approval. Unset is left out of the policy tree.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? WatchOnFailure { get; set; }
+
+    /// <summary>
+    /// GitHub #334: what a person's approval on the code host does at an open human gate: <c>approve</c> decides the gate when a person who
+    /// may decide it approved the reviewed head (or an older head whose later commits hold no open finding), <c>flag</c> (unset, GitHub
+    /// #333) only shows the approval on the gate, in the queue, the digest and its round summary, <c>ignore</c> leaves gates alone. Unset
+    /// is left out of the policy tree.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? AcceptHostApproval { get; set; }
 
     /// <summary>GitHub #282: a failed awaited check keeps the bot from approving (unset: true); false approves over it, naming it.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -482,6 +516,12 @@ public sealed class ReviewPolicySettings
     public ReviewReplyIntentSettings ReplyIntent { get; set; } = new();
 
     /// <summary>
+    /// GitHub #335: what a person's reaction on Antiphon's finding comment means (useful, noise, or nothing) and how much it counts.
+    /// Instance-wide (<c>Review:Policy:Reactions</c>).
+    /// </summary>
+    public ReviewReactionSettings Reactions { get; set; } = new();
+
+    /// <summary>
     /// GitHub #228: how a disputed finding is settled (<c>Review:Policy:Disputes</c>): the dispute adjudicator, and what the PR
     /// author's own accepted-risk or by-design reply does on a non-blocker. Settable per repo
     /// (<c>Review:Policy:Repos:&lt;repo&gt;:Disputes</c>) and in policy layers.
@@ -571,6 +611,7 @@ public sealed class ReviewPolicySettings
         policy.HumanRequiredCategories = entry.HumanRequiredCategories ?? HumanRequiredCategories;
         policy.ApprovalExtensionCalls = entry.ApprovalExtensionCalls ?? ApprovalExtensionCalls;
         policy.LargeSizes = entry.LargeSizes ?? LargeSizes;
+        policy.SizeCountDeletedFiles = entry.SizeCountDeletedFiles ?? SizeCountDeletedFiles;
         policy.SizeExclude = entry.SizeExclude is { } sizeExclude
             ? new ReviewSizeExcludeSettings { Classes = sizeExclude.Classes ?? SizeExclude?.Classes, Globs = sizeExclude.Globs ?? SizeExclude?.Globs }
             : SizeExclude;
@@ -593,6 +634,8 @@ public sealed class ReviewPolicySettings
         policy.SummaryOnlyDetails = entry.SummaryOnlyDetails ?? SummaryOnlyDetails;
         policy.SummaryShape = entry.SummaryShape ?? SummaryShape;
         policy.WaitForChecks = entry.WaitForChecks ?? WaitForChecks;
+        policy.WatchOnFailure = entry.WatchOnFailure ?? WatchOnFailure;
+        policy.AcceptHostApproval = entry.AcceptHostApproval ?? AcceptHostApproval;
         policy.FailedChecksBlock = entry.FailedChecksBlock ?? FailedChecksBlock;
         policy.ChecksTimeoutMinutes = entry.ChecksTimeoutMinutes ?? ChecksTimeoutMinutes;
         policy.RequiredChecks = entry.RequiredChecks ?? RequiredChecks;
@@ -711,6 +754,9 @@ public sealed class ReviewRepoPolicySettings
     /// <summary>GitHub #137: each member set replaces the instance member; a member left unset keeps the instance value.</summary>
     public ReviewSizeExcludeSettings? SizeExclude { get; set; }
 
+    /// <summary>GitHub #338: this repo's <see cref="ReviewPolicySettings.SizeCountDeletedFiles"/>; unset keeps the instance value.</summary>
+    public string? SizeCountDeletedFiles { get; set; }
+
     public int? HumanRequiredExternalContractAtLeast { get; set; }
 
     public int? HumanRequiredReversalAtLeast { get; set; }
@@ -757,6 +803,12 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #282: this repo's <see cref="ReviewPolicySettings.WaitForChecks"/>.</summary>
     public string? WaitForChecks { get; set; }
+
+    /// <summary>GitHub #337: this repo's <see cref="ReviewPolicySettings.WatchOnFailure"/>.</summary>
+    public string? WatchOnFailure { get; set; }
+
+    /// <summary>GitHub #334: this repo's <see cref="ReviewPolicySettings.AcceptHostApproval"/>.</summary>
+    public string? AcceptHostApproval { get; set; }
 
     /// <summary>GitHub #282: this repo's <see cref="ReviewPolicySettings.FailedChecksBlock"/>.</summary>
     public bool? FailedChecksBlock { get; set; }
@@ -2151,6 +2203,59 @@ public sealed class ReviewChaserSettings
 
     /// <summary>[20] An identical list (the same PRs and actions) is not sent again within this many hours.</summary>
     public double? RepeatAfterHours { get; set; }
+
+    /// <summary>
+    /// GitHub #333, team digest only: [one section, the team's clean PRs at a gate] the digest's sections, each a review list query
+    /// (GitHub #280) in which <c>@team</c> stands for the team. A PR is listed in the first section it matches; <see cref="QuietWhenEmpty"/>
+    /// leaves an empty section out. A layer that sets it replaces the whole list.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<ReviewChaserSectionSettings>? Sections { get; set; }
+}
+
+/// <summary>
+/// GitHub #335: <c>Review:Policy:Reactions</c>. A reaction on a finding comment that is in <see cref="Positive"/> says the finding was
+/// useful, one in <see cref="Negative"/> says it may be noise or a false positive; any other (by default <c>eyes</c>, which Antiphon uses
+/// for command acks, and <c>laugh</c>) is ignored. Each counted reaction writes a learn signal. Reactions never close or dismiss a finding.
+/// </summary>
+public sealed class ReviewReactionSettings
+{
+    /// <summary>GitHub's reaction names, as its REST API spells them.</summary>
+    public static readonly IReadOnlyList<string> Names = ["+1", "-1", "laugh", "hooray", "confused", "heart", "rocket", "eyes"];
+
+    /// <summary>[true] false stops reading reactions.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>[+1, heart, rocket, hooray] Reactions that say the finding was useful.</summary>
+    public List<string>? Positive { get; set; }
+
+    /// <summary>[-1, confused] Reactions that say the finding may be noise or a false positive.</summary>
+    public List<string>? Negative { get; set; }
+
+    public static readonly IReadOnlyList<string> DefaultPositive = ["+1", "heart", "rocket", "hooray"];
+    public static readonly IReadOnlyList<string> DefaultNegative = ["-1", "confused"];
+
+    /// <summary>
+    /// [0.5] How much the PR author's reaction counts toward a learn proposal, against 1 for anyone else's (the author's own "not a
+    /// problem" weighs less, as their accepted-risk reply does at a dispute).
+    /// </summary>
+    public double AuthorWeight { get; set; } = 0.5;
+
+    /// <summary>[20] At most this many comments' reactions are read in one sync (only those whose count changed are read at all).</summary>
+    public int MaxReadsPerSync { get; set; } = 20;
+}
+
+/// <summary>GitHub #333: one section of a team digest: its heading, the list query it shows and its lines before "+N more".</summary>
+public sealed class ReviewChaserSectionSettings
+{
+    /// <summary>The section's heading, for example <c>Waiting for the team to decide a gate</c>.</summary>
+    public string? Title { get; set; }
+
+    /// <summary>A review list query; <c>@team</c> is the team, for example <c>owner:@team gate:human-review,approval clean:false</c>.</summary>
+    public string? Query { get; set; }
+
+    /// <summary>[the chaser's MaxLines] Lines listed before "+N more" (1 to 50).</summary>
+    public int? MaxLines { get; set; }
 }
 
 /// <summary>GitHub #298: <c>Review:Policy:StatsDigests</c>: the team and personal review stats digests.</summary>

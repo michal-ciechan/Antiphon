@@ -768,13 +768,15 @@ public static class ReviewPolicyLayering
         }
     }
 
-    private enum Loosen { Up, ListRemove, ListAdd, Severity, AnyChange, TurnOff, TurnOn, TurnOffDefaultOn, ChecksMode }
+    private enum Loosen { Up, ListRemove, ListAdd, Severity, AnyChange, TurnOff, TurnOn, TurnOffDefaultOn, ChecksMode, DeletedWeight }
 
     /// <summary>The approval and human gates, and which way a change lowers each.</summary>
     private static readonly (string Path, Loosen How)[] Gates =
     [
         ("humanRequiredCategories", Loosen.ListRemove),
         ("largeSizes", Loosen.ListRemove),
+        // GitHub #338: a lower weight for deleted files keeps more PRs under LargeSizes.
+        ("sizeCountDeletedFiles", Loosen.DeletedWeight),
         ("bypassCategories", Loosen.ListRemove),
         ("humanRequiredExternalContractAtLeast", Loosen.Up),
         ("humanRequiredReversalAtLeast", Loosen.Up),
@@ -824,6 +826,7 @@ public static class ReviewPolicyLayering
                 Loosen.TurnOn => Flag(was) != true && Flag(now) == true,
                 Loosen.TurnOffDefaultOn => (Flag(was) ?? true) && Flag(now) == false,
                 Loosen.ChecksMode => ChecksModeRank(now) < ChecksModeRank(was),
+                Loosen.DeletedWeight => ReviewSize.DeletedWeightOf(Text(now)) < ReviewSize.DeletedWeightOf(Text(was)),
                 _ => true,
             };
             if (lower)
@@ -832,13 +835,17 @@ public static class ReviewPolicyLayering
         return lowered;
     }
 
-    /// <summary>GitHub #299: <c>waitForChecks</c> from least to most waiting: off, required (also unset), all.</summary>
+    /// <summary>
+    /// GitHub #299: <c>waitForChecks</c> from least to most waiting: off, watch (GitHub #337: approves while the checks run), required (also
+    /// unset), all.
+    /// </summary>
     private static int ChecksModeRank(JsonNode? node) =>
         (node is JsonValue value && value.GetValueKind() == JsonValueKind.String ? value.GetValue<string>().ToLowerInvariant() : null) switch
         {
             "off" => 0,
-            "all" => 2,
-            _ => 1,
+            "watch" => 1,
+            "all" => 3,
+            _ => 2,
         };
 
     /// <summary>GitHub #218: the order of a <c>deck.generation</c> or <c>deck.kinds.*</c> value; -1 for any other path or value.</summary>
@@ -851,6 +858,9 @@ public static class ReviewPolicyLayering
     /// A severity's rank, nit &lt; minor &lt; major &lt; blocker; GitHub #249: <c>none</c> (<c>approval.blockAtLeast</c>: nothing blocks) ranks above
     /// blocker, so a guard's <c>MaxSeverity</c> caps it and moving to it lowers the gate. -1 for anything else.
     /// </summary>
+    private static string? Text(JsonNode? node) =>
+        node is JsonValue value && value.GetValueKind() == JsonValueKind.String ? value.GetValue<string>() : null;
+
     private static int SeverityRank(JsonNode? node) =>
         node is JsonValue value && value.GetValueKind() == JsonValueKind.String ? ReviewRiskTiers.ApprovalBarRank(value.GetValue<string>()) : -1;
 

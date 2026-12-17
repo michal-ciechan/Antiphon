@@ -18,7 +18,7 @@ function extract(name) {
   assert.ok(end > start);
   return source.slice(start + 1, end + 2);
 }
-const functions = ['stack_env_value', 'runner_workspace_slots_enabled',
+const functions = ['stack_env_value', 'runner_workspace_slots_setting',
   'runner_linux_compiler_policy', 'deployed_sha12',
   'broker_sha12', 'compose_host', 'compose_temp', 'case_deploy_parent', 'case_deploy_temp_runner']
   .map(extract).join('\n');
@@ -255,6 +255,10 @@ for (const [name, value] of Object.entries({
 assert.equal(current.services['session-runner'].environment[key], '0');
 assert.equal(Object.hasOwn(base.services['session-runner'].environment, key), false);
 delete current.services['session-runner'].environment[key];
+const budgetKey = 'PhoneHome__WorkspaceSlots__PoolDiskBudgetGiB';
+assert.equal(current.services['session-runner'].environment[budgetKey], '64');
+assert.equal(Object.hasOwn(base.services['session-runner'].environment, budgetKey), false);
+delete current.services['session-runner'].environment[budgetKey];
 assert.deepEqual(current, base, 'default render changed outside the new zero flag');
 assert.equal(matrices, 16);
 console.log(`PASS matrices=16 refusals=${refusals} missing-file=1 base-equivalence=1`);

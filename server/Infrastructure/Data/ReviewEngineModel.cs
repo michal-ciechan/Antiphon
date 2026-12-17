@@ -678,6 +678,7 @@ public partial class AppDbContext
             e.Property(f => f.Placement).HasMaxLength(16);
             // CARD-2184 (GitHub #93): the proxy host of a finding anchored outside the diff.
             e.Property(f => f.HostAnchorJson).HasColumnType("jsonb");
+            e.Property(f => f.ReactionsJson).HasColumnType("jsonb");
             e.HasMany(f => f.Events).WithOne().HasForeignKey(ev => ev.FindingId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(f => new { f.RunId, f.Key }).IsUnique();
             e.HasIndex(f => new { f.RunId, f.Status });
@@ -741,6 +742,7 @@ public partial class AppDbContext
             e.HasMany(g => g.Passes).WithOne().HasForeignKey(p => p.GateId).OnDelete(DeleteBehavior.Cascade);
             e.Property(g => g.DecidedBy).HasMaxLength(200);
             e.Property(g => g.ReasonDetailsJson).HasColumnType("jsonb");
+            e.Property(g => g.HostApprovalJson).HasColumnType("jsonb");
             e.HasIndex(g => new { g.Status, g.OpenedAt });
             e.HasIndex(g => g.RunId);
         });

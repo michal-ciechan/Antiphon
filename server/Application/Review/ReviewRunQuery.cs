@@ -67,13 +67,15 @@ public sealed class ReviewRunQuery
         new("bot", "true or false", "bot:true", "The author is a service account (Review:RunsList:ServiceAccounts; GitHub apps, *[bot], by default)."),
         new("size", "XS, S, M, L or XL", "size:L,XL", "The size bucket of the counted changed lines."),
         new("checks", "passed, pending, failed, none, off or unknown", "checks:failed",
-            "The required checks on the head, as the run last read them (GitHub #282): none is nothing required, off is WaitForChecks off, unknown is not read yet."),
+            "The required checks on the head, as the run last read them (GitHub #282): none is nothing required, off is WaitForChecks off, unknown is not read yet or could not be read (CI unknown). For a run behind the PR head whose reviewed head could not be read, the latest head's checks (GitHub #333)."),
         new("clean", "true or false", "clean:true", "No open finding above the bar and every required check passed on the head."),
         new("behind", "true or false", "behind:true", "The pull request moved on past the reviewed head, and the review has not caught up (a push or a recheck is due)."),
         new("paused", "true or false", "paused:true",
             "Automatic re-review is paused on the pull request (Pause on the run page, or /antiphon pause): pushes start no round until it resumes (GitHub #297)."),
         new("pending", "true or false", "pending:true",
             "A push is waiting for its debounced round (updateDebounceSeconds): the run shows when it starts (GitHub #308)."),
+        new("hostapproved", "true or false", "hostapproved:true",
+            "A person who may decide the open gate approved the pull request on the code host, and the gate shows it (not dismissed; Review:Policy:AcceptHostApproval, GitHub #333)."),
     ];
 
     /// <summary>Every qualifier, in <see cref="Reference"/> order.</summary>
@@ -388,7 +390,9 @@ public sealed class ReviewRunQuery
             "bot" => Flag(value, (run, context) => IsServiceAccount(run.Subject.AuthorLogin, context)),
             // GitHub #283: the required checks' state and the clean mark.
             "checks" => AnyOf(values, v => ChecksStates.FirstOrDefault(s => s.Equals(v, StringComparison.OrdinalIgnoreCase)) is { } state
-                ? new Test((run, _) => (run.Checks?.State ?? "unknown") == state)
+                ? new Test((run, _) => (run.CurrentChecks?.State ?? "unknown") == state
+                                       // GitHub #333: checks that could not be read are unknown too.
+                                       || (state == "unknown" && run.CurrentChecks is { Unknown: true }))
                 : throw new FormatException($"use {string.Join(", ", ChecksStates)}.")),
             "clean" => Flag(value, (run, _) => run.Clean),
             // GitHub #284: the personal chaser's "push or recheck" lines.
@@ -397,6 +401,8 @@ public sealed class ReviewRunQuery
             "paused" => Flag(value, (run, _) => run.Paused is not null),
             // GitHub #308: a debounced round is pending.
             "pending" => Flag(value, (run, _) => run.PendingRound is not null),
+            // GitHub #333: an approval on the code host the open gate shows.
+            "hostapproved" => Flag(value, (run, _) => run.OpenGate?.HostApproval is { DismissedAt: null }),
             "size" => AnyOf(values, v => Sizes.FirstOrDefault(s => s.Equals(v, StringComparison.OrdinalIgnoreCase)) is { } size
                 ? new Test((run, _) => string.Equals(run.Subject.Size, size, StringComparison.OrdinalIgnoreCase))
                 : throw new FormatException($"use {string.Join(", ", Sizes)}.")),

@@ -73,7 +73,11 @@ function HealthDetails({ run }: { run: ReviewRunSummaryDto }) {
   )
 }
 
-/** The required checks on the head (each with its state, linked to the code host); GitHub #300: also in an open gate's panel. */
+/**
+ * The required checks on the head (each with its state, linked to the code host); GitHub #300: also in an open gate's panel. GitHub #337:
+ * each with the code host's description of it (so "requires 2 approvals (1 so far)" shows without opening the code host), and a check that
+ * waits for approvals is called out.
+ */
 export function ChecksDetails({ checks }: { checks: ReviewRunChecksDto | null }) {
   if (!checks)
     return (
@@ -99,8 +103,23 @@ export function ChecksDetails({ checks }: { checks: ReviewRunChecksDto | null })
           <Text span size="xs" c="dimmed">
             {c.state}
           </Text>
+          {c.description && (
+            <Text span size="xs" c="dimmed" data-testid="review-run-health-check-description">
+              {' '}· {c.description}
+            </Text>
+          )}
+          {c.waitsForApprovals && (
+            <Text span size="xs" c="orange" data-testid="review-run-health-check-approvals">
+              {' '}· waits for approvals
+            </Text>
+          )}
         </Text>
       ))}
+      {checks.watching && (
+        <Text size="xs" c="dimmed" data-testid="review-run-health-watching">
+          Approved while CI ran (WaitForChecks: watch); the checks are read after the approval.
+        </Text>
+      )}
     </Stack>
   )
 }

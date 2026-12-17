@@ -340,7 +340,9 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
             // refusal is an identity refusal (wait reports receipt-identity: itself and the rest as a dead executor), so
             // each shape asserts both directly. Two shapes run all nine verbs with the full exit, reason and byte
             // assertions: rows/missing as a native child per verb (the out-of-process contract for each verb) and
-            // rows/blank-identity in-process (the identity refusal). This test ran 90 verbs.
+            // rows/blank-identity in-process (the identity refusal). This test ran 90 verbs. Round 39: one native child
+            // per verb, not per report form: the report forms --json, --merge and --merge --json run in process (the same
+            // dispatch after argument parsing); plain report keeps the verb's out-of-process exit.
             var state = new RunStateStore(CheckpointCleanupDefaults.Context).TryRead(path, out var refusal, CancellationToken.None);
             var identity = refusal?.Contains("receipt-identity:", StringComparison.Ordinal) == true;
             if (state is not null || refusal is null)
@@ -353,7 +355,7 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
                 Restore(run, snapshot);
                 File.WriteAllText(path, json.ToJsonString());
                 var before = Directory.GetFiles(run).ToDictionary(p => p, File.ReadAllBytes);
-                var result = shape == "missing"
+                var result = shape == "missing" && verb is not ("report-json" or "report-merge" or "report-merge-json")
                     ? await Child(root, run, verb)
                     : await RunReceiptCommandAsync(root, run, verb);
                 // validate accepts report only; malformed-state wait retains the documented dead-executor exit 6.

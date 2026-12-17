@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Review.Layers;
 using Antiphon.Server.Application.Settings;
@@ -87,9 +88,11 @@ public static class ReviewDeckPrompts
     /// <summary>GitHub #313: the prefix of the slide file's section for writing or regenerating one slide (<c>slide-summary</c>, <c>slide-flows</c>).</summary>
     public const string CallSectionPrefix = "slide-";
 
-    /// <summary>GitHub #313: whether <paramref name="anchor"/> names one call's section rather than the whole deck's instructions.</summary>
-    internal static bool IsCallSection(string? anchor) =>
-        anchor is not null && (anchor == OutlineSection || anchor.StartsWith(CallSectionPrefix, StringComparison.Ordinal));
+    // Only the outline and model-written sections in ReviewDeckBuilder.SectionOf have their own calls.
+    // Other anchors, including names like slide-guidance, remain part of the shared instructions.
+    private static bool IsCallSection(string anchor) => anchor is OutlineSection
+        or "slide-summary" or "slide-flows" or "slide-questions" or "slide-rollout"
+        or "slide-config" or "slide-rollback" or "slide-watch" or "slide-story";
 
     /// <summary>
     /// GitHub #313: an outline, write or regenerate call's instructions. <paramref name="builtIn"/> keeps its marker and its answer shape
@@ -207,19 +210,29 @@ public static class ReviewDeckPrompts
         else if (ReviewDeckQuestions.Note(questions) is { } questionsNote)
             instructions = $"{instructions.TrimEnd()}\n{questionsNote}\n";
         var findingsChip = deck?.FindingsChip != false;
-        var version = styleChanged || slideChanged || outline is not null || questions != ReviewDeckQuestions.Both || !findingsChip
-            ? VersionOf(id, instructions + (findingsChip ? "" : "\nfindings-chip: off"), diffChars)
-            : ReviewDeckKinds.PromptVersionWithBudget(id, diffChars);
+        var versionInput = findingsChip ? instructions : instructions + "\nfindings-chip: off";
         // GitHub #313: the changed slide file's per-call sections, and the rest of it, for the outline, write and regenerate calls.
         var callSections = new Dictionary<string, string>(StringComparer.Ordinal);
         string? guidance = null;
         if (slideChanged)
         {
-            foreach (var section in slide.Sections.Where(s => IsCallSection(s.Anchor)))
-                callSections[section.Anchor!] = section.Text;
-            guidance = string.Concat(slide.Sections.Where(s => !IsCallSection(s.Anchor)).Select(s => s.Text));
+            var shared = new StringBuilder();
+            foreach (var section in slide.Sections)
+            {
+                if (section.Anchor is { } anchor && IsCallSection(anchor))
+                    callSections[anchor] = section.Text;
+                else
+                    shared.Append(section.Text);
+            }
+            guidance = shared.ToString();
+            // Rendering strips the anchors. Moving identical text between calls must still invalidate the cached deck.
+            if (!ReviewDeckKinds.IsMulti(id))
+                versionInput += "\n" + JsonSerializer.Serialize(new { guidance, callSections, style = style.Text });
         }
 
+        var version = styleChanged || slideChanged || outline is not null || questions != ReviewDeckQuestions.Both || !findingsChip
+            ? VersionOf(id, versionInput, diffChars)
+            : ReviewDeckKinds.PromptVersionWithBudget(id, diffChars);
         return new ReviewDeckPrompt(id, instructions, version, styleChanged, slideChanged, style.Text,
             new ReviewDeckPromptStamp(version, [style.Part, slide.Part]))
         {
@@ -375,12 +388,12 @@ public static class ReviewDeckPrompts
         name.Equals("style.md", StringComparison.OrdinalIgnoreCase) ? StyleTarget
         : KindOfSlideFile(name) is { } kind ? SlidePrefix + kind : null;
 
-    // GitHub #311: a change to diff selection invalidates per-PR decks even when a layer replaces all the instructions.
+    // The selection and context contracts affect per-PR decks even when a layer replaces all the instructions.
     internal static string VersionOf(string kind, string instructions, int? diffChars, bool builtIn = false)
     {
         var prefix = builtIn && kind == ReviewDeckKinds.Reviewer ? "" : kind + "-";
         var input = ReviewDeckKinds.IsMulti(kind) ? instructions
-            : FormattableString.Invariant($"ranked-diff-v1:{diffChars ?? ReviewDeckPolicySettings.DefaultDiffChars}\n{instructions}");
+            : FormattableString.Invariant($"ranked-diff-v1:{diffChars ?? ReviewDeckPolicySettings.DefaultDiffChars}\ndeck-context-v2\n{instructions}");
         return $"v{ReviewDeckSchema.Version}-{prefix}{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(input)))[..12]}";
     }
 }

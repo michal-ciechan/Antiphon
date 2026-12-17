@@ -123,7 +123,7 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
         }
 
         var workflow = await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
-        var members = await MembersAsync(headers, ct);
+        var members = await MembersAsync(run, headers, ct);
         var versions = await PromptVersionsAsync(run, workflow, ct);
         var latest = run.Iterations.MaxBy(i => i.Iteration);
         var walk = latest is null ? null : new ReviewWalk(services, walkStore, work, run, latest, workflow, time);
@@ -131,20 +131,37 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
             walk = null;
         var rows = new List<ReviewDeckSummaryDto>();
         var readyKinds = new HashSet<string>();
+        ReviewDeckEvidence? evidence = null;
         foreach (var h in headers)
         {
-            var row = Summary(h, runId, head, members.GetValueOrDefault(h.Id), versions.GetValueOrDefault(h.Kind));
-            if (!row.Stale && ReviewDeckKinds.IsPerPr(row.Kind))
+            var group = members.GetValueOrDefault(h.Id);
+            var row = Summary(h, runId, head, group?.Members, versions.GetValueOrDefault(h.Kind));
+            if (!row.Stale && ReviewDeckKinds.IsMulti(row.Kind))
+            {
+                if (await ReviewDeckReadiness.CompatibleAsync(decks, h, group?.Key, ct) is null)
+                    row = row with { Stale = true, StaleReason = ReviewDeckPresentation.Warning };
+            }
+            else if (!row.Stale && ReviewDeckKinds.IsFinding(row.Kind))
+            {
+                if (walk is not null && h.RunId == runId)
+                    evidence ??= await ReviewDeckSteps.EvidenceAsync(walk, ct);
+                if (h.RunId != runId || await ReviewDeckReadiness.CompatibleAsync(decks, h, evidence?.Key, ct) is null)
+                    row = row with { Stale = true, StaleReason = ReviewDeckPresentation.Warning };
+            }
+            else if (!row.Stale && ReviewDeckKinds.IsPerPr(row.Kind))
             {
                 if (walk is null)
                     row = row with { Stale = true, StaleReason = "Waiting for the current review results. Refresh the run and retry." };
-                // Newest first. Only inspect older stories while looking for a usable current ID.
-                else if (!readyKinds.Contains(row.Kind))
+                // Newest first. Once a current deck is found, older versions are history.
+                else if (readyKinds.Contains(row.Kind))
+                    row = row with { Stale = true, StaleReason = "A newer deck is current." };
+                else
                 {
-                    if (await CanReuseAsync(walk, h, ct))
+                    evidence ??= await ReviewDeckSteps.EvidenceAsync(walk, ct);
+                    if (await ReusableAsync(walk, h, evidence, ct) is not null)
                         readyKinds.Add(row.Kind);
                     else
-                        row = row with { Stale = true, StaleReason = "The original review inputs are unavailable. Open a new deck." };
+                        row = row with { Stale = true, StaleReason = ReviewDeckPresentation.Warning };
                 }
             }
             rows.Add(row);
@@ -178,31 +195,97 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
     public async Task<ReviewDeckDto> GetAsync(Guid runId, Guid deckId, CancellationToken ct)
     {
         var (run, deck) = await DeckAsync(runId, deckId, ct);
-        var members = await MembersAsync([Header(deck)], ct);
-        return Detail(deck, runId, HeadOf(run), members.GetValueOrDefault(deck.Id), await PromptVersionAsync(run, deck.Kind, ct));
+        return await DetailAsync(run, deck, ct);
     }
 
-    /// <summary>
-    /// GitHub #219: the member pull requests of the decks over several among <paramref name="headers"/>, each with its head now (the newest
-    /// review run of that PR), so a push to any of them shows as moved.
-    /// </summary>
-    private async Task<Dictionary<Guid, IReadOnlyList<ReviewDeckMemberDto>>> MembersAsync(IReadOnlyList<ReviewDeckHeader> headers, CancellationToken ct)
+    private sealed record MemberGroup(IReadOnlyList<ReviewDeckMemberDto> Members, string? Key);
+
+    private static ReviewDeckMemberDto MemberDto(ReviewDeckMember pin, ReviewDeckPrRun? selected)
     {
-        var ids = headers.Where(h => ReviewDeckKinds.IsMulti(h.Kind)).Select(h => h.Id).ToList();
-        if (ids.Count == 0)
-            return [];
-        var rows = await decks.ListMembersAsync(ids, ct);
-        var runs = await decks.FindPrRunsAsync(rows.Select(m => (m.Repo, m.PrNumber)).Distinct().ToList(), ct);
-        var now = runs.GroupBy(r => (Repo: r.Repo.ToLowerInvariant(), r.PrNumber)).ToDictionary(g => g.Key, g => g.First().HeadSha);
-        // GitHub #286: the PR's link on the code host, for the pinned-member chips.
-        var urls = runs.Where(r => r.Url is not null).GroupBy(r => (Repo: r.Repo.ToLowerInvariant(), r.PrNumber)).ToDictionary(g => g.Key, g => g.First().Url);
-        return rows.GroupBy(m => m.DeckId).ToDictionary(g => g.Key, g => (IReadOnlyList<ReviewDeckMemberDto>)g.OrderBy(m => m.Ordinal).Select(m =>
+        var current = selected?.HeadSha;
+        return new(pin.Repo, pin.PrNumber, pin.Title, pin.RunId, pin.HeadSha, current,
+            pin.HeadSha.Length > 0 && current is { Length: > 0 } && !string.Equals(current, pin.HeadSha, StringComparison.OrdinalIgnoreCase),
+            selected?.Url);
+    }
+
+    // The owner's own PR and relative #number references already have a repository pin.
+    // A name alone must identify one repository on this host. Never follow another spelling.
+    private static List<ReviewDeckPrRun> Candidates(IReadOnlyList<ReviewDeckPrRun> runs, ReviewHost host,
+        string repo, int number, string? repositoryKey) =>
+        runs.Where(r => r.Host == host && r.PrNumber == number && string.Equals(r.Repo, repo, StringComparison.OrdinalIgnoreCase)
+            && (repositoryKey is null ? !r.NameReused : r.ProviderRepositoryKey == repositoryKey)).ToList();
+
+    // Only a unique newest readable run can establish current evidence.
+    private async Task<ReviewDeckPrRun?> MemberRunAsync(IEnumerable<ReviewDeckPrRun> candidates,
+        Dictionary<Guid, bool> visible, CancellationToken ct)
+    {
+        ReviewDeckPrRun? newest = null;
+        foreach (var candidate in candidates.OrderByDescending(r => r.StartedAt))
         {
-            var current = now.GetValueOrDefault((m.Repo.ToLowerInvariant(), m.PrNumber));
-            return new ReviewDeckMemberDto(m.Repo, m.PrNumber, m.Title, m.RunId, m.HeadSha, current,
-                m.HeadSha.Length > 0 && current is { Length: > 0 } && !string.Equals(current, m.HeadSha, StringComparison.OrdinalIgnoreCase),
-                urls.GetValueOrDefault((m.Repo.ToLowerInvariant(), m.PrNumber)));
-        }).ToList());
+            if (newest is not null && candidate.StartedAt < newest.StartedAt)
+                break;
+            if (!visible.TryGetValue(candidate.RunId, out var allowed))
+                visible[candidate.RunId] = allowed = await store.RunVisibleAsync(reads.ScopeFor(viewer), candidate.RunId, ct);
+            if (!allowed)
+                continue;
+            if (newest is not null)
+                return null;
+            newest = candidate;
+        }
+        return newest;
+    }
+
+    // Read only persisted decisions and findings. Multiple decks can share members, so resolve a run's
+    // eligibility once per listing, never across requests or subsequent publications at the same head.
+    private async Task<Dictionary<Guid, MemberGroup>> MembersAsync(ReviewRun run, IReadOnlyList<ReviewDeckHeader> headers, CancellationToken ct)
+    {
+        var multi = headers.Where(h => ReviewDeckKinds.IsMulti(h.Kind)).ToDictionary(h => h.Id);
+        if (multi.Count == 0)
+            return [];
+        var rows = await decks.ListMembersAsync(multi.Keys, ct);
+        var runs = await decks.FindPrRunsAsync(rows.Select(m => (m.Repo, m.PrNumber)).Distinct().ToList(), ct);
+        var visible = new Dictionary<Guid, bool> { [run.Id] = true };
+        var keys = new Dictionary<Guid, string?>();
+        var result = new Dictionary<Guid, MemberGroup>();
+        foreach (var group in rows.GroupBy(m => m.DeckId))
+        {
+            var header = multi[group.Key];
+            var anchor = runs.FirstOrDefault(r => r.RunId == header.RunId);
+            var members = new List<ReviewDeckMemberDto>();
+            var seen = new HashSet<(ReviewHost, string, int)>();
+            var available = header.Kind != ReviewDeckKinds.Linked || group.Any(m => m.RunId == header.RunId);
+            foreach (var m in group.OrderBy(m => m.Ordinal))
+            {
+                var repositoryKey = string.Equals(m.Repo, header.Repo, StringComparison.OrdinalIgnoreCase)
+                    ? anchor?.ProviderRepositoryKey : null;
+                var candidates = Candidates(runs, run.Subject.Host, m.Repo, m.PrNumber, repositoryKey);
+                var chosen = await MemberRunAsync(candidates, visible, ct);
+                if (chosen is { CurrentName: false })
+                    chosen = null;
+                members.Add(MemberDto(m, chosen));
+                // A release range can deliberately include a PR with no review (and unknown risk).
+                if (chosen is null && m.RunId is null && header.Kind == ReviewDeckKinds.ReleaseRange)
+                    continue;
+                if (chosen is null || !seen.Add(chosen.Identity) || chosen.RunId != m.RunId || string.IsNullOrEmpty(chosen.HeadSha)
+                    || !string.Equals(chosen.HeadSha, m.HeadSha, StringComparison.OrdinalIgnoreCase))
+                {
+                    available = false;
+                    continue;
+                }
+                if (!keys.TryGetValue(chosen.RunId, out var key))
+                {
+                    var member = chosen.RunId == run.Id ? run
+                        : await store.FindRunAsync(reads.ScopeFor(viewer), chosen.RunId, ReviewRunGraph.Walk, tracked: false, ct);
+                    keys[chosen.RunId] = key = member is { Iterations.Count: > 0 }
+                        && string.Equals(HeadOf(member), chosen.HeadSha, StringComparison.OrdinalIgnoreCase)
+                        ? (await ReviewDeckSteps.EvidenceAsync(await WalkForAsync(member, ct), ct)).Key : null;
+                }
+                available &= key is not null;
+            }
+            result[group.Key] = new(members, available ? ReviewDeckEvidence.MemberKey(members.Select(m =>
+                (m.Repo, m.PrNumber, m.RunId, m.RunId is Guid id ? keys[id] : null))) : null);
+        }
+        return result;
     }
 
     /// <summary>The single-file HTML and its download name; refused while deck generation is <c>never</c> for this viewer.</summary>
@@ -211,7 +294,8 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
         var (run, deck) = await DeckAsync(runId, deckId, ct);
         RequireEnabled(await SettingAsync(run, ct, deck.Kind));
         var name = $"{deck.Repo.Replace('/', '-')}{(deck.PrNumber is { } n ? $"-pr{n}" : "")}-{deck.HeadSha[..Math.Min(7, deck.HeadSha.Length)]}-deck.html";
-        return (ReviewDeckHtml.Render(deck, await InlineImagesAsync(run, deck, ct)), name);
+        var (view, _) = await PresentationAsync(run, deck, ct);
+        return (ReviewDeckHtml.Render(deck, view, await InlineImagesAsync(run, deck, ct)), name);
     }
 
     /// <summary>
@@ -223,7 +307,7 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
     {
         var (run, deck) = await DeckAsync(runId, deckId, ct);
         RequireEnabled(await SettingAsync(run, ct, deck.Kind));
-        var story = StoryOf(deck);
+        var story = DeckStory.Read(deck.StoryJson);
         var image = ImagesOf(story).FirstOrDefault(i => i.Id == imageId) ?? throw new NotFoundException("Deck image", imageId);
         var walk = await WalkForAsync(run, ct);
         return await ReviewDeckImages.ReadAsync(image, deck.Repo, story!.Pr.Url, deck.HeadSha,
@@ -235,24 +319,11 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
         (story?.Slides ?? []).Where(s => s?.Columns is not null).SelectMany(s => s.Columns.Where(c => c is not null).SelectMany(c => c))
         .OfType<DeckImageBlock>();
 
-    /// <summary>The stored story, or null when it cannot be read (a download then inlines nothing).</summary>
-    private static DeckStory? StoryOf(ReviewDeck deck)
-    {
-        try
-        {
-            return JsonSerializer.Deserialize<DeckStory>(deck.StoryJson, ReviewWalk.Json);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
     /// <summary>GitHub #315: the deck's screenshots as <c>data:</c> URIs for the download, at most <see cref="ReviewDeckImages.MaxDownloadBytes"/> in all.</summary>
     private async Task<Dictionary<string, string>> InlineImagesAsync(ReviewRun run, ReviewDeck deck, CancellationToken ct)
     {
         var inlined = new Dictionary<string, string>(StringComparer.Ordinal);
-        var story = StoryOf(deck);
+        var story = DeckStory.Read(deck.StoryJson);
         var images = ImagesOf(story).ToList();
         if (images.Count == 0 || run.Iterations.Count == 0)
             return inlined;
@@ -289,7 +360,7 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
     /// <summary>
     /// GitHub #218: the first open of a deck (the Deck tab, the standalone link or the download). A deck already stored for the run's head
     /// SHA, kind and prompt version (this run's, or another readable run's of the same PR) is served with no model call; otherwise one
-    /// generation call writes every slide. A new push (another head SHA) or a prompt change misses the cache, so the next open regenerates.
+    /// generation call writes every slide. A new head, prompt, publication or set of eligible findings misses the cache.
     /// </summary>
     public async Task<ReviewDeckOpenDto> OpenAsync(Guid runId, CancellationToken ct, string? kind = null)
     {
@@ -299,15 +370,16 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
         var walk = await ReadyWalkAsync(run, ct);
         var head = walk.WholeRange.HeadSha;
         var promptVersion = await PromptVersionAsync(run, deckKind, walk.Workflow, ct);
-        var key = $"{run.Subject.Repo}|{run.Subject.PrNumber?.ToString() ?? run.Id.ToString("N")}|{head}|{deckKind}|{promptVersion}";
+        var key = $"{run.Subject.Host}|{run.Subject.ProviderRepositoryKey}|{run.Subject.Repo.ToLowerInvariant()}|"
+            + $"{run.Subject.PrNumber?.ToString() ?? run.Id.ToString("N")}|{head}|{deckKind}|{promptVersion}";
         var gate = Generating.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
         try
         {
             if (await CachedAsync(walk, head, deckKind, promptVersion, ct) is { } cached)
-                return new ReviewDeckOpenDto(Summary(cached, runId, head, currentPrompt: promptVersion), true, 0)
+                return new ReviewDeckOpenDto(Summary(Header(cached), runId, head, currentPrompt: promptVersion), true, 0)
                 {
-                    PendingSlides = PendingOf((await decks.FindAsync(cached.Id, ct))?.StoryJson),
+                    PendingSlides = PendingOf(cached.StoryJson),
                 };
             // GitHub #218 (reopened): outline first (deck.perSlide, on by default): one small call, each slide written when it is opened.
             var outline = ReviewDeckSteps.PerSlide(RunPolicy(run).ForRepo(run.Subject.Repo).Policy, deckKind);
@@ -362,12 +434,13 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
         RequireEnabled(await SettingAsync(walkRun, ct, deck.Kind));
         var (iteration, workflow) = await SlideSourceAsync(walkRun, deck, ct);
         var walk = new ReviewWalk(services, walkStore, work, walkRun, iteration, workflow, time);
-        var currentPrompt = await PromptVersionAsync(walkRun, deck.Kind, ct);
         try
         {
             RequireReady(walk);
-            var (updated, version) = await ReviewDeckSteps.RegenerateSlideAsync(walk, deck, slide - 1, ChainOf(walk, workflow), viewer.Login, ct);
-            return new ReviewDeckSlideRegeneratedDto(Detail(updated, runId, HeadOf(walkRun), null, currentPrompt), version);
+            var (updated, _, version) = await ReviewDeckSteps.WriteSlideAsync(walk, deck, slide - 1, ChainOf(walk, workflow),
+                first: false, viewer.Login, ct);
+            var detail = await DetailAsync(walkRun, updated, ct);
+            return new ReviewDeckSlideRegeneratedDto(detail, detail.SlideVersions!.Single(v => v.Slide == version!.Slide && v.Version == version.Version));
         }
         catch (ArgumentOutOfRangeException ex)
         {
@@ -444,14 +517,10 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
         var chain = ChainOf(walk, walk.Workflow);
         try
         {
-            // GitHub #218 follow-up: an update of the newest readable deck of the PR at an earlier head, unless rebuilding or deck.incremental is off.
             var scope = reads.ScopeFor(viewer);
-            var previous = rebuild ? null : await ReviewDeckSteps.PreviousAsync(walk, id => store.RunVisibleAsync(scope, id, ct), ct, kind);
-            // GitHub #218 (reopened): a first deck of the PR opened lazily is written outline first; an update of a previous deck stays one
-            // update (its unchanged slides are carried, so there is little left to write).
-            if (outline && previous is null)
-                return await ReviewDeckSteps.OutlineAsync(walk, chain, source, viewer.Login, kind, ct);
-            return await ReviewDeckSteps.GenerateAsync(walk, chain, focus, source, null, viewer.Login, ct, previous, rebuild, kind);
+            var inputs = await ReviewDeckSteps.InputsAsync(walk, focus, ct);
+            return await ReviewDeckSteps.GenerateAsync(walk, chain, inputs, source, null, viewer.Login, kind,
+                id => store.RunVisibleAsync(scope, id, ct), rebuild, outline, ct);
         }
         catch (DecisionChainException ex)
         {
@@ -482,10 +551,8 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
         }
     }
 
-    // GitHub #218 (reopened): one write of a slide at a time per deck and slide (two viewers opening it make one call), and one story save
-    // at a time per deck (two slides written at once both land).
+    // Coalesce concurrent first opens in this process. All writers serialize the final save in the database.
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> WritingSlide = new(StringComparer.Ordinal);
-    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> SavingStory = new();
 
     /// <summary>
     /// GitHub #218 (reopened): opens slide <paramref name="slide"/> (1-based) of a deck. A written slide is served with no call; a pending
@@ -499,12 +566,11 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
         var index = slide - 1;
         if (index < 0 || index >= deck.Slides)
             throw new BadRequestException($"The deck has {deck.Slides} slides.");
-        var currentPrompt = await PromptVersionAsync(run, deck.Kind, ct);
-        ReviewDeckSlideOpenedDto Opened(ReviewDeck current, bool cached, int calls) =>
-            new(Detail(current, runId, HeadOf(run), null, currentPrompt), slide, cached, calls);
+        async Task<ReviewDeckSlideOpenedDto> OpenedAsync(ReviewDeck current, bool cached, int calls) =>
+            new(await DetailAsync(run, current, ct), slide, cached, calls);
 
         if (!PendingOf(deck.StoryJson).Contains(slide))
-            return Opened(deck, true, 0);
+            return await OpenedAsync(deck, true, 0);
 
         var gate = WritingSlide.GetOrAdd($"{deckId:N}|{slide}", _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
@@ -513,17 +579,16 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
             // Another viewer may have written it while this one waited.
             deck = await decks.FindAsync(deckId, ct) ?? throw new NotFoundException("Review deck", deckId);
             if (!PendingOf(deck.StoryJson).Contains(slide))
-                return Opened(deck, true, 0);
+                return await OpenedAsync(deck, true, 0);
 
             var (iteration, workflow) = await SlideSourceAsync(run, deck, ct);
             var walk = new ReviewWalk(services, walkStore, work, run, iteration, workflow, time);
             RequireReady(walk);
             var chain = ChainOf(walk, workflow);
-            DeckSlide written;
-            CompletionChainResult answered;
             try
             {
-                (written, answered) = await ReviewDeckSteps.WriteSlideAsync(walk, deck, index, chain, ct);
+                var (current, calls, _) = await ReviewDeckSteps.WriteSlideAsync(walk, deck, index, chain, first: true, viewer.Login, ct);
+                return await OpenedAsync(current, false, calls);
             }
             catch (DecisionChainException ex)
             {
@@ -534,32 +599,6 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
             {
                 throw new ServiceUnavailableException($"The deck chain gave no usable slide: {ex.Message}", "review_deck_model_failed");
             }
-
-            var save = SavingStory.GetOrAdd(deckId, _ => new SemaphoreSlim(1, 1));
-            await save.WaitAsync(ct);
-            try
-            {
-                // The story as stored now (another slide may have been written meanwhile), with this slide in place.
-                var current = await decks.FindAsync(deckId, ct) ?? throw new NotFoundException("Review deck", deckId);
-                var story = JsonSerializer.Deserialize<DeckStory>(current.StoryJson, ReviewWalk.Json)
-                    ?? throw new ConflictException("The deck's story cannot be read.", "review_deck_unreadable");
-                var slides = story.Slides.ToList();
-                slides[index] = written;
-                var pending = story.Pending?.Where(p => p != index).ToList();
-                var json = JsonSerializer.Serialize(story with { Slides = slides, Pending = pending is { Count: > 0 } ? pending : null }, ReviewWalk.Json);
-                var (input, output) = (answered.Calls.Sum(c => c.InputTokens), answered.Calls.Sum(c => c.OutputTokens));
-                await decks.UpdateOpenedSlideAsync(deckId, json, answered.CostUsd, input, output, answered.ServedBy.ResolvedModel, ct);
-                current.StoryJson = json;
-                current.CostUsd += answered.CostUsd;
-                current.InputTokens += input;
-                current.OutputTokens += output;
-                current.Model ??= answered.ServedBy.ResolvedModel;
-                return Opened(current, false, answered.Calls.Count);
-            }
-            finally
-            {
-                save.Release();
-            }
         }
         finally
         {
@@ -568,32 +607,37 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
     }
 
     /// <summary>The newest readable deck under the run's cache key for <paramref name="kind"/>, or null.</summary>
-    private async Task<ReviewDeckHeader?> CachedAsync(ReviewWalk walk, string head, string kind, string promptVersion, CancellationToken ct)
+    private async Task<ReviewDeck?> CachedAsync(ReviewWalk walk, string head, string kind, string promptVersion, CancellationToken ct)
     {
         var run = walk.Run;
+        ReviewDeckEvidence? evidence = null;
         foreach (var header in await decks.FindCachedAsync(run.Id, run.Subject.Repo, run.Subject.PrNumber, head, kind, promptVersion, ct))
         {
-            if (await CanReuseAsync(walk, header, ct))
-                return header;
+            evidence ??= await ReviewDeckSteps.EvidenceAsync(walk, ct);
+            if (await ReusableAsync(walk, header, evidence, ct) is { } deck)
+                return deck;
         }
 
         return null;
     }
 
-    private async Task<bool> CanReuseAsync(ReviewWalk walk, ReviewDeckHeader header, CancellationToken ct)
+    private async Task<ReviewDeck?> ReusableAsync(ReviewWalk walk, ReviewDeckHeader header, ReviewDeckEvidence evidence, CancellationToken ct)
     {
+        // A successful publication belongs to exactly one run and iteration.
+        if (evidence.PublicationId is not null && (header.RunId != walk.Run.Id || header.Iteration != walk.Iteration.Iteration))
+            return null;
         // A deck of another readable run opens its slides through that run's own routes.
         if (header.RunId != walk.Run.Id)
         {
             var owner = await store.FindRunAsync(reads.ScopeFor(viewer), header.RunId, ReviewRunGraph.Walk, tracked: false, ct);
             if (owner?.Iterations.MaxBy(i => i.Iteration) is not { } latest)
-                return false;
+                return null;
             var workflow = await workflows.LoadPinnedAsync(store, owner.WorkflowRevisionId, ct);
             walk = new ReviewWalk(services, walkStore, work, owner, latest, workflow, time);
-            if (ReviewDeckReadiness.MissingInputs(walk).Count > 0)
-                return false;
+            if (ReviewDeckReadiness.MissingInputs(walk).Count > 0 || (await ReviewDeckSteps.EvidenceAsync(walk, ct)).Key != evidence.Key)
+                return null;
         }
-        return await ReviewDeckReadiness.CanReuseAsync(walk, decks, header, ct);
+        return await ReviewDeckReadiness.ReusableAsync(walk, decks, header, evidence, ct);
     }
 
     /// <summary>GitHub #218: the deck setting for this run, <paramref name="kind"/> and this viewer (their preference may only lower it).</summary>
@@ -627,13 +671,14 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
         var repo = run.Subject.Repo;
         var range = kind == ReviewDeckKinds.ReleaseRange;
         string? from = null, to = null;
-        var wanted = new List<(string Repo, int Number, bool Named)>();
+        var wanted = new List<(string Repo, int Number, bool Named, string? RepositoryKey)>();
         var commitTitles = new Dictionary<int, string>();
 
+        // An empty default in References keeps relative #number distinct from a spelled-out name.
         void Want(string r, int n, bool named)
         {
-            if (!wanted.Any(w => string.Equals(w.Repo, r, StringComparison.OrdinalIgnoreCase) && w.Number == n))
-                wanted.Add((r, n, named));
+            var local = r.Length == 0;
+            wanted.Add((local ? repo : r, n, named, local ? run.Subject.ProviderRepositoryKey : null));
         }
 
         if (range)
@@ -658,7 +703,7 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
                 if (ReviewDeckMulti.MergedPullRequests([commit]) is [var merged])
                     commitTitles.TryAdd(merged, commit.Message.Split('\n', 2)[0].Trim());
             foreach (var n in ReviewDeckMulti.MergedPullRequests(commits).Take(ReviewDeckMulti.MaxOf(kind)))
-                Want(repo, n, true);
+                Want("", n, true);
             if (wanted.Count == 0)
                 throw new ConflictException($"No pull request was merged between {from} and {to}.", "review_deck_range_empty");
         }
@@ -666,10 +711,10 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
         {
             if (run.Subject.PrNumber is not { } ownNumber)
                 throw new ConflictException("A linked change starts from a pull request's review run.", "review_deck_no_pr");
-            Want(repo, ownNumber, true);
+            Want("", ownNumber, true);
             foreach (var named in request.Prs ?? [])
             {
-                var refs = ReviewDeckMulti.References(named, repo);
+                var refs = ReviewDeckMulti.References(named, "");
                 if (refs.Count == 0)
                     throw new BadRequestException($"'{named}' names no pull request (owner/name#12, a pull request URL or #12).");
                 foreach (var (r, n) in refs)
@@ -687,49 +732,64 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
                 {
                 }
 
-                foreach (var (r, n) in ReviewDeckMulti.References(body, repo))
+                foreach (var (r, n) in ReviewDeckMulti.References(body, ""))
                     Want(r, n, false);
                 var pattern = RunPolicy(run).ForRepo(repo).Policy.Facts?.ChangeTicketPattern;
                 foreach (var ticket in ReviewDeckMulti.Tickets(pattern, run.Subject.Title, body, run.Subject.HeadRef).Take(3))
                     foreach (var other in await decks.FindRunsMentioningAsync(ticket, 20, ct))
-                        if (await store.RunVisibleAsync(scope, other.RunId, ct))
+                        if (other.Host == run.Subject.Host && await store.RunVisibleAsync(scope, other.RunId, ct))
                             Want(other.Repo, other.PrNumber, false);
             }
-
-            if (wanted.Count > ReviewDeckMulti.MaxOf(kind))
-                wanted = wanted.Take(ReviewDeckMulti.MaxOf(kind)).ToList();
         }
 
-        // Each PR from its newest readable review run (this run for its own PR), at its head now.
+        // The same current members as listing and historical presentation, even for the requesting PR.
         var runs = await decks.FindPrRunsAsync(wanted.Select(w => (w.Repo, w.Number)).ToList(), ct);
-        var members = new List<ReviewDeckMemberSource>();
-        var classifier = services.GetRequiredService<ReviewFileClassifier>();
-        foreach (var (r, n, named) in wanted)
+        var resolved = new List<(string Repo, int Number, ReviewDeckPrRun? Run)>();
+        var seen = new HashSet<(ReviewHost, string, int)>();
+        var visible = new Dictionary<Guid, bool> { [run.Id] = true };
+        foreach (var (r, n, named, repositoryKey) in wanted)
         {
-            var candidates = runs.Where(x => string.Equals(x.Repo, r, StringComparison.OrdinalIgnoreCase) && x.PrNumber == n)
-                .OrderByDescending(x => x.RunId == run.Id).ThenByDescending(x => x.StartedAt).ToList();
-            ReviewDeckPrRun? chosen = null;
-            foreach (var candidate in candidates)
-                if (candidate.RunId == run.Id || await store.RunVisibleAsync(scope, candidate.RunId, ct))
-                {
-                    chosen = candidate;
-                    break;
-                }
-
+            var candidates = Candidates(runs, run.Subject.Host, r, n, repositoryKey);
+            var chosen = await MemberRunAsync(candidates, visible, ct);
+            if (!range && resolved.Count == 0 && (chosen?.RunId != run.Id || !chosen.CurrentName))
+                throw new ConflictException("Open the linked deck from the current review run of this pull request.", "review_deck_stale_owner");
             if (chosen is null)
             {
                 if (range)
-                    members.Add(new ReviewDeckMemberSource(r, n, commitTitles.GetValueOrDefault(n) ?? $"#{n}", null, "", "", null, null, null));
+                    resolved.Add((r, n, null));
                 else if (named && candidates.Count > 0)
                     throw new ForbiddenException($"You cannot read the review run of {r}#{n}, so it cannot be in your deck.", "review_deck_forbidden");
                 else if (named)
-                    throw new BadRequestException($"Antiphon has no review run of {r}#{n}; review it first so the deck can read its diff.");
+                    throw new BadRequestException($"Antiphon cannot uniquely identify {r}#{n}. Review it under its current repository name.");
                 continue;
             }
 
-            var memberRun = chosen.RunId == run.Id ? run : await store.FindRunAsync(scope, chosen.RunId, ReviewRunGraph.Walk, tracked: false, ct);
-            if (memberRun?.Iterations.MaxBy(i => i.Iteration) is not { } memberIteration)
+            if (!chosen.CurrentName)
+            {
+                if (named && !seen.Contains(chosen.Identity))
+                    throw new BadRequestException($"Reference {r}#{n} by its current repository name.");
                 continue;
+            }
+            if (seen.Add(chosen.Identity))
+                resolved.Add((r, n, chosen));
+        }
+
+        if (!range && resolved.Count < 2)
+            throw new BadRequestException("A linked change needs at least two pull requests with a review run: name them, or share a ticket key or cross-link them in the PR bodies.");
+
+        var members = new List<ReviewDeckMemberSource>();
+        var classifier = services.GetRequiredService<ReviewFileClassifier>();
+        foreach (var (r, n, chosen) in resolved.Take(ReviewDeckMulti.MaxOf(kind)))
+        {
+            if (chosen is null)
+            {
+                members.Add(new ReviewDeckMemberSource(r, n, commitTitles.GetValueOrDefault(n) ?? $"#{n}", null, "", "", null, null, null));
+                continue;
+            }
+            var memberRun = chosen.RunId == run.Id ? run : await store.FindRunAsync(scope, chosen.RunId, ReviewRunGraph.Walk, tracked: false, ct);
+            if (memberRun?.Iterations.MaxBy(i => i.Iteration) is not { } memberIteration || string.IsNullOrEmpty(chosen.HeadSha)
+                || !string.Equals(HeadOf(memberRun), chosen.HeadSha, StringComparison.OrdinalIgnoreCase))
+                throw new ConflictException($"The current review of {r}#{n} has no stable head yet.", "review_deck_no_iteration");
             var memberWorkflow = memberRun.Id == run.Id ? workflow : await workflows.LoadPinnedAsync(store, memberRun.WorkflowRevisionId, ct);
             var memberWalk = memberRun.Id == run.Id ? walk : new ReviewWalk(services, walkStore, work, memberRun, memberIteration, memberWorkflow, time);
             var inputs = await ReviewDeckSteps.InputsAsync(memberWalk, null, ct);
@@ -739,15 +799,13 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
                 (path, token) => memberWalk.ReadReviewFileAsync(head, path, token)));
         }
 
-        if (!range && members.Count < 2)
-            throw new BadRequestException("A linked change needs at least two pull requests with a review run: name them, or share a ticket key or cross-link them in the PR bodies.");
-
         // The cache: this run's deck of the kind over the same PRs (and refs) at the same heads and prompt version; else the newest one
         // over the same PRs is the previous deck an update starts from.
         var prompt = await ReviewDeckPrompts.ForWalkAsync(walk, kind, ct);
         var promptVersion = prompt.Version;
         var anchorHead = HeadOf(run) ?? "";
         var pins = members.Select(m => $"{m.Repo.ToLowerInvariant()}#{m.Number}").OrderBy(p => p, StringComparer.Ordinal).ToList();
+        var findingEvidence = ReviewDeckEvidence.MemberKey(members.Select(m => (m.Repo, m.Number, m.RunId, m.Draft?.Inputs.FindingEvidence)));
         ReviewDeckHeader? previous = null;
         IReadOnlyList<ReviewDeckMember> previousMembers = [];
         var own = (await decks.ListAsync(run.Id, repo, run.Subject.PrNumber, ct)).Where(h => h.RunId == run.Id && h.Kind == kind).ToList();
@@ -759,10 +817,12 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
                 || range && (header.BaseSha != from || header.HeadSha != to))
                 continue;
             var sameHeads = theirs.All(t => members.Any(m => string.Equals(m.Repo, t.Repo, StringComparison.OrdinalIgnoreCase) && m.Number == t.PrNumber
-                && string.Equals(m.HeadSha, t.HeadSha, StringComparison.OrdinalIgnoreCase)));
-            if (sameHeads && header.PromptVersion == promptVersion && !request.Rebuild)
+                && m.RunId == t.RunId && string.Equals(m.HeadSha, t.HeadSha, StringComparison.OrdinalIgnoreCase)));
+            if (sameHeads && header.PromptVersion == promptVersion && !request.Rebuild
+                && await ReviewDeckReadiness.CompatibleAsync(decks, header, findingEvidence, ct) is not null)
             {
-                var dto = Summary(header, runId, anchorHead, (await MembersAsync([header], ct)).GetValueOrDefault(header.Id), promptVersion);
+                var pinsNow = theirs.OrderBy(t => t.Ordinal).Select(t => MemberDto(t, runs.FirstOrDefault(r => r.RunId == t.RunId))).ToList();
+                var dto = Summary(header, runId, anchorHead, pinsNow, promptVersion);
                 return new ReviewDeckOpenDto(dto, true, 0);
             }
 
@@ -771,26 +831,15 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
         }
 
         var incremental = ReviewDeckIncrementalSettings.Of(RunPolicy(run).ForRepo(repo).Policy).Enabled;
-        var previousDeck = previous is not null && incremental ? await decks.FindAsync(previous.Id, ct) : null;
-        DeckStory? previousStory = null;
-        if (previousDeck is not null)
-        {
-            try
-            {
-                previousStory = JsonSerializer.Deserialize<DeckStory>(previousDeck.StoryJson, ReviewWalk.Json);
-            }
-            catch (JsonException)
-            {
-                previousStory = null;
-            }
-        }
+        var previousDeck = previous is not null && incremental ? await ReviewDeckReadiness.CompatibleAsync(decks, previous, findingEvidence, ct) : null;
+        var previousStory = previousDeck is null ? null : DeckStory.Read(previousDeck.StoryJson);
 
         var moved = previousStory is null ? null : previousMembers
             .Select(p => (p, now: members.FirstOrDefault(m => string.Equals(m.Repo, p.Repo, StringComparison.OrdinalIgnoreCase) && m.Number == p.PrNumber)))
             .Where(x => x.now is not null && !string.Equals(x.now.HeadSha, x.p.HeadSha, StringComparison.OrdinalIgnoreCase))
             .Select(x => $"{x.p.Repo}#{x.p.PrNumber}: {Short(x.p.HeadSha)} -> {Short(x.now!.HeadSha)}").ToList();
         var draft = ReviewDeckMulti.Prepare(kind, run.Subject.Host.ToString(), repo, from, to, members,
-            previousStory is null ? null : previousDeck!.StoryJson, moved, prompt);
+            previousDeck?.StoryJson, moved, prompt);
         var chain = ChainOf(walk, workflow);
         CompletionChainResult answered;
         try
@@ -815,7 +864,7 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
             throw new ServiceUnavailableException($"The deck chain gave no usable answer: {ex.Message}", "review_deck_model_failed");
         }
 
-        var story = result.Story with { Prompts = prompt.Stamp };
+        var story = result.Story with { Prompts = prompt.Stamp, FindingEvidence = findingEvidence };
         prompt.Record(walk);
         ReviewDeckUpdate? update = null;
         if (previousStory is not null)
@@ -824,7 +873,7 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
             story = story with { Prompts = prompt.Stamp };
             var chars = ReviewDeckIncremental.RequestChars(draft.Request);
             update = new ReviewDeckUpdate(ReviewDeckUpdate.Incremental, previousDeck.Id, previousDeck.HeadSha, null,
-                moved is { Count: > 0 } ? $"Pull requests that moved: {string.Join("; ", moved)}." : "No pull request moved; the prompt changed.", [],
+                moved is { Count: > 0 } ? $"Pull requests that moved: {string.Join("; ", moved)}." : "The prompt or review evidence changed.", [],
                 0, chars, ReviewDeckUpdate.SingleCall, [ReviewDeckSteps.Usage("update", answered, chars)], changes);
         }
 
@@ -890,12 +939,33 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
         throw reads.RunNotFound(runId);
     }
 
-    private static ReviewDeckDto Detail(ReviewDeck deck, Guid runId, string? head, IReadOnlyList<ReviewDeckMemberDto>? members, string currentPrompt)
+    private async Task<(ReviewDeckPresentation View, IReadOnlyList<ReviewDeckMemberDto>? Members)> PresentationAsync(
+        ReviewRun run, ReviewDeck deck, CancellationToken ct)
     {
-        using var story = JsonDocument.Parse(deck.StoryJson);
+        var group = (await MembersAsync(run, [Header(deck)], ct)).GetValueOrDefault(deck.Id);
+        var currentKey = group?.Key;
+        if ((ReviewDeckKinds.IsPerPr(deck.Kind) || ReviewDeckKinds.IsFinding(deck.Kind)) && run.Iterations.Count > 0)
+        {
+            var walk = await WalkForAsync(run, ct);
+            if (ReviewDeckReadiness.MissingInputs(walk).Count == 0)
+            {
+                // History at a different head retains that head's decisions. Still check live finding eligibility.
+                var sameHead = string.Equals(deck.HeadSha, HeadOf(run), StringComparison.OrdinalIgnoreCase);
+                currentKey = (await ReviewDeckSteps.EvidenceAsync(walk, sameHead ? null : deck.Iteration, ct)).Key;
+            }
+        }
+        return (ReviewDeckPresentation.Read(deck, currentKey), group?.Members);
+    }
+
+    private async Task<ReviewDeckDto> DetailAsync(ReviewRun run, ReviewDeck deck, CancellationToken ct)
+    {
+        var (view, members) = await PresentationAsync(run, deck, ct);
+        var summary = Summary(Header(deck), run.Id, HeadOf(run), members, await PromptVersionAsync(run, deck.Kind, ct));
+        if (view.Evidence != DeckEvidenceCompatibility.Compatible)
+            summary = summary with { Stale = true, StaleReason = summary.StaleReason ?? ReviewDeckPresentation.Warning };
         using var hunks = JsonDocument.Parse(deck.HunksJson);
-        return new ReviewDeckDto(Summary(Header(deck), runId, head, members, currentPrompt), story.RootElement.Clone(), hunks.RootElement.Clone(),
-            JsonSerializer.Deserialize<List<string>>(deck.ProblemsJson) ?? [], ReviewDeckSlideVersion.Read(deck.SlideVersionsJson),
+        return new ReviewDeckDto(summary, view.Story, hunks.RootElement.Clone(),
+            JsonSerializer.Deserialize<List<string>>(deck.ProblemsJson) ?? [], ReviewDeckSlideVersion.Read(deck.SlideVersionsJson).Select(view.Version).ToList(),
             ReviewDeckUpdate.Read(deck.UpdateJson));
     }
 
@@ -909,8 +979,9 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
     /// </summary>
     private async Task<IReadOnlyDictionary<string, string>> PromptVersionsAsync(ReviewRun run, Workflows.WorkflowDefinition? workflow, CancellationToken ct)
     {
-        var diffChars = RunPolicy(run).ForRepo(run.Subject.Repo).Policy.Deck?.DiffChars;
-        Dictionary<string, string> Fallback() => ReviewDeckKinds.All.ToDictionary(k => k.Id, k => ReviewDeckKinds.PromptVersionWithBudget(k.Id, diffChars));
+        var deck = RunPolicy(run).ForRepo(run.Subject.Repo).Policy.Deck;
+        Dictionary<string, string> Fallback() => ReviewDeckKinds.All.ToDictionary(k => k.Id,
+            k => ReviewDeckPrompts.Resolve(k.Id, diffChars: deck?.DiffChars, deck: deck).Version);
         try
         {
             var path = services.GetService<IOptions<ReviewSettings>>()?.Value.Layers.DeckPromptsPath;

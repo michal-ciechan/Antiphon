@@ -94,6 +94,53 @@ public sealed class TimeoutTests : CheckpointTestBase
         result.ExitCode.ShouldBe(5);
     }
 
+    // Group-110 round 39 review: a child's console interrupt (STATUS_CONTROL_C_EXIT on a shared console) is the
+    // caller's cancellation arriving before the caller's token is set; the row deadline never reports it as a timeout.
+    [Test]
+    public async Task console_interrupt_before_the_callers_token_is_not_a_row_timeout()
+    {
+        Exception? thrown = null;
+        try
+        {
+            var result = await RowTimeout.RunWithDeadlineAsync(
+                async _ => { await Task.Yield(); throw new CheckpointProcessRunner.ConsoleInterruptedException(); },
+                TimeSpan.FromMinutes(5), TimeProvider.System, CancellationToken.None);
+            result.TimedOut.ShouldBeFalse("a console interrupt is never the row's deadline");
+        }
+        catch (Exception ex) { thrown = ex; }
+        thrown.ShouldBeOfType<CheckpointProcessRunner.ConsoleInterruptedException>();
+        // Any other cancellation with the caller's token unset is still this row's deadline.
+        var deadline = await RowTimeout.RunWithDeadlineAsync(
+            _ => Task.FromException<DriverResult>(new OperationCanceledException()),
+            TimeSpan.FromMinutes(5), TimeProvider.System, CancellationToken.None);
+        deadline.TimedOut.ShouldBeTrue();
+        deadline.ExitCode.ShouldBe(ExitCodes.Timeout);
+    }
+
+    // The runner waits (bounded) for the caller's token before it throws the interrupt, so filters that test the
+    // token downstream see the cancellation.
+    [Test]
+    [Timeout(30_000)]
+    public async Task console_interrupt_waits_for_the_callers_token_within_its_grace(CancellationToken testToken)
+    {
+        using var caller = new CancellationTokenSource();
+        var waited = Task.Run(() => CheckpointProcessRunner.AfterConsoleInterrupt(caller.Token, TimeSpan.FromSeconds(20)), testToken);
+        await Task.Delay(100, testToken);
+        waited.IsCompleted.ShouldBeFalse("it waits while the caller's handler has not run");
+        caller.Cancel();
+        (await waited.WaitAsync(TimeSpan.FromSeconds(10), testToken)).ShouldBeOfType<CheckpointProcessRunner.ConsoleInterruptedException>();
+        caller.IsCancellationRequested.ShouldBeTrue();
+        // A token that never cancels costs the grace at most; one that cannot cancel costs nothing.
+        using var never = new CancellationTokenSource();
+        var clock = Stopwatch.StartNew();
+        CheckpointProcessRunner.AfterConsoleInterrupt(never.Token, TimeSpan.FromMilliseconds(50));
+        clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(10));
+        clock.Restart();
+        CheckpointProcessRunner.AfterConsoleInterrupt(CancellationToken.None, TimeSpan.FromSeconds(20));
+        clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(5));
+        CheckpointProcessRunner.ConsoleInterruptGrace.ShouldBe(TimeSpan.FromSeconds(1));
+    }
+
     [Test]
     public async Task row_deadline_marks_timeout_without_global_driver_kill()
     {

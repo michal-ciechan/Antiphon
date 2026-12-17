@@ -3,7 +3,8 @@ using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Interfaces;
 
-/// <param name="GateChecksJson">GitHub #300: the kept checks of a run at a person's gate (null for other runs), for the poll's refresh.</param>
+/// <param name="GateChecksJson">GitHub #300: the kept checks of a run at a person's gate (GitHub #337: or approved, for a watched run; null for
+/// other runs), for the poll's refresh.</param>
 internal sealed record ReviewPollingRunHead(Guid Id, int PrNumber, ReviewRunStatus Status, string HeadSha,
     DateTime StartedAt, bool Walked, string? GateChecksJson = null, DateTime? LastIterationAt = null);
 

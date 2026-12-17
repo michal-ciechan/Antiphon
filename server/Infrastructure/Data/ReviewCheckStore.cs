@@ -26,7 +26,7 @@ public sealed class ReviewCheckStore(AppDbContext db) : IReviewCheckStore
         return db.ReviewFindings.AsNoTracking()
             .Where(f => f.CheckId == checkId && f.CreatedAt >= since && runIds.Contains(f.RunId))
             .OrderByDescending(f => f.CreatedAt).Take(take)
-            .Select(f => new ReviewCheckFindingRow(f.RunId, f.Key, f.Title, f.Severity, f.Status, f.CreatedAt))
+            .Select(f => new ReviewCheckFindingRow(f.RunId, f.Key, f.Title, f.Severity, f.Status, f.CreatedAt, f.ReactionsJson))
             .ToListAsync(ct);
     }
 

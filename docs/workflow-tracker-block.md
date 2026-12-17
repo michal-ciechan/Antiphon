@@ -147,9 +147,20 @@ only a human rating (or an explicit `importanceProvenance: Human` edit) clears t
   (per process), unless the card itself moved or was reopened (a `Move`/`Reopen` revision by anyone
   but the tracker sync) after the ref's `LastOutboundSyncedAt` as it stood before that pass. A
   card-originated change still wins, even backwards. `status:needs-decision`, `status:canceled` and
-  unknown `status:*` labels are outside the order and keep the card-wins rule. The issue label is
-  not adopted into the card: a card behind its issue stays where it is until someone moves it
-  (`TrackerCardStatePushService.ResolveDesiredStatusLabel`). Closing is unchanged: a Done/Canceled
+  unknown `status:*` labels are outside the order and keep the card-wins rule
+  (`TrackerCardStatePushService.ResolveDesiredStatusLabel`). **The board follows that label
+  forward** (operator 2026-12-17, `TrackerBidirectionalSyncService.ApplyExternalStatusAdvancesAsync`):
+  on the same condition (an open issue, a card not moved by anyone but the sync since the last
+  pass), a card behind its issue's furthest `status:backlog`/`status:in-progress`/`status:review`
+  label moves forward to the board's first non-terminal column for that status, recorded as a
+  `Move` revision by `external-tracker` and as a `MovedFromGitHub` change ("N cards moved to match
+  GitHub status labels"). It never moves a card backwards and never completes one (`status:done`
+  on an open issue moves nothing; closing the issue does). A card moved into an active column is
+  held from auto-dispatch (`AutoDispatchHeldAt`), because the work is happening on the tracker; a
+  card a live session owns is left to it, a card queued for an agent does not move into an active
+  column, and a card leaving an agent's queue for Review is dequeued. A board with no column for
+  the status keeps the card where it is, and a board with `import_column: active` skips this (its
+  read-side sync already places every non-terminal card). Closing is unchanged: a Done/Canceled
   card closes the issue, and a closed issue drops out of the active fetch and its card is closed by
   the read-side stale reconciliation, whoever closed it. **Known noise mode (CARD-0171):** a human
   who re-adds a managed label every cycle produces `labelsChanged=1` on every run, so a
@@ -171,7 +182,7 @@ only a human rating (or an explicit `importanceProvenance: Human` edit) clears t
 
 ### Preserved Gotcha #69
 
-- **GitHub Issues bidirectional sync is YAML-activated and write-triggered, never tick-written** (CARD-0166): activation is derived from the workflow `tracker:` block on save (`kind` / `repository` / `token_key` / `sync_out_create` / `export_since` — see `docs/workflow-tracker-block.md`); there is no board PATCH for TrackerKind. The sync owns managed labels `status:*` and (export-origin) `priority:*` — a human edit of those on GitHub is rewritten next sync, except a `status:*` label ahead of its card, which is never moved backwards without a card-originated move (see Ownership above). Reads stay on the orchestrator tick behind `Orchestrator:TrackerSyncIntervalMinutes` (default 30); **writes never run from the tick** (`OrchestratorService` must not reference `TrackerBidirectionalSyncService`). Bidirectional pushes only from `POST /api/boards/{id}/tracker/sync`, `POST /api/tracker-sync/run`, `scripts/github-sync.ps1`, the board "Sync tracker now" button, or Windmill `u/lndcobra/antiphon_github_sync`. v1 is GitHub-only; comment edits/deletions after posting, assignees/milestones, GH Projects, webhooks, auto-injecting GH comments into agent sessions, a TrackerConfig form UI, and archive→GH-close are explicitly out of scope.
+- **GitHub Issues bidirectional sync is YAML-activated and write-triggered, never tick-written** (CARD-0166): activation is derived from the workflow `tracker:` block on save (`kind` / `repository` / `token_key` / `sync_out_create` / `export_since` — see `docs/workflow-tracker-block.md`); there is no board PATCH for TrackerKind. The sync owns managed labels `status:*` and (export-origin) `priority:*` — a human edit of those on GitHub is rewritten next sync, except a `status:*` label ahead of its card, which is never moved backwards without a card-originated move and moves the card forward instead (see Ownership above). Reads stay on the orchestrator tick behind `Orchestrator:TrackerSyncIntervalMinutes` (default 30); **writes never run from the tick** (`OrchestratorService` must not reference `TrackerBidirectionalSyncService`). Bidirectional pushes only from `POST /api/boards/{id}/tracker/sync`, `POST /api/tracker-sync/run`, `scripts/github-sync.ps1`, the board "Sync tracker now" button, or Windmill `u/lndcobra/antiphon_github_sync`. v1 is GitHub-only; comment edits/deletions after posting, assignees/milestones, GH Projects, webhooks, auto-injecting GH comments into agent sessions, a TrackerConfig form UI, and archive→GH-close are explicitly out of scope.
 
 ### Preserved Gotcha #70
 

@@ -32,7 +32,16 @@ public sealed record ReviewCheckRecentRun(Guid RunId, string Repo, int? PrNumber
 public sealed record ReviewCheckStats(int WindowDays, int RunsSelected, int RunsWithFindings, double? FindingRate, int Findings, int Dismissed,
     int Disputed, double? DismissalRate, int? ShadowRuns = null, int? ShadowCandidateRuns = null, double? CandidateRate = null,
     int? ShadowSelectedRuns = null, double? ShadowSelectedRate = null, int? ShadowPass = null, int? ShadowFinding = null,
-    int? ShadowUnverified = null, int? ShadowNotApplicable = null);
+    int? ShadowUnverified = null, int? ShadowNotApplicable = null)
+{
+    /// <summary>GitHub #335: people's reactions on the check's findings in the window that say useful, and noise.</summary>
+    public int ReactionsPositive { get; init; }
+
+    public int ReactionsNegative { get; init; }
+
+    /// <summary>GitHub #335: positive reactions over positive and negative; null without any.</summary>
+    public double? ReactionPrecision { get; init; }
+}
 
 /// <summary>
 /// GitHub #202: the check on one run: whether the select step picked it (<see cref="Selected"/>, null when it was not a candidate),
@@ -349,6 +358,8 @@ public static class ReviewCheckDetails
             counted ? outcomes.Values.Count(status => status == "finding") : null,
             counted ? outcomes.Values.Count(status => status == "unverified") : null,
             counted ? outcomes.Values.Count(status => status == "n/a") : null);
+        var (positive, negative) = ReviewReactions.Count(findings.Select(f => f.ReactionsJson));
+        stats = stats with { ReactionsPositive = positive, ReactionsNegative = negative, ReactionPrecision = ReviewReactions.Precision(positive, negative) };
         return (recent, stats);
     }
 

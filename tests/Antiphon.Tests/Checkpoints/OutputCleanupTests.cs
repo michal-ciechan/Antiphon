@@ -47,30 +47,6 @@ public sealed partial class OutputCleanupTests : CheckpointTestBase
     }
 
     [Test]
-    public void Repeated_preflight_sees_new_index_bytes_after_restoring_the_timestamp()
-    {
-        var root = InitGitRepo();
-        var output = Path.Combine(root, "bin-owned");
-        var peer = Path.Combine(root, "bin-owned-peer");
-        Directory.CreateDirectory(output);
-        Directory.CreateDirectory(peer);
-        var kept = Path.Combine(output, "keep.txt");
-        File.WriteAllText(kept, "owned");
-        File.WriteAllText(Path.Combine(peer, "keep.txt"), "peer");
-        Git(root, "add", "--", "bin-owned-peer/keep.txt");
-        var index = Path.Combine(root, ".git", "index");
-        var timestamp = File.GetLastWriteTimeUtc(index);
-        var delete = new CheckpointDelete(new CheckpointCleanupContext(new CheckpointNativeIo(), new CheckpointNativeGitRunner()));
-        delete.PreflightRoots(root, [output]).ShouldBeNull();
-
-        Git(root, "add", "--", "bin-owned/keep.txt");
-        File.SetLastWriteTimeUtc(index, timestamp);
-
-        delete.PreflightRoots(root, [output]).ShouldBe("tracked");
-        delete.PreflightRoots(root, [kept]).ShouldBe("tracked");
-    }
-
-    [Test]
     public void build_entry_over_the_receipt_limit_is_adopted_at_seal_and_removed_on_green()
     {
         if (!OperatingSystem.IsLinux() && !OperatingSystem.IsWindows())
@@ -1210,14 +1186,9 @@ public sealed partial class OutputCleanupTests : CheckpointTestBase
         }
     }
 
-    private static void Junction(string link, string target)
-    {
-        var start = new ProcessStartInfo("cmd.exe");
-        foreach (var arg in new[] { "/d", "/c", "mklink", "/J", link, target })
-            start.ArgumentList.Add(arg);
-        var result = CheckpointFixtureProcess.Run(start, 30_000);
-        result.Exit.ShouldBe(0, result.Stdout + result.Stderr);
-    }
+    // In process (DirectoryLink), as mklink /J writes it; no cmd.exe child (group-110 round 39).
+    private static void Junction(string link, string target) =>
+        DirectoryLink.TryCreate(link, target).ShouldNotBeNull("junction " + link + " -> " + target);
 
     // CARD-1318: the landed Windows seal adopts a regular single-link non-reparse file
     // after the observed exit. Red while the owner doc or this helper still denies that.

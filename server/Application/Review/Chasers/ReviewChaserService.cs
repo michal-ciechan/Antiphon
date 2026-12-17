@@ -23,7 +23,14 @@ public sealed record ReviewChaserItemDto(Guid RunId, string Repo, int? PrNumber,
 /// </summary>
 public sealed record ReviewChaserPreviewDto(string Kind, string Target, bool On, string Text, IReadOnlyList<ReviewChaserItemDto> Items, int Total,
     string Query, string Link, IReadOnlyList<string> SendsTo, bool WouldSend, string? Reason, DateTime? NextAt, DateTime? LastSentAt, string TimeZone,
-    string? Because = null);
+    string? Because = null)
+{
+    /// <summary>GitHub #333: a team digest's sections, each with its query, link and items (the one default section when none is set).</summary>
+    public IReadOnlyList<ReviewChaserSectionDto> Sections { get; init; } = [];
+}
+
+/// <summary>GitHub #333: one section of a team digest: its heading, query, link, items and why its query does not parse (null when it does).</summary>
+public sealed record ReviewChaserSectionDto(string Title, string Query, string Link, IReadOnlyList<ReviewChaserItemDto> Items, int Total, string? Problem);
 
 /// <summary>GitHub #284: what one scheduled pass did for one chaser: sent, empty, unchanged or missed.</summary>
 /// <summary>GitHub #288: an author's nudge: who it went to (<c>@login</c> or the team), the chat destinations it reached, and when the next may go.</summary>
@@ -321,33 +328,43 @@ public sealed class ReviewChaserService(
                 ? "No chat channel is set for this team (Channel or Channels); only the review.digest.ready event carries it."
                 : "No linked chat account (Inbox > Chat accounts); only the review.digest.ready event carries it."
             : null;
-        return new ReviewChaserPreviewDto(kind, target, off is null, digest.Text, Items(digest, context.Now), digest.Total, digest.Query, digest.Link,
+        return new ReviewChaserPreviewDto(kind, target, off is null, digest.Text, Items(digest.Items, context.Now), digest.Total, digest.Query, digest.Link,
             sendsTo, off is null && reason is null, reason ?? note, off is null ? ReviewChasers.NextSlot(config, zone, context.Now) : null, state?.LastSentAt,
-            zone.Id, because);
+            zone.Id, because) { Sections = SectionDtos(digest, context.Now) };
     }
 
     private ReviewChasers.Digest Build(string kind, string target, ReviewChasers.Config config, Context context)
     {
         var baseUrl = settings.Value.PublicBaseUrl?.TrimEnd('/') ?? "";
-        var query = kind == ReviewChasers.TeamKind ? ReviewChasers.TeamQuery(target, config) : ReviewChasers.PersonalQuery(config);
-        var parsed = ReviewRunQuery.Parse(query);
         var queryContext = new ReviewQueryContext(kind == ReviewChasers.PersonalKind ? target : null, [],
             new Dictionary<string, IReadOnlySet<string>>(), settings.Value.RunsList.EffectiveServiceAccounts, context.Now);
+        if (kind == ReviewChasers.TeamKind)
+            return BuildTeam(target, config, context, queryContext, baseUrl);
+        var query = ReviewChasers.PersonalQuery(config);
+        var parsed = ReviewRunQuery.Parse(query);
         var matching = context.Runs.Where(run => parsed.Matches(run, queryContext)).ToList();
-        var items = kind == ReviewChasers.TeamKind
-            ? ReviewChasers.TeamItems(matching, target, config, context.Now, baseUrl)
-            : ReviewChasers.PersonalItems(matching, target, config, context.Now, baseUrl);
-        return ReviewChasers.Render(kind, target, items, config, query, context.Now, baseUrl);
+        return ReviewChasers.Render(kind, target, ReviewChasers.PersonalItems(matching, target, config, context.Now, baseUrl), config, query, context.Now, baseUrl);
     }
 
-    private static List<ReviewChaserItemDto> Items(ReviewChasers.Digest digest, DateTime now) =>
-        digest.Items.Select(i => new ReviewChaserItemDto(i.RunId, i.Repo, i.PrNumber, i.Title, i.Author, i.Since,
+    private ReviewChasers.Digest BuildTeam(string team, ReviewChasers.Config config, Context context, ReviewQueryContext queryContext, string baseUrl)
+    {
+        var digest = ReviewChasers.BuildTeam(context.Runs, team, config, queryContext, context.Now, baseUrl);
+        foreach (var broken in digest.Sections.Where(s => s.Problem is not null))
+            logger.LogWarning("The {Team} team digest's section '{Title}' has a query that does not parse: {Problem}", team, broken.Title, broken.Problem);
+        return digest;
+    }
+
+    private static List<ReviewChaserItemDto> Items(IEnumerable<ReviewChasers.Item> items, DateTime now) =>
+        items.Select(i => new ReviewChaserItemDto(i.RunId, i.Repo, i.PrNumber, i.Title, i.Author, i.Since,
             Math.Round(Math.Max(0, (now - i.Since).TotalHours), 1), i.Action, i.Link)).ToList();
+
+    private static List<ReviewChaserSectionDto> SectionDtos(ReviewChasers.Digest digest, DateTime now) =>
+        digest.Sections.Select(s => new ReviewChaserSectionDto(s.Title, s.Query, s.Link, Items(s.Items, now), s.Items.Count, s.Problem)).ToList();
 
     private static object Event(ReviewChasers.Digest digest, IReadOnlyList<string> sentTo, DateTime now) => new
     {
         kind = digest.Kind, target = digest.Target, at = now, total = digest.Total, query = digest.Query, link = digest.Link,
-        items = Items(digest, now), text = digest.Text, sentTo,
+        items = Items(digest.Items, now), sections = SectionDtos(digest, now), text = digest.Text, sentTo,
     };
 
     // ---- delivery ----

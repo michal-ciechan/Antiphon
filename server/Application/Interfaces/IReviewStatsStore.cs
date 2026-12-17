@@ -11,7 +11,8 @@ public sealed record ReviewStatsGateRow(Guid GateId, Guid RunId, string Repo, in
     ReviewGateDecision? Decision, string? DecidedBy, string? Url = null, string? LayerTeam = null);
 
 /// <summary>GitHub #298: imported threads carry the external author's login in the check id.</summary>
-public sealed record ReviewStatsFindingRow(Guid RunId, ReviewSeverity Severity, ReviewFindingStatus Status, string? CheckId, bool External);
+public sealed record ReviewStatsFindingRow(Guid RunId, ReviewSeverity Severity, ReviewFindingStatus Status, string? CheckId, bool External,
+    string? ReactionsJson = null);
 
 /// <summary>
 /// GitHub #298: per run, when its first round finished (the latest completed node of its first iteration), when the bot approved it (the

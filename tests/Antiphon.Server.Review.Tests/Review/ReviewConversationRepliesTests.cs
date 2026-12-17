@@ -282,6 +282,35 @@ public sealed class ReviewConversationRepliesTests
         request.Query.ShouldEndWith("&page=1");
     }
 
+    /// <summary>GitHub #334: an approval carries the head it approved, its id and the approver's association; a later change request replaces it.</summary>
+    [Test]
+    public async Task GH334_approvals_carry_their_head_and_a_later_change_request_replaces_one()
+    {
+        ParseApproval("""{"id":96,"user":{"login":"dana"},"state":"APPROVED","commit_id":"abc123","author_association":"MEMBER","submitted_at":"2026-12-10T12:00:00Z"}""")
+            .ShouldBe(new CodeHostApproval("dana", new DateTime(2026, 12, 10, 12, 0, 0, DateTimeKind.Utc), "abc123", "96", "MEMBER"));
+
+        const string page = """
+            [
+              {"id":1,"user":{"login":"octocat"},"body":"","state":"APPROVED","commit_id":"c1","submitted_at":"2026-12-10T12:00:00Z"},
+              {"id":2,"user":{"login":"octocat"},"body":"one more thing","state":"CHANGES_REQUESTED","submitted_at":"2026-12-10T12:05:00Z"},
+              {"id":3,"user":{"login":"dana"},"body":"","state":"CHANGES_REQUESTED","submitted_at":"2026-12-10T11:00:00Z"},
+              {"id":4,"user":{"login":"dana"},"body":"","state":"APPROVED","commit_id":"c2","submitted_at":"2026-12-10T12:10:00Z"}
+            ]
+            """;
+        var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(page, Encoding.UTF8, "application/json") });
+        var settings = new ReviewCodeHostSettings();
+        settings.Hosts["ghe"] = new ReviewCodeHost { Kind = ReviewHost.GitHub, BaseUrl = "https://ghe.example/api/v3/", Token = "tok-ghe" };
+        var host = new GitHubCodeHost(new HttpClient(handler), Options.Create(settings), new CodeHostResponseCache());
+        var target = new CodeHostTarget("ghe", ReviewHost.GitHub, "acme/widgets", 42)
+        {
+            Repository = new CodeHostRepositoryIdentity(new Uri("https://ghe.example/api/v3/"), 501),
+        };
+
+        var approvals = await host.ListApprovalsAsync(target, CancellationToken.None);
+
+        approvals.Select(a => (a.Login, a.CommitSha, a.Current)).ShouldBe([("octocat", "c1", false), ("dana", "c2", true)]);
+    }
+
     private static CodeHostApproval? ParseApproval(string json)
     {
         using var doc = JsonDocument.Parse(json);

@@ -68,7 +68,9 @@ public static class RowTimeout
 
             return result;
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        // A child's console interrupt is the caller's cancellation arriving early, never this row's deadline.
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested
+                                                    && ex is not CheckpointProcessRunner.ConsoleInterruptedException)
         {
             return new DriverResult(ExitCodes.Timeout, "", "", Killed: true, TimedOut: true);
         }

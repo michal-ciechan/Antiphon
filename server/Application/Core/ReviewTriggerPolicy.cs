@@ -8,7 +8,7 @@ public enum ReviewTriggerScope { Instance, Org, Team, Repo, User }
 public enum ReviewStartMode { Auto, Label, Command, Off }
 public enum ReviewUpdateMode { Auto, Command, Off }
 public enum ReviewBaseMovedMode { Auto, Off }
-public enum ReviewTriggerEvent { Opened, Reopened, ReadyForReview, Labeled, Unlabeled, Edited, Synchronize, Closed, Review, Recheck, BaseMoved, Other, Skip, Unskip, Pause, Resume }
+public enum ReviewTriggerEvent { Opened, Reopened, ReadyForReview, Labeled, Unlabeled, Edited, Synchronize, Closed, Review, Recheck, BaseMoved, Other, Skip, Unskip, Pause, Resume, Approval }
 public enum ReviewTrackedState { None, Open, ClosedWithPr }
 public enum ReviewTriggerResult { StartRun, NewRound, UpdateRun, Refuse, Ignore }
 

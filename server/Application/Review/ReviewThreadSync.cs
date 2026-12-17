@@ -117,7 +117,7 @@ public static class ReviewThreadSync
                     MarkChange(comment.CreatedAt);
                 }
 
-                if (FollowState(finding, thread, external, now, addEvent))
+                if (FollowState(finding, thread, external, now, addEvent, HostName(run)))
                 {
                     resolved++;
                     untimed = true;
@@ -194,7 +194,8 @@ public static class ReviewThreadSync
                 CreatedAt = first.CreatedAt == DateTime.MinValue ? now : first.CreatedAt,
                 UpdatedAt = now,
             };
-            FollowState(importedFinding, thread, external: true, now, addEvent);
+            // The state it is imported in is not a change: no event.
+            FollowState(importedFinding, thread, external: true, now, addEvent, host: null);
             addFinding(importedFinding);
             byComment[first.CommentId] = importedFinding;
             imported++;
@@ -294,14 +295,35 @@ public static class ReviewThreadSync
         return ReviewFindingAction.Reply;
     }
 
-    private static bool FollowState(ReviewFinding finding, CodeHostReviewThread thread, bool external, DateTime now, Action<ReviewFindingEvent> addEvent)
+    /// <summary>The text every thread-state event ends with: <c>(code host thread &lt;id&gt; resolved)</c>, reopened or outdated.</summary>
+    public static string StateMarker(string threadId, string state) => $"(code host thread {threadId} {state})";
+
+    /// <summary>GitHub #336: true for an event thread sync wrote because the thread's state moved the finding.</summary>
+    public static bool IsStateEvent(ReviewFindingEvent evt) =>
+        evt.ImportedCommentId is null && evt.Text is { } text && text.TrimEnd().EndsWith(")", StringComparison.Ordinal)
+        && text.Contains("(code host thread ", StringComparison.Ordinal);
+
+    private static string? HostName(ReviewRun run) => run.Subject?.Host switch
     {
+        null => null,
+        ReviewHost.Local => "the code host",
+        { } host => host.ToString(),
+    };
+
+    /// <param name="host">The code host's name for the event text (GitHub); null writes no event (a thread imported in this state).</param>
+    private static bool FollowState(ReviewFinding finding, CodeHostReviewThread thread, bool external, DateTime now, Action<ReviewFindingEvent> addEvent,
+        string? host)
+    {
+        var on = host ?? "the code host";
         var resolvedThreadId = thread.IsResolved ? thread.ThreadId : null;
         if (finding.ObservedResolvedThreadId != resolvedThreadId)
         {
             // Accepted comes from host resolution. Verified and manually dismissed findings keep their disposition.
             if (resolvedThreadId is null && finding.Status == ReviewFindingStatus.Accepted)
+            {
                 finding.Status = ReviewFindingStatus.Open;
+                StateEvent(finding, thread, null, $"The thread was reopened on {on}, so the finding is open again.", "reopened");
+            }
             finding.ObservedResolvedThreadId = resolvedThreadId;
             finding.UpdatedAt = now;
         }
@@ -332,8 +354,15 @@ public static class ReviewThreadSync
 
         if (open && thread.IsResolved)
         {
+            // GitHub #336: the status change is an event too, saying who resolved the thread, so the finding page shows how it was
+            // settled (and a disputed findings gate shows who settled it).
+            var was = finding.Status;
             finding.Status = ReviewFindingStatus.Accepted;
             finding.UpdatedAt = now;
+            var by = string.IsNullOrWhiteSpace(thread.ResolvedBy) ? "" : $" by {thread.ResolvedBy}";
+            StateEvent(finding, thread, thread.ResolvedBy,
+                $"The thread was resolved on {on}{by}, so the finding is accepted{(was == ReviewFindingStatus.Disputed ? " and its dispute settled" : "")}.",
+                "resolved");
             return true;
         }
 
@@ -341,10 +370,33 @@ public static class ReviewThreadSync
         {
             finding.Status = ReviewFindingStatus.Outdated;
             finding.UpdatedAt = now;
+            StateEvent(finding, thread, null, $"The thread is outdated on {on}: the code it was on has changed, so the finding is outdated.", "outdated");
             return true;
         }
 
         return false;
+
+        void StateEvent(ReviewFinding target, CodeHostReviewThread source, string? actor, string text, string state)
+        {
+            if (host is null)
+                return;
+            var person = !string.IsNullOrWhiteSpace(actor);
+            var evt = new ReviewFindingEvent
+            {
+                Id = Guid.NewGuid(),
+                FindingId = target.Id,
+                Action = ReviewFindingAction.Reply,
+                ObservedResolvedThreadId = source.ThreadId,
+                ActorLogin = person ? actor! : ReviewWalk.BotLogin,
+                ActorDisplayName = person ? null : "Antiphon",
+                Text = $"{text} {StateMarker(source.ThreadId, state)}",
+                SyncState = ReviewSyncState.NotApplicable,
+                CreatedAt = now,
+            };
+            addEvent(evt);
+            if (!target.Events.Contains(evt))
+                target.Events.Add(evt);
+        }
     }
 
     private static string FirstLine(string body)

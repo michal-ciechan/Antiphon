@@ -39,6 +39,7 @@ public static class TrackerSyncSummaryFormatter
         TrackerSyncChangeKind.ClosedOnGitHub,
         TrackerSyncChangeKind.ReopenedFromGitHub,
         TrackerSyncChangeKind.ReopenedOnGitHub,
+        TrackerSyncChangeKind.MovedFromGitHub,
         TrackerSyncChangeKind.Created,
         TrackerSyncChangeKind.ContentPushed,
         TrackerSyncChangeKind.LabelsChanged
@@ -55,6 +56,7 @@ public static class TrackerSyncSummaryFormatter
         TrackerSyncChangeKind.CommentOut,
         TrackerSyncChangeKind.ContentPushed,
         TrackerSyncChangeKind.Created,
+        TrackerSyncChangeKind.MovedFromGitHub,
         TrackerSyncChangeKind.ClosedOnGitHub,
         TrackerSyncChangeKind.ReopenedFromGitHub,
         TrackerSyncChangeKind.ReopenedOnGitHub
@@ -151,6 +153,8 @@ public static class TrackerSyncSummaryFormatter
                 AppendIds($"{n} issue{S(n)} reopened from {tracker}", items, withKey: true, detailed),
             TrackerSyncChangeKind.ReopenedOnGitHub =>
                 AppendIds($"{n} issue{S(n)} reopened on {tracker}", items, withKey: true, detailed),
+            TrackerSyncChangeKind.MovedFromGitHub =>
+                AppendIds($"{n} card{S(n)} moved to match {tracker} status labels", items, withKey: true, detailed),
             TrackerSyncChangeKind.Created =>
                 AppendIds($"{n} issue{S(n)} created on {tracker}", items, withKey: true, detailed),
             TrackerSyncChangeKind.ContentPushed =>

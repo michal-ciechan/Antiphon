@@ -67,9 +67,12 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         EvidenceChars(problems, root, options.FixVerify?.EvidenceChars, options.FixVerify?.EscalationEvidenceChars);
         if (options.ReplyIntent is { } replyIntent && (double.IsNaN(replyIntent.StandingThreshold) || replyIntent.StandingThreshold is < 0 or > 1))
             problems.Add($"{root}:ReplyIntent:StandingThreshold must be between 0 and 1.");
+        problems.AddRange(ReviewReactions.Problems($"{root}:Reactions", options.Reactions));
         CostDisplay(problems, root, options.ShowCost, options.CostCurrencySymbol, options.CostLayout, options.CostTurnsWarnAt);
         SummaryShape(problems, root, options.SummaryShape, options.SummaryLayout);
         problems.AddRange(ReviewChecksWait.Problems(root, options.WaitForChecks, options.ChecksTimeoutMinutes, options.RequiredChecks, options.IgnoreChecks));
+        problems.AddRange(ReviewChecksWait.WatchProblems(root, options.WatchOnFailure));
+        problems.AddRange(ReviewHostApproval.Problems(root, options.AcceptHostApproval));
         problems.AddRange(QueueFilterProblems($"{root}:QueueFilters", options.QueueFilters));
         problems.AddRange(QueueSectionProblems($"{root}:QueueSections", options.QueueSections));
         problems.AddRange(Chasers.ReviewChasers.Problems($"{root}:Chasers", options.Chasers));
@@ -93,7 +96,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
                 problems.Add($"{root}:Post:{i}:PlacementScore '{options.Post[i].PlacementScore}' is not {string.Join(", ", ReviewPlacementScore.All)}.");
             FactsBlock(problems, $"{root}:Post:{i}", options.Post[i]);
         }
-        Size(problems, root, options.LargeSizes, options.SizeExclude);
+        Size(problems, root, options.LargeSizes, options.SizeExclude, options.SizeCountDeletedFiles);
         CarryForward(problems, root, options.Rounds);
         DeckGeneration(problems, root, options.Deck);
         // GitHub #142: an unknown FileConventions severity or rule name stops startup with its key.
@@ -132,12 +135,14 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             SummaryShape(problems, $"{root}:Repos:{repo}", entry.SummaryShape, entry.SummaryLayout);
             problems.AddRange(ReviewChecksWait.Problems($"{root}:Repos:{repo}", entry.WaitForChecks, entry.ChecksTimeoutMinutes, entry.RequiredChecks,
                 entry.IgnoreChecks));
+            problems.AddRange(ReviewChecksWait.WatchProblems($"{root}:Repos:{repo}", entry.WatchOnFailure));
+            problems.AddRange(ReviewHostApproval.Problems($"{root}:Repos:{repo}", entry.AcceptHostApproval));
             RationaleDetail(problems, $"{root}:Repos:{repo}", entry.Approval);
             RoutedGrouping(problems, $"{root}:Repos:{repo}", entry.RoutedGrouping);
             BaseMovedScope(problems, $"{root}:Repos:{repo}", entry.BaseMovedScope);
             DiffTokens(problems, $"{root}:Repos:{repo}", entry.FullDiffTokens, entry.PackShardTokenBudget, options.ReviewerContextTokens);
             PackTiers(problems, $"{root}:Repos:{repo}", entry.PackDiffTokenBudget, entry.PackTiers, options.ReviewerContextTokens);
-            Size(problems, $"{root}:Repos:{repo}", entry.LargeSizes, entry.SizeExclude);
+            Size(problems, $"{root}:Repos:{repo}", entry.LargeSizes, entry.SizeExclude, entry.SizeCountDeletedFiles);
             CarryForward(problems, $"{root}:Repos:{repo}", entry.Rounds);
             DeckGeneration(problems, $"{root}:Repos:{repo}", entry.Deck);
             ReplyMinConfidence(problems, $"{root}:Repos:{repo}", entry.FixVerify?.ReplyMinConfidence);
@@ -284,13 +289,17 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
     /// <summary>
     /// GitHub #137: <c>LargeSizes</c> may hold <c>none</c> (no size gate) only alone, and <c>SizeExclude</c> may name only
     /// non-production file classes (or <c>none</c> alone) and usable globs. Other bucket names are not refused, so a
-    /// never-matching bucket set before <c>none</c> existed keeps working.
+    /// never-matching bucket set before <c>none</c> existed keeps working. GitHub #338: <c>SizeCountDeletedFiles</c> is <c>full</c>,
+    /// <c>none</c> or <c>weighted:&lt;0..1&gt;</c>.
     /// </summary>
-    private static void Size(List<string> problems, string prefix, List<string>? largeSizes, ReviewSizeExcludeSettings? sizeExclude)
+    private static void Size(List<string> problems, string prefix, List<string>? largeSizes, ReviewSizeExcludeSettings? sizeExclude,
+        string? countDeletedFiles)
     {
         if (largeSizes is { Count: > 1 } && largeSizes.Any(ReviewSize.IsNone))
             problems.Add($"{prefix}:LargeSizes lists 'none' with size buckets; 'none' must be alone (it turns the size gate off).");
         problems.AddRange(ReviewSize.Problems($"{prefix}:SizeExclude", sizeExclude));
+        if (ReviewSize.DeletedProblem($"{prefix}:SizeCountDeletedFiles", countDeletedFiles) is { } deleted)
+            problems.Add(deleted);
     }
 
     private static void VerifyThresholds(List<string> problems, string prefix, double? facts, double? worth, double? advice)

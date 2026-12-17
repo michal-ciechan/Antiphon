@@ -388,10 +388,14 @@ public sealed partial class ReviewPoller(
         {
             var due = !open.TryGetValue(run.PrNumber, out var listed) || !string.Equals(listed.HeadSha, run.HeadSha, StringComparison.OrdinalIgnoreCase);
             if (!due && (run.Status == ReviewRunStatus.AwaitingChecks || (run.Status == ReviewRunStatus.AtGate
-                    && Execution.ReviewGateChecks.Due(run.GateChecksJson, run.HeadSha, Now(), settings.GateChecksRefreshMinutes))))
+                    && Execution.ReviewGateChecks.Due(run.GateChecksJson, run.HeadSha, Now(), settings.GateChecksRefreshMinutes))
+                    || (run.Status is ReviewRunStatus.Approved or ReviewRunStatus.AwaitingMerge
+                        && Execution.ReviewChecksWait.Snapshot(run.GateChecksJson, run.HeadSha) is { Watching: true } watched
+                        && Execution.ReviewGateChecks.Due(watched, Now(), settings.GateChecksRefreshMinutes))))
             {
                 // GitHub #282: a run waiting for the status checks reads them again on every poll (the fallback for a missed check event,
-                // and its deadline). GitHub #300: a run at a person's gate does when its kept checks are missing or stale.
+                // and its deadline). GitHub #300: a run at a person's gate does when its kept checks are missing or stale. GitHub #337: so
+                // does a run the bot approved under WaitForChecks watch, until its checks settle.
                 await ActAsync(tally, $"#{run.PrNumber} checks", async () =>
                     await WithServiceAsync(PollerActor, async s =>
                     {

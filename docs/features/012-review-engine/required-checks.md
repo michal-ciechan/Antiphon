@@ -44,7 +44,8 @@ but may not turn the wait off (or from `all` to `required`), let a failed check 
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `WaitForChecks` | `required` | `required`: the branch's required checks and `RequiredChecks`. `all`: every check reported on the head too. `off`: no wait. |
+| `WaitForChecks` | `required` | `required`: the branch's required checks and `RequiredChecks`. `all`: every check reported on the head too. `off`: no wait. `watch` (GitHub #337): the same checks as `required`, but the bot approves while they run and watches them afterwards (below). |
+| `WatchOnFailure` | `comment` | GitHub #337, under `watch`: what a check that fails after the approval does. `comment`: one PR comment naming it. `status`: the comment, and `antiphon/approval` set to failure (back to success once every awaited check passed). `dismiss`: the comment, and the bot's approval dismissed. |
 | `FailedChecksBlock` | `true` | `false`: a failed awaited check is named in the summary but does not stop the approval. |
 | `ChecksTimeoutMinutes` | `120` | Minutes to wait for pending checks before a person approves instead (1 to 10080). |
 | `RequiredChecks` | unset | Check names (`*` matches any run of characters) awaited besides the branch protection's: for repos without branch protection. A name nothing has reported yet is pending. |
@@ -59,6 +60,33 @@ Review:
       acme/docs:
         WaitForChecks: off
 ```
+
+### Approve, then watch (GitHub #337)
+
+Branch protection already stops a merge until the required checks pass, so holding the bot approval until CI is green only delays it,
+on every PR. `WaitForChecks: watch` approves a clean PR that needs no person at once, in the same walk as `route[clean]`
+(`await-checks` goes on with `checks-passed` and the summary `CI watched after approval: Waiting on CI: build`). A check that already
+failed still holds the approval, as under `required`. After the approval the run keeps reading the awaited checks on the approved head,
+on check events, refresh and a poll (every `GateChecksRefreshMinutes` until they settle), so the badge (`⏳ CI running after approval
+(1/2)`), `clean:` and the digest stay accurate. A check that then fails is announced once on the PR, naming it with its link, and
+`WatchOnFailure` acts on it. The last line of the bot approval's summary follows the checks: `CI watched after approval: Waiting on CI:
+build` becomes `CI watched after approval: CI: 5/5 passed`. The merge step (with the merge gate off, or after a person confirms it)
+merges only once every awaited check passed; until then it leaves the PR approved for a person or the code host to merge. Lowering
+`waitForChecks` to `watch` in a layer is a gate change, like `off`.
+
+### Checks that count approvals
+
+A check whose state depends on approvals (an approval bot's status such as "Bot PR by renovate requires 2 approvals (1 so far)", or a
+"requires N approvals" ruleset status) cannot pass before the bot approves, and under `required` or `all` the bot approves only after
+the awaited checks pass: the wait ends only when people add every approval, or at the timeout. Put such a check in `IgnoreChecks` (the
+other checks passing is then enough), or use `watch`. While the wait holds the approval, a waiting check whose description speaks of
+approvals is named in the summary with its description, for example `Waiting on CI: approval-bot/bot-review; approval-bot/bot-review
+waits for approvals ("Bot PR by renovate requires 2 approvals (1 so far)"): Antiphon approves only after the awaited checks pass, so
+list it in IgnoreChecks, or use WaitForChecks: watch`.
+
+Each check keeps the code host's description of it (a status's description, a check run's output title). The run page shows the
+awaited checks with their descriptions while the run waits for them (and while a watched run's checks are unsettled), and the
+queue's health card lists them the same way, marking a check that waits for approvals.
 
 ### Finding required checks with read-only access (CARD-2557, GitHub #306)
 
@@ -116,6 +144,14 @@ GitHub #300: a run that needs a person (`needs-human-approval[yes] -> human-appr
 poll when none are kept for the head or the kept ones are still pending or failed and were read `Review:Polling:GateChecksRefreshMinutes`
 (10) or more minutes ago. So its badge, `clean:` and the team chaser (chasers.md) see where CI stands, and the open gate's panel on the
 run page lists the required checks for the approver. With `WaitForChecks: off` they read `off` and nothing is asked of the host.
+
+GitHub #333: checks that could not be read (`CI unknown`, for example a 404 on branch protection before CARD-2557) are never
+settled, so they are read again on each refresh and due poll. The badge shows them as `❔ CI unknown`, `checks:unknown` finds them,
+and the list API marks them `unknown: true`. A run **behind** the PR head (new commits started no round: the bot-round-limit gate
+holds them, a trigger rule refused the round, or rounds are paused) reads its checks too, on each sync and poll at most every
+`GateChecksRefreshMinutes`. It reads the reviewed head's again while they are not settled, and the latest head's beside them, as
+`checks.latest`. When the reviewed head's could not be read, the latest head's say where CI stands for the badge
+(`❔ reviewed head: CI unknown · latest head: ✅ CI 3/3 passed`), `clean:`, `checks:` and the team digest.
 
 A repo workflow that leaves `await-checks` out (an overlay that keeps the old `needs-human-approval[no] -> bot-approve` edge) approves
 without waiting, as before.

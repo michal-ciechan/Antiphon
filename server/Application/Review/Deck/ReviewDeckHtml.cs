@@ -18,11 +18,14 @@ public static class ReviewDeckHtml
     /// show offline; an image not in it shows its caption and address only.
     /// </summary>
     public static string Render(ReviewDeck deck, IReadOnlyDictionary<string, string>? images = null) =>
+        Render(deck, ReviewDeckPresentation.Read(deck, null), images);
+
+    internal static string Render(ReviewDeck deck, ReviewDeckPresentation view, IReadOnlyDictionary<string, string>? images) =>
         Template
             .Replace("{{IMAGES}}", Inline(JsonSerializer.Serialize(images ?? new Dictionary<string, string>())), StringComparison.Ordinal)
             .Replace("{{CHANGES}}", Changes(deck), StringComparison.Ordinal)
             .Replace("{{TITLE}}", WebUtility.HtmlEncode(deck.Title), StringComparison.Ordinal)
-            .Replace("{{STORY}}", Inline(deck.StoryJson), StringComparison.Ordinal)
+            .Replace("{{STORY}}", Inline(view.Story.GetRawText()), StringComparison.Ordinal)
             .Replace("{{HUNKS}}", Inline(deck.HunksJson), StringComparison.Ordinal)
             .Replace("{{PROMPTS}}", Prompts(deck), StringComparison.Ordinal);
 

@@ -31,7 +31,8 @@ public sealed partial class ReviewDeckService
             // A finding's key belongs to its run (F3 of another run is another finding), so only this run's decks are reused.
             var cached = (await decks.FindCachedAsync(run.Id, run.Subject.Repo, run.Subject.PrNumber, head, ReviewDeckKinds.Finding, promptVersion, ct,
                 findingKey)).FirstOrDefault(h => h.RunId == run.Id);
-            if (cached is not null)
+            if (cached is not null && await ReviewDeckReadiness.CompatibleAsync(decks, cached,
+                    (await ReviewDeckSteps.EvidenceAsync(walk, ct)).Key, ct) is not null)
                 return new ReviewDeckOpenDto(Summary(cached, runId, head, currentPrompt: promptVersion), true, 0);
 
             var chain = ChainOf(walk, walk.Workflow);

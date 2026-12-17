@@ -64,6 +64,10 @@ internal sealed class ReviewAuditedCodeHost(
     public Task<IReadOnlyList<CodeHostReviewThread>> ListReviewThreadsAsync(CodeHostTarget target, CancellationToken ct) =>
         inner.ListReviewThreadsAsync(target, ct);
 
+    /// <summary>GitHub #335: a read, passed through.</summary>
+    public Task<IReadOnlyList<CodeHostReaction>> ListReviewCommentReactionsAsync(CodeHostTarget target, string commentId, CancellationToken ct) =>
+        inner.ListReviewCommentReactionsAsync(target, commentId, ct);
+
     public Task<IReadOnlyList<CodeHostCommit>?> ListCommitsAsync(CodeHostTarget target, string baseSha, string headSha, CancellationToken ct) =>
         inner.ListCommitsAsync(target, baseSha, headSha, ct);
 
@@ -113,6 +117,10 @@ internal sealed class ReviewAuditedCodeHost(
 
     public Task ApproveAsync(CodeHostTarget target, string sha, string body, CancellationToken ct) =>
         WriteAsync(target, "approved", sha, intent => inner.ApproveAsync(target, sha, intent.MarkBody(body), ct), ct);
+
+    public Task<bool> DismissApprovalAsync(CodeHostTarget target, string sha, string message, CancellationToken ct) =>
+        WriteAsync(target, "approval_dismissed", sha, _ => inner.DismissApprovalAsync(target, sha, message, ct), dismissed => new { dismissed }, ct,
+            dismissed => dismissed);
 
     public Task<CodeHostBranchUpdate> UpdateBranchAsync(CodeHostTarget target, string expectedHeadSha, CancellationToken ct) =>
         WriteAsync(target, "branch_updated", expectedHeadSha, _ => inner.UpdateBranchAsync(target, expectedHeadSha, ct),

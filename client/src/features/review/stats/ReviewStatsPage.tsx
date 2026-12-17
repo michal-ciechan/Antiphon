@@ -151,6 +151,9 @@ function StatsBody({ stats }: { stats: ReviewStats }) {
                 const prior = before.hotspots.oftenDismissed.find((b) => b.checkId === c.checkId)
                 return `${c.checkId} (${c.dismissed}${suffix(c.dismissed, prior?.dismissed)} of ${c.findings}${suffix(c.findings, prior?.findings)})`
               })} />
+              {/* GitHub #335: checks people's 👍/👎 reactions call noisy (precision = positive over both). */}
+              <List label="Noisy by reactions" items={(hotspots.noisyByReactions ?? []).map((c) =>
+                `${c.checkId} (${c.reactionsNegative ?? 0} of ${(c.reactionsPositive ?? 0) + (c.reactionsNegative ?? 0)} reactions negative, precision ${Math.round((c.reactionPrecision ?? 0) * 100)}%)`)} />
             </Section>
             <Section title="People">
               <People label="Top approvers" people={people.topApprovers.map((p) => ({

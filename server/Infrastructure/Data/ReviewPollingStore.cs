@@ -16,7 +16,8 @@ internal sealed class ReviewPollingStore(AppDbContext db) : IReviewPollingStore
             .Where(run => run.Subject.PrNumber != null)
             .Select(run => new ReviewPollingRunHead(run.Id, run.Subject.PrNumber!.Value, run.Status,
                 run.Subject.HeadSha, run.StartedAt, run.Iterations.Any(i => i.HeadSha != null),
-                run.Status == ReviewRunStatus.AtGate ? run.ChecksJson : null,
+                run.Status == ReviewRunStatus.AtGate || run.Status == ReviewRunStatus.Approved || run.Status == ReviewRunStatus.AwaitingMerge
+                    ? run.ChecksJson : null,
                 run.Iterations.Max(i => (DateTime?)i.StartedAt)))
             .ToListAsync(ct);
         return rows.GroupBy(run => run.PrNumber).ToDictionary(group => group.Key, group => group.MaxBy(run => run.StartedAt)!);
