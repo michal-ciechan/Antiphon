@@ -17,7 +17,7 @@ public sealed partial class ReviewService
         var (report, summary, subject) = await CheckFixesCoreAsync(id, steerPrompt, ct);
         await PublishAsync(id, ct);
         if (summary is not null)
-            await publications.DeliverAsync(summary, id, report.Head, subject, reconcile: false, ct);
+            await publications.DeliverAsync(summary, id, report.Head, subject, ct);
         return report;
     }
 
