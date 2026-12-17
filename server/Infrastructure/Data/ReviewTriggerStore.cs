@@ -122,26 +122,44 @@ public sealed partial class ReviewTriggerStore(AppDbContext db,
         await transaction.CommitAsync(ct);
     }
 
+    private IQueryable<AuditDecisionRow> AuditDecisions(ReviewRunScope scope, string? repositoryId, int? pr)
+    {
+        var audit = db.Set<AuditDecisionRow>().AsNoTracking();
+        if (scope.RepositoryKeys is { } grants)
+            audit = audit.Where(d => grants.Contains(d.RepositoryId));
+        if (repositoryId is not null)
+            audit = audit.Where(d => d.RepositoryId == repositoryId);
+        if (pr is not null)
+            audit = audit.Where(d => d.Pr == pr);
+        return audit;
+    }
+
+    private static async Task<IReadOnlyList<ReviewTriggerDecisionSummary>> ReadAuditAsync(IQueryable<AuditDecisionRow> audit,
+        int limit, CancellationToken ct)
+    {
+        var rows = await audit.OrderByDescending(d => d.CreatedAt).ThenByDescending(d => d.Id)
+            .Take(limit).Select(d => d.Decision).ToListAsync(ct);
+        return rows.Select(row => JsonSerializer.Deserialize<ReviewTriggerDecisionSummary>(row, Json)!).ToArray();
+    }
+
+    public Task<IReadOnlyList<ReviewTriggerDecisionSummary>> ApprovalEventsAsync(ReviewRunScope scope, string repositoryId,
+        int pr, CancellationToken ct)
+    {
+        var approval = JsonSerializer.Serialize(new { Event = nameof(ReviewTriggerEvent.Approval) }, Json);
+        return ReadAuditAsync(AuditDecisions(scope, repositoryId, pr).Where(d => EF.Functions.JsonContains(d.Decision, approval)), 25, ct);
+    }
+
     public async Task<IReadOnlyList<ReviewTriggerDecisionSummary>> DecisionsAsync(ReviewRunScope scope, string? repositoryId,
         int? pr, Guid? runId, int limit, CancellationToken ct)
     {
         var decisions = db.Set<DecisionRow>().AsNoTracking();
-        var audit = db.Set<AuditDecisionRow>().AsNoTracking();
+        var audit = AuditDecisions(scope, repositoryId, pr);
         if (scope.RepositoryKeys is { } grants)
-        {
             decisions = decisions.Where(d => grants.Contains(d.RepositoryId));
-            audit = audit.Where(d => grants.Contains(d.RepositoryId));
-        }
         if (repositoryId is not null)
-        {
             decisions = decisions.Where(d => d.RepositoryId == repositoryId);
-            audit = audit.Where(d => d.RepositoryId == repositoryId);
-        }
         if (pr is not null)
-        {
             decisions = decisions.Where(d => d.Pr == pr);
-            audit = audit.Where(d => d.Pr == pr);
-        }
         if (runId is { } id)
         {
             var run = await db.ReviewRuns.AsNoTracking().Where(r => r.Id == id && !r.DryRun)
@@ -159,7 +177,7 @@ public sealed partial class ReviewTriggerStore(AppDbContext db,
             audit = audit.Where(d => d.CreatedAt >= started && d.RepositoryId == key && d.Pr == number);
         }
         var rows = await decisions.OrderByDescending(d => d.CreatedAt).ThenByDescending(d => d.Id).Take(limit).ToListAsync(ct);
-        var auditRows = await audit.OrderByDescending(d => d.CreatedAt).ThenByDescending(d => d.Id).Take(limit).ToListAsync(ct);
+        var auditRows = await ReadAuditAsync(audit, limit, ct);
         return rows.Select(d =>
             {
                 using var details = JsonDocument.Parse(d.Details);
@@ -169,7 +187,7 @@ public sealed partial class ReviewTriggerStore(AppDbContext db,
                     DecidingFile: root.TryGetProperty("decidingFile", out var file) ? file.GetString() : null,
                     FilesCutShort: root.TryGetProperty("filesCutShort", out var truncated) && truncated.ValueKind == JsonValueKind.True);
             })
-            .Concat(auditRows.Select(d => JsonSerializer.Deserialize<ReviewTriggerDecisionSummary>(d.Decision, Json)!))
+            .Concat(auditRows)
             .OrderByDescending(d => d.CreatedAt).ThenByDescending(d => d.Id).Take(limit).ToArray();
     }
 

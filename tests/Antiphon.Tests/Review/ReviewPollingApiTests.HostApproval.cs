@@ -363,6 +363,7 @@ public partial class ReviewPollingApiTests
             explained.GetProperty(field).GetRawText().ShouldBe(policy.GetProperty(field).GetRawText());
         var facts = new { authorLogin = "dana", baseRef = "main", headSha = g.Head, labels = Array.Empty<string>() };
         (await ExplainAsync(new { repo = Repo, facts })).TryGetProperty("approvalEvents", out _).ShouldBeFalse();
+        (await store.ApprovalEventsAsync(new ReviewRunScope([other]), key, number, default)).ShouldBeEmpty();
         factory.Host.RepositoryIdentity = _ => null;
         (await ExplainAsync(new { repo = "acme/unknown", pr = number })).TryGetProperty("approvalEvents", out _).ShouldBeFalse();
 

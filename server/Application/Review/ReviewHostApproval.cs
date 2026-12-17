@@ -25,10 +25,8 @@ public sealed record ReviewHostApprovalNote(string Login, string? ReviewId, stri
 }
 
 /// <summary>
-/// GitHub #334: a person's approval on the code host as a gate input (<c>Review:Policy:AcceptHostApproval</c>). An approval counts when its
-/// author may decide the gate: not a bot, not the PR author (unless the policy lets the author decide), and a member of one of the PR's
-/// owning teams (or one of its code-owner logins). With no owners, or owners whose membership the host cannot read, the author's
-/// association with the repository (owner, member or collaborator) stands in.
+/// GitHub #334: current approvals from human owners other than the PR author. Repository association
+/// stands in only when the PR has no named owners.
 /// </summary>
 public static class ReviewHostApproval
 {
@@ -124,17 +122,13 @@ public static class ReviewHostApproval
         return $"{char.ToUpperInvariant(text[0])}{text[1..]}.";
     }
 
-    /// <param name="Owners">The PR's owning teams (<c>org/team</c>) and code-owner logins.</param>
-    /// <param name="OpenFindingPaths">The files the run's open findings are on.</param>
-    /// <param name="PreferReviewId">An event's review, tried first among approvals of the same head.</param>
-    public sealed record Input(string Mode, string AuthorLogin, bool AuthorMayDecide, string ReviewedHead, IReadOnlyList<string> Owners,
-        IReadOnlySet<string> OpenFindingPaths, DateTime Now, string? PreferReviewId = null);
+    /// <param name="Submission">At an open gate only this review may apply. Opening a gate considers all current approvals.</param>
+    public sealed record Input(string Mode, string AuthorLogin, string ReviewedHead, IReadOnlyList<string> OwnerTeams,
+        IReadOnlyList<string> OwnerUsers, IReadOnlySet<string> OpenFindingPaths, DateTime Now, ReviewHostReviewHint? Submission = null);
 
     /// <summary>
-    /// The approval that applies to a gate for <see cref="Input.ReviewedHead"/>: one of that head (approve or flag), else one of an earlier
-    /// head that is an ancestor of it with no open finding in the files changed since (approve or flag, the same way), else the latest
-    /// other approval, shown as <see cref="Older"/>. Null when the mode is <see cref="Ignore"/>, the approvals cannot be read, or no
-    /// approval is from a person who may decide the gate.
+    /// An event for a different commit can only flag. A new gate prefers its own head, then a clean ancestor,
+    /// otherwise it shows the latest eligible approval. Unverified submissions leave the gate alone.
     /// </summary>
     public static async Task<ReviewHostApprovalNote?> EvaluateAsync(ICodeHost host, CodeHostTarget target, Input input, CancellationToken ct)
     {
@@ -151,10 +145,10 @@ public static class ReviewHostApproval
         }
 
         var candidates = approvals
-            .Where(a => a.Current && !IsBot(a.Login)
-                && (input.AuthorMayDecide || !string.Equals(a.Login, input.AuthorLogin, StringComparison.OrdinalIgnoreCase)))
+            .Where(a => a.Current && !IsBot(a.Login) && !Same(a.Login, input.AuthorLogin)
+                && (input.Submission is not { } review || a.ReviewId == review.ReviewId
+                    && Same(a.Login, review.Login) && Same(a.CommitSha, review.CommitSha)))
             .OrderByDescending(a => Same(a.CommitSha, input.ReviewedHead))
-            .ThenByDescending(a => input.PreferReviewId is not null && a.ReviewId == input.PreferReviewId)
             .ThenByDescending(a => a.SubmittedAt)
             .ToList();
         var eligible = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
@@ -162,7 +156,7 @@ public static class ReviewHostApproval
         foreach (var approval in candidates)
         {
             if (!eligible.TryGetValue(approval.Login, out var may))
-                eligible[approval.Login] = may = await MayDecideAsync(host, target, input.Owners, approval, ct);
+                eligible[approval.Login] = may = await MayDecideAsync(host, target, input, approval, ct);
             if (!may)
                 continue;
             if (Same(approval.CommitSha, input.ReviewedHead))
@@ -182,6 +176,8 @@ public static class ReviewHostApproval
             {
             }
 
+            if (input.Submission is not null)
+                return Note(approval, Flagged, since?.AheadBy);
             if (since is { BehindBy: 0 } && !since.Files.Any(f => input.OpenFindingPaths.Contains(f.Path)))
                 return Note(approval, input.Mode == Approve ? Carried : Flagged, since.AheadBy);
             older ??= Note(approval, Older, since?.AheadBy);
@@ -193,41 +189,35 @@ public static class ReviewHostApproval
             new(approval.Login, approval.ReviewId, approval.CommitSha, approval.SubmittedAt, action, input.ReviewedHead, commitsSince, input.Now);
     }
 
-    private static bool Same(string? a, string b) => a is { Length: > 0 } && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    private static bool Same(string? a, string? b) =>
+        !string.IsNullOrWhiteSpace(a) && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>
-    /// A member of an owning team, or a code-owner login. Owners whose membership cannot be read (or none at all) leave the decision to the
-    /// approver's association with the repository.
-    /// </summary>
-    private static async Task<bool> MayDecideAsync(ICodeHost host, CodeHostTarget target, IReadOnlyList<string> owners, CodeHostApproval approval,
+    private static async Task<bool> MayDecideAsync(ICodeHost host, CodeHostTarget target, Input input, CodeHostApproval approval,
         CancellationToken ct)
     {
-        var answered = false;
-        foreach (var owner in owners)
+        if (input.OwnerUsers.Count == 0 && input.OwnerTeams.Count == 0)
+            return TrustedAssociations.Contains(approval.AuthorAssociation ?? "", StringComparer.OrdinalIgnoreCase);
+        if (input.OwnerUsers.Contains(approval.Login, StringComparer.OrdinalIgnoreCase))
+            return true;
+        if (!host.Capabilities.CanReadTeamMembership)
+            return false;
+
+        foreach (var owner in input.OwnerTeams)
         {
-            if (ReviewTriggerSnapshot.NormalizeTeam(owner) is { } team)
+            if (ReviewTriggerSnapshot.NormalizeTeam(owner) is not { } team)
+                continue;
+            var parts = team.Split('/');
+            try
             {
-                if (!host.Capabilities.CanReadTeamMembership)
-                    continue;
-                var parts = team.Split('/');
-                try
-                {
-                    if (await host.IsTeamMemberAsync(target, parts[0], parts[1], approval.Login, ct))
-                        return true;
-                    answered = true;
-                }
-                catch (CodeHostException)
-                {
-                }
-            }
-            else if (owner.Trim().TrimStart('@') is { Length: > 0 } login)
-            {
-                if (string.Equals(login, approval.Login, StringComparison.OrdinalIgnoreCase))
+                if (await host.IsTeamMemberAsync(target, parts[0], parts[1], approval.Login, ct))
                     return true;
-                answered = true;
+            }
+            catch (CodeHostException)
+            {
+                // Another owning team may still confirm membership.
             }
         }
 
-        return !answered && TrustedAssociations.Contains(approval.AuthorAssociation ?? "", StringComparer.OrdinalIgnoreCase);
+        return false;
     }
 }

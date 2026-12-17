@@ -645,7 +645,9 @@ public static class ReviewDecideSteps
         var hostApproval = opened && kind is ReviewGateKind.ApprovalGate or ReviewGateKind.ReviewGate ? await HostApprovalAsync(walk, ct) : null;
         var approveRule = node.Decisions.Select(ReviewGateRule.Find).OfType<ReviewGateRule>()
             .FirstOrDefault(rule => rule.Decision == ReviewGateDecision.Approve);
-        if (ReviewHostApproval.Decides(hostApproval) && approveRule is null)
+        if (ReviewHostApproval.Decides(hostApproval) && (approveRule is null
+            || await ReviewGatePermission.RefusalAsync(walk.Run.Subject.Host, walk.Run.Subject.Repo, hostApproval!.Login,
+                walk.Services.GetRequiredService<IOptions<ReviewSettings>>().Value, walk.Services.GetService<IReviewRepoAccess>(), ct) is not null))
             hostApproval = hostApproval! with { Action = ReviewHostApproval.Flagged };
         if (gate is null)
         {
@@ -706,7 +708,7 @@ public static class ReviewDecideSteps
         var open = (await walk.Store.TrackedFindingsAsync(run, ct)).Where(f => ReviewRoundsPolicy.OpenStatuses.Contains(f.Status))
             .Select(f => f.FilePath).ToHashSet(StringComparer.Ordinal);
         return await ReviewHostApproval.EvaluateAsync(walk.Host, walk.Binding.Target, new ReviewHostApproval.Input(mode, run.Subject.AuthorLogin,
-            walk.Policy.AuthorMayDecide(run.Subject.Repo), walk.HeadSha, run.Subject.OwnerTeams, open, walk.Now()), ct);
+            walk.HeadSha, run.Subject.OwnerTeams, run.Subject.OwnerUsers, open, walk.Now()), ct);
     }
 
     /// <summary>

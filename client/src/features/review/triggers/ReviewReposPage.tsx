@@ -45,6 +45,23 @@ export function TriggerExplanationDetails({ result }: { result: TriggerExplanati
           {result.pendingRound.maxDueAt ? ` · maximum wait ends ${triggerDate(result.pendingRound.maxDueAt)}` : ''}
         </Text>
       )}
+      {!!result.approvalEvents?.length && (
+        <Table.ScrollContainer minWidth={650}>
+          <Table aria-label="Approval history" fz="sm">
+            <Table.Caption>Approval history</Table.Caption>
+            <Table.Thead><Table.Tr>{['Time', 'Event', 'Head', 'Result', 'Reason'].map((heading) => <Table.Th key={heading}>{heading}</Table.Th>)}</Table.Tr></Table.Thead>
+            <Table.Tbody>{result.approvalEvents.map((entry) => (
+              <Table.Tr key={entry.id}>
+                <Table.Td>{triggerDate(entry.createdAt)}</Table.Td>
+                <Table.Td>{entry.event}</Table.Td>
+                <Table.Td><Code title={entry.headSha}>{entry.headSha.slice(0, 8)}</Code></Table.Td>
+                <Table.Td>{entry.result}</Table.Td>
+                <Table.Td>{entry.reason}</Table.Td>
+              </Table.Tr>
+            ))}</Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
+      )}
       {result.repoFile && <TriggerRepoFileDetails file={result.repoFile} />}
       {result.contributions?.filter((rule) => rule.settings.selector).map(({ origin, settings: { selector } }) => (
         <Text size="sm" key={`${origin.scope}:${origin.key}`}>

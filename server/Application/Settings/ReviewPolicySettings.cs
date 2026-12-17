@@ -331,10 +331,9 @@ public sealed class ReviewPolicySettings
     public string? WatchOnFailure { get; set; }
 
     /// <summary>
-    /// GitHub #334: what a person's approval on the code host does at an open human gate: <c>approve</c> decides the gate when a person who
-    /// may decide it approved the reviewed head (or an older head whose later commits hold no open finding), <c>flag</c> (unset, GitHub
-    /// #333) only shows the approval on the gate, in the queue, the digest and its round summary, <c>ignore</c> leaves gates alone. Unset
-    /// is left out of the policy tree.
+    /// GitHub #334: <c>approve</c> accepts an eligible submission on the reviewed head. Only a newly opening gate
+    /// may also carry an approval from a clean ancestor. <c>flag</c> (default) shows approvals without deciding,
+    /// and <c>ignore</c> leaves gates alone. Unset is omitted from the policy tree.
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? AcceptHostApproval { get; set; }
