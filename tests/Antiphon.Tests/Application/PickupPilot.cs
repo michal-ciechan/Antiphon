@@ -26,6 +26,9 @@ internal sealed class PickupPilot(PickupFixture fixture) : IReviewApiModel
     public const string Rc = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     public const string Fix = "cccccccccccccccccccccccccccccccccccccccc";
     public const string Release = "rc/2026-12-15";
+    public const string Newer = "dddddddddddddddddddddddddddddddddddddddd";
+    public const string Numbered = "rc/2026-12-15.9";
+    public const string NumberedTip = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
     public readonly List<ReviewApiRequest> Calls = [];
     public readonly PickupCuts Cuts = new();
     public readonly PickupWrites Writes = new();
@@ -99,7 +102,14 @@ internal sealed class PickupPilot(PickupFixture fixture) : IReviewApiModel
         if (path.EndsWith("/git/ref/heads/master"))
             return PickupFixture.Json(new { @ref = "refs/heads/master", @object = new { sha = Master } });
         if (path.EndsWith("/git/matching-refs/heads/rc/"))
-            return PickupFixture.Json(new[] { new { @ref = "refs/heads/" + Release, @object = new { sha = Rc } } });
+            return PickupFixture.Json(new[]
+            {
+                new { @ref = "refs/heads/rc/2026-12-16", @object = new { sha = Newer } },
+                new { @ref = "refs/heads/" + Numbered, @object = new { sha = NumberedTip } },
+                new { @ref = "refs/heads/" + Release, @object = new { sha = Rc } }
+            });
+        if (path.Contains($"/compare/{Fix}...{Newer}") || path.Contains($"/compare/{Fix}...{NumberedTip}"))
+            return PickupFixture.Json(new { status = "ahead" });
         if (path.Contains($"/compare/{Fix}...{Master}")) return PickupFixture.Json(new { status = "ahead" });
         if (path.Contains($"/compare/{Fix}...{Rc}"))
             return MissingRc ? new(HttpStatusCode.NotFound) : PickupFixture.Json(new { status = "diverged" });
