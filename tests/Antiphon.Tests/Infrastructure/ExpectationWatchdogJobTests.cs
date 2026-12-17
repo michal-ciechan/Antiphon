@@ -10,6 +10,7 @@ using Antiphon.Server.Composition;
 using Antiphon.Server.Infrastructure.Agents;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.Application;
 using Antiphon.Tests.TestHelpers;
 using Hangfire;
@@ -165,15 +166,69 @@ public sealed class ExpectationWatchdogJobTests
         (await after.ExpectationWatchStates.SingleAsync()).LastSuccessfulScanAt.ShouldBe(f.World.Now);
     }
 
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task C2584_Watchdog_only_charges_and_delivers_on_a_safe_generation(bool terminating)
+    {
+        await using var delivery = await ExpectationDeliveryFixture.CreateAsync();
+        await using var f = new Fixture(delivery.World);
+        await using var db = delivery.Db();
+        var generation = await delivery.GenerationAsync();
+        const string runner = "test-nudge";
+        await db.AgentSessions.Where(s => s.Id == delivery.SessionId).ExecuteUpdateAsync(u => u
+            .SetProperty(s => s.RunnerId, runner)
+            .SetProperty(s => s.RunnerStoreId, Guid.NewGuid())
+            .SetProperty(s => s.RunnerCwd, "/work"));
+        var intent = await RunnerSlotService.RecordDeferredKillAsync(new RunnerSlotStore(db), new EfUnitOfWork(db),
+            runner, delivery.SessionId, terminating ? generation : generation.AddSeconds(-1),
+            "legacy pending termination", CancellationToken.None);
+        var nudge = await delivery.NudgeAsync();
+        var floor = await delivery.MaxSequenceAsync();
+
+        await using var provider = f.Services(sender: delivery.Sender);
+        await provider.GetRequiredService<ExpectationWatchdogJob>().ExecuteAsync(CancellationToken.None);
+
+        var stored = await delivery.ReloadAsync(nudge.Id);
+        (await db.AgentSessions.SingleAsync(s => s.Id == delivery.SessionId)).Status.ShouldBe(SessionStatus.Running);
+        (await db.AgentIncidents.AsNoTracking().SingleAsync(i => i.Id == intent)).FailureReason
+            .ShouldStartWith("pending:kill-generation:");
+        var prompts = await db.TranscriptEntries.Where(t => t.AgentSessionId == delivery.SessionId
+            && t.Sequence > floor && t.Kind == TranscriptKinds.UserPrompt).ToListAsync();
+        if (terminating)
+        {
+            delivery.Harness.Adapter.Inputs.ShouldBeEmpty();
+            prompts.ShouldBeEmpty();
+            stored.AttemptState.ShouldBe(ExpectationAttemptState.Refused);
+            stored.AttemptStartedAt.ShouldBeNull();
+            stored.AnswerDueAt.ShouldBeNull();
+            stored.DestinationSessionId.ShouldBeNull();
+            stored.DestinationGeneration.ShouldBeNull();
+            stored.BaselineSequence.ShouldBeNull();
+            stored.ReceiptSequence.ShouldBeNull();
+        }
+        else
+        {
+            delivery.Harness.Adapter.SubmittedBodies.ShouldBe([nudge.Body]);
+            stored.AttemptState.ShouldBe(ExpectationAttemptState.Confirmed);
+            stored.DestinationSessionId.ShouldBe(delivery.SessionId);
+            stored.DestinationGeneration.ShouldBe(generation);
+            stored.BaselineSequence.ShouldBe(floor);
+            var receipt = prompts.ShouldHaveSingleItem();
+            receipt.Text.ShouldBe(nudge.Body);
+            stored.ReceiptSequence.ShouldBe(receipt.Sequence);
+        }
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
-        private Fixture(IsolatedTestSchema schema, ExpectationTestWorld world, FakeTimeProvider clock,
-            bool enabled)
+        public Fixture(ExpectationTestWorld world, bool enabled = true, IsolatedTestSchema? schema = null)
         {
-            Schema = schema; World = world; Clock = clock;
+            Schema = schema; World = world;
+            Clock = new FakeTimeProvider(new DateTimeOffset(world.Now, TimeSpan.Zero));
             Settings = new ExpectationWatchdogSettings { Enabled = enabled, Directives = [world.Directive] };
         }
-        public IsolatedTestSchema Schema { get; }
+        private IsolatedTestSchema? Schema { get; }
         public ExpectationTestWorld World { get; }
         public FakeTimeProvider Clock { get; }
         public ExpectationWatchdogSettings Settings { get; }
@@ -182,7 +237,7 @@ public sealed class ExpectationWatchdogJobTests
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             var world = await ExpectationTestWorld.CreateAsync(schema.ConnectionString);
-            return new Fixture(schema, world, new FakeTimeProvider(new DateTimeOffset(world.Now, TimeSpan.Zero)), enabled);
+            return new Fixture(world, enabled, schema);
         }
         public async Task SeedDueAsync()
         {
@@ -230,7 +285,7 @@ public sealed class ExpectationWatchdogJobTests
             }
             await db.SaveChangesAsync();
         }
-        public ServiceProvider Services(bool includeObservation = true)
+        public ServiceProvider Services(bool includeObservation = true, IExpectationPromptSender? sender = null)
         {
             var services = new ServiceCollection();
             services.AddLogging();
@@ -241,7 +296,7 @@ public sealed class ExpectationWatchdogJobTests
             services.AddScoped(_ => new AppDbContext(World.Options));
             services.AddSingleton<IAntiphonMessagingProducer>(Producer);
             services.AddScoped<IExpectationCatchUp>(sp => new ValidatingCatchUp(sp.GetRequiredService<AppDbContext>()));
-            services.AddSingleton<IExpectationPromptSender, RefusePrompt>();
+            services.AddSingleton<IExpectationPromptSender>(sender ?? new RefusePrompt());
             services.AddSingleton<Antiphon.Server.Application.Interfaces.ISessionRunnerClient>(new RefusingSessionRunnerClient());
             services.AddSingleton<PhoneHomeRunnerDirectory>(sp => new PhoneHomeRunnerDirectory(
                 sp.GetRequiredService<Antiphon.Server.Application.Interfaces.ISessionRunnerClient>(),
@@ -275,7 +330,7 @@ public sealed class ExpectationWatchdogJobTests
             services.AddSingleton<BlockedDefaultJob>();
             return services.BuildServiceProvider();
         }
-        public ValueTask DisposeAsync() => Schema.DisposeAsync();
+        public ValueTask DisposeAsync() => Schema?.DisposeAsync() ?? ValueTask.CompletedTask;
     }
     private sealed class OpenModel : IModelAvailability
     { public Task<bool> IsHeldAsync(AgentKind kind, string alias, CancellationToken ct) => Task.FromResult(false); }
