@@ -1,9 +1,9 @@
-import { within } from '@testing-library/react'
+import { fireEvent, within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { Route, Routes } from 'react-router'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { server } from '../../../test/mocks/server'
-import { pasteInto, renderWithProviders, screen, settleQueries, userEvent, waitFor } from '../../../test/utils'
+import { renderWithProviders, screen, settleQueries, userEvent, waitFor } from '../../../test/utils'
 import type { TriggerRuleSettings } from '../../../api/reviewEngine'
 import { createSeed, runIdFor } from '../fake/seed'
 import { ReviewRunPage } from '../ReviewRunPage'
@@ -365,25 +365,24 @@ test('edits, reorders, previews and removes path entries, and shows the server e
       return HttpResponse.json({ origin, settings })
     }),
   )
-  const user = userEvent.setup()
   const { queryClient } = renderWithProviders(<TriggerRuleEditor scope="repo" ruleKey="widget" />)
   await settleQueries(queryClient)
-  await user.click(screen.getByText('Add path entry'))
+  fireEvent.click(screen.getByText('Add path entry'))
   const entry = (number: number) => within(screen.getByRole('group', { name: `Path entry ${number}` }))
   const addedEntry = entry(2)
-  await pasteInto(addedEntry.getByLabelText('Match patterns'), 'docs/**\n*.md')
-  await pasteInto(addedEntry.getByLabelText('Owners'), '@acme/docs, alice')
-  await user.selectOptions(addedEntry.getByLabelText('Updates'), 'Auto')
-  await user.selectOptions(addedEntry.getByLabelText('Base moved'), 'Auto')
-  await user.type(addedEntry.getByLabelText('Update debounce (seconds)'), '30')
-  await pasteInto(screen.getByLabelText('Test a path'), 'docs/guide.md')
+  fireEvent.change(addedEntry.getByLabelText('Match patterns'), { target: { value: 'docs/**\n*.md' } })
+  fireEvent.change(addedEntry.getByLabelText('Owners'), { target: { value: '@acme/docs, alice' } })
+  fireEvent.change(addedEntry.getByLabelText('Updates'), { target: { value: 'Auto' } })
+  fireEvent.change(addedEntry.getByLabelText('Base moved'), { target: { value: 'Auto' } })
+  fireEvent.change(addedEntry.getByLabelText('Update debounce (seconds)'), { target: { value: '30' } })
+  fireEvent.change(screen.getByLabelText('Test a path'), { target: { value: 'docs/guide.md' } })
   expect(screen.getByText('Matches path entry 1.')).toBeVisible()
-  await pasteInto(screen.getByLabelText('Code owners for test path'), '@ALICE')
+  fireEvent.change(screen.getByLabelText('Code owners for test path'), { target: { value: '@ALICE' } })
   expect(screen.getByText('Matches path entry 2.')).toBeVisible()
-  await user.click(addedEntry.getByRole('button', { name: 'Move up' }))
+  fireEvent.click(addedEntry.getByRole('button', { name: 'Move up' }))
   expect(entry(1).getByLabelText('Owners')).toHaveValue('@acme/docs, alice')
   expect(screen.getByText('Matches path entry 2.')).toBeVisible()
-  await user.click(screen.getByText('Save rule'))
+  fireEvent.click(screen.getByText('Save rule'))
   await settleQueries(queryClient)
   expect(writes).toEqual([{ paths: [
     { match: ['docs/**', '*.md'], owners: ['@acme/docs', 'alice'], updates: 'Auto', baseMoved: 'Auto', updateDebounceSeconds: 30 },
@@ -391,17 +390,15 @@ test('edits, reorders, previews and removes path entries, and shows the server e
   ] }])
   expect(screen.getByText('Save rule').closest('button')).toBeEnabled()
   const editedEntry = entry(1)
-  const patterns = editedEntry.getByLabelText('Match patterns')
-  await user.clear(patterns)
-  await pasteInto(patterns, 'docs/**\n[invalid]')
-  await user.click(screen.getByText('Save rule'))
+  fireEvent.change(editedEntry.getByLabelText('Match patterns'), { target: { value: 'docs/**\n[invalid]' } })
+  fireEvent.click(screen.getByText('Save rule'))
   await settleQueries(queryClient)
   expect(editedEntry.getByRole('alert')).toHaveTextContent(message)
   expect(entry(2).queryByRole('alert')).toBeNull()
-  await user.click(editedEntry.getByRole('button', { name: 'Remove entry' }))
+  fireEvent.click(editedEntry.getByRole('button', { name: 'Remove entry' }))
   expect(screen.queryByRole('group', { name: 'Path entry 2' })).toBeNull()
   expect(entry(1).getByLabelText('Match patterns')).toHaveValue('docs/')
-  await user.click(screen.getByText('Save rule'))
+  fireEvent.click(screen.getByText('Save rule'))
   await settleQueries(queryClient)
   expect(writes.at(-1)).toEqual({ paths: [{ match: ['docs/'], start: 'Off' }] })
 })
