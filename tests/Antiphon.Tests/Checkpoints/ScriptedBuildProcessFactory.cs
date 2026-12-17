@@ -64,7 +64,7 @@ internal sealed class ScriptedBuildProcessFactory : IProcessHandleFactory
 
     /// <summary>A row runtime with the fixture's isolated git environment around <see cref="Driver"/>.</summary>
     public CheckpointApp.Runtime ToolRuntime(CheckpointFixtureGitEnvironment git, TextWriter output, IProjectGraphEvaluator? evaluator = null) =>
-        new() { Output = output, Driver = git.Driver(Driver(evaluator)) };
+        new() { Output = output, Driver = git.ScriptedDriver(Driver(evaluator)) };
 
     public IProcessHandle Create(ProcessStartInfo startInfo)
     {

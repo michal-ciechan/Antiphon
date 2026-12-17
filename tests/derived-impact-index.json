@@ -61610,7 +61610,6 @@
     {
       "path": "tests/Antiphon.Tests/Checkpoints/FixtureGitInProcess.cs",
       "classes": [
-        "CheckpointFixtureGitEncodingTests",
         "CheckpointSelectedOutputTests",
         "CheckpointSourceExecutionTests",
         "CheckpointTaskOwnershipTests",

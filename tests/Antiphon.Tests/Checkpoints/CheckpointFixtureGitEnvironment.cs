@@ -33,6 +33,7 @@ internal sealed class CheckpointFixtureGitEnvironment : IDisposable
     ];
 
     private static bool _ready;
+    private static bool _restoreReady;
     private static string[] _queriedRemovals = [];
     private static string _cliHome = "";
     private static string _packages = "";
@@ -40,6 +41,9 @@ internal sealed class CheckpointFixtureGitEnvironment : IDisposable
     private static int _mappingCount;
 
     private readonly Dictionary<string, string> _child;
+    private readonly object _restoreGate = new();
+    private readonly string _restorePath;
+    private bool _restoreWritten;
 
     private CheckpointFixtureGitEnvironment(string scratch, string home, string globalConfig, string systemConfig, string restoreConfig)
     {
@@ -47,7 +51,7 @@ internal sealed class CheckpointFixtureGitEnvironment : IDisposable
         Home = home;
         GlobalConfigPath = globalConfig;
         SystemConfigPath = systemConfig;
-        RestoreConfigPath = restoreConfig;
+        _restorePath = restoreConfig;
         _child = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["GIT_CONFIG_GLOBAL"] = globalConfig,
@@ -75,9 +79,50 @@ internal sealed class CheckpointFixtureGitEnvironment : IDisposable
 
     public string SystemConfigPath { get; }
 
-    public string RestoreConfigPath { get; }
+    /// <summary>
+    /// The isolated NuGet.Config a real dotnet child restores from, written on first use: reading this path (or
+    /// <see cref="MappingCount"/>), a dotnet start through <see cref="Apply"/>, or a request through a
+    /// <see cref="Driver"/> that starts processes writes it. Group-110 round 40: a fixture whose builds are all
+    /// scripted (<see cref="ScriptedDriver"/>) never lists the user's NuGet sources (two dotnet processes per host).
+    /// </summary>
+    public string RestoreConfigPath
+    {
+        get
+        {
+            EnsureRestoreConfig();
+            return _restorePath;
+        }
+    }
 
-    public int MappingCount => _mappingCount;
+    public int MappingCount
+    {
+        get
+        {
+            EnsureRestoreConfig();
+            return _mappingCount;
+        }
+    }
+
+    /// <summary>Whether this environment wrote its NuGet.Config (a real dotnet child could have restored from it).</summary>
+    internal bool RestoreConfigWritten
+    {
+        get { lock (_restoreGate) return _restoreWritten; }
+    }
+
+    /// <summary>The NuGet.Config path, without writing it (a scripted child names it and never reads it).</summary>
+    internal string PlannedRestoreConfigPath => _restorePath;
+
+    private void EnsureRestoreConfig()
+    {
+        lock (_restoreGate)
+        {
+            if (_restoreWritten)
+                return;
+            EnsureRestoreReady();
+            File.WriteAllText(_restorePath, _restoreTemplate);
+            _restoreWritten = true;
+        }
+    }
 
     public static CheckpointFixtureGitEnvironment Create(string scratch)
     {
@@ -92,7 +137,6 @@ internal sealed class CheckpointFixtureGitEnvironment : IDisposable
         File.WriteAllBytes(global, []);
         File.WriteAllBytes(system, []);
         var restore = Path.Combine(scratch, "NuGet.Config");
-        File.WriteAllText(restore, _restoreTemplate);
         return new CheckpointFixtureGitEnvironment(scratch, home, global, system, restore);
     }
 
@@ -144,6 +188,8 @@ internal sealed class CheckpointFixtureGitEnvironment : IDisposable
             start.Environment.Remove(name);
         foreach (var pair in _child)
             start.Environment[pair.Key] = pair.Value;
+        if (IsDotnet(start))
+            EnsureRestoreConfig();
         if (IsDotnetRestore(start))
             AppendRestoreProperty(start);
     }
@@ -155,7 +201,13 @@ internal sealed class CheckpointFixtureGitEnvironment : IDisposable
         return start;
     }
 
-    public IConfinedDriver Driver(IConfinedDriver inner) => new IsolatedDriver(inner, this);
+    public IConfinedDriver Driver(IConfinedDriver inner) => new IsolatedDriver(inner, this, startsProcesses: true);
+
+    /// <summary>
+    /// <see cref="Driver"/> around a driver that starts no process (<c>ScriptedBuildProcessFactory</c>): the same
+    /// environment and restore argument reach its requests, and the NuGet.Config is not written.
+    /// </summary>
+    public IConfinedDriver ScriptedDriver(IConfinedDriver inner) => new IsolatedDriver(inner, this, startsProcesses: false);
 
     public CheckpointApp.Runtime ToolRuntime(TextWriter output) =>
         new()
@@ -191,7 +243,14 @@ internal sealed class CheckpointFixtureGitEnvironment : IDisposable
                 return;
         }
 
-        start.ArgumentList.Add(prefix + RestoreConfigPath);
+        start.ArgumentList.Add(prefix + _restorePath);
+    }
+
+    private static bool IsDotnet(ProcessStartInfo start)
+    {
+        var name = Path.GetFileName(start.FileName);
+        return name.Equals("dotnet", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("dotnet.exe", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsDotnetRestore(ProcessStartInfo start)
@@ -242,6 +301,20 @@ internal sealed class CheckpointFixtureGitEnvironment : IDisposable
 
             _cliHome = Path.Combine(Path.GetTempPath(), "c1199-dotnet-cli-home");
             Directory.CreateDirectory(_cliHome);
+            _ready = true;
+        }
+    }
+
+    // The seed dotnet children's part of the set-up (CLI home first run, the user's NuGet sources without credentials):
+    // once per process, on the first real dotnet child of any environment (EnsureRestoreConfig).
+    private static void EnsureRestoreReady()
+    {
+        if (_restoreReady)
+            return;
+        lock (Gate)
+        {
+            if (_restoreReady)
+                return;
             var marker = Path.Combine(_cliHome, ".c1199-ready");
             if (!File.Exists(marker))
             {
@@ -310,7 +383,7 @@ internal sealed class CheckpointFixtureGitEnvironment : IDisposable
 
             _mappingCount = mappings.Count;
             _restoreTemplate = new XDocument(new XDeclaration("1.0", "utf-8", "yes"), configuration).ToString();
-            _ready = true;
+            _restoreReady = true;
         }
     }
 
@@ -389,11 +462,13 @@ internal sealed class CheckpointFixtureGitEnvironment : IDisposable
     {
         private readonly IConfinedDriver _inner;
         private readonly CheckpointFixtureGitEnvironment _owner;
+        private readonly bool _startsProcesses;
 
-        public IsolatedDriver(IConfinedDriver inner, CheckpointFixtureGitEnvironment owner)
+        public IsolatedDriver(IConfinedDriver inner, CheckpointFixtureGitEnvironment owner, bool startsProcesses)
         {
             _inner = inner;
             _owner = owner;
+            _startsProcesses = startsProcesses;
         }
 
         public BuildConfinement.LedgerCapture CaptureLedger(DriverRequest request) =>
@@ -412,7 +487,9 @@ internal sealed class CheckpointFixtureGitEnvironment : IDisposable
 
             foreach (var pair in _owner._child)
                 merged[pair.Key] = pair.Value;
-            var arguments = AppendRestore(request.Arguments, _owner.RestoreConfigPath);
+            if (_startsProcesses)
+                _owner.EnsureRestoreConfig();
+            var arguments = AppendRestore(request.Arguments, _owner._restorePath);
             return _inner.RunAsync(request with { Environment = merged, Arguments = arguments }, cancellationToken);
         }
 

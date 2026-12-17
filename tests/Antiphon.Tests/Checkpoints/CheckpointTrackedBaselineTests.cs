@@ -180,7 +180,12 @@ public sealed class CheckpointTrackedBaselineTests : CheckpointTrackedBaselineFi
         // run step, which writes no TRX.
         var factory = new ScriptedBuildProcessFactory();
         var tool = await RunToolAsync(root, "clean-tool", cancellationToken, factory);
-        factory.Builds.ShouldHaveSingleItem().OutputRoot.ShouldBe(Path.GetFullPath(Path.Combine(root, "App", "bin-probe")) + Path.DirectorySeparatorChar);
+        var build = factory.Builds.ShouldHaveSingleItem();
+        build.OutputRoot.ShouldBe(Path.GetFullPath(Path.Combine(root, "App", "bin-probe")) + Path.DirectorySeparatorChar);
+        // Group-110 round 40: the scripted build still names the isolated NuGet.Config, and nothing wrote it (no real
+        // dotnet child, so no listing of the user's NuGet sources).
+        build.Arguments.ShouldContain("--property:RestoreConfigFile=" + _git.PlannedRestoreConfigPath);
+        _git.RestoreConfigWritten.ShouldBeFalse("a scripted build never readies the restore config");
         File.ReadAllBytes(Path.Combine(root, "keep.txt")).ShouldBe(keep, tool.Output);
         tool.Output.ShouldNotContain("refused: tampered", Case.Sensitive);
         tool.Output.ShouldNotContain("refused: dirty-tracked", Case.Sensitive);

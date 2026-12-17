@@ -388,6 +388,10 @@ public sealed class CheckpointImportTests : CheckpointTestBase
             ToolDirectory = TinyToolDirectory(),
             Launch = _ => Environment.ProcessId,
             Wait = path => { runDirectory = path; return Task.FromResult(0); },
+            // Group-110 round 40: the root is a plain folder, so the real head capture only ran git twice per run (driver
+            // settings, then rev-parse --show-toplevel's exit 128) to record "unknown, git_exit". That observation is
+            // given here; this test compares the table resolution, not the capture.
+            SourceCapture = _ => SourceObservation.Unknown("git_exit"),
         };
         foreach (var (slice, id, floor) in new[] { ("S1", "CP-1", 17), ("S2", "CP-2", 19), ("S3", "CP-3", 3) })
         {

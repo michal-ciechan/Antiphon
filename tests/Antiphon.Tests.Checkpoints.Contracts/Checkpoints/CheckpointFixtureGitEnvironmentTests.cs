@@ -156,6 +156,10 @@ public sealed class CheckpointFixtureGitEnvironmentTests : CheckpointTestBase
             cancellationToken);
         echoed.ExitCode.ShouldBe(0, echoed.Stderr);
         echoed.Exited.HasValue.ShouldBeTrue("driver exit stamp");
+        // Group-110 round 40: the NuGet.Config is written lazily; a driver that starts real processes writes it before
+        // its first child (a scripted driver never does: CheckpointTrackedBaselineTests).
+        environment.RestoreConfigWritten.ShouldBeTrue("a real driver readies the restore config before its first child");
+        File.Exists(environment.PlannedRestoreConfigPath).ShouldBeTrue("restore config on disk");
         lines.Contains("c1199-driver").ShouldBeTrue("driver output");
         var shown = await driver.RunAsync(
             new DriverRequest("pwsh", ["-NoProfile", "-NonInteractive", "-Command", "[Console]::Write($env:GIT_CONFIG_GLOBAL)"], repo),
