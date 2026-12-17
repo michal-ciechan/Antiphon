@@ -52348,6 +52348,7 @@
         "CheckpointHeldHandleTests",
         "CheckpointStatePublicationTests",
         "CheckpointTaskOwnershipTests",
+        "CheckpointToolProjectContractTests",
         "CheckpointTrackedQuestionTests",
         "CheckpointWarmBuildContractTests",
         "CheckpointWarmBuildTests",

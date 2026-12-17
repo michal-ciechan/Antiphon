@@ -33,6 +33,9 @@ public sealed class CheckpointWarmBuildTests : CheckpointTestBase
 
     private CustodyCheckouts Custody => _custody ??= CustodyCheckouts.Answer();
 
+    [After(Test)]
+    public void DisposeCustody() => _custody?.Dispose();
+
     [Test]
     public void intermediate_cache_is_shared_by_matching_builds_and_survives_bin_cleanup()
     {

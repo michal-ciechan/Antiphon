@@ -159,6 +159,17 @@ public sealed class CheckpointTrackedQuestionTests : CheckpointTestBase
 
         real.TrackedPaths.ShouldBeSameAs(CheckpointTrackedIndex.Instance, "disposal restores the real cache");
         CheckpointCleanupDefaults.Context.TrackedPaths.ShouldBeSameAs(CheckpointTrackedIndex.Instance);
+
+        // Out of order: disposing an outer scope while an inner one is open changes nothing; the inner one restores the
+        // outer's answerer, and the outer's repeated disposal then restores nothing over it.
+        var outer = CustodyCheckouts.Answer();
+        var inner = CustodyCheckouts.Answer();
+        outer.Dispose();
+        real.TrackedPaths.ShouldBeSameAs(inner, "an outer dispose leaves the inner scope's answerer");
+        inner.Dispose();
+        real.TrackedPaths.ShouldBeSameAs(outer, "the inner dispose restores the outer answerer");
+        outer.Dispose();
+        real.TrackedPaths.ShouldBeSameAs(outer, "a scope disposes once");
     }
 
     // The static facades a tool run writes through (SafeWrite, SafeDelete) ask the flow's model: a modelled checkout's

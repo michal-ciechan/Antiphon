@@ -26,6 +26,9 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
 
     private CustodyCheckouts Custody => _custody ??= CustodyCheckouts.Answer();
 
+    [After(Test)]
+    public void DisposeCustody() => _custody?.Dispose();
+
     private static readonly string OtherSha = new('b', 40);
     [Test]
     public async Task host_written_entries_under_the_row_output_are_adopted_and_cleaned_on_green()

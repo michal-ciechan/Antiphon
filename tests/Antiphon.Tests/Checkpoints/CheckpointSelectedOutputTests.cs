@@ -18,6 +18,9 @@ public sealed class CheckpointSelectedOutputTests : CheckpointTestBase
     // repository stays real for the source capture and the selected commits.
     private CustodyCheckouts? _custody;
 
+    [After(Test)]
+    public void DisposeCustody() => _custody?.Dispose();
+
     [Test]
     [Arguments(true)]
     [Arguments(false)]

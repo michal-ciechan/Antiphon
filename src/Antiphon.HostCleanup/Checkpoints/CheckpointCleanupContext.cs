@@ -38,10 +38,12 @@ public sealed class CheckpointCleanupContext
         ArgumentNullException.ThrowIfNull(answerer);
         var prior = FlowTrackedPaths.Value;
         FlowTrackedPaths.Value = answerer;
-        return new FlowRestore(prior);
+        return new FlowRestore(answerer, prior);
     }
 
-    private sealed class FlowRestore(ICheckpointTrackedPaths? prior) : IDisposable
+    // Restores the prior answerer only where this scope's answerer is still the flow's: a dispose from another flow
+    // (a test's After hook) or out of order (an inner scope still open) changes nothing.
+    private sealed class FlowRestore(ICheckpointTrackedPaths answerer, ICheckpointTrackedPaths? prior) : IDisposable
     {
         private bool _disposed;
 
@@ -49,7 +51,8 @@ public sealed class CheckpointCleanupContext
         {
             if (_disposed) return;
             _disposed = true;
-            FlowTrackedPaths.Value = prior;
+            if (ReferenceEquals(FlowTrackedPaths.Value, answerer))
+                FlowTrackedPaths.Value = prior;
         }
     }
 
