@@ -627,7 +627,7 @@ namespace Antiphon.Checkpoints
                 // This token covers BOTH direct-child exit and inherited redirected descriptors.
                 await Task.WhenAll(process.WaitForExitAsync(cancellationToken), stdout, stderr).WaitAsync(cancellationToken).ConfigureAwait(false);
                 if (EndedByConsoleInterrupt(OperatingSystem.IsWindows() && !start.CreateNoWindow, process.ExitCode))
-                    throw new ConsoleInterruptedException();
+                    throw AfterConsoleInterrupt(cancellationToken, ConsoleInterruptGrace);
                 return new Captured<T> { Exit = process.ExitCode, Stdout = await stdout.ConfigureAwait(false), Stderr = await stderr.ConfigureAwait(false) };
             }
             finally
@@ -656,6 +656,18 @@ namespace Antiphon.Checkpoints
             sharedConsole && exitCode == StatusControlCExit;
 
         public const int StatusControlCExit = unchecked((int)0xC000013A);
+
+        // How long a console interrupt waits for the caller's own cancellation before it is thrown.
+        public static readonly TimeSpan ConsoleInterruptGrace = TimeSpan.FromSeconds(1);
+
+        // The child saw the console's Ctrl+C before this process's handler cancelled the caller's token. Waiting (at most
+        // `grace`) for that token first means every caller's filter downstream, `when (!token.IsCancellationRequested)`
+        // included, sees the cancellation, and none of them takes the exception for a timeout.
+        public static ConsoleInterruptedException AfterConsoleInterrupt(CancellationToken cancellationToken, TimeSpan grace)
+        {
+            if (cancellationToken.CanBeCanceled) cancellationToken.WaitHandle.WaitOne(grace);
+            return new ConsoleInterruptedException();
+        }
 
         public sealed class ConsoleInterruptedException : OperationCanceledException
         {
