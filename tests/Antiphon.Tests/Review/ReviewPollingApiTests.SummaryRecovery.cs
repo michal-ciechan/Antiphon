@@ -280,4 +280,136 @@ public partial class ReviewPollingApiTests
             }
         }
     }
+
+    [Test]
+    [Arguments(25766, "fixed")]
+    [Arguments(25767, "fixed-command")]
+    [Arguments(25768, "legacy")]
+    [Arguments(25769, "legacy-fixed-accepted")]
+    [Arguments(25770, "legacy-ambiguous")]
+    [Arguments(25771, "legacy-other-head")]
+    [Arguments(25772, "blocked-fixed")]
+    public async Task C2571_explicit_check_replays_the_original_exhausted_delivery(int number, string scenario)
+    {
+        var (client, poller, id, pr) = await DisputableRunAsync(number);
+        using var http = client;
+        using var observer = factory.Services.CreateScope();
+        var db = observer.ServiceProvider.GetRequiredService<AppDbContext>();
+        var executor = factory.Services.GetRequiredService<IOptions<ReviewExecutorSettings>>().Value;
+        var enabled = executor.Enabled;
+        var login = factory.Host.PostingLogin;
+        var legacy = scenario.StartsWith("legacy", StringComparison.Ordinal);
+        var command = legacy || scenario == "fixed-command";
+        var blocked = scenario == "blocked-fixed";
+        var accepted = scenario == "legacy-fixed-accepted";
+        var shouldReplay = scenario is not ("legacy-ambiguous" or "legacy-other-head");
+        var verdict = scenario == "legacy" ? "not-fixed" : "fixed";
+        var commandId = $"{number}1";
+        var keys = SummaryClaims(observer, number);
+        var claims = command ? CommandClaims(observer, number, commandId) : keys;
+        var failure = new CodeHostException(CodeHostFailureKind.Unavailable, "Delivery interrupted");
+        var sends = 0;
+        var log = new RecordingLogger<ReviewPublications>();
+        factory.Decisions.Reset();
+        factory.Decisions.Pick("fix_f1", verdict, DecisionQuestionKind.Choice);
+        executor.Enabled = false;
+        factory.Host.PostingLogin = _ => ReviewWalk.BotLogin;
+        factory.Host.BeforeConversationReply = (_, _) =>
+        {
+            if (++sends == 5 && accepted)
+                return Task.CompletedTask;
+            throw failure;
+        };
+        factory.Host.AfterConversationReply = (_, comment, body) =>
+        {
+            factory.Host.Comment(number, comment, "antiphon", "NONE", body);
+            throw failure;
+        };
+        try
+        {
+            if (blocked)
+                factory.Host.ListConversationCommentsFailure = failure;
+            if (command)
+            {
+                factory.Host.Comment(number, commandId, "lee", "COLLABORATOR", "/antiphon check-fixes");
+                (await PassAsync(poller)).CommandsHandled.ShouldBe(1);
+            }
+            else
+                (await RequestFixCheckAsync(client, id)).Verdicts.ShouldHaveSingleItem().Verdict.ShouldBe(verdict);
+
+            if (legacy)
+            {
+                var key = await keys.SingleAsync();
+                key.Reply.ShouldBeNull();
+                var tagged = (await claims.SingleAsync()).Reply.ShouldNotBeNull();
+                var original = tagged[..tagged.LastIndexOf('\n')];
+                original.ShouldEndWith(ReviewCommand.AnswerTag(commandId));
+                await claims.ExecuteUpdateAsync(set => set.SetProperty(c => c.Reply, original));
+                if (scenario == "legacy-ambiguous")
+                {
+                    key.CommentId = key.CommentId.Replace(Guid.Parse(id).ToString("N"), Guid.NewGuid().ToString("N"));
+                    db.Add(key);
+                    await db.SaveChangesAsync();
+                }
+                if (scenario == "legacy-other-head")
+                {
+                    var other = key.CommentId.Replace(HeadSha, FixedHeadSha);
+                    other.ShouldNotBe(key.CommentId);
+                    await keys.ExecuteUpdateAsync(set => set.SetProperty(c => c.CommentId, other));
+                }
+            }
+            for (var i = 0; i < (blocked ? 5 : 4); i++)
+            {
+                if (command)
+                    (await PassAsync(poller)).CommandsHandled.ShouldBe(0);
+                else
+                    await RecoverSummaryAsync(log);
+            }
+            var exhausted = await claims.SingleAsync();
+            exhausted.AckAttempts.ShouldBe(blocked ? 0 : 5);
+            exhausted.AcknowledgedAt.ShouldBeNull();
+            sends.ShouldBe(blocked ? 0 : 5);
+            factory.Host.ListConversationCommentsFailure = null;
+            factory.Host.BeforeConversationReply = null;
+            factory.Host.AfterConversationReply = null;
+            if (command)
+                await PassAsync(poller);
+            else
+                await RecoverSummaryAsync(log);
+            (await claims.SingleAsync()).AcknowledgedAt.ShouldBeNull();
+            pr.Read(p => p.ConversationReplies.Count).ShouldBe(accepted ? 1 : 0);
+
+            if (scenario == "fixed-command")
+            {
+                factory.Host.Comment(number, $"{number}2", "lee", "COLLABORATOR", "/antiphon check-fixes");
+                (await PassAsync(poller)).CommandsHandled.ShouldBe(1);
+            }
+            else
+            {
+                var report = await RequestFixCheckAsync(client, id);
+                if (verdict == "fixed")
+                    report.Verdicts.ShouldBeEmpty();
+                else
+                    report.Verdicts.ShouldHaveSingleItem().Verdict.ShouldBe(verdict);
+            }
+            var receipt = await claims.SingleAsync();
+            receipt.AcknowledgedAt.HasValue.ShouldBe(shouldReplay);
+            receipt.AckAttempts.ShouldBe(exhausted.AckAttempts + (shouldReplay ? 1 : 0));
+            if (shouldReplay)
+                pr.Read(p => p.ConversationReplies.ShouldHaveSingleItem()).ShouldBe(exhausted.Reply);
+            else
+                pr.Read(p => p.ConversationReplies.Count).ShouldBe(0);
+            factory.Decisions.Requests.Count.ShouldBe(verdict == "fixed" ? 1 : 2);
+        }
+        finally
+        {
+            factory.Host.ListConversationCommentsFailure = null;
+            factory.Host.BeforeConversationReply = null;
+            factory.Host.AfterConversationReply = null;
+            factory.Host.PostingLogin = login;
+            executor.Enabled = enabled;
+            await db.Set<ReviewPollingCommandClaim>().Where(c => c.RepositoryKey == DefaultIdentity.Key && c.PrNumber == number)
+                .ExecuteDeleteAsync();
+        }
+    }
 }
