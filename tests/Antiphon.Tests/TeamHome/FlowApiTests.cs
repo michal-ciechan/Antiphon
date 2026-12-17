@@ -273,8 +273,27 @@ public sealed class FlowApiTests(FlowApiTests.Factory factory)
         }
         finally
         {
-            if (Directory.Exists(root))
+            await DeleteAfterDispatchAsync(root);
+        }
+    }
+
+    /// <summary>
+    /// The sent comments queue a plan task, and the delegation dispatcher may be taking the repository's <c>landing.lock</c> for it
+    /// while the test ends (it then fails: the fixture has no remote). The lock is held for the dispatch attempt only, so the
+    /// delete waits out a held file for up to ten seconds.
+    /// </summary>
+    private static async Task DeleteAfterDispatchAsync(string root)
+    {
+        for (var attempt = 1; Directory.Exists(root); attempt++)
+        {
+            try
+            {
                 ReadOnlyDirectory.Delete(root);
+            }
+            catch (IOException) when (attempt < 100)
+            {
+                await Task.Delay(100);
+            }
         }
     }
 
