@@ -139,12 +139,13 @@ public static partial class ReviewDisputes
     /// </summary>
     public static bool ApplyAuthorPolicy(ReviewRun run, ReviewFinding finding, ReviewFindingEvent dispute, ReviewDisputeSettings? settings, DateTime now,
         Action<ReviewFindingEvent> addEvent) =>
-        ApplyAuthorPolicyIfVerified(IsAuthor(run, dispute.ActorLogin), finding, dispute, settings, now, addEvent);
+        ApplyAuthorPolicyIfVerified(finding, IsAuthor(run, dispute.ActorLogin) ? dispute : null, settings, now, addEvent);
 
-    internal static bool ApplyAuthorPolicyIfVerified(bool isAuthor, ReviewFinding finding, ReviewFindingEvent dispute,
+    internal static bool ApplyAuthorPolicyIfVerified(ReviewFinding finding, ReviewFindingEvent? dispute,
         ReviewDisputeSettings? settings, DateTime now, Action<ReviewFindingEvent> addEvent)
     {
-        if (!isAuthor || settings is null || dispute.Intent != ReviewReplyIntent.ByDesign || finding.Severity == ReviewSeverity.Blocker
+        if (dispute is null || dispute.FindingId != finding.Id || settings is null
+            || dispute.Intent != ReviewReplyIntent.ByDesign || finding.Severity == ReviewSeverity.Blocker
             || finding.Status != ReviewFindingStatus.Disputed)
             return false;
         switch (settings.AuthorMode())

@@ -43,11 +43,11 @@ public static class ReviewReplyEffects
     /// </summary>
     public static void Apply(ReviewRun run, ReviewFinding finding, ReviewFindingEvent evt, bool trusted, ReviewDisputeSettings? disputes, DateTime now,
         Action<ReviewFindingEvent> addEvent) =>
-        Apply(finding, evt, trusted, ReviewDisputes.IsAuthor(run, evt.ActorLogin), disputes, now, addEvent);
+        Apply(finding, evt, trusted, ReviewDisputes.IsAuthor(run, evt.ActorLogin) ? evt : null, disputes, now, addEvent);
 
-    // Conversation replies carry their own live author check. Never fall back to the run's stored logins here.
-    internal static void Apply(ReviewFinding finding, ReviewFindingEvent evt, bool trusted, bool isAuthor, ReviewDisputeSettings? disputes,
-        DateTime now, Action<ReviewFindingEvent> addEvent)
+    // The verified author's dispute can be a different reply in the same conversation batch.
+    internal static void Apply(ReviewFinding finding, ReviewFindingEvent evt, bool trusted, ReviewFindingEvent? authorDispute,
+        ReviewDisputeSettings? disputes, DateTime now, Action<ReviewFindingEvent> addEvent)
     {
         switch (evt.Action)
         {
@@ -57,7 +57,7 @@ public static class ReviewReplyEffects
             case ReviewFindingAction.Dispute when finding.Status is ReviewFindingStatus.Open or ReviewFindingStatus.WillFix:
                 (finding.Status, finding.UpdatedAt) = (ReviewFindingStatus.Disputed, now);
                 // GitHub #228: the author's own accepted-risk reply on a non-blocker, by the repo's AuthorAcceptsRisk policy.
-                ReviewDisputes.ApplyAuthorPolicyIfVerified(isAuthor, finding, evt, disputes, now, addEvent);
+                ReviewDisputes.ApplyAuthorPolicyIfVerified(finding, authorDispute, disputes, now, addEvent);
                 break;
             case ReviewFindingAction.Defer when ReviewRoundsPolicy.OpenStatuses.Contains(finding.Status):
                 (finding.Status, finding.UpdatedAt) = (ReviewFindingStatus.Deferred, now);
