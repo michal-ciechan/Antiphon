@@ -1110,7 +1110,8 @@ isolates each item and reports errors after processing the remaining batch.
   intent. Cancellation, admission refusal, a 429 or loss of the reply leaves that obligation
   pending. Direct resume cancellation keeps its dedicated generation and launch fence in
   the Stopping row until the runner acknowledges it.
-  A legacy Starting generation with a pending kill cannot be promoted. The queue checks
+  Recovery refuses attachment to a generation with a pending kill. Provider readiness
+  can type probes before any queue call and promote a legacy Starting session. The queue checks
   the exact runner, session and generation before any automatic input or attempt charge,
   including dispatch, watchdog and turn-end delivery to a legacy Running session.
   Reattaching to a remote process preserves a working turn until its actual end.
