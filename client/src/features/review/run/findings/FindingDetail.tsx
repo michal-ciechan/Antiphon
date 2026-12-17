@@ -17,6 +17,7 @@ import { FindingReactions } from './FindingReactions'
 import { ReplyIntentLine } from './ReplyIntentLine'
 import { ResponseComposer } from './ResponseComposer'
 import { ViaByoaMark } from '../../../byoa/ViaByoaMark'
+import { FixCheckPanel } from './FixCheckPanel'
 
 function lines(f: ReviewFindingDto): string {
   if (f.lineStart === null) return ''
@@ -212,6 +213,7 @@ export function FindingDetail({
           </Code>
         </Box>
       )}
+      <FixCheckPanel finding={f} now={now} />
       <WhyCheck f={f} />
 
       <Divider label={<Text size="xs">Thread</Text>} labelPosition="left" />

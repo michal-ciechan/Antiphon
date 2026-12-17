@@ -38,6 +38,7 @@ import { useReviewUiStore } from './useReviewUiStore'
 import { RunHealthBadge } from './components/RunHealthBadge'
 import { PausedBadge } from './triggers/RunTriggerDetails'
 import { QueuePauseAction, ReviewLatestButton } from './run/RunPauseControls'
+import { CheckFixesButton } from './run/CheckFixesModal'
 
 const SCOPES: { value: QueueScope; label: string }[] = [
   { value: 'Mine', label: 'Mine' },
@@ -216,6 +217,7 @@ function QueueRow({ item, viewer, now }: { item: QueueItemDto; viewer: ReviewVie
               commits at the gate are reviewed by deciding it as Another round. */}
           <PendingRoundTimer run={run} gate={openHumanGate([gate])} size="compact-xs" />
           <ReviewLatestButton run={run} gate={openHumanGate([gate])} size="compact-xs" />
+          <CheckFixesButton run={run} size="compact-xs" />
           <QueuePauseAction run={run} />
         </Group>
         )}
@@ -266,6 +268,7 @@ function AuthorActions({ item, viewer }: { item: QueueItemDto; viewer: ReviewVie
       )}
       <PendingRoundTimer run={run} gate={openHumanGate([gate])} size="compact-xs" />
       <ReviewLatestButton run={run} gate={openHumanGate([gate])} size="compact-xs" />
+      <CheckFixesButton run={run} size="compact-xs" />
       <QueuePauseAction run={run} />
     </Group>
   )

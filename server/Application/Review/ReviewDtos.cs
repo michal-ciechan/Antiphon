@@ -756,6 +756,9 @@ public sealed record ReviewFindingDto(
 
     /// <summary>GitHub #335: people's reactions on the finding's comment, as the last sync read them; null when none was seen.</summary>
     public ReviewFindingReactionsDto? Reactions { get; init; }
+
+    /// <summary>GitHub #320: the finding's latest fix-check verdict and a person's answer to it; null when no fix check judged it.</summary>
+    public ReviewFindingFixCheckDto? FixCheck { get; init; }
 }
 
 /// <summary>
@@ -770,6 +773,34 @@ public sealed record ReviewFindingReactionsDto(int Positive, int Negative, IRead
 
 /// <summary>GitHub #335: one reaction: who, its content (<c>+1</c>), what it meant (<c>positive</c>, <c>negative</c>, <c>ignored</c>) and when.</summary>
 public sealed record ReviewFindingReactionDto(string Login, string Content, string Meaning, DateTime ReactedAt);
+
+/// <summary>
+/// GitHub #320: a finding's latest fix-check verdict (<c>fixed</c>, <c>partly</c>, <c>not-fixed</c>, <c>outdated</c>, <c>unverified</c> or
+/// <c>untouched</c>), with the way an unverified answer leaned, its probability against the run's <see cref="Threshold"/>, the cited
+/// <c>path:line</c>, the head it was checked at and a short excerpt of the evidence. <see cref="Decision"/> (<c>fixed</c> or
+/// <c>present</c>) is a person's Confirm fixed or Still present after it; <see cref="CanDecide"/> says the verdict is unconfirmed and
+/// still open to that answer.
+/// </summary>
+public sealed record ReviewFindingFixCheckDto(
+    string Verdict,
+    string? Leaning,
+    double? Confidence,
+    double Threshold,
+    string? Commit,
+    string? Citation,
+    string Head,
+    string? Detail,
+    string? Excerpt,
+    DateTime CheckedAt)
+{
+    public string? Decision { get; init; }
+    public string? DecidedBy { get; init; }
+    public DateTime? DecidedAt { get; init; }
+    public bool CanDecide { get; init; }
+}
+
+/// <summary>GitHub #320: <c>POST /api/review-findings/{id}/fix-verdict</c>: <c>fixed</c> (Confirm fixed) or <c>present</c> (Still present).</summary>
+public sealed record FixVerdictDecisionRequest(string Decision);
 
 /// <summary>
 /// A candidate dropped before publishing (GitHub #79): <c>Stage</c> is <c>collate</c> (a duplicate, or an

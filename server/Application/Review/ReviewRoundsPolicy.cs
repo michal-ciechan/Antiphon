@@ -91,7 +91,8 @@ public static class ReviewRoundsPolicy
         if (finding.Status != ReviewFindingStatus.Fixed || finding.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase))
             return false;
         var claim = ClaimedFixedEvent(finding);
-        return claim is not null && !finding.Events.Any(e => e.Action == ReviewFindingAction.Fixed
+        // GitHub #320: a person's Confirm fixed after reading an unconfirmed verdict settles it; it is not a claim to check again.
+        return claim is not null && !ReviewFixConfirmation.IsConfirmation(claim) && !finding.Events.Any(e => e.Action == ReviewFindingAction.Fixed
             && e.ActorLogin == Execution.ReviewWalk.BotLogin && e.CreatedAt >= claim.CreatedAt);
     }
 

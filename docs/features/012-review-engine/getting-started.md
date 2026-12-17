@@ -2439,7 +2439,8 @@ curl -X POST "$BASE/api/review-runs/<run>/publish-dry-run?approve=true"
 
 ### Check fixes on demand (GitHub #320)
 
-Use `POST /api/review-runs/{id}/fix-check` with an optional `steerPrompt` or the PR command in
+Choose **Check fixes** on the run page or in the run's queue row, use
+`POST /api/review-runs/{id}/fix-check` with an optional `steerPrompt`, or use the PR command in
 section 7.5. The manual check runs just `fix-verify` on a live, open PR. When a verdict settles a dispute,
 the check updates its disputed findings gate in the same save and closes it if that was the last dispute.
 The round, workflow gates, last reviewed head and automatic review budgets stay unchanged. Wait for a queued or running review
@@ -2460,6 +2461,23 @@ a restart to recover a pending command summary, even after a push. Without redel
 The warning names the affected delivery. Recovery reads the PR conversation under the delivery lock.
 An existing marker prevents another post. Only the stored reply from the exact REST posting account
 (including the app's `[bot]` suffix) can confirm a previous delivery. Ambiguous legacy commands remain pending.
+
+The findings tab counts every finding as **Fixed**, **Partly fixed**, **Not fixed**, **Unconfirmed**
+or **Not checked** by its latest fix-check verdict. A fixed or outdated verdict counts as fixed, and an
+unverified one (below `FixVerify:Threshold` after escalation) as unconfirmed. Click a count to list only
+those findings. A finding no fix check judged counts as fixed only when its status is `Fixed` or `Outdated`.
+
+A finding whose latest verdict is unconfirmed shows what the check said, its probability against the bar,
+the cited `file:line` and a short excerpt of the evidence, with two buttons
+(`POST /api/review-findings/{id}/fix-verdict`):
+
+- **Confirm fixed** sets `Fixed` with you recorded ("Confirmed fixed. The fix check at `<sha>` said ...").
+  This is not a claim like a person's Fixed below, so no later fix check reopens it, and finding sync
+  resolves the thread.
+- **Still present** posts your reply on the thread ("Still present. ...") and reopens a `WillFix` finding
+  or a person's unconfirmed Fixed. An `Accepted` or `Deferred` finding keeps its status.
+
+Each verdict takes one answer. A person's answer counts over the verdict it answered.
 
 ### Fix claims on settled findings (GitHub #320)
 

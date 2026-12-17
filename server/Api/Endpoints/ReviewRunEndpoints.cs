@@ -696,6 +696,12 @@ public static class ReviewRunEndpoints
             ByoaRequest.OkWithApprovalHint(http, await service.RespondAsync(id, request, ct), IsApprovingResponse(request.Action)))
             .AllowRepositoryReview();
 
+        // GitHub #320: Confirm fixed or Still present on a finding's unconfirmed fix-check verdict.
+        review.MapPost("/api/review-findings/{id:guid}/fix-verdict",
+                async (Guid id, FixVerdictDecisionRequest request, ReviewService service, CancellationToken ct) =>
+                    Results.Ok(await service.DecideFixVerdictAsync(id, request, ct)))
+            .AllowRepositoryReview();
+
         // GitHub #190: a person corrects what a classified reply means; the correction is a learn signal of its own.
         review.MapPost("/api/review-findings/{id:guid}/events/{eventId:guid}/intent",
                 async (Guid id, Guid eventId, ReplyIntentCorrectionRequest request, ReviewService service, CancellationToken ct) =>

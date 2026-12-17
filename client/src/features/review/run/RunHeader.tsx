@@ -40,6 +40,7 @@ import { gateReasonsOf } from '../checks/gateReasonsOf'
 import { PromoteDryRunModal } from './PromoteDryRunModal'
 import { PausedBanner, PauseButton, ReviewLatestButton } from './RunPauseControls'
 import { RunIgnoreControls } from '../components/RunIgnore'
+import { CheckFixesButton } from './CheckFixesModal'
 import { PendingRoundTimer } from './PendingRoundTimer'
 import { openHumanGate } from './runPause'
 import { ReviewDownloadMenu } from './download/ReviewDownloadMenu'
@@ -346,6 +347,8 @@ export function RunHeader({
             <ReviewDownloadMenu runId={run.id} target={{}} label="the whole run" variant="button" buttonText="Download artifacts"
               testId="review-run-download" />
             {run.subject.prNumber !== null && !run.dryRun && <ReconcileButton runId={run.id} />}
+            {/* GitHub #320: only the fix check, at the current head, with an optional steer. */}
+            <CheckFixesButton run={run} />
             {canPublishDryRun(run) && <PublishDryRunButton run={run} />}
             {canPromoteDryRun(run) && <PromoteDryRunButton run={run} />}
             {onRequestRound && !FINISHED_STATUSES.includes(run.status) && (

@@ -3866,9 +3866,9 @@
     },
     {
       "path": "server/Application/Review/Execution/ReviewWalk.cs",
-      "classes": 83,
+      "classes": 84,
       "reason": "cap",
-      "owed": 58,
+      "owed": 59,
       "first": [
         "ReviewDiffSourceTests",
         "ReviewRegexCheckTests",
@@ -3907,6 +3907,7 @@
         "ReviewFileConventionsTests",
         "ReviewFinalPromptCacheHitTests",
         "ReviewFinalPromptTests",
+        "ReviewFixConfirmationTests",
         "ReviewGateReasonsTests",
         "ReviewLayerReviewerCountTests",
         "ReviewLearnSelfLearningTests",
@@ -12759,9 +12760,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 211,
+      "classes": 212,
       "reason": "cap",
-      "owed": 186,
+      "owed": 187,
       "first": [
         "ReviewActivationEvalTests",
         "ReviewEvalServiceUnitTests",
@@ -12868,6 +12869,7 @@
         "ReviewFindingPlacementSchemaTests",
         "ReviewFindingPlacementViewTests",
         "ReviewFindingSyncUnitTests",
+        "ReviewFixConfirmationTests",
         "ReviewFixEvidenceTests",
         "ReviewGateAskIdentityDeliveryTests",
         "ReviewGateReasonEventTests",
@@ -34766,6 +34768,7 @@
         "ReviewCallCapWorkflowTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewFindingSyncUnitTests",
+        "ReviewFixConfirmationTests",
         "ReviewPollingApiTests",
         "ReviewThreadRulesTests"
       ]
@@ -34774,8 +34777,15 @@
       "path": "server/Application/Review/ReviewFinishCheck.cs",
       "classes": [
         "ReviewEndToEndApiTests",
+        "ReviewFixConfirmationTests",
         "ReviewThreadRulesTests",
         "ReviewThreadVerdictTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewFixConfirmation.cs",
+      "classes": [
+        "ReviewFixConfirmationTests"
       ]
     },
     {
@@ -34792,6 +34802,7 @@
         "ReviewCarryForwardTests",
         "ReviewCostFooterTests",
         "ReviewEndToEndApiTests",
+        "ReviewFixConfirmationTests",
         "ReviewFixEvidenceTests",
         "ReviewFixVerifierTests",
         "ReviewPollingApiTests",
@@ -35375,6 +35386,7 @@
         "ReviewEvalCaseSnapshotTests",
         "ReviewFactsBlockTests",
         "ReviewFindingPlacementViewTests",
+        "ReviewFixConfirmationTests",
         "ReviewFixVerifierTests",
         "ReviewRoundsPolicyTests",
         "ReviewSummaryDetailsTests",
@@ -35459,6 +35471,7 @@
         "ReviewEndToEndApiTests",
         "ReviewEvalsTests",
         "ReviewFindingPlacementViewTests",
+        "ReviewFixConfirmationTests",
         "ReviewModelCacheManifestTests",
         "ReviewPackDispatchApiTests",
         "ReviewPendingRoundsTests",
@@ -35488,6 +35501,7 @@
         "ReviewEndToEndApiTests",
         "ReviewEvalsTests",
         "ReviewFindingPlacementViewTests",
+        "ReviewFixConfirmationTests",
         "ReviewModelCacheManifestTests",
         "ReviewPackDispatchApiTests",
         "ReviewPendingRoundsTests",

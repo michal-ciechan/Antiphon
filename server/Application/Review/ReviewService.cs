@@ -3171,6 +3171,7 @@ public sealed partial class ReviewService(
         ReviewPolicySettings? runPolicy = null;
         var proxied = new HashSet<string>(StringComparer.Ordinal);
         var noDiff = new HashSet<string>(StringComparer.Ordinal);
+        IReadOnlyDictionary<string, ReviewLatestFixVerdict> fixVerdicts = new Dictionary<string, ReviewLatestFixVerdict>();
         if (findings.Count != 0)
         {
             var header = await work.RunPolicyHeaderAsync(runId, ct);
@@ -3189,12 +3190,16 @@ public sealed partial class ReviewService(
                 foreach (var (key, assessment) in output.VerificationByFinding ?? new Dictionary<string, ReviewVerification>())
                     verification.TryAdd(key, assessment);
             }
+
+            fixVerdicts = await LatestFixVerdictsAsync(runId, workflow, ct);
         }
 
         // GitHub #190: people's corrections of reply classifications.
         var corrections = await IntentCorrectionsAsync(findings.Select(f => f.Id).ToList(), ct);
+        var threshold = runPolicy?.FixVerify.Threshold ?? 0;
         var items = findings.OrderBy(f => KeyOrder(f.Key)).ThenBy(f => f.Key, StringComparer.Ordinal)
-            .Select(f => ToDto(f, runPolicy, verification.GetValueOrDefault(f.Key), proxied.Contains(f.Key), corrections, noDiff.Contains(f.Key))).ToList();
+            .Select(f => ToDto(f, runPolicy, verification.GetValueOrDefault(f.Key), proxied.Contains(f.Key), corrections, noDiff.Contains(f.Key),
+                ReviewFixConfirmation.Dto(f, fixVerdicts.GetValueOrDefault(f.Key), threshold))).ToList();
         return new ReviewListDto<ReviewFindingDto>(items, items.Count);
     }
 
@@ -3241,6 +3246,60 @@ public sealed partial class ReviewService(
             findings.Items.Where(f => f.Posted).ToList(),
             findings.Items.Where(f => !f.Posted).ToList(),
             dropped.Items);
+    }
+
+    /// <summary>
+    /// GitHub #320: each finding's latest fix-check verdict on the run: the workflow's fix-verify nodes, manual fix checks, and the fix
+    /// checks inside reconcile and finish reports.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<string, ReviewLatestFixVerdict>> LatestFixVerdictsAsync(Guid runId, WorkflowDefinition workflow,
+        CancellationToken ct)
+    {
+        var nodes = workflow.Nodes.Where(n => n.Run == ReviewFixVerifySteps.Step).Select(n => n.Id)
+            .Append(ReviewNodeExecution.ManualFixCheck).Append(ReconcileNode).Append(FinishReportNode).Distinct().ToList();
+        return ReviewFixConfirmation.Latest(await work.PublishExecutionsAsync(runId, nodes, ct));
+    }
+
+    /// <summary>
+    /// GitHub #320: a person's one-click answer to a finding's unconfirmed fix-check verdict (below the bar after escalation).
+    /// <c>fixed</c> (Confirm fixed) closes it as <c>Fixed</c> with the person recorded; it is not a claim, so no later fix check
+    /// reopens it, and finding sync resolves the thread. <c>present</c> (Still present) records the person's reply, posted on the
+    /// thread, and reopens a will-fix finding or a person's unconfirmed Fixed; an agreed or deferred finding keeps its status.
+    /// </summary>
+    public async Task<ReviewFindingDto> DecideFixVerdictAsync(Guid findingId, FixVerdictDecisionRequest request, CancellationToken ct)
+    {
+        if (request.Decision is not (ReviewFixConfirmation.Fixed or ReviewFixConfirmation.Present))
+            throw new ValidationException("decision", "The decision is fixed (Confirm fixed) or present (Still present).");
+        var finding = await store.FindFindingAsync(Scope, findingId, ct)
+            ?? throw reads.NotFound("Review finding", findingId);
+        var run = await store.FindRunAsync(Scope, finding.RunId, ReviewRunGraph.Run, tracked: true, ct)
+            ?? throw reads.NotFound("Review finding", findingId);
+        EnsureRespondable(run);
+        var header = await work.RunPolicyHeaderAsync(run.Id, ct);
+        var threshold = (ReviewPolicyLayering.LayeredPolicyOf(header.EffectivePolicy) ?? policy.Value).ForRepo(header.Repo).Policy.FixVerify.Threshold;
+        var workflow = await workflows.LoadPinnedAsync(store, header.WorkflowRevisionId, ct);
+        var latest = (await LatestFixVerdictsAsync(run.Id, workflow, ct)).GetValueOrDefault(finding.Key);
+        if (latest is null || ReviewFixConfirmation.Dto(finding, latest, threshold) is not { CanDecide: true })
+            throw new ConflictException($"{finding.Key} has no unconfirmed fix-check verdict to answer.", "review_fix_verdict_not_unconfirmed");
+
+        var said = $"The fix check at `{ReviewIntake.Short(latest.Head)}` said {ReviewFixConfirmation.Said(latest.Verdict, threshold)}";
+        if (request.Decision == ReviewFixConfirmation.Fixed)
+            Apply(finding, new FindingResponseRequest(ReviewFindingAction.Fixed, Text: $"{ReviewFixConfirmation.ConfirmedPrefix}{said}."));
+        else
+        {
+            var reopen = finding.Status == ReviewFindingStatus.WillFix || ReviewRoundsPolicy.IsClaimedFixed(finding);
+            Apply(finding, new FindingResponseRequest(ReviewFindingAction.Reply,
+                Text: $"{ReviewFixConfirmation.StillPresentPrefix}{said}; the code still has the problem."));
+            if (reopen)
+                finding.Status = ReviewFindingStatus.Open;
+        }
+
+        run.BotOnlyRounds = 0;
+        run.UpdatedAt = Now();
+        await unit.SaveAsync(ct);
+        await PublishAsync(run.Id, ct);
+        executor.Wake();
+        return ToDto(finding, fixCheck: ReviewFixConfirmation.Dto(finding, latest, threshold));
     }
 
     public async Task<ReviewFindingDto> RespondAsync(Guid findingId, FindingResponseRequest request, CancellationToken ct)
@@ -4629,7 +4688,8 @@ public sealed partial class ReviewService(
     /// applied; <paramref name="verification"/> and <paramref name="proxied"/> (from the publish output) sharpen its reason.
     /// </summary>
     public static ReviewFindingDto ToDto(ReviewFinding f, ReviewPolicySettings? policy = null, ReviewVerification? verification = null,
-        bool proxied = false, IReadOnlyDictionary<Guid, ReviewLearnSignal>? corrections = null, bool noDiff = false)
+        bool proxied = false, IReadOnlyDictionary<Guid, ReviewLearnSignal>? corrections = null, bool noDiff = false,
+        ReviewFindingFixCheckDto? fixCheck = null)
     {
         var placement = ReviewFindingPlacementView.Describe(f, policy, verification, proxied, noDiff);
         return new(
@@ -4649,6 +4709,7 @@ public sealed partial class ReviewService(
             PlacementReason = placement.Reason,
             RoundBar = placement.RoundBar,
             Reactions = ReviewReactions.Read(f.ReactionsJson) is { } reactions ? ReviewFindingReactionsDto.From(reactions) : null,
+            FixCheck = fixCheck,
         };
     }
 

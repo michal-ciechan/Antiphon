@@ -197,6 +197,16 @@ export function useRespondToFindings(runId: string) {
   })
 }
 
+/** GitHub #320: Confirm fixed or Still present on a finding's unconfirmed fix-check verdict. */
+export function useDecideFixVerdict(runId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ findingId, decision }: { findingId: string; decision: 'fixed' | 'present' }) => reviewApi().decideFixVerdict(findingId, decision),
+    onError: (error) => notifyReviewError('Answer not saved', error),
+    onSettled: () => invalidateRun(queryClient, runId),
+  })
+}
+
 export function useRespondToFinding(runId: string) {
   const queryClient = useQueryClient()
   return useMutation({
@@ -297,6 +307,18 @@ export function useRequestReviewRound(runId: string) {
   return useMutation({
     mutationFn: (request: ReviewRoundRequest) => reviewApi().requestRound(runId, request),
     onSuccess: (run) => queryClient.setQueryData(reviewEngineKeys.run(runId), run),
+    onSettled: () => invalidateRun(queryClient, runId),
+  })
+}
+
+/**
+ * GitHub #320: only the fix check (`POST /api/review-runs/{id}/fix-check`), with an optional steer. No notification on failure: the
+ * modal shows the refusal (busy, finished, verification off) where it was asked.
+ */
+export function useCheckFixes(runId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (request: ReviewRoundRequest) => reviewApi().checkFixes(runId, request),
     onSettled: () => invalidateRun(queryClient, runId),
   })
 }
