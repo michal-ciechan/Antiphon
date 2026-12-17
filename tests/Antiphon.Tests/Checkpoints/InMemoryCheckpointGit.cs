@@ -1,5 +1,6 @@
 using System.Text;
 using Antiphon.Checkpoints;
+using Antiphon.HostCleanup.Checkpoints;
 using Antiphon.Tests.TestHelpers;
 
 namespace Antiphon.Tests.Checkpoints;
@@ -25,8 +26,19 @@ namespace Antiphon.Tests.Checkpoints;
 /// a <see cref="SourceReadException"/> for the source readings); <see cref="BeforeRead"/> runs before every answer, so
 /// a test can change the checkout between two reads.
 /// </para>
+/// <para>
+/// It is also checkpoint custody's tracked-path answerer (<see cref="ICheckpointTrackedPaths"/>, group-110 round 36):
+/// give it to a <see cref="CheckpointCleanupContext"/> and SafeDelete, SafeWrite and the output ledger ask it instead of
+/// the real index cache. It answers from the model's index for its own <see cref="Root"/> only (an entry equal to a path
+/// or under it, every stage, ASCII case folded on Windows: CheckpointTrackedIndex's rules, held to it by
+/// CheckpointGitFidelityTests). Safe default: a checkout it does not model (any other owner) is refused
+/// (<c>tracked-index-refused: unmodelled-checkout</c>), never called untracked; an empty model index for its own root is
+/// a known answer (nothing tracked). <see cref="TrackedAnswer"/> pins one answer for every question, and
+/// <see cref="Fail"/>("Tracked", reason) refuses the next ones. Custody finds an owner by a <c>.git</c> entry on disk,
+/// so a custody test makes an empty <c>.git</c> directory at the root to be asked at all.
+/// </para>
 /// </summary>
-internal sealed class InMemoryCheckpointGit : ICheckpointGit
+internal sealed class InMemoryCheckpointGit : ICheckpointGit, ICheckpointTrackedPaths
 {
     public const string RegularMode = InMemoryGitRepository.RegularMode;
     public const string ExecutableMode = InMemoryGitRepository.ExecutableMode;
@@ -177,6 +189,56 @@ internal sealed class InMemoryCheckpointGit : ICheckpointGit
 
     /// <summary>git's blob id for <paramref name="bytes"/>: SHA-1 over <c>blob &lt;length&gt;\0</c> and the bytes.</summary>
     public static string BlobOid(byte[] bytes) => InMemoryGitRepository.BlobId(bytes);
+
+    // ---- ICheckpointTrackedPaths ----
+
+    /// <summary>When set, every tracked-path question gets this answer (the model is not consulted).</summary>
+    public CheckpointTrackedAnswer? TrackedAnswer { get; set; }
+
+    /// <summary>Every tracked-path question, in order: the owner and the full paths asked.</summary>
+    public List<(string Owner, string[] Paths)> TrackedQuestions { get; } = [];
+
+    public CheckpointTrackedAnswer Tracked(string owner, IReadOnlyCollection<string> fullPaths)
+    {
+        lock (_gate)
+        {
+            TrackedQuestions.Add((owner, fullPaths.ToArray()));
+            if (Begin(nameof(Tracked)) is { } failed) return CheckpointTrackedAnswer.Refused(failed);
+            if (TrackedAnswer is { } pinned) return pinned;
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            var spelled = Path.TrimEndingDirectorySeparator(Path.GetFullPath(owner));
+            if (!string.Equals(spelled, Root, comparison))
+                return CheckpointTrackedAnswer.Refused("tracked-index-refused: unmodelled-checkout");
+            foreach (var full in fullPaths)
+            {
+                string relative;
+                if (string.Equals(full, spelled, StringComparison.Ordinal)) relative = "";
+                else if (full.StartsWith(spelled + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                    relative = full[(spelled.Length + 1)..].Replace('\\', '/').TrimEnd('/');
+                else return CheckpointTrackedAnswer.Refused("tracked-index-refused: outside-checkout");
+                foreach (var entry in Index.Entries.Keys)
+                    if (relative.Length == 0 || SameName(entry, relative)
+                        || entry.Length > relative.Length && entry[relative.Length] == '/' && SameName(entry[..relative.Length], relative))
+                        return CheckpointTrackedAnswer.Yes;
+            }
+            return CheckpointTrackedAnswer.No;
+        }
+    }
+
+    // ASCII case folded on Windows only (the real cache's rule); ordinal elsewhere.
+    private static bool SameName(string a, string b)
+    {
+        if (a.Length != b.Length) return false;
+        if (!OperatingSystem.IsWindows()) return string.Equals(a, b, StringComparison.Ordinal);
+        for (var i = 0; i < a.Length; i++)
+        {
+            char x = a[i], y = b[i];
+            if (x == y) continue;
+            if ((uint)((x | 0x20) - 'a') <= 'z' - 'a' && (x | 0x20) == (y | 0x20)) continue;
+            return false;
+        }
+        return true;
+    }
 
     // ---- ICheckpointGit ----
 

@@ -8,13 +8,13 @@ using TUnit.Core;
 namespace Antiphon.Tests.Checkpoints;
 
 /// <summary>
-/// SafeDelete's tracked-path question (does <c>git ls-files -z -- &lt;path&gt;</c> at the owning checkout print
-/// anything) answered in process from the index file, against the hardened git child that answers it otherwise.
-/// Every probe states its route: answered in process (and then the answer must be git's, decided on git's own bytes)
-/// or declined to git with a named reason. A wrong in-process answer would delete or keep a tracked file during
-/// output cleanup, so the case variants, globs, other spellings and index layouts libgit2 cannot answer with
-/// certainty are pinned as declines. Every child (git, and cmd.exe making a junction) runs on repositories and
-/// paths this fixture owns, so the class needs neither the strict lane nor the checkpoint-tool lane.
+/// The real tracked-path answerer behind checkpoint custody (CheckpointTrackedIndex over the process-wide, stamp-validated
+/// TrackedIndexCache, group-110 round 36) against real git. It must ANSWER what it supports, with git's own answer (the
+/// hardened query custody's git route runs: <c>ls-files -z --</c>, with <c>--icase-pathspecs</c> on Windows, which folds
+/// ASCII only, the cache's rule), and must REFUSE each documented known limitation it can be shown here, never answer
+/// "untracked" for it. Custody logic tests answer from InMemoryCheckpointGit; its fidelity to this answerer is
+/// CheckpointGitFidelityTests.tracked_path_answers_alike. Every child (git, and cmd.exe making a junction) runs on
+/// repositories and paths this fixture owns, so the class needs neither the strict lane nor the checkpoint-tool lane.
 /// </summary>
 [Category("Integration")]
 // Git lane (group-110 round 7): its children are git and cmd.exe on repositories it owns; no build, no tool process and no test host, so it runs beside the checkpoint-tool lane.
@@ -22,324 +22,230 @@ namespace Antiphon.Tests.Checkpoints;
 public sealed class SafeDeleteTrackedPathDifferentialTests : CheckpointTestBase
 {
     private static readonly string[] Tracked =
-        ["a.txt", "dir/b.txt", "dir/sub/c.txt", "dir.txt", "Mixed/Case.txt", "space dir/d.txt", "unicodé/e.txt"];
+        ["a.txt", "dir/b.txt", "dir/sub/c.txt", "dir.txt", "Mixed/Case.txt", "space dir/d.txt", "unicodé/e.txt", "ÄDir/É.txt"];
 
     private static readonly string[] Untracked = ["dir/untracked.txt", "dirx/f.txt", "bin-c/out.dll"];
 
-    // Relative probe (forward slashes; "." segments and a trailing slash are canonicalised as SafeDelete's callers do),
-    // the in-process route expected (null: answered in process) and, when answered, whether anything is tracked there.
-    private static IEnumerable<(string Probe, string? Decline, bool Tracked)> Probes()
+    // Relative probe (forward slashes; "." segments and a trailing slash are canonicalised as custody's callers do) and
+    // whether anything is tracked there.
+    private static IEnumerable<(string Probe, bool Tracked)> Probes()
     {
         var windows = OperatingSystem.IsWindows();
-        yield return ("", null, true);
-        yield return ("a.txt", null, true);
-        yield return ("dir", null, true);
-        yield return ("dir/", null, true);
-        yield return ("dir/sub", null, true);
-        yield return ("dir/sub/c.txt", null, true);
-        yield return ("dir/sub/../b.txt", null, true);
-        yield return ("dir.txt", null, true);
-        yield return ("dir/untracked.txt", null, false);
-        yield return ("di", null, false);
-        yield return ("dirx", null, false);
-        yield return ("bin-c", null, false);
-        yield return ("nope/deeper", null, false);
-        yield return ("space dir", null, true);
-        yield return ("unicodé", null, true);
-        yield return ("Mixed", null, true);
-        // Case variants: on Windows NTFS opens them as the tracked file, so they are tracked (a refusal), as the git
-        // query with --icase-pathspecs says too; plain git (case-sensitive) would not. On Linux both are ordinal.
-        yield return ("DIR", null, windows);
-        yield return ("mixed/case.txt", null, windows);
-        yield return ("MIXED", null, windows);
-        yield return ("A.TXT", null, windows);
-        yield return ("DIR/SUB/C.TXT", null, windows);
-        yield return ("a*.txt", "pathspec-glob", false);
-        yield return ("dir/[b].txt", "pathspec-glob", false);
-        yield return ("dir/?.txt", "pathspec-glob", false);
+        yield return ("", true);
+        yield return ("a.txt", true);
+        yield return ("dir", true);
+        yield return ("dir/", true);
+        yield return ("dir/sub", true);
+        yield return ("dir/sub/c.txt", true);
+        yield return ("dir/sub/../b.txt", true);
+        yield return ("dir.txt", true);
+        yield return ("dir/untracked.txt", false);
+        yield return ("di", false);
+        yield return ("dirx", false);
+        yield return ("bin-c", false);
+        yield return ("nope/deeper", false);
+        yield return ("space dir", true);
+        yield return ("unicodé", true);
+        yield return ("Mixed", true);
+        // ASCII case variants: NTFS opens them as the tracked file, so on Windows they are tracked (a refusal), as git's
+        // --icase-pathspecs query says too. On Linux both are ordinal.
+        yield return ("DIR", windows);
+        yield return ("mixed/case.txt", windows);
+        yield return ("MIXED", windows);
+        yield return ("A.TXT", windows);
+        yield return ("DIR/SUB/C.TXT", windows);
+        // A non-ASCII case variant is not folded (owner decision 2026-12-17, a documented limitation), as git's ASCII-only
+        // --icase-pathspecs does not fold it either. The exact spelling is tracked.
+        yield return ("ÄDir/É.txt", true);
+        yield return ("ädir/é.txt", false);
+        yield return ("UNICODÉ", false);
     }
 
     [Test]
-    public async Task in_process_tracked_answers_match_git_or_decline_with_a_reason()
+    public async Task supported_checkouts_answer_as_git_does()
     {
         var repo = Repository();
         Seed(repo, Tracked, Untracked);
         CheckpointFixtureProcess.Git(repo, new[] { "add", "--" }.Concat(Tracked).ToArray());
-        var native = new CheckpointDelete(Native());
         var compared = 0;
-        foreach (var (probe, decline, tracked) in Probes())
+        foreach (var (probe, tracked) in Probes())
         {
             var full = Canonical(repo, probe);
-            var answer = native.TrackedIndexAnswer(repo, [full], null, out var declined);
-            Console.WriteLine($"probe '{probe}' in-process={Show(answer)} declined={declined ?? "-"}");
-            declined.ShouldBe(decline, "route of '" + probe + "'");
-            if (decline is not null)
-            {
-                answer.ShouldBeNull();
-                continue;
-            }
-            answer.ShouldBe(tracked, "in-process answer for '" + probe + "'");
+            var answer = CheckpointTrackedIndex.Instance.Tracked(repo, [full]);
+            Console.WriteLine($"probe '{probe}' answer={answer}");
+            answer.ShouldBe(new CheckpointTrackedAnswer(tracked, null), "answer for '" + probe + "'");
             GitLists(repo, full).ShouldBe(tracked, "git's answer for '" + probe + "'");
             compared++;
         }
-        compared.ShouldBeGreaterThan(15);
+        compared.ShouldBeGreaterThan(20);
 
-        // The decision the caller makes is the same either way: one batch through the in-process reader, the same
-        // batch through the git child (a supplied runner always asks git).
+        // Custody's decision is the same through the answerer and through the hardened git child (a supplied runner).
+        var native = new CheckpointDelete(Native());
+        var forced = new CheckpointDelete(ForcedGit());
         var untrackedRoots = new[] { "dir/untracked.txt", "dirx", "bin-c", "nope" }.Select(p => Canonical(repo, p)).ToArray();
         var withTracked = untrackedRoots.Append(Canonical(repo, "dir/sub")).ToArray();
-        var forced = new CheckpointDelete(ForcedGit());
         native.PreflightRoots(repo, untrackedRoots).ShouldBeNull();
         forced.PreflightRoots(repo, untrackedRoots).ShouldBeNull();
         native.PreflightRoots(repo, withTracked).ShouldBe("tracked");
         forced.PreflightRoots(repo, withTracked).ShouldBe("tracked");
-        // The single-path form (rev-parse --show-toplevel, then ls-files at the toplevel on the git side).
         native.ExistingPathRefusal(Canonical(repo, "dir/sub/c.txt")).ShouldBe("tracked");
         forced.ExistingPathRefusal(Canonical(repo, "dir/sub/c.txt")).ShouldBe("tracked");
         native.ExistingPathRefusal(Canonical(repo, "bin-c")).ShouldBeNull();
         forced.ExistingPathRefusal(Canonical(repo, "bin-c")).ShouldBeNull();
-
-        // Plain git matches case-sensitively: why the git query adds --icase-pathspecs on Windows, and why a pathspec
-        // variable (which changes git's matching) declines.
-        GitLists(repo, Canonical(repo, "DIR"), icase: false).ShouldBeFalse("git matches case-sensitively");
-        GitLists(repo, Canonical(repo, "DIR"), icase: false, ("GIT_ICASE_PATHSPECS", "1")).ShouldBeTrue("unless told otherwise");
-        new CheckpointDelete(new CheckpointCleanupContext(new PathspecEnvironmentIo(), new CheckpointNativeGitRunner()))
-            .TrackedIndexAnswer(repo, [Canonical(repo, "a.txt")], null, out var environment).ShouldBeNull();
-        environment.ShouldBe("pathspec-environment");
-        // The same through the process environment the git child inherits. "0" is git's false: a concurrent git child
-        // elsewhere in this process matches exactly as without it, while the lookup still declines on any value.
-        Environment.SetEnvironmentVariable("GIT_ICASE_PATHSPECS", "0");
-        try
-        {
-            native.TrackedIndexAnswer(repo, [Canonical(repo, "a.txt")], null, out var inherited).ShouldBeNull();
-            inherited.ShouldBe("pathspec-environment");
-        }
-        finally { Environment.SetEnvironmentVariable("GIT_ICASE_PATHSPECS", null); }
-        await Task.CompletedTask;
-    }
-
-    [Test]
-    public async Task case_variants_of_tracked_paths_are_refused_on_windows_in_process_and_through_git()
-    {
-        if (!OperatingSystem.IsWindows()) return; // NTFS case folding; Linux paths are distinct files.
-        var repo = Repository();
-        Seed(repo, ["src/x.cs", "dir/b.txt"], ["bin-c/out.dll"]);
-        CheckpointFixtureProcess.Git(repo, "add", "--", "src/x.cs", "dir/b.txt");
-        var native = new CheckpointDelete(Native());
-        var forced = new CheckpointDelete(ForcedGit());
-        // A case variant of a tracked file and of a tracked directory: the caller's decision is a refusal, both ways.
-        foreach (var variant in new[] { "SRC/x.cs", "src/X.CS", "DIR", "Dir/B.txt" })
-        {
-            var full = Canonical(repo, variant);
-            native.PreflightRoots(repo, [full]).ShouldBe("tracked", "in-process preflight of " + variant);
-            forced.PreflightRoots(repo, [full]).ShouldBe("tracked", "git preflight of " + variant);
-            native.ExistingPathRefusal(full).ShouldBe("tracked", "in-process existing " + variant);
-            forced.ExistingPathRefusal(full).ShouldBe("tracked", "git existing " + variant);
-        }
-        // An untracked sibling stays deletable both ways.
-        native.PreflightRoots(repo, [Canonical(repo, "BIN-C")]).ShouldBeNull();
-        forced.PreflightRoots(repo, [Canonical(repo, "BIN-C")]).ShouldBeNull();
-        // The checkout itself spelled in another case: never "untracked" (git's answer or its refusal).
-        native.PreflightRoots(repo, [SwapCase(repo) + "\\src\\x.cs"]).ShouldNotBeNull();
-        await Task.CompletedTask;
-    }
-
-    [Test]
-    public async Task non_ascii_case_variants_are_refused_on_windows_through_every_route()
-    {
-        if (!OperatingSystem.IsWindows()) return; // NTFS folds non-ASCII letters too; Linux paths are distinct files.
-        // A checkout whose in-process read declines for an unrelated reason (a gitlink), so git answers there.
-        var repo = Repository();
-        Seed(repo, ["ÄDir/É.txt", "a.txt"], ["Öut/x.txt"]);
-        var nested = Path.Combine(repo, "nested");
-        Directory.CreateDirectory(nested);
-        CheckpointFixtureProcess.Git(nested, "init", "-q", "-b", "main");
-        Seed(nested, ["inner.txt"], []);
-        CheckpointFixtureProcess.Git(nested, "add", "--", ".");
-        Commit(nested);
-        CheckpointFixtureProcess.Git(repo, "add", "--", "ÄDir/É.txt", "a.txt", "nested");
-        var native = new CheckpointDelete(Native());
-        native.TrackedIndexAnswer(repo, [Path.Combine(repo, "a.txt")], null, out var declined).ShouldBeNull();
-        declined.ShouldBe("index-format", "the gitlink sends every question to git");
-        var plain = Repository();
-        Seed(plain, ["ÄDir/É.txt"], ["Öut/x.txt"]);
-        CheckpointFixtureProcess.Git(plain, "add", "--", "ÄDir/É.txt");
-
-        foreach (var root in new[] { repo, plain })
-        {
-            var deleteRoutes = new (string Name, CheckpointDelete Delete)[]
-                { ("native", native), ("forced-git", new CheckpointDelete(ForcedGit())) };
-            foreach (var variant in new[] { "ädir/é.txt", "ädir", "ÄDIR/é.TXT" })
-            {
-                var full = Canonical(root, variant);
-                File.Exists(full).ShouldBe(variant.Contains('.'), "NTFS opens " + variant + " as the tracked path");
-                // git alone, even with --icase-pathspecs, folds ASCII only: it lists nothing for these.
-                GitLists(root, full).ShouldBeFalse("git's icase query for " + variant);
-                foreach (var (name, delete) in deleteRoutes)
-                {
-                    delete.PreflightRoots(root, [full]).ShouldBe("tracked", name + " preflight " + variant + " at " + root);
-                    delete.ExistingPathRefusal(full).ShouldBe("tracked", name + " existing " + variant + " at " + root);
-                }
-            }
-            // An untracked non-ASCII path stays deletable on every route.
-            foreach (var (name, delete) in deleteRoutes)
-                delete.PreflightRoots(root, [Canonical(root, "öut")]).ShouldBeNull(name + " untracked at " + root);
-        }
-        await Task.CompletedTask;
-    }
-
-    [Test]
-    public async Task paths_outside_or_spelled_differently_and_untrusted_compositions_decline()
-    {
-        var repo = Repository();
-        Seed(repo, ["a.txt"], []);
-        CheckpointFixtureProcess.Git(repo, "add", "--", ".");
-        var native = new CheckpointDelete(Native());
-
-        Route(native, repo, Path.GetDirectoryName(repo)!).ShouldBe("outside-checkout");
-        Route(native, repo, Path.Combine(Path.GetDirectoryName(repo)!, "sibling")).ShouldBe("outside-checkout");
-        // The checkout spelled other than its real path (case on Windows, a link elsewhere): git may resolve and compare
-        // it differently, so the lookup does not guess.
-        var other = OtherSpelling(repo);
-        if (other is not null)
-            Route(native, other, Path.Combine(other, "a.txt")).ShouldBe("owner-spelling");
-        // A path that leaves the checkout by spelling (another case of the checkout's own name on Windows).
         if (OperatingSystem.IsWindows())
-            Route(native, repo, SwapCase(repo) + "\\a.txt").ShouldBe("outside-checkout");
-
-        native.TrackedIndexAnswer(repo, [Path.Combine(repo, "a.txt")], "git", out var custom).ShouldBeNull();
-        custom.ShouldBe("custom-git");
-        Route(new CheckpointDelete(ForcedGit()), repo, Path.Combine(repo, "a.txt")).ShouldBe("git-runner");
-        Route(new CheckpointDelete(new CheckpointCleanupContext(new ForwardingNativeIo(), new CheckpointNativeGitRunner())),
-            repo, Path.Combine(repo, "a.txt")).ShouldBe("io");
-        Route(native, repo, Path.Combine(repo, "a.txt")).ShouldBeNull("the plain checkout is answered in process");
+        {
+            native.PreflightRoots(repo, [Canonical(repo, "SRC-NOT-THERE"), Canonical(repo, "Dir/B.TXT")]).ShouldBe("tracked");
+            forced.PreflightRoots(repo, [Canonical(repo, "Dir/B.TXT")]).ShouldBe("tracked");
+        }
+        // A path outside the checkout as spelled is refused, never answered.
+        CheckpointTrackedIndex.Instance.Tracked(repo, [Path.GetDirectoryName(repo)!]).Refusal
+            .ShouldBe("tracked-index-refused: outside-checkout");
         await Task.CompletedTask;
     }
 
     [Test]
-    public async Task index_layouts_libgit2_does_not_read_exactly_go_to_git()
+    public async Task index_layouts_git_lists_are_answered_from_the_index()
     {
-        var native = new CheckpointDelete(Native());
-
-        // No index yet: git lists nothing, and so does the lookup.
+        // No index yet: git lists nothing, and neither does the cache.
         var empty = Repository();
-        native.TrackedIndexAnswer(empty, [Path.Combine(empty, "x")], null, out var none).ShouldBe(false);
-        none.ShouldBeNull();
+        Answer(empty, "x").ShouldBe(CheckpointTrackedAnswer.No);
         GitLists(empty, Path.Combine(empty, "x")).ShouldBeFalse();
 
-        // A linked worktree (its .git is a file naming the git directory) is answered, and agrees with git.
+        // A linked worktree (its .git is a file naming the git directory), and the same worktree renamed on disk.
         var main = Repository();
         Seed(main, ["a.txt", "dir/b.txt"], []);
         CheckpointFixtureProcess.Git(main, "add", "--", ".");
         Commit(main);
         var linked = Path.Combine(TempDir(), "linked");
         CheckpointFixtureProcess.Git(main, "worktree", "add", "-q", "--detach", linked, "HEAD");
-        native.TrackedIndexAnswer(linked, [Path.Combine(linked, "dir")], null, out var worktree).ShouldBe(true);
-        worktree.ShouldBeNull();
+        Answer(linked, "dir").ShouldBe(CheckpointTrackedAnswer.Yes);
         GitLists(linked, Path.Combine(linked, "dir")).ShouldBeTrue();
+        var moved = Path.Combine(TempDir(), "moved");
+        Directory.Move(linked, moved);
+        Answer(moved, "dir").ShouldBe(CheckpointTrackedAnswer.Yes, "a renamed linked worktree reads its own index");
+        Answer(moved, "nope").ShouldBe(CheckpointTrackedAnswer.No);
 
-        Declines(native, Layout(["update-index", "--index-version", "4"]), "repository");
-        Declines(native, Layout(["update-index", "--skip-worktree", "a.txt"]), "repository"); // a version 3 index
-        Declines(native, Layout(["update-index", "--split-index"]), "repository");
-        Declines(native, Layout(["config", "core.sparseCheckout", "true"]), "repository");
-        Declines(native, Conflicted(), "index-format");
-        Declines(native, WithGitlink(), "index-format");
-        Declines(native, Layout(["config", "core.worktree", "."]), "repository");
-        // Any safe.directory entry libgit2 can see declines. The suite isolates libgit2 from the machine's global and
-        // system files, so the entry here is repository-local (honoured by neither reader); the check sees every level.
-        Declines(native, Layout(["config", "safe.directory", "*"]), "repository");
+        // Index versions 3 (skip-worktree, intent-to-add) and 4 (prefix-compressed names), a skipped checksum, an
+        // unmerged path and a gitlink: each listed by git, each answered alike.
+        foreach (var (name, repo) in new[]
+                 {
+                     ("v4", Layout(["update-index", "--index-version", "4"])),
+                     ("v3", Layout(["update-index", "--skip-worktree", "a.txt"])),
+                     ("skip-hash", Layout(["-c", "index.skipHash=true", "update-index", "--add", "--", "dir/b.txt"])),
+                     ("conflict", Conflicted()),
+                     ("gitlink", WithGitlink()),
+                 })
+        {
+            foreach (var probe in new[] { "a.txt", "dir", "nested", "zzz" })
+            {
+                var full = Path.Combine(repo, probe);
+                Answer(repo, probe).ShouldBe(new CheckpointTrackedAnswer(GitLists(repo, full), null), name + " " + probe);
+            }
+        }
         await Task.CompletedTask;
     }
 
     [Test]
-    public async Task links_errors_and_parse_reuse_take_the_right_route()
+    public async Task the_cache_reloads_after_the_index_changes_and_reuses_it_otherwise()
     {
-        var native = new CheckpointDelete(Native());
-
-        // A link part-way down the path: git refuses a pathspec beyond a symbolic link, so git answers.
-        var linked = Repository();
-        Seed(linked, ["real/x.txt"], []);
-        CheckpointFixtureProcess.Git(linked, "add", "--", ".");
-        var link = Path.Combine(linked, "jlink");
-        if (CreateDirectoryLink(link, Path.Combine(linked, "real")))
-        {
-            // The fixture teardown refuses a temp root holding a link: remove the link itself (not its target) here.
-            try { Route(native, linked, Path.Combine(link, "x.txt")).ShouldBe("link-parent"); }
-            finally { Directory.Delete(link); }
-        }
-        else
-            Console.WriteLine("link-parent: no directory link could be created here; route not exercised");
-
-        // An exception from the context's I/O (not only IOException) is a decline, never an answer.
         var repo = Repository();
-        Seed(repo, ["dir/b.txt"], []);
-        CheckpointFixtureProcess.Git(repo, "add", "--", ".");
-        new CheckpointDelete(new CheckpointCleanupContext(new ThrowingIo(), new CheckpointNativeGitRunner()))
-            .TrackedIndexAnswer(repo, [Path.Combine(repo, "dir", "b.txt")], null, out var thrown).ShouldBeNull();
-        thrown.ShouldBe("error InvalidOperationException");
-        // An exception inside the index read is labelled an error too, not a repository layout.
+        Seed(repo, ["a.txt", "later.txt"], []);
+        CheckpointFixtureProcess.Git(repo, "add", "--", "a.txt");
+        Answer(repo, "later.txt").ShouldBe(CheckpointTrackedAnswer.No);
+        var loads = CheckpointTrackedIndex.Loads;
+        Answer(repo, "a.txt").ShouldBe(CheckpointTrackedAnswer.Yes);
         if (OperatingSystem.IsWindows())
-        {
-            using (new FileStream(Path.Combine(repo, ".git", "index"), FileMode.Open, FileAccess.Read, FileShare.None))
-            {
-                native.TrackedIndexAnswer(repo, [Path.Combine(repo, "dir")], null, out var locked).ShouldBeNull();
-                locked.ShouldBe("error IOException");
-            }
-        }
-        native.TrackedIndexAnswer(repo, [Path.Combine(repo, "dir")], null, out var unlocked).ShouldBe(true);
-        unlocked.ShouldBeNull();
+            CheckpointTrackedIndex.Loads.ShouldBe(loads, "an unchanged index is reused (file id, size and times agree)");
 
-        // One context's parse is reused only for identical index bytes, and the bytes alone decide ls-files: two
-        // checkouts sharing an index byte for byte give the same answers, and a change to one is seen at once.
-        var first = Repository();
-        Seed(first, ["a.txt", "dir/b.txt"], []);
-        CheckpointFixtureProcess.Git(first, "add", "--", ".");
-        var second = Repository();
-        File.Copy(Path.Combine(first, ".git", "index"), Path.Combine(second, ".git", "index"), overwrite: true);
-        foreach (var (root, probe, expected) in new[] { (first, "dir", true), (second, "dir", true), (second, "only-b.txt", false) })
-        {
-            native.TrackedIndexAnswer(root, [Path.Combine(root, probe)], null, out var reused).ShouldBe(expected, root + " " + probe);
-            reused.ShouldBeNull();
-            GitLists(root, Path.Combine(root, probe)).ShouldBe(expected, "git at " + root + " " + probe);
-        }
-        Seed(second, ["only-b.txt"], []);
-        CheckpointFixtureProcess.Git(second, "add", "--", "only-b.txt");
-        foreach (var (root, expected) in new[] { (second, true), (first, false) })
-        {
-            native.TrackedIndexAnswer(root, [Path.Combine(root, "only-b.txt")], null, out var fresh).ShouldBe(expected, root);
-            fresh.ShouldBeNull();
-            GitLists(root, Path.Combine(root, "only-b.txt")).ShouldBe(expected, "git at " + root);
-        }
-        native.TrackedIndexAnswer(first, [Path.Combine(first, "dir")], null, out _).ShouldBe(true);
+        CheckpointFixtureProcess.Git(repo, "add", "--", "later.txt");
+        Answer(repo, "later.txt").ShouldBe(CheckpointTrackedAnswer.Yes, "git add between two lookups is seen at once");
+        CheckpointFixtureProcess.Git(repo, "rm", "-q", "--cached", "--", "later.txt");
+        Answer(repo, "later.txt").ShouldBe(CheckpointTrackedAnswer.No);
+        // A same-size rewrite (the index git writes after `update-index --chmod` keeps every length) is a new file.
+        var before = CheckpointTrackedIndex.Loads;
+        CheckpointFixtureProcess.Git(repo, "update-index", "--chmod=+x", "--", "a.txt");
+        Answer(repo, "a.txt").ShouldBe(CheckpointTrackedAnswer.Yes);
+        CheckpointTrackedIndex.Loads.ShouldBeGreaterThan(before, "the rewritten index was loaded again");
+
+        // A rewrite whose last-write time is put back is still a new file (moved here from the chunk's OutputCleanupTests).
+        var index = Path.Combine(repo, ".git", "index");
+        var timestamp = File.GetLastWriteTimeUtc(index);
+        Seed(repo, ["bin-owned/keep.txt"], []);
+        Answer(repo, "bin-owned").ShouldBe(CheckpointTrackedAnswer.No);
+        CheckpointFixtureProcess.Git(repo, "add", "--", "bin-owned/keep.txt");
+        File.SetLastWriteTimeUtc(index, timestamp);
+        Answer(repo, "bin-owned").ShouldBe(CheckpointTrackedAnswer.Yes, "the restored timestamp does not hide the new index");
+        new CheckpointDelete(Native()).PreflightRoots(repo, [Path.Combine(repo, "bin-owned", "keep.txt")]).ShouldBe("tracked");
+
+        // A split index made later is refused at once, though the split file is all that changed beside the index.
+        CheckpointFixtureProcess.Git(repo, "update-index", "--split-index");
+        Answer(repo, "a.txt").Refusal.ShouldBe("tracked-index-refused: split-index");
         await Task.CompletedTask;
     }
 
-    // A Windows junction (no privilege needed) or a Unix symbolic link; false when neither can be made here.
-    private static bool CreateDirectoryLink(string link, string target)
+    [Test]
+    public async Task known_limitations_are_refused_never_answered()
     {
-        try
-        {
-            if (!OperatingSystem.IsWindows())
-            {
-                Directory.CreateSymbolicLink(link, target);
-                return true;
-            }
-            var start = new ProcessStartInfo("cmd.exe") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
-            foreach (var argument in new[] { "/d", "/c", "mklink", "/J", link, target }) start.ArgumentList.Add(argument);
-            var made = CheckpointFixtureProcess.Run(start, 30_000);
-            return made.Exit == 0 && Directory.Exists(link);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
-        {
-            return false;
-        }
+        Refuses(Layout(["update-index", "--split-index"]), "split-index");
+        Refuses(Sparse(), "sparse-index");
+        Refuses(Layout(["config", "core.bare", "true"]), "bare");
+        Refuses(Layout(["config", "core.worktree", "."]), "core-worktree");
+        var partial = Layout(["config", "core.repositoryformatversion", "1"]);
+        CheckpointFixtureProcess.Git(partial, "config", "extensions.partialclone", "origin");
+        Refuses(partial, "open LibGit2SharpException: unsupported extension name extensions.partialclone");
+        Refuses(BadChecksum(), "index-checksum");
+        Refuses(BadName(), "index-name");
+        var zero = Layout(["status", "--short"]);
+        File.WriteAllBytes(Path.Combine(zero, ".git", "index"), []);
+        Refuses(zero, "index-size");
+        // A .git file naming another checkout's git directory: libgit2's work tree is that checkout, not this one.
+        var other = Layout(["status", "--short"]);
+        var borrower = Path.Combine(TempDir(), "borrower");
+        Directory.CreateDirectory(borrower);
+        File.WriteAllText(Path.Combine(borrower, ".git"), "gitdir: " + Path.Combine(other, ".git").Replace('\\', '/') + "\n");
+        Refuses(borrower, "work-tree-mismatch");
+        // An object format or ref store this git can make, when it can.
+        if (TryRepository(["init", "-q", "--object-format=sha256"]) is { } sha256)
+            Answer(sha256, "a.txt").Refusal.ShouldStartWith("tracked-index-refused: ", customMessage: "sha256");
+        if (TryRepository(["init", "-q", "--ref-format=reftable"]) is { } reftable)
+            Answer(reftable, "a.txt").Refusal.ShouldStartWith("tracked-index-refused: ", customMessage: "reftable");
+
+        // Custody refuses on each: the refusal is its reason, the path stays.
+        var split = Layout(["update-index", "--split-index"]);
+        new CheckpointDelete(Native()).PreflightRoots(split, [Path.Combine(split, "zzz")])
+            .ShouldBe("tracked-index-refused: split-index");
+        await Task.CompletedTask;
     }
 
-    private sealed class ThrowingIo : ForwardingNativeIo
+    [Test]
+    public async Task custom_git_and_test_seams_keep_the_git_route()
     {
-        public override bool DirectoryExists(string path) => throw new InvalidOperationException("injected");
-        public override bool ReadsRealFileSystem => true;
+        var repo = Repository();
+        Seed(repo, ["a.txt"], ["b.txt"]);
+        CheckpointFixtureProcess.Git(repo, "add", "--", "a.txt");
+        Native().TrackedPaths.ShouldBe(CheckpointTrackedIndex.Instance);
+        ForcedGit().TrackedPaths.ShouldBeNull("a supplied git runner is asked instead");
+        new CheckpointCleanupContext(new ForwardingNativeIo(), new CheckpointNativeGitRunner()).TrackedPaths
+            .ShouldBeNull("a modelled filesystem is not what the index describes");
+        // A custom executable is always git's, whatever the context carries: a counting runner sees the ls-files.
+        var asked = 0;
+        var counting = new CheckpointCleanupContext(new CheckpointNativeIo(), new CheckpointNativeGitRunner((start, timeout, git) =>
+        {
+            if (start.ArgumentList.Contains("ls-files")) Interlocked.Increment(ref asked);
+            return CheckpointProcessRunner.Run(start, timeout, git: git);
+        }), trackedPaths: CheckpointTrackedIndex.Instance);
+        new CheckpointDelete(counting).PreflightRoots(repo, [Path.Combine(repo, "a.txt")], "git").ShouldBe("tracked");
+        asked.ShouldBe(1);
+        new CheckpointDelete(counting).PreflightRoots(repo, [Path.Combine(repo, "b.txt")]).ShouldBeNull();
+        asked.ShouldBe(1, "without a custom executable the supplied answerer answers");
+        await Task.CompletedTask;
     }
+
+    private static CheckpointTrackedAnswer Answer(string repo, string relative) =>
+        CheckpointTrackedIndex.Instance.Tracked(repo, [Canonical(repo, relative)]);
+
+    private static void Refuses(string repo, string reason) =>
+        Answer(repo, "a.txt").ShouldBe(CheckpointTrackedAnswer.Refused("tracked-index-refused: " + reason), repo);
 
     private string Layout(string[] change)
     {
@@ -347,6 +253,56 @@ public sealed class SafeDeleteTrackedPathDifferentialTests : CheckpointTestBase
         Seed(repo, ["a.txt", "dir/b.txt"], []);
         CheckpointFixtureProcess.Git(repo, "add", "--", ".");
         CheckpointFixtureProcess.Git(repo, change);
+        return repo;
+    }
+
+    private string? TryRepository(string[] init)
+    {
+        var repo = Path.Combine(TempDir(), "repo");
+        Directory.CreateDirectory(repo);
+        var made = CheckpointFixtureProcess.Run(CheckpointFixtureProcess.CreateGitStartInfo(repo, null, init), 30_000);
+        if (made.Exit != 0)
+        {
+            Console.WriteLine("not constructible here: git " + string.Join(' ', init) + ": " + made.Stderr.Trim());
+            return null;
+        }
+        Seed(repo, ["a.txt"], []);
+        CheckpointFixtureProcess.Git(repo, "add", "--", ".");
+        return repo;
+    }
+
+    private string Sparse()
+    {
+        var repo = Layout(["status", "--short"]);
+        Seed(repo, ["other/c.txt"], []);
+        CheckpointFixtureProcess.Git(repo, "add", "--", ".");
+        Commit(repo);
+        CheckpointFixtureProcess.Git(repo, "sparse-checkout", "init", "--cone", "--sparse-index");
+        CheckpointFixtureProcess.Git(repo, "sparse-checkout", "set", "dir");
+        return repo;
+    }
+
+    private string BadChecksum()
+    {
+        var repo = Layout(["status", "--short"]);
+        var index = Path.Combine(repo, ".git", "index");
+        var bytes = File.ReadAllBytes(index);
+        bytes[^1] ^= 0xFF;
+        File.WriteAllBytes(index, bytes);
+        return repo;
+    }
+
+    // "a.txt" renamed to "../ab" in the index bytes (same length), with a checksum that holds: an entry git refuses.
+    private string BadName()
+    {
+        var repo = Layout(["status", "--short"]);
+        var index = Path.Combine(repo, ".git", "index");
+        var bytes = File.ReadAllBytes(index);
+        var at = bytes.AsSpan().IndexOf("a.txt\0"u8);
+        at.ShouldBeGreaterThan(0);
+        "../ab"u8.CopyTo(bytes.AsSpan(at));
+        System.Security.Cryptography.SHA1.HashData(bytes.AsSpan(0, bytes.Length - 20)).CopyTo(bytes.AsSpan(bytes.Length - 20));
+        File.WriteAllBytes(index, bytes);
         return repo;
     }
 
@@ -382,18 +338,6 @@ public sealed class SafeDeleteTrackedPathDifferentialTests : CheckpointTestBase
         return repo;
     }
 
-    private static void Declines(CheckpointDelete native, string repo, string reason)
-    {
-        native.TrackedIndexAnswer(repo, [Path.Combine(repo, "a.txt")], null, out var declined).ShouldBeNull(repo);
-        declined.ShouldBe(reason, repo);
-    }
-
-    private static string? Route(CheckpointDelete delete, string owner, string full)
-    {
-        delete.TrackedIndexAnswer(owner, [Path.TrimEndingDirectorySeparator(Path.GetFullPath(full))], null, out var declined);
-        return declined;
-    }
-
     private string Repository()
     {
         var repo = Path.Combine(TempDir(), "repo");
@@ -420,22 +364,22 @@ public sealed class SafeDeleteTrackedPathDifferentialTests : CheckpointTestBase
         CheckpointFixtureProcess.Git(repo, args.ToArray());
     }
 
-    // SafeDelete's callers pass GetFullPath without a trailing separator.
+    // Custody's callers pass GetFullPath without a trailing separator.
     private static string Canonical(string repo, string relative) =>
         Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(repo, relative.Replace('/', Path.DirectorySeparatorChar))))
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
-    // The same child SafeDelete's git path starts (CheckpointDelete.LsFiles): hardened, at the checkout,
-    // `ls-files -z -- <full>`, with --icase-pathspecs on Windows unless icase is false (plain git).
-    private static bool GitLists(string repo, string full, bool? icase = null, params (string Name, string Value)[] environment)
+    // The same child custody's git route starts (CheckpointDelete.LsFiles): hardened, at the checkout,
+    // `ls-files -z -- <full>`, with --icase-pathspecs on Windows.
+    private static bool GitLists(string repo, string full)
     {
         var start = new ProcessStartInfo("git") { WorkingDirectory = repo };
-        string[] query = icase ?? OperatingSystem.IsWindows()
+        string[] query = OperatingSystem.IsWindows()
             ? ["-C", repo, "--icase-pathspecs", "ls-files", "-z", "--", full]
             : ["-C", repo, "ls-files", "-z", "--", full];
-        if (icase is null) new CheckpointDelete(Native()).LsFiles(repo).Append(full).ShouldBe(query, "SafeDelete's own query");
+        new CheckpointDelete(Native()).LsFiles(repo).Append(full).ShouldBe(query, "custody's own query");
         foreach (var argument in query) start.ArgumentList.Add(argument);
-        foreach (var (name, value) in environment) start.Environment[name] = value;
+        start.Environment.Remove("GIT_LITERAL_PATHSPECS");
         var result = CheckpointProcessRunner.Run(start, 30_000, git: true);
         result.TimedOut.ShouldBeFalse();
         result.Exit.ShouldBe(0, result.Stderr);
@@ -446,26 +390,4 @@ public sealed class SafeDeleteTrackedPathDifferentialTests : CheckpointTestBase
 
     private static CheckpointCleanupContext ForcedGit() => new(new CheckpointNativeIo(),
         new CheckpointNativeGitRunner((start, timeout, git) => CheckpointProcessRunner.Run(start, timeout, git: git)));
-
-    private static string Show(bool? answer) => answer is { } value ? value.ToString() : "declined";
-
-    private string? OtherSpelling(string repo)
-    {
-        if (OperatingSystem.IsWindows()) return SwapCase(repo);
-        var link = Path.Combine(TempDir(), "link");
-        try { Directory.CreateSymbolicLink(link, repo); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
-        return link;
-    }
-
-    // Every letter after the drive in the other case: the same directory on Windows, never its real spelling.
-    private static string SwapCase(string path) =>
-        path[..2] + string.Concat(path[2..].Select(c => char.IsUpper(c) ? char.ToLowerInvariant(c) : char.ToUpperInvariant(c)));
-
-    private sealed class PathspecEnvironmentIo : ForwardingNativeIo
-    {
-        public override string? EnvironmentVariable(string name) =>
-            name == "GIT_ICASE_PATHSPECS" ? "1" : base.EnvironmentVariable(name);
-        public override bool ReadsRealFileSystem => true;
-    }
 }

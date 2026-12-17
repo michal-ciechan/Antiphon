@@ -12,7 +12,8 @@ namespace Antiphon.Tests.Infrastructure;
 public sealed class HostCleanupCheckpointCustodyTests
 {
     // Append to a missing file has made Text's first check (AllowExisting, then no entry at the path), so Text does not
-    // repeat it: one tracked query before the temporary and the recheck after it (CARD-1199). An existing file: one.
+    // repeat it. One tracked query per write (group-110 round 36): the recheck after the temporary (CARD-1199) repeats
+    // the other checks, not the tracked query. An existing file: one.
     [Test]
     public void Append_to_a_missing_file_checks_once_before_its_temporary()
     {
@@ -21,21 +22,21 @@ public sealed class HostCleanupCheckpointCustodyTests
         var journal = Path.Combine(f.Root, "journal.jsonl");
         f.Write.Append(journal, "first\n", f.Write.Under(f.Root)).ShouldBeNull(label + "created");
         f.Io.Text(journal).ShouldBe("first\n", label + "created:content");
-        f.Io.GitRequests.Select(request => request.Arguments[^1]).ShouldBe([journal, journal], label + "created:queries");
+        f.Io.GitRequests.Select(request => request.Arguments[^1]).ShouldBe([journal], label + "created:queries");
         f.Io.GitRequests.Clear();
         f.Write.Append(journal, "second\n", f.Write.Under(f.Root)).ShouldBeNull(label + "appended");
         f.Io.Text(journal).ShouldBe("first\nsecond\n", label + "appended:content");
         f.Io.GitRequests.Select(request => request.Arguments[^1]).ShouldBe([journal], label + "appended:queries");
 
-        // The recheck after the temporary still refuses a destination that became tracked meanwhile.
+        // A destination that would turn tracked after the first query is not asked about again (the accepted residue of
+        // one query per write): the write completes on the first answer.
         var raced = new HostCleanupCheckpointFixture();
         var racedJournal = Path.Combine(raced.Root, "journal.jsonl");
         var queries = 0;
         raced.Io.GitResult = _ => new(0, ++queries == 2 ? racedJournal + "\0" : "", "", false);
-        raced.Write.Append(racedJournal, "first\n", raced.Write.Under(raced.Root)).ShouldBe("tracked", label + "recheck");
-        queries.ShouldBe(2, label + "recheck:queries");
-        raced.Io.Nodes.Keys.Where(key => key.StartsWith(racedJournal, StringComparison.Ordinal))
-            .ShouldBeEmpty(label + "recheck:no-file-or-temporary");
+        raced.Write.Append(racedJournal, "first\n", raced.Write.Under(raced.Root)).ShouldBeNull(label + "recheck");
+        queries.ShouldBe(1, label + "recheck:queries");
+        raced.Io.Text(racedJournal).ShouldBe("first\n", label + "recheck:written");
 
         // Tracked at the first query: refused before anything is created, with no second query.
         var tracked = new HostCleanupCheckpointFixture();
@@ -45,6 +46,30 @@ public sealed class HostCleanupCheckpointCustodyTests
         tracked.Write.Append(trackedJournal, "first\n", tracked.Write.Under(tracked.Root)).ShouldBe("tracked", label + "first-query");
         trackedQueries.ShouldBe(1, label + "first-query:queries");
         tracked.Io.Nodes.ContainsKey(Path.GetDirectoryName(trackedJournal)!).ShouldBeFalse(label + "first-query:no-directory");
+    }
+
+    // Owner decision 2026-12-17 (group-110 round 36): one tracked-path query per write and one per delete. A write
+    // whose parent is missing makes its first check, the parent walk and the recheck after its temporary; only the
+    // first asks the tracked question. A tree delete evaluates before and after beforeDelete, then the ledger checks
+    // its root and each entry; only the first evaluation asks. Counted through the git runner seam (a context with no
+    // answerer); the same count through the shared fake answerer is CheckpointTrackedQuestionTests (checkpoint chunk).
+    [Test]
+    public void One_tracked_query_per_write_and_per_delete()
+    {
+        const string label = "C987.One_tracked_query_per_write_and_per_delete.";
+        var f = new HostCleanupCheckpointFixture();
+        int LsFiles() => f.Io.GitRequests.Count(request => request.Arguments.Contains("ls-files"));
+        var text = Path.Combine(f.Root, "new-dir", "state.json");
+        f.Write.Text(text, "{}", f.Write.Under(f.Root)).ShouldBeNull(label + "text");
+        LsFiles().ShouldBe(1, label + "text:queries");
+        f.Io.GitRequests.Clear();
+        var bytes = Path.Combine(f.Root, "other-dir", "blob.bin");
+        f.Write.Bytes(bytes, [1, 2, 3], f.Write.Under(f.Root)).ShouldBeNull(label + "bytes");
+        LsFiles().ShouldBe(1, label + "bytes:queries");
+        f.Seal();
+        f.Io.GitRequests.Clear();
+        f.Delete.DeleteCreatedTree(f.Root).Disposition.ShouldBe(DeleteDisposition.Deleted, label + "delete");
+        LsFiles().ShouldBe(1, label + "delete:queries");
     }
 
     [Test]
@@ -102,7 +127,9 @@ public sealed class HostCleanupCheckpointCustodyTests
                 f.Io.GitResult = _ => new(0, destination + "\0", "", false);
             }
         };
-        f.Write.Text(destination, "new", f.Write.Under(f.Root)).ShouldBe("tracked", "C987.Existing_directory_cannot_gain_creation_authority.move-recheck");
+        // The recheck after the temporary does not repeat the tracked query (one per write), but still finds the entry
+        // that appeared meanwhile, unrecorded: refused, nothing moved.
+        f.Write.Text(destination, "new", f.Write.Under(f.Root)).ShouldBe("unrecorded-existing", "C987.Existing_directory_cannot_gain_creation_authority.move-recheck");
         f.Io.Count("move", destination).ShouldBe(0, "C987.Existing_directory_cannot_gain_creation_authority.move-recheck:entry");
         f.Io.Text(destination).ShouldBe("tracked");
     }

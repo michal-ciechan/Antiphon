@@ -99,12 +99,16 @@ internal sealed class ToolCopyAuthority
         { refusal = "tool-authority-unreadable"; return null; }
     }
 
-    public string? Check()
+    public string? Check() => Check(tracked: true);
+
+    // tracked false: inside the delete (SafeDelete.ApplyToolCopy) that already asked the root's tracked-path question
+    // once; every entry lies under the root, so its answer covers them (one lookup per delete, owner decision 2026-12-17).
+    internal string? Check(bool tracked)
     {
         try
         {
             var root = _record.ToolDirectory;
-            var preflight = new CheckpointWrite(_context).Preflight(root, [root]);
+            var preflight = new CheckpointWrite(_context).Preflight(root, [root], null, null, tracked);
             if (preflight is not null) return preflight;
             if (!SameDirectory(root, _record.Root, _record.RootCreatedUtcTicks))
                 return "tool-authority-root-mismatch";
@@ -149,10 +153,14 @@ internal sealed class ToolCopyAuthority
 
     // SafeDelete still performs its full Git/link/containment preflight. Recheck
     // each entry immediately before removal; a late addition prevents rmdir.
-    public string? Remove(string root)
+    public string? Remove(string root) => Remove(root, trackedChecked: false);
+
+    // trackedChecked: the calling delete already asked the root's tracked-path question; the entries' preflights never
+    // ask it again (each lies under the root).
+    internal string? Remove(string root, bool trackedChecked)
     {
         if (!RunOwnershipStore.SamePath(root, _record.ToolDirectory, _context)) return "tool-authority-root-mismatch";
-        var refusal = Check();
+        var refusal = Check(tracked: !trackedChecked);
         if (refusal is not null) return refusal;
         return LegacyUnbound ? RemoveLegacy(root) : RemoveAnchored(root);
     }
@@ -163,7 +171,7 @@ internal sealed class ToolCopyAuthority
         foreach (var entry in _record.Entries.Where(entry => entry.Stamp.Kind == "file"))
         {
             var path = Path.Combine(root, entry.Path);
-            refusal = new CheckpointWrite(_context).Preflight(root, [path]);
+            refusal = new CheckpointWrite(_context).Preflight(root, [path], null, null, tracked: false);
             if (refusal is not null || !Matches(path, entry)) return refusal ?? "tool-authority-entry-mismatch";
             _context.Io.Unlink(path);
         }
@@ -171,7 +179,7 @@ internal sealed class ToolCopyAuthority
                      .OrderByDescending(entry => entry.Path.Count(c => c == '/')))
         {
             var path = Path.Combine(root, entry.Path);
-            refusal = new CheckpointWrite(_context).Preflight(root, [path]);
+            refusal = new CheckpointWrite(_context).Preflight(root, [path], null, null, tracked: false);
             if (refusal is not null || !SameDirectory(path, entry.Stamp, entry.CreatedUtcTicks))
                 return refusal ?? "tool-authority-entry-mismatch";
             _context.Io.RemoveDirectory(path, recursive: false);
@@ -187,7 +195,7 @@ internal sealed class ToolCopyAuthority
         foreach (var entry in _record.Entries.Where(entry => entry.Stamp.Kind == "file"))
         {
             var path = Path.Combine(root, entry.Path);
-            refusal = new CheckpointWrite(_context).Preflight(root, [path]);
+            refusal = new CheckpointWrite(_context).Preflight(root, [path], null, null, tracked: false);
             if (refusal is not null || !Matches(path, entry) || !entry.Identity.IsBound)
                 return refusal ?? "tool-authority-entry-mismatch";
             _context.Io.DeleteAnchored(path, entry.Identity, directory: false);
@@ -196,7 +204,7 @@ internal sealed class ToolCopyAuthority
                      .OrderByDescending(entry => entry.Path.Count(c => c == '/')))
         {
             var path = Path.Combine(root, entry.Path);
-            refusal = new CheckpointWrite(_context).Preflight(root, [path]);
+            refusal = new CheckpointWrite(_context).Preflight(root, [path], null, null, tracked: false);
             if (refusal is not null || !SameDirectory(path, entry.Stamp, entry.CreatedUtcTicks) || !entry.Identity.IsBound)
                 return refusal ?? "tool-authority-entry-mismatch";
             _context.Io.DeleteAnchored(path, entry.Identity, directory: true);

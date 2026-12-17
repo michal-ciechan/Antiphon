@@ -67,7 +67,7 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
 
     internal DeleteResult ApplyToolCopy(string path, DeleteOwnership ownership, ToolCopyAuthority authority,
         Action? beforeDelete = null) =>
-        ApplyCore(path, ownership, beforeDelete, authority.Check, authority);
+        ApplyCore(path, ownership, beforeDelete, () => authority.Check(tracked: false), authority);
 
     private DeleteResult ApplyCore(string path, DeleteOwnership ownership, Action? beforeDelete,
         Func<string?>? inventoryCheck, ToolCopyAuthority? toolAuthority)
@@ -80,7 +80,9 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
             return new DeleteResult { Disposition = DeleteDisposition.Skipped, Path = full!, Reason = null };
 
         beforeDelete?.Invoke();
-        reason = Evaluate(full!, ownership) ?? inventoryCheck?.Invoke();
+        // The recheck after beforeDelete repeats every check but the tracked lookup, which this delete made once above
+        // (owner decision 2026-12-17: one tracked check per delete; a path tracked mid-delete is the accepted residue).
+        reason = Evaluate(full!, ownership, trackedChecked: true) ?? inventoryCheck?.Invoke();
         if (reason is not null)
             return new DeleteResult { Disposition = DeleteDisposition.Refused, Path = full!, Reason = reason };
         if (ownership.DryRun)
@@ -96,7 +98,7 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
         }
         else
         {
-            var custody = toolAuthority is null ? OwnedOutputLedger.Remove(full!) : toolAuthority.Remove(full!);
+            var custody = toolAuthority is null ? OwnedOutputLedger.Remove(full!, false, trackedChecked: true) : toolAuthority.Remove(full!, trackedChecked: true);
             if (custody is not null) return new DeleteResult { Disposition = DeleteDisposition.Refused, Path = full!, Reason = custody };
         }
         return new DeleteResult { Disposition = DeleteDisposition.Deleted, Path = full!, Reason = null };
@@ -147,7 +149,7 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
         FileOnly = fileOnly,
     };
 
-    private string? Evaluate(string full, DeleteOwnership ownership)
+    private string? Evaluate(string full, DeleteOwnership ownership, bool trackedChecked = false)
     {
         var reparse = ReparseReason(full, ownership.IsolatedRoot);
         if (reparse is not null)
@@ -171,7 +173,7 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
                 return "not-created-by-run";
         }
 
-        var git = GitRefusal(full, ownership.AllowOutsideRepository, ownership.GitExecutable, ownership.GitTimeoutMilliseconds);
+        var git = GitRefusal(full, ownership.AllowOutsideRepository, ownership.GitExecutable, ownership.GitTimeoutMilliseconds, trackedChecked);
         if (git is not null)
             return git;
         if (ownership.FileOnly || !Io.DirectoryExists(full))
@@ -256,7 +258,9 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
 
     // A git answer is required. No metadata is "not a repository", and that is a refusal
     // unless the caller proved this file sits outside any repository.
-    private string? GitRefusal(string full, bool allowOutsideRepository, string? gitExecutable, int timeoutMs)
+    // trackedChecked: this operation already asked the tracked-path question for this path; the repository checks
+    // still run, the lookup does not.
+    private string? GitRefusal(string full, bool allowOutsideRepository, string? gitExecutable, int timeoutMs, bool trackedChecked = false)
     {
         var start = Io.DirectoryExists(full) && !IsReparse(full) ? full : Path.GetDirectoryName(full);
         if (string.IsNullOrEmpty(start))
@@ -264,8 +268,10 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
         var owner = FindOwner(start);
         if (owner is null)
             return allowOutsideRepository ? null : "not-a-repository";
-        if (TrackedInProcess(owner, [full], gitExecutable) is { } tracked)
-            return tracked ? "tracked" : null;
+        if (trackedChecked)
+            return null;
+        if (Answered(owner, [full], gitExecutable, out var answer))
+            return answer;
 
         var git = string.IsNullOrWhiteSpace(gitExecutable) ? "git" : gitExecutable;
         var top = RunGit(git, owner, ["-C", owner, "rev-parse", "--show-toplevel"], timeoutMs);
@@ -331,8 +337,24 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
         return null;
     }
 
-    private bool? TrackedInProcess(string owner, IReadOnlyCollection<string> fullPaths, string? gitExecutable) =>
-        TrackedIndexAnswer(owner, fullPaths, gitExecutable, out _);
+    // The tracked-path question through the context's answerer (CheckpointCleanupContext.TrackedPaths): true with its
+    // reason (null untracked, "tracked", or a refusal), or false when git answers instead: a caller that names its own
+    // git executable (custom-git), or a context with no answerer (a test's git runner or modelled filesystem).
+    private bool Answered(string owner, IReadOnlyCollection<string> fullPaths, string? gitExecutable, out string? reason)
+    {
+        reason = null;
+        if (!string.IsNullOrWhiteSpace(gitExecutable) || context.TrackedPaths is not { } answerer)
+            return false;
+        try
+        {
+            reason = answerer.Tracked(owner, fullPaths).Reason;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            reason = "tracked-index-refused: error " + ex.GetType().Name;
+        }
+        return true;
+    }
 
     // The git tracked-path query. Deliberately stricter than plain git on Windows: git matches a pathspec
     // case-sensitively, but NTFS opens C:\repo\SRC\x.cs as the tracked src/x.cs, so a delete or overwrite of a
@@ -341,114 +363,6 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
     internal string[] LsFiles(string at) => Io.Platform == CheckpointPlatform.Windows
         ? ["-C", at, "--icase-pathspecs", "ls-files", "-z", "--"]
         : ["-C", at, "ls-files", "-z", "--"];
-
-    // The pathspec variables a git child inherits from this process: each changes how `ls-files -- <path>` matches.
-    private static readonly string[] PathspecVariables =
-        ["GIT_ICASE_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_LITERAL_PATHSPECS"];
-
-    // Whether `git ls-files -z -- <paths>` run at the owning checkout's root would print anything: is any index
-    // entry at or under one of the paths. Read the index file on each check and reuse only a parse of identical bytes.
-    // Null, with the reason in declined, when git must answer: a custom executable or runner is supplied
-    // (custom-git, git-runner), the filesystem is a model rather than the disk git reads (io), a pathspec variable is
-    // set (pathspec-environment), the checkout is not spelled as its real path (owner-spelling: other case, a short
-    // name, a link or subst drive, which git may resolve and compare differently), a path uses a pathspec glob
-    // (pathspec-glob), lies outside the checkout (outside-checkout) or beyond a link (link-parent), the index or
-    // repository is one IndexPathLookup leaves to git (repository, index-format), or anything throws (error).
-    // An answer is the git query's (LsFiles): git's own, except that on Windows a path matching a tracked entry only
-    // ignoring case is tracked, as the case-insensitive filesystem makes it. Never less strict than git.
-    internal bool? TrackedIndexAnswer(string owner, IReadOnlyCollection<string> fullPaths, string? gitExecutable,
-        out string? declined)
-    {
-        declined = !string.IsNullOrWhiteSpace(gitExecutable) ? "custom-git"
-            : context.Git is not CheckpointNativeGitRunner { RunsRealGit: true } ? "git-runner"
-            : !Io.ReadsRealFileSystem ? "io"
-            : null;
-        if (declined is not null)
-            return null;
-        try
-        {
-            // The child inherits this process's environment; the context's view of it counts too.
-            foreach (var name in PathspecVariables)
-                if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable(name)) || !string.IsNullOrEmpty(Io.EnvironmentVariable(name)))
-                {
-                    declined = "pathspec-environment";
-                    return null;
-                }
-            owner = Path.TrimEndingDirectorySeparator(Path.GetFullPath(owner));
-            if (!SpelledAsRealPath(owner))
-            {
-                declined = "owner-spelling";
-                return null;
-            }
-            var relatives = new List<string>(fullPaths.Count);
-            foreach (var full in fullPaths)
-            {
-                if (full.IndexOfAny(['*', '?', '[']) >= 0 || !OperatingSystem.IsWindows() && full.Contains('\\'))
-                {
-                    declined = "pathspec-glob";
-                    return null;
-                }
-                // Inside the checkout as spelled, character for character: git compares the spelling it is given.
-                string relative;
-                if (string.Equals(full, owner, StringComparison.Ordinal)) relative = "";
-                else if (full.Length > owner.Length && full.StartsWith(owner, StringComparison.Ordinal)
-                         && (full[owner.Length] == Path.DirectorySeparatorChar || owner.EndsWith(Path.DirectorySeparatorChar)))
-                    relative = full[owner.Length..].TrimStart(Path.DirectorySeparatorChar).Replace('\\', '/').TrimEnd('/');
-                else
-                {
-                    declined = "outside-checkout";
-                    return null;
-                }
-                if (relative.Split('/').Any(part => part is "." or ".."))
-                {
-                    declined = "outside-checkout";
-                    return null;
-                }
-                relatives.Add(relative);
-                // git refuses a pathspec beyond a symbolic link (a delete it used to refuse): leave those to git.
-                var parent = owner;
-                var parts = relative.Split('/', StringSplitOptions.RemoveEmptyEntries);
-                for (var i = 0; i < parts.Length - 1; i++)
-                {
-                    parent = Path.Combine(parent, parts[i]);
-                    // True only from one direct no-follow read showing an existing entry with no reparse point:
-                    // what the two checks below conclude for it (continue), in one read instead of two.
-                    if (Io.PlainlyNotReparsePoint(parent)) continue;
-                    if (!Io.DirectoryExists(parent) && !Io.FileExists(parent)) break;
-                    if ((File.GetAttributes(parent) & FileAttributes.ReparsePoint) != 0)
-                    {
-                        declined = "link-parent";
-                        return null;
-                    }
-                }
-            }
-            var answer = context.IndexPaths.Contains(owner, relatives, out declined);
-            // An entry matching only ignoring case is the same file on Windows: tracked (a refusal), the same
-            // stricter-than-git direction as LsFiles' --icase-pathspecs. On ordinal platforms it cannot occur.
-            if (answer is null && declined == "case-only-match" && Io.Platform == CheckpointPlatform.Windows)
-            {
-                declined = null;
-                return true;
-            }
-            return answer;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            declined = "error " + ex.GetType().Name;
-            return null;
-        }
-    }
-
-    // The checkout spelled exactly as git prints its real path (on-disk case, links and subst drives resolved, long
-    // names), Windows separators and drive-letter case aside.
-    private static bool SpelledAsRealPath(string owner)
-    {
-        if (Antiphon.GitInProcess.InProcessGitReads.GitRealPath(owner) is not { } real) return false;
-        if (!OperatingSystem.IsWindows()) return string.Equals(real, owner, StringComparison.Ordinal);
-        var spelled = owner.Replace('\\', '/');
-        if (spelled.Length >= 2 && spelled[1] == ':') spelled = char.ToUpperInvariant(spelled[0]) + spelled[1..];
-        return string.Equals(real, spelled, StringComparison.Ordinal);
-    }
 
     // CreateProcess rejects a command line at 32,767 characters, and cmd.exe at 8,191.
     // 8,000 leaves room for the runner's fixed Git hardening prefix and Windows quoting.
@@ -477,7 +391,12 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
     // One ls-files of every write root. A git failure refuses; a missing repository has nothing tracked.
     // Paths that fit the command-line budget stay one invocation, in the same order.
     // A longer list is split. Any batch failure fails the call. Emptiness is the union.
+    // tracked false: the caller's operation already asked the tracked-path question for these roots (one lookup per
+    // write or delete); the shape checks still run.
     public string? PreflightRoots(string repository, IReadOnlyCollection<string> roots, string? gitExecutable = null, int? timeoutMs = null, int? commandLineBudget = null)
+        => PreflightRoots(repository, roots, gitExecutable, timeoutMs, commandLineBudget, tracked: true);
+
+    internal string? PreflightRoots(string repository, IReadOnlyCollection<string> roots, string? gitExecutable, int? timeoutMs, int? commandLineBudget, bool tracked)
     {
         if (roots.Count == 0)
             return "git-failed";
@@ -500,8 +419,10 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
                 return "path-unsafe";
             paths.Add(full);
         }
-        if (TrackedInProcess(owner, paths, gitExecutable) is { } tracked)
-            return tracked ? "tracked" : null;
+        if (!tracked)
+            return null;
+        if (Answered(owner, paths, gitExecutable, out var answer))
+            return answer;
 
         var prefix = LsFiles(owner);
         var batch = new List<string>(prefix);
