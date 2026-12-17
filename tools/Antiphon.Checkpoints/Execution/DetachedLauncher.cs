@@ -72,10 +72,13 @@ public sealed class DetachedLauncher
                 throw;
             }
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception)
+        catch (Exception ex)
         {
+            // Whatever failed after the start, the child does not outlive it: ended through the creation handle.
             TerminateProcess(info.hProcess, 1);
-            throw new InvalidOperationException("detached child did not stay running", ex);
+            if (ex is ArgumentException or InvalidOperationException or Win32Exception)
+                throw new InvalidOperationException("detached child did not stay running", ex);
+            throw;
         }
         finally
         {
@@ -96,7 +99,8 @@ public sealed class DetachedLauncher
 
         var startup = new StartupInfo { cb = Marshal.SizeOf<StartupInfo>() };
         const uint flags = 0x00000008 | 0x00000200;
-        if (!CreateProcessW(null, command.ToString(), IntPtr.Zero, IntPtr.Zero, false, flags, IntPtr.Zero,
+        // CreateProcessW may write to its command line, so it gets a buffer of its own, not a string.
+        if (!CreateProcessW(null, command, IntPtr.Zero, IntPtr.Zero, false, flags, IntPtr.Zero,
                 request.WorkingDirectory, ref startup, out var info))
         {
             throw new Win32Exception(Marshal.GetLastWin32Error(), "CreateProcessW failed");
@@ -149,7 +153,7 @@ public sealed class DetachedLauncher
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern bool CreateProcessW(
         string? lpApplicationName,
-        string lpCommandLine,
+        StringBuilder lpCommandLine,
         IntPtr lpProcessAttributes,
         IntPtr lpThreadAttributes,
         bool bInheritHandles,

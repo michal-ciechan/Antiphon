@@ -204,14 +204,19 @@ public static class GitSnapshot
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
-                // A console of its own (and its conhost.exe) only when this process has none to share.
+                // A console of its own (and its conhost.exe) only when this process has none to share. Standard input
+                // is a pipe closed at once and git prompts for nothing, so a child sharing the console never reads it.
                 CreateNoWindow = CheckpointProcessRunner.ChildNeedsOwnConsole(),
+                RedirectStandardInput = true,
             };
+            psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
+            psi.Environment["GCM_INTERACTIVE"] = "never";
             foreach (var arg in args)
                 psi.ArgumentList.Add(arg);
             using var process = Process.Start(psi);
             if (process is null)
                 return "git-failed";
+            try { process.StandardInput.Close(); } catch (IOException) { }
             var stdout = process.StandardOutput.ReadToEnd();
             if (!process.WaitForExit(30_000))
             {
@@ -219,10 +224,13 @@ public static class GitSnapshot
                 return "git-failed timeout";
             }
 
+            // A console Ctrl+C that reached the shared-console child first is the caller's cancellation, not git's answer.
+            if (CheckpointProcessRunner.EndedByConsoleInterrupt(OperatingSystem.IsWindows() && !psi.CreateNoWindow, process.ExitCode))
+                throw new CheckpointProcessRunner.ConsoleInterruptedException();
             // Only the end: porcelain status opens with a space column (" M path") that a full trim would cut.
             return process.ExitCode == 0 ? stdout.TrimEnd() : "git-failed " + process.ExitCode;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not CheckpointProcessRunner.ConsoleInterruptedException)
         {
             return "git-failed " + ex.Message;
         }

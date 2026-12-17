@@ -71,10 +71,18 @@ public sealed class ProcessLeaseHolder : ILeaseHolder
     // (CreateNoWindow) costs a conhost.exe per holder, and sharing this process's console would deliver a console
     // Ctrl+C to the holder, which has no handler and would exit, releasing the slot while the build it covers may
     // still be stopping. It inherits no handles, so it cannot keep another child's output pipe open either.
+    // The host is this process's own dotnet.exe when it runs under one (the tool as `dotnet Antiphon.Checkpoints.dll`),
+    // so nothing is searched for; else "dotnet" is found as before (CreateProcess's search, as Process.Start's). The
+    // holder runs in the tool's own folder, not the caller's working directory.
     private static Process StartWindows(string dll, int parentPid) =>
-        DetachedLauncher.StartRetained(new LaunchRequest("dotnet",
+        DetachedLauncher.StartRetained(new LaunchRequest(HostDotnet(Environment.ProcessPath),
             [dll, "hold", "--parent", parentPid.ToString(System.Globalization.CultureInfo.InvariantCulture)],
-            Environment.CurrentDirectory));
+            AppContext.BaseDirectory));
+
+    internal static string HostDotnet(string? processPath) =>
+        processPath is { Length: > 0 } path && Path.IsPathFullyQualified(path)
+            && string.Equals(Path.GetFileName(path), "dotnet.exe", StringComparison.OrdinalIgnoreCase)
+            ? path : "dotnet";
 
     private static Process StartRedirected(string dll, int parentPid)
     {

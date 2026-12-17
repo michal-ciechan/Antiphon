@@ -129,7 +129,7 @@ namespace Antiphon.Checkpoints
                 }
                 return RunCoreAsync(start, readStdout, deadline.Token, beforeStart).GetAwaiter().GetResult();
             }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested && !(ex is ConsoleInterruptedException))
             { return new Captured<T> { Exit = 128, TimedOut = true }; }
         }
 
@@ -573,6 +573,9 @@ namespace Antiphon.Checkpoints
             start.Environment["GIT_NO_REPLACE_OBJECTS"] = "1";
             start.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
             start.Environment["GIT_CONFIG_GLOBAL"] = nullPath;
+            // No prompt on the terminal or from Git Credential Manager: the child may share the caller's console.
+            start.Environment["GIT_TERMINAL_PROMPT"] = "0";
+            start.Environment["GCM_INTERACTIVE"] = "never";
             // Disable fsmonitor, hooks, external diff, attributes, auto-gc and
             // auto-maintenance for this child. These settings do not identify or
             // remove a Windows pipe holder. Desktop C1313_BaselineAuthority still
@@ -596,6 +599,8 @@ namespace Antiphon.Checkpoints
                 if (!exists) throw new System.ComponentModel.Win32Exception(2);
             }
             start.UseShellExecute = false; start.RedirectStandardOutput = true; start.RedirectStandardError = true; start.CreateNoWindow = ChildNeedsOwnConsole();
+            // Standard input is a pipe closed at once: a child reads end-of-file, never the caller's console input.
+            start.RedirectStandardInput = true;
             if (OperatingSystem.IsLinux())
             {
                 // A private session keeps descendants addressable after the direct child exits.
@@ -608,6 +613,7 @@ namespace Antiphon.Checkpoints
             if (!process.Start()) throw new InvalidOperationException("process did not start");
             try
             {
+                try { process.StandardInput.Close(); } catch (IOException) { }
                 if (OperatingSystem.IsWindows())
                 {
                     job = CreateJobObject(IntPtr.Zero, null);
@@ -620,6 +626,8 @@ namespace Antiphon.Checkpoints
                 var stderr = process.StandardError.ReadToEndAsync(cancellationToken);
                 // This token covers BOTH direct-child exit and inherited redirected descriptors.
                 await Task.WhenAll(process.WaitForExitAsync(cancellationToken), stdout, stderr).WaitAsync(cancellationToken).ConfigureAwait(false);
+                if (EndedByConsoleInterrupt(OperatingSystem.IsWindows() && !start.CreateNoWindow, process.ExitCode))
+                    throw new ConsoleInterruptedException();
                 return new Captured<T> { Exit = process.ExitCode, Stdout = await stdout.ConfigureAwait(false), Stderr = await stderr.ConfigureAwait(false) };
             }
             finally
@@ -639,6 +647,21 @@ namespace Antiphon.Checkpoints
         // where sharing is impossible and a console-less CreateProcess would open a visible window. A shared console
         // also delivers the console's Ctrl+C/Ctrl+Break/close events to the child, as for any child a shell starts.
         // Off Windows CreateNoWindow has no effect and stays true.
+        // A child that shares this process's console gets the console's Ctrl+C with it, and can end with
+        // STATUS_CONTROL_C_EXIT before this process's own cancellation handler has run. That exit is the caller's
+        // cancellation arriving early, never the child's answer (a git or msbuild failure): it surfaces as
+        // ConsoleInterruptedException (an OperationCanceledException), not as a result. Exit 130 alone is not
+        // taken for it: a child may exit 130 for its own reasons, and Windows reports the interrupt as 0xC000013A.
+        public static bool EndedByConsoleInterrupt(bool sharedConsole, int exitCode) =>
+            sharedConsole && exitCode == StatusControlCExit;
+
+        public const int StatusControlCExit = unchecked((int)0xC000013A);
+
+        public sealed class ConsoleInterruptedException : OperationCanceledException
+        {
+            public ConsoleInterruptedException() : base("child ended by a console interrupt (STATUS_CONTROL_C_EXIT)") { }
+        }
+
         public static bool ChildNeedsOwnConsole() =>
             !OperatingSystem.IsWindows() || GetConsoleProcessList(new uint[1], 1) == 0;
 
