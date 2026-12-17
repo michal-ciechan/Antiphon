@@ -73,6 +73,44 @@ public sealed class RunSchedulerTests : CheckpointTestBase
             new("unknown", "clock-unaligned"));
     }
 
+    // A started row's first published state already carries its slot wait: the row is never published running
+    // with no slot (the state RunRowAsync overwrote with "acquiring" in a second, back-to-back write).
+    [Test]
+    public async Task a_started_row_is_published_once_with_its_slot_acquiring()
+    {
+        var root = TempDir();
+        var manifest = new CheckpointManifest();
+        manifest.Builds.Add(new BuildSpec { Id = "bin-a", Project = "tests/Antiphon.Tests", OutputPath = "bin-a/" });
+        manifest.Checkpoints.Add(CheckpointFixtures.Row("CP-1", "bin-a"));
+        manifest.Checkpoints.Add(new CheckpointSpec { Id = "CP-2", Command = "probe" });
+        foreach (var row in manifest.Checkpoints) row.Expect = [];
+        Directory.CreateDirectory(ProjectWriteRoots.DirectoryOf(Path.GetFullPath(Path.Combine(root, "tests/Antiphon.Tests"))));
+        var state = new RunState { RunId = "row-start", StartedAt = DateTimeOffset.UtcNow };
+        var published = new List<string>();
+        var driver = InstantDriver(driver =>
+            driver.When(request => request.Arguments.Contains("probe"), (_, _) => Task.FromResult(new DriverResult(0, "", ""))));
+        var result = await new RunScheduler(driver, new FakePlatform()).RunAsync(new SchedulerRequest
+        {
+            Manifest = manifest, Rows = manifest.Checkpoints, RunDirectory = root, WorkingDirectory = root,
+            State = state, Slots = new FixedSlotClient("granted"), Width = 1,
+            Commit = new string('a', 40), ExpectedSourceSha = new string('a', 40),
+            TotalTimeout = TimeSpan.FromMinutes(5),
+            Publish = () => published.Add(string.Join(",", state.Rows.Select(row => row.Id + "=" + row.State + "/" + (row.Slot ?? "-")))),
+        }, CancellationToken.None);
+
+        result.ExitCode.ShouldBe(ExitCodes.Green, string.Join(" | ", published));
+        foreach (var id in new[] { "CP-1", "CP-2" })
+        {
+            var rowStates = published.Select(line => line.Split(',').Single(part => part.StartsWith(id + "=", StringComparison.Ordinal))).ToList();
+            rowStates.ShouldNotContain(id + "=running/-", string.Join(" | ", published));
+            var started = rowStates.FindIndex(part => part.StartsWith(id + "=running/", StringComparison.Ordinal));
+            started.ShouldBeGreaterThan(0, string.Join(" | ", published));
+            rowStates[started].ShouldBe(id + "=running/acquiring", string.Join(" | ", published));
+            rowStates.Count(part => part == id + "=running/acquiring").ShouldBe(1, string.Join(" | ", published));
+            rowStates[started + 1].ShouldNotBe(id + "=running/acquiring", string.Join(" | ", published));
+        }
+    }
+
     private static void Check(string label, BuildAvailabilityRequest request, ObservedBuild producer,
         BuildCustodyEvidence? custody, BuildAvailabilityResult expected)
         => BuildAvailability.Classify(request, producer, custody).ShouldBe(expected, label);

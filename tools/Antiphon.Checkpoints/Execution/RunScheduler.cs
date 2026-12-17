@@ -231,6 +231,9 @@ public sealed class RunScheduler
                     rowProgress.State = "running";
                     rowProgress.StartedAt = _buildTimeProvider.GetUtcNow();
                     rowProgress.LastOutputAt = rowProgress.StartedAt;
+                    // RunRowAsync's first step is to wait for the row's slot. Publishing that here, in the one write
+                    // that marks the row running, replaces a second write made synchronously right after this one.
+                    rowProgress.Slot = "acquiring";
                     var concurrent = running.Count + 1;
                     if (concurrent > request.State.MaxConcurrentRows)
                         request.State.MaxConcurrentRows = concurrent;
@@ -753,8 +756,7 @@ public sealed class RunScheduler
         try
         {
         var started = _buildTimeProvider.GetUtcNow();
-        progress.Slot = "acquiring";
-        Publish(request);
+        // The scheduler published this row running with its slot acquiring just before calling here.
         await using var lease = await budget.AcquireAsync(request.Slots, session, spec.Id + "@" + (spec.Build ?? "command"), activity,
             TimeSpan.FromMinutes(request.Manifest.Build.SlotWaitMinutes), value => progress.WaitedSeconds = Math.Max(progress.WaitedSeconds, value), cancellationToken).ConfigureAwait(false);
         progress.Slot = lease.State;
