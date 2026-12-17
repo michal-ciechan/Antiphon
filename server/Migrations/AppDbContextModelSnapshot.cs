@@ -4153,6 +4153,9 @@ namespace Antiphon.Server.Migrations
                     b.Property<Guid>("ProjectId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("ReviewPickupEnabledAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<bool>("SyncCardFiles")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -7818,6 +7821,55 @@ namespace Antiphon.Server.Migrations
                         .HasDatabaseName("IX_GateDecisions_WorkflowId");
 
                     b.ToTable("GateDecisions", (string)null);
+                });
+
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.GitHubReviewPickup", b =>
+                {
+                    b.Property<string>("Repository")
+                        .HasColumnType("text");
+
+                    b.Property<int>("IssueNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("EventId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("ActorId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("AdmittedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("BoardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CommentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Disposition")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("EnabledAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("EventAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("TaskId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Repository", "IssueNumber", "EventId");
+
+                    b.HasIndex("AdmittedAtUtc");
+
+                    b.HasIndex("TaskId")
+                        .IsUnique();
+
+                    b.ToTable("GitHubReviewPickups");
                 });
 
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.HealthWatch", b =>
