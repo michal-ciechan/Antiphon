@@ -16,6 +16,32 @@ namespace Antiphon.SessionRunner.Tests;
 public class RunnerCapacityCountTests
 {
     [Test]
+    public async Task C2584_Generation_kill_cannot_acknowledge_a_child_that_outlives_the_exit_wait()
+    {
+        var requests = 0;
+        var child = new StubChild { Kill = _ => { requests++; return Task.FromResult(true); } };
+        var (runtime, root, sessionId, manifest) = LiveSeat(child);
+        try
+        {
+            var generation = SessionGeneration.Normalize(DateTime.UtcNow);
+            runtime.SessionForTests(sessionId).BindDialogChildForTest(child, generation, "ready");
+            var result = await runtime.KillGenerationAsync(sessionId, generation, TimeSpan.Zero, default);
+
+            requests.ShouldBe(1);
+            runtime.List().Single().Status.ShouldBe("Running");
+            File.Exists(manifest).ShouldBeTrue();
+            result.AcceptedStartedAt.ShouldBe(generation);
+            result.Killed.ShouldBeFalse();
+            result.Outcome.ShouldBe("exit-unconfirmed");
+        }
+        finally
+        {
+            await runtime.DisposeAsync();
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [Test]
     public async Task Dead_host_adoption_does_not_occupy_a_slot_and_release_forgets_it()
     {
         var root = Path.Combine(Path.GetTempPath(), "antiphon-c653-cap-" + Guid.NewGuid().ToString("N"));
