@@ -1108,10 +1108,11 @@ isolates each item and reports errors after processing the remaining batch.
   or stop commits its non-resumable state and `pending:kill-generation:` intent together
   before the first kill RPC (CARD-2584). The first attempt and the slot job lock the same
   intent. Cancellation, admission refusal, a 429 or loss of the reply leaves that obligation
-  pending. For a remote card resume still Starting, both caller cancellation and an
-  explicit stop instead persist the launch fence in the Stopping row. The generation,
-  runner store, card and workspace stay bound until the runner returns `LaunchFenced`.
-  A missing process can still be in provider preflight.
+  pending. An explicit stop of any remote Starting launch, including a cardless
+  standing resume, persists the launch fence in the Stopping row. Cancellation of a
+  remote card resume uses the same fence. A missing process can still be in provider
+  preflight. Even if the launch caller receives a rejection, the generation, runner
+  store, workspace and any card stay bound until the runner returns `LaunchFenced`.
   Recovery refuses attachment to a generation with a pending kill. Provider readiness
   can type probes before any queue call and promote a legacy Starting session. The queue checks
   the exact runner, session and generation before any automatic input or attempt charge,
