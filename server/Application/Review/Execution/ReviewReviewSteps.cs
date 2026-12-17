@@ -341,6 +341,9 @@ public sealed record PublishOutput(IReadOnlyList<string> Inline, IReadOnlyList<s
 {
     public IReadOnlyDictionary<string, ReviewVerification>? VerificationByFinding { get; init; }
 
+    /// <summary>The extra checks of each finding created by this publication. Older outputs have no such evidence.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<string>>? AlsoChecksByFinding { get; init; }
+
     /// <summary>GitHub #93: findings posted as threads on a proxy diff line: key, real location, host line and the rule that chose it.</summary>
     public IReadOnlyList<string> Proxied { get; init; } = [];
 
@@ -1630,6 +1633,7 @@ public static class ReviewReviewSteps
         var next = findings.Select(f => int.TryParse(f.Key.AsSpan(1), out var n) ? n : 0).DefaultIfEmpty(0).Max() + 1;
 
         var created = new List<(ReviewFinding Finding, FindingCandidate Candidate)>();
+        var alsoChecksByFinding = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
         IReadOnlySet<string> noDiff = new HashSet<string>(StringComparer.Ordinal);
         foreach (var candidate in candidates)
         {
@@ -1675,6 +1679,7 @@ public static class ReviewReviewSteps
             walk.Store.AddFinding(finding);
             findings.Add(finding);
             created.Add((finding, candidate));
+            alsoChecksByFinding.Add(finding.Key, candidate.AlsoChecks ?? []);
         }
 
         var verificationByFinding = new Dictionary<string, ReviewVerification>(StringComparer.Ordinal);
@@ -1984,6 +1989,7 @@ public static class ReviewReviewSteps
             belowBar.Select(f => f.Key).ToList(), reviewId, reviewUrl)
             {
                 Proxied = proxied, ProxyHosts = proxyHosts.Values.ToList(), VerificationByFinding = verificationByFinding, ExternalReplies = externalReplies,
+                AlsoChecksByFinding = alsoChecksByFinding,
                 NoDiff = noDiff.Order(StringComparer.Ordinal).ToList(),
             }, proxyUsage);
     }
