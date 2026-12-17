@@ -197,7 +197,8 @@ public sealed class ReviewPublications
                 || verdictTag is not null && c.Body.Contains(verdictTag, StringComparison.Ordinal))).ToList();
         if (matches.Any(c => !MatchesSummary(c.Body, expected)))
             return Task.FromResult(Marker.Ambiguous);
-        return VerifyAuthorsAsync(binding, matches.Select(c => c.AuthorLogin).ToList(), ct);
+        // REST returns the account login. The app and the account named by its bare slug are distinct.
+        return VerifyAuthorsAsync(binding, matches.Select(c => c.AuthorLogin).ToList(), StringComparer.OrdinalIgnoreCase.Equals, ct);
     }
 
     private static bool MatchesSummary(string body, string expected)
@@ -229,7 +230,8 @@ public sealed class ReviewPublications
             ?? throw new CodeHostException(CodeHostFailureKind.Unavailable, "Could not locate the thread to reconcile a pending reply.");
         var authors = thread.Comments.Skip(1).Where(c => c.Body.Contains(marker, StringComparison.Ordinal))
             .Select(c => c.AuthorLogin).ToList();
-        var found = await VerifyAuthorsAsync(binding, authors, ct);
+        // Only GraphQL thread authors may identify the app by its bare slug.
+        var found = await VerifyAuthorsAsync(binding, authors, ReviewThreadSync.IsPostingIdentity, ct);
         return found switch
         {
             Marker.Verified => true,
@@ -244,15 +246,15 @@ public sealed class ReviewPublications
     private enum Marker { Missing, Verified, Ambiguous }
 
     // Any marker blocks a resend. Acknowledgement needs verified ownership of every match.
-    private static async Task<Marker> VerifyAuthorsAsync(CodeHostBinding binding, IReadOnlyList<string> authors, CancellationToken ct)
+    private static async Task<Marker> VerifyAuthorsAsync(CodeHostBinding binding, IReadOnlyList<string> authors,
+        Func<string, string, bool> matchesLogin, CancellationToken ct)
     {
         if (authors.Count == 0)
             return Marker.Missing;
         var login = await binding.Host.GetPostingLoginAsync(binding.Target, ct);
         // Neither GitHub's missing-author sentinel nor the default bot login proves ownership.
         if (string.IsNullOrWhiteSpace(login) || authors.Any(author => string.IsNullOrWhiteSpace(author)
-            || ReviewThreadSync.Bare(author).Equals("ghost", StringComparison.OrdinalIgnoreCase)
-            || !ReviewThreadSync.IsPostingIdentity(author, login)))
+            || matchesLogin(author, "ghost") || !matchesLogin(author, login)))
             return Marker.Ambiguous;
         return Marker.Verified;
     }
