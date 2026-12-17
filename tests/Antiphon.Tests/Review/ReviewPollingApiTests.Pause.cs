@@ -28,6 +28,76 @@ namespace Antiphon.Tests.Review;
 public partial class ReviewPollingApiTests
 {
     [Test]
+    [Arguments(25560, false)]
+    [Arguments(25561, true)]
+    public async Task C2555_repair_failed_resume_keeps_the_pause_and_holds_the_next_push(int number, bool failDecision)
+    {
+        var pr = OpenCleanPr(number);
+        using var client = factory.CreateClient();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var store = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
+        var kafka = factory.Services.GetRequiredService<IOptions<ReviewKafkaEventSettings>>().Value;
+        var enabled = kafka.Enabled;
+        string? id = null;
+        try
+        {
+            factory.Host.RequiredChecks = ["build"];
+            factory.Host.Checks[HeadSha] = [new CodeHostCheck("build", CodeHostCheckState.Pending)];
+            id = await StartRunAsync(client, number);
+            await WaitForAsync(client, id, "AwaitingChecks", iterations: 1);
+            kafka.Enabled = true;
+            var path = $"/api/review-runs/{id}";
+            (await client.PostAsJsonAsync($"{path}/pause", new { reason = "pairing" })).EnsureSuccessStatusCode();
+            var pause = (await ActivePrOverridesAsync(number)).ShouldHaveSingleItem();
+            var announcements = pr.Read(x => x.ConversationReplies.ToArray());
+            announcements.ShouldContain(body => body.Contains("Automatic review rounds are paused"));
+
+            // Reject just this PR's Resume insert, after the override write has succeeded.
+            if (failDecision)
+                await db.Database.ExecuteSqlRawAsync("""
+                    ALTER TABLE review_trigger_override_decision ADD CONSTRAINT c2555_reject_resume
+                    CHECK (pr <> 25561 OR decision->>'event' <> 'Resume') NOT VALID
+                    """);
+            using var response = await client.PostAsJsonAsync($"{path}/resume",
+                new { reason = failDecision ? "ready" : "ready\0now" });
+            var run = await client.GetFromJsonAsync<JsonElement>(path);
+            var active = await ActivePrOverridesAsync(number);
+            var audit = await store.DecisionsAsync(ReviewRunScope.Instance, DefaultIdentity.Key, number, null, 10, default);
+            var events = await db.ReviewOutboxEvents.AsNoTracking()
+                .Where(e => e.Type == "review.trigger.decided" && e.PrNumber == number).Select(e => e.Data).ToListAsync();
+            pr.Read(x => x.ConversationReplies.ToArray()).ShouldBe(announcements);
+
+            pr.Push(FixedHeadSha, FixFiles, FixDiff);
+            (await client.PostAsync($"{path}/refresh", null)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
+            var held = await client.GetFromJsonAsync<JsonElement>(path);
+            response.StatusCode.ShouldBe(failDecision ? HttpStatusCode.InternalServerError : HttpStatusCode.BadRequest);
+            active.ShouldHaveSingleItem().Id.ShouldBe(pause.Id);
+            run.GetProperty("paused").GetProperty("reason").GetString().ShouldBe("pairing");
+            run.GetProperty("triggerPolicyReason").GetString().ShouldBe("Review updates paused by ops: pairing");
+            audit.ShouldContain(d => d.Event == "Pause");
+            audit.ShouldNotContain(d => d.Event == "Resume");
+            using var payload = JsonDocument.Parse(events.ShouldHaveSingleItem());
+            payload.RootElement.GetProperty("event").GetString().ShouldBe("Pause");
+            held.GetProperty("iterations").GetArrayLength().ShouldBe(1);
+            held.GetProperty("behindHeadSha").GetString().ShouldBe(FixedHeadSha);
+            pr.Status(ReviewWalk.ApprovalStatusContext, FixedHeadSha).ShouldNotBeNull()
+                .Description.ShouldBe(ReviewPause.StatusDescription("ops"));
+        }
+        finally
+        {
+            kafka.Enabled = enabled;
+            factory.Host.RequiredChecks = null;
+            factory.Host.Checks.Clear();
+            factory.Host.ContainsPullRequest = null;
+            if (failDecision)
+                await db.Database.ExecuteSqlRawAsync("ALTER TABLE review_trigger_override_decision DROP CONSTRAINT IF EXISTS c2555_reject_resume");
+            if (id is not null)
+                await RetireSeededRunsAsync(number, Guid.Parse(id));
+        }
+    }
+
+    [Test]
     public async Task C2555_notice_counts_from_the_reviewed_head_updates_in_place_and_falls_back_on_compare_failure()
     {
         const int number = 25559;
