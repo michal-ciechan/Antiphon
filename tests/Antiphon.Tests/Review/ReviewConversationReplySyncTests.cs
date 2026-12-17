@@ -203,6 +203,41 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
     }
 
     [Test]
+    [Arguments(257417, HttpStatusCode.OK)]
+    [Arguments(257418, HttpStatusCode.Forbidden)]
+    public async Task C2574_author_settlement_escalates_once_when_a_late_collaborator_is_unverified(int number,
+        HttpStatusCode lookup, CancellationToken ct)
+    {
+        var run = NewRun(number, Stamp);
+        var finding = NewFinding(run, Stamp);
+        finding.ExternalCommentId = "inline-8";
+        run.Findings.Add(finding);
+        using var github = new ReplyHandler(run);
+        var submitted = Stamp.AddHours(2).AddSeconds(1);
+        github.Reviews = [github.Review(71, "author", "COLLABORATOR", "F8: by design", submitted)];
+        // Both passes read the thread node first, then see a different live author or a denial.
+        foreach (var response in new[] { HttpStatusCode.OK, lookup, HttpStatusCode.OK, lookup })
+            github.PullResponses.Enqueue(response);
+
+        var replayed = await AssertSyncAndReplayAsync(run, github, "accept", saved =>
+        {
+            saved.Status.ShouldBe(ReviewFindingStatus.Disputed);
+            var dispute = saved.Events.Single(e => e.Action == ReviewFindingAction.Dispute);
+            dispute.ActorLogin.ShouldBe("author");
+            dispute.Intent.ShouldBe(ReviewReplyIntent.ByDesign);
+            dispute.CreatedAt.ShouldBe(submitted);
+            dispute.Text.ShouldBe("F8: by design\n\n(pr review 71 F8)");
+            var reply = saved.Events.Where(e => e.SyncState == ReviewSyncState.Pending).ShouldHaveSingleItem();
+            reply.ActorLogin.ShouldBe(ReviewWalk.BotLogin);
+            reply.Action.ShouldBe(ReviewFindingAction.Reply);
+            reply.Text!.ShouldEndWith("<!-- antiphon:dispute:escalated -->");
+            saved.Events.Count.ShouldBe(2);
+        }, expectGate: true, ct);
+        replayed.Events.Single(e => e.Action == ReviewFindingAction.Reply).CreatedAt.ShouldBe(submitted);
+        github.PullResponses.ShouldBeEmpty();
+    }
+
+    [Test]
     [Arguments(257413, "accept", false)]
     [Arguments(257414, "hold", false)]
     [Arguments(257415, "accept", true)]
@@ -243,7 +278,7 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
             saved.Status.ShouldBe(ReviewFindingStatus.Deferred);
             saved.Events.ShouldNotContain(e => e.Text!.Contains("<!-- antiphon:dispute:author-"));
             saved.Events.Count.ShouldBe(3);
-        }, ct);
+        }, expectGate: false, ct);
     }
 
     private Task AssertDecisionAndReplayAsync(ReviewRun run, ReplyHandler github, string mode, ReviewFindingStatus status,
@@ -262,11 +297,11 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
                 settlement.Text!.ShouldContain("live says this is by design");
             saved.Events.Count.ShouldBe(disputes.Length + 1);
             saved.Status.ShouldBe(status);
-        }, ct);
+        }, expectGate: false, ct);
     }
 
-    private async Task AssertSyncAndReplayAsync(ReviewRun run, ReplyHandler github, string mode,
-        Action<ReviewFinding> assertFinding, CancellationToken ct)
+    private async Task<ReviewFinding> AssertSyncAndReplayAsync(ReviewRun run, ReplyHandler github, string mode,
+        Action<ReviewFinding> assertFinding, bool expectGate, CancellationToken ct)
     {
         using var client = new HttpClient(github, disposeHandler: false);
         var policy = Options.Create(new ReviewPolicySettings { Disputes = new() { AuthorAcceptsRisk = mode, MaxHolds = 0 } });
@@ -286,18 +321,24 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
             (await service.SyncThreadsAsync(reloaded, Stamp.AddHours(3), ct)).ShouldNotBeNull();
             await db.SaveChangesAsync(ct);
         }
-        (await ReadDecisionAsync()).ShouldBe(original);
+        var replayed = await ReadDecisionAsync();
+        replayed.Events.Select(e => e.Id).Order().ShouldBe(original.Events.Select(e => e.Id).Order());
         var requests = new[] { github.Pull, "/api/graphql", github.IssueComments, github.Pull + "/reviews", github.Pull };
         github.Paths.ShouldBe(requests.Concat(requests));
+        return replayed;
 
-        async Task<Guid[]> ReadDecisionAsync()
+        async Task<ReviewFinding> ReadDecisionAsync()
         {
             await using var read = factory.Services.CreateAsyncScope();
             var db = read.ServiceProvider.GetRequiredService<AppDbContext>();
             var saved = await db.ReviewFindings.AsNoTracking().Include(f => f.Events).SingleAsync(f => f.RunId == run.Id, ct);
             assertFinding(saved);
-            (await db.ReviewGates.AnyAsync(g => g.RunId == run.Id && g.Kind == ReviewGateKind.DisputedFindings, ct)).ShouldBeFalse();
-            return saved.Events.Select(e => e.Id).Order().ToArray();
+            var gates = await db.ReviewGates.Where(g => g.RunId == run.Id && g.Kind == ReviewGateKind.DisputedFindings).ToListAsync(ct);
+            if (expectGate)
+                ReviewDisputes.GateFindingKeys(gates.ShouldHaveSingleItem()).ShouldBe(new[] { saved.Key });
+            else
+                gates.ShouldBeEmpty();
+            return saved;
         }
     }
 
