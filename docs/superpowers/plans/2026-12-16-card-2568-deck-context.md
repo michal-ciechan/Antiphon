@@ -188,17 +188,23 @@ other builds separately. Review measured 580 seconds for the longest build and
 CP-10 shares the service build. Its two minute estimate is provisional based on
 CP-8's 61 seconds. Collect both reports and TRX timings with unchanged timeouts.
 
+At a066bf7b5f CP-2 passed 58 of 63. Two duplicate-member cases, one reused
+name and both cache identity checks failed. CP-10 passed the legacy case.
+Open and regenerate both tried to read the stale deck's null current ID.
+The build took 456 seconds, CP-2 and CP-10 test bodies 36.7 and 7.2 seconds.
+Slot admission took 1,261 of 2,018 seconds. Keep Final on separate builds.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---|---|
-| CP-1 | all | `tests/Antiphon.Server.Review.Tests -> bin-c2568-dc71-final-diff/` | context | `/*/*/ReviewDeckDiffTests/*` | V-1, V-2, V-3 | all listed, 0 failed | 24 | 6 |
-| CP-2 | all | `tests/Antiphon.Tests -> bin-c2568-4d8a-red-service/` | service | `/*/*/ReviewDeckSlideTests/*` | V-2, V-4, R-1, D1-D5 | all listed, 0 failed | 63 | 9 |
-| CP-3 | all | `tests/Antiphon.Tests.Invariants -> bin-c2568-dc71-final-fixture/` | fixture | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | all listed, 0 failed | 1 | 2 |
+| CP-1 | all | `tests/Antiphon.Server.Review.Tests -> bin-c2568-4d8a-final-diff/` | context | `/*/*/ReviewDeckDiffTests/*` | V-1, V-2, V-3 | all listed, 0 failed | 24 | 6 |
+| CP-2 | all | `tests/Antiphon.Tests -> bin-c2568-4d8a-final-service/` | service | `/*/*/ReviewDeckSlideTests/*` | V-2, V-4, R-1, D1-D5 | all listed, 0 failed | 63 | 9 |
+| CP-3 | all | `tests/Antiphon.Tests.Invariants -> bin-c2568-4d8a-final-fixture/` | fixture | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | all listed, 0 failed | 1 | 2 |
 | CP-4 | all | CP-2 | layering | `/*/*/C1729LayeringGuardTests/*` | R-2 | all listed, 0 failed | 12 | 1 |
 | CP-5 | all | CP-2 | final-guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)/*` | R-2 | all listed, 0 failed | 74 | 2 |
 | CP-6 | all | CP-2 | recheck | `/*/*/ReviewDeckSlideTests/(Published_folds_come_from_the_declared_verifier_even_when_a_decoy_runs_later*)\|(Same_round_recheck_leaves_checks_folded_only_in_the_failed_attempt_unanswered*)` | R-1, D2 | all listed, 0 failed | 3 | 1 |
 | CP-7 | all | CP-2 | survivors | `/*/*/ReviewDeckSlideTests/Disagreeing_verifiers_only_supply_the_survivors_bound_by_publish` | R-1, D2 | all listed, 0 failed | 2 | 1 |
 | CP-8 | all | CP-2 | history | `/*/*/ReviewEndToEndApiTests/C2561_Intake_refuses_without_spending_then_same_head_retry_uses_both_inputs_and_only_then_caches` | V-4, R-1 | all listed, 0 failed | 1 | 1 |
-| CP-9 | all | `tests/Antiphon.Server.Persistence.Tests -> bin-c2568-dc71-final-store/` | persistence | `/*/*/(AppDbContextModelTests*)\|(ReviewDeckIncrementalSchemaTests*)\|(ReviewDeckLazyGenerationSchemaTests*)\|(ReviewDeckMembersSchemaTests*)\|(ReviewDecksSchemaTests*)\|(SessionTranscriptSummaryMigrationInvariantTests*)/*` | R-2, D2, D5 | all listed, 0 failed | 28 | 4 |
+| CP-9 | all | `tests/Antiphon.Server.Persistence.Tests -> bin-c2568-4d8a-final-store/` | persistence | `/*/*/(AppDbContextModelTests*)\|(ReviewDeckIncrementalSchemaTests*)\|(ReviewDeckLazyGenerationSchemaTests*)\|(ReviewDeckMembersSchemaTests*)\|(ReviewDecksSchemaTests*)\|(SessionTranscriptSummaryMigrationInvariantTests*)/*` | R-2, D2, D5 | all listed, 0 failed | 28 | 4 |
 | CP-10 | all | CP-2 | decisions | `/*/*/ReviewEndToEndApiTests/C2561Round_Same_head_revision_switch_keeps_slide_inputs_bound_to_their_own_graph` | V-4, D3 | all listed, 0 failed | 3 | 2 |
