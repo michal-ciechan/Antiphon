@@ -984,8 +984,10 @@ public sealed class GitHubCodeHost(
             throw new CodeHostException(CodeHostFailureKind.Unavailable, $"GitHub did not report thread {id} as resolved.");
     }
 
+    // GraphQL combines the count and node selections on the same comments connection.
     private const string ThreadDetail = """
         nodes {
+          comments(first: 50) { totalCount }
           id isResolved isOutdated path line originalLine resolvedBy { login }
           comments(first: 50) { nodes { databaseId body createdAt url authorAssociation author { login } } }
           opening: comments(first: 1) { nodes { reactions { totalCount } } }
@@ -1123,6 +1125,8 @@ public sealed class GitHubCodeHost(
                 {
                     // GitHub #336: who resolved it, for the event that says how the finding was settled.
                     ResolvedBy = isResolved && node.TryGetProperty("resolvedBy", out var by) && by.ValueKind == JsonValueKind.Object ? Text(by, "login") : null,
+                    CommentsIncomplete = c.ValueKind != JsonValueKind.Object || !c.TryGetProperty("totalCount", out var commentTotal)
+                        || commentTotal.GetInt32() != comments.Count,
                 });
             }
 
@@ -1539,16 +1543,17 @@ public sealed class GitHubCodeHost(
     /// <c>html_url</c> has <c>/pull/</c>, or the comment carries a <c>pull_request_url</c>. The URL only
     /// changes when <paramref name="since"/> does, so a caller that keeps its cursor still gets 304s.
     /// </summary>
-    public Task<IReadOnlyList<CodeHostConversationComment>> ListConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct) =>
-        ListCommentsAsync(target, $"{RepoPath(target)}/issues/comments", since, ct);
+    public async Task<IReadOnlyList<CodeHostConversationComment>> ListConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct) =>
+        await ListCommentsAsync(target, null, since, ct);
 
     /// <summary>GitHub #321: <c>GET issues/{n}/comments?since=</c>, the PR's own conversation comments.</summary>
-    public Task<IReadOnlyList<CodeHostConversationComment>> ListPrConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct) =>
-        ListCommentsAsync(target, $"{RepoPath(target)}/issues/{RequirePr(target)}/comments", since, ct);
+    public Task<CodeHostConversationListing> ListPrConversationCommentsAsync(CodeHostTarget target, DateTime since, CancellationToken ct) =>
+        ListCommentsAsync(target, RequirePr(target), since, ct);
 
-    private async Task<IReadOnlyList<CodeHostConversationComment>> ListCommentsAsync(CodeHostTarget target, string path, DateTime since,
+    private async Task<CodeHostConversationListing> ListCommentsAsync(CodeHostTarget target, int? prNumber, DateTime since,
         CancellationToken ct)
     {
+        var path = prNumber is null ? $"{RepoPath(target)}/issues/comments" : $"{RepoPath(target)}/issues/{prNumber}/comments";
         var utc = since.Kind == DateTimeKind.Local ? since.ToUniversalTime() : DateTime.SpecifyKind(since, DateTimeKind.Utc);
         var stamp = utc.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture);
         var comments = new List<CodeHostConversationComment>();
@@ -1565,10 +1570,60 @@ public sealed class GitHubCodeHost(
             }
 
             if (count < PageSize)
-                break;
+                return new(comments, capped: false);
         }
 
-        return comments;
+        return new(comments, capped: true);
+    }
+
+    public async Task<IReadOnlyList<CodeHostConversationComment>> ListPullRequestCommentsAsync(CodeHostTarget target, CancellationToken ct)
+    {
+        RequireCapturedRepository(target);
+        var number = RequirePr(target);
+        var path = $"{RepoPath(target)}/issues/{number}/comments";
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(TimeSpan.FromSeconds(Math.Max(1, Host(target).TimeoutSeconds)));
+        try
+        {
+            // A deletion can move the next unread comment behind an offset. A short final
+            // page alone proves nothing across requests. Require an identical second view,
+            // including the authors and bodies, before using any multi-page evidence.
+            var comments = await ReadHistoryAsync(target, path, number, budget.Token);
+            if (comments.Count >= PageSize && !comments.SequenceEqual(await ReadHistoryAsync(target, path, number, budget.Token)))
+                throw new CodeHostException(CodeHostFailureKind.Unavailable, "Pull request comments changed during reconciliation.");
+            return comments;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new CodeHostException(CodeHostFailureKind.Unavailable, "Pull request comment reconciliation timed out.");
+        }
+    }
+
+    private async Task<List<CodeHostConversationComment>> ReadHistoryAsync(CodeHostTarget target, string path, int number, CancellationToken ct)
+    {
+        var comments = new List<CodeHostConversationComment>();
+        long previous = 0;
+        for (var page = 1; page <= MaxListingPages; page++)
+        {
+            var body = await GetAsync(target, $"{path}?per_page={PageSize}&page={page}", JsonMediaType, ct);
+            using var entries = ParseArray(body, "pull request comments");
+            if (entries.RootElement.GetArrayLength() > PageSize)
+                throw new CodeHostException(CodeHostFailureKind.Unavailable, "Unexpected pull request comment page size.");
+            foreach (var entry in entries.RootElement.EnumerateArray())
+            {
+                // The issue's comment feed is in ascending immutable comment ID order.
+                if (entry.ValueKind != JsonValueKind.Object || Text(entry, "body") is null
+                    || !entry.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.Number
+                    || !id.TryGetInt64(out var current) || current <= previous
+                    || ParseConversationComment(entry) is not { } comment || comment.PrNumber != number)
+                    throw new CodeHostException(CodeHostFailureKind.Unavailable, "Incomplete pull request comment evidence.");
+                previous = current;
+                comments.Add(comment);
+            }
+            if (entries.RootElement.GetArrayLength() < PageSize)
+                return comments;
+        }
+        throw new CodeHostException(CodeHostFailureKind.TooLarge, "Incomplete pull request history cannot rule out a previous delivery.");
     }
 
     /// <summary>CARD-2412: <c>GET pulls/{n}/reviews</c>, page by page, keeping submitted reviews that have a body.</summary>

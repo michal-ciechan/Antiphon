@@ -504,9 +504,12 @@ public partial class ReviewEndToEndApiTests
             var legacy = $"{evt.ActorDisplayName ?? evt.ActorLogin} will fix this.\n\nMoving the release after the flush.";
             var reply = fixture.Pr.Read(p => p.Replies.ShouldHaveSingleItem());
             reply.CommentId.ShouldBe(commentId);
-            reply.Body.ShouldBe(configured
+            var visible = configured
                 ? $"{legacy}\n\n[View this finding in Antiphon](<https://antiphon.test/review-base/reviews/{fixture.RunId:D}?tab=findings&finding=F1>)"
-                : legacy, "an absent or invalid (loopback) base keeps the legacy reply bytes");
+                : legacy;
+            evt.Id.ShouldNotBe(Guid.Empty);
+            reply.Body.ShouldBe($"{visible}\n\n<!-- antiphon-thread-reply:{evt.Id:N} -->",
+                "only a valid public base adds a backlink before the recovery marker for this event");
         }
         finally
         {

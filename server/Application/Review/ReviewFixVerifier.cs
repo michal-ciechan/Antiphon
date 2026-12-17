@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Execution;
@@ -67,6 +68,10 @@ public sealed record FixVerdict(string Key, string Verdict, double? Confidence, 
     /// <summary>GitHub #66: for an unverified answer, the verdict it leaned to (fixed, partly, not-fixed or outdated); null otherwise.</summary>
     public string? Leaning { get; init; }
 
+    /// <summary>A reply claim left the original agreement in place. The summary must not label it open.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? RetainedStatus { get; init; }
+
     /// <summary>
     /// GitHub #66: what the check said on the PR, without the probability or attribution (for example <c>still present at `abc1234` at
     /// `src/A.cs:42`</c>): replied on the finding's thread, and listed in the round summary for a finding with no thread. Null when it
@@ -83,15 +88,19 @@ public sealed record FixVerifyReport(string Method, string? Note, string Since, 
 {
     public IReadOnlyList<FixExtensionAudit>? ExtensionCalls { get; init; }
 
+    // For the locked save only. A confirmation can legitimately start from these otherwise closed statuses.
+    internal IReadOnlyDictionary<Guid, ReviewFindingStatus>? SettledClaims { get; init; }
+
     public string Describe()
     {
         if (Verdicts.Count == 0)
-            return "No open findings to verify";
+            return "No findings to verify";
         var counts = Verdicts.GroupBy(v => v.Verdict).OrderBy(g => Array.IndexOf(FixVerifyVerdicts.Order, g.Key))
             .Select(g => $"{g.Count()} {g.Key}");
-        var text = $"Fix check of {Verdicts.Count} open findings against the author's change since {ReviewIntake.Short(Since)} ({Method}): "
+        var text = $"Fix check of {Verdicts.Count} findings against the author's change since {ReviewIntake.Short(Since)} ({Method}): "
             + string.Join(", ", counts);
         var shown = Verdicts.Where(v => v.Verdict != FixVerifyVerdicts.Untouched).Select(v => $"{v.Key} {v.Verdict}"
+            + (v.RetainedStatus is { } status ? $" (still {status})" : "")
             + (v.Leaning is { } leaning ? $" leaning {leaning}" : "")
             + (v.Commit is { } c ? $" in {ReviewIntake.Short(c)}" : "") + (v.Citation is { } at ? $" at {at}" : "")
             + (v.Confidence is { } p ? $" (p={p:0.00}{(v.Escalated ? ", escalated" : "")})" : "")).ToList();
@@ -107,6 +116,9 @@ public sealed record FixVerifyResult(FixVerifyReport Report, IReadOnlyList<Decis
 /// <summary>Which head each finding was raised at, the base the change is read against, and the head now.</summary>
 public sealed record FixVerifyScope(string BaseSha, string? SinceBase, string Head, string LastReviewedHead, Func<ReviewFinding, (int Iteration, string Head)?> RaisedAt)
 {
+    internal Func<string, bool>? IsAuthor { get; init; }
+    internal bool OnDemand { get; init; }
+
     /// <summary>
     /// GitHub #146: every path in the PR's whole diff at <see cref="Head"/> (a rename's old path too); null or empty when the
     /// host did not list them, which turns the "no longer in the diff" shortcut off.
@@ -139,6 +151,9 @@ public static class FixVerifyVerdicts
     ];
 }
 
+internal sealed class IncompleteFixHistoryException() : ServiceUnavailableException(
+    "The pull request conversation reached the page limit and may be incomplete. No findings were checked.", "review_code_host_too_large");
+
 /// <summary>
 /// GitHub #115: verifies fixes of still-open findings (Open, WillFix, Disputed) on every re-review, and in reconcile and the
 /// finish check. For each finding the author's own change since it was raised (<see cref="ReviewAuthorChange"/>) gives the
@@ -169,6 +184,7 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
 
     /// <summary>GitHub #66: <c>https://github.com/owner/repo</c> for links to a new location at the head; null links nothing.</summary>
     public string? BlobRoot { get; init; }
+    internal string? Steer { get; init; }
 
     internal static Dictionary<string, JsonElement> ExtensionArguments(ReviewFinding finding, FixEvidence evidence) => new()
     {
@@ -308,9 +324,6 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
     [GeneratedRegex(@"[A-Za-z_][A-Za-z0-9_]*", RegexOptions.CultureInvariant)]
     private static partial Regex Ident();
 
-    [GeneratedRegex(@"(?<![0-9A-Za-z_])[0-9a-fA-F]{7,40}(?![0-9A-Za-z_])", RegexOptions.CultureInvariant)]
-    private static partial Regex ShaToken();
-
     [GeneratedRegex(@"\b(?:missing|no|lacks?|lacking|without|needs?|add)\s+(?:[\w-]+\s+){0,2}tests?\b|\buntested\b|\btest coverage\b|\bnot (?:covered|tested)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex TestGapText();
@@ -355,7 +368,12 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
         // GitHub #146: a person's unconfirmed Fixed is checked too (unless the instance trusts the author), so the fix check can
         // confirm it with the bot Fixed event that resolves its thread, or reject it and reopen the finding.
         var claimed = settings.TrustAuthorFixed ? new HashSet<ReviewFinding>() : findings.Where(ReviewRoundsPolicy.IsClaimedFixed).ToHashSet();
-        var open = findings.Where(f => (ReviewRoundsPolicy.OpenStatuses.Contains(f.Status) || claimed.Contains(f))
+        // A reply is evidence for verification, never a self-confirming Fixed or a reason to reopen an agreed disposition.
+        var settled = findings.Select(f => (Finding: f, Claim: ReviewReplyIntents.SettledFixClaim(f, scope.IsAuthor)))
+            .Where(x => x.Claim is not null).ToDictionary(x => x.Finding, x => x.Claim!);
+        if (scope.OnDemand && scope.IsAuthor is { } isAuthor)
+            await ReadPendingClaimsAsync(host, target, findings, settled, isAuthor, ct);
+        var open = findings.Where(f => (ReviewRoundsPolicy.OpenStatuses.Contains(f.Status) || claimed.Contains(f) || settled.ContainsKey(f))
                 && !f.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase))
             .OrderBy(f => f.CreatedAt).ToList();
         if (open.Count == 0)
@@ -368,6 +386,7 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
             open.Select(f => f.FilePath).Where(p => p.Length > 0).Distinct().ToList(), ct);
 
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);
+        IReadOnlyDictionary<string, string>? headDiff = null;
         var verdicts = new Dictionary<string, FixVerdict>(StringComparer.Ordinal);
         // GitHub #326: the PR description, read once, for findings about it.
         string? description = null;
@@ -392,9 +411,29 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
         {
             var commits = change.After(raised[finding]?.Head);
             var isClaim = claimed.Contains(finding);
-            var anchor = change.Commits.Count == 0 && !isClaim ? new FixAnchorLocation("unknown", null) : await LocateAsync(finding, readAtHead, files);
+            var inspectHead = scope.OnDemand || settled.ContainsKey(finding);
+            var anchor = change.Commits.Count == 0 && !isClaim && !inspectHead
+                ? new FixAnchorLocation("unknown", null) : await LocateAsync(finding, readAtHead, files);
             var evidence = Evidence(finding, commits, anchor, settings.EvidenceChars, files.GetValueOrDefault(finding.FilePath), description);
-            built[finding] = (commits, anchor, null);
+            // With no new commit, show actual code at the live head instead of asking on the strength of a reply alone.
+            var excerptLimit = Math.Clamp(settings.EvidenceChars, 500, MaxHunkChars);
+            if (inspectHead && evidence.Hunks.Count == 0 && evidence.HeadExcerpt is null && files.GetValueOrDefault(finding.FilePath) is { } file)
+            {
+                var first = Math.Max(1, (anchor.Line ?? finding.LineStart ?? 1) - HeadExcerptLines);
+                var lines = file.ReplaceLineEndings("\n").Split('\n').Skip(first - 1).Take(2 * HeadExcerptLines + 1).Select((line, i) => $"{first + i}: {line}");
+                evidence = evidence with { HeadExcerpt = Clip(string.Join('\n', lines), excerptLimit) };
+            }
+            else if (inspectHead && evidence.Hunks.Count == 0 && anchor.State == "unknown")
+            {
+                // A host without file reads can still show the change in the PR, once for the batch.
+                headDiff ??= ReviewDiffAnchors.Sections(await host.GetDiffAsync(target, new CodeHostRange(scope.BaseSha, scope.Head), ct));
+                if (headDiff.TryGetValue(finding.FilePath, out var section))
+                    evidence = evidence with { HeadExcerpt = Clip(section, excerptLimit) };
+            }
+            var settledClaim = settled.TryGetValue(finding, out var reply) ? Clip(reply, 300) : null;
+            if (settledClaim is not null)
+                evidence = WithClaim(evidence, settledClaim);
+            built[finding] = (commits, anchor, settledClaim);
             if (isClaim && ClaimShortcut(finding, anchor, scope) is { } reason)
             {
                 // GitHub #146: deterministic, no model: the person said fixed and the flagged code is out of the PR or gone.
@@ -402,9 +441,13 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                 continue;
             }
 
-            if (change.Commits.Count > 0 && (anchor.State == "file-deleted" || commits.Any(c => c.Deletes(finding.FilePath))))
+            // A file can be restored later, including by a merge omitted from the author's changes.
+            // Without a file read, only a deletion whose new side is the actual head proves absence.
+            var deletion = commits.LastOrDefault(c => c.Deletes(finding.FilePath));
+            if (anchor.State == "file-deleted" || anchor.State == "unknown" && !files.ContainsKey(finding.FilePath)
+                && deletion is not null && string.Equals(deletion.Sha, scope.Head, StringComparison.OrdinalIgnoreCase))
             {
-                verdicts[finding.Key] = new(finding.Key, FixVerifyVerdicts.Outdated, 1, null, null, false, commits.LastOrDefault(c => c.Deletes(finding.FilePath))?.Sha,
+                verdicts[finding.Key] = new(finding.Key, FixVerifyVerdicts.Outdated, 1, null, null, false, deletion?.Sha,
                     null, $"{finding.FilePath} is gone at {ReviewIntake.Short(scope.Head)}", evidence);
                 continue;
             }
@@ -417,7 +460,15 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                 continue;
             }
 
-            rest.Add((finding, evidence, change.Commits.Count == 0 || (evidence.Hunks.Count == 0 && anchor.State is not "gone")));
+            if (inspectHead && evidence.Hunks.Count == 0 && anchor.State == "unknown" && string.IsNullOrWhiteSpace(evidence.HeadExcerpt))
+            {
+                verdicts[finding.Key] = new(finding.Key, FixVerifyVerdicts.Unverified, null, null, null, false, null, null,
+                    "No code was available at the head to verify the fix.", evidence);
+                continue;
+            }
+
+            rest.Add((finding, evidence, !inspectHead
+                && (change.Commits.Count == 0 || (evidence.Hunks.Count == 0 && anchor.State is not "gone"))));
         }
 
         // One listing, and only for findings that would otherwise be untouched and have no thread claim.
@@ -542,10 +593,12 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
             }
         }
 
+        var dispositions = open.Where(settled.ContainsKey).ToDictionary(f => f.Id, f => f.Status);
         var ordered = open.Select(f => Apply(f, verdicts[f.Key], scope.Head, claimed.Contains(f), addEvent)).ToList();
         return new(new FixVerifyReport(change.Method, change.Note, change.Since, change.Head, ordered)
         {
             ExtensionCalls = extensionCalls.Count == 0 ? null : extensionCalls,
+            SettledClaims = dispositions,
         }, calls, cost, failure);
     }
 
@@ -576,7 +629,10 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
         DecisionChainResult decided;
         try
         {
-            decided = await chain.DecideAsync(chainName, new DecisionRequest(State(asked, head, change), questions), ct);
+            var state = State(asked, head, change);
+            if (Steer is not null)
+                state += $"\nHuman steer: {Steer}\n";
+            decided = await chain.DecideAsync(chainName, new DecisionRequest(state, questions), ct);
         }
         catch (DecisionChainException ex)
         {
@@ -1004,18 +1060,6 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
         return hits.OrderByDescending(hit => hit.Id.Length).ThenBy(hit => hit.Index).Take(MaxSymbols).Select(hit => hit.Id).ToList();
     }
 
-    /// <summary>
-    /// True when <paramref name="text"/>, with a trailing code-host comment marker removed, is a Fixed claim that
-    /// names a 7-40 hex SHA on an identifier boundary.
-    /// </summary>
-    internal static bool ClaimsFixWithSha(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-            return false;
-        var body = Stripped(text);
-        return ReviewThreadSync.Classify(body) == ReviewFindingAction.Fixed && ShaToken().IsMatch(body);
-    }
-
     /// <summary>The lines a verdict may cite: symbol-test added lines, then the finding file's added lines newest commit first, then its anchor.</summary>
     private static IReadOnlyList<string> Citations(ReviewFinding finding, FixEvidence evidence)
     {
@@ -1072,13 +1116,58 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
         return false;
     }
 
+    // A command may arrive before the next thread sync. Read only unambiguous author claims here:
+    // no reply classification calls, dispute settlement, thread imports or other sync side effects.
+    private static async Task ReadPendingClaimsAsync(ICodeHost host, CodeHostTarget target, IReadOnlyList<ReviewFinding> findings,
+        Dictionary<ReviewFinding, string> settled, Func<string, bool> isAuthor, CancellationToken ct)
+    {
+        var own = findings.Where(f => !f.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase)).ToList();
+        var missing = own.Where(f => f.Status is ReviewFindingStatus.Accepted or ReviewFindingStatus.Deferred && !settled.ContainsKey(f)).ToHashSet();
+        if (missing.Count == 0)
+            return;
+        if (missing.Any(f => f.ExternalCommentId is not null))
+        {
+            var threads = await host.ListReviewThreadsAsync(target, ct);
+            foreach (var (finding, comment) in ReviewThreadSync.PendingReplies(own, threads))
+                if (missing.Contains(finding) && isAuthor(comment.AuthorLogin) && !IsBot(comment.AuthorLogin)
+                    && ReviewReplyIntents.FixClaimWithSha(comment.Body) is { } claim)
+                    settled[finding] = claim;
+        }
+        if (missing.All(settled.ContainsKey))
+            return;
+        var since = missing.Where(f => !settled.ContainsKey(f)).Min(f => CommentSince(f.CreatedAt));
+        var comments = await host.ListPrConversationCommentsAsync(target, since, ct);
+        if (comments.Capped)
+            throw new IncompleteFixHistoryException();
+        foreach (var comment in comments.Where(c => c.PrNumber == target.PrNumber))
+            Take(comment.AuthorLogin, comment.CreatedAt, comment.Body);
+        if (!missing.All(settled.ContainsKey))
+            foreach (var review in await host.ListSubmittedReviewsAsync(target, ct))
+                if (review.PrNumber == target.PrNumber)
+                    Take(review.AuthorLogin, review.SubmittedAt, review.Body);
+
+        void Take(string author, DateTime at, string body)
+        {
+            if (IsBot(author) || !isAuthor(author))
+                return;
+            foreach (var statement in ReviewConversationReplies.Statements(body))
+            {
+                if (ReviewConversationReplies.IsCommand(statement) || ReviewReplyIntents.FixClaimWithSha(statement) is not { } claim
+                    || ReviewConversationReplies.Bind(statement, own) is not { Ambiguous: false } bound)
+                    continue;
+                foreach (var finding in bound.Findings.Where(f => missing.Contains(f) && at >= f.CreatedAt))
+                    settled[finding] = claim;
+            }
+        }
+    }
+
     private static string? ThreadClaim(ReviewFinding finding)
     {
         foreach (var ev in finding.Events.OrderBy(e => e.CreatedAt))
         {
-            if (IsBot(ev.ActorLogin) || string.IsNullOrWhiteSpace(ev.Text) || !ClaimsFixWithSha(ev.Text))
+            if (IsBot(ev.ActorLogin) || ReviewReplyIntents.FixClaimWithSha(ev.Text) is not { } claim)
                 continue;
-            return Clip(Stripped(ev.Text), 300);
+            return Clip(claim, 300);
         }
 
         return null;
@@ -1091,12 +1180,12 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
         {
             if (prNumber is not int pr || comment.PrNumber != pr)
                 continue;
-            if (IsBot(comment.AuthorLogin) || !ClaimsFixWithSha(comment.Body))
+            if (IsBot(comment.AuthorLogin) || ReviewReplyIntents.FixClaimWithSha(comment.Body) is not { } claim)
                 continue;
             if (HasToken(comment.Body, finding.Key)
                 || (finding.FilePath.Length > 0 && comment.Body.Contains(finding.FilePath, StringComparison.Ordinal))
                 || symbols.Any(symbol => HasToken(comment.Body, symbol)))
-                return Clip(Stripped(comment.Body), 300);
+                return Clip(claim, 300);
         }
 
         return null;
@@ -1115,12 +1204,6 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
         }
 
         return evidence with { Replies = replies };
-    }
-
-    private static string Stripped(string text)
-    {
-        var id = ReviewThreadSync.CommentIdOf(text);
-        return id is null ? text.Trim() : ReviewThreadSync.ReplyBody(text, id);
     }
 
     private static bool IsBot(string? login) =>
@@ -1215,7 +1298,7 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
         var model = verdict.Model is { } m ? $", {m}" : "";
         var by = verdict.Confidence is { } p ? $"Antiphon's fix check, p={p:0.00}{model}" : "Antiphon's fix check";
         var commit = verdict.Commit is { } sha ? $"`{ReviewIntake.Short(sha)}`" : $"`{ReviewIntake.Short(head)}`";
-        var who = claim ? ReviewRoundsPolicy.ClaimedBy(finding) : "";
+        var who = claim ? ReviewRoundsPolicy.ClaimedBy(finding) : "the author";
         var headShort = $"`{ReviewIntake.Short(head)}`";
         var moved = Moved(finding, verdict, head);
         // The summary's line links the new location in place of the citation; a thread reply adds a sentence saying the line changed.
@@ -1227,20 +1310,22 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
             : $" This thread's line has changed since it was posted; the code is now at {mv.Shown}.";
         string? detail = null;
         var disputed = finding.Status == ReviewFindingStatus.Disputed;
+        var settled = finding.Status is ReviewFindingStatus.Accepted or ReviewFindingStatus.Deferred;
         // GitHub #254: a trusted person already agreed with the finding, or deferred it, and it is still open (a blocker, or the quiet
         // AcceptedReply policy): "still present" is a note on the finding, not a reply that repeats what they know.
-        var acknowledged = disputed ? null : ReviewReplyEffects.Acknowledgement(finding);
+        var acknowledged = disputed || settled ? null : ReviewReplyEffects.Acknowledgement(finding);
         var answered = acknowledged?.Intent == ReviewReplyIntent.Deferred ? "deferred it" : "agreed with it";
         // GitHub #266 point 5, opt-in: an outdated lean below the bar on a gone line is advice that no longer blocks (never a blocker,
         // a bypass finding or a person's claim); a later answer another way takes the flag back, an untouched or unanswered check keeps it.
-        var outdatedLeanAdvice = settings.OutdatedLeanAdvice && gone && !claim
+        var outdatedLeanAdvice = settings.OutdatedLeanAdvice && gone && !claim && !settled
             && verdict is { Verdict: FixVerifyVerdicts.Unverified, Leaning: FixVerifyVerdicts.Outdated, Confidence: { } leanP } && leanP >= settings.ReplyMinConfidence
             && finding.Severity != ReviewSeverity.Blocker && !finding.BypassesRoundBar;
         if (outdatedLeanAdvice && !ReviewRoundsPolicy.IsOutdatedLean(finding))
             finding.Flags = [.. finding.Flags, ReviewRoundsPolicy.OutdatedLeanFlag];
         else if (!outdatedLeanAdvice && verdict.Confidence is not null && ReviewRoundsPolicy.IsOutdatedLean(finding))
             finding.Flags = [.. finding.Flags.Where(f => f != ReviewRoundsPolicy.OutdatedLeanFlag)];
-        var staysOpen = outdatedLeanAdvice ? "the finding stays open as advice and no longer blocks" : "the finding stays open";
+        var staysOpen = settled ? $"the finding stays {finding.Status}"
+            : outdatedLeanAdvice ? "the finding stays open as advice and no longer blocks" : "the finding stays open";
         switch (verdict.Verdict)
         {
             case FixVerifyVerdicts.Fixed when verdict.Provider == RuleProvider:
@@ -1254,6 +1339,10 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                 finding.UpdatedAt = now();
                 detail = $"in {commit}{linkedAt}";
                 Event(ReviewFindingAction.Fixed, $"In {commit}{at} ({by}).{movedNote}", reply: true);
+                break;
+            case FixVerifyVerdicts.NotFixed or FixVerifyVerdicts.Partly when settled:
+                detail = verdict.Verdict == FixVerifyVerdicts.Partly ? "only partly fixed" : "still present";
+                Event(ReviewFindingAction.Reply, $"Checked the claimed fix at {headShort}: {detail}. The finding stays {finding.Status}.", reply: true);
                 break;
             case FixVerifyVerdicts.Partly when claim:
                 finding.Status = ReviewFindingStatus.Open;
@@ -1289,8 +1378,9 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                 detail = $"still present at {headShort}{linkedAt}";
                 Event(ReviewFindingAction.Reply, $"Still present at {headShort}{at} after the author's change ({by}).{movedNote}", reply: true);
                 break;
-            case FixVerifyVerdicts.Outdated when claim:
+            case FixVerifyVerdicts.Outdated when claim || settled:
                 // The person said fixed and the code it is about is gone: confirmed, so the thread is resolved.
+                finding.Status = ReviewFindingStatus.Fixed;
                 finding.UpdatedAt = now();
                 detail = $"outdated at {headShort}: {verdict.Note ?? "the code it is about is gone"}";
                 Event(ReviewFindingAction.Fixed,
@@ -1314,8 +1404,9 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                     FixVerifyVerdicts.NotFixed => ("Probably not fixed", "probably not fixed", $"still present at {headShort}"),
                     _ => ("Possibly outdated, not confirmed", "possibly outdated", $"the code it is about may be gone at {headShort}"),
                 };
-                var rest = leaning == FixVerifyVerdicts.Partly ? $"; still open: {finding.Title}" : "";
+                var rest = leaning == FixVerifyVerdicts.Partly && !settled ? $"; still open: {finding.Title}" : "";
                 var keep = claim ? $"{who}'s Fixed stays unconfirmed until a later check"
+                    : settled ? staysOpen
                     : leaning == FixVerifyVerdicts.Fixed ? "the finding stays open, and a person may resolve this thread" : staysOpen;
                 // GitHub #266: "may be gone at <head> at <line>" read as the code being at that line; an outdated lean names the cited line apart.
                 var outdatedLean = leaning is not (FixVerifyVerdicts.Fixed or FixVerifyVerdicts.Partly or FixVerifyVerdicts.NotFixed);
@@ -1336,6 +1427,8 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                 break;
         }
 
+        if (settled && finding.Status != ReviewFindingStatus.Fixed)
+            verdict = verdict with { RetainedStatus = finding.Status.ToString() };
         return detail is null ? verdict : verdict with { Detail = detail };
 
         void Event(ReviewFindingAction action, string text, bool reply) => AddBotEvent(finding, action, text, reply, now(), addEvent);

@@ -22,7 +22,7 @@ namespace Antiphon.Server.Application.Review;
 /// host (<see cref="ReviewFindingSync"/>). Refresh turns code-host state into workflow events, and a
 /// gate decision on an executor-walked run hands it back to the executor.
 /// </summary>
-public sealed class ReviewService(
+public sealed partial class ReviewService(
     IReviewServiceStore work,
     IUnitOfWork unit,
     IReviewStore store,
@@ -37,6 +37,8 @@ public sealed class ReviewService(
     CodeHostRouter router,
     IOptions<ReviewPolicySettings> policy,
     IReviewTaskGateway reviewTasks,
+    ReviewCredentialResolver credentialResolver,
+    ReviewPublications publications,
     IReviewRepoAccess? repoAccess = null,
     Decisions.DecisionChain? decisions = null,
     CliReviewAgentRunner? cliReviewers = null,
@@ -620,7 +622,7 @@ public sealed class ReviewService(
             var row = rows.FirstOrDefault(r => string.Equals(r.Profile, key, StringComparison.OrdinalIgnoreCase));
             var profile = options.Find(key ?? ReviewCredentialSettings.DefaultProfile);
             var window = profile?.SpendCapUsd is null ? row?.Cost ?? 0m
-                : await work.CredentialSpendAsync(key, profile.SpendCapDays, Now(), ct);
+                : await work.SpentAsync(key, profile.SpendCapDays, Now(), ct);
             result.Add(new ReviewCredentialProfileDto(name, profile is not null || key is null, profile?.AllowedRepos ?? [], profile?.SpendCapUsd,
                 profile?.SpendCapDays, profile?.FallbackToDefault ?? false, row?.Cost ?? 0m, window, row?.Input ?? 0, row?.Output ?? 0,
                 row?.Count ?? 0, profile?.SpendCapUsd is { } cap && window >= cap)
@@ -851,7 +853,7 @@ public sealed class ReviewService(
             // CARD-2220: claim, then act. The finish saves only while the run is still unfinished under its write lock, so an
             // overlapping Refresh (the Kafka close event, the poller, a click) that read the same open run saves and posts
             // nothing; the finish comment goes out after the commit, never before the save.
-            if (await SaveClaimedAsync(run.Id, requireUnfinished: true, ct))
+            if (await SaveClaimedAsync(run.Id, finished.FixCheck, requireUnfinished: true, ct))
             {
                 triggerSnapshot?.TrackingChanged();
                 ReportSync();
@@ -2046,7 +2048,7 @@ public sealed class ReviewService(
             livePullRequest: pr.State == CodeHostPullRequestState.Open, baseSha: pr.State == CodeHostPullRequestState.Open ? pr.BaseSha : null);
         run.UpdatedAt = now;
         // CARD-2220: an overlapping reconcile or finish that saved first has already queued these replies.
-        await SaveClaimedAsync(run.Id, requireUnfinished: false, ct);
+        await SaveClaimedAsync(run.Id, report.FixCheck, requireUnfinished: false, ct);
 
         if (comment && binding.Host.Capabilities.CanPostConversation)
         {
@@ -2064,12 +2066,6 @@ public sealed class ReviewService(
         return report;
     }
 
-    /// <summary>
-    /// CARD-2220: saves a finish or a reconcile under the run's write lock (<see cref="IReviewServiceStore.LockRunWriteAsync"/>), so two
-    /// that overlap commit one after the other. With <paramref name="requireUnfinished"/>, a run another caller has already
-    /// merged or closed saves nothing and false is returned. A bot reply that one committed since this one read the findings is
-    /// not queued again (<see cref="DropRepeatedBotEventsAsync"/>).
-    /// </summary>
     /// <summary>
     /// GitHub #328: saves a change that takes a parked or finished-for-now run into a new walk (a wait completed, a new iteration) only while
     /// the run is as the caller read it: under its write lock its status is still <paramref name="readStatus"/> and no iteration after
@@ -2097,7 +2093,13 @@ public sealed class ReviewService(
         new($"Review run {runId} started a round while this request was read (a push or another request took it first); ask again once it "
             + "waits for fixes or a merge.", "review_run_busy");
 
-    private async Task<bool> SaveClaimedAsync(Guid runId, bool requireUnfinished, CancellationToken ct)
+    /// <summary>
+    /// CARD-2220: saves a finish or a reconcile under the run's write lock (<see cref="IReviewServiceStore.LockRunWriteAsync"/>), so two
+    /// that overlap commit one after the other. With <paramref name="requireUnfinished"/>, a run another caller has already
+    /// merged or closed saves nothing and false is returned. A bot reply that one committed since this one read the findings is
+    /// not queued again (<see cref="DropRepeatedBotEventsAsync"/>).
+    /// </summary>
+    private async Task<bool> SaveClaimedAsync(Guid runId, FixVerifyReport? check, bool requireUnfinished, CancellationToken ct)
     {
         await using var transaction = await unit.BeginAsync(ct, joinExisting: false);
         await work.LockRunWriteAsync(runId, ct);
@@ -2111,7 +2113,7 @@ public sealed class ReviewService(
             }
         }
 
-        await DropRepeatedBotEventsAsync(ct);
+        await DropRepeatedBotEventsAsync(ct, check);
         await unit.SaveAsync(ct);
         await transaction.CommitAsync(ct);
         return true;
@@ -2122,7 +2124,7 @@ public sealed class ReviewService(
     /// finding already has a bot event with the same repeat key (<see cref="ReviewThreadVerdicts.RepeatKey"/>), or a bot Fixed on a
     /// finding no longer open, is dropped, since finding sync would post it to the thread a second time.
     /// </summary>
-    private async Task DropRepeatedBotEventsAsync(CancellationToken ct)
+    private async Task DropRepeatedBotEventsAsync(CancellationToken ct, FixVerifyReport? check = null)
     {
         var added = work.AddedBotEvents(ReviewWalk.BotLogin);
         if (added.Count == 0)
@@ -2139,7 +2141,8 @@ public sealed class ReviewService(
                 Events = savedEvents.Where(e => e.FindingId == f.Id)
                     .Select(e => new ReviewFindingEvent { ActorLogin = e.ActorLogin, Action = e.Action, Text = e.Text, CreatedAt = e.CreatedAt }).ToList(),
             })).Select(f => f.Id).ToHashSet();
-        var closed = statuses.Where(f => !ReviewRoundsPolicy.OpenStatuses.Contains(f.Status) && !claimed.Contains(f.Id)).Select(f => f.Id).ToHashSet();
+        var closed = statuses.Where(f => !ReviewRoundsPolicy.OpenStatuses.Contains(f.Status) && !claimed.Contains(f.Id)
+            && !(check?.SettledClaims?.TryGetValue(f.Id, out var prior) == true && prior == f.Status)).Select(f => f.Id).ToHashSet();
         foreach (var evt in added.Where(e => saved.Contains((e.FindingId, ReviewThreadVerdicts.RepeatKey(e.Text)))
                      || e.Action == ReviewFindingAction.Fixed && closed.Contains(e.FindingId)))
         {
@@ -2227,16 +2230,33 @@ public sealed class ReviewService(
     /// GitHub #115: the fix check (<see cref="ReviewFixVerifier"/>) for reconcile and the finish check, when it is on, a decision
     /// chain is registered and the head moved since the last review. Null when it did not run or the code host failed.
     /// </summary>
-    private async Task<FixVerifyReport?> FixCheckAsync(ReviewRun run, string reviewedHead, string finalHead, string? baseSha, List<ReviewFinding> findings,
-        CodeHostBinding? binding, Func<string, Task<string?>> readAtHead, DateTime now, CancellationToken ct)
+    private async Task<FixVerifyResult?> FixCheckAsync(ReviewRun run, string reviewedHead, string finalHead, string? baseSha, List<ReviewFinding> findings,
+        CodeHostBinding? binding, Func<string, Task<string?>> readAtHead, DateTime now, CancellationToken ct, WorkflowDefinition? manual = null,
+        string? steer = null)
     {
         var settings = PolicyFor(run).ForRepo(run.Subject.Repo).Policy.FixVerify;
         var extension = extensions is null || string.IsNullOrWhiteSpace(settings.Extension) ? null : settings.Extension;
-        if (!settings.Enabled || (decisions is null && extension is null) || binding is null || string.Equals(reviewedHead, finalHead, StringComparison.OrdinalIgnoreCase))
+        if (!settings.Enabled || (decisions is null && extension is null) || binding is null || manual is null && Same(reviewedHead, finalHead))
             return null;
         var last = run.Iterations.Where(i => i.HeadSha != null).MaxBy(i => i.Iteration);
         var scope = new FixVerifyScope(baseSha ?? last?.BaseSha ?? run.Subject.BaseSha, last?.BaseSha, finalHead, reviewedHead,
-            f => ReviewFixVerifySteps.RaisedAt(run.Iterations, f, int.MaxValue));
+            f => ReviewFixVerifySteps.RaisedAt(run.Iterations, f, int.MaxValue))
+        {
+            IsAuthor = login => ReviewDisputes.IsAuthor(run, login),
+            OnDemand = manual is not null,
+        };
+        if (manual is not null && !settings.TrustAuthorFixed && findings.Any(ReviewRoundsPolicy.IsClaimedFixed))
+        {
+            try
+            {
+                var files = await binding.Host.ListChangedFilesAsync(binding.Target, new CodeHostRange(scope.BaseSha, scope.Head), ct);
+                scope = scope with { DiffPaths = FixVerifyScope.PathsOf(files) };
+            }
+            catch (CodeHostException)
+            {
+                // Like the workflow step, skip the out-of-diff shortcut if the list is unavailable.
+            }
+        }
         try
         {
             var cache = new ReviewExtensionCallCache();
@@ -2244,15 +2264,17 @@ public sealed class ReviewService(
             var verifier = new ReviewFixVerifier(decisions, settings, () => now)
             {
                 BlobRoot = ReviewProxyAnchor.BlobRoot(run.Subject.Url),
+                Steer = steer,
                 CallExtension = extension is null ? null
                     : (finding, evidence, token) => ReviewExtensionSteps.CallAsync(extensions!, cache, context, extension,
                         ReviewFixVerifier.ExtensionArguments(finding, evidence), token),
                 ReadDescription = async token => (await binding.Host.GetPullRequestAsync(binding.Target, token))?.Description,
             };
-            var result = await verifier.VerifyAsync(binding.Host, binding.Target, scope, findings, readAtHead, (_, e) => work.AddFindingEvent(e), null, ct);
-            return result.Report;
+            var chain = manual is null ? null : ReviewRunOverrides.Read(run.RunOverrides)?.DecisionChain is { Length: > 0 } runChain
+                ? runChain : manual.Nodes.FirstOrDefault(n => n.Run == ReviewFixVerifySteps.Step)?.StringParam("chain");
+            return await verifier.VerifyAsync(binding.Host, binding.Target, scope, findings, readAtHead, (_, e) => work.AddFindingEvent(e), chain, ct);
         }
-        catch (CodeHostException)
+        catch (CodeHostException) when (manual is null)
         {
             // The anchor rule still runs.
             return null;
@@ -2294,7 +2316,7 @@ public sealed class ReviewService(
 
         // GitHub #115: the fix check first, on the author's own change since each open finding was raised; the anchor rule below is
         // the backup for what it could not judge (no model answer, or a confidence under the threshold).
-        var fixReport = await FixCheckAsync(run, reviewedHead, finalHead, baseSha, findings, binding, ReadAsync, now, ct);
+        var fixReport = (await FixCheckAsync(run, reviewedHead, finalHead, baseSha, findings, binding, ReadAsync, now, ct))?.Report;
         var judged = (fixReport?.Verdicts ?? []).Where(v => v.Verdict is FixVerifyVerdicts.NotFixed or FixVerifyVerdicts.Partly)
             .ToDictionary(v => v.Key, StringComparer.Ordinal);
 
@@ -2316,7 +2338,8 @@ public sealed class ReviewService(
 
         if (fixReport is not null)
         {
-            var decided = fixReport.Verdicts.Where(v => v.Verdict is FixVerifyVerdicts.Fixed or FixVerifyVerdicts.Outdated || judged.ContainsKey(v.Key))
+            var decided = fixReport.Verdicts.Where(v => v.RetainedStatus is null &&
+                    (v.Verdict is FixVerifyVerdicts.Fixed or FixVerifyVerdicts.Outdated || judged.ContainsKey(v.Key)))
                 .Select(v => new ReviewFinishVerdict(v.Key, v.Verdict switch
                 {
                     FixVerifyVerdicts.Fixed => "fixed",

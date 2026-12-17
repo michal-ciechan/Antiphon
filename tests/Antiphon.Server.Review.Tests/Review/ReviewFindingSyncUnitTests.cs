@@ -128,6 +128,7 @@ public sealed class ReviewFindingSyncUnitTests
         var body = host.Pr(1).Replies.ShouldHaveSingleItem("Antiphon's own fix-check confirmation is posted under the default audience").Body;
         body.ShouldStartWith("Fixed.");
         body.ShouldContain(Confirmation);
+        body.ShouldContain($"<!-- antiphon-thread-reply:{evt.Id:N} -->");
         host.Pr(1).Resolved.ShouldContain("T993");
         evt.SyncState.ShouldBe(ReviewSyncState.Synced);
     }
@@ -174,6 +175,18 @@ public sealed class ReviewFindingSyncUnitTests
 
     private sealed class FakeStore(List<ReviewFinding> findings, List<ReviewFindingSyncRun> runs) : IReviewFindingSyncStore
     {
+        private readonly Dictionary<(string, string), int> _attempts = [];
+        private readonly HashSet<(string, string)> _sent = [];
+
+        public Task<bool> RecordThreadReplyAttemptAsync(string repo, string key, int pr, DateTime now, CancellationToken ct)
+        {
+            _attempts[(repo, key)] = _attempts.GetValueOrDefault((repo, key)) + 1;
+            return Task.FromResult(!_sent.Contains((repo, key)));
+        }
+
+        public Task<int?> ClaimThreadReplyAsync(string repo, string key, DateTime now, CancellationToken ct) =>
+            Task.FromResult<int?>(_sent.Add((repo, key)) ? _attempts[(repo, key)] : null);
+
         public int FindingReads { get; private set; }
 
         public Task<List<Guid>> PendingFindingIdsAsync(CancellationToken ct) => Task.FromResult(findings.Select(f => f.Id).ToList());
@@ -188,13 +201,26 @@ public sealed class ReviewFindingSyncUnitTests
             Task.FromResult(runs.Where(r => runIds.Contains(r.Id)).ToDictionary(r => r.Id));
     }
 
-    private sealed class CountingWork : IUnitOfWork
+    private sealed class CountingWork : IUnitOfWork, ITransactionScope
     {
         public int Saves { get; private set; }
-        public bool InTransaction => false;
+        public bool InTransaction { get; private set; }
+        public bool Owned => true;
 
-        public Task<ITransactionScope> BeginAsync(CancellationToken ct, IsolationLevel? isolation = null, bool joinExisting = true) =>
-            throw new NotSupportedException();
+        public Task<ITransactionScope> BeginAsync(CancellationToken ct, IsolationLevel? isolation = null, bool joinExisting = true)
+        {
+            InTransaction.ShouldBeFalse();
+            InTransaction = true;
+            return Task.FromResult<ITransactionScope>(this);
+        }
+
+        public Task CommitAsync(CancellationToken ct) => Task.CompletedTask;
+        public Task RollbackAsync(CancellationToken ct) => Task.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            InTransaction = false;
+            return ValueTask.CompletedTask;
+        }
 
         public Task SaveAsync(CancellationToken ct)
         {

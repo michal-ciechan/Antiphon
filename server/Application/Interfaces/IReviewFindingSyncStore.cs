@@ -6,7 +6,7 @@ namespace Antiphon.Server.Application.Interfaces;
 public sealed record ReviewFindingSyncRun(Guid Id, ReviewSubject Subject, string? EffectivePolicy, string? HeadSha);
 
 /// <summary>
-/// CARD-1729 Phase 9, round (d): the reads behind <c>ReviewFindingSync</c> (design 6). The findings and subjects it
+/// CARD-1729 Phase 9, round (d): storage for <c>ReviewFindingSync</c> (design 6). The findings and subjects it
 /// returns are tracked, so the sync's state changes save through the unit of work.
 /// </summary>
 public interface IReviewFindingSyncStore
@@ -25,4 +25,10 @@ public interface IReviewFindingSyncStore
 
     /// <summary>The runs <paramref name="runIds"/>, by id.</summary>
     Task<Dictionary<Guid, ReviewFindingSyncRun>> RunsAsync(List<Guid> runIds, CancellationToken ct);
+
+    /// <summary>Persist the attempt outside the send transaction. False when a receipt already exists.</summary>
+    Task<bool> RecordThreadReplyAttemptAsync(string repositoryKey, string key, int prNumber, DateTime now, CancellationToken ct);
+
+    /// <summary>Lock and stage the receipt in the send transaction. Return the attempt count, or null if already sent.</summary>
+    Task<int?> ClaimThreadReplyAsync(string repositoryKey, string key, DateTime now, CancellationToken ct);
 }

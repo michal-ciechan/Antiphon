@@ -2101,6 +2101,9 @@ Comments are acted on only when the author is an owner, member or collaborator o
 - `/antiphon review [steer]` starts a review, or asks for another round, with an optional steer
   for the reviewers.
 - `/antiphon recheck` does the same with no steer.
+- `/antiphon check-fixes [steer]` checks the latest active run's findings against the current
+  head, even without a push. For example, `/antiphon check-fixes focus on F29` steers the verifier.
+  The command replies once with the result or the reason it could not run.
 
 On GitHub, choose **Re-request review** beside the bot in **Reviewers** to review the latest
 commits immediately. This cancels the pending update debounce, even during a four-hour window.
@@ -2383,13 +2386,54 @@ curl -X POST "$BASE/api/review-runs/<run>/publish-dry-run?approve=true"
 # 3b. ...or do nothing: the dry run is already closed and nothing was sent.
 ```
 
+### Check fixes on demand (GitHub #320)
+
+Use `POST /api/review-runs/{id}/fix-check` with an optional `steerPrompt` or the PR command in
+section 7.5. The manual check runs just `fix-verify` on a live, open PR. It leaves the review round,
+gates, last reviewed head and automatic review budgets alone. Wait for a queued or running review
+to finish first. A change to the PR head or base during the check invalidates the result.
+
+The verifier checks open findings and claims together. If the change since a finding was raised
+has no relevant hunk, the verifier reads the code around the line at the head or the PR diff.
+The usual threshold, escalation and thread reply rules apply. The result and usage appear in a
+`fix-check` execution at iteration zero. The bot can post a **Fix check** comment with the verdicts.
+An authored Publish template must include `{{fixCheck}}`, or a custom layout must include
+`fixCheck`, for those details to appear. The PR command uses its acknowledgement for the summary.
+
+If a summary is missing, repeat the authorized check on the same open run and PR head. Each check
+tries every outstanding verdict once, oldest first, even if the last fix left no findings. Automatic
+recovery stops for an individual delivery after five send attempts or six failed reconciliation reads.
+An interrupted post counts as a send. On an unenrolled repository, redeliver the original webhook after
+a restart to recover a pending command summary, even after a push. Without redelivery there is no polling fallback.
+The warning names the affected delivery. Recovery reads the PR conversation under the delivery lock.
+An existing marker prevents another post. Only the stored reply from the exact REST posting account
+(including the app's `[bot]` suffix) can confirm a previous delivery. Ambiguous legacy commands remain pending.
+
+### Fix claims on settled findings (GitHub #320)
+
+An existing `Accepted` or `Deferred` finding still does not block a round. The next fix check also looks at
+the PR author's replies recorded on it, including replies saved before this feature. A reply such as
+“Fixed in abc1234. The flush now finishes first.” asks for verification even if the intent classifier
+read it as agreement or deferral. The reply must say the fix is done and name a 7–40 digit hexadecimal
+commit ID. Quoted text, comment IDs, other people's replies and findings from other reviewers do not qualify.
+Agreement alone, a promise, “Not fixed in abc1234” and a bare “Fixed” leave the finding alone.
+On-demand checks look for new claims in the PR's own conversation. If the listing fills ten pages,
+the API returns HTTP 503 and a `check-fixes` command gets one refusal. Neither publishes a verdict.
+Later commands can proceed. Ordinary sync still imports replies from those pages and submitted reviews,
+and automatic verification can use the comments it read.
+
+The usual fix check judges the evidence. A confirmed fix or removal records a bot `Fixed` event and
+finding sync resolves the thread. A still-present or partial fix gets a reply once per verdict at that
+head and keeps the original disposition. An inconclusive check keeps it too. `TrustAuthorFixed` only
+applies to the explicit Fixed action below. No existing row needs conversion.
+
 ### A person's Fixed (GitHub #146)
 
 When a person marks a finding **Fixed** in Antiphon, the finding's status is `Fixed` at once (it no longer blocks a round), but
 the fix is a claim: Antiphon replies on the PR thread "*name* says this is fixed; the next push rechecks it." and leaves the
 thread open. A finding counts as claimed while its status is `Fixed`, its latest Fixed response is a person's, and no bot Fixed
-event has come since. Thread replies imported from the code host (#64) never make a claim; "fixed" in a reply only moves an
-open finding to `WillFix`. These steps confirm or reject a claim:
+event has come since. On an open finding, a “fixed” reply moves it to `WillFix`. The separate rule above
+covers replies on settled findings. These steps confirm or reject a person's Fixed action.
 
 | When | What happens to a claimed finding |
 |---|---|

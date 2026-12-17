@@ -52,12 +52,68 @@ internal sealed class ReviewPollingStore(AppDbContext db) : IReviewPollingStore
             """, ct);
 
     public Task<List<ReviewPollingCommandClaim>> PendingAcknowledgementsAsync(string repositoryKey, int maxAttempts,
-        int limit, CancellationToken ct) => db.Set<ReviewPollingCommandClaim>().AsNoTracking()
-        .Where(claim => claim.RepositoryKey == repositoryKey && claim.Reply != null && claim.AcknowledgedAt == null
-            && claim.PrNumber != null && claim.AckAttempts < maxAttempts)
-        .OrderBy(claim => claim.ClaimedAt).ThenBy(claim => claim.CommentId)
-        .Take(limit)
-        .ToListAsync(ct);
+        int limit, CancellationToken ct) => PendingCommands(repositoryKey, maxAttempts)
+        .Where(c => !c.Reply!.StartsWith(IReviewPollingStore.FixSummaryHeading)).Take(limit).ToListAsync(ct);
+
+    public Task<List<ReviewPollingCommandClaim>> PendingCommandSummariesAsync(string repositoryKey, int maxAttempts,
+        int limit, CancellationToken ct) => PendingCommands(repositoryKey, maxAttempts)
+        .Where(c => c.Reply!.StartsWith(IReviewPollingStore.FixSummaryHeading)).Take(limit).ToListAsync(ct);
+
+    private IQueryable<ReviewPollingCommandClaim> PendingCommands(string repositoryKey, int maxAttempts) =>
+        Pending(maxAttempts).Where(c => c.RepositoryKey == repositoryKey && !c.CommentId.StartsWith(IReviewPollingStore.FixSummaryPrefix));
+
+    public Task<List<ReviewPollingCommandClaim>> PendingFixSummariesAsync(int maxAttempts, int limit, CancellationToken ct) =>
+        Pending(maxAttempts).Where(claim => claim.CommentId.StartsWith(IReviewPollingStore.FixSummaryPrefix))
+            .Take(limit).ToListAsync(ct);
+
+    // Include completed commands and verdict keys across heads. Omitting either can
+    // make an ambiguous pre-tag association look unique.
+    public Task<List<ReviewPollingCommandClaim>> SummaryClaimsAsync(string repositoryKey, int prNumber, CancellationToken ct) =>
+        db.Set<ReviewPollingCommandClaim>().AsNoTracking()
+            .Where(c => c.RepositoryKey == repositoryKey && c.PrNumber == prNumber
+                && (c.CommentId.StartsWith(IReviewPollingStore.FixSummaryPrefix)
+                    || c.Reply != null && c.Reply.StartsWith(IReviewPollingStore.FixSummaryHeading)))
+            .ToListAsync(ct);
+
+    // A separate null-reply claim records read failures, never a send. Move each failed
+    // read behind already waiting work and stop selecting it once its own budget is spent.
+    private const string ReadFailurePrefix = "fix-read:";
+
+    private IQueryable<ReviewPollingCommandClaim> Pending(int maxAttempts)
+    {
+        var claims = db.Set<ReviewPollingCommandClaim>().AsNoTracking();
+        return from claim in claims
+               join failure in claims on new { claim.RepositoryKey, CommentId = ReadFailurePrefix + claim.CommentId }
+                   equals new { failure.RepositoryKey, failure.CommentId } into failures
+               from read in failures.DefaultIfEmpty()
+               where claim.Reply != null && claim.AcknowledgedAt == null && claim.PrNumber != null && claim.AckAttempts < maxAttempts
+                   && (read == null || read.AckAttempts < IReviewPollingStore.MaxSummaryReadFailures)
+               orderby read!.ClaimedAt ?? claim.ClaimedAt, claim.CommentId
+               select claim;
+    }
+
+    public Task<bool> SummaryReadsExhaustedAsync(string repositoryKey, string commentId, CancellationToken ct) =>
+        db.Set<ReviewPollingCommandClaim>().AnyAsync(c => c.RepositoryKey == repositoryKey
+            && c.CommentId == ReadFailurePrefix + commentId && c.AckAttempts >= IReviewPollingStore.MaxSummaryReadFailures, ct);
+
+    public async Task<int> RecordSummaryReadFailureAsync(string repositoryKey, string commentId, DateTime now, CancellationToken ct)
+    {
+        // The sender still holds the delivery lock. Refund its tentative post attempt
+        // and persist the separate read count in the same transaction.
+        var counts = await db.Database.SqlQuery<int>($"""
+            WITH failed AS (
+                UPDATE "ReviewPollingCommandClaims" SET "AckAttempts" = "AckAttempts" - 1
+                WHERE "RepositoryKey" = {repositoryKey} AND "CommentId" = {commentId}
+                RETURNING "RepositoryKey", "PrNumber"
+            )
+            INSERT INTO "ReviewPollingCommandClaims" AS counter ("RepositoryKey", "CommentId", "PrNumber", "ClaimedAt", "AckAttempts")
+            SELECT "RepositoryKey", {ReadFailurePrefix + commentId}, "PrNumber", {now}, 1 FROM failed
+            ON CONFLICT ("RepositoryKey", "CommentId") DO UPDATE
+                SET "AckAttempts" = counter."AckAttempts" + 1, "ClaimedAt" = EXCLUDED."ClaimedAt"
+            RETURNING "AckAttempts" AS "Value"
+            """).ToListAsync(ct);
+        return counts.Single();
+    }
 
     public async Task<bool> TryBeginAcknowledgementAsync(string repositoryKey, string commentId, int maxAttempts, CancellationToken ct) =>
         await db.Database.ExecuteSqlInterpolatedAsync($"""

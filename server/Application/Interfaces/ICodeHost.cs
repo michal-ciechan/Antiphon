@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using Antiphon.Server.Application.Core;
 using Antiphon.Server.Domain.Enums;
 
@@ -223,11 +224,19 @@ public interface ICodeHost
     /// <summary>
     /// GitHub #321: the conversation comments of the target's PR only, created or edited at or after <paramref name="since"/>, oldest
     /// first. A run's refresh reads these, not the repository's listing (on a busy repository every page of it, from the run's oldest
-    /// finding). A host with no per-PR listing filters the repository's.
+    /// finding). A host with no per-PR listing filters the repository's. A page limit leaves the comments
+    /// available and sets <see cref="CodeHostConversationListing.Capped"/>.
     /// </summary>
-    async Task<IReadOnlyList<CodeHostConversationComment>> ListPrConversationCommentsAsync(CodeHostTarget target, DateTime since,
+    async Task<CodeHostConversationListing> ListPrConversationCommentsAsync(CodeHostTarget target, DateTime since,
         CancellationToken ct) =>
-        [.. (await ListConversationCommentsAsync(target, since, ct)).Where(comment => comment.PrNumber == target.PrNumber)];
+        new([.. (await ListConversationCommentsAsync(target, since, ct)).Where(comment => comment.PrNumber == target.PrNumber)], capped: false);
+
+    /// <summary>
+    /// Complete conversation evidence for a pending delivery on one repository-bound PR. Throw
+    /// when coverage is incomplete. The capped repository polling feed cannot prove absence.
+    /// </summary>
+    Task<IReadOnlyList<CodeHostConversationComment>> ListPullRequestCommentsAsync(CodeHostTarget target, CancellationToken ct) =>
+        throw new CodeHostException(CodeHostFailureKind.Unsupported, "The host cannot reconcile a conversation delivery.");
 
     /// <summary>
     /// CARD-2412: submitted pull-request reviews on this PR (<c>COMMENTED</c>, <c>CHANGES_REQUESTED</c>, <c>APPROVED</c>).
@@ -521,6 +530,13 @@ public sealed record CodeHostConversationComment(
     string Body,
     DateTime CreatedAt);
 
+/// <summary>Incremental conversation evidence. A full final page at the limit may leave later comments unread.</summary>
+public sealed class CodeHostConversationListing(IList<CodeHostConversationComment> comments, bool capped)
+    : ReadOnlyCollection<CodeHostConversationComment>(comments)
+{
+    public bool Capped { get; } = capped;
+}
+
 /// <summary>
 /// CARD-2412: one submitted pull-request review (<c>COMMENTED</c>, <c>CHANGES_REQUESTED</c> or <c>APPROVED</c>).
 /// Pending reviews and empty bodies are not listed.
@@ -663,6 +679,9 @@ public sealed record CodeHostReviewThread(string ThreadId, bool IsResolved, bool
 {
     /// <summary>GitHub #336: the login that resolved the thread, when it is resolved and the code host says who.</summary>
     public string? ResolvedBy { get; init; }
+
+    /// <summary>A missing comment in a partial listing cannot prove a previous write failed.</summary>
+    public bool CommentsIncomplete { get; init; }
 }
 
 public enum CodeHostStatusState
