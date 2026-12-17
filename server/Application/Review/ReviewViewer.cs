@@ -19,6 +19,9 @@ public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyLi
     /// <summary>GitHub #97: how <see cref="Login"/> was found: code-host sign-in, OIDC sign-in, override, resolver, rule or identity.</summary>
     public string LoginSource { get; init; } = "identity";
 
+    /// <summary>True only when a signed-in session or BYOA key supplied this viewer's identity.</summary>
+    internal bool IsAuthenticated { get; private init; }
+
     public const string HeaderName = "X-Review-Viewer";
 
     /// <summary>The session cookie's authentication scheme.</summary>
@@ -148,6 +151,7 @@ public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyLi
             : user.FindAll(RepoClaim).Select(c => c.Value).ToHashSet(StringComparer.Ordinal);
         return new ReviewViewer(login, string.IsNullOrWhiteSpace(displayName) ? null : displayName, known?.Teams ?? [], repos)
         {
+            IsAuthenticated = true,
             WritableRepositoryKeys = user.FindAll(WritableRepoClaim).Select(c => c.Value).ToHashSet(StringComparer.Ordinal),
         };
     }
