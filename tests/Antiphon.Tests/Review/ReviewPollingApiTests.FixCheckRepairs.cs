@@ -241,7 +241,7 @@ public partial class ReviewPollingApiTests
 
             var receipt = await claims.SingleAsync();
             pr.Read(p => p.ConversationReplies.ShouldHaveSingleItem()).ShouldContain(ReviewCommand.AnswerTag(receipt.CommentId));
-            receipt.AckAttempts.ShouldBe(1);
+            receipt.AckAttempts.ShouldBe(2, "one interrupted send and one reconciliation under the claim lock");
             receipt.AcknowledgedAt.HasValue.ShouldBe(acknowledge);
             if (!acknowledge)
                 log.Entries.ShouldContain(e => e.Level == LogLevel.Warning && e.Message.Contains("ambiguous ownership"));
@@ -269,7 +269,7 @@ public partial class ReviewPollingApiTests
             factory.Host.AfterConversationReply = null;
             var pending = await claims.SingleAsync();
             pending.AcknowledgedAt.ShouldBeNull();
-            pending.AckAttempts.ShouldBe(0);
+            pending.AckAttempts.ShouldBe(1, "a lost response consumes the send attempt without granting a receipt");
             pr.Read(p => p.ConversationReplies.ShouldHaveSingleItem()).ShouldContain("F1 still present");
             factory.Host.PostingLogin = _ => login;
         }

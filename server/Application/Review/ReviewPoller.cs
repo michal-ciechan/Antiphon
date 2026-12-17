@@ -600,7 +600,7 @@ public sealed partial class ReviewPoller(
         // same ordinary replies pending indefinitely while PR-specific summary history works.
         var summaries = await store.PendingCommandSummariesAsync(repositoryKey, MaxAcknowledgementAttempts,
             MaxAcknowledgementsPerPass, ct);
-        await DeliverCommandSummariesAsync(binding, summaries, open, tally, ct);
+        await ActAsync(tally, "summary recovery", () => DeliverCommandSummariesAsync(binding, summaries, open, tally, ct), ct);
         var pending = await store.PendingAcknowledgementsAsync(repositoryKey, MaxAcknowledgementAttempts,
             MaxAcknowledgementsPerPass, ct);
         if (pending.Count == 0)

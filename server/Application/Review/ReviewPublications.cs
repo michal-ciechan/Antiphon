@@ -176,28 +176,40 @@ public sealed class ReviewPublications
         }
 
         if (marker == Marker.Ambiguous)
+        {
             _logger.LogWarning("Fix summary marker for {CommentId} has ambiguous ownership. Leaving delivery unacknowledged.", claim.CommentId);
-        else
+            await CommitFailedAttemptAsync();
+            return;
+        }
+
+        if (marker == Marker.Missing)
         {
             try
             {
-                if (marker == Marker.Missing)
-                    await binding.Host.PostConversationCommentAsync(binding.Target, claim.Reply!, ct);
-                await _claims.MarkAcknowledgedAsync(claim.RepositoryKey, claim.CommentId, Now(), onlyPending: true, ct);
-                await transaction.CommitAsync(ct);
-                return;
+                await binding.Host.PostConversationCommentAsync(binding.Target, claim.Reply!, ct);
             }
-            catch (CodeHostException ex)
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                _logger.LogWarning("Fix summary post for {CommentId} failed ({Kind})", claim.CommentId, ex.Kind);
+                // Acceptance is unknown. Count this send, leaving the next attempt to check history.
+                await CommitFailedAttemptAsync();
+                if (ex is not CodeHostException host)
+                    throw;
+                _logger.LogWarning("Fix summary post for {CommentId} failed ({Kind})", claim.CommentId, host.Kind);
+                return;
             }
         }
 
-        var attempts = await _claims.AcknowledgementAttemptsAsync(claim.RepositoryKey, claim.CommentId, ct);
+        await _claims.MarkAcknowledgedAsync(claim.RepositoryKey, claim.CommentId, Now(), onlyPending: true, ct);
         await transaction.CommitAsync(ct);
-        if (attempts >= ReviewPoller.MaxAcknowledgementAttempts)
-            _logger.LogWarning("Fix summary {CommentId} for {RepositoryKey} PR {PrNumber} exhausted automatic delivery after {Attempts} attempts. "
-                + "Request the same fix check to reconcile and retry once.", claim.CommentId, claim.RepositoryKey, claim.PrNumber, attempts);
+
+        async Task CommitFailedAttemptAsync()
+        {
+            var attempts = await _claims.AcknowledgementAttemptsAsync(claim.RepositoryKey, claim.CommentId, ct);
+            await transaction.CommitAsync(ct);
+            if (attempts >= ReviewPoller.MaxAcknowledgementAttempts)
+                _logger.LogWarning("Fix summary {CommentId} for {RepositoryKey} PR {PrNumber} exhausted automatic delivery after {Attempts} attempts. "
+                    + "Request the same fix check to reconcile and retry once.", claim.CommentId, claim.RepositoryKey, claim.PrNumber, attempts);
+        }
     }
 
     // A steer or another reply may quote either tag. That blocks resending, but only the

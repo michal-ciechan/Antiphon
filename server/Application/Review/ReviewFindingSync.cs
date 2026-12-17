@@ -30,7 +30,16 @@ public sealed class ReviewFindingSync(IReviewFindingSyncStore store, IUnitOfWork
     public async Task<int> SyncAsync(CancellationToken ct)
     {
         if (publications is not null)
-            await publications.RecoverAsync(ct);
+        {
+            try
+            {
+                await publications.RecoverAsync(ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                logger.LogWarning("Summary recovery interrupted ({Kind}). Continuing finding sync.", ex.GetType().Name);
+            }
+        }
         var pending = await store.PendingFindingIdsAsync(ct);
         if (pending.Count == 0)
             return 0;
