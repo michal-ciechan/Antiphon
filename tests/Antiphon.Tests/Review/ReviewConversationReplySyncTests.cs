@@ -166,6 +166,68 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
         github.Paths.ShouldBe(new[] { github.Pull, "/api/graphql", github.IssueComments, github.Pull + "/reviews", github.Pull });
     }
 
+    [Test]
+    [Arguments(257409, "accept", ReviewFindingStatus.Accepted, "author-accepted")]
+    [Arguments(257410, "hold", ReviewFindingStatus.Disputed, "author-held")]
+    public async Task C2574_author_settlement_survives_an_earlier_collaborator_dispute(int number, string mode,
+        ReviewFindingStatus status, string decision, CancellationToken ct)
+    {
+        var run = NewRun(number, Stamp);
+        using var github = new ReplyHandler(run);
+        // The collaborator matches the stored author, but only the submitted review has live author proof.
+        github.Comments = [github.Comment(41, "author", "COLLABORATOR", Stamp.AddMinutes(2), body: "F8: by design")];
+        github.Reviews = [github.Review(42, "live", "MEMBER", "F8: by design")];
+
+        await AssertDecisionAndReplayAsync(run, github, mode, status, decision,
+            [("comment 41", "author", Stamp.AddMinutes(2)), ("review 42", "live", Stamp.AddMinutes(3))], ct);
+    }
+
+    private async Task AssertDecisionAndReplayAsync(ReviewRun run, ReplyHandler github, string mode, ReviewFindingStatus status,
+        string decision, (string Source, string Actor, DateTime At)[] disputes, CancellationToken ct)
+    {
+        run.Findings.Add(NewFinding(run, Stamp));
+        using var client = new HttpClient(github, disposeHandler: false);
+        var policy = Options.Create(new ReviewPolicySettings { Disputes = new() { AuthorAcceptsRisk = mode, MaxHolds = 0 } });
+        await using (var first = factory.Services.CreateAsyncScope())
+        {
+            var sync = await PrepareSyncAsync(first.ServiceProvider, run, client, policy, ct);
+            await sync(ct);
+        }
+        var original = await ReadDecisionAsync();
+
+        // Reload the run in a fresh scope so only persisted markers can prevent a duplicate decision.
+        await using (var replay = factory.Services.CreateAsyncScope())
+        {
+            var db = replay.ServiceProvider.GetRequiredService<AppDbContext>();
+            var reloaded = await db.ReviewRuns.Include(r => r.Subject).SingleAsync(r => r.Id == run.Id, ct);
+            var service = CreateService(replay.ServiceProvider, client, policy);
+            (await service.SyncThreadsAsync(reloaded, Stamp.AddHours(3), ct)).ShouldNotBeNull();
+            await db.SaveChangesAsync(ct);
+        }
+        (await ReadDecisionAsync()).ShouldBe(original);
+        var requests = new[] { github.Pull, "/api/graphql", github.IssueComments, github.Pull + "/reviews", github.Pull };
+        github.Paths.ShouldBe(requests.Concat(requests));
+
+        async Task<Guid[]> ReadDecisionAsync()
+        {
+            await using var read = factory.Services.CreateAsyncScope();
+            var db = read.ServiceProvider.GetRequiredService<AppDbContext>();
+            var saved = await db.ReviewFindings.AsNoTracking().Include(f => f.Events).SingleAsync(f => f.RunId == run.Id, ct);
+            foreach (var dispute in disputes)
+                saved.Events.ShouldContain(e => e.Action == ReviewFindingAction.Dispute && e.Intent == ReviewReplyIntent.ByDesign
+                    && e.ActorLogin == dispute.Actor && e.CreatedAt == dispute.At && e.Text == $"F8: by design\n\n(pr {dispute.Source} F8)");
+            var settlement = saved.Events.Where(e => e.ActorLogin == ReviewWalk.BotLogin).ShouldHaveSingleItem();
+            settlement.Action.ShouldBe(ReviewFindingAction.Reply);
+            settlement.Text!.ShouldEndWith($"<!-- antiphon:dispute:{decision} -->");
+            if (mode == "accept")
+                settlement.Text!.ShouldContain("live says this is by design");
+            saved.Events.Count.ShouldBe(disputes.Length + 1);
+            saved.Status.ShouldBe(status);
+            (await db.ReviewGates.AnyAsync(g => g.RunId == run.Id && g.Kind == ReviewGateKind.DisputedFindings, ct)).ShouldBeFalse();
+            return saved.Events.Select(e => e.Id).Order().ToArray();
+        }
+    }
+
     private static Task<Func<CancellationToken, Task<ReviewThreadSyncResult>>> PrepareSyncAsync(
         IServiceProvider services, ReviewRun run, HttpClient client, CancellationToken ct) =>
         PrepareSyncAsync(services, run, client, services.GetRequiredService<IOptions<ReviewPolicySettings>>(), ct);
@@ -177,16 +239,21 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
         run.Subject.ProviderRepositoryKey = "https://ghe.example/api/v3/|501";
         db.ReviewRuns.Add(run);
         await db.SaveChangesAsync(ct);
-        var options = Options.Create(new ReviewCodeHostSettings());
-        options.Value.Hosts["github"] = new ReviewCodeHost { BaseUrl = "https://ghe.example/api/v3/", PostingLogin = "robot[bot]" };
-        var router = new CodeHostRouter([new GitHubCodeHost(client, options, new CodeHostResponseCache())], options);
-        var service = ActivatorUtilities.CreateInstance<ReviewService>(services, new ReviewViewer("ops", null, []), router, policy);
+        var service = CreateService(services, client, policy);
         return async token =>
         {
             var result = await service.SyncThreadsAsync(run, Stamp.AddHours(2), token);
             await db.SaveChangesAsync(token);
             return result.ShouldNotBeNull();
         };
+    }
+
+    private static ReviewService CreateService(IServiceProvider services, HttpClient client, IOptions<ReviewPolicySettings> policy)
+    {
+        var options = Options.Create(new ReviewCodeHostSettings());
+        options.Value.Hosts["github"] = new ReviewCodeHost { BaseUrl = "https://ghe.example/api/v3/", PostingLogin = "robot[bot]" };
+        var router = new CodeHostRouter([new GitHubCodeHost(client, options, new CodeHostResponseCache())], options);
+        return ActivatorUtilities.CreateInstance<ReviewService>(services, new ReviewViewer("ops", null, []), router, policy);
     }
 
     private async Task AssertRepliesAsync(ReviewRun run, (string Kind, int Id, string Actor)[] expected, CancellationToken ct)
