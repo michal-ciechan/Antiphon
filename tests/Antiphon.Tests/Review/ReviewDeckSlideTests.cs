@@ -699,6 +699,72 @@ public sealed class ReviewDeckSlideTests
         seeds.Split('\n').ShouldBe(["q1 [major, finding] Rounding at subtotal at Invoice.cs:1", "q2 [check, check] Currency rule"]);
     }
 
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Fixing_a_finding_again_after_writing_questions_misses_the_rewritten_deck(bool regenerate)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var model = new ScriptedCompletions();
+        await using var services = Services(schema.ConnectionString, new(), model);
+        Guid id, deck;
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var sp = scope.ServiceProvider;
+            var service = sp.GetRequiredService<ReviewDeckService>();
+            var review = sp.GetRequiredService<ReviewService>();
+            id = await SeedAsync(sp, (row, db) =>
+            {
+                row.Status = ReviewRunStatus.Running;
+                row.Nodes = [Selection(1, 1, Check("rounding", "Rounding rule")),
+                    Output(1, 2, "publish", ReviewNodeKind.Code, VerifiedPublication("F1"))];
+                db.ReviewFindings.Add(OpenFinding(row, Candidate("A", "Reopened subtotal")));
+            });
+            var context = sp.GetRequiredService<AppDbContext>();
+            var finding = await context.ReviewFindings.Where(f => f.RunId == id).Select(f => f.Id).SingleAsync();
+            async Task Respond(ReviewFindingAction action, ReviewFindingStatus status)
+            {
+                (await review.RespondAsync(finding, new(action), default)).Status.ShouldBe(status);
+                context.ChangeTracker.Clear();
+            }
+            await Respond(ReviewFindingAction.Fixed, ReviewFindingStatus.Fixed);
+            deck = regenerate ? (await service.GenerateAsync(id, new(null, Rebuild: true), default)).Id
+                : (await service.OpenAsync(id, default)).Deck.Id;
+            var original = (await service.GetAsync(id, deck, default)).Story;
+            var slides = original.GetProperty("slides").EnumerateArray().ToList();
+            var index = slides.FindIndex(s => s.GetProperty("kicker").GetString() == "Questions");
+            slides[index].GetRawText().ShouldContain("Rounding rule");
+            original.GetRawText().ShouldNotContain("Reopened subtotal");
+
+            await Respond(ReviewFindingAction.WillFix, ReviewFindingStatus.WillFix);
+            var rewritten = regenerate ? (await service.RegenerateSlideAsync(id, deck, index + 1, default)).Deck
+                : (await service.OpenSlideAsync(id, deck, index + 1, default)).Deck;
+            rewritten.Story.GetProperty("slides")[index].GetRawText().ShouldContain("Reopened subtotal");
+            model.Requests.Last().Inputs.Single(i => i.Name == "deck.seeded-questions").Body
+                .ShouldBe("q1 [major, finding] Reopened subtotal at Invoice.cs:1");
+            var stored = await context.ReviewDecks.AsNoTracking().SingleAsync(d => d.Id == deck);
+            stored.StoryJson.ShouldContain("1 verified findings");
+            await Respond(ReviewFindingAction.Fixed, ReviewFindingStatus.Fixed);
+        }
+
+        await using var fresh = services.CreateAsyncScope();
+        var decks = fresh.ServiceProvider.GetRequiredService<ReviewDeckService>();
+        var list = await decks.ListAsync(id, default);
+        var current = await decks.OpenAsync(id, default);
+        (current.Cached, current.ModelCalls).ShouldBe((false, 1));
+        current.Deck.Id.ShouldNotBe(deck);
+        list.CurrentDeckId.ShouldBeNull();
+        var story = (await decks.GetAsync(id, current.Deck.Id, default)).Story.GetRawText();
+        story.ShouldContain("Rounding rule");
+        story.ShouldContain("no verified findings");
+        story.ShouldNotContain("Reopened subtotal");
+        story.ShouldNotContain("worst verified finding");
+        (await decks.OpenAsync(id, default)).Deck.Id.ShouldBe(current.Deck.Id);
+        var historical = await decks.GetAsync(id, deck, default);
+        historical.Deck.Stale.ShouldBeTrue();
+        historical.Story.GetRawText().ShouldNotContain("\"source\":\"finding\"");
+    }
+
     private static ReviewFinding OpenFinding(ReviewRun row, FindingCandidate candidate) => new()
     {
         Id = Guid.NewGuid(), RunId = row.Id, Key = "F1", RoundRaised = 1, CheckId = candidate.Check, Title = candidate.Title,
@@ -962,6 +1028,12 @@ public sealed class ReviewDeckSlideTests
         return new ServiceCollection().AddLogging()
             .AddScoped(_ => new AppDbContext(TestDbFixture.CreateDbContextOptions(connection)))
             .AddScoped<IReviewStore, ReviewStore>()
+            .AddScoped<IReviewServiceStore, ReviewServiceStore>()
+            .AddScoped<ReviewService>()
+            .AddScoped<ReviewIntake>()
+            .AddSingleton<ReviewExecutorSignal>()
+            .AddSingleton<IEventBus, MockEventBus>()
+            .AddSingleton<IReviewTaskGateway, ReviewDelegationRunnerApiTests.ScriptedTaskGateway>()
             .AddScoped<IReviewWalkStore, ReviewWalkStore>()
             .AddScoped<IUnitOfWork, EfUnitOfWork>()
             .AddScoped<IReviewDeckStore, ReviewDeckStore>()
