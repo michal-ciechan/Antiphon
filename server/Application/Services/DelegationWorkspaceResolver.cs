@@ -18,6 +18,11 @@ public sealed class DelegationWorkspaceResolver
 
     public DelegationWorkspaceResolver(ILogger<DelegationWorkspaceResolver> logger) => _logger = logger;
 
+    private readonly Func<string, CancellationToken, Task<string?>>? _rootProbe;
+
+    internal DelegationWorkspaceResolver(ILogger<DelegationWorkspaceResolver> logger,
+        Func<string, CancellationToken, Task<string?>> rootProbe) : this(logger) => _rootProbe = rootProbe;
+
     public sealed record Resolution(string WorkingDirectory, string? RepoPath);
 
     public sealed class RejectedException(string message) : Exception(message);
@@ -98,6 +103,9 @@ public sealed class DelegationWorkspaceResolver
     /// <summary>The repo toplevel for a directory, or null when it isn't inside a git repo.</summary>
     public async Task<string?> GetRepoToplevelAsync(string directory, CancellationToken ct)
     {
+        if (_rootProbe is not null)
+            return await _rootProbe(directory, ct);
+
         try
         {
             var psi = new ProcessStartInfo

@@ -35,6 +35,7 @@ internal sealed class PickupFixture(string connection) : HttpMessageHandler
     public readonly Dictionary<int, object[]> Events = [];
     public readonly Dictionary<string, (long Id, string Permission)> Permissions = [];
     public Func<string, CancellationToken, HttpResponseMessage?>? Respond;
+    public Func<string, string, HttpResponseMessage>? Post;
     public DateTime Now => Clock.GetUtcNow().UtcDateTime;
     public int Lists => Requests.Count(r => r.Contains("labels=") && r.EndsWith("&page=1"));
     public int Imports => Requests.Count(r => r.EndsWith("issues?state=open&per_page=100"));
@@ -133,14 +134,19 @@ internal sealed class PickupFixture(string connection) : HttpMessageHandler
 
     public static HttpResponseMessage Json(object value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         using var span = TestTrace.Span("pickup http");
         var path = request.RequestUri!.PathAndQuery;
         Requests.Enqueue($"{request.Method} {path}");
         if (request.Options.TryGetValue(ResilienceRequest.Budget, out var budget))
             Budgets.Enqueue(budget);
-        return Task.FromResult(Respond?.Invoke(path, ct) ?? Get(path));
+        if (request.Method == HttpMethod.Post && Post != null)
+        {
+            using var json = System.Text.Json.JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+            return Post(path, json.RootElement.GetProperty("body").GetString()!);
+        }
+        return Respond?.Invoke(path, ct) ?? Get(path);
     }
 
     private HttpResponseMessage Get(string path)
