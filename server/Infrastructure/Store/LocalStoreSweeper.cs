@@ -36,7 +36,7 @@ public sealed class LocalStoreSweeper(LocalStore store, IOptionsMonitor<StoreSet
             {
                 await Task.Delay(settings.CurrentValue.SweepInterval, time, stoppingToken);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 return;
             }
