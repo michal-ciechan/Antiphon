@@ -175,7 +175,7 @@ public interface IAgentSessionStore : IAsyncDisposable
 
     Task<int> RecordDirectResumeCancellationAsync(Guid sessionId, Guid cardId, DateTime generation, DateTime now, CancellationToken ct);
 
-    Task<bool> CompleteDirectResumeCancellationAsync(Guid sessionId, Guid cardId, DateTime generation, DateTime now, CancellationToken ct);
+    Task<bool> CompleteDirectResumeCancellationAsync(Guid sessionId, Guid? cardId, DateTime generation, DateTime now, CancellationToken ct);
 
     Task<ReviewerBriefRow?> LatestReviewerBriefAsync(Guid sessionId, CancellationToken ct);
 

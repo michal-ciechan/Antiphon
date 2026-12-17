@@ -16,7 +16,7 @@ public sealed class SessionReconciliationStore(AppDbContext db) : ISessionReconc
                 && s.FailureReason == DirectResumeCancellation.PendingReason)
             .ToListAsync(ct);
 
-    public Task<bool> CompleteCancellationAsync(Guid sessionId, Guid cardId, DateTime generation, DateTime now, CancellationToken ct) =>
+    public Task<bool> CompleteCancellationAsync(Guid sessionId, Guid? cardId, DateTime generation, DateTime now, CancellationToken ct) =>
         DirectResumeCancellationWrites.CompleteAsync(db, sessionId, cardId, generation, now, ct);
 
     public Task<List<AgentSession>> ListLiveAsync(SessionStatus[] liveStatuses, string? ownerRunnerId, CancellationToken ct)

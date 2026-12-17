@@ -924,11 +924,20 @@ public class AgentSessionLaunchFailureTests
                 await reconciliation.ScanAsync(ct);
             }
             stopAttempts.ShouldBe(omitFirstAcknowledgement ? 2 : 1);
+            foreach (var kill in peer.Incoming.Where(f => f.Operation == PhoneHomeOperation.KillGeneration))
+            {
+                var target = kill.Payload!.Value.Deserialize<RunnerKillGenerationRequest>(PhoneHomeFraming.Json)!;
+                target.PreventLaunch.ShouldBeTrue();
+                target.ExpectedAcceptedStartedAt.ShouldBe(generation);
+            }
             var stopped = await sessions.SingleAsync(ct);
             stopped.Status.ShouldBe(SessionStatus.Stopped);
+            stopped.FailureReason.ShouldBeNull();
             if (operatorStop)
                 stopped.TerminationSource.ShouldBe(SessionTerminationSource.OperatorRequest);
-            if (!standing)
+            if (standing)
+                (await db.Agents.AsNoTracking().SingleAsync(a => a.Id == fixture.AgentId, ct)).Status.ShouldBe(AgentStatus.Stopped);
+            else
                 (await cards.SingleAsync(ct)).OwnerSessionId.ShouldBeNull();
             var released = await reservations.SingleAsync(r => r.Id == reservation.Id, ct);
             released.Active.ShouldBeFalse();

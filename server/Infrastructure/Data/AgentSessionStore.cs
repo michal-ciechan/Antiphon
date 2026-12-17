@@ -245,7 +245,7 @@ public sealed class AgentSessionStore : IAgentSessionStore, IDisposable
         DirectResumeCancellationWrites.RecordAsync(db, sessionId, cardId, generation, now, ct);
 
     public Task<bool> CompleteDirectResumeCancellationAsync(
-        Guid sessionId, Guid cardId, DateTime generation, DateTime now, CancellationToken ct) =>
+        Guid sessionId, Guid? cardId, DateTime generation, DateTime now, CancellationToken ct) =>
         DirectResumeCancellationWrites.CompleteAsync(db, sessionId, cardId, generation, now, ct);
 
     public Task<ReviewerBriefRow?> LatestReviewerBriefAsync(Guid sessionId, CancellationToken ct) =>
