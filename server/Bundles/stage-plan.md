@@ -4,6 +4,7 @@ INVARIANTS: A design that only lives in chat is not a plan. Write `docs/superpow
 
 The plan carries: decisions with reasons and rejected alternatives; a ground-truth table (what the card assumes vs what the code does); slices naming files and tests.
 For structural changes, see docs/architecture-principles.md.
+KEEP IT SIMPLE. Check an owned path once at admission. For a repeat, name a writer outside the run covered by the threat model in docs/project-context.md. Otherwise flag unnecessary complexity, drop the repeat and document the race under Known issues.
 Existing tests affected: required for migrations, public DTOs/routes, operation labels, remote script functions and statement budgets. Point at the impacted-classes table (CARD-1782), or none.
 
 Every Plan MUST include `## Performance budget`: apply docs/testing-and-build.md#performance-standards (durations, phases, shared setup, measured p95 and about 2x timeouts).

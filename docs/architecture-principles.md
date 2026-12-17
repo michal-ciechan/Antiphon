@@ -11,6 +11,7 @@ Use these rules when changing ownership, a dependency boundary, a public contrac
 5. **Locality of change.** Keep a concept's implementation and contract with its owner. Move code when the move improves ownership or dependency direction.
 6. **Deletion.** Retire replaced paths once their callers have migrated and their compatibility obligations are met.
 7. **Enforcement.** Use the cheapest reliable guard for a critical invariant. Use types and project references for dependencies, focused static checks for observable rules, and contract tests for behavior.
+8. **Sole ownership.** Check an invariant once at the trust boundary. For paths the task or run owns, document the [unsupported outside writer](project-context.md#threat-model-operator-decision-2026-11-29) instead of repeating the check at every use.
 
 ## Architecture evidence
 

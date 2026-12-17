@@ -18,4 +18,5 @@ next: land for clean Final; review (Final) for clean Interim; code when there ar
 MIGRATION: run downgrade selector; report its count. +impacted rows
 scripts/antiphon evidence-diff --base <candidate base>
 For changed input waits: what releases the waiting session, after how long? Parking disabled means no automatic release deadline (CARD-1083).
-Apply docs/testing-and-build.md#os-branch-witnesses, #performance-standards.
+docs/testing-and-build.md#os-branch-witnesses, #performance-standards.
+KISS.
