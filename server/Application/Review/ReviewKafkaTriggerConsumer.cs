@@ -155,39 +155,7 @@ public sealed class ReviewKafkaTriggerConsumer(
                     continue;
                 }
 
-                var timestamp = result.Message.Timestamp.Type == TimestampType.NotAvailable
-                    ? (DateTime?)null : result.Message.Timestamp.UtcDateTime;
-                health.Consumed(timestamp, Lag(consumer));
-                var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                if (result.Message.Headers is { } sourceHeaders)
-                {
-                    foreach (var header in sourceHeaders)
-                    {
-                        if (header.GetValueBytes() is { } bytes)
-                            headers[header.Key] = Encoding.UTF8.GetString(bytes);
-                    }
-                }
-                var (evt, error) = ReviewWebhookEvents.Decode(result.Message.Key, headers, result.Message.Value, current.Envelope, out var partial);
-                var work = Task.CompletedTask;
-                if (evt is null)
-                {
-                    await dispatcher.DecodeFailedAsync(error ?? "decode failed", partial, ct);
-                }
-                else
-                {
-                    // GitHub #322: the event's PR work goes to the refresh workers; its offset is committed once that work is done.
-                    var receipt = new ReviewTriggerReceipt();
-                    using (receipt.Enter())
-                        await dispatcher.HandleAsync(ReviewWebhookEvents.Map(evt, polling.Value.Prefix), ct,
-                            evt with { ProducedAt = timestamp });
-                    work = receipt.Completion;
-                }
-
-                offsets.Add(result.Partition.Value, result.Offset.Value, work);
-                Commit(consumer, offsets, topic);
-                // Back-pressure: past this many uncommitted events the consumer waits for the oldest one's work.
-                if (offsets.Uncommitted >= MaxUncommittedEvents && offsets.Oldest() is { } oldest)
-                    await oldest.WaitAsync(ct);
+                await HandleRecordAsync(consumer, offsets, result, topic, current.Envelope, ct);
             }
         }
         finally
@@ -203,6 +171,44 @@ public sealed class ReviewKafkaTriggerConsumer(
             }
             consumer.Close();
         }
+    }
+
+    internal async Task HandleRecordAsync(IConsumer<string, string> consumer, ReviewKafkaOffsets offsets,
+        ConsumeResult<string, string> result, string topic, ReviewKafkaEnvelopeSettings envelope, CancellationToken ct)
+    {
+        var timestamp = result.Message.Timestamp.Type == TimestampType.NotAvailable
+            ? (DateTime?)null : result.Message.Timestamp.UtcDateTime;
+        health.Consumed(timestamp, Lag(consumer));
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (result.Message.Headers is { } sourceHeaders)
+        {
+            foreach (var header in sourceHeaders)
+            {
+                if (header.GetValueBytes() is { } bytes)
+                    headers[header.Key] = Encoding.UTF8.GetString(bytes);
+            }
+        }
+        var (evt, error) = ReviewWebhookEvents.Decode(result.Message.Key, headers, result.Message.Value, envelope, out var partial);
+        var work = Task.CompletedTask;
+        if (evt is null)
+        {
+            await dispatcher.DecodeFailedAsync(error ?? "decode failed", partial, ct);
+        }
+        else
+        {
+            // GitHub #322: the event's PR work goes to the refresh workers; its offset is committed once that work is done.
+            var receipt = new ReviewTriggerReceipt();
+            using (receipt.Enter())
+                await dispatcher.HandleAsync(ReviewWebhookEvents.Map(evt, polling.Value.Prefix), ct,
+                    evt with { ProducedAt = timestamp });
+            work = receipt.Completion;
+        }
+
+        offsets.Add(result.Partition.Value, result.Offset.Value, work);
+        Commit(consumer, offsets, topic);
+        // Back-pressure: past this many uncommitted events the consumer waits for the oldest one's work.
+        if (offsets.Uncommitted >= MaxUncommittedEvents && offsets.Oldest() is { } oldest)
+            await oldest.WaitAsync(ct);
     }
 
     /// <summary>GitHub #322: events consumed whose work is not done yet, at most, before the consumer waits.</summary>
