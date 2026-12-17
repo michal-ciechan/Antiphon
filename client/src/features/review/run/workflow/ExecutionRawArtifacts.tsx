@@ -8,6 +8,7 @@ import { reviewApi } from '../../reviewApi'
 import { ServerPagedText } from './ServerPagedText'
 import { ExecutionTranscriptTimeline } from './ExecutionTranscriptTimeline'
 import { ExecutionTranscriptTrace } from './ExecutionTranscriptTrace'
+import { ReviewDownloadMenu } from '../download/ReviewDownloadMenu'
 
 const REASONS: Record<string, string> = {
   expired: 'expired: retention removed the reviewer task',
@@ -74,7 +75,11 @@ function RawParts({ runId, execution }: { runId: string; execution: NodeExecutio
   const label = `it${execution.iteration}${execution.itemKey ? ` · ${execution.itemKey}` : ''}`
   return (
     <Box role="group" aria-label={`Raw parts of ${label}`}>
-      <Text size="xs" fw={600} mb={2}>{label}</Text>
+      <Group gap={4} wrap="nowrap" mb={2}>
+        <Text size="xs" fw={600}>{label}</Text>
+        <ReviewDownloadMenu runId={runId} target={{ executions: [execution.id] }} label={`${execution.nodeId} ${label}`}
+          testId={`review-execution-download-${execution.id}`} />
+      </Group>
       {shown ? (
         <Tabs defaultValue="transcript" keepMounted={false}>
           <Tabs.List>

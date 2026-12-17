@@ -10,6 +10,7 @@ import { NODE_STATUS_META, modelColor } from '../reviewMeta'
 import { costSplit, fmtDuration, fmtTokens, shaRange, triggerLabel, type CostSplit } from '../reviewFormat'
 import { iterationInfo, iterationsOf } from './workflow/overlay'
 import { hostApprovalDecides } from './hostApproval'
+import { ReviewDownloadMenu } from './download/ReviewDownloadMenu'
 
 const LABEL_W = 150
 const LANE_H = 18
@@ -144,6 +145,8 @@ export function TimelineTab({ run, now }: { run: ReviewRunDetailDto; now: number
                       it{t.iteration}
                       {t.round !== null && ` · R${t.round}`}
                     </Text>
+                    <ReviewDownloadMenu runId={run.id} target={{ iteration: t.iteration }} label={`iteration ${t.iteration}`}
+                      testId={`review-iteration-download-${t.iteration}`} />
                     {t.trigger && (
                       <Badge size="xs" variant="light" color={t.trigger === 'recheck' ? 'orange' : t.trigger === 'another-round' ? 'pink' : 'gray'} tt="none">
                         {triggerLabel(t.trigger)}
@@ -273,6 +276,8 @@ export function TimelineTab({ run, now }: { run: ReviewRunDetailDto; now: number
         <Paper withBorder radius="md" p="xs">
           <Group gap="md" wrap="wrap">
             <Badge variant="light">{sel.nodeId}</Badge>
+            <ReviewDownloadMenu runId={run.id} target={{ executions: [sel.id] }}
+              label={`${sel.nodeId}${sel.itemKey ? ` · ${sel.itemKey}` : ''} iteration ${sel.iteration}`} testId="review-timeline-download" />
             <Text size="xs">
               it{sel.iteration} · {NODE_STATUS_META[sel.status].label} · {fmtDuration(sel.startedAt, sel.completedAt, now)}
             </Text>

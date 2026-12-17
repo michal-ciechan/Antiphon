@@ -19,6 +19,7 @@ import { graphExecution } from './executionOutput'
 import { FloatingWindow } from './FloatingWindow'
 import { useDocumentFullscreen } from './useDocumentFullscreen'
 import { NodeSidePanel, ValidationPanel } from './NodeSidePanel'
+import { ReviewDownloadMenu } from '../download/ReviewDownloadMenu'
 import { backEdgeTaken, edgeTakenIn, execsIn, fanOutStatus, groupByItem, iterationInfo, iterationsOf, rollupStatus, workflowStatusMeta } from './overlay'
 import { NODE_H, NODE_W, layoutWorkflow, parseNodeId, sectionNodeId, type LaidEdge } from './workflowLayout'
 import { diagnosticCounts } from './workflowDiagnostics'
@@ -344,6 +345,8 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
             return { id, kind: def?.kind, status: def ? fanOutStatus(status, childrenOf(def)) : status }
           }),
           diagnostics: [...new Set(s.nodeIds.flatMap((id) => nodeDiagnostics.get(id) ?? []))],
+          // A section is a group of steps: its download takes every execution of every member step.
+          download: !draftView && run.nodes.some((n) => s.nodeIds.includes(n.nodeId)) ? { runId: run.id, nodes: s.nodeIds } : null,
           onToggle: () => setCollapsed(graph.name, s.id, !s.collapsed),
         },
       }
@@ -382,7 +385,7 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
       out.push(step)
     }
     return out
-  }, [layout, execs, draftView, run.nodes, graph.name, setCollapsed, agentsByStep, expandedSteps, nodeDiagnostics, shownGraph.nodes, now])
+  }, [layout, execs, draftView, run.id, run.nodes, graph.name, setCollapsed, agentsByStep, expandedSteps, nodeDiagnostics, shownGraph.nodes, now])
 
   const selectedNodes = useMemo(() => selectedId === null ? flowNodes : flowNodes.map((node) =>
     node.id === selectedId ? { ...node, data: { ...node.data, selected: true } } : node
@@ -582,6 +585,10 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
                 {shaRange(shown.baseSha, shown.headSha)}
               </Text>
             </Text>
+          )}
+          {!draftView && run.nodes.some((n) => n.iteration === iteration) && (
+            <ReviewDownloadMenu runId={run.id} target={{ iteration }} label={`iteration ${iteration}`} variant="button" buttonSize="compact-xs"
+              buttonText={`Download it${iteration}`} testId="review-workflow-download-iteration" />
           )}
           <Tooltip label="Check this workflow against the server’s registered steps and graph rules">
             <Button size="compact-xs" variant="light" color="teal" leftSection={<TbShieldCheck size={12} />} loading={currentValidation && validate.isPending} onClick={validateNow}>

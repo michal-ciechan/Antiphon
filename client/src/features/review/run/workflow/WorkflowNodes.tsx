@@ -20,6 +20,7 @@ import type { NodeExecutionDto, NodeKind, NodeStatus, WorkflowDiagnosticDto, Wor
 import { NODE_KIND_META, modelColor, modelShort } from '../../reviewMeta'
 import { fmtDuration, fmtTokens } from '../../reviewFormat'
 import { workflowStatusMeta } from './overlay'
+import { ReviewDownloadMenu } from '../download/ReviewDownloadMenu'
 import type { graphExecution } from './executionOutput'
 import { NODE_H, NODE_W, type Dir } from './workflowLayout'
 import { diagnosticCounts } from './workflowDiagnostics'
@@ -260,9 +261,19 @@ export type SectionData = {
   members: { id: string; status: NodeStatus; kind?: NodeKind }[]
   diagnostics: readonly WorkflowDiagnosticDto[]
   dir: Dir
+  /** the run and member steps a download of the whole section takes; null when none of them ran (or in a draft view) */
+  download?: { runId: string; nodes: readonly string[] } | null
   onToggle: () => void
 }
 export type SectionNode = Node<SectionData, 'section'>
+
+function SectionDownload({ data }: { data: SectionData }) {
+  if (!data.download) return null
+  return (
+    <ReviewDownloadMenu runId={data.download.runId} target={{ nodes: data.download.nodes }} label={`section ${data.title} (${data.members.length} steps)`}
+      testId={`review-section-download-${data.title}`} />
+  )
+}
 
 function rollupText(members: SectionData['members']): { text: string; status: NodeStatus; kind?: NodeKind } {
   const count = (s: NodeStatus) => members.filter((m) => m.status === s).length
@@ -301,6 +312,11 @@ export function SectionNodeView({ data }: NodeProps<SectionNode>) {
             </Text>
           </Group>
         </UnstyledButton>
+        {data.download && (
+          <Box style={{ position: 'absolute', top: 2, right: 6, pointerEvents: 'all' }}>
+            <SectionDownload data={data} />
+          </Box>
+        )}
       </Box>
     )
   const hex = workflowStatusMeta(r.status, r.kind).hex
@@ -342,6 +358,7 @@ export function SectionNodeView({ data }: NodeProps<SectionNode>) {
           {r.text}
         </Text>
         <DiagnosticBadge diagnostics={data.diagnostics} />
+        <SectionDownload data={data} />
       </Group>
       <Group gap={3} mt={6} wrap="nowrap">
         {data.members.map((m) => (

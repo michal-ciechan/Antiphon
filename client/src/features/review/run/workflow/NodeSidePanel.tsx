@@ -14,6 +14,7 @@ import { fmtCostExact, fmtDuration, fmtTokens } from '../../reviewFormat'
 import { reviewApi } from '../../reviewApi'
 import { CopyOutputButton } from './CopyOutputButton'
 import { ExecutionRawArtifacts } from './ExecutionRawArtifacts'
+import { ReviewDownloadMenu } from '../download/ReviewDownloadMenu'
 import { outputPage, OUTPUT_PAGE_SIZE, summaryPreview, summaryWithoutLegacyWarnings } from './executionOutput'
 import { ServerPagedText } from './ServerPagedText'
 import classes from './NodeSidePanel.module.css'
@@ -712,6 +713,10 @@ export function NodeSidePanel({
   const showOutcome = execs.some((e) => e.outcome)
   const inputs = def.kind === 'Prompt' ? promptInputs(def) : []
   const rows = [...execs].sort((a, b) => a.iteration - b.iteration || (a.itemKey ?? '').localeCompare(b.itemKey ?? ''))
+  // The panel shows one step, or one agent of a fan-out step: the download takes the same executions by step and item.
+  const items = new Set(execs.map((e) => e.itemKey))
+  const item = items.size === 1 ? [...items][0] : null
+  const downloadLabel = `${def.id}${item ? ` · ${item}` : ''}${execs.length > 1 ? ` (${execs.length} executions)` : ''}`
   return (
     <Stack gap="sm" miw={0} style={{ overflowWrap: 'anywhere' }}>
       <Box>
@@ -724,6 +729,11 @@ export function NodeSidePanel({
             <Text size="xs" ff="monospace" c="dimmed">
               run: {def.run}
             </Text>
+          )}
+          {runId && execs.length > 0 && (
+            <Box ml="auto">
+              <ReviewDownloadMenu runId={runId} target={{ nodes: [def.id], item }} label={downloadLabel} testId="review-node-download" />
+            </Box>
           )}
         </Group>
         {draftFields ? null : def.description ? (

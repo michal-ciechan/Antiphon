@@ -14,6 +14,7 @@ import { QueryErrorAlert } from './components/ReviewProblem'
 import { reviewApi, useReviewLiveUpdates } from './reviewApi'
 import { parseAttempt } from './transcriptLink'
 import { useExecutionTrace, useReviewRun } from './useReview'
+import { ReviewDownloadMenu } from './run/download/ReviewDownloadMenu'
 
 /** Room left for the header and toolbar above the span tree. */
 const CHROME_PX = 300
@@ -127,13 +128,18 @@ export function ExecutionTranscriptPage() {
             </Text>
           </Group>
         </Stack>
-        <CopyButton value={window.location.href}>
-          {({ copied, copy }) => (
-            <Button size="compact-xs" variant="light" onClick={copy} leftSection={copied ? <TbCheck size={12} /> : <TbLink size={12} />}>
-              {copied ? 'Link copied' : 'Copy link'}
-            </Button>
-          )}
-        </CopyButton>
+        <Group gap={6} wrap="nowrap">
+          <ReviewDownloadMenu runId={runId} target={{ executions: [execution.id] }}
+            label={`${execution.nodeId}${execution.itemKey ? ` · ${execution.itemKey}` : ''} iteration ${execution.iteration}`}
+            variant="button" buttonSize="compact-xs" testId="transcript-page-download" />
+          <CopyButton value={window.location.href}>
+            {({ copied, copy }) => (
+              <Button size="compact-xs" variant="light" onClick={copy} leftSection={copied ? <TbCheck size={12} /> : <TbLink size={12} />}>
+                {copied ? 'Link copied' : 'Copy link'}
+              </Button>
+            )}
+          </CopyButton>
+        </Group>
       </Group>
       <TraceViewer
         document={trace.data}

@@ -421,11 +421,17 @@ public static class ReviewRunEndpoints
             }
         }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(64 * 1024)).AllowRepositoryReview();
 
-        runs.MapGet("/{id:guid}/artifacts.zip", async (Guid id, HttpContext http,
-            ReviewExecutionArtifactReadService artifacts, CancellationToken ct) =>
+        // The run, or some of its executions, as one zip (2026-12-17: download any agent, group or decision step): repeated
+        // execution and node (a workflow step id) pick executions, iteration and item narrow them, include picks what each
+        // carries (inputs, outputs, transcripts, trace, decisions; blank is all). No selection is the whole run.
+        runs.MapGet("/{id:guid}/artifacts.zip", async (Guid id,
+            [Microsoft.AspNetCore.Mvc.FromQuery(Name = "execution")] Guid[]? execution,
+            [Microsoft.AspNetCore.Mvc.FromQuery(Name = "node")] string[]? node, int? iteration, string? item, string? include, HttpContext http,
+            ReviewRunDownloadService downloads, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
-            return Results.File(await artifacts.ExportAsync(id, ct), "application/zip", $"review-{id:N}-artifacts.zip");
+            var download = await downloads.ExportAsync(id, ReviewDownloadSelection.Parse(execution, node, iteration, item, include), ct);
+            return Results.File(download.Content, "application/zip", download.FileName);
         }).AllowRepositoryReview();
 
         foreach (var segment in new[] { "executions", "nodes" })

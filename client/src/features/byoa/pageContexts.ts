@@ -72,7 +72,7 @@ function runRoutes(runId: string): ByoaApiRoute[] {
       description: 'the run as one trace (format=otlp|jsonl; sessions=true adds reviewer transcripts, content=true their redacted text)',
       scope: 'reviews.read',
     },
-    { method: 'GET', path: `/api/review-runs/${runId}/artifacts.zip`, description: "every execution's artifacts (model-call input and output, packs, transcripts) as one zip", scope: 'reviews.read' },
+    { method: 'GET', path: `/api/review-runs/${runId}/artifacts.zip`, description: "the run's artifacts as one zip; execution=<id> or node=<step> (repeatable), iteration, item pick executions, include=inputs,outputs,transcripts,trace,decisions picks parts; manifest.json lists what was not retained", scope: 'reviews.read' },
     { method: 'GET', path: `/api/byoa/activity?reviewRunId=${runId}`, description: 'what agents did on this run with BYOA keys', scope: 'reviews.read' },
     // GitHub #178: the effective configuration the run used, a preview of what a run would get now, and a diff of two.
     {

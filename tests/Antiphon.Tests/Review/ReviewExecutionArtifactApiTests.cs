@@ -96,19 +96,117 @@ public sealed class ReviewExecutionArtifactApiTests(AntiphonWebAppFactory factor
         await ShouldBeNotFoundAsync(client, ArtifactsUrl(other, reviewer));
         await ShouldBeNotFoundAsync(client, $"{ArtifactsUrl(other, reviewer)}/input?attempt=2");
 
-        using var download = await client.GetAsync($"/api/review-runs/{run.Id}/artifacts.zip");
+        // 2026-12-17: one agent's inputs and outputs as a download of that execution; the parts not kept are in the manifest.
+        using var download = await client.GetAsync($"/api/review-runs/{run.Id}/artifacts.zip?execution={reviewer.Id}&include=inputs,outputs");
         download.EnsureSuccessStatusCode();
         download.Headers.CacheControl!.NoStore.ShouldBeTrue();
         download.Content.Headers.ContentType!.MediaType.ShouldBe("application/zip");
-        await using var stream = await download.Content.ReadAsStreamAsync();
-        using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
-        var prefix = $"1/{reviewer.Id:N}/";
-        zip.Entries.Select(entry => entry.FullName).ShouldBe([prefix + "pack.txt", prefix + "2-input.txt", prefix + "2-output.txt"]);
-        using var reader = new StreamReader(zip.GetEntry(prefix + "2-input.txt")!.Open());
-        (await reader.ReadToEndAsync()).ShouldBe(input);
-        using var packReader = new StreamReader(zip.GetEntry(prefix + "pack.txt")!.Open());
-        (await packReader.ReadToEndAsync()).ShouldBe("# Pack\nfiles: a.cs\nghp_***");
+        FileName(download).ShouldBe($"review-{run.Id.ToString("N")[..8]}-reviewer-security-it1.zip");
+        using var zip = await ZipAsync(download);
+        const string prefix = "it1/reviewer/security/";
+        zip.Entries.Select(entry => entry.FullName).ShouldBe([
+            prefix + "output.json", prefix + "summary.md", prefix + "pack.txt", prefix + "2-input.txt", prefix + "2-output.txt", "manifest.json"]);
+        (await TextAsync(zip, prefix + "2-input.txt")).ShouldBe(input);
+        (await TextAsync(zip, prefix + "pack.txt")).ShouldBe("# Pack\nfiles: a.cs\nghp_***");
+        (await TextAsync(zip, prefix + "summary.md")).ShouldBe("reviewer done");
+        var manifest = JsonDocument.Parse(await TextAsync(zip, "manifest.json")).RootElement;
+        manifest.GetProperty("include").EnumerateArray().Select(kind => kind.GetString()).ShouldBe(["inputs", "outputs"]);
+        var entry = manifest.GetProperty("executions").EnumerateArray().Single();
+        entry.GetProperty("folder").GetString().ShouldBe("it1/reviewer/security");
+        entry.GetProperty("notRetained").EnumerateArray()
+            .Select(part => $"{part.GetProperty("part").GetString()}:{part.GetProperty("reason").GetString()}")
+            .ShouldBe(["1-input:expired", "1-output:expired"]);
         await ShouldBeNotFoundAsync(client, $"/api/review-runs/{Guid.NewGuid()}/artifacts.zip");
+    }
+
+    [Test]
+    public async Task Downloads_a_group_with_its_logic_and_trace_narrows_to_one_agent_and_refuses_what_the_run_does_not_have()
+    {
+        var categorise = Execution("categorise", ReviewNodeKind.Decision);
+        var security = Execution("reviewer", ReviewNodeKind.Agent, "security");
+        var style = Execution("reviewer", ReviewNodeKind.Agent, "style");
+        var again = Execution("reviewer", ReviewNodeKind.Agent, "security");
+        again.Iteration = 2;
+        var run = NewRun(categorise, security, style, again);
+        var other = NewRun(Execution("intake", ReviewNodeKind.Code));
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.ReviewRuns.AddRange(run, other);
+            await db.SaveChangesAsync();
+        }
+        using var client = factory.CreateClient();
+        var url = $"/api/review-runs/{run.Id}/artifacts.zip";
+
+        // The fan-out group (every agent of the step, every iteration) with its logic: the execution and the step's definition.
+        using (var group = await client.GetAsync($"{url}?node=reviewer&include=decisions"))
+        {
+            group.EnsureSuccessStatusCode();
+            FileName(group).ShouldBe($"review-{run.Id.ToString("N")[..8]}-reviewer.zip");
+            using var zip = await ZipAsync(group);
+            zip.Entries.Select(entry => entry.FullName).ShouldBe([
+                "it1/reviewer/security/execution.json", "it1/reviewer/security/step.json",
+                "it1/reviewer/style/execution.json", "it1/reviewer/style/step.json",
+                "it2/reviewer/security/execution.json", "it2/reviewer/security/step.json", "manifest.json"]);
+            var execution = JsonDocument.Parse(await TextAsync(zip, "it1/reviewer/style/execution.json")).RootElement;
+            execution.GetProperty("id").GetGuid().ShouldBe(style.Id);
+            execution.GetProperty("itemKey").GetString().ShouldBe("style");
+            execution.GetProperty("kind").GetString().ShouldBe("Agent");
+            var step = JsonDocument.Parse(await TextAsync(zip, "it1/reviewer/style/step.json")).RootElement;
+            step.GetProperty("step").GetProperty("id").GetString().ShouldBe("reviewer");
+            step.GetProperty("incoming").GetArrayLength().ShouldBe(0);
+            var fanOut = step.GetProperty("fanOut");
+            fanOut.GetProperty("step").GetProperty("id").GetString().ShouldBe("review");
+            fanOut.GetProperty("incoming").EnumerateArray().Select(edge => edge.GetProperty("from").GetString()).ShouldContain("packs");
+            fanOut.GetProperty("outgoing").EnumerateArray().Select(edge => edge.GetProperty("to").GetString()).ShouldContain("collate");
+        }
+
+        // One agent of one iteration, its trace only.
+        using (var agent = await client.GetAsync($"{url}?node=reviewer&item=security&iteration=2&include=trace"))
+        {
+            agent.EnsureSuccessStatusCode();
+            FileName(agent).ShouldBe($"review-{run.Id.ToString("N")[..8]}-reviewer-security-it2.zip");
+            using var zip = await ZipAsync(agent);
+            zip.Entries.Select(entry => entry.FullName).ShouldBe(["it2/reviewer/security/trace.otlp.json", "manifest.json"]);
+            JsonDocument.Parse(await TextAsync(zip, "it2/reviewer/security/trace.otlp.json")).RootElement
+                .GetProperty("resourceSpans").GetArrayLength().ShouldBeGreaterThan(0);
+        }
+
+        // The whole run with the trace carries the run's own trace too; a decision step keeps no raw parts and says why.
+        using (var whole = await client.GetAsync($"{url}?include=trace,inputs"))
+        {
+            whole.EnsureSuccessStatusCode();
+            FileName(whole).ShouldBe($"review-{run.Id:N}-artifacts.zip");
+            using var zip = await ZipAsync(whole);
+            zip.GetEntry("run.trace.otlp.json").ShouldNotBeNull();
+            var manifest = JsonDocument.Parse(await TextAsync(zip, "manifest.json")).RootElement;
+            var decision = manifest.GetProperty("executions").EnumerateArray().Single(entry => entry.GetProperty("step").GetString() == "categorise");
+            decision.GetProperty("notRetained").EnumerateArray().Select(part => part.GetProperty("reason").GetString()).Distinct()
+                .ShouldBe(["No model call artifacts are available for this execution."]);
+        }
+
+        using (var bad = await client.GetAsync($"{url}?include=bogus"))
+            bad.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        await ShouldBeNotFoundAsync(client, $"{url}?execution={other.Nodes.Single().Id}");
+        await ShouldBeNotFoundAsync(client, $"{url}?node=no-such-step");
+    }
+
+    private static string FileName(HttpResponseMessage response)
+    {
+        var disposition = response.Content.Headers.ContentDisposition!;
+        return disposition.FileNameStar ?? disposition.FileName!.Trim('"');
+    }
+
+    private static async Task<ZipArchive> ZipAsync(HttpResponseMessage response)
+    {
+        var buffer = new MemoryStream(await response.Content.ReadAsByteArrayAsync());
+        return new ZipArchive(buffer, ZipArchiveMode.Read);
+    }
+
+    private static async Task<string> TextAsync(ZipArchive zip, string name)
+    {
+        using var reader = new StreamReader(zip.GetEntry(name)!.Open());
+        return await reader.ReadToEndAsync();
     }
 
     private static string Describe(JsonElement item) =>

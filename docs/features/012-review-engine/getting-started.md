@@ -4631,9 +4631,22 @@ The reviewer stores its submitted prompt, CLI stdout and stderr, extracted answe
 metadata by attempt. Open **Show raw input and output** on the reviewer execution to read them.
 The scoped API lists the same parts at
 `GET /api/review-runs/{id}/nodes/{executionId}/artifacts`.
-Select **Download artifacts** in the run header to save all available execution artifacts as a ZIP.
-The same download is available at `GET /api/review-runs/{id}/artifacts.zip`. Entries are grouped by
-iteration and execution ID, with the attempt number in the filename when applicable. Kafka node
+Select **Download artifacts** in the run header to save the run as a ZIP. Each download opens a
+picker: choose any of inputs, outputs, transcripts, the OTLP trace, and decisions and logic. The
+browser remembers the choice. The same picker is on:
+
+- each workflow section, collapsed or expanded, for every execution of its steps;
+- the workflow toolbar (**Download it3**), for the iteration shown;
+- a step's window, for that step: one agent when all its executions share an item, else the fan-out group;
+- each execution under **Raw input and output**;
+- each iteration card and the selected bar on the **Timeline** tab;
+- the transcript page, for that execution.
+
+The same download is available at `GET /api/review-runs/{id}/artifacts.zip`, with `execution`,
+`node`, `iteration`, `item` and `include` selecting what goes in. Each execution has a folder
+`it{iteration}/{step}[/{item}]` with the raw parts by attempt, the stored output and summary,
+its trace, and with decisions the execution record and the step's definition and routes.
+`manifest.json` lists every folder and the parts the retention policy did not keep. Kafka node
 events for agent, decision, completion and prompt steps include the relative `artifactsUrl` for
 the scoped listing. The listing reports which parts are available at the time of the request.
 Completed and failed node events also include `transcripts` when the artifact store lists

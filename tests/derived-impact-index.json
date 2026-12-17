@@ -3317,9 +3317,9 @@
     },
     {
       "path": "server/Application/Exceptions/ValidationException.cs",
-      "classes": 130,
+      "classes": 131,
       "reason": "cap",
-      "owed": 105,
+      "owed": 106,
       "first": [
         "ModelAvailabilityManualTests",
         "ReviewWorkflowOverlayReMergeTests",
@@ -3404,6 +3404,7 @@
         "ReviewCredentialProfileTests",
         "ReviewEvalCaseSnapshotTests",
         "ReviewIntakeResolutionServiceUnitTests",
+        "ReviewRunDownloadTests",
         "ReviewStoredCredentialTests",
         "ReviewTraceExportTests",
         "ReviewWorkflowOverlayReMergeTests",
@@ -12721,9 +12722,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 210,
+      "classes": 211,
       "reason": "cap",
-      "owed": 185,
+      "owed": 186,
       "first": [
         "ReviewEvalServiceUnitTests",
         "ReviewFindingSyncUnitTests",
@@ -12882,6 +12883,7 @@
         "ReviewRoutedGroupingTests",
         "ReviewRunCloseApiTests",
         "ReviewRunConfigBundlesSchemaTests",
+        "ReviewRunDownloadTests",
         "ReviewRunIntakeApiTests",
         "ReviewRunQueueApiTests",
         "ReviewRunSectionsTests",
@@ -32352,6 +32354,7 @@
         "ReviewExecutionTraceBuilderTests",
         "ReviewFinalPromptCacheHitTests",
         "ReviewModelCallPartSchemaTests",
+        "ReviewRunDownloadTests",
         "ReviewTraceExportTests",
         "ReviewTranscriptReadsTests",
         "ReviewTranscriptTraceApiTests"
@@ -35282,6 +35285,12 @@
         "ReviewRoundsPolicyTests",
         "ReviewSummaryDetailsTests",
         "ReviewVerificationTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewRunDownloadService.cs",
+      "classes": [
+        "ReviewRunDownloadTests"
       ]
     },
     {

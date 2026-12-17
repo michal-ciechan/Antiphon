@@ -199,7 +199,16 @@ public sealed class ReviewExecutionTraceService(IReviewStore store, ReviewReadSc
         var run = await store.FindRunAsync(scope, runId, ReviewRunGraph.Detail, tracked: false, ct)
             ?? throw reads.NotFound("Review execution", executionId);
         var node = run.Nodes.FirstOrDefault(n => n.Id == executionId) ?? throw reads.NotFound("Review execution", executionId);
+        return await ExportAsync(run, node, chosen, attempt, part, content, ct);
+    }
 
+    /// <summary>
+    /// One execution of a run the caller already read through the viewer's scope (with <see cref="ReviewRunGraph.Detail"/>):
+    /// the run download writes one of these per execution without reading the run again.
+    /// </summary>
+    internal async Task<ReviewTraceDocument> ExportAsync(ReviewRun run, ReviewNodeExecution node, string chosen, int? attempt, string? part,
+        bool content, CancellationToken ct)
+    {
         var now = time.GetUtcNow().UtcDateTime;
         var providers = ReviewTraceProviderCatalog.From(decisions.Value, completions.Value);
         var options = TranscriptTraceOptions.For(content);

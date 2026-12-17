@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import type { NodeExecutionDto, WorkflowNodeDto } from '../../../../api/reviewEngine'
 import { botApproval, candidateDecision, humanRequiredApproval, noHumanApproval } from '../../fake/nodeDecisionFixture'
 import { NodeSidePanel } from './NodeSidePanel'
+import { renderWithProviders, userEvent } from '../../../../test/utils'
 
 const def: WorkflowNodeDto = { id: 'categorise', kind: 'Decision', run: 'Categorise', description: 'Categorise the change.', params: {} }
 
@@ -605,5 +606,43 @@ describe('NodeSidePanel context plan (GitHub #172)', () => {
     expect(within(group).getByText(
       'Expected extra per run: +19.8k tokens × 4 groups = 79.2k if each group writes it to the prompt cache · budget 20.0k = RunTokenBudget 80.0k / 4 expected cache writes',
     )).toBeTruthy()
+  })
+})
+
+describe('NodeSidePanel download (2026-12-17)', () => {
+  function renderDownload(node: WorkflowNodeDto, ...execs: NodeExecutionDto[]) {
+    return renderWithProviders(
+      <NodeSidePanel def={node} runId="run-1" execs={execs} iteration={1} now={0} policyPending={false} policyUnavailable={false} />)
+  }
+  const reviewer: WorkflowNodeDto = { id: 'reviewer', kind: 'Agent', run: 'Reviewer', description: 'One reviewer group.', params: {} }
+
+  it('takes the one agent the panel shows by step and item, and offers each execution on its own', async () => {
+    const user = userEvent.setup()
+    renderDownload(reviewer,
+      execution({ id: 'sec-1', nodeId: 'reviewer', kind: 'Agent', itemKey: 'security' }),
+      execution({ id: 'sec-2', nodeId: 'reviewer', kind: 'Agent', itemKey: 'security', iteration: 2 }))
+
+    await user.click(screen.getByRole('button', { name: 'Download reviewer · security (2 executions)' }))
+    expect(await screen.findByRole('link', { name: 'Download zip' }))
+      .toHaveAttribute('href', '/api/review-runs/run-1/artifacts.zip?node=reviewer&item=security')
+    await user.keyboard('{Escape}')
+
+    await user.click(screen.getByTestId('review-execution-download-sec-2'))
+    expect(await screen.findByRole('link', { name: 'Download zip' }))
+      .toHaveAttribute('href', '/api/review-runs/run-1/artifacts.zip?execution=sec-2')
+  })
+
+  it('takes the whole fan-out group when the panel shows several agents, and offers nothing before the step ran', async () => {
+    const user = userEvent.setup()
+    const { unmount } = renderDownload(reviewer,
+      execution({ id: 'a', nodeId: 'reviewer', kind: 'Agent', itemKey: 'security' }),
+      execution({ id: 'b', nodeId: 'reviewer', kind: 'Agent', itemKey: 'style' }))
+
+    await user.click(screen.getByRole('button', { name: 'Download reviewer (2 executions)' }))
+    expect(await screen.findByRole('link', { name: 'Download zip' })).toHaveAttribute('href', '/api/review-runs/run-1/artifacts.zip?node=reviewer')
+    unmount()
+
+    renderDownload(reviewer)
+    expect(screen.queryByTestId('review-node-download')).not.toBeInTheDocument()
   })
 })

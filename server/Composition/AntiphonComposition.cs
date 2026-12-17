@@ -1686,6 +1686,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<ReviewFactsResolver>();
         builder.Services.AddScoped<ReviewExecutionSummaryReadService>();
         builder.Services.AddScoped<ReviewExecutionArtifactReadService>();
+        builder.Services.AddScoped<ReviewRunDownloadService>();
         // GitHub #217: PR explainer decks (stored decks, on-demand generation, the single-file download).
         builder.Services.AddScoped<IReviewDeckStore, ReviewDeckStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Deck.ReviewDeckService>();

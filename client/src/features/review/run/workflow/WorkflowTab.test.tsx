@@ -980,3 +980,24 @@ test('C2110 S3 adds a Prompt step and saves its fields and the Publish template 
   }))
   expect(graph.nodes.find((node) => node.id === 'publish')?.params).not.toHaveProperty('summaryTemplate')
 })
+
+test('every section that ran, the shown iteration and the selected step offer a zip of their executions', async () => {
+  const user = userEvent.setup()
+  renderWorkflow(first)
+  const iteration = Math.max(...first.nodes.map((node) => node.iteration))
+
+  await user.click(await screen.findByRole('button', { name: 'Download section Intake (6 steps)' }))
+  expect(await screen.findByRole('link', { name: 'Download zip' })).toHaveAttribute('href',
+    `/api/review-runs/${first.id}/artifacts.zip?node=intake&node=delta&node=categorise&node=select&node=group&node=packs`)
+  await user.keyboard('{Escape}')
+
+  await user.click(screen.getByTestId('review-workflow-download-iteration'))
+  expect(await screen.findByRole('link', { name: 'Download zip' }))
+    .toHaveAttribute('href', `/api/review-runs/${first.id}/artifacts.zip?iteration=${iteration}`)
+  await user.keyboard('{Escape}')
+
+  await user.click(screen.getByRole('button', { name: 'Select categorise' }))
+  await user.click(await screen.findByTestId('review-node-download'))
+  expect(await screen.findByRole('link', { name: 'Download zip' }))
+    .toHaveAttribute('href', `/api/review-runs/${first.id}/artifacts.zip?node=categorise`)
+})

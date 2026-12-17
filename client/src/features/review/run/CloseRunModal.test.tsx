@@ -69,7 +69,8 @@ test('GH56_close_action_is_not_offered_on_a_merged_run', async () => {
   await settleQueries(queryClient)
 
   const header = screen.getByTestId('review-run-header')
-  expect(within(header).getByRole('link', { name: 'Download artifacts' })).toHaveAttribute('href', `/api/review-runs/${merged.id}/artifacts.zip`)
+  await userEvent.click(within(header).getByRole('button', { name: 'Download the whole run' }))
+  expect(await screen.findByRole('link', { name: 'Download zip' })).toHaveAttribute('href', `/api/review-runs/${merged.id}/artifacts.zip`)
   expect(screen.queryByTestId('review-run-close')).not.toBeInTheDocument()
 })
 

@@ -1,7 +1,7 @@
 import { UserAvatar } from '../../../shared/people/UserAvatar'
 import { Alert, Anchor, Badge, Box, Button, Group, Paper, Stack, Text, Tooltip } from '@mantine/core'
 import { useState } from 'react'
-import { TbAlertTriangle, TbArrowLeft, TbChecks, TbDownload, TbExternalLink, TbGitBranch, TbMessagePlus, TbPlayerPlay, TbRefresh, TbSend, TbX } from 'react-icons/tb'
+import { TbAlertTriangle, TbArrowLeft, TbChecks, TbExternalLink, TbGitBranch, TbMessagePlus, TbPlayerPlay, TbRefresh, TbSend, TbX } from 'react-icons/tb'
 import { Link } from 'react-router'
 import type { ReviewRunDetailDto } from '../../../api/reviewEngine'
 import { BlastMini } from '../components/Blast'
@@ -41,6 +41,7 @@ import { PromoteDryRunModal } from './PromoteDryRunModal'
 import { PausedBanner, PauseButton, ReviewLatestButton } from './RunPauseControls'
 import { PendingRoundTimer } from './PendingRoundTimer'
 import { openHumanGate } from './runPause'
+import { ReviewDownloadMenu } from './download/ReviewDownloadMenu'
 
 /** GitHub #145 item 3: "Promote to live" on a dry run that stopped at a gate, a wait or branch maintenance. */
 function PromoteDryRunButton({ run }: { run: ReviewRunDetailDto }) {
@@ -341,10 +342,8 @@ export function RunHeader({
                 Sync from code host
               </Button>
             </Tooltip>
-            <Button component="a" href={`/api/review-runs/${encodeURIComponent(run.id)}/artifacts.zip`} download
-              size="xs" variant="default" leftSection={<TbDownload size={14} />}>
-              Download artifacts
-            </Button>
+            <ReviewDownloadMenu runId={run.id} target={{}} label="the whole run" variant="button" buttonText="Download artifacts"
+              testId="review-run-download" />
             {run.subject.prNumber !== null && !run.dryRun && <ReconcileButton runId={run.id} />}
             {canPublishDryRun(run) && <PublishDryRunButton run={run} />}
             {canPromoteDryRun(run) && <PromoteDryRunButton run={run} />}

@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -350,45 +349,26 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
         return Page(text ?? throw reads.NotFound("Review execution artifact", $"{executionId}/{part}"), offset, pageBytes);
     }
 
-    public async Task<Stream> ExportAsync(Guid runId, CancellationToken ct)
+    /// <summary>
+    /// The run download: every part an execution lists, each read through the same rules as the artifact routes (a pack
+    /// redacted, as the zip always was), or, for a part not kept, its reason. <paramref name="wanted"/> picks the parts by
+    /// name (see <see cref="ReviewDownloadParts.Of"/>).
+    /// </summary>
+    internal async Task<IReadOnlyList<ReviewDownloadedPart>> ReadPartsAsync(ReviewExecutionRef execution, Func<string, bool> wanted,
+        CancellationToken ct)
     {
-        var run = await store.FindRunAsync(reads.ScopeFor(viewer), runId, ReviewRunGraph.Walk, tracked: false, ct)
-            ?? throw reads.RunNotFound(runId);
-        var path = Path.Combine(Path.GetTempPath(), $"review-artifacts-{Guid.NewGuid():N}.zip");
-        var file = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 4096,
-            FileOptions.Asynchronous | FileOptions.DeleteOnClose);
-        try
+        var listing = await ListAsync(execution, ct);
+        var parts = new List<ReviewDownloadedPart>();
+        foreach (var item in listing.Items.Where(item => wanted(item.Part)))
         {
-            using (var zip = new ZipArchive(file, ZipArchiveMode.Create, leaveOpen: true))
-            {
-                foreach (var node in run.Nodes.OrderBy(node => node.Sequence))
-                {
-                    ct.ThrowIfCancellationRequested();
-                    var execution = new ReviewExecutionRef(node.Id, runId, node.Iteration, node.Kind, node.ItemKey,
-                        node.Transport, node.OutputJson, ReviewArtifactLocation.For(run, node));
-                    var listing = await ListAsync(execution, ct);
-                    foreach (var item in listing.Items.Where(item => item.Available))
-                    {
-                        var text = await ReadTextAsync(execution, item.Part, item.Attempt, ct);
-                        if (text is null)
-                            continue;
-                        var name = item.Attempt is { } attempt ? $"{attempt}-{item.Part}" : item.Part;
-                        var entry = zip.CreateEntry($"{node.Iteration}/{node.Id:N}/{name}.txt", CompressionLevel.Fastest);
-                        if (item.Part == Pack)
-                            text = Redactor.Redact(text);
-                        await using var writer = new StreamWriter(entry.Open());
-                        await writer.WriteAsync(text.AsMemory(), ct);
-                    }
-                }
-            }
-            file.Position = 0;
-            return file;
+            ct.ThrowIfCancellationRequested();
+            var name = item.Attempt is { } attempt ? $"{attempt}-{item.Part}" : item.Part;
+            var text = item.Available ? await ReadTextAsync(execution, item.Part, item.Attempt, ct) : null;
+            if (text is not null && item.Part == Pack)
+                text = Redactor.Redact(text);
+            parts.Add(new ReviewDownloadedPart(name, item.Part, text, text is null ? item.Reason ?? "not retained" : null));
         }
-        catch
-        {
-            await file.DisposeAsync();
-            throw;
-        }
+        return parts;
     }
 
     private async Task<string?> ReadTextAsync(ReviewExecutionRef execution, string part, int? attempt, CancellationToken ct)
