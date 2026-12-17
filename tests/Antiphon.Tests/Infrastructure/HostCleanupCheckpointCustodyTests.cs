@@ -29,8 +29,10 @@ public sealed class HostCleanupCheckpointCustodyTests
         // Tracked at the first query: refused before anything is created, with no second query.
         var tracked = new HostCleanupCheckpointFixture();
         var trackedJournal = Path.Combine(tracked.Root, "nested", "journal.jsonl");
+        // ls-files -z lists checkout-relative names, including when asked about an absolute path.
+        var listed = Path.GetRelativePath(tracked.Parent, trackedJournal).Replace(Path.DirectorySeparatorChar, '/');
         var trackedQueries = 0;
-        tracked.Io.GitResult = _ => new(0, ++trackedQueries == 1 ? trackedJournal + "\0" : "", "", false);
+        tracked.Io.GitResult = _ => new(0, ++trackedQueries == 1 ? listed + "\0" : "", "", false);
         tracked.Write.Append(trackedJournal, "first\n", tracked.Write.Under(tracked.Root)).ShouldBe("tracked", label + "first-query");
         trackedQueries.ShouldBe(1, label + "first-query:queries");
         tracked.Io.Nodes.ContainsKey(Path.GetDirectoryName(trackedJournal)!).ShouldBeFalse(label + "first-query:no-directory");
