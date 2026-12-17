@@ -1,17 +1,21 @@
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.Pty;
+using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Git;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -28,6 +32,130 @@ namespace Antiphon.Tests.Application;
 public class PhoneHomeLaunchTransportTests
 {
     private const int ReattachWaitSeconds = 90;
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task C2584_Refused_cleanup_survives_another_refusal_and_releases_the_workspace(bool refusedBeforeSend)
+    {
+        // The exit watch holds the only request on the test connection. Both the readiness
+        // snapshot and cleanup then hit the real server admission gate. With normal capacity
+        // fail the snapshot separately and return the runner's wire 429 for the kill.
+        await using var world = await LaunchWorld.CreateAsync(kind: AgentKind.Codex,
+            limits: refusedBeforeSend ? new PhoneHomeLimits(MaxInFlightRequests: 1) : null);
+        var peer = world.PeerA;
+        if (refusedBeforeSend)
+            peer.SilentFor(PhoneHomeOperation.Get);
+        var initialKills = refusedBeforeSend ? 0 : 1;
+        peer.Reply = request =>
+        {
+            if (request.Operation == PhoneHomeOperation.Snapshot)
+                return new PhoneHomeFrame(PhoneHomeFrameKind.Error, request.Epoch, request.RequestId, request.Operation,
+                    ErrorCode: "snapshot_failed", ErrorDetail: "Snapshot failed.", StatusCode: 409);
+            if (request.Operation == PhoneHomeOperation.WorkspaceSlotRelease)
+            {
+                var slot = request.Payload!.Value.Deserialize<PhoneHomeWorkspaceSlotReleaseRequest>(PhoneHomeFraming.Json)!;
+                return Result(request, new PhoneHomeWorkspaceSlotReleaseResponse(
+                    peer.Sessions.Single().Status == "Exited" ? "released" : "deferred", slot.SlotId, slot.Generation));
+            }
+            if (request.Operation != PhoneHomeOperation.KillGeneration)
+                return null;
+            if (peer.RequestCount(PhoneHomeOperation.KillGeneration) <= initialKills + 1)
+                return new PhoneHomeFrame(PhoneHomeFrameKind.Error, request.Epoch, request.RequestId, request.Operation,
+                    ErrorCode: PhoneHomeProblemTypes.RequestLimit, ErrorDetail: "In-flight request limit reached.", StatusCode: 429);
+
+            var payload = request.Payload!.Value;
+            var session = peer.Sessions.Single();
+            var matches = payload.GetProperty("sessionId").GetGuid() == session.SessionId
+                && payload.GetProperty("expectedAcceptedStartedAt").GetDateTime() == session.AcceptedStartedAt;
+            if (matches)
+                peer.Sessions[0] = session with { Status = "Exited", ExitReason = nameof(AgentExitReason.KilledByRequest) };
+            return Result(request, new RunnerKillGenerationResult(session.SessionId, matches,
+                matches ? KillGenerationOutcomes.Killed : KillGenerationOutcomes.Mismatch, session.AcceptedStartedAt));
+        };
+
+        var failure = await world.AdvanceUntilEndedAsync(world.Launch());
+        if (refusedBeforeSend)
+            failure.ShouldBeOfType<PhoneHomeTransportException>().Code.ShouldBe(PhoneHomeProblemTypes.RequestLimit);
+        else
+            failure.ShouldBeOfType<ConflictException>().Code.ShouldBe("snapshot_failed");
+        peer.Speak(PhoneHomeOperation.Get);
+        peer.Launches.Count.ShouldBe(1);
+        peer.RequestCount(PhoneHomeOperation.Snapshot).ShouldBe(refusedBeforeSend ? 0 : 1);
+        peer.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(initialKills);
+        peer.Sessions.ShouldHaveSingleItem().Status.ShouldBe("Running");
+        (await world.ReadSessionAsync()).Status.ShouldBe(SessionStatus.Failed);
+        var pending = $"pending:kill-generation:{world.RunnerId}:{world.Generation.Ticks}";
+        (await world.ReadKillIntentsAsync()).ShouldBe([pending]);
+        await using var db = world.OpenDb();
+        await world.FailTaskAsync(db);
+        var workspace = new WorkspaceSlotReleaseService(new WorkspaceSlotReleaseStore(db), new EfUnitOfWork(db),
+            new RemoteWorkspaceService(world.Directory, new LandingGit(), NullLogger<RemoteWorkspaceService>.Instance),
+            world.Clock, NullLogger<WorkspaceSlotReleaseService>.Instance);
+
+        (await world.ReapAsync()).ShouldBe(0);
+        peer.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(initialKills + 1);
+        (await world.ReadKillIntentsAsync()).ShouldBe([pending]);
+        (await workspace.ReconcileAsync(default)).ShouldBe(0);
+        peer.RequestCount(PhoneHomeOperation.WorkspaceSlotRelease).ShouldBe(0);
+
+        (await world.ReapAsync()).ShouldBe(1);
+        (await world.ReadKillIntentsAsync()).ShouldBe(["reconciled"]);
+        (await world.ReapAsync()).ShouldBe(0);
+        peer.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(initialKills + 2);
+        peer.RequestCount(PhoneHomeOperation.ReleaseSlot).ShouldBe(0);
+        var slots = await RunnerSlotService.ListAsync(world.Directory, new RunnerSlotStore(db), world.RunnerId, default);
+        slots.Slots.ShouldHaveSingleItem().Status.ShouldBe("Exited");
+        slots.Occupied.ShouldBe(0);
+        (await workspace.ReconcileAsync(default)).ShouldBe(1);
+        peer.RequestCount(PhoneHomeOperation.WorkspaceSlotRelease).ShouldBe(1);
+        (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == world.TaskId)).RemoteWorktreePath.ShouldBeNull();
+    }
+
+    [Test]
+    public async Task C2584_Failed_task_is_orphan_despite_pool_pointer_but_a_successful_warm_seat_is_owned()
+    {
+        await using var world = await LaunchWorld.CreateAsync();
+        await using var db = world.OpenDb();
+        await world.FailTaskAsync(db);
+        world.PeerA.Sessions.Add(new RunnerSessionDto(world.SessionId, 1, DateTime.UtcNow, "Running", null, "", 0,
+            AcceptedStartedAt: world.Generation));
+        var store = new RunnerSlotStore(db);
+        var failed = (await RunnerSlotService.ListAsync(world.Directory, store, world.RunnerId, default)).Slots.Single();
+        failed.OccupiesCapacity.ShouldBeTrue();
+        failed.OpenTaskId.ShouldBeNull();
+        failed.Orphan.ShouldBeTrue();
+
+        await db.AgentTasks.Where(t => t.Id == world.TaskId).ExecuteUpdateAsync(
+            u => u.SetProperty(t => t.Status, AgentTaskStatus.Succeeded));
+        await db.AgentSessions.Where(s => s.Id == world.SessionId).ExecuteUpdateAsync(
+            u => u.SetProperty(s => s.Status, SessionStatus.Running));
+        (await RunnerSlotService.ListAsync(world.Directory, store, world.RunnerId, default)).Slots.Single().Orphan.ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task C2584_Deferred_kill_ack_while_still_running_keeps_the_intent_and_workspace_held()
+    {
+        await using var world = await LaunchWorld.CreateAsync();
+        await using var db = world.OpenDb();
+        await world.FailTaskAsync(db);
+        world.PeerA.Sessions.Add(new RunnerSessionDto(world.SessionId, 1, DateTime.UtcNow, "Running", null, "", 0,
+            AcceptedStartedAt: world.Generation));
+        await RunnerSlotService.RecordDeferredKillAsync(new RunnerSlotStore(db), new EfUnitOfWork(db),
+            world.RunnerId, world.SessionId, world.Generation, "cleanup", default);
+        // The runner can return Killed after the exit wait expired. Its inventory still says Running.
+        world.PeerA.Reply = request => request.Operation == PhoneHomeOperation.KillGeneration
+            ? Result(request, new RunnerKillGenerationResult(world.SessionId, true, KillGenerationOutcomes.Killed, world.Generation))
+            : null;
+        (await world.ReapAsync()).ShouldBe(0);
+        world.PeerA.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(1);
+        (await world.ReadKillIntentsAsync()).ShouldBe([$"pending:kill-generation:{world.RunnerId}:{world.Generation.Ticks}"]);
+        (await new WorkspaceSlotReleaseStore(db).SessionHoldsSeatAsync(world.SessionId, default)).ShouldBeTrue();
+    }
+
+    private static PhoneHomeFrame Result(PhoneHomeFrame request, object payload) =>
+        new(PhoneHomeFrameKind.Result, request.Epoch, request.RequestId, request.Operation,
+            JsonSerializer.SerializeToElement(payload, PhoneHomeFraming.Json));
 
     [Test]
     public async Task Loss_after_the_launch_ack_reattaches_and_ends_Running()
@@ -325,13 +453,16 @@ public class PhoneHomeLaunchTransportTests
         public Guid TaskId { get; } = Guid.NewGuid();
         public DateTime Generation { get; private set; }
         public string RunnerId => _host.AllowedRunnerId;
+        public ISessionRunnerDirectory Directory => _host.Directory;
+        private AgentKind Kind { get; init; }
 
         public static async Task<LaunchWorld> CreateAsync(
-            int? launchTransportRetries = null, ISessionRunnerClient? localClient = null, bool remote = true)
+            int? launchTransportRetries = null, ISessionRunnerClient? localClient = null, bool remote = true,
+            AgentKind kind = AgentKind.Raw, PhoneHomeLimits? limits = null)
         {
-            var world = new LaunchWorld();
+            var world = new LaunchWorld { Kind = kind };
             world._schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-            world._host = await PhoneHomeTestHost.StartAsync(connectionString: world._schema.ConnectionString);
+            world._host = await PhoneHomeTestHost.StartAsync(connectionString: world._schema.ConnectionString, limits: limits);
             world.PeerA = await world._host.ConnectPeerAsync();
             world._host.Directory.MarkRecovered(await world._host.WaitLiveAsync());
             var phoneHome = PhoneHomeSettings(world._host, launchTransportRetries);
@@ -389,7 +520,7 @@ public class PhoneHomeLaunchTransportTests
             {
                 Id = SessionId,
                 DefinitionName = "fake",
-                AgentKind = AgentKind.Raw,
+                AgentKind = Kind,
                 SessionBackend = SessionBackend.PtyHost,
                 Status = SessionStatus.Starting,
                 Cwd = _harness.TempRoot,
@@ -409,7 +540,7 @@ public class PhoneHomeLaunchTransportTests
                 Title = "launch transport loss",
                 Goal = "Do the thing.",
                 Role = AgentTaskRole.Code,
-                AgentKind = AgentKind.Raw,
+                AgentKind = Kind,
                 ModelLevel = AgentModelLevel.Frontier,
                 Workspace = WorkspaceMode.Shared,
                 WorkingDirectory = _harness.TempRoot,
@@ -432,8 +563,29 @@ public class PhoneHomeLaunchTransportTests
             _scope = _harness.Provider.CreateScope();
             return _scope.ServiceProvider.GetRequiredService<AgentSessionService>().LaunchInteractiveAsync(
                 SessionId, _harness.AgentId,
-                new AgentLaunchSpec("fake", AgentKind.Raw, "fake", [], new Dictionary<string, string>(), _harness.TempRoot, 120, 30),
+                new AgentLaunchSpec("fake", Kind, "fake", [], new Dictionary<string, string>(), _harness.TempRoot, 120, 30),
                 remoteControlName: null, resume: false, notes: null, CancellationToken.None);
+        }
+
+        public AppDbContext OpenDb() => new(TestDbFixture.CreateDbContextOptions(_schema.ConnectionString));
+
+        public async Task FailTaskAsync(AppDbContext db)
+        {
+            await db.AgentSessions.Where(s => s.Id == SessionId).ExecuteUpdateAsync(
+                u => u.SetProperty(s => s.Status, SessionStatus.Failed));
+            await db.AgentTasks.Where(t => t.Id == TaskId).ExecuteUpdateAsync(u => u
+                .SetProperty(t => t.Status, AgentTaskStatus.Failed).SetProperty(t => t.RunnerId, RunnerId)
+                .SetProperty(t => t.RemoteWorkspaceSlotId, "ws-01").SetProperty(t => t.RemoteWorkspaceSlotGeneration, 1)
+                .SetProperty(t => t.RemoteWorktreePath, "/work/worktrees/ws-01"));
+            await db.Agents.Where(a => a.Id == _harness.AgentId).ExecuteUpdateAsync(u => u
+                .SetProperty(a => a.Status, AgentStatus.Idle).SetProperty(a => a.PoolIdleSince, DateTime.UtcNow));
+        }
+
+        public async Task<int> ReapAsync()
+        {
+            await using var db = OpenDb();
+            return await new RunnerSlotReconcileJob(Directory, new RunnerSlotStore(db), new EfUnitOfWork(db),
+                NullLogger<RunnerSlotReconcileJob>.Instance).ExecuteAsync(default);
         }
 
         public async Task WaitForRequestOrEndAsync(PhoneHomeScriptedPeer peer, PhoneHomeOperation operation, Task launch)
