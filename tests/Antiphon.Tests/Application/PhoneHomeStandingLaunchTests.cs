@@ -370,6 +370,7 @@ public class PhoneHomeStandingLaunchTests
         finally
         {
             startGate.TrySetResult();
+            await harness.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(15), CancellationToken.None);
         }
     }
 
@@ -386,41 +387,46 @@ public class PhoneHomeStandingLaunchTests
         var gate = new GateScopeFactory();
         var harness = BuildLaunchHarness(
             schema, host, workspace, agentId, [new PrefixStartAdapter(inner)], insertFault, gate);
-        Guid sessionId;
         try
         {
-            var detail = await harness.Control.StartAsync(agentId, new StartAgentRequest(Fresh: true), CancellationToken.None);
-            sessionId = Guid.Parse(detail.PersistentSessionId!);
-            var ownedDeadline = DateTime.UtcNow.AddSeconds(3);
-            while (DateTime.UtcNow < ownedDeadline && !harness.LaunchQueue.Owns(sessionId))
-                await Task.Delay(20);
-            harness.LaunchQueue.Owns(sessionId).ShouldBeTrue();
-            await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-            var row = await db.AgentSessions.SingleAsync(s => s.Id == sessionId);
-            row.Status.ShouldBe(SessionStatus.Starting);
-            row.RunnerId.ShouldBe(host.AllowedRunnerId);
-            row.RunnerStoreId.ShouldBe(host.StoreId);
-            var owner = await host.Directory.GetOwnerAsync(sessionId, CancellationToken.None);
-            owner.ShouldNotBeNull();
-            owner!.RunnerId.ShouldBe(host.AllowedRunnerId);
-            peer.Launches.Count.ShouldBe(launchesBefore);
+            Guid sessionId;
+            await using (harness)
+            {
+                var detail = await harness.Control.StartAsync(agentId, new StartAgentRequest(Fresh: true), CancellationToken.None);
+                sessionId = Guid.Parse(detail.PersistentSessionId!);
+                var ownedDeadline = DateTime.UtcNow.AddSeconds(3);
+                while (DateTime.UtcNow < ownedDeadline && !harness.LaunchQueue.Owns(sessionId))
+                    await Task.Delay(20);
+                harness.LaunchQueue.Owns(sessionId).ShouldBeTrue();
+                await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+                var row = await db.AgentSessions.SingleAsync(s => s.Id == sessionId);
+                row.Status.ShouldBe(SessionStatus.Starting);
+                row.RunnerId.ShouldBe(host.AllowedRunnerId);
+                row.RunnerStoreId.ShouldBe(host.StoreId);
+                var owner = await host.Directory.GetOwnerAsync(sessionId, CancellationToken.None);
+                owner.ShouldNotBeNull();
+                owner!.RunnerId.ShouldBe(host.AllowedRunnerId);
+                peer.Launches.Count.ShouldBe(launchesBefore);
+                host.Local.Calls.Count(c => c == "start").ShouldBe(localStartsBefore);
+            }
+
+            // Dispose the graph while Start is held. Releasing it before reading
+            // the crash image lets a surviving worker publish Running.
+            await using var recovered = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+            var surviving = await recovered.AgentSessions.SingleAsync(s => s.Id == sessionId);
+            surviving.Status.ShouldBe(SessionStatus.Starting);
+            surviving.RunnerId.ShouldBe(host.AllowedRunnerId);
+            surviving.RunnerCwd.ShouldBe("/work");
+            var recoveredOwner = await host.Directory.GetOwnerAsync(sessionId, CancellationToken.None);
+            recoveredOwner.ShouldNotBeNull();
+            recoveredOwner!.RunnerStoreId.ShouldBe(host.StoreId);
             host.Local.Calls.Count(c => c == "start").ShouldBe(localStartsBefore);
         }
         finally
         {
-            await harness.DisposeAsync();
             startGate.TrySetResult();
+            await harness.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(15), CancellationToken.None);
         }
-
-        await using var recovered = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var surviving = await recovered.AgentSessions.SingleAsync(s => s.Id == sessionId);
-        surviving.Status.ShouldBe(SessionStatus.Starting);
-        surviving.RunnerId.ShouldBe(host.AllowedRunnerId);
-        surviving.RunnerCwd.ShouldBe("/work");
-        var recoveredOwner = await host.Directory.GetOwnerAsync(sessionId, CancellationToken.None);
-        recoveredOwner.ShouldNotBeNull();
-        recoveredOwner!.RunnerStoreId.ShouldBe(host.StoreId);
-        host.Local.Calls.Count(c => c == "start").ShouldBe(localStartsBefore);
     }
 
     private static async Task LostLaunchResponseBlocksReplacementAsync(
