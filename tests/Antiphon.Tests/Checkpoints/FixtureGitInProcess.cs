@@ -37,6 +37,7 @@ internal static class FixtureGitInProcess
                     created = true;
                     LibGit2Sharp.Repository.Init(repository);
                     File.WriteAllText(Path.Combine(dotGit, "HEAD"), "ref: refs/heads/" + branch + "\n");
+                    Remember(repository);
                     return "";
                 // git adds a nested repository as a gitlink: git answers that.
                 case ["add", "-A"]:
@@ -45,6 +46,7 @@ internal static class FixtureGitInProcess
                         if (HasNestedRepository(repo, repository, repository, enterIgnored: false)) return null;
                         LibGit2Sharp.Commands.Stage(repo, "*");
                         applied = true;
+                        Remember(repository);
                     }
                     return "";
                 // Paths that exist below the repository root, named literally (git refuses a path that matches nothing:
@@ -84,6 +86,7 @@ internal static class FixtureGitInProcess
                         }
                         LibGit2Sharp.Commands.Stage(repo, paths, new LibGit2Sharp.StageOptions { IncludeIgnored = force });
                         applied = true;
+                        Remember(repository);
                     }
                     return "";
                 case ["-c", var email, "-c", var name, "-c", "commit.gpgsign=false", "commit", ..] when
@@ -96,6 +99,7 @@ internal static class FixtureGitInProcess
                         var who = new LibGit2Sharp.Signature(name["user.name=".Length..], email["user.email=".Length..], DateTimeOffset.Now);
                         repo.Commit(message, who, who, new LibGit2Sharp.CommitOptions());
                         applied = true;
+                        Remember(repository);
                     }
                     return "";
                 case ["rev-parse", "HEAD"]:
@@ -106,8 +110,10 @@ internal static class FixtureGitInProcess
                 // `show :<path>` prints one stage-0 blob's bytes. Null (git answers) for anything git might print
                 // another way: a conflicted entry, a name git would quote (core.quotePath), an entry that matches only
                 // ignoring case (core.ignorecase pathspecs), a sparse directory entry, a gitlink to show, a blob that is
-                // not ASCII text (this helper's caller decodes git's output with the console's code page).
-                case ["ls-files", "--", var spec] when PlainIndexPath(spec):
+                // not ASCII text (this helper's caller decodes git's output with the console's code page). And only while
+                // the index is the one this helper itself last wrote (IndexUnchanged): once anything else has written it
+                // (the code under test, a git child), a test judging the index asks git.
+                case ["ls-files", "--", var spec] when PlainIndexPath(spec) && IndexUnchanged(repository):
                     using (var repo = new LibGit2Sharp.Repository(repository))
                     {
                         var listed = new List<string>();
@@ -123,7 +129,8 @@ internal static class FixtureGitInProcess
                         listed.Sort(StringComparer.Ordinal);
                         return string.Concat(listed.Select(path => path + "\n"));
                     }
-                case ["show", var blobSpec] when blobSpec.Length > 1 && blobSpec[0] == ':' && PlainIndexPath(blobSpec[1..]):
+                case ["show", var blobSpec] when blobSpec.Length > 1 && blobSpec[0] == ':' && PlainIndexPath(blobSpec[1..])
+                                                 && IndexUnchanged(repository):
                     using (var repo = new LibGit2Sharp.Repository(repository))
                     {
                         var wanted = blobSpec[1..];
@@ -179,6 +186,50 @@ internal static class FixtureGitInProcess
         };
         return branch is { Length: > 0 } && branch != "HEAD" && !branch.StartsWith('-')
                && LibGit2Sharp.Reference.IsValidName("refs/heads/" + branch) ? branch : null;
+    }
+
+    // The index each repository had when this helper last wrote it (init: none yet), by its full path: length, last
+    // write time and a hash of its bytes. An index read is answered in process only while the file is still exactly that.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> WrittenIndex =
+        new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
+    private static string IndexFile(string repository) => Path.GetFullPath(Path.Combine(repository, ".git", "index"));
+
+    private static string Stamp(string index)
+    {
+        var info = new FileInfo(index);
+        if (!info.Exists) return "absent";
+        var bytes = File.ReadAllBytes(index);
+        return info.Length + "|" + info.LastWriteTimeUtc.Ticks + "|" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+    }
+
+    private static void Remember(string repository)
+    {
+        try
+        {
+            if (!Directory.Exists(Path.Combine(repository, ".git"))) return;
+            var index = IndexFile(repository);
+            WrittenIndex[index] = Stamp(index);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            WrittenIndex.TryRemove(IndexFile(repository), out _);
+        }
+    }
+
+    // True only when this helper wrote the repository's index last and nothing has changed it since.
+    internal static bool IndexUnchanged(string repository)
+    {
+        try
+        {
+            if (!Directory.Exists(Path.Combine(repository, ".git"))) return false;
+            var index = IndexFile(repository);
+            return WrittenIndex.TryGetValue(index, out var written) && written == Stamp(index);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     // One path named literally below the root: no pathspec magic (a leading ':'), no pattern or escape character, no

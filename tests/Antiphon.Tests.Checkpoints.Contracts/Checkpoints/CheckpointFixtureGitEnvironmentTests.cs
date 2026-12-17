@@ -324,23 +324,24 @@ public sealed class CheckpointFixtureGitEnvironmentTests : CheckpointTestBase
         git.Git(root, "-c", "user.email=card1734@example.invalid", "-c", "user.name=card1734",
             "-c", "commit.gpgsign=false", "commit", "--no-verify", "-m", "second");
         git.GitChildren.ShouldBe(0);
+
+        // The index reads (group-110 round 39), in process while the index is the one the helper wrote last, and as
+        // git prints them: `ls-files -- <path>` for a directory, a file, a path nothing matches and a prefix that is not
+        // a directory; `show :<path>` for a staged blob, its bytes as stored. Read before any git child runs here (a git
+        // status may refresh the index), then compared with git's own answers.
+        string[] specs = ["App", "App/App.csproj", "App/obj", "Lib", "missing.txt", "App/App"];
+        var listed = specs.ToDictionary(spec => spec, spec => git.Git(root, "ls-files", "--", spec));
+        var program = git.Git(root, "show", ":App/Program.cs");
+        var ignore = git.Git(root, "show", ":.gitignore");
+        git.GitChildren.ShouldBe(0, "the index reads ran in process");
+        program.ShouldBe("class P { }\r\n");
+        foreach (var spec in specs) listed[spec].ShouldBe(Real("ls-files", "--", spec), spec);
+        program.ShouldBe(Real("show", ":App/Program.cs"));
+        ignore.ShouldBe(Real("show", ":.gitignore"));
+
         Real("log", "-1", "--format=%s").Trim().ShouldBe("second");
         Real("ls-files", "--", "Lib").Trim().ShouldBe("Lib/bin-probe/Lib.dll");
         Real("status", "--porcelain", "--untracked-files=all").ShouldBeEmpty();
-
-        // The index reads (group-110 round 39), in process and as git prints them: `ls-files -- <path>` for a directory,
-        // a file, a path nothing matches and a prefix that is not a directory; `show :<path>` for a staged blob, its
-        // bytes as stored. (A name that matches only ignoring case goes to git: below.)
-        foreach (var spec in new[] { "App", "App/App.csproj", "App/obj", "Lib", "missing.txt", "App/App" })
-        {
-            git.Git(root, "ls-files", "--", spec).ShouldBe(Real("ls-files", "--", spec), spec);
-            git.GitChildren.ShouldBe(0, spec);
-        }
-        git.Git(root, "show", ":App/Program.cs").ShouldBe(Real("show", ":App/Program.cs"));
-        git.GitChildren.ShouldBe(0, "show :App/Program.cs");
-        git.Git(root, "show", ":App/Program.cs").ShouldBe("class P { }\r\n");
-        git.Git(root, "show", ":.gitignore").ShouldBe(Real("show", ":.gitignore"));
-        git.GitChildren.ShouldBe(0, "the index reads ran in process");
 
         // init -q -b and add -- <paths> (without -f: ignored files under a named directory are left out), in process.
         string RealIn(string at, params string[] args) => CheckpointFixtureProcess.Git(at, args);
@@ -408,6 +409,20 @@ public sealed class CheckpointFixtureGitEnvironmentTests : CheckpointTestBase
         git.GitChildren.ShouldBe(beforeInit, "a fresh init runs in process");
         Refused(fresh, "nothing to commit", "-c", "user.email=a@example.invalid", "-c", "user.name=a",
             "-c", "commit.gpgsign=false", "commit", "-m", "empty", "--no-verify");
+
+        // An index something else wrote (here a git child; in a test, the code under test) is read by git: the reads that
+        // judge what happened to the index never come from this helper's own view of it.
+        File.WriteAllText(Path.Combine(root, "late.txt"), "late\n");
+        Real("add", "--", "late.txt");
+        var beforeChanged = git.GitChildren;
+        git.Git(root, "ls-files", "--", "late.txt").ShouldBe("late.txt\n");
+        git.Git(root, "show", ":late.txt").ShouldBe("late\n");
+        git.GitChildren.ShouldBe(beforeChanged + 2, "a changed index goes to git");
+        // The helper's own next write makes its view current again.
+        git.Git(root, "add", "-A");
+        var beforeOwn = git.GitChildren;
+        git.Git(root, "ls-files", "--", "late.txt").ShouldBe("late.txt\n");
+        git.GitChildren.ShouldBe(beforeOwn, "after its own write the helper reads in process again");
     }
 
     // Round 8a: fixture helpers start the real git.exe behind Git for Windows' cmd launcher, and "git" otherwise.
