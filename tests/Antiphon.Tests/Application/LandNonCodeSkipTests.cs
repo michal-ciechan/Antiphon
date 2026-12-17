@@ -1747,7 +1747,7 @@ public sealed class LandNonCodeSkipTests
     private const string StagedHelpersPath = "tests/Shared/StagedHelpers.targets";
 
     // The V-20 scratch tree: the real tests/Antiphon.Tests project, the real root Directory.Build.* files and
-    // tests/Shared/CheckpointRepeat.targets, a stub project at every ProjectReference and the two card-0449 docs files.
+    // the shared targets, a stub project at every ProjectReference and the two card-0449 docs files.
     private static async Task<Dictionary<string, string>> BuildRealTestProjectTreeAsync()
     {
         var repo = DelegateScriptRunner.RepoRoot;
@@ -1758,6 +1758,7 @@ public sealed class LandNonCodeSkipTests
             ["Directory.Build.targets"] = await File.ReadAllTextAsync(Path.Combine(repo, "Directory.Build.targets")),
             ["Directory.Build.rsp"] = await File.ReadAllTextAsync(Path.Combine(repo, "Directory.Build.rsp")),
             [StagedHelpersPath] = await File.ReadAllTextAsync(Path.Combine(repo, StagedHelpersPath)),
+            ["tests/Shared/OwnedPtyHost.targets"] = await File.ReadAllTextAsync(Path.Combine(repo, "tests", "Shared", "OwnedPtyHost.targets")),
             ["tests/Shared/CheckpointRepeat.targets"] = await File.ReadAllTextAsync(Path.Combine(repo, "tests", "Shared", "CheckpointRepeat.targets")),
             ["docs/superpowers/plans/2026-09-08-card-0449-claude-effort-dialog-captures.json"] = "{}",
             ["docs/superpowers/plans/2026-09-08-card-0449-claude-effort-dialog-readiness-plan.md"] = "# plan",
