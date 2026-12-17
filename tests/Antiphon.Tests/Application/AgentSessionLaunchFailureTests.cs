@@ -737,16 +737,30 @@ public class AgentSessionLaunchFailureTests
     [Arguments(false)]
     [Arguments(true)]
     public Task CancelledPhoneHomeResumeWaitsForTheFenceAndCannotStartAfterIt(bool omitFirstAcknowledgement) =>
-        PhoneHomeResumeDuringPreflightAsync(omitFirstAcknowledgement, operatorStop: false);
+        PhoneHomeResumeDuringPreflightAsync(omitFirstAcknowledgement, PreflightStop.Cancel);
 
     [Test]
     [Arguments(false)]
     [Arguments(true)]
     public Task C2584_Completed_operator_stop_fences_preflight_before_resume_cancellation(bool omitFirstAcknowledgement) =>
-        PhoneHomeResumeDuringPreflightAsync(omitFirstAcknowledgement, operatorStop: true);
+        PhoneHomeResumeDuringPreflightAsync(omitFirstAcknowledgement, PreflightStop.StopThenCancel);
 
-    private static async Task PhoneHomeResumeDuringPreflightAsync(bool omitFirstAcknowledgement, bool operatorStop)
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public Task C2584_Operator_stop_fences_cardless_standing_resume_in_preflight(bool omitFirstAcknowledgement) =>
+        PhoneHomeResumeDuringPreflightAsync(omitFirstAcknowledgement, PreflightStop.Standing);
+
+    [Test]
+    public Task C2584_Connected_resume_rejection_retains_workspace_until_fence_acknowledgement() =>
+        PhoneHomeResumeDuringPreflightAsync(true, PreflightStop.Connected);
+
+    private enum PreflightStop { Cancel, StopThenCancel, Connected, Standing }
+
+    private static async Task PhoneHomeResumeDuringPreflightAsync(bool omitFirstAcknowledgement, PreflightStop scenario)
     {
+        var standing = scenario == PreflightStop.Standing;
+        var operatorStop = scenario != PreflightStop.Cancel;
         await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var host = await PhoneHomeTestHost.StartAsync();
         await using var peer = await host.ConnectPeerAsync();
@@ -761,12 +775,20 @@ public class AgentSessionLaunchFailureTests
             services.AddScoped<WorkspaceUseAdmission>();
             services.AddScoped<IWorkspaceUseAdmissionStore, WorkspaceUseAdmissionStore>();
         }, database.ConnectionString);
-        var cardId = await fixture.PrepareDirectResumeAsync();
+        Guid? cardId = standing ? null : await fixture.PrepareDirectResumeAsync();
         await using var db = fixture.CreateObserverContext();
         using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var ct = guard.Token;
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var sessions = db.AgentSessions.AsNoTracking().Where(s => s.Id == fixture.SessionId);
+        if (standing)
+        {
+            // The standing Start API has published a new generation for the same conversation.
+            var next = SessionGeneration.Next((await sessions.SingleAsync(ct)).StartedAt, DateTime.UtcNow);
+            await sessions.ExecuteUpdateAsync(u => u
+                .SetProperty(s => s.StandingAgentId, fixture.AgentId)
+                .SetProperty(s => s.StartedAt, next), ct);
+        }
         await sessions.ExecuteUpdateAsync(u => u
             .SetProperty(s => s.RunnerId, host.AllowedRunnerId)
             .SetProperty(s => s.RunnerStoreId, host.StoreId)
@@ -803,18 +825,30 @@ public class AgentSessionLaunchFailureTests
         };
 
         var service = fixture.Services.GetRequiredService<AgentSessionService>();
-        var resume = service.ResumeAsync(fixture.SessionId,
-            new("claude", AgentKind.ClaudeCode, "claude", [], new Dictionary<string, string>(), fixture.Workspace, 120, 30),
-            AgentSessionResumeMode.New, caller.Token);
+        var spec = new AgentLaunchSpec("claude", AgentKind.ClaudeCode, "claude", [],
+            new Dictionary<string, string>(), fixture.Workspace, 120, 30);
+        Task resume = standing
+            ? service.LaunchInteractiveAsync(fixture.SessionId, fixture.AgentId, spec, null, true, null,
+                caller.Token, acceptedGeneration: (await sessions.SingleAsync(ct)).StartedAt)
+            : service.ResumeAsync(fixture.SessionId, spec, AgentSessionResumeMode.New, caller.Token);
         Task<PhoneHomeFrame>? pendingLaunch = null;
         try
         {
             var launch = await peer.WaitForAsync(PhoneHomeOperation.Launch, TimeSpan.FromSeconds(10)).WaitAsync(ct);
             pendingLaunch = dispatcher.DispatchAsync(launch, ct);
             await auth.Entered.Task.WaitAsync(ct);
-            var generation = (await sessions.SingleAsync(ct)).StartedAt;
+            var starting = await sessions.SingleAsync(ct);
+            var generation = starting.StartedAt;
             var request = launch.Payload!.Value.Deserialize<RunnerLaunchRequest>(PhoneHomeFraming.Json)!;
             request.AcceptedStartedAt.ShouldBe(generation);
+            if (standing)
+            {
+                starting.Status.ShouldBe(SessionStatus.Starting);
+                starting.StandingAgentId.ShouldBe(fixture.AgentId);
+                starting.CardId.ShouldBeNull();
+                starting.WorktreeId.ShouldBeNull();
+                request.Args.ShouldContain("--resume");
+            }
             var reservation = await reservations.SingleAsync(ct);
             reservation.Active.ShouldBeTrue();
 
@@ -827,11 +861,14 @@ public class AgentSessionLaunchFailureTests
                     .KillAsync(fixture.SessionId, SessionTerminationSource.OperatorRequest, ct);
                 stopAttempts.ShouldBe(1);
                 resume.IsCompleted.ShouldBeFalse();
-                caller.Cancel();
-                await Should.ThrowAsync<OperationCanceledException>(resume.WaitAsync(ct));
-                if (omitFirstAcknowledgement)
-                    (await sessions.SingleAsync(ct)).Status.ShouldBe(SessionStatus.Stopping,
-                        "Missing alone cannot settle a launch that has not reached admission");
+                if (scenario == PreflightStop.StopThenCancel)
+                {
+                    caller.Cancel();
+                    await Should.ThrowAsync<OperationCanceledException>(resume.WaitAsync(ct));
+                    if (omitFirstAcknowledgement)
+                        (await sessions.SingleAsync(ct)).Status.ShouldBe(SessionStatus.Stopping,
+                            "Missing alone cannot settle a launch that has not reached admission");
+                }
             }
             else
             {
@@ -848,8 +885,14 @@ public class AgentSessionLaunchFailureTests
             if (!operatorStop)
                 await Should.ThrowAsync<OperationCanceledException>(resume.WaitAsync(ct));
 
-            runner.StartCalls.ShouldBe(0, "the launch had already reached runner preflight when the caller canceled");
+            runner.StartCalls.ShouldBe(0, "the stop completed while the launch was still in runner preflight");
             attemptedLaunch.Kind.ShouldBe(PhoneHomeFrameKind.Error);
+            if (scenario is PreflightStop.Connected or PreflightStop.Standing)
+            {
+                await peer.EmitAsync(attemptedLaunch);
+                var rejection = await Should.ThrowAsync<ConflictException>(resume.WaitAsync(ct));
+                rejection.Code.ShouldBe(PhoneHomeProblemTypes.SessionGenerationAlreadyAccepted);
+            }
             if (omitFirstAcknowledgement)
             {
                 var pending = await sessions.SingleAsync(ct);
@@ -857,8 +900,11 @@ public class AgentSessionLaunchFailureTests
                 pending.StartedAt.ShouldBe(generation);
                 pending.RunnerId.ShouldBe(host.AllowedRunnerId);
                 pending.RunnerStoreId.ShouldBe(host.StoreId);
-                (await cards.SingleAsync(ct)).OwnerSessionId.ShouldBe(fixture.SessionId);
-                (await reservations.SingleAsync(r => r.Id == reservation.Id, ct)).Active.ShouldBeTrue();
+                if (!standing)
+                    (await cards.SingleAsync(ct)).OwnerSessionId.ShouldBe(fixture.SessionId);
+                var held = await reservations.SingleAsync(r => r.Id == reservation.Id, ct);
+                held.Active.ShouldBeTrue();
+                held.ReleasedAt.ShouldBeNull();
 
                 await using var sweep = fixture.Services.CreateAsyncScope();
                 var orchestrator = sweep.ServiceProvider.GetRequiredService<OrchestratorService>();
@@ -882,8 +928,11 @@ public class AgentSessionLaunchFailureTests
             stopped.Status.ShouldBe(SessionStatus.Stopped);
             if (operatorStop)
                 stopped.TerminationSource.ShouldBe(SessionTerminationSource.OperatorRequest);
-            (await cards.SingleAsync(ct)).OwnerSessionId.ShouldBeNull();
-            (await reservations.SingleAsync(r => r.Id == reservation.Id, ct)).Active.ShouldBeFalse();
+            if (!standing)
+                (await cards.SingleAsync(ct)).OwnerSessionId.ShouldBeNull();
+            var released = await reservations.SingleAsync(r => r.Id == reservation.Id, ct);
+            released.Active.ShouldBeFalse();
+            released.ReleasedAt.ShouldNotBeNull();
         }
         finally
         {
@@ -894,6 +943,7 @@ public class AgentSessionLaunchFailureTests
                 await pendingLaunch;
             try { await resume.WaitAsync(ct); }
             catch (OperationCanceledException) { }
+            catch (ConflictException ex) when (ex.Code == PhoneHomeProblemTypes.SessionGenerationAlreadyAccepted) { }
         }
     }
 
