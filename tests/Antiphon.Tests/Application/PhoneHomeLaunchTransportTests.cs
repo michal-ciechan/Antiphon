@@ -1,3 +1,5 @@
+using System.Data.Common;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
@@ -72,13 +74,17 @@ public class PhoneHomeLaunchTransportTests
     }
 
     [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task C2584_Intent_insert_failure_cannot_publish_a_terminal_session(bool interrupted)
+    [Arguments(true, true)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(false, false)]
+    public async Task C2584_Intent_write_failure_cannot_publish_a_terminal_session(bool interrupted, bool beforeInsert)
     {
-        await using var world = await LaunchWorld.CreateAsync(launchTransportRetries: 0);
+        var fault = beforeInsert ? new RejectIntentLock() : null;
+        await using var world = await LaunchWorld.CreateAsync(launchTransportRetries: 0, fault: fault);
         await using var db = world.OpenDb();
-        await db.Database.ExecuteSqlRawAsync("""
+        if (!beforeInsert)
+            await db.Database.ExecuteSqlRawAsync("""
             ALTER TABLE "AgentIncidents" ADD CONSTRAINT fail_intent_write
             CHECK ("FailureReason" NOT LIKE 'pending:kill-generation:%') NOT VALID
             """);
@@ -99,6 +105,7 @@ public class PhoneHomeLaunchTransportTests
             world.PeerA.Socket.Abort();
             (await world.AdvanceUntilEndedAsync(launch)).ShouldNotBeNull();
         }
+        if (fault is not null) fault.Rejections.ShouldBe(1);
         world.PeerA.Sessions.Single().Status.ShouldBe("Running");
         (await world.ReadKillIntentsAsync()).ShouldBeEmpty();
         (await world.ReadSessionAsync()).Status.ShouldBe(SessionStatus.Starting);
@@ -223,18 +230,54 @@ public class PhoneHomeLaunchTransportTests
             world.PeerA.Inputs.ShouldBeEmpty("recovery typed while the generation was marked for termination");
         debtAtRestart.ShouldBeEmpty();
         (await world.ReadSessionAsync()).Status.ShouldBe(SessionStatus.Running);
+        await AssertDeliveredAsync(world, db, brief);
+    }
+
+    [Test]
+    public async Task C2584_Eligible_restart_without_a_kill_recovers_the_complete_brief_even_if_enqueue_fails()
+    {
+        await using var world = await LaunchWorld.CreateAsync();
+        await using var db = world.OpenDb();
+        var brief = await world.SeedBriefAsync(db, busy: false);
+        world.PeerA.Sessions.Add(new(world.SessionId, 1, world.Generation, "Running", null, "", 0,
+            AcceptedStartedAt: world.Generation));
+        await world.RecoverWithFailedEnqueueAsync();
+        await AssertDeliveredAsync(world, db, brief);
+    }
+
+    private static async Task AssertDeliveredAsync(LaunchWorld world, AppDbContext db, Guid brief)
+    {
         var row = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.Id == brief);
+        world.PeerA.Inputs.Count.ShouldBe(2);
         row.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
         row.DeliveryAttempts.ShouldBe(1);
         var prompt = await db.TranscriptEntries.SingleAsync(e =>
             e.AgentSessionId == world.SessionId && e.Kind == TranscriptKinds.UserPrompt);
         prompt.Text.ShouldBe(row.Body);
-        prompt.Text.ShouldContain("Do the thing.");
+        prompt.Text.ShouldNotBeNull().ShouldContain("Do the thing.");
     }
 
     private static PhoneHomeFrame Refusal(PhoneHomeFrame request) =>
         new(PhoneHomeFrameKind.Error, request.Epoch, request.RequestId, request.Operation,
             ErrorCode: PhoneHomeProblemTypes.RequestLimit, ErrorDetail: "In-flight request limit reached.", StatusCode: 429);
+
+    // Fail before EF starts tracking an Added incident. An insert fault alone can be
+    // accidentally retried by the next SaveChanges on the very same context.
+    private sealed class RejectIntentLock : DbCommandInterceptor
+    {
+        public int Rejections { get; private set; }
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (command.Parameters.Cast<DbParameter>().Any(p => p.Value is string value
+                && value.StartsWith("runner-slot-release:", StringComparison.Ordinal)))
+            {
+                Rejections++;
+                throw new IOException("intent lock unavailable");
+            }
+            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
 
     private sealed class FailingReconcileJobs : IBackgroundJobClient
     {
@@ -672,7 +715,7 @@ public class PhoneHomeLaunchTransportTests
 
         public static async Task<LaunchWorld> CreateAsync(
             int? launchTransportRetries = null, ISessionRunnerClient? localClient = null, bool remote = true,
-            AgentKind kind = AgentKind.Raw, PhoneHomeLimits? limits = null)
+            AgentKind kind = AgentKind.Raw, PhoneHomeLimits? limits = null, RejectIntentLock? fault = null)
         {
             var world = new LaunchWorld { Kind = kind };
             world._schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -687,8 +730,11 @@ public class PhoneHomeLaunchTransportTests
             {
                 AlwaysOn = false,
                 ConnectionString = world._schema.ConnectionString,
+                ConfigureDbContext = options => { if (fault is not null) options.AddInterceptors(fault); },
                 ConfigureServices = s =>
                 {
+                    if (remote)
+                        s.AddSingleton<ISessionRunnerClient>(new RoutingSessionRunnerClient(host.Directory));
                     s.AddPhase9DispatcherStore();
                     s.AddSingleton<DelegationWorkspaceResolver>();
                     s.AddDelegationWorktreeGraph(new GitSettings { WorktreeBasePath = Path.GetTempPath() });
