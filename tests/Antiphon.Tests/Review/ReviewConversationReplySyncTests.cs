@@ -50,7 +50,7 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
         imported.Flags.ShouldContain(ReviewThreadSync.ExternalFlag);
         var second = await sync(ct);
         (second.Threads, second.Imported).ShouldBe((1, 0));
-        github.Paths.ShouldBe(new[] { github.Pull, "/graphql", github.Pull, "/graphql" });
+        github.Paths.ShouldBe(new[] { github.Pull, "/api/graphql", github.Pull, "/api/graphql" });
     }
 
     [Test]
@@ -72,7 +72,7 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
         await sync(ct);
         var events = await ReplyIdsAsync(run, ct);
         events.ShouldBe(new[] { "pr-comment:11:F8", "pr-review:13:F8" });
-        github.Paths.ShouldBe(new[] { github.Pull, "/graphql", github.IssueComments, github.Pull + "/reviews" });
+        github.Paths.ShouldBe(new[] { github.Pull, "/api/graphql", github.IssueComments, github.Pull + "/reviews" });
         github.CommentQueries.ShouldHaveSingleItem().ShouldContain("since=2026-12-10T12:02:00Z");
     }
 
@@ -96,7 +96,7 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
         github.Comments = [github.Comment(25, "live", "NONE"), github.Comment(26, "owner", "OWNER")];
         await sync(ct);
         (await ReplyIdsAsync(run, ct)).ShouldBe(new[] { "pr-comment:23:F8", "pr-comment:26:F8", "pr-review:21:F8" });
-        var listing = new[] { github.Pull, "/graphql", github.IssueComments, github.Pull + "/reviews" };
+        var listing = new[] { github.Pull, "/api/graphql", github.IssueComments, github.Pull + "/reviews" };
         github.DenyAuthor = false;
         github.FailReviews = true;
         github.Comments = [github.Comment(27, "live", "NONE"), github.Comment(28, "owner", "OWNER")];
@@ -158,7 +158,7 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
-            var authorRead = path == Pull && (Paths.LastOrDefault() == Pull + "/reviews" || Paths.LastOrDefault() == "/graphql");
+            var authorRead = path == Pull && (Paths.LastOrDefault() == Pull + "/reviews" || Paths.LastOrDefault() == "/api/graphql");
             Paths.Add(path);
             if (path == IssueComments)
                 CommentQueries.Add(request.RequestUri.Query);
@@ -166,7 +166,7 @@ public sealed class ReviewConversationReplySyncTests(ReviewConversationReplySync
                 : path == Pull + "/reviews" && FailReviews ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK;
             object body = path switch
             {
-                "/graphql" => new { data = new { node = new { reviewThreads = new { nodes = Threads, pageInfo = new { hasNextPage = false } } } } },
+                "/api/graphql" => new { data = new { node = new { reviewThreads = new { nodes = Threads, pageInfo = new { hasNextPage = false } } } } },
                 _ when path == Pull => new { number = run.Subject.PrNumber, node_id = "pr", user = new { login = "live" }, @base = new { }, head = new { } },
                 _ when path == IssueComments => Comments,
                 _ when path == Pull + "/reviews" => Reviews,
