@@ -736,7 +736,16 @@ public class AgentSessionLaunchFailureTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
-    public async Task CancelledPhoneHomeResumeWaitsForTheFenceAndCannotStartAfterIt(bool omitFirstAcknowledgement)
+    public Task CancelledPhoneHomeResumeWaitsForTheFenceAndCannotStartAfterIt(bool omitFirstAcknowledgement) =>
+        PhoneHomeResumeDuringPreflightAsync(omitFirstAcknowledgement, operatorStop: false);
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public Task C2584_Completed_operator_stop_fences_preflight_before_resume_cancellation(bool omitFirstAcknowledgement) =>
+        PhoneHomeResumeDuringPreflightAsync(omitFirstAcknowledgement, operatorStop: true);
+
+    private static async Task PhoneHomeResumeDuringPreflightAsync(bool omitFirstAcknowledgement, bool operatorStop)
     {
         await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var host = await PhoneHomeTestHost.StartAsync();
@@ -809,22 +818,45 @@ public class AgentSessionLaunchFailureTests
             var reservation = await reservations.SingleAsync(ct);
             reservation.Active.ShouldBeTrue();
 
-            caller.Cancel();
-            await stopAnswered.Task.WaitAsync(ct);
-            resume.IsCompleted.ShouldBeFalse("cancellation cleanup still owes the runner's acknowledgement");
-            (await cards.SingleAsync(ct)).OwnerSessionId.ShouldBe(fixture.SessionId);
-            (await reservations.SingleAsync(r => r.Id == reservation.Id, ct)).Active.ShouldBeTrue();
+            if (operatorStop)
+            {
+                // A different request completes while the original launch is still in provider preflight.
+                releaseAck.TrySetResult();
+                await using var stop = fixture.Services.CreateAsyncScope();
+                await stop.ServiceProvider.GetRequiredService<AgentSessionService>()
+                    .KillAsync(fixture.SessionId, SessionTerminationSource.OperatorRequest, ct);
+                stopAttempts.ShouldBe(1);
+                resume.IsCompleted.ShouldBeFalse();
+                caller.Cancel();
+                await Should.ThrowAsync<OperationCanceledException>(resume.WaitAsync(ct));
+                if (omitFirstAcknowledgement)
+                    (await sessions.SingleAsync(ct)).Status.ShouldBe(SessionStatus.Stopping,
+                        "Missing alone cannot settle a launch that has not reached admission");
+            }
+            else
+            {
+                caller.Cancel();
+                await stopAnswered.Task.WaitAsync(ct);
+                resume.IsCompleted.ShouldBeFalse("cancellation cleanup still owes the runner's acknowledgement");
+                (await cards.SingleAsync(ct)).OwnerSessionId.ShouldBe(fixture.SessionId);
+                (await reservations.SingleAsync(r => r.Id == reservation.Id, ct)).Active.ShouldBeTrue();
+            }
 
             auth.Release.TrySetResult();
             var attemptedLaunch = await pendingLaunch.WaitAsync(ct);
             releaseAck.TrySetResult();
-            await Should.ThrowAsync<OperationCanceledException>(resume.WaitAsync(ct));
+            if (!operatorStop)
+                await Should.ThrowAsync<OperationCanceledException>(resume.WaitAsync(ct));
 
             runner.StartCalls.ShouldBe(0, "the launch had already reached runner preflight when the caller canceled");
             attemptedLaunch.Kind.ShouldBe(PhoneHomeFrameKind.Error);
             if (omitFirstAcknowledgement)
             {
-                (await sessions.SingleAsync(ct)).Status.ShouldBe(SessionStatus.Stopping);
+                var pending = await sessions.SingleAsync(ct);
+                pending.Status.ShouldBe(SessionStatus.Stopping);
+                pending.StartedAt.ShouldBe(generation);
+                pending.RunnerId.ShouldBe(host.AllowedRunnerId);
+                pending.RunnerStoreId.ShouldBe(host.StoreId);
                 (await cards.SingleAsync(ct)).OwnerSessionId.ShouldBe(fixture.SessionId);
                 (await reservations.SingleAsync(r => r.Id == reservation.Id, ct)).Active.ShouldBeTrue();
 
@@ -846,7 +878,10 @@ public class AgentSessionLaunchFailureTests
                 await reconciliation.ScanAsync(ct);
             }
             stopAttempts.ShouldBe(omitFirstAcknowledgement ? 2 : 1);
-            (await sessions.SingleAsync(ct)).Status.ShouldBe(SessionStatus.Stopped);
+            var stopped = await sessions.SingleAsync(ct);
+            stopped.Status.ShouldBe(SessionStatus.Stopped);
+            if (operatorStop)
+                stopped.TerminationSource.ShouldBe(SessionTerminationSource.OperatorRequest);
             (await cards.SingleAsync(ct)).OwnerSessionId.ShouldBeNull();
             (await reservations.SingleAsync(r => r.Id == reservation.Id, ct)).Active.ShouldBeFalse();
         }
