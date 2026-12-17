@@ -87,10 +87,11 @@ internal sealed class GitHubReviewWorker(
             Card = card.Description[..Math.Min(4000, card.Description.Length)],
             Evidence = evidence
         });
-        var request = new ReviewApiRequest(route.Endpoint, task.Goal, [new(body), new("\n\n" + data)], [], []);
+        var request = new ReviewApiRequest(route.Endpoint, task.Goal, [new(body), new(data)], [], [])
+        {
+            OnSubmitted = onSubmitted
+        };
         var response = await route.Model.SendAsync(request, ct);
-        // A successful model call accepted exactly this inline message. Never use a draft, marker or screen echo.
-        await onSubmitted(request.User[0].Text);
         return JsonSerializer.Serialize(GitHubReviewFinding.Verify(evidence, response));
     }
 }

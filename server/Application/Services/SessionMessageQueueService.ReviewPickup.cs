@@ -54,28 +54,27 @@ public sealed partial class SessionMessageQueueService
         task.ConcurrencyToken = Guid.NewGuid();
         await queue.SaveAsync(ct);
 
+        string? result = null;
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120), _timeProvider);
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
             var worker = services.GetRequiredService<GitHubReviewWorker>();
-            var result = await worker.SubmitAsync(task, key, row.Body, OnSubmitted, linked.Token);
-            var confirmation = await TryFindConfirmingRecordAsync(session.Id, row.Body, floor, ct, requireCompleteUserPrompt: true);
-            if (confirmation.Complete)
-            {
-                task.Result = result;
-                await queue.SaveAsync(ct);
-                row.DeliveryVerdict = DeliveryVerdict.Delivered;
-            }
-            else
-                row.DeliveryVerdict = DeliveryVerdict.NoTranscriptRecord;
+            result = await worker.SubmitAsync(task, key, row.Body, OnSubmitted, linked.Token);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogWarning("Restricted review failed for task {TaskId} ({Type})", task.Id, ex.GetType().Name);
-            row.DeliveryVerdict = DeliveryVerdict.NoTranscriptRecord;
         }
 
+        // A refused tool call or malformed reply fails the task even when the entire brief arrived.
+        var confirmation = await TryFindConfirmingRecordAsync(session.Id, row.Body, floor, ct, requireCompleteUserPrompt: true);
+        if (confirmation.Complete && result != null)
+        {
+            task.Result = result;
+            await queue.SaveAsync(ct);
+        }
+        row.DeliveryVerdict = confirmation.Complete ? DeliveryVerdict.Delivered : DeliveryVerdict.NoTranscriptRecord;
         row.DeliveryVerdictAt = UtcNow();
         await FinishAsync(task.Result != null);
         return row.DeliveryVerdict == DeliveryVerdict.Delivered ? FlushResult.Delivered : FlushResult.Failed;

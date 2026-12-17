@@ -10,6 +10,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Review;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -39,10 +40,46 @@ internal sealed class PickupPilot(PickupFixture fixture) : IReviewApiModel
 
     public async Task<ReviewApiResponse> SendAsync(ReviewApiRequest request, CancellationToken ct)
     {
+        if (Writes.Truncate)
+        {
+            Writes.Truncate = false;
+            Writes.Fired++;
+            request = request with { User = [new(request.User[0].Text[..200])] };
+        }
         Calls.Add(request);
-        if (OnCall is { } action) await action();
-        return new(Answer, ToolCall ? [new("1", "close", """{"number":1}""")] : [],
-            "stop", new(1, 1), 0, "test", request.Endpoint.Model, "{}");
+        using var http = new HttpClient(new ModelTransport(this));
+        return await new ReviewApiHttpModel(() => http).SendAsync(request, ct);
+    }
+
+    // Exercise real model serialization and the submission callback. Only the HTTP peer is scripted.
+    private sealed class ModelTransport(PickupPilot pilot) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage message, CancellationToken ct)
+        {
+            var body = await message.Content!.ReadAsStringAsync(ct);
+            using var parsed = System.Text.Json.JsonDocument.Parse(body);
+            var request = parsed.RootElement;
+            request.TryGetProperty("tools", out _).ShouldBeFalse();
+            var user = request.GetProperty("messages").EnumerateArray().First(m =>
+                m.GetProperty("role").GetString() == "user").GetProperty("content");
+            var prompt = user.ValueKind == System.Text.Json.JsonValueKind.Array
+                ? user[0].GetProperty("text").GetString() : user.GetString();
+            prompt.ShouldBe(pilot.Calls.Last().User[0].Text);
+            pilot.Writes.Submissions++;
+            if (pilot.OnCall is { } action) await action();
+            return pilot.ToolCall
+                ? PickupFixture.Json(new
+                {
+                    stop_reason = "tool_use",
+                    content = new[] { new { type = "tool_use", name = "close", id = "1", input = new { number = 1 } } },
+                    usage = new { input_tokens = 1, output_tokens = 1 }
+                })
+                : PickupFixture.Json(new
+                {
+                    choices = new[] { new { message = new { content = pilot.Answer }, finish_reason = "stop" } },
+                    usage = new { prompt_tokens = 1, completion_tokens = 1 }
+                });
+        }
     }
 
     public HttpResponseMessage? Evidence(string path, CancellationToken ct)
@@ -259,17 +296,6 @@ internal sealed class PickupWrites : SaveChangesInterceptor
                 Id = Guid.NewGuid(), AgentSessionId = session.Entity.Id, Sequence = 1, Kind = "AssistantText",
                 CreatedAt = session.Entity.StartedAt, Text = "previous turn"
             });
-        }
-        foreach (var entry in tracker.Entries<TranscriptEntry>().Where(e => e.State == EntityState.Added
-                     && e.Entity.Kind == TranscriptKinds.UserPrompt))
-        {
-            Submissions++;
-            if (Truncate)
-            {
-                Truncate = false;
-                Fired++;
-                entry.Entity.Text = entry.Entity.Text![..200];
-            }
         }
         if (Stale != null && tracker.Entries<AgentSession>().FirstOrDefault(e => e.State == EntityState.Added) is { } added)
         {
