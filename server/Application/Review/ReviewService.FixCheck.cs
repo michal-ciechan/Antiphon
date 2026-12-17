@@ -14,17 +14,16 @@ public sealed partial class ReviewService
     /// <summary>Check just the findings, leaving the reviewed head, round, gates and workflow cursor untouched.</summary>
     public async Task<FixVerifyReport> CheckFixesAsync(Guid id, string? steerPrompt, CancellationToken ct)
     {
-        var (report, summary, subject) = await CheckFixesCoreAsync(id, steerPrompt, ct);
+        var (report, summaries, subject) = await CheckFixesCoreAsync(id, steerPrompt, ct);
         await PublishAsync(id, ct);
-        if (summary is not null)
-            await publications.DeliverAsync(summary, id, report.Head, subject, ct);
+        await publications.DeliverAllAsync(summaries, _ => router.AuditWrites(router.Resolve(subject), id, report.Head), ct);
         return report;
     }
 
-    internal Task<(FixVerifyReport Report, ReviewPollingCommandClaim? Summary, ReviewSubject Subject)> CheckFixesCoreAsync(
+    internal Task<(FixVerifyReport Report, IReadOnlyList<ReviewPollingCommandClaim> Summaries, ReviewSubject Subject)> CheckFixesCoreAsync(
         Guid id, string? steerPrompt, CancellationToken ct) => CheckFixesCoreAsync(id, steerPrompt, null, ct);
 
-    internal async Task<(FixVerifyReport Report, ReviewPollingCommandClaim? Summary, ReviewSubject Subject)> CheckFixesCoreAsync(
+    internal async Task<(FixVerifyReport Report, IReadOnlyList<ReviewPollingCommandClaim> Summaries, ReviewSubject Subject)> CheckFixesCoreAsync(
         Guid id, string? steerPrompt, string? commandId, CancellationToken ct)
     {
         var run = await store.FindRunAsync(Scope, id, ReviewRunGraph.Walk, tracked: true, ct) ?? throw reads.RunNotFound(id);
@@ -106,12 +105,12 @@ public sealed partial class ReviewService
         await DropRepeatedBotEventsAsync(ct, report);
         // A confirmed fix can leave no findings to check. An authorized request at the
         // same live head can still reconcile the original delivery after this commit.
-        var summary = canPublish
-            ? await publications.QueueSummaryAsync(run, report, ReviewFixVerifySteps.SummarySection(report), commandId, ct)
-            : null;
+        var summaries = canPublish
+            ? await publications.QueueSummariesAsync(run, report, ReviewFixVerifySteps.SummarySection(report), commandId, ct)
+            : [];
         await unit.SaveAsync(ct);
         await transaction.CommitAsync(ct);
-        return (report, summary, run.Subject);
+        return (report, summaries, run.Subject);
 
         Task<string?> ReadAsync(string path) => binding.Host.Capabilities.CanReadFiles
             ? binding.Host.ReadFileAsync(binding.Target, pr.HeadSha, path, ct)

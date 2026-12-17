@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
@@ -29,63 +30,67 @@ public sealed class ReviewPublications
 
     // The verdict key deduplicates across both entry points. For commands the existing comment
     // claim owns delivery, including after a poller restart. Keep both identities in its stored reply.
-    internal async Task<ReviewPollingCommandClaim?> QueueSummaryAsync(ReviewRun run, FixVerifyReport report, string? comment,
+    internal async Task<IReadOnlyList<ReviewPollingCommandClaim>> QueueSummariesAsync(ReviewRun run, FixVerifyReport report, string? comment,
         string? commandId, CancellationToken ct)
     {
         if (run.Subject.PrNumber is not { } pr)
-            return null;
+            return [];
         var repository = RepositoryKey(run.Id, run.Subject);
         var prefix = $"{IReviewPollingStore.FixSummaryPrefix}{run.Id:N}:{report.Head}:";
-        if (comment is null)
-            return await ReplayAsync(repository, pr, prefix, null, ct);
-
-        var verdicts = report.Verdicts.OrderBy(v => v.Key, StringComparer.Ordinal)
-            .Select(v => new { v.Key, v.Verdict, v.Leaning, v.RetainedStatus });
-        var digest = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(verdicts)));
-        var key = prefix + digest;
-        var now = Now();
-        if (!await _claims.TryClaimAsync(repository, key, pr, now, ct))
-            return await ReplayAsync(repository, pr, prefix, key, ct);
-
-        var deliveryId = commandId ?? key;
-        var commandTag = commandId is null ? "" : ReviewCommand.AnswerTag(commandId) + "\n";
-        var reply = $"{comment}\n\n{commandTag}{ReviewCommand.AnswerTag(key)}";
-        await _claims.SetReplyAsync(repository, deliveryId, reply, ct);
-        return new ReviewPollingCommandClaim
+        if (comment is not null)
         {
-            RepositoryKey = repository, CommentId = deliveryId, PrNumber = pr, ClaimedAt = now, Reply = reply,
-        };
+            var verdicts = report.Verdicts.OrderBy(v => v.Key, StringComparer.Ordinal)
+                .Select(v => new { v.Key, v.Verdict, v.Leaning, v.RetainedStatus });
+            var digest = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(verdicts)));
+            var key = prefix + digest;
+            if (await _claims.TryClaimAsync(repository, key, pr, Now(), ct))
+            {
+                var commandTag = commandId is null ? "" : ReviewCommand.AnswerTag(commandId) + "\n";
+                var reply = $"{comment}\n\n{commandTag}{ReviewCommand.AnswerTag(key)}";
+                await _claims.SetReplyAsync(repository, commandId ?? key, reply, ct);
+            }
+        }
+
+        // The same snapshot includes a newly queued delivery, a repeated verdict and previously
+        // exhausted deliveries, even when a confirmed fix left no more findings to verify.
+        return PendingForHead(await _claims.SummaryClaimsAsync(repository, pr, ct), prefix);
     }
 
     // A verdict key either owns its HTTP reply or was committed with one command reply.
     // Match all tagged commands first. Only a single remaining key and single remaining
     // command on the entire PR establish a legacy pair, even after a head or run change.
-    private async Task<ReviewPollingCommandClaim?> ReplayAsync(string repository, int pr, string prefix, string? requestedKey,
-        CancellationToken ct)
+    private static IReadOnlyList<ReviewPollingCommandClaim> PendingForHead(List<ReviewPollingCommandClaim> claims, string prefix)
     {
-        var claims = await _claims.SummaryClaimsAsync(repository, pr, ct);
         var keys = claims.Where(c => c.CommentId.StartsWith(IReviewPollingStore.FixSummaryPrefix, StringComparison.Ordinal)).ToList();
         var unpaired = keys.Where(c => c.Reply is null).Select(c => c.CommentId).ToHashSet(StringComparer.Ordinal);
-        var deliveries = keys.Where(c => c.Reply is not null).Select(c => (Key: c.CommentId, Claim: c)).ToList();
+        var deliveries = keys.Where(c => c.Reply is not null).ToDictionary(c => c.CommentId, StringComparer.Ordinal);
         var legacy = new List<ReviewPollingCommandClaim>();
+        var ambiguous = false;
         foreach (var command in claims.Where(c => !c.CommentId.StartsWith(IReviewPollingStore.FixSummaryPrefix, StringComparison.Ordinal)))
         {
             var tag = ReviewCommand.AnswerTag(command.CommentId);
             var reply = command.Reply!;
             if (reply.EndsWith("\n\n" + tag, StringComparison.Ordinal))
                 legacy.Add(command);
-            else if (VerdictKey(reply) is { } key && reply.EndsWith($"\n\n{tag}\n{ReviewCommand.AnswerTag(key)}", StringComparison.Ordinal)
-                && unpaired.Remove(key))
-                deliveries.Add((key, command));
+            else if (VerdictKey(reply) is { } key && reply.EndsWith($"\n\n{tag}\n{ReviewCommand.AnswerTag(key)}", StringComparison.Ordinal))
+            {
+                if (unpaired.Remove(key))
+                    deliveries.Add(key, command);
+                else
+                {
+                    // No unique association for this key. Other tagged deliveries remain independent.
+                    deliveries.Remove(key);
+                    ambiguous = true;
+                }
+            }
             else
-                return null;
+                ambiguous = true;
         }
-        if (legacy.Count == 1 && unpaired.Count == 1)
-            deliveries.Add((unpaired.Single(), legacy.Single()));
+        if (!ambiguous && legacy.Count == 1 && unpaired.Count == 1)
+            deliveries.Add(unpaired.Single(), legacy.Single());
 
-        return deliveries.Where(d => d.Claim.AcknowledgedAt is null && d.Key.StartsWith(prefix, StringComparison.Ordinal))
-            .OrderByDescending(d => d.Key == requestedKey).ThenBy(d => d.Claim.AckAttempts).ThenBy(d => d.Claim.ClaimedAt)
-            .Select(d => d.Claim).FirstOrDefault();
+        return deliveries.Where(d => d.Value.AcknowledgedAt is null && d.Key.StartsWith(prefix, StringComparison.Ordinal))
+            .Select(d => d.Value).OrderBy(c => c.ClaimedAt).ThenBy(c => c.CommentId, StringComparer.Ordinal).ToList();
     }
 
     private static string? VerdictKey(string reply)
@@ -102,31 +107,45 @@ public sealed class ReviewPublications
         if (pending.Count == 0)
             return;
 
-        var summaries = new List<(ReviewPollingCommandClaim Claim, Guid RunId, string Head)>();
+        var targets = new Dictionary<ReviewPollingCommandClaim, (Guid RunId, string Head)>();
         foreach (var claim in pending)
         {
             if (claim.CommentId.Split(':') is [_, var run, var head, _] && Guid.TryParseExact(run, "N", out var id))
-                summaries.Add((claim, id, head));
-            else
-                await DeliverAsync(claim, MissingTarget, ct);
+                targets.Add(claim, (id, head));
         }
-        var runs = await _runs.RunsAsync(summaries.Select(s => s.RunId).Distinct().ToList(), ct);
-        foreach (var (claim, id, head) in summaries)
+        var runs = await _runs.RunsAsync(targets.Values.Select(s => s.RunId).Distinct().ToList(), ct);
+        await DeliverAllAsync(pending, claim =>
         {
-            if (runs.TryGetValue(id, out var run) && run.Subject.PrNumber == claim.PrNumber && RepositoryKey(id, run.Subject) == claim.RepositoryKey)
-                await DeliverAsync(claim, id, head, run.Subject, ct);
-            else
-                await DeliverAsync(claim, MissingTarget, ct);
-        }
-
-        static CodeHostBinding MissingTarget() =>
+            if (targets.TryGetValue(claim, out var target) && runs.TryGetValue(target.RunId, out var run)
+                && run.Subject.PrNumber == claim.PrNumber && RepositoryKey(target.RunId, run.Subject) == claim.RepositoryKey)
+                return _router.AuditWrites(_router.Resolve(run.Subject), target.RunId, target.Head);
             throw new CodeHostException(CodeHostFailureKind.Rejected, "Missing or mismatched fix summary target.");
+        }, ct);
     }
 
-    internal Task DeliverAsync(ReviewPollingCommandClaim claim, Guid id, string head, ReviewSubject subject, CancellationToken ct) =>
-        DeliverAsync(claim, () => _router.AuditWrites(_router.Resolve(subject), id, head), ct);
+    // Each attempt owns its transaction. Preserve unexpected interruptions for the caller,
+    // but only after giving the remaining deliveries their turn. Cancellation stops the pass.
+    internal async Task DeliverAllAsync(IReadOnlyList<ReviewPollingCommandClaim> claims,
+        Func<ReviewPollingCommandClaim, CodeHostBinding> resolve, CancellationToken ct)
+    {
+        ExceptionDispatchInfo? failure = null;
+        foreach (var claim in claims)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                await DeliverAsync(claim, resolve, ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                _logger.LogWarning("Fix summary {CommentId} interrupted ({Kind})", claim.CommentId, ex.GetType().Name);
+                failure ??= ExceptionDispatchInfo.Capture(ex);
+            }
+        }
+        failure?.Throw();
+    }
 
-    internal async Task DeliverAsync(ReviewPollingCommandClaim claim, Func<CodeHostBinding> resolve, CancellationToken ct)
+    private async Task DeliverAsync(ReviewPollingCommandClaim claim, Func<ReviewPollingCommandClaim, CodeHostBinding> resolve, CancellationToken ct)
     {
         await using var transaction = await _unit.BeginAsync(ct, joinExisting: false);
         // Background selectors only return claims below the limit. An explicit replay grants
@@ -138,7 +157,7 @@ public sealed class ReviewPublications
         Marker marker;
         try
         {
-            binding = resolve();
+            binding = resolve(claim);
             if (binding.Target.Repository?.Key != claim.RepositoryKey || binding.Target.PrNumber != claim.PrNumber)
                 throw new CodeHostException(CodeHostFailureKind.Rejected, "Fix summary target does not match its claim.");
             // Another sender can win after commit, even before the original sender reaches this lock.

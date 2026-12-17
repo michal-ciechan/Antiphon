@@ -436,7 +436,7 @@ public sealed partial class ReviewPoller(
         IReadOnlyDictionary<int, CodeHostOpenPullRequest> open, ReviewPollingSettings settings, Tally tally, CancellationToken ct)
     {
         var floor = _startedAt - 2 * settings.Interval;
-        await ReconcileAcknowledgementsAsync(store, work, binding, name, repositoryKey, floor, open, ct);
+        await ReconcileAcknowledgementsAsync(store, work, binding, name, repositoryKey, floor, open, tally, ct);
         var memory = _comments.GetOrAdd(repositoryKey, _ => new CommentMemory());
         var since = memory.Cursor ?? floor;
         var comments = await binding.Host.ListConversationCommentsAsync(binding.Target, since, ct);
@@ -507,7 +507,7 @@ public sealed partial class ReviewPoller(
         // reply is sent only after commit, so it never announces work that a lost connection rolled
         // back; a reply lost after commit is resent by a later pass, never the command (GH-56 D-4).
         string? reply;
-        ReviewPollingCommandClaim? summary;
+        IReadOnlyList<ReviewPollingCommandClaim> summaries;
         var refused = false;
         await using (var claim = await work.BeginAsync(ct, joinExisting: false))
         {
@@ -523,11 +523,11 @@ public sealed partial class ReviewPoller(
 
             var result = await ActOnCommandAsync(store, decisions, work, binding, repo, name, repositoryKey, open, comment, command, marker, tally, ct, enrolled, fresh);
             refused = result.Refused;
-            summary = result.Summary;
+            summaries = result.Summaries ?? [];
             // GitHub #234: an accepted review or recheck is answered by the reaction and the commit status. Its reply is stored empty, so
             // the acknowledgement marks it answered without posting (the GitHub #135 empty-reply path) and it is never resent.
             var text = result.Quiet && !options.Value.AcknowledgeSuccessWithComment ? "" : result.Reply;
-            reply = conversation && summary is null ? (text.Length == 0 ? "" : $"{text}\n\n{ReviewCommand.AnswerTag(comment.Id)}") : null;
+            reply = conversation && summaries.Count == 0 ? (text.Length == 0 ? "" : $"{text}\n\n{ReviewCommand.AnswerTag(comment.Id)}") : null;
             if (reply is not null)
                 await store.SetReplyAsync(repositoryKey, comment.Id, reply, ct);
             await claim.CommitAsync(ct);
@@ -535,13 +535,13 @@ public sealed partial class ReviewPoller(
                 await AnnounceAsync(runId, name, ct);
         }
 
-        if (summary is not null || reply is not null)
+        if (summaries.Count > 0 || reply is not null)
         {
             // GitHub #234: a refused or failed command gets a distinct reaction, so the outcome shows at a glance.
             await BestEffortAsync(() => binding.Host.AddCommentReactionAsync(target, comment.Id, refused ? RefusedReaction : AcceptedReaction, ct),
                 name, comment.Id);
-            if (summary is not null)
-                await DeliverCommandSummaryAsync(binding, summary, headSha, ct);
+            if (summaries.Count > 0)
+                await DeliverCommandSummariesAsync(binding, summaries, open, tally, ct);
             else
                 await AcknowledgeAsync(store, work, binding, name, repositoryKey, comment.Id, comment.PrNumber, reply!, ct, headSha);
         }
@@ -554,11 +554,19 @@ public sealed partial class ReviewPoller(
         return true;
     }
 
-    private async Task DeliverCommandSummaryAsync(CodeHostBinding binding, ReviewPollingCommandClaim claim, string? headSha, CancellationToken ct)
+    private async Task DeliverCommandSummariesAsync(CodeHostBinding binding, IReadOnlyList<ReviewPollingCommandClaim> summaries,
+        IReadOnlyDictionary<int, CodeHostOpenPullRequest> open, Tally tally, CancellationToken ct)
     {
+        // A later command in this repository pass may request a delivery already tried by recovery.
+        var pending = summaries.Where(c => tally.AttemptedSummaries.Add(c.CommentId)).ToList();
+        if (pending.Count == 0)
+            return;
         await using var scope = scopes.CreateAsyncScope();
-        var target = binding.Target with { PrNumber = claim.PrNumber, HeadRef = headSha };
-        await scope.ServiceProvider.GetRequiredService<ReviewPublications>().DeliverAsync(claim, () => binding with { Target = target }, ct);
+        await scope.ServiceProvider.GetRequiredService<ReviewPublications>().DeliverAllAsync(pending, claim =>
+        {
+            var number = claim.PrNumber!.Value;
+            return binding with { Target = binding.Target with { PrNumber = number, HeadRef = open.GetValueOrDefault(number)?.HeadSha } };
+        }, ct);
     }
 
     /// <summary>
@@ -568,7 +576,7 @@ public sealed partial class ReviewPoller(
     /// a comment listed since the claim) is stamped instead. The command itself is never run again.
     /// </summary>
     private async Task ReconcileAcknowledgementsAsync(IReviewPollingStore store, IUnitOfWork work, CodeHostBinding binding, string name, string repositoryKey,
-        DateTime floor, IReadOnlyDictionary<int, CodeHostOpenPullRequest> open, CancellationToken ct)
+        DateTime floor, IReadOnlyDictionary<int, CodeHostOpenPullRequest> open, Tally tally, CancellationToken ct)
     {
         if (!binding.Host.Capabilities.CanPostConversation)
             return;
@@ -576,8 +584,7 @@ public sealed partial class ReviewPoller(
         // same ordinary replies pending indefinitely while PR-specific summary history works.
         var summaries = await store.PendingCommandSummariesAsync(repositoryKey, MaxAcknowledgementAttempts,
             MaxAcknowledgementsPerPass, ct);
-        foreach (var summary in summaries)
-            await DeliverCommandSummaryAsync(binding, summary, open.GetValueOrDefault(summary.PrNumber!.Value)?.HeadSha, ct);
+        await DeliverCommandSummariesAsync(binding, summaries, open, tally, ct);
         var pending = await store.PendingAcknowledgementsAsync(repositoryKey, MaxAcknowledgementAttempts,
             MaxAcknowledgementsPerPass, ct);
         if (pending.Count == 0)
@@ -651,7 +658,7 @@ public sealed partial class ReviewPoller(
     /// <see cref="ReviewPollingSettings.AcknowledgeSuccessWithComment"/>.
     /// </summary>
     private sealed record CommandResult(string Reply, Guid? ChangedRun = null, bool Refused = false, bool Quiet = false,
-        ReviewPollingCommandClaim? Summary = null);
+        IReadOnlyList<ReviewPollingCommandClaim>? Summaries = null);
 
     /// <summary>
     /// Starts a run or asks for a round inside the claim transaction, returning the queued run. A
@@ -674,7 +681,7 @@ public sealed partial class ReviewPoller(
             {
                 var check = await WithClaimedServiceAsync(store, comment.AuthorLogin,
                     service => service.CheckFixesCoreAsync(latest.Id, command.Steer, comment.Id, ct), ct);
-                return new(check.Report.Verdicts.Count == 0 ? "No findings to check." : "Fix check recorded.", latest.Id, Summary: check.Summary);
+                return new(check.Report.Verdicts.Count == 0 ? "No findings to check." : "Fix check recorded.", latest.Id, Summaries: check.Summaries);
             }
             catch (HttpException ex) when (ex.StatusCode is 400 or 403 or 404 or 409 or 422)
             {
@@ -989,6 +996,7 @@ public sealed partial class ReviewPoller(
         public int Started { get; set; }
         public int Refreshed { get; set; }
         public int Commands { get; set; }
+        public HashSet<string> AttemptedSummaries { get; } = new(StringComparer.Ordinal);
         public int PathSkipped { get; set; }
         public string? Error { get; set; }
 

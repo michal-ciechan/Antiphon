@@ -2300,6 +2300,13 @@ The usual threshold, escalation and thread reply rules apply. The result and usa
 An authored Publish template must include `{{fixCheck}}`, or a custom layout must include
 `fixCheck`, for those details to appear. The PR command uses its acknowledgement for the summary.
 
+If a summary is missing, repeat the authorized check on the same open run and PR head. Each check
+tries every outstanding verdict once, oldest first, even if the last fix left no findings. Automatic
+recovery stops for an individual delivery after five send attempts or six failed reconciliation reads.
+The warning names the affected delivery. Recovery reads the PR conversation under the delivery lock.
+An existing marker prevents another post. Only the stored reply from the exact REST posting account
+(including the app's `[bot]` suffix) can confirm a previous delivery. Ambiguous legacy commands remain pending.
+
 ### Fix claims on settled findings (GitHub #320)
 
 An existing `Accepted` or `Deferred` finding still does not block a round. The next fix check also looks at

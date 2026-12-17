@@ -151,8 +151,9 @@ public partial class ReviewPollingApiTests
             var service = ActivatorUtilities.CreateInstance<ReviewService>(scope.ServiceProvider, new ReviewViewer("ops", null, []));
             var check = await service.CheckFixesCoreAsync(Guid.Parse(id), null, default);
             var binding = router.Resolve(check.Subject);
+            check.Summaries.ShouldHaveSingleItem();
             await scope.ServiceProvider.GetRequiredService<ReviewPublications>()
-                .DeliverAsync(check.Summary.ShouldNotBeNull(), () => binding, default);
+                .DeliverAllAsync(check.Summaries, _ => binding, default);
         }
     }
 
