@@ -175,6 +175,44 @@ public sealed class ReviewDeckSlideTests
     }
 
     [Test, NotInParallel]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Listing_and_opening_agree_on_repository_identity_at_the_same_head(bool sameRepository)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var model = new ScriptedCompletions();
+        await using var services = Services(schema.ConnectionString, new(), model);
+        var host = (ScriptedCodeHost)services.GetRequiredService<ICodeHost>();
+        var identity = new CodeHostRepositoryIdentity(new Uri("https://github.com"), 1001);
+        host.RepositoryIdentity = _ => identity;
+        await using var scope = services.CreateAsyncScope();
+        var sp = scope.ServiceProvider;
+        var decks = sp.GetRequiredService<ReviewDeckService>();
+        var first = await SeedAsync(sp, (row, _) => row.Subject.ProviderRepositoryKey = identity.Key);
+        var original = await decks.OpenAsync(first, default);
+        if (!sameRepository)
+            identity = new CodeHostRepositoryIdentity(new Uri("https://github.com"), 2002);
+        var second = await SeedAsync(sp, (row, _) =>
+        {
+            row.StartedAt = row.StartedAt.AddMinutes(1);
+            row.Subject.ProviderRepositoryKey = identity.Key;
+            if (sameRepository)
+                row.Subject.Repo = "Acme/WIDGETS";
+        });
+
+        var listed = await decks.ListAsync(second, default);
+        listed.CurrentDeckId.ShouldBe(sameRepository ? original.Deck.Id : (Guid?)null);
+        var opened = await decks.OpenAsync(second, default);
+        (opened.Cached, opened.ModelCalls).ShouldBe((sameRepository, sameRepository ? 0 : 1));
+        if (sameRepository)
+            opened.Deck.Id.ShouldBe(original.Deck.Id);
+        else
+            opened.Deck.Id.ShouldNotBe(original.Deck.Id);
+        (await decks.ListAsync(second, default)).CurrentDeckId.ShouldBe(opened.Deck.Id);
+        model.Requests.Count.ShouldBe(sameRepository ? 1 : 2);
+    }
+
+    [Test, NotInParallel]
     [Arguments("owner")]
     [Arguments("member")]
     [Arguments("legacy")]
