@@ -25,7 +25,7 @@ namespace Antiphon.Tests.Review;
 
 /// <summary>GitHub REST request and response mapping (design 8.3) over a fake handler: no network.</summary>
 [Category("Unit")]
-public class GitHubCodeHostTests
+public partial class GitHubCodeHostTests
 {
     private static readonly CodeHostTarget Target = new("ghe", ReviewHost.GitHub, "acme/widgets", 42);
 
@@ -479,8 +479,17 @@ public class GitHubCodeHostTests
         await using var app = builder.Build();
         app.MapAntiphonMetrics();
         await app.StartAsync(ct);
-        var host = Host(new FakeHandler(_ => Json(HttpStatusCode.OK, "contents")));
-        (await host.ReadFileAsync(Target, "private-ref", "private-dir/private-file", ct)).ShouldBe("contents");
+        var clock = new FakeTimeProvider();
+        var sampleNumber = 0;
+        var host = ActivatorUtilities.CreateInstance<GitHubCodeHost>(app.Services,
+            new HttpClient(new FakeHandler(_ =>
+            {
+                clock.Advance(TimeSpan.FromMilliseconds(125 * ++sampleNumber));
+                return Json(HttpStatusCode.OK, "contents");
+            })), Options.Create(Settings()), new CodeHostResponseCache(), clock);
+        for (var i = 0; i < 20; i++)
+            (await host.ReadFileAsync(Target, "private-ref", "private-dir/private-file", ct)).ShouldBe("contents");
+        using var run = CodeHostCallContext.Refresh(Guid.NewGuid());
         await ReviewCodeOwners.ResolveAsync(new CodeHostBinding(host, Target), Target.Repo, "private-ref", [], new ReviewOwnerSettings(), ct);
 
         using var client = app.GetTestClient();
@@ -491,6 +500,16 @@ public class GitHubCodeHostTests
         scrape.ShouldContain("route=\"/repositories/{id}/contents/{path}\"");
         scrape.ShouldContain("caller=\"owners\"");
         scrape.ShouldContain("caller=\"other\"");
+        foreach (var (statistic, seconds) in new[] { ("p50", "1.3125"), ("p95", "2.375"), ("max", "2.5") })
+        {
+            var sample = scrape.Split('\n').Where(line =>
+                line.StartsWith("review_code_host_http_recent_duration", StringComparison.Ordinal) &&
+                line.Contains($"statistic=\"{statistic}\"") && line.Contains("caller=\"other\"")).ShouldHaveSingleItem();
+            sample.ShouldContain("method=\"GET\"");
+            sample.ShouldContain("route=\"/repositories/{id}/contents/{path}\"");
+            sample.Split(' ')[1].ShouldBe(seconds);
+        }
+        scrape.ShouldNotContain(CodeHostCallContext.Current.RunId!.Value.ToString());
         scrape.ShouldNotContain("private-");
         scrape.ShouldNotContain("acme");
         scrape.ShouldNotContain("tok-ghe");
