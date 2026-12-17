@@ -9816,9 +9816,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
-      "classes": 96,
+      "classes": 97,
       "reason": "cap",
-      "owed": 71,
+      "owed": 72,
       "first": [
         "ReviewDeckKindsTests",
         "ReviewPolicyLayeringTests",
@@ -9852,6 +9852,7 @@
         "ReviewDeckImagesTests",
         "ReviewDeckKindsTests",
         "ReviewDeckOutlineTests",
+        "ReviewDeckPromptTests",
         "ReviewDeckSlideTests",
         "ReviewDeckTests",
         "ReviewDeltaReviewedHeadTests",
@@ -33150,6 +33151,7 @@
         "ReviewDeckDisplayTests",
         "ReviewDeckGenerationTests",
         "ReviewDeckKindsTests",
+        "ReviewDeckPromptTests",
         "ReviewDeckSlideTests",
         "ReviewEndToEndApiTests"
       ]
