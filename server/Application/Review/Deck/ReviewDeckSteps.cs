@@ -408,7 +408,7 @@ public static class ReviewDeckSteps
     /// <summary>
     /// GitHub #218: <c>deck.generation: auto</c> on a graph without the deck node: when the run's <c>Publish</c> node succeeds, one deck call
     /// writes the deck (inside the publish step, so the call is in that execution's usage and trace), unless a deck already exists for
-    /// this head and prompt version. Any other setting, or a graph with the deck node (which decides itself), leaves the result alone.
+    /// this publication, head and prompt version. A graph with the deck node decides the reviewer deck itself.
     /// </summary>
     internal static async Task<NodeResult> AfterPublishAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, NodeResult result,
         CancellationToken ct)
@@ -431,37 +431,20 @@ public static class ReviewDeckSteps
     private static async Task<NodeResult> AutoKindAsync(ReviewWalk walk, ReviewNodeExecution execution, NodeResult result, string kind, CancellationToken ct)
     {
         var setting = SettingOf(walk, kind);
-        if (setting.Mode != ReviewDeckGenerationMode.Auto)
+        if (setting.Mode != ReviewDeckGenerationMode.Auto || result.Output is not PublishOutput publication)
             return result;
 
         var head = walk.WholeRange.HeadSha;
         var label = kind == ReviewerKind ? "Deck" : ReviewDeckKinds.LabelOf(kind);
-        await using (var scope = walk.Services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope())
-        {
-            string version;
-            try
-            {
-                version = (await ReviewDeckPrompts.ForWalkAsync(walk, kind, ct)).Version;
-            }
-            catch (Exception ex) when (ex is CodeHostException or InvalidOperationException)
-            {
-                version = ReviewDeckKinds.PromptVersionWithBudget(kind, DeckPolicy(walk)?.DiffChars);
-            }
-
-            var decks = scope.ServiceProvider.GetRequiredService<IReviewDeckStore>();
-            var cached = await decks.FindCachedAsync(walk.Run.Id, walk.Run.Subject.Repo,
-                walk.Run.Subject.PrNumber, head, kind, version, ct);
-            foreach (var header in cached)
-                if (header.RunId == walk.Run.Id && await ReviewDeckReadiness.CanReuseAsync(walk, decks, header, ct))
-                    return result;
-        }
+        var evidence = new ReviewDeckEvidence(execution.Id, Findings(walk, publication.TrackedFindings ?? [],
+            publication.VerifiedByFinding, publication.AlsoChecksByFinding, published: true));
+        if (await CachedPublicationAsync(walk, kind, evidence, ct) is not null)
+            return result;
 
         try
         {
-            if (result.Output is not PublishOutput publication)
-                return result;
             var previous = await PreviousAsync(walk, null, ct, kind);
-            var inputs = await InputsAsync(walk, null, publication, ct);
+            var inputs = await InputsAsync(walk, null, evidence, ct);
             var made = await GenerateAsync(walk, ChainFor(walk, walk.Workflow), inputs, AutoSource, execution.Id, null, previous, false, kind, ct);
             return result with
             {
@@ -484,14 +467,36 @@ public static class ReviewDeckSteps
         }
     }
 
+    private static async Task<ReviewDeck?> CachedPublicationAsync(ReviewWalk walk, string kind, ReviewDeckEvidence evidence, CancellationToken ct)
+    {
+        string version;
+        try
+        {
+            version = (await ReviewDeckPrompts.ForWalkAsync(walk, kind, ct)).Version;
+        }
+        catch (Exception ex) when (ex is CodeHostException or InvalidOperationException)
+        {
+            version = ReviewDeckKinds.PromptVersionWithBudget(kind, DeckPolicy(walk)?.DiffChars);
+        }
+
+        await using var scope = walk.Services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
+        var decks = scope.ServiceProvider.GetRequiredService<IReviewDeckStore>();
+        var cached = await decks.FindCachedAsync(walk.Run.Id, walk.Run.Subject.Repo, walk.Run.Subject.PrNumber,
+            walk.WholeRange.HeadSha, kind, version, ct);
+        foreach (var header in cached)
+            if (header.RunId == walk.Run.Id && await ReviewDeckReadiness.ReusableAsync(walk, decks, header, evidence, ct) is { } deck)
+                return deck;
+        return null;
+    }
+
     /// <summary>
     /// GitHub #219: the PR comment's link to the run's summary card, with a short text preview: the card's headline and risk when one is
     /// stored at this head, else code's own risk line. Only with <c>deck.commentCard: true</c> and a valid <c>Review:PublicBaseUrl</c>, and
     /// never when the summary card's generation is <c>never</c>; null otherwise (the comment is unchanged). The link opens the card
     /// lazily (<c>/reviews/{run}/decks/current?kind=summary</c>), so posting the comment makes no model call.
     /// </summary>
-    internal static async Task<string?> SummaryCardLinkAsync(ReviewWalk walk, IReadOnlyList<ReviewFinding> rows,
-        IReadOnlyDictionary<string, bool> verifiedByFinding, CancellationToken ct)
+    internal static async Task<string?> SummaryCardLinkAsync(ReviewWalk walk, Guid publicationId, IReadOnlyList<ReviewFinding> rows,
+        IReadOnlyDictionary<string, bool> verifiedByFinding, IReadOnlyDictionary<string, IReadOnlyList<string>> alsoChecks, CancellationToken ct)
     {
         var policy = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
         if (policy.Deck?.CommentCard != true || SettingOf(walk, ReviewDeckKinds.Summary).Disabled)
@@ -500,30 +505,13 @@ public static class ReviewDeckSteps
         if (ReviewRunUrl.Root(baseUrl) is not { } root)
             return null;
 
-        string? preview = null;
-        if (ReviewDeckReadiness.MissingInputs(walk).Count == 0)
-        {
-            await using var scope = walk.Services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
-            var store = scope.ServiceProvider.GetRequiredService<IReviewDeckStore>();
-            string version;
-            try
-            {
-                version = (await ReviewDeckPrompts.ForWalkAsync(walk, ReviewDeckKinds.Summary, ct)).Version;
-            }
-            catch (Exception ex) when (ex is CodeHostException or InvalidOperationException)
-            {
-                version = ReviewDeckKinds.PromptVersionWithBudget(ReviewDeckKinds.Summary, DeckPolicy(walk)?.DiffChars);
-            }
-
-            var cached = await store.FindCachedAsync(walk.Run.Id, walk.Run.Subject.Repo, walk.Run.Subject.PrNumber, walk.WholeRange.HeadSha,
-                ReviewDeckKinds.Summary, version, ct);
-            if (cached.FirstOrDefault() is { } card && await store.FindAsync(card.Id, ct) is { } deck)
-                preview = PreviewOf(deck.StoryJson);
-        }
+        var findings = Findings(walk, rows, verifiedByFinding, alsoChecks, published: true);
+        var evidence = new ReviewDeckEvidence(publicationId, findings);
+        var preview = ReviewDeckReadiness.MissingInputs(walk).Count == 0
+            && await CachedPublicationAsync(walk, ReviewDeckKinds.Summary, evidence, ct) is { } card ? PreviewOf(card.StoryJson) : null;
 
         if (preview is null)
         {
-            var findings = Findings(walk, rows, verifiedByFinding, null, published: true);
             var inputs = new ReviewDeckInputs("", walk.Run.Subject.Repo, walk.Run.Subject.PrNumber, walk.Run.Subject.Title, "", "", null, null, null, null, [],
                 ReviewInputResolver.Read<CategorisationOutcome>(walk.LatestOf("Categorise")), null, findings, null, null, null);
             var (level, reason) = ReviewDeckBuilder.CodeRisk(inputs);
@@ -614,7 +602,7 @@ public static class ReviewDeckSteps
     internal static Task<ReviewDeckInputs> InputsAsync(ReviewWalk walk, string? focus, CancellationToken ct) =>
         InputsAsync(walk, focus, null, ct);
 
-    private static async Task<ReviewDeckInputs> InputsAsync(ReviewWalk walk, string? focus, PublishOutput? publishing,
+    private static async Task<ReviewDeckInputs> InputsAsync(ReviewWalk walk, string? focus, ReviewDeckEvidence? evidence,
         CancellationToken ct)
     {
         var subject = walk.Run.Subject;
@@ -652,9 +640,13 @@ public static class ReviewDeckSteps
 
         var categorisation = DecisionHistory<CategorisationOutcome>(walk)
             .FirstOrDefault(c => c is { ChangeKind: not null, Categories: not null });
+        evidence ??= await EvidenceAsync(walk, ct);
         return new ReviewDeckInputs(subject.Host.ToString(), subject.Repo, subject.PrNumber, pr?.Title ?? subject.Title, range.BaseSha, range.HeadSha,
             pr?.AuthorLogin ?? subject.AuthorLogin, pr?.Url, pr?.Description, diff, files, categorisation, Selection(walk),
-            await FindingsAsync(walk, publishing, ct), ReviewWalk.Output<ReviewIntake.IntakeOutput>(walk.LatestOf("Intake"))?.Size?.Bucket, signals, focus);
+            evidence.Findings, ReviewWalk.Output<ReviewIntake.IntakeOutput>(walk.LatestOf("Intake"))?.Size?.Bucket, signals, focus)
+        {
+            FindingEvidence = evidence.Key,
+        };
     }
 
     // The run retains only its current graph. Like NodeDecisionFields, identify historical decisions by
@@ -725,14 +717,13 @@ public static class ReviewDeckSteps
     private static (int Round, string Print, string Check) Identity(int round, string file, string anchor, string check) =>
         (round, ReviewReviewSteps.Fingerprint(file, anchor), check.ToUpperInvariant());
 
-    private static async Task<IReadOnlyList<FindingCandidate>> FindingsAsync(ReviewWalk walk, PublishOutput? publishing, CancellationToken ct)
+    internal static async Task<ReviewDeckEvidence> EvidenceAsync(ReviewWalk walk, CancellationToken ct)
     {
         var publish = walk.LatestOf("Publish");
-        var published = publishing is not null || publish?.Status == ReviewNodeStatus.Succeeded;
-        var output = publishing ?? (published ? ReviewInputResolver.Read<PublishOutput>(publish) : null);
-        var stored = output?.TrackedFindings ?? (published ? await ReviewIntakeSteps.OpenFindingsAsync(walk, ct)
-            : await walk.Store.TrackedFindingsAsync(walk.Run, ct));
-        return Findings(walk, stored, output?.VerifiedByFinding, output?.AlsoChecksByFinding, published);
+        var published = publish?.Status == ReviewNodeStatus.Succeeded;
+        var output = published ? ReviewInputResolver.Read<PublishOutput>(publish) : null;
+        var stored = published ? await ReviewIntakeSteps.OpenFindingsAsync(walk, ct) : await walk.Store.TrackedFindingsAsync(walk.Run, ct);
+        return new(published ? publish!.Id : null, Findings(walk, stored, output?.VerifiedByFinding, output?.AlsoChecksByFinding, published));
     }
 
     private static IReadOnlyList<FindingCandidate> Findings(ReviewWalk walk, IReadOnlyList<ReviewFinding> stored,
