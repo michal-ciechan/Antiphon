@@ -9,8 +9,10 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
@@ -186,6 +188,109 @@ public partial class ReviewPollingApiTests
             await scope.ServiceProvider.GetRequiredService<ReviewFindingSync>().SyncAsync(default);
         pr.Read(p => p.ConversationReplies.ShouldHaveSingleItem()).ShouldContain("F1 still present");
         factory.Decisions.Requests.ShouldHaveSingleItem();
+    }
+
+    [Test]
+    [Arguments(25731, "antiphon", ReviewWalk.BotLogin, false, true)]
+    [Arguments(25732, "", ReviewWalk.BotLogin, false, false)]
+    [Arguments(25733, "antiphon", "new-writer[bot]", false, false)]
+    [Arguments(25734, "antiphon", ReviewWalk.BotLogin, true, true)]
+    public async Task C2571_an_accepted_summary_is_never_reposted_after_interruption(
+        int number, string author, string login, bool delayedHttp, bool acknowledge)
+    {
+        var (client, _, id, pr) = await DisputableRunAsync(number);
+        using var http = client;
+        var runId = Guid.Parse(id);
+        var prefix = $"{IReviewPollingStore.FixSummaryPrefix}{runId:N}:";
+        using var observer = factory.Services.CreateScope();
+        var claims = observer.ServiceProvider.GetRequiredService<AppDbContext>().Set<ReviewPollingCommandClaim>().AsNoTracking()
+            .Where(c => c.RepositoryKey == DefaultIdentity.Key && c.PrNumber == number && c.CommentId.StartsWith(prefix));
+        var log = new RecordingLogger<ReviewPublications>();
+        var executor = factory.Services.GetRequiredService<IOptions<ReviewExecutorSettings>>().Value;
+        var enabled = executor.Enabled;
+        var originalLogin = factory.Host.PostingLogin;
+        factory.Decisions.Reset();
+        factory.Decisions.Pick("fix_f1", "not-fixed", DecisionQuestionKind.Choice);
+        executor.Enabled = false;
+        factory.Host.PostingLogin = _ => ReviewWalk.BotLogin;
+        factory.Host.AfterConversationReply = (target, commentId, body) =>
+        {
+            target.PrNumber.ShouldBe(number);
+            // GitHub's REST adapter returns an empty login when the comment has no user.
+            factory.Host.Comment(number, commentId, author, "NONE", body);
+            throw new IOException("Interrupted after summary acceptance");
+        };
+        try
+        {
+            using var request = factory.Services.CreateScope();
+            var viewer = new ReviewViewer("ops", null, []);
+            if (delayedHttp)
+            {
+                // The run-changed event follows the verdict commit and precedes the HTTP sender.
+                var events = new OnRunChanged(() => InterruptAsync(RecoverAsync));
+                var service = ActivatorUtilities.CreateInstance<ReviewService>(request.ServiceProvider, viewer, events);
+                await service.CheckFixesAsync(runId, null, default);
+            }
+            else
+            {
+                var service = ActivatorUtilities.CreateInstance<ReviewService>(request.ServiceProvider, viewer);
+                await InterruptAsync(() => service.CheckFixesAsync(runId, null, default));
+                await RecoverAsync();
+            }
+
+            var receipt = await claims.SingleAsync();
+            pr.Read(p => p.ConversationReplies.ShouldHaveSingleItem()).ShouldContain(ReviewCommand.AnswerTag(receipt.CommentId));
+            receipt.AckAttempts.ShouldBe(1);
+            receipt.AcknowledgedAt.HasValue.ShouldBe(acknowledge);
+            if (!acknowledge)
+                log.Entries.ShouldContain(e => e.Level == LogLevel.Warning && e.Message.Contains("ambiguous ownership"));
+            pr.Read(p => p.Resolved.Count).ShouldBe(0);
+            factory.Decisions.Requests.ShouldHaveSingleItem();
+        }
+        finally
+        {
+            factory.Host.AfterConversationReply = null;
+            factory.Host.PostingLogin = originalLogin;
+            try
+            {
+                // Keep this case's pending claim out of later passes against a different scripted PR.
+                await claims.Where(c => c.AcknowledgedAt == null).ExecuteDeleteAsync();
+            }
+            finally
+            {
+                executor.Enabled = enabled;
+            }
+        }
+
+        async Task InterruptAsync(Func<Task> send)
+        {
+            await Should.ThrowAsync<IOException>(send);
+            factory.Host.AfterConversationReply = null;
+            var pending = await claims.SingleAsync();
+            pending.AcknowledgedAt.ShouldBeNull();
+            pending.AckAttempts.ShouldBe(0);
+            pr.Read(p => p.ConversationReplies.ShouldHaveSingleItem()).ShouldContain("F1 still present");
+            factory.Host.PostingLogin = _ => login;
+        }
+
+        async Task RecoverAsync()
+        {
+            using var worker = factory.Services.CreateScope();
+            var sp = worker.ServiceProvider;
+            var publications = new ReviewPublications(sp.GetRequiredService<IReviewPollingStore>(),
+                sp.GetRequiredService<IReviewFindingSyncStore>(), sp.GetRequiredService<IUnitOfWork>(),
+                sp.GetRequiredService<CodeHostRouter>(), sp.GetRequiredService<TimeProvider>(), log);
+            await publications.RecoverAsync(default);
+        }
+    }
+
+    private sealed class OnRunChanged(Func<Task> publish) : IEventBus
+    {
+        public Task PublishToAllAsync(string eventName, object payload, CancellationToken ct = default) =>
+            eventName == ReviewService.RunChangedEvent ? publish() : Task.CompletedTask;
+
+        public Task PublishToGroupAsync(string group, string eventName, object payload, CancellationToken ct = default) =>
+            Task.CompletedTask;
     }
 
     [Test]
