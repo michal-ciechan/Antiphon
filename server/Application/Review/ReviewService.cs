@@ -2376,8 +2376,8 @@ public sealed class ReviewService(
     /// <summary>
     /// GitHub #64: reads every review thread on the PR and applies it to the run's findings (<see cref="ReviewThreadSync"/>).
     /// CARD-2412: a PR comment or submitted review body that names a finding is recorded too. An empty thread list or a failed
-    /// thread read still ingests those replies after a successful posting-login read; a posting-login failure records nothing.
-    /// A comment-list or review-list failure leaves thread events already added and adds no conversation reply. Not for a dry run.
+    /// thread read still ingests those replies after a successful posting-login read. A posting-login failure records nothing.
+    /// CARD-2574: only runs with their own findings need the two listings. If either fails, keep the thread events already added.
     /// </summary>
     internal async Task<ReviewThreadSyncResult?> SyncThreadsAsync(ReviewRun run, DateTime now, CancellationToken ct)
     {
@@ -2435,27 +2435,42 @@ public sealed class ReviewService(
                 repoPolicy.FixVerify.TrustAuthorFixed, classified, s => work.AddLearnSignal(s), repoPolicy.Disputes, repoPolicy);
         }
 
-        string? pullRequestAuthor = null;
-        var pullRequestKnown = false;
-        try
-        {
-            pullRequestAuthor = (await binding.Host.GetPullRequestAsync(binding.Target, ct)).AuthorLogin;
-            pullRequestKnown = true;
-        }
-        catch (CodeHostException)
-        {
-            // A failed pull-request read keeps the association rule and does not treat the commenter as the author.
-        }
+        await SyncConversationRepliesAsync(run, findings, binding, postingLogin, repoPolicy, now, ct);
+
+        // GitHub #228: the disputes this sync recorded (and any left unsettled) are settled now: conceded, held or escalated.
+        await SettleDisputesAsync(run, findings, repoPolicy.Disputes, now, ct);
+
+        return threadResult ?? new ReviewThreadSyncResult(threadsListed ? threads.Count : 0, 0, 0, 0);
+    }
+
+    private async Task SyncConversationRepliesAsync(ReviewRun run, List<ReviewFinding> findings, CodeHostBinding binding,
+        string? postingLogin, ReviewPolicySettings repoPolicy, DateTime now, CancellationToken ct)
+    {
+        // CARD-2574: a reply cannot bind to an imported thread or predate the finding it answers.
+        var first = findings.Where(ReviewConversationReplies.CanReceiveReply).MinBy(f => f.CreatedAt);
+        if (first is null)
+            return;
 
         try
         {
-            // GitHub #321: the PR's own comments (one page for most PRs), not every page of the repository's listing.
-            var since = findings.Count == 0 ? DateTime.UnixEpoch : findings.Min(f => f.CreatedAt);
-            var comments = await binding.Host.ListPrConversationCommentsAsync(binding.Target, since, ct);
+            var comments = (await binding.Host.ListPrConversationCommentsAsync(binding.Target, first.CreatedAt, ct))
+                .Where(c => c.PrNumber == run.Subject.PrNumber).ToList();
             var reviews = await binding.Host.ListSubmittedReviewsAsync(binding.Target, ct);
-            var prNumber = run.Subject.PrNumber.Value;
-            await ReviewConversationReplies.ApplyAsync(run, findings, comments.Where(c => c.PrNumber == prNumber).ToList(), reviews, postingLogin,
-                pullRequestAuthor, pullRequestKnown, repoPolicy.ReplyIntent ?? new(), decisions, completions, now, evt =>
+            CodeHostPullRequest? pr = null;
+            if (ReviewConversationReplies.NeedsPullRequestAuthor(comments, reviews, postingLogin))
+            {
+                try
+                {
+                    pr = await binding.Host.GetPullRequestAsync(binding.Target, ct);
+                }
+                catch (CodeHostException)
+                {
+                    // Only the association can establish trust when the live author is unknown.
+                }
+            }
+
+            await ReviewConversationReplies.ApplyAsync(run, findings, comments, reviews, postingLogin,
+                pr?.AuthorLogin, pr is not null, repoPolicy.ReplyIntent ?? new(), decisions, completions, now, evt =>
                 {
                     work.AddFindingEvent(evt);
                     var finding = findings.FirstOrDefault(f => f.Id == evt.FindingId);
@@ -2467,11 +2482,6 @@ public sealed class ReviewService(
         {
             // A comment or review listing that fails leaves thread events already added and records no conversation reply.
         }
-
-        // GitHub #228: the disputes this sync recorded (and any left unsettled) are settled now: conceded, held or escalated.
-        await SettleDisputesAsync(run, findings, repoPolicy.Disputes, now, ct);
-
-        return threadResult ?? new ReviewThreadSyncResult(threadsListed ? threads.Count : 0, 0, 0, 0);
     }
 
     /// <summary>
