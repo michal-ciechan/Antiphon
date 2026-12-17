@@ -27,10 +27,10 @@ src/Antiphon.Agents.Pty/Antiphon.Agents.Pty.csproj	/Project[1]/ItemGroup[3]/Cont
 src/Antiphon.Agents.Pty/Antiphon.Agents.Pty.csproj	/Project[1]/ItemGroup[3]/Content[2]	1182C9D158E278A1CCBD966516473D35F422961F2196CB5AE76017CF355082D9
 tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj	CopyFakeClaude	459BFE0C85C08A38CE09E136315962D14FE287A0EBDF2B155A43146914594381
 tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj	CopyOwnedUnixFakeAppHosts	D8D5BC5B3C1C1D46D33FDB65EE86FCE62FB50EC2BC80EB5025319EAADF5245B6
+tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj	/Project[1]/ItemGroup[1]/PackageReference[3]	4D7DABC2CB491F3942B4F5FA8C289F6B7174E015BB8E91C2E1C1EE32ED2FE99E
+tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj	/Project[1]/ItemGroup[1]/PackageReference[4]	4387248030D4169CC9F0B4CC2BDE8E322AF1ED01841668409826DA1EFC7EEF6C
 tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj	CopyCustodyChild	384708DB440ECC827B9B387E68B5B4DF0D07D39A2A18D43BA3EEB065D40BCEFB
 tests/Antiphon.Agents.Codex.Tests/Antiphon.Agents.Codex.Tests.csproj	CopyOwnedFakeCodexAppHost	C8B8C9BAD2245EFF18711E9D5DFEF17A28C6AD0CBC1DA480B8314ED4DC555223
 tests/Antiphon.Tests/Antiphon.Tests.csproj	CopyOwnedHerdrFakeAppHosts	11B3C6FDB7A71BF614F18D814F7F435C28648B39B5EFE3AD55E3069CD4E2592D
-tests/Antiphon.Tests/Antiphon.Tests.csproj	CopyOwnedPtyHostAppHost	7B70D23A3DC84207CF031E42D495F3919E74C725FB9615DA5EEE83CB7811A754
 tests/Antiphon.Tests/Antiphon.Tests.csproj	KeepNativeLinuxPolicyFixturesInMainAssembly	6D9A062D0FD97CCE58DAA045F09C62E8D281BD97022F0FA9138A255B078A6B61
-tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj	/Project[1]/ItemGroup[1]/PackageReference[3]	4D7DABC2CB491F3942B4F5FA8C289F6B7174E015BB8E91C2E1C1EE32ED2FE99E
-tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj	/Project[1]/ItemGroup[1]/PackageReference[4]	4387248030D4169CC9F0B4CC2BDE8E322AF1ED01841668409826DA1EFC7EEF6C
+tests/Shared/OwnedPtyHost.targets	CopyOwnedPtyHostAppHost	7B70D23A3DC84207CF031E42D495F3919E74C725FB9615DA5EEE83CB7811A754
