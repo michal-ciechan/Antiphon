@@ -1131,6 +1131,14 @@ public partial class AppDbContext : DbContext
                 .OnDelete(DeleteBehavior.SetNull);
         });
 
+        modelBuilder.Entity<GitHubReviewPickup>(entity =>
+        {
+            entity.HasKey(p => new { p.Repository, p.IssueNumber, p.EventId });
+            entity.HasIndex(p => p.TaskId).IsUnique();
+            entity.HasIndex(p => p.AdmittedAtUtc);
+            entity.Property(p => p.Disposition).IsConcurrencyToken();
+        });
+
         modelBuilder.Entity<Board>(entity =>
         {
             entity.Property(b => b.SyncCardFiles).HasDefaultValue(false);
