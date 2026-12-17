@@ -531,9 +531,9 @@
     },
     {
       "path": "AGENTS.md",
-      "classes": 265,
+      "classes": 266,
       "reason": "cap",
-      "owed": 240,
+      "owed": 241,
       "first": [
         "StableBuildOutputDocumentationTests",
         "StandingSessionSelectionTests",
@@ -724,6 +724,7 @@
         "ReviewLayerReviewerCountTests",
         "ReviewPackDispatchApiTests",
         "ReviewRoundsPolicyTests",
+        "ReviewSizeDeletedFilesTests",
         "ReviewStateTemplateTests",
         "RolePolicyToolBundleDispatchTests",
         "RoutingExhaustedPlacementTests",
@@ -1035,9 +1036,9 @@
     },
     {
       "path": "README.md",
-      "classes": 160,
+      "classes": 161,
       "reason": "cap",
-      "owed": 135,
+      "owed": 136,
       "first": [
         "WorktreeDefaultCallerTests",
         "AgentContextContractTests",
@@ -1152,6 +1153,7 @@
         "ReviewShippedChangesTests",
         "ReviewShippedDeltaDetectionTests",
         "ReviewShippedRangeSelectionTests",
+        "ReviewSizeDeletedFilesTests",
         "ReviewSourceWatcherTests",
         "ReviewStateTemplateTests",
         "ReviewVerifyUnitsTests",
@@ -3420,9 +3422,9 @@
     },
     {
       "path": "server/Application/Interfaces/ICodeHost.cs",
-      "classes": 89,
+      "classes": 90,
       "reason": "cap",
-      "owed": 64,
+      "owed": 65,
       "first": [
         "ReviewLayerBundleTests",
         "ChangeUnitTests",
@@ -3492,6 +3494,7 @@
         "ReviewShippedRangeSelectionTests",
         "ReviewSignInApiTests",
         "ReviewSignInServiceUnitTests",
+        "ReviewSizeDeletedFilesTests",
         "ReviewSourceConversionTests",
         "ReviewSourceWatcherTests",
         "ReviewStateTemplateTests",
@@ -3919,14 +3922,16 @@
     },
     {
       "path": "server/Application/Review/ReviewPolicySettingsValidator.cs",
-      "classes": 27,
+      "classes": 28,
       "reason": "cap",
-      "owed": 2,
+      "owed": 3,
       "first": [
+        "ReviewRoundsPolicyTests",
         "ReviewRoutedGroupingTests",
         "ReviewRunQueryTests"
       ],
       "owedClasses": [
+        "ReviewRoundsPolicyTests",
         "ReviewRoutedGroupingTests",
         "ReviewRunQueryTests"
       ]
@@ -9811,18 +9816,18 @@
     },
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
-      "classes": 95,
+      "classes": 96,
       "reason": "cap",
-      "owed": 70,
+      "owed": 71,
       "first": [
+        "ReviewDeckKindsTests",
         "ReviewPolicyLayeringTests",
         "ReviewShippedChangesTests",
         "ReviewThreadRulesTests",
         "ReviewApprovalRationaleTests",
         "ReviewConversationRepliesTests",
         "ReviewCredentialProfileTests",
-        "ReviewFactsBlockTests",
-        "ReviewPackSizeTests"
+        "ReviewFactsBlockTests"
       ],
       "owedClasses": [
         "ConfigCheckTests",
@@ -9845,6 +9850,7 @@
         "ReviewCredentialProfileTests",
         "ReviewDeckDiffTests",
         "ReviewDeckImagesTests",
+        "ReviewDeckKindsTests",
         "ReviewDeckOutlineTests",
         "ReviewDeckSlideTests",
         "ReviewDeckTests",
@@ -12404,9 +12410,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 209,
+      "classes": 210,
       "reason": "cap",
-      "owed": 184,
+      "owed": 185,
       "first": [
         "ReviewFindingSyncUnitTests",
         "ReviewPublishSummaryTests",
@@ -12572,6 +12578,7 @@
         "ReviewRunsListApiTests",
         "ReviewShippedDeltaDetectionTests",
         "ReviewShippedLinksTests",
+        "ReviewSizeDeletedFilesTests",
         "ReviewSizeTests",
         "ReviewSourceConversionTests",
         "ReviewSourcePinEventMergeSchemaTests",
@@ -26430,6 +26437,7 @@
         "IncrementalSelectionSoundnessInvariantTests",
         "RcInputOwnersMapTests",
         "ReviewFileClassifierTests",
+        "ReviewSizeDeletedFilesTests",
         "ServerDockerInputsTests"
       ]
     },
@@ -33271,6 +33279,7 @@
         "ReviewPolicyPathLabelTests",
         "ReviewReviewerActivityTests",
         "ReviewRiskTierTests",
+        "ReviewSizeDeletedFilesTests",
         "ReviewSizeTests",
         "ReviewSummaryLayoutTests",
         "ReviewSummaryTemplateFoldTests",
@@ -34450,6 +34459,7 @@
         "ReviewExecutionSummaryApiTests",
         "ReviewQueuedRoundPushTests",
         "ReviewRoundComingBehindTests",
+        "ReviewSizeDeletedFilesTests",
         "ReviewSizeTests",
         "ReviewStateTemplateTests",
         "ReviewThreadRulesTests",
@@ -34613,7 +34623,8 @@
         "ReviewPolicyLayeringTests",
         "ReviewPolicyPathLabelTests",
         "ReviewReviewerActivityTests",
-        "ReviewRiskTierTests"
+        "ReviewRiskTierTests",
+        "ReviewSizeDeletedFilesTests"
       ]
     },
     {
@@ -34657,7 +34668,7 @@
         "ReviewQueueSectionServiceTests",
         "ReviewReviewerActivityTests",
         "ReviewRiskTierTests",
-        "ReviewRoundsPolicyTests",
+        "ReviewSizeDeletedFilesTests",
         "ReviewSizeTests",
         "ReviewSummaryLayoutTests",
         "ReviewThreadVerdictTests",
@@ -35047,6 +35058,7 @@
     {
       "path": "server/Application/Review/ReviewSize.cs",
       "classes": [
+        "ReviewSizeDeletedFilesTests",
         "ReviewSizeTests"
       ]
     },
@@ -43170,7 +43182,6 @@
         "ReviewCostFooterTests",
         "ReviewCostSummaryTests",
         "ReviewDeckGenerationTests",
-        "ReviewDeckKindsTests",
         "ReviewDeckQuestionsTests",
         "ReviewEndToEndApiTests",
         "ReviewFileConventionsTests",
@@ -43181,6 +43192,7 @@
         "ReviewRiskTierTests",
         "ReviewRoundsPolicyTests",
         "ReviewSimpleChangeTests",
+        "ReviewSizeDeletedFilesTests",
         "ReviewSizeTests",
         "ReviewStatsTests",
         "ReviewSummaryLayoutTests",
