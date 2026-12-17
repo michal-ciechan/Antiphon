@@ -66,15 +66,154 @@ Keep per-case TRX/Vitest durations, exact roster, group, SHA, OS, host/load, slo
 - **V-4** · Add one MSW case named `C2597_explain_approval_history` in `client/src/features/review/triggers/ReviewTriggers.test.tsx`. Drive Explain PR with empty recent repo decisions, see the event and outcome alongside the resolver, then explain a PR with no history and ensure no stale text remains.
 - **R-1** · Keep the three `GH334_` cases in the changed polling class for exact-head approval and success status, clean carry without a repeated ask, default flag and dismissal. The base has exactly those three in this class and no `C2597_` collisions. The other GH334 test is in a different project and class. Require fresh executed identities and zero TUnit skips. Only the named Vitest case is selected. An unexpected pass, build/fixture error, timeout or missing test cannot witness red.
 
+## Verification design
+
+S1 uses the red-first sketches below. Keep the eight existing unit methods and three GH334 methods. Add the nine tests below. The table at the end supersedes the provisional allowances above. Each name denotes **one** execution, even when it checks several inputs. Commit and push tests against the old API first. Adapt the unit input helper with production in the green commit. No pre-land mutations.
+
+### Inspection
+
+| Bodies read at `3c8b5e55bb6c44cfd2368bd3aa414df66961e871` | Boundary and evidence |
+|---|---|
+| `ReviewHostApprovalTests` (all eight and helpers), linked `ReviewEndToEndFakes.cs` (approval list, comparison, files, membership and PR), `ReviewHostApproval`, `GitHubCodeHost.ListApprovalsAsync` and `IsTeamMemberAsync` | V-1, R-2. The fake returns PR-scoped rows, including non-current rows. An unscripted comparison can fall back to a clean diff. Script failures explicitly. |
+| `ReviewPollingApiTests.HostApproval.cs` (all three and harness), main partial's reset, wait and Factory, `AntiphonWebAppFactory`, `RequestPermissions`, header-permission, gate-summary and base-merge examples | V-2, R-1, R-3. `ReviewCodeOwners.Split` strips @ from users. `ReviewIntake.Apply` saves both lists. Follow both constructors into the evaluator, `ReviewService.PlanHostApprovalAsync`, `DecideAsync`, `FlagHostApprovalAsync`, `ReviewDecideSteps.GateAsync`, pass and announce. |
+| `ReviewPollingApiTests.RefreshWorkers.cs`, webhook mapping, dispatcher, poller's inline and queued paths, `ReviewRefreshQueue`, receipt, trigger policy API examples, decisions and explain handlers, `ReviewReadScope`, both store writers and merged read | V-3, R-4. The current harness runs inline. The audit table holds multiple event types. |
+| `ReviewTriggers.test.tsx` hooks and explain test, `ExplainPr`, `TriggerExplanationDetails`, `RepoDetails`, API types and client launcher | V-4, R-5. Recent decisions render separately. The form clears results on edit. |
+
+### Delivery inventory
+
+No new queue, session input or retry policy. V-3 exercises the changed recipient through the existing queue. Use the C322 fixture pattern only for this case. Keep the faster inline dispatcher for V-2 and R-1.
+
+- **Producer and recipient.** Map the webhook, enter a fresh `ReviewTriggerReceipt` around dispatcher handling, inject a real `ReviewRefreshQueue` into the poller and use the foreground lane `(GitHub, DefaultIdentity.Key, PR)`. The worker refreshes then applies the review. The gate save, PR post and approval audit are separate boundaries. Verify the run and gate IDs, note's review ID, login and SHA, the corresponding body on that scripted PR and the distinct durable decision ID through both reads. A dispatch result, queue count or completed receipt alone earns no credit.
+- **Shutdown, busy and ready.** Submit the team review to a stopped queue (dispose before enqueue). Require an incomplete receipt and unchanged gate, no new review post or audit. Simulate redelivery of that same envelope with a fresh dispatcher, snapshot, poller and queue over the same DB. Hold one foreground item on the same key with entered/release signals. After entry enqueue the review, assert one waiting and no early change, release in finally and join both completions. Assert the decided gate and comment. Send dismissal on the free lane, await completion and check the marked gate and new notice. Use the existing step bound, no delay as evidence. PC-18 to PC-20 cover the handoff and receipt.
+- **Substitutes.** The stopped queue models loss before pickup with an uncommitted offset. The test supplies Kafka's replay. No live broker, GitHub, LLM or session runner. The executor also writes its gate and posts via the real walk to the scripted PR (V-2). Explain is a synchronous retained read. No claim about crash recovery between separate writes or delivery to a real GitHub account.
+
+### Proves it works now
+
+**V-1 · Unit, CP-1/4.** Use the existing fixed clock and small scripted lists. In red, pass teams via `Owners` and only the hint ID via `PreferReviewId`. In green pass the split inputs and entire hint. Reject any note where the oracle expects null.
+
+- `C2597_Named_owners_require_proof` gives a MEMBER one named team and no read capability. Expect null (red returns approved). Also reject a throwing membership read, and team-only `@payments` with login payments and association NONE. A second verified team still counts.
+- `C2597_Submission_matches_one_current_review` asks for 71 by lee at A with only 72 by lee at A current and trusted. Expect null (red chooses 72). Add non-current 71, still null. With just current 71 vary only hint login, then only commit, then omit commit. Each must yield null. A case-only login/SHA change must return 71. Throwing `ListApprovalsFailure` yields null. Keep the valid row visible in every mismatch case.
+
+**V-2 · Integration, CP-2/5.** Use PRs 25971–25975 in order, independent 40-hex heads with distinct prefixes and numeric review IDs. Start a clean bugfix via `StartGatedAsync` in approve mode unless specified. For ownership, enable file reads, set missing files to null and seed `.github/CODEOWNERS` on each unique base. First check `subject.owners` in the run DTO. Separate review commit, payload head and association in `ReviewEvent`. Inspect a fresh GET after handling. Pending means the same open ApprovalGate, no decision or decider and no success on its reviewed head. Use gate IDs, since the DTO has no iteration and a MergeGate can also give AtGate. Always close and restore fakes, files, comparisons, listings and settings in finally.
+
+| Exact method in `ReviewPollingApiTests` | Arrange, act and decisive assertion |
+|---|---|
+| `C2597_Owner_at_open_gate` | `* @LeE`. Deliver unrelated MEMBER omar at A. Require pending without a note and an Approval/Ignore audit naming his review (red decides). Add lee/NONE at A. Deliver an absent ID for lee before the valid one. For that absent ID assert pending without a note first, then its own Ignore reason without substitution or a claim about all reviews. With Approve among several allowed decisions, only the matching event makes the original gate Done/Approve by lee, with its ID, approved note, PR decision and UpdateRun reason. |
+| `C2597_Older_event_only_flags` | Open at B, then list and submit a MEMBER approval of A with PR head B. Compare A→B, ahead 2, behind 0, README only, no findings. Require pending and `(flagged,A,B,2)` for action, commit, reviewed head and count (red carries). PR note and Approval audit identify the earlier review and different head, with two commits and no claim of findings or configured flag mode. |
+| `C2597_Sticky_base_merge` | In flag mode with `* @lee` at both bases, submit lee/NONE at A and keep it current. Save the first gate ID and reply boundary. `MergeBaseIn(newBase,B)`, script a clean A→B comparison ahead 2, POST refresh, wait for AtGate with two iterations. Require A superseded, a different pending gate at B with sticky reason and `(lee,reviewId,A,B,flagged,2)` (red lacks note). Check exactly one **new round summary** contains the ask, approver, ID and count. Check A's flag separately after B. |
+| `C2597_Opening_checks_permission` | Require write with header auth. Pre-list a current same-head owner with MEMBER and unknown permission so the old evaluator admits them. Wait for either gate outcome. Require a pending flagged note and attributed waiting summary (red passes to MergeGate). Then submit a different eligible reader, require a new flag and refusal audit containing `review_gate_repo_permission`. A subsequent eligible writer must decide as that writer. |
+| `C2597_Manual_author_only` | Add Repo to `IOptions<ReviewPolicySettings>.Value.AuthorMayDecideRepos`. Submit the author dana/MEMBER at A. Require pending, no host note and Ignore naming the review (red approves). Then POST Approve with `X-Review-Viewer: dana` to `/api/review-gates/{id}/decision` and require Done by dana without host attribution. |
+
+For the permission case use three named users on one CODEOWNERS line. `RequestPermissions` in the ReviewRequests partial implements only the keyed overload. The gate's three-argument overload defaults to null. Give the fake just those test answers via that overload (unknown null, reader read, writer write), keep the keyed method unchanged. Return write for the default ops viewer during this case to expose a lookup under the wrong login. Restore defaults before the next case. Avoid a second host.
+
+**V-3 · Integration, CP-2/5, `ReviewPollingApiTests.C2597_Team_review_in_explain`.** On PR 25976 open the bugfix gate at A in approve mode before listing kim. Use `* @acme/payments`, enable membership and return true only for (acme, payments, kim). Use kim/NONE so fallback cannot explain success. Expose the harness’s fake clock and advance it a second per distinct event.
+
+1. Seed an ordinary Synchronize/UpdateRun for A via `IReviewTriggerStore.RecordAsync`. Use the delivery schedule above. Require Done/Approve by kim with the exact note, decision comment and successful status on A before removing the approval. Wait for the live MergeGate. Dismiss that review. Require the original approval decision and decider unchanged, `dismissedAt` set and a new PR notice saying the decision stands. Capture two distinct Approval/UpdateRun IDs and their different reasons from GET decisions with repository key, PR and limit 100. Require the independent ordinary row too.
+2. Capture POST explain policy for this stable PR. In one scoped store seed 24 **older** Approval/Ignore rows for a different SHA on this PR. Tie the oldest two timestamps with ordered, distinct GUIDs so only the larger ID fits. Add a newer approval on each of a different PR and a different key with the same PR. Add 25 newer **Pause/Ignore** rows on this key and PR with unique IDs and no overrides. These land in the same JSONB audit table. Plain UpdateRun noise alone misses a limit applied inside that table.
+3. POST explain again. Require `TryGetProperty("approvalEvents", …)` true (red false), then exactly the two captured events newest first and the 23 expected older IDs, comparing event, result, reason and head against known data. Assert no distractors, unchanged result, reason and provenance. Send valid hypothetical facts for the same repo and a PR on an unknown repo with a null scripted identity. Require omission in each. In green call the new store read with a `ReviewRunScope` granting only the other key and require zero for the target. Verify the handler passes `reads.ScopeFor(viewer)` and the translated query filters before Take. The header fixture alone has instance scope.
+
+**V-4 · Client, CP-3/6, `C2597_explain_approval_history`.** Reuse the adjacent MSW handlers, empty recent list and actual form. Return resolver/provenance plus two Approval rows with distinct results, heads, dates and verbatim reasons, one including literal `<em>review 71</em>`. After the first resolver appears assert visible history with each time, short SHA, event, result and corresponding reason as text (red missing history). Check no markup element for that token. Clear the field and submit a different number whose response omits history. Wait for its **different resolver reason** before asserting both earlier rows absent. No type dependency on the new field in red.
+
+### Guards the regression
+
+- **R-1 · CP-2/5.** Retain all three existing `GH334_*` bodies. Require the ownerless same-head decision, success and distinct audit, clean automatic carry with no repeated ask, and default flag plus dismissal with two records.
+- **R-2 · CP-1/4.** In `The_author_a_bot_a_replaced_approval_and_an_outside_contributor_do_not_count` change the bot to MEMBER so the bot filter matters. Move only the obsolete opt-in expectation to V-2. Keep the four negative inputs. In `With_owning_teams_only_their_members_count` keep newer nonmember omar ahead of verified dana and pass kim as a user in green. Keep explicit flag/ignore, exact-head priority, hint mapping, settings and dismissed-note round trip.
+- **R-3 · CP-1/4 and CP-2/5.** Extend the existing carry test after its clean and overlap assertions with a divergent comparison (behind 1) and a thrown `PrComparisonFailure` on clean paths. Both must be non-deciding. V-2 checks the same clean comparison cannot authorize an older submission, or replace a sticky gate's own summary.
+- **R-4 · CP-2/5.** V-3 distinguishes historical outcomes from the live approval listing even after removal, guards same-head dedupe and makes both the filter order and the 25-row cutoff observable.
+- **R-5 · CP-3/6.** V-4 guards against a stale display, HTML interpretation and falling back to repo-wide decisions.
+
+### Guard inventory
+
+Each row has one corresponding variant below. These are the safety and attribution boundaries exercised by S1.
+
+| Guard | Plan invariant | Control |
+|---|---|---|
+| G-1 | D-1 named user list reaches the open gate | PC-1 |
+| G-2 | D-1 unreadable named teams forbid association fallback | PC-2 |
+| G-3 | D-1 a catalog group is never a login | PC-3 |
+| G-4 | D-1 a negative team answer grants nothing | PC-4 |
+| G-5 | D-1 manual author opt-in cannot authorize host evidence | PC-5 |
+| G-6 | D-1 bots cannot decide | PC-6 |
+| G-7 | D-1/D-2 current reviews only | PC-7 |
+| G-8 | D-2 delivered ID must match | PC-8 |
+| G-9 | D-2 delivered login must match | PC-9 |
+| G-10 | D-2 delivered commit must be present and match | PC-10 |
+| G-11 | D-2 earlier submissions cannot carry | PC-11 |
+| G-12 | D-2 flag remains non-deciding | PC-12 |
+| G-13 | D-2 ignore bypasses evaluation | PC-13 |
+| G-14 | D-3 only proven ancestors qualify | PC-14 |
+| G-15 | D-3 no overlap with open finding paths | PC-15 |
+| G-16 | D-3 permission required at opening as the approver | PC-16 |
+| G-17 | D-3 event approval still honors permission refusal | PC-17 |
+| G-18 | D-2 shutdown before enqueue cannot acknowledge the work | PC-18 |
+| G-19 | D-1/D-2 queued review reaches the right human gate | PC-19 |
+| G-20 | D-2 matching dismissal marks a decided gate without undoing it | PC-20 |
+| G-21 | D-3 opening uses the new round's individual owners | PC-21 |
+| G-22 | D-4 retained approval outcomes survive unrelated audit traffic | PC-22 |
+| G-23 | D-4 recorded reasons are inert text | PC-23 |
+| G-24 | D-2 the service passes the submission hint to the evaluator | PC-24 |
+| G-25 | D-2/D-3 a workflow must offer Approve before taking that transition | PC-25 |
+
+### Positive controls
+
+Every row is an unbound `higher-tier-required` recipe (`binding-missing`, **binding required after Code**), one variant `a` per ID. Bind exact compiling edits, selectors, assertions, preimages, digests and environment at confirmed O/L per [the mechanical contract](../../mechanical-pc-contract.md). Code runs V/R. Review evaluates the design and receipts. Separately commissioned post-land Mutation runs **all 25** individually. Use fresh baseline, mutant and restored builds and evidence per ID. Require one pass, then exactly the specified failure, restore byte-for-byte, then one pass (exits 0/1/0, zero skips). A build, timeout, fixture or selector failure never counts. Keep the snapshot unchanged at settlement.
+
+The case column resolves to the exact method below with `--treenode-filter "/*/*/<class>/<method>"`. U uses CP-4's project and `ReviewHostApprovalTests`, A uses CP-5's project and `ReviewPollingApiTests`. C uses CP-6's client command. No wildcards in the method. Inputs run in the order above. Each edit is independent.
+
+| Control | Case | Compiling defect and first red assertion |
+|---|---|---|
+| PC-1 | A `C2597_Owner_at_open_gate` | Pass empty users from `PlanHostApprovalAsync`. With zero teams omar's MEMBER now makes the gate Done instead of pending. |
+| PC-2 | U `C2597_Named_owners_require_proof` | Permit trusted fallback when membership reads are disabled. First MEMBER returns approved instead of null. |
+| PC-3 | U `C2597_Named_owners_require_proof` | Treat an unqualified team as a direct login. The payments/NONE case returns approved instead of null. |
+| PC-4 | U `With_owning_teams_only_their_members_count` | Accept a false membership answer. Newer omar wins instead of dana. |
+| PC-5 | A `C2597_Manual_author_only` | Remove the evaluator's author exclusion. Manual opt-in leaves no second refusal, so the original gate is Done instead of pending. |
+| PC-6 | U `The_author_a_bot_a_replaced_approval_and_an_outside_contributor_do_not_count` | Remove the bot exclusion. The trusted bot yields a note instead of null. |
+| PC-7 | U `C2597_Submission_matches_one_current_review` | Drop Current. Replaced 71 matches all three fields and returns a note instead of null. |
+| PC-8 | U `C2597_Submission_matches_one_current_review` | Drop only ID equality. The absent-71 case returns 72 instead of null. |
+| PC-9 | U `C2597_Submission_matches_one_current_review` | Drop login equality. The wrong nonblank login gets 71 instead of null. |
+| PC-10 | U `C2597_Submission_matches_one_current_review` | Drop hint commit validation. With matching ID and login the wrong SHA gets 71 instead of null. |
+| PC-11 | A `C2597_Older_event_only_flags` | Allow the clean ancestor carry branch for submissions. A→B has no overlap, so the gate is Done instead of pending. |
+| PC-12 | U `A_member_approving_the_reviewed_head_approves_flags_or_is_ignored_by_mode` | Return Approved on an exact head in flag mode. Flagged action assertion sees approved. |
+| PC-13 | U `A_member_approving_the_reviewed_head_approves_flags_or_is_ignored_by_mode` | Remove the evaluator ignore short circuit. The same visible member yields a note instead of null. |
+| PC-14 | U `An_earlier_head_carries_forward_only_when_no_open_finding_is_in_the_commits_since` | Accept behind 1 as ancestral. With disjoint paths the divergent note decides instead of remaining non-deciding. |
+| PC-15 | U `An_earlier_head_carries_forward_only_when_no_open_finding_is_in_the_commits_since` | Remove the path intersection veto. `docs/notes.md` overlap yields carried instead of older. |
+| PC-16 | A `C2597_Opening_checks_permission` | Skip the executor permission downgrade while retaining the approve-edge check. With an edge and null permission the first gate is Done instead of pending. |
+| PC-17 | A `C2597_Opening_checks_permission` | Ignore PermissionRefusal only inside `DecideAsync`. Opening still flags, then the reader gets Done instead of a second flag. |
+| PC-18 | A `C2597_Team_review_in_explain` | Return `Task.CompletedTask` on shutdown in `EnqueueAsync`. The stopped lane's sole receipt is complete instead of incomplete. |
+| PC-19 | A `C2597_Team_review_in_explain` | Skip the submitted-review branch in `ApplyPrEventAsync` after ordinary refresh. The replay runs but the first gate GET after release remains Unassigned instead of Done. Assert before waiting for success status. |
+| PC-20 | A `C2597_Team_review_in_explain` | Restrict dismissal lookup to unfinished gates. With the original gate Done and live merge pending, its dismissal timestamp stays absent instead of set. |
+| PC-21 | A `C2597_Sticky_base_merge` | Pass empty users only in the executor. The second gate loses lee/NONE and lacks the expected flagged note. |
+| PC-22 | A `C2597_Team_review_in_explain` | Take 25 scoped audit rows before applying the event predicate. All 25 are Pause, so the expected 25 approval IDs are missing. |
+| PC-23 | C `C2597_explain_approval_history` | Interpret the reason as HTML in the history renderer. Keep lint clean. Assert the literal text first. It reads review 71 without the expected angle-bracket tags. |
+| PC-24 | A `C2597_Owner_at_open_gate` | Pass null for the hint only from the service. With lee's valid review visible, the absent ID now decides the pending gate as lee. |
+| PC-25 | A `C2597_Owner_at_open_gate` | Change the service's allowed-Approve predicate from Any to All. The standard gate also allows Close. The valid event now flags instead of producing Done/Approve. |
+
+### Out of scope
+
+The unchanged live transport, scheduler retries, manual permission matrix, custom workflows without an approve edge, bot-limit push holds, terminal runs, queue/digest rendering, migrations and backfill remain with their owners. The stock workflow has approve edges. Review both existing no-edge downgrades and the unchanged manual cache in the diff. PC-25 exercises the positive side of that transition. The absent-edge side remains inspection only. No extra second read or path check for an outside writer (CARD-2590). The existing inter-write race remains as described above.
+
+### Existing tests affected
+
+The CARD-1782 `impacted-classes --path` lookup for S1 returns `ContractSnapshotTests` for public DTO/routes, `C1729LayeringGuardTests`, `AppDbContextModelTests` and `SessionTranscriptSummaryMigrationInvariantTests`. Its settings fan-out is capped (43 for `ReviewPolicySettings.cs`). Impact only, retained for rc. No migration, operation-label, remote-script or statement-budget change. Only the two named TUnit classes and one Vitest file change. The permissions fake belongs to the same polling partial class.
+
+### Cost
+
+- **Code floor 60 min** in allowances, 30 per SHA. CP-1/4 each allow 5 min, CP-2/5 each 20, CP-3/6 each 5. These refine the provisional table above. The nearby review build plus launch is about 124 + 25 s. The two polling selections reached 548 and 598 s. For the client allow 150 s warm including scoped gates and startup, with a one-time cold install inside 5 min. These are rounded approximately 2× proxies, **no measured p95 for these filters**. Expected serial work stays about 3 + 12 + 4 = 19 min per SHA, including builds and setup. Capture the two runs and next three comparable rc samples per OS on CARD-2597 as above. Recalibrate to 2× observed p95, separating cold starts and phase gaps.
+- **Mutation floor 577 min** estimated serial for all exact case filters above. One phase costs 12 U × 3 + 12 A × 12 + 1 C × 4 = 184 min with forced builds and fixture setup. Baseline 184 + mutant 184 + restore/check 25 (1 per ID) + restored green 184. **Combined 637 min** using the Code floor, about 615 min at expected Code wall time, before admission. Under the larger checkpoint allowances Mutation reserves 3 × (12 × 5 + 12 × 20 + 5) + 25 = 940 min, combined 1,000. Independent foreground phases, never one long batch. Any single selection, batch or run forecast or observed over 30 min goes to Debug. No PC skipped for cost.
+- **R10/R11.** Every case on either OS starts 0/0/0 child processes in setup/product/teardown (0 s Windows launch penalty). Per row allow one build and one test driver for .NET, or a command shell, CLI launcher, three Node tools and a Vitest worker for the client. Budget about 6–8 warm client starts (3.6–4.8 s at 0.6 s/start on slow Windows), plus cold installation and tool children once, counted in phase time. Record actual descendants and unattributed time. No per-test CLI, command-string assertions or new process limiter. Unit hosts are private and can run concurrently. The polling class shares one isolated database clone and host per assembly run and stays serial under `ReviewEndToEnd` because it mutates singleton fakes. MSW handlers reset between cases.
+- Keep only one or two approvals for eligibility, one changed path, two real rounds for supersession, and one over the history cutoff. Seed distractors directly. Reuse the existing membership result for a login in one evaluation. Do not rescan the full history per event or make extra GitHub reads to render it. Four isolated .NET builds plus two client gate invocations across the two SHAs. Joining V-2 and V-3 saves two polling builds, about 18 min at 542 s each, plus two host startups versus separate rows. No build shared across source changes. No missing production seam or unbudgeted row.
+
 ### Checkpoints
 
-All rows use the Any lane. GET `/api/runner-defaults` and `/api/session-runners` confirmed eligible placement. Omit runner and platform pins. Run `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-17-card-2597-github-gate-approvals-plan.md --after red --expected-source-sha <committed-test-SHA>`, then use `--after green` at the implementation SHA. Wait through exit 75. Preserve the original CHECKPOINT lines, failures and per-command counts. Command rows own the client build gates and one Vitest selection. TestDesign should place this table at the end of its verification design.
+Any lane. On committed, pushed test HEAD run `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-17-card-2597-github-gate-approvals-plan.md --after red --row-timeout 20m --expected-source-sha <full-test-SHA>`. Repeat with `--after green` and the implementation SHA. Wait again on exit 75 until settled. Keep the six CHECKPOINT lines unedited, per-row TRX or Vitest output, failure sites, roster, build provenance and phase evidence in separate ignored run directories. Preserve each client log before the next run. No skips among selected cases. Any unexpected pass, extra failure, missing identity, build/fixture error or timeout invalidates red.
+
+On either selection derived execution total = max(30, 2 × 30 + 10) = **70 min**, admission up to 45 min per acquisition, default wall cap 115 min. No total override. All six rows together derive 130 min but require separate source groups. The importer derives 15/60/15 min per group. The shared 20 min row/build override caps the expensive row near twice the nearby polling time. Its slack on the two small rows is provisional under CARD-2597 because the CLI exposes only one override per run. Keep the 60 s step and 20 s Vitest bounds. Exit 4 means unrun.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | red | `tests/Antiphon.Server.Review.Tests -> bin-c2597-unit-red/` | eligibility-red | `/*/Antiphon.Tests.Review/ReviewHostApprovalTests/*` | V-1 | 10 executed, 8 passed, 2 failed | 10 | 3 |
-| CP-2 | red | `tests/Antiphon.Tests -> bin-c2597-api-red/` | gates-red | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/(C2597_*)\|(GH334_*)` | V-2, V-3, R-1 | 9 executed, 3 passed, 6 failed | 9 | 12 |
-| CP-3 | red | n/a | explain-red | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review/triggers src/features/review/triggers/ReviewTriggers.test.tsx -t C2597_explain_approval_history` | V-4 | 1 selected, 1 missing-history failure after typecheck and lint | n/a | 4 |
-| CP-4 | green | `tests/Antiphon.Server.Review.Tests -> bin-c2597-unit-green/` | eligibility | `/*/Antiphon.Tests.Review/ReviewHostApprovalTests/*` | V-1 | 10 executed, 10 passed, 0 failed | 10 | 3 |
-| CP-5 | green | `tests/Antiphon.Tests -> bin-c2597-api-green/` | gates | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/(C2597_*)\|(GH334_*)` | V-2, V-3, R-1 | 9 executed, 9 passed, 0 failed | 9 | 12 |
-| CP-6 | green | n/a | explain | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review/triggers src/features/review/triggers/ReviewTriggers.test.tsx -t C2597_explain_approval_history` | V-4 | typecheck and lint clean, 1 selected, 1 passed, exit 0 | n/a | 4 |
+| CP-1 | red | `tests/Antiphon.Server.Review.Tests -> bin-c2597-unit-red/` | eligibility-red | `/*/Antiphon.Tests.Review/ReviewHostApprovalTests/*` | V-1, R-2, R-3 | 10 executed, 8 passed, 2 failed at named team and missing ID | 10 | 5 |
+| CP-2 | red | `tests/Antiphon.Tests -> bin-c2597-api-red/` | gates-red | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/(C2597_*)\|(GH334_*)` | V-2, V-3, R-1, R-3, R-4 | 9 executed, 3 GH334 passed, 6 C2597 failed at V-2/3 assertions | 9 | 20 |
+| CP-3 | red | n/a | explain-red | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review/triggers src/features/review/triggers/ReviewTriggers.test.tsx -t C2597_explain_approval_history` | V-4, R-5 | Gates clean, 1 selected, 0 passed, 1 failed on missing history, exit 1 | n/a | 5 |
+| CP-4 | green | `tests/Antiphon.Server.Review.Tests -> bin-c2597-unit-green/` | eligibility | `/*/Antiphon.Tests.Review/ReviewHostApprovalTests/*` | V-1, R-2, R-3 | 10 executed, 10 passed, 0 failed | 10 | 5 |
+| CP-5 | green | `tests/Antiphon.Tests -> bin-c2597-api-green/` | gates | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/(C2597_*)\|(GH334_*)` | V-2, V-3, R-1, R-3, R-4 | 9 executed, 9 passed, 0 failed | 9 | 20 |
+| CP-6 | green | n/a | explain | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review/triggers src/features/review/triggers/ReviewTriggers.test.tsx -t C2597_explain_approval_history` | V-4, R-5 | Gates clean, 1 selected, 1 passed, 0 failed, exit 0 | n/a | 5 |
