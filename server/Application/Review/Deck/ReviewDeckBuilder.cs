@@ -249,7 +249,7 @@ public static class ReviewDeckBuilder
             : string.Join("\n", runs.Select(r => $"{r.Name}: {r.Conclusion ?? r.Status}"))));
         if (story is not null)
         {
-            var current = RefreshEvidence(story.WithoutCoverage(), draft.Inputs, draft.Seeds);
+            var current = RefreshEvidence(story, draft.Inputs, draft.Seeds).WithoutCoverage();
             context.Insert(0, new("deck.story", JsonSerializer.Serialize(current, ReviewWalk.Json)));
         }
 
@@ -267,16 +267,23 @@ public static class ReviewDeckBuilder
         return context;
     }
 
-    // The prompt sees today's seeds, count and code risk even when the outline predates a dismissal.
-    // When saving, update only the chips and pending summary placeholder. Written slides keep their versions.
+    // Use the same count and code risk in the prompt and after replacing Questions, including
+    // already written summaries. Keep the model's prose and any higher inferred risk.
     internal static DeckStory RefreshEvidence(DeckStory story, ReviewDeckInputs inputs, IReadOnlyList<ReviewDeckSeed>? promptSeeds = null)
     {
         var (level, reason) = CodeRisk(inputs);
-        DeckBlock RefreshRisk(DeckBlock block) => block is DeckSummaryBlock summary
-            && (summary.Risk.Reason.Label == "verified" || Rank(level) >= Rank(summary.Risk.Level))
-                ? summary with { Risk = new(level, new(reason, "verified")) } : block;
+        DeckBlock RefreshRisk(DeckBlock block) => block switch
+        {
+            DeckSummaryBlock summary when summary.Risk.Reason.Label == "verified" || Rank(level) >= Rank(summary.Risk.Level) =>
+                summary with { Risk = new(level, new(reason, "verified")) },
+            // The selected file stays pinned, but its original score included the old findings.
+            DeckCardBlock { Title: "Why this file first" } card
+                when ReviewDeckEvidence.Compatibility(story, inputs.FindingEvidence) != DeckEvidenceCompatibility.Compatible =>
+                card with { Body = new("Selected when the deck was created.", "documented") },
+            _ => block,
+        };
 
-        DeckSlide Refresh(DeckSlide slide, int index)
+        DeckSlide Refresh(DeckSlide slide)
         {
             if (promptSeeds is not null && slide.Kicker == "Questions")
             {
@@ -287,8 +294,6 @@ public static class ReviewDeckBuilder
                         || !pair.First.Refs.SequenceEqual(pair.Second.Refs)))
                     return QuestionsSlide(promptSeeds.Select(s => SeedQuestion(s, null)).ToList());
             }
-            if (SectionOf(slide) is not ("summary" or "story") || (promptSeeds is null && story.Pending?.Contains(index) != true))
-                return slide;
             return slide with { Columns = slide.Columns.Select(c => c.Select(RefreshRisk).ToList()).ToList() };
         }
 

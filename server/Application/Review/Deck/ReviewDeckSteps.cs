@@ -142,8 +142,18 @@ public static class ReviewDeckSteps
         var slides = story.Slides.ToList();
         slides[index] = written;
         var pending = story.Pending?.Where(p => p != index).ToList();
-        var updated = story with { Slides = slides, Pending = pending is { Count: > 0 } ? pending : null };
-        return written.Kicker == "Questions" ? ReviewDeckBuilder.RefreshEvidence(updated, inputs) : updated;
+        var evidence = ReviewDeckEvidence.Compatibility(story, inputs.FindingEvidence);
+        var updated = story with
+        {
+            Slides = slides,
+            Pending = pending is { Count: > 0 } ? pending : null,
+            FindingEvidence = evidence == DeckEvidenceCompatibility.Compatible ? inputs.FindingEvidence : null,
+        };
+        // Only a fresh Questions section plus refreshed chips and code risk can cover a changed
+        // set of findings. A different partial write (or an unknown source) stays history only.
+        if (written.Kicker != "Questions" || evidence == DeckEvidenceCompatibility.Unknown || slides.Count(s => s.Kicker == "Questions") != 1)
+            return updated;
+        return ReviewDeckBuilder.RefreshEvidence(updated, inputs) with { FindingEvidence = inputs.FindingEvidence };
     }
 
     // Avoid repeating a large PR's complete path list on every slide written from the same diff as its outline.
