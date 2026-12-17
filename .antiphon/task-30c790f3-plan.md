@@ -6,6 +6,8 @@ The original task-2f29b055 plan covers CP-1 through CP-5. Review used CP-6 throu
 
 Each row uses a separate build and one combined filter. Allow three minutes for build and a minute for the tests as provisional Linux estimates. Record the two samples, slot waits, phase times and test durations in the checkpoint reports and TRX. Unobserved phases are unknown. No new timeout or shared service. Each destructive case needs a fresh, independently owned tree. Exercise both Git directory and Git file layouts.
 
+The OS checker rejects interpolated strings elsewhere in the upstream test file. The direct witness therefore lives in a partial class, exercises the native tracked index and checks one outer lookup. CP-21 and CP-22 cover this witness and the matching master fixture census. CP-23 through CP-25 repeat CP-19, CP-3 and CP-4 with fresh outputs for the same final source. Keep the contracts builds in separate runs to prevent automatic coalescing.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
@@ -17,3 +19,7 @@ Each row uses a separate build and one combined filter. Allow three minutes for 
 | CP-19 | S2 | `tests/Antiphon.Tests.Checkpoints.Contracts -> bin-c2590-index-green/` | index-green | `/*/*/OutputCleanupContractTests/corrupted_git_metadata_refuses_cleanup_and_keeps_the_file` | R-1 | one refusal and no deletion | 1 | 3 |
 | CP-20 | S4 | `tests/Antiphon.Tests.Invariants -> bin-c2590-fixture-red/` | fixture-red | `/*/*/TestFixtureCleanupGuardTests/Git_fixtures_use_read_only_safe_directory_cleanup` | R-1 | check the two tracked-folder stimuli before taking the matching master entry | 1 | 2 |
 | CP-21 | S5 | `tests/Antiphon.Tests.Invariants -> bin-c2590-fixture-tip/` | fixture-tip | `/*/*/TestFixtureCleanupGuardTests/Git_fixtures_use_read_only_safe_directory_cleanup` | R-1 | zero fixture teardown violations | 1 | 2 |
+| CP-22 | S5 | `tests/Antiphon.Tests.Checkpoints.Contracts -> bin-c2590-native-tip/` | native-git | `/*/*/(CheckpointAdmissionGitContractTests*)\|(SafeDeleteTrackedPathDifferentialTests*)/*` | V-2 R-1 | all listed including four native ledger cases, 0 failed | 18 | 4 |
+| CP-23 | S6 | `tests/Antiphon.Tests.Checkpoints.Contracts -> bin-c2590-index-tip/` | index-tip | `/*/*/OutputCleanupContractTests/corrupted_git_metadata_refuses_cleanup_and_keeps_the_file` | R-1 | one refusal and no deletion | 1 | 3 |
+| CP-24 | S6 | `tests/Antiphon.Tests -> bin-c2590-custody-tip/` | custody-tip | `/*/*/(HostCleanupCheckpointCustodyTests*)\|(HostCleanupCheckpointReceiptTests*)\|(CheckpointPerEntryRefusalReasonTests*)/*` | V-1 V-2 V-3 R-1 | all listed, 0 failed | 29 | 6 |
+| CP-25 | S6 | `tests/Antiphon.Tests.Checkpoints -> bin-c2590-outputs-tip/` | outputs-tip | `/*/*/OutputCleanupTests/*` | V-2 R-1 | all listed, 0 failed | 46 | 3 |

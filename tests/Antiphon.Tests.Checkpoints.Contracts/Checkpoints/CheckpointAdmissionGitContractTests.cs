@@ -15,43 +15,8 @@ namespace Antiphon.Tests.Checkpoints;
 // (CheckpointProcessRunner, tools/Antiphon.Checkpoints.GitOperations) changes, and in rc Full.
 [Category("Unit")]
 [ParallelLimiter<CheckpointGitSpawnLimit>]
-public sealed class CheckpointAdmissionGitContractTests : CheckpointTestBase
+public sealed partial class CheckpointAdmissionGitContractTests : CheckpointTestBase
 {
-    [Test]
-    [Arguments(true, false)]
-    [Arguments(false, false)]
-    [Arguments(true, true)]
-    [Arguments(false, true)]
-    public void Direct_ledger_refuses_a_nested_repository_and_keeps_its_staged_file(bool preview, bool separateGitDir)
-    {
-        var root = TempDir();
-        CheckpointFixtureProcess.Git(root, "init", "-q");
-        var context = new CheckpointCleanupContext(new CheckpointNativeIo(), new CheckpointNativeGitRunner());
-        var write = new CheckpointWrite(context);
-        var ledger = new CheckpointOutputLedger(context);
-        var output = Path.Combine(root, "bin-owned");
-        write.CreateFreshDirectory(output, write.Under(root)).ShouldBeNull();
-        var nested = Directory.CreateDirectory(Path.Combine(output, "child", "repo")).FullName;
-        if (separateGitDir)
-            CheckpointFixtureProcess.Git(nested, "init", "-q", "--separate-git-dir", Path.Combine(root, "admin"));
-        else
-            CheckpointFixtureProcess.Git(nested, "init", "-q");
-        var kept = Path.Combine(nested, "kept.txt");
-        File.WriteAllText(kept, "keep");
-        CheckpointFixtureProcess.Git(nested, "add", "--", "kept.txt");
-        CheckpointFixtureProcess.Git(root, "ls-files", "--", "bin-owned").ShouldBeEmpty();
-        ledger.Seal(output, CheckpointFixtures.AfterFileClock(kept)).ShouldBeNull();
-        write.MatchesCreation(kept).ShouldBeTrue();
-
-        var refusal = preview ? ledger.Check(output) : ledger.Remove(output);
-
-        refusal.ShouldBe("nested_repository");
-        File.ReadAllText(kept).ShouldBe("keep");
-        var metadata = Path.Combine(nested, ".git");
-        (separateGitDir ? File.Exists(metadata) : Directory.Exists(metadata)).ShouldBeTrue();
-        CheckpointFixtureProcess.Git(nested, "show", ":kept.txt").ShouldBe("keep");
-    }
-
     [Test]
     [Timeout(60_000)]
     public void C1616_cleanup_does_not_spawn_driver_discovery_for_index_queries(CancellationToken cancellationToken)
