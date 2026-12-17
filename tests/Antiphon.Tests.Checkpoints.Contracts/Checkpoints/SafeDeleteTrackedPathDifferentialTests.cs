@@ -195,6 +195,8 @@ public sealed class SafeDeleteTrackedPathDifferentialTests : CheckpointTestBase
         Refuses(partial, "open LibGit2SharpException: unsupported extension name extensions.partialclone");
         Refuses(BadChecksum(), "index-checksum");
         Refuses(BadName(), "index-name");
+        Refuses(WithExtension("abcd"u8), "index-extension");
+        Answer(WithExtension("ABCD"u8), "a.txt").ShouldBe(CheckpointTrackedAnswer.Yes, "an optional (upper-case) extension is skipped");
         var zero = Layout(["status", "--short"]);
         File.WriteAllBytes(Path.Combine(zero, ".git", "index"), []);
         Refuses(zero, "index-size");
@@ -289,6 +291,21 @@ public sealed class SafeDeleteTrackedPathDifferentialTests : CheckpointTestBase
         var bytes = File.ReadAllBytes(index);
         bytes[^1] ^= 0xFF;
         File.WriteAllBytes(index, bytes);
+        return repo;
+    }
+
+    // An empty extension block with the given signature appended after the entries, with a checksum that holds.
+    private string WithExtension(ReadOnlySpan<byte> signature)
+    {
+        var repo = Layout(["status", "--short"]);
+        var index = Path.Combine(repo, ".git", "index");
+        var bytes = File.ReadAllBytes(index);
+        var body = bytes.AsSpan(0, bytes.Length - 20).ToArray();
+        var grown = new byte[body.Length + 8 + 20];
+        body.CopyTo(grown, 0);
+        signature.CopyTo(grown.AsSpan(body.Length));
+        System.Security.Cryptography.SHA1.HashData(grown.AsSpan(0, body.Length + 8)).CopyTo(grown.AsSpan(body.Length + 8));
+        File.WriteAllBytes(index, grown);
         return repo;
     }
 
