@@ -229,9 +229,9 @@ public static partial class RunnerSlotService
     }
 
     /// <summary>
-    /// CARD-0679 D-7: a failed remote launch whose clean-up kill could not be sent (no eligible
-    /// connection) leaves this intent instead of only a log line. The reconcile sends a
-    /// generation-conditional kill once the runner resolves again; a session with the same id
+    /// CARD-0679 D-7 / CARD-2584: a failed remote launch whose cleanup kill could not be sent
+    /// or was refused at admission leaves this intent. Each reconcile pass attempts one
+    /// generation-conditional kill when the runner resolves. A session with the same id
     /// under another generation is a replacement and is never killed.
     /// </summary>
     public static async Task<Guid> RecordDeferredKillAsync(
@@ -281,6 +281,8 @@ public static partial class RunnerSlotService
             return false;
 
         var result = await runner.KillGenerationAsync(sessionId, generation, ct);
+        if (result.SessionId != sessionId)
+            return false;
         if (result.Outcome == KillGenerationOutcomes.Mismatch)
         {
             await store.MarkPendingAsync(intentId,
@@ -288,6 +290,16 @@ public static partial class RunnerSlotService
             await transaction.CommitAsync(ct);
             return false;
         }
+
+        // RunnerSession.KillAsync can return when its exit wait expires. Keep the intent
+        // pending if the runner still lists a live seat or cannot confirm the outcome.
+        if (result.Outcome == KillGenerationOutcomes.Killed)
+        {
+            if (!result.Killed || (await runner.ListAsync(ct)).Any(s => s.SessionId == sessionId && s.Status != "Exited"))
+                return false;
+        }
+        else if (result.Outcome is not (KillGenerationOutcomes.Missing or KillGenerationOutcomes.AlreadyExited))
+            return false;
 
         await store.MarkPendingAsync(intentId, ReconciledMarker, ct);
         var message = $"Runner '{runnerId}' session {sessionId:D} generation {generation:O} deferred kill: "
