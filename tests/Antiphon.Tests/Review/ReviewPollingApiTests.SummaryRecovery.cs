@@ -198,4 +198,86 @@ public partial class ReviewPollingApiTests
             };
         }
     }
+
+    [Test]
+    [Arguments(25764, false)]
+    [Arguments(25765, true)]
+    public async Task C2571_failed_reads_cannot_starve_the_next_summary(int number, bool command)
+    {
+        var (client, _, id, pr) = await DisputableRunAsync(number);
+        using var http = client;
+        using var observer = factory.Services.CreateScope();
+        var db = observer.ServiceProvider.GetRequiredService<AppDbContext>();
+        var executor = factory.Services.GetRequiredService<IOptions<ReviewExecutorSettings>>().Value;
+        var enabled = executor.Enabled;
+        var login = factory.Host.PostingLogin;
+        var log = new RecordingLogger<ReviewPublications>();
+        var reads = 0;
+        var oldest = DateTime.UtcNow.AddHours(-1);
+        const int blocked = 20;
+        var rows = Enumerable.Range(1, blocked + 1).Select(i =>
+        {
+            var key = $"fix-check:{Guid.Parse(id):N}:{HeadSha}:{i:x64}";
+            var delivery = command ? $"{number}{i:D3}" : key;
+            var commandTag = command ? ReviewCommand.AnswerTag(delivery) + "\n" : "";
+            return new ReviewPollingCommandClaim
+            {
+                RepositoryKey = DefaultIdentity.Key, PrNumber = number, CommentId = delivery, ClaimedAt = oldest.AddSeconds(i),
+                Reply = $"**Fix check**\n- F{i} still present\n\n{commandTag}{ReviewCommand.AnswerTag(key)}",
+            };
+        }).ToList();
+        var claims = db.Set<ReviewPollingCommandClaim>().AsNoTracking()
+            .Where(c => c.RepositoryKey == DefaultIdentity.Key && c.PrNumber == number);
+        executor.Enabled = false;
+        try
+        {
+            db.AddRange(rows);
+            await db.SaveChangesAsync();
+            foreach (var row in rows.Take(blocked))
+                factory.Host.Comment(number, $"accepted-{row.CommentId}", "antiphon", "NONE", row.Reply!);
+            // Only the first twenty need an identity read. The later summary has no marker.
+            factory.Host.PostingLogin = target =>
+            {
+                if (target.PrNumber != number)
+                    return ReviewWalk.BotLogin;
+                reads++;
+                throw new CodeHostException(CodeHostFailureKind.Unavailable, "Permanent identity read failure");
+            };
+            await PassQueueAsync();
+            reads.ShouldBe(blocked);
+            pr.Read(p => p.ConversationReplies.Count).ShouldBe(0);
+            for (var i = 0; i < 6; i++)
+                await PassQueueAsync();
+
+            var last = rows.Last().CommentId;
+            (await claims.SingleAsync(c => c.CommentId == last)).AcknowledgedAt.ShouldNotBeNull();
+            pr.Read(p => p.ConversationReplies.ShouldHaveSingleItem()).ShouldBe(rows.Last().Reply);
+            var oldIds = rows.Take(blocked).Select(c => c.CommentId).ToArray();
+            (await claims.CountAsync(c => oldIds.Contains(c.CommentId) && c.AckAttempts == 0 && c.AcknowledgedAt == null))
+                .ShouldBe(blocked);
+            reads.ShouldBe(blocked * 6);
+            await PassQueueAsync();
+            reads.ShouldBe(blocked * 6, "automatic work must stop for the blocked deliveries");
+            if (!command)
+                log.Entries.ShouldContain(e => e.Level == LogLevel.Warning && e.Message.Contains("exhausted")
+                    && e.Message.Contains(rows[0].CommentId));
+        }
+        finally
+        {
+            factory.Host.PostingLogin = login;
+            executor.Enabled = enabled;
+            await claims.ExecuteDeleteAsync();
+        }
+
+        async Task PassQueueAsync()
+        {
+            if (!command)
+                await RecoverSummaryAsync(log);
+            else
+            {
+                using var restarted = ActivatorUtilities.CreateInstance<ReviewPoller>(factory.Services, new ReviewPollingState());
+                (await PassAsync(restarted)).CommandsHandled.ShouldBe(0);
+            }
+        }
+    }
 }
