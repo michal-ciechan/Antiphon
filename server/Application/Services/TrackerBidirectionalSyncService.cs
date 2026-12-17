@@ -3,6 +3,7 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Domain.StateMachine;
 using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Services;
@@ -151,6 +152,11 @@ public sealed class TrackerBidirectionalSyncService
         // IN reopen arm (cursor-proven external reopen of a terminal card)
         var externalReopens = ApplyExternalReopens(board, config, refsByExternalId, pulledIssues, utcNow, changes);
 
+        // IN status arm: a status:* label further along than its card moves the card forward (never back).
+        var queueRemovals = new List<AgentQueueRemoval>();
+        var statusAdvances = await ApplyExternalStatusAdvancesAsync(
+            board, config, refsByExternalId, pulledIssues, utcNow, changes, queueRemovals, ct);
+
         // (2) comments IN
         var commentsIn = await PullCommentsAsync(board, bi, config, refsByExternalId, utcNow, changes, ct);
 
@@ -164,12 +170,15 @@ public sealed class TrackerBidirectionalSyncService
 
         await _unitOfWork.SaveAsync(ct);
         await _eventBus.PublishToAllAsync("BoardChanged", new { boardId = board.Id }, ct);
+        foreach (var removal in queueRemovals)
+            await CardLifecycleTransitions.PublishQueueRemovalAsync(_eventBus, removal, ct);
 
         return new TrackerSyncBoardResult(
             board.Id, board.Name, issuesPulled, commentsIn, commentsOut,
             labelsChanged, stateChanges, creates, skips)
         {
             ExternalReopens = externalReopens,
+            StatusAdvances = statusAdvances,
             Changes = changes
         };
     }
@@ -228,6 +237,91 @@ public sealed class TrackerBidirectionalSyncService
         }
 
         return reopened;
+    }
+
+    /// <summary>
+    /// The IN status arm: an open issue whose furthest <c>status:*</c> label short of done (backlog, in-progress, review)
+    /// is further along than its card moves the card forward to the board's first non-terminal column for that status.
+    /// The label push already keeps such a label instead of moving the issue back (operator 2026-12-01); this makes the
+    /// board follow it, so work done straight on the tracker shows on the board.
+    /// <list type="bullet">
+    /// <item>Never backwards, and never into a terminal column: closing the issue completes the card.</item>
+    /// <item>A card moved or reopened by anyone other than the tracker since the last sync wins and stays put
+    /// (<see cref="TrackerCardStatePushService.CardMovedSince"/>): the label push then rewrites the label instead.</item>
+    /// <item>A card a live agent session owns is left to that session, and a card queued for an agent does not move into
+    /// an active column (the queue would start it).</item>
+    /// <item>A card moved into an active column is held from auto-dispatch: the work is happening on the tracker, so no
+    /// board agent starts for it. A card leaving an agent's queue for Review is dequeued, as a manual move does.</item>
+    /// <item>A board with no column for the label's status keeps the card where it is.</item>
+    /// <item>Off for <c>tracker.import_column: active</c>: there the read-side sync places every non-terminal card
+    /// from the issue's state on each pass, and the two would move a card back and forth.</item>
+    /// </list>
+    /// </summary>
+    private async Task<int> ApplyExternalStatusAdvancesAsync(
+        Board board,
+        IssueTrackerConfig config,
+        IReadOnlyDictionary<string, ExternalIssueRef> refsByExternalId,
+        IReadOnlyList<TrackedIssue> pulledIssues,
+        DateTime utcNow,
+        List<TrackerSyncChange> changes,
+        List<AgentQueueRemoval> queueRemovals,
+        CancellationToken ct)
+    {
+        if (TrackerLandingColumn.TrackerOwnsNonTerminalColumn(config))
+            return 0;
+        var issuesById = pulledIssues.ToDictionary(i => i.ExternalId, StringComparer.Ordinal);
+        var doneRank = TrackerSyncMarkers.StatusProgressRank(TrackerSyncMarkers.StatusLabel(CardStatus.Done));
+        var advanced = 0;
+        foreach (var issueRef in refsByExternalId.Values)
+        {
+            var card = issueRef.Card;
+            if (!issuesById.TryGetValue(issueRef.ExternalId, out var issue)
+                || string.Equals(issue.State, "closed", StringComparison.OrdinalIgnoreCase)
+                || card.ArchivedAt is not null
+                || card.BoardColumn.IsTerminal
+                || card.OwnerSessionId is not null
+                || TrackerSyncMarkers.StatusProgressRank(TrackerSyncMarkers.StatusLabel(card.Status)) is not int cardRank)
+                continue;
+
+            var ahead = issue.Labels
+                .Where(label => !string.IsNullOrWhiteSpace(label))
+                .Select(label => (Label: label.Trim().ToLowerInvariant(), Rank: TrackerSyncMarkers.StatusProgressRank(label)))
+                .Where(x => x.Rank is int rank && rank > cardRank && rank < doneRank)
+                .OrderByDescending(x => x.Rank)
+                .Select(x => x.Label)
+                .FirstOrDefault();
+            if (ahead is null || TrackerSyncMarkers.StatusOfLabel(ahead) is not CardStatus status
+                || TrackerCardStatePushService.CardMovedSince(card, issueRef.LastOutboundSyncedAt)
+                || !CardStateMachine.CanTransition(card.Status, status))
+                continue;
+
+            var column = board.Columns
+                .Where(c => c.CardStatus == status && !c.IsTerminal)
+                .OrderBy(c => c.ColumnOrder)
+                .FirstOrDefault();
+            if (column is null || (column.IsActive && card.AssignedAgentId is not null))
+                continue;
+
+            CardRevisionLog.AppendMove(card, card.BoardColumnId, card.Status, column,
+                $"{issueRef.ExternalKey} is labelled {ahead} on the tracker", TrackerActor, utcNow);
+            card.BoardColumnId = column.Id;
+            card.BoardColumn = column;
+            card.Status = column.CardStatus;
+            card.Position = null;
+            card.UpdatedAt = utcNow;
+            card.ConcurrencyToken = Guid.NewGuid();
+            if (column.IsActive)
+                card.StartedAt ??= utcNow;
+            // Same write as the move, as CardService does: a tick between two saves could still claim (CARD-0087).
+            card.AutoDispatchHeldAt = column.IsActive ? utcNow : null;
+            if (await CardLifecycleTransitions.DequeueFinishedCardAsync(_store.ReadOtherQueuedCardsAsync, card, utcNow, ct)
+                is { } removal)
+                queueRemovals.Add(removal);
+            advanced++;
+            changes.Add(Change(TrackerSyncChangeKind.MovedFromGitHub, issueRef));
+        }
+
+        return advanced;
     }
 
     /// <summary>CARD-0171: an itemised change, addressed by the card and its tracker key.</summary>

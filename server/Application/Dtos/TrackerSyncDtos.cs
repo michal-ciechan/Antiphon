@@ -33,6 +33,12 @@ public sealed record TrackerSyncBoardResult(
     public int ExternalReopens { get; init; }
 
     /// <summary>
+    /// Cards moved forward because their open issue's <c>status:*</c> label was further along (the IN status arm,
+    /// <c>ApplyExternalStatusAdvancesAsync</c>).
+    /// </summary>
+    public int StatusAdvances { get; init; }
+
+    /// <summary>
     /// CARD-0171: what this run actually changed, itemised so a summary can name the cards.
     /// <c>Changes.Count &gt; 0</c> is the notification gate — equivalent to
     /// commentsIn + commentsOut + labelsChanged + stateChanges + creates + externalReopens +
@@ -51,7 +57,10 @@ public enum TrackerSyncChangeKind
     ReopenedOnGitHub,
     ReopenedFromGitHub,
     Created,
-    ContentPushed
+    ContentPushed,
+
+    /// <summary>A card moved forward to match its issue's <c>status:*</c> label.</summary>
+    MovedFromGitHub
 }
 
 /// <summary>

@@ -297,6 +297,17 @@ public sealed class TrackerCardStatePushService : ICardStatePush
     /// is kept and the hold is logged once per process. A card move or reopen made after the
     /// watermark by anyone other than the tracker sync is card-originated and still wins.
     /// </summary>
+    /// <summary>
+    /// Whether anyone other than the tracker sync moved or reopened the card after <paramref name="watermark"/> (the ref's
+    /// <c>LastOutboundSyncedAt</c>; null: ever). Such a card-originated change wins over the issue's status label, in both
+    /// directions: the label push rewrites the label, and the IN status arm leaves the card where it is.
+    /// </summary>
+    internal static bool CardMovedSince(Card card, DateTime? watermark) =>
+        card.Revisions.Any(r =>
+            r.Kind is CardRevisionKind.Move or CardRevisionKind.Reopen
+            && !string.Equals(r.EditedBy, TrackerActor, StringComparison.Ordinal)
+            && (watermark is null || r.CreatedAt > watermark));
+
     internal string ResolveDesiredStatusLabel(
         ExternalIssueRef issueRef,
         TrackedIssue current,
@@ -317,11 +328,7 @@ public sealed class TrackerCardStatePushService : ICardStatePush
         if (ahead is null)
             return cardLabel;
 
-        var cardChanged = card.Revisions.Any(r =>
-            r.Kind is CardRevisionKind.Move or CardRevisionKind.Reopen
-            && !string.Equals(r.EditedBy, TrackerActor, StringComparison.Ordinal)
-            && (cardChangeWatermark is null || r.CreatedAt > cardChangeWatermark));
-        if (cardChanged)
+        if (CardMovedSince(card, cardChangeWatermark))
             return cardLabel;
 
         if (HeldIssueLabels.TryAdd($"{card.Id:N}|{ahead}|{cardLabel}", 0))
