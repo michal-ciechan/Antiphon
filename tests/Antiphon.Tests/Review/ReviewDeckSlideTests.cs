@@ -494,6 +494,113 @@ public sealed class ReviewDeckSlideTests
     }
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Same_head_publication_replaces_a_cached_partial_verdict_across_restart(bool automatic)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var policy = new ReviewDeckPolicySettings { Generation = automatic ? "auto" : "lazy", CommentCard = true };
+        var model = new ScriptedCompletions();
+        var rounding = Candidate("A", "Rounding at subtotal");
+        var currency = Candidate("B", "Disproved conversion") with { Check = "currency", Severity = ReviewSeverity.Blocker };
+        var batch = new CollateOutput([rounding, currency], [], []);
+        var checks = new[] { Check("rounding", "Rounding rule"), Check("currency", "Currency rule") };
+        Guid id, earlier, publication;
+        string comment;
+        await using (var services = Services(schema.ConnectionString, policy, model))
+        {
+            services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl = "https://antiphon.test";
+            await using var scope = services.CreateAsyncScope();
+            var sp = scope.ServiceProvider;
+            var service = sp.GetRequiredService<ReviewDeckService>();
+            var workflow = services.GetRequiredService<ReviewWorkflowService>().Default;
+            var graph = workflow with
+            {
+                Nodes = workflow.Nodes.Select(n => n.Id == "verify"
+                    ? n with { Params = new Dictionary<string, object?>(n.Params) { ["onFailure"] = "stop" } } : n).ToList(),
+            };
+            id = await SeedAsync(sp, (row, db) =>
+            {
+                Pin(row, db, graph);
+                row.Status = ReviewRunStatus.Failed;
+                row.Stage = ReviewStage.Verify;
+                var failed = Output(1, 3, "verify", ReviewNodeKind.Completion, new VerifyOutput(["A", "B"], [], false)
+                {
+                    Assessments = new Dictionary<string, ReviewVerification> { ["B"] = new(0.99, 0.9, null, null) },
+                });
+                failed.Status = ReviewNodeStatus.Failed;
+                row.Nodes = [Selection(1, 1, checks), Output(1, 2, "collate", ReviewNodeKind.Join, batch), failed];
+            });
+            earlier = (await service.GenerateAsync(id, new(null, Rebuild: true), default)).Id;
+            var card = await service.GenerateAsync(id, new(null, Kind: "summary"), default);
+            (await service.GetAsync(id, card.Id, default)).Story.GetRawText().ShouldContain("worst verified finding is blocker");
+            (await service.OpenAsync(id, default)).Deck.Id.ShouldBe(earlier);
+            model.Requests.First().Inputs.Single(i => i.Name == "deck.seeded-questions").Body.Split('\n')
+                .ShouldBe(["q1 [blocker, finding] Disproved conversion at Invoice.cs:1", "q2 [check, check] Rounding rule"]);
+
+            var db = sp.GetRequiredService<AppDbContext>();
+            var run = await db.ReviewRuns.SingleAsync(r => r.Id == id);
+            run.Status = ReviewRunStatus.Running;
+            run.Stage = ReviewStage.Publish;
+            db.ReviewIterations.Add(new() { Id = Guid.NewGuid(), RunId = id, Iteration = 2, Round = 1, Trigger = "recheck",
+                BaseSha = "base", HeadSha = "head", StartedAt = DateTime.UtcNow });
+            ReviewNodeExecution[] retry =
+            [
+                Output(2, 5, "categorise", ReviewNodeKind.Decision, new CategorisationOutcome("bugfix", 1, 1, 1, 1, 1, 1, ["correctness"])),
+                Selection(2, 6, checks), Output(2, 7, "collate", ReviewNodeKind.Join, batch),
+                Output(2, 8, "verify", ReviewNodeKind.Completion, new VerifyOutput(["A"],
+                    [new(currency.Group, currency.Check, currency.File, currency.Anchor, "disproved by the verifier")], true)
+                {
+                    Assessments = new Dictionary<string, ReviewVerification>
+                    {
+                        ["A"] = new(0.98, 0.9, null, null), ["B"] = new(0.01, 0.9, null, null),
+                    },
+                }),
+            ];
+            foreach (var node in retry)
+                node.RunId = id;
+            db.ReviewNodeExecutions.AddRange(retry);
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+            publication = await PublishAsync(sp, id, graph);
+            (await db.ReviewFindings.AsNoTracking().SingleAsync(f => f.RunId == id)).CheckId.ShouldBe("rounding");
+            comment = ((ScriptedCodeHost)services.GetRequiredService<ICodeHost>()).Pr(7).Reviews.Single().Body;
+        }
+
+        var restartedModel = new ScriptedCompletions();
+        await using var restarted = Services(schema.ConnectionString, policy, restartedModel);
+        await using var fresh = restarted.CreateAsyncScope();
+        var decks = fresh.ServiceProvider.GetRequiredService<ReviewDeckService>();
+        var before = await decks.ListAsync(id, default);
+        var opened = await decks.OpenAsync(id, default);
+        var cached = await decks.OpenAsync(id, default);
+        var current = (await decks.GetAsync(id, cached.Deck.Id, default)).Story;
+        opened.Deck.Id.ShouldNotBe(earlier);
+        (opened.Cached, opened.ModelCalls, opened.Deck.Iteration).ShouldBe((automatic, automatic ? 0 : 1, 2));
+        (cached.Cached, cached.ModelCalls, cached.Deck.Id).ShouldBe((true, 0, opened.Deck.Id));
+        before.CurrentDeckId.ShouldBe(automatic ? opened.Deck.Id : (Guid?)null);
+        before.Decks.Single(d => d.Id == earlier).Stale.ShouldBeTrue();
+        before.Kinds!.Single(k => k.Kind == "summary").CurrentDeckId.ShouldBeNull();
+        if (automatic)
+        {
+            var auto = await fresh.ServiceProvider.GetRequiredService<AppDbContext>().ReviewDecks.SingleAsync(d => d.Id == opened.Deck.Id);
+            (auto.Source, auto.ExecutionId).ShouldBe(("auto", (Guid?)publication));
+        }
+        model.Requests.Count.ShouldBe(automatic ? 3 : 2);
+        restartedModel.Requests.Count.ShouldBe(automatic ? 0 : 1);
+        (automatic ? model : restartedModel).Requests.Last().Inputs.Single(i => i.Name == "deck.seeded-questions").Body.Split('\n')
+            .ShouldBe(["q1 [major, finding] Rounding at subtotal at Invoice.cs:1", "q2 [check, check] Currency rule"]);
+        current.GetRawText().ShouldNotContain(currency.Title);
+        current.GetRawText().ShouldContain(rounding.Title);
+        current.GetRawText().ShouldContain("Currency rule");
+        current.GetProperty("pr").GetRawText().ShouldContain("1 verified findings");
+        current.GetProperty("slides")[0].GetRawText().ShouldContain("worst verified finding is major");
+        comment.ShouldContain("kind=summary>): medium risk.");
+        comment.ShouldNotContain("Updated totals (high risk)");
+        (await decks.GetAsync(id, earlier, default)).Story.GetRawText().ShouldContain(currency.Title);
+    }
+
+    [Test]
     public async Task Same_round_recheck_leaves_checks_folded_only_in_the_failed_attempt_unanswered()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
