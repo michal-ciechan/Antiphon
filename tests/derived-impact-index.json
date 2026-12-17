@@ -3905,14 +3905,16 @@
     },
     {
       "path": "server/Application/Review/ReviewReadScope.cs",
-      "classes": 27,
+      "classes": 28,
       "reason": "cap",
-      "owed": 2,
+      "owed": 3,
       "first": [
+        "ReviewRepoLockTests",
         "ReviewTraceExportTests",
         "ReviewTraceSessionSpansTests"
       ],
       "owedClasses": [
+        "ReviewRepoLockTests",
         "ReviewTraceExportTests",
         "ReviewTraceSessionSpansTests"
       ]
@@ -9567,6 +9569,18 @@
       ]
     },
     {
+      "path": "server/Application/Settings/ReviewAuthSettings.cs",
+      "classes": 26,
+      "reason": "cap",
+      "owed": 1,
+      "first": [
+        "TeamHomeApiTests"
+      ],
+      "owedClasses": [
+        "TeamHomeApiTests"
+      ]
+    },
+    {
       "path": "server/Application/Settings/ReviewCodeHostSettings.cs",
       "classes": 79,
       "reason": "cap",
@@ -9648,10 +9662,10 @@
         "ReviewCallCapWorkflowTests",
         "ReviewPromptNodeTests",
         "ReviewThreadRulesTests",
+        "GitHubCodeHostTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewFixVerifierTests",
-        "ReviewLayerReMergeTests",
-        "ReviewLayerSelectionTests"
+        "ReviewLayerReMergeTests"
       ],
       "owedClasses": [
         "AfterMergeApiTests",
@@ -28641,6 +28655,7 @@
         "BlockedTaskParkDeliveryTests",
         "DelegateWatchDeliveryTests",
         "ExpectationHoldReleaseEndpointTests",
+        "GitHubCodeHostTests",
         "PipelineHandoffPilotTests",
         "ProjectCascadeForeignKeyTests",
         "RolePolicyInvalidValuesCreateTests",
@@ -28648,6 +28663,12 @@
         "RouteNotFoundLoggingTests",
         "StandingSpecialistRoutingHttpTests",
         "WorkspaceAdmissionContentionTests"
+      ]
+    },
+    {
+      "path": "server/Api/Middleware/ReviewSignInGateMiddleware.cs",
+      "classes": [
+        "GitHubCodeHostTests"
       ]
     },
     {
@@ -32792,6 +32813,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/CodeHostCallContext.cs",
+      "classes": [
+        "GitHubCodeHostTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/CodeHostRouter.cs",
       "classes": [
         "GitHubCodeHostTests",
@@ -34674,6 +34701,7 @@
       "classes": [
         "AgentTaskInputFallbackTests",
         "DelegateWatchDeliveryTests",
+        "GitHubCodeHostTests",
         "OidcActivationModeTests",
         "ReviewActivationEvalTests",
         "ReviewCallCapWorkflowTests",
@@ -34693,7 +34721,6 @@
         "ReviewPolicyBundleEditTests",
         "ReviewPromptChangeServiceUnitTests",
         "ReviewReadScopeTests",
-        "ReviewRepoLockTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
         "ReviewStoredCredentialTests"
@@ -35416,6 +35443,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/Stats/CodeHostCallStats.cs",
+      "classes": [
+        "GitHubCodeHostTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/Stats/ReviewStats.cs",
       "classes": [
         "ReviewEndToEndApiTests",
@@ -35425,6 +35458,7 @@
     {
       "path": "server/Application/Review/Stats/ReviewStatsService.cs",
       "classes": [
+        "GitHubCodeHostTests",
         "ReviewEndToEndApiTests"
       ]
     },
@@ -42770,6 +42804,7 @@
       "classes": [
         "AgentTaskAssignmentEndpointTests",
         "DataProtectionKeyRingStatusTests",
+        "GitHubCodeHostTests",
         "OidcActivationBoundaryTests",
         "OidcActivationModeTests",
         "OidcSignInCoreTests",
@@ -42791,7 +42826,6 @@
         "ReviewTraceSessionSpansTests",
         "ReviewTriggerPolicyApiTests",
         "ReviewTrustedProxyViewerTests",
-        "TeamHomeApiTests",
         "TrustedProxyCurrentUserTests"
       ]
     },
@@ -43593,6 +43627,7 @@
     {
       "path": "server/Composition/ObservabilityComposition.cs",
       "classes": [
+        "GitHubCodeHostTests",
         "ObservabilityCompositionTests"
       ]
     },
