@@ -282,7 +282,11 @@ public partial class ReviewEndToEndApiTests
         try
         {
             var path = $"/api/review-runs/{id}/decks";
+            var before = factory.Completions.Requests.Count;
             var opened = await OpenAsync(client, id, null);
+            var original = factory.Completions.Requests.Skip(before).ShouldHaveSingleItem();
+            original.Inputs.Single(i => i.Name == "deck.categorise").Body.ShouldBe("[Unavailable]");
+            original.Inputs.Single(i => i.Name == "deck.checks").Body.ShouldBe("[Unavailable]");
             opened.GetProperty("pendingSlides").EnumerateArray().Select(s => s.GetInt32()).ShouldContain(1);
             var deckId = opened.GetProperty("deck").GetProperty("id").GetGuid();
 
@@ -290,6 +294,7 @@ public partial class ReviewEndToEndApiTests
             await using var scope = factory.Services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var run = await db.ReviewRuns.SingleAsync(r => r.Id == id, ct);
+            var originalRevision = run.WorkflowRevisionId;
             var graph = ReviewWorkflowYaml.LoadDefault();
             var next = graph with
             {
@@ -334,31 +339,71 @@ public partial class ReviewEndToEndApiTests
             var list = await client.GetFromJsonAsync<JsonElement>(path, ct);
             var history = await client.GetFromJsonAsync<JsonElement>($"{path}/{deckId}", ct);
             history.GetProperty("story").GetProperty("pending").EnumerateArray().Select(p => p.GetInt32()).ShouldContain(0);
+            // Revision 4 binds the outline to the decisions even when the head did not move.
+            list.GetProperty("state").GetString().ShouldBe("stale");
+            list.GetProperty("currentDeckId").ValueKind.ShouldBe(JsonValueKind.Null);
+            list.GetProperty("decks")[0].GetProperty("id").GetGuid().ShouldBe(deckId);
+            list.GetProperty("decks")[0].GetProperty("stale").GetBoolean().ShouldBeTrue();
+            history.GetProperty("deck").GetProperty("stale").GetBoolean().ShouldBeTrue();
+            factory.Completions.Requests.Count.ShouldBe(calls);
+
+            var replacement = await OpenAsync(client, id, null);
+            replacement.GetProperty("cached").GetBoolean().ShouldBeFalse();
+            replacement.GetProperty("modelCalls").GetInt32().ShouldBe(1);
+            replacement.GetProperty("deck").GetProperty("iteration").GetInt32().ShouldBe(2);
+            var current = replacement.GetProperty("deck").GetProperty("id").GetGuid();
+            current.ShouldNotBe(deckId);
+            var outlineRequest = factory.Completions.Requests.Skip(calls).ShouldHaveSingleItem();
+            outlineRequest.Inputs.Single(i => i.Name == "deck.categorise").Body.ShouldContain("reach 4");
+            outlineRequest.Inputs.Single(i => i.Name == "deck.checks").Body.ShouldBe("SEED-0004 [Major] Check lease ownership");
+            outlineRequest.Inputs.Single(i => i.Name == "deck.seeded-questions").Body.ShouldContain("Check lease ownership");
+
+            // A historical slide still needs its own workflow, independent of the new current deck.
             if (action == "legacy")
             {
-                list.GetProperty("state").GetString().ShouldBe("stale");
-                list.GetProperty("decks")[0].GetProperty("stale").GetBoolean().ShouldBeTrue();
                 using var refused = await client.PostAsync(slide, null, ct);
                 refused.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-                factory.Completions.Requests.Count.ShouldBe(calls);
-                var replacement = await OpenAsync(client, id, null);
-                replacement.GetProperty("cached").GetBoolean().ShouldBeFalse();
-                replacement.GetProperty("deck").GetProperty("iteration").GetInt32().ShouldBe(2);
-                replacement.GetProperty("deck").GetProperty("id").GetGuid().ShouldNotBe(deckId);
+                var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(ct);
+                problem.GetProperty("code").GetString().ShouldBe("review_deck_no_iteration");
+                factory.Completions.Requests.Count.ShouldBe(calls + 1);
             }
             else
             {
-                list.GetProperty("currentDeckId").GetGuid().ShouldBe(deckId);
-                (await OpenAsync(client, id, null)).GetProperty("cached").GetBoolean().ShouldBeTrue();
                 using var written = await client.PostAsync(slide, null, ct);
                 written.StatusCode.ShouldBe(HttpStatusCode.OK, await written.Content.ReadAsStringAsync(ct));
                 var result = await written.Content.ReadFromJsonAsync<JsonElement>(ct);
+                var writer = factory.Completions.Requests.Skip(calls + 1).ShouldHaveSingleItem();
+                writer.Inputs.Single(i => i.Name == "deck.checks").Body.ShouldBe("[Unavailable]");
+                writer.Inputs.Single(i => i.Name == "deck.seeded-questions").Body.ShouldBe("none");
+                var context = JsonSerializer.Deserialize<JsonElement>(writer.Inputs.Single(i => i.Name == "deck.story").Body);
+                context.GetProperty("workflowRevisionId").GetGuid().ShouldBe(originalRevision!.Value);
+                context.GetProperty("pr").GetProperty("chips").EnumerateArray()
+                    .Select(c => c.GetProperty("label").GetString()).ShouldNotContain("concurrency");
+                var source = result.GetProperty("deck").GetProperty("deck");
+                source.GetProperty("id").GetGuid().ShouldBe(deckId);
+                source.GetProperty("iteration").GetInt32().ShouldBe(1);
+                source.GetProperty("stale").GetBoolean().ShouldBeTrue();
                 result.GetProperty("deck").GetProperty("story").GetProperty("slides")[0].GetRawText()
                     .ShouldContain("The lock is released even when the save throws");
                 if (action == "regenerate")
+                {
                     result.GetProperty("version").GetProperty("version").GetInt32().ShouldBe(2);
+                    result.GetProperty("deck").GetProperty("slideVersions").EnumerateArray()
+                        .Select(v => v.GetProperty("version").GetInt32()).ShouldBe([1, 2]);
+                }
+                else
+                {
+                    result.GetProperty("cached").GetBoolean().ShouldBeFalse();
+                    result.GetProperty("modelCalls").GetInt32().ShouldBe(1);
+                    result.GetProperty("deck").GetProperty("slideVersions").GetArrayLength().ShouldBe(0);
+                }
             }
-            factory.Completions.Requests.Count.ShouldBe(calls + 1);
+            (await client.GetFromJsonAsync<JsonElement>(path, ct)).GetProperty("currentDeckId").GetGuid().ShouldBe(current);
+            var cached = await OpenAsync(client, id, null);
+            cached.GetProperty("cached").GetBoolean().ShouldBeTrue();
+            cached.GetProperty("modelCalls").GetInt32().ShouldBe(0);
+            cached.GetProperty("deck").GetProperty("id").GetGuid().ShouldBe(current);
+            factory.Completions.Requests.Count.ShouldBe(calls + (action == "legacy" ? 1 : 2));
         }
         finally
         {
