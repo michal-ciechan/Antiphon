@@ -238,6 +238,43 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
         (await RunAsync(approval.RunId, ct)).PendingRoundHead.ShouldBe(PushedHead);
     }
 
+    /// <summary>
+    /// GitHub #308 (follow-up): the event consumer can fall behind (#321), so a push event may be handled after the round on its head has
+    /// started. A push of the head the run already took holds no round, and a hold recorded for a head before a round took it goes when
+    /// that late event comes, so no second round waits for the same head.
+    /// </summary>
+    [Test]
+    public async Task C308_a_late_push_event_for_the_head_the_run_already_took_holds_no_round(CancellationToken ct)
+    {
+        var approval = await SeedAsync(ct, nodeId: "human-approve", kind: ReviewGateKind.ApprovalGate, routeOutcome: "clean");
+        var now = DateTime.UtcNow;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var service = ActivatorUtilities.CreateInstance<ReviewService>(scope.ServiceProvider, new ReviewViewer("ops", null, []));
+            (await service.HoldRoundAsync(approval.RunId, ReviewedHead, now, "author", 14400, null, ct)).ShouldBeNull();
+            (await RunAsync(approval.RunId, ct)).PendingRoundHead.ShouldBeNull();
+            (await service.HoldRoundAsync(approval.RunId, PushedHead, now, "author", 14400, null, ct)).ShouldBe(now.AddHours(4));
+        }
+
+        // A round takes the pushed head before its (late) push event is handled.
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var subject = await db.ReviewRuns.Where(run => run.Id == approval.RunId).Select(run => run.SubjectId).SingleAsync(ct);
+            await db.ReviewSubjects.Where(row => row.Id == subject).ExecuteUpdateAsync(row => row.SetProperty(s => s.HeadSha, PushedHead), ct);
+        }
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var service = ActivatorUtilities.CreateInstance<ReviewService>(scope.ServiceProvider, new ReviewViewer("ops", null, []));
+            (await service.RoundStillPendingAsync(approval.RunId, PushedHead, ct)).ShouldBeFalse("its timer starts no second round");
+            (await service.HoldRoundAsync(approval.RunId, PushedHead, now.AddMinutes(2), "author", 14400, null, ct)).ShouldBeNull();
+        }
+
+        var after = await RunAsync(approval.RunId, ct);
+        (after.PendingRoundHead, after.PendingRoundDueAt, after.PendingRoundPushes).ShouldBe(((string?)null, (DateTime?)null, 0));
+    }
+
     [Test]
     public async Task Push_while_an_approval_gate_is_open_still_supersedes_it(CancellationToken ct)
     {

@@ -630,7 +630,10 @@ A debounced round is kept on the run, not only in the server's memory:
   button, a comment command, the next round after a wait) clears the pending round, so nothing fires again at the old
   time.
 - **A push moves it.** Each new head moves the start to that push plus `updateDebounceSeconds`. The same head seen
-  again (a redelivered event, a polling pass) leaves it where it is.
+  again (a redelivered event, a polling pass) leaves it where it is. A push of the head the run already took holds
+  no round: when the event consumer lags (#321) and handles a push after the round on that head started, nothing is
+  pending and no second round comes at the debounce time. A hold recorded that way before this fix shows no timer, and
+  its time starts nothing (the late event, or its timer, clears it).
 - **Maximum wait.** `updateDebounceMaxSeconds` (default unset: no maximum) caps the wait at that long after the first
   unreviewed push, however often pushes reset the debounce. With a 4-hour debounce, `updateDebounceMaxSeconds: 28800`
   and a push every hour, the round starts 8 hours after the first push. It is inherited field by field like the other

@@ -1035,6 +1035,17 @@ API is off-limits), so the owner pulls each card the sprint takes out of the pip
 **Principle (the agent's reading):** A card is a plan, not a claim. An open issue nobody is working on is backlog, whoever
 queued it; the only real conflict is a branch someone is writing to at the same time.
 
+### 2026-12-17 - Card-owned issues: the latest first
+
+The agent had taken card-owned issues lowest first (#313, #314, #315, then #316). The owner asked "Can we mark the card as in
+progress? Let's start with last issues". The agent cannot mark a card: the board lives in the instance's API, which the agent
+may not call, so the owner moves each card. The order is now the highest open issue first: #324 is still being written by its
+card (CARD-2574), so #323, the generic on-disk store, comes next, then #322 and #321. The deck issues left (#316 to #319) wait
+until then; #316's draft is kept.
+
+**Principle (the agent's reading):** The newest issues carry the owner's current concern (here the slow code-host calls and the
+lagging event consumer measured that day), so they go before older polish.
+
 ---
 ## Where the agent's recommendation matched (for contrast)
 

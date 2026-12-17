@@ -726,6 +726,19 @@ public sealed class ReviewService(
         var run = await store.FindRunAsync(Scope, id, ReviewRunGraph.Subject, tracked: true, ct);
         if (run is null || ReviewRunActivityRule.IsTerminal(run.Status))
             return null;
+        // GitHub #308 (follow-up): a push of the head the run already took (a lagging event consumer handles it after the round on that
+        // head started) holds no round, and a hold left for that head goes: nothing is pending, and no second round comes at its time.
+        if (ReviewPendingRounds.Reviewed(run, head))
+        {
+            if (run.PendingRoundHead is not null && ReviewPendingRounds.Reviewed(run, run.PendingRoundHead))
+            {
+                ReviewPendingRounds.Clear(run);
+                run.UpdatedAt = Now();
+                await unit.SaveAsync(ct);
+                await PublishAsync(id, ct);
+            }
+            return null;
+        }
         if (run.Status == ReviewRunStatus.AtGate
             && await store.FindRunAsync(Scope, id, ReviewRunGraph.Walk, tracked: false, ct) is { } walked
             && (await work.OpenGatesTrackedAsync(id, ct)).Any(gate => IsBotRoundLimitHold(walked, gate)))
@@ -751,8 +764,9 @@ public sealed class ReviewService(
 
     /// <summary>GitHub #308: whether the run still waits for a round on <paramref name="head"/> (no other round has started since).</summary>
     internal async Task<bool> RoundStillPendingAsync(Guid id, string head, CancellationToken ct) =>
-        await store.FindRunAsync(Scope, id, ReviewRunGraph.Run, tracked: false, ct) is { PendingRoundHead: { } pending } run
-        && !ReviewRunActivityRule.IsTerminal(run.Status) && string.Equals(pending, head, StringComparison.OrdinalIgnoreCase);
+        await store.FindRunAsync(Scope, id, ReviewRunGraph.Subject, tracked: false, ct) is { PendingRoundHead: { } pending } run
+        && !ReviewRunActivityRule.IsTerminal(run.Status) && string.Equals(pending, head, StringComparison.OrdinalIgnoreCase)
+        && !ReviewPendingRounds.Reviewed(run, pending);
 
     /// <summary>
     /// GitHub #308: the debounced refresh for <paramref name="head"/> ran without starting a round (refused, paused, failed): the run no

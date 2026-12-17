@@ -74,6 +74,19 @@ public sealed class ReviewPendingRoundsTests
         open.PendingRoundMaxDueAt.ShouldBeNull();
     }
 
+    /// <summary>GitHub #308 (follow-up): a hold on the head the run already took (recorded from a late event) shows nothing.</summary>
+    [Test]
+    public void C308_a_hold_on_the_head_the_run_already_took_shows_no_pending_round()
+    {
+        var run = Run();
+        ReviewPendingRounds.Reviewed(run, Reviewed.ToUpperInvariant()).ShouldBeTrue();
+        ReviewPendingRounds.Reviewed(run, First).ShouldBeFalse();
+        ReviewPendingRounds.Hold(run, Reviewed, T0, null, 14400, null);
+        ReviewPendingRounds.Dto(run, paused: false).ShouldBeNull();
+        ReviewPendingRounds.Hold(run, First, T0.AddMinutes(1), null, 14400, null);
+        ReviewPendingRounds.Dto(run, paused: false).ShouldNotBeNull().LatestHead.ShouldBe(First);
+    }
+
     [Test]
     public void C308_a_finished_run_shows_no_pending_round_and_a_paused_one_says_so()
     {

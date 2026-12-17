@@ -36,6 +36,14 @@ public static class ReviewPendingRounds
         return run.PendingRoundDueAt.Value;
     }
 
+    /// <summary>
+    /// GitHub #308 (follow-up): whether the run already took <paramref name="head"/>: a round started on it (the subject's head moves only
+    /// when a round takes a head; an update-only refresh records it as behind instead). A push of that head waits for no round, however
+    /// late its event comes.
+    /// </summary>
+    public static bool Reviewed(ReviewRun run, string? head) =>
+        head is { Length: > 0 } && run.Subject?.HeadSha is { Length: > 0 } taken && string.Equals(taken, head, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>A time left in short units: "3h 12m", "45m", "2d 3h", "under a minute".</summary>
     public static string Remaining(TimeSpan left)
     {
@@ -66,9 +74,13 @@ public static class ReviewPendingRounds
         run.PendingRoundPushes = 0;
     }
 
-    /// <summary>The run's pending round for the API, or null when none is pending or the run is finished.</summary>
+    /// <summary>
+    /// The run's pending round for the API, or null when none is pending, the run is finished, or the held head is the one the run
+    /// already took (a hold recorded from a late event before GitHub #308's follow-up; its timer starts nothing).
+    /// </summary>
     public static ReviewPendingRoundDto? Dto(ReviewRun run, bool paused) =>
         run.PendingRoundHead is { } head && run.PendingRoundDueAt is { } due && !ReviewRunActivityRule.IsTerminal(run.Status)
+        && !Reviewed(run, head)
             ? new ReviewPendingRoundDto(head, run.Subject?.HeadSha is { Length: > 0 } reviewed ? reviewed : null, due, run.PendingRoundMaxDueAt,
                 run.PendingRoundDebounceSeconds ?? 0, Math.Max(1, run.PendingRoundPushes), run.PendingRoundLastPushAt, run.PendingRoundLastPushBy,
                 paused)
