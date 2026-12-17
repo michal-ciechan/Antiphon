@@ -569,7 +569,7 @@ public sealed partial class ReviewPoller
             var timer = previous?.Timer ?? CancellationTokenSource.CreateLinkedTokenSource(_refreshLifetime.Token);
             _pendingRefreshes[id] = new(due, head, repositoryKey, pr, refresh, timer);
             if (!running)
-                _ = RunPendingRefreshAsync(id, timer);
+                _ = RunPendingRefreshAsync(id, timer, timer.Token);
         }
     }
 
@@ -677,9 +677,12 @@ public sealed partial class ReviewPoller
                 pending.Timer.Cancel();
     }
 
-    private async Task RunPendingRefreshAsync(Guid id, CancellationTokenSource timer)
+    /// <summary>
+    /// Waits for and runs the run's debounced refresh. <paramref name="ct"/> is <paramref name="timer"/>'s token: shutdown or a
+    /// GitHub #307 review request (<see cref="CancelPendingRefresh"/>) cancels it.
+    /// </summary>
+    private async Task RunPendingRefreshAsync(Guid id, CancellationTokenSource timer, CancellationToken ct)
     {
-        var ct = timer.Token;
         PendingRefresh? ran = null;
         try
         {
