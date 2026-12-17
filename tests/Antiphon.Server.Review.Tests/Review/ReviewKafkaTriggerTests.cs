@@ -1,3 +1,6 @@
+using System.Text;
+using Confluent.Kafka;
+using Microsoft.Extensions.Configuration;
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
@@ -447,6 +450,308 @@ public class ReviewKafkaTriggerTests
         JsonSerializer.Serialize(shape).ShouldNotContain("private");
         var wide = JsonSerializer.SerializeToElement(Enumerable.Range(0, 100).ToDictionary(n => $"key{n}", n => n));
         ReviewTriggerCoverage.Shape(wide).Count.ShouldBe(64);
+    }
+
+    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(2);
+
+    [Test]
+    public async Task C2572_first_record_keeps_its_restart_position()
+    {
+        await using var busy = new Broker();
+        var seven = busy.Workers.Seed(7);
+        var eight = busy.Workers.Seed(8);
+        var delivery = Guid.NewGuid();
+        var record = Broker.Record(0, 10, delivery);
+        var hold = new ReadGate();
+        busy.Workers.Host.BeforeGetPullRequest = (_, ct) => hold.Wait(ct);
+        ConsumeResult<string, string> restart;
+        Task original;
+        try
+        {
+            await busy.Read(record);
+            await hold.Entered.Task.WaitAsync(Guard);
+            busy.Journal.Take(2).ToArray().ShouldBe(["save 0/10", $"route {delivery}"], "first handoff");
+            original = busy.Offsets.Oldest().ShouldNotBeNull();
+            restart = busy.RestartRecord();
+            await busy.Read(Broker.Record(0, 11));
+            await busy.Read(Broker.Record(1, 50));
+            await busy.Read(Broker.Record(1, 51));
+            busy.Saved(0).ShouldBe([10L], "blocked prefix");
+            busy.Saved(1).ShouldBe([50L, 51L, 52L], "independent prefix");
+        }
+        finally
+        {
+            hold.Release.TrySetResult();
+        }
+        await original.WaitAsync(Guard);
+        await busy.Read(Broker.Record(1, 52));
+        busy.Saved(0).ShouldBe([10L, 12L], "finished prefix");
+        busy.CheckBoth(delivery, seven, eight);
+        await Replay(restart, delivery, seven, eight);
+
+        await using var failed = new Broker { FailSave = true };
+        failed.Workers.Seed(7, run: seven);
+        Exception? error = null;
+        try { await failed.Read(record); }
+        catch (Exception ex) { error = ex; }
+        failed.Routes.Count.ShouldBe(0, "failed save");
+        (failed.Attempts.Count, failed.Saved(0).Length, failed.Offsets.Uncommitted, failed.Workers.Queue.ToDto().Lanes)
+            .ShouldBe((1, 0, 0, 0), "failed admission");
+        failed.Workers.Saves.ShouldBeEmpty("failed save recipients");
+        error.ShouldBeSameAs(failed.Failure, "save exception");
+        await Replay(record, delivery, seven);
+
+        foreach (var refuse in new[] { true, false })
+        {
+            await using var stopped = new Broker();
+            var id = stopped.Workers.Seed(7);
+            var key = Guid.NewGuid();
+            var gate = new ReadGate();
+            stopped.Workers.Host.BeforeGetPullRequest = (_, ct) => gate.Wait(ct);
+            if (refuse) stopped.Workers.Queue.Dispose();
+            await stopped.Read(Broker.Record(0, 10, key));
+            if (!refuse)
+            {
+                await gate.Entered.Task.WaitAsync(Guard);
+                stopped.Workers.Queue.Dispose();
+                await gate.Exited.Task.WaitAsync(Guard);
+                await stopped.Idle();
+                stopped.Receipt.Completion.IsCompleted.ShouldBeFalse("shutdown receipt");
+            }
+            await stopped.Read(Broker.Record(0, 11));
+            stopped.Saved(0).Last().ShouldBe(10L, refuse ? "refused enqueue" : "shutdown prefix");
+            stopped.Workers.Saves.ShouldBeEmpty("shutdown writes");
+            stopped.Workers.Queue.ToDto().Failed.ShouldBe(0L, "shutdown failures");
+            await Replay(stopped.RestartRecord(), key, id);
+        }
+
+        static async Task Replay(ConsumeResult<string, string> retained, Guid key, Guid id, Guid? sibling = null)
+        {
+            await using var fresh = new Broker();
+            fresh.Workers.Seed(7, run: id);
+            if (sibling.HasValue) fresh.Workers.Seed(8, "C", sibling);
+            fresh.Workers.Host.Pr(7).HeadSha = "B";
+            await fresh.Read(retained);
+            await fresh.Receipt.Completion.WaitAsync(Guard);
+            await fresh.Read(Broker.Record(0, 11));
+            fresh.Workers.Saves.Single(s => s.Pr == 7).Head.ShouldBe("B", "replayed head");
+            fresh.Workers.Saves.ShouldBe([new RefreshFixture.Save(key, fresh.Workers.Id, 7, id, "live 7", "B", "B")], "replay recipients");
+            fresh.Saved(0).Last().ShouldBe(12L, "replay committed");
+            fresh.Workers.Queue.ToDto().Failed.ShouldBe(0L, "replay failures");
+        }
+    }
+
+    [Test]
+    public async Task C2572_reassignment_joins_unfinished_delivery()
+    {
+        await using var broker = new Broker();
+        var seven = broker.Workers.Seed(7);
+        var eight = broker.Workers.Seed(8);
+        var delivery = Guid.NewGuid();
+        var record = Broker.Record(0, 10, delivery);
+        var first = new ReadGate();
+        var second = new ReadGate();
+        broker.Workers.Host.BeforeGetPullRequest = (target, ct) => (target.PrNumber == 7 ? first : second).Wait(ct);
+        await broker.Read(record, high: 12);
+        var original = broker.Offsets.Oldest().ShouldNotBeNull();
+        Task? duplicate = null, replay = null;
+        try
+        {
+            await first.Entered.Task.WaitAsync(Guard);
+            broker.Workers.Health.ToDto().Lag.ShouldBe(1L, "initial lag");
+            (broker.Routes.Count, broker.Applies.Count).ShouldBe((1, 1), "original handoff");
+            broker.Offsets.Drop([0]);
+            duplicate = broker.Read(record, high: 12);
+            duplicate.IsCompleted.ShouldBeTrue("duplicate handoff");
+            await duplicate;
+            broker.Routes.Count.ShouldBe(1, "apply once");
+            broker.Saved(0).Count(n => n > 10).ShouldBe(0, "duplicate prefix");
+            broker.Saved(0).ShouldBe([10L, 10L], "assignment saves");
+            replay = broker.Offsets.Oldest().ShouldNotBeNull();
+            await broker.Read(Broker.Record(0, 11));
+            var status = broker.Workers.Health.ToDto();
+            (status.Lag, status.Refresh!.Running, status.Refresh.Waiting, broker.Offsets.Uncommitted, broker.Applies.Count)
+                .ShouldBe((0L, 1, 1, 2, 1), "lag vs depth");
+            first.Release.SetResult();
+            await second.Entered.Task.WaitAsync(Guard);
+            await broker.Read(Broker.Record(0, 12));
+            broker.Workers.Saves.Count.ShouldBe(1, "first saved");
+            broker.Saved(0).Last().ShouldBe(10L, "second pending");
+        }
+        finally
+        {
+            first.Release.TrySetResult();
+            second.Release.TrySetResult();
+            await Task.WhenAll(original, duplicate ?? Task.CompletedTask, replay ?? Task.CompletedTask).WaitAsync(Guard);
+        }
+        await broker.Read(Broker.Record(0, 13, delivery));
+        broker.Saved(0).ShouldBe([10L, 10L, 14L], "completed duplicate");
+        broker.Routes.Count(d => d == delivery).ShouldBe(1, "one route");
+        broker.Applies.ShouldBe([delivery], "one apply");
+        broker.CheckBoth(delivery, seven, eight);
+    }
+
+    [Test]
+    public async Task C2572_cancelled_handoff_allows_redelivery()
+    {
+        await using var broker = new Broker();
+        var run = broker.Workers.Seed(7);
+        foreach (var boundary in new[] { "route", "apply" })
+        {
+            var id = Guid.NewGuid();
+            var offset = boundary == "route" ? 10 : 12;
+            var record = Broker.Record(0, offset, id);
+            using var interrupted = new CancellationTokenSource();
+            broker.Interrupt = at => { if (at == boundary) interrupted.Cancel(); };
+            await Should.ThrowAsync<OperationCanceledException>(() => broker.Read(record, ct: interrupted.Token));
+            broker.Offsets.Uncommitted.ShouldBe(0, "cancelled offset");
+            broker.Workers.Saves.Where(s => s.Delivery == id).ShouldBeEmpty("interrupted saves");
+            broker.Interrupt = null;
+            await broker.Read(record);
+            broker.Routes.Count(d => d == id).ShouldBe(2, "retry route");
+            await broker.Receipt.Completion.WaitAsync(Guard);
+            await broker.Read(Broker.Record(0, offset + 1, id));
+            broker.Routes.Count(d => d == id).ShouldBe(2, "completed routes");
+            broker.Applies.Count(d => d == id).ShouldBe(1, "completed applies");
+            broker.Workers.Saves.Where(s => s.Delivery == id).ToArray().ShouldBe(
+                [new RefreshFixture.Save(id, broker.Workers.Id, 7, run, "live 7", "abc")], "retry recipient");
+            broker.Saved(0).Last().ShouldBe(offset + 2L, "retry committed");
+        }
+        broker.Workers.Queue.ToDto().Failed.ShouldBe(0L, "retry failures");
+    }
+
+    private sealed class ReadGate
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Exited { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public async Task Wait(CancellationToken ct)
+        {
+            Entered.TrySetResult();
+            try { await Release.Task.WaitAsync(ct); }
+            finally { Exited.TrySetResult(); }
+        }
+    }
+
+    // One group and topic. Keep broker positions separate from committed offsets and recipient saves.
+    private sealed class Broker : IReviewTriggerActions, IAsyncDisposable
+    {
+        private const string Topic = "reviews";
+        private readonly ReviewKafkaTriggerConsumer _handler;
+        private readonly IConsumer<string, string> _consumer;
+        private readonly Dictionary<TopicPartition, (Offset Position, Offset High)> _positions = [];
+        private readonly Dictionary<TopicPartitionOffset, ConsumeResult<string, string>> _log = [];
+        private readonly List<TopicPartitionOffset> _commits = [];
+        public List<TopicPartitionOffset> Attempts { get; } = [];
+        public List<string> Journal { get; } = [];
+        public List<Guid> Routes { get; } = [];
+        public List<Guid> Applies { get; } = [];
+        public Action<string>? Interrupt { get; set; }
+        public bool FailSave { get; init; }
+        public Exception Failure { get; } = new InvalidOperationException("injected save failure");
+        public RefreshFixture Workers { get; } = new();
+        public ReviewKafkaOffsets Offsets { get; } = new();
+        public ReviewTriggerReceipt Receipt { get; private set; } = null!;
+
+        public Broker()
+        {
+            var dispatcher = new ReviewTriggerDispatcher(this, Workers.Health, NullLogger<ReviewTriggerDispatcher>.Instance);
+            _handler = new(Options.Create(new ReviewTriggerSettings { Kafka = new() { Enabled = true, Topic = Topic } }),
+                Options.Create(new ReviewPollingSettings()), new ConfigurationBuilder().Build(), dispatcher,
+                Workers.Health, NullLogger<ReviewKafkaTriggerConsumer>.Instance);
+            _consumer = RefreshFixture.Port.For<IConsumer<string, string>>(Call);
+            Workers.Health.Started();
+        }
+
+        public static ConsumeResult<string, string> Record(int partition, long offset, Guid? delivery = null) => new()
+        {
+            Topic = Topic, Partition = partition, Offset = offset,
+            Message = new()
+            {
+                Headers = new()
+                {
+                    { "X-GitHub-Event", Encoding.UTF8.GetBytes(delivery is null ? "star" : "status") },
+                    { "X-GitHub-Delivery", Encoding.UTF8.GetBytes((delivery ?? Guid.NewGuid()).ToString("D")) },
+                },
+                Value = """{"repository":{"id":1,"full_name":"acme/widgets"},"state":"success","sha":"abc"}""",
+            },
+        };
+
+        public Task Read(ConsumeResult<string, string> record, long? high = null, CancellationToken ct = default)
+        {
+            _log[record.TopicPartitionOffset] = record;
+            var next = record.Offset.Value + 1;
+            _positions[record.TopicPartition] = (next, high ?? next);
+            return _handler.HandleRecordAsync(_consumer, Offsets, record, Topic, new(), ct);
+        }
+
+        public long[] Saved(int partition) => _commits.Where(o => o.Partition.Value == partition).Select(o => o.Offset.Value).ToArray();
+        public ConsumeResult<string, string> RestartRecord() => _log[_commits.Last(o => o.Partition.Value == 0)];
+
+        private object? Call(string method, object?[] args)
+        {
+            switch (method)
+            {
+                case "get_Assignment": return _positions.Keys.ToList();
+                case "Position": return _positions[(TopicPartition)args[0]!].Position;
+                case "GetWatermarkOffsets": return new WatermarkOffsets(0, _positions[(TopicPartition)args[0]!].High);
+                case "Commit" when args is [IEnumerable<TopicPartitionOffset> offsets]:
+                    var batch = offsets.ToArray();
+                    Attempts.AddRange(batch);
+                    if (FailSave && Attempts.Count == batch.Length) throw Failure;
+                    foreach (var saved in batch)
+                    {
+                        _commits.Add(saved);
+                        Journal.Add($"save {saved.Partition.Value}/{saved.Offset.Value}");
+                    }
+                    return null;
+                default: throw new NotSupportedException(method);
+            }
+        }
+
+        public Task<ReviewTriggerRoute?> RouteAsync(ReviewTriggerAction action, ReviewWebhookEvent? evt, CancellationToken ct)
+        {
+            var id = Guid.Parse(action.DeliveryId!);
+            Journal.Add($"route {id}");
+            Routes.Add(id);
+            Interrupt?.Invoke("route");
+            ct.ThrowIfCancellationRequested();
+            return Workers.Actions.RouteAsync(action, evt, ct);
+        }
+
+        public Task ApplyAsync(ReviewTriggerRoute route, ReviewTriggerAction action, ReviewWebhookEvent? evt, CancellationToken ct)
+        {
+            Interrupt?.Invoke("apply");
+            ct.ThrowIfCancellationRequested();
+            Receipt = ReviewTriggerReceipt.Current!;
+            Applies.Add(Guid.Parse(action.DeliveryId!));
+            return Workers.Actions.ApplyAsync(route, action, evt, ct);
+        }
+
+        public Task<ReviewPollingRepoPassDto> PollFallbackAsync(ReviewPollingRepo repo, CancellationToken ct) => throw new NotSupportedException();
+        public Task PollAllAsync(CancellationToken ct) => throw new NotSupportedException();
+
+        public void CheckBoth(Guid delivery, Guid seven, Guid eight)
+        {
+            Workers.Saves.ShouldBe([new RefreshFixture.Save(delivery, Workers.Id, 7, seven, "live 7", "abc"),
+                new RefreshFixture.Save(delivery, Workers.Id, 8, eight, "live 8", "abc")], "both recipients");
+            Workers.Queue.ToDto().Failed.ShouldBe(0L, "worker failures");
+        }
+
+        public async Task Idle()
+        {
+            using var guard = new CancellationTokenSource(Guard);
+            while (Workers.Queue.ToDto().Running > 0)
+                await Task.Delay(1, guard.Token);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            Workers.Queue.Dispose();
+            await Idle();
+            _handler.Dispose();
+            Workers.Dispose();
+        }
     }
 
     private static ReviewWebhookEvent OpenEvent(string delivery, int pr = 42) => new("pull_request", "opened",
