@@ -1,8 +1,11 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using Antiphon.Observability;
 using Antiphon.Resilience;
 using Antiphon.Server.Api.Middleware;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Decisions;
+using Antiphon.Server.Application.Review.Stats;
 using Antiphon.Server.Infrastructure.Review;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
@@ -41,6 +44,20 @@ public static class ObservabilityComposition
 
         // The 404 fallback and the BYOA gate read the owned prefixes; /metrics is one only while it is served.
         builder.Services.AddSingleton(new ServerRoutePrefixes(metricsOwned: prometheus));
+        builder.Services.AddSingleton(services =>
+        {
+            var calls = new CodeHostCallStats();
+            try
+            {
+                services.GetRequiredService<IMeterFactory>().Create(GitHubCodeHost.MeterName)
+                    .CreateObservableGauge<double>("review.code_host.http.recent.duration", () => RecentDurations(calls), "s");
+            }
+            catch (Exception)
+            {
+                // Instrument publication can invoke third-party listeners while DI is constructing a GitHub adapter.
+            }
+            return calls;
+        });
 
         builder.Services.AddOpenTelemetry()
             .ConfigureResource(resource => resource.AddService("Antiphon"))
@@ -65,6 +82,22 @@ public static class ObservabilityComposition
                 if (prometheus)
                     metrics.AddPrometheusExporter();
             });
+    }
+
+    private static IEnumerable<Measurement<double>> RecentDurations(CodeHostCallStats calls)
+    {
+        foreach (var (method, route, caller, summary) in calls.ByRouteAndCaller())
+        {
+            Measurement<double> Sample(string statistic, double milliseconds) =>
+                new(milliseconds / 1000, new TagList
+                {
+                    { "method", method }, { "route", route }, { "caller", caller }, { "statistic", statistic },
+                });
+
+            yield return Sample("p50", summary.P50Ms);
+            yield return Sample("p95", summary.P95Ms);
+            yield return Sample("max", summary.MaxMs);
+        }
     }
 
     /// <summary>

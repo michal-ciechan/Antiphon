@@ -2,7 +2,7 @@ namespace Antiphon.Server.Application.Review;
 
 /// <summary>
 /// Correlates code-host log entries across async review calls, including callbacks that reuse an outer host binding.
-/// Only the fixed caller names go to metrics. Run and delivery IDs stay in the log.
+/// Only the fixed caller names go to metrics. Run and delivery IDs stay in the log and operator report.
 /// </summary>
 internal sealed record CodeHostCallContext
 {

@@ -1718,6 +1718,19 @@ exporter is off (`Observability__ConsoleExporter__Enabled`, default `false`), so
 span dumps. A request to an unknown server route is one information line with its method and path
 (GitHub #203).
 
+**Code host calls.** Review operators can open **Review runs → Code host calls** at
+`/reviews/stats/code-host` even with Prometheus and debug logging off. This server keeps
+the last 8,192 GitHub measurements in memory. Restarting clears the history. The page shows
+the retained count, the count since startup and the time range so you can spot rollover.
+Both tables rank groups by total elapsed time, including body reads. They show counts,
+median, nearest-rank p95, maximum and request and response body bytes.
+
+Select an endpoint to see which callers contribute to its cost. Select a caller to narrow
+both tables further. The history shows up to 50 matching calls per page with HTTP status
+or `error`, duration, bytes, a run link and the webhook type and delivery ID when known.
+**Older calls** uses the last row as a cursor. New traffic can evict older calls.
+**Refresh report** reads the latest local measurements without contacting GitHub.
+
 To find which review operations send the most GitHub requests, group the last hour of calls
 by caller and normalized endpoint in Prometheus.
 
@@ -1730,6 +1743,10 @@ use the same dimensions plus `status`. Each page and conditional request counts 
 Nested reads use the innermost caller, so an intake's CODEOWNERS fetch appears under `owners`.
 Other callers include `intake`, `thread-sync`, `fix-check`, `checks`, `poll`, `trigger`, `refresh`
 and `workflow`. Calls outside these operations use `other`.
+
+The `review_code_host_http_recent_duration_seconds` gauge reports seconds for the same
+in-memory window by `method`, `route`, `caller` and `statistic` (`p50`, `p95`, `max`) across
+statuses. Use the duration histogram for queries over a different time range.
 
 For individual calls, set `Serilog:MinimumLevel:Override:Antiphon.Server.Infrastructure.Review.GitHubCodeHost`
 to `Debug`. The server logs elapsed seconds and body bytes with the normalized route, caller and
