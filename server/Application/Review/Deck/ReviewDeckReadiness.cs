@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Execution;
@@ -8,22 +9,41 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Antiphon.Server.Application.Review.Deck;
 
+// Include the execution even for an empty publication. Before Publish, bind the deck
+// to the actual pending evidence. The live set also changes when a finding is closed.
+internal sealed record ReviewDeckEvidence(Guid? PublicationId, IReadOnlyList<FindingCandidate> Findings)
+{
+    internal string Key { get; } = Hash(new { PublicationId, Findings = Findings.OrderBy(f => f.Cid, StringComparer.Ordinal) });
+
+    internal static string Hash(object value) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value, ReviewWalk.Json)));
+
+    internal static bool Matches(ReviewDeck deck, string key)
+    {
+        using var story = JsonDocument.Parse(deck.StoryJson);
+        return story.RootElement.TryGetProperty("findingEvidence", out var stamp)
+            && stamp.ValueKind == JsonValueKind.String && stamp.ValueEquals(key);
+    }
+}
+
 /// <summary>Decisions needed to use a per-PR deck in this iteration of the pinned workflow.</summary>
 internal static class ReviewDeckReadiness
 {
     // Callers have already checked the owner's current decisions. A same-head hit can
     // still be unusable if the slide writer cannot recover its original graph.
-    internal static async Task<bool> CanReuseAsync(ReviewWalk current, IReviewDeckStore decks, ReviewDeckHeader header, CancellationToken ct)
+    internal static async Task<ReviewDeck?> ReusableAsync(ReviewWalk current, IReviewDeckStore decks, ReviewDeckHeader header,
+        ReviewDeckEvidence evidence, CancellationToken ct)
     {
+        if (await decks.FindAsync(header.Id, ct) is not { } deck || !ReviewDeckEvidence.Matches(deck, evidence.Key))
+            return null;
         if (header.Iteration == current.Iteration.Iteration)
-            return true;
+            return deck;
         if (current.Run.Iterations.FirstOrDefault(i => i.Iteration == header.Iteration) is not { } iteration ||
-            await decks.FindAsync(header.Id, ct) is not { } deck ||
             await OriginalWorkflowAsync(current.Services.GetRequiredService<IReviewStore>(), deck, ct) is not { } workflow)
-            return false;
+            return null;
         var original = new ReviewWalk(current.Services, current.Store, current.Work, current.Run, iteration,
             workflow, current.Services.GetRequiredService<TimeProvider>());
-        return MissingInputs(original).Count == 0;
+        return MissingInputs(original).Count == 0 ? deck : null;
     }
 
     internal static async Task<WorkflowDefinition?> OriginalWorkflowAsync(IReviewStore store, ReviewDeck deck, CancellationToken ct)

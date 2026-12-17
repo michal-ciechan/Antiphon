@@ -25,7 +25,10 @@ public sealed record ReviewDeckInputs(
     IReadOnlyList<FindingCandidate> Findings,
     string? SizeBucket,
     CodeHostPullRequestSignals? Signals,
-    string? Focus);
+    string? Focus)
+{
+    internal string? FindingEvidence { get; init; }
+}
 
 /// <summary>A question seeded by code: a verified finding (with its file:line) or a high-risk selected check no finding answers.</summary>
 public sealed record ReviewDeckSeed(string Id, string Level, string Body, string DefaultAsk, IReadOnlyList<DeckRef> Refs, string Source, string? CheckId);
@@ -812,6 +815,7 @@ public static class ReviewDeckBuilder
             problems.Add($"{ImagesKicker}: {draft.ImagesDropped} image(s) of the PR body left out: their files are not in {inputs.Repo}.");
         var story = new DeckStory(ReviewDeckSchema.Version, PrBlock(inputs, draft.FocusFile), slides)
         {
+            FindingEvidence = inputs.FindingEvidence,
             Kind = draft.Kind == ReviewDeckKinds.Reviewer ? null : draft.Kind,
             DiffCoverage = draft.Diff.Coverage,
         };
