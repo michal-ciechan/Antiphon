@@ -12,6 +12,7 @@ using Antiphon.Server.Infrastructure.Review;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
@@ -237,6 +238,123 @@ public partial class ReviewPollingApiTests
             {
                 RequestMessage = request, Content = JsonContent.Create(value),
             };
+        }
+    }
+
+    [Test]
+    [Arguments(25749, "listing")]
+    [Arguments(25750, "posting-login")]
+    [Arguments(25751, "post")]
+    [Arguments(25752, "lost-response")]
+    [Arguments(25753, "command")]
+    public async Task C2571_summary_recovers_after_exhaustion(int number, string fault)
+    {
+        var (client, poller, id, pr) = await DisputableRunAsync(number);
+        using var http = client;
+        var executor = factory.Services.GetRequiredService<IOptions<ReviewExecutorSettings>>().Value;
+        var enabled = executor.Enabled;
+        var login = factory.Host.PostingLogin;
+        var commandId = $"{number}1";
+        using var observer = factory.Services.CreateScope();
+        var claims = fault == "command"
+            ? observer.ServiceProvider.GetRequiredService<AppDbContext>().Set<ReviewPollingCommandClaim>().AsNoTracking()
+                .Where(c => c.RepositoryKey == DefaultIdentity.Key && c.PrNumber == number && c.CommentId == commandId)
+            : SummaryClaims(observer, number);
+        var log = new RecordingLogger<ReviewPublications>();
+        var unavailable = new CodeHostException(CodeHostFailureKind.Unavailable, "Temporary outage");
+        var posts = 0;
+        factory.Decisions.Reset();
+        factory.Decisions.Pick("fix_f1", "not-fixed", DecisionQuestionKind.Choice);
+        executor.Enabled = false;
+        factory.Host.PostingLogin = _ => ReviewWalk.BotLogin;
+        factory.Host.BeforeConversationReply = (_, _) =>
+        {
+            posts++;
+            if (fault is "post" or "command" || fault == "lost-response" && posts < 5)
+                throw unavailable;
+            return Task.CompletedTask;
+        };
+        factory.Host.AfterConversationReply = (_, comment, body) =>
+        {
+            factory.Host.Comment(number, comment, "antiphon", "NONE", body);
+            if (fault is "lost-response" or "posting-login")
+                throw unavailable;
+        };
+        try
+        {
+            if (fault == "command")
+            {
+                factory.Host.Comment(number, commandId, "lee", "COLLABORATOR", "/antiphon check-fixes");
+                (await PassAsync(poller)).CommandsHandled.ShouldBe(1);
+            }
+            else
+            {
+                using var scope = factory.Services.CreateScope();
+                var service = ActivatorUtilities.CreateInstance<ReviewService>(scope.ServiceProvider, new ReviewViewer("ops", null, []));
+                await service.CheckFixesCoreAsync(Guid.Parse(id), null, default);
+            }
+
+            if (fault == "listing")
+                factory.Host.ListConversationCommentsFailure = unavailable;
+            if (fault == "posting-login")
+            {
+                await RecoverSummaryAsync(log);
+                factory.Host.PostingLoginFailure = unavailable;
+            }
+            for (var i = 0; i < 5; i++)
+            {
+                if (fault == "command")
+                    (await PassAsync(poller)).CommandsHandled.ShouldBe(0);
+                else
+                    await RecoverSummaryAsync(log);
+            }
+            var pending = await claims.SingleAsync();
+            pending.AcknowledgedAt.ShouldBeNull();
+            factory.Decisions.Requests.ShouldHaveSingleItem();
+            var expectedPosts = fault switch { "listing" => 0, "posting-login" => 1, _ => 5 };
+            posts.ShouldBe(expectedPosts);
+            factory.Host.ListConversationCommentsFailure = null;
+            factory.Host.PostingLoginFailure = null;
+            factory.Host.BeforeConversationReply = null;
+            factory.Host.AfterConversationReply = null;
+
+            if (fault == "command")
+                await PassAsync(poller);
+            else
+                await RecoverSummaryAsync(log);
+            if (expectedPosts == 5)
+            {
+                // A healthy automatic pass still cannot spend a sixth attempt.
+                (await claims.SingleAsync()).AcknowledgedAt.ShouldBeNull();
+                pr.Read(p => p.ConversationReplies.Count).ShouldBe(fault == "lost-response" ? 1 : 0);
+            }
+            else
+                (await claims.SingleAsync()).AcknowledgedAt.ShouldNotBeNull();
+
+            // The same verdict may recover an exhausted delivery. Once acknowledged it stays quiet.
+            for (var i = 0; i < 2; i++)
+                (await RequestFixCheckAsync(client, id)).Verdicts.ShouldHaveSingleItem().Verdict.ShouldBe("not-fixed");
+            var receipt = await claims.SingleAsync();
+            receipt.AcknowledgedAt.ShouldNotBeNull();
+            receipt.CommentId.ShouldBe(pending.CommentId);
+            receipt.Reply.ShouldBe(pending.Reply);
+            pr.Read(p => p.ConversationReplies.ShouldHaveSingleItem()).ShouldContain(ReviewCommand.AnswerTag(receipt.CommentId));
+            pending.AckAttempts.ShouldBe(expectedPosts);
+            receipt.AckAttempts.ShouldBe(expectedPosts + 1);
+            if (fault is "post" or "lost-response")
+                log.Entries.ShouldContain(e => e.Level == LogLevel.Warning && e.Message.Contains("exhausted")
+                    && e.Message.Contains(pending.CommentId));
+            factory.Decisions.Requests.Count.ShouldBe(3);
+        }
+        finally
+        {
+            factory.Host.ListConversationCommentsFailure = null;
+            factory.Host.PostingLoginFailure = null;
+            factory.Host.PostingLogin = login;
+            factory.Host.BeforeConversationReply = null;
+            factory.Host.AfterConversationReply = null;
+            executor.Enabled = enabled;
+            await claims.Where(c => c.AcknowledgedAt == null).ExecuteDeleteAsync();
         }
     }
 }
