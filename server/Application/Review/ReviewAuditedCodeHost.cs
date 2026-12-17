@@ -118,6 +118,10 @@ internal sealed class ReviewAuditedCodeHost(
     public Task ApproveAsync(CodeHostTarget target, string sha, string body, CancellationToken ct) =>
         WriteAsync(target, "approved", sha, intent => inner.ApproveAsync(target, sha, intent.MarkBody(body), ct), ct);
 
+    public Task<bool> DismissApprovalAsync(CodeHostTarget target, string sha, string message, CancellationToken ct) =>
+        WriteAsync(target, "approval_dismissed", sha, _ => inner.DismissApprovalAsync(target, sha, message, ct), dismissed => new { dismissed }, ct,
+            dismissed => dismissed);
+
     public Task<CodeHostBranchUpdate> UpdateBranchAsync(CodeHostTarget target, string expectedHeadSha, CancellationToken ct) =>
         WriteAsync(target, "branch_updated", expectedHeadSha, _ => inner.UpdateBranchAsync(target, expectedHeadSha, ct),
             update => new { update.Updated, update.NewHeadSha }, ct, update => update.Updated);

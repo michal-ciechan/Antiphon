@@ -101,3 +101,38 @@ describe('GH283 run health badge', () => {
     expect(within(card).getAllByTestId('review-run-health-check').map((c) => c.dataset.state)).toEqual(['failed', 'passed'])
   })
 })
+
+describe('GH337 watched checks and check descriptions', () => {
+  it('GH337_a_watched_run_says_its_checks_are_read_after_the_approval', async () => {
+    const running = { ...checks('pending', [{ name: 'build', state: 'pending', url: null }]), watching: true }
+    expect(healthParts(await aRun({ status: 'AtGate', checks: running })).map((p) => p.label)).toEqual(['⏳ CI running after approval (0/1)'])
+    const red = { ...checks('failed', [{ name: 'build', state: 'failed', url: null }]), watching: true }
+    expect(healthParts(await aRun({ status: 'AtGate', checks: red })).map((p) => p.label)).toEqual(['🔴 CI failed after approval: build'])
+  })
+
+  it('GH337_the_hover_card_shows_each_checks_description_and_calls_out_one_that_waits_for_approvals', async () => {
+    const run = await aRun({
+      checks: checks('pending', [
+        { name: 'build', state: 'passed', url: null, description: 'Build succeeded' },
+        {
+          name: 'approval-bot/bot-review',
+          state: 'pending',
+          url: null,
+          description: 'Bot PR by renovate requires 2 approvals (1 so far)',
+          waitsForApprovals: true,
+        },
+      ]),
+    })
+    renderWithProviders(<RunHealthBadge run={run} />)
+
+    await userEvent.setup().hover(screen.getByTestId('review-run-health'))
+
+    const card = await screen.findByTestId('review-run-health-card')
+    expect(within(card).getAllByTestId('review-run-health-check-description').map((d) => d.textContent)).toEqual([
+      ' · Build succeeded',
+      ' · Bot PR by renovate requires 2 approvals (1 so far)',
+    ])
+    expect(within(card).getAllByTestId('review-run-health-check-approvals')).toHaveLength(1)
+    expect(within(card).queryByTestId('review-run-health-watching')).toBeNull()
+  })
+})

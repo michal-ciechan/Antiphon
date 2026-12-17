@@ -3422,18 +3422,18 @@
     },
     {
       "path": "server/Application/Interfaces/ICodeHost.cs",
-      "classes": 90,
+      "classes": 91,
       "reason": "cap",
-      "owed": 65,
+      "owed": 66,
       "first": [
+        "ReviewFileConventionsTests",
         "ReviewLayerBundleTests",
         "ChangeUnitTests",
         "GitHubThreadResolutionTests",
         "ReviewCodeOwnersResolveTests",
         "ReviewShippedDeltaDetectionTests",
         "ReviewShippedRangeSelectionTests",
-        "ReviewDeckKindsTests",
-        "ReviewReplyIntentsTests"
+        "ReviewDeckKindsTests"
       ],
       "owedClasses": [
         "AfterMergeApiTests",
@@ -3465,6 +3465,7 @@
         "ReviewEvalsTests",
         "ReviewExecutionSummaryApiTests",
         "ReviewExternalTwinsTests",
+        "ReviewFileConventionsTests",
         "ReviewFinalPromptTests",
         "ReviewGateChecksTests",
         "ReviewGuardTests",
@@ -3922,15 +3923,17 @@
     },
     {
       "path": "server/Application/Review/ReviewPolicySettingsValidator.cs",
-      "classes": 28,
+      "classes": 29,
       "reason": "cap",
-      "owed": 3,
+      "owed": 4,
       "first": [
+        "ReviewRiskTierTests",
         "ReviewRoundsPolicyTests",
         "ReviewRoutedGroupingTests",
         "ReviewRunQueryTests"
       ],
       "owedClasses": [
+        "ReviewRiskTierTests",
         "ReviewRoundsPolicyTests",
         "ReviewRoutedGroupingTests",
         "ReviewRunQueryTests"
@@ -9615,18 +9618,18 @@
     },
     {
       "path": "server/Application/Settings/ReviewCodeHostSettings.cs",
-      "classes": 81,
+      "classes": 82,
       "reason": "cap",
-      "owed": 56,
+      "owed": 57,
       "first": [
+        "ReviewDisputedGateSettlementTests",
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
         "ReviewLayerReviewerCountTests",
         "ReviewPromptNodeTests",
         "OidcActivationModeTests",
         "ReviewBaseMovedScopeTests",
-        "ReviewCodeOwnersTests",
-        "ReviewCommandNodeTests"
+        "ReviewCodeOwnersTests"
       ],
       "owedClasses": [
         "AgentTaskAssignmentEndpointTests",
@@ -9644,6 +9647,7 @@
         "ReviewDelegationRunnerApiTests",
         "ReviewDeltaReviewedHeadTests",
         "ReviewDiffSourceTests",
+        "ReviewDisputedGateSettlementTests",
         "ReviewEndToEndApiTests",
         "ReviewEvalBudgetTests",
         "ReviewEvalsTests",
@@ -9816,9 +9820,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
-      "classes": 97,
+      "classes": 98,
       "reason": "cap",
-      "owed": 72,
+      "owed": 73,
       "first": [
         "ReviewDeckKindsTests",
         "ReviewPolicyLayeringTests",
@@ -9839,6 +9843,7 @@
         "ReviewCallCapWorkflowTests",
         "ReviewCategoriseSamplingTests",
         "ReviewChecksWaitTests",
+        "ReviewChecksWatchTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewCommandAdmissionTests",
         "ReviewCommandNodeTests",
@@ -23766,9 +23771,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 822,
+      "classes": 823,
       "reason": "cap",
-      "owed": 797,
+      "owed": 798,
       "first": [
         "WorktreeIgnoredContentClassifierTests",
         "ChannelInboundRecoveryTests",
@@ -24315,6 +24320,7 @@
         "ReviewCheckLinksTests",
         "ReviewCheckParserTests",
         "ReviewChecksWaitTests",
+        "ReviewChecksWatchTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewCliProfileProcessTests",
         "ReviewCliProfileTests",
@@ -31547,6 +31553,7 @@
         "GitHubCodeHostTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewChecksWaitTests",
+        "ReviewChecksWatchTests",
         "ReviewCodeHostAuditTests",
         "ReviewConversationRepliesTests",
         "ReviewConversationReplySyncTests",
@@ -31557,7 +31564,6 @@
         "ReviewDisputedGateSettlementTests",
         "ReviewEndToEndApiTests",
         "ReviewExecutorApiTests",
-        "ReviewFileConventionsTests",
         "ReviewFixVerifierTests",
         "ReviewIntakeResolverTests",
         "ReviewLayerDriftTests",
@@ -33202,7 +33208,14 @@
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewChaserSectionsTests",
         "ReviewChecksWaitTests",
+        "ReviewChecksWatchTests",
         "ReviewGateChecksTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/Execution/ReviewChecksWatch.cs",
+      "classes": [
+        "ReviewChecksWatchTests"
       ]
     },
     {
@@ -34614,6 +34627,7 @@
         "ReviewApprovalDetailTests",
         "ReviewBaseMovedScopeTests",
         "ReviewCarryForwardTests",
+        "ReviewChecksWatchTests",
         "ReviewCompactSummaryTests",
         "ReviewDeckDiffTests",
         "ReviewDeckGenerationTests",
@@ -34655,6 +34669,7 @@
         "ReviewBaseMovedScopeTests",
         "ReviewCarryForwardTests",
         "ReviewChasersTests",
+        "ReviewChecksWatchTests",
         "ReviewCompactSummaryTests",
         "ReviewCostSummaryTests",
         "ReviewDeckDiffTests",
@@ -34669,7 +34684,6 @@
         "ReviewPackSizeTests",
         "ReviewQueueSectionServiceTests",
         "ReviewReviewerActivityTests",
-        "ReviewRiskTierTests",
         "ReviewSizeDeletedFilesTests",
         "ReviewSizeTests",
         "ReviewSummaryLayoutTests",
@@ -42970,10 +42984,10 @@
         "ReviewBundlePoliciesTests",
         "ReviewCallCapWorkflowTests",
         "ReviewChecksWaitTests",
+        "ReviewChecksWatchTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewConversationRepliesTests",
         "ReviewConversationReplySyncTests",
-        "ReviewDisputedGateSettlementTests",
         "ReviewFindingSyncUnitTests",
         "ReviewImageRevisionReaderTests",
         "ReviewLayerBundleTests",
@@ -51151,6 +51165,7 @@
         "GitHubReactionsTests",
         "GitHubThreadResolutionTests",
         "ReviewChecksWaitTests",
+        "ReviewChecksWatchTests",
         "ReviewConversationRepliesTests",
         "ReviewConversationReplySyncTests",
         "ReviewDisputedGateSettlementTests"

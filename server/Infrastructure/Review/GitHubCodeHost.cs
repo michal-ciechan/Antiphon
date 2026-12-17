@@ -728,8 +728,10 @@ public sealed class GitHubCodeHost(
                     var conclusion = Text(item, "conclusion");
                     var state = Text(item, "status") != "completed" || conclusion is null ? CodeHostCheckState.Pending
                         : conclusion is "success" or "neutral" or "skipped" ? CodeHostCheckState.Passed : CodeHostCheckState.Failed;
+                    // GitHub #337: the run's output title is its one-line description.
+                    var title = item.TryGetProperty("output", out var output) && output.ValueKind == JsonValueKind.Object ? Text(output, "title") : null;
                     checks.TryAdd(name, new CodeHostCheck(name, state, Text(item, "html_url") ?? Text(item, "details_url"),
-                        conclusion ?? Text(item, "status")));
+                        conclusion ?? Text(item, "status"), title));
                 }
             }
         }
@@ -749,7 +751,7 @@ public sealed class GitHubCodeHost(
                         "failure" or "error" => CodeHostCheckState.Failed,
                         _ => CodeHostCheckState.Pending,
                     };
-                    checks.TryAdd(context, new CodeHostCheck(context, state, Text(item, "target_url"), word));
+                    checks.TryAdd(context, new CodeHostCheck(context, state, Text(item, "target_url"), word, Text(item, "description")));
                 }
             }
         }
@@ -1301,6 +1303,19 @@ public sealed class GitHubCodeHost(
     public async Task ApproveAsync(CodeHostTarget target, string headSha, string body, CancellationToken ct) =>
         await SendAsync(RequireCapturedRepository(target), HttpMethod.Post, $"{RepoPath(target)}/pulls/{RequirePr(target)}/reviews",
             new { commit_id = headSha, body, @event = "APPROVE" }, ct);
+
+    /// <summary>
+    /// GitHub #337: <c>PUT pulls/{n}/reviews/{id}/dismissals</c> for the posting identity's approval at <paramref name="headSha"/>
+    /// (<see cref="FindApprovalAsync"/>); false when there is none.
+    /// </summary>
+    public async Task<bool> DismissApprovalAsync(CodeHostTarget target, string headSha, string message, CancellationToken ct)
+    {
+        if (await FindApprovalAsync(target, headSha, ct) is not { ReviewId: { Length: > 0 } reviewId })
+            return false;
+        await SendAsync(RequireCapturedRepository(target), HttpMethod.Put,
+            $"{RepoPath(target)}/pulls/{RequirePr(target)}/reviews/{Uri.EscapeDataString(reviewId)}/dismissals", new { message, @event = "DISMISS" }, ct);
+        return true;
+    }
 
     /// <summary>
     /// GitHub #209: the posting identity's <c>APPROVED</c> review at <paramref name="headSha"/> (<c>GET pulls/{n}/reviews</c>, paged), or null.

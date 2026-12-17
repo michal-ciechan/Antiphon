@@ -11,13 +11,29 @@ namespace Antiphon.Server.Application.Review.Execution;
 /// GitHub #282: bot approval waits for the PR's status checks. The <c>await-checks</c> wait reads the checks on the reviewed head and the
 /// base branch's required ones: all awaited checks passed is <c>checks-passed</c>; a failed one keeps the run parked (no approval) with a
 /// PR comment naming it, until a push or a re-run that passes; still pending after <c>ChecksTimeoutMinutes</c> is <c>checks-timeout</c>.
-/// Check events and every poll re-read the checks (the review service's refresh).
+/// Check events and every poll re-read the checks (the review service's refresh). GitHub #337: <c>watch</c> awaits the same checks as
+/// <c>required</c> but does not hold the approval while they run: the bot approves at once and watches them afterwards
+/// (<see cref="ReviewChecksWatch"/>); a check that already failed still holds it.
 /// </summary>
 public static class ReviewChecksWait
 {
     public const string Required = "required";
     public const string All = "all";
     public const string Off = "off";
+
+    /// <summary>GitHub #337: approve while the awaited checks run, then keep reading them on the approved head.</summary>
+    public const string Watch = "watch";
+
+    /// <summary>GitHub #337: <c>WatchOnFailure</c>: a check that fails after the approval gets one PR comment (the default).</summary>
+    public const string WatchComment = "comment";
+
+    /// <summary>GitHub #337: <c>WatchOnFailure</c>: the comment, and <c>antiphon/approval</c> set to failure until the checks pass.</summary>
+    public const string WatchStatus = "status";
+
+    /// <summary>GitHub #337: <c>WatchOnFailure</c>: the comment, and the bot's approval dismissed.</summary>
+    public const string WatchDismiss = "dismiss";
+
+    private static readonly IReadOnlyList<string> WatchOnFailureValues = [WatchComment, WatchStatus, WatchDismiss];
     public const int DefaultTimeoutMinutes = 120;
     public const int MaxTimeoutMinutes = 7 * 24 * 60;
 
@@ -35,13 +51,20 @@ public static class ReviewChecksWait
     /// <summary>GitHub #333: how the summary of checks that could not be read starts (CARD-2534: they stay pending).</summary>
     public const string UnknownPrefix = "CI unknown";
 
-    private static readonly IReadOnlyList<string> Modes = [Required, All, Off];
+    private static readonly IReadOnlyList<string> Modes = [Required, All, Off, Watch];
 
     /// <summary>What the wait awaits, from the policy of the run's repo.</summary>
-    public sealed record Spec(string Mode, bool FailedBlock, int TimeoutMinutes, IReadOnlyList<string> Required, IReadOnlyList<string> Ignore);
+    public sealed record Spec(string Mode, bool FailedBlock, int TimeoutMinutes, IReadOnlyList<string> Required, IReadOnlyList<string> Ignore)
+    {
+        /// <summary>GitHub #337: under <see cref="Watch"/>, what a check that fails after the approval does (<c>WatchOnFailure</c>).</summary>
+        public string OnFailure { get; init; } = WatchComment;
+    }
 
-    /// <summary>An awaited check: <c>passed</c>, <c>failed</c>, <c>pending</c> or <c>expected</c> (required, not reported yet).</summary>
-    public sealed record Line(string Name, string State, string? Url = null);
+    /// <summary>
+    /// An awaited check: <c>passed</c>, <c>failed</c>, <c>pending</c> or <c>expected</c> (required, not reported yet). GitHub #337: with the
+    /// host's description of it (a status's description, a check run's title), such as <c>requires 2 approvals (1 so far)</c>.
+    /// </summary>
+    public sealed record Line(string Name, string State, string? Url = null, string? Description = null);
 
     public enum Verdict
     {
@@ -71,7 +94,25 @@ public static class ReviewChecksWait
         policy.FailedChecksBlock ?? true,
         policy.ChecksTimeoutMinutes ?? DefaultTimeoutMinutes,
         policy.RequiredChecks?.Select(n => n.Trim()).Where(n => n.Length > 0).ToList() ?? [],
-        policy.IgnoreChecks?.Select(n => n.Trim()).Where(n => n.Length > 0).ToList() ?? []);
+        policy.IgnoreChecks?.Select(n => n.Trim()).Where(n => n.Length > 0).ToList() ?? [])
+    {
+        OnFailure = (policy.WatchOnFailure ?? WatchComment).Trim().ToLowerInvariant(),
+    };
+
+    /// <summary>GitHub #337: <c>WatchOnFailure</c> is <c>comment</c>, <c>status</c> or <c>dismiss</c>.</summary>
+    public static IEnumerable<string> WatchProblems(string prefix, string? onFailure)
+    {
+        if (onFailure is not null && !WatchOnFailureValues.Contains(onFailure.Trim().ToLowerInvariant(), StringComparer.Ordinal))
+            yield return $"{prefix}:WatchOnFailure '{onFailure}' is not {string.Join(", ", WatchOnFailureValues)}.";
+    }
+
+    /// <summary>
+    /// GitHub #337: a check whose description speaks of approvals (an approval bot's status, a <c>requires N approvals</c> ruleset status)
+    /// turns green only once enough people approve, so it cannot be awaited before the bot approves.
+    /// </summary>
+    public static bool CountsApprovals(string? description) =>
+        description is { Length: > 0 }
+        && Regex.IsMatch(description, @"\bapprov", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
 
     /// <summary>The policy check: a known mode, a timeout in range, and names that are not blank.</summary>
     public static IEnumerable<string> Problems(string prefix, string? mode, int? timeoutMinutes, IReadOnlyList<string>? required,
@@ -120,7 +161,7 @@ public static class ReviewChecksWait
         void Add(CodeHostCheck check)
         {
             if (seen.Add(check.Name))
-                awaited.Add(new Line(check.Name, check.State.ToString().ToLowerInvariant(), check.Url));
+                awaited.Add(new Line(check.Name, check.State.ToString().ToLowerInvariant(), check.Url, check.Description));
         }
 
         var names = spec.Required.Concat(read.Required ?? []).Where(n => !Ignored(n, spec));
@@ -155,7 +196,8 @@ public static class ReviewChecksWait
         if (awaited.Count == 0)
             return new(Verdict.Passed, [], "No checks are required");
         if (waiting.Count > 0)
-            return new(Verdict.Pending, awaited, $"Waiting on CI: {Names(waiting)}" + (failed.Count > 0 ? $" ({Names(failed)} failed; FailedChecksBlock off)" : ""));
+            return new(Verdict.Pending, awaited, $"Waiting on CI: {Names(waiting)}" + (failed.Count > 0 ? $" ({Names(failed)} failed; FailedChecksBlock off)" : "")
+                + ApprovalNote(waiting, spec));
         return new(Verdict.Passed, awaited, failed.Count > 0 ? $"{counts}, {Names(failed)} failed (FailedChecksBlock off)" : counts);
     }
 
@@ -170,7 +212,7 @@ public static class ReviewChecksWait
     {
         var word = spec.Mode == Off ? "off" : state.Checks.Count == 0 && state.Verdict == Verdict.Passed ? "none" : state.Verdict.ToString().ToLowerInvariant();
         return new ReviewRunChecksDto(headSha, word, state.Checks.Count(c => c.State == "passed"), state.Checks.Count, state.Summary, now,
-            state.Checks.Take(50).Select(c => new ReviewRunCheckDto(c.Name, c.State, c.Url)).ToList());
+            state.Checks.Take(50).Select(c => new ReviewRunCheckDto(c.Name, c.State, c.Url, c.Description)).ToList());
     }
 
     /// <summary>GitHub #283: the kept checks when they were read on <paramref name="headSha"/>; null otherwise, or when none were kept.</summary>
@@ -210,8 +252,12 @@ public static class ReviewChecksWait
     /// <summary>The PR comment for failed checks: each named with its link, and how the run goes on.</summary>
     public static string FailureComment(State state, string headSha) =>
         $"**Antiphon is not approving {ReviewIntake.Short(headSha)}: a required check failed.**\n\n"
-        + string.Join("\n", state.Failed.Select(c => $"- required check failed: {(c.Url is { Length: > 0 } url ? $"[{c.Name}]({url})" : $"`{c.Name}`")}"))
+        + FailedList(state)
         + "\n\nPush a fix, or re-run the check: the review goes on to approval once every required check passes.";
+
+    /// <summary>The failed checks, one line each with its link.</summary>
+    internal static string FailedList(State state) =>
+        string.Join("\n", state.Failed.Select(c => $"- required check failed: {(c.Url is { Length: > 0 } url ? $"[{c.Name}]({url})" : $"`{c.Name}`")}"));
 
     /// <summary>The failed checks as one key, so a failure already announced is not announced again.</summary>
     public static string? FailureKey(State state, string headSha) =>
@@ -231,6 +277,10 @@ public static class ReviewChecksWait
         run.ChecksJson = Record(state, spec, walk.HeadSha, walk.Now());
         if (state.Verdict == Verdict.Passed)
             return NodeResult.Ok(Passed, state.Summary, output);
+        // GitHub #337: watch approves while the checks run (or cannot be read yet) and reads them again after the approval; a check that
+        // already failed holds the approval as under required.
+        if (spec.Mode == Watch && state.Verdict == Verdict.Pending)
+            return NodeResult.Ok(Passed, ReviewChecksWatch.Prefix + state.Summary, output);
         if (run.DryRun)
             return NodeResult.Stop(ReviewRunStatus.Closed, "would-wait", $"Dry run: would wait at {node.Id}: {state.Summary}.", output);
 
@@ -275,6 +325,19 @@ public static class ReviewChecksWait
         ? Regex.IsMatch(name, "^" + string.Join(".*", pattern.Split('*').Select(Regex.Escape)) + "$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
             TimeSpan.FromMilliseconds(100))
         : string.Equals(pattern, name, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// GitHub #337: while the wait holds the approval, a waiting check that counts approvals is named with its description: the bot cannot
+    /// approve before it turns green, so the run says how to break the circle. Empty under <see cref="Watch"/>, which does not hold.
+    /// </summary>
+    private static string ApprovalNote(IReadOnlyList<Line> waiting, Spec spec)
+    {
+        var counting = spec.Mode == Watch ? [] : waiting.Where(c => CountsApprovals(c.Description)).ToList();
+        if (counting.Count == 0)
+            return "";
+        return $"; {string.Join("; ", counting.Select(c => $"{c.Name} waits for approvals (\"{c.Description}\")"))}: Antiphon approves only after "
+            + $"the awaited checks pass, so list {(counting.Count == 1 ? "it" : "them")} in IgnoreChecks, or use WaitForChecks: watch";
+    }
 
     private static string Names(IReadOnlyList<Line> checks) =>
         checks.Count <= 4 ? string.Join(", ", checks.Select(c => c.Name)) : string.Join(", ", checks.Take(3).Select(c => c.Name)) + $" and {checks.Count - 3} more";

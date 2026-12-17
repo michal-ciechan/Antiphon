@@ -18,6 +18,10 @@ export interface ReviewRunCheckDto {
   name: string
   state: 'passed' | 'failed' | 'pending' | 'expected'
   url: string | null
+  /** GitHub #337: the code host's line about the check (a status's description, a check run's title), e.g. "requires 2 approvals (1 so far)". */
+  description?: string | null
+  /** GitHub #337: a waiting check whose description speaks of approvals: it turns green only once enough people approve. */
+  waitsForApprovals?: boolean
 }
 
 /** CARD-2540 (GitHub #297): automatic rounds on the run's PR are paused: who paused them, since when, and why (null when no reason). */
@@ -42,6 +46,8 @@ export interface ReviewRunChecksDto {
   unknown?: boolean
   /** GitHub #333: for a run behind the PR head, the checks on the latest head, read beside the reviewed head's. */
   latest?: ReviewRunChecksDto | null
+  /** GitHub #337: the bot approved this head under WaitForChecks watch and the run keeps reading its checks. */
+  watching?: boolean
 }
 
 export type ReviewHost = 'GitHub' | 'Local'

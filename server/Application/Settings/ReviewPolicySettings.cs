@@ -315,10 +315,20 @@ public sealed class ReviewPolicySettings
     /// <summary>
     /// GitHub #282: whether bot approval waits for the PR's status checks: <c>required</c> (the base branch's required checks and
     /// <see cref="RequiredChecks"/>), <c>all</c> (every check reported on the head) or <c>off</c>. Unset is <c>required</c>. Unset values
-    /// of the five checks keys are left out of the policy tree, so no policy hash moves.
+    /// of the five checks keys are left out of the policy tree, so no policy hash moves. GitHub #337: <c>watch</c> reads the same checks as
+    /// <c>required</c> but approves while they run (a failed one still holds the approval) and keeps reading them after the approval
+    /// (<see cref="WatchOnFailure"/>); the merge step still merges only once they passed.
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? WaitForChecks { get; set; }
+
+    /// <summary>
+    /// GitHub #337: under <c>WaitForChecks: watch</c>, what a required check that fails after the bot approved does: <c>comment</c> (unset)
+    /// posts one PR comment naming it; <c>status</c> also sets <c>antiphon/approval</c> to failure, and back to success once every awaited
+    /// check passed; <c>dismiss</c> also dismisses the bot's approval. Unset is left out of the policy tree.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? WatchOnFailure { get; set; }
 
     /// <summary>
     /// GitHub #334: what a person's approval on the code host does at an open human gate: <c>approve</c> decides the gate when a person who
@@ -624,6 +634,7 @@ public sealed class ReviewPolicySettings
         policy.SummaryOnlyDetails = entry.SummaryOnlyDetails ?? SummaryOnlyDetails;
         policy.SummaryShape = entry.SummaryShape ?? SummaryShape;
         policy.WaitForChecks = entry.WaitForChecks ?? WaitForChecks;
+        policy.WatchOnFailure = entry.WatchOnFailure ?? WatchOnFailure;
         policy.AcceptHostApproval = entry.AcceptHostApproval ?? AcceptHostApproval;
         policy.FailedChecksBlock = entry.FailedChecksBlock ?? FailedChecksBlock;
         policy.ChecksTimeoutMinutes = entry.ChecksTimeoutMinutes ?? ChecksTimeoutMinutes;
@@ -792,6 +803,9 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #282: this repo's <see cref="ReviewPolicySettings.WaitForChecks"/>.</summary>
     public string? WaitForChecks { get; set; }
+
+    /// <summary>GitHub #337: this repo's <see cref="ReviewPolicySettings.WatchOnFailure"/>.</summary>
+    public string? WatchOnFailure { get; set; }
 
     /// <summary>GitHub #334: this repo's <see cref="ReviewPolicySettings.AcceptHostApproval"/>.</summary>
     public string? AcceptHostApproval { get; set; }

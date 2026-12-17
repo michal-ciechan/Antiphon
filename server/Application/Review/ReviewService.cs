@@ -941,6 +941,16 @@ public sealed class ReviewService(
             return;
         }
 
+        // GitHub #337: a run the bot approved under WaitForChecks watch reads its checks on the approved head again (a check event, a refresh,
+        // a due poll): a failure is announced once (and WatchOnFailure acts on it), and the approval's summary follows the checks.
+        var watching = !moved && ReviewChecksWatch.Watching(run, pr.HeadSha) && !ReviewRunActivityRule.IsTerminal(run.Status);
+        if (watching)
+        {
+            var watched = router.AuditWrites(router.Resolve(run.Subject), run.Id, pr.HeadSha);
+            await ReviewChecksWatch.RefreshAsync(watched.Host, watched.Target, run, current.Iteration,
+                ReviewChecksWait.For(PolicyFor(run).ForRepo(run.Subject.Repo).Policy), pr.HeadSha, now, ct);
+        }
+
         // A parked wait takes the event it listens for: a push, or a base move (design 3.1, 8.5).
         if (Parked(run, current) is { Kind: ReviewNodeKind.Wait } wait)
         {
@@ -1011,7 +1021,8 @@ public sealed class ReviewService(
         }
 
         // GitHub #300: a run at a person's gate reads its checks again (a check event, a refresh, a due poll) without waiting on them.
-        if (!moved && run.Status == ReviewRunStatus.AtGate && Parked(run, current) is { Kind: ReviewNodeKind.Gate } && run.Subject.PrNumber is not null)
+        if (!moved && !watching && run.Status == ReviewRunStatus.AtGate && Parked(run, current) is { Kind: ReviewNodeKind.Gate }
+            && run.Subject.PrNumber is not null)
         {
             var binding = router.Resolve(run.Subject);
             run.ChecksJson = await ReviewGateChecks.ReadAsync(binding.Host, binding.Target, run.Subject.BaseRef, pr.HeadSha,

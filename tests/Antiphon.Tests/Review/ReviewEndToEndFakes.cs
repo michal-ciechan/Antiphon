@@ -576,6 +576,21 @@ public sealed class ScriptedCodeHost : ICodeHost
         }
     }
 
+    /// <summary>GitHub #337: dismisses the bot's approval at the head: it moves from the PR's approvals to its dismissals.</summary>
+    public Task<bool> DismissApprovalAsync(CodeHostTarget target, string headSha, string message, CancellationToken ct)
+    {
+        var pr = Of(target);
+        lock (pr)
+        {
+            var index = pr.Approvals.FindIndex(sha => string.Equals(sha, headSha, StringComparison.OrdinalIgnoreCase));
+            if (index < 0)
+                return Task.FromResult(false);
+            pr.Approvals.RemoveAt(index);
+            pr.Dismissals.Add((headSha, message));
+            return Task.FromResult(true);
+        }
+    }
+
     /// <summary>Merges the base in at once: a new head whose merge base is the base tip.</summary>
     public Task<CodeHostBranchUpdate> UpdateBranchAsync(CodeHostTarget target, string expectedHeadSha, CancellationToken ct)
     {
@@ -811,6 +826,9 @@ public sealed class ScriptedPr(int number, string title, string author, string b
     public Dictionary<string, ScriptedReviewReceipt> AcceptedReviews { get; } = new(StringComparer.Ordinal);
     public List<(string Sha, CodeHostCommitStatus Status)> Statuses { get; } = [];
     public List<string> Approvals { get; } = [];
+
+    /// <summary>GitHub #337: the approvals dismissed, with the head and the dismissal message.</summary>
+    public List<(string Sha, string Message)> Dismissals { get; } = [];
 
     /// <summary>GitHub #88: a failure the next approval throws instead of approving (null approves).</summary>
     public Func<CodeHostException?>? ApproveFailure { get; set; }

@@ -92,10 +92,26 @@ public sealed record ReviewRunChecksDto(string HeadSha, string State, int Passed
     /// reviewed head's; null otherwise.
     /// </summary>
     public ReviewRunChecksDto? Latest { get; init; }
+
+    /// <summary>
+    /// GitHub #337: the bot approved this head under <c>WaitForChecks: watch</c> and the run keeps reading its checks (check events, refresh,
+    /// a due poll) after the approval.
+    /// </summary>
+    public bool Watching { get; init; }
+
+    /// <summary>GitHub #337: the failed set a watched run last announced on the PR (head and names), so one failure is announced once.</summary>
+    public string? Announced { get; init; }
 }
 
-/// <summary>GitHub #283: one awaited check: <c>passed</c>, <c>failed</c>, <c>pending</c> or <c>expected</c> (not reported yet).</summary>
-public sealed record ReviewRunCheckDto(string Name, string State, string? Url);
+/// <summary>
+/// GitHub #283: one awaited check: <c>passed</c>, <c>failed</c>, <c>pending</c> or <c>expected</c> (not reported yet). GitHub #337: with the
+/// code host's description of it (a status's description, a check run's title).
+/// </summary>
+public sealed record ReviewRunCheckDto(string Name, string State, string? Url, string? Description = null)
+{
+    /// <summary>GitHub #337: a waiting check whose description speaks of approvals: it turns green only once enough people approve.</summary>
+    public bool WaitsForApprovals => State is "pending" or "expected" && Execution.ReviewChecksWait.CountsApprovals(Description);
+}
 
 /// <summary>
 /// CARD-2540 (GitHub #297): who paused automatic rounds on the PR, when, and why (null when no reason was given); <c>Until</c> is when

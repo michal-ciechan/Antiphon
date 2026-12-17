@@ -162,6 +162,12 @@ public sealed class ReviewDryRunCodeHost(ICodeHost inner, ReviewRun run, Func<Da
         return Task.CompletedTask;
     }
 
+    public Task<bool> DismissApprovalAsync(CodeHostTarget target, string headSha, string message, CancellationToken ct)
+    {
+        Record(new(now(), "dismiss-approval", headSha, "dismiss the approval", message));
+        return Task.FromResult(false);
+    }
+
     public Task<CodeHostBranchUpdate> UpdateBranchAsync(CodeHostTarget target, string expectedHeadSha, CancellationToken ct)
     {
         Record(new(now(), "update-branch", expectedHeadSha, "bring the branch up to date with the base"));

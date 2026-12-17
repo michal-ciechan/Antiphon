@@ -394,12 +394,18 @@ public static class ReviewDecideSteps
 
         await walk.SetStatusAsync(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Success, "Approved by Antiphon", ct);
         run.Status = ReviewRunStatus.Approved;
+        // GitHub #337: under WaitForChecks watch the approval came while the checks ran; the run keeps reading them on this head, and the
+        // summary's last line follows them.
+        var watched = checks is { State.Verdict: not ReviewChecksWait.Verdict.Passed } && checks.Spec.Mode == ReviewChecksWait.Watch;
+        if (watched && !run.DryRun)
+            run.ChecksJson = ReviewChecksWatch.Start(checks!.State, checks.Spec, walk.HeadSha, walk.Now());
         return NodeResult.Ok(null,
             (already is not null ? $"Approved: {already}; no second approval posted" : $"Approved {ReviewIntake.Short(walk.HeadSha)}{(approved ? "" : " (the code host takes no approvals)")}")
             + $"; not checked: {string.Join(", ", notChecked)}"
-            + (checks is not null ? $"; {checks.State.Summary}" : "")
+            + (checks is not null && !watched ? $"; {checks.State.Summary}" : "")
             + (advice.Count > 0 ? $"; approved over advice: {string.Join(", ", advice.Select(f => $"{f.Key} {f.Severity.ToString().ToLowerInvariant()}"
-                + (adviceWhy.GetValueOrDefault(f.Key) is { } why ? $" ({why})" : "")))}" : ""),
+                + (adviceWhy.GetValueOrDefault(f.Key) is { } why ? $" ({why})" : "")))}" : "")
+            + (watched ? $"\n{ReviewChecksWatch.Prefix}{checks!.State.Summary}" : ""),
             new ApprovalRecord(walk.HeadSha, walk.Iteration.BaseSha, ReviewWalk.BotLogin, notChecked)
             {
                 Rationale = rationale,
@@ -676,9 +682,13 @@ public static class ReviewDecideSteps
         }
 
         // GitHub #300: the gate does not wait on CI, but the run reads its checks now, so a PR waiting for a person shows where CI stands.
-        if (walk.Run.Subject.PrNumber is not null)
+        // GitHub #337: checks the bot approval left watched (the merge gate after a watch approval) stay watched.
+        var gateChecks = ReviewChecksWait.For(walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy);
+        if (ReviewChecksWatch.Watching(walk.Run, walk.HeadSha))
+            await ReviewChecksWatch.RefreshAsync(walk.Host, walk.Binding.Target, walk.Run, walk.Iteration.Iteration, gateChecks, walk.HeadSha, walk.Now(), ct);
+        else if (walk.Run.Subject.PrNumber is not null)
             walk.Run.ChecksJson = await ReviewGateChecks.ReadAsync(walk.Host, walk.Binding.Target, walk.Run.Subject.BaseRef, walk.HeadSha,
-                ReviewChecksWait.For(walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy), walk.Now(), ct);
+                gateChecks, walk.Now(), ct);
         return NodeResult.Wait($"Waiting on a human decision{team}: {string.Join("; ", reasons)}",
             new ParkState(ReviewRunStatus.AtGate, ReviewStage.HumanGate, ReviewWaitingOn.Humans),
             new GateOutput(gate.Id, reasons) { SummaryPosted = posted, ReasonDetails = details, HostApproval = hostApproval });

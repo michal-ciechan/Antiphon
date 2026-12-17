@@ -71,6 +71,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         CostDisplay(problems, root, options.ShowCost, options.CostCurrencySymbol, options.CostLayout, options.CostTurnsWarnAt);
         SummaryShape(problems, root, options.SummaryShape, options.SummaryLayout);
         problems.AddRange(ReviewChecksWait.Problems(root, options.WaitForChecks, options.ChecksTimeoutMinutes, options.RequiredChecks, options.IgnoreChecks));
+        problems.AddRange(ReviewChecksWait.WatchProblems(root, options.WatchOnFailure));
         problems.AddRange(ReviewHostApproval.Problems(root, options.AcceptHostApproval));
         problems.AddRange(QueueFilterProblems($"{root}:QueueFilters", options.QueueFilters));
         problems.AddRange(QueueSectionProblems($"{root}:QueueSections", options.QueueSections));
@@ -134,6 +135,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             SummaryShape(problems, $"{root}:Repos:{repo}", entry.SummaryShape, entry.SummaryLayout);
             problems.AddRange(ReviewChecksWait.Problems($"{root}:Repos:{repo}", entry.WaitForChecks, entry.ChecksTimeoutMinutes, entry.RequiredChecks,
                 entry.IgnoreChecks));
+            problems.AddRange(ReviewChecksWait.WatchProblems($"{root}:Repos:{repo}", entry.WatchOnFailure));
             problems.AddRange(ReviewHostApproval.Problems($"{root}:Repos:{repo}", entry.AcceptHostApproval));
             RationaleDetail(problems, $"{root}:Repos:{repo}", entry.Approval);
             RoutedGrouping(problems, $"{root}:Repos:{repo}", entry.RoutedGrouping);

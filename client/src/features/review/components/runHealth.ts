@@ -40,11 +40,13 @@ export function healthParts(run: ReviewRunSummaryDto): HealthPart[] {
 
 /** One head's checks as a badge segment: failed, could not be read, or still running; null when settled (passed, none, off). */
 function checksSegment(checks: ReviewRunChecksDto | null | undefined): HealthPart | null {
+  // GitHub #337: a run the bot approved under WaitForChecks watch says its checks are read after the approval.
+  const after = checks?.watching ? ' after approval' : ''
   if (checks?.state === 'failed') {
     const failed = checks.checks.filter((c) => c.state === 'failed').map((c) => c.name)
-    return { key: 'checks', label: `🔴 CI failed: ${failed.slice(0, 2).join(', ')}${failed.length > 2 ? ` +${failed.length - 2}` : ''}`, color: 'danger' }
+    return { key: 'checks', label: `🔴 CI failed${after}: ${failed.slice(0, 2).join(', ')}${failed.length > 2 ? ` +${failed.length - 2}` : ''}`, color: 'danger' }
   }
   if (checks?.unknown) return { key: 'checks', label: '❔ CI unknown', color: 'gray' }
-  if (checks?.state === 'pending') return { key: 'checks', label: `⏳ CI running (${checks.passed}/${checks.total})`, color: 'cyan' }
+  if (checks?.state === 'pending') return { key: 'checks', label: `⏳ CI running${after} (${checks.passed}/${checks.total})`, color: 'cyan' }
   return null
 }

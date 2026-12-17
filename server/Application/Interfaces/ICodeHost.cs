@@ -176,6 +176,12 @@ public interface ICodeHost
     Task ApproveAsync(CodeHostTarget target, string headSha, string body, CancellationToken ct);
 
     /// <summary>
+    /// GitHub #337: dismisses the posting identity's approval at <paramref name="headSha"/> with <paramref name="message"/>. False when there
+    /// is none to dismiss, or the host cannot dismiss one.
+    /// </summary>
+    Task<bool> DismissApprovalAsync(CodeHostTarget target, string headSha, string message, CancellationToken ct) => Task.FromResult(false);
+
+    /// <summary>
     /// GitHub #209: the approval the posting identity (<see cref="GetPostingLoginAsync"/>) already left on the PR at
     /// <paramref name="headSha"/>, so a second run never approves the same head again; null when there is none or the host cannot tell.
     /// </summary>
@@ -392,8 +398,12 @@ public enum CodeHostCheckState
     Failed,
 }
 
-/// <summary>GitHub #282: one check on a commit (a check run or a commit status), with its details link and the host's own result word.</summary>
-public sealed record CodeHostCheck(string Name, CodeHostCheckState State, string? Url = null, string? Result = null);
+/// <summary>
+/// GitHub #282: one check on a commit (a check run or a commit status), with its details link and the host's own result word. GitHub #337:
+/// <see cref="Description"/> is the host's line about it (a status's description, a check run's output title), such as
+/// <c>requires 2 approvals (1 so far)</c>.
+/// </summary>
+public sealed record CodeHostCheck(string Name, CodeHostCheckState State, string? Url = null, string? Result = null, string? Description = null);
 
 /// <summary>
 /// GitHub #282: the checks on a commit, newest per name, and the names the base branch requires. <see cref="Required"/> is null when the

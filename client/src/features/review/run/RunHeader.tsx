@@ -5,6 +5,7 @@ import { TbAlertTriangle, TbArrowLeft, TbChecks, TbDownload, TbExternalLink, TbG
 import { Link } from 'react-router'
 import type { ReviewRunDetailDto } from '../../../api/reviewEngine'
 import { BlastMini } from '../components/Blast'
+import { ChecksDetails } from '../components/RunHealthBadge'
 import { CostText } from '../components/CostText'
 import { OwnerChips } from '../components/OwnerChips'
 import { PersonChip } from '../components/PersonChip'
@@ -172,6 +173,13 @@ export function ReviewerActivity({ run }: { run: ReviewRunDetailDto }) {
  * "Request review round" (when given) opens the round modal for a custom round, and "Close run" (when given) the close
  * confirmation; both hide on a Closed, Merged, or spend-skipped run.
  */
+/** GitHub #337: the run page shows the checks while the run waits for them, or watches unsettled ones after the bot approved. */
+function showsChecks(run: ReviewRunDetailDto): boolean {
+  if (run.status === 'AwaitingChecks') return true
+  const checks = run.checks
+  return !!checks?.watching && !FINISHED_STATUSES.includes(run.status) && (checks.state === 'pending' || checks.state === 'failed')
+}
+
 export function RunHeader({
   run,
   now,
@@ -360,6 +368,12 @@ export function RunHeader({
         </Alert>
       )}
       <PausedBanner run={run} now={now} />
+      {/* GitHub #337: while the run waits for CI (or watches it after the approval), each awaited check shows with the code host's description. */}
+      {showsChecks(run) && (
+        <Paper withBorder p={8} data-testid="review-run-checks-panel">
+          <ChecksDetails checks={run.checks ?? null} />
+        </Paper>
+      )}
       <Group gap={4} wrap="wrap">
         <Text size="xs" c="dimmed">
           Owners:

@@ -835,13 +835,17 @@ public static class ReviewPolicyLayering
         return lowered;
     }
 
-    /// <summary>GitHub #299: <c>waitForChecks</c> from least to most waiting: off, required (also unset), all.</summary>
+    /// <summary>
+    /// GitHub #299: <c>waitForChecks</c> from least to most waiting: off, watch (GitHub #337: approves while the checks run), required (also
+    /// unset), all.
+    /// </summary>
     private static int ChecksModeRank(JsonNode? node) =>
         (node is JsonValue value && value.GetValueKind() == JsonValueKind.String ? value.GetValue<string>().ToLowerInvariant() : null) switch
         {
             "off" => 0,
-            "all" => 2,
-            _ => 1,
+            "watch" => 1,
+            "all" => 3,
+            _ => 2,
         };
 
     /// <summary>GitHub #218: the order of a <c>deck.generation</c> or <c>deck.kinds.*</c> value; -1 for any other path or value.</summary>
