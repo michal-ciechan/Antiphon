@@ -516,7 +516,7 @@ public class GitHubReviewPickupAdmissionTests
         visible.Count.ShouldBe(1);
         var finding = visible.Single();
         finding.Body.ShouldContain($"master @ {Master}: present");
-        finding.Body.ShouldContain($"{Release} @ {Rc}: absent");
+        finding.Body.ShouldContain($"{Release} @ {PickupPilot.Rc}: absent");
         finding.Body.ShouldContain(Fix);
         finding.Body.ShouldContain("#88");
         finding.Body.ShouldNotContain(settled.Result!);
