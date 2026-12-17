@@ -4,7 +4,8 @@ import { ApiError, apiGet, apiPost, apiPut } from '../../../api/client'
 import { reviewEngineKeys } from '../../../api/reviewEngine'
 
 /** GitHub #217: a prose field and where its claim comes from. */
-export type DeckLabel = 'verified' | 'documented' | 'inferred' | 'missing'
+/** GitHub #316: `check` marks a selected check no finding answers (a question for the author, not a defect). */
+export type DeckLabel = 'verified' | 'documented' | 'inferred' | 'missing' | 'check'
 export interface DeckText {
   text: string
   label: DeckLabel

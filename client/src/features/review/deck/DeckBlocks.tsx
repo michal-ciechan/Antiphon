@@ -19,7 +19,7 @@ export interface DeckContext {
   imageUrl?: (id: string) => string
 }
 
-const LABEL_COLOR: Record<DeckLabel, string> = { verified: 'teal', documented: 'yellow', inferred: 'grape', missing: 'red' }
+const LABEL_COLOR: Record<DeckLabel, string> = { verified: 'teal', documented: 'yellow', inferred: 'grape', missing: 'red', check: 'blue' }
 
 /** GitHub #221: where a claim comes from: verified, documented (PR body only), inferred or missing. */
 export function ProvenanceLabel({ label }: { label: DeckLabel }) {

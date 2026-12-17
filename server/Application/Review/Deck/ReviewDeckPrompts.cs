@@ -25,7 +25,13 @@ public sealed record ReviewDeckPromptStamp(string Version, IReadOnlyList<ReviewD
 public sealed record ReviewDeckPrompt(string Kind, string Instructions, string Version, bool StyleChanged, bool SlideChanged, string StyleText,
     ReviewDeckPromptStamp Stamp)
 {
-    public bool Changed => StyleChanged || SlideChanged || Outline is not null;
+    public bool Changed => StyleChanged || SlideChanged || Outline is not null || QuestionMode != ReviewDeckQuestions.Both || !FindingsChip;
+
+    /// <summary>GitHub #316: what the deck seeds as questions (<c>deck.questions</c>; a reviewer outline without questions seeds none).</summary>
+    public string QuestionMode { get; init; } = ReviewDeckQuestions.Both;
+
+    /// <summary>GitHub #316: whether the deck's PR block shows the verified-findings chip (<c>deck.findingsChip</c>).</summary>
+    public bool FindingsChip { get; init; } = true;
 
     /// <summary>GitHub #314: the layer's slide set and order for this kind (<c>deck.outlines</c>); null keeps the built-in slides.</summary>
     public IReadOnlyList<ReviewDeckOutlineSlide>? Outline { get; init; }
@@ -193,8 +199,17 @@ public static class ReviewDeckPrompts
         var outline = ReviewDeckOutline.Of(deck, id);
         if (outline is not null)
             instructions = $"{instructions.TrimEnd()}\n{ReviewDeckOutline.Note(outline, id)}\n";
-        var version = styleChanged || slideChanged || outline is not null
-            ? VersionOf(id, instructions, diffChars) : ReviewDeckKinds.PromptVersionWithBudget(id, diffChars);
+        // GitHub #316: what a reviewer deck seeds as questions, and whether its PR block shows the findings chip. Both change the version.
+        var questions = id == ReviewDeckKinds.Reviewer ? ReviewDeckQuestions.Parse(deck?.Questions) ?? ReviewDeckQuestions.Both : ReviewDeckQuestions.Both;
+        var noQuestionsSlide = outline is not null && id == ReviewDeckKinds.Reviewer && outline.All(s => s.Slide != ReviewDeckOutline.Questions);
+        if (noQuestionsSlide)
+            questions = ReviewDeckQuestions.None;
+        else if (ReviewDeckQuestions.Note(questions) is { } questionsNote)
+            instructions = $"{instructions.TrimEnd()}\n{questionsNote}\n";
+        var findingsChip = deck?.FindingsChip != false;
+        var version = styleChanged || slideChanged || outline is not null || questions != ReviewDeckQuestions.Both || !findingsChip
+            ? VersionOf(id, instructions + (findingsChip ? "" : "\nfindings-chip: off"), diffChars)
+            : ReviewDeckKinds.PromptVersionWithBudget(id, diffChars);
         // GitHub #313: the changed slide file's per-call sections, and the rest of it, for the outline, write and regenerate calls.
         var callSections = new Dictionary<string, string>(StringComparer.Ordinal);
         string? guidance = null;
@@ -215,6 +230,8 @@ public static class ReviewDeckPrompts
             SlideGuidance = guidance,
             SlideLayer = slide.Part.Layer,
             Outline = outline,
+            QuestionMode = questions,
+            FindingsChip = findingsChip,
         };
     }
 

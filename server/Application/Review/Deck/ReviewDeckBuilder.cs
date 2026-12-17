@@ -46,6 +46,12 @@ public sealed record ReviewDeckDraft(ReviewDeckInputs Inputs, DeckHunks Hunks, I
 
     /// <summary>GitHub #317: the finding a <c>finding</c> deck explains; null for every other kind.</summary>
     public ReviewDeckFindingFacts? Finding { get; init; }
+
+    /// <summary>GitHub #316: what the deck seeds as questions; <c>none</c> also leaves the model's own questions out.</summary>
+    public string QuestionMode { get; init; } = ReviewDeckQuestions.Both;
+
+    /// <summary>GitHub #316: whether the PR block shows the verified-findings chip.</summary>
+    public bool FindingsChip { get; init; } = true;
 }
 
 /// <summary>An assembled deck and the engine's notes on what it dropped or downgraded from the model's answer.</summary>
@@ -303,7 +309,7 @@ public static class ReviewDeckBuilder
         var placeholder = new AnswerText(PendingText, "missing");
         var flows = (outline.Flows ?? []).Where(f => !string.IsNullOrWhiteSpace(f.Title)).Take(2)
             .Select(f => new AnswerFlow(f.Title, [new AnswerNode("n1", "Not written yet", "same", null, [], null, null)], [])).ToList();
-        var questions = draft.Seeds.Count == 0 && outline.Questions == true
+        var questions = draft.Seeds.Count == 0 && outline.Questions == true && draft.QuestionMode != ReviewDeckQuestions.None
             ? new List<AnswerQuestion> { new("question", PendingText, "", "missing", []) }
             : [];
         var answer = new DeckAnswer(new AnswerSummary(Clip(outline.Headline, 120), PendingText, "missing", [], new AnswerRisk("low", "")), flows,
@@ -445,7 +451,8 @@ public static class ReviewDeckBuilder
             ? shortDiff : ReviewDeckDiff.Select(paths, sections, classifier, budget);
         var tests = ReviewDeckTestPlan.Build(hunks, inputs.Body);
         var (focus, reason) = Focus(inputs, hunks);
-        var seeds = Seeds(inputs, hunks);
+        var questionMode = prompt?.QuestionMode ?? ReviewDeckQuestions.Both;
+        var seeds = Seeds(inputs, hunks, questionMode);
         var instructions = prompt is { Changed: true } ? prompt.Instructions : null;
         var images = ReviewDeckImages.Parse(inputs.Body, inputs.Repo, inputs.Url, out var dropped);
         return new ReviewDeckDraft(inputs, hunks, tests, focus, reason, seeds,
@@ -454,6 +461,8 @@ public static class ReviewDeckBuilder
             Prompt = prompt,
             Images = images,
             ImagesDropped = dropped,
+            QuestionMode = questionMode,
+            FindingsChip = prompt?.FindingsChip ?? true,
         };
     }
 
@@ -490,10 +499,13 @@ public static class ReviewDeckBuilder
         _ => 1,
     };
 
-    private static IReadOnlyList<ReviewDeckSeed> Seeds(ReviewDeckInputs inputs, DeckHunks hunks)
+    private static IReadOnlyList<ReviewDeckSeed> Seeds(ReviewDeckInputs inputs, DeckHunks hunks, string mode = ReviewDeckQuestions.Both)
     {
         var seeds = new List<ReviewDeckSeed>();
-        foreach (var finding in inputs.Findings.OrderByDescending(f => f.Severity).ThenByDescending(f => f.Confidence).Take(MaxQuestions))
+        // GitHub #316: deck.questions seeds the findings, the checks, both or none.
+        var findings = mode is ReviewDeckQuestions.Both or ReviewDeckQuestions.Findings ? inputs.Findings : [];
+        var checks = mode is ReviewDeckQuestions.Both or ReviewDeckQuestions.Checks ? inputs.Selection?.Candidates ?? [] : [];
+        foreach (var finding in findings.OrderByDescending(f => f.Severity).ThenByDescending(f => f.Confidence).Take(MaxQuestions))
         {
             var refs = finding.Line >= 1 && hunks.Files.Any(f => f.Path == finding.File)
                 ? new[] { new DeckRef(finding.File, finding.Line, ReviewDeckHunksBuilder.InDiff(hunks, finding.File, finding.Line)) }
@@ -504,7 +516,7 @@ public static class ReviewDeckBuilder
 
         var answered = inputs.Findings.Select(f => f.Check).Concat(inputs.Findings.SelectMany(f => f.AlsoChecks ?? []))
             .ToHashSet(StringComparer.Ordinal);
-        foreach (var check in (inputs.Selection?.Candidates ?? []).Where(c => c.Selected && c.Severity >= ReviewSeverity.Major && !answered.Contains(c.Id))
+        foreach (var check in checks.Where(c => c.Selected && c.Severity >= ReviewSeverity.Major && !answered.Contains(c.Id))
                      .OrderByDescending(c => c.Severity).ThenByDescending(c => c.Probability ?? 0))
         {
             if (seeds.Count >= MaxQuestions)
@@ -706,10 +718,12 @@ public static class ReviewDeckBuilder
         // Questions: the seeds first, worded by the model when it answered for them, then the model's own.
         var asks = (answer.Asks ?? []).Where(a => a.Id is not null && !string.IsNullOrWhiteSpace(a.Ask))
             .GroupBy(a => a.Id!).ToDictionary(g => g.Key, g => g.First().Ask!, StringComparer.Ordinal);
+        // GitHub #316: a check no finding answers is labelled "check", not "missing": it is a question for the author, not a defect.
         var questions = draft.Seeds.Select(s => new DeckQuestionBlock(s.Level,
-            new DeckText(s.Body, s.Source == "finding" ? "verified" : "missing"),
+            new DeckText(s.Body, s.Source == "finding" ? "verified" : ReviewDeckSchema.CheckLabel),
             Clip(asks.GetValueOrDefault(s.Id), 400) is { Length: > 0 } ask ? ask : s.DefaultAsk, s.Refs, s.Source, s.CheckId)).ToList();
-        foreach (var (question, index) in (answer.Questions ?? []).Select((q, i) => (q, i)))
+        // GitHub #316: deck.questions none leaves the model's own questions out too.
+        foreach (var (question, index) in (draft.QuestionMode == ReviewDeckQuestions.None ? [] : answer.Questions ?? []).Select((q, i) => (q, i)))
         {
             if (questions.Count >= MaxQuestions || string.IsNullOrWhiteSpace(question.Body))
                 break;
@@ -762,7 +776,7 @@ public static class ReviewDeckBuilder
         };
         if (draft.ImagesDropped > 0 && slides.Any(s => s.Kicker == ImagesKicker))
             problems.Add($"{ImagesKicker}: {draft.ImagesDropped} image(s) of the PR body left out: their files are not in {inputs.Repo}.");
-        var story = new DeckStory(ReviewDeckSchema.Version, PrBlock(inputs, draft.FocusFile), slides)
+        var story = new DeckStory(ReviewDeckSchema.Version, PrBlock(inputs, draft.FocusFile, draft.FindingsChip), slides)
         {
             Kind = draft.Kind == ReviewDeckKinds.Reviewer ? null : draft.Kind,
             DiffCoverage = draft.Diff.Coverage,
@@ -946,7 +960,7 @@ public static class ReviewDeckBuilder
         return new("Post-release tests", "Post-release test rows", "single", [[new DeckTestsBlock(postRelease)]]);
     }
 
-    internal static DeckPr PrBlock(ReviewDeckInputs inputs, string? focus)
+    internal static DeckPr PrBlock(ReviewDeckInputs inputs, string? focus, bool findingsChip = true)
     {
         var chips = new List<DeckChip>();
         if (inputs.SizeBucket is { Length: > 0 } size)
@@ -962,7 +976,9 @@ public static class ReviewDeckBuilder
         }
 
         var blocking = inputs.Findings.Count(f => f.Severity >= ReviewSeverity.Major);
-        chips.Add(inputs.Findings.Count == 0 ? new("no verified findings", "ok") : new($"{inputs.Findings.Count} verified findings", blocking > 0 ? "risk" : "warn"));
+        // GitHub #316: deck.findingsChip false leaves the findings chip out.
+        if (findingsChip)
+            chips.Add(inputs.Findings.Count == 0 ? new("no verified findings", "ok") : new($"{inputs.Findings.Count} verified findings", blocking > 0 ? "risk" : "warn"));
         if (inputs.Signals is { } signals)
         {
             var failing = signals.CheckRuns.Count(r => r.Conclusion is "failure" or "timed_out" or "cancelled" or "action_required");

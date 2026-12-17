@@ -242,6 +242,9 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         if (deck?.TimeoutSeconds is { } timeout && timeout < ReviewDeckPolicySettings.MinTimeoutSeconds)
             problems.Add($"{prefix}:Deck:TimeoutSeconds {timeout} is below {ReviewDeckPolicySettings.MinTimeoutSeconds}.");
         DeckOutlines(problems, prefix, deck?.Outlines);
+        // GitHub #316: what a reviewer deck seeds as questions.
+        if (deck?.Questions is { } questions && Antiphon.Server.Application.Review.Deck.ReviewDeckQuestions.Parse(questions) is null)
+            problems.Add($"{prefix}:Deck:Questions '{questions}' is not {string.Join(", ", Antiphon.Server.Application.Review.Deck.ReviewDeckQuestions.All)}.");
     }
 
     /// <summary>

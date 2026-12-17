@@ -12,6 +12,12 @@ public static class ReviewDeckSchema
     public const int Version = 1;
     public static readonly IReadOnlyList<string> Layouts = ["single", "two", "two-even"];
     public static readonly IReadOnlyList<string> Labels = ["verified", "documented", "inferred", "missing"];
+
+    /// <summary>GitHub #316: the label of a check question no finding answers (written by code, never by the model).</summary>
+    public const string CheckLabel = "check";
+
+    /// <summary>GitHub #316: the labels a stored story may carry: the model's, and <see cref="CheckLabel"/>.</summary>
+    public static readonly IReadOnlyList<string> StoryLabels = [.. Labels, CheckLabel];
     public static readonly IReadOnlyList<string> BlockTypes = ["summary", "files", "flow", "hunk", "question", "tests", "plan", "card", "prs", "image"];
     public static readonly IReadOnlyList<string> NodeStates = ["added", "changed", "removed", "same"];
     public static readonly IReadOnlyList<string> RiskLevels = ["low", "medium", "high"];
@@ -69,7 +75,7 @@ public static class ReviewDeckSchema
                 "properties": { "path": { "type": "string" }, "state": { "enum": ["full", "headers", "summarised", "noText"] } } }
             },
             "text": { "type": "object", "required": ["text", "label"],
-              "properties": { "text": { "type": "string" }, "label": { "enum": ["verified", "documented", "inferred", "missing"] } } },
+              "properties": { "text": { "type": "string" }, "label": { "enum": ["verified", "documented", "inferred", "missing", "check"] } } },
             "ref": { "type": "object", "required": ["path", "line", "inDiff"],
               "properties": { "path": { "type": "string" }, "line": { "type": "integer", "minimum": 1 }, "inDiff": { "type": "boolean" }, "repo": { "type": ["string", "null"] } } },
             "block": {
@@ -214,7 +220,7 @@ public static class ReviewDeckSchema
 
         foreach (var text in Texts(block))
         {
-            if (!text.TryGetProperty("label", out var label) || !Labels.Contains(label.GetString() ?? ""))
+            if (!text.TryGetProperty("label", out var label) || !StoryLabels.Contains(label.GetString() ?? ""))
                 problems.Add($"{at}: a prose field has no known label");
         }
 

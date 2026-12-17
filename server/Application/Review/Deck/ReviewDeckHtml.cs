@@ -84,7 +84,7 @@ public static class ReviewDeckHtml
         @media (max-width:800px){.two,.two-even{grid-template-columns:1fr}}
         .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:12px}
         .lbl{display:inline-block;font-size:10px;border-radius:8px;padding:0 6px;margin-left:6px;border:1px solid var(--line);color:var(--dim);vertical-align:middle}
-        .lbl.verified{color:#1a7f37}.lbl.documented{color:#9a6700}.lbl.inferred{color:#6639ba}.lbl.missing{color:#cf222e}
+        .lbl.verified{color:#1a7f37}.lbl.documented{color:#9a6700}.lbl.inferred{color:#6639ba}.lbl.missing{color:#cf222e}.lbl.check{color:#0969da}
         .chip{display:inline-block;font-size:12px;border-radius:10px;padding:1px 8px;margin:2px;border:1px solid var(--line)}
         .chip.ok{color:#1a7f37}.chip.warn{color:#9a6700}.chip.risk{color:#cf222e}.risk-high{color:#cf222e}.risk-medium{color:#9a6700}.risk-low{color:#1a7f37}
         table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}

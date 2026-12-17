@@ -1122,6 +1122,16 @@ for flow node labels of at most five words, and a summary point stays `verified`
 backticks and each is in the diff (else it is stored `inferred`). A flow node's second line leaves out a symbol its label
 already names and a `verified` provenance; its tooltip has the full label, state, symbol and provenance.
 
+**What a reviewer deck asks, and the findings chip (GitHub #316).** `deck.questions` (`Review:Policy:Deck:Questions`, any
+layer) chooses what a reviewer deck seeds as questions: `findings` (the verified findings only), `checks` (only the
+selected checks of major severity or above that no finding answers), `both` (unset reads as both, as before) or `none`
+(no Questions slide: no seeds, and the model's own questions are left out too). A reviewer outline (`deck.outlines`)
+without a `questions` slide seeds none. `deck.findingsChip: false` (`Review:Policy:Deck:FindingsChip`) leaves the
+verified-findings chip out of the PR block, for teams that look at findings separately (see the finding deck below). A
+check question no finding answers is labelled `check` (blue), not `missing`: it is a question for the author, not a
+defect of the PR. Each setting other than the default adds a note to the instructions and changes the prompt version,
+so stored decks go stale. The validator refuses any other `deck.questions` spelling.
+
 **A deck for one finding (GitHub #317).** Kind `finding` explains one finding of a run. It opens from the finding:
 "Explain in a deck" beside the finding on the run's Findings tab, and an "Explain it in a deck" link after "View this
 finding in Antiphon" in the finding's inline comment (with a public base URL, and left out while finding decks are off).

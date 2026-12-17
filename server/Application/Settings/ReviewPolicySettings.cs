@@ -967,6 +967,18 @@ public sealed class ReviewDeckPolicySettings
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, List<ReviewDeckOutlineSlideSettings>>? Outlines { get; set; }
+
+    /// <summary>
+    /// GitHub #316: <c>deck.questions</c>, what a reviewer deck seeds as questions: <c>findings</c> (the verified findings only),
+    /// <c>checks</c> (only the selected checks no finding answers), <c>both</c> (null reads as both, as before) or <c>none</c> (no
+    /// Questions slide; the model's own questions are left out too). A reviewer outline without a <c>questions</c> slide seeds none.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Questions { get; set; }
+
+    /// <summary>GitHub #316: <c>deck.findingsChip</c>. False leaves the verified-findings chip out of a deck's PR block; null reads as true.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? FindingsChip { get; set; }
 }
 
 /// <summary>GitHub #314: one slide of a <c>deck.outlines</c> entry.</summary>

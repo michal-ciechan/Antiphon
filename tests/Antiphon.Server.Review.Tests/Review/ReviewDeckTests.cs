@@ -146,7 +146,7 @@ public sealed class ReviewDeckTests
         var questions = result.Story.Slides.SelectMany(s => s.Columns.SelectMany(c => c)).OfType<DeckQuestionBlock>().ToList();
         questions[0].Ask.ShouldBe("Why three attempts by default?");
         questions[0].Refs.ShouldBe([new DeckRef("src/Retry.cs", 12, true)]);
-        questions[1].Body.Label.ShouldBe("missing");
+        questions[1].Body.Label.ShouldBe(ReviewDeckSchema.CheckLabel, "GitHub #316: a check no finding answers is a question, not a defect");
         var own = questions.Single(q => q.Source == "model");
         own.Refs.ShouldBe([new DeckRef("src/Retry.cs", 3, false)], "outside the diff but inside the file at head; past the end and unchanged paths are dropped");
         reads.ShouldBe(["src/Retry.cs"], "the file at head is read once, only for a line outside the diff");
