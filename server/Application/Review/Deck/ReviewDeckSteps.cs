@@ -185,8 +185,9 @@ public static class ReviewDeckSteps
         var chain = walk.ChainName(node);
         try
         {
-            var made = await GenerateAsync(walk, chain, node.StringParam("focus"), NodeSource, execution.Id, null, ct, await PreviousAsync(walk, null, ct, kind),
-                kind: kind);
+            var previous = await PreviousAsync(walk, null, ct, kind);
+            var inputs = await InputsAsync(walk, node.StringParam("focus"), ct);
+            var made = await GenerateAsync(walk, chain, inputs, NodeSource, execution.Id, null, previous, false, kind, ct);
             return NodeResult.Ok(null, $"Deck written: {made.Deck.Slides} slides at {Short(made.Deck.HeadSha)}"
                     + (made.Problems.Count > 0 ? $"; {made.Problems.Count} model reference(s) dropped or downgraded" : ""),
                 new ReviewDeckNodeOutput(made.Deck.Id, made.Deck.Title, made.Deck.HeadSha, made.Deck.Slides, made.Problems), made.Usage);
@@ -199,14 +200,13 @@ public static class ReviewDeckSteps
     }
 
     /// <summary>
-    /// Builds, checks and stores one deck for the walk's iteration; <paramref name="focus"/> is a path or diff anchor, or null. GitHub #218
+    /// Builds, checks and stores one deck from the caller's evidence for the walk's iteration. GitHub #218
     /// follow-up: with <paramref name="previous"/> (a deck of the same PR and kind at an earlier head) the deck is an incremental update of
     /// it; <paramref name="rebuild"/> records a deck a person asked to write from scratch.
     /// </summary>
-    internal static async Task<ReviewDeckGenerated> GenerateAsync(ReviewWalk walk, string chain, string? focus, string source, Guid? executionId,
-        string? createdBy, CancellationToken ct, ReviewDeck? previous = null, bool rebuild = false, string kind = ReviewerKind)
+    internal static async Task<ReviewDeckGenerated> GenerateAsync(ReviewWalk walk, string chain, ReviewDeckInputs inputs, string source, Guid? executionId,
+        string? createdBy, ReviewDeck? previous, bool rebuild, string kind, CancellationToken ct)
     {
-        var inputs = await InputsAsync(walk, focus, ct);
         var prompt = await ReviewDeckPrompts.ForWalkAsync(walk, kind, ct);
         var draft = ReviewDeckBuilder.Prepare(inputs, walk.Services.GetRequiredService<ReviewFileClassifier>(), kind, prompt);
         if (!rebuild && previous is not null && ReviewDeckPrevious.Parse(previous) is { } parsed)
@@ -458,8 +458,11 @@ public static class ReviewDeckSteps
 
         try
         {
-            var made = await GenerateAsync(walk, ChainFor(walk, walk.Workflow), null, AutoSource, execution.Id, null, ct,
-                await PreviousAsync(walk, null, ct, kind), kind: kind);
+            // An empty publication is authoritative too. Never substitute a different verifier's candidates.
+            var survivors = (result.Output as PublishOutput)?.VerifiedSurvivors ?? [];
+            var previous = await PreviousAsync(walk, null, ct, kind);
+            var inputs = await InputsAsync(walk, null, survivors, ct);
+            var made = await GenerateAsync(walk, ChainFor(walk, walk.Workflow), inputs, AutoSource, execution.Id, null, previous, false, kind, ct);
             return result with
             {
                 Summary = $"{result.Summary}\n{label} written: {made.Deck.Slides} slides at {Short(head)} ("
@@ -487,7 +490,7 @@ public static class ReviewDeckSteps
     /// never when the summary card's generation is <c>never</c>; null otherwise (the comment is unchanged). The link opens the card
     /// lazily (<c>/reviews/{run}/decks/current?kind=summary</c>), so posting the comment makes no model call.
     /// </summary>
-    internal static async Task<string?> SummaryCardLinkAsync(ReviewWalk walk, CancellationToken ct)
+    internal static async Task<string?> SummaryCardLinkAsync(ReviewWalk walk, IReadOnlyList<FindingCandidate> findings, CancellationToken ct)
     {
         var policy = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
         if (policy.Deck?.CommentCard != true || SettingOf(walk, ReviewDeckKinds.Summary).Disabled)
@@ -519,7 +522,6 @@ public static class ReviewDeckSteps
 
         if (preview is null)
         {
-            var findings = VerifiedCandidates(walk.LatestOf(ReviewWorkflowSteps.CollateFindings), walk.LatestOf("VerifyFindings"));
             var inputs = new ReviewDeckInputs("", walk.Run.Subject.Repo, walk.Run.Subject.PrNumber, walk.Run.Subject.Title, "", "", null, null, null, null, [],
                 ReviewInputResolver.Read<CategorisationOutcome>(walk.LatestOf("Categorise")), null, findings, null, null, null);
             var (level, reason) = ReviewDeckBuilder.CodeRisk(inputs);
@@ -607,7 +609,11 @@ public static class ReviewDeckSteps
     /// <summary>
     /// The PR and whole diff at the pinned range, review evidence through this iteration, and host signals when available.
     /// </summary>
-    internal static async Task<ReviewDeckInputs> InputsAsync(ReviewWalk walk, string? focus, CancellationToken ct)
+    internal static Task<ReviewDeckInputs> InputsAsync(ReviewWalk walk, string? focus, CancellationToken ct) =>
+        InputsAsync(walk, focus, null, ct);
+
+    private static async Task<ReviewDeckInputs> InputsAsync(ReviewWalk walk, string? focus, IReadOnlyList<FindingCandidate>? publishing,
+        CancellationToken ct)
     {
         var subject = walk.Run.Subject;
         var range = walk.WholeRange;
@@ -646,7 +652,7 @@ public static class ReviewDeckSteps
             .FirstOrDefault(c => c is { ChangeKind: not null, Categories: not null });
         return new ReviewDeckInputs(subject.Host.ToString(), subject.Repo, subject.PrNumber, pr?.Title ?? subject.Title, range.BaseSha, range.HeadSha,
             pr?.AuthorLogin ?? subject.AuthorLogin, pr?.Url, pr?.Description, diff, files, categorisation, Selection(walk),
-            await FindingsAsync(walk, ct), ReviewWalk.Output<ReviewIntake.IntakeOutput>(walk.LatestOf("Intake"))?.Size?.Bucket, signals, focus);
+            await FindingsAsync(walk, publishing, ct), ReviewWalk.Output<ReviewIntake.IntakeOutput>(walk.LatestOf("Intake"))?.Size?.Bucket, signals, focus);
     }
 
     // The run retains only its current graph. Like NodeDecisionFields, identify historical decisions by
@@ -670,33 +676,44 @@ public static class ReviewDeckSteps
         return rounds[0] with { Candidates = checks };
     }
 
-    private static IReadOnlyList<FindingCandidate> VerifiedCandidates(ReviewNodeExecution? collate, ReviewNodeExecution? verify)
+    private static IReadOnlyList<FindingCandidate> PendingCandidates(ReviewWalk walk)
     {
-        // Candidate IDs restart at each collate. Never apply an earlier verdict to a newer batch.
-        if (collate is null || verify is null || verify.Iteration != collate.Iteration || verify.Sequence <= collate.Sequence
-            || verify.IsSuperseded || collate.IsSuperseded || ReviewInputResolver.Read<CollateOutput>(collate)?.Candidates is not { } original)
+        // Until Publish binds its inputs, competing producers cannot attest to primary or folded checks.
+        if (walk.NodesOf(ReviewWorkflowSteps.CollateFindings).Count != 1 || walk.NodesOf(ReviewPublishConfiguration.VerifyStep).Count != 1)
             return [];
+        var collate = walk.LatestOf(ReviewWorkflowSteps.CollateFindings);
+        var verify = walk.LatestOf(ReviewPublishConfiguration.VerifyStep);
 
         // Stop-on-failure still saves the individual verdicts. This is evidence for the deck only,
         // not permission for a downstream workflow step to consume a failed execution.
         VerifyOutput? result;
         try
         {
-            result = verify.Status == ReviewNodeStatus.Failed
+            result = verify?.Status == ReviewNodeStatus.Failed
                 ? ReviewWalk.Output<VerifyOutput>(verify) : ReviewInputResolver.Read<VerifyOutput>(verify);
         }
         catch (JsonException)
         {
             return [];
         }
-        if (result is not { Kept: not null, Dropped: not null })
+        return VerifiedCandidates(collate, ReviewInputResolver.Read<CollateOutput>(collate), verify, result);
+    }
+
+    internal static IReadOnlyList<FindingCandidate> VerifiedCandidates(ReviewNodeExecution? collate, CollateOutput? batch,
+        ReviewNodeExecution? verify, VerifyOutput? result, IReadOnlyList<FindingCandidate>? survivors = null)
+    {
+        // Candidate IDs restart at each collate. Never apply an earlier verdict to a newer batch.
+        if (collate is null || verify is null || verify.Iteration != collate.Iteration || verify.Sequence <= collate.Sequence
+            || verify.IsSuperseded || collate.IsSuperseded || !ReviewInputResolver.CanRead(collate)
+            || (verify.Status != ReviewNodeStatus.Failed && !ReviewInputResolver.CanRead(verify))
+            || batch?.Candidates is not { } original || result is not { Kept: not null, Dropped: not null })
             return [];
 
         // Kept also includes pass-throughs with no facts score. Only a complete verification,
         // an individual facts verdict or a deterministic check substantiates a kept candidate.
         var kept = result.Kept.ToHashSet(StringComparer.Ordinal);
         kept.IntersectWith(original.OfType<FindingCandidate>().Select(c => c.Cid));
-        return (result.Candidates ?? original).Where(c =>
+        return (survivors ?? result.Candidates ?? original).Where(c =>
             c is { Cid.Length: > 0, File: not null, Anchor: not null, Check: not null, Title: not null }
             && kept.Contains(c.Cid) && (result.Verified || ReviewReviewSteps.IsDeterministicGroup(c.Group)
                 || result.Assessments?.GetValueOrDefault(c.Cid)?.Facts is not null)).ToList();
@@ -706,19 +723,18 @@ public static class ReviewDeckSteps
     private static (int Round, string Print, string Check) Identity(int round, string file, string anchor, string check) =>
         (round, ReviewReviewSteps.Fingerprint(file, anchor), check.ToUpperInvariant());
 
-    private static async Task<IReadOnlyList<FindingCandidate>> FindingsAsync(ReviewWalk walk, CancellationToken ct)
+    private static async Task<IReadOnlyList<FindingCandidate>> FindingsAsync(ReviewWalk walk, IReadOnlyList<FindingCandidate>? publishing,
+        CancellationToken ct)
     {
         var publish = walk.LatestOf("Publish");
-        var published = publish?.Status == ReviewNodeStatus.Succeeded;
+        var published = publishing is null && publish?.Status == ReviewNodeStatus.Succeeded;
         var alsoChecks = published ? ReviewInputResolver.Read<PublishOutput>(publish)?.AlsoChecksByFinding : null;
         var stored = published ? await ReviewIntakeSteps.OpenFindingsAsync(walk, ct) : await walk.Store.TrackedFindingsAsync(walk.Run, ct);
         var pending = new Dictionary<(int Round, string Print, string Check), FindingCandidate>();
         if (!published)
         {
-            // With competing producers, leave secondary questions open until Publish records its choice.
-            var singleSource = walk.NodesOf(ReviewWorkflowSteps.CollateFindings).Count == 1 && walk.NodesOf("VerifyFindings").Count == 1;
-            foreach (var c in VerifiedCandidates(walk.LatestOf(ReviewWorkflowSteps.CollateFindings), walk.LatestOf("VerifyFindings")))
-                pending.TryAdd(Identity(walk.Iteration.Round, c.File, c.Anchor, c.Check), singleSource ? c : c with { AlsoChecks = null });
+            foreach (var c in publishing ?? PendingCandidates(walk))
+                pending.TryAdd(Identity(walk.Iteration.Round, c.File, c.Anchor, c.Check), c);
         }
 
         var findings = new List<FindingCandidate>();

@@ -447,7 +447,8 @@ public sealed class ReviewDeckService(IReviewStore store, IReviewDeckStore decks
             // update (its unchanged slides are carried, so there is little left to write).
             if (outline && previous is null)
                 return await ReviewDeckSteps.OutlineAsync(walk, chain, source, viewer.Login, kind, ct);
-            return await ReviewDeckSteps.GenerateAsync(walk, chain, focus, source, null, viewer.Login, ct, previous, rebuild, kind);
+            var inputs = await ReviewDeckSteps.InputsAsync(walk, focus, ct);
+            return await ReviewDeckSteps.GenerateAsync(walk, chain, inputs, source, null, viewer.Login, previous, rebuild, kind, ct);
         }
         catch (DecisionChainException ex)
         {
