@@ -19,6 +19,29 @@ public sealed class ReviewDeckDisplayTests
     private const string Head = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2562_flow_nodes_keep_the_full_step_name_and_fall_back_to_the_id_for_blank_labels(bool linked)
+    {
+        const string label = "Test builds block leg records of one booking, each with a drop copy sent to the matching trader";
+        var draft = ReviewDeckBuilder.Prepare(Inputs(new("feature", 2, 1, 1, 1, 1, 1, []), new([], [])), ReviewFileClassifier.Default);
+        const string answer = $$$"""
+            {"summary":{"headline":"Booking","why":"Send copies","risk":{"level":"low"}},
+             "flows":[{"title":"Copies","nodes":[
+               {"id":"send","state":"changed","repo":"acme/widgets","label":"  {{{label}}}  "},
+               {"id":"done","state":"same","label":" "}],"edges":[]}],
+             "questions":[],"rollout":[]}
+            """;
+        var result = linked
+            ? await ReviewDeckMulti.AssembleAsync(ReviewDeckMulti.Prepare(ReviewDeckKinds.Linked, "GitHub", "acme/widgets", null, null,
+                [new("acme/widgets", 7, "Legs", null, Head, draft.Inputs.BaseSha, null, draft, null)]), answer, CancellationToken.None)
+            : await ReviewDeckBuilder.AssembleAsync(draft, answer, (_, _) => throw new InvalidOperationException(), CancellationToken.None);
+
+        var flow = result.Story.Slides.SelectMany(s => s.Columns.SelectMany(c => c)).OfType<DeckFlowBlock>().Single();
+        flow.Nodes.Select(n => n.Label).ShouldBe([linked ? $"widgets: {label}" : label, "done"]);
+    }
+
+    [Test]
     public void C318_chips_name_each_category_once_and_leave_out_the_engines_own_review()
     {
         var signals = new CodeHostPullRequestSignals([],

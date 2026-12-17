@@ -5,22 +5,26 @@ import type { DeckDetail } from './deckApi'
 import { deckRefUrl } from './deckLinks'
 import { deckCoverage, deckCoverageLabel } from './deckCoverageSummary'
 import { DeckShell } from './DeckShell'
+import { FlowDiagram } from './FlowDiagram'
 import { slideForKey } from './deckNav'
 
 vi.mock('@xyflow/react', async (importOriginal) => {
   const original = await importOriginal<typeof import('@xyflow/react')>()
   type CanvasProps = ComponentProps<typeof original.ReactFlow>
-  function Canvas({ nodes, nodeTypes, onNodeClick }: CanvasProps) {
+  function Canvas({ nodes, nodeTypes, onNodeClick, onNodesChange }: CanvasProps) {
     return (
       <div>
         {nodes?.map((node) => {
           const View = nodeTypes?.[node.type ?? ''] as ComponentType<{ data: unknown }> | undefined
           return (
-            <div key={node.id} onClick={(event) => onNodeClick?.(event, node)}>
+            <div key={node.id} data-y={node.position.y} onClick={(event) => onNodeClick?.(event, node)}>
               {View && createElement(View, { data: node.data })}
             </div>
           )
         })}
+        <button onClick={() => onNodesChange?.([{ type: 'dimensions', id: 'send', dimensions: { width: 190, height: 166 } }])}>
+          Measure wrapped step
+        </button>
       </div>
     )
   }
@@ -87,6 +91,27 @@ function renderAt(hash: string) {
 }
 
 describe('the React deck (GitHub #221)', () => {
+  test('C2562 long labels and subtitles wrap and leave room for the next node in the column', async () => {
+    const label = 'Test builds block leg records of one booking, each with a drop copy sent to the matching trader'
+    const symbol = 'SendMatchingTraderDropCopy'
+    renderWithProviders(<FlowDiagram block={{
+      type: 'flow', id: 'copies', title: 'Copies', edges: [], nodes: [
+        { id: 'send', label, symbol, state: 'changed', provenance: 'verified', hunks: ['h1', 'h2'] },
+        { id: 'next', label: 'Next', state: 'same', provenance: 'inferred', hunks: [] },
+      ],
+    }} after onAfterChange={vi.fn()} onOpen={vi.fn()} />)
+
+    const step = screen.getByTestId('flow-node-send')
+    for (const line of [label, `changed · ${symbol} · 2 hunks`]) {
+      const text = within(step).getByText(line)
+      expect.soft(text.style.getPropertyValue('--text-line-clamp')).toBe('')
+      expect.soft(text).toHaveStyle({ overflowWrap: 'anywhere' })
+    }
+    await userEvent.click(screen.getByRole('button', { name: 'Measure wrapped step' }))
+    const next = screen.getByTestId('flow-node-next').parentElement!
+    expect(Number(next.dataset.y)).toBeGreaterThan(166)
+  })
+
   test('keys move between slides and the URL keeps the slide', async () => {
     renderAt('#/3')
     expect(screen.getByTestId('deck-shell')).toHaveAttribute('data-slide', '3')
