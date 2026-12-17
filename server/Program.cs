@@ -456,6 +456,7 @@ try
     app.MapRunnerDefaultEndpoints();
     app.MapDispatchConcurrencyEndpoints();
     app.MapSettingOverrideEndpoints();
+    app.MapStoreEndpoints();
     app.MapOrchestratorInstructionsEndpoints();
     app.MapKeepSixEndpoints();
     app.MapStandingSpecialistRoutingEndpoints();

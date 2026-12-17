@@ -533,6 +533,26 @@ internal static class AntiphonComposition
             agentTuiPlatform,
             keyRingPath,
             builder.Environment.ContentRootPath);
+
+        // GitHub #323: the on-disk store for cached remote data and tracked state (Store:*), first used for CODEOWNERS. Its root is
+        // read once, at first use; the rest of Store:* is read on each use, so a database override applies at once.
+        builder.Services.AddOptions<StoreSettings>()
+            .Bind(builder.Configuration.GetSection(StoreSettings.SectionName))
+            .Validate(s => s.Problems().Count == 0, "Store settings are not valid; see docs/features/012-review-engine/api.md (GitHub #323).")
+            .ValidateOnStart();
+        builder.Services.AddSingleton(sp =>
+        {
+            var settings = sp.GetRequiredService<IOptionsMonitor<StoreSettings>>();
+            // The host's final configuration: a test host adds its own sources (its scratch key ring) after this composition runs.
+            var keyRingPath = DataProtectionSettingsBinder.Resolve(sp.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>())
+                .Settings.KeyRingPath;
+            return new Antiphon.Server.Infrastructure.Store.LocalStore(
+                AntiphonDataPaths.ResolveStoreRoot(agentTuiPathEnvironment, settings.CurrentValue.Root, keyRingPath),
+                settings, sp.GetService<TimeProvider>() ?? TimeProvider.System,
+                sp.GetRequiredService<ILogger<Antiphon.Server.Infrastructure.Store.LocalStore>>());
+        });
+        builder.Services.AddSingleton<ILocalStore>(sp => sp.GetRequiredService<Antiphon.Server.Infrastructure.Store.LocalStore>());
+        builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Store.LocalStoreSweeper>();
     }
 
     public static void AddAntiphonRunners(this WebApplicationBuilder builder)

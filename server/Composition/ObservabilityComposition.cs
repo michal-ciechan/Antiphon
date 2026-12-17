@@ -60,7 +60,7 @@ public static class ObservabilityComposition
                     .AddAntiphonResilienceMetrics()
                     .AddMeter(DecisionChain.MeterName, ReviewKafkaEventPublisher.MeterName)
                     .AddMeter(ReviewArtifactPruner.MeterName, GitHubCodeHost.MeterName)
-                    .AddMeter(ReviewTraceOtlpExporter.MeterName);
+                    .AddMeter(ReviewTraceOtlpExporter.MeterName, Antiphon.Server.Infrastructure.Store.LocalStore.MeterName);
                 if (prometheus)
                     metrics.AddPrometheusExporter();
             });

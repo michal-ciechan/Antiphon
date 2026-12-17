@@ -107,6 +107,8 @@ public class AntiphonWebAppFactory : WebApplicationFactory<ServerProgram>
                 ["Git:WorkspacePath"] = _workspacePath,
                 ["Git:WorktreeBasePath"] = Path.Combine(_workspacePath, "worktrees"),
                 ["DataProtection:KeyRingPath"] = Path.Combine(_workspacePath, "data-protection-keys"),
+                // GitHub #323: the on-disk store keeps what it caches across restarts; a host's own, so no run reads another's.
+                ["Store:Root"] = Path.Combine(_workspacePath, "store"),
                 // This host shares the assembly's schema with every service-level test. The
                 // startup import's BackfillAgentsAsync stamps TuiProfileId onto EVERY agent row
                 // with none, including rows a test that builds its own harness (no launch

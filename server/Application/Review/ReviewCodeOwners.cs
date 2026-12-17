@@ -168,9 +168,10 @@ public static class ReviewCodeOwners
         ResolveAsync(binding, repo, baseSha, files, settings, null, ct);
 
     internal static async Task<ReviewOwnerResolution> ResolveAsync(CodeHostBinding binding, string repo, string baseSha,
-        IReadOnlyList<CodeHostChangedFile> files, ReviewOwnerSettings settings, IReviewExtensionRegistry? registry, CancellationToken ct)
+        IReadOnlyList<CodeHostChangedFile> files, ReviewOwnerSettings settings, IReviewExtensionRegistry? registry, CancellationToken ct,
+        ILocalStore? store = null)
     {
-        var codeOwners = await ReadRulesAsync(binding, baseSha, ct);
+        var codeOwners = await ReadRulesAsync(binding, baseSha, store, ct);
         var owners = codeOwners?.Resolve(files.Select(file => file.Path));
         return owners is { Any: true } ? owners
             : await ResolveFallbackAsync(binding, repo, baseSha, codeOwners?.Location, settings, registry, ct);
@@ -178,6 +179,9 @@ public static class ReviewCodeOwners
 
     internal sealed record OwnerFile(string Location, IReadOnlyList<CodeOwnersRule> Rules)
     {
+        /// <summary>GitHub #323: the file's text, as the store keeps it.</summary>
+        public string Text { get; init; } = "";
+
         public ReviewOwnerResolution Resolve(IEnumerable<string> paths)
         {
             var (teams, users) = Split(paths.SelectMany(path => OwnersOf(Rules, path)));
@@ -185,13 +189,73 @@ public static class ReviewCodeOwners
         }
     }
 
-    internal static async Task<OwnerFile?> ReadRulesAsync(CodeHostBinding binding, string baseSha, CancellationToken ct)
+    /// <summary>GitHub #323: the store namespace of CODEOWNERS files, at a commit and each repo's default-branch copy.</summary>
+    public const string StoreNamespace = StoreSettings.CodeOwners;
+
+    /// <summary>GitHub #323: a CODEOWNERS read as the store keeps it; no location means the commit has none.</summary>
+    internal sealed record StoredOwnerFile(string? Location, string? Text);
+
+    internal static OwnerFile? FileOf(StoredOwnerFile stored) =>
+        stored.Location is { } location && stored.Text is { } text ? new(location, Parse(text)) { Text = text } : null;
+
+    /// <summary>The repository part of a store key: its canonical identity when known, as the in-memory owner caches key it.</summary>
+    internal static string RepositoryKey(CodeHostBinding binding) =>
+        binding.Target.Repository?.Key ?? $"{binding.Target.HostId}:{binding.Target.Repo}";
+
+    internal static string AtCommitKey(CodeHostBinding binding, string sha) => $"{RepositoryKey(binding)}@{sha.ToLowerInvariant()}";
+
+    internal static bool IsCommitSha(string sha) => sha.Length is 40 or 64 && sha.All(char.IsAsciiHexDigit);
+
+    internal static Task<OwnerFile?> ReadRulesAsync(CodeHostBinding binding, string baseSha, CancellationToken ct) =>
+        ReadRulesAsync(binding, baseSha, null, ct);
+
+    /// <summary>
+    /// The CODEOWNERS file at <paramref name="baseSha"/>, or null. A file the host cannot read counts as absent. GitHub #323: with a store
+    /// and a full commit SHA, what the commit holds (the file, or that it has none) is kept in the <c>codeowners</c> namespace: a file at
+    /// a commit never changes, so a restart does not fetch it again. A failed read is never kept; the next call reads again.
+    /// </summary>
+    internal static async Task<OwnerFile?> ReadRulesAsync(CodeHostBinding binding, string baseSha, ILocalStore? store, CancellationToken ct)
     {
-        if (binding.Host.Capabilities.CanReadFiles && baseSha.Length > 0)
+        if (!binding.Host.Capabilities.CanReadFiles || baseSha.Length == 0)
+            return null;
+        if (store is null || !IsCommitSha(baseSha))
+        {
             foreach (var location in Locations)
                 if (await ReadAsync(binding, baseSha, location, ct) is { } text)
-                    return new(location, Parse(text));
-        return null;
+                    return new(location, Parse(text)) { Text = text };
+            return null;
+        }
+
+        try
+        {
+            return await ReadRulesStrictAsync(binding, baseSha, store, ct);
+        }
+        catch (CodeHostException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>GitHub #323: <see cref="ReadRulesAsync(CodeHostBinding, string, ILocalStore?, CancellationToken)"/>, except that a failed read
+    /// throws <see cref="CodeHostException"/> (so a caller that keeps the answer does not keep a failure as "no CODEOWNERS").</summary>
+    internal static async Task<OwnerFile?> ReadRulesStrictAsync(CodeHostBinding binding, string sha, ILocalStore? store, CancellationToken ct)
+    {
+        if (!binding.Host.Capabilities.CanReadFiles || sha.Length == 0)
+            return null;
+        if (store is null || !IsCommitSha(sha))
+            return FileOf(await ReadStrictAsync(binding, sha, ct));
+        var entry = await store.GetOrAddAsync(StoreNamespace, AtCommitKey(binding, sha),
+            async c => new LocalStoreValue(JsonSerializer.SerializeToUtf8Bytes(await ReadStrictAsync(binding, sha, c))), ct);
+        return entry.Json<StoredOwnerFile>() is { } stored ? FileOf(stored) : null;
+    }
+
+    private static async Task<StoredOwnerFile> ReadStrictAsync(CodeHostBinding binding, string sha, CancellationToken ct)
+    {
+        using var attribution = CodeHostCallContext.Owners();
+        foreach (var location in Locations)
+            if (await binding.Host.ReadFileAsync(binding.Target, sha, location, ct) is { } text)
+                return new(location, text);
+        return new(null, null);
     }
 
     internal static async Task<ReviewOwnerResolution> ResolveFallbackAsync(CodeHostBinding binding, string repo,

@@ -1815,6 +1815,8 @@ PUT    /api/settings/overrides               {key, value, reason, scope}: store 
 DELETE /api/settings/overrides?key=&scope=&reason=  clear an override (404 when there is none)
 GET    /api/settings/overrides/history?key=&scope=  the key's revisions, newest first: value, cleared, who, when, why
 GET    /api/settings/runners                 GitHub #264: runner-scope overrides and, per runner, what it applied, refused and needs a restart for
+GET    /api/store/stats                      GitHub #323: the on-disk store: root, bytes, cap, last sweep; per namespace entries, bytes, hits, misses, hit rate, evictions, archived, unread deleted, fetch time saved
+DELETE /api/store/{ns}?key=|prefix=          GitHub #323: operators only; one key, every key under a prefix, or (neither) the whole namespace; returns {namespace, deleted}
 GET    /health                               liveness + PostgreSQL
 GET    /health/live                          GitHub #330: liveness only, no checks (no database connection); "Healthy"
 GET    /metrics                              Prometheus scrape of the server's meters (GitHub #203; Observability:Metrics:Prometheus:Enabled, default true)

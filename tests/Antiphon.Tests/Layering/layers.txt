@@ -20,7 +20,7 @@ Core ->
 server/Application/Services/{GitRepositoryProbeCache,GitWorkspaceService.Discovery}.cs Git
 server/Program.cs, server/Api/**, server/Composition/**, server/Infrastructure/{Realtime,Security,Messaging,Logging,Configuration}/**, server/Infrastructure/Agents/HangfireConfiguration.cs, server/Infrastructure/Agents/*Job.cs, server/Infrastructure/Agents/WindowsZombieProcessCensus.cs, server/Infrastructure/Agents/ZombieCensus*.cs Host
 server/Domain/**, server/Application/{Interfaces,Dtos,Exceptions,Settings,Core}/** Core
-server/Infrastructure/Data/**, server/Migrations/**, server/Infrastructure/Resilience/{DatabaseResilienceExecutor,NpgsqlTransientFailureClassifier}.cs Persistence
+server/Infrastructure/Data/**, server/Migrations/**, server/Infrastructure/Store/**, server/Infrastructure/Resilience/{DatabaseResilienceExecutor,NpgsqlTransientFailureClassifier}.cs Persistence
 server/Infrastructure/Git/**, server/Infrastructure/{WorkspaceHooks,Verification}/**, server/Application/Services/{GitWorkspaceService,ServerGitProcess,GitIndexLock}.cs Git
 server/Application/Services/{HerdrAgentKindMap,HerdrLabelFollowService,HerdrLane,HerdrLaunchContextResolver,HerdrPaneDisposalService,HerdrPendingAlertState,HerdrSupervisionFailureEvidence,HerdrSupervisionStateService}.cs, server/Infrastructure/Supervision/HerdrLabelFollowHostedService.cs Herdr
 server/Application/Services/CodexCliProbeDescriptor.cs, server/Infrastructure/Agents/Pty/CodexAdapter.cs, server/Infrastructure/Agents/SessionRunner/PhoneHomeCodexQuotaRunnerProbe.cs Codex

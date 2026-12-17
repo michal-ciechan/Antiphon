@@ -1152,3 +1152,66 @@ served from the cache; after a push the next request updates the deck (the previ
 go to the model; slides that come out the same are carried). The deck lists on the run page of every member
 PR. Decks over several pull requests are only made on request (no `auto`); `deck.kinds.linked` or
 `deck.kinds.release-range: never` turns them off. A slide of such a deck is not regenerated alone.
+
+## On-disk store for cached remote data (GitHub #323)
+
+The server keeps a small store of its own on disk for data it would otherwise fetch from the code host again: one
+interface (`ILocalStore`) for every feature, with keys in namespaces. Entries survive a restart; memory caches did not,
+so every deploy used to read everything again.
+
+**Where it lives.** `Store:Root` (absolute). When it is empty the store sits beside an explicitly set
+`DataProtection:KeyRingPath`: every compose stack sets that to `/state/keyring` on its persistent `/state` volume, so the
+store is `/state/store` there. With neither set it is `%LOCALAPPDATA%\Antiphon\store` on Windows and
+`<data root>/antiphon/store` elsewhere. The root is read once, at startup.
+
+**Format.** One file per entry, `<root>/<namespace>/<hash[0..2]>/<hash>` (the hash is the key's SHA-256): a small binary
+header (magic `ALS1`, created, last read, expires, the fetch time, the key, a version such as a commit SHA or an ETag,
+the payload's SHA-256 and length), then the payload, Brotli-compressed when that is smaller. Writes go to `<root>/_tmp`
+and are renamed into place, so a reader sees a whole entry. The index is in memory, rebuilt from the headers at startup.
+A damaged file is deleted and read as a miss. Concurrent misses of one key make one fetch; a failed fetch is never kept.
+
+**Expiry and archive.** An entry expires after its writer's time to live, else its namespace's `Ttl`, else never. A
+sweeper runs at startup and every `Store:SweepInterval` (default 1 hour; `Store:SweepEnabled: false` stops it):
+
+- an entry nobody read for `UnreadDeleteAfter` (default 7 days) is deleted;
+- an expired entry moves to `<root>/_archive/<namespace>/<yyyy-mm-dd>/`, which is deleted after `ArchiveRetention`
+  (default 30 days; 0 deletes the entry at once);
+- each namespace, then the whole store (`Store:MaxBytes`, default 1 GiB), is kept within its byte cap by evicting the
+  least recently read entries.
+
+| Setting | Default | |
+|---|---|---|
+| `Store:Root` | beside the key ring, else the per-user data root | restart to change |
+| `Store:MaxBytes` | 1073741824 | live |
+| `Store:SweepInterval` | `01:00:00` (at least a minute) | live |
+| `Store:SweepEnabled` | `true` | live |
+| `Store:Namespaces:<ns>:Ttl` | none (`codeowners`: 7 days) | live |
+| `Store:Namespaces:<ns>:UnreadDeleteAfter` | 7 days | live |
+| `Store:Namespaces:<ns>:ArchiveRetention` | 30 days | live |
+| `Store:Namespaces:<ns>:MaxBytes` | none (the store's cap only) | live |
+
+A namespace is lower-case letters, digits and `-`. Every key but the root is read on each use, so a database
+override (`PUT /api/settings/overrides`) applies at once.
+
+**Stats and deletes.** `GET /api/store/stats` returns the root, bytes, cap, last sweep and, per namespace, entries,
+bytes, hits, misses, hit rate, evictions, archived and unread-deleted counts, and the fetch time its hits saved (the
+fetch time stored with each entry, summed over hits since the process started). `DELETE /api/store/{ns}` (operators
+only) deletes one key (`?key=`), every key under a prefix (`?prefix=`), or the whole namespace, and returns
+`{ namespace, deleted }`. `/metrics` carries `antiphon_store_hits`, `_misses`, `_evictions`, `_archived`,
+`_unread_deleted`, `_fetch_saved` (ms) and `antiphon_store_bytes`, each by `namespace`.
+
+**First user: CODEOWNERS (namespace `codeowners`, 7 days).**
+
+- *At a commit* (owner resolution at intake, the trigger's file owners): the key is the repository (its canonical
+  identity, else `host:owner/name`) and the full commit SHA. What the commit holds is kept, the file or that it has none,
+  so a repository with no CODEOWNERS is not asked again for that commit. A file at a commit never changes, so the
+  7 days are only for space. After a restart, owners for a commit already seen are resolved with no CODEOWNERS fetch.
+  A read that fails counts as no file, as before, and is not kept.
+- *The default branch's copy* (the layer team, GitHub #271): the key is the repository and `#default-branch`; it keeps
+  the file (or none) with the tip SHA it was read at, for a day. Within that day a restart reads neither the branch nor
+  the file. A push to the default branch that touches a CODEOWNERS path drops it (and the repository's copies at each
+  commit), so the next read fetches the file once.
+
+Not built yet: conditional requests (an ETag revalidation once a day instead of a full read; the code host's file read
+has no ETag yet), the `before...head` compare for a push whose payload lists fewer commits than it carries, and the
+`pr-state` namespace (GitHub #324).

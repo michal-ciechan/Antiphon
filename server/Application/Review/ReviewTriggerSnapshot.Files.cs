@@ -39,7 +39,7 @@ public sealed partial class ReviewTriggerSnapshot
 
     private Task<ReviewCodeOwners.OwnerFile?> OwnerFileAsync(CodeHostBinding binding, string baseSha, CancellationToken ct) =>
         CachedAsync(_ownerFiles, (RepositoryCacheKey(binding), baseSha), TimeSpan.FromDays(1),
-            () => ReviewCodeOwners.ReadRulesAsync(binding, baseSha, ct));
+            () => ReviewCodeOwners.ReadRulesAsync(binding, baseSha, store, ct));
 
     private static string RepositoryCacheKey(CodeHostBinding binding) =>
         binding.Target.Repository?.Key ?? $"{binding.Target.HostId}:{binding.Target.Repo}";
@@ -111,6 +111,9 @@ public sealed partial class ReviewTriggerSnapshot
     {
         // GitHub #271: a CODEOWNERS push can change the layer team; the next refresh reads it again and reconciles selector enrollment.
         _layerTeams.TryRemove(repositoryId, out _);
+        // GitHub #323: the stored copies go with the in-memory ones (the default branch's, and the repo's files at each commit).
+        store?.Delete(ReviewCodeOwners.StoreNamespace, DefaultBranchOwnersKey(repositoryId));
+        store?.DeletePrefix(ReviewCodeOwners.StoreNamespace, repositoryId + "@");
         foreach (var key in _ownerFiles.Keys)
             if (key.Repo == repositoryId)
                 _ownerFiles.TryRemove(key, out _);

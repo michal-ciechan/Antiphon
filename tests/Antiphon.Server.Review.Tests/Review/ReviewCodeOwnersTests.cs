@@ -547,4 +547,70 @@ public class ReviewCodeOwnersResolveTests
             new Antiphon.Server.Application.Settings.ReviewOwnerSettings(), CancellationToken.None);
         resolved.Teams.ShouldBe(["@acme/web"]);
     }
+
+    /// <summary>
+    /// GitHub #323: with the on-disk store, what a commit holds (its CODEOWNERS, or that it has none) is kept, so a restart reads neither
+    /// again; a failed read counts as no file, as before, but is not kept, so the next call reads again.
+    /// </summary>
+    [Test]
+    public async Task C323_CODEOWNERS_at_a_commit_is_kept_in_the_store_across_a_restart_and_a_failed_read_is_not()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "antiphon-store-tests", Guid.NewGuid().ToString("N"));
+        Antiphon.Server.Infrastructure.Store.LocalStore Store() => new(root, new StaticMonitor(new StoreSettings()), TimeProvider.System,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Antiphon.Server.Infrastructure.Store.LocalStore>.Instance);
+        try
+        {
+            var (host, binding) = Host();
+            host.MissingFilesReadAsNull = true;
+            var reads = new List<string>();
+            CodeHostException? failure = null;
+            host.ReadFailure = path =>
+            {
+                lock (reads)
+                    reads.Add(path);
+                return failure;
+            };
+            host.FileContents[(Base, ".github/CODEOWNERS")] = "/server/ @acme/backend\n";
+            var none = new string('b', 40);
+            using (var store = Store())
+            {
+                (await ReviewCodeOwners.ReadRulesAsync(binding, Base, store, CancellationToken.None)).ShouldNotBeNull()
+                    .Location.ShouldBe(".github/CODEOWNERS");
+                (await ReviewCodeOwners.ReadRulesAsync(binding, none, store, CancellationToken.None)).ShouldBeNull();
+            }
+
+            reads.ShouldBe([".github/CODEOWNERS", ".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"]);
+            reads.Clear();
+            using var restarted = Store();
+            (await ReviewCodeOwners.ReadRulesAsync(binding, Base, restarted, CancellationToken.None))!.Resolve(["server/Lease.cs"])
+                .Teams.ShouldBe(["@acme/backend"]);
+            (await ReviewCodeOwners.ReadRulesAsync(binding, none, restarted, CancellationToken.None))
+                .ShouldBeNull("a commit with no CODEOWNERS is not asked again");
+            reads.ShouldBeEmpty();
+
+            var other = new string('c', 40);
+            failure = new CodeHostException(CodeHostFailureKind.Unavailable, "502 from the host", 502);
+            (await ReviewCodeOwners.ReadRulesAsync(binding, other, restarted, CancellationToken.None)).ShouldBeNull();
+            failure = null;
+            host.FileContents[(other, "CODEOWNERS")] = "* @acme/platform\n";
+            (await ReviewCodeOwners.ReadRulesAsync(binding, other, restarted, CancellationToken.None)).ShouldNotBeNull()
+                .Location.ShouldBe("CODEOWNERS", "the failure was not kept as no CODEOWNERS");
+            restarted.Enumerate(ReviewCodeOwners.StoreNamespace).Select(e => e.Key).ShouldBe(
+                [$"github:acme/widgets@{Base}", $"github:acme/widgets@{none}", $"github:acme/widgets@{other}"]);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private sealed class StaticMonitor(StoreSettings value) : IOptionsMonitor<StoreSettings>
+    {
+        public StoreSettings CurrentValue => value;
+
+        public StoreSettings Get(string? name) => value;
+
+        public IDisposable? OnChange(Action<StoreSettings, string?> listener) => null;
+    }
 }

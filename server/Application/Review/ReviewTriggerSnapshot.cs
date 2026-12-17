@@ -12,7 +12,7 @@ namespace Antiphon.Server.Application.Review;
 
 public sealed partial class ReviewTriggerSnapshot(
     IServiceScopeFactory scopes, IOptions<ReviewPollingSettings> polling, IOptions<ReviewTriggerRuleSettings> defaults,
-    TimeProvider time, ILogger<ReviewTriggerSnapshot> logger) : BackgroundService
+    TimeProvider time, ILogger<ReviewTriggerSnapshot> logger, ILocalStore? store = null) : BackgroundService
 {
     private readonly SemaphoreSlim _reload = new(1, 1);
     private readonly ConcurrentDictionary<(ReviewHost, string), string> _configuredIds = new();

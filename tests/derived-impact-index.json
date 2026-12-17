@@ -1034,9 +1034,9 @@
     },
     {
       "path": "README.md",
-      "classes": 158,
+      "classes": 159,
       "reason": "cap",
-      "owed": 133,
+      "owed": 134,
       "first": [
         "WorktreeDefaultCallerTests",
         "AgentContextContractTests",
@@ -1132,6 +1132,7 @@
         "RepairSourceSettlementTests",
         "ReviewApprovalRationaleTests",
         "ReviewCategorisationTests",
+        "ReviewCodeOwnersResolveTests",
         "ReviewCodeOwnersTests",
         "ReviewDependencyGraphTests",
         "ReviewEngineE2ETests",
@@ -3420,14 +3421,14 @@
       "reason": "cap",
       "owed": 56,
       "first": [
+        "ReviewCodeOwnersResolveTests",
         "ReviewShippedDeltaDetectionTests",
         "ReviewShippedRangeSelectionTests",
         "ReviewDeckKindsTests",
         "ReviewReplyIntentsTests",
         "ReviewSourceConversionTests",
         "ScreensApiTests",
-        "AfterMergeApiTests",
-        "ReviewBaseMovedScopeTests"
+        "AfterMergeApiTests"
       ],
       "owedClasses": [
         "AfterMergeApiTests",
@@ -28708,6 +28709,7 @@
     {
       "path": "server/Application/Core/AntiphonDataPaths.cs",
       "classes": [
+        "LocalStoreTests",
         "OrchestratorInstructionsPathTests"
       ]
     },
@@ -31723,6 +31725,12 @@
         "LandDeliveryFixtureProbeTests",
         "LandVerificationBuildSlotTests",
         "LandWarmArtifactsTests"
+      ]
+    },
+    {
+      "path": "server/Application/Interfaces/ILocalStore.cs",
+      "classes": [
+        "LocalStoreTests"
       ]
     },
     {
@@ -41950,6 +41958,7 @@
         "AgentTuiOperationCoordinatorTests",
         "AgentTuiSecretProtectorTests",
         "DataProtectionKeyRingTests",
+        "LocalStoreTests",
         "OrchestratorInstructionsPathTests",
         "RunnerProcessProbeTests"
       ]
@@ -43113,6 +43122,13 @@
         "SettingOverridesApiTests",
         "StaleWorkingTranscriptRecoveryUnitTests",
         "StaleWorkingTranscriptWatchdogTests"
+      ]
+    },
+    {
+      "path": "server/Application/Settings/StoreSettings.cs",
+      "classes": [
+        "LocalStoreTests",
+        "ReviewCodeOwnersResolveTests"
       ]
     },
     {
@@ -51043,6 +51059,13 @@
         "RunnerSlotEndpointTests",
         "TaskCeilingControlTests",
         "VerificationCleanupPostgresTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Store/LocalStore.cs",
+      "classes": [
+        "LocalStoreTests",
+        "ReviewCodeOwnersResolveTests"
       ]
     },
     {

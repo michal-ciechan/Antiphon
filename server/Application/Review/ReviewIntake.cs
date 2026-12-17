@@ -45,7 +45,7 @@ public sealed record ReviewIntakePin(string BaseSha, string HeadSha, string Pull
 /// </summary>
 public sealed class ReviewIntake(CodeHostRouter router, Microsoft.Extensions.Options.IOptions<Antiphon.Server.Application.Settings.ReviewSettings>? settings = null,
     Microsoft.Extensions.Options.IOptions<Antiphon.Server.Application.Settings.ReviewPolicySettings>? policy = null, ReviewFileClassifier? classifier = null,
-    IReviewExtensionRegistry? extensions = null)
+    IReviewExtensionRegistry? extensions = null, ILocalStore? store = null)
 {
     /// <summary>
     /// The intake node's output: where the subject's owners came from (null when owners were not resolved), and the PR's
@@ -97,7 +97,7 @@ public sealed class ReviewIntake(CodeHostRouter router, Microsoft.Extensions.Opt
         var files = await binding.Host.ListChangedFilesAsync(binding.Target, new CodeHostRange(pr.BaseSha, pr.HeadSha), ct);
         var ownerBinding = binding with { Target = binding.Target with { Repository = live.Repository } };
         var owners = await ReviewCodeOwners.ResolveAsync(ownerBinding, binding.Target.Repo, pr.BaseSha, files,
-            settings?.Value.Owners ?? new Antiphon.Server.Application.Settings.ReviewOwnerSettings(), extensions, ct);
+            settings?.Value.Owners ?? new Antiphon.Server.Application.Settings.ReviewOwnerSettings(), extensions, ct, store);
         return new IntakeSnapshot(pr, files, owners)
         {
             Size = ReviewSize.Measure(files, policy?.Value.ForRepo(binding.Target.Repo).Policy, classifier),

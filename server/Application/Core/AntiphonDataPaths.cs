@@ -49,6 +49,40 @@ public static class AntiphonDataPaths
         };
     }
 
+    /// <summary>
+    /// GitHub #323: the on-disk store's directory. <c>Store:Root</c> when set (absolute); else a <c>store</c> directory beside an
+    /// explicitly set <c>DataProtection:KeyRingPath</c>, which every compose stack puts on its persistent <c>/state</c> volume (so the store
+    /// is <c>/state/store</c> there); else <c>%LOCALAPPDATA%\Antiphon\store</c> on Windows and <c>&lt;data root&gt;/antiphon/store</c> elsewhere.
+    /// </summary>
+    public static string ResolveStoreRoot(AgentTuiPathEnvironment environment, string? configuredRoot, string? configuredKeyRingPath)
+    {
+        ArgumentNullException.ThrowIfNull(environment);
+        if (!string.IsNullOrWhiteSpace(configuredRoot))
+            return IsAbsolutePath(configuredRoot, environment.Platform)
+                ? configuredRoot
+                : throw new InvalidOperationException("Store:Root must be an absolute path.");
+        if (!string.IsNullOrWhiteSpace(configuredKeyRingPath) && IsAbsolutePath(configuredKeyRingPath, environment.Platform)
+            && ParentOf(configuredKeyRingPath) is { } stateRoot && IsAbsolutePath(stateRoot, environment.Platform))
+            return Combine(stateRoot, environment.Platform, "store");
+        return environment.Platform switch
+        {
+            AgentTuiPlatform.Windows => Combine(
+                RequireAbsolutePath(environment.LocalApplicationData, "LOCALAPPDATA", environment.Platform),
+                environment.Platform, "Antiphon", "store"),
+            AgentTuiPlatform.Linux or AgentTuiPlatform.MacOS => Combine(
+                ResolveUnixDataRoot(environment), environment.Platform, "antiphon", "store"),
+            _ => throw new PlatformNotSupportedException("Store root resolution is not supported on this platform."),
+        };
+    }
+
+    /// <summary>The directory above <paramref name="path"/>, by either separator (the host's own rules would rewrite a Linux path on Windows).</summary>
+    private static string? ParentOf(string path)
+    {
+        var trimmed = path.TrimEnd('/', '\\');
+        var cut = trimmed.LastIndexOfAny(['/', '\\']);
+        return cut > 0 ? trimmed[..cut] : null;
+    }
+
     public static string ResolveUnixDataRoot(AgentTuiPathEnvironment environment)
     {
         if (string.IsNullOrEmpty(environment.XdgDataHome))
