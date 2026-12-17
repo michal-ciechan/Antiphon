@@ -211,7 +211,8 @@ public static class ReviewTriggerEndpoints
         });
 
         group.MapPost("/explain", async (ExplainRequest request, ReviewTriggerSnapshot policy,
-            CodeHostRouter router, IReviewTriggerStore store, IReviewStore runs, TimeProvider time, CancellationToken ct) =>
+            CodeHostRouter router, IReviewTriggerStore store, IReviewStore runs, ReviewReadScope reads, ReviewViewer viewer,
+            TimeProvider time, CancellationToken ct) =>
         {
             RequireRepositoryName(request.Repo);
             if ((request.Pr is null) == (request.Facts is null) || request.Pr <= 0 || (request.Event is { } requestedEvent && !Enum.IsDefined(requestedEvent)))
@@ -274,7 +275,13 @@ public static class ReviewTriggerEndpoints
                 && await runs.FindRunAsync(ReviewRunScope.Instance, run.RunId, ReviewRunGraph.Run, tracked: false, ct) is
                     { PendingRoundHead: { } head, PendingRoundDueAt: { } due } waiting)
                 pending = new(head, due, waiting.PendingRoundMaxDueAt, waiting.PendingRoundDebounceSeconds ?? 0);
-            return Results.Ok(decision with { RepoFile = repoFile, Enrollment = policy.SelectorEnrollment(snapshot, id), PendingRound = pending });
+            var approvals = request.Pr is { } prNumber && !string.IsNullOrWhiteSpace(id)
+                ? await store.ApprovalEventsAsync(reads.ScopeFor(viewer), id, prNumber, ct)
+                : null;
+            return Results.Ok(decision with
+            {
+                RepoFile = repoFile, Enrollment = policy.SelectorEnrollment(snapshot, id), PendingRound = pending, ApprovalEvents = approvals,
+            });
         });
     }
 

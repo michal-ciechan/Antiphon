@@ -3679,43 +3679,12 @@ public sealed partial class ReviewService(
     /// <summary>The header-viewer permission answer per host and repo, for this request (CARD-2196: one code-host call per repo).</summary>
     private readonly Dictionary<(ReviewHost Host, string Repo), string?> _permissionRefusals = [];
 
-    /// <summary>
-    /// GitHub #96: with sign-in off and <c>Review:HeaderViewerRequiredRepoPermission</c> set, a header or default viewer
-    /// decides a GitHub repo's gates only with that permission, checked for their code-host login with the instance token.
-    /// GitHub sign-in checks repo access at sign-in instead. CARD-2196: it fails closed. An unknown required value refuses
-    /// everyone, a host there is no code host to ask (a Local review) is refused, and so is a login whose permission cannot
-    /// be read. Returns why the viewer may not decide, or null.
-    /// </summary>
     private async Task<string?> HeaderPermissionRefusalAsync(ReviewHost host, string repo, CancellationToken ct)
     {
-        var required = settings.Value.HeaderViewerRequiredRepoPermission?.Trim();
-        if (settings.Value.Auth.IsGitHub || string.IsNullOrEmpty(required))
-            return null;
-        if (ReviewAuthSettings.Rank(required) == 0)
-        {
-            return $"Review:HeaderViewerRequiredRepoPermission '{required}' is not read, triage, write, maintain or admin, "
-                + "so no one may decide gates until it is corrected.";
-        }
-
-        if (host != ReviewHost.GitHub)
-            return $"Review:HeaderViewerRequiredRepoPermission ({required}) cannot be checked for a {host} review, so its gates cannot be decided while it is set.";
         if (_permissionRefusals.TryGetValue((host, repo), out var known))
             return known;
 
-        string? refusal;
-        try
-        {
-            var permission = repoAccess is null ? null : await repoAccess.GetLoginPermissionAsync(repo, viewer.Login, ct);
-            refusal = permission is null || ReviewAuthSettings.Rank(permission) < ReviewAuthSettings.Rank(required)
-                ? $"{viewer.Login} needs {required} permission on {repo} to decide its gates (has {permission ?? "none"})."
-                : null;
-        }
-        catch (Exception ex) when (ex is CodeHostException or HttpRequestException
-                                   || (ex is TaskCanceledException && !ct.IsCancellationRequested))
-        {
-            refusal = $"{viewer.Login}'s permission on {repo} could not be read ({ex.GetType().Name}), so they may not decide its gates.";
-        }
-
+        var refusal = await ReviewGatePermission.RefusalAsync(host, repo, viewer.Login, settings.Value, repoAccess, ct);
         _permissionRefusals[(host, repo)] = refusal;
         return refusal;
     }
@@ -3894,10 +3863,8 @@ public sealed partial class ReviewService(
     internal sealed record HostApprovalPlan(string Reason, bool Changed, Guid? ApproveGate = null, ReviewHostApprovalNote? Note = null);
 
     /// <summary>
-    /// GitHub #334: a <c>pull_request_review</c> event that approved, or dismissed a review, on a tracked run. The open human gate reads
-    /// the PR's current approvals: one from a person who may decide it, of the reviewed head (or of an earlier head whose later commits
-    /// hold no open finding), is returned to approve the gate as that person (AcceptHostApproval <c>approve</c>); otherwise the approval
-    /// is shown on the gate and said on the PR. A dismissed review that a gate took is marked dismissed there. Nothing is approved here.
+    /// GitHub #334: verify the submitted approval against the open gate's iteration. Only a match on its
+    /// reviewed head may go to DecideAsync. Mark dismissals on the gate that took the review.
     /// </summary>
     internal async Task<HostApprovalPlan> PlanHostApprovalAsync(Guid runId, ReviewHostReviewHint hint, CancellationToken ct)
     {
@@ -3927,15 +3894,14 @@ public sealed partial class ReviewService(
         if (gate is null)
             return new($"{review} approved `{ReviewIntake.Short(hint.CommitSha ?? "")}`; no human gate is open (a gate that opens later reads the approvals)",
                 false);
-        var head = run.Iterations.FirstOrDefault(i => i.Iteration == gate.Iteration)?.HeadSha ?? run.Subject.HeadSha;
-        var open = (await store.FindingsAsync(Scope, runId, null, ct)).Where(f => OpenStatuses.Contains(f.Status)).Select(f => f.FilePath)
-            .ToHashSet(StringComparer.Ordinal);
+        var head = run.Iterations.FirstOrDefault(i => i.Iteration == gate.Iteration)?.HeadSha;
+        if (string.IsNullOrWhiteSpace(head))
+            return new($"{review}: gate {gate.NodeId} has no reviewed head", false);
         var binding = router.Resolve(run.Subject);
         var note = await ReviewHostApproval.EvaluateAsync(binding.Host, binding.Target, new ReviewHostApproval.Input(mode, run.Subject.AuthorLogin,
-            GateAuthor(run.Subject.Repo, run.Subject.AuthorLogin).RefusedAuthor.Length == 0, head, run.Subject.OwnerTeams, open, Now(),
-            hint.ReviewId), ct);
+            head, run.Subject.OwnerTeams, run.Subject.OwnerUsers, new HashSet<string>(), Now(), hint), ct);
         if (note is null)
-            return new($"{review} approved; no current approval on the PR is from a person who may decide gate {gate.NodeId}", false);
+            return new($"{review}: could not verify this review as a current, eligible approval for gate {gate.NodeId}", false);
         var hostName = run.Subject.Host.ToString();
         if (ReviewHostApproval.Decides(note))
         {
@@ -3946,7 +3912,7 @@ public sealed partial class ReviewService(
                 "This gate has no approve decision, so it stays open.", ct);
         }
 
-        return await FlagHostApprovalAsync(gate.Id, note, note.Action == ReviewHostApproval.Older
+        return await FlagHostApprovalAsync(gate.Id, note, !string.Equals(note.CommitSha, head, StringComparison.OrdinalIgnoreCase)
             ? "That is not the reviewed head, so the gate stays open."
             : "The gate stays open: Review:Policy:AcceptHostApproval is flag.", ct);
     }

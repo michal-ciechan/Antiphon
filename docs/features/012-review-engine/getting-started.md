@@ -478,7 +478,7 @@ Use the same review sign-in or header/default viewer as the other review endpoin
 | `PUT /api/review-triggers/rules/{scope}/{key}` | Replaces the scope's database settings with the supplied fields, for example `{"start":"label","optInLabel":"review-me"}`. |
 | `DELETE /api/review-triggers/rules/{scope}/{key}` | Removes the database settings at this scope and retains the revision history. |
 | `GET /api/review-triggers/rules/{scope}/{key}/revisions` | Lists database revisions with actor and timestamp. |
-| `POST /api/review-triggers/explain` | Evaluates `{"repo":"owner/name","pr":42}` or hypothetical `facts` with author login, draft flag, base ref, labels, head SHA and optional changed paths. Returns the decision, reason, effective values and field provenance. |
+| `POST /api/review-triggers/explain` | Evaluates `{"repo":"owner/name","pr":42}` or hypothetical `facts` with author login, draft flag, base ref, labels, head SHA and optional changed paths. Returns the decision, reason, effective values and field provenance. For an identified PR it also returns the latest 25 retained approval events. |
 
 Use `default` for the `instance` key, the owner for `org`, the URL-encoded `org/team` for `team`,
 the code-host login for `user`, and the URL-encoded repository ID returned by the repos endpoint
@@ -737,6 +737,10 @@ Use **Applies to** on a team rule to include files the team owns, or turn on
 **Also apply to files I own** in **My review settings** for files you own directly.
 In a repository's **Decisions and explain** panel, **Explain PR** shows which
 entries matched each file and which files decided the PR-level values.
+**Approval history** shows up to 25 retained GitHub approval and dismissal events
+for this PR across heads, newest first. Check the commit, result and recorded reason
+to see whether a review decided the gate, was flagged or was ignored. This history
+is independent of the repository's ten most recent decisions.
 
 Set ordered `paths` on an org, team, or repository trigger rule. In
 `.antiphon/review/policy.yaml`, put them under `triggers`:
@@ -2076,22 +2080,27 @@ Antiphon. `Review:Policy:AcceptHostApproval` (also per repo, and in a run's poli
 | `flag` (unset, GitHub #333) | Shows "already approved on GitHub by X" on the gate, in the queue, on the run page and in the team digest, and says so on the PR. The gate still waits for a decision. |
 | `ignore` | Nothing. |
 
-- **Who counts.** Not a bot, not the PR's author (unless `AuthorMayDecideRepos` lists the repo), and a member of one of
-  the PR's owning teams or one of its code-owner logins. When the PR has no owners, or the host cannot read team
-  membership, the approver's association with the repository must be owner, member or collaborator. A person's later
-  "changes requested" review replaces their approval.
-- **Which head.** An approval of the reviewed head counts. So does an approval of an earlier head when the commits since
-  then touch no file with an open finding: a base merge, for example. That approval is applied the same way. Any other
-  approval is only shown, with the number of commits since.
-- **When.** The `pull_request_review` event is handled within one trigger pass. When a later round opens a new gate,
-  for example after a base merge, the gate reads the PR's current approvals first: with `approve` it does not ask the
-  team again, and with `flag` its round summary says "already approved on GitHub by X".
-  The approve decision goes through the same checks as a click: the author rule, `HeaderViewerRequiredRepoPermission`,
-  and a moved head at the bot-round-limit gate. When a check refuses it, the approval is shown on the gate instead.
+- **Who counts.** GitHub approvals from bots and the PR author never count. `AuthorMayDecideRepos` applies only
+  to manual decisions. A named owner must match the approving login or GitHub must confirm active membership
+  in an owning team. If membership is unreadable, another verified team or an individual owner can still qualify.
+  Only a PR without named owners accepts repository owner, member or collaborator association alone.
+- **At an open gate.** In the same trigger pass, Antiphon checks the submitted review ID, login and commit against
+  the current GitHub approvals. A later request for changes replaces that person's approval. Missing, replaced
+  or inconsistent reviews leave the gate unchanged. Only the gate's reviewed commit can pass. An eligible
+  submission for a different commit is flagged with the number of commits since, when known.
+- **When a gate opens.** Antiphon checks current approvals before asking, including on sticky rounds. It prefers
+  the reviewed head. It can also use an ancestor if the comparison succeeds and the changes since that approval
+  touch no file with an open finding. A base merge can qualify this way. In `approve` mode the gate can pass
+  without a new request. In `flag` mode the waiting summary names the GitHub approver. `ignore` skips both checks.
+- **Permission.** The workflow must offer Approve. When header authentication requires
+  `Review:HeaderViewerRequiredRepoPermission`, the approving login must have that permission even at gate opening.
+  Unknown or insufficient permission leaves a flag. The open gate also enforces the bot-round-limit moved-head check.
 - **Dismissed.** When the approving review is dismissed on GitHub, the gate is marked and the PR is told. A decision
   it already made stands: ask for another round to review again.
 - **Trigger decisions.** Each approval or dismissal event is its own row in the trigger decisions (event `Approval`),
-  saying what it did, so the head's `UpdateRun` row no longer hides it.
+  with its recorded outcome in **Explain PR**. Other updates on the same head do not hide the event.
+- **Known limits.** GitHub can change after Antiphon reads a review. A gate save, a PR comment and the audit
+  entry are separate writes. An interruption can leave the displays out of sync even if a later delivery succeeds.
 
 ### 7.4 Switching a gate off, and merging
 

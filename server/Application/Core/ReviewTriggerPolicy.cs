@@ -287,7 +287,8 @@ public sealed record ReviewTriggerOutcome(ReviewTriggerResult Result, string Rea
     IReadOnlyDictionary<string, string>? DecidingFiles = null, string? DecidingFile = null, bool NeedsFilePolicyFacts = false,
     int? EvaluatedPathCount = null, [property: JsonIgnore] bool PathFiltered = false, string? Enrollment = null,
     [property: JsonIgnore] ReviewTriggerBudget? Budget = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReviewTriggerPendingRound? PendingRound = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReviewTriggerPendingRound? PendingRound = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ReviewTriggerDecisionSummary>? ApprovalEvents = null);
 
 /// <summary>
 /// GitHub #308: explain for a tracked PR whose run waits for a debounced round: the head it will review, when it starts, the maximum

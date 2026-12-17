@@ -2171,6 +2171,7 @@ export interface TriggerFileExplanation {
 }
 
 export interface TriggerExplanation extends TriggerResolution {
+  approvalEvents?: TriggerDecision[]
   files?: TriggerFileExplanation[] | null
   changedFileCount?: number | null
   evaluatedPathCount?: number | null

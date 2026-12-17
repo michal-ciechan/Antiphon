@@ -104,7 +104,7 @@ public sealed class ReviewHostApprovalTests
         note.Login.ShouldBe("dana", "omar is an org member but not in the owning team");
 
         host.Approval("kim", Now.AddHours(-1), Head, "7", "NONE", Pr);
-        (await EvaluateAsync(host, ReviewHostApproval.Approve, owners: ["@kim"])).ShouldNotBeNull().Login.ShouldBe("kim", "a code-owner login");
+        (await EvaluateAsync(host, ReviewHostApproval.Approve, users: ["kim"])).ShouldNotBeNull().Login.ShouldBe("kim", "a code-owner login");
     }
 
     [Test]
@@ -178,9 +178,9 @@ public sealed class ReviewHostApprovalTests
     }
 
     private static Task<ReviewHostApprovalNote?> EvaluateAsync(ScriptedCodeHost host, string mode, IReadOnlyList<string>? owners = null,
-        IReadOnlyList<string>? open = null, ReviewHostReviewHint? hint = null) =>
-        ReviewHostApproval.EvaluateAsync(host, Target, new ReviewHostApproval.Input(mode, "erin", false, Head, owners ?? [],
-            new HashSet<string>(open ?? [], StringComparer.Ordinal), Now, hint?.ReviewId), CancellationToken.None);
+        IReadOnlyList<string>? open = null, ReviewHostReviewHint? hint = null, IReadOnlyList<string>? users = null) =>
+        ReviewHostApproval.EvaluateAsync(host, Target, new ReviewHostApproval.Input(mode, "erin", Head, owners ?? [], users ?? [],
+            new HashSet<string>(open ?? [], StringComparer.Ordinal), Now, hint), CancellationToken.None);
 
     private static ReviewTriggerAction Map(string action, string state) =>
         ReviewWebhookEvents.Map(new ReviewWebhookEvent("pull_request_review", action, JsonSerializer.SerializeToElement(new
