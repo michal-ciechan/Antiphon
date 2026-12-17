@@ -703,7 +703,8 @@ public sealed class ReviewDeckSlideTests
         seeds.Split('\n').ShouldBe(["q1 [major, finding] Rounding at subtotal at Invoice.cs:1", "q2 [check, check] Currency rule"]);
     }
 
-    [Test]
+    // Keep the first use of the bounded PR-reference regex out of the concurrent database fixture starts.
+    [Test, NotInParallel]
     public async Task Linked_deck_loses_current_status_when_a_member_republishes_at_the_same_head()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
