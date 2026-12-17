@@ -121,4 +121,6 @@
     <Copy SourceFiles="@(CustodyChildOutput)" DestinationFolder="$(OutDir)custody-child/" />
   </Target>
 
+  <Import Project="../Shared/OwnedPtyHost.targets" />
+
 </Project>
