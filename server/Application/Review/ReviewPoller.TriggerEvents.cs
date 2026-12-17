@@ -103,6 +103,54 @@ public sealed partial class ReviewPoller
     private async Task ApplyPrEventAsync(ReviewTriggerRoute route, int number, ReviewTrackedPr? tracked,
         ReviewTriggerAction action, ReviewWebhookEvent? evt, Tally tally, CancellationToken ct, bool afterDebounce = false)
     {
+        await ApplyPrEventCoreAsync(route, number, tracked, action, evt, tally, ct, afterDebounce);
+        // GitHub #334: an approval (or a dismissed review) on the code host is a gate input as well as a thread refresh. It is recorded as its
+        // own trigger decision, so the head's UpdateRun row does not swallow it.
+        if (action.HostReview is { } review && tracked is { State: ReviewTrackedState.Open })
+        {
+            using var attribution = CodeHostCallContext.Trigger(action, tracked.RunId);
+            await ApplyHostReviewAsync(route, number, tracked, review, ct);
+        }
+    }
+
+    /// <summary>
+    /// GitHub #334: plans what the approval does (as the poller), approves the gate as the approver when it decides it (the decision API's
+    /// checks apply: not the author, the repo permission, a moved head at the bot-round-limit gate), and shows it on the gate instead when
+    /// the decision is refused.
+    /// </summary>
+    private async Task ApplyHostReviewAsync(ReviewTriggerRoute route, int number, ReviewTrackedPr tracked, ReviewHostReviewHint review,
+        CancellationToken ct)
+    {
+        var plan = await WithServiceAsync(PollerActor, service => service.PlanHostApprovalAsync(tracked.RunId, review, ct));
+        var reason = plan.Reason;
+        if (plan is { ApproveGate: { } gateId, Note: { } note })
+        {
+            try
+            {
+                await WithServiceAsync(note.Login, service => service.DecideAsync(gateId, new GateDecisionRequest(ReviewGateDecision.Approve), note, ct));
+            }
+            catch (Exceptions.HttpException ex) when (ex.Code == "review_gate_decided")
+            {
+                reason = $"{plan.Reason}; the gate was already decided";
+            }
+            catch (Exceptions.HttpException ex)
+            {
+                var flagged = await WithServiceAsync(PollerActor, service => service.FlagHostApprovalAsync(gateId,
+                    note with { Action = ReviewHostApproval.Flagged }, $"It could not decide the gate: {ex.Message}", ct));
+                reason = $"{flagged.Reason} (approving was refused: {ex.Code})";
+            }
+        }
+
+        await using var scope = scopes.CreateAsyncScope();
+        var outcome = new ReviewTriggerOutcome(plan.Changed ? ReviewTriggerResult.UpdateRun : ReviewTriggerResult.Ignore, reason, null,
+            new ReviewTriggerRuleSettings(), new Dictionary<string, ReviewRuleOrigin>(), []);
+        await RecordDecisionAsync(scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>(), route.Repo, route.RepositoryId, number,
+            review.CommitSha ?? tracked.HeadSha, ReviewTriggerEvent.Approval, outcome, ct);
+    }
+
+    private async Task ApplyPrEventCoreAsync(ReviewTriggerRoute route, int number, ReviewTrackedPr? tracked,
+        ReviewTriggerAction action, ReviewWebhookEvent? evt, Tally tally, CancellationToken ct, bool afterDebounce)
+    {
         using var attribution = CodeHostCallContext.Trigger(action, tracked?.RunId);
         // A completed check reads the live PR. Refresh resolves the update policy if the head moved since this delivery.
         if (action.EventType is "check_run" or "check_suite" or "status")

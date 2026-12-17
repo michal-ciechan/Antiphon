@@ -899,6 +899,12 @@ public sealed class ReviewGate
 
     /// <summary>"Not me" passes, in order; random assignment skips these logins.</summary>
     public List<ReviewGatePass> Passes { get; set; } = [];
+
+    /// <summary>
+    /// GitHub #334: a person's approval on the code host seen at this gate (JSON: login, review id, approved head, what it did); null when
+    /// none was seen.
+    /// </summary>
+    public string? HostApprovalJson { get; set; }
 }
 
 /// <summary>One "not me" on a gate (design 11.3).</summary>

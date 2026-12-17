@@ -375,6 +375,9 @@ public static class ReviewChasers
                 };
                 if (gate?.ReasonDetails is { Count: > 0 } reasons)
                     action += $" ({Short(reasons[0].Text, 80)})";
+                // GitHub #334: an approval on GitHub the gate only shows (AcceptHostApproval flag, or of an earlier head).
+                if (gate?.HostApproval is { DismissedAt: null } seen)
+                    action += $" · already approved on GitHub by @{seen.Login}";
                 if (config.MentionOwners)
                 {
                     var users = run.Subject.Owners.Where(o => o.Kind == "User").Select(o => "@" + o.Name.TrimStart('@')).Take(5).ToList();

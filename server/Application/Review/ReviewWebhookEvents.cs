@@ -33,6 +33,9 @@ public sealed record ReviewTriggerAction(ReviewTriggerKind Kind, string EventTyp
     string Reason, string DedupeKey, string? Action = null, string? DeliveryId = null, string? HeadSha = null)
 {
     public CodeHostReviewRequest? Request { get; init; }
+
+    /// <summary>GitHub #334: a review that approved a head, or a dismissed review: a gate input as well as a thread refresh.</summary>
+    public ReviewHostReviewHint? HostReview { get; init; }
 }
 
 /// <summary>
@@ -264,7 +267,9 @@ public static class ReviewWebhookEvents
                 // timestamp of its own, so the PR's updated_at stands in; a true redelivery repeats every field.
                 var changed = Str(p, "comment", "updated_at") ?? Str(p, "review", "updated_at") ?? Str(p, "review", "submitted_at") ?? "";
                 var detail = $"{subject}|{changed}|{Str(p, "pull_request", "updated_at")}";
-                return pr is null ? Unknown("no pull request") : Act(ReviewTriggerKind.RefreshPullRequest, pr, null, $"{evt.EventType} {evt.Action}", detail);
+                return pr is null
+                    ? Unknown("no pull request")
+                    : Act(ReviewTriggerKind.RefreshPullRequest, pr, null, $"{evt.EventType} {evt.Action}", detail) with { HostReview = HostReview(evt) };
             }
             case "check_run" or "check_suite" or "status":
             {
@@ -307,6 +312,25 @@ public static class ReviewWebhookEvents
             default:
                 return Ignore($"{evt.EventType} is not used");
         }
+    }
+
+    /// <summary>
+    /// GitHub #334: a submitted review whose state is <c>approved</c>, or a dismissed review, with its id, author and the head it was for;
+    /// null for any other review event.
+    /// </summary>
+    internal static ReviewHostReviewHint? HostReview(ReviewWebhookEvent evt)
+    {
+        if (evt.EventType != "pull_request_review" || evt.Action is not ("submitted" or "dismissed"))
+            return null;
+        var p = evt.Payload;
+        var state = Str(p, "review", "state") ?? "";
+        if (evt.Action == "submitted" && !string.Equals(state, "approved", StringComparison.OrdinalIgnoreCase))
+            return null;
+        var id = Str(p, "review", "id");
+        var login = Str(p, "review", "user", "login");
+        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(login))
+            return null;
+        return new ReviewHostReviewHint(id, login, state, Str(p, "review", "commit_id"), evt.Action, Str(p, "review", "author_association"));
     }
 
     /// <summary>GitHub #282: the first PR a check run or suite names (GitHub lists those of the same repository only).</summary>

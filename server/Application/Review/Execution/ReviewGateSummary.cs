@@ -241,7 +241,7 @@ internal static partial class ReviewGateSummary
     /// <paramref name="roundAfter"/> is the run's round once the decision is applied.
     /// </summary>
     public static string DecisionBody(ReviewGateKind kind, ReviewGateDecision decision, string by, string via, string? steer, int roundAfter,
-        string? url)
+        string? url, string? note = null)
     {
         var who = ReviewSummaryRenderer.Literal(by) + via;
         var gate = KindLabel(kind);
@@ -254,9 +254,21 @@ internal static partial class ReviewGateSummary
         });
         if (decision == ReviewGateDecision.AnotherRound && !string.IsNullOrWhiteSpace(steer))
             text.Append("\n\nSteer: ").Append(ReviewSummaryRenderer.Literal(steer));
+        // GitHub #334: what decided it, when it was not a click (an approval on the code host).
+        if (!string.IsNullOrWhiteSpace(note))
+            text.Append("\n\n").Append(note);
         if (RunLink(url) is { Length: > 0 } link)
             text.Append("\n\n").Append(link);
         return text.Append('\n').ToString();
+    }
+
+    /// <summary>GitHub #334: what a gate did with an approval on the code host (shown only, or dismissed), said on the PR.</summary>
+    public static string HostApprovalBody(ReviewGateKind kind, string text, string? url)
+    {
+        var body = new StringBuilder(Heading).Append(" · ").Append(KindLabel(kind)).Append(": ").Append(text);
+        if (RunLink(url) is { Length: > 0 } link)
+            body.Append("\n\n").Append(link);
+        return body.Append('\n').ToString();
     }
 
     /// <summary>

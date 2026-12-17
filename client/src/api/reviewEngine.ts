@@ -780,6 +780,24 @@ export interface ReviewGateDto {
   passes: GatePassDto[]
   /** GitHub #133: decidedBy decided through a BYOA key ("via BYOA") */
   decidedViaByoa?: boolean
+  /** GitHub #334: a person's approval on the code host the gate saw, and what it did; null when none */
+  hostApproval?: ReviewHostApprovalNote | null
+}
+
+/** GitHub #334: an approval on the code host seen at a gate. */
+export interface ReviewHostApprovalNote {
+  login: string
+  reviewId: string | null
+  /** the head the review approved */
+  commitSha: string | null
+  submittedAt: string
+  /** approved / carried: it decided the gate; flagged / older: shown only */
+  action: 'approved' | 'carried' | 'flagged' | 'older'
+  /** the head the gate is for */
+  reviewedHead: string
+  commitsSince: number | null
+  seenAt: string
+  dismissedAt?: string | null
 }
 
 export interface ReviewIterationDto {

@@ -249,6 +249,9 @@ public sealed record ReviewOpenGateDto(Guid Id, ReviewGateKind Kind, string? Nod
     /// <summary>GitHub #287: the team the gate waits on, so owner chips beside it show that team once, highlighted; null when none resolved.</summary>
     public string? TeamKey { get; init; }
 
+    /// <summary>GitHub #334: an approval on the code host shown on the gate (the digest names it); null when none.</summary>
+    public ReviewHostApprovalNote? HostApproval { get; init; }
+
     /// <summary>
     /// The readable gate name: per kind, with the bot-round-limit review named for what it is; a custom node takes its workflow
     /// node's own title (CARD-2214, GitHub #90 item 3) and keeps its id only when the node has none.
@@ -280,6 +283,7 @@ public sealed record ReviewOpenGateDto(Guid Id, ReviewGateKind Kind, string? Nod
             AssigneeLogin = g.AssigneeLogin,
             ReasonDetails = ReviewGateReasons.Read(g.ReasonDetailsJson, g.Reasons),
             TeamKey = g.TeamKey,
+            HostApproval = ReviewHostApproval.Read(g.HostApprovalJson),
         })
         .FirstOrDefault();
 }
@@ -761,6 +765,9 @@ public sealed record ReviewGateDto(
 {
     /// <summary>GitHub #227: <see cref="Reasons"/> as data: a check reason carries the check's id, title and severity.</summary>
     public IReadOnlyList<ReviewGateReason> ReasonDetails { get; init; } = [];
+
+    /// <summary>GitHub #334: a person's approval on the code host the gate saw, and what it did (decided it, or only shown); null when none.</summary>
+    public ReviewHostApprovalNote? HostApproval { get; init; }
 }
 
 public sealed record GatePassDto(string Login, string Reason, DateTime At);

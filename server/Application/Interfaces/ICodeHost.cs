@@ -529,7 +529,14 @@ public sealed record CodeHostSubmittedReview(
     string? Url = null);
 
 /// <summary>CARD-2154 (D-7): one <c>APPROVED</c> review: who approved, and when it was submitted.</summary>
-public sealed record CodeHostApproval(string Login, DateTime SubmittedAt);
+/// <param name="CommitSha">GitHub #334: the head the review approved (<c>commit_id</c>), when the host says.</param>
+/// <param name="ReviewId">GitHub #334: the host's review id.</param>
+/// <param name="AuthorAssociation">GitHub #334: the approver's association with the repository (<c>MEMBER</c>, <c>OWNER</c>, ...).</param>
+/// <param name="Current">
+/// GitHub #334: false when the same person's later review requested changes, so the host no longer counts this approval.
+/// </param>
+public sealed record CodeHostApproval(string Login, DateTime SubmittedAt, string? CommitSha = null, string? ReviewId = null,
+    string? AuthorAssociation = null, bool Current = true);
 
 /// <summary><c>from...to</c>: the resolved ends, their merge base, the ahead and behind counts, and the changed files.</summary>
 public sealed record CodeHostComparison(

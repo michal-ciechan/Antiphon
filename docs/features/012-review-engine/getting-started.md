@@ -2026,7 +2026,8 @@ Anyone may decide a gate, except the PR's author, compared case-insensitively. A
 `Review:Policy:AuthorMayDecideRepos` lets the author decide too. With GitHub sign-in on, a person also needs
 `RequiredRepoPermission` on the PR's repo, while a login in `AllowedLogins` may decide on every repo. With OIDC sign-in
 on, everyone who can sign in may decide on every repo, unless `HeaderViewerRequiredRepoPermission` is set (section 7.1).
-There are no team checks yet.
+There are no team checks for decisions made in Antiphon. An approval on GitHub counts only from an owning team's member
+(section 7.3).
 
 With sign-in off, the UI acts as one login. So set `DefaultViewerLogin` to your own login, and add
 your repo to `AuthorMayDecideRepos` if you review your own PRs. Without that, you can't decide gates
@@ -2049,6 +2050,31 @@ What each decision does:
 
 The merge gate passes by itself when there is nothing for Antiphon to merge: no PR, or a code host
 that cannot merge. A person can also merge on GitHub at any time, and that ends the run.
+
+**An approval on GitHub (GitHub #334).** A person who may decide the gate can approve the PR on GitHub instead of in
+Antiphon. `Review:Policy:AcceptHostApproval` (also per repo, and in a run's policy overrides) says what happens:
+
+| Value | What an approval of the reviewed head does at an open `human-approve` or `human-review` gate |
+|---|---|
+| `approve` (unset) | Decides the gate **Approve** as that person. The PR comment and `antiphon/approval` say "approved by X on GitHub (review N)". |
+| `flag` | Shows "already approved on GitHub by X" on the gate, in the queue, on the run page and in the team digest, and says so on the PR. The gate still waits for a decision. |
+| `ignore` | Nothing. |
+
+- **Who counts.** Not a bot, not the PR's author (unless `AuthorMayDecideRepos` lists the repo), and a member of one of
+  the PR's owning teams or one of its code-owner logins. When the PR has no owners, or the host cannot read team
+  membership, the approver's association with the repository must be owner, member or collaborator. A person's later
+  "changes requested" review replaces their approval.
+- **Which head.** An approval of the reviewed head counts. So does an approval of an earlier head when the commits since
+  then touch no file with an open finding: a base merge, for example. That approval is applied the same way. Any other
+  approval is only shown, with the number of commits since.
+- **When.** The `pull_request_review` event is handled within one trigger pass. When a later round opens a new gate,
+  for example after a base merge, the gate reads the PR's current approvals first and does not ask the team again.
+  The approve decision goes through the same checks as a click: the author rule, `HeaderViewerRequiredRepoPermission`,
+  and a moved head at the bot-round-limit gate. When a check refuses it, the approval is shown on the gate instead.
+- **Dismissed.** When the approving review is dismissed on GitHub, the gate is marked and the PR is told. A decision
+  it already made stands: ask for another round to review again.
+- **Trigger decisions.** Each approval or dismissal event is its own row in the trigger decisions (event `Approval`),
+  saying what it did, so the head's `UpdateRun` row no longer hides it.
 
 ### 7.4 Switching a gate off, and merging
 

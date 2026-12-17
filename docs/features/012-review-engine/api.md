@@ -211,6 +211,14 @@ interface ReviewGateDto {
   viewerCanDecide: boolean; viewerCannotDecideReason: string | null /* e.g. 'You are the author' */
   passes: { login: string; reason: string; at: string }[]
   decidedViaByoa: boolean /* GitHub #133: decidedBy decided through a BYOA key */
+  hostApproval: HostApprovalNote | null /* GitHub #334: an approval on the code host the gate saw */
+}
+
+/* GitHub #334: action approved | carried decided the gate; flagged | older are shown only (Review:Policy:AcceptHostApproval). */
+interface HostApprovalNote {
+  login: string; reviewId: string | null; commitSha: string | null; submittedAt: string
+  action: 'approved' | 'carried' | 'flagged' | 'older'; reviewedHead: string; commitsSince: number | null
+  seenAt: string; dismissedAt: string | null
 }
 
 interface GateDecisionRequest { decision: GateDecision; steerPrompt?: string }

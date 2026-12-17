@@ -125,16 +125,27 @@ public sealed class ScriptedCodeHost : ICodeHost
 
     private readonly List<CodeHostSubmittedReview> _reviews = [];
 
-    /// <summary>CARD-2154 (D-7): an <c>APPROVED</c> review the approval listing returns.</summary>
-    public CodeHostApproval Approval(string login, DateTime submittedAt)
+    /// <summary>
+    /// CARD-2154 (D-7): an <c>APPROVED</c> review the approval listing returns. GitHub #334: with <paramref name="pr"/>, only that PR's
+    /// listing returns it, with the head it approved, its review id and the approver's association.
+    /// </summary>
+    public CodeHostApproval Approval(string login, DateTime submittedAt, string? commitSha = null, string? reviewId = null,
+        string? association = null, int? pr = null, bool current = true)
     {
-        var approval = new CodeHostApproval(login, submittedAt);
+        var approval = new CodeHostApproval(login, submittedAt, commitSha, reviewId, association, current);
         lock (_approvals)
-            _approvals.Add(approval);
+            _approvals.Add((pr, approval));
         return approval;
     }
 
-    private readonly List<CodeHostApproval> _approvals = [];
+    /// <summary>GitHub #334: the review is dismissed (or replaced): the listing no longer returns it.</summary>
+    public void RemoveApproval(string reviewId)
+    {
+        lock (_approvals)
+            _approvals.RemoveAll(a => a.Approval.ReviewId == reviewId);
+    }
+
+    private readonly List<(int? Pr, CodeHostApproval Approval)> _approvals = [];
 
     /// <summary>CARD-2154: thrown by the approval listing when set.</summary>
     public CodeHostException? ListApprovalsFailure { get; set; }
@@ -652,7 +663,8 @@ public sealed class ScriptedCodeHost : ICodeHost
         if (ListApprovalsFailure is { } failure)
             throw failure;
         lock (_approvals)
-            return Task.FromResult<IReadOnlyList<CodeHostApproval>>(_approvals.ToList());
+            return Task.FromResult<IReadOnlyList<CodeHostApproval>>(_approvals
+                .Where(a => a.Pr is null || target.PrNumber is not { } number || a.Pr == number).Select(a => a.Approval).ToList());
     }
 
     /// <summary>Runs before a conversation reply is recorded; throwing loses the reply.</summary>

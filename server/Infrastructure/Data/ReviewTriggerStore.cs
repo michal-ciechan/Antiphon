@@ -186,7 +186,9 @@ public sealed partial class ReviewTriggerStore(AppDbContext db,
             }, Json);
         var auditKey = overrides.Count == 0 ? "" : string.Join(",", overrides.Select(item =>
             item.Id.ToString("N") + (item.RemovedAt is null ? "" : "-removed")).Order(StringComparer.Ordinal));
-        if (decision.Event is ReviewTriggerEvent.Skip or ReviewTriggerEvent.Unskip or ReviewTriggerEvent.Pause or ReviewTriggerEvent.Resume)
+        // GitHub #334: an approval on the code host is its own row, never folded into the head's UpdateRun.
+        if (decision.Event is ReviewTriggerEvent.Skip or ReviewTriggerEvent.Unskip or ReviewTriggerEvent.Pause or ReviewTriggerEvent.Resume
+            or ReviewTriggerEvent.Approval)
             auditKey = decision.Id.ToString("N");
         if (decision.Outcome.BudgetReached)
             auditKey = $"daily-budget:{decision.CreatedAt.UtcDateTime:yyyy-MM-dd}";

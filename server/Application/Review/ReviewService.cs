@@ -3602,7 +3602,12 @@ public sealed class ReviewService(
     /// A human gate decision (design 3.3 gates): Approve approves the run; AnotherRound starts the next
     /// round, queued, carrying the steer prompt; Close closes the review. The author cannot decide.
     /// </summary>
-    public async Task<ReviewRunDetailDto> DecideAsync(Guid gateId, GateDecisionRequest request, CancellationToken ct)
+    public Task<ReviewRunDetailDto> DecideAsync(Guid gateId, GateDecisionRequest request, CancellationToken ct) =>
+        DecideAsync(gateId, request, null, ct);
+
+    /// <summary>GitHub #334: <paramref name="hostApproval"/> is the approval on the code host this decision is (the viewer is its author).</summary>
+    internal async Task<ReviewRunDetailDto> DecideAsync(Guid gateId, GateDecisionRequest request, ReviewHostApprovalNote? hostApproval,
+        CancellationToken ct)
     {
         var gate = await OpenGateAsync(gateId, ct);
         if (gate.Kind == ReviewGateKind.LearnProposal)
@@ -3640,6 +3645,9 @@ public sealed class ReviewService(
         gate.DecidedBy = viewer.Login;
         gate.DecidedViaByoaKeyId = viewer.ByoaKeyId;
         gate.SteerPrompt = steer;
+        if (hostApproval is not null)
+            gate.HostApprovalJson = ReviewHostApproval.Serialize(hostApproval);
+        var via = hostApproval is not null ? ReviewHostApproval.Via(hostApproval, run.Subject.Host.ToString()) : ReviewViewer.Via(viewer.ByoaKeyId);
         if (gate.NodeId is not null)
         {
             foreach (var waiting in run.Nodes.Where(n => n.NodeId == gate.NodeId && n.Iteration == gate.Iteration
@@ -3648,7 +3656,7 @@ public sealed class ReviewService(
                 waiting.Status = ReviewNodeStatus.Succeeded;
                 waiting.Outcome = decision.Outcome;
                 waiting.CompletedAt = now;
-                waiting.Summary = $"{request.Decision} by {viewer.Login}{ReviewViewer.Via(viewer.ByoaKeyId)}";
+                waiting.Summary = $"{request.Decision} by {viewer.Login}{via}";
             }
         }
 
@@ -3752,6 +3760,105 @@ public sealed class ReviewService(
         if (decision.Transition == ReviewGateTransition.StartIteration || (walked && decision.Transition == ReviewGateTransition.FollowEdge))
             executor.Wake();
         return await GetRunAsync(run.Id, ct);
+    }
+
+    /// <summary>GitHub #334: what an approval (or a dismissal) on the code host did for a run, and the gate to approve when it decides one.</summary>
+    internal sealed record HostApprovalPlan(string Reason, bool Changed, Guid? ApproveGate = null, ReviewHostApprovalNote? Note = null);
+
+    /// <summary>
+    /// GitHub #334: a <c>pull_request_review</c> event that approved, or dismissed a review, on a tracked run. The open human gate reads
+    /// the PR's current approvals: one from a person who may decide it, of the reviewed head (or of an earlier head whose later commits
+    /// hold no open finding), is returned to approve the gate as that person (AcceptHostApproval <c>approve</c>); otherwise the approval
+    /// is shown on the gate and said on the PR. A dismissed review that a gate took is marked dismissed there. Nothing is approved here.
+    /// </summary>
+    internal async Task<HostApprovalPlan> PlanHostApprovalAsync(Guid runId, ReviewHostReviewHint hint, CancellationToken ct)
+    {
+        var review = $"{hint.Login}'s review {hint.ReviewId}";
+        var run = await store.FindRunAsync(Scope, runId, ReviewRunGraph.Detail, tracked: true, ct);
+        if (run is null || ReviewRunActivityRule.IsTerminal(run.Status))
+            return new($"{review}: the run is finished", false);
+        if (hint.Dismissed)
+        {
+            var taken = run.Gates.Select(g => (Gate: g, Note: ReviewHostApproval.Read(g.HostApprovalJson)))
+                .Where(x => x.Note is { DismissedAt: null } note && note.ReviewId == hint.ReviewId)
+                .OrderByDescending(x => x.Gate.OpenedAt).FirstOrDefault();
+            if (taken.Gate is null)
+                return new($"{review} was dismissed; no gate took it", false);
+            var stands = taken.Gate.Status == ReviewQueueItemStatus.Done
+                ? "It had decided this gate; the decision stands. Ask for another round to look again."
+                : "The gate stays open.";
+            return await FlagHostApprovalAsync(taken.Gate.Id, taken.Note! with { DismissedAt = Now() }, stands, ct);
+        }
+
+        var mode = ReviewHostApproval.Mode(PolicyFor(run).ForRepo(run.Subject.Repo).Policy.AcceptHostApproval);
+        if (mode == ReviewHostApproval.Ignore)
+            return new($"{review} approved; Review:Policy:AcceptHostApproval is ignore", false);
+        var gate = run.Gates.Where(g => g.Status != ReviewQueueItemStatus.Done && g.NodeId is not null
+                && g.Kind is ReviewGateKind.ApprovalGate or ReviewGateKind.ReviewGate)
+            .OrderByDescending(g => g.OpenedAt).FirstOrDefault();
+        if (gate is null)
+            return new($"{review} approved `{ReviewIntake.Short(hint.CommitSha ?? "")}`; no human gate is open (a gate that opens later reads the approvals)",
+                false);
+        var head = run.Iterations.FirstOrDefault(i => i.Iteration == gate.Iteration)?.HeadSha ?? run.Subject.HeadSha;
+        var open = (await store.FindingsAsync(Scope, runId, null, ct)).Where(f => OpenStatuses.Contains(f.Status)).Select(f => f.FilePath)
+            .ToHashSet(StringComparer.Ordinal);
+        var binding = router.Resolve(run.Subject);
+        var note = await ReviewHostApproval.EvaluateAsync(binding.Host, binding.Target, new ReviewHostApproval.Input(mode, run.Subject.AuthorLogin,
+            GateAuthor(run.Subject.Repo, run.Subject.AuthorLogin).RefusedAuthor.Length == 0, head, run.Subject.OwnerTeams, open, Now(),
+            hint.ReviewId), ct);
+        if (note is null)
+            return new($"{review} approved; no current approval on the PR is from a person who may decide gate {gate.NodeId}", false);
+        var hostName = run.Subject.Host.ToString();
+        if (ReviewHostApproval.Decides(note))
+        {
+            var workflow = await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
+            if (AllowedDecisions(gate, workflow).Any(rule => rule.Decision == ReviewGateDecision.Approve))
+                return new($"{ReviewHostApproval.Describe(note, hostName)}: approves gate {gate.NodeId}", true, gate.Id, note);
+            return await FlagHostApprovalAsync(gate.Id, note with { Action = ReviewHostApproval.Flagged },
+                "This gate has no approve decision, so it stays open.", ct);
+        }
+
+        return await FlagHostApprovalAsync(gate.Id, note, note.Action == ReviewHostApproval.Older
+            ? "That is not the reviewed head, so the gate stays open."
+            : "The gate stays open: Review:Policy:AcceptHostApproval is flag.", ct);
+    }
+
+    /// <summary>
+    /// GitHub #334: shows an approval on the code host on a gate (the gate, the queue and the run page read it) and says so on the PR once;
+    /// the same approval with the same outcome again changes nothing.
+    /// </summary>
+    internal async Task<HostApprovalPlan> FlagHostApprovalAsync(Guid gateId, ReviewHostApprovalNote note, string outcome, CancellationToken ct)
+    {
+        var gate = await work.GetGateTrackedAsync(gateId, ct);
+        var run = await store.FindRunAsync(Scope, gate.RunId, ReviewRunGraph.Subject, tracked: true, ct)
+            ?? throw reads.NotFound("Review gate", gateId);
+        var hostName = run.Subject.Host.ToString();
+        var said = ReviewHostApproval.Describe(note, hostName);
+        if (ReviewHostApproval.Read(gate.HostApprovalJson) is { } previous && previous.ReviewId == note.ReviewId && previous.Action == note.Action
+            && (previous.DismissedAt is null) == (note.DismissedAt is null))
+            return new($"{said}: already shown on gate {gate.NodeId}", false);
+        gate.HostApprovalJson = ReviewHostApproval.Serialize(note);
+        run.UpdatedAt = Now();
+        await unit.SaveAsync(ct);
+        if (run.Subject.PrNumber is not null && !run.DryRun)
+        {
+            var body = ReviewGateSummary.HostApprovalBody(gate.Kind, $"{ReviewHostApproval.Sentence(note, hostName)} {outcome}",
+                ReviewRunUrl.Create(settings.Value.PublicBaseUrl, run.Id));
+            try
+            {
+                var binding = router.Resolve(run.Subject);
+                if (binding.Host.Capabilities.CanPostConversation)
+                    await binding.Host.PostConversationCommentAsync(binding.Target, body, ct);
+            }
+            catch (CodeHostException ex)
+            {
+                logger?.LogWarning("Review run {RunId}: the approval note on gate {GateId} was not posted to the code host: {Message}", run.Id, gate.Id,
+                    ex.Message);
+            }
+        }
+
+        await PublishAsync(run.Id, ct);
+        return new($"{said}: shown on gate {gate.NodeId}. {outcome}", true);
     }
 
     /// <summary>
@@ -3868,8 +3975,14 @@ public sealed class ReviewService(
     {
         if (gate.Kind == ReviewGateKind.MergeGate || run.Subject.PrNumber is null)
             return;
-        var body = ReviewGateSummary.DecisionBody(gate.Kind, decision, gate.DecidedBy ?? viewer.Login, ReviewViewer.Via(gate.DecidedViaByoaKeyId),
-            gate.SteerPrompt, run.Round, ReviewRunUrl.Create(settings.Value.PublicBaseUrl, run.Id));
+        // GitHub #334: a decision an approval on the code host made says whose review, and which head it approved.
+        var hostApproval = ReviewHostApproval.Read(gate.HostApprovalJson) is { } seen && ReviewHostApproval.Decides(seen)
+            && string.Equals(seen.Login, gate.DecidedBy, StringComparison.OrdinalIgnoreCase) && decision == ReviewGateDecision.Approve ? seen : null;
+        var hostName = run.Subject.Host.ToString();
+        var body = ReviewGateSummary.DecisionBody(gate.Kind, decision, gate.DecidedBy ?? viewer.Login,
+            hostApproval is not null ? ReviewHostApproval.Via(hostApproval, hostName) : ReviewViewer.Via(gate.DecidedViaByoaKeyId),
+            gate.SteerPrompt, run.Round, ReviewRunUrl.Create(settings.Value.PublicBaseUrl, run.Id),
+            hostApproval is null ? null : ReviewHostApproval.Sentence(hostApproval, hostName));
         if (ReviewPostGuard.SkipEmpty(body, logger, run.Id, $"decision on gate {gate.Id}"))
             return;
         try
@@ -4354,6 +4467,7 @@ public sealed class ReviewService(
             g.DecidedViaByoaKeyId is not null)
         {
             ReasonDetails = ReviewGateReasons.Read(g.ReasonDetailsJson, g.Reasons),
+            HostApproval = ReviewHostApproval.Read(g.HostApprovalJson),
         };
     }
 

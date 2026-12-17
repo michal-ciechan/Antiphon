@@ -305,6 +305,14 @@ public sealed class ReviewPolicySettings
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? WaitForChecks { get; set; }
 
+    /// <summary>
+    /// GitHub #334: what a person's approval on the code host does at an open human gate: <c>approve</c> (unset) decides the gate when a
+    /// person who may decide it approved the reviewed head (or an older head whose later commits hold no open finding), <c>flag</c> only
+    /// shows the approval on the gate and in its round summary, <c>ignore</c> leaves gates alone. Unset is left out of the policy tree.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? AcceptHostApproval { get; set; }
+
     /// <summary>GitHub #282: a failed awaited check keeps the bot from approving (unset: true); false approves over it, naming it.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public bool? FailedChecksBlock { get; set; }
@@ -593,6 +601,7 @@ public sealed class ReviewPolicySettings
         policy.SummaryOnlyDetails = entry.SummaryOnlyDetails ?? SummaryOnlyDetails;
         policy.SummaryShape = entry.SummaryShape ?? SummaryShape;
         policy.WaitForChecks = entry.WaitForChecks ?? WaitForChecks;
+        policy.AcceptHostApproval = entry.AcceptHostApproval ?? AcceptHostApproval;
         policy.FailedChecksBlock = entry.FailedChecksBlock ?? FailedChecksBlock;
         policy.ChecksTimeoutMinutes = entry.ChecksTimeoutMinutes ?? ChecksTimeoutMinutes;
         policy.RequiredChecks = entry.RequiredChecks ?? RequiredChecks;
@@ -757,6 +766,9 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #282: this repo's <see cref="ReviewPolicySettings.WaitForChecks"/>.</summary>
     public string? WaitForChecks { get; set; }
+
+    /// <summary>GitHub #334: this repo's <see cref="ReviewPolicySettings.AcceptHostApproval"/>.</summary>
+    public string? AcceptHostApproval { get; set; }
 
     /// <summary>GitHub #282: this repo's <see cref="ReviewPolicySettings.FailedChecksBlock"/>.</summary>
     public bool? FailedChecksBlock { get; set; }

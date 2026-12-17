@@ -1592,6 +1592,8 @@ public sealed class GitHubCodeHost(
         var number = RequirePr(target);
         var path = $"{RepoPath(target)}/pulls/{number}/reviews";
         var approvals = new List<CodeHostApproval>();
+        // GitHub #334: GitHub lists reviews oldest first; a person's later CHANGES_REQUESTED replaces their earlier approval.
+        var changesRequested = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         for (var page = 1; page <= MaxListingPages; page++)
         {
             using var entries = ParseArray(await GetAsync(target, $"{path}?per_page={PageSize}&page={page}", JsonMediaType, ct), "reviews");
@@ -1599,13 +1601,20 @@ public sealed class GitHubCodeHost(
             {
                 if (ParseApproval(entry) is { } approval)
                     approvals.Add(approval);
+                else if (entry.ValueKind == JsonValueKind.Object
+                         && string.Equals(Text(entry, "state"), "CHANGES_REQUESTED", StringComparison.OrdinalIgnoreCase)
+                         && entry.TryGetProperty("user", out var user) && user.ValueKind == JsonValueKind.Object
+                         && Text(user, "login") is { Length: > 0 } login
+                         && (Time(entry, "submitted_at") ?? Time(entry, "created_at")) is { } at)
+                    changesRequested[login] = at;
             }
 
             if (entries.RootElement.GetArrayLength() < PageSize)
                 break;
         }
 
-        return approvals;
+        return approvals.Select(a => changesRequested.TryGetValue(a.Login, out var later) && later > a.SubmittedAt ? a with { Current = false } : a)
+            .ToList();
     }
 
     /// <summary><c>POST issues/{n}/comments</c>: a PR's conversation is its issue; the Pull requests permission is enough.</summary>
@@ -1741,7 +1750,10 @@ public sealed class GitHubCodeHost(
         var login = review.TryGetProperty("user", out var user) && user.ValueKind == JsonValueKind.Object ? Text(user, "login") : null;
         if (string.IsNullOrWhiteSpace(login))
             return null;
-        return (Time(review, "submitted_at") ?? Time(review, "created_at")) is { } at ? new CodeHostApproval(login, at) : null;
+        return (Time(review, "submitted_at") ?? Time(review, "created_at")) is { } at
+            ? new CodeHostApproval(login, at, Text(review, "commit_id"), review.TryGetProperty("id", out var id) ? id.ToString() : null,
+                Text(review, "author_association"))
+            : null;
     }
 
     private static bool IsSubmittedReviewState(string? state) =>
