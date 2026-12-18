@@ -122,8 +122,12 @@ public sealed partial class ReviewPoller
         await ChangePrPolicyAsync(services.GetRequiredService<IReviewPollingStore>(), decisions, services.GetRequiredService<IUnitOfWork>(),
             binding, repo, repositoryId, OpenPr(number, pr), ReviewTrackedState.Open, run.Id, actor, command, enrolled, pr, ct, until);
         if (binding.Host.Capabilities.CanPostConversation)
+        {
+            var gate = run.OpenGate is { Kind: ReviewGateKind.ApprovalGate or ReviewGateKind.ReviewGate } open
+                ? (run as ReviewRunDetailDto)?.Gates.FirstOrDefault(g => g.Id == open.Id) : null;
             await BestEffortAsync(() => binding.Host.PostConversationCommentAsync(binding.Target with { HeadRef = pr.HeadSha },
-                expired is null ? PauseComment(pause, actor, why, until) : AutoResumeComment(expired), ct), repo.Repo, $"pause:{run.Id}");
+                expired is null ? PauseComment(pause, actor, why, until, gate) : AutoResumeComment(expired), ct), repo.Repo, $"pause:{run.Id}");
+        }
         await UpdatePauseStatusAsync(binding, run.Id, pause, actor, ct);
     }
 
@@ -143,28 +147,40 @@ public sealed partial class ReviewPoller
         var run = await store.FindRunAsync(ReviewRunScope.Instance, runId, ReviewRunGraph.Run, tracked: false, ct);
         if (run?.BehindHeadSha is not { } behind || run.DryRun || ReviewRunActivityRule.IsTerminal(run.Status))
             return;
+        string? advice = null;
         if (run.Status == ReviewRunStatus.AtGate)
         {
             var detail = await store.FindRunAsync(ReviewRunScope.Instance, runId, ReviewRunGraph.Detail, tracked: false, ct);
-            if (detail is null || detail.BehindHeadSha != behind || detail.Gates.Any(gate => ReviewService.IsBotRoundLimitHold(detail, gate)))
+            if (detail is null || detail.BehindHeadSha != behind)
                 return;
+            var current = detail.Iterations.MaxBy(i => i.Iteration);
+            var (gate, held) = ReviewService.HumanGate(detail, detail.Gates, current is null ? null : ReviewService.Parked(detail, current));
+            if (held)
+                return;
+            if (gate is not null)
+            {
+                var workflow = await services.GetRequiredService<ReviewWorkflowService>().LoadPinnedAsync(store, detail.WorkflowRevisionId, ct);
+                advice = ReviewBehindNotice.GateAdvice(ReviewService.OffersAnotherRound(gate, workflow));
+            }
         }
         var link = ReviewRunUrl.Create(services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl, runId);
-        var description = pause ? ReviewPause.StatusDescription(actor) : ReviewService.BehindDescription;
+        var description = pause ? ReviewPause.StatusDescription(actor, advice) : ReviewBehindNotice.Status(null, advice);
         await BestEffortAsync(() => binding.Host.SetCommitStatusAsync(binding.Target, behind, new CodeHostCommitStatus(
             Execution.ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Pending, description, link), ct),
             binding.Target.Repo, $"pause-status:{runId}");
     }
 
     /// <summary>The shared pause announcement and run-page resume comment. Post the supplied reason as inert text.</summary>
-    internal string PauseComment(bool pause, string actor, string reason, DateTimeOffset? until = null)
+    internal string PauseComment(bool pause, string actor, string reason, DateTimeOffset? until = null, ReviewGateDto? gate = null)
     {
         var prefix = options.Value.Prefix;
         var by = reason.Length > 0 ? $"{actor}: {ReviewPause.Inert(reason)}" : actor;
+        var action = gate is null ? $"Comment `{prefix} recheck` to review the latest changes once, or"
+            : $"{ReviewBehindNotice.GateAdvice(gate.AllowedDecisions.Contains(ReviewGateDecision.AnotherRound))} Comment";
         return pause
             ? $"⏸ **Automatic review rounds are paused by {by}**\n\nNew commits do not start a "
-              + $"review round{(until is { } at ? $" until {ReviewPause.When(at)}, when automatic rounds resume by themselves" : "")}. Comment "
-              + $"`{prefix} recheck` to review the latest changes once, or `{prefix} resume` (or Resume on the Antiphon run page) to bring "
+              + $"review round{(until is { } at ? $" until {ReviewPause.When(at)}, when automatic rounds resume by themselves" : "")}. "
+              + $"{action} `{prefix} resume` (or Resume on the Antiphon run page) to bring "
               + "automatic rounds back."
             : $"▶ **Automatic review rounds resumed by {by}**\n\nNew commits start review rounds again, according to the trigger policy.";
     }
