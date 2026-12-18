@@ -6,8 +6,10 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Review;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -31,6 +33,126 @@ public class ReviewPromptPrefixCacheTests
     /// <summary>The pack's shared prefix (ReviewSelectionSteps): the same bytes for every reviewer group of the iteration.</summary>
     private static readonly string SharedPack = "## Pull request\nLease fix\n\n## Diff\n"
         + string.Join("\n", Enumerable.Range(0, 300).Select(i => $"+ shared diff line {i}")) + "\n\n";
+
+    [Test]
+    public async Task C2602_default_wait()
+    {
+        var clock = new FakeTimeProvider();
+        var log = new WarmupLog();
+        var warmups = new ReviewPrefixWarmups(null, clock, log);
+        var lead = warmups.Join("default").Lead!;
+        using var first = new CancellationTokenSource();
+        using var second = new CancellationTokenSource();
+        var one = warmups.FollowAsync(Group("style", "SEED-0002"), warmups.Join("default").Follow!, first.Token);
+        var two = warmups.FollowAsync(Group("design", "SEED-0003"), warmups.Join("default").Follow!, second.Token);
+
+        clock.Advance(TimeSpan.FromSeconds(20));
+        clock.Advance(TimeSpan.FromMilliseconds(11_900));
+        clock.Advance(TimeSpan.FromMilliseconds(88_099));
+        first.Cancel();
+        var outcome = "timed out";
+        try { await one; }
+        catch (OperationCanceledException) when (one.IsCanceled) { outcome = "cancelled"; }
+        var beforeDeadline = (log.Entries.Length, lead.Opened.IsCompleted);
+
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        second.Cancel(); // At exactly 120 s the timer must already have won.
+        await two;
+
+        (new ReviewReviewerSettings().PrefixWarmupMaxWaitSeconds, outcome).ShouldBe((120, "cancelled"));
+        beforeDeadline.ShouldBe((0, false));
+        var timeout = log.Entries.ShouldHaveSingleItem();
+        timeout.CheckWait("timeout", 120, 120);
+        timeout.Fields["PrefixChars"].ShouldBeNull();
+        timeout.Fields["EstimatedPrefixTokens"].ShouldBeNull();
+        lead.Opened.IsCompleted.ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task C2602_cli_first_output()
+    {
+        var clock = new FakeTimeProvider();
+        var log = new WarmupLog();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cli = new PromptCachingCli { HoldFirst = release.Task, AfterFirstOutput = () => clock.Advance(TimeSpan.FromSeconds(1)) };
+        var root = NewRoot();
+        var runner = Runner(cli, root, new ReviewReviewerSettings { PrefixWarmupMaxWaitSeconds = 0 }, clock, log);
+        try
+        {
+            var security = WarmupLog.Mark(Group("security", "SEED-0001"));
+            var style = WarmupLog.Mark(Group("style", "SEED-0002")) with { PackSpans = null };
+            var first = await runner.RunAsync(security, CancellationToken.None);
+            await cli.Initialized.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            log.Leads.Length.ShouldBe(0, "CLI init is not output");
+
+            clock.Advance(TimeSpan.FromSeconds(7));
+            await RunToEndAsync(runner, style);
+            var whileHeld = log.Entries;
+            clock.Advance(TimeSpan.FromMilliseconds(24_900));
+            release.SetResult();
+            await UsageAsync(runner, security, first.Handle!);
+
+            log.Leads.Length.ShouldBe(1, "one lead sample even after the follower timed out");
+            var lead = log.Leads.Single();
+            var call = cli.Calls[0];
+            var key = $"{RunId:N}/2/{call.Request.Profile ?? "claude-code"}/{call.Request.Model}";
+            var chars = call.Appended!.Length;
+            call.Appended.Contains(WarmupLog.Marker).ShouldBeTrue();
+            cli.Calls[1].Appended!.Length.ShouldBeLessThan(chars);
+            lead.CheckPrefix(RunId, "security", "lead", key, chars);
+            lead.Fields["LeadFirstOutputSeconds"].ShouldBe(31.9);
+            var timeout = whileHeld.ShouldHaveSingleItem();
+            timeout.CheckPrefix(RunId, "style", "follower", key, chars);
+            timeout.CheckWait("timeout", 0, 0);
+            timeout.Text.Contains("Review:Reviewers:PrefixWarmupMaxWaitSeconds").ShouldBeTrue();
+            log.Entries.Length.ShouldBe(2);
+            const string header = ReviewReviewerSettings.DefaultCacheAffinityHeader;
+            foreach (var entry in log.Entries)
+                entry.CheckMetadataOnly(header, call.Request.CustomHeaders![header], cli.Calls[1].Request.CustomHeaders![header]);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await runner.DisposeAsync();
+            Delete(root);
+        }
+    }
+
+    [Test]
+    public async Task C2602_silent_end()
+    {
+        var clock = new FakeTimeProvider();
+        var log = new WarmupLog();
+        var settings = new ReviewReviewerSettings { PrefixWarmupMaxWaitSeconds = 20 };
+        var warmups = new ReviewPrefixWarmups(Options.Create(settings), clock, log);
+        var style = Group("style", "SEED-0002");
+        var silent = warmups.Join("silent").Lead!;
+        clock.Advance(TimeSpan.FromSeconds(2));
+        var waiting = warmups.FollowAsync(style, warmups.Join("silent").Follow!, CancellationToken.None);
+        settings.PrefixWarmupMaxWaitSeconds = 0;
+        clock.Advance(TimeSpan.FromSeconds(5));
+        silent.Open();
+        silent.Opened.IsCompleted.ShouldBeTrue();
+        await waiting;
+        var ended = log.Entries.ShouldHaveSingleItem();
+        ended.Text.Contains("first output").ShouldBeFalse("a silent end is not first output");
+        ended.CheckWait("end without output", 5, 20);
+        await warmups.FollowAsync(style, warmups.Join("silent").Follow!, CancellationToken.None);
+        log.Entries.Length.ShouldBe(1);
+        log.Leads.Length.ShouldBe(0);
+
+        settings.PrefixWarmupMaxWaitSeconds = 20;
+        var active = warmups.Join("active").Lead!;
+        clock.Advance(TimeSpan.FromSeconds(2));
+        waiting = warmups.FollowAsync(style, warmups.Join("active").Follow!, CancellationToken.None);
+        clock.Advance(TimeSpan.FromSeconds(5));
+        active.Open();
+        active.Opened.IsCompleted.ShouldBeTrue();
+        await waiting;
+        var followed = log.Entries.Single(e => e.Fields["WarmupKey"] is "active" && e.Fields["WarmupRole"] is "follower");
+        followed.CheckWait("first output", 5, 20);
+        followed.Fields["LeadFirstOutputSeconds"].ShouldBe(7d);
+    }
 
     [Test]
     public async Task Two_reviewers_of_one_iteration_run_one_after_the_other_read_the_shared_prefix_from_the_provider_cache()
@@ -324,9 +446,10 @@ public class ReviewPromptPrefixCacheTests
             .ShouldBeEmpty("no header is sent with the key off");
     }
 
-    private static CliReviewAgentRunner Runner(IClaudeCli cli, string root, ReviewReviewerSettings reviewers) =>
-        new(cli, new NoCheckout(), Options.Create(new ReviewAgentSettings { Cli = { CostBasis = "actual" } }), TimeProvider.System,
-            NullLogger<CliReviewAgentRunner>.Instance, root, reviewers: Options.Create(reviewers));
+    private static CliReviewAgentRunner Runner(IClaudeCli cli, string root, ReviewReviewerSettings reviewers,
+        TimeProvider? clock = null, ILogger<CliReviewAgentRunner>? logger = null) =>
+        new(cli, new NoCheckout(), Options.Create(new ReviewAgentSettings { Cli = { CostBasis = "actual" } }), clock ?? TimeProvider.System,
+            logger ?? NullLogger<CliReviewAgentRunner>.Instance, root, reviewers: Options.Create(reviewers));
 
     private static async Task<ReviewAgentUsage> RunToEndAsync(CliReviewAgentRunner runner, ReviewAgentRequest request)
     {
@@ -375,7 +498,10 @@ public class ReviewPromptPrefixCacheTests
         /// <summary>When set, each call waits (up to 10 s) until this many calls have reached the provider before it is processed.</summary>
         public int Arrivals { get; init; }
 
-        /// <summary>When set, the first call emits no output and ends only when this task completes.</summary>
+        public TaskCompletionSource Initialized { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Action? AfterFirstOutput { get; init; }
+
+        /// <summary>When set, the first call waits after init until this task completes.</summary>
         public Task? HoldFirst { get; init; }
 
         public bool Silent { get; init; }
@@ -409,6 +535,8 @@ public class ReviewPromptPrefixCacheTests
 
             var write = systemTokens + userTokens - read;
             await request.CaptureEventLineAsync!("""{"type":"system","subtype":"init"}""");
+            if (index == 0)
+                Initialized.TrySetResult();
             if (Arrivals > 0)
                 await _allArrived.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
             if (index == 0 && HoldFirst is not null)
@@ -425,6 +553,8 @@ public class ReviewPromptPrefixCacheTests
                 await request.CaptureEventLineAsync(
                     """{"type":"assistant","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":0,"cache_read_input_tokens":"""
                     + read + ""","cache_creation_input_tokens":""" + write + ""","output_tokens":1}}}""");
+                if (index == 0)
+                    AfterFirstOutput?.Invoke();
             }
 
             return new ClaudeCliResult(Findings, "claude-opus-5-5", systemTokens + userTokens, 10, 0.1m)

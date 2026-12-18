@@ -10,8 +10,10 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Review;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -34,6 +36,57 @@ public class ApiReviewAgentRunnerTests
         + string.Join("\n", Enumerable.Range(0, 200).Select(i => $"+ shared diff line {i}")) + "\n\n";
 
     private const string Policy = "## Reviewer instructions\nBe precise.\n";
+
+    [Test]
+    public async Task C2602_api_first_response()
+    {
+        var clock = new FakeTimeProvider();
+        var log = new WarmupLog();
+        var checkout = new FakeCheckout { OnAdd = () => clock.Advance(TimeSpan.FromSeconds(2)) };
+        var model = new ScriptedModel(
+            _ =>
+            {
+                clock.Advance(TimeSpan.FromSeconds(3));
+                return Respond("", new ReviewApiToolCall("t1", ApiToolNames.Read, """{"path":"src/Lease.cs"}"""));
+            },
+            _ =>
+            {
+                clock.Advance(TimeSpan.FromSeconds(4));
+                return Respond(Findings);
+            });
+        var root = NewRoot();
+        var runner = Runner([model], Settings(tools: true), root, null,
+            new ReviewReviewerSettings { PrefixAsSystemPrompt = "off" }, checkout, clock, log);
+        try
+        {
+            var request = WarmupLog.Mark(Group("security", "SEED-0001"));
+            var (_, text) = await RunToEndAsync(runner, request);
+            text.ShouldBe(Findings);
+            model.Requests.Count.ShouldBe(2);
+            var result = model.Requests[1].Turns.ShouldHaveSingleItem().Results.ShouldHaveSingleItem();
+            result.CallId.ShouldBe("t1");
+            result.Content.ShouldContain("line three _lock.Release();");
+
+            log.Leads.Length.ShouldBe(1, "one lead sample across the tool response, final answer and cleanup");
+            var lead = log.Entries.ShouldHaveSingleItem();
+            var sent = model.Requests[0];
+            var endpoint = sent.Endpoint;
+            var key = $"{RunId:N}/2/api/{endpoint.Provider}/{endpoint.Dialect}/{endpoint.Model}";
+            var shared = sent.User[0];
+            shared.System.ShouldBeFalse();
+            shared.Text.EndsWith(SharedPack.Replace("Lease fix", WarmupLog.Marker), StringComparison.Ordinal).ShouldBeTrue();
+            sent.User[1].Text.Contains("## Checks\n### SEED-0001").ShouldBeTrue();
+            lead.CheckPrefix(RunId, "security", "lead", key, shared.Text.Length);
+            lead.Fields["LeadFirstOutputSeconds"].ShouldBe(5d);
+            const string header = ReviewReviewerSettings.DefaultCacheAffinityHeader;
+            lead.CheckMetadataOnly(header, sent.Headers![header], endpoint.ApiKey!, sent.System, Policy);
+        }
+        finally
+        {
+            await runner.DisposeAsync();
+            Delete(root);
+        }
+    }
 
     [Test]
     public async Task Anthropic_reviewers_put_cache_breakpoints_after_the_shared_pack_and_the_checks_and_record_the_usage_split()
@@ -725,8 +778,9 @@ public class ApiReviewAgentRunnerTests
     };
 
     private static ApiReviewAgentRunner Runner(IReadOnlyList<IReviewApiModel> models, ReviewAgentSettings settings, string root,
-        IReviewArtifactStore? artifacts, ReviewReviewerSettings reviewers, FakeCheckout? checkout = null) =>
-        new(models, checkout ?? new FakeCheckout(), Options.Create(settings), TimeProvider.System, NullLogger<ApiReviewAgentRunner>.Instance, artifacts,
+        IReviewArtifactStore? artifacts, ReviewReviewerSettings reviewers, FakeCheckout? checkout = null,
+        TimeProvider? clock = null, ILogger<ApiReviewAgentRunner>? logger = null) =>
+        new(models, checkout ?? new FakeCheckout(), Options.Create(settings), clock ?? TimeProvider.System, logger ?? NullLogger<ApiReviewAgentRunner>.Instance, artifacts,
             reviewers: Options.Create(reviewers), workRoot: root);
 
     private static async Task<(ReviewAgentUsage Usage, string Text)> RunToEndAsync(ApiReviewAgentRunner runner, ReviewAgentRequest request)
@@ -834,9 +888,11 @@ public class ApiReviewAgentRunnerTests
     private sealed class FakeCheckout : IReviewCheckout
     {
         public List<string> Calls { get; } = [];
+        public Action? OnAdd { get; init; }
 
         public Task AddAsync(string repoPath, ReviewCheckoutRemote? remote, int? prNumber, string headSha, string directory, CancellationToken ct)
         {
+            OnAdd?.Invoke();
             lock (Calls)
                 Calls.Add($"add {repoPath} {directory}");
             WriteCheckout(directory);
