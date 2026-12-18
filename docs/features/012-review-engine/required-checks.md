@@ -11,8 +11,8 @@ route[clean] -> needs-human-approval[no] -> await-checks[checks-passed] -> bot-a
 
 ## What the wait does
 
-`await-checks` reads the check runs and commit statuses on the reviewed head, and the checks the base branch requires (its branch
-protection and its rulesets):
+`await-checks` reads the check runs and commit statuses on the reviewed head, and the checks the base branch requires through branch
+protection and rulesets. The following outcomes describe the default `required` policy.
 
 - **All awaited checks passed, or none is awaited:** the walk goes on to `bot-approve` at once. The approval's node summary then reads
   `CI: 3/3 passed`, and `ci-green` leaves its "not checked" list.
@@ -63,16 +63,21 @@ Review:
 
 ### Approve, then watch (GitHub #337)
 
-Branch protection already stops a merge until the required checks pass, so holding the bot approval until CI is green only delays it,
-on every PR. `WaitForChecks: watch` approves a clean PR that needs no person at once, in the same walk as `route[clean]`
-(`await-checks` goes on with `checks-passed` and the summary `CI watched after approval: Waiting on CI: build`). A check that already
-failed still holds the approval, as under `required`. After the approval the run keeps reading the awaited checks on the approved head,
-on check events, refresh and a poll (every `GateChecksRefreshMinutes` until they settle), so the badge (`⏳ CI running after approval
-(1/2)`), `clean:` and the digest stay accurate. A check that then fails is announced once on the PR, naming it with its link, and
-`WatchOnFailure` acts on it. The last line of the bot approval's summary follows the checks: `CI watched after approval: Waiting on CI:
-build` becomes `CI watched after approval: CI: 5/5 passed`. The merge step (with the merge gate off, or after a person confirms it)
-merges only once every awaited check passed; until then it leaves the PR approved for a person or the code host to merge. Lowering
-`waitForChecks` to `watch` in a layer is a gate change, like `off`.
+`WaitForChecks: watch` lets the bot approve a clean PR while checks are pending or unreadable. A blocking failure holds approval
+until it clears. The same rule applies on refresh, so a successful build can unblock approval even when an approval-counting check
+is still pending. The `checks-passed` event routes the run to bot approval. The wait keeps the actual CI result.
+
+When the bot posts or reuses an approval, the run watches that head even if all checks passed on the first read. Check events and
+refreshes pick up reruns. Timed polls read unsettled checks every `GateChecksRefreshMinutes`. The last line of the approval summary
+follows the current checks, as do the badge, `clean:` and the digest.
+
+With `FailedChecksBlock: false`, the approval summary records a waiver. CI still shows failed. The same failed checks on that head
+do not immediately trigger `WatchOnFailure`. A new set of failures triggers the configured action and a PR comment with links.
+Once all checks pass, a failed approval status returns to success and the same check failing again counts as a new failure.
+
+The merge step reads CI again and requires every awaited check to pass, even with a waiver or the merge gate off. If it refuses,
+the PR stays open for a person or the code host to merge. Recovery alone never retries the merge. Lowering `waitForChecks` to
+`watch` in a layer is a gate change, like `off`.
 
 ### Checks that count approvals
 

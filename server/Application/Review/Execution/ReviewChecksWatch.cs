@@ -16,9 +16,13 @@ public static class ReviewChecksWatch
     /// <summary>The last line of the bot approval's summary while the checks are watched; it follows each read.</summary>
     public const string Prefix = "CI watched after approval: ";
 
-    /// <summary>The checks a run keeps once the bot approved under watch: as read, marked watched.</summary>
+    /// <summary>Start on the approved head. A failure waived at approval has already been accounted for.</summary>
     public static string Start(ReviewChecksWait.State state, ReviewChecksWait.Spec spec, string head, DateTime now) =>
-        ReviewWalk.ToJson(ReviewChecksWait.Kept(state, spec, head, now) with { Watching = true });
+        ReviewWalk.ToJson(ReviewChecksWait.Kept(state, spec, head, now) with
+        {
+            Watching = true,
+            Announced = ReviewChecksWait.FailureKey(state, head),
+        });
 
     /// <summary>Whether <paramref name="run"/> watches its checks on <paramref name="head"/> (the head the bot approved).</summary>
     public static bool Watching(ReviewRun run, string head) =>

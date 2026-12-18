@@ -99,7 +99,7 @@ public sealed record ReviewRunChecksDto(string HeadSha, string State, int Passed
     /// </summary>
     public bool Watching { get; init; }
 
-    /// <summary>GitHub #337: the failed set a watched run last announced on the PR (head and names), so one failure is announced once.</summary>
+    /// <summary>The last failed set (head and names) accounted for by waiver or announcement. A waiver implies no comment delivery.</summary>
     public string? Announced { get; init; }
 }
 

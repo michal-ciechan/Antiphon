@@ -980,7 +980,7 @@ public sealed partial class ReviewService(
                 }
             }
 
-            // GitHub #282: a wait on the status checks reads them again: passed or past the deadline goes on; else the run stays parked.
+            // GitHub #282: apply the wait's approval policy to the new read before considering the pending deadline.
             if (evt is null && !moved && ReviewChecksWait.IsChecksWait(awaits) && ReviewWalk.Output<ReviewChecksWait.Output>(wait) is { } checks)
                 (evt, detail) = await RefreshChecksAsync(run, wait, checks, pr.HeadSha, now, ct);
 
@@ -1242,11 +1242,9 @@ public sealed partial class ReviewService(
             || top.Any(n => n.NodeId == ReviewIntake.NodeId && n.Status is ReviewNodeStatus.Pending or ReviewNodeStatus.Running);
     }
 
-    /// <summary>The current iteration's parked execution: its latest top-level one, when it is Waiting.</summary>
     /// <summary>
-    /// GitHub #282: the parked <c>await-checks</c> wait reads the checks on the head again. Every awaited check passed is
-    /// <c>checks-passed</c>; still pending at the deadline is <c>checks-timeout</c>. Otherwise the wait's summary, output and the run's
-    /// waiting side follow the checks, and a newly failed check is announced on the PR once.
+    /// GitHub #282: read the checks again under the saved policy. Keep the latest verdict even when watch admits approval
+    /// with checks outstanding. Announce a newly blocking failure once while parked.
     /// </summary>
     private async Task<(string? Event, string? Detail)> RefreshChecksAsync(ReviewRun run, ReviewNodeExecution wait, ReviewChecksWait.Output checks,
         string head, DateTime now, CancellationToken ct)
@@ -1254,10 +1252,10 @@ public sealed partial class ReviewService(
         var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, head);
         var state = await ReviewChecksWait.ReadStateAsync(binding.Host, binding.Target, run.Subject.BaseRef, head, checks.Spec, ct);
         run.ChecksJson = ReviewChecksWait.Record(state, checks.Spec, head, now);
-        if (state.Verdict == ReviewChecksWait.Verdict.Passed)
+        if (ReviewChecksWait.ApprovalSummary(checks.Spec, state) is { } summary)
         {
             wait.OutputJson = ReviewWalk.ToJson(checks with { State = state });
-            return (ReviewChecksWait.Passed, state.Summary);
+            return (ReviewChecksWait.Passed, summary);
         }
         if (state.Verdict == ReviewChecksWait.Verdict.Pending && now >= checks.Deadline)
         {
@@ -1273,6 +1271,7 @@ public sealed partial class ReviewService(
         return (null, null);
     }
 
+    /// <summary>The current iteration's parked execution: its latest top-level one, when it is Waiting.</summary>
     private static ReviewNodeExecution? Parked(ReviewRun run, ReviewIteration current) =>
         run.Nodes.Where(n => n.Iteration == current.Iteration && n.ItemKey == null).MaxBy(n => n.Sequence) is { Status: ReviewNodeStatus.Waiting } parked
             ? parked
