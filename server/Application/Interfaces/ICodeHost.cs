@@ -578,7 +578,11 @@ public sealed record CodeHostComparison(
     string MergeBaseSha,
     int AheadBy,
     int BehindBy,
-    IReadOnlyList<CodeHostChangedFile> Files);
+    IReadOnlyList<CodeHostChangedFile> Files)
+{
+    /// <summary>False when the host omitted the file list or may have cut it short.</summary>
+    public bool FilesComplete { get; init; } = true;
+}
 
 /// <summary>The base branch tip, the head's merge base with it, and how many base commits the head lacks.</summary>
 public sealed record CodeHostBranchState(string BaseTipSha, string MergeBaseSha, int BehindBy, int AheadBy);

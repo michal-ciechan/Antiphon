@@ -178,9 +178,11 @@ public static class ReviewHostApproval
 
             if (input.Submission is not null)
                 return Note(approval, Flagged, since?.AheadBy);
-            if (since is { BehindBy: 0 } && !since.Files.Any(f => input.OpenFindingPaths.Contains(f.Path)))
+            var pathsKnown = input.OpenFindingPaths.Count == 0 || since is { FilesComplete: true };
+            if (since is { BehindBy: 0 } && pathsKnown && !input.OpenFindingPaths.Overlaps(ReviewTriggerSnapshot.PathsOf(since.Files)))
                 return Note(approval, input.Mode == Approve ? Carried : Flagged, since.AheadBy);
-            older ??= Note(approval, Older, since?.AheadBy);
+            // A counted Older note describes a finding in the later commits. An incomplete list cannot prove that.
+            older ??= Note(approval, Older, pathsKnown ? since?.AheadBy : null);
         }
 
         return older;

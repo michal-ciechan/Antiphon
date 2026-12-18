@@ -44,6 +44,8 @@ public sealed class GitHubCodeHost(
 
     private const int PageSize = 100;
 
+    private const int CompareFileLimit = 300;
+
     /// <summary>GitHub lists at most 3000 files for a PR.</summary>
     private const int MaxPages = 30;
 
@@ -530,9 +532,8 @@ public sealed class GitHubCodeHost(
         var body = await GetAsync(target, $"{RepoPath(target)}/compare/{EscapeRef(fromRef)}...{EscapeRef(toRef)}", JsonMediaType, ct);
         using var doc = Parse(body, "comparison");
         var root = doc.RootElement;
-        var files = root.TryGetProperty("files", out var list) && list.ValueKind == JsonValueKind.Array
-            ? list.EnumerateArray().Select(ParseFile).ToList()
-            : [];
+        var hasFiles = root.TryGetProperty("files", out var list) && list.ValueKind == JsonValueKind.Array;
+        var files = hasFiles ? list.EnumerateArray().Select(ParseFile).ToList() : [];
         var mergeBase = CommitSha(root, "merge_base_commit");
         var ahead = Int(root, "ahead_by");
         return new CodeHostComparison(
@@ -543,7 +544,11 @@ public sealed class GitHubCodeHost(
             mergeBase ?? "",
             ahead,
             Int(root, "behind_by"),
-            files);
+            files)
+        {
+            // GitHub gives no total to distinguish exactly 300 files from a truncated list.
+            FilesComplete = hasFiles && files.Count < CompareFileLimit,
+        };
     }
 
     /// <summary>
@@ -1694,6 +1699,8 @@ public sealed class GitHubCodeHost(
 
             if (entries.RootElement.GetArrayLength() < PageSize)
                 break;
+            if (page == MaxListingPages)
+                throw new CodeHostException(CodeHostFailureKind.TooLarge, "Incomplete review history cannot establish current approvals.");
         }
 
         return approvals.Select(a => changesRequested.TryGetValue(a.Login, out var later) && later > a.SubmittedAt ? a with { Current = false } : a)
