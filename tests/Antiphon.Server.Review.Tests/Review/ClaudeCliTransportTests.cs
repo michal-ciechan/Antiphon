@@ -5,6 +5,7 @@ using Antiphon.Server.Application.Review.Checks;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Review;
 using Microsoft.Extensions.DependencyInjection;
@@ -547,13 +548,70 @@ public class ClaudeCliTransportTests
     {
         const string baseline = "\n## Review configuration against the base\n";
         var request = await ShardedRequest(baseline);
-        var spans = request.PackSpans.ShouldNotBeNull();
-
+        var raw = request.PackSpans.ShouldNotBeNull();
+        var spans = raw.Where(s => s.Length != 0).ToArray();
         spans.Select(s => s.Source).ShouldBe(["diff", "package-sources", "review-config-baseline", "diff", "checks", "policy"]);
-        var sections = spans.Select(s => request.Pack.Substring(s.Start, s.Length)).ToArray();
+        var sections = Slices(request.Pack, spans);
+        sections[1].ShouldContain("Acme.Identity 1.5.3");
         sections[2].ShouldBe(baseline);
         sections[3].ShouldContain("+UseIdentity();");
-        string.Concat(sections).ShouldBe(request.Pack);
+        sections[4].ShouldContain("SEED-0001");
+        sections[5].ShouldBe("policy");
+
+        var settings = new ReviewAgentSettings();
+        var (brief, _, start) = DelegationReviewAgentRunner.FormatBrief(request, settings, inlineLimit: int.MaxValue, hasCheckout: false);
+        var before = brief[..start!.Value];
+        var shared = before + sections[0].ReplaceLineEndings("\n");
+        var extra = string.Concat(sections[1..4]).ReplaceLineEndings("\n");
+        var checks = sections[4].ReplaceLineEndings("\n");
+        var footer = brief[(before.Length + request.Pack.ReplaceLineEndings("\n").Length)..];
+        footer.ShouldContain("You are reviewer group correctness");
+        CheckPrompt(request, shared, extra + checks);
+
+        // Replaying a stored pack without the boundary keeps the original cut just before checks.
+        var old = new PackRef(request.GroupKey, request.PackHash, request.Pack.Length / 4)
+        {
+            Spans = raw.Where(s => s.Source != "group-start").ToArray(),
+        };
+        var node = new ReviewNodeExecution { OutputJson = ReviewWalk.ToJson(old) };
+        var stored = ReviewWalk.Output<PackRef>(node).ShouldNotBeNull();
+        var previous = request with { GroupKey = stored.Group, PackHash = stored.Hash, PackSpans = stored.Spans };
+        CheckPrompt(previous, shared + extra, checks);
+
+        var map = CliReviewAgentRunner.PromptSpans(request, brief, start);
+        map.Count(s => s.Source == "group-start").ShouldBe(0);
+        map.ShouldBe(CliReviewAgentRunner.PromptSpans(previous, brief, start));
+        map.Select(s => s.Source).ShouldBe(["brief-template", .. spans.Select(s => s.Source), "brief-template"]);
+        Slices(brief, map).ShouldBe([before, .. sections.Select(s => s.ReplaceLineEndings("\n")), footer]);
+        raw.Count(s => s.Source == "group-start").ShouldBe(1);
+        raw[1].ShouldBe(new ReviewPromptSpan("group-start", sections[0].Length, 0));
+
+        void CheckPrompt(ReviewAgentRequest input, string system, string user)
+        {
+            var prompt = ApiReviewAgentRunner.Prompt(input, settings, tools: false);
+            var segments = prompt.Segments;
+            segments[0].Text.ShouldBe(system);
+            segments.Count.ShouldBe(3);
+            (segments[0].System, segments[0].CacheBreakpoint).ShouldBe((true, true));
+            segments[1].ShouldBe(new ReviewApiSegment(user, CacheBreakpoint: true));
+            segments[2].ShouldBe(new ReviewApiSegment("policy" + footer));
+            string.Concat(segments.Select(s => s.Text)).ShouldBe(brief);
+            prompt.Text.ShouldBe(brief);
+        }
+
+        static string[] Slices(string text, IReadOnlyList<ReviewPromptSpan> source)
+        {
+            var cursor = 0;
+            foreach (var span in source)
+            {
+                span.Start.ShouldBe(cursor);
+                span.Length.ShouldBeGreaterThan(0);
+                cursor += span.Length;
+            }
+            var slices = source.Select(s => text.Substring(s.Start, s.Length)).ToArray();
+            string.Concat(slices).ShouldBe(text);
+            return slices;
+        }
     }
 
     [Test]
