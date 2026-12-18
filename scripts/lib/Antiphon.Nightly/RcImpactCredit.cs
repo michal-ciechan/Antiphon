@@ -1,0 +1,579 @@
+// CARD-2607. One read-only admission for settlement, explicit late credit, publication and promotion.
+// The attempt owns immutable inputs. Green and publication records are derived from them, never inputs to replay.
+using System;
+using System.Collections.Generic;
+using System.Collections.Specialized;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace Antiphon.Nightly;
+
+internal sealed class RcImpactCredit
+{
+    private readonly string _release, _checkout, _repository;
+    private readonly ReleaseGateRemote _remote;
+    private readonly ReleaseGateSeams _io;
+    private readonly DateTime _now;
+    private readonly List<string> _evidence = new();
+    private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
+    private string _line;
+    private Run _run;
+    private JsonObject _facts;
+
+    private RcImpactCredit(string release, string checkout, string repository, ReleaseGateRemote remote, ReleaseGateSeams io, DateTime now)
+    {
+        _release = release;
+        _checkout = checkout;
+        _repository = repository;
+        _remote = remote;
+        _io = io;
+        _now = now;
+    }
+
+    internal string Digest { get; private set; }
+    internal int Executed => _run.Scheduled.Count;
+    internal int Carried => _run.Carried.Count;
+    internal string RunId => _run.Id;
+    internal string Sha => _run.Sha;
+    internal string CandidateId => _run.Candidate;
+    internal bool Matches(string candidate, string sha, string run, string scope) =>
+        candidate == CandidateId && sha == Sha && run == RunId && scope == "Impact";
+
+    internal JsonObject Green()
+    {
+        var green = _facts.DeepClone().AsObject();
+        green["gateCredit"] = true;
+        green["creditKind"] = "rc-release";
+        green["impactDigest"] = Digest;
+        return green;
+    }
+
+    internal AuthorityCheck Authority()
+    {
+        var policy = _run.Policy;
+        return new AuthorityCheck
+        {
+            Ok = true, Impact = this, Pinned = new PinnedAuthority
+            {
+                Ok = true, Policy = policy, Digest = Digest,
+                Authority = new AuthorityRecord
+                {
+                    CandidateId = CandidateId, CandidateRef = _line, Sha = Sha, Repository = _repository,
+                    PolicyBlobId = _run.Blob, PolicyHash = policy.PolicyHash, RequiredSuites = policy.RequiredSuites, Exclusions = policy.Exclusions
+                }
+            },
+            Suites = policy.RequiredSuites.Select(s => new OrderedDictionary
+            {
+                ["id"] = s, ["executedGroups"] = _run.Scheduled.Count(k => k.Suite == s),
+                ["carriedGroups"] = _run.Carried.Keys.Count(k => k.Suite == s),
+                ["passed"] = _run.Passes.GetValueOrDefault(s), ["toleratedSkips"] = _run.Skips.GetValueOrDefault(s),
+                ["processPassed"] = s is "client" or "scripts"
+            }).ToArray()
+        };
+    }
+
+    internal static string SourceDigest(string checkout) => ReleaseAuthority.Sha256Text(
+        NightlyDocuments.CanonicalJson(ReleaseAuthority.ScriptHashes(Path.Combine(checkout, "scripts"))));
+
+    private static void Require(bool ok, string reason)
+    {
+        if (!ok) throw new NightlyRefusal(reason);
+    }
+    private static string S(JsonNode doc, string key) => doc?[key] is JsonValue v && v.TryGetValue<string>(out var text) ? text : "";
+    private static bool Is(JsonNode doc, string key, bool expected) =>
+        doc?[key] is JsonValue v && v.TryGetValue<bool>(out var flag) && flag == expected;
+    private static int Number(JsonNode doc, string key) => doc?[key] is JsonValue v && v.TryGetValue<int>(out var n) ? n : -1;
+    private static JsonArray Rows(JsonNode doc, string key) => doc?[key] as JsonArray ?? throw new NightlyRefusal("impact-missing:" + key);
+    private static string[] Strings(JsonNode doc, string key) => Rows(doc, key).Select(v => v.GetValue<string>()).ToArray();
+    private static string Value(object doc, string key) => PsValue.Str(PsValue.Prop(doc, key));
+    private static string Line(string value)
+    {
+        if (value.StartsWith("origin/", StringComparison.Ordinal)) value = value.Substring(7);
+        return value.StartsWith("refs/heads/", StringComparison.Ordinal) ? value.Substring(11) : value;
+    }
+    private string PathIn(string root, string file) =>
+        ReleaseSelectionAttempt.AssertPath(Path.Combine(root, file), root, _checkout);
+    private string FileIn(string root, string file, string reason)
+    {
+        var path = PathIn(root, file);
+        Require(File.Exists(path), reason);
+        _evidence.Add(file + "=" + NightlyPaths.FileSha256(path));
+        return path;
+    }
+    private JsonObject Read(string root, string file, string reason) =>
+        JsonNode.Parse(File.ReadAllBytes(FileIn(root, file, reason))) as JsonObject ?? throw new NightlyRefusal(reason);
+    private string Git(params string[] args)
+    {
+        var answer = _remote.Git(_checkout, args);
+        Require(answer.ExitCode == 0, "impact-git:" + args[0]);
+        return (answer.Output ?? "").Trim();
+    }
+
+    internal static RcImpactCredit Admit(string release, string candidate, string run, string checkout, string repository,
+        ReleaseGateRemote remote, ReleaseGateSeams io, string tools, DateTime now, bool explicitRun = false)
+    {
+        var proof = new RcImpactCredit(release, checkout, repository, remote, io, now);
+        try
+        {
+            proof.Check(candidate, run, tools, explicitRun);
+            return proof;
+        }
+        catch (NightlyRefusal) { throw; }
+        catch (Exception e) when (e is not OutOfMemoryException) { throw new NightlyRefusal("impact-evidence-invalid:" + e.GetType().Name); }
+    }
+
+    private void Check(string candidate, string run, string tools, bool explicitRun)
+    {
+        ReleaseSelectionAttempt.Component(candidate);
+        ReleaseSelectionAttempt.Component(run);
+        var root = ReleaseGateCredit.CandidateRoot(_release, candidate);
+        var journal = Read(root, "candidate.json", "missing-evidence");
+        var dir = PathIn(root, Path.Combine("attempts", run));
+        _facts = Read(dir, "impact-run.json", "impact-run-missing");
+        var sha = S(_facts, "sha");
+        _line = Line(S(_facts, "ref"));
+        Require(ReleaseGateCredit.FullSha(sha) && ReleaseGateCredit.RcLine(_line) && ReleaseGateCredit.Candidate(_line, sha).CandidateId == candidate
+            && S(_facts, "candidateId") == candidate && S(_facts, "runId") == run && S(_facts, "expectedSha") == sha, "impact-run-identity");
+        Require(S(journal, "candidateId") == candidate && S(journal, "sha") == sha && Line(S(journal, "ref")) == _line
+            && Is(journal, "pushed", true), "impact-journal-pin");
+        Require(S(_facts, "phase") == "final" && S(_facts, "profile") == "rc" && S(_facts, "trigger") == "rc"
+            && S(_facts, "selectionMode") == "Impact" && S(_facts, "coverageScope") == "Impact" && S(_facts, "platform") == "windows"
+            && S(_facts, "requestedSelectionMode") is "" or "Impact", "impact-scope");
+        foreach (var key in new[] { "diagnostic", "seamed", "noReport", "partial" })
+            Require(!_facts.ContainsKey(key) || Is(_facts, key, false), "impact-" + key);
+        foreach (var key in new[] { "coverageComplete", "testsPassed", "reportDelivered", "succeeded" })
+            Require(Is(_facts, key, true), "impact-flag:" + key);
+        foreach (var key in new[] { "testExit", "reportExit", "exitCode" })
+            Require(Number(_facts, key) == 0, "impact-exit:" + key);
+        var start = ReleaseGateCredit.Utc(S(_facts, "startedAt"));
+        var end = ReleaseGateCredit.Utc(S(_facts, "completedAt"));
+        Require(start != null && end >= start && end <= _now.AddSeconds(120), "impact-time");
+        Require(_repository.Length > 0 && ReleaseAuthority.RepositoryName(Git("remote", "get-url", "origin")) == _repository, "impact-origin");
+        Require(Git("rev-parse", "HEAD") == sha && Git("status", "--porcelain", "--untracked-files=no").Length == 0, "impact-checkout");
+        var live = _remote.Head(_checkout, _line);
+        Require(live.Status == ReleaseGateRef.Found, "remote-candidate-unresolved");
+        Require(live.Sha == sha, "remote-candidate-moved");
+        var source = SourceDigest(_checkout);
+        _evidence.Add(source);
+        var legacy = _facts["selectionAttemptDigest"] == null;
+        if (legacy) Require(explicitRun || File.Exists(PathIn(root, "complete-green.json")), "impact-legacy-explicit");
+        else Require(S(_facts, "sourceDigest") == source && S(_facts, "repository") == _repository, "impact-source");
+        _run = Load(sha, run, true, legacy);
+        Require(_run.Policy.PolicyHash == S(_facts, "policyHash"), "policy-hash-mismatch");
+        Linux(PathIn(root, "linux"), tools);
+        Digest = ReleaseAuthority.Sha256Text(string.Join("\n", _evidence));
+    }
+
+    private readonly record struct Key(string Suite, string Chunk);
+    private sealed record Group(string[] Classes, string[] Uids, string[] Methods);
+    private sealed class Run
+    {
+        internal string Id, Sha, Candidate, Dir, Log, Timing, Attempt, Blob, Carry, SeedDigest = "";
+        internal JsonObject Summary, Selection, Schedule;
+        internal AuthorityPolicy Policy;
+        internal IReadOnlyDictionary<string, string> Inputs;
+        internal RcSkipEntry[] Roster;
+        internal RcImpactPlan Plan;
+        internal object Seed;
+        internal Run Prior;
+        internal readonly Dictionary<Key, Group> Groups = new();
+        internal readonly HashSet<Key> Scheduled = new();
+        internal readonly Dictionary<Key, string> Carried = new();
+        internal readonly Dictionary<string, int> Passes = new(), Skips = new();
+        internal readonly Dictionary<Key, JsonNode> Results = new();
+    }
+
+    private Run Load(string sha, string id, bool current, bool legacy = false)
+    {
+        ReleaseSelectionAttempt.Component(id);
+        Require(_seen.Add(sha + "/" + id), "impact-source-cycle");
+        var candidate = ReleaseGateCredit.Candidate(_line, sha).CandidateId;
+        var root = ReleaseGateCredit.CandidateRoot(_release, candidate);
+        var dir = PathIn(root, Path.Combine("attempts", id));
+        var a = Read(dir, "selection-attempt.json", "impact-attempt-missing");
+        var selection = Read(dir, "selection.json", "impact-selection-missing");
+        Require(S(a, "format") == ReleaseSelectionAttempt.AttemptFormat && S(selection, "format") == ReleaseSelectionAttempt.SelectionFormat
+            && S(a, "candidateSha") == sha && S(selection, "candidateSha") == sha && S(a, "candidateId") == candidate
+            && S(a, "runId") == id && Number(a, "attempt") > 0 && S(a, "profile") == "rc", "impact-attempt-identity");
+        Require(Line(S(a, "candidateRef")) == _line, "impact-source-line");
+        Require(S(a, "repository") == _repository, "impact-repository");
+        var mode = S(a, "requestedMode");
+        var effective = legacy ? "Full" : mode;
+        Require((mode == "Impact" || !current && mode == "Full") && S(selection, "requestedMode") == mode &&
+            S(a, "effectiveMode") == effective && S(selection, "effectiveMode") == effective && S(a, "coverageScope") == effective
+            && S(selection, "coverageScope") == effective && Is(selection, "executionEvidence", false), "impact-attempt-scope");
+        Require(S(a, "selectionDigest") == NightlyPaths.FileSha256(PathIn(dir, "selection.json"))
+            && S(a, "baselineSha") == S(selection, "baselineSha"), "impact-selection-digest");
+        var blob = _io?.PolicyBlob?.Invoke(sha) ?? ReleaseAuthority.ReadPinnedBlob(_checkout, sha);
+        var policy = ReleaseAuthority.PolicyFromBytes(blob.Bytes);
+        Require(S(a["contract"], "policyHash") == policy.PolicyHash, "policy-hash-mismatch");
+        _evidence.Add(sha + ":" + blob.BlobId + ":" + policy.PolicyHash);
+        var timing = S(a, "timingRoot");
+        var logs = Path.GetDirectoryName(timing);
+        Require(!string.IsNullOrEmpty(logs) && Path.GetFileName(timing) == "timing-" + id, "impact-timing-root");
+        string log;
+        if (current)
+        {
+            log = S(_facts, "logDir");
+            Require((legacy || S(_facts, "logRoot") == logs && S(_facts, "timingRoot") == timing)
+                && Path.GetDirectoryName(log) == logs && S(_facts, "summaryPath") == Path.Combine(log, "summary.json"), "impact-log-root");
+        }
+        else
+        {
+            var matches = Directory.GetDirectories(logs, "*-" + id.Substring(0, Math.Min(8, id.Length)))
+                .Where(d => File.Exists(Path.Combine(d, "summary.json")) || File.Exists(Path.Combine(d, "owner.json"))).ToArray();
+            Require(matches.Length == 1, "impact-log-ambiguous");
+            log = matches[0];
+        }
+        ReleaseSelectionAttempt.AssertPath(log, logs, _checkout);
+        var run = new Run { Id = id, Sha = sha, Candidate = candidate, Dir = dir, Timing = timing, Log = log,
+            Attempt = Number(a, "attempt").ToString(CultureInfo.InvariantCulture), Selection = selection, Policy = policy, Blob = blob.BlobId };
+        var summary = run.Summary = Read(log, "summary.json", "impact-summary-missing");
+        Require(S(summary, "runId") == id && S(summary, "sha") == sha && S(summary, "expectedSha") == sha && Line(S(summary, "gitRef")) == _line
+            && S(summary, "timingRoot") == timing && S(summary, "logDir") == log && S(summary, "profile") == "rc" && S(summary, "trigger") == "rc"
+            && S(summary, "platform") == "windows" && S(summary, "coverageScope") == mode, "impact-summary-identity");
+        Require(S(summary, "policyHash") == policy.PolicyHash && Strings(summary, "requiredSuites").SequenceEqual(policy.RequiredSuites)
+            && Strings(summary, "selectedSuites").SequenceEqual(policy.RequiredSuites), "impact-suite-universe");
+        var digest = NightlyPaths.FileSha256(PathIn(dir, "selection-attempt.json"));
+        if (mode == "Impact" && !legacy)
+        {
+            Require(S(summary, "candidateId") == candidate && S(summary, "selectionAttemptDigest") == digest &&
+                S(summary, "attempt") == run.Attempt && S(summary, "impactDigest") == S(selection, "impactDigest"), "impact-summary-binding");
+            if (current) Require(S(_facts, "selectionAttemptDigest") == digest && Number(_facts, "attempt") == Number(a, "attempt"), "impact-attempt-digest");
+        }
+        if (current)
+        {
+            foreach (var flag in new[] { "coverageComplete", "testsPassed", "succeeded" })
+                Require(Is(summary, flag, true), "impact-summary-flag:" + flag);
+            Require(!summary.ContainsKey("reportDelivered") || Is(summary, "reportDelivered", true), "impact-summary-report");
+            Require(Rows(summary, "reasons").Count == 0, "impact-summary-partial");
+        }
+        run.Inputs = _io?.SelectorInputs?.Invoke(sha) ?? PinnedInputs(_checkout, sha, mode == "Impact");
+        run.Roster = Rows(JsonNode.Parse(run.Inputs["tests/expected-platform-skips.json"]), "entries")
+            .Select(e => new RcSkipEntry(S(e, "test"), S(e, "platform"), S(e, "reasonPrefix"), S(e, "reasonClass"))).ToArray();
+        if (mode == "Impact") Replay(run, legacy);
+        Plan(run);
+        if (mode == "Impact") Dispatch(run, current);
+        if (current && !legacy)
+        {
+            Require(S(_facts, "summaryDigest") == NightlyPaths.FileSha256(PathIn(log, "summary.json")), "impact-summary-digest");
+            Require(S(_facts, "scheduleDigest") == NightlyPaths.FileSha256(PathIn(log, "dispatch-schedule.json")), "impact-schedule-digest");
+        }
+        return run;
+    }
+
+    // Read the census, project names and selector tables from the pin, including for historical
+    // runs. Chunk the batch so a long history never requires a second worktree or a preview write.
+    private static Dictionary<string, string> PinnedInputs(string checkout, string sha, bool impact)
+    {
+        var files = new Dictionary<string, string>(StringComparer.Ordinal);
+        var paths = new List<string> { "tests/expected-platform-skips.json" };
+        if (impact)
+        {
+            paths.AddRange(new[] { "tests/impacted-classes.json", "tests/derived-impact-index.json", "tests/test-selection-policy.json" });
+            var tree = TestSelectionGit.Run(checkout, new[] { "ls-tree", "-r", "-z", "--name-only", sha, "--", "tests" });
+            paths.AddRange(tree.Stdout.Split('\0').Where(p => p.EndsWith(".cs", StringComparison.Ordinal) || p.EndsWith(".csproj", StringComparison.Ordinal)));
+        }
+        foreach (var batch in paths.Chunk(300))
+        {
+            Require(!batch.Any(p => p.Contains('\n') || p.Contains('\r')), "impact-input-path");
+            var read = ReleaseAuthority.GitWithInput(checkout, string.Concat(batch.Select(p => sha + ":" + p + "\n")), "cat-file", "--batch");
+            Require(read.ExitCode == 0, "impact-inputs");
+            var offset = 0;
+            foreach (var path in batch)
+            {
+                var end = Array.IndexOf(read.Bytes, (byte)'\n', offset);
+                Require(end > offset, "impact-inputs");
+                var header = Encoding.ASCII.GetString(read.Bytes, offset, end - offset).Split(' ');
+                Require(header.Length == 3 && header[1] == "blob", "impact-inputs");
+                var size = int.Parse(header[2], CultureInfo.InvariantCulture);
+                files.Add(path, Encoding.UTF8.GetString(read.Bytes, end + 1, size).TrimStart('\uFEFF'));
+                offset = end + 2 + size;
+            }
+        }
+        return files;
+    }
+
+    private void Replay(Run r, bool legacy)
+    {
+        var path = FileIn(r.Dir, QualificationRestart.SelectionFile, "impact-plan-missing");
+        var doc = JsonNode.Parse(File.ReadAllBytes(path));
+        var restart = S(doc, "mode") == "restart";
+        var old = restart ? S(doc, "oldSha") : S(r.Selection, "baselineSha");
+        Require(ReleaseGateCredit.FullSha(old) && old != r.Sha && _remote.Git(_checkout, "merge-base", "--is-ancestor", old, r.Sha).ExitCode == 0,
+            "impact-ancestry");
+        Require(legacy || S(r.Selection, "kind") == S(doc, "mode") && S(r.Selection, "impactDigest") == NightlyPaths.FileSha256(path), "impact-plan-digest");
+        var uncapped = QualificationRestart.Impacted(_checkout, old, r.Sha, r.Inputs, _io?.Git);
+        var plan = RcImpactSelection.Plan(new TextSelector(uncapped));
+        if (!restart)
+        {
+            Require(!legacy && S(doc, "mode") == "release-uncapped" && JsonNode.DeepEquals(doc, JsonNode.Parse(uncapped))
+                && r.Selection["seedDigest"] == null && r.Selection["carryDigest"] == null, "impact-range-replay");
+            r.Plan = plan;
+            return;
+        }
+
+        var source = S(doc, "sourceRunId");
+        var candidate = ReleaseGateCredit.Candidate(_line, old).CandidateId;
+        var seedPath = FileIn(r.Dir, QualificationRestart.SeedFile, "impact-seed-missing");
+        r.SeedDigest = NightlyPaths.FileSha256(seedPath);
+        r.Carry = FileIn(r.Dir, QualificationRestart.CarryFile, "impact-carry-missing");
+        if (legacy)
+        {
+            var launch = Read(r.Dir, "launch-record.json", "impact-legacy-launch");
+            var args = Strings(launch, "nightlyArguments");
+            string Arg(string key) => Array.IndexOf(args, key) is var i && i >= 0 && i + 1 < args.Length ? args[i + 1] : "";
+            Require(S(launch, "expectedSha") == r.Sha && Arg("-RunId") == r.Id && Arg("-SelectionMode") == "Impact"
+                && Arg("-ExpectedSha") == r.Sha && Line(Arg("-Ref")) == _line && Arg("-SeedSourceCandidateId") == candidate
+                && Arg("-PriorFailuresDigest") == r.SeedDigest && args.Contains("-AcceptCrossCandidateSeed")
+                && Path.GetFileName(Arg("-ImpactSelectionPath")) == QualificationRestart.SelectionFile
+                && Path.GetFileName(Arg("-PriorFailuresPath")) == QualificationRestart.SeedFile
+                && File.ReadAllBytes(Arg("-ImpactSelectionPath")).SequenceEqual(File.ReadAllBytes(path))
+                && File.ReadAllBytes(Arg("-PriorFailuresPath")).SequenceEqual(File.ReadAllBytes(seedPath)), "impact-legacy-launch");
+        }
+        else Require(S(r.Selection, "sourceRunId") == source && S(r.Selection, "oldSha") == old && S(r.Selection, "sourceCandidateId") == candidate
+            && S(r.Selection, "seedDigest") == r.SeedDigest && S(r.Selection, "carryDigest") == NightlyPaths.FileSha256(r.Carry), "impact-seed-binding");
+
+        var seed = r.Seed = StoppedSeedFiles.Read(seedPath, r.SeedDigest);
+        Require(Value(seed, "sourceSha") == old && Value(seed, "sourceRunId") == source && Value(seed, "sourceCandidateId") == candidate, "impact-seed-identity");
+        var prior = r.Prior = Load(old, source, false);
+        var rendered = QualificationRestart.Replay(seed, plan, prior.Carry, old, r.Sha);
+        Require(File.ReadAllBytes(path).SequenceEqual(Encoding.UTF8.GetBytes(rendered.Selection)), "impact-plan-replay");
+        Require(File.ReadAllBytes(r.Carry).SequenceEqual(Encoding.UTF8.GetBytes(rendered.Carry)), "impact-carry-replay");
+        r.Plan = RcImpactSelection.Plan(new RcImpactSelectionFile(path));
+        var payload = StoppedSeedFiles.ReplayPayload(prior.Log, prior.Timing, source, candidate, old);
+        Require(S(JsonNode.Parse(File.ReadAllBytes(seedPath)), "payload") == payload, "impact-source-evidence");
+    }
+
+    private sealed class TextSelector(string text) : IRcImpactSelector
+    {
+        public string Read() => text;
+    }
+
+    private void Plan(Run r)
+    {
+        foreach (var suite in r.Policy.RequiredSuites)
+        {
+            if (suite is "client" or "scripts")
+            {
+                r.Groups.Add(new Key(suite, "all"), new Group([], [], []));
+                continue;
+            }
+            var manifest = Read(r.Timing, "groups-planned-" + suite + ".json", "impact-plan-suite");
+            Require(S(manifest, "suite") == suite && S(manifest, "runId") == r.Id && S(manifest, "attempt") == r.Attempt
+                && S(manifest, "sourceDigest") == r.Sha && S(manifest, "policyDigest") == r.Policy.PolicyHash
+                && Is(manifest, "requiredPartitionExact", true), "impact-plan-identity");
+            var discovery = NightlyDiagnosticLog.ReadDiscovery(FileIn(r.Log, suite + "-profile.discovery.json", "impact-discovery"));
+            var exclusions = NightlyPolicy.ProfileExclusions(r.Policy.Object, "rc", suite, "windows");
+            var nodes = PsValue.AsArray(PsValue.Prop(discovery, "Nodes"));
+            var census = NightlyCensus.Census(nodes, exclusions, true);
+            Require(PsValue.IsTrue(PsValue.Prop(census, "Ok")), "impact-discovery-census");
+            var required = nodes.Where(n => !NightlyCensus.Excluded(n, exclusions, true)).ToDictionary(n => Value(n, "Uid"), StringComparer.Ordinal);
+            foreach (var group in Rows(manifest, "groups"))
+            {
+                var key = new Key(suite, S(group, "chunk"));
+                ReleaseSelectionAttempt.Component(key.Chunk);
+                var ids = Strings(group, "plannedTestIds");
+                var methods = new List<string>();
+                var classes = Strings(group, "classes");
+                var found = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var uid in ids)
+                {
+                    Require(required.Remove(uid, out var node), "impact-plan-roster");
+                    var cls = Value(node, "ClassName");
+                    found.Add(cls);
+                    methods.Add(cls + "." + Value(node, "Method"));
+                }
+                Require(ids.Length > 0 && (classes.Length == 0 || found.SetEquals(classes)), "impact-plan-members");
+                Require(r.Groups.TryAdd(key, new Group(classes, ids.Order(StringComparer.Ordinal).ToArray(), methods.Order(StringComparer.Ordinal).ToArray())), "impact-plan-duplicate");
+            }
+            Require(required.Count == 0, "impact-plan-roster");
+        }
+        foreach (var row in Rows(r.Summary, "suites"))
+            Require(r.Results.TryAdd(new Key(S(row, "id"), S(row, "chunk")), row), "impact-duplicate-result");
+    }
+
+    private void Dispatch(Run r, bool current)
+    {
+        var schedule = r.Schedule = Read(r.Log, "dispatch-schedule.json", "impact-schedule-missing");
+        Require(S(schedule, "format") == "antiphon-nightly-dispatch-v1" && S(schedule, "runId") == r.Id && S(schedule, "attempt") == r.Attempt
+            && Is(schedule, "preparationComplete", true), "impact-schedule-identity");
+        Require(S(schedule, "historyDigest") == r.SeedDigest && S(schedule, "historyFallbackReason") == "" && Rows(schedule, "unresolved").Count == 0,
+            "impact-schedule-history");
+
+        var prepared = r.Policy.RequiredSuites.Select(s => (object)new PlainObject(("id", s), ("project", r.Policy.Object.Suites[s].Project),
+            ("chunks", r.Groups.Where(p => p.Key.Suite == s).Select(p => (object)new PlainObject(("id", p.Key.Chunk),
+                ("classes", p.Value.Classes), ("repositoryInvariant", p.Key.Chunk.StartsWith("invariant-", StringComparison.Ordinal)))).ToArray()))).ToArray();
+        var expected = NightlyDispatch.ImpactSchedule(prepared, r.Plan, [], [], r.SeedDigest, r.Seed, "", r.Id, r.Attempt, r.Sha, _now, _ => { }, out _);
+        Require(PsValue.AsArray(PsValue.Prop(expected, "unresolved")).Length == 0, "impact-unresolved");
+        var entries = Rows(schedule, "entries");
+        var owed = PsValue.AsArray(PsValue.Prop(expected, "entries"));
+        Require(entries.Count == owed.Length, "impact-obligation");
+        for (var i = 0; i < owed.Length; i++)
+        {
+            var entry = entries[i];
+            var key = new Key(Value(owed[i], "suite"), Value(owed[i], "chunk"));
+            Require(S(entry, "suite") == key.Suite && S(entry, "chunk") == key.Chunk && Number(entry, "dispatchOrdinal") == i
+                && Number(entry, "canonicalOrdinal") == (int)PsValue.Prop(owed[i], "canonicalOrdinal")
+                && Is(entry, "priorFailure", PsValue.IsTrue(PsValue.Prop(owed[i], "priorFailure"))), "impact-schedule-order");
+            r.Scheduled.Add(key);
+            if (current) Verdict(r, key, false);
+        }
+        Require(r.Results.Keys.All(r.Scheduled.Contains), "impact-unscheduled-result");
+        if (r.Prior != null)
+        {
+            var carry = Rows(JsonNode.Parse(File.ReadAllBytes(r.Carry)), "chunks").ToDictionary(c => new Key(S(c, "suite"), S(c, "chunk")));
+            foreach (var pair in r.Groups)
+            {
+                if (r.Scheduled.Contains(pair.Key)) continue;
+                var matches = r.Prior.Groups.Where(p => p.Key.Suite == pair.Key.Suite && p.Value.Classes.Length != 0 &&
+                    p.Value.Classes.ToHashSet(StringComparer.Ordinal).SetEquals(pair.Value.Classes)).ToArray();
+                Require(matches.Length == 1 && matches[0].Value.Uids.SequenceEqual(pair.Value.Uids)
+                    && matches[0].Value.Methods.SequenceEqual(pair.Value.Methods), "impact-carry-membership");
+                var origin = matches[0].Key;
+                var carried = r.Prior.Carried.TryGetValue(origin, out var passSha);
+                if (!carried)
+                {
+                    Require(r.Prior.Plan == null || r.Prior.Scheduled.Contains(origin), "impact-carry-origin");
+                    Verdict(r.Prior, origin, true);
+                    passSha = r.Prior.Sha;
+                }
+                Require(carry.TryGetValue(origin, out var skip) && S(skip, "passedSha") == passSha, "impact-carry-identity");
+                r.Carried.Add(pair.Key, passSha);
+            }
+        }
+    }
+
+    private void Verdict(Run r, Key key, bool origin)
+    {
+        Require(r.Results.TryGetValue(key, out var row), "impact-result-missing");
+        var stem = key.Suite + "-" + key.Chunk;
+        var exit = Number(row, "exitCode");
+        Require(Is(row, "timedOut", false) && Is(row, "skipped", false) && S(row, "result") == "pass" &&
+            (!row.AsObject().ContainsKey("coverageComplete") || Is(row, "coverageComplete", true)), "impact-result-failed");
+        var log = FileIn(r.Log, stem + "-tests.log", "impact-log-missing");
+        var started = ReleaseGateCredit.RequiredUtc(S(r.Summary, "startedAt"));
+        Require(S(row, "log") == log && NightlyChunkVerdict.Freshness(log, r.Log, started, r.Id).Ok, "impact-log-stale");
+        if (key.Suite is "client" or "scripts")
+        {
+            Require(exit == 0, "impact-process-exit");
+            if (key.Suite == "client")
+            {
+                var json = Read(r.Log, stem + ".json", "impact-client-missing");
+                Require(Is(json, "success", true) && Number(json, "numFailedTests") == 0 && Number(json, "numPassedTests") > 0, "impact-client-failed");
+            }
+            return;
+        }
+        var path = FileIn(r.Log, stem + ".trx", origin ? "impact-origin-trx" : "impact-native-trx");
+        var verdict = RcChunkOutcome.Read(exit, false, path, r.Roster, "windows");
+        Require(verdict.Outcome == "Passed", origin ? "impact-origin-verdict" : "impact-native-verdict:" + verdict.Reason.Split(':')[0]);
+        var actual = NightlyTrx.ReadIdentities(path);
+        Require(actual.Select(v => v.Identity).Order(StringComparer.Ordinal).SequenceEqual(r.Groups[key].Methods), "impact-native-identity");
+        var passes = actual.Count(v => v.Outcome == "Passed");
+        r.Passes[key.Suite] = r.Passes.GetValueOrDefault(key.Suite) + passes;
+        r.Skips[key.Suite] = r.Skips.GetValueOrDefault(key.Suite) + actual.Length - passes;
+    }
+
+    private static string Case(string cls, string method, string display)
+    {
+        var suffix = display.StartsWith(method + "(", StringComparison.Ordinal) ? display.Substring(method.Length) : "";
+        return cls.Split('.').Last() + "." + method + Regex.Replace(suffix, "[\\s\u0022]", "").Replace("True", "true").Replace("False", "false");
+    }
+
+    private IEnumerable<string> Companion(string project)
+    {
+        if (project == "Antiphon.Tests")
+        {
+            foreach (var name in new[] { "CheckpointOutputReleasesAndReusesSlot", "FallbackProjectPathReleasesAndReusesSlot",
+                "ReferenceFolderIsOnLinuxCommandLine", "GlobalReferenceFolderReachesSdk", "WarmProjectPathIsSafe" })
+                yield return "C2368CheckpointSlotLayoutTests.C2368_" + name;
+            yield return "HealthEndpointTests.C495_VersionAdvertisesLandV2";
+            yield break;
+        }
+        yield return "C0824WorkspaceSlotCustodyTests.C0824_UnpushedTipQuarantines";
+        yield return "C0824WorkspaceSlotCustodyTests.C0824_UnpushedReflogOnlyCommitQuarantines";
+        yield return "C0824WorkspaceSlotProcessScanTests.C0824_CwdHolderDefersThenQuarantines";
+        foreach (var name in new[] { "C0824WorkspaceSlotResetTests", "C0824WorkspaceSlotRehomeTests" })
+        {
+            var source = _run.Inputs["tests/" + project + "/" + name + ".cs"];
+            var tree = CSharpSyntaxTree.ParseText(source).GetRoot();
+            var tests = tree.DescendantNodes().OfType<ClassDeclarationSyntax>().Single(t => t.Identifier.Text == name)
+                .Members.OfType<MethodDeclarationSyntax>();
+            foreach (var test in tests)
+            {
+                var attributes = test.AttributeLists.SelectMany(list => list.Attributes).ToArray();
+                if (!attributes.Any(a => a.Name.ToString() == "Test")) continue;
+                var method = test.Identifier.Text;
+                foreach (var args in attributes.Where(a => a.Name.ToString() == "Arguments").Select(a => a.ArgumentList.ToString()).DefaultIfEmpty(""))
+                    yield return Case(name, method, method + args);
+            }
+        }
+    }
+
+    private void Linux(string root, string tools)
+    {
+        var holder = Read(root, "holder.json", "impact-linux-probe");
+        Require(S(holder, "sha") == Sha && S(holder, "path") == "/usr/local/lib/antiphon-workspace-holder-probe"
+            && Regex.IsMatch(S(holder, "sha256"), "^[a-f0-9]{64}$"), "impact-linux-probe");
+        var evaluation = Read(root, "fallback.json", "impact-linux-layout");
+        var props = evaluation["Properties"];
+        Require(S(evaluation, "sha") == Sha && S(evaluation, "slot") == "granted" && Number(evaluation, "exitCode") == 0
+            && S(props, "BaseIntermediateOutputPath").EndsWith("/artifacts/obj/Antiphon.Server.GitOperations/", StringComparison.Ordinal)
+            && S(props, "ArtifactsProjectName") == "Antiphon.Server.GitOperations"
+            && new[] { "AssemblyName", "RootNamespace", "PackageId" }.All(k => S(props, k) == "Antiphon.Server.Git"), "impact-linux-layout");
+        foreach (var project in new[] { "Antiphon.Tests", "Antiphon.SessionRunner.Tests" })
+        {
+            var folder = PathIn(root, project);
+            var expected = Companion(project).Order(StringComparer.Ordinal).ToArray();
+            var discovery = Read(folder, "discovery.json", "impact-linux-discovery");
+            Require(S(discovery, "sha") == Sha && Strings(discovery, "cases").Order(StringComparer.Ordinal).SequenceEqual(expected), "impact-linux-discovery");
+            var found = new List<string>();
+            foreach (var pack in Directory.GetDirectories(folder).Order(StringComparer.Ordinal))
+            {
+                var report = Read(pack, "report.json", "impact-linux-report");
+                var path = PathIn(pack, "report.json");
+                string[] command = { "validate", "--evidence", path, "--expected-source-sha", Sha, "--verify-pack" };
+                Require(_io?.ValidatePack?.Invoke(command) ?? CheckpointTool.ValidatePack(tools, command), "impact-linux-validation");
+                Require(S(report, "commit") == Sha && S(report, "verdict") == "GREEN" && Number(report, "exitCode") == 0
+                    && Regex.IsMatch(S(report["host"], "os"), @"\b(Linux|Ubuntu|Debian|Fedora|Alpine)\b", RegexOptions.IgnoreCase), "impact-linux-host");
+                void Strict(JsonNode item)
+                {
+                    var source = item["source"];
+                    Require(S(source, "sourceMode") == "strict" && S(source, "state") == "clean" && S(source, "buildSource") == "verified"
+                        && S(source?["start"], "commit") == Sha && S(source?["end"], "commit") == Sha, "impact-linux-source");
+                }
+                Strict(report);
+                var builds = Rows(report, "builds").Where(b => S(b, "state") != "unused").ToArray();
+                foreach (var build in builds)
+                {
+                    Strict(build);
+                    Require(S(build, "project").Replace('\\', '/').TrimEnd('/') == "tests/" + project && S(build, "state") == "ok", "impact-linux-build");
+                }
+                var rows = Rows(report, "rows");
+                Require(rows.Count > 0, "impact-linux-rows");
+                foreach (var row in rows)
+                {
+                    Strict(row);
+                    var id = S(row, "id");
+                    ReleaseSelectionAttempt.Component(id);
+                    Require(Number(row, "passed") > 0 && Number(row, "executed") == Number(row, "passed") &&
+                        Number(row, "failed") == 0 && Number(row, "skipped") == 0 && Number(row, "exitCode") == 0 &&
+                        S(row, "state") == "green", "impact-linux-row");
+                    var trx = Path.Combine("rows", id, "run.trx");
+                    if (rows.Count == 1 && !File.Exists(PathIn(pack, trx))) trx = "run.trx";
+                    var cases = NightlyTrx.ReadIdentities(FileIn(pack, trx, "impact-linux-trx"));
+                    Require(cases.Length == Number(row, "passed") && cases.All(c => c.Outcome == "Passed"), "impact-linux-trx");
+                    found.AddRange(cases.Select(c => Case(c.ClassName, c.MethodName, c.Display)));
+                }
+            }
+            Require(found.Order(StringComparer.Ordinal).SequenceEqual(expected), "impact-linux-census");
+        }
+    }
+}

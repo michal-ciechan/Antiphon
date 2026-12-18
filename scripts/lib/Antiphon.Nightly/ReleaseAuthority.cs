@@ -202,6 +202,7 @@ namespace Antiphon.Nightly
     /// <summary>Test-ReleaseGateAuthority's result.</summary>
     public sealed class AuthorityCheck
     {
+        internal RcImpactCredit Impact { get; init; }
         public bool Ok { get; set; }
         public string[] Reasons { get; set; } = new string[0];
         public PinnedAuthority Pinned { get; set; }
@@ -353,15 +354,15 @@ namespace Antiphon.Nightly
             try
             {
                 process = Process.Start(start);
+                var buffer = new MemoryStream();
+                var copy = process.StandardOutput.BaseStream.CopyToAsync(buffer);
+                var error = process.StandardError.ReadToEndAsync();
                 if (stdinText != null)
                 {
                     var input = new UTF8Encoding(false).GetBytes(stdinText);
                     process.StandardInput.BaseStream.Write(input, 0, input.Length);
                     process.StandardInput.Close();
                 }
-                var buffer = new MemoryStream();
-                var copy = process.StandardOutput.BaseStream.CopyToAsync(buffer);
-                var error = process.StandardError.ReadToEndAsync();
                 if (!process.WaitForExit(GitTimeoutMilliseconds))
                 {
                     try { process.Kill(true); } catch (Exception) { }

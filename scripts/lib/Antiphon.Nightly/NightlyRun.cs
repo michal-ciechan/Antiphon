@@ -136,6 +136,7 @@ namespace Antiphon.Nightly
         /// Null: NightlyRun.SelectionAttempt (ReleaseSelectionAttempt.Create in this process).
         /// </summary>
         public Func<IDictionary, NightlySelectionBinding> SelectionAttempts { get; set; }
+        public ReleaseGateSeams ImpactInputs { get; set; }
 
         /// <summary>The run's shadow evidence recorder; null: one from ANTIPHON_RC_RUN_EVIDENCE, unseamed.</summary>
         public RcRunEvidenceRecorder RcEvidence { get; set; }
@@ -404,6 +405,8 @@ namespace Antiphon.Nightly
                         var request = Map(
                             ("RepositoryRoot", checkoutRoot), ("CandidateSha", sha), ("CandidateRef", options.Ref), ("Repository", options.Repository), ("Profile", profile),
                             ("ReleaseRoot", options.ReleaseRoot), ("CandidateId", candidateId), ("RunId", runId), ("SelectionMode", options.SelectionMode),
+                            ("ImpactSelectionPath", options.ImpactSelectionPath), ("PriorFailuresPath", priorFailuresPath), ("PriorFailuresDigest", priorFailuresDigest),
+                            ("SeedSourceCandidateId", options.SeedSourceCandidateId), ("AcceptCrossCandidateSeed", options.AcceptCrossCandidateSeed),
                             ("BaselineSha", baselineSha), ("BaselineReceiptPath", options.BaselineReceiptPath), ("QualificationPath", options.QualificationPath),
                             ("TimingRoot", timingRoot), ("TrainManifestPath", options.TrainManifestPath), ("ReleaseIntentPath", options.ReleaseIntentPath),
                             ("SelectionAttemptPath", selectionAttemptPath), ("SelectionAttemptDigest", selectionAttemptDigest), ("SelectionPath", selectionPath),
@@ -422,6 +425,16 @@ namespace Antiphon.Nightly
                             request["SelectionPath"] = selectionPath;
                             request["SelectionDigest"] = selectionDigest;
                             request["BaselineSha"] = baselineSha;
+                            if (RcImpactSelection.Is(options.SelectionMode))
+                            {
+                                options.ImpactSelectionPath = ReleaseSelectionAttempt.Retained(selectionAttemptPath);
+                                request["ImpactSelectionPath"] = options.ImpactSelectionPath;
+                            }
+                        }
+                        if (RcImpactSelection.Is(options.SelectionMode) && !string.IsNullOrEmpty(priorFailuresPath))
+                        {
+                            priorFailuresPath = ReleaseSelectionAttempt.Retained(selectionAttemptPath, QualificationRestart.SeedFile);
+                            request["PriorFailuresPath"] = priorFailuresPath;
                         }
                         var selection = ReleaseSelectionAttempt.Read(ReleaseSelectionRequest.From(request));
                         result.Selection = selection;
@@ -623,7 +636,8 @@ namespace Antiphon.Nightly
                 exitCode = reportExit != 0 ? reportExit : testExit;
 
                 state["phase"] = "final";
-                // An Impact run is qualification-only whatever its summary says: coverageScope Impact, no gate credit.
+                var impact = RcImpactSelection.Is(options.SelectionMode);
+                var executorScope = summary == null ? "" : PsValue.Str(PsValue.Prop(summary, "coverageScope"));
                 RcImpactSelection.Mark(state, options.SelectionMode);
                 state["testExit"] = testExit;
                 state["reportExit"] = reportExit;
@@ -635,28 +649,61 @@ namespace Antiphon.Nightly
                 state["completedAt"] = Stamp(host.UtcNow);
                 state["lastActivityAt"] = state["completedAt"];
                 state["summaryPath"] = summaryPath;
-                if (!WriteState(host, lastAttempt, state, true))
                 {
-                    if (exitCode == 0) exitCode = 1;
-                }
-                else
-                {
+                    RcImpactCredit proof = null;
+                    if (impact)
+                    {
+                        state["coverageScope"] = executorScope;
+                        state["requestedSelectionMode"] = options.RequestedSelectionMode ?? "";
+                        state["repository"] = options.Repository;
+                        state["attempt"] = options.Attempt;
+                        state["logRoot"] = logRoot;
+                        state["timingRoot"] = timingRoot;
+                        state["selectionAttemptDigest"] = selectionAttemptDigest;
+                        try
+                        {
+                            var path = ReleaseSelectionAttempt.AssertPath(ReleaseSelectionAttempt.Retained(selectionAttemptPath, "impact-run.json"), options.ReleaseRoot, checkoutRoot);
+                            if (File.Exists(path)) throw new NightlyRefusal("impact-run-conflict");
+                            state["summaryDigest"] = ReleaseAuthority.FileDigest(summaryPath);
+                            state["scheduleDigest"] = ReleaseAuthority.FileDigest(Path.Combine(runDir, "dispatch-schedule.json"));
+                            state["sourceDigest"] = RcImpactCredit.SourceDigest(checkoutRoot);
+                            if (!WriteState(host, path, state, true)) throw new NightlyRefusal("impact-run-write-failed");
+                            var remote = new ReleaseGateRemote(bindings.ImpactInputs?.Git ?? host.Git, null, () => host.UtcNow);
+                            proof = RcImpactCredit.Admit(options.ReleaseRoot, candidateId, runId, checkoutRoot, options.Repository, remote,
+                                bindings.ImpactInputs, bindings.ProductRoot ?? NightlyTests.ProductRoot(), host.UtcNow);
+                            state["impactDigest"] = proof.Digest;
+                        }
+                        catch (NightlyRefusal e)
+                        {
+                            state["creditRefusal"] = e.Message;
+                            RunLine(host, "Impact credit refused: " + e.Message);
+                        }
+                    }
                     // D-2: the state itself names the kind of credit it earns. Master green is the only thing that ever
                     // reaches <StateRoot>\last-complete-green.json; RC green lands in the candidate's own store and never
                     // touches master readiness.
                     rcEvidence.AssertInputs(rcEvidenceRoot, logRoot, checkoutRoot, sha);
-                    var creditKind = options.RequestedSelectionMode == RcIncrementalCut.RequestedMode
-                        ? "" : ReleaseGateCredit.Verdict(View(state)).CreditKind ?? "";
+                    var creditKind = options.RequestedSelectionMode == RcIncrementalCut.RequestedMode || (impact && proof == null)
+                        ? "" : ReleaseGateCredit.Verdict(View(state), proof).CreditKind ?? "";
+                    if (impact) state["gateCredit"] = creditKind == "rc-release";
                     result.CreditKind = creditKind;
                     state["creditKind"] = creditKind;
                     if (string.Equals(creditKind, "master-scheduled", StringComparison.OrdinalIgnoreCase)) WriteState(host, lastGreen, state, true);
                     else if (string.Equals(creditKind, "rc-release", StringComparison.OrdinalIgnoreCase))
                     {
                         var store = ReleaseGateCredit.CreditStore(creditKind, stateRoot, options.ReleaseRoot, candidateId);
-                        Directory.CreateDirectory(store.Root);
-                        WriteState(host, store.GreenPath, state, true);
-                        result.GreenPath = store.GreenPath;
+                        if (WriteState(host, store.GreenPath, state, true)) result.GreenPath = store.GreenPath;
+                        else
+                        {
+                            state["gateCredit"] = false;
+                            state["creditKind"] = result.CreditKind = creditKind = "";
+                            state["creditRefusal"] = "green-write-failed";
+                            state["exitCode"] = exitCode = 1;
+                            state["succeeded"] = false;
+                        }
                     }
+
+                    if (!WriteState(host, lastAttempt, state, true) && exitCode == 0) exitCode = 1;
 
                     // GitHub #239: the run's result as a test run on the SHA it qualified (the rc lane for a candidate, else nightly).
                     if (!options.NoReport && bindings.PostTestRun != null && !string.IsNullOrWhiteSpace(sha))

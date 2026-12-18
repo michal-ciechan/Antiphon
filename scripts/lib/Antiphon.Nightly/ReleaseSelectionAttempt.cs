@@ -1,4 +1,4 @@
-// CARD-1313 S6-A: the release selection attempt - intent only, every admitted attempt executes Full. W2-nightly S15 (plan
+// CARD-1313 S6-A: the release selection attempt - intent only, explicit Impact narrows the prepared suites. W2-nightly S15 (plan
 // 2026-11-21-w2-nightly-port-slices.md, slice S15) moved the hop reader here (Read-ReleaseSelectionAttempt,
 // Resolve-ReleaseSelectionMembers, Assert-ReleaseSelectionPath, Get-ReleaseSelectionTrainDigest); the 2026-11-22 plan
 // (docs/superpowers/plans/2026-11-22-remaining-ps1-to-csharp.md, unit 8) moved the writer (New-ReleaseSelectionAttempt and
@@ -18,6 +18,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Text.Json.Nodes;
 
 namespace Antiphon.Nightly
 {
@@ -36,6 +37,11 @@ namespace Antiphon.Nightly
         public string CandidateId { get; set; }
         public string RunId { get; set; }
         public string SelectionMode { get; set; }
+        public string ImpactSelectionPath { get; set; }
+        public string PriorFailuresPath { get; set; }
+        public string PriorFailuresDigest { get; set; }
+        public string SeedSourceCandidateId { get; set; }
+        public bool AcceptCrossCandidateSeed { get; set; }
         public string BaselineSha { get; set; }
         public string BaselineReceiptPath { get; set; }
         public string QualificationPath { get; set; }
@@ -63,6 +69,9 @@ namespace Antiphon.Nightly
             {
                 RepositoryRoot = Text("RepositoryRoot"), CandidateSha = Text("CandidateSha"), CandidateRef = Text("CandidateRef"), Repository = Text("Repository"),
                 Profile = Text("Profile"), ReleaseRoot = Text("ReleaseRoot"), CandidateId = Text("CandidateId"), RunId = Text("RunId"),
+                ImpactSelectionPath = Text("ImpactSelectionPath"), PriorFailuresPath = Text("PriorFailuresPath"),
+                PriorFailuresDigest = Text("PriorFailuresDigest"), SeedSourceCandidateId = Text("SeedSourceCandidateId"),
+                AcceptCrossCandidateSeed = Lookup(request, "AcceptCrossCandidateSeed") is true,
                 SelectionMode = Text("SelectionMode"), BaselineSha = Text("BaselineSha"), BaselineReceiptPath = Text("BaselineReceiptPath"),
                 QualificationPath = Text("QualificationPath"), TimingRoot = Text("TimingRoot"), TrainManifestPath = Text("TrainManifestPath"),
                 ReleaseIntentPath = Text("ReleaseIntentPath"), SelectionAttemptPath = Text("SelectionAttemptPath"),
@@ -104,7 +113,7 @@ namespace Antiphon.Nightly
         /// is reused, any other is selection-attempt-conflict) - and returns both paths, their digests, the baseline and the
         /// attempt document. The candidate's selection contract is bound; with a baseline B (requested, or a full-release
         /// receipt's) the change-aware proposal and, in a mode other than Full, the rc project proposal are recorded as
-        /// intent; effectiveMode and coverageScope are always Full. Every refusal is NightlyRefusal("selection-refused:" +
+        /// intent; only an explicit Impact request binds selected execution. Every refusal is NightlyRefusal("selection-refused:" +
         /// reason): selection-commit-required/-unavailable, baseline-not-ancestor, the baseline receipt's, the contract's
         /// (policy-hash-stale, ...), qualification-invalid, selection-train-input, selection-path-outside-state/-in-checkout,
         /// selection-run-identity, selection-candidate-identity, selection-attempt-conflict.
@@ -124,6 +133,13 @@ namespace Antiphon.Nightly
             AssertCommit(repositoryRoot, request.CandidateSha);
             if (!string.IsNullOrEmpty(request.BaselineSha)) AssertCommit(repositoryRoot, request.BaselineSha);
             var contract = TestSelection.Contract(repositoryRoot, request.CandidateSha, request.Profile);
+            if (RcImpactSelection.Is(request.SelectionMode))
+            {
+                var selection = Ordered(("format", SelectionFormat), ("candidateSha", request.CandidateSha), ("baselineSha", request.BaselineSha ?? ""),
+                    ("requestedMode", "Impact"), ("effectiveMode", "Impact"), ("coverageScope", "Impact"), ("executionEvidence", false),
+                    ("fallbackReasons", Array.Empty<string>()));
+                return Save(request, selection, contract, "", "");
+            }
             var baseline = ReleaseSelectionBaseline.Read(request, contract);
             var b = baseline.Sha ?? "";
             if (b.Length > 0)
@@ -170,12 +186,13 @@ namespace Antiphon.Nightly
             var dir = Path.Combine(request.ReleaseRoot, "candidates", request.CandidateId, "attempts", request.RunId);
             var path = AssertPath(Path.Combine(dir, "selection-attempt.json"), request.ReleaseRoot, request.RepositoryRoot);
             var selectionPath = AssertPath(Path.Combine(dir, "selection.json"), request.ReleaseRoot, request.RepositoryRoot);
+            if (RcImpactSelection.Is(request.SelectionMode)) SealImpact(request, dir, selection);
             var selectionText = NightlyDocuments.CanonicalJson(selection);
             var selectionDigest = TestSelectionJson.Sha256Text(selectionText);
             var attempt = Ordered(
                 ("format", AttemptFormat), ("repository", request.Repository), ("candidateId", request.CandidateId), ("candidateRef", request.CandidateRef),
                 ("candidateSha", request.CandidateSha), ("baselineSha", selection["baselineSha"]), ("requestedMode", request.SelectionMode),
-                ("effectiveMode", "Full"), ("coverageScope", "Full"), ("profile", request.Profile), ("runId", request.RunId), ("attempt", attemptNumber),
+                ("effectiveMode", selection["effectiveMode"]), ("coverageScope", selection["coverageScope"]), ("profile", request.Profile), ("runId", request.RunId), ("attempt", attemptNumber),
                 ("selectionDigest", selectionDigest), ("contract", contract), ("baselineDigest", baselineDigest), ("qualificationDigest", qualificationDigest),
                 ("trainDigest", TrainDigest(request)), ("fallbackReasons", selection["fallbackReasons"]),
                 ("baselineReceiptPath", request.BaselineReceiptPath), ("qualificationPath", request.QualificationPath), ("timingRoot", request.TimingRoot),
@@ -193,19 +210,91 @@ namespace Antiphon.Nightly
             };
         }
 
+        internal static void Component(string id)
+        {
+            if (string.IsNullOrEmpty(id) || !Identity.IsMatch(id) || id.EndsWith('.') || id.Contains('\n'))
+                throw new NightlyRefusal("impact-identity");
+        }
+
+        internal static string Retained(string attemptPath, string file = QualificationRestart.SelectionFile) =>
+            Path.Combine(Path.GetDirectoryName(attemptPath), file);
+
+        private static void SealImpact(ReleaseSelectionRequest r, string dir, OrderedDictionary selection)
+        {
+            Component(r.RunId);
+            Component(r.CandidateId);
+            var input = r.ImpactSelectionPath;
+            if (string.IsNullOrEmpty(input) || !File.Exists(input) || NightlyPaths.HasReparseAncestor(input))
+                throw new NightlyRefusal(RcImpactSelection.SelectionRequired);
+            var document = JsonNode.Parse(File.ReadAllBytes(input));
+            var mode = document?["mode"]?.GetValue<string>();
+            selection["kind"] = mode;
+            var copies = new List<(string Path, byte[] Bytes)>();
+            void Capture(string source, string file, string key)
+            {
+                if (!File.Exists(source) || NightlyPaths.HasReparseAncestor(source)) throw new NightlyRefusal("impact-input-missing:" + file);
+                var path = AssertPath(Path.Combine(dir, file), r.ReleaseRoot, r.RepositoryRoot);
+                var bytes = File.ReadAllBytes(source);
+                if (File.Exists(path) && !File.ReadAllBytes(path).SequenceEqual(bytes)) throw new NightlyRefusal("selection-attempt-conflict");
+                selection[key] = ReleaseAuthority.Sha256(bytes);
+                copies.Add((path, bytes));
+            }
+            Capture(input, QualificationRestart.SelectionFile, "impactDigest");
+            if (mode == "restart")
+            {
+                var old = document["oldSha"]?.GetValue<string>();
+                if (!r.AcceptCrossCandidateSeed || !Sha256Hex.IsMatch(r.PriorFailuresDigest ?? "") || string.IsNullOrEmpty(r.SeedSourceCandidateId))
+                    throw new NightlyRefusal("impact-seed-required");
+                var seed = StoppedSeedFiles.Read(r.PriorFailuresPath, r.PriorFailuresDigest);
+                if (document["newSha"]?.GetValue<string>() != r.CandidateSha || old != PsValue.Str(PsValue.Prop(seed, "sourceSha"))
+                    || r.SeedSourceCandidateId != PsValue.Str(PsValue.Prop(seed, "sourceCandidateId"))
+                    || document["sourceRunId"]?.GetValue<string>() != PsValue.Str(PsValue.Prop(seed, "sourceRunId")))
+                    throw new NightlyRefusal("impact-seed-identity");
+                selection["sourceCandidateId"] = r.SeedSourceCandidateId;
+                selection["sourceRunId"] = document["sourceRunId"].GetValue<string>();
+                selection["oldSha"] = old;
+                Capture(r.PriorFailuresPath, QualificationRestart.SeedFile, "seedDigest");
+                Capture(Retained(input, QualificationRestart.CarryFile), QualificationRestart.CarryFile, "carryDigest");
+            }
+            else if (mode != "release-uncapped" || !ReleaseGateCredit.FullSha(r.BaselineSha) || !string.IsNullOrEmpty(r.PriorFailuresPath))
+                throw new NightlyRefusal("impact-range-required");
+            foreach (var copy in copies) WriteOnce(copy.Path, copy.Bytes);
+        }
+
+        private static void CheckImpact(ReleaseSelectionRequest r, object selection)
+        {
+            string Get(string field) => PsValue.Str(PsValue.Prop(selection, field));
+            void Check(string file, string field, string supplied)
+            {
+                var path = AssertPath(Retained(r.SelectionAttemptPath, file), r.ReleaseRoot, r.RepositoryRoot);
+                if (path != supplied || !File.Exists(path) || NightlyPaths.FileSha256(path) != Get(field))
+                    throw new NightlyRefusal("selection-hop-impact-digest");
+            }
+            Check(QualificationRestart.SelectionFile, "impactDigest", r.ImpactSelectionPath);
+            if (Get("kind") == "restart")
+            {
+                if (!r.AcceptCrossCandidateSeed || r.PriorFailuresDigest != Get("seedDigest") || r.SeedSourceCandidateId != Get("sourceCandidateId"))
+                    throw new NightlyRefusal("impact-seed-required");
+                Check(QualificationRestart.SeedFile, "seedDigest", r.PriorFailuresPath);
+                Check(QualificationRestart.CarryFile, "carryDigest", Retained(r.SelectionAttemptPath, QualificationRestart.CarryFile));
+            }
+            else if (Get("kind") != "release-uncapped" || !string.IsNullOrEmpty(r.PriorFailuresPath)) throw new NightlyRefusal("impact-range-required");
+        }
+
         // Write-ReleaseSelectionOnce: create-only publication of a flushed temp; an interrupted temp never becomes intent.
-        private static void WriteOnce(string path, string text)
+        private static void WriteOnce(string path, string text) => WriteOnce(path, Encoding.UTF8.GetBytes(text));
+
+        private static void WriteOnce(string path, byte[] bytes)
         {
             if (File.Exists(path) || Directory.Exists(path))
             {
-                if (File.ReadAllText(path) != text) throw new NightlyRefusal("selection-attempt-conflict");
+                if (!File.ReadAllBytes(path).SequenceEqual(bytes)) throw new NightlyRefusal("selection-attempt-conflict");
                 return;
             }
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                var bytes = Encoding.UTF8.GetBytes(text);
                 using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     stream.Write(bytes, 0, bytes.Length);
@@ -214,7 +303,7 @@ namespace Antiphon.Nightly
                 try { File.Move(temp, path); }
                 catch (IOException)
                 {
-                    if (!File.Exists(path) || File.ReadAllText(path) != text) throw new NightlyRefusal("selection-attempt-conflict");
+                    if (!File.Exists(path) || !File.ReadAllBytes(path).SequenceEqual(bytes)) throw new NightlyRefusal("selection-attempt-conflict");
                 }
             }
             finally { if (File.Exists(temp)) File.Delete(temp); }
@@ -259,7 +348,8 @@ namespace Antiphon.Nightly
         /// </summary>
         public static object[] ResolveMembers(object attempt, object[] fullMembers, object[] proposedMembers)
         {
-            if (Same(PsValue.Prop(attempt, "effectiveMode"), "Full") && Same(PsValue.Prop(attempt, "coverageScope"), "Full")) return fullMembers;
+            var scope = Same(PsValue.Prop(attempt, "requestedMode"), "Impact") ? "Impact" : "Full";
+            if (Same(PsValue.Prop(attempt, "effectiveMode"), scope) && Same(PsValue.Prop(attempt, "coverageScope"), scope)) return fullMembers;
             throw new NightlyRefusal("selected-execution-unqualified");
         }
 
@@ -278,10 +368,17 @@ namespace Antiphon.Nightly
             }
             var attempt = ReadDocument(expected.SelectionAttemptPath);
             var selection = ReadDocument(expected.SelectionPath);
+            var scope = RcImpactSelection.Is(expected.SelectionMode) ? "Impact" : "Full";
             if (Differs(PsValue.Prop(attempt, "format"), AttemptFormat) || Differs(PsValue.Prop(selection, "format"), SelectionFormat)
-                || Differs(PsValue.Prop(attempt, "selectionDigest"), expected.SelectionDigest) || Differs(PsValue.Prop(attempt, "effectiveMode"), "Full")
-                || Differs(PsValue.Prop(attempt, "coverageScope"), "Full") || Differs(PsValue.Prop(selection, "effectiveMode"), "Full")
-                || Differs(PsValue.Prop(selection, "coverageScope"), "Full")) throw new NightlyRefusal("selection-hop-scope");
+                || Differs(PsValue.Prop(attempt, "selectionDigest"), expected.SelectionDigest) || Differs(PsValue.Prop(attempt, "effectiveMode"), scope)
+                || Differs(PsValue.Prop(attempt, "coverageScope"), scope) || Differs(PsValue.Prop(selection, "effectiveMode"), scope)
+                || Differs(PsValue.Prop(selection, "coverageScope"), scope)) throw new NightlyRefusal("selection-hop-scope");
+            if (scope == "Impact")
+            {
+                if (Differs(PsValue.Prop(selection, "requestedMode"), scope) || PsValue.Prop(selection, "executionEvidence") is not false)
+                    throw new NightlyRefusal("selection-hop-scope");
+                CheckImpact(expected, selection);
+            }
             foreach (var pair in HopFields)
             {
                 if (!string.Equals(PsValue.Str(PsValue.Prop(attempt, pair[0])), Field(expected, pair[1]) ?? "", StringComparison.Ordinal))

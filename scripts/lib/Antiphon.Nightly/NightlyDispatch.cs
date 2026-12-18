@@ -281,34 +281,8 @@ namespace Antiphon.Nightly
             var selectedSuites = suites ?? Array.Empty<object>();
             // A suite that does not run (its Prepare added its own row) is skipped, as the lazy Full dispatch skips it.
             var prepared = selectedSuites.Select(PsValue.Str).Select(id => steps.Prepare(id, true)).Where(suite => suite != null).ToArray();
-            priorityMembers = priorityMembers ?? new object[0];
-            unresolved = unresolved ?? new object[0];
-            if (PsValue.IsTrue(history))
-            {
-                var resolved = PriorFailureHistory.Resolve(history, prepared, "Full", null, null);
-                foreach (var warning in PsValue.AsArray(PsValue.Prop(resolved, "warnings"))) state.Warn(PsValue.Str(warning));
-                priorityMembers = Each(PsValue.Prop(resolved, "members"));
-                unresolved = Each(PsValue.Prop(resolved, "unresolved"));
-            }
-            var narrowed = new List<object>();
-            var origin = new Dictionary<object, (object Suite, bool Whole)>(ReferenceEqualityComparer.Instance);
-            foreach (var suite in prepared)
-            {
-                var id = PsValue.Str(PsValue.Prop(suite, "id"));
-                var prior = new HashSet<string>(priorityMembers.Where(m => string.Equals(PsValue.Str(PsValue.Prop(m, "suite")), id, StringComparison.OrdinalIgnoreCase))
-                    .SelectMany(m => Each(PsValue.Prop(m, "chunks")).Select(PsValue.Str)), StringComparer.Ordinal);
-                var all = Each(PsValue.Prop(suite, "chunks"));
-                var chosen = RcImpactSelection.SelectChunks(plan, SuiteProject(suite), all, prior, id);
-                if (chosen.Length == 0) continue;
-                var view = PsValue.Record(("id", id), ("chunks", chosen));
-                narrowed.Add(view);
-                origin[view] = (suite, chosen.Length == all.Length);
-            }
-            if (narrowed.Count == 0) state.Warn("impact-selection-empty: no chunk of the selected suites holds a selected class or a prior failure");
-            var schedule = Schedule(narrowed.ToArray(), priorityMembers, historyDigest, unresolved, true, state.InvocationId, state.Attempt, null, state.Sha,
-                state.UtcNow, fallbackReason);
-            PsValue.AddMemberForce(schedule, "impact", PsValue.Record(("whole", plan.Whole), ("incompleteReasons", plan.IncompleteReasons),
-                ("classes", plan.Classes.Length), ("suites", narrowed.Select(v => PsValue.Prop(v, "id")).ToArray())));
+            var schedule = ImpactSchedule(prepared, plan, priorityMembers, unresolved, historyDigest, history, fallbackReason,
+                state.InvocationId, state.Attempt, state.Sha, state.UtcNow, state.Warn, out var origin);
             state.DispatchSchedule = schedule;
             WriteBestEffort(state, schedule);
             (object Suite, bool Whole) Origin(object view) => origin.TryGetValue(view, out var known) ? known : throw new NightlyRefusal("impact-suite-unbound");
@@ -323,6 +297,42 @@ namespace Antiphon.Nightly
                     else if (PsValue.BaseObject(suite) is NightlyPreparedSuite subset) subset.Completed = true;
                 },
             }, schedule, new HashSet<(string Suite, string Chunk)>(), selectedSuites);
+        }
+
+        // Admission replays the exact failed-first mapping and narrowing without running a chunk.
+        internal static object ImpactSchedule(object[] prepared, RcImpactPlan plan, object[] priorityMembers, object[] unresolved,
+            string historyDigest, object history, string fallbackReason, string runId, string attempt, string sha, DateTime now,
+            Action<string> warn, out Dictionary<object, (object Suite, bool Whole)> origin)
+        {
+            priorityMembers = priorityMembers ?? new object[0];
+            unresolved = unresolved ?? new object[0];
+            if (PsValue.IsTrue(history))
+            {
+                var resolved = PriorFailureHistory.Resolve(history, prepared, "Full", null, null);
+                foreach (var warning in PsValue.AsArray(PsValue.Prop(resolved, "warnings"))) warn(PsValue.Str(warning));
+                priorityMembers = Each(PsValue.Prop(resolved, "members"));
+                unresolved = Each(PsValue.Prop(resolved, "unresolved"));
+            }
+            var narrowed = new List<object>();
+            origin = new Dictionary<object, (object Suite, bool Whole)>(ReferenceEqualityComparer.Instance);
+            foreach (var suite in prepared)
+            {
+                var id = PsValue.Str(PsValue.Prop(suite, "id"));
+                var prior = new HashSet<string>(priorityMembers.Where(m => string.Equals(PsValue.Str(PsValue.Prop(m, "suite")), id, StringComparison.OrdinalIgnoreCase))
+                    .SelectMany(m => Each(PsValue.Prop(m, "chunks")).Select(PsValue.Str)), StringComparer.Ordinal);
+                var all = Each(PsValue.Prop(suite, "chunks"));
+                var chosen = RcImpactSelection.SelectChunks(plan, SuiteProject(suite), all, prior, id);
+                if (chosen.Length == 0) continue;
+                var view = PsValue.Record(("id", id), ("chunks", chosen));
+                narrowed.Add(view);
+                origin[view] = (suite, chosen.Length == all.Length);
+            }
+            if (narrowed.Count == 0) warn("impact-selection-empty: no chunk of the selected suites holds a selected class or a prior failure");
+            var schedule = Schedule(narrowed.ToArray(), priorityMembers, historyDigest, unresolved, true, runId, attempt, null, sha,
+                now, fallbackReason);
+            PsValue.AddMemberForce(schedule, "impact", PsValue.Record(("whole", plan.Whole), ("incompleteReasons", plan.IncompleteReasons),
+                ("classes", plan.Classes.Length), ("suites", narrowed.Select(v => PsValue.Prop(v, "id")).ToArray())));
+            return schedule;
         }
 
         // The suite's test project: a prepared suite's policy row, else the record's own project.

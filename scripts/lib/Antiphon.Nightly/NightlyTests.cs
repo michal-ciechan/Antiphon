@@ -178,6 +178,8 @@ namespace Antiphon.Nightly
                     {
                         RepositoryRoot = repoRoot, CandidateSha = sha, CandidateRef = options.GitRef, Repository = options.Repository, Profile = profile,
                         ReleaseRoot = options.ReleaseRoot, CandidateId = options.CandidateId, RunId = runId, SelectionMode = options.SelectionMode,
+                        ImpactSelectionPath = options.ImpactSelectionPath, PriorFailuresPath = options.PriorFailuresPath, PriorFailuresDigest = options.PriorFailuresDigest,
+                        AcceptCrossCandidateSeed = options.AcceptCrossCandidateSeed, SeedSourceCandidateId = options.SeedSourceCandidateId,
                         BaselineSha = options.BaselineSha, BaselineReceiptPath = options.BaselineReceiptPath, QualificationPath = options.QualificationPath,
                         TimingRoot = options.TimingRoot, TrainManifestPath = options.TrainManifestPath, ReleaseIntentPath = options.ReleaseIntentPath,
                         SelectionAttemptPath = options.SelectionAttemptPath, SelectionAttemptDigest = options.SelectionAttemptDigest,
@@ -783,6 +785,13 @@ namespace Antiphon.Nightly
                     { "suites", suiteResults.ToArray() },
                     { "invocationId", invocationId },
                 };
+                if (impact != null)
+                {
+                    summary["candidateId"] = options.CandidateId;
+                    summary["attempt"] = attempt;
+                    summary["selectionAttemptDigest"] = options.SelectionAttemptDigest;
+                    summary["impactDigest"] = NightlyPaths.FileSha256(options.ImpactSelectionPath);
+                }
                 // D-5, dispatchProgress and the streamed summary.json write.
                 WriteRunSummary(summary, suiteResults.ToArray(), dispatchSchedule, sha, completedAt, summaryPath, logRoot, phaseTimingDirectory, Scope());
                 RunLine(host, "wrote " + summaryPath);
