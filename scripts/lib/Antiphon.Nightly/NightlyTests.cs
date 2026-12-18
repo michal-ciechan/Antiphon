@@ -80,6 +80,9 @@ namespace Antiphon.Nightly
         /// <summary>Write-QualificationActiveChunkIdentity (the heartbeat, W2-nightly S10); null records none.</summary>
         public Action<NightlyActiveChunk> ActiveChunk { get; set; }
 
+        /// <summary>Recorded preparation and child answers for an in-process dispatch witness. Never creditable.</summary>
+        public Func<NightlyRunState, NightlyDispatchSteps> ImpactSteps { get; set; }
+
         /// <summary>The class-cost file the launch planner prices with; null: scripts/lib/nightly-class-costs.json of the product root.</summary>
         public string ClassCostPath { get; set; }
 
@@ -359,7 +362,7 @@ namespace Antiphon.Nightly
                     {
                         WriteAtomicJson(Path.Combine(logRoot, "owner.json"), new OrderedDictionary
                         {
-                            ["runId"] = invocationId, ["attempt"] = attempt, ["sha"] = sha, ["expectedSha"] = options.ExpectedSha,
+                            ["runId"] = invocationId, ["attempt"] = attempt, ["sha"] = sha, ["seamed"] = bindings.ImpactSteps != null, ["expectedSha"] = options.ExpectedSha,
                             ["candidateId"] = options.CandidateId, ["gitRef"] = options.GitRef, ["trigger"] = options.Trigger,
                             ["profile"] = profile, ["platform"] = platform, ["coverageScope"] = coverageScope,
                             ["startedAt"] = Stamp(startedAt), ["timingRoot"] = timingRoot, ["logDir"] = logRoot,
@@ -619,7 +622,7 @@ namespace Antiphon.Nightly
                             if (impact != null)
                             {
                                 dispatchFailure = null;
-                                var steps = runner.Steps();
+                                var steps = bindings.ImpactSteps?.Invoke(state) ?? runner.Steps();
                                 if (rcImpactBuild)
                                 {
                                     var runChunk = steps.RunChunk;
@@ -802,6 +805,7 @@ namespace Antiphon.Nightly
                 };
                 if (impact != null)
                 {
+                    if (bindings.ImpactSteps != null) summary["seamed"] = true;
                     summary["candidateId"] = options.CandidateId;
                     summary["attempt"] = attempt;
                     summary["selectionAttemptDigest"] = options.SelectionAttemptDigest;

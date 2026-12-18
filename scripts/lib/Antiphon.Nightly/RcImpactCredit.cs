@@ -240,6 +240,8 @@ internal sealed class RcImpactCredit
         run.Stopped = !current && !File.Exists(PathIn(log, "summary.json"));
         var summary = run.Summary = Read(log, run.Stopped ? "owner.json" : "summary.json", "impact-summary-missing");
         if (run.Stopped) Require(S(summary, "candidateId") == candidate && S(summary, "attempt") == run.Attempt, "impact-stopped-owner");
+        foreach (var key in new[] { "seamed", "diagnostic", "partial", "noReport" })
+            Require(!summary.ContainsKey(key) || Is(summary, key, false), "impact-summary-" + key);
         Require(S(summary, "runId") == id && S(summary, "sha") == sha && S(summary, "expectedSha") == sha && Line(S(summary, "gitRef")) == _line
             && S(summary, "timingRoot") == timing && S(summary, "logDir") == log && S(summary, "profile") == "rc" && S(summary, "trigger") == "rc"
             && S(summary, "platform") == "windows" && S(summary, "coverageScope") == mode, "impact-summary-identity");

@@ -145,12 +145,46 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         File.Exists(w.Selection).ShouldBeFalse();
         received.ImpactSelectionPath.ShouldBe(retained, "bound-hop");
         received.PriorFailuresPath.ShouldBe(seed);
-        received.WhatIf = true;
-        var prepared = NightlyTests.Run(received, w.Night.Host(), NightlyTestsWorld.SeamedBindings());
-        prepared.ExitCode.ShouldBe(0, prepared.Refusal);
+        var preparedSuites = new List<string>();
+        var starts = new List<string>();
+        var bindings = NightlyTestsWorld.SeamedBindings();
+        bindings.ImpactSteps = state => new NightlyDispatchSteps
+        {
+            Prepare = (id, _) =>
+            {
+                preparedSuites.Add(id);
+                string[] names = id switch
+                {
+                    "antiphon" => ["F", "U", "H", "K", "N"],
+                    "scripts" or "client" => ["all"],
+                    _ => [id.Replace("-", "")]
+                };
+                var nodes = names.Select(n => new PlainObject(("Uid", n), ("ClassName", "Cases." + n + "Tests"), ("Method", "Run"))).ToArray();
+                var chunks = names.Select((n, i) => new PlainObject(("id", n is "F" or "K" ? n + "2" : n),
+                    ("classes", new[] { "Cases." + n + "Tests" }), ("nodes", new[] { nodes[i] }))).ToArray();
+                return new PlainObject(("id", id), ("nodes", nodes), ("chunks", chunks));
+            },
+            RunChunk = (suite, chunk) =>
+            {
+                preparedSuites.ShouldBe(history.Policy.RequiredSuites);
+                var id = Field(suite, "id");
+                var name = Field(chunk, "id");
+                starts.Add(id + "/" + name);
+                state.SuiteResults.Add(Map(("id", id), ("chunk", name), ("result", "pass"), ("exitCode", 0), ("skipped", false), ("timedOut", false)));
+            },
+            Complete = _ => { }
+        };
+        received.LogRoot = Path.Combine(w.Night.Logs, "receiver");
+        var prepared = NightlyTests.Run(received, w.Night.Host(), bindings);
+        prepared.ExitCode.ShouldBe(0, prepared.Refusal + string.Join(",", prepared.Reasons));
         prepared.Selected.ShouldBe(history.Policy.RequiredSuites);
-        Doc(w.Summary)["coverageScope"]!.ToString().ShouldBe("Impact");
-        Doc(w.Schedule)["entries"]!.AsArray().Select(e => e!["chunk"]!.ToString()).ShouldBe(["F2", "U", "H", "N", "all", "all"]);
+        starts.ShouldBe(["antiphon/F2", "antiphon/U", "antiphon/H", "antiphon/N", "client/all", "scripts/all"]);
+        var receiver = Doc(prepared.SummaryPath);
+        receiver["coverageScope"]!.ToString().ShouldBe("Impact");
+        receiver["selectionAttemptDigest"]!.ToString().ShouldBe(bound.SelectionAttemptDigest);
+        receiver["suites"]!.AsArray().Count.ShouldBe(6);
+        receiver["seamed"]!.GetValue<bool>().ShouldBeTrue();
+        Doc(Path.Combine(received.LogRoot, "dispatch-schedule.json"))["entries"]!.AsArray()[0]!["priorFailure"]!.GetValue<bool>().ShouldBeTrue();
         received.SelectionDigest = new string('e', 64);
         var bad = NightlyTests.Run(received, w.Night.Host(), NightlyTestsWorld.SeamedBindings());
         bad.Refusal.ShouldContain("selection-hop-digest");
@@ -195,6 +229,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             ("reportDelivered", false, "impact-flag"), ("coverageComplete", false, "impact-flag"), ("logDir", w.Root, "impact-log-root"),
             ("completedAt", "2026-12-18T10:02:01Z", "impact-time"), ("startedAt", "2026-12-18T10:00:01Z", "impact-time") })
             w.Reject(w.Facts, d => d[field] = value, reason, field switch { "seamed" => "seamed-run", "completedAt" => "future-end", "testsPassed" => "typed-result", _ => field });
+        w.Reject(w.Summary, d => d["seamed"] = true, "impact-summary-seamed", "seamed-summary");
         w.Reject(w.Summary, d => d["testsPassed"] = "true", "impact-summary-flag", "typed-summary");
         Missing(w.Plan, () => w.Refuse("impact-plan-suite", "missing-suite"));
         w.Reject(w.Discovery, d => { var n = d["nodes"]!.AsArray(); var extra = n[0]!.DeepClone(); extra["uid"] = "extra"; extra["method"] = "Extra"; n.Add(extra); }, "impact-plan-roster", "missing-member");
@@ -274,6 +309,9 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             oldSha = history.B, newSha = history.C, sourceRunId = Source, classes = empty, filters = empty, owed = empty, restart = new { run, skip } }, json));
         File.ReadAllBytes(w.Carry).ShouldBe(JsonSerializer.SerializeToUtf8Bytes(new { format = "antiphon-qualification-restart-carry-v1",
             sha = history.C, sourceRunId = Source, chunks = skip }, json));
+        w.Reject(Path.Combine(w.OldLog, "owner.json"), d => d["note"] = "altered", "impact-source-evidence", "changed-seed-evidence");
+        Replace(Path.Combine(w.OldLog, "antiphon-K.trx"), "Passed", "Failed", () => w.Refuse("impact-origin-verdict", "origin-failed"));
+        w.Reject(Path.Combine(w.OldLog, "summary.json"), d => d["suites"]!.AsArray().Single(r => r!["chunk"]!.ToString() == "K")!["result"] = "fail", "impact-result-failed", "fabricated-pass");
         var prior = Path.Combine(w.OldAttempt, "selection-attempt.json");
         w.Reject(prior, d => d["candidateRef"] = "rc/2026-12-17.3", "impact-source-line", "sibling-line");
         w.Reject(prior, d => d["repository"] = "other/repo", "impact-repository", "foreign-source");
@@ -393,6 +431,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         foreach (var key in new[] { "summaryDigest", "manifestDigest", "publicationAuthorityDigest", "runId" })
             late.Reject(late.PublishJournal, d => d[key] = "other", "journal-mismatch:" + key, "resume-digest");
         late.Reject(Path.Combine(late.Candidate, "verification-summary.json"), d => d["passed"] = -1, "impact-asset-changed", "summary");
+        late.Reject(Path.Combine(ReleaseAuthority.Dir(late.Candidate), "publication-authority.json"), d => d["digest"] = "other", "publication-authority-changed", "publication-authority");
         late.Hub.Fail("release-publish", true);
         var recovered = late.Publish();
         recovered.Published.ShouldBeTrue(recovered.Refusal);
@@ -916,11 +955,41 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         internal void StagePublished()
         {
             StageGreen();
-            var publication = Publish();
-            publication.Published.ShouldBeTrue(publication.Refusal);
-            var reservation = Doc(Reservations)["reservations"]![0]!;
-            reservation["tag"]!.ToString().ShouldBe(Tag);
-            reservation["published"]!.GetValue<bool>().ShouldBeTrue();
+            // Supply the publisher's wire contract independently so promotion cannot
+            // pass simply because both commands omitted the same input.
+            const string releaseId = "fixture-pre", releaseUrl = "https://example.invalid/fixture";
+            var green = ReleaseGateHost.ReadDocument(Green);
+            var suites = _history.Policy.RequiredSuites.Select(id => Map(("id", id),
+                ("executedGroups", id == "antiphon" ? 4 : id is "client" or "scripts" ? 1 : 0),
+                ("carriedGroups", id is "client" or "scripts" ? 0 : 1), ("passed", id == "antiphon" ? 4 : 0),
+                ("toleratedSkips", id == "antiphon" ? 1 : 0), ("processPassed", id is "client" or "scripts"))).ToArray();
+            var summary = Map(("schemaVersion", 1), ("tag", Tag), ("sha", Sha), ("profile", "rc"), ("policyHash", _history.Policy.PolicyHash),
+                ("coverageScope", "Impact"), ("executedGroups", 6), ("carriedGroups", suites.Length - 2), ("suites", suites));
+            var summaryDigest = TestSelectionJson.Sha256Text(NightlyDocuments.CanonicalJson(summary));
+            var inputs = Map(("schemaVersion", 1), ("candidateId", Id(Sha)), ("sha", Sha), ("runId", Run), ("repository", Repository),
+                ("policyBlobId", _history.Blob.BlobId), ("policyHash", _history.Policy.PolicyHash), ("coverageScope", "Impact"),
+                ("impactDigest", green["impactDigest"]), ("summaryDigest", summaryDigest));
+            var digest = TestSelectionJson.Sha256Text(PlainJson.Canonical(inputs));
+            var folder = ReleaseAuthority.Dir(Candidate);
+            Directory.CreateDirectory(folder);
+            PlainJson.WriteAtomic(Path.Combine(folder, "publication-authority.json"), Map(("digest", digest), ("inputs", inputs)));
+            var summaryPath = Path.Combine(Candidate, "verification-summary.json");
+            PlainJson.WriteAtomic(summaryPath, summary);
+            var manifest = Map(("repository", Repository), ("candidateId", Id(Sha)), ("candidateRef", Line), ("nativeRunId", Run),
+                ("startedAt", green["startedAt"]), ("completedAt", green["completedAt"]), ("summaryDigest", summaryDigest), ("publicationAuthorityDigest", digest));
+            foreach (DictionaryEntry field in summary) manifest.Add(field.Key, field.Value);
+            var manifestPath = Path.Combine(Candidate, "release-manifest.json");
+            PlainJson.WriteAtomic(manifestPath, manifest);
+            var manifestDigest = TestSelectionJson.Sha256Text(NightlyDocuments.CanonicalJson(manifest));
+            Write(Reservations, new { schemaVersion = 1, reservations = new[] { new { candidateId = Id(Sha), sha = Sha, tag = Tag, published = true,
+                releaseId, releaseUrl, publishedAt = Now, reservedAt = Now, rc = 1, sequence = 0 } } });
+            var published = JsonSerializer.SerializeToNode(new { candidateId = Id(Sha), sha = Sha, repository = Repository, runId = Run,
+                tag = Tag, publicationAuthorityDigest = digest, summaryDigest, manifestDigest, releaseId, releaseUrl,
+                steps = new[] { "intent", "tag-local", "tag-pushed", "draft-created", "asset:release-manifest.json", "asset:verification-summary.json", "published" } })!.AsObject();
+            published["asset:release-manifest.json:digest"] = NightlyPaths.FileSha256(manifestPath);
+            published["asset:verification-summary.json:digest"] = NightlyPaths.FileSha256(summaryPath);
+            Write(PublishJournal, published);
+            Hub.Seed(new FakeReleaseGitHub.StoredRelease { Id = releaseId, TagName = Tag, Url = releaseUrl, Assets = ["release-manifest.json", "verification-summary.json"] });
             Remote.Replace(("refs/heads/" + Line, Sha), ("refs/tags/" + Tag, Sha));
         }
 
