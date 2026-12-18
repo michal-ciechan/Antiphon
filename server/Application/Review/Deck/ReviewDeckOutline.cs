@@ -195,7 +195,7 @@ public static class ReviewDeckOutline
             if (keep >= parts.Length)
                 return text;
             excess -= parts.Length - keep;
-            return string.Join(" ", parts, 0, keep) + "…";
+            return Abbreviate(parts, keep);
         }
 
         DeckText FitText(DeckText field) => field with { Text = Trim(field.Text) };
@@ -212,6 +212,17 @@ public static class ReviewDeckOutline
             DeckCardBlock card => card with { Body = FitText(card.Body), Title = Trim(card.Title) },
             _ => block,
         };
+    }
+
+    private static string Abbreviate(string[] parts, int keep) => string.Join(" ", parts, 0, keep) + "…";
+
+    internal static bool IsShortened(string original, string displayed)
+    {
+        if (!displayed.EndsWith('…'))
+            return false;
+        var parts = original.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var keep = Count(displayed);
+        return keep < parts.Length && Abbreviate(parts, keep) == displayed;
     }
 
     internal static int Count(string? text) => string.IsNullOrWhiteSpace(text) ? 0 : text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
