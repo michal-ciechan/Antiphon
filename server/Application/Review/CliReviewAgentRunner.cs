@@ -324,6 +324,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 // prefix as appended system text (its own cached block) and only the group's part on stdin.
                 var sharedEnd = ReviewPromptPrefix.SharedEnd(request, prompt, packStart) ?? 0;
                 var shared = prompt[..sharedEnd];
+                run.Lead?.SetPrefixChars(shared.Length);
                 if (profile.Name == ReviewCliProfiles.ClaudeCodeName && (_reviewers?.Value.SharedPrefixAsSystem ?? true)
                     && sharedEnd > 0 && sharedEnd < prompt.Length)
                     systemFile = await WriteSystemPromptAsync(request, shared, stopping);
@@ -512,7 +513,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         finally
         {
             // GitHub #162: a first reviewer that ends (or fails) before any output lets the others start.
-            run.Lead?.Open();
+            run.Lead?.End();
             slot?.Dispose();
             // GitHub #330: an answered call's transcripts and records, written once its answer is saved and its slot is free.
             await RecordAsync(run, request);
@@ -816,9 +817,8 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                     CheckCaps(run, profile);
                 }
 
-                // GitHub #162: the provider has the prompt, so its prefix is cached: the other reviewers may start.
                 if (output)
-                    run.Lead?.Open();
+                    run.Lead?.FirstOutput(request);
                 return Task.CompletedTask;
             },
         };
