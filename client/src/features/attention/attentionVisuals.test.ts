@@ -12,6 +12,7 @@ import {
   homeBucketOf,
   keyOf,
   targetOf,
+  visualOf,
   type HomeAttentionBucket,
 } from './attentionVisuals'
 
@@ -109,6 +110,14 @@ function item(overrides: Partial<AttentionItemDto> & { kind: AttentionKind }): A
 }
 
 describe('attentionVisuals', () => {
+  it('C2546 draws a delayed workspace slot as a warning for review', () => {
+    const kind = 'WorkspaceSlotTransitionStuck'
+    const visual = visualOf(kind)
+    expect(visual.label).toBe('Workspace slot delayed')
+    expect(visual.color).toBe('warning')
+    expect(homeBucketOf(item({ kind: kind as AttentionKind, severity: 'Warning' }))).toBe('review')
+  })
+
   it('draws TaskInputUnreadable as a warning with a task target', () => {
     const visual = ATTENTION_VISUALS.TaskInputUnreadable
     expect(visual.label, 'unreadable-visual-label').toBe('Input unreadable')
