@@ -128,6 +128,35 @@ public sealed class HerdrRunnerObservationTests
                 Sample(world.Local(), "0.9.5", 22, world.Clock.GetUtcNow());
             }
         }
+
+        // The Unix transport's connect hook can also model a denied Windows pipe,
+        // without changing permissions on a real endpoint.
+        if (!OperatingSystem.IsWindows())
+        {
+            await using var world = new World(fake);
+            var probe = world.Provider.GetServices<IHostedService>().OfType<HerdrDiscoveryService>().Single();
+            var saved = HerdrTransport.PendingConnectOverride.Value;
+            var attempts = 0;
+            try
+            {
+                HerdrTransport.PendingConnectOverride.Value = _ =>
+                {
+                    attempts++;
+                    throw new UnauthorizedAccessException("Herdr endpoint access denied");
+                };
+                await probe.StartAsync(ct).WaitAsync(Join);
+                await Should.NotThrowAsync(() => probe.ExecuteTask!.WaitAsync(Join));
+                attempts.ShouldBe(1);
+                Absent(world.Local());
+            }
+            finally
+            {
+                HerdrTransport.PendingConnectOverride.Value = saved;
+                await probe.StopAsync(CancellationToken.None).WaitAsync(Join);
+            }
+            await world.Client.ConnectAndValidateAsync(ct);
+            Sample(world.Local(), "0.9.5", 22, world.Clock.GetUtcNow());
+        }
     }
 
     private sealed record Legacy(string Version, string[] SessionBackends);
