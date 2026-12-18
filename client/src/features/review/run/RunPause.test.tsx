@@ -368,7 +368,7 @@ function summary(): ReviewRunSummaryDto {
   return {
     id, subject: { ...subject, authorLogin: 'other' }, status, stage, round, botOnlyRounds, needsHumanApproval, openFindings,
     openBlockers, models, costUsd, costActualUsd, costEstimatedUsd, startedAt, updatedAt, waitingOn,
-    behindHeadSha: HEAD, behindSince: since,
+    blastRadius: null, behindHeadSha: HEAD, behindSince: since,
   }
 }
 
