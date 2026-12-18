@@ -3,7 +3,7 @@ import { Route, Routes } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { act, pasteInto, renderWithProviders, screen, settleQueries, userEvent, within } from '../../../test/utils'
 import { server } from '../../../test/mocks/server'
-import type { GateKind, ReviewGateDto, ReviewRunDetailDto, ReviewRunSummaryDto } from '../../../api/reviewEngine'
+import { reviewEngineKeys, type GateKind, type ReviewGateDto, type ReviewRunDetailDto, type ReviewRunSummaryDto } from '../../../api/reviewEngine'
 import { createSeed, runIdFor } from '../fake/seed'
 import { ReviewRunPage } from '../ReviewRunPage'
 import { ReviewQueuePage } from '../ReviewQueuePage'
@@ -30,7 +30,7 @@ const HEAD = 'ef50a8c81eb0000000000000000000000000000a'
 /** Serves one run over MSW and records each pause, resume, round and sync request. */
 function serveRun(initial: ReviewRunDetailDto) {
   let run = initial
-  const calls: { path: string; body?: unknown }[] = []
+  const calls: { path: string; body?: unknown; gateId?: string | null }[] = []
   server.use(
     http.get('/api/review-me', () => HttpResponse.json({ login: 'asmith', displayName: 'A Smith', teams: [] })),
     http.get('/api/review-queue', () => HttpResponse.json({
@@ -52,7 +52,7 @@ function serveRun(initial: ReviewRunDetailDto) {
       return HttpResponse.json(run)
     }),
     http.post('/api/review-runs/:id/rounds', async ({ request }) => {
-      calls.push({ path: 'rounds', body: await request.json() })
+      calls.push({ path: 'rounds', body: await request.json(), gateId: request.headers.get('X-Review-Gate-Id') })
       run = { ...run, round: run.round + 1, behindHeadSha: null, behindSince: null, status: 'Queued' }
       return HttpResponse.json(run)
     }),
@@ -145,7 +145,7 @@ test('C2540_review_latest_changes_starts_a_round_on_the_head_and_sync_is_its_own
 
   await user.click(within(header).getByRole('button', { name: 'Review latest changes' }))
   await settleQueries(queryClient)
-  expect(calls).toEqual([{ path: 'rounds', body: {} }])
+  expect(calls).toEqual([{ path: 'rounds', body: {}, gateId: behind.gates[0].id }])
   // The round leaves the PR paused: the banner stays, and the button goes once the run reviews the head.
   expect(screen.getByTestId('review-run-paused')).toHaveTextContent('pairing on it')
   expect(within(header).queryByRole('button', { name: 'Review latest changes' })).not.toBeInTheDocument()
@@ -157,12 +157,24 @@ test('C2540_review_latest_changes_starts_a_round_on_the_head_and_sync_is_its_own
 
 test('C2540_review_latest_changes_shows_when_the_head_moved_whatever_the_pause', async () => {
   const behind = { ...open(), behindHeadSha: HEAD, behindSince: '2026-11-30T11:30:00Z' }
-  serveRun(behind)
+  const calls = serveRun(behind)
   const { queryClient } = renderRun(behind)
   await settleQueries(queryClient)
   const header = screen.getByTestId('review-run-header')
   expect(within(header).getByRole('button', { name: 'Review latest changes' })).toBeInTheDocument()
   expect(screen.queryByTestId('review-run-paused')).not.toBeInTheDocument()
+
+  // A live update while typing must not redirect a steered request to a different gate.
+  const user = userEvent.setup()
+  await user.click(within(header).getByTestId('review-run-request-round'))
+  await pasteInto(screen.getByTestId('review-round-steer'), 'Check the latest push')
+  queryClient.setQueryData(reviewEngineKeys.run(behind.id), {
+    ...behind, behindHeadSha: null, gates: [gate({ id: 'later-gate', runId: behind.id })],
+  })
+  await vi.waitFor(() => expect(within(header).queryByTestId('review-run-review-latest')).not.toBeInTheDocument())
+  await user.click(screen.getByTestId('review-round-submit'))
+  await settleQueries(queryClient)
+  expect(calls).toEqual([{ path: 'rounds', body: { steerPrompt: 'Check the latest push' }, gateId: behind.gates[0].id }])
 })
 
 test('C2540_runs_table_marks_a_paused_run_with_who_and_why', async () => {
@@ -315,7 +327,7 @@ test('C310_review_latest_changes_at_a_gate_is_disabled_with_the_reason_for_a_vie
   await user.hover(enabled)
   expect(await screen.findByText(/Decides the open gate as Another round, as you/)).toBeInTheDocument()
   await user.click(enabled)
-  await vi.waitFor(() => expect(calls).toEqual([{ path: 'rounds', body: {} }]))
+  await vi.waitFor(() => expect(calls).toEqual([{ path: 'rounds', body: {}, gateId: 'g1' }]))
   await settleQueries(enabledView.queryClient)
   enabledView.unmount()
 
@@ -343,7 +355,7 @@ test('C310_review_latest_changes_at_a_gate_is_disabled_with_the_reason_for_a_vie
       expect(latest).toBeEnabled()
       await user.click(latest)
       await settleQueries(view.queryClient)
-      expect(writes).toEqual([roundPost(run.id)])
+      expect(writes).toEqual([roundPost(run.id, run.gates[0].id)])
     }
     expect(window.location.pathname).toBe('/review-queue')
     view.unmount()
@@ -372,33 +384,37 @@ function summary(): ReviewRunSummaryDto {
   }
 }
 
-const roundPost = (id: string) => ({ method: 'POST', path: `/api/review-runs/${id}/rounds`, body: {} })
+const roundPost = (id: string, gateId: string | null) => ({ method: 'POST', path: `/api/review-runs/${id}/rounds`, body: {}, gateId })
 
 function recordWrites(run: ReviewRunDetailDto, path = '/reviews') {
   window.history.replaceState(null, '', path)
   server.resetHandlers()
   serveRun(run)
-  const writes: { method: string; path: string; body: unknown }[] = []
+  const writes: { method: string; path: string; body: unknown; gateId: string | null }[] = []
   // Observe all writes before the normal handlers, including a second POST to refresh or decide.
   server.use(http.all('/api/*', async ({ request }) => {
     if (request.method === 'GET') return
     const body = await request.clone().text()
-    writes.push({ method: request.method, path: new URL(request.url).pathname, body: body ? JSON.parse(body) : null })
+    writes.push({ method: request.method, path: new URL(request.url).pathname, body: body ? JSON.parse(body) : null,
+      gateId: request.headers.get('X-Review-Gate-Id') })
   }))
   return writes
 }
 
 // Keep fake time local to the hover. An absent tooltip should fail immediately, without waiting on a query.
-async function tooltip(target: HTMLElement) {
+async function tooltip(target: HTMLElement, other?: HTMLElement) {
   vi.useFakeTimers()
   try {
     await act(async () => {
+      // The timer tooltip can still be visible when the next wrapper is hovered.
+      other?.dispatchEvent(new MouseEvent('mouseenter'))
       target.dispatchEvent(new MouseEvent('mouseenter'))
       await vi.advanceTimersByTimeAsync(350)
     })
     const text = screen.getByRole('tooltip').textContent
     await act(async () => {
       target.dispatchEvent(new MouseEvent('mouseleave'))
+      other?.dispatchEvent(new MouseEvent('mouseleave'))
       await vi.advanceTimersByTimeAsync(350)
     })
     return text
@@ -408,7 +424,7 @@ async function tooltip(target: HTMLElement) {
 }
 
 test('C2570_table_click_decides_once', async () => {
-  const approval = { ...summaryGate('ApprovalGate'), ...rights }
+  const approval = { ...summaryGate('ApprovalGate'), id: 'table-approval', ...rights }
   const behind = { ...summary(), openGate: approval }
   const current = { ...behind, id: runIdFor(613), subject: { ...behind.subject, title: 'No new commits' }, behindHeadSha: null, behindSince: null }
   const merge = { ...summary(), id: runIdFor(614), subject: { ...behind.subject, title: 'Awaiting merge' }, openGate: summaryGate('MergeGate') }
@@ -424,7 +440,7 @@ test('C2570_table_click_decides_once', async () => {
   await user.click(latest)
   await settleQueries(table.queryClient)
   expect(window.location.pathname).toBe('/reviews')
-  expect(writes).toEqual([roundPost(behind.id)])
+  expect(writes).toEqual([roundPost(behind.id, approval.id)])
   await user.click(row.closest('td')!)
   expect(window.location.pathname).toBe(`/reviews/${behind.id}`)
   table.unmount()
@@ -439,7 +455,7 @@ test('C2570_table_click_decides_once', async () => {
     await user.click(timer)
     await settleQueries(view.queryClient)
     expect(window.location.pathname).toBe('/reviews')
-    expect(posts).toEqual([roundPost(pending.id)])
+    expect(posts).toEqual([roundPost(pending.id, openGate?.id ?? null)])
     view.unmount()
   }
 })
@@ -468,7 +484,7 @@ test('C2570_table_refuses_latest_and_timer', async () => {
     else expect(latest).toBeDisabled()
     for (const button of latest ? [timer, latest] : [timer]) {
       const wrapper = button.parentElement!
-      const hint = await tooltip(wrapper)
+      const hint = await tooltip(wrapper, button === latest ? timer.parentElement! : undefined)
       expect(hint).toContain(reason)
       expect(hint).not.toContain('Click to review')
       await userEvent.setup().click(wrapper)
