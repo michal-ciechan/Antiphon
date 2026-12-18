@@ -1732,6 +1732,8 @@ export interface ReviewIntakeResolutionDto {
 /** `POST /api/review-runs/{id}/rounds` (contract v0.5): a manual round, same round, with an optional steer. */
 export interface ReviewRoundRequest {
   steerPrompt?: string
+  /** Sent as X-Review-Gate-Id so a retry cannot decide a later gate. */
+  expectedGateId?: string
 }
 
 /** `POST /api/review-runs/{id}/close`: an optional reason (at most 2,000 characters), kept in the run's history. */
@@ -2008,7 +2010,8 @@ export const httpReviewApi: ReviewApi = {
   getContextLookups: (runId) => apiGet(`/review-runs/${enc(runId)}/context-reads`),
   refreshRun: (runId) => apiPost(`/review-runs/${enc(runId)}/refresh`, {}),
   reconcileRun: (runId) => apiPost(`/review-runs/${enc(runId)}/reconcile`, {}),
-  requestRound: (runId, request) => apiPost(`/review-runs/${enc(runId)}/rounds`, request),
+  requestRound: (runId, { expectedGateId, ...body }) =>
+    apiPost(`/review-runs/${enc(runId)}/rounds`, body, expectedGateId ? { 'X-Review-Gate-Id': expectedGateId } : undefined),
   checkFixes: (runId, request) => apiPost(`/review-runs/${enc(runId)}/fix-check`, request),
   pauseRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/pause`, request),
   resumeRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/resume`, request ?? {}),

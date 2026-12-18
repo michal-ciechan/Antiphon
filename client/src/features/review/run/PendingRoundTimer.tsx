@@ -38,7 +38,7 @@ export function PendingRoundTimer({ run, gate = null, size = 'xs' }: { run: Revi
       aria-label={`Next review round ${left > 0 ? `in ${fmtLeft(left)}` : 'starting now'}${pending.paused ? ' (paused)' : ''}`}
       onClick={(event) => {
         event.stopPropagation()
-        round.mutate({}, { onError: (error) => notifyReviewError('Review latest changes failed', error) })
+        round.mutate({ expectedGateId: gate?.id }, { onError: (error) => notifyReviewError('Review latest changes failed', error) })
       }}
       data-testid="review-run-pending-round"
     >

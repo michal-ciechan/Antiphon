@@ -21,7 +21,7 @@ export function pausedText(paused: ReviewRunPauseDto): string {
 
 const isHumanGate = (kind: GateKind) => kind === 'ReviewGate' || kind === 'ApprovalGate'
 
-export type GateRoundRights = Pick<ReviewOpenGateDto, 'allowedDecisions' | 'viewerCanDecide' | 'viewerCannotDecideReason'>
+export type GateRoundRights = Pick<ReviewOpenGateDto, 'id' | 'allowedDecisions' | 'viewerCanDecide' | 'viewerCannotDecideReason'>
 
 export function summaryHumanGate(run: ReviewRunSummaryDto): ReviewOpenGateDto | null {
   return run.openGate && isHumanGate(run.openGate.kind) ? run.openGate : null
