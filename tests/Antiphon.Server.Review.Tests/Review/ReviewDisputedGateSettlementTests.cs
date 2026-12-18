@@ -310,6 +310,48 @@ public sealed class ReviewDisputedGateSettlementTests
         Bind("F4: removed src/Imports.cs").ShouldHaveSingleItem().Findings.ShouldBe([f4]);
     }
 
+    [Test]
+    public async Task C2599_a_bullet_cross_reference_cannot_claim_the_next_answer()
+    {
+        var run = Run();
+        var (f4, f7) = (Finding("F4", run.Id), Finding("F7", run.Id));
+
+        await ApplyReviewAsync(run, "- F7 — by design, see F4.\n- F4 — fixed in abc1234.", f4, f7);
+
+        var dispute = f7.Events.ShouldHaveSingleItem();
+        dispute.Text.ShouldBe("- F7 — by design, see F4.\n\n(pr review r9 F7)");
+        dispute.Action.ShouldBe(ReviewFindingAction.Dispute);
+        f7.Status.ShouldBe(ReviewFindingStatus.Disputed);
+        var fix = f4.Events.ShouldHaveSingleItem();
+        fix.Text.ShouldBe("- F4 — fixed in abc1234.\n\n(pr review r9 F4)");
+        fix.Action.ShouldBe(ReviewFindingAction.Fixed);
+        f4.Status.ShouldBe(ReviewFindingStatus.WillFix);
+    }
+
+    [Test]
+    public async Task C2599_emphasised_keys_share_a_joint_answer()
+    {
+        var run = Run();
+        var (f4, f7) = (Finding("F4", run.Id), Finding("F7", run.Id));
+        const string answer = "**F4** and **F7** are fixed.";
+
+        await ApplyReviewAsync(run, answer, f4, f7);
+
+        foreach (var finding in new[] { f4, f7 })
+        {
+            finding.Status.ShouldBe(ReviewFindingStatus.WillFix, finding.Key);
+            var fix = finding.Events.ShouldHaveSingleItem();
+            fix.Text.ShouldBe($"{answer}\n\n(pr review r9 {finding.Key})");
+            fix.Action.ShouldBe(ReviewFindingAction.Fixed);
+        }
+    }
+
+    private static Task ApplyReviewAsync(ReviewRun run, string body, params ReviewFinding[] findings) =>
+        ReviewConversationReplies.ApplyAsync(run, findings, [],
+            [new CodeHostSubmittedReview("r9", 12, "author", "NONE", body, "COMMENTED", Created.AddMinutes(30))],
+            null, "author", true, new ReviewReplyIntentSettings { Enabled = false }, null, null, Now,
+            _ => { }, null, CancellationToken.None);
+
     private const string BodyQuote = """
         > **Antiphon review**, round 1 (iteration 1)
         >
