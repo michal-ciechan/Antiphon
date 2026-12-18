@@ -429,19 +429,12 @@ internal sealed class RcImpactCredit
             Require(r.Results.TryAdd(new Key(S(row, "id"), S(row, "chunk")), row), "impact-duplicate-result");
     }
 
-    // A hard stop can precede the flat projection. Read only the committed, digest-checked
-    // prefix. Opening a writer (even for recovery) could create files during preview.
+    // The flat projection replaces earlier observations of a chunk. Only the journal
+    // can prove uniqueness. Never open a recovery writer during admission or preview.
     private IEnumerable<JsonNode> StoppedExecution(Run r)
     {
         const string reason = "impact-stopped-execution";
         var journal = TestPhaseJournal.JournalRoot(r.Timing);
-        if (!Directory.Exists(journal))
-        {
-            var executed = Read(r.Timing, "groups-executed.json", reason);
-            Require(Is(executed, "manufacturedPassed", false), reason);
-            foreach (var row in Rows(executed, "chunks")) yield return row;
-            yield break;
-        }
         var pointer = Read(journal, "current.json", reason);
         var generation = S(pointer, "generation");
         Require(S(pointer, "timingRoot") == r.Timing && Guid.TryParseExact(generation, "N", out _), reason);
@@ -451,11 +444,32 @@ internal sealed class RcImpactCredit
             && S(meta, "generation") == generation && S(meta, "runId") == r.Id && S(meta, "attempt") == r.Attempt
             && S(meta, "source") == r.Sha && Is(meta, "unresolved", false)
             && S(meta, "seedDigest") == "" && S(meta, "parentGeneration") == "", reason);
-        foreach (var file in Directory.EnumerateFiles(dir, "*.json")) PathIn(dir, Path.GetFileName(file));
+        // ReadGenerationPrefix stops at the first missing sequence, even if later records exist.
+        var observations = 0;
+        foreach (var file in Directory.EnumerateFiles(dir, "*.json"))
+        {
+            var name = Path.GetFileName(file);
+            PathIn(dir, name);
+            if (name is not ("metadata.json" or "seal.json")) observations++;
+        }
         var prefix = TestPhaseJournal.ReadGenerationPrefix(dir);
-        Require(!prefix.Corrupt && prefix.Records.Count > 0, reason);
-        // Projection replaces earlier observations of the same chunk. Admit each committed
-        // observation directly so a later pass cannot erase a failure or count twice.
+        Require(!prefix.Corrupt && observations > 0 && prefix.Records.Count == observations, reason);
+        // A hard stop may precede projection. If the writer recorded a final sequence,
+        // a shorter journal is missing a tail even when the remaining files are contiguous.
+        var statePath = PathIn(r.Timing, "groups-executed.state.json");
+        var sealedGeneration = File.Exists(PathIn(dir, "seal.json"));
+        if (sealedGeneration || File.Exists(statePath) || File.Exists(PathIn(r.Timing, "groups-executed.json")))
+        {
+            var state = Read(r.Timing, "groups-executed.state.json", reason);
+            Require(S(state, "generation") == generation && S(state, "root") == r.Timing && Is(state, "publicationComplete", true)
+                && Is(state, "unresolved", false) && Number(state, "sequence") == prefix.LastSequence, reason);
+            if (sealedGeneration)
+            {
+                var seal = Read(dir, "seal.json", reason);
+                Require(S(seal, "generation") == generation && Number(seal, "sequence") == prefix.LastSequence
+                    && S(seal, "stateDigest") == NightlyPaths.FileSha256(statePath), reason);
+            }
+        }
         foreach (TestPhaseJournalRecord record in prefix.Records)
         {
             Require(record.Kind == "chunk" && record.HeaderRun == r.Id && record.HeaderAttempt == r.Attempt, reason);
