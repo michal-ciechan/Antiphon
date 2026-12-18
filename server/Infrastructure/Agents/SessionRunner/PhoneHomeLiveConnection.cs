@@ -642,15 +642,16 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
                 NoteHeartbeat(Clock.GetUtcNow());
                 if (HeartbeatDeadline is { } active && active > TimeSpan.Zero)
                     await WriteHeartbeatAckAsync(frame, ct);
+                var reported = frame.Payload?.Deserialize<PhoneHomeCapacityHeartbeat>(PhoneHomeFraming.Json);
+                // Omission clears this epoch's observation. A learned method keeps the ping time.
+                var sample = reported?.Herdr;
+                if (sample is null || _herdr is not { } prior || sample.ObservedAtUtc >= prior.ObservedAtUtc)
+                    _herdr = sample;
                 // A timed-out capacity reply can arrive after the runner persisted its new value.
                 // Its next heartbeat is the runner's durable authority, bounded by this entry.
-                if (frame.Payload is { } payload)
+                if (frame.Payload is not null)
                 {
-                    var reported = payload.Deserialize<PhoneHomeCapacityHeartbeat>(PhoneHomeFraming.Json);
                     ProducerPressure = reported?.EventPressure;
-                    // This epoch's receive loop is the only writer. A learned method keeps the ping time.
-                    if (reported?.Herdr is { } sample && (_herdr is not { } prior || sample.ObservedAtUtc >= prior.ObservedAtUtc))
-                        _herdr = sample;
                     if (reported?.CodexCli is { } cli) _codexCliObserved?.Invoke(this, cli);
                     if (reported?.RepositoryMaintenance is { } maintenance)
                         _repositoryMaintenanceObserved?.Invoke(this, maintenance);
