@@ -13,16 +13,25 @@ internal static class ReviewPromptPrefix
 {
     /// <summary>
     /// The end of the shared prefix in <paramref name="text"/> (a brief with its pack inline from <paramref name="packStart"/>): the start
-    /// of the group's own part of the pack (its check context or checks, from the pack spans), else the start of the pack. Null when the
-    /// pack is not inline.
+    /// of the group's own part of the pack (from the pack spans), else the start of the pack. Null when the pack is not inline.
     /// </summary>
     public static int? SharedEnd(ReviewAgentRequest request, string text, int? packStart)
     {
         if (packStart is not { } start)
             return null;
-        var groupStart = (request.PackSpans ?? []).Where(s => s.Source is "checks" or "check-context").Select(s => (int?)s.Start).Min();
+        var groupStart = (request.PackSpans ?? []).Where(s => GroupSources.Contains(s.Source)).Select(s => (int?)s.Start).Min();
         return Offset(request, text, start, groupStart) ?? start;
     }
+
+    /// <summary>
+    /// The pack sections that belong to one group, in pack order after the shared section: its check context, the package sources offered
+    /// to it, the review configuration against the base, its diff shard and its checks. GitHub #340: any of them inside the shared prefix
+    /// makes the group's system text unique, so its first turn writes the whole pack to the prompt cache again.
+    /// </summary>
+    internal static readonly IReadOnlySet<string> GroupSources = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "check-context", "package-sources", "review-config-baseline", ReviewPackShards.SpanSource, "checks",
+    };
 
     /// <summary>The end of the group's checks in <paramref name="text"/> (from the pack spans), or null when the spans do not name them.</summary>
     public static int? ChecksEnd(ReviewAgentRequest request, string text, int? packStart) =>

@@ -767,7 +767,7 @@ public static class ReviewSelectionSteps
             packSpans.Add(new("review-config-baseline", prefix.Length + (evidence?.Text.Length ?? 0) + (packageSources?.Length ?? 0),
                 configBaseline.Length));
         if (shardSection.Length > 0)
-            packSpans.Add(new("diff", checkPrefix.Length - shardSection.Length, shardSection.Length));
+            packSpans.Add(new(ReviewPackShards.SpanSource, checkPrefix.Length - shardSection.Length, shardSection.Length));
         packSpans.Add(new("checks", checkPrefix.Length, suffix.Length));
         var policyStart = checkPrefix.Length + suffix.Length;
         if (instructionSpans is not { Count: > 0 })

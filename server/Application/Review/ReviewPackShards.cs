@@ -16,6 +16,12 @@ public sealed record ReviewPackShard(string GroupKey, IReadOnlyList<string> Path
 public static class ReviewPackShards
 {
     /// <summary>
+    /// GitHub #340: the pack span source of a group's shard. It is the group's own text, so the shared prompt prefix ends before it
+    /// (<see cref="ReviewPromptPrefix.SharedEnd"/>); the shared section's own diff spans stay <c>diff</c>.
+    /// </summary>
+    public const string SpanSource = "diff-shard";
+
+    /// <summary>
     /// Gives the whole section of each file <paramref name="packDiff"/> cut to hunk headers to one of <paramref name="groups"/> (by settings
     /// key, in order), each holding up to <paramref name="budgetChars"/>: production files first and the largest first, each to the group whose
     /// checks point at it most that has room (<c>Relevance</c> over 0), else to the group with the most room. A production file no group has

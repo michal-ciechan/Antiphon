@@ -510,7 +510,7 @@ public sealed class ReviewPackSizeTests
     private static int Count(string text, string fragment) => text.Split(fragment, StringSplitOptions.None).Length - 1;
 
     private static string[] DiffSpans(string content, IReadOnlyList<ReviewPromptSpan> spans) =>
-        spans.Where(s => s.Source == "diff").Select(s => content.Substring(s.Start, s.Length)).ToArray();
+        spans.Where(s => s.Source is "diff" or ReviewPackShards.SpanSource).Select(s => content.Substring(s.Start, s.Length)).ToArray();
 
     private static string Publish(ReviewWalk walk, string? fixCheck = null, string? template = null) =>
         ReviewSummaryRenderer.Render(walk, walk.Workflow.Node("publish")!, null, null, [], [], 0, null, false,

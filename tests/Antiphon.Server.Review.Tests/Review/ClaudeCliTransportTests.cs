@@ -553,7 +553,7 @@ public class ClaudeCliTransportTests
         var request = await ShardedRequest(baseline);
         var spans = request.PackSpans.ShouldNotBeNull();
 
-        spans.Select(s => s.Source).ShouldBe(["diff", "package-sources", "review-config-baseline", "diff", "checks", "policy"]);
+        spans.Select(s => s.Source).ShouldBe(["diff", "package-sources", "review-config-baseline", ReviewPackShards.SpanSource, "checks", "policy"]);
         var sections = spans.Select(s => request.Pack.Substring(s.Start, s.Length)).ToArray();
         sections[2].ShouldBe(baseline);
         sections[3].ShouldContain("+UseIdentity();");
@@ -586,13 +586,52 @@ public class ClaudeCliTransportTests
             var spans = json.RootElement.GetProperty("spans").Deserialize<ReviewPromptSpan[]>(JsonSerializerOptions.Web)!;
             string Slice(ReviewPromptSpan span) => input!.Substring(span.Start, span.Length);
             Slice(spans.Single(s => s.Source == "package-sources")).ShouldContain("Acme.Identity 1.5.3");
-            Slice(spans.Last(s => s.Source == "diff")).ShouldContain("+UseIdentity();");
+            Slice(spans.Single(s => s.Source == ReviewPackShards.SpanSource)).ShouldContain("+UseIdentity();");
             string.Concat(spans.Select(Slice)).ShouldBe(input);
         }
         finally
         {
             root.Delete(recursive: true);
         }
+    }
+
+    [Test]
+    public async Task C340_groups_with_their_own_shards_and_package_sources_share_one_byte_identical_prefix()
+    {
+        // GitHub #340: each group's diff shard, package sources and config baseline follow the shared section, so the shared prompt
+        // prefix (system text for the CLI, the cache breakpoint for the API) ends before them and is the same bytes for every group.
+        const string patch = "diff --git a/A.cs b/A.cs\n--- a/A.cs\n+++ b/A.cs\n@@ -1 +1 @@\n+UseIdentity();\n"
+            + "diff --git a/B.cs b/B.cs\n--- a/B.cs\n+++ b/B.cs\n@@ -1 +1 @@\n+UseOther();\n";
+        var diff = ReviewPackDiff.Build(["A.cs", "B.cs"], ReviewDiffAnchors.Sections(patch), budget: 32);
+        var correctness = new ReviewGroup("correctness", ["SEED-0001"], false, "deep", 100);
+        var style = new ReviewGroup("style", ["SEED-0002"], false, "deep", 100);
+        var shards = ReviewPackShards.Assign(diff, [(correctness.Key, null), (style.Key, null)], 60);
+        var package = new ResolvedPackageSource("Acme.Identity", "1.5.3", "acme/identity", "v1.5.3", new string('c', 40),
+            null, ["App.csproj"], false) { Groups = [correctness.Key] };
+        var prefix = string.Concat(diff.Parts.Select(p => p.Text));
+
+        async Task<(ReviewAgentRequest Request, string Text)> Compose(ReviewGroup group, string? baseline)
+        {
+            var (pack, reference) = await ReviewSelectionSteps.ComposePackAsync(null!, group, new Dictionary<string, ReviewCheck>(),
+                prefix, [new("diff", 0, prefix.Length)], "policy", null, 4_000, CancellationToken.None, diff,
+                packageSources: ReviewPackageSources.Section([package], group.Key), configBaseline: baseline, shards: shards);
+            return (Request(pack, group.Tier) with { GroupKey = group.Key, PackHash = reference.Hash, PackSpans = reference.Spans }, "BRIEF\n" + pack);
+        }
+
+        var (first, firstText) = await Compose(correctness, "\n## Review configuration against the base\n");
+        var (second, secondText) = await Compose(style, null);
+        first.PackSpans!.Count(s => s.Source == ReviewPackShards.SpanSource).ShouldBe(1, "each group holds a shard of its own");
+        second.PackSpans!.Count(s => s.Source == ReviewPackShards.SpanSource).ShouldBe(1);
+        first.Pack.ShouldNotBe(second.Pack);
+
+        var firstEnd = ReviewPromptPrefix.SharedEnd(first, firstText, 6).ShouldNotBeNull();
+        var secondEnd = ReviewPromptPrefix.SharedEnd(second, secondText, 6).ShouldNotBeNull();
+        firstText[..firstEnd].ShouldBe("BRIEF\n" + prefix);
+        secondText[..secondEnd].ShouldBe(firstText[..firstEnd], "the same system text, so every group after the first reads it from the cache");
+        firstText[firstEnd..].ShouldStartWith(ReviewPackageSources.Section([package], correctness.Key), Case.Sensitive,
+            "the group's own sections go with its checks");
+        ReviewPromptPrefix.AffinityKey(new ReviewReviewerSettings { CacheAffinity = ReviewReviewerSettings.CacheAffinityPack }, second, secondText[..secondEnd])
+            .ShouldBe(ReviewPromptPrefix.AffinityKey(new ReviewReviewerSettings { CacheAffinity = ReviewReviewerSettings.CacheAffinityPack }, first, firstText[..firstEnd]));
     }
 
     [Test]
