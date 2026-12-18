@@ -70,6 +70,7 @@ namespace Antiphon.Nightly
 
         public bool ProfileAware { get; set; }
         internal int ChunkReceiptVersion { get; set; }
+        internal bool BindImpactEvidence { get; set; }
         internal IReadOnlyDictionary<string, NightlyTestHost> ValidatedHosts { get; set; }
 
         internal bool RequiresInvariantPrefix => Profile == "rc" && Platform == "windows";
@@ -503,6 +504,7 @@ namespace Antiphon.Nightly
                 BuildSeconds = s.BuildSeconds,
                 ProfileAware = s.ProfileAware,
                 ChunkReceiptVersion = s.ChunkReceiptVersion,
+                BindImpactEvidence = s.BindImpactEvidence,
                 ExpectedSkipRoster = s.ExpectedSkipRoster,
                 RcSkipRoster = s.RcSkipRoster,
                 ExplicitPhaseRoot = s.ExplicitPhaseRoot ?? Environment.GetEnvironmentVariable("ANTIPHON_TEST_PHASE_ROOT") ?? "",

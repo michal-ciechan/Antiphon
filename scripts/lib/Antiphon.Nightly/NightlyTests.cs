@@ -580,6 +580,7 @@ namespace Antiphon.Nightly
                             BuildSeconds = qualificationBuildSeconds,
                             ProfileAware = profileAware,
                             ChunkReceiptVersion = incremental == null ? 0 : RcChunkReceipt.Version,
+                            BindImpactEvidence = impact != null,
                             ValidatedHosts = validatedHosts,
                             RequiredSuites = requiredSuites.Cast<object>().ToArray(),
                             ChunksBySuite = chunksBySuite,

@@ -177,6 +177,7 @@ namespace Antiphon.Nightly
         /// 0 (the default) writes the rows exactly as before. Diagnostic only: it never changes what runs.
         /// </summary>
         public int ChunkReceiptVersion { get; set; }
+        internal bool BindImpactEvidence { get; set; }
 
         // ---- the run state the chunk starts from -------------------------------------------------------------------
 
@@ -688,7 +689,7 @@ namespace Antiphon.Nightly
                 // One concatenation per chunk, not one array copy per terminal node (19,000 in the main suite).
                 if (PsValue.IsTrue(terminalNodes)) s.TerminalNodes = s.TerminalNodes.Concat(PsValue.AsArray(terminalNodes)).ToArray();
                 suiteRow["trx"] = trxPath;
-                if (c.ChunkReceiptVersion == RcChunkReceipt.Version && File.Exists(trxPath) && File.Exists(execDiagPath))
+                if ((c.BindImpactEvidence || c.ChunkReceiptVersion == RcChunkReceipt.Version) && File.Exists(trxPath) && File.Exists(execDiagPath))
                 {
                     suiteRow["trxDigest"] = RcChunkReceipt.FileDigest(trxPath);
                     suiteRow["executionDiagnostic"] = execDiagPath;

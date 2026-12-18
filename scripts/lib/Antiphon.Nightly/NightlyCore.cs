@@ -574,7 +574,7 @@ namespace Antiphon.Nightly
         private static readonly Regex NodeStart = new Regex(@"^(?:[^\r\n]*?TestNodeUpdateMessage \{[^\r\n]*?TestNode = |\s*)TestNode \{ Uid = TestNodeUid", Match);
         private static readonly Regex HeaderStart = new Regex(@"^\d{4}-\d{2}-\d{2}T\S+\s+\S+\s+(?:TRACE|DEBUG|INFORMATION|WARNING|ERROR|CRITICAL)\b", Match);
         private static readonly Regex VersionStart = new Regex(@"^\s*version:\s+", Match);
-        private static readonly Regex StateEnvelope = new Regex(@"(?s)TestNode \{ Uid = TestNodeUid \{ Value = [^}]* \}, DisplayName = .*?, Properties = \[ ", Exact);
+        private static readonly Regex StateEnvelope = new Regex(@"(?s)TestNode \{ Uid = TestNodeUid \{ Value = [^}]* \}, DisplayName = (?<display>.*?), Properties = \[ ", Exact);
         private static readonly Regex Transition = new Regex(
             @"TestMethodIdentifierProperty \{ AssemblyFullName = [^{}\r\n]+, Namespace = [A-Za-z0-9_.]*, TypeName = " + TypeNameClass
             + @"*?, MethodName = [A-Za-z0-9_]*, MethodArity = \d+, ParameterTypeFullNames = \[[^{}\r\n]*\], ReturnTypeFullName = [^{}\r\n]+ \}, "
@@ -721,7 +721,9 @@ namespace Antiphon.Nightly
         /// record order. Failed lists { Node, Record, StateProperty } for the caller to attach failure messages,
         /// which never refuse.
         /// </summary>
-        public static object ParseRecords(string text, string kind, string path)
+        public static object ParseRecords(string text, string kind, string path) => ParseRecords(text, kind, path, false);
+
+        internal static object ParseRecords(string text, string kind, string path, bool includeDisplayName)
         {
             var nodes = new List<object>();
             var failed = new List<object>();
@@ -760,6 +762,8 @@ namespace Antiphon.Nightly
                 var convertError = (string)PsValue.Prop(converted, "Error");
                 if (convertError.Length > 0) { error = convertError; break; }
                 var node = PsValue.Prop(converted, "Node");
+                if (includeDisplayName)
+                    PsValue.AddNote(node, "DisplayName", StateEnvelope.Match(record).Groups["display"].Value);
                 if (string.Equals(state, "Failed", StringComparison.OrdinalIgnoreCase))
                     failed.Add(PsValue.Record(("Node", node), ("Record", record), ("StateProperty", stateProperty)));
                 var uid = (string)PsValue.Prop(node, "Uid");
