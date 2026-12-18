@@ -128,6 +128,8 @@ namespace Antiphon.Nightly
 
         internal static void ConfigureCandidate(ProcessStartInfo start, string exe)
         {
+            // A matrix pin takes precedence over the verified download in the contract host.
+            start.Environment.Remove("ANTIPHON_HERDR_TEST_VERSION");
             start.Environment["ANTIPHON_HEADED_TESTS"] = "1";
             start.Environment["ANTIPHON_HERDR_EXE"] = exe;
         }
