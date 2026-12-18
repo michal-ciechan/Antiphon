@@ -290,7 +290,22 @@ public sealed class HerdrRunnerObservationTests
             await w.Service.SendHeartbeatAsync(writer, epoch, ct);
             var older = sender.Sent.Single();
             older.Payload!.Value.Deserialize<OldHeartbeat>(Json)!.Capacity.ShouldBe(2);
-            w.Clock.Advance(TimeSpan.FromSeconds(1));
+            await BarrierAsync();
+
+            w.Clock.Advance(TimeSpan.FromMilliseconds(500));
+            fake.Profile = FakeHerdrProfile.V095 with { Version = "/private/0.9.5" };
+            await w.Client.ConnectAndValidateAsync(ct);
+            await w.Service.SendHeartbeatAsync(writer, epoch + 1, ct);
+            await BarrierAsync();
+            Sample(await w.RowAsync(Remote, ct), "0.8.2", 20, T);
+            await w.Service.SendHeartbeatAsync(writer, epoch, ct);
+            Absent(sender.Sent.Last().Payload!.Value);
+            await BarrierAsync();
+            var unknown = await w.RowAsync(Remote, ct);
+            unknown.GetProperty("available").GetBoolean().ShouldBeTrue();
+            Absent(unknown);
+
+            w.Clock.Advance(TimeSpan.FromMilliseconds(500));
             fake.Profile = FakeHerdrProfile.V095;
             await w.Client.ConnectAndValidateAsync(ct);
             await w.Service.SendHeartbeatAsync(writer, epoch, ct);
