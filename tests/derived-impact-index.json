@@ -33668,7 +33668,8 @@
         "ReviewChaserSectionsTests",
         "ReviewChecksWaitTests",
         "ReviewChecksWatchTests",
-        "ReviewGateChecksTests"
+        "ReviewGateChecksTests",
+        "ReviewPollingApiTests"
       ]
     },
     {
@@ -62878,6 +62879,12 @@
       "path": "tests/Antiphon.Tests/Review/OidcTestProvider.cs",
       "classes": [
         "ReviewOidcSignInApiTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Review/OnlyRunsExecutorScopes.cs",
+      "classes": [
+        "ReviewEndToEndApiTests"
       ]
     },
     {
