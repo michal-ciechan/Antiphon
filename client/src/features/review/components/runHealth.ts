@@ -1,4 +1,5 @@
 import type { ReviewRunChecksDto, ReviewRunSummaryDto } from '../../../api/reviewEngine'
+import { shortSha } from '../reviewFormat'
 
 /** GitHub #283: one segment of a row's health badge. */
 export interface HealthPart {
@@ -13,7 +14,7 @@ export function openAboveBar(run: ReviewRunSummaryDto): number {
 }
 
 /** The badge's segments, in order: clean, or findings by severity, the checks' state and an open human gate. */
-export function healthParts(run: ReviewRunSummaryDto): HealthPart[] {
+export function healthParts(run: ReviewRunSummaryDto, showHostApproval = true): HealthPart[] {
   const parts: HealthPart[] = []
   if (run.clean) parts.push({ key: 'clean', label: '✅ clean', color: 'success' })
   else if (openAboveBar(run) > 0) {
@@ -34,7 +35,13 @@ export function healthParts(run: ReviewRunSummaryDto): HealthPart[] {
     const settled = latest.state === 'off' ? 'not waiting for checks' : latest.state === 'none' ? '✅ no checks required' : `✅ CI ${latest.passed}/${latest.total} passed`
     parts.push({ key: 'checks', label: `❔ reviewed head: CI unknown · latest head: ${segment?.label ?? settled}`, color: segment?.color ?? 'success' })
   } else if (segment) parts.push(segment)
-  if (run.status === 'AtGate' && run.openGate) parts.push({ key: 'gate', label: '👤 needs approval', color: 'pink' })
+  if (run.status === 'AtGate' && run.openGate) {
+    const note = run.openGate.hostApproval
+    const label = showHostApproval && note && !note.dismissedAt
+      ? `👤 GitHub approval by @${note.login}${note.commitSha ? ` at ${shortSha(note.commitSha)}` : ''} · gate open`
+      : '👤 needs approval'
+    parts.push({ key: 'gate', label, color: 'pink' })
+  }
   return parts
 }
 

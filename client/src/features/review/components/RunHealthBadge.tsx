@@ -1,6 +1,7 @@
 import { Anchor, Badge, Group, HoverCard, Loader, Stack, Text } from '@mantine/core'
 import { Link } from 'react-router'
 import type { ReviewRunCheckDto, ReviewRunChecksDto, ReviewRunSummaryDto } from '../../../api/reviewEngine'
+import { shortSha } from '../reviewFormat'
 import { useReviewFindings } from '../useReview'
 import { healthParts, openAboveBar } from './runHealth'
 
@@ -9,15 +10,21 @@ import { healthParts, openAboveBar } from './runHealth'
  * human gate. Clean only when no finding above the bar is open and every required check passed on the head. The hover card lists the
  * open findings (linked), each required check with its state (linked to the code host) and the open gate with its reasons.
  */
-export function RunHealthBadge({ run }: { run: ReviewRunSummaryDto }) {
-  const parts = healthParts(run)
+export function RunHealthBadge({ run, showHostApproval }: { run: ReviewRunSummaryDto; showHostApproval?: boolean }) {
+  const parts = healthParts(run, showHostApproval)
   if (parts.length === 0) return null
   return (
     <HoverCard width={360} shadow="md" openDelay={250} withinPortal position="bottom-start">
       <HoverCard.Target>
-        <Group gap={4} wrap="nowrap" data-testid="review-run-health" data-health={parts.map((p) => p.key).join(' ')} style={{ cursor: 'default' }}>
+        <Group gap={4} wrap="wrap" miw={0} data-testid="review-run-health" data-health={parts.map((p) => p.key).join(' ')} style={{ cursor: 'default' }}>
           {parts.map((p) => (
-            <Badge key={p.key} size="xs" variant="light" color={p.color} tt="none" data-testid={`review-run-health-${p.key}`}>
+            <Badge
+              key={p.key} size="xs" variant="light" color={p.color} tt="none" data-testid={`review-run-health-${p.key}`}
+              styles={p.key === 'gate' ? {
+                root: { height: 'auto', maxWidth: '100%' },
+                label: { whiteSpace: 'normal', overflowWrap: 'anywhere' },
+              } : undefined}
+            >
               {p.label}
             </Badge>
           ))}
@@ -85,10 +92,21 @@ export function ChecksDetails({ checks }: { checks: ReviewRunChecksDto | null })
         Required checks: not read on this head yet
       </Text>
     )
+  if (!checks.latest) return <CheckSnapshot checks={checks} />
   return (
-    <Stack gap={2}>
+    <Stack gap={8}>
+      <CheckSnapshot checks={checks} head="Reviewed" />
+      <CheckSnapshot checks={checks.latest} head="Latest" />
+    </Stack>
+  )
+}
+
+function CheckSnapshot({ checks, head }: { checks: ReviewRunChecksDto; head?: 'Reviewed' | 'Latest' }) {
+  const label = head && `${head} ${shortSha(checks.headSha)}`
+  return (
+    <Stack gap={2} role={label ? 'group' : undefined} aria-label={label}>
       <Text size="xs" fw={700}>
-        Required checks: {checks.summary}
+        {label ? `${label} · ` : 'Required checks: '}{checks.summary}
       </Text>
       {checks.checks.map((c) => (
         <Text key={c.name} size="xs" data-testid="review-run-health-check" data-state={c.state}>
