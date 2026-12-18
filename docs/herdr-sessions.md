@@ -320,6 +320,33 @@ The fake rows need no herdr and run with the rest of the manual `herdr` suite. T
 not exist. On dispose a real target kills only the pane children it observed whose pid still has the start time it
 recorded, then its own server process tree.
 
+The [release matrix](../tests/Antiphon.Herdr.Tests/Fixtures/Herdr/README.md) also supports
+offline schema checks (`HerdrSchemaTests`) and pinned Windows contracts. On Windows with
+ConPTY, pwsh and Codex installed, stage the archives once from the repository root before the
+[S4-win checkpoints](superpowers/plans/2026-12-17-card-2456-plan.md#checkpoints).
+
+```powershell
+$releases = Get-Content -Raw tests/Antiphon.Herdr.Tests/Fixtures/Herdr/releases.json | ConvertFrom-Json
+foreach ($release in $releases) {
+    $version = $release.version
+    $folder = New-Item -ItemType Directory -Force -Path "bin-c2456-releases/$version"
+    $asset = 'herdr-windows-x86_64.zip'
+    Invoke-WebRequest "https://github.com/herdrdev/herdr/releases/download/v$version/$asset" -TimeoutSec 60 -OutFile (Join-Path $folder $asset) -ErrorAction Stop
+}
+```
+
+With `ANTIPHON_HERDR_TEST_VERSION` set, the headed test host admits only the selected ZIP
+by its pinned SHA-256, extracts it once and requires one herdr.exe. Each case checks the
+isolated server's version, protocol and process stamp. The test host owns its extraction
+directory until teardown. Concurrent external replacement of staged or owned files is unsupported.
+With no pin, the installed or explicit candidate path above still applies.
+
+CP-16 also requires the real-CLI stub opt-in. The owned 0.9.5 server supplies a baseline and live
+status for the Codex pane. Timing measures the first fresh done transition from submit through the
+existing turn window. The authenticated loopback POST and complete prompt, exact reply and normal
+turn end in the same runner transcript are independently required. An absent or late transition
+fails the timing check. This observation changes no delivery or exit policy.
+
 Run the real rows rarely: on every herdr upgrade, before the new version reaches a runner, and when a fake-only
 Herdr test starts to look wrong. A green run against a new protocol is what raises `HerdrProtocols.NewestVerified`
 (see [Herdr versions](#herdr-versions-github-250-263)). A red real row means the fake models a herdr that no longer exists: fix the fake

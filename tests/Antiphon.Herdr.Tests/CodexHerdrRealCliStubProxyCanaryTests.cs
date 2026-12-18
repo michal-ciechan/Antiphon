@@ -37,7 +37,10 @@ public class CodexHerdrRealCliStubProxyCanaryTests
     public async Task B_runner_herdr_launch_hits_stub_and_kills_clean(CancellationToken cancellationToken)
     {
         RealCliStubGate.SkipIfNotEligibleCodex();
-        await RealCliStubGate.SkipIfHerdrUnreachableAsync(cancellationToken);
+        var pin = HerdrReleaseSession.Pin;
+        if (pin is null) await RealCliStubGate.SkipIfHerdrUnreachableAsync(cancellationToken);
+        await using var owned = pin is null ? null :
+            await HerdrContractTargets.StartAsync(HerdrContractTargets.Real, cancellationToken);
 
         var nonce = $"STUBCANARY-{Guid.NewGuid():N}";
         var reply = $"STUBREPLY-{Guid.NewGuid():N}";
@@ -68,7 +71,8 @@ public class CodexHerdrRealCliStubProxyCanaryTests
         if (Environment.GetEnvironmentVariable("ANTIPHON_STUB_CODEX_DISABLE_PASTE_BURST") == "1")
             args.AddRange(["-c", "disable_paste_burst=true"]);
 
-        var herdrClient = new HerdrClient(Options.Create(new HerdrSettings { Enabled = true }));
+        var herdrClient = HerdrCodexTurn.SelectClient(pin, owned?.Client,
+            new HerdrClient(Options.Create(new HerdrSettings { Enabled = true })));
         await using var runtime = new SessionRunnerRuntime(
             Options.Create(new SessionRunnerSettings
             {
@@ -142,43 +146,51 @@ public class CodexHerdrRealCliStubProxyCanaryTests
             await WaitUntilCodexComposerLooksIdleAsync(runtime, sessionId, trustAnswered, TimeSpan.FromSeconds(30), cancellationToken);
 
             var prompt = $"Reply with exactly this token and nothing else is needed: {nonce}";
-            await DumpScreenAsync(runtime, sessionId, "before-typing", cancellationToken);
-            await HerdrRealCliCanarySupport.SendWrappedBodyAsync(runtime, sessionId, prompt, cancellationToken);
-
-            var chatHit = await stub.Requests.WaitForAsync(
-                r => r.Method == "POST"
-                     && r.Path == "/v1/responses"
-                     && r.Body.Contains(nonce, StringComparison.Ordinal),
-                TimeSpan.FromSeconds(60));
-            if (chatHit is null)
+            if (owned is RealHerdrContractTarget target)
             {
-                await DumpScreenAsync(runtime, sessionId, "nonce-miss", cancellationToken);
-                throw HerdrRealCliCanarySupport.BootStallSkip(
-                    "codex",
-                    "stub never saw the nonce on POST /v1/responses. Measured 2026-08-30 (CARD-0133 S0, codex-cli "
-                    + "0.151.0): the body renders in the composer and the Enter is inserted as a newline — Codex's "
-                    + "PasteBurst suppresses Enter for 120 ms after a typed burst, and the production 20 ms gap is inside "
-                    + $"it (this run: gap={HerdrRealCliCanarySupport.EnterGapMs} ms). It passes with "
-                    + "ANTIPHON_STUB_ENTER_GAP_MS=200 or ANTIPHON_STUB_CODEX_DISABLE_PASTE_BURST=1; the default stays at "
-                    + "production shape so this canary keeps detecting the wedge.");
+                var sidecar = HerdrPaneSidecar.TryLoad(HerdrPaneSidecar.PathFor(logs, sessionId)).ShouldNotBeNull();
+                sidecar.SessionId.ShouldBe(sessionId);
+                await HerdrCodexTurn.MeasureAsync(runtime, sessionId, sidecar.PaneId, herdrClient, stub, prompt, nonce,
+                    reply, syntheticKey, target.Info!.Version, cancellationToken);
             }
+            else
+            {
+                await DumpScreenAsync(runtime, sessionId, "before-typing", cancellationToken);
+                await HerdrRealCliCanarySupport.SendWrappedBodyAsync(runtime, sessionId, prompt, cancellationToken);
 
-            chatHit.Headers.ShouldContainKey("Authorization");
-            chatHit.Headers["Authorization"].ShouldBe([$"Bearer {syntheticKey}"]);
+                var chatHit = await stub.Requests.WaitForAsync(
+                    r => r.Method == "POST"
+                         && r.Path == "/v1/responses"
+                         && r.Body.Contains(nonce, StringComparison.Ordinal),
+                    TimeSpan.FromSeconds(60));
+                if (chatHit is null)
+                {
+                    await DumpScreenAsync(runtime, sessionId, "nonce-miss", cancellationToken);
+                    throw HerdrRealCliCanarySupport.BootStallSkip(
+                        "codex",
+                        "stub never saw the nonce on POST /v1/responses. Measured 2026-08-30 (CARD-0133 S0, codex-cli "
+                        + "0.151.0): the body renders in the composer and the Enter is inserted as a newline — Codex's "
+                        + "PasteBurst suppresses Enter for 120 ms after a typed burst, and the production 20 ms gap is inside "
+                        + $"it (this run: gap={HerdrRealCliCanarySupport.EnterGapMs} ms). It passes with "
+                        + "ANTIPHON_STUB_ENTER_GAP_MS=200 or ANTIPHON_STUB_CODEX_DISABLE_PASTE_BURST=1; the default stays at "
+                        + "production shape so this canary keeps detecting the wedge.");
+                }
+
+                chatHit.Headers.ShouldContainKey("Authorization");
+                chatHit.Headers["Authorization"].ShouldBe([$"Bearer {syntheticKey}"]);
+            }
 
             // CARD-2502: recorded, not required. codex-cli 0.170.0 and 0.177.4 read no provider model list (measured
             // 2026-12-15); the nonce on POST /v1/responses proves the redirect. Any read must carry the synthetic Bearer.
             var models = stub.Requests.All.Where(r => r.Method == "GET" && r.Path == "/v1/models").ToList();
-            Console.WriteLine($"GET /v1/models seen {models.Count} time(s) (recorded, not asserted)");
-            models.ShouldAllBe(
-                r => r.Headers.ContainsKey("Authorization")
-                     && r.Headers["Authorization"].SequenceEqual(new[] { $"Bearer {syntheticKey}" }),
-                "a model-list read carries the synthetic Bearer");
-            stub.Requests.All.ShouldAllBe(r => r.ListenPort == stub.ListenPort);
+            if (pin is null) Console.WriteLine($"GET /v1/models seen {models.Count} time(s) (recorded, not asserted)");
+            models.All(r => r.Headers.TryGetValue("Authorization", out var auth)
+                && auth.SequenceEqual(new[] { $"Bearer {syntheticKey}" })).ShouldBeTrue("model-list authentication");
+            stub.Requests.All.All(r => r.ListenPort == stub.ListenPort).ShouldBeTrue("local stub only");
 
-            await WaitForUserPromptAsync(runtime, sessionId, nonce, TimeSpan.FromSeconds(45), cancellationToken);
+            if (pin is null) await WaitForUserPromptAsync(runtime, sessionId, nonce, TimeSpan.FromSeconds(45), cancellationToken);
 
-            await MeasureD1ViaRuntimeAsync(runtime, sessionId, cancellationToken);
+            await MeasureD1ViaRuntimeAsync(runtime, sessionId, pin is not null, cancellationToken);
 
             var killed = await runtime.KillAsync(sessionId, TimeSpan.FromSeconds(10), CancellationToken.None);
             killed.Status.ShouldBe("Exited");
@@ -187,8 +199,9 @@ public class CodexHerdrRealCliStubProxyCanaryTests
         {
             try { await runtime.KillAsync(sessionId, TimeSpan.FromSeconds(5), CancellationToken.None); }
             catch { /* teardown */ }
-            HerdrRealCliCanarySupport.WriteProbeResults(
-                HerdrRealCliCanarySupport.Log.RenderMarkdown(HerdrRealCliCanarySupport.K9Line));
+            if (pin is null)
+                HerdrRealCliCanarySupport.WriteProbeResults(
+                    HerdrRealCliCanarySupport.Log.RenderMarkdown(HerdrRealCliCanarySupport.K9Line));
         }
     }
 
@@ -408,7 +421,7 @@ public class CodexHerdrRealCliStubProxyCanaryTests
     private static async Task MeasureD1ViaRuntimeAsync(
         SessionRunnerRuntime runtime,
         Guid sessionId,
-        CancellationToken ct)
+        bool pinned, CancellationToken ct)
     {
         foreach (var size in new[] { 43_200, 86_400 })
         {
@@ -444,7 +457,7 @@ public class CodexHerdrRealCliStubProxyCanaryTests
             {
                 sw.Stop();
                 HerdrRealCliCanarySupport.Log.Add(
-                    $"D1 codex {size}B: threw {ex.GetType().Name}: {ex.Message} elapsedMs={sw.ElapsedMilliseconds}");
+                    $"D1 codex {size}B: threw {ex.GetType().Name} {(pinned ? "" : ex.Message)} elapsedMs={sw.ElapsedMilliseconds}");
             }
         }
     }
