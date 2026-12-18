@@ -5718,7 +5718,7 @@
         "DispatchHoldVisibilityTests",
         "RepositoryMutationLeaseOwnerTests",
         "RolePolicyToolBundleDispatchTests",
-        "ImpactedClassesSelectorTests"
+        "DerivedImpactIndexTests"
       ],
       "owedClasses": [
         "AgentTaskCommitEndpointTests",
@@ -65510,6 +65510,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/RetirementWorkerStartupHook.cs",
       "classes": [
+        "RepositoryChildRecoveryTests",
         "WorktreeResidueRecoveryTests"
       ]
     },
