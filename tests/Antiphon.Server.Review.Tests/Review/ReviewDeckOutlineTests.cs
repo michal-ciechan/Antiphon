@@ -345,6 +345,98 @@ public sealed class ReviewDeckOutlineTests
         Flow(changed.Story.Slides[0]).Nodes.Single().Id.ShouldBe("queued");
     }
 
+    private static ReviewDeckPrevious Previous(ReviewDeckResult result) => ReviewDeckPrevious.Parse(new ReviewDeck
+    {
+        HeadSha = Head,
+        StoryJson = ReviewWalk.ToJson(result.Story),
+        HunksJson = ReviewWalk.ToJson(result.Hunks),
+    }).ShouldNotBeNull();
+
+    [Test]
+    public async Task C2566_IncrementalKeepsEachFittedSummary()
+    {
+        const string outline = """[{"slide":"story","words":120},{"slide":"change","words":20}]""";
+        var inputs = Inputs();
+        var draft = Outlined(inputs, outline);
+        var previous = Previous(await ReviewDeckBuilder.AssembleAsync(draft, Answer(), Read, CancellationToken.None));
+        static DeckSummaryBlock Summary(DeckSlide slide) => slide.Columns[0].Single().ShouldBeOfType<DeckSummaryBlock>();
+        previous.Keys.ShouldBe(["story", "change"]);
+        previous.Story.Slides.Select(s => SummaryWords(Summary(s))).ShouldBe([27, 20]);
+
+        var state = ReviewDeckIncremental.Start(previous, draft);
+        var rebuilt = await ReviewDeckBuilder.AssembleAsync(draft, state.Answer(), Read, CancellationToken.None);
+        rebuilt.Story.Slides.Select(s => Summary(s).Why.Text).ShouldBe(["Callers need a per-request limit", "Callers need…"]);
+        Summary(rebuilt.Story.Slides[0]).Points.Single().Text.ShouldBe("Defaults stay at three");
+        Summary(rebuilt.Story.Slides[1]).Points.ShouldBeEmpty();
+        var same = ReviewDeckIncremental.Compare(previous, rebuilt.Story, state);
+        same.Carried.OrderBy(p => p.Key).Select(p => (p.Key, p.Value)).ShouldBe([(0, 0), (1, 1)]);
+        same.Changes.Select(c => (c.Id, c.Status, c.CarriedFrom)).ShouldBe([("story", "unchanged", Head), ("change", "unchanged", Head)]);
+
+        var changed = Outlined(inputs with { Categorisation = inputs.Categorisation! with { Reach = 4 } }, outline);
+        var update = ReviewDeckIncremental.Start(previous, changed);
+        var current = await ReviewDeckBuilder.AssembleAsync(changed, update.Answer(), Read, CancellationToken.None);
+        foreach (var slide in current.Story.Slides)
+        {
+            var risk = Summary(slide).Risk;
+            (risk.Level, risk.Reason.Label).ShouldBe(("high", "verified"));
+            risk.Reason.Text.ShouldContain("score is 4 of 5");
+        }
+        ReviewDeckIncremental.Compare(previous, current.Story, update).Carried.ShouldBeEmpty();
+    }
+
+    private static DeckQuestionBlock Question(DeckStory story) =>
+        story.Slides.Single().Columns.Single().Single().ShouldBeOfType<DeckQuestionBlock>();
+
+    private static async Task<(ReviewDeckDraft Draft, ReviewDeckPrevious Previous)> ShortenedQuestionAsync()
+    {
+        var inputs = Inputs();
+        var prefix = string.Join(" ", Enumerable.Range(1, 19).Select(i => $"word{i}"));
+        var finding = inputs.Findings.Single() with { Title = prefix + " retries" };
+        var draft = Outlined(inputs with { Findings = [finding] }, """[{"slide":"questions","words":20}]""");
+        var previous = Previous(await ReviewDeckBuilder.AssembleAsync(draft, """
+            {"summary":{"headline":"Retries","why":"Bound retries","risk":{"level":"low"}},"flows":[],
+             "asks":[{"id":"q1","ask":"Intentional?"}],"questions":[],"rollout":[]}
+            """, Read, CancellationToken.None));
+        var question = Question(previous.Story);
+        question.Body.ShouldBe(new DeckText(prefix + "…", "verified"));
+        question.Ask.ShouldBe("Intentional?");
+        return (draft, previous);
+    }
+
+    [Test]
+    public async Task C2566_SlideContextKeepsAskForShortenedSeed()
+    {
+        var (draft, previous) = await ShortenedQuestionAsync();
+        DeckQuestionBlock Context(ReviewDeckDraft current)
+        {
+            var request = ReviewDeckBuilder.SlideRequest(current, previous.Story, 0, "questions");
+            return Question(DeckStory.Read(request.Inputs.Single(i => i.Name == "deck.story").Body).ShouldNotBeNull());
+        }
+
+        var question = Context(draft);
+        question.Ask.ShouldBe("Intentional?");
+        question.Body.ShouldBe(Question(previous.Story).Body);
+        question.Refs.ShouldBe([new DeckRef("src/Retry.cs", 12, true)]);
+
+        // A different finding can have the same check, location and visible prefix.
+        var finding = draft.Inputs.Findings.Single();
+        var replacement = finding with { Title = finding.Title.Replace("retries", "timeouts") };
+        var changed = Outlined(draft.Inputs with { Findings = [replacement] }, """[{"slide":"questions","words":20}]""");
+        Context(changed).Ask.ShouldBe("word1…");
+    }
+
+    [Test]
+    public async Task C2566_IncrementalCarriesAskForShortenedSeed()
+    {
+        var (draft, previous) = await ShortenedQuestionAsync();
+        var state = ReviewDeckIncremental.Start(previous, draft);
+        var rebuilt = await ReviewDeckBuilder.AssembleAsync(draft, state.Answer(), Read, CancellationToken.None);
+        Question(rebuilt.Story).Ask.ShouldBe("Intentional?");
+        var same = ReviewDeckIncremental.Compare(previous, rebuilt.Story, state);
+        same.Carried.Select(p => (p.Key, p.Value)).ShouldBe([(0, 0)]);
+        same.Changes.Select(c => (c.Id, c.Status, c.CarriedFrom)).ShouldBe([("questions", "unchanged", Head)]);
+    }
+
     [Test]
     public async Task C2566_EmptySelectionRemainsNavigable()
     {
