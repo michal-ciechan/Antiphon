@@ -103,7 +103,8 @@ function QueueRow({ item, viewer, now }: { item: QueueItemDto; viewer: ReviewVie
           <Text size="xs" ff="monospace" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
             · R{run.round}
           </Text>
-          <RunHealthBadge run={run} />
+          {/* This row shows its own gate's note below. The run summary can name another gate. */}
+          <RunHealthBadge run={run} showHostApproval={false} />
           {/* CARD-2540 (GitHub #297): automatic rounds on the PR are paused. */}
           <PausedBadge run={run} />
         </Group>

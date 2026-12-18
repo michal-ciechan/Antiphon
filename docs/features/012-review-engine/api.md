@@ -80,6 +80,7 @@ interface ReviewRunSummaryDto {
   round: number; botOnlyRounds: number; needsHumanApproval: boolean | null
   openFindings: number; openBlockers: number
   openBelowBar: number /* GitHub #267: open findings placed below their round's bar; part of openFindings, none blocks */
+  openGate?: ReviewOpenGateDto | null /* The newest open gate. A queue item's own gate can differ. */
   checks?: { headSha: string; state: 'passed' | 'pending' | 'failed' | 'none' | 'off'; passed: number; total: number; summary: string; readAt: string; checks: { name: string; state: 'passed' | 'failed' | 'pending' | 'expected'; url: string | null; description: string | null /* GitHub #337: the code host's line about it */; waitsForApprovals: boolean /* GitHub #337: waiting, and its description speaks of approvals */ }[]; unknown: boolean /* GitHub #333: could not be read (CI unknown) */; latest?: /* GitHub #333: a behind run's checks on the PR's latest head, same shape */ object | null; watching: boolean /* GitHub #337: approved under WaitForChecks watch; the checks are read after the approval */; announced: string | null /* GitHub #337: the failed set a watched run last announced */ } /* GitHub #283: the required checks as await-checks last read them on the current head; absent until then or after a push */
   clean: boolean /* GitHub #283: no open finding above the bar and every required check passed on the head (checks state passed, none or off) */
   openAdvice: number /* GitHub #267: open worth-advice majors (WorthAdviceBelow); part of openFindings, none blocks */
@@ -199,6 +200,12 @@ interface ReviewFindingDto {
 
 interface FindingResponseRequest {
   action: FindingAction; reasonCategory?: ReasonCategory; scope?: DismissScope; text?: string
+}
+
+interface ReviewOpenGateDto {
+  id: string; kind: GateKind; nodeId: string | null; title: string; assignee: string | null; openedAt: string
+  assigneeLogin: string | null; addressedTo: string[]; reasonDetails: GateReason[]; teamKey: string | null
+  hostApproval?: HostApprovalNote | null /* GitHub #334: the recorded approval. Only an undismissed note flags the run. */
 }
 
 interface ReviewGateDto {

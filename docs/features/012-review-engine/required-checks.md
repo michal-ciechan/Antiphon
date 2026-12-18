@@ -135,6 +135,11 @@ otherwise the open findings by severity (`❌ 1 blocker · 2 major`, `⚠️ 1 m
 the checks' state (`⏳ CI running (2/4)`, `🔴 CI failed: build`) and `👤 needs approval` at a human gate. Hovering it lists the open
 findings (linked to the run's findings tab), each awaited check with its state (linked to the code host) and the open gate's reasons.
 
+On the runs table, board and sections, an undismissed approval on the newest open gate changes the pink gate label to
+`👤 GitHub approval by @lee at abc1234 · gate open`. The SHA identifies the commit Lee approved, which may predate the reviewed
+head. The label omits the SHA if GitHub supplied none. The gate still needs a decision. A missing or dismissed approval leaves
+`👤 needs approval`. The review queue keeps that short label and shows the full note for the row's own gate, including any dismissal.
+
 The list API returns the same: `checks` (the last read on the current head; absent until the run reaches `await-checks` or a
 person's gate, and after a push until it is read again) and `clean`. Filter with `checks:failed`, `checks:pending`, `clean:true` or
 `blocker:>0` ([queue-filters.md](queue-filters.md)).
@@ -145,13 +150,19 @@ poll when none are kept for the head or the kept ones are still pending or faile
 (10) or more minutes ago. So its badge, `clean:` and the team chaser (chasers.md) see where CI stands, and the open gate's panel on the
 run page lists the required checks for the approver. With `WaitForChecks: off` they read `off` and nothing is asked of the host.
 
-GitHub #333: checks that could not be read (`CI unknown`, for example a 404 on branch protection before CARD-2557) are never
-settled, so they are read again on each refresh and due poll. The badge shows them as `❔ CI unknown`, `checks:unknown` finds them,
-and the list API marks them `unknown: true`. A run **behind** the PR head (new commits started no round: the bot-round-limit gate
-holds them, a trigger rule refused the round, or rounds are paused) reads its checks too, on each sync and poll at most every
-`GateChecksRefreshMinutes`. It reads the reviewed head's again while they are not settled, and the latest head's beside them, as
-`checks.latest`. When the reviewed head's could not be read, the latest head's say where CI stands for the badge
-(`❔ reviewed head: CI unknown · latest head: ✅ CI 3/3 passed`), `clean:`, `checks:` and the team digest.
+GitHub #333 treats a read error such as a 404 on branch protection as unsettled. The badge shows `❔ CI unknown`,
+`checks:unknown` finds it and the list API marks the snapshot `unknown: true`.
+
+When new commits start no round, the run falls **behind** the PR head. If the API supplies `checks.latest`, the hover card,
+open gate panel and run header (when it shows checks) list **Reviewed** then **Latest**, each with its own short SHA, summary
+and check links. Both stay visible after a successful reread. The reviewed result still drives the compact badge, `clean:`,
+`checks:` and the team digest. Only when that read is unknown do they use the latest result. The badge then shows both states,
+for example `❔ reviewed head: CI unknown · latest head: ✅ CI 3/3 passed`.
+
+For a behind run that tracks checks or waits at a gate, sync and polling evaluate each head separately. A new latest SHA
+gets an immediate read. After a read error, syncing again within `Review:Polling:GateChecksRefreshMinutes` (default 10 minutes)
+can still show the old error until the next due sync or poll. Periodic recovery requires polling to be enabled. A change on
+GitHub just after a read can also leave that snapshot out of date until the next read.
 
 A repo workflow that leaves `await-checks` out (an overlay that keeps the old `needs-human-approval[no] -> bot-approve` edge) approves
 without waiting, as before.

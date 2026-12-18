@@ -292,6 +292,8 @@ export interface ReviewOpenGateDto {
   reasonDetails?: GateReasonDto[]
   /** GitHub #287: the team the gate waits on; owner chips beside it show it once, highlighted. */
   teamKey?: string | null
+  /** GitHub #334: the approval recorded on this open gate, including any later dismissal. */
+  hostApproval?: ReviewHostApprovalNote | null
 }
 
 /** GitHub #88: one write a dry run would have sent to the code host. */
