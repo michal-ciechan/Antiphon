@@ -1,0 +1,44 @@
+[
+  {
+    "version": "0.8.2",
+    "protocol": 20,
+    "archiveSha256": "0ab3d0fe1434d55757997542b978c771d642987bb15a7130f4160f0db38821d5",
+    "schemaSha256": "c48f1f54ee0150ca27e11fd44455fe94aeadb20fdf4e4a62393ed822a4e5b150"
+  },
+  {
+    "version": "0.9.0",
+    "protocol": 22,
+    "archiveSha256": "b4508c445de1c1a68c760a01735da2aba2fa214b2aafd4b07f732e49b2a64b11",
+    "schemaSha256": "5fb46b13fdaf39c88cf699b9806685868c7ee6b0142523d84391b1606416dc0a"
+  },
+  {
+    "version": "0.9.1",
+    "protocol": 22,
+    "archiveSha256": "04ce380cac5af27bfcf75d0951ac49b7afe4c984aee8852985806d4f71f93a6e",
+    "schemaSha256": "226d4ecbd128d2e6bc84e4c8ddcec21ba9c7e51a0aafffcf087111ead3f1fa9a"
+  },
+  {
+    "version": "0.9.2",
+    "protocol": 22,
+    "archiveSha256": "de7529c55f3083a444f74673399ed16d1abe45ff08a43dbfea99e4d0edf47d42",
+    "schemaSha256": "9e2af207e9aa8183d4aeca5fde9cc48e7909bb40cdbd7cf21608a6d3ea78075b"
+  },
+  {
+    "version": "0.9.3",
+    "protocol": 22,
+    "archiveSha256": "c75b1fa49f7a3ba4b8b11789912a6147e4214a3b6fd3556d0f80076c8887d795",
+    "schemaSha256": "9e2af207e9aa8183d4aeca5fde9cc48e7909bb40cdbd7cf21608a6d3ea78075b"
+  },
+  {
+    "version": "0.9.4",
+    "protocol": 22,
+    "archiveSha256": "0e4ccb5cd7b6ca464a69637cda66d3c93334ebc057c50c5878b8e89e1a20afee",
+    "schemaSha256": "9e2af207e9aa8183d4aeca5fde9cc48e7909bb40cdbd7cf21608a6d3ea78075b"
+  },
+  {
+    "version": "0.9.5",
+    "protocol": 22,
+    "archiveSha256": "d2c6c9c971c43a0bfdde8c692a9a1a7a45c3e4807cd01ae45662b4734fac1cbf",
+    "schemaSha256": "9e2af207e9aa8183d4aeca5fde9cc48e7909bb40cdbd7cf21608a6d3ea78075b"
+  }
+]
