@@ -44,7 +44,7 @@ function checksSegment(checks: ReviewRunChecksDto | null | undefined): HealthPar
   const after = checks?.watching ? ' after approval' : ''
   if (checks?.state === 'failed') {
     const failed = checks.checks.filter((c) => c.state === 'failed').map((c) => c.name)
-    return { key: 'checks', label: `🔴 CI failed${after}: ${failed.slice(0, 2).join(', ')}${failed.length > 2 ? ` +${failed.length - 2}` : ''}`, color: 'danger' }
+    return { key: 'checks', label: `🔴 CI failed${checks.watching ? ' (watch)' : ''}: ${failed.slice(0, 2).join(', ')}${failed.length > 2 ? ` +${failed.length - 2}` : ''}`, color: 'danger' }
   }
   if (checks?.unknown) return { key: 'checks', label: '❔ CI unknown', color: 'gray' }
   if (checks?.state === 'pending') return { key: 'checks', label: `⏳ CI running${after} (${checks.passed}/${checks.total})`, color: 'cyan' }
