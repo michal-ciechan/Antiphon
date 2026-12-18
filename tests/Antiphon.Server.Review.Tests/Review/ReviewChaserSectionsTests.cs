@@ -92,6 +92,34 @@ public sealed class ReviewChaserSectionsTests
         none.Hash.ShouldNotBe(digest.Hash);
     }
 
+    /// <summary>
+    /// GitHub #345: the <c>review.digest.ready</c> payload carries the resolved line limits (the chaser's and each section's, its own else
+    /// the chaser's) and <c>quietWhenEmpty</c>, so a notifier rendering the event itself follows the team layer without parsing the text.
+    /// </summary>
+    [Test]
+    public void GH345_the_digest_event_carries_each_sections_resolved_max_lines_and_quiet_when_empty()
+    {
+        var config = ReviewChasers.ForTeam(new ReviewChasersSettings { Team = new ReviewChaserSettings { MaxLines = 3 } }, Team, null, TeamLayer);
+        var clean = Run(1, "Clean at the gate", ReviewRunStatus.AtGate, clean: true, gate: Gate(ReviewGateKind.ApprovalGate, Now.AddDays(-1)));
+        var digest = ReviewChasers.BuildTeam([clean], Team, config, ReviewQueryContext.Empty(Now), Now, Base);
+
+        using var quiet = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(
+            ReviewChaserService.Event(digest, config, [], Now), System.Text.Json.JsonSerializerOptions.Web)); // the outbox writes web (camelCase) JSON
+        quiet.RootElement.GetProperty("maxLines").GetInt32().ShouldBe(3);
+        quiet.RootElement.GetProperty("quietWhenEmpty").GetBoolean().ShouldBeTrue("the default");
+        quiet.RootElement.GetProperty("sections").EnumerateArray().Select(s => (s.GetProperty("title").GetString(), s.GetProperty("maxLines").GetInt32(),
+            s.GetProperty("total").GetInt32())).ShouldBe([
+            ("Ready, waiting for an approval or a merge", 3, 1), ("Approved on GitHub, Antiphon gate still open", 3, 0),
+            ("Waiting for the team to decide a gate", 1, 0), ("Behind: new commits not reviewed", 3, 0)],
+            "a section's own maxLines wins, else the chaser's");
+
+        var loudConfig = config with { QuietWhenEmpty = false };
+        using var loud = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(ReviewChaserService.Event(
+            ReviewChasers.BuildTeam([clean], Team, loudConfig, ReviewQueryContext.Empty(Now), Now, Base), loudConfig, ["slack:C1"], Now),
+            System.Text.Json.JsonSerializerOptions.Web));
+        loud.RootElement.GetProperty("quietWhenEmpty").GetBoolean().ShouldBeFalse();
+    }
+
     [Test]
     public void GH333_without_sections_the_team_digest_is_the_one_default_list_as_before_and_a_broken_section_says_so()
     {

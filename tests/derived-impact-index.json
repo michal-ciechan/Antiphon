@@ -33120,6 +33120,7 @@
     {
       "path": "server/Application/Review/Chasers/ReviewChaserService.cs",
       "classes": [
+        "ReviewChaserSectionsTests",
         "ReviewEndToEndApiTests"
       ]
     },

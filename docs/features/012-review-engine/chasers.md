@@ -149,8 +149,10 @@ chasers:
 - `hostapproved:true` lists PRs whose open gate shows an approval on GitHub by a person who may decide it
   (`Review:Policy:AcceptHostApproval` `flag`, the default; see getting-started section 7.3). Those PRs need a click, not a review.
 
-The preview and the `review.digest.ready` event carry `sections`, each with its `title`, `query`, `link`, `items`, `total`, and a
-`problem` when its query does not parse.
+The preview and the `review.digest.ready` event carry `sections`, each with its `title`, `query`, `link`, `items`, `total`, its
+resolved `maxLines` (the section's own, else the chaser's), and a `problem` when its query does not parse. They also carry the
+chaser's resolved `maxLines` and `quietWhenEmpty` (GitHub #345), so a notifier that renders the event itself lists the same number of
+lines before "+N more" and shows an empty section as "none" exactly when the layers say so, without parsing `text`.
 
 ## Opt-outs
 
@@ -177,6 +179,9 @@ A team without a channel, or an author without a linked chat account, gets no ch
 { "kind": "team", "target": "acme/payments", "at": "…", "total": 3, "query": "owner:@acme/payments …", "link": "https://…/reviews?q=…",
   "items": [{ "runId": "…", "repo": "acme/api", "prNumber": 41, "title": "Add the ledger", "author": "dana", "since": "…",
               "waitingHours": 49.5, "action": "needs @acme/payments approval (touches the payments API)", "link": "https://…/reviews/…" }],
+  "sections": [{ "title": "Ready, waiting for an approval or a merge", "query": "…", "link": "…", "items": [ … ], "total": 3, "problem": null,
+                 "maxLines": 10 }],
+  "maxLines": 10, "quietWhenEmpty": true,
   "text": "**Review chaser for acme/payments: …", "sentTo": ["slack:C0123ABC"] }
 ```
 
