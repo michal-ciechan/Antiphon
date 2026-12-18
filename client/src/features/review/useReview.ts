@@ -293,7 +293,8 @@ export function useReconcileReviewRun(runId: string) {
 export function useRequestReviewRound(runId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (request: ReviewRoundRequest) => reviewApi().requestRound(runId, request),
+    mutationFn: ({ expectedGateId, ...body }: ReviewRoundRequest & { expectedGateId?: string }) =>
+      expectedGateId === undefined ? reviewApi().requestRound(runId, body) : reviewApi().requestGateRound(runId, expectedGateId, body),
     onSuccess: (run) => queryClient.setQueryData(reviewEngineKeys.run(runId), run),
     onSettled: () => invalidateRun(queryClient, runId),
   })

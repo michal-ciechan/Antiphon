@@ -1652,8 +1652,6 @@ export interface ReviewIntakeResolutionDto {
 /** `POST /api/review-runs/{id}/rounds` (contract v0.5): a manual round, same round, with an optional steer. */
 export interface ReviewRoundRequest {
   steerPrompt?: string
-  /** Sent as X-Review-Gate-Id so a retry cannot decide a later gate. */
-  expectedGateId?: string
 }
 
 /** `POST /api/review-runs/{id}/close`: an optional reason (at most 2,000 characters), kept in the run's history. */
@@ -1791,10 +1789,9 @@ export interface ReviewApi {
   refreshRun(runId: string): Promise<void>
   /** GitHub #66: close out the PR's review conversations (also on a merged or closed run). */
   reconcileRun(runId: string): Promise<{ verdicts: { key: string; verdict: string; detail: string }[] }>
-  /**
-   * A manual review round with an optional steer. 409 when the run waits at a gate (decide it with
-   * another round instead), is finished, or is already reviewing.
-   */
+  /** A gated round names the gate the viewer saw, so a retry cannot decide a later gate. */
+  requestGateRound(runId: string, gateId: string, request: ReviewRoundRequest): Promise<ReviewRunDetailDto>
+  /** A manual round away from a human gate. A newly opened gate causes a conflict. */
   requestRound(runId: string, request: ReviewRoundRequest): Promise<ReviewRunDetailDto>
   /**
    * CARD-2540 (GitHub #297): pause automatic rounds on the run's PR (as `/antiphon pause`), with an optional reason; pushes then start
@@ -1918,8 +1915,8 @@ export const httpReviewApi: ReviewApi = {
   getContextLookups: (runId) => apiGet(`/review-runs/${enc(runId)}/context-reads`),
   refreshRun: (runId) => apiPost(`/review-runs/${enc(runId)}/refresh`, {}),
   reconcileRun: (runId) => apiPost(`/review-runs/${enc(runId)}/reconcile`, {}),
-  requestRound: (runId, { expectedGateId, ...body }) =>
-    apiPost(`/review-runs/${enc(runId)}/rounds`, body, expectedGateId ? { 'X-Review-Gate-Id': expectedGateId } : undefined),
+  requestGateRound: (runId, gateId, request) => apiPost(`/review-runs/${enc(runId)}/rounds`, request, { 'X-Review-Gate-Id': gateId }),
+  requestRound: (runId, request) => apiPost(`/review-runs/${enc(runId)}/rounds`, request),
   pauseRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/pause`, request),
   resumeRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/resume`, request ?? {}),
   closeRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/close`, request),
