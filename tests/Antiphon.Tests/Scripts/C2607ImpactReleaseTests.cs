@@ -358,7 +358,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             journal["asset:" + name + ":digest"]!.ToString().ShouldBe(TestSelectionJson.Sha256Text(asset));
         }
         w.Notes.ShouldContain($"Impact executed groups 6, carried groups {carried}");
-        w.Notes.ShouldNotContain("c2607-private", "public-notes");
+        w.Notes.Contains("c2607-private", StringComparison.Ordinal).ShouldBeFalse("public-notes");
         JsonSerializer.Serialize(ReleaseGatePublication.NewManifest(Map(("tag", "original")))).ShouldBe("""
             {"schemaVersion":1,"repository":null,"tag":"original","candidateRef":null,"candidateId":null,"sha":null,"nativeRunId":null,"windmillJobId":null,"scheduleSlot":null,"startedAt":null,"completedAt":null,"policyHash":null,"profile":null,"scriptHashes":null,"buildHash":null,"bundleHash":null,"suites":null,"exclusions":null,"summaryDigest":null,"capabilities":null,"publicationAuthorityDigest":null}
             """, "full-shape");
@@ -953,7 +953,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         {
             var before = Snapshot();
             var result = Publish(preview, run, change);
-            result.Refusal.ShouldContain(reason, label + " " + result.Refusal);
+            result.Refusal.Contains(reason, StringComparison.Ordinal).ShouldBeTrue(label + " expected " + reason + ", got " + result.Refusal);
             (result.ExitCode, result.Published).ShouldBe((3, false), label);
             Snapshot().ShouldBe(before, label);
         }
@@ -965,7 +965,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         {
             var before = Snapshot();
             var result = Promote(preview);
-            result.Refusal.ShouldContain(reason, label);
+            result.Refusal.Contains(reason, StringComparison.Ordinal).ShouldBeTrue(label + " expected " + reason + ", got " + result.Refusal);
             (result.ExitCode, result.Promoted, result.Resumed).ShouldBe((3, false, false), label);
             Snapshot().ShouldBe(before, label);
         }
