@@ -13,7 +13,9 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
@@ -1839,6 +1841,15 @@ public sealed class ReviewDeckSlideTests
             .AddScoped<IReviewStore, ReviewStore>()
             .AddScoped<IReviewServiceStore, ReviewServiceStore>()
             .AddScoped<ReviewService>()
+            // ReviewService resolves the run's credentials since f25a4517b0 (CARD-2571 summary delivery).
+            .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
+            .AddSingleton<ReviewCredentialKeys>()
+            .AddSingleton<ReviewCredentialResolver>()
+            .AddScoped<IReviewPollingStore, ReviewPollingStore>()
+            .AddScoped<IReviewFindingSyncStore, ReviewFindingSyncStore>()
+            .AddScoped(sp => new ReviewPublications(sp.GetRequiredService<IReviewPollingStore>(), sp.GetRequiredService<IReviewFindingSyncStore>(),
+                sp.GetRequiredService<IUnitOfWork>(), sp.GetRequiredService<CodeHostRouter>(), sp.GetRequiredService<TimeProvider>(),
+                NullLogger<ReviewPublications>.Instance))
             .AddScoped<ReviewIntake>()
             .AddSingleton<ReviewExecutorSignal>()
             .AddSingleton<IEventBus, MockEventBus>()

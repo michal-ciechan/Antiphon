@@ -34409,6 +34409,7 @@
       "path": "server/Application/Review/ReviewCredentialKeys.cs",
       "classes": [
         "ReviewCredentialHotReloadTests",
+        "ReviewDeckSlideTests",
         "ReviewStoredCredentialTests"
       ]
     },
@@ -34417,6 +34418,7 @@
       "classes": [
         "ReviewCredentialHotReloadTests",
         "ReviewCredentialProfileTests",
+        "ReviewDeckSlideTests",
         "ReviewStoredCredentialTests"
       ]
     },
@@ -35204,6 +35206,7 @@
     {
       "path": "server/Application/Review/ReviewPublications.cs",
       "classes": [
+        "ReviewDeckSlideTests",
         "ReviewPollingApiTests"
       ]
     },
@@ -49647,7 +49650,8 @@
       "classes": [
         "Phase9ReviewFindingSyncStoreTests",
         "ReviewCallCapWorkflowTests",
-        "ReviewCliFailureWorkflowTests"
+        "ReviewCliFailureWorkflowTests",
+        "ReviewDeckSlideTests"
       ]
     },
     {
@@ -49732,7 +49736,8 @@
     {
       "path": "server/Infrastructure/Data/ReviewPollingStore.cs",
       "classes": [
-        "Phase9ReviewPollingStoreTests"
+        "Phase9ReviewPollingStoreTests",
+        "ReviewDeckSlideTests"
       ]
     },
     {
