@@ -1,6 +1,8 @@
+using System.Security.Cryptography;
 using System.Text;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Checks;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -152,6 +154,124 @@ public class ReviewPromptPrefixCacheTests
         var followed = log.Entries.Single(e => e.Fields["WarmupKey"] is "active" && e.Fields["WarmupRole"] is "follower");
         followed.CheckWait("first output", 5, 20);
         followed.Fields["LeadFirstOutputSeconds"].ShouldBe(7d);
+    }
+
+    [Test]
+    public async Task C2603_cli_shard_cache()
+    {
+        static string Hash(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+        static string Patch(string path, string addition) =>
+            $"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n-Old();\n+{addition}();\n";
+
+        var sections = ReviewDiffAnchors.Sections(Patch("src/A.cs", "Alpha") + Patch("src/B.cs", "Bravo"));
+        var diff = ReviewPackDiff.Build(["src/A.cs", "src/B.cs"], sections, budget: 32);
+        diff.Files.Select(f => f.State).ShouldBe([ReviewPackDiffState.Headers, ReviewPackDiffState.Headers]);
+        ReviewGroup[] groups =
+        [
+            new("security", ["SEED-0001"], false, "deep", 100),
+            new("style", ["SEED-0002"], false, "deep", 100),
+            new("design", ["SEED-0003"], false, "deep", 100),
+        ];
+        var shards = ReviewPackShards.Assign(diff, [(groups[0].Key, null), (groups[1].Key, null), (groups[2].Key, null)], 1_000);
+        shards.Count.ShouldBe(2);
+        shards.Values.Select(s => s.Paths.Single()).Order().ShouldBe(["src/A.cs", "src/B.cs"]);
+
+        var prefix = "## Diff\r\n";
+        var sharedSpans = new List<ReviewPromptSpan>();
+        foreach (var part in diff.Parts)
+        {
+            sharedSpans.Add(new("diff", prefix.Length, part.Text.Length));
+            prefix += part.Text;
+        }
+        sharedSpans.Count.ShouldBe(2);
+
+        var checks = new Dictionary<string, ReviewCheck>();
+        var references = new List<PackRef>();
+        var requests = new List<ReviewAgentRequest>();
+        // The group without a shard primes the cache for both owners.
+        foreach (var group in groups.OrderBy(g => shards.ContainsKey(g.Key)))
+        {
+            var (content, reference) = await ReviewSelectionSteps.ComposePackAsync(null!, group, checks, prefix, sharedSpans,
+                "policy", null, 4_000, CancellationToken.None, diff, shards: shards);
+            var section = shards.TryGetValue(group.Key, out var shard) ? ReviewPackShards.Section(shard, diff) : "";
+            var expected = prefix + section + ReviewSelectionSteps.Suffix(group, checks, diff, shards: shards) + "policy";
+            content.ShouldBe(expected);
+            reference.Hash.ShouldBe(Hash(expected));
+            reference.Tokens.ShouldBe(expected.Length / 4);
+            references.Add(reference);
+            requests.Add(Group(group.Key, group.CheckIds.Single()) with { Pack = content, PackHash = reference.Hash, PackSpans = null });
+        }
+
+        var node = new ReviewNodeExecution { OutputJson = ReviewWalk.ToJson(new PacksOutput(Hash(prefix), references, 0, 0)) };
+        var stored = ReviewWalk.Output<PacksOutput>(node).ShouldNotBeNull().Packs;
+        var root = NewRoot();
+        var cli = new PromptCachingCli();
+        var runner = Runner(cli, root, new ReviewReviewerSettings { PrefixWarmup = "off" });
+        try
+        {
+            var usage = new List<ReviewAgentUsage>();
+            for (var i = 0; i < requests.Count; i++)
+            {
+                var request = requests[i];
+                var pack = stored.Single(p => p.Group == request.GroupKey && p.Hash == request.PackHash);
+                requests[i] = request with { PackSpans = pack.Spans };
+                usage.Add(await RunToEndAsync(runner, requests[i]));
+            }
+
+            var calls = cli.Calls;
+            calls.Count.ShouldBe(3);
+            calls.ShouldAllBe(c => c.SystemTokens > 0);
+            (usage[1].PrefixCache!.FirstTurnCacheRead, usage[2].PrefixCache!.FirstTurnCacheRead)
+                .ShouldBe((calls[1].SystemTokens, calls[2].SystemTokens), "both shard owners read the shared system block");
+
+            var briefs = requests.Select(r => DelegationReviewAgentRunner.FormatBrief(r, new ReviewAgentSettings(),
+                inlineLimit: int.MaxValue, hasCheckout: false)).ToArray();
+            var common = briefs[0].Text[..briefs[0].PackStart!.Value] + prefix.ReplaceLineEndings("\n");
+            var key = "pack-" + Hash(common)[..16];
+            var tokens = (common.Length + 3L) / 4;
+            for (var i = 0; i < requests.Count; i++)
+            {
+                var request = requests[i];
+                var call = calls[i];
+                call.Appended.ShouldBe(common);
+                var stdin = call.Request.Prompt;
+                (call.Appended + stdin).ShouldBe(briefs[i].Text);
+                call.Request.CustomHeaders.ShouldNotBeNull()["x-session-affinity"].ShouldBe(key);
+                foreach (var owner in shards.Values)
+                {
+                    var whole = sections[owner.Paths.Single()].ReplaceLineEndings("\n");
+                    common.ShouldNotContain(whole);
+                    (stdin.Split(whole, StringSplitOptions.None).Length - 1).ShouldBe(owner.GroupKey == request.GroupKey ? 1 : 0);
+                }
+                stdin.ShouldContain($"# Reviewer group: {request.GroupKey}");
+                stdin.ShouldContain($"You are reviewer group {request.GroupKey}");
+                stdin.ShouldContain($"\n{request.AssignedChecks.Single()}\n");
+
+                var read = i == 0 ? 0 : call.SystemTokens;
+                var write = i == 0 ? call.SystemTokens + call.UserTokens : call.UserTokens;
+                var turn = usage[i].PrefixCache.ShouldNotBeNull();
+                (turn.FirstTurnCacheRead, turn.FirstTurnCacheWrite, turn.FirstTurnUncached).ShouldBe((read, write, 0L));
+                usage[i].CacheReadTokens.ShouldBe(read);
+                usage[i].CacheWriteTokens.ShouldBe(write);
+                usage[i].UncachedInputTokens.ShouldBe(0);
+                if (i > 0)
+                    turn.PrefixTokens.ShouldBe(tokens);
+                turn.PrefixHitTokens.ShouldBe(i == 0 ? 0 : tokens);
+            }
+
+            foreach (var pack in stored)
+            {
+                var spans = pack.Spans.ShouldNotBeNull();
+                spans.Count(s => s.Source == "group-start").ShouldBe(1, pack.Group);
+                spans.Take(2).ShouldBe(sharedSpans);
+                spans[2].ShouldBe(new ReviewPromptSpan("group-start", prefix.Length, 0));
+            }
+        }
+        finally
+        {
+            await runner.DisposeAsync();
+            Delete(root);
+        }
     }
 
     [Test]

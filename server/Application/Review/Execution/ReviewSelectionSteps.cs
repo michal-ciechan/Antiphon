@@ -759,6 +759,8 @@ public static class ReviewSelectionSteps
         var checkPrefix = prefix + evidence?.Text + packageSources + configBaseline + shardSection;
         var content = checkPrefix + suffix + instructions;
         var packSpans = new List<ReviewPromptSpan>(spans);
+        // Shared files and the group's shard both use "diff". Mark the cut before any optional group sections.
+        packSpans.Add(new(ReviewPromptPrefix.GroupStart, prefix.Length, 0));
         if (evidence is not null)
             packSpans.Add(new("check-context", prefix.Length, evidence.Text.Length));
         if (!string.IsNullOrEmpty(packageSources))

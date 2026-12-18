@@ -727,6 +727,13 @@ then the group's share under "## Diff given to this group". The pack records spa
 `diff`. When reading older packs, the prompt artifact writer orders spans by start and skips overlaps so it never slices
 backwards (GitHub #309). The group's list of omitted files excludes its own share and names the group holding any other
 relevant file ("hunk headers only here; whole in the lease group's pack").
+
+GitHub #340. Both the shared diff and the shard use the `diff` label. A zero-length `group-start` span marks the end
+of the shared prefix in every new pack reference, before any optional group sections or checks. The CLI and API use
+this offset for the first cache breakpoint. It adds no text to the pack or prompt artifact and leaves both pack and
+prefix hashes unchanged. Until rebuilt, older packs without the marker still split at the first check context or checks
+span, so their shards can prevent cache reuse.
+
 Each shared-out file gets a pack ledger row (source `diff-shard`), the packs summary a "Diff shards:" line, and a reviewer's
 read of a file in its group's share counts as held. A 518-file, 579k-token diff then costs about one copy of the diff across
 all groups instead of one per group. `FullDiffTokens` (0, off, by default) sends a whole diff up to that size to every group
