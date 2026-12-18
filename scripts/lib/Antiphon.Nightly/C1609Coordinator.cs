@@ -272,6 +272,8 @@ namespace Antiphon.Nightly
                                                     throw Refuse("control-origin");
                                                 var approved = allowed.Select(RollingPs.Str).ToArray();
                                                 var rows = C1609HostProof.ReadPrivateOriginLines(_files.File.ReadAllText(Join(inventoryDirectory, "private-origins.txt")));
+                                                // Share only the live refs. Every control nonce needs a fresh observation of each exact URL.
+                                                var advertisements = new Dictionary<string, string[]>(StringComparer.Ordinal);
                                                 foreach (var row in rows)
                                                 {
                                                     var remaining = Math.Min(controlWindowMs - (int)(controlWatch.ElapsedMilliseconds - cleanupMs),
@@ -279,7 +281,8 @@ namespace Antiphon.Nightly
                                                     if (remaining <= 0) throw Refuse("control-deadline");
                                                     var timing = new C1609Timing();
                                                     record.Origins.Add(timing);
-                                                    _proof.AssertLiveOriginProof(row.Origin, row.Repo, operation, Join(previousDirectory, row.ProofName), approved, remaining, timing);
+                                                    _proof.AssertLiveOriginProof(row.Origin, row.Repo, operation, Join(previousDirectory, row.ProofName),
+                                                        approved, remaining, timing, advertisements);
                                                     // Scratch cleanup is outside the control budget.
                                                     cleanupMs += timing.CleanupMs;
                                                 }
