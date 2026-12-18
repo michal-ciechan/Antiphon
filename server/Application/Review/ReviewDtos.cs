@@ -273,6 +273,16 @@ public sealed record ReviewActiveExecutionDto(string NodeId, string? ItemKey, Da
 /// <summary>GitHub #90: which gate a parked run waits on, with a readable title.</summary>
 public sealed record ReviewOpenGateDto(Guid Id, ReviewGateKind Kind, string? NodeId, string Title, string? Assignee, DateTime OpenedAt)
 {
+    /// <summary>Decision rights for the runs list's latest and pending round controls. Other rows omit them.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ReviewGateDecision>? AllowedDecisions { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ViewerCanDecide { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ViewerCannotDecideReason { get; init; }
+
     /// <summary>GitHub #226: the assignee's login (the gate's claim), for the runs list's "Waiting for me" and "claimed by"; null when unassigned.</summary>
     public string? AssigneeLogin { get; init; }
 
@@ -310,18 +320,21 @@ public sealed record ReviewOpenGateDto(Guid Id, ReviewGateKind Kind, string? Nod
         && nodeId is { Length: > 0 } and not ("human-review" or "human-approve");
 
     /// <summary>The newest open gate; <paramref name="workflow"/> (the run's pinned one) names a custom gate by its node title.</summary>
-    public static ReviewOpenGateDto? From(IEnumerable<ReviewGate> gates, Workflows.WorkflowDefinition? workflow = null) => gates
-        .Where(g => g.Status != ReviewQueueItemStatus.Done)
-        .OrderByDescending(g => g.OpenedAt)
-        .Select(g => new ReviewOpenGateDto(g.Id, g.Kind, g.NodeId,
+    public static ReviewOpenGateDto? From(IEnumerable<ReviewGate> gates, Workflows.WorkflowDefinition? workflow = null) =>
+        Newest(gates) is { } gate ? From(gate, workflow) : null;
+
+    internal static ReviewGate? Newest(IEnumerable<ReviewGate> gates) =>
+        gates.Where(g => g.Status != ReviewQueueItemStatus.Done).MaxBy(g => g.OpenedAt);
+
+    internal static ReviewOpenGateDto From(ReviewGate g, Workflows.WorkflowDefinition? workflow) =>
+        new(g.Id, g.Kind, g.NodeId,
             TitleFor(g.Kind, g.NodeId, g.NodeId is { } node ? workflow?.Node(node)?.Title : null), g.AssigneeDisplayName ?? g.AssigneeLogin, g.OpenedAt)
         {
             AssigneeLogin = g.AssigneeLogin,
             ReasonDetails = ReviewGateReasons.Read(g.ReasonDetailsJson, g.Reasons),
             TeamKey = g.TeamKey,
             HostApproval = ReviewHostApproval.Read(g.HostApprovalJson),
-        })
-        .FirstOrDefault();
+        };
 }
 
 public sealed class ReviewRunDetailDto : ReviewRunSummaryDto

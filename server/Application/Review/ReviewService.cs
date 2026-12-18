@@ -901,7 +901,7 @@ public sealed partial class ReviewService(
             }
 
             await DropRepeatedBotEventsAsync(ct);
-            var held = newlyBehind && await AppendBotRoundLimitReasonAsync(run, pr.HeadSha, now, ct);
+            var (humanGate, held) = newlyBehind ? await RecordBehindGateAsync(run, pr.HeadSha, now, ct) : default;
             // CARD-2479 (GitHub #277): a round for the new head is already decided (the poller holds a debounced NewRound
             // refresh) or under way (the wait took the push, or the next intake has not read the head). The run is not behind:
             // the round reads the live head. Leaving BehindHeadSha alone lets a refresh that then starts no round announce it.
@@ -929,15 +929,13 @@ public sealed partial class ReviewService(
                 onChange?.Invoke(pr);
                 // Every new head needs the pending status (a status belongs to a commit); the PR comment is
                 // posted once, when the run first falls behind, so a busy PR is not flooded with one per push.
-                // CARD-2410: an open bot-round-limit gate keeps its own text. A recheck comment would be a lie,
-                // because POST /rounds stays review_run_at_gate. GitHub #277: the comment names the rule that refused an
-                // automatic round when the poller knows it, and the next round's intake edits it.
+                // Only a bot-limit hold blocks a push. Other gates affect the advice when no round is coming.
                 if (held)
-                    await AnnounceBotRoundLimitHoldAsync(run, pr.HeadSha, comment: !wasBehind, ct);
+                    await AnnounceBotRoundLimitHoldAsync(run, humanGate!, pr.HeadSha, comment: !wasBehind, ct);
                 else if (roundComing)
                     await AnnounceRoundComingAsync(run, pr.HeadSha, roundStartsIn, ct);
                 else
-                    await AnnounceBehindAsync(run, pr.HeadSha, comment: !wasBehind, refusal, ct);
+                    await AnnounceBehindAsync(run, humanGate, pr.HeadSha, comment: !wasBehind, refusal, ct);
             }
             await PublishAsync(id, ct);
             return;
@@ -1216,7 +1214,7 @@ public sealed partial class ReviewService(
             unit.Discard();
             return;
         }
-        var held = await AppendBotRoundLimitReasonAsync(run, head, now, ct);
+        var (humanGate, held) = await RecordBehindGateAsync(run, head, now, ct);
         run.BehindHeadSha = head;
         run.BehindCommits = null;
         run.BehindSince ??= now;
@@ -1224,9 +1222,9 @@ public sealed partial class ReviewService(
         await unit.SaveAsync(ct);
         await claimed.CommitAsync(ct);
         if (held)
-            await AnnounceBotRoundLimitHoldAsync(run, head, comment: !wasBehind, ct);
+            await AnnounceBotRoundLimitHoldAsync(run, humanGate!, head, comment: !wasBehind, ct);
         else
-            await AnnounceBehindAsync(run, head, comment: !wasBehind, ReviewBehindNotice.RoundFailed, ct);
+            await AnnounceBehindAsync(run, humanGate, head, comment: !wasBehind, ReviewBehindNotice.RoundFailed, ct);
         await PublishAsync(id, ct);
     }
 
@@ -1272,7 +1270,7 @@ public sealed partial class ReviewService(
     }
 
     /// <summary>The current iteration's parked execution: its latest top-level one, when it is Waiting.</summary>
-    private static ReviewNodeExecution? Parked(ReviewRun run, ReviewIteration current) =>
+    internal static ReviewNodeExecution? Parked(ReviewRun run, ReviewIteration current) =>
         run.Nodes.Where(n => n.Iteration == current.Iteration && n.ItemKey == null).MaxBy(n => n.Sequence) is { Status: ReviewNodeStatus.Waiting } parked
             ? parked
             : null;
@@ -1286,9 +1284,9 @@ public sealed partial class ReviewService(
     }
 
     /// <summary>Open gates of a run that moved on without them are closed with no decision, and their parked node skipped.</summary>
-    private async Task SupersedeGatesAsync(ReviewRun run, string why, DateTime now, CancellationToken ct)
+    private async Task SupersedeGatesAsync(ReviewRun run, string why, DateTime now, CancellationToken ct, List<ReviewGate>? open = null)
     {
-        var open = await work.OpenGatesTrackedAsync(run.Id, ct);
+        open ??= await work.OpenGatesTrackedAsync(run.Id, ct);
         foreach (var gate in open)
         {
             gate.Status = ReviewQueueItemStatus.Done;
@@ -1355,28 +1353,25 @@ public sealed partial class ReviewService(
             throw new ConflictException($"Review run {run.Id} was never read from a code host (demo data); it takes no rounds.", "review_run_not_walked");
 
         var parked = Parked(run, current);
-        // CARD-2410: once a push records BehindHeadSha, the old bypass would let POST /rounds supersede the
-        // bot-round-limit gate. That hold stays review_run_at_gate. Every other gate keeps the bypass.
-        var botRoundLimitHold = false;
-        if (run.BehindHeadSha is not null)
+        // A push can leave a human gate open. Only the person's POST may decide it, through the normal decision lock.
+        var atGate = run.Status == ReviewRunStatus.AtGate || parked?.Kind == ReviewNodeKind.Gate;
+        List<ReviewGate>? open = null;
+        if (run.BehindHeadSha is not null || atGate)
         {
-            var open = await work.OpenGatesTrackedAsync(run.Id, ct);
-            botRoundLimitHold = open.Any(gate => IsBotRoundLimitHold(run, gate));
-        }
+            open = await work.OpenGatesTrackedAsync(run.Id, ct);
+            var (gate, _) = HumanGate(run, open, parked, fallback: run.BehindHeadSha is null);
+            if (gate is not null || run.BehindHeadSha is null)
+            {
+                var offersRound = gate is not null && OffersAnotherRound(gate, await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct));
+                if (byPerson && gate is not null && offersRound)
+                    return await DecideAsync(gate.Id, new GateDecisionRequest(ReviewGateDecision.AnotherRound, steer), ct);
 
-        if (botRoundLimitHold || (run.BehindHeadSha is null && (run.Status == ReviewRunStatus.AtGate || parked is { Kind: ReviewNodeKind.Gate })))
-        {
-            // GitHub #310: a person asking for a round at a human gate (Review latest changes, Request review round, a queue row) asks for
-            // what the gate's Another round does, so it decides the gate that way, as them, with the steer: the gate's own rights apply
-            // (403 with the reason when they may not decide it). Pushes, comment commands and reconciliation stay refused: a push must not
-            // close a bot-round-limit gate (CARD-2410).
-            if (byPerson && await AnotherRoundGateAsync(run, parked, botRoundLimitHold, ct) is { } humanGate)
-                return await DecideAsync(humanGate.Id, new GateDecisionRequest(ReviewGateDecision.AnotherRound, steer), ct);
-            var gateNode = parked?.Kind == ReviewNodeKind.Gate ? parked.NodeId : "human";
-            throw new ConflictException(
-                $"Review run {run.Id} is waiting at its {gateNode} gate. A person who may decide the gate reviews the latest changes with " +
-                "Another round there (or Review latest changes on the run page), with an optional steer prompt.",
-                "review_run_at_gate");
+                var gateNode = parked?.Kind == ReviewNodeKind.Gate ? parked.NodeId : "human";
+                var advice = offersRound
+                    ? "A person who may decide the gate reviews the latest changes with Another round there (or Review latest changes on the run page), with an optional steer prompt."
+                    : "Open the gate to see the available decisions.";
+                throw new ConflictException($"Review run {run.Id} is waiting at its {gateNode} gate. {advice}", "review_run_at_gate");
+            }
         }
 
         var now = Now();
@@ -1425,7 +1420,7 @@ public sealed partial class ReviewService(
             parked.Summary = $"superseded: a review round was {source}";
         }
 
-        await SupersedeGatesAsync(run, $"a review round was {source}", now, ct);
+        await SupersedeGatesAsync(run, $"a review round was {source}", now, ct, open);
         // GitHub #291: a round that never started reviewed nothing, so the new one keeps its number.
         string? roundNote;
         (run.Round, roundNote) = ReviewRounds.Next(run, advance: moved || reopen);
@@ -2682,8 +2677,10 @@ public sealed partial class ReviewService(
     }
 
     /// <summary>Post once on falling behind. Subsequent pushes update the count, head and refusal on that same notice.</summary>
-    private async Task AnnounceBehindAsync(ReviewRun run, string head, bool comment, string? refusal, CancellationToken ct)
+    private async Task AnnounceBehindAsync(ReviewRun run, ReviewGate? gate, string head, bool comment, string? refusal, CancellationToken ct)
     {
+        var advice = gate is null ? null : ReviewBehindNotice.GateAdvice(OffersAnotherRound(gate,
+            await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct)));
         var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, head);
         var commits = await RecordBehindCommitsAsync(run, binding, head, ct);
         if (binding.Host.Capabilities.SupportsCommitStatuses)
@@ -2693,7 +2690,7 @@ public sealed partial class ReviewService(
                 var link = ReviewRunUrl.Create(settings.Value.PublicBaseUrl, run.Id);
                 // GitHub #297: on a paused PR the new head's status says paused, not only that the review is behind.
                 await binding.Host.SetCommitStatusAsync(binding.Target, head, new CodeHostCommitStatus(ReviewWalk.ApprovalStatusContext,
-                    CodeHostStatusState.Pending, ReviewPause.StatusDescriptionOf(refusal) ?? BehindDescription, link), ct);
+                    CodeHostStatusState.Pending, ReviewBehindNotice.Status(refusal, advice), link), ct);
             }
             catch (CodeHostException ex)
             {
@@ -2703,7 +2700,7 @@ public sealed partial class ReviewService(
         // Keep the persisted-head check as well as ordering the host writes under the PR lock.
         if (!binding.Host.Capabilities.CanPostConversation || await work.RunBehindHeadShaAsync(run.Id, ct) != head)
             return;
-        var body = ReviewBehindNotice.Comment(head, refusal, commits);
+        var body = ReviewBehindNotice.Comment(head, refusal, commits, advice);
         if (run.BehindNoticeCommentId is { } notice)
             await EditBehindNoticeAsync(binding, run.Id, notice, body, ct);
         else if (comment)
@@ -2725,22 +2722,24 @@ public sealed partial class ReviewService(
     }
 
     /// <summary>
-    /// GitHub #310: the open human gate (<c>human-review</c> or <c>human-approve</c>) a person's round request decides as Another round: the
-    /// bot-round-limit hold when it holds the run, else the gate the run is parked at. Null when there is none, or its workflow does not
-    /// offer Another round there.
+    /// The bot-limit hold takes priority. Otherwise only the parked node in this iteration can claim a moved head.
+    /// Older runs parked without a node retain the fallback for requests on the reviewed head.
     /// </summary>
-    private async Task<ReviewGate?> AnotherRoundGateAsync(ReviewRun run, ReviewNodeExecution? parked, bool botRoundLimitHold, CancellationToken ct)
+    internal static (ReviewGate? Gate, bool Held) HumanGate(ReviewRun run, IEnumerable<ReviewGate> open,
+        ReviewNodeExecution? parked, bool fallback = false)
     {
-        var open = await work.OpenGatesTrackedAsync(run.Id, ct);
-        var gate = botRoundLimitHold
-            ? open.FirstOrDefault(candidate => IsBotRoundLimitHold(run, candidate))
-            : open.FirstOrDefault(candidate => candidate.Kind is ReviewGateKind.ReviewGate or ReviewGateKind.ApprovalGate
-                && (parked?.Kind != ReviewNodeKind.Gate || string.Equals(candidate.NodeId, parked.NodeId, StringComparison.Ordinal)));
-        if (gate is null || gate.Kind is not (ReviewGateKind.ReviewGate or ReviewGateKind.ApprovalGate))
-            return null;
-        var workflow = await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
-        return AllowedDecisions(gate, workflow).Any(rule => rule.Decision == ReviewGateDecision.AnotherRound) ? gate : null;
+        if (open.FirstOrDefault(g => IsBotRoundLimitHold(run, g)) is { } hold)
+            return (hold, true);
+        var gate = open.FirstOrDefault(g => g.Status != ReviewQueueItemStatus.Done
+            && g.Kind is ReviewGateKind.ReviewGate or ReviewGateKind.ApprovalGate
+            && (parked?.Kind == ReviewNodeKind.Gate
+                ? g.NodeId == parked.NodeId && g.Iteration == parked.Iteration
+                : fallback));
+        return (gate, false);
     }
+
+    internal static bool OffersAnotherRound(ReviewGate gate, WorkflowDefinition workflow) =>
+        AllowedDecisions(gate, workflow).Any(rule => rule.Decision == ReviewGateDecision.AnotherRound);
 
     /// <summary>
     /// True only for an open <c>human-review</c> gate whose iteration routed <c>bot-round-limit</c>.
@@ -2769,16 +2768,16 @@ public sealed partial class ReviewService(
     internal static Func<Guid, CancellationToken, Task>? BeforeHoldReasonSaveAsync { get; set; }
 
     /// <summary>
-    /// Appends <c>head now</c> on an open bot-round-limit gate. The caller holds the run write lock.
-    /// Reasons are re-read from that locked row so an overlapping push cannot drop one. Returns false
-    /// when this run has no such gate.
+    /// Reuse the open gate read for behind guidance. Only the bot-limit hold records a reason and interrupts a full refresh.
+    /// The caller holds the run write lock. Read the stored reasons under it so an overlapping push cannot drop one.
     /// </summary>
-    private async Task<bool> AppendBotRoundLimitReasonAsync(ReviewRun run, string head, DateTime now, CancellationToken ct)
+    private async Task<(ReviewGate? Gate, bool Held)> RecordBehindGateAsync(ReviewRun run, string head, DateTime now, CancellationToken ct)
     {
         var open = await work.OpenGatesTrackedAsync(run.Id, ct);
-        var gate = open.FirstOrDefault(candidate => IsBotRoundLimitHold(run, candidate));
-        if (gate is null)
-            return false;
+        var current = run.Iterations.MaxBy(i => i.Iteration);
+        var (gate, held) = HumanGate(run, open, current is null ? null : Parked(run, current));
+        if (!held || gate is null)
+            return (gate, false);
 
         var stored = await work.GateReasonsAsync(gate.Id, ct);
         var reason = $"head now {ReviewIntake.Short(head)}";
@@ -2791,7 +2790,7 @@ public sealed partial class ReviewService(
         run.BehindHeadSha = head;
         run.BehindSince ??= now;
         run.UpdatedAt = now;
-        return true;
+        return (gate, true);
     }
 
     /// <summary>
@@ -2821,12 +2820,13 @@ public sealed partial class ReviewService(
     /// </summary>
     private async Task<bool> HoldBotRoundLimitHeadAsync(ReviewRun run, CodeHostPullRequest pr, DateTime now, bool comment, CancellationToken ct)
     {
-        if (!await AppendBotRoundLimitReasonAsync(run, pr.HeadSha, now, ct))
+        var (gate, held) = await RecordBehindGateAsync(run, pr.HeadSha, now, ct);
+        if (!held)
             return false;
         if (BeforeHoldReasonSaveAsync is { } beforeHoldSave)
             await beforeHoldSave(run.Id, ct);
         await unit.SaveAsync(ct);
-        await AnnounceBotRoundLimitHoldAsync(run, pr.HeadSha, comment, ct);
+        await AnnounceBotRoundLimitHoldAsync(run, gate!, pr.HeadSha, comment, ct);
         return true;
     }
 
@@ -2854,7 +2854,7 @@ public sealed partial class ReviewService(
     }
 
     /// <summary>Best-effort pending status and one comment for an open bot-round-limit hold (CARD-2410).</summary>
-    private async Task AnnounceBotRoundLimitHoldAsync(ReviewRun run, string head, bool comment, CancellationToken ct)
+    private async Task AnnounceBotRoundLimitHoldAsync(ReviewRun run, ReviewGate gate, string head, bool comment, CancellationToken ct)
     {
         var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, head);
         await RecordBehindCommitsAsync(run, binding, head, ct);
@@ -2876,9 +2876,11 @@ public sealed partial class ReviewService(
         {
             try
             {
+                var advice = OffersAnotherRound(gate, await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct))
+                    ? "To review the new commits, a person who may decide the gate chooses **Another round** on it, or **Review latest changes** on the run page."
+                    : ReviewBehindNotice.GateAdvice(false);
                 await binding.Host.PostConversationCommentAsync(binding.Target,
-                    $"**Antiphon review is waiting for a person**\n\n{BotRoundLimitHoldDescription}. To review the new commits, a person who " +
-                    "may decide the gate chooses **Another round** on it, or **Review latest changes** on the run page.", ct);
+                    $"**Antiphon review is waiting for a person**\n\n{BotRoundLimitHoldDescription}. {advice}", ct);
             }
             catch (CodeHostException ex)
             {
@@ -4228,18 +4230,30 @@ public sealed partial class ReviewService(
         var pinned = new Dictionary<Guid, WorkflowDefinition>();
         foreach (var run in runs.Where(r => open.ContainsKey(r.Id)))
         {
-            // CARD-2214 (GitHub #90): a custom gate is named by its node title in the run's pinned workflow, read once per revision.
+            var selected = ReviewOpenGateDto.Newest(open[run.Id])!;
+            var needsRights = selected.Kind is ReviewGateKind.ReviewGate or ReviewGateKind.ApprovalGate
+                && (run.BehindHeadSha is not null || ReviewPendingRounds.Dto(run, paused: false) is not null);
             WorkflowDefinition? workflow = null;
-            if (open[run.Id].Any(g => ReviewOpenGateDto.IsCustom(g.Kind, g.NodeId)))
+            if (needsRights || ReviewOpenGateDto.IsCustom(selected.Kind, selected.NodeId))
             {
                 var key = run.WorkflowRevisionId ?? Guid.Empty;
                 if (!pinned.TryGetValue(key, out workflow))
                     pinned[key] = workflow = await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
             }
 
-            gates[run.Id] = ReviewOpenGateDto.From(open[run.Id], workflow) is { } gate
-                ? gate with { AddressedTo = addressed.GetValueOrDefault(gate.Id.ToString("D")) ?? [] }
-                : null;
+            var gate = ReviewOpenGateDto.From(selected, workflow);
+            if (needsRights)
+            {
+                var subject = await GateSubjectAsync(run.Subject.Host, run.Subject.Repo, run.Subject.AuthorLogin, ct);
+                var rights = ToDto(selected, subject, workflow!);
+                gate = gate with
+                {
+                    AllowedDecisions = rights.AllowedDecisions,
+                    ViewerCanDecide = rights.ViewerCanDecide,
+                    ViewerCannotDecideReason = rights.ViewerCannotDecideReason,
+                };
+            }
+            gates[run.Id] = gate with { AddressedTo = addressed.GetValueOrDefault(gate.Id.ToString("D")) ?? [] };
         }
 
         var executingIds = runs.Where(IsExecuting).Select(r => r.Id).ToList();

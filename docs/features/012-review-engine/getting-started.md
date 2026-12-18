@@ -451,11 +451,11 @@ or **Resume**. The dialogs take the same optional reasons as the run page. After
 the row updates its pause badge and offers the other action. Dry runs, finished runs and runs
 without a pull request have no such menu.
 
-GitHub #310: at an open human gate (the bot-round-limit hold after a push, or the approval gate) **Review latest changes**,
-on the run page and on the queue row, decides that gate as **Another round**, as you: a round on the latest head, with the
-decision recorded under your name. If you may not decide the gate (you are the author, say) the button is disabled and its
-tooltip says why. A push still never closes the bot-round-limit gate, and `/antiphon recheck` there replies that a person
-decides it with Another round.
+At a human review or approval gate, **Review latest changes** records **Another round** under your name
+and starts one round on the latest head. This works from the run page, queue and runs table, including
+after a push while automatic rounds are paused. The pause stays in effect. Hover a disabled button or timer
+to see why you cannot decide. If the workflow omits **Another round**, open the gate to see its choices.
+A push never closes the bot-round-limit gate.
 
 **Sync from code host** (formerly Refresh) and completed checks follow the same automatic update policy as pushes.
 While updates are paused or off, they leave new commits and base moves for later and keep failed runs
@@ -618,9 +618,9 @@ PR-event count flushed in batches once a minute.
 
 With `updates: auto`, successive head pushes reset the per-PR `updateDebounceSeconds` window
 (default 120 seconds) and start one round after the burst. With `updates: command` or `off`, the run
-keeps its reviewed head and records the new head as behind. Its pending approval check and PR summary
-both say “New commits since the review; comment /antiphon recheck”. Starting a later round clears the
-behind state. Reconciliation uses the same update policy, and checks tracked PRs in unenrolled
+keeps its reviewed head and records the new head as behind. At a human gate the approval status and PR
+notice point to the gate. Elsewhere they suggest `/antiphon recheck`. The next round clears the behind
+state and edits the notice to show the round and head under review. Reconciliation uses the same update policy, and checks tracked PRs in unenrolled
 repos individually.
 
 #### Refresh workers: one PR's work at a time, many PRs at once (GitHub #322)
@@ -704,10 +704,9 @@ A debounced round is kept on the run, not only in the server's memory:
   on the runs list, the run and each queue item, so the queue needs no call per row. The queue and runs searches take
   `pending:true`. When automatic rounds are paused (#297) the timer shows "Paused": the round is refused when it falls
   due unless they resume first.
-- **Review now.** Clicking the timer starts the round on the latest head at once, as "Review latest changes" and
-  `/antiphon recheck` do (any viewer who can see the run may, as with those). Any round that starts (the timer, the
-  button, a comment command, the next round after a wait) clears the pending round, so nothing fires again at the old
-  time.
+- **Review now.** Clicking the timer has the same effect as **Review latest changes**. At a human gate,
+  you need permission to decide it and the gate must offer **Another round**. Starting a round clears
+  the pending timer so it cannot fire again at the old time.
 - **A push moves it.** Each new head moves the start to that push plus `updateDebounceSeconds`. The same head seen
   again (a redelivered event, a polling pass) leaves it where it is. A push of the head the run already took holds
   no round: when the event consumer lags (#321) and handles a push after the round on that head started, nothing is
@@ -721,7 +720,7 @@ A debounced round is kept on the run, not only in the server's memory:
 - **Restarts.** At start the poller re-arms every pending round from the database at its original due time. A round
   already due starts at once, exactly once; a polling pass or event inside the window keeps the original time rather
   than starting early. Shutdown clears nothing. A debounced round that falls due but does not start (updates paused,
-  a budget reached, a failed read) clears the pending round, and the run shows as behind with the recheck notice.
+  a budget reached, a failed read) clears the pending round, and the run shows as behind with advice for its current gate or a recheck notice.
 - **Explain.** Explain for a tracked PR shows `pendingRound` (the head, the due time, the maximum and the debounce it
   was held with); the effective `updateDebounceSeconds` and `updateDebounceMaxSeconds` and the rules they came from
   are in the field table as before.
@@ -2146,7 +2145,8 @@ The run closes when GitHub reports the PR merged.
 Comments are acted on only when the author is an owner, member or collaborator of the repo:
 - `/antiphon review [steer]` starts a review, or asks for another round, with an optional steer
   for the reviewers.
-- `/antiphon recheck` does the same with no steer.
+- `/antiphon recheck` does the same with no steer. At a human review or approval gate both commands
+  reply with directions to the gate. A person must decide there, even after a push.
 - `/antiphon check-fixes [steer]` checks the latest active run's findings against the current
   head, even without a push. For example, `/antiphon check-fixes focus on F29` steers the verifier.
   The command replies once with the result or the reason it could not run.

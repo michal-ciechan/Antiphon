@@ -334,20 +334,20 @@ public static class ReviewPause
     /// GitHub #297: the <c>antiphon/approval</c> status on a new head of a paused PR: "paused", not the plain "behind" text. Statuses are
     /// plain text of at most 140 characters, so it names who paused and not the reason.
     /// </summary>
-    public static string StatusDescription(string actor)
+    public static string StatusDescription(string actor, string? gateAdvice = null)
     {
-        var text = $"Automatic review paused by {actor}; Review latest changes or /antiphon recheck";
+        var text = $"Automatic review paused by {actor}; {gateAdvice ?? "Review latest changes or /antiphon recheck"}";
         return text.Length <= 140 ? text : text[..139] + "…";
     }
 
     /// <summary>GitHub #297: <see cref="StatusDescription"/> when a refusal is a pause (<see cref="Describe"/>), else null.</summary>
-    public static string? StatusDescriptionOf(string? refusal)
+    public static string? StatusDescriptionOf(string? refusal, string? gateAdvice = null)
     {
         if (refusal is null || !refusal.StartsWith(DescribedAs, StringComparison.Ordinal))
             return null;
         var rest = refusal[DescribedAs.Length..];
         var end = rest.IndexOfAny([':', ' ']);
-        return StatusDescription(end < 0 ? rest : rest[..end]);
+        return StatusDescription(end < 0 ? rest : rest[..end], gateAdvice);
     }
 
     /// <summary>The PR's pause among its active overrides (the latest), or null.</summary>
