@@ -11,7 +11,7 @@ namespace Antiphon.Server.Application.Review;
 
 public sealed partial class ReviewService
 {
-    /// <summary>Check just the findings, leaving the reviewed head, round, gates and workflow cursor untouched.</summary>
+    /// <summary>Check findings and settle verified disputes, leaving the reviewed head, round and workflow cursor untouched.</summary>
     public async Task<FixVerifyReport> CheckFixesAsync(Guid id, string? steerPrompt, CancellationToken ct)
     {
         var (report, summaries, subject) = await CheckFixesCoreAsync(id, steerPrompt, ct);
@@ -51,6 +51,7 @@ public sealed partial class ReviewService
         if (credentialScope.Refusal is { } refusal)
             throw new ConflictException(refusal, "review_fix_check_credential_refused");
         var findings = await work.FindingsWithEventsTrackedAsync(id, ct);
+        var disputed = ReviewDisputes.DisputedInputs(findings);
         FixVerifyResult result;
         using (ReviewCredentialScope.Enter(credentialScope))
         {
@@ -103,6 +104,7 @@ public sealed partial class ReviewService
             CostSource = usage?.CostSource,
         });
         await DropRepeatedBotEventsAsync(ct, report);
+        await ReviewDisputes.ReconcileCheckedAsync(run, disputed, () => work, ct);
         // A confirmed fix can leave no findings to check. An authorized request at the
         // same live head can still reconcile the original delivery after this commit.
         var summaries = canPublish

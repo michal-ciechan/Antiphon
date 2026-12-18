@@ -6,6 +6,7 @@ using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Antiphon.Server.Application.Review;
 
@@ -328,10 +329,33 @@ public static partial class ReviewDisputes
         }
     }
 
-    /// <summary>The finding keys a DisputedFindings gate lists.</summary>
-    public static IReadOnlyList<string> GateFindingKeys(ReviewGate gate) =>
+    /// <summary>All listed keys for validation and reconciliation, or just those still awaiting a decision.</summary>
+    public static IReadOnlyList<string> GateFindingKeys(ReviewGate gate, bool unsettledOnly = false) =>
         ReviewGateReasons.Read(gate.ReasonDetailsJson, gate.Reasons)
-            .Where(r => r.Kind == ReviewGateReasons.DisputedFinding && r.FindingKey is not null).Select(r => r.FindingKey!).Distinct().ToList();
+            .Where(r => r.Kind == ReviewGateReasons.DisputedFinding && r.FindingKey is not null && (!unsettledOnly || r.Settled is null))
+            .Select(r => r.FindingKey!).Distinct().ToList();
+
+    // Keep references before the checker changes these tracked rows. Only exits from Disputed settle an escalation.
+    internal static ReviewFinding[] DisputedInputs(IEnumerable<ReviewFinding> findings) =>
+        findings.Where(f => f.Status == ReviewFindingStatus.Disputed).ToArray();
+
+    internal static Task ReconcileCheckedAsync(ReviewWalk walk, ReviewFinding[] disputed, CancellationToken ct) =>
+        ReconcileCheckedAsync(walk.Run, disputed, () => walk.Services.GetRequiredService<IReviewServiceStore>(), ct);
+
+    internal static async Task ReconcileCheckedAsync(ReviewRun run, ReviewFinding[] disputed, Func<IReviewServiceStore> store, CancellationToken ct)
+    {
+        var exits = disputed.Where(f => f.Status != ReviewFindingStatus.Disputed).ToDictionary(f => f.Key, StringComparer.Ordinal);
+        if (exits.Count == 0)
+            return;
+
+        // A gate added by this sync isn't visible to a database query until the caller saves.
+        var gate = run.Gates.FirstOrDefault(g => g.Kind == ReviewGateKind.DisputedFindings && g.Status != ReviewQueueItemStatus.Done)
+            ?? await store().OpenDisputedFindingsGateTrackedAsync(run.Id, ct);
+        if (gate is not null)
+            Reconcile(gate, exits.Values.Max(f => f.UpdatedAt), close: true, key => exits.TryGetValue(key, out var finding)
+                ? new Settlement(finding.Status.ToString().ToLowerInvariant(), ReviewWalk.BotLogin, finding.UpdatedAt)
+                : null);
+    }
 
     /// <summary>The reason a DisputedFindings gate closes with when nothing listed on it is left to decide.</summary>
     public const string SupersededReason = "superseded: every disputed finding on it was settled";
@@ -346,6 +370,22 @@ public static partial class ReviewDisputes
     /// </summary>
     public static bool Reconcile(ReviewGate gate, IReadOnlyList<ReviewFinding> findings, DateTime now, bool close = true)
     {
+        var byKey = findings.ToDictionary(f => f.Key, StringComparer.Ordinal);
+        return Reconcile(gate, now, close, key =>
+        {
+            if (!byKey.TryGetValue(key, out var finding))
+                return new Settlement("removed", null, now);
+            if (finding.Status == ReviewFindingStatus.Disputed)
+                return null;
+            var settler = Settler(finding);
+            return new Settlement(finding.Status.ToString().ToLowerInvariant(), settler?.ActorLogin, settler?.CreatedAt ?? now);
+        });
+    }
+
+    private sealed record Settlement(string Status, string? By, DateTime At);
+
+    private static bool Reconcile(ReviewGate gate, DateTime now, bool close, Func<string, Settlement?> settlement)
+    {
         if (gate.Kind != ReviewGateKind.DisputedFindings || gate.Status == ReviewQueueItemStatus.Done)
             return false;
         var details = ReviewGateReasons.Read(gate.ReasonDetailsJson, gate.Reasons).ToList();
@@ -355,16 +395,9 @@ public static partial class ReviewDisputes
             var reason = details[i];
             if (reason.Kind != ReviewGateReasons.DisputedFinding || reason.FindingKey is not { } key || reason.Settled is not null)
                 continue;
-            var finding = findings.FirstOrDefault(f => string.Equals(f.Key, key, StringComparison.Ordinal));
-            if (finding?.Status == ReviewFindingStatus.Disputed)
+            if (settlement(key) is not { } result)
                 continue;
-            var settler = finding is null ? null : Settler(finding);
-            details[i] = reason with
-            {
-                Settled = finding?.Status.ToString().ToLowerInvariant() ?? "removed",
-                SettledBy = settler?.ActorLogin,
-                SettledAt = settler?.CreatedAt ?? now,
-            };
+            details[i] = reason with { Settled = result.Status, SettledBy = result.By, SettledAt = result.At };
             changed = true;
         }
 

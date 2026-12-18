@@ -2309,6 +2309,7 @@ public sealed partial class ReviewService(
         string? baseSha = null)
     {
         var findings = await work.FindingsWithEventsTrackedAsync(run.Id, ct);
+        var disputed = nodeId == ReconcileNode ? ReviewDisputes.DisputedInputs(findings) : null;
         CodeHostBinding? binding = null;
         try
         {
@@ -2378,6 +2379,9 @@ public sealed partial class ReviewService(
         var repoPolicy = PolicyFor(run).ForRepo(run.Subject.Repo).Policy;
         if (repoPolicy.FinishModelCheck && report.HeadMoved && decisions is not null && binding is not null)
             report = await FinishModelCheckAsync(report, findings.Where(f => !judged.ContainsKey(f.Key)).ToList(), binding, repoPolicy, now, ct);
+
+        if (disputed is not null)
+            await ReviewDisputes.ReconcileCheckedAsync(run, disputed, () => work, ct);
 
         var sequence = run.Nodes.Count == 0 ? 0 : run.Nodes.Max(n => n.Sequence);
         work.AddNodeExecution(new ReviewNodeExecution
@@ -4015,7 +4019,8 @@ public sealed partial class ReviewService(
         }
 
         var findings = await work.FindingsWithEventsByKeysTrackedAsync(run.Id, keys, ct);
-        foreach (var finding in findings.Where(f => f.Status == ReviewFindingStatus.Disputed).OrderBy(f => f.Key))
+        var waiting = ReviewDisputes.GateFindingKeys(tracked, unsettledOnly: true).ToHashSet(StringComparer.Ordinal);
+        foreach (var finding in findings.Where(f => waiting.Contains(f.Key) && f.Status == ReviewFindingStatus.Disputed).OrderBy(f => f.Key))
         {
             var decision = request.Findings is not null && request.Findings.TryGetValue(finding.Key, out var chosen) ? chosen : request.Decision;
             ReviewDisputes.MarkDecided(tracked, finding.Key, decision switch

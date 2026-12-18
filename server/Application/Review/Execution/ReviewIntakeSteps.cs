@@ -105,6 +105,7 @@ public static class ReviewIntakeSteps
             var changed = scope.Files.ToDictionary(f => f.Path, StringComparer.Ordinal);
             var open = await OpenFindingsAsync(walk, ct);
             var touched = open.Where(f => changed.ContainsKey(f.FilePath)).ToList();
+            var disputed = ReviewDisputes.DisputedInputs(touched);
             var outdated = touched.Where(f => changed[f.FilePath].Status == CodeHostFileStatus.Deleted).ToList();
             foreach (var finding in outdated)
             {
@@ -136,6 +137,7 @@ public static class ReviewIntakeSteps
                 }
             }
 
+            await ReviewDisputes.ReconcileCheckedAsync(walk, disputed, ct);
             summary.Append($"\nOpen findings: {open.Count}; rechecked {asked.Count}, fixed {fixedKeys.Count}, outdated {outdated.Count}.");
             output["rechecked"] = asked.Select(f => f.Key).ToList();
             output["fixed"] = fixedKeys;
