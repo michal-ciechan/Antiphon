@@ -1,14 +1,15 @@
 import { HttpResponse, http } from 'msw'
 import { Route, Routes } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { pasteInto, renderWithProviders, screen, settleQueries, userEvent, within } from '../../../test/utils'
+import { act, pasteInto, renderWithProviders, screen, settleQueries, userEvent, within } from '../../../test/utils'
 import { server } from '../../../test/mocks/server'
-import type { ReviewGateDto, ReviewRunDetailDto } from '../../../api/reviewEngine'
+import type { GateKind, ReviewGateDto, ReviewRunDetailDto, ReviewRunSummaryDto } from '../../../api/reviewEngine'
 import { createSeed, runIdFor } from '../fake/seed'
 import { ReviewRunPage } from '../ReviewRunPage'
 import { ReviewQueuePage } from '../ReviewQueuePage'
 import { forceReviewApiMode } from '../reviewApi'
 import { RunsTable } from '../runs/RunsTable'
+import { BehindBadge } from '../triggers/RunTriggerDetails'
 import { QueuePauseAction, ReviewLatestButton } from './RunPauseControls'
 import { fmtUntil, gateRoundRefusal, newCommitsText, openHumanGate } from './runPause'
 
@@ -307,7 +308,7 @@ test('C310_review_latest_changes_at_a_gate_is_disabled_with_the_reason_for_a_vie
   unmount()
 
   const calls = serveRun(behind)
-  renderWithProviders(<ReviewLatestButton run={behind} gate={gate()} />)
+  const enabledView = renderWithProviders(<ReviewLatestButton run={behind} gate={gate()} />)
   const user = userEvent.setup()
   const enabled = screen.getByTestId('review-run-review-latest')
   expect(enabled).toBeEnabled()
@@ -315,5 +316,193 @@ test('C310_review_latest_changes_at_a_gate_is_disabled_with_the_reason_for_a_vie
   expect(await screen.findByText(/Decides the open gate as Another round, as you/)).toBeInTheDocument()
   await user.click(enabled)
   await vi.waitFor(() => expect(calls).toEqual([{ path: 'rounds', body: {} }]))
+  await settleQueries(enabledView.queryClient)
+  enabledView.unmount()
+
+  for (const [authorLogin, reason] of [
+    ['asmith', 'You are the author'],
+    ['other', null],
+    ['other', 'asmith needs write permission'],
+  ] as const) {
+    const run = {
+      ...behind, subject: { ...behind.subject, authorLogin }, openGate: summaryGate('ReviewGate'),
+      gates: [gate({ runId: behind.id, viewerCanDecide: !reason, viewerCannotDecideReason: reason })],
+    }
+    const writes = recordWrites(run, '/review-queue')
+    const view = renderWithProviders(<ReviewQueuePage />)
+    await settleQueries(view.queryClient)
+    const row = within(screen.getByTestId(`review-queue-row-${run.id}`))
+    expect(!!row.queryByTestId('review-queue-author-actions')).toBe(authorLogin === 'asmith')
+    const latest = row.getByRole('button', { name: 'Review latest changes' })
+    if (reason) {
+      expect(latest).toBeDisabled()
+      expect(await tooltip(latest.parentElement!)).toContain(reason)
+      await settleQueries(view.queryClient)
+      expect(writes).toEqual([])
+    } else {
+      expect(latest).toBeEnabled()
+      await user.click(latest)
+      await settleQueries(view.queryClient)
+      expect(writes).toEqual([roundPost(run.id)])
+    }
+    expect(window.location.pathname).toBe('/review-queue')
+    view.unmount()
+  }
 })
 
+const since = '2026-11-30T11:30:00Z'
+const pendingRound = {
+  latestHead: HEAD, reviewedHead: open().subject.headSha, dueAt: '2026-11-30T12:05:00Z', maxDueAt: null,
+  debounceSeconds: 300, updatesSinceReview: 1, lastPushAt: since, lastPushBy: 'other', paused: false,
+}
+const summaryGate = (kind: GateKind) => ({
+  id: 'g1', kind, nodeId: kind === 'ApprovalGate' ? 'human-approve' : kind === 'ReviewGate' ? 'human-review' : 'merge-gate',
+  title: 'Open gate', assignee: null, openedAt: since,
+})
+const rights = { allowedDecisions: gate().allowedDecisions, viewerCanDecide: true }
+
+// A list row has no detail gates to fall back on.
+function summary(): ReviewRunSummaryDto {
+  const { id, subject, status, stage, round, botOnlyRounds, needsHumanApproval, openFindings, openBlockers,
+    models, costUsd, costActualUsd, costEstimatedUsd, startedAt, updatedAt, waitingOn } = open()
+  return {
+    id, subject: { ...subject, authorLogin: 'other' }, status, stage, round, botOnlyRounds, needsHumanApproval, openFindings,
+    openBlockers, models, costUsd, costActualUsd, costEstimatedUsd, startedAt, updatedAt, waitingOn,
+    behindHeadSha: HEAD, behindSince: since,
+  }
+}
+
+const roundPost = (id: string) => ({ method: 'POST', path: `/api/review-runs/${id}/rounds`, body: {} })
+
+function recordWrites(run: ReviewRunDetailDto, path = '/reviews') {
+  window.history.replaceState(null, '', path)
+  server.resetHandlers()
+  serveRun(run)
+  const writes: { method: string; path: string; body: unknown }[] = []
+  // Observe all writes before the normal handlers, including a second POST to refresh or decide.
+  server.use(http.all('/api/*', async ({ request }) => {
+    if (request.method === 'GET') return
+    const body = await request.clone().text()
+    writes.push({ method: request.method, path: new URL(request.url).pathname, body: body ? JSON.parse(body) : null })
+  }))
+  return writes
+}
+
+// Keep fake time local to the hover. An absent tooltip should fail immediately, without waiting on a query.
+async function tooltip(target: HTMLElement) {
+  vi.useFakeTimers()
+  try {
+    await act(async () => {
+      target.dispatchEvent(new MouseEvent('mouseenter'))
+      await vi.advanceTimersByTimeAsync(350)
+    })
+    const text = screen.getByRole('tooltip').textContent
+    await act(async () => {
+      target.dispatchEvent(new MouseEvent('mouseleave'))
+      await vi.advanceTimersByTimeAsync(350)
+    })
+    return text
+  } finally {
+    vi.useRealTimers()
+  }
+}
+
+test('C2570_table_click_decides_once', async () => {
+  const approval = { ...summaryGate('ApprovalGate'), ...rights }
+  const behind = { ...summary(), openGate: approval }
+  const current = { ...behind, id: runIdFor(613), subject: { ...behind.subject, title: 'No new commits' }, behindHeadSha: null, behindSince: null }
+  const merge = { ...summary(), id: runIdFor(614), subject: { ...behind.subject, title: 'Awaiting merge' }, openGate: summaryGate('MergeGate') }
+  const writes = recordWrites(open())
+  const table = renderWithProviders(<RunsTable runs={[current, behind, merge]} now={now} />)
+  await settleQueries(table.queryClient)
+  const latest = screen.getByRole('button', { name: 'Review latest changes' })
+  const row = screen.getByRole('link', { name: behind.subject.title })
+  expect(latest).toBeEnabled()
+  expect(latest.closest('tr')).toContainElement(row)
+  expect(await tooltip(latest)).toContain('Decides the open gate as Another round')
+  const user = userEvent.setup()
+  await user.click(latest)
+  await settleQueries(table.queryClient)
+  expect(window.location.pathname).toBe('/reviews')
+  expect(writes).toEqual([roundPost(behind.id)])
+  await user.click(row.closest('td')!)
+  expect(window.location.pathname).toBe(`/reviews/${behind.id}`)
+  table.unmount()
+
+  for (const openGate of [approval, null]) {
+    const pending = { ...current, id: behind.id, openGate, pendingRound }
+    const posts = recordWrites(open())
+    const view = renderWithProviders(<RunsTable runs={[pending]} now={now} />)
+    await settleQueries(view.queryClient)
+    const timer = screen.getByTestId('review-run-pending-round')
+    expect(timer).toBeEnabled()
+    await user.click(timer)
+    await settleQueries(view.queryClient)
+    expect(window.location.pathname).toBe('/reviews')
+    expect(posts).toEqual([roundPost(pending.id)])
+    view.unmount()
+  }
+})
+
+test('C2570_table_refuses_latest_and_timer', async () => {
+  const review = summaryGate('ReviewGate')
+  const denial = 'asmith needs write permission'
+  const denied = { ...review, ...rights, viewerCanDecide: false, viewerCannotDecideReason: denial }
+  const missing = 'Gate permissions are unavailable'
+  for (const [openGate, reason, pendingOnly] of [
+    [denied, denial, true],
+    [denied, denial, false],
+    [review, missing, false],
+    [{ ...review, allowedDecisions: rights.allowedDecisions }, missing, false],
+    [{ ...review, viewerCanDecide: true, allowedDecisions: gate({ allowedDecisions: ['Approve', 'Close'] }).allowedDecisions },
+      'The gate does not offer Another round', false],
+  ] as const) {
+    const run = { ...summary(), openGate, pendingRound, behindHeadSha: pendingOnly ? null : HEAD, behindSince: pendingOnly ? null : since }
+    const writes = recordWrites(open())
+    const view = renderWithProviders(<RunsTable runs={[run]} now={now} />)
+    await settleQueries(view.queryClient)
+    const timer = screen.getByTestId('review-run-pending-round')
+    expect(timer).toBeDisabled()
+    const latest = screen.queryByTestId('review-run-review-latest')
+    if (pendingOnly) expect(latest).toBeNull()
+    else expect(latest).toBeDisabled()
+    for (const button of latest ? [timer, latest] : [timer]) {
+      const wrapper = button.parentElement!
+      const hint = await tooltip(wrapper)
+      expect(hint).toContain(reason)
+      expect(hint).not.toContain('Click to review')
+      await userEvent.setup().click(wrapper)
+    }
+    await settleQueries(view.queryClient)
+    expect(writes).toEqual([])
+    expect(window.location.pathname).toBe('/reviews')
+    view.unmount()
+  }
+})
+
+test('C2570_behind_guidance_follows_the_gate', async () => {
+  const advice = 'New commits since the review. Choose Another round at the gate to review them.'
+  const approval = summaryGate('ApprovalGate')
+  const detail = { ...open(), behindHeadSha: HEAD, behindSince: since, openGate: approval,
+    gates: [gate({ id: 'another', allowedDecisions: ['Close'] }), gate({ kind: 'ApprovalGate' })] }
+  const restricted = { ...approval, viewerCanDecide: true, allowedDecisions: gate({ allowedDecisions: ['Approve', 'Close'] }).allowedDecisions }
+  for (const [run, expected] of [
+    [{ ...summary(), openGate: { ...approval, ...rights } }, advice],
+    [{ ...summary(), openGate: { ...summaryGate('ReviewGate'), ...rights } }, advice],
+    [detail, advice],
+    [{ ...summary(), openGate: restricted }, 'Open the gate'],
+    [{ ...summary(), openGate: summaryGate('MergeGate') }, '/antiphon recheck'],
+    [summary(), '/antiphon recheck'],
+  ] as const) {
+    for (const expanded of [true, false]) {
+      const view = renderWithProviders(<BehindBadge run={run} detail={expanded} />)
+      const text = expanded ? screen.getByText(/Head ef50a8/).textContent : await tooltip(screen.getByText('Behind'))
+      expect(text).toContain(HEAD)
+      expect(text).toContain(new Date(since).toLocaleString())
+      expect(text).toContain(expected)
+      if (expected !== '/antiphon recheck') expect(text).not.toContain('recheck')
+      if (expected === 'Open the gate') expect(text).not.toContain('Another round')
+      view.unmount()
+    }
+  }
+})
