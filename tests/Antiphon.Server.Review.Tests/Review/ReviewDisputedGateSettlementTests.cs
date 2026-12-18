@@ -349,6 +349,7 @@ public sealed class ReviewDisputedGateSettlementTests
     [Test]
     [Arguments("src/Imports.cs~")]
     [Arguments("@src/Imports.cs")]
+    [Arguments("2. src/Imports.cs")]
     public async Task C2599_a_longer_filename_cannot_dispute_the_unique_file(string filename)
     {
         var run = Run();
