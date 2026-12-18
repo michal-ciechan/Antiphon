@@ -11,6 +11,9 @@ using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Globalization;
 using System.Linq;
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Antiphon.Nightly
 {
@@ -47,7 +50,13 @@ namespace Antiphon.Nightly
             "suites", "exclusions", "summaryDigest", "capabilities", "publicationAuthorityDigest",
         };
 
-        private static bool Allowlisted(string key) => ManifestAllowlist.Any(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
+        private static readonly string[] ImpactFields =
+        {
+            "schemaVersion", "repository", "tag", "candidateRef", "candidateId", "sha", "nativeRunId", "startedAt", "completedAt",
+            "policyHash", "profile", "coverageScope", "executedGroups", "carriedGroups", "suites", "summaryDigest", "publicationAuthorityDigest"
+        };
+
+        private static string[] Allowed(object scope) => scope is "Impact" ? ImpactFields : ManifestAllowlist;
 
         /// <summary>
         /// New-ReleaseGateManifest (D-8): schemaVersion, then every allowlisted key in order (null when not given). A field
@@ -56,14 +65,15 @@ namespace Antiphon.Nightly
         public static OrderedDictionary NewManifest(IDictionary fields)
         {
             var manifest = new OrderedDictionary(StringComparer.OrdinalIgnoreCase) { { "schemaVersion", ManifestSchema } };
-            foreach (var key in ManifestAllowlist)
+            var allowed = Allowed(fields?["coverageScope"]);
+            foreach (var key in allowed)
             {
                 if (key == "schemaVersion") continue;
                 manifest[key] = fields != null && fields.Contains(key) ? fields[key] : null;
             }
             if (fields != null)
                 foreach (var key in fields.Keys)
-                    if (!Allowlisted(PsValue.Str(key))) throw new NightlyRefusal("manifest field " + PsValue.Str(key) + " is not allowlisted");
+                    if (!allowed.Contains(PsValue.Str(key), StringComparer.OrdinalIgnoreCase)) throw new NightlyRefusal("manifest field " + PsValue.Str(key) + " is not allowlisted");
             return manifest;
         }
 
@@ -71,12 +81,101 @@ namespace Antiphon.Nightly
         public static ReleaseGateAllowlistCheck ManifestAllowlistCheck(object manifest)
         {
             var extra = new List<string>();
-            foreach (var key in PsValue.NoteMap(manifest).Keys)
-                if (!Allowlisted(PsValue.Str(key))) extra.Add(PsValue.Str(key));
+            var fields = PsValue.NoteMap(manifest);
+            var allowed = Allowed(fields[(object)"coverageScope"]);
+            foreach (var key in fields.Keys)
+                if (!allowed.Contains(PsValue.Str(key), StringComparer.OrdinalIgnoreCase)) extra.Add(PsValue.Str(key));
             return new ReleaseGateAllowlistCheck { Ok = extra.Count == 0, Extra = extra.ToArray() };
         }
 
         /// <summary>Get-ReleaseGateManifestDigest: SHA-256 of the manifest's canonical JSON.</summary>
+        internal static RcImpactCredit OpenImpact(ReleaseGateCandidatePaths paths, string release, string candidate, string requested,
+            string checkout, string repository, ReleaseGateRemote remote, ReleaseGateHost host, DateTime now, string scripts,
+            ref IReadOnlyDictionary<string, object> green)
+        {
+            bool late = !string.IsNullOrWhiteSpace(requested);
+            var stored = File.Exists(paths.GreenPath);
+            if (!stored && !late) throw new NightlyRefusal("missing-evidence");
+            if (stored && ReleaseGateHost.Text(green, "coverageScope") != "Impact")
+            {
+                if (late || green == null || green.ContainsKey("impactDigest") || ReleaseGateHost.Text(green, "selectionMode") == "Impact")
+                    throw new NightlyRefusal("impact-mixed-scope");
+                return null;
+            }
+            if (File.Exists(Path.Combine(ReleaseAuthority.Dir(paths.Root), "authority.json")) ||
+                File.Exists(Path.Combine(ReleaseAuthority.Dir(paths.Root), "ledger.json"))) throw new NightlyRefusal("impact-mixed-scope");
+            var id = stored ? ReleaseGateHost.Text(green, "runId") : requested;
+            if (late && requested != id) throw new NightlyRefusal("impact-run-conflict");
+            var proof = RcImpactCredit.Admit(release, candidate, id, checkout, repository, remote, host.Seams,
+                string.IsNullOrEmpty(scripts) ? NightlyTests.ProductRoot() : Path.GetDirectoryName(Path.GetFullPath(scripts)), now, late);
+            var expected = proof.Green();
+            if (stored)
+            {
+                if (ReleaseGateHost.Text(green, "impactDigest") != proof.Digest) throw new NightlyRefusal("impact-green-digest");
+                if (!JsonNode.DeepEquals(JsonNode.Parse(File.ReadAllBytes(paths.GreenPath)), expected)) throw new NightlyRefusal("impact-green-identity");
+            }
+            else
+            {
+                using var document = JsonDocument.Parse(expected.ToJsonString());
+                green = document.RootElement.EnumerateObject().ToDictionary(p => p.Name, p => AuthorityValue.FromJson(p.Value.Clone()), StringComparer.OrdinalIgnoreCase);
+            }
+            return proof;
+        }
+
+        internal sealed record ImpactAssets(OrderedDictionary Manifest, OrderedDictionary Summary, PublicationAuthority Publication);
+
+        // Compute the same public shape for a first attempt, draft recovery, and a promotion recheck.
+        internal static ImpactAssets ProjectImpact(ReleaseGateCandidatePaths paths, AuthorityCheck authority,
+            IReadOnlyDictionary<string, object> green, string tag, bool promotion, bool write = false)
+        {
+            var proof = authority.Impact;
+            var pin = authority.Pinned.Authority;
+            var summary = new OrderedDictionary
+            {
+                ["schemaVersion"] = 1, ["tag"] = tag, ["sha"] = proof.Sha, ["profile"] = "rc", ["policyHash"] = pin.PolicyHash,
+                ["coverageScope"] = "Impact", ["executedGroups"] = proof.Executed, ["carriedGroups"] = proof.Carried, ["suites"] = authority.Suites
+            };
+            var summaryDigest = ManifestDigest(summary);
+            var inputs = new OrderedDictionary
+            {
+                ["schemaVersion"] = 1, ["candidateId"] = proof.CandidateId, ["sha"] = proof.Sha, ["runId"] = proof.RunId,
+                ["repository"] = pin.Repository, ["policyBlobId"] = pin.PolicyBlobId, ["policyHash"] = pin.PolicyHash,
+                ["coverageScope"] = "Impact", ["impactDigest"] = proof.Digest, ["summaryDigest"] = summaryDigest
+            };
+            var pub = ReleaseAuthority.BindPublication(ReleaseAuthority.Dir(paths.Root), inputs, !write, true);
+            if (!pub.Ok) throw new NightlyRefusal(pub.Reason);
+            var fields = new OrderedDictionary(StringComparer.OrdinalIgnoreCase);
+            foreach (DictionaryEntry pair in summary) fields.Add(pair.Key, pair.Value);
+            fields["repository"] = pin.Repository;
+            fields["candidateId"] = proof.CandidateId;
+            fields["candidateRef"] = pin.CandidateRef;
+            fields["nativeRunId"] = proof.RunId;
+            fields["startedAt"] = ReleaseGateHost.Text(green, "startedAt");
+            fields["completedAt"] = ReleaseGateHost.Text(green, "completedAt");
+            fields["summaryDigest"] = summaryDigest;
+            fields["publicationAuthorityDigest"] = pub.Digest;
+            var manifest = NewManifest(fields);
+            var journal = paths.PublishJournalPath;
+            if (promotion && !ReleaseGateJournal.HasStep(journal, "published")) throw new NightlyRefusal("impact-publish-missing");
+            if (File.Exists(journal))
+            {
+                if (!File.Exists(pub.Path)) throw new NightlyRefusal("impact-authority-missing");
+                var prior = ReleaseGateHost.ReadDocument(journal);
+                foreach (var (key, value) in new[] { ("candidateId", proof.CandidateId), ("repository", pin.Repository), ("sha", proof.Sha), ("tag", tag),
+                    ("runId", proof.RunId), ("summaryDigest", summaryDigest), ("manifestDigest", ManifestDigest(manifest)), ("publicationAuthorityDigest", pub.Digest) })
+                    if (ReleaseGateHost.Text(prior, key) != value) throw new NightlyRefusal("journal-mismatch:" + key);
+                foreach (var (path, expected) in new[] { (paths.ManifestPath, manifest), (Path.Combine(paths.Root, "verification-summary.json"), summary) })
+                {
+                    var step = "asset:" + Path.GetFileName(path);
+                    var uploaded = ReleaseGateJournal.HasStep(journal, step);
+                    if (promotion && !uploaded || uploaded && ReleaseAuthority.FileDigest(path) != ReleaseGateHost.Text(prior, step + ":digest")
+                        || File.Exists(path) && PlainJson.Canonical(PlainJson.Read(path)) != PlainJson.Canonical(expected))
+                        throw new NightlyRefusal("impact-asset-changed:" + Path.GetFileName(path));
+                }
+            }
+            return new ImpactAssets(manifest, summary, pub);
+        }
+
         public static string ManifestDigest(object manifest) => TestPhaseRecords.Sha256Text(NightlyDocuments.CanonicalJson(manifest));
 
         /// <summary>Get-ReleaseGateMasterStateFiles (V-2): the four files an RC lane must leave byte-identical.</summary>

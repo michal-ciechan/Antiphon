@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Text.RegularExpressions;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Antiphon.Nightly;
@@ -16,6 +17,10 @@ public sealed class ImpactHistory : IDisposable
     internal readonly string A, B, C, D;
     internal readonly AuthorityPolicy Policy;
 
+    internal readonly Dictionary<string, string> Files;
+    internal readonly PinnedBlob Blob;
+    internal readonly string Direct, Whole;
+
     public ImpactHistory()
     {
         Repo.PutContractFiles();
@@ -23,6 +28,20 @@ public sealed class ImpactHistory : IDisposable
         Repo.Put("tests/expected-platform-skips.json", """
             {"schema":1,"entries":[{"platform":"windows","test":"Cases.HTests.Linux","reasonPrefix":"Linux only."}]}
             """);
+        Repo.Put("tests/impacted-classes.json", """
+            {"schema":1,"kinds":[{"id":"hit","globs":["change.txt"],"classes":["HTests"]},{"id":"first","globs":["direct.txt"],"classes":["KTests"]}]}
+            """);
+        Repo.Put("tests/derived-impact-index.json", """
+            {"schema":1,"edges":[],"cappedPaths":[],"allowlist":["Directory.Build.props"]}
+            """);
+        Repo.Put("tests/Antiphon.Tests/Cases.cs", "public class HTests {}\npublic class KTests {}\n");
+        foreach (var name in new[] { "Reset", "Rehome" })
+        {
+            var path = $"tests/Antiphon.SessionRunner.Tests/C0824WorkspaceSlot{name}Tests.cs";
+            Repo.Put(path, File.ReadAllText(Path.Combine(NightlyPlanCases.Repo, path)));
+        }
+        Files = Directory.GetFiles(Path.Combine(Repo.Root, "tests"), "*", SearchOption.AllDirectories)
+            .ToDictionary(p => Path.GetRelativePath(Repo.Root, p).Replace('\\', '/'), File.ReadAllText);
         Policy = ReleaseAuthority.PolicyFromBytes(File.ReadAllBytes(Path.Combine(Repo.Root, TestSelection.PolicyPath)));
         string Pin(string name)
         {
@@ -35,6 +54,17 @@ public sealed class ImpactHistory : IDisposable
         B = Pin("B");
         C = Pin("C");
         D = Pin("D");
+        Blob = ReleaseAuthority.ReadPinnedBlob(Repo.Root, C);
+        string Select(string path)
+        {
+            var output = new StringWriter();
+            var error = new StringWriter();
+            var options = ImpactedClassesOptions.Parse(["--path", path, "--repo", Repo.Root, "--release-uncapped", "--json"], Repo.Root, Repo.Root);
+            ImpactedClasses.Run(options, NightlyHost.Production(output, error)).ShouldBe(0, error.ToString());
+            return output.ToString();
+        }
+        Direct = Select("direct.txt");
+        Whole = Select("Directory.Build.props");
     }
 
     public void Dispose() => Repo.Dispose();
@@ -58,25 +88,244 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         var bound = NightlyRun.SelectionAttempt(w.RequestMap());
         var selection = ReadJson(bound.SelectionPath);
         Field(selection, "effectiveMode").ShouldBe("Impact", "sealed-mode");
-        Field(ReadJson(bound.SelectionAttemptPath), "coverageScope").ShouldBe("Impact", "sealed-scope");
+        foreach (var path in new[] { bound.SelectionPath, bound.SelectionAttemptPath })
+        {
+            var doc = Doc(path);
+            foreach (var key in new[] { "coverageScope", "requestedMode", "effectiveMode" }) doc[key]!.ToString().ShouldBe("Impact");
+            doc["fallbackReasons"]!.AsArray().Count.ShouldBe(0);
+        }
+        var plan = Doc(bound.SelectionPath);
+        plan["executionEvidence"]!.GetValue<bool>().ShouldBeFalse();
+        plan["sourceRunId"]!.ToString().ShouldBe(Source);
+        plan["oldSha"]!.ToString().ShouldBe(history.B);
+        var retained = Path.Combine(w.Attempt, QualificationRestart.SelectionFile);
+        var seed = Path.Combine(w.Attempt, QualificationRestart.SeedFile);
+        foreach (var (path, field) in new[] { (w.Selection, "impactDigest"), (w.Carry, "carryDigest"), (w.Seed, "seedDigest") })
+        {
+            File.ReadAllBytes(Path.Combine(w.Attempt, Path.GetFileName(path))).ShouldBe(File.ReadAllBytes(path));
+            plan[field]!.ToString().ShouldBe(NightlyPaths.FileSha256(path));
+        }
+        Doc(bound.SelectionAttemptPath)["selectionDigest"]!.ToString().ShouldBe(NightlyPaths.FileSha256(bound.SelectionPath));
+        NightlyRun.SelectionAttempt(w.RequestMap()).SelectionAttemptDigest.ShouldBe(NightlyPaths.FileSha256(bound.SelectionAttemptPath));
+        var request = ReleaseSelectionRequest.From(w.RequestMap());
+        Bind(request);
+        request.ImpactSelectionPath = retained;
+        request.PriorFailuresPath = seed;
+        ReleaseSelectionAttempt.Read(request);
+        Replace(retained, "{", " {", () => Should.Throw<NightlyRefusal>(() => ReleaseSelectionAttempt.Read(request), "swapped-bytes").Message.ShouldContain("selection-hop-impact-digest"));
+        Replace(w.Selection, "{", " {", () =>
+            Should.Throw<NightlyRefusal>(() => NightlyRun.SelectionAttempt(w.RequestMap()), "rebind-conflict").Message.ShouldContain("attempt-conflict"));
+        foreach (var (key, value) in new (string, object)[] { ("PriorFailuresDigest", ""), ("AcceptCrossCandidateSeed", false), ("RunId", "../bad"), ("CandidateId", "a/b"), ("ReleaseRoot", Path.Combine(history.Repo.Root, "ignored")) })
+        {
+            var map = w.RequestMap();
+            map[key] = value;
+            Should.Throw<NightlyRefusal>(() => NightlyRun.SelectionAttempt(map), key);
+        }
+        var original = w.Attempt + ".original";
+        Directory.Move(w.Attempt, original);
+        ReleaseGateFixture.DirectoryLink(w.Attempt, original);
+        try { Should.Throw<NightlyRefusal>(() => ReleaseSelectionAttempt.Read(request), "linked-input"); }
+        finally { Directory.Delete(w.Attempt); Directory.Move(original, w.Attempt); }
+        Should.Throw<NightlyRefusal>(() => ReleaseSelectionAttempt.Read(Copy(request, r => r.SelectionMode = "Full"))).Message.ShouldContain("scope");
+        Should.Throw<NightlyRefusal>(() => ReleaseSelectionAttempt.Read(Copy(request, r => r.SelectionDigest = new string('0', 64)))).Message.ShouldContain("digest");
+
+        NightlyTestsWorld.CopyPolicyProjects(w.Night.Clone);
+        File.WriteAllText(Path.Combine(w.Night.Clone, "scripts", "nightly-run.ps1"), "# private hop");
+        NightlyTestsOptions? received = null;
+        w.OnHop = options => received = options;
+        w.Settle(o =>
+        {
+            o.SelectionAttemptPath = bound.SelectionAttemptPath;
+            o.SelectionAttemptDigest = bound.SelectionAttemptDigest;
+            o.SelectionPath = bound.SelectionPath;
+            o.SelectionDigest = bound.SelectionDigest;
+            o.ImpactSelectionPath = retained;
+        }).ExitCode.ShouldBe(0, w.Night.TraceText);
+        received.ShouldNotBeNull();
+        File.Exists(w.Selection).ShouldBeFalse();
+        received.ImpactSelectionPath.ShouldBe(retained, "bound-hop");
+        received.PriorFailuresPath.ShouldBe(seed);
+        received.WhatIf = true;
+        var prepared = NightlyTests.Run(received, w.Night.Host(), NightlyTestsWorld.SeamedBindings());
+        prepared.ExitCode.ShouldBe(0, prepared.Refusal);
+        prepared.Selected.ShouldBe(history.Policy.RequiredSuites);
+        Doc(w.Summary)["coverageScope"]!.ToString().ShouldBe("Impact");
+        Doc(w.Schedule)["entries"]!.AsArray().Select(e => e!["chunk"]!.ToString()).ShouldBe(["F2", "U", "H", "N", "all", "all"]);
+        received.SelectionDigest = new string('e', 64);
+        var bad = NightlyTests.Run(received, w.Night.Host(), NightlyTestsWorld.SeamedBindings());
+        bad.Refusal.ShouldContain("selection-hop-digest");
+        bad.LaunchCount.ShouldBe(0);
     }
 
     [Test]
     public void C2607_RepairedRunEarnsCredit()
     {
         using var w = new World(history);
+        var sentinels = ReleaseGatePublication.MasterStateFiles(Path.Combine(w.Night.Root, "master")).Append(w.Night.LastGreenPath).ToArray();
+        foreach (var file in sentinels) Write(file, new { sentinel = file });
+        var hashes = sentinels.Select(NightlyPaths.FileSha256).ToArray();
         var result = w.Settle();
-        (result.ExitCode, result.TestsPassed, result.ReportDelivered).ShouldBe((0, true, true), result.Refusal);
-        result.CreditKind.ShouldBe("rc-release", "repair-credit");
+        (result.ExitCode, result.TestsPassed, result.ReportDelivered).ShouldBe((0, true, true), result.Refusal + w.Night.TraceText);
+        result.CreditKind.ShouldBe("rc-release", "repair-credit " + w.Reason);
+        var last = Doc(w.Night.LastRunPath);
+        last["creditKind"]!.ToString().ShouldBe("rc-release", "hop-credit");
+        Field(NightlyRun.ResultRecord(result), "creditKind").ShouldBe("rc-release");
+        var green = Doc(w.Green);
+        foreach (var doc in new[] { last, green, Doc(w.Facts) })
+        {
+            doc["runId"]!.ToString().ShouldBe(Run);
+            doc["sha"]!.ToString().ShouldBe(history.C);
+            doc["candidateId"]!.ToString().ShouldBe(Id(history.C));
+            doc["coverageScope"]!.ToString().ShouldBe("Impact");
+            doc["timingRoot"]!.ToString().ShouldBe(w.Timing);
+            doc["logDir"]!.ToString().ShouldBe(w.Log);
+        }
+        green["gateCredit"]!.GetValue<bool>().ShouldBeTrue();
+        green["impactDigest"]!.ToString().Length.ShouldBe(64);
+        sentinels.Select(NightlyPaths.FileSha256).ShouldBe(hashes);
+        w.Validations.Count.ShouldBe(2);
+        foreach (var args in w.Validations) args.ShouldBe(["validate", "--evidence", args[2], "--expected-source-sha", history.C, "--verify-pack"]);
+        w.Validations.Select(a => a[2]).Distinct().Count().ShouldBe(2);
+
+        foreach (var (field, value, reason) in new (string, JsonNode?, string)[] {
+            ("phase", "running", "impact-scope"), ("seamed", true, "impact-seamed"), ("noReport", true, "impact-noReport"),
+            ("partial", true, "impact-partial"), ("diagnostic", true, "impact-diagnostic"), ("requestedSelectionMode", "Incremental", "impact-scope"),
+            ("runId", null, "impact-run-identity"), ("policyHash", "", "policy-hash-mismatch"), ("exitCode", "0", "impact-exit"),
+            ("reportExit", 3, "impact-exit"), ("testExit", 1, "impact-exit"), ("testsPassed", "true", "impact-flag"),
+            ("reportDelivered", false, "impact-flag"), ("coverageComplete", false, "impact-flag"), ("logDir", w.Root, "impact-log-root"),
+            ("completedAt", "2026-12-18T10:02:01Z", "impact-time"), ("startedAt", "2026-12-18T10:00:01Z", "impact-time") })
+            w.Reject(w.Facts, d => d[field] = value, reason, field switch { "seamed" => "seamed-run", "completedAt" => "future-end", "testsPassed" => "typed-result", _ => field });
+        w.Reject(w.Summary, d => d["testsPassed"] = "true", "impact-summary-flag", "typed-summary");
+        Missing(w.Plan, () => w.Refuse("impact-plan-suite", "missing-suite"));
+        w.Reject(w.Discovery, d => { var n = d["nodes"]!.AsArray(); var extra = n[0]!.DeepClone(); extra["uid"] = "extra"; extra["method"] = "Extra"; n.Add(extra); }, "impact-plan-roster", "missing-member");
+        Missing(w.Schedule, () => w.Refuse("impact-schedule-missing", "missing-schedule"));
+        w.Reject(w.Schedule, d => d["attempt"] = "2", "impact-schedule-identity", "attempt");
+        w.Reject(w.Schedule, d => d["historyFallbackReason"] = "fallback", "impact-schedule-history", "fallback");
+        w.Reject(w.Schedule, d => d["unresolved"]!.AsArray().Add("F"), "impact-schedule-history", "unresolved");
+        w.Reject(w.Schedule, d => d["entries"]![0] = d["entries"]![1]!.DeepClone(), "impact-schedule-order", "priority");
+        w.Reject(w.Summary, d => d["suites"]!.AsArray().Add(d["suites"]![2]!.DeepClone()), "impact-duplicate-result", "duplicate-result");
+        w.Reject(w.Summary, d => d["suites"]!.AsArray().RemoveAt(0), "impact-result-missing", "missing-result");
+        w.Reject(w.Summary, d => d["suites"]![0]!["timedOut"] = true, "impact-result-failed", "timeout");
+        var trx = Path.Combine(w.Log, "antiphon-H.trx");
+        Replace(trx, "Linux only.", "unknown", () => w.Refuse("impact-native-verdict", "unexpected-skip"));
+        Replace(trx, "Cases.HTests", "Cases.OtherTests", () => w.Refuse("impact-native-identity", "wrong-identity"));
+        Replace(trx, "total=\"2\"", "total=\"7\"", () => w.Refuse("impact-native-verdict", "wrong-counter"));
+        var pack = Path.Combine(w.RunnerPack, "report.json");
+        w.InvalidPack = true;
+        w.Refuse("impact-linux-validation", "pack-failed");
+        w.InvalidPack = false;
+        Missing(pack, () => w.Refuse("impact-linux-report", "no-pack"));
+        w.Reject(pack, d => d["source"]!["sourceMode"] = "head", "impact-linux-source", "strict-source");
+        w.Reject(pack, d => d["source"]!.AsObject().Remove("sourceMode"), "impact-linux-source", "implicit-source");
+        w.Reject(pack, d => d["builds"]![0]!["source"]!["buildSource"] = "unknown", "impact-linux-source", "build");
+        w.Reject(pack, d => d["commit"] = history.B, "impact-linux-host", "wrong-pin");
+        w.Reject(pack, d => d["host"]!["os"] = "Windows", "impact-linux-host", "linux-host");
+        foreach (var scope in new[] { "", "Full", "PlatformDiagnostic" })
+        {
+            using var other = new World(history);
+            other.SummaryChange = d =>
+            {
+                if (scope == "") d.Remove("coverageScope");
+                else d["coverageScope"] = scope;
+                if (scope == "PlatformDiagnostic") d["platform"] = "linux";
+            };
+            var refusal = other.Settle();
+            refusal.CoverageScope.ShouldBe(scope, "linux-scope");
+            refusal.CreditKind.ShouldBeEmpty();
+            File.Exists(other.Green).ShouldBeFalse();
+        }
+        using var blocked = new World(history);
+        Directory.CreateDirectory(blocked.Green);
+        var denied = blocked.Settle();
+        denied.GreenPath.ShouldBeNullOrEmpty("write-failed");
+        denied.CreditKind.ShouldBeEmpty();
+        blocked.Reason.ShouldBe("green-write-failed");
+        using var failed = new World(history);
+        failed.Night.ReportExit = 3;
+        Write(failed.Green, new { runId = "earlier" });
+        failed.Settle().ExitCode.ShouldBe(3, "report-exit");
+        Doc(failed.Green)["runId"]!.ToString().ShouldBe("earlier");
+        using var cold = new World(history, badCold: true);
+        cold.Settle().CreditKind.ShouldBeEmpty("cold-verdict");
+        cold.Reason.ShouldBe("impact-origin-verdict");
+        foreach (var answer in new[] { "error", history.D + "\trefs/heads/" + Line })
+        {
+            using var moved = new World(history) { HeadAnswer = answer };
+            moved.Settle().CreditKind.ShouldBeEmpty();
+            moved.Reason.ShouldContain("remote-candidate");
+        }
     }
 
     [Test]
     public void C2607_ImpactCanSupplyCarry()
     {
         using var w = new World(history, impactSource: true);
-        var result = w.Settle();
-        (result.ExitCode, result.TestsPassed, result.ReportDelivered).ShouldBe((0, true, true), result.Refusal);
-        result.CreditKind.ShouldBe("rc-release", "impact-carry");
+        w.StageGreen("impact-carry");
+        var native = history.Policy.RequiredSuites.Where(s => s is not ("client" or "scripts")).ToArray();
+        var skip = native.Select(s => (suite: s, chunk: s == "antiphon" ? "K" : s.Replace("-", "")))
+            .Select(p => new { p.suite, p.chunk, classes = new[] { "Cases." + p.chunk + "Tests" }, passedSha = history.B }).ToArray();
+        var run = new[] { ("F", "failed"), ("U", "unrun"), ("H", "impacted") }.Select(p =>
+            new { suite = "antiphon", chunk = p.Item1, classes = new[] { "Cases." + p.Item1 + "Tests" }, why = p.Item2 }).ToArray();
+        var empty = Array.Empty<string>();
+        var json = new JsonSerializerOptions { WriteIndented = true };
+        File.ReadAllBytes(w.Selection).ShouldBe(JsonSerializer.SerializeToUtf8Bytes(new { ok = true, mode = "restart", schema = 1, complete = true,
+            oldSha = history.B, newSha = history.C, sourceRunId = Source, classes = empty, filters = empty, owed = empty, restart = new { run, skip } }, json));
+        File.ReadAllBytes(w.Carry).ShouldBe(JsonSerializer.SerializeToUtf8Bytes(new { format = "antiphon-qualification-restart-carry-v1",
+            sha = history.C, sourceRunId = Source, chunks = skip }, json));
+        var prior = Path.Combine(w.OldAttempt, "selection-attempt.json");
+        w.Reject(prior, d => d["candidateRef"] = "rc/2026-12-17.3", "impact-source-line", "sibling-line");
+        w.Reject(prior, d => d["repository"] = "other/repo", "impact-repository", "foreign-source");
+        w.Reject(prior, d => d["runId"] = "stopped1-other", "impact-attempt-identity", "prefix");
+        w.Reject(prior, d => d["requestedMode"] = "Unknown", "impact-attempt-scope", "unknown-source");
+        Missing(prior, () => w.Refuse("impact-attempt-missing", "missing-source"));
+        w.NonAncestor = true;
+        w.Refuse("impact-ancestry", "non-ancestor");
+        w.NonAncestor = false;
+        Replace(w.Discovery, "\"namespace\":\"Cases\",\"type\":\"KTests\"", "\"namespace\":\"Other\",\"type\":\"KTests\"", () =>
+            Replace(w.Plan, "Cases.KTests", "Other.KTests", () => w.Refuse("impact-obligation", "changed-class")));
+        foreach (var i in Enumerable.Range(0, 4))
+            Vary(w.Schedule, d => d["entries"]!.AsArray().RemoveAt(i), () =>
+                w.Reject(w.Summary, d => d["suites"]!.AsArray().RemoveAt(i), "impact-obligation", "new-obligation"));
+        w.Reject(w.Summary, d => d["suites"]!.AsArray().Single(s => s!["id"]!.ToString() == "scripts")!["exitCode"] = 1, "impact-process-exit", "scripts");
+        var client = Path.Combine(w.Log, "client-all.json");
+        Missing(client, () => w.Refuse("impact-client-missing", "client-proof"));
+        w.Reject(client, d => d["numFailedTests"] = 1, "impact-client-failed", "failed-client");
+        Replace(Path.Combine(w.Log, "scripts-all-tests.log"), Run, "other", () => w.Refuse("impact-log-stale", "stale-log"));
+        var earlier = w.Green;
+        File.Delete(earlier);
+        w.Next();
+        w.StageGreen("inherited-impact");
+        Doc(w.Carry)["chunks"]!.AsArray().Single(c => c!["chunk"]!.ToString() == "K2")!["passedSha"]!.ToString().ShouldBe(history.B);
+        Missing(Path.Combine(w.OldLog, "antiphon-K.trx"), () => w.Refuse("impact-origin-trx", "missing-origin"));
+        foreach (var key in new[] { "plan-byte", "carry-byte", "range-replay" })
+        {
+            using var altered = new World(history, wrongRange: key == "range-replay");
+            if (key != "range-replay") File.AppendAllText(key == "plan-byte" ? altered.Selection : altered.Carry, " ");
+            altered.Settle().CreditKind.ShouldBeEmpty(key);
+            altered.Reason.ShouldBe(key == "carry-byte" ? "impact-carry-replay" : "impact-plan-replay", key);
+        }
+        using var direct = new World(history, direct: true);
+        direct.StageGreen("first-impact");
+        Doc(direct.Schedule)["entries"]!.AsArray().Select(e => e!["chunk"]!.ToString()).ShouldBe(["K", "all", "all"]);
+        direct.NonAncestor = true;
+        direct.Refuse("impact-ancestry", "base-ancestor");
+        using var whole = new World(history, direct: true, whole: true);
+        whole.StageGreen("whole-impact");
+        Doc(whole.Schedule)["entries"]!.AsArray().Count.ShouldBe(native.Length + 5);
+        using var cut = ReleaseCutWorld.Fake("impact-cut");
+        cut.Remote.Refs[Line] = history.B;
+        foreach (var file in Directory.EnumerateFiles(history.Repo.Root, "*", SearchOption.AllDirectories))
+        {
+            var target = Path.Combine(cut.Checkout, Path.GetRelativePath(history.Repo.Root, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target, true);
+        }
+        cut.Answer = o => new NightlyRunResult { RunId = o.RunId, Sha = history.B, CandidateId = Id(history.B), CreditKind = "rc-release", CoverageScope = "Impact", ExitCode = 0 };
+        var outcome = cut.Cut(o => { o.Ref = Line; o.SelectionMode = "Impact"; o.BaselineSha = history.A; o.ImpactSelectionPath = direct.Selection; o.RunId = "direct-b"; });
+        (outcome.ExitCode, outcome.Tested, outcome.Published, outcome.Sha).ShouldBe((0, true, false, history.B), outcome.Refusal);
+        cut.Lines.ShouldContain(line => line.Contains("credit=rc-release") && line.Contains("--impact-run direct-b"));
+        cut.Lines.Count(l => l.StartsWith("[publish-release]")).ShouldBe(0, "human-only");
+        cut.GitHub.Trace.Count.ShouldBe(0);
     }
 
     [Test]
@@ -87,6 +336,127 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         var result = w.Publish();
         result.Published.ShouldBeTrue("impact-publish " + result.Refusal);
         result.Tag.ShouldBe(Tag);
+        var release = w.Hub.Releases.Single();
+        release.IsDraft.ShouldBeFalse();
+        (release.Id, release.Url).ShouldBe((result.ReleaseId, result.ReleaseUrl));
+        var journal = Doc(w.PublishJournal);
+        var row = Doc(w.Reservations)["reservations"]!.AsArray().Single()!;
+        row["published"]!.GetValue<bool>().ShouldBeTrue();
+        row["releaseId"]!.ToString().ShouldBe(release.Id);
+        var carried = history.Policy.RequiredSuites.Length - 2;
+        w.Assets.Count.ShouldBe(2);
+        foreach (var (name, asset) in w.Assets)
+        {
+            var doc = JsonNode.Parse(asset)!;
+            doc["coverageScope"]!.ToString().ShouldBe("Impact");
+            doc["executedGroups"]!.GetValue<int>().ShouldBe(6, "public-counts");
+            doc["carriedGroups"]!.GetValue<int>().ShouldBe(carried);
+            doc["suites"]!.AsArray().Sum(s => s!["passed"]!.GetValue<int>()).ShouldBe(4);
+            doc["suites"]!.AsArray().Sum(s => s!["toleratedSkips"]!.GetValue<int>()).ShouldBe(1);
+            asset.ShouldNotContain("buildHash");
+            asset.ShouldNotContain("c2607-private");
+            journal["asset:" + name + ":digest"]!.ToString().ShouldBe(TestSelectionJson.Sha256Text(asset));
+        }
+        w.Notes.ShouldContain($"Impact executed groups 6, carried groups {carried}");
+        w.Notes.ShouldNotContain("c2607-private", "public-notes");
+        JsonSerializer.Serialize(ReleaseGatePublication.NewManifest(Map(("tag", "original")))).ShouldBe("""
+            {"schemaVersion":1,"repository":null,"tag":"original","candidateRef":null,"candidateId":null,"sha":null,"nativeRunId":null,"windmillJobId":null,"scheduleSlot":null,"startedAt":null,"completedAt":null,"policyHash":null,"profile":null,"scriptHashes":null,"buildHash":null,"bundleHash":null,"suites":null,"exclusions":null,"summaryDigest":null,"capabilities":null,"publicationAuthorityDigest":null}
+            """, "full-shape");
+
+        using var late = new World(history, packs: false);
+        var saved = late.Settle();
+        (saved.TestsPassed, saved.ReportDelivered, saved.CreditKind).ShouldBe((true, true, ""));
+        File.Exists(late.Facts).ShouldBeTrue("retained-run");
+        late.Reason.ShouldBe("impact-linux-probe");
+        late.StagePacks();
+        late.Refuse("missing-evidence", "no-implicit-run");
+        var before = late.Snapshot();
+        var preview = late.Publish(true, Run);
+        preview.ExitCode.ShouldBe(0, preview.Refusal);
+        late.Snapshot().ShouldBe(before, "preview-tree");
+        const string upload = "release-upload:verification-summary.json";
+        late.Hub.Fail(upload);
+        var failed = late.Publish(run: Run);
+        failed.ExitCode.ShouldBe(1, failed.Refusal);
+        var draft = late.Hub.Releases.Single();
+        draft.IsDraft.ShouldBeTrue("pending-draft");
+        draft.Assets.ShouldBe(["release-manifest.json"]);
+        Doc(late.Reservations)["reservations"]![0]!["published"]!.GetValue<bool>().ShouldBeFalse();
+        late.Hub.Clear(upload);
+        late.HeadAnswer = history.D + "\trefs/heads/" + Line;
+        late.Refuse("remote-candidate-moved", "retry-head");
+        late.HeadAnswer = null;
+        late.Refuse("impact-run-conflict", "other-run", "other");
+        foreach (var key in new[] { "summaryDigest", "manifestDigest", "publicationAuthorityDigest", "runId" })
+            late.Reject(late.PublishJournal, d => d[key] = "other", "journal-mismatch:" + key, "resume-digest");
+        late.Reject(Path.Combine(late.Candidate, "verification-summary.json"), d => d["passed"] = -1, "impact-asset-changed", "summary");
+        late.Hub.Fail("release-publish", true);
+        var recovered = late.Publish();
+        recovered.Published.ShouldBeTrue(recovered.Refusal);
+        recovered.Resumed.ShouldBeTrue();
+        late.Hub.Releases.Single().Id.ShouldBe(draft.Id);
+        late.Hub.Releases.Single().Assets.Count.ShouldBe(2);
+
+        using var fresh = new World(history);
+        fresh.StageGreen();
+        fresh.Refuse("missing-evidence", "other-candidate", change: o => o.CandidateId = Id(history.D));
+        fresh.Reject(Path.Combine(fresh.Candidate, "candidate.json"), d => d["sha"] = history.C[..12] + history.D[12..], "impact-journal-pin", "journal-pin");
+        fresh.Reject(fresh.Green, d => d["impactDigest"] = "wrong", "impact-green-digest", "green-digest");
+        fresh.Reject(fresh.Green, d => d["coverageScope"] = "Full", "impact-mixed-scope", "mixed");
+        fresh.Reject(fresh.Facts, d => d["expectedSha"] = history.B, "impact-run-identity", "wrong-expectation");
+        fresh.Reject(fresh.Facts, d => d["sourceDigest"] = "other", "impact-source", "sources");
+        fresh.Origin = "https://github.com/other/repo";
+        fresh.Refuse("impact-origin", "foreign-origin");
+        fresh.Origin = NightlyRunOptions.DefaultRemoteUrl;
+        fresh.Status = " M tracked";
+        fresh.Refuse("impact-checkout", "dirty");
+        fresh.Status = "";
+        fresh.Remote.HeadSha = history.D;
+        fresh.Refuse("impact-checkout", "wrong-head");
+        fresh.Remote.HeadSha = history.C;
+        fresh.Refuse("required-suites-mismatch", "suite-override", change: o => o.RequiredSuites = history.Policy.RequiredSuites.Where(s => s != "scripts").ToArray());
+        fresh.Refuse("policy", "policy-override", change: o => o.ExpectedPolicyHash = "other");
+        var head = history.C + "\trefs/heads/" + Line;
+        foreach (var answer in new[] { "", head + "\n" + head, "error" })
+        {
+            fresh.HeadAnswer = answer;
+            fresh.Refuse("remote-candidate-unresolved", "head", preview: true);
+        }
+        fresh.HeadAnswer = null;
+        Missing(Path.Combine(fresh.Linux, "holder.json"), () => fresh.Refuse("impact-linux-probe", "probe"));
+        foreach (var field in new[] { "AssemblyName", "BaseIntermediateOutputPath" })
+            fresh.Reject(Path.Combine(fresh.Linux, "fallback.json"), d => d["Properties"]![field] = "wrong", "impact-linux-layout", "linux-layout");
+        var trx = Path.Combine(fresh.RunnerPack, "run.trx");
+        Replace(trx, "EBUSY", "EACCES", () => fresh.Refuse("impact-linux-census", "linux-cases"));
+        Missing(trx, () => fresh.Refuse("impact-linux-trx", "missing-cases"));
+        foreach (var outcome in new[] { "Failed", "NotExecuted" })
+            Replace(trx, "Passed", outcome, () => fresh.Refuse("impact-linux-trx", outcome));
+        fresh.StillDraft = true;
+        fresh.Publish().Refusal.ShouldBe("still-draft", "draft-readback");
+
+        using var legacy = new World(history, packs: false);
+        legacy.Settle();
+        legacy.StagePacks();
+        var facts = Doc(legacy.Facts);
+        facts.Remove("selectionAttemptDigest");
+        facts["gateCredit"] = false;
+        Write(legacy.Facts, facts);
+        var selection = Path.Combine(legacy.Attempt, "selection.json");
+        foreach (var path in new[] { selection, Path.Combine(legacy.Attempt, "selection-attempt.json") })
+        {
+            var doc = Doc(path);
+            doc["effectiveMode"] = "Full";
+            doc["coverageScope"] = "Full";
+            if (path != selection) doc["selectionDigest"] = NightlyPaths.FileSha256(selection);
+            Write(path, doc);
+        }
+        legacy.Refuse("impact-legacy-launch", "legacy-launch", Run);
+        Write(Path.Combine(legacy.Attempt, "launch-record.json"), new { expectedSha = history.C, nightlyArguments = new[] {
+            "-RunId", Run, "-ExpectedSha", history.C, "-Ref", Line, "-SelectionMode", "Impact", "-ImpactSelectionPath", legacy.Selection,
+            "-PriorFailuresPath", legacy.Seed, "-PriorFailuresDigest", NightlyPaths.FileSha256(legacy.Seed), "-AcceptCrossCandidateSeed", "-SeedSourceCandidateId", Id(history.B) } });
+        var admitted = legacy.Publish(true, Run);
+        admitted.ExitCode.ShouldBe(0, admitted.Refusal);
+        Doc(legacy.Facts)["gateCredit"]!.GetValue<bool>().ShouldBeFalse();
     }
 
     [Test]
@@ -94,10 +464,94 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
     {
         using var w = new World(history);
         w.StagePublished();
+        var recipients = w.Hub.State();
+        void CheckProof(bool preview)
+        {
+            w.HeadAnswer = "error";
+            w.Deny("remote-candidate-unresolved", "unresolved", preview);
+            w.HeadAnswer = history.D + "\trefs/heads/" + Line;
+            w.Deny("remote-candidate-moved", "moved", preview);
+            w.HeadAnswer = null;
+            Vary(Path.Combine(w.Linux, "holder.json"), d => d["sha"] = history.B, () => w.Deny("impact-linux-probe", "resume-proof", preview));
+        }
+        CheckProof(true);
+        CheckProof(false);
+        var before = w.Snapshot();
+        var preview = w.Promote(true);
+        preview.ExitCode.ShouldBe(0, preview.Refusal);
+        w.Snapshot().ShouldBe(before);
+        w.Remote.Set("refs/tags/" + Tag, "");
+        w.Deny("prerelease-missing", "missing");
+        w.Remote.Set("refs/tags/" + Tag, "bad");
+        w.Deny("tag-peel", "short");
+        w.Remote.Set("refs/tags/" + Tag, history.B);
+        w.Deny("credited-sha-mismatch", "wrong-peel");
+        w.Remote.Set("refs/tags/" + Tag, history.C);
+        w.Remote.Set("refs/tags/" + Final, history.D);
+        w.Deny("final-tag-conflict", "conflict");
+        w.Remote.Set("refs/tags/" + Final, "");
+        Missing(w.Reservations, () => w.Deny("promotion-reservation-missing", "missing-reservation"));
+        Vary(w.Reservations, d => d["reservations"]!.AsArray().Add(d["reservations"]![0]!.DeepClone()), () => w.Deny("promotion-reservation-ambiguous", "ambiguous-reservation"));
+        Vary(w.Reservations, d => d["reservations"]![0]!["published"] = false, () => w.Deny("promotion-reservation-unpublished", "unpublished"));
+        Vary(w.Reservations, d => d["reservations"]![0]!["finalTag"] = "v1.20261218.9", () => w.Deny("promotion-reservation-final-conflict", "final-conflict"));
         var result = w.Promote();
         result.Promoted.ShouldBeTrue("impact-promote " + result.Refusal);
+        result.ExitCode.ShouldBe(0);
         w.Remote.Read("refs/tags/" + Final).ShouldBe(history.C);
-        w.Promote().Resumed.ShouldBeTrue();
+        Doc(w.Reservations)["reservations"]![0]!["finalTag"]!.ToString().ShouldBe(Final);
+        CheckProof(false);
+        var resumed = w.Promote();
+        (resumed.Resumed, resumed.Promoted).ShouldBe((true, false));
+        w.Remote.Read("refs/tags/" + Tag).ShouldBe(history.C);
+        w.Hub.State().ShouldBe(recipients);
+
+        using var fault = new World(history);
+        fault.StagePublished();
+        fault.RecordFailure = true;
+        var interrupted = fault.Promote();
+        interrupted.ExitCode.ShouldBe(1, "record-final");
+        interrupted.Refusal.ShouldBe("promotion-journal-write-failed");
+        fault.Remote.Read("refs/tags/" + Final).ShouldBe(history.C);
+        Doc(fault.Reservations)["reservations"]![0]!["finalTag"].ShouldBeNull();
+        fault.RecordFailure = false;
+        var calls = fault.Remote.Trace.Count;
+        Vary(fault.Green, d => d["impactDigest"] = "wrong", () => fault.Deny("impact-green-digest", "resume-digest"));
+        fault.Promote().Resumed.ShouldBeTrue();
+        fault.Remote.Trace.Skip(calls).ShouldNotContain(line => line.StartsWith("GIT push ") || line.StartsWith("GIT tag "));
+        Doc(fault.Reservations)["reservations"]![0]!["finalTag"]!.ToString().ShouldBe(Final);
+    }
+
+    private static JsonObject Doc(string path) => ReleaseGateFixture.ReadObject(path);
+    private static void Write(string path, object value)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, JsonSerializer.Serialize(value));
+    }
+
+    private static void Vary(string path, Action<JsonObject> change, Action verify)
+    {
+        var bytes = File.ReadAllBytes(path);
+        var doc = Doc(path);
+        change(doc);
+        Write(path, doc);
+        try { verify(); }
+        finally { File.WriteAllBytes(path, bytes); }
+    }
+
+    private static void Replace(string path, string from, string to, Action verify)
+    {
+        var text = File.ReadAllText(path);
+        text.ShouldContain(from);
+        File.WriteAllText(path, text.Replace(from, to, StringComparison.Ordinal));
+        try { verify(); }
+        finally { File.WriteAllText(path, text); }
+    }
+
+    private static void Missing(string path, Action verify)
+    {
+        File.Move(path, path + ".held");
+        try { verify(); }
+        finally { File.Move(path + ".held", path); }
     }
 
     private sealed class World : IDisposable
@@ -106,23 +560,64 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         internal readonly NightlyRunWorld Night = new("c2607-private");
         internal readonly FakeReleaseRemote Remote = new();
         internal readonly FakeReleaseGitHub Hub = new();
+        internal readonly List<string[]> Validations = [];
+        internal readonly Dictionary<string, string> Assets = [];
+        internal string Notes = "", Status = "", Origin = NightlyRunOptions.DefaultRemoteUrl;
+        internal bool InvalidPack, NonAncestor, StillDraft, RecordFailure;
+        internal string? HeadAnswer;
         internal string Root => Night.Releases;
-        internal string Candidate => ReleaseGateCredit.CandidateRoot(Root, Id(_history.C));
+        internal string Sha { get; private set; }
+        internal string Current { get; private set; } = Run;
+        private string Previous => Sha == _history.D ? _history.C : _history.B;
+        internal string Candidate => ReleaseGateCredit.CandidateRoot(Root, Id(Sha));
+        internal string Attempt => Path.Combine(Candidate, "attempts", Current);
+        internal string OldAttempt => Path.Combine(ReleaseGateCredit.CandidateRoot(Root, Id(_history.B)), "attempts", Source);
+        internal string Facts => Path.Combine(Attempt, "impact-run.json");
         internal string Green => Path.Combine(Candidate, "complete-green.json");
-        internal string Selection => Path.Combine(Night.Root, "plan", QualificationRestart.SelectionFile);
-        internal string Seed => Path.Combine(Night.Root, "plan", QualificationRestart.SeedFile);
-        internal string Timing => Path.Combine(Night.Logs, "timing-" + Run);
-        internal string Log => Path.Combine(Night.Logs, NightlyRunParts.RunDirectoryName(Night.Clock.GetUtcNow().UtcDateTime, Run));
+        internal string Linux => Path.Combine(Candidate, "linux");
+        internal string RunnerPack => Path.Combine(Linux, "Antiphon.SessionRunner.Tests", "pack");
+        internal string Selection => Path.Combine(Night.Root, Current, QualificationRestart.SelectionFile);
+        internal string Seed => Path.Combine(Night.Root, Current, QualificationRestart.SeedFile);
+        internal string Carry => Path.Combine(Night.Root, Current, QualificationRestart.CarryFile);
+        internal string Timing => Path.Combine(Night.Logs, "timing-" + Current);
+        internal string Log => Path.Combine(Night.Logs, NightlyRunParts.RunDirectoryName(Night.Clock.GetUtcNow().UtcDateTime, Current));
+        internal string OldLog => Path.Combine(Night.Logs, "2026-12-18-0800-stopped1");
+        internal string Summary => Path.Combine(Log, "summary.json");
+        internal string Schedule => Path.Combine(Log, "dispatch-schedule.json");
+        internal string Plan => Path.Combine(Timing, "groups-planned-antiphon.json");
+        internal string Discovery => Path.Combine(Log, "antiphon-profile.discovery.json");
+        internal string Reservations => Path.Combine(Root, "publications.json");
+        internal string PublishJournal => Path.Combine(Candidate, "publish.json");
+        internal string Reason => File.Exists(Night.LastRunPath) ? Doc(Night.LastRunPath)["creditRefusal"]?.ToString() ?? "" : Night.TraceText;
+        internal Action<JsonObject>? SummaryChange;
+        internal Action<NightlyTestsOptions>? OnHop;
+        private readonly bool _badCold, _wrongRange;
+        private readonly bool _direct, _whole;
 
-        internal World(ImpactHistory h, bool impactSource = false)
+        internal World(ImpactHistory h, bool impactSource = false, bool direct = false, bool whole = false,
+            bool badCold = false, bool wrongRange = false, bool packs = true)
         {
             _history = h;
+            _badCold = badCold;
+            _wrongRange = wrongRange;
+            _direct = direct;
+            _whole = whole;
             Night.Clock = NightlyRunWorld.At(Now);
-            Night.Git = new FakeGit(h.C);
-            Remote.HeadSha = h.C;
-            Remote.Set("refs/heads/" + Line, h.C);
-            Write(Path.Combine(Candidate, "candidate.json"), new { schemaVersion = 1, candidateId = Id(h.C), @ref = Line, sha = h.C, cutUtc = Now, pushed = true });
-            var old = Path.Combine(Night.Logs, "2026-12-18-0800-stopped1");
+            foreach (var file in TestSelection.ContractFiles)
+            {
+                var target = Path.Combine(Night.Clone, file);
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(Path.Combine(h.Repo.Root, file), target, true);
+            }
+            Sha = direct ? h.B : h.C;
+            Journal();
+            if (packs) StagePacks();
+            if (direct)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Selection)!);
+                File.WriteAllText(Selection, whole ? h.Whole : h.Direct);
+                return;
+            }
             var timing = Path.Combine(Night.Logs, "timing-" + Source);
             var request = Request(h.Repo.Root, Root, h.B, r =>
             {
@@ -131,123 +626,349 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                 r.CandidateRef = Line;
                 r.RunId = Source;
                 r.TimingRoot = timing;
-                r.SelectionMode = impactSource ? "Impact" : "Full";
+                if (impactSource)
+                {
+                    r.SelectionMode = "Impact";
+                    r.ImpactSelectionPath = Path.Combine(Night.Root, "direct.json");
+                    r.BaselineSha = h.A;
+                    File.WriteAllText(r.ImpactSelectionPath, h.Whole);
+                }
             });
             Bind(request);
-            Write(Path.Combine(old, "owner.json"), new { runId = Source, candidateId = Id(h.B), sha = h.B, startedAt = Now });
-            Write(Path.Combine(old, "summary.json"), new { runId = Source, candidateId = Id(h.B), sha = h.B, timingRoot = timing,
-                coverageScope = request.SelectionMode, platform = "windows", policyHash = h.Policy.PolicyHash, testsPassed = false });
-            Plans(old, timing, Source, h.B);
+            Write(Path.Combine(OldLog, "owner.json"), new { runId = Source, candidateId = Id(h.B), sha = h.B, startedAt = Now });
+            Plans(OldLog, timing, Source, h.B, request.SelectionMode);
+            Restart(OldLog, h.B);
+        }
+
+        private void Journal()
+        {
+            Night.Git = new FakeGit(Sha);
+            Remote.HeadSha = Sha;
+            Remote.Set("refs/heads/" + Line, Sha);
+            Write(Path.Combine(Candidate, "candidate.json"), new { schemaVersion = 1, candidateId = Id(Sha), @ref = Line, sha = Sha, cutUtc = Now, pushed = true });
+        }
+
+        internal void Next()
+        {
+            var log = Log;
+            var prior = Carry;
+            var old = Sha;
+            Sha = _history.D;
+            Current = "repair02-d";
+            Journal();
+            StagePacks();
+            Restart(log, old, prior);
+        }
+
+        private void Restart(string log, string old, string? incoming = null)
+        {
             var hits = Path.Combine(Night.Root, "hits.json");
             Write(hits, new { ok = true, mode = "release-uncapped", schema = 1, complete = true,
-                classes = new[] { new { @class = "HTests", project = "tests/Antiphon.Tests" } }, filters = Array.Empty<string>(), owed = Array.Empty<string>() });
+                classes = _wrongRange ? [] : new[] { new { @class = "HTests", project = "tests/Antiphon.Tests" } },
+                filters = Array.Empty<string>(), owed = Array.Empty<string>() });
             var error = new StringWriter();
-            var code = QualificationRestart.Run(["--stopped-run-directory", old, "--old-sha", h.B, "--new-sha", h.C,
-                "--repo", h.Repo.Root, "--impacted", hits, "--output-directory", Path.GetDirectoryName(Selection)!],
-                TextWriter.Null, error, (_, args) => new NightlyGitResult(0, args[0] == "rev-parse" ? args[^1][..40] : ""));
-            code.ShouldBe(0, error.ToString());
-            Plans(Log, Timing, Run, h.C);
+            string[] args = ["--stopped-run-directory", log, "--old-sha", old, "--new-sha", Sha, "--repo", _history.Repo.Root,
+                "--impacted", hits, "--output-directory", Path.GetDirectoryName(Selection)!];
+            if (incoming != null) args = [.. args, "--carry", incoming];
+            QualificationRestart.Run(args, TextWriter.Null, error, (_, argv) =>
+                new NightlyGitResult(0, argv[0] == "rev-parse" ? argv[^1][..40] : "")).ShouldBe(0, error.ToString());
         }
 
-        private static void Write(string path, object value)
+        private static string TrxRow(string id, string display, string outcome) =>
+            $"<UnitTestResult testId=\"{id}\" testName=\"{display}\" outcome=\"{outcome}\">" +
+            (outcome == "NotExecuted" ? "<Output><DebugTrace>Skipped: Linux only.</DebugTrace></Output>" : "") + "</UnitTestResult>";
+
+        private static string Definition(string id, string cls, string method) =>
+            $"<UnitTest id=\"{id}\"><TestMethod className=\"{cls}\" name=\"{method}\" /></UnitTest>";
+
+        private static void Trx(string path, string definitions, string results, int passed, int failed = 0, int skipped = 0)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, JsonSerializer.Serialize(value));
+            File.WriteAllText(path, $"""
+                <TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Times start="{Now}" finish="{Now}" />
+                <ResultSummary outcome="Completed"><Counters total="{passed+failed+skipped}" executed="{passed+failed}" passed="{passed}" failed="{failed}" notExecuted="{skipped}" /></ResultSummary>
+                <TestDefinitions>{definitions}</TestDefinitions><Results>{results}</Results></TestRun>
+                """);
+            File.SetLastWriteTimeUtc(path, NightTime);
         }
 
-        private void Plans(string log, string timing, string run, string sha)
+        private static readonly DateTime NightTime = DateTime.Parse(Now, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal);
+        private void Plans(string log, string timing, string run, string sha, string scope)
         {
+            var policy = _history.Policy;
+            var old = run == Source;
+            var first = old || _direct;
+            var rows = new List<object>();
+            var entries = new List<object>();
             Directory.CreateDirectory(log);
-            foreach (var suite in _history.Policy.RequiredSuites.Where(s => s is not ("client" or "scripts")))
+            var attempt = Path.Combine(ReleaseGateCredit.CandidateRoot(Root, Id(sha)), "attempts", run);
+            var selector = Doc(Path.Combine(attempt, "selection.json"));
+            foreach (var suite in policy.RequiredSuites)
             {
+                var process = suite is "client" or "scripts";
                 var groups = new List<object>();
-                string[] names = suite == "antiphon" ? run == Source ? ["F", "U", "H", "K"] : ["F", "U", "H", "K", "N"] : [suite.Replace("-", "")];
+                var nodes = new List<object>();
+                string[] names = process ? ["all"] : suite == "antiphon" ? first ? ["F", "U", "H", "K"] : ["F", "U", "H", "K", "N"] : [suite.Replace("-", "")];
                 foreach (var name in names)
                 {
                     var cls = "Cases." + name + "Tests";
-                    var chunk = name + (run != Source && name is "F" or "K" ? "2" : "");
-                    groups.Add(new { chunk, classes = new[] { cls }, plannedTestIds = new[] { name } });
-                    if (run == Source ? name == "U" : name is not ("F" or "U" or "H" or "N")) continue;
-                    var fail = run == Source && name == "F";
-                    File.WriteAllText(Path.Combine(log, suite + "-" + chunk + ".trx"), $"""
-                        <TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Times start="{Now}" finish="{Now}" />
-                        <ResultSummary outcome="Completed"><Counters total="1" executed="1" passed="{(fail ? 0 : 1)}" failed="{(fail ? 1 : 0)}" /></ResultSummary>
-                        <TestDefinitions><UnitTest id="{name}"><TestMethod className="{cls}" name="Run" /></UnitTest></TestDefinitions>
-                        <Results><UnitTestResult testId="{name}" testName="Run" outcome="{(fail ? "Failed" : "Passed")}" /></Results></TestRun>
-                        """);
+                    var chunk = name + (!first && name is "F" or "K" ? "2" : "");
+                    var skip = name == "H" && !first || name == "K" && _badCold;
+                    if (!process)
+                    {
+                        void Node(string uid, string method) => nodes.Add(new { uid, @namespace = "Cases", type = name + "Tests", method, assembly = suite, categories = Array.Empty<string>() });
+                        Node(name, "Run");
+                        if (skip) Node(name + "L", "Linux");
+                        groups.Add(new { chunk, classes = new[] { cls }, plannedTestIds = skip ? new[] { name, name + "L" } : [name] });
+                        if (!old && !(_direct ? _whole || name == "K" : name == "H" && !_wrongRange || sha != _history.D && name is "F" or "U" or "N")) continue;
+                    }
+                    var i = entries.Count;
+                    entries.Add(new { suite, chunk, canonicalOrdinal = i, dispatchOrdinal = i, priorFailure = !first && sha == _history.C && name == "F" });
+                    if (old && name == "U") continue;
+                    var fail = old && name == "F";
+                    var stem = Path.Combine(log, suite + "-" + chunk);
+                    var text = stem + "-tests.log";
+                    File.WriteAllText(text, run + "\n");
+                    File.SetLastWriteTimeUtc(text, NightTime);
+                    rows.Add(new { id = suite, chunk, log = text, timedOut = false, skipped = false, result = fail ? "fail" : "pass", exitCode = fail ? 1 : 0 });
+                    if (suite == "client") Write(stem + ".json", new { success = true, numFailedTests = 0, numPassedTests = 1 });
+                    if (process) continue;
+                    Trx(stem + ".trx", Definition(name, cls, "Run") + (skip ? Definition(name + "L", cls, "Linux") : ""),
+                        TrxRow(name, "Run", fail ? "Failed" : "Passed") + (skip ? TrxRow(name + "L", "Linux", "NotExecuted") : ""),
+                        fail ? 0 : 1, fail ? 1 : 0, skip ? 1 : 0);
                 }
-                Write(Path.Combine(timing, "groups-planned-" + suite + ".json"), new { version = 1, runId = run, attempt = "1", suite, sourceDigest = sha, groups, requiredPartitionExact = true });
+                if (process) continue;
+                var exclusion = policy.Exclusions.FirstOrDefault(e => e.Suite == suite);
+                if (exclusion != null)
+                {
+                    var cls = exclusion.Class;
+                    nodes.Add(new { uid = "excluded", @namespace = cls.Contains('.') ? cls[..cls.LastIndexOf('.')] : "Cases",
+                        type = cls.Split('.').Last(), method = exclusion.Methods.FirstOrDefault() ?? "Excluded", assembly = suite, categories = Array.Empty<string>() });
+                }
+                Write(Path.Combine(log, suite + "-profile.discovery.json"), new { format = "antiphon-tunit-discovery-v1", tunitVersion = "1.44.0", mtpVersion = "2.2.2", assemblyHash = sha, nodes });
+                Write(Path.Combine(timing, "groups-planned-" + suite + ".json"), new { version = 1, runId = run, attempt = "1", suite,
+                    sourceDigest = sha, policyDigest = policy.PolicyHash, groups, requiredPartitionExact = true });
             }
+            Write(Path.Combine(log, "dispatch-schedule.json"), new { format = "antiphon-nightly-dispatch-v1", runId = run, attempt = "1",
+                preparationComplete = true, unresolved = Array.Empty<string>(), historyDigest = first ? "" : NightlyPaths.FileSha256(Seed), entries });
+            var summary = JsonSerializer.SerializeToNode(new { runId = run, attempt = "1", candidateId = Id(sha), sha, expectedSha = sha,
+                gitRef = "origin/" + Line, logDir = log, timingRoot = timing, profile = "rc", trigger = "rc", startedAt = Now,
+                coverageScope = scope, platform = "windows", policyHash = policy.PolicyHash, selectedSuites = policy.RequiredSuites,
+                requiredSuites = policy.RequiredSuites, selectionAttemptDigest = NightlyPaths.FileSha256(Path.Combine(attempt, "selection-attempt.json")),
+                impactDigest = selector["impactDigest"]?.ToString(), reasons = Array.Empty<string>(), coverageComplete = !old, testsPassed = !old,
+                succeeded = !old, reportDelivered = !old, suites = rows })!.AsObject();
+            if (!old) SummaryChange?.Invoke(summary);
+            Write(Path.Combine(log, "summary.json"), summary);
         }
 
-        internal IDictionary RequestMap() => Map(("RepositoryRoot", _history.Repo.Root), ("CandidateSha", _history.C), ("CandidateRef", Line),
-            ("Repository", Repository), ("Profile", "rc"), ("ReleaseRoot", Root), ("CandidateId", Id(_history.C)), ("RunId", Run),
-            ("SelectionMode", "Impact"), ("ImpactSelectionPath", Selection), ("TimingRoot", Timing), ("Attempt", 1),
-            ("PriorFailuresPath", Seed), ("PriorFailuresDigest", NightlyPaths.FileSha256(Seed)), ("AcceptCrossCandidateSeed", true), ("SeedSourceCandidateId", Id(_history.B)));
+        internal void StagePacks()
+        {
+            Write(Path.Combine(Linux, "holder.json"), new { sha = Sha, path = "/usr/local/lib/antiphon-workspace-holder-probe", sha256 = new string('f', 64) });
+            Write(Path.Combine(Linux, "fallback.json"), new { sha = Sha, slot = "granted", exitCode = 0, Properties = new {
+                BaseIntermediateOutputPath = "/work/artifacts/obj/Antiphon.Server.GitOperations/", ArtifactsProjectName = "Antiphon.Server.GitOperations",
+                AssemblyName = "Antiphon.Server.Git", RootNamespace = "Antiphon.Server.Git", PackageId = "Antiphon.Server.Git" } });
+            Pack("Antiphon.Tests", [
+                "C2368CheckpointSlotLayoutTests.C2368_CheckpointOutputReleasesAndReusesSlot",
+                "C2368CheckpointSlotLayoutTests.C2368_FallbackProjectPathReleasesAndReusesSlot",
+                "C2368CheckpointSlotLayoutTests.C2368_ReferenceFolderIsOnLinuxCommandLine",
+                "C2368CheckpointSlotLayoutTests.C2368_GlobalReferenceFolderReachesSdk",
+                "C2368CheckpointSlotLayoutTests.C2368_WarmProjectPathIsSafe",
+                "HealthEndpointTests.C495_VersionAdvertisesLandV2"]);
+            List<string> cases = ["C0824WorkspaceSlotCustodyTests.C0824_UnpushedTipQuarantines",
+                "C0824WorkspaceSlotCustodyTests.C0824_UnpushedReflogOnlyCommitQuarantines",
+                "C0824WorkspaceSlotProcessScanTests.C0824_CwdHolderDefersThenQuarantines"];
+            foreach (var name in new[] { "Reset", "Rehome" })
+            {
+                var cls = "C0824WorkspaceSlot" + name + "Tests";
+                var source = _history.Files["tests/Antiphon.SessionRunner.Tests/" + cls + ".cs"];
+                var args = new List<string>();
+                var active = false;
+                foreach (var line in source.Split('\n'))
+                {
+                    if (line.Contains("[Test]")) active = true;
+                    if (!active) continue;
+                    if (line.Contains("[Arguments(")) args.Add(line[line.IndexOf('(')..(line.LastIndexOf(')') + 1)].Replace(" ", "").Replace("\"", ""));
+                    var method = Regex.Match(line, @"public .* (C\d+_\w+)\(");
+                    if (!method.Success) continue;
+                    foreach (var arg in args.DefaultIfEmpty("")) cases.Add(cls + "." + method.Groups[1].Value + arg);
+                    args.Clear();
+                    active = false;
+                }
+            }
+            Pack("Antiphon.SessionRunner.Tests", cases);
+        }
 
-        internal NightlyRunResult Settle()
+        private void Pack(string project, List<string> cases)
+        {
+            var folder = Path.Combine(Linux, project);
+            Write(Path.Combine(folder, "discovery.json"), new { sha = Sha, cases });
+            var pin = new { commit = Sha };
+            var source = new { sourceMode = "strict", state = "clean", buildSource = "verified", start = pin, end = pin };
+            Write(Path.Combine(folder, "pack", "report.json"), new { commit = Sha, source, verdict = "GREEN", exitCode = 0, host = new { os = "Debian GNU/Linux" },
+                builds = new[] { new { state = "ok", project = "tests/" + project, source } },
+                rows = new[] { new { source, id = "CP-1", state = "green", passed = cases.Count, executed = cases.Count, failed = 0, skipped = 0, exitCode = 0 } } });
+            string defs = "", rows = "";
+            foreach (var (name, i) in cases.Select((n, i) => (n, i)))
+            {
+                var pair = name.Split('.', 2);
+                defs += Definition("uid" + i, pair[0], pair[1].Split('(')[0]);
+                rows += TrxRow("uid" + i, pair[1], "Passed");
+            }
+            Trx(Path.Combine(folder, "pack", "run.trx"), defs, rows, cases.Count);
+        }
+
+        internal IDictionary RequestMap() => Map(("RepositoryRoot", _history.Repo.Root), ("CandidateSha", Sha), ("CandidateRef", Line),
+            ("Repository", Repository), ("Profile", "rc"), ("ReleaseRoot", Root), ("CandidateId", Id(Sha)), ("RunId", Current),
+            ("SelectionMode", "Impact"), ("ImpactSelectionPath", Selection), ("TimingRoot", Timing), ("Attempt", 1),
+            ("PriorFailuresPath", Seed), ("PriorFailuresDigest", NightlyPaths.FileSha256(Seed)), ("AcceptCrossCandidateSeed", true), ("SeedSourceCandidateId", Id(Previous)));
+
+        internal NightlyRunResult Settle(Action<NightlyRunOptions>? changes = null)
         {
             Night.SelectionAttempts = request =>
             {
                 request["RepositoryRoot"] = _history.Repo.Root;
                 return NightlyRun.SelectionAttempt(request);
             };
-            Night.Behaviour = NightlyRunWorld.TestsHop(JsonSerializer.Serialize(new
+            var bindings = Night.Bindings();
+            bindings.ImpactInputs = Host().Seams;
+            Night.Behaviour = launch =>
             {
-                coverageComplete = true, testsPassed = true, reportDelivered = true, coverageScope = "Impact", platform = "windows",
-                sha = _history.C, runId = Run, candidateId = Id(_history.C), policyHash = _history.Policy.PolicyHash,
-                timingRoot = Timing, requiredSuites = _history.Policy.RequiredSuites,
-                suites = new[] { "F2", "U", "H", "N", "client", "scripts" }.Select(x => new { id = x is "client" or "scripts" ? x : "antiphon",
-                    chunk = x is "client" or "scripts" ? "all" : x, result = "pass", exitCode = 0 })
-            }), 0);
-            return Night.Run(o =>
+                if (NightlyRunHops.IsSelfHop(launch))
+                {
+                    var hop = NightlyRunHops.SelfHopOptions(launch);
+                    File.Delete(Selection);
+                    return NightlyTestsWorld.Result(NightlyRun.Run(hop, Night.Host(), bindings).ExitCode);
+                }
+                if (NightlyRunHops.IsTestsHop(launch))
+                {
+                    var options = NightlyRunHops.TestsOptions(launch);
+                    OnHop?.Invoke(options);
+                    Plans(Log, Timing, Current, Sha, "Impact");
+                }
+                return NightlyTestsWorld.Result(0);
+            };
+            var options = Night.Options(o =>
             {
                 o.Ref = Line;
                 o.Profile = o.Trigger = "rc";
-                o.ExpectedSha = _history.C;
-                o.RunId = Run;
+                o.ExpectedSha = Sha;
+                o.RunId = Current;
                 o.ReleaseRoot = Root;
                 o.TimingRoot = Timing;
                 o.NoReport = false;
                 o.SelectionMode = "Impact";
                 o.ImpactSelectionPath = Selection;
-                o.AcceptCrossCandidateSeed = true;
-                o.SeedSourceCandidateId = Id(_history.B);
-                o.PriorFailuresPath = Seed;
-                o.PriorFailuresDigest = NightlyPaths.FileSha256(Seed);
+                if (_direct) o.BaselineSha = _history.A;
+                else
+                {
+                    o.AcceptCrossCandidateSeed = true;
+                    o.SeedSourceCandidateId = Id(Previous);
+                    o.PriorFailuresPath = Seed;
+                    o.PriorFailuresDigest = NightlyPaths.FileSha256(Seed);
+                }
+                changes?.Invoke(o);
             });
+            return NightlyRun.Run(options, Night.Host(), bindings);
         }
 
-        internal void StageGreen()
+        internal void StageGreen(string label = "repair-credit")
         {
-            Settle().ReportDelivered.ShouldBeTrue("report-delivery");
-            var state = ReleaseGateFixture.ReadObject(Night.LastRunPath);
-            state["gateCredit"] = true;
-            state["creditKind"] = "rc-release";
-            ReleaseGateFixture.WriteNode(Green, state);
+            var result = Settle();
+            (result.ExitCode, result.TestsPassed, result.ReportDelivered).ShouldBe((0, true, true), result.Refusal + Night.TraceText);
+            result.CreditKind.ShouldBe("rc-release", label + " " + Reason);
+            result.GreenPath.ShouldBe(Green);
         }
 
         internal void StagePublished()
         {
             StageGreen();
-            Remote.Set("refs/tags/" + Tag, _history.C);
-            Hub.Seed(new FakeReleaseGitHub.StoredRelease { Id = "1", TagName = Tag, Url = "https://example.invalid/release" });
-            Write(Path.Combine(Root, "publications.json"), new { schemaVersion = 1, reservations = new[] {
-                new { candidateId = Id(_history.C), sha = _history.C, tag = Tag, published = true } } });
-            Write(Path.Combine(Candidate, "publish.json"), new { candidateId = Id(_history.C), sha = _history.C, tag = Tag, steps = new[] { "published" } });
+            var publication = Publish();
+            publication.Published.ShouldBeTrue(publication.Refusal);
+            var reservation = Doc(Reservations)["reservations"]![0]!;
+            reservation["tag"]!.ToString().ShouldBe(Tag);
+            reservation["published"]!.GetValue<bool>().ShouldBeTrue();
+            Remote.Replace(("refs/heads/" + Line, Sha), ("refs/tags/" + Tag, Sha));
+        }
+
+        private NightlyGitResult Git(string directory, IReadOnlyList<string> args)
+        {
+            if (args[0] == "remote") return new(0, Origin);
+            if (args[0] == "status") return new(0, Status);
+            if (args[0] == "merge-base") return new(NonAncestor ? 1 : 0, "");
+            if (args[0] == "diff") return new(0, args[1] != "--name-only" ? "" : args[2].StartsWith(_history.A)
+                ? !_direct || _whole ? "Directory.Build.props" : "direct.txt" : "change.txt");
+            if (args[0] == "ls-remote" && args[^1] == "refs/heads/" + Line && HeadAnswer != null) return new(HeadAnswer == "error" ? 1 : 0, HeadAnswer);
+            return Remote.Run(directory, args);
         }
 
         private ReleaseGateHost Host() => new()
         {
             Out = Night.Fixture.Out, Clock = Night.Clock, CardReader = (_, _) => throw new InvalidOperationException("unexpected card read"),
-            Seams = new ReleaseGateSeams { Git = Remote.Run, GitHub = Hub.Run }
+            Seams = new ReleaseGateSeams
+            {
+                Git = Git, PolicyBlob = _ => _history.Blob, SelectorInputs = _ => _history.Files,
+                ValidatePack = args =>
+                {
+                    Validations.Add(args.ToArray());
+                    return !InvalidPack || !args[2].Contains("SessionRunner");
+                },
+                JournalWrite = (path, text) =>
+                {
+                    if (RecordFailure && path == Reservations) throw new IOException("injected journal fault");
+                    ReleaseGateJournal.WriteAtomic(path, text);
+                },
+                GitHub = (verb, args, directory) =>
+                {
+                    if (verb == "release-create") Notes = File.ReadAllText((string)args["notesFile"]!);
+                    if (verb == "release-publish" && StillDraft) return new ReleaseGateGitHubResult(0, "", verb, null);
+                    var answer = Hub.Run(verb, args, directory);
+                    if (verb == "release-upload" && answer.ExitCode == 0)
+                    {
+                        var file = (string)args["asset"]!;
+                        Assets.Add(Path.GetFileName(file), File.ReadAllText(file));
+                    }
+                    return answer;
+                }
+            }
         };
 
-        internal ReleasePublishResult Publish() => ReleasePublish.Run(new ReleasePublishOptions { ReleaseRoot = Root, CheckoutRoot = _history.Repo.Root,
-            CandidateId = Id(_history.C), TestMode = true, Repository = Repository }, Host());
+        internal ReleasePublishResult Publish(bool preview = false, string run = "", Action<ReleasePublishOptions>? change = null)
+        {
+            string[] args = ["--candidate-id", Id(Sha), "--release-root", Root, "--checkout-root", _history.Repo.Root, "--repository", Repository];
+            if (run.Length > 0) args = [.. args, "--impact-run", run];
+            var options = ReleasePublishOptions.Parse(args, "", _ => null);
+            options.WhatIf = preview;
+            options.TestMode = true;
+            change?.Invoke(options);
+            return ReleasePublish.Run(options, Host());
+        }
 
-        internal ReleasePromoteResult Promote() => ReleasePromote.Run(new ReleasePromoteOptions { ReleaseRoot = Root, CheckoutRoot = _history.Repo.Root,
-            CandidateId = Id(_history.C), TestMode = true, Repository = Repository, Tag = Tag }, Host());
+        internal ReleasePromoteResult Promote(bool preview = false) => ReleasePromote.Run(new ReleasePromoteOptions { ReleaseRoot = Root, CheckoutRoot = _history.Repo.Root,
+            CandidateId = Id(Sha), TestMode = true, Repository = Repository, Tag = Tag, WhatIf = preview }, Host());
+
+        internal string Snapshot() => Tree(Root) + Hub.State() + Remote.Read("refs/tags/" + Tag) + Remote.Read("refs/tags/" + Final)
+            + Remote.Trace.Count(line => line.StartsWith("GIT tag ") || line.StartsWith("GIT push "));
+
+        internal void Refuse(string reason, string label, string run = "", Action<ReleasePublishOptions>? change = null, bool preview = false)
+        {
+            var before = Snapshot();
+            var result = Publish(preview, run, change);
+            result.Refusal.ShouldContain(reason, label + " " + result.Refusal);
+            (result.ExitCode, result.Published).ShouldBe((3, false), label);
+            Snapshot().ShouldBe(before, label);
+        }
+
+        internal void Reject(string file, Action<JsonObject> action, string reason, string label) =>
+            Vary(file, action, () => Refuse(reason, label));
+
+        internal void Deny(string reason, string label, bool preview = false)
+        {
+            var before = Snapshot();
+            var result = Promote(preview);
+            result.Refusal.ShouldContain(reason, label);
+            (result.ExitCode, result.Promoted, result.Resumed).ShouldBe((3, false, false), label);
+            Snapshot().ShouldBe(before, label);
+        }
 
         public void Dispose() => Night.Dispose();
     }

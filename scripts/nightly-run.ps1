@@ -62,8 +62,10 @@
     and the completion record is still printed. Never used by the schedule.
 
 .PARAMETER ImpactSelectionPath
-    Task 4996c6f8: with -SelectionMode Impact, the impacted-classes --release-uncapped
-    JSON; the tests run the prior failures, then only the chunks of its classes.
+    With -SelectionMode Impact supply the release-uncapped JSON and -BaselineSha
+    for a first cut, or the complete qualification-plan-restart LAUNCH arguments
+    for a repair. Keep the seed, carry, logs and timing until promotion. Credit
+    requires the Windows run and its matching Linux packs. Publication is manual.
 
 .PARAMETER Profile
     CARD-0599 D-5: nightly (default, the seven existing suites) or rc (those seven

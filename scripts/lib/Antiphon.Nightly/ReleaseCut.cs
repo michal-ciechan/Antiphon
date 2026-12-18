@@ -307,7 +307,7 @@ namespace Antiphon.Nightly
                     var plan = RcImpactSelection.Plan(selector);
                     Say("impact selection: " + plan.Classes.Length.ToString(CultureInfo.InvariantCulture) + " classes in "
                         + (plan.Rows.Count + plan.WindowsRows.Count).ToString(CultureInfo.InvariantCulture) + " filters" + (plan.Whole ? " (incomplete: every suite whole)" : "")
-                        + " (qualification-only; no release-gate credit).");
+                        + " (human publication only).");
                 }
                 catch (Exception e) when (!(e is OutOfMemoryException))
                 {

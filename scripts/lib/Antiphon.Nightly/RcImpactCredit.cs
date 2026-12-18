@@ -348,8 +348,6 @@ internal sealed class RcImpactCredit
         Require(File.ReadAllBytes(path).SequenceEqual(Encoding.UTF8.GetBytes(rendered.Selection)), "impact-plan-replay");
         Require(File.ReadAllBytes(r.Carry).SequenceEqual(Encoding.UTF8.GetBytes(rendered.Carry)), "impact-carry-replay");
         r.Plan = RcImpactSelection.Plan(new RcImpactSelectionFile(path));
-        var payload = StoppedSeedFiles.ReplayPayload(prior.Log, prior.Timing, source, candidate, old);
-        Require(S(JsonNode.Parse(File.ReadAllBytes(seedPath)), "payload") == payload, "impact-source-evidence");
     }
 
     private sealed class TextSelector(string text) : IRcImpactSelector
@@ -448,6 +446,9 @@ internal sealed class RcImpactCredit
                 Require(carry.TryGetValue(origin, out var skip) && S(skip, "passedSha") == passSha, "impact-carry-identity");
                 r.Carried.Add(pair.Key, passSha);
             }
+            var prior = r.Prior;
+            var payload = StoppedSeedFiles.ReplayPayload(prior.Log, prior.Timing, prior.Id, prior.Candidate, prior.Sha);
+            Require(S(JsonNode.Parse(File.ReadAllBytes(PathIn(r.Dir, QualificationRestart.SeedFile))), "payload") == payload, "impact-source-evidence");
         }
     }
 
