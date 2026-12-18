@@ -24,7 +24,7 @@ const LABEL_COLOR: Record<DeckLabel, string> = { verified: 'teal', documented: '
 /** GitHub #221: where a claim comes from: verified, documented (PR body only), inferred or missing. */
 export function ProvenanceLabel({ label }: { label: DeckLabel }) {
   return (
-    <Badge size="xs" variant="outline" color={LABEL_COLOR[label] ?? 'gray'} tt="none" ml={6} data-testid={`label-${label}`}>
+    <Badge component="span" size="xs" variant="outline" color={LABEL_COLOR[label] ?? 'gray'} tt="none" ml={6} data-testid={`label-${label}`}>
       {label}
     </Badge>
   )
