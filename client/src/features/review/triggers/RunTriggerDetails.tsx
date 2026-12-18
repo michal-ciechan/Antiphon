@@ -1,13 +1,20 @@
 import { UserAvatar } from '../../../shared/people/UserAvatar'
 import { Alert, Anchor, Badge, Group, Text, Tooltip } from '@mantine/core'
 import { Link } from 'react-router'
-import { reviewTriggerApi, type ReviewRunSummaryDto, type TriggerDecision } from '../../../api/reviewEngine'
-import { pausedText } from '../run/runPause'
+import { reviewTriggerApi, type ReviewRunDetailDto, type ReviewRunSummaryDto, type TriggerDecision } from '../../../api/reviewEngine'
+import { pausedText, summaryHumanGate } from '../run/runPause'
 import { decidingRule, triggerDate, triggerError, useTriggerQuery } from './useTriggerPolicy'
 
-export function BehindBadge({ run, detail = false }: { run: ReviewRunSummaryDto; detail?: boolean }) {
+type BehindRun = ReviewRunSummaryDto & Partial<Pick<ReviewRunDetailDto, 'gates'>>
+
+export function BehindBadge({ run, detail = false }: { run: BehindRun; detail?: boolean }) {
   if (!run.behindHeadSha) return null
-  const description = `Head ${run.behindHeadSha} · Since ${triggerDate(run.behindSince)} · comment /antiphon recheck`
+  const gate = summaryHumanGate(run)
+  const decisions = gate && (run.gates?.find((g) => g.id === gate.id) ?? gate).allowedDecisions
+  const advice = !gate ? 'comment /antiphon recheck'
+    : decisions?.includes('AnotherRound') ? 'New commits since the review. Choose Another round at the gate to review them.'
+      : 'New commits since the review. Open the gate to see the available decisions.'
+  const description = `Head ${run.behindHeadSha} · Since ${triggerDate(run.behindSince)} · ${advice}`
   if (!detail) {
     return <Tooltip label={description}><Badge size="xs" color="orange">Behind</Badge></Tooltip>
   }
