@@ -224,16 +224,18 @@ internal sealed class FakeHerdrServer : IAsyncDisposable
     /// GitHub #250 (herdr 0.9.2): the open subscription (or the next one) ends with an <c>events_lost</c> error line
     /// under its request id, as when a reader falls behind herdr's retained history.
     /// </summary>
-    public void EndSubscriptionWithEventsLost()
+    public void EndSubscriptionWithEventsLost() => EndSubscriptionWithError("events_lost");
+
+    public void EndSubscriptionWithError(string code)
     {
         lock (_eventGate)
         {
-            _liveEvents.Enqueue(EventsLostLine);
+            _liveEvents.Enqueue("\0" + code);
             _eventAvailable.TrySetResult();
         }
     }
 
-    private const string EventsLostLine = "\u0000events_lost";
+    public string? ErrorIdOverride { get; set; }
 
     /// <summary>
     /// Record a historical <c>pane_closed</c> that every future subscriber will replay, when the profile replays
@@ -433,6 +435,21 @@ internal sealed class FakeHerdrServer : IAsyncDisposable
         _subscriptionRecords.Add(subs);
         _firstSubscriptionRecorded.TrySetResult();
 
+        if (_gates.TryGetValue("events.subscribe", out var gate))
+        {
+            await gate.WaitAsync(ct);
+            if (gate.Dropped) return;
+        }
+        if (_failOnce.TryRemove("events.subscribe", out var code))
+        {
+            var errorId = ErrorIdOverride ?? (Profile.SuffixesSubscribeErrorIds ? id + ":sub:1:probe" : id);
+            await WriteLineAsync(writer, JsonSerializer.Serialize(new
+            {
+                id = errorId, error = new { code, message = "subscription rejected" }
+            }), ct);
+            return;
+        }
+
         // E2: naming an unknown / rejected pane fails the WHOLE call with a SUFFIXED error id.
         var rejectPane = RejectSubscribePaneId;
         if (rejectPane is not null)
@@ -508,12 +525,13 @@ internal sealed class FakeHerdrServer : IAsyncDisposable
 
             if (next is not null)
             {
-                if (ReferenceEquals(next, EventsLostLine))
+                if (next.StartsWith('\0'))
                 {
                     // herdr 0.9.2 writes one error line under the subscription's request id, then ends the stream.
-                    await WriteLineAsync(writer,
-                        $"{{\"id\":\"{id}\",\"error\":{{\"code\":\"events_lost\",\"message\":\"event subscription fell behind retained history; resubscribe and resync with session.snapshot\"}}}}",
-                        ct);
+                    await WriteLineAsync(writer, JsonSerializer.Serialize(new
+                    {
+                        id, error = new { code = next[1..], message = "event subscription fell behind retained history; resubscribe and resync with session.snapshot" }
+                    }), ct);
                     return;
                 }
 
@@ -619,6 +637,7 @@ internal sealed class FakeHerdrServer : IAsyncDisposable
         }
         catch (FakeHerdrApiException ex)
         {
+            id = ErrorIdOverride ?? id;
             return $"{{\"id\":\"{id}\",\"error\":{{\"code\":\"{ex.Code}\",\"message\":{JsonSerializer.Serialize(ex.Message)}}}}}";
         }
     }
