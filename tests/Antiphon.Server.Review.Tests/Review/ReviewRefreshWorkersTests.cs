@@ -515,6 +515,54 @@ public sealed class ReviewRefreshWorkersTests
     }
 
     [Test]
+    public async Task C2572_mixed_retries_start_backoff_at_each_failure()
+    {
+        var clock = new FakeTimeProvider();
+        using var queue = Queue(new ReviewTriggerSettings { RefreshConcurrency = 1, RefreshAttempts = 2 }, clock);
+        var release = Signal();
+        var blocker = Send(queue, 1, "pull_request", () => release.Task);
+        int bases = 0, checks = 0;
+        var baseReceipt = Send(queue, 1, "push", () =>
+        {
+            if (++bases == 1) throw new InvalidOperationException();
+            return Task.CompletedTask;
+        });
+        var checkReceipt = Send(queue, 1, "status", () =>
+        {
+            if (++checks == 1)
+            {
+                clock.Advance(TimeSpan.FromSeconds(4));
+                throw new InvalidOperationException();
+            }
+            return Task.CompletedTask;
+        });
+
+        // Both contributions are in the same waiting item before the lane opens.
+        var start = clock.GetUtcNow();
+        release.SetResult();
+        await blocker.WaitAsync(Guard);
+        await Idle(queue);
+        var failed = queue.ToDto();
+        async Task<(int Bases, int Checks, bool BaseDone, bool ChecksDone)> At(int milliseconds)
+        {
+            clock.SetUtcNow(start.AddMilliseconds(milliseconds));
+            await Idle(queue);
+            return (bases, checks, baseReceipt.IsCompleted, checkReceipt.IsCompleted);
+        }
+
+        var beforeBase = await At(4999);
+        var atBase = await At(5000);
+        var beforeChecks = await At(8999);
+        var atChecks = await At(9000);
+        (failed.Waiting, failed.Retried).ShouldBe((1, 2L), "one mixed retry");
+        beforeBase.ShouldBe((1, 1, false, false), "before +5s");
+        atBase.ShouldBe((2, 1, false, false), "base retry at +5s");
+        beforeChecks.ShouldBe((2, 1, false, false), "before +9s");
+        atChecks.ShouldBe((2, 2, true, true), "checks retry and settlement at +9s");
+        await Task.WhenAll(baseReceipt, checkReceipt).WaitAsync(Guard);
+    }
+
+    [Test]
     public async Task C2572_background_retry_cannot_hide_a_command()
     {
         var clock = new FakeTimeProvider();
