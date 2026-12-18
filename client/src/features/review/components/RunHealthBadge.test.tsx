@@ -229,7 +229,16 @@ describe('GH337 watched checks and check descriptions', () => {
     const running = { ...checks('pending', [{ name: 'build', state: 'pending', url: null }]), watching: true }
     expect(healthParts(await aRun({ status: 'AtGate', checks: running })).map((p) => p.label)).toEqual(['⏳ CI running after approval (0/1)'])
     const red = { ...checks('failed', [{ name: 'build', state: 'failed', url: null }]), watching: true }
-    expect(healthParts(await aRun({ status: 'AtGate', checks: red })).map((p) => p.label)).toEqual(['🔴 CI failed after approval: build'])
+    const run = await aRun({ status: 'AtGate', checks: red })
+    renderWithProviders(<RunHealthBadge run={run} />)
+
+    const badge = screen.getByTestId('review-run-health')
+    await userEvent.setup().hover(badge)
+    const card = await screen.findByTestId('review-run-health-card')
+    expect([badge.textContent, within(card).getByTestId('review-run-health-watching').textContent]).toEqual([
+      '🔴 CI failed (watch): build',
+      'Watching CI on the approved head',
+    ])
   })
 
   it('GH337_the_hover_card_shows_each_checks_description_and_calls_out_one_that_waits_for_approvals', async () => {
