@@ -6,10 +6,13 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Deck;
 using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Review.Layers;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Tests.TestHelpers.Ports;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
@@ -211,6 +214,59 @@ public sealed class ReviewDeckTests
         var member = Service(store, decks, reads, new ReviewViewer("member", null, [], new HashSet<string>(StringComparer.Ordinal) { "key|2" }));
         (await member.DownloadAsync(run.Id, deck.Id, CancellationToken.None)).FileName.ShouldBe($"octo-repo-pr7-{Head[..7]}-deck.html");
         await Should.ThrowAsync<NotFoundException>(() => member.GetAsync(run.Id, Guid.NewGuid(), CancellationToken.None));
+    }
+
+    [Test]
+    public async Task C2566_PickerUsesStampedOutline()
+    {
+        const string yaml = """
+            policy:
+              deck:
+                outlines:
+                  reviewer:
+                    - { slide: story, words: 120 }
+                    - { slide: images }
+                    - { slide: read-first, words: 120 }
+                    - { slide: flows }
+                    - { slide: rollout, words: 120 }
+            """;
+        var bundle = new ReviewBundle(ReviewLayerKinds.Org, "default", ReviewHost.GitHub, "acme/policy", "", Head, true, null,
+            new Dictionary<string, string> { ["policy.yaml"] = yaml }, []);
+        var notes = new List<string>();
+        var layers = ReviewPolicyResolver.BundleLayers(bundle, ReviewPolicyLayering.OrgLayer, [], notes);
+        notes.ShouldBeEmpty();
+        var policy = Options.Create(new ReviewPolicySettings());
+        var subject = new ReviewSubject { Id = Guid.NewGuid(), Host = ReviewHost.GitHub, Repo = "acme/widgets",
+            ProviderRepositoryKey = "key|2", PrNumber = 7, Title = "Retry overrides", AuthorLogin = "dana" };
+        var resolved = ReviewPolicyLayering.Resolve(policy.Value, subject.Repo, layers);
+        resolved.Warnings.ShouldBeEmpty();
+        resolved.Layers.ShouldContain(l => l.Layer == "org" && l.Applied);
+        var run = new ReviewRun { Id = Guid.NewGuid(), SubjectId = subject.Id, Subject = subject,
+            EffectivePolicy = ReviewPolicyLayering.StampOf(resolved) };
+        var deck = ReviewPolicyLayering.LayeredPolicyOf(run.EffectivePolicy)!.ForRepo(subject.Repo).Policy.Deck!;
+        deck.Outlines!["reviewer"].Select(s => s.Slide).ShouldBe(["story", "images", "read-first", "flows", "rollout"]);
+
+        var store = new InMemoryReviewStore();
+        store.Runs.Add(run);
+        var settings = Options.Create(new ReviewSettings { Auth = { Mode = ReviewAuthModes.GitHub } });
+        using var services = new ServiceCollection().AddSingleton(settings).AddSingleton(policy).BuildServiceProvider();
+        var workflows = new ReviewWorkflowService(Options.Create(new ReviewDecisionSettings()), Options.Create(new ReviewCompletionSettings()),
+            policy, settings, NullLogger<ReviewWorkflowService>.Instance);
+        var reads = new ReviewReadScope(store, settings, new CodeHostRouter([], Options.Create(new ReviewCodeHostSettings())));
+        var member = new ReviewViewer("member", null, [], new HashSet<string>(StringComparer.Ordinal) { "key|2" });
+        var service = new ReviewDeckService(store, new MemoryDecks(), reads, member, services, null!, null!, workflows,
+            TimeProvider.System, policy, new NoPreferences());
+        var list = await service.ListAsync(run.Id, CancellationToken.None);
+        list.Decks.ShouldBeEmpty();
+        var reviewer = list.Kinds!.Single(k => k.Kind == "reviewer");
+        var release = list.Kinds!.Single(k => k.Kind == "release");
+        Console.WriteLine($"bounded={reviewer.PromptVersion} default={ReviewDeckBuilder.PromptVersion} release={release.PromptVersion}");
+        reviewer.PromptVersion.ShouldBe(ReviewDeckPrompts.Resolve("reviewer", diffChars: deck.DiffChars, deck: deck).Version);
+        reviewer.PromptVersion.ShouldNotBe(ReviewDeckBuilder.PromptVersion);
+        list.PromptVersion.ShouldBe(reviewer.PromptVersion);
+        release.PromptVersion.ShouldBe(ReviewDeckKinds.PromptVersionOf("release"));
+        release.Outline.ShouldBe(["The change", "Rollout", "Configuration", "Rollback", "Watch after release", "Post-release tests"]);
+        reviewer.Outline.ShouldBe(["Before and after", "Screenshots", "Read first", "Call path", "Rollout"]);
     }
 
     private static ReviewDeckService Service(InMemoryReviewStore store, IReviewDeckStore decks, ReviewReadScope reads, ReviewViewer viewer) =>
