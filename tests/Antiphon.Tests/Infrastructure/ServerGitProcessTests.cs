@@ -122,8 +122,9 @@ public sealed class ServerGitProcessTests
         public ImmutableArray<string> Arguments { get; } = [.. start.ArgumentList];
         public bool Input { get; } = start.RedirectStandardInput;
         public bool Outputs { get; } = start.RedirectStandardOutput && start.RedirectStandardError && !start.UseShellExecute;
+        public string? ChildPath { get; } = start.Environment.TryGetValue("PATH", out var path) ? path : null;
         public ImmutableDictionary<string, string?> Env { get; } = start.Environment
-            .Where(p => p.Key.StartsWith("GIT_", StringComparison.Ordinal) || p.Key is "MSYSTEM" or "PATH")
+            .Where(p => p.Key.StartsWith("GIT_", StringComparison.Ordinal) || p.Key == "MSYSTEM")
             .ToImmutableDictionary(StringComparer.Ordinal);
 
         public void CheckMaintenance(int inherited)
@@ -229,7 +230,7 @@ public sealed class ServerGitProcessTests
         var upper = await CaptureAsync(start => start.FileName = "GIT");
         var extension = await CaptureAsync(start => start.FileName = "git.exe");
         var privatePath = await CaptureAsync(start => start.Environment["PATH"] = cwd);
-        (privatePath.Env.GetValueOrDefault("PATH") == cwd).ShouldBeTrue();
+        (privatePath.ChildPath == cwd).ShouldBeTrue();
 
         var sentinel = new IOException("start sentinel");
         var throwing = new LandingCapture(failure: sentinel);
