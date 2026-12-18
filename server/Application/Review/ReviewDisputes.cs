@@ -352,7 +352,7 @@ public static partial class ReviewDisputes
         var gate = run.Gates.FirstOrDefault(g => g.Kind == ReviewGateKind.DisputedFindings && g.Status != ReviewQueueItemStatus.Done)
             ?? await store().OpenDisputedFindingsGateTrackedAsync(run.Id, ct);
         if (gate is not null)
-            Reconcile(gate, exits.Values.Max(f => f.UpdatedAt), close: true, key => exits.TryGetValue(key, out var finding)
+            Reconcile(gate, exits.Values.Max(f => f.UpdatedAt), Closure.OnChange, key => exits.TryGetValue(key, out var finding)
                 ? new Settlement(finding.Status.ToString().ToLowerInvariant(), ReviewWalk.BotLogin, finding.UpdatedAt)
                 : null);
     }
@@ -371,7 +371,7 @@ public static partial class ReviewDisputes
     public static bool Reconcile(ReviewGate gate, IReadOnlyList<ReviewFinding> findings, DateTime now, bool close = true)
     {
         var byKey = findings.ToDictionary(f => f.Key, StringComparer.Ordinal);
-        return Reconcile(gate, now, close, key =>
+        return Reconcile(gate, now, close ? Closure.WhenSettled : Closure.None, key =>
         {
             if (!byKey.TryGetValue(key, out var finding))
                 return new Settlement("removed", null, now);
@@ -383,8 +383,9 @@ public static partial class ReviewDisputes
     }
 
     private sealed record Settlement(string Status, string? By, DateTime At);
+    private enum Closure { None, OnChange, WhenSettled }
 
-    private static bool Reconcile(ReviewGate gate, DateTime now, bool close, Func<string, Settlement?> settlement)
+    private static bool Reconcile(ReviewGate gate, DateTime now, Closure closure, Func<string, Settlement?> settlement)
     {
         if (gate.Kind != ReviewGateKind.DisputedFindings || gate.Status == ReviewQueueItemStatus.Done)
             return false;
@@ -401,8 +402,11 @@ public static partial class ReviewDisputes
             changed = true;
         }
 
+        // A filtered check has no authority over a gate when none of its waiting reasons changed.
+        if (!changed && closure == Closure.OnChange)
+            return false;
         var listed = details.Where(r => r.Kind == ReviewGateReasons.DisputedFinding && r.FindingKey is not null).ToList();
-        if (close && listed.Count > 0 && listed.All(r => r.Settled is not null))
+        if (closure != Closure.None && listed.Count > 0 && listed.All(r => r.Settled is not null))
         {
             gate.Status = ReviewQueueItemStatus.Done;
             gate.DecidedAt = now;
