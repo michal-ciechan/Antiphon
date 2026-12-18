@@ -20,7 +20,7 @@ public sealed class ImpactHistory : IDisposable
 
     internal readonly Dictionary<string, string> Files;
     internal readonly PinnedBlob Blob;
-    internal readonly string Direct, Whole;
+    internal readonly string Direct, Whole, WindowsDirect;
 
     public ImpactHistory()
     {
@@ -30,12 +30,16 @@ public sealed class ImpactHistory : IDisposable
             {"schema":1,"entries":[{"platform":"windows","test":"Cases.HTests.Linux","reasonPrefix":"Linux only."}]}
             """);
         Repo.Put("tests/impacted-classes.json", """
-            {"schema":1,"kinds":[{"id":"hit","globs":["change.txt"],"classes":["HTests"]},{"id":"first","globs":["direct.txt"],"classes":["KTests"]}]}
+            {"schema":1,"kinds":[
+              {"id":"hit","globs":["change.txt","windows-restart.txt"],"classes":["HTests"]},
+              {"id":"first","globs":["direct.txt","windows-direct.txt"],"classes":["KTests"]},
+              {"id":"excluded","globs":["windows-direct.txt","windows-restart.txt"],"classes":["C1981LeaseTempDriverTests","Card0168InteractiveProbeTests"]}]}
             """);
         Repo.Put("tests/derived-impact-index.json", """
             {"schema":1,"edges":[],"cappedPaths":[],"allowlist":["Directory.Build.props"]}
             """);
-        Repo.Put("tests/Antiphon.Tests/Cases.cs", "public class HTests {}\npublic class KTests {}\n");
+        Repo.Put("tests/Antiphon.Tests/Cases.cs", "public class HTests {}\npublic class KTests {}\npublic class Card0168InteractiveProbeTests {}\n");
+        Repo.Put("tests/Antiphon.Tests.Checkpoints.Contracts/Driver.cs", "public class C1981LeaseTempDriverTests {}\n");
         foreach (var name in new[] { "Reset", "Rehome" })
         {
             var path = $"tests/Antiphon.SessionRunner.Tests/C0824WorkspaceSlot{name}Tests.cs";
@@ -65,6 +69,7 @@ public sealed class ImpactHistory : IDisposable
             return output.ToString();
         }
         Direct = Select("direct.txt");
+        WindowsDirect = Select("windows-direct.txt");
         Whole = Select("Directory.Build.props");
     }
 
@@ -291,6 +296,11 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         history.ShouldSatisfyAllConditions(
             h => StoppedCarry(h, false),
             h => StoppedCarry(h, true),
+            h => WindowsSelection(h, direct: true),
+            h => WindowsSelection(h, direct: false),
+            h => DuplicateObservation(h, impact: false, failed: true),
+            h => DuplicateObservation(h, impact: true, failed: true),
+            h => DuplicateObservation(h, impact: true, failed: false),
             h =>
             {
                 using var real = new World(h);
@@ -330,9 +340,13 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                 var diag = Path.Combine(parameter.Log, "antiphon-K-execution", "run.diag");
                 var results = Path.Combine(parameter.Log, "antiphon-K.trx");
                 Replace(results, "Run(B)", "Run(A)", () =>
-                    Replace(diag, "K-B", "K-other", () => parameter.DenyProof("impact-terminal-uid", "parameter-substitution")));
+                    Replace(diag, "K-B", "K-other", () => parameter.DenyProof("impact-terminal-uid", "both-substituted")));
+                Replace(diag, "K-B", "K-other", () => parameter.DenyProof("impact-terminal-uid", "parameter-substitution"));
                 Replace(diag, "Passed", "Failed", () => parameter.DenyProof("impact-terminal-outcome", "terminal-failed"));
+                Replace(results, "Run(B)", "Run(A)", () => parameter.DenyProof("impact-terminal-case", "trx-only-duplicate"));
             },
+            _ => Replace(Path.Combine(w.OldLog, "antiphon-K.trx"), "Run(B)", "Run(C)", () =>
+                w.DenyProof("impact-terminal-case", "carried-trx-only-substitution")),
             _ => Replace(Path.Combine(w.OldLog, "antiphon-K-execution", "run.diag"), "K-B", "K-other", () =>
                 w.DenyProof("impact-terminal-uid", "carried-parameter")),
             _ => Replace(Path.Combine(w.Log, "antiphon-H-execution", "run.diag"), "Passed", "Failed",
@@ -354,6 +368,40 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             moved.Settle().CreditKind.ShouldBeEmpty();
             moved.Reason.ShouldContain("remote-candidate");
         }
+    }
+
+    private static void WindowsSelection(ImpactHistory history, bool direct)
+    {
+        var label = direct ? "windows-direct" : "windows-restart";
+        using var w = new World(history, direct: direct, windowsExclusions: true);
+        w.StageGreen(label);
+        var path = Path.Combine(w.Log, "checkpoint-contracts-profile.discovery.json");
+        w.RejectProof(path, d =>
+        {
+            var nodes = d["nodes"]!.AsArray();
+            var extra = nodes.Single(n => n!["uid"]!.ToString() == "driver-1")!.DeepClone();
+            extra["uid"] = "required";
+            extra["method"] = "StillEligible";
+            nodes.Add(extra);
+        }, "impact-plan-roster", label + "-partial");
+        w.RejectProof(path, d =>
+        {
+            var nodes = d["nodes"]!.AsArray();
+            foreach (var uid in new[] { "driver-1", "driver-2" })
+                nodes.Remove(nodes.Single(n => n!["uid"]!.ToString() == uid));
+        }, "impact-selected-class", label + "-missing");
+    }
+
+    private static void DuplicateObservation(ImpactHistory history, bool impact, bool failed)
+    {
+        var label = $"stopped-duplicate impact={impact} failed={failed}";
+        using var w = new World(history, stopped: true, impactSource: impact, earlierFailure: failed);
+        Doc(w.Carry)["chunks"]!.AsArray().Single(c => c!["chunk"]!.ToString() == "K")!["passedSha"]!.ToString().ShouldBe(history.B);
+        var result = w.Settle();
+        (result.TestsPassed, result.ReportDelivered).ShouldBe((true, true), label);
+        result.CreditKind.ShouldBeEmpty(label);
+        w.Reason.ShouldBe("impact-stopped-duplicate", label);
+        File.Exists(w.Green).ShouldBeFalse(label);
     }
 
     private static void StoppedCarry(ImpactHistory history, bool impact)
@@ -386,6 +434,8 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
     {
         using var w = new World(history, impactSource: true);
         w.StageGreen("impact-carry");
+        Replace(Path.Combine(w.OldLog, "antiphon-K.trx"), "Run(B)", "Run(A)", () =>
+            w.DenyProof("impact-terminal-case", "impact-origin-trx-only"));
         var native = history.Policy.RequiredSuites.Where(s => s is not ("client" or "scripts")).ToArray();
         var skip = native.OrderBy(s => "groups-planned-" + s + ".json", StringComparer.OrdinalIgnoreCase).Select(s => (suite: s, chunk: s == "antiphon" ? "K" : s.Replace("-", "")))
             .Select(p => new { p.suite, p.chunk, classes = new[] { "Cases." + p.chunk + "Tests" }, passedSha = history.B }).ToArray();
@@ -509,6 +559,16 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             {"schemaVersion":1,"repository":null,"tag":"original","candidateRef":null,"candidateId":null,"sha":null,"nativeRunId":null,"windmillJobId":null,"scheduleSlot":null,"startedAt":null,"completedAt":null,"policyHash":null,"profile":null,"scriptHashes":null,"buildHash":null,"bundleHash":null,"suites":null,"exclusions":null,"summaryDigest":null,"capabilities":null,"publicationAuthorityDigest":null}
             """, "full-shape");
 
+        using (var retained = new World(history, direct: true, packs: false))
+        {
+            retained.Settle().CreditKind.ShouldBeEmpty();
+            retained.Reason.ShouldBe("impact-linux-probe");
+            retained.StagePacks();
+            Replace(Path.Combine(retained.Log, "antiphon-K.trx"), "Run(B)", "Run(A)", () =>
+                retained.Refuse("impact-terminal-case", "retained-trx-only", Run, preview: true));
+            File.Exists(retained.Green).ShouldBeFalse();
+            retained.Publish(true, Run).ExitCode.ShouldBe(0, "restored-retained");
+        }
         using var late = new World(history, packs: false);
         var saved = late.Settle();
         (saved.TestsPassed, saved.ReportDelivered, saved.CreditKind).ShouldBe((true, true, ""));
@@ -802,16 +862,18 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         internal Action<NightlyTestsOptions>? OnHop;
         internal NightlyRunResult? Child;
         private readonly bool _badCold, _wrongRange;
-        private readonly bool _direct, _whole;
+        private readonly bool _direct, _whole, _windowsExclusions;
 
         internal World(ImpactHistory h, bool impactSource = false, bool direct = false, bool whole = false,
-            bool badCold = false, bool wrongRange = false, bool packs = true, bool stopped = false)
+            bool badCold = false, bool wrongRange = false, bool packs = true, bool stopped = false,
+            bool windowsExclusions = false, bool? earlierFailure = null)
         {
             _history = h;
             _badCold = badCold;
             _wrongRange = wrongRange;
             _direct = direct;
             _whole = whole;
+            _windowsExclusions = windowsExclusions;
             Night.Clock = NightlyRunWorld.At(Now);
             foreach (var file in TestSelection.ContractFiles)
             {
@@ -825,7 +887,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             if (direct)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(Selection)!);
-                File.WriteAllText(Selection, whole ? h.Whole : h.Direct);
+                File.WriteAllText(Selection, whole ? h.Whole : windowsExclusions ? h.WindowsDirect : h.Direct);
                 return;
             }
             var timing = Path.Combine(Night.Logs, "timing-" + Source);
@@ -863,9 +925,20 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                         if (suite is "client" or "scripts") continue;
                         var chunk = row["chunk"]!.ToString();
                         if (chunk == "K") passed.ShouldBeFalse("cumulative-after-F");
+                        var trx = Path.Combine(OldLog, suite + "-" + chunk + ".trx");
+                        if (chunk == "K" && earlierFailure is bool failed)
+                        {
+                            void Observe() => TestPhaseManifests.WriteExecuted(new PlainObject(("ExitCode", failed ? 1 : 0),
+                                ("coverageComplete", true), ("testsPassed", passed)), OldLog, trx,
+                                suite, chunk, Source, "1", 1, writer, scope).ShouldBeTrue("earlier-observation");
+                            if (failed)
+                                Replace(trx, "passed=\"2\" failed=\"0\"", "passed=\"0\" failed=\"2\"", () =>
+                                    Replace(trx, "outcome=\"Passed\"", "outcome=\"Failed\"", Observe));
+                            else Observe();
+                        }
                         var verdict = new PlainObject(("ExitCode", row["exitCode"]!.GetValue<int>()),
                             ("coverageComplete", true), ("testsPassed", passed));
-                        TestPhaseManifests.WriteExecuted(verdict, OldLog, Path.Combine(OldLog, suite + "-" + chunk + ".trx"),
+                        TestPhaseManifests.WriteExecuted(verdict, OldLog, trx,
                             suite, chunk, Source, "1", 1, writer, scope).ShouldBeTrue("persistent-observation");
                         passed &= chunk != "F";
                     }
@@ -994,18 +1067,35 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                     }
                     if (process) continue;
                     var terminal = new List<object>();
-                    void Terminal(string uid, string method, string state) => terminal.Add(new { uid, method, state, @namespace = ns, type });
+                    void Terminal(string uid, string method, string state) => terminal.Add(new { uid, method, state, @namespace = ns, type,
+                        displayName = parameter && method == "Run" ? uid == "K" ? "Run(A)" : "Run(B)" : method });
                     Terminal(name, "Run", fail ? "Failed" : "Passed");
                     if (parameter) Terminal("K-B", "Run", "Passed");
                     if (skip) Terminal(name + "L", "Linux", "Skipped");
                     var diag = Path.Combine(stem + "-execution", "run.diag");
                     Write(diag, new { format = "antiphon-tunit-execution-v1", tunitVersion = "1.44.0", mtpVersion = "2.2.2", nodes = terminal });
+                    if (parameter && !old && !invariant)
+                    {
+                        string Record(string uid, string argument) => NightlyDiagnosticCases.D13StateRecord(uid, type, "Run", "Passed", "")
+                            .Replace("Namespace = Probe", "Namespace = Cases").Replace("DisplayName = Run,", $"DisplayName = Run({argument}),");
+                        File.WriteAllText(diag, NightlyDiagnosticCases.StateText(Record("K-B", "B"), Record("K", "A")));
+                    }
                     File.SetLastWriteTimeUtc(diag, NightTime);
                     Trx(stem + ".trx", Definition(name, cls, "Run") + (parameter ? Definition("second", cls, "Run") : "") + (skip ? Definition(name + "L", cls, "Linux") : ""),
                         TrxRow(name, parameter ? "Run(A)" : "Run", fail ? "Failed" : "Passed") + (parameter ? TrxRow("second", "Run(B)", "Passed") : "") +
                         (skip ? TrxRow(name + "L", "Linux", "NotExecuted") : ""), fail ? 0 : parameter ? 2 : 1, fail ? 1 : 0, skip ? 1 : 0);
                 }
                 if (process) continue;
+                if (_windowsExclusions && suite == "checkpoint-contracts")
+                {
+                    void Driver(string uid, string method) => nodes.Add(new { uid, method, @namespace = "Cases",
+                        type = "C1981LeaseTempDriverTests", assembly = suite, categories = Array.Empty<string>() });
+                    Driver("driver-1", "C1981_dotnet_child_tmpdir_is_removed_with_the_lease");
+                    Driver("driver-2", "C1981_lease_dispose_does_not_follow_a_replaced_symlink");
+                }
+                if (_windowsExclusions && suite == "antiphon")
+                    nodes.Add(new { uid = "interactive", @namespace = "Cases", type = "Card0168InteractiveProbeTests",
+                        method = "Probe", assembly = suite, categories = Array.Empty<string>() });
                 var exclusion = policy.Exclusions.FirstOrDefault(e => e.Suite == suite);
                 if (exclusion != null)
                 {
@@ -1234,7 +1324,8 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             if (args[0] == "status") return new(0, Status);
             if (args[0] == "merge-base") return new(NonAncestor ? 1 : 0, "");
             if (args[0] == "diff") return new(0, args[1] != "--name-only" ? "" : args[2].StartsWith(_history.A)
-                ? !_direct || _whole ? "Directory.Build.props" : "direct.txt" : "change.txt");
+                ? !_direct || _whole ? "Directory.Build.props" : _windowsExclusions ? "windows-direct.txt" : "direct.txt"
+                : _windowsExclusions ? "windows-restart.txt" : "change.txt");
             if (args[0] == "ls-remote" && args[^1] == "refs/heads/" + Line && HeadAnswer != null) return new(HeadAnswer == "error" ? 1 : 0, HeadAnswer);
             var answer = Remote.Run(directory, args);
             if (args[0] == "ls-remote" && args[^1].StartsWith("refs/tags/") && answer.Output.Length > 0)
