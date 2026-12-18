@@ -135,7 +135,7 @@ function CheckSnapshot({ checks, head }: { checks: ReviewRunChecksDto; head?: 'R
       ))}
       {checks.watching && (
         <Text size="xs" c="dimmed" data-testid="review-run-health-watching">
-          Approved while CI ran (WaitForChecks: watch); the checks are read after the approval.
+          Watching CI on the approved head
         </Text>
       )}
     </Stack>
