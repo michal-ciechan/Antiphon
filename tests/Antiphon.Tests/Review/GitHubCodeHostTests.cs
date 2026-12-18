@@ -5,6 +5,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Review.Stats;
+using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Composition;
 using Antiphon.Server.Domain.Entities;
@@ -14,6 +15,7 @@ using Antiphon.Server.Infrastructure.Review;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -1504,6 +1506,90 @@ public partial class GitHubCodeHostTests
         found.ShouldNotBeNull();
         (found.ReviewId, found.Url).ShouldBe(("4", "https://ghe.example/acme/widgets/pull/42#pullrequestreview-4"));
         (await host.FindApprovalAsync(Bound, new string('e', 40), CancellationToken.None)).ShouldBeNull();
+    }
+
+    [Test]
+    public async Task C2609_incomplete_approval_history(CancellationToken ct)
+    {
+        var head = new string('b', 40);
+        const string miss = """{"state":"COMMENTED"}""";
+        var match = $$"""{"id":1000,"state":"APPROVED","commit_id":"{{head}}","user":{"login":"review-machine"} }""";
+        var first99 = string.Join(",", Enumerable.Repeat(miss, 99));
+        var full = $"[{first99},{miss}]";
+        var posts = 0;
+
+        GitHubCodeHost History(string lastPage, List<int> pages) => Host(new FakeHandler(request =>
+        {
+            var uri = request.RequestUri!;
+            if (uri.AbsolutePath == "/api/v3/user")
+                return Json(HttpStatusCode.OK, """{"login":"review-machine"}""");
+            if (uri.AbsolutePath == "/api/v3/repositories/501/pulls/42")
+                return Json(HttpStatusCode.OK, PullRequest);
+            uri.AbsolutePath.ShouldBe("/api/v3/repositories/501/pulls/42/reviews", "history-target");
+            if (request.Method == HttpMethod.Post)
+            {
+                posts++;
+                return Json(HttpStatusCode.OK, "{}");
+            }
+            request.Method.ShouldBe(HttpMethod.Get, "history-read");
+            var query = QueryHelpers.ParseQuery(uri.Query);
+            query["per_page"].ToString().ShouldBe("100", "history-size");
+            var page = int.Parse(query["page"].ToString(), System.Globalization.CultureInfo.InvariantCulture);
+            pages.Add(page);
+            return Json(HttpStatusCode.OK, page == 10 ? lastPage : full);
+        }));
+
+        async Task<(CodeHostExistingApproval? Match, CodeHostException? Error)> LookupAsync(string lastPage)
+        {
+            var pages = new List<int>();
+            var host = History(lastPage, pages);
+            CodeHostExistingApproval? found = null;
+            CodeHostException? error = null;
+            try
+            {
+                found = await host.FindApprovalAsync(Bound, head, ct);
+            }
+            catch (CodeHostException ex)
+            {
+                error = ex;
+            }
+            pages.ShouldBe(Enumerable.Range(1, 10), "history-pages");
+            posts.ShouldBe(0, "lookup-posts");
+            return (found, error);
+        }
+
+        var hit = await LookupAsync($"[{first99},{match}]");
+        (hit.Match?.ReviewId).ShouldBe("1000", "last-hit");
+        hit.Error.ShouldBeNull("last-error");
+        var shortPage = await LookupAsync($"[{first99}]");
+        shortPage.Error.ShouldBeNull("short-miss");
+        shortPage.Match.ShouldBeNull("short-result");
+        var incomplete = await LookupAsync(full);
+        (incomplete.Error?.Kind).ShouldBe(CodeHostFailureKind.TooLarge, "full-history");
+        incomplete.Match.ShouldBeNull("full-result");
+
+        // Even when the peer would accept the write, an inconclusive lookup must stop the gate from voting.
+        var callerPages = new List<int>();
+        using var services = new ServiceCollection().AddLogging()
+            .AddSingleton(Options.Create(new ReviewSettings()))
+            .AddSingleton(Options.Create(new ReviewPolicySettings { GateApprovePostsReview = "review" }))
+            .AddSingleton(Router(History(full, callerPages)))
+            .BuildServiceProvider();
+        var run = new ReviewRun
+        {
+            Id = Guid.NewGuid(),
+            Subject = new ReviewSubject
+            {
+                Host = ReviewHost.GitHub, Repo = Bound.Repo, PrNumber = Bound.PrNumber,
+                ProviderRepositoryKey = Bound.Repository!.Key, HeadSha = head,
+            },
+        };
+        var walk = new ReviewWalk(services, null!, null!, run, new ReviewIteration { HeadSha = head },
+            ReviewWorkflowYaml.LoadDefault(), TimeProvider.System);
+        var result = await ReviewGateApprovalReview.PostAsync(walk, ReviewGateKind.ApprovalGate, "lee", "", [], ct);
+        callerPages.ShouldBe(Enumerable.Range(1, 10), "unknown-pages");
+        posts.ShouldBe(0, "unknown-posts");
+        result.ShouldBe($"not posted: {incomplete.Error!.Message}", "unknown-result");
     }
 
     [Test]
