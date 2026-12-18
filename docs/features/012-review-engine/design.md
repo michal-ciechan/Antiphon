@@ -722,8 +722,12 @@ go first, largest first, each to the group whose checks point at it most (the sa
 the group with the most room; a production file no group has room for still goes to the group with the most room, which runs
 over, so every changed production file is whole in some pack. Tests, config and docs take what room is left and otherwise stay
 as headers. After the shared prefix come any check evidence, first-party package sources and review configuration baseline,
-then the group's share under "## Diff given to this group". The pack records spans in that order, with the shard labelled
-`diff`. When reading older packs, the prompt artifact writer orders spans by start and skips overlaps so it never slices
+then the group's share under "## Diff given to this group", its checks and reviewer instructions. The pack records spans
+in that order. Both the shared diff and the shard keep the `diff` label. A zero-length `group-start` span marks the end
+of the shared prefix in every new pack reference, even when checks come next (GitHub #340). The CLI and API use this
+offset for the first cache breakpoint. It adds no text to the pack or prompt artifact and leaves both pack and prefix
+hashes unchanged. Until rebuilt, older packs without the marker still split at the first check context or checks span,
+so their shards can prevent cache reuse. The prompt artifact writer orders spans by start and skips overlaps so it never slices
 backwards (GitHub #309). The group's list of omitted files excludes its own share and names the group holding any other
 relevant file ("hunk headers only here; whole in the lease group's pack").
 Each shared-out file gets a pack ledger row (source `diff-shard`), the packs summary a "Diff shards:" line, and a reviewer's

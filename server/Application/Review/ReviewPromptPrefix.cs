@@ -11,16 +11,18 @@ namespace Antiphon.Server.Application.Review;
 /// </summary>
 internal static class ReviewPromptPrefix
 {
+    internal const string GroupStart = "group-start";
+
     /// <summary>
-    /// The end of the shared prefix in <paramref name="text"/> (a brief with its pack inline from <paramref name="packStart"/>): the start
-    /// of the group's own part of the pack (its check context or checks, from the pack spans), else the start of the pack. Null when the
-    /// pack is not inline.
+    /// The zero-length group marker ends the shared prefix before any group-specific content. Older packs and previews
+    /// use the first check context or checks span. Fall back to the brief alone without a usable offset, or null for a non-inline pack.
     /// </summary>
     public static int? SharedEnd(ReviewAgentRequest request, string text, int? packStart)
     {
         if (packStart is not { } start)
             return null;
-        var groupStart = (request.PackSpans ?? []).Where(s => s.Source is "checks" or "check-context").Select(s => (int?)s.Start).Min();
+        var groupStart = (request.PackSpans ?? []).Where(s => s.Source is GroupStart or "checks" or "check-context")
+            .Select(s => (int?)s.Start).Min();
         return Offset(request, text, start, groupStart) ?? start;
     }
 
