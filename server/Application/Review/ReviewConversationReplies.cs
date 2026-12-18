@@ -109,7 +109,7 @@ public static class ReviewConversationReplies
     /// that opens with a quote of anything else, such as the whole review body, takes no binding from the quote: the quote is context,
     /// and the answer binds by what it names itself. A statement whose items (lines, sentences, <c>;</c>-separated clauses) name
     /// different findings is split by item, so in "cache race fixed in abc; F4 removed the duplicate block" only the second item goes
-    /// to F4. An item that opens with a key (<c>F4:</c>, <c>- **F4**</c>) is that finding's; an item that names none stays with the
+    /// to F4. An item that opens with a label (<c>F4:</c>, <c>- F7 —</c>) is that finding's; an item that names none stays with the
     /// item before it, and leading ones bind to nothing. A statement that names nothing is a general reply and binds to no finding.
     /// </summary>
     public static IReadOnlyList<ReviewStatementBinding> BindItems(string statement, IReadOnlyList<ReviewFinding> findings)
@@ -128,8 +128,8 @@ public static class ReviewConversationReplies
     }
 
     private static readonly Regex ItemBreak = new(@"(?<=[;.!?])\s+", RegexOptions.CultureInvariant);
-    // A label owns cross-references in its answer. A bare leading key can start a joint assertion ("F2 and F3 ...").
-    private static readonly Regex KeyLabel = new(@"^(?:[-*+]\s+|\d+[.)]\s+)?(?:(?<key>F\d+):|(?:\*\*|`)(?<key>F\d+)(?:\*\*|`)(?=:|\s|$))",
+    // A colon or dash marks a label. Emphasis alone can also start a joint answer ("**F2** and **F3** ...").
+    private static readonly Regex KeyLabel = new(@"^(?:[-*+]\s+|\d+[.)]\s+)?(?:\*\*|`)?(?<key>F\d+)(?:\*\*|`)?(?:\s*:|\s+[-–—]\s+)",
         RegexOptions.CultureInvariant);
 
     private static IReadOnlyList<ReviewStatementBinding> Items(string text, IReadOnlyList<ReviewFinding> findings)
