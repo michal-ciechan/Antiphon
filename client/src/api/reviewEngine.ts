@@ -229,6 +229,21 @@ export interface ReviewRunSummaryDto {
   failureReason?: string | null
   /** GitHub #293: a queued run's place in the review executor's queue; absent for any other run. */
   queue?: ReviewRunQueueDto | null
+  /** GitHub #344: the viewer ignores the run's pull request (their sections leave it out unless set to show ignored). */
+  ignoredByMe?: boolean
+  /** GitHub #344: how many people ignore the run's pull request now. */
+  ignoreCount?: number
+  /** GitHub #344: who ignores the run's pull request now, oldest first. */
+  ignoredBy?: ReviewIgnoreDto[]
+  /** GitHub #344: why the viewer's ignore came back (`Review:Queue:IgnoreUntil`), shown as "back: ..."; absent while it holds. */
+  ignoreBack?: string | null
+}
+
+/** GitHub #344: one person ignoring a pull request in their review queue (lower-case login). */
+export interface ReviewIgnoreDto {
+  login: string
+  displayName?: string | null
+  at: string
 }
 
 /**
@@ -1798,6 +1813,11 @@ export interface ReviewApi {
   /** CARD-2540: resume automatic rounds on the run's PR (as `/antiphon resume`). */
   resumeRun(runId: string, request?: { reason?: string | null }): Promise<ReviewRunDetailDto>
   /**
+   * GitHub #344: the viewer ignores the run's pull request in their own review queue (every run and round of it), or stops ignoring it;
+   * returns the run as the lists show it.
+   */
+  setIgnored(runId: string, ignore: boolean): Promise<ReviewRunSummaryDto>
+  /**
    * Closes the run (GH-56): outstanding work ends, the history stays. 404 out of scope, 409
    * `review_run_finished` for a merged run, 422 for a reason over 2,000 characters; an already
    * closed run comes back unchanged.
@@ -1915,6 +1935,8 @@ export const httpReviewApi: ReviewApi = {
   requestRound: (runId, request) => apiPost(`/review-runs/${enc(runId)}/rounds`, request),
   pauseRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/pause`, request),
   resumeRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/resume`, request ?? {}),
+  setIgnored: (runId, ignore) =>
+    ignore ? apiPut(`/review-runs/${enc(runId)}/ignore`, {}) : apiDelete(`/review-runs/${enc(runId)}/ignore`),
   closeRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/close`, request),
   publishDryRun: (runId, approve) => apiPost(`/review-runs/${enc(runId)}/publish-dry-run${approve ? '?approve=true' : ''}`, {}),
   promoteDryRun: (runId, approve) => apiPost(`/review-runs/${enc(runId)}/promote-dry-run${approve ? '?approve=true' : ''}`, {}),

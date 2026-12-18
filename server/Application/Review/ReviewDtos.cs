@@ -31,7 +31,14 @@ public sealed record ReviewRunListDto(
 /// <c>me</c>, <c>team</c> (one per team, with <c>Team</c>), <c>anyone</c> or <c>rest</c>. <c>Collapsed</c> and <c>Hidden</c> are the viewer's.
 /// </summary>
 public sealed record ReviewRunGroupDto(string Key, string Name, string Kind, string? Team, int Order, bool Collapsed, bool Hidden,
-    IReadOnlyList<Guid> RunIds);
+    IReadOnlyList<Guid> RunIds)
+{
+    /// <summary>GitHub #344: what the section does with the viewer's ignored pull requests: <c>hide</c> (the default), <c>show</c> or <c>only</c>.</summary>
+    public string IgnoredMode { get; init; } = ReviewQueueSectionStateDto.HideIgnored;
+
+    /// <summary>GitHub #344: how many of the section's runs the viewer ignores (left out of <see cref="RunIds"/> while hidden).</summary>
+    public int Ignored { get; init; }
+}
 
 public sealed record ReviewItemsDto<T>(IReadOnlyList<T> Items);
 
@@ -252,6 +259,22 @@ public class ReviewRunSummaryDto
     /// <summary>GitHub #293: a queued run's place in the review executor's queue and what it waits for; null for any other run.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ReviewRunQueueDto? Queue { get; set; }
+
+    /// <summary>GitHub #344: the viewer ignores the run's pull request (their sections leave it out unless set to show ignored).</summary>
+    public bool IgnoredByMe { get; set; }
+
+    /// <summary>GitHub #344: how many people ignore the run's pull request now (the "N ignores" chip).</summary>
+    public int IgnoreCount { get; set; }
+
+    /// <summary>GitHub #344: who ignores the run's pull request now, oldest first.</summary>
+    public IReadOnlyList<ReviewIgnoreDto> IgnoredBy { get; set; } = [];
+
+    /// <summary>
+    /// GitHub #344: why the viewer's ignore of the pull request is no longer in force (<c>Review:Queue:IgnoreUntil</c>: "you were assigned",
+    /// "a new gate opened", ...), shown as "back: ..."; null when they do not ignore it, or still do.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? IgnoreBack { get; set; }
 }
 
 /// <summary>

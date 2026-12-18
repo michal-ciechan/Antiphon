@@ -18,8 +18,19 @@ namespace Antiphon.Server.Application.Review;
 public sealed record ReviewQueueSectionDto(string Key, string Name, string? Query, string? BuiltIn, int Order, bool Collapsed, bool Hidden,
     bool Repeat, string Source);
 
-/// <summary>GitHub #281: a viewer's choice for one section (or one team's section, key <c>team:&lt;org/team&gt;</c>); null keeps the default.</summary>
-public sealed record ReviewQueueSectionStateDto(bool? Collapsed = null, bool? Hidden = null);
+/// <summary>
+/// GitHub #281: a viewer's choice for one section (or one team's section, key <c>team:&lt;org/team&gt;</c>); null keeps the default.
+/// GitHub #344: <c>Ignored</c> is what the section does with the pull requests the viewer ignores: <c>hide</c> (null, the default),
+/// <c>show</c> (dimmed, marked) or <c>only</c>.
+/// </summary>
+public sealed record ReviewQueueSectionStateDto(bool? Collapsed = null, bool? Hidden = null, string? Ignored = null)
+{
+    public const string HideIgnored = "hide";
+    public const string ShowIgnored = "show";
+    public const string OnlyIgnored = "only";
+
+    public static readonly IReadOnlyList<string> IgnoredModes = [HideIgnored, ShowIgnored, OnlyIgnored];
+}
 
 /// <summary>GitHub #281: <c>GET /api/review-queue-sections</c>: the viewer's sections in order and what they collapsed or hid.</summary>
 public sealed record ReviewQueueSectionsDto(IReadOnlyList<ReviewQueueSectionDto> Sections, IReadOnlyDictionary<string, ReviewQueueSectionStateDto> State);
@@ -89,9 +100,16 @@ public sealed class ReviewQueueSectionService(
             throw new BadRequestException($"At most {MaxPersonal} sections of your own.", ReviewRunQueryService.InvalidQueryCode);
         if (ReviewPolicySettingsValidator.QueueSectionProblems("personal", personal, personal: true).FirstOrDefault() is { } problem)
             throw new BadRequestException(problem, ReviewRunQueryService.InvalidQueryCode);
+        if (update.State?.FirstOrDefault(entry => entry.Value?.Ignored is { } mode && !ReviewQueueSectionStateDto.IgnoredModes.Contains(mode)) is
+            { Key: { } badKey } bad)
+            throw new BadRequestException($"Section '{badKey}': ignored '{bad.Value!.Ignored}' is not {string.Join(", ", ReviewQueueSectionStateDto.IgnoredModes)}.",
+                ReviewRunQueryService.InvalidQueryCode);
+        // GitHub #344: hide is the default, so it is not stored.
         var state = update.State is null ? current.State
-            : update.State.Where(entry => !string.IsNullOrWhiteSpace(entry.Key) && entry.Key.Length <= 200
-                    && (entry.Value?.Collapsed is not null || entry.Value?.Hidden is not null))
+            : update.State.Select(entry => KeyValuePair.Create(entry.Key,
+                    entry.Value is { Ignored: ReviewQueueSectionStateDto.HideIgnored } value ? value with { Ignored = null } : entry.Value))
+                .Where(entry => !string.IsNullOrWhiteSpace(entry.Key) && entry.Key.Length <= 200
+                    && (entry.Value?.Collapsed is not null || entry.Value?.Hidden is not null || entry.Value?.Ignored is not null))
                 .Take(200).ToDictionary(entry => entry.Key.Trim().ToLowerInvariant(), entry => entry.Value!, StringComparer.OrdinalIgnoreCase);
         var document = new StoredSections(personal, state);
         var text = personal.Count == 0 && state.Count == 0 ? null : JsonSerializer.Serialize(document, Json);
@@ -115,7 +133,7 @@ public sealed class ReviewQueueSectionService(
         Tagger(await SectionsAsync(ct), ct) is { } tagger ? await tagger : null;
 
     /// <summary>GitHub #281, <c>groupBy=sections</c>: tags the runs and places them in the viewer's sections, with the viewer's choices.</summary>
-    public async Task<IReadOnlyList<ReviewRunGroupDto>> GroupAsync(IReadOnlyList<ReviewRunSummaryDto> runs, CancellationToken ct)
+    public async Task<IReadOnlyList<ReviewRunGroupDto>> GroupAsync(IReadOnlyList<ReviewRunSummaryDto> runs, CancellationToken ct, string? query = null)
     {
         var stored = string.IsNullOrWhiteSpace(viewer.Login) ? StoredSections.Empty : Stored((await preferences.FindAsync(Login(), ct))?.QueueSections);
         var sections = await SectionsAsync(stored, ct);
@@ -126,7 +144,7 @@ public sealed class ReviewQueueSectionService(
                 tag(run);
         }
 
-        return ReviewRunSections.Group(runs, sections, stored.State, viewer.Login, viewer.Teams);
+        return ReviewRunSections.Group(runs, sections, stored.State, viewer.Login, viewer.Teams, ReviewRunSections.NamesIgnored(query));
     }
 
     private Task<Action<ReviewRunSummaryDto>>? Tagger(IReadOnlyList<ReviewQueueSectionDto> sections, CancellationToken ct)
@@ -215,10 +233,15 @@ public static class ReviewRunSections
     private static readonly ReviewRunStatus[] Finished = [ReviewRunStatus.Merged, ReviewRunStatus.Closed, ReviewRunStatus.SkippedBudget, ReviewRunStatus.Failed];
     private static readonly ReviewRunStatus[] Done = [ReviewRunStatus.Merged, ReviewRunStatus.Closed, ReviewRunStatus.SkippedBudget];
 
+    /// <summary>GitHub #344: the query names <c>ignored:</c>, so it decides which ignored pull requests are listed (sections then show them).</summary>
+    public static bool NamesIgnored(string? query) =>
+        query is not null && System.Text.RegularExpressions.Regex.IsMatch(query, @"(^|[\s(-])ignored:", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
     public static IReadOnlyList<ReviewRunGroupDto> Group(IReadOnlyList<ReviewRunSummaryDto> runs, IReadOnlyList<ReviewQueueSectionDto> sections,
-        IReadOnlyDictionary<string, ReviewQueueSectionStateDto> state, string login, IReadOnlyList<string> viewerTeams)
+        IReadOnlyDictionary<string, ReviewQueueSectionStateDto> state, string login, IReadOnlyList<string> viewerTeams, bool queryNamesIgnored = false)
     {
         var custom = sections.Where(s => s.BuiltIn is null).ToList();
+        var ignoredIds = runs.Where(r => r.IgnoredByMe).Select(r => r.Id).ToHashSet();
         var placed = custom.ToDictionary(s => s.Key, _ => new List<Guid>());
         var simple = ReviewQueueSectionSettings.BuiltIns.Where(b => b is not ("teams" or "other-teams")).ToDictionary(b => b, _ => new List<Guid>());
         var teams = new SortedDictionary<string, (string Team, List<Guid> Runs)>(StringComparer.Ordinal);
@@ -290,7 +313,19 @@ public static class ReviewRunSections
         ReviewRunGroupDto Of(ReviewQueueSectionDto section, string key, string name, string kind, string? team, List<Guid> ids)
         {
             var choice = state.GetValueOrDefault(key) ?? (key != section.Key ? state.GetValueOrDefault(section.Key) : null);
-            return new(key, name, kind, team, section.Order, choice?.Collapsed ?? section.Collapsed, choice?.Hidden ?? section.Hidden, ids);
+            // GitHub #344: the viewer's ignored pull requests leave the section (hide), stay in it (show) or are all it lists (only).
+            var mode = choice?.Ignored ?? (queryNamesIgnored ? ReviewQueueSectionStateDto.ShowIgnored : ReviewQueueSectionStateDto.HideIgnored);
+            var ignored = ids.Count(id => ignoredIds.Contains(id));
+            var shown = mode switch
+            {
+                ReviewQueueSectionStateDto.ShowIgnored => ids,
+                ReviewQueueSectionStateDto.OnlyIgnored => ids.Where(ignoredIds.Contains).ToList(),
+                _ => ids.Where(id => !ignoredIds.Contains(id)).ToList(),
+            };
+            return new(key, name, kind, team, section.Order, choice?.Collapsed ?? section.Collapsed, choice?.Hidden ?? section.Hidden, shown)
+            {
+                IgnoredMode = mode, Ignored = ignored,
+            };
         }
     }
 

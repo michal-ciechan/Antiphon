@@ -540,7 +540,7 @@ function RunsList({
       </Group>
 
       {sectioned ? (
-        <RunSectionsView builtIn={sections} custom={placement.sections} view={sectionView} login={login} rest={grid(sections.rest)} />
+        <RunSectionsView builtIn={sections} custom={placement.sections} view={sectionView} login={login} rest={grid} />
       ) : (
         grid(rows)
       )}

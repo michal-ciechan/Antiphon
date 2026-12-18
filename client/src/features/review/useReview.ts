@@ -1,4 +1,5 @@
 import { notifications } from '@mantine/notifications'
+import type { KeyboardEvent } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { ApiError } from '../../api/client'
 import {
@@ -15,6 +16,7 @@ import {
   type ReviewRoundRequest,
   type ReviewRunDetailDto,
   type ReviewRunFilter,
+  type ReviewRunSummaryDto,
   type RunFindingResponse,
   type SaveWorkflowRevisionRequest,
   type WorkflowGraphDto,
@@ -461,4 +463,67 @@ export function useExecutionTrace(runId: string, executionId: string, content: b
     enabled: enabled && !!runId && !!executionId,
     placeholderData: keepPreviousData,
   })
+}
+
+/** GitHub #344: the run (a list's run summary, or a queue item's run) with the viewer's ignore set or cleared, as the server answers it. */
+function withIgnore<T extends { id: string; ignoredByMe?: boolean; ignoreCount?: number; ignoredBy?: { login: string; displayName?: string | null; at: string }[]; ignoreBack?: string | null }>(
+  run: T,
+  ignore: boolean,
+  login: string,
+): T {
+  const me = login.toLowerCase()
+  const others = (run.ignoredBy ?? []).filter((i) => i.login !== me)
+  const ignoredBy = ignore ? [...others, { login: me, displayName: null, at: new Date().toISOString() }] : others
+  return { ...run, ignoredByMe: ignore, ignoredBy, ignoreCount: ignoredBy.length, ignoreBack: null }
+}
+
+/** Every cached list (`items` of runs, or of queue items with a `run`) and run detail, with the run's ignore flipped at once. */
+function patchIgnore(data: unknown, runId: string, ignore: boolean, login: string): unknown {
+  if (!data || typeof data !== 'object') return data
+  const value = data as { id?: string; items?: unknown[] }
+  if (value.id === runId) return withIgnore(value as { id: string }, ignore, login)
+  if (!Array.isArray(value.items)) return data
+  return {
+    ...value,
+    items: value.items.map((item) => {
+      const entry = item as { id?: string; run?: { id: string } }
+      if (entry.id === runId) return withIgnore(entry as { id: string }, ignore, login)
+      if (entry.run?.id === runId) return { ...entry, run: withIgnore(entry.run, ignore, login) }
+      return item
+    }),
+  }
+}
+
+/**
+ * GitHub #344: ignore a run's pull request for the signed-in person (or stop ignoring it). The lists change at once (the row leaves their
+ * sections without a reload) and are read again once the server answers; a failure puts them back and says so.
+ */
+export function useIgnoreRun(login: string) {
+  const queryClient = useQueryClient()
+  const keys = [reviewEngineKeys.runs, reviewEngineKeys.queue]
+  return useMutation({
+    mutationFn: ({ runId, ignore }: { runId: string; ignore: boolean }) => reviewApi().setIgnored(runId, ignore),
+    onMutate: async ({ runId, ignore }) => {
+      const touched = [...keys, reviewEngineKeys.run(runId)]
+      await Promise.all(touched.map((queryKey) => queryClient.cancelQueries({ queryKey })))
+      const before = touched.flatMap((queryKey) => queryClient.getQueriesData({ queryKey }))
+      for (const queryKey of touched) queryClient.setQueriesData({ queryKey }, (data: unknown) => patchIgnore(data, runId, ignore, login))
+      return { before }
+    },
+    onError: (error, { ignore }, context) => {
+      for (const [queryKey, data] of context?.before ?? []) queryClient.setQueryData(queryKey, data)
+      notifyReviewError(ignore ? 'Could not ignore it' : 'Could not un-ignore it', error)
+    },
+    onSettled: (_data, _error, { runId }) => invalidateRun(queryClient, runId),
+  })
+}
+
+/** GitHub #344: the I key on a focused row ignores or un-ignores its pull request. */
+export function useIgnoreKey(login: string) {
+  const ignore = useIgnoreRun(login)
+  return (run: ReviewRunSummaryDto) => (event: KeyboardEvent) => {
+    if (event.key.toLowerCase() !== 'i' || event.altKey || event.ctrlKey || event.metaKey || event.target !== event.currentTarget) return
+    event.preventDefault()
+    ignore.mutate({ runId: run.id, ignore: !run.ignoredByMe })
+  }
 }

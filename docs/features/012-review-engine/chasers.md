@@ -8,7 +8,8 @@ PRs stall in two places: clean ones wait for a person to approve or merge, and o
   comes first.
 - The **personal digest** goes to each author's linked chat accounts as a direct message. It lists their PRs whose next step is theirs:
   open findings to fix or answer, a disputed finding, a question addressed to them, a failed required check, a merge gate they can
-  merge, or a PR that moved on past the reviewed head (push or recheck).
+  merge, or a PR that moved on past the reviewed head (push or recheck). A PR the author ignores in their review queue (GitHub #344,
+  [queue-sections.md](queue-sections.md#ignoring-a-pull-request-github-344)) is left out while the ignore holds.
 
 Each digest is a review list query ([queue-filters.md](queue-filters.md)). The message links to the runs list filtered by that query,
 so the page shows the same list as the message:

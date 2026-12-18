@@ -71,7 +71,7 @@ describe('GH285 built-in sections', () => {
     }) as unknown as ReviewRunSummaryDto
   const view = {
     sections: BUILT_IN_SECTIONS, custom: [], isCollapsed: () => false, isHidden: () => false, setCollapsed: () => {}, setHidden: () => {},
-    removeSection: async () => {},
+    ignoredMode: () => 'hide', setIgnoredMode: () => {}, removeSection: async () => {},
   } as unknown as SectionView
 
   it('GH285_other_teams_failed_running_and_evals_render_with_their_detail_and_counts', () => {
@@ -100,5 +100,98 @@ describe('GH285 built-in sections', () => {
     expect(within(group).getByText('golden · eval ab12 · candidate')).toBeInTheDocument()
     expect(within(group).getByText(/2 runs/)).toBeInTheDocument()
     expect(within(group).getAllByTestId('review-run-section-detail').map((d) => d.textContent)).toEqual(['one', 'two'])
+  })
+})
+
+// GitHub #344: a person ignores a PR in their own sections; others see who ignores it.
+describe('GH344 ignored PRs', () => {
+  const run = (id: string, o: Partial<ReviewRunSummaryDto>) =>
+    ({
+      id, status: 'AtGate', stage: 'Review', waitingOn: 'Humans', openGate: null, costUsd: 0, updatedAt: '2026-12-15T09:00:00Z',
+      subject: { repo: 'acme/api', prNumber: Number(id.replace(/\D/g, '') || 1), title: `PR ${id}`, authorLogin: 'dana', owners: [] },
+      ...o,
+    }) as unknown as ReviewRunSummaryDto
+  const viewWith = (mode: 'hide' | 'show' | 'only', setIgnoredMode: (key: string, mode: string) => void = () => {}) =>
+    ({
+      sections: BUILT_IN_SECTIONS, custom: [], isCollapsed: () => false, isHidden: () => false, setCollapsed: () => {}, setHidden: () => {},
+      ignoredMode: () => mode, setIgnoredMode, removeSection: async () => {},
+    }) as unknown as SectionView
+  const runs = () =>
+    sectionRuns(
+      [
+        run('r1', { title: 'Mine ignored', ignoredByMe: true, ignoreCount: 1, ignoredBy: [{ login: 'lee', displayName: 'Lee', at: '2026-12-18T09:00:00Z' }] } as never),
+        run('r2', {
+          ignoreCount: 2,
+          ignoredBy: [
+            { login: 'ana', displayName: 'Ana', at: '2026-12-18T08:00:00Z' },
+            { login: 'bo', displayName: null, at: '2026-12-18T08:30:00Z' },
+          ],
+        }),
+        run('r3', {}),
+      ],
+      { login: 'lee', teams: [] },
+    )
+
+  it('GH344_hide_leaves_the_viewers_ignored_pr_out_with_a_count_and_shows_who_else_ignores_on_hover', async () => {
+    const changes: string[] = []
+    renderWithProviders(<RunSectionsView builtIn={runs()} custom={new Map()} view={viewWith('hide', (k, m) => changes.push(`${k}=${m}`))} login="lee" rest={null} />)
+
+    const anyone = screen.getByTestId('review-run-section-anyone')
+    expect(within(anyone).getAllByTestId('review-run-section-row').map((r) => r.dataset.run)).toEqual(['r2', 'r3'])
+    expect(within(anyone).getByTestId('review-run-section-count').textContent).toBe('2')
+    expect(within(anyone).getByTestId('review-run-section-ignored').textContent).toBe('(+1 ignored)')
+    const chip = within(anyone).getByTestId('review-run-ignores')
+    expect(chip.textContent).toBe('2 ignores')
+    await userEvent.setup().hover(chip)
+    const list = await screen.findByTestId('review-run-ignores-list')
+    expect(within(list).getByText('Ana')).toBeInTheDocument()
+    expect(within(list).getByText(/bo/)).toBeInTheDocument()
+
+    await userEvent.setup().click(within(within(anyone).getByTestId('review-section-ignored-mode')).getByText('Show ignored'))
+    expect(changes).toEqual(['anyone=show'])
+    // Everything the viewer ignores is listed once at the bottom, to un-ignore.
+    await userEvent.setup().click(screen.getByTestId('review-ignored-by-me-toggle'))
+    expect(screen.getByTestId('review-ignored-by-me').textContent).toContain('Ignored by me (1)')
+  })
+
+  it('GH344_show_dims_the_ignored_pr_with_its_marker_and_only_lists_just_the_ignored', () => {
+    const { unmount } = renderWithProviders(<RunSectionsView builtIn={runs()} custom={new Map()} view={viewWith('show')} login="lee" rest={null} />)
+    let anyone = screen.getByTestId('review-run-section-anyone')
+    const rows = within(anyone).getAllByTestId('review-run-section-row')
+    expect(rows.map((r) => [r.dataset.run, r.dataset.ignored])).toEqual([['r1', 'true'], ['r2', 'false'], ['r3', 'false']])
+    expect(within(rows[0]).getByTestId('review-run-ignored-marker')).toBeInTheDocument()
+    expect(within(anyone).queryByTestId('review-run-section-ignored')).not.toBeInTheDocument()
+    unmount()
+
+    renderWithProviders(<RunSectionsView builtIn={runs()} custom={new Map()} view={viewWith('only')} login="lee" rest={null} />)
+    anyone = screen.getByTestId('review-run-section-anyone')
+    expect(within(anyone).getAllByTestId('review-run-section-row').map((r) => r.dataset.run)).toEqual(['r1'])
+    expect(within(anyone).getByTestId('review-run-section-count').textContent).toBe('1')
+  })
+
+  it('GH344_ignoring_a_row_takes_it_out_of_the_viewers_section_at_once_and_bulk_un_ignore_brings_it_back', async () => {
+    renderWithProviders(<ReviewRunsPage />)
+    await screen.findByTestId('review-run-sections', {}, { timeout: 8000 })
+    const section = screen
+      .getAllByTestId(/^review-run-section-(me|anyone|team)$/)
+      .find((s) => within(s).queryAllByTestId('review-run-section-row').length > 0)!
+    const row = within(section).getAllByTestId('review-run-section-row')[0]
+    const id = row.dataset.run!
+    const before = Number(within(section).getByTestId('review-run-section-count').textContent)
+
+    await userEvent.setup().click(within(row).getByTestId('review-run-ignore'))
+
+    await waitFor(() => expect(within(section).queryAllByTestId('review-run-section-row').map((r) => r.dataset.run)).not.toContain(id))
+    expect(Number(within(section).getByTestId('review-run-section-count').textContent)).toBe(before - 1)
+    expect(within(section).getByTestId('review-run-section-ignored').textContent).toBe('(+1 ignored)')
+    expect(screen.getByTestId('review-ignored-by-me').textContent).toContain('Ignored by me (1)')
+
+    // Bulk: pick the row in "Ignored by me" and un-ignore it.
+    await userEvent.setup().click(screen.getByTestId('review-ignored-by-me-toggle'))
+    const ignored = within(screen.getByTestId('review-ignored-by-me')).getAllByTestId('review-run-section-row')
+    await userEvent.setup().click(within(ignored[0]).getByTestId('review-run-select'))
+    await userEvent.setup().click(screen.getByTestId('review-run-bulk-unignore'))
+    await waitFor(() => expect(within(section).queryAllByTestId('review-run-section-row').map((r) => r.dataset.run)).toContain(id), { timeout: 8000 })
+    expect(screen.queryByTestId('review-ignored-by-me')).not.toBeInTheDocument()
   })
 })

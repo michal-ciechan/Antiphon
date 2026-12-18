@@ -48,6 +48,8 @@ qualifier or value is an error, never free text, so a typo cannot silently match
 | `behind:` | `true` or `false` | `behind:true` | GitHub #284: the pull request moved on past the reviewed head and the review has not caught up (a push or a recheck is due). |
 | `paused:` | `true` or `false` | `paused:true` | GitHub #297: automatic re-review is paused on the pull request (Pause on the run page, or `/antiphon pause`); pushes start no round until it resumes. Use `paused:true behind:true` to find paused reviews with new commits or `-paused:true` to hide paused reviews. |
 | `pending:` | `true` or `false` | `pending:true` | GitHub #308: a push is waiting for its debounced round (`updateDebounceSeconds`); the row's timer shows when it starts. |
+| `ignored:` | `me` or a login (wildcards allowed) | `-ignored:me` | GitHub #344: the person ignores the pull request in their review queue (and still does, per `Review:Queue:IgnoreUntil`). Sections leave out what the viewer ignores by default; a search that names `ignored:` decides for itself. |
+| `ignores:` | a number, as `open:` | `ignores:>2` | GitHub #344: how many people ignore the pull request, so a team can see what everybody is ignoring. |
 | `hostapproved:` | `true` or `false` | `hostapproved:true` | GitHub #333: a person who may decide the open gate approved the pull request on the code host, and the gate shows it (`Review:Policy:AcceptHostApproval` `flag`, an earlier head, or a decision that was refused; a dismissed review no longer counts). Use `owner:@acme/payments hostapproved:true` for PRs that need a click, not a review. |
 
 Labels, the draft flag and the size are stored on the run's subject by intake (each round re-reads them); a run from before

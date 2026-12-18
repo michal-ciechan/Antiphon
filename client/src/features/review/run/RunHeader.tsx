@@ -39,6 +39,7 @@ import { GateReason } from '../checks/GateReasons'
 import { gateReasonsOf } from '../checks/gateReasonsOf'
 import { PromoteDryRunModal } from './PromoteDryRunModal'
 import { PausedBanner, PauseButton, ReviewLatestButton } from './RunPauseControls'
+import { RunIgnoreControls } from '../components/RunIgnore'
 import { PendingRoundTimer } from './PendingRoundTimer'
 import { openHumanGate } from './runPause'
 import { ReviewDownloadMenu } from './download/ReviewDownloadMenu'
@@ -353,6 +354,7 @@ export function RunHeader({
               </Button>
             )}
             <PauseButton run={run} />
+            <RunIgnoreControls run={run} />
             {onCloseRun && !FINISHED_STATUSES.includes(run.status) && (
               <Button size="xs" variant="default" color="danger" leftSection={<TbX size={14} />} onClick={onCloseRun} data-testid="review-run-close">
                 Close run

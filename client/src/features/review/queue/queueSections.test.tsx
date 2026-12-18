@@ -9,7 +9,16 @@ import { ReviewQueuePage } from '../ReviewQueuePage'
 import { ReviewRunsPage } from '../ReviewRunsPage'
 import { EMPTY_RUNS_FILTERS, useReviewUiStore } from '../useReviewUiStore'
 import { RUN_SECTIONS_STORAGE_KEY } from '../runs/runSectionModel'
-import { BUILT_IN_SECTIONS, placeInSections, queueSectionsApi, readKeysParam, writeKeysParam, type QueueSectionDto } from './queueSections'
+import {
+  BUILT_IN_SECTIONS,
+  placeInSections,
+  queryNamesIgnored,
+  queueSectionsApi,
+  readKeysParam,
+  splitIgnored,
+  writeKeysParam,
+  type QueueSectionDto,
+} from './queueSections'
 
 // GitHub #281: sections defined by queries, placed first-match (or every one that repeats), collapsible and hideable, kept per person
 // and in the URL.
@@ -160,5 +169,26 @@ describe('GH281 configured sections on the review queue', () => {
       expect(within(block).getByTestId(`review-queue-row-${item.run.id}`)).toBeInTheDocument()
       expect(screen.getAllByTestId(`review-queue-row-${item.run.id}`)).toHaveLength(1)
     }
+  })
+})
+
+// GitHub #344: a section's view of the viewer's ignored PRs.
+describe('GH344 splitIgnored', () => {
+  const r = (id: string, ignoredByMe: boolean) => ({ id, ignoredByMe }) as unknown as ReviewRunSummaryDto
+  const items = [r('a', true), r('b', false), r('c', true)]
+
+  it('GH344_hide_show_and_only_split_the_section_and_count_the_ignored', () => {
+    expect(splitIgnored(items, (x) => x, 'hide')).toEqual({ shown: [items[1]], ignored: 2 })
+    expect(splitIgnored(items, (x) => x, 'show').shown).toEqual(items)
+    expect(splitIgnored(items, (x) => x, 'only').shown.map((x) => x.id)).toEqual(['a', 'c'])
+  })
+
+  it('GH344_a_query_naming_ignored_decides_for_itself', () => {
+    expect(queryNamesIgnored('ignored:me')).toBe(true)
+    expect(queryNamesIgnored('repo:acme/* -ignored:me')).toBe(true)
+    expect(queryNamesIgnored('(ignored:ana OR author:@me)')).toBe(true)
+    expect(queryNamesIgnored('notignored:me')).toBe(false)
+    expect(queryNamesIgnored('ignores:>2')).toBe(false)
+    expect(queryNamesIgnored(undefined)).toBe(false)
   })
 })

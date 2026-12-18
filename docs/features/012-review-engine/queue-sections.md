@@ -122,14 +122,39 @@ page opened without them takes the viewer's remembered choices. A team's section
 own: a name, a query (it starts with the page's search box) and whether it repeats. Each viewer may keep 30. They are listed after
 the configured sections of the same order, marked "yours", and can be deleted from their header.
 
+## Ignoring a pull request (GitHub #344)
+
+A person can ignore a pull request they will never act on (another team's roll-out owned by a dozen teams, a "DO NOT MERGE" draft, a
+PR a teammate has taken). It leaves **their** sections and stays visible to everyone else. The ignore is per pull request, not per
+run, so a new round or a new run of the same pull request stays ignored.
+
+- **Ignore** is an eye button on each row of the runs list sections, the runs grid and the review queue (shown on hover or focus),
+  and the **I** key on a focused row. The run page header has **Ignore** / **Un-ignore**. Tick several rows (shift-click picks the
+  rows between) to ignore or un-ignore them together.
+- **Each section** hides the viewer's ignored PRs by default, and its header says how many it left out: `Waiting for me 6 (+3 ignored)`.
+  A three-way control on the header (shown while the section has ignored PRs, or is set otherwise) switches it to **Show ignored**
+  (the rows come back dimmed, with an eye-off marker) or **Only ignored**. The choice is kept per person and per section, like folding
+  and hiding; a team's section without one takes the **Waiting for my teams** one. The review queue's table has the same control
+  (key `queue`). A search with `ignored:` (`ignored:me`, `-ignored:me`) decides for itself: the sections then show what it matches.
+- **Ignored by me (N)** under the sections lists every ignored PR on the page, each with Un-ignore.
+- **Who ignores it.** A row others ignore carries a small muted `N ignores` chip and a light tint; hovering or focusing the chip lists
+  each person and when they ignored it. The run page header shows the same chip.
+- **When it comes back.** `Review:Queue:IgnoreUntil` (live) is `gate` by default: a gate opening on the pull request after the ignore
+  brings it back. `push` brings it back on new commits, `forever` only on Un-ignore. Under `gate` and `push`, being assigned the open
+  gate or named by its ask brings it back too. A PR that came back says why on its row: "back: you were assigned", "back: a new gate
+  opened", "back: new commits were pushed", until the person ignores it again or un-ignores it.
+- **Digests.** A person's personal chaser digest leaves out the PRs they ignore; team digests are unchanged.
+
 ## API
 
 - `GET /api/review-runs?groupBy=sections`: the usual list, plus `groups: [{ key, name, kind, team, order, collapsed, hidden,
-  runIds }]` in section order. `kind` is `section`, `team`, `other-team` or a built-in's key (`me`, `anyone`, `fixes`, `running`,
+  runIds, ignoredMode, ignored }]` in section order (GitHub #344: `ignoredMode` is `hide`, `show` or `only`, and `ignored` how many of
+  the section's runs the viewer ignores, left out of `runIds` while hidden; a `q` that names `ignored:` makes `show` the default). `kind` is `section`, `team`, `other-team` or a built-in's key (`me`, `anyone`, `fixes`, `running`,
   `queued`, `failed`, `evals`, `rest`, `finished`); `collapsed` and `hidden` are the viewer's
   choice, else the configured default. Any other `groupBy` is a 400.
 - `GET /api/review-queue-sections`: `{ sections: [{ key, name, query, builtIn, order, collapsed, hidden, repeat, source }],
-  state: { key: { collapsed, hidden } } }`. `source` is `built-in`, `instance`, `org:<org>`, `team:<org/team>` or `mine`.
-- `PUT /api/review-queue-sections` with `{ personal?: [{ name, query, order?, repeat? }], state?: { key: { collapsed?, hidden? } } }`:
-  the viewer's own sections and choices; a part left out keeps what is stored, and a choice with nothing set is dropped. A section
+  state: { key: { collapsed, hidden, ignored } } }` (GitHub #344: `ignored` is `show` or `only`; absent is `hide`). `source` is `built-in`, `instance`, `org:<org>`, `team:<org/team>` or `mine`.
+- `PUT /api/review-queue-sections` with `{ personal?: [{ name, query, order?, repeat? }], state?: { key: { collapsed?, hidden?,
+  ignored? } } }`: the viewer's own sections and choices; a part left out keeps what is stored, and a choice with nothing set is
+  dropped. An `ignored` that is not `hide`, `show` or `only` is a 400. A section
   that would not work is a 400 `invalid_query` naming it. Returns the `GET` shape.

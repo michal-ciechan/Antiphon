@@ -792,7 +792,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 429,
+      "classes": 430,
       "reason": "allowlist"
     },
     {
@@ -3942,13 +3942,15 @@
     },
     {
       "path": "server/Application/Review/ReviewDtos.cs",
-      "classes": 26,
+      "classes": 27,
       "reason": "cap",
-      "owed": 1,
+      "owed": 2,
       "first": [
+        "ReviewReactionsTests",
         "TeamHomeUnitTests"
       ],
       "owedClasses": [
+        "ReviewReactionsTests",
         "TeamHomeUnitTests"
       ]
     },
@@ -10154,9 +10156,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
-      "classes": 99,
+      "classes": 100,
       "reason": "cap",
-      "owed": 74,
+      "owed": 75,
       "first": [
         "ReviewCarryForwardTests",
         "ReviewDeckKindsTests",
@@ -10205,6 +10207,7 @@
         "ReviewFixEvidenceTests",
         "ReviewGateApprovalReviewTests",
         "ReviewGuardTests",
+        "ReviewIgnoresTests",
         "ReviewLayerBundleTests",
         "ReviewLayerReviewerCountTests",
         "ReviewLearnBackfillServiceUnitTests",
@@ -33130,6 +33133,7 @@
         "ReviewChaserSectionsTests",
         "ReviewChasersTests",
         "ReviewEndToEndApiTests",
+        "ReviewIgnoresTests",
         "ReviewStatsTests",
         "SettingOverridesApiTests"
       ]
@@ -34522,6 +34526,7 @@
         "ReviewChaserSectionsTests",
         "ReviewChasersTests",
         "ReviewChecksWaitTests",
+        "ReviewIgnoresTests",
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
         "ReviewKafkaTriggerTests",
@@ -34530,7 +34535,6 @@
         "ReviewPendingRoundsTests",
         "ReviewPollingApiTests",
         "ReviewQueueSectionServiceTests",
-        "ReviewReactionsTests",
         "ReviewReviewerActivityTests",
         "ReviewRunIntakeApiTests",
         "ReviewRunQueryTests",
@@ -34858,6 +34862,12 @@
         "ReviewOidcSignInApiTests",
         "ReviewTrustedProxyViewerTests",
         "TrustedProxyCurrentUserTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewIgnores.cs",
+      "classes": [
+        "ReviewIgnoresTests"
       ]
     },
     {
@@ -35235,6 +35245,7 @@
     {
       "path": "server/Application/Review/ReviewQueueSectionService.cs",
       "classes": [
+        "ReviewIgnoresTests",
         "ReviewQueueSectionServiceTests",
         "ReviewRunSectionsTests"
       ]
@@ -35400,6 +35411,7 @@
         "ReviewChasersTests",
         "ReviewChecksWaitTests",
         "ReviewEndToEndApiTests",
+        "ReviewIgnoresTests",
         "ReviewPauseWordingTests",
         "ReviewPendingRoundsTests",
         "ReviewQueueFilterServiceTests",
@@ -43825,6 +43837,12 @@
       ]
     },
     {
+      "path": "server/Application/Settings/ReviewQueueSettings.cs",
+      "classes": [
+        "ReviewIgnoresTests"
+      ]
+    },
+    {
       "path": "server/Application/Settings/ReviewReviewerSettings.cs",
       "classes": [
         "ApiReviewAgentRunnerTests",
@@ -43962,6 +43980,7 @@
     {
       "path": "server/Application/Settings/SettingKeys.cs",
       "classes": [
+        "ReviewIgnoresTests",
         "SettingOverridesApiTests",
         "SettingOverridesTests"
       ]
@@ -46055,6 +46074,12 @@
         "ReviewPolicyLayeringTests",
         "ReviewQueueFilterServiceTests",
         "ReviewQueueSectionServiceTests"
+      ]
+    },
+    {
+      "path": "server/Domain/Entities/ReviewPrIgnore.cs",
+      "classes": [
+        "ReviewIgnoresTests"
       ]
     },
     {
@@ -58595,6 +58620,7 @@
         "ReviewChaserSectionsTests",
         "ReviewChasersTests",
         "ReviewChecksWaitTests",
+        "ReviewIgnoresTests",
         "ReviewPauseWordingTests",
         "ReviewPendingRoundsTests",
         "ReviewQueueSectionServiceTests",

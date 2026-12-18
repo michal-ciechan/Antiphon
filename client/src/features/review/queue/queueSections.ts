@@ -33,6 +33,27 @@ export interface QueueSectionDto {
 export interface QueueSectionState {
   collapsed?: boolean | null
   hidden?: boolean | null
+  /** GitHub #344: what the section does with the PRs the viewer ignores; absent is `hide` */
+  ignored?: IgnoredMode | null
+}
+
+/** GitHub #344: a section hides the viewer's ignored PRs (the default), shows them dimmed and marked, or lists only them. */
+export type IgnoredMode = 'hide' | 'show' | 'only'
+
+/**
+ * GitHub #344: the runs a section shows in `mode`, and how many of its runs the viewer ignores. A query that names `ignored:` already says
+ * which ignored PRs to list, so with one the default is `show`.
+ */
+export function splitIgnored<T>(items: T[], runOf: (item: T) => ReviewRunSummaryDto, mode: IgnoredMode): { shown: T[]; ignored: number } {
+  const ignored = items.filter((item) => !!runOf(item).ignoredByMe).length
+  const shown =
+    mode === 'show' ? items : mode === 'only' ? items.filter((item) => !!runOf(item).ignoredByMe) : items.filter((item) => !runOf(item).ignoredByMe)
+  return { shown, ignored }
+}
+
+/** GitHub #344: the query names the `ignored:` qualifier (so it, not the sections, decides which ignored PRs show). */
+export function queryNamesIgnored(query: string | null | undefined): boolean {
+  return /(^|[\s(-])ignored:/i.test(query ?? '')
 }
 
 export interface QueueSectionsDto {
@@ -252,7 +273,7 @@ export function useSectionView() {
       const nextState: Record<string, QueueSectionState> = {}
       for (const [k, v] of Object.entries(state)) nextState[k] = { ...v }
       const entry = { ...(nextState[key] ?? {}), [field]: value === configured(key, field) ? null : value }
-      if (entry.collapsed == null && entry.hidden == null) delete nextState[key]
+      if (entry.collapsed == null && entry.hidden == null && entry.ignored == null) delete nextState[key]
       else nextState[key] = entry
       save.mutate({ state: nextState })
     },
@@ -261,6 +282,29 @@ export function useSectionView() {
 
   const setCollapsed = useCallback((key: string, value: boolean, keys: string[]) => set('collapsed', key, value, keys), [set])
   const setHidden = useCallback((key: string, value: boolean, keys: string[]) => set('hidden', key, value, keys), [set])
+
+  // GitHub #344: the ignored mode is remembered per person and section (a team section falls back to its built-in's), not put in the URL:
+  // a query with `ignored:me` or `-ignored:me` carries it there.
+  const urlQuery = params.get('q')
+  const ignoredMode = useCallback(
+    (key: string): IgnoredMode => {
+      const fallback = fallbackOf(key)
+      const remembered = state[key]?.ignored ?? (fallback ? state[fallback]?.ignored : null)
+      return remembered ?? (queryNamesIgnored(urlQuery) ? 'show' : 'hide')
+    },
+    [state, urlQuery],
+  )
+  const setIgnoredMode = useCallback(
+    (key: string, mode: IgnoredMode) => {
+      const nextState: Record<string, QueueSectionState> = {}
+      for (const [k, v] of Object.entries(state)) nextState[k] = { ...v }
+      const entry = { ...(nextState[key] ?? {}), ignored: mode === 'hide' ? null : mode }
+      if (entry.collapsed == null && entry.hidden == null && entry.ignored == null) delete nextState[key]
+      else nextState[key] = entry
+      save.mutate({ state: nextState })
+    },
+    [state, save],
+  )
 
   const toOwn = (s: QueueSectionDto): OwnQueueSection => ({
     name: s.name,
@@ -284,6 +328,8 @@ export function useSectionView() {
     isHidden,
     setCollapsed,
     setHidden,
+    ignoredMode,
+    setIgnoredMode,
     addSection,
     removeSection,
     loading: query.isLoading,

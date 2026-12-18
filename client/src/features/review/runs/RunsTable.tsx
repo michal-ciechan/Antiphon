@@ -15,6 +15,8 @@ import { nonBlockingText } from './openCounts'
 import { RunHealthBadge } from '../components/RunHealthBadge'
 import { QueuePositionBadge } from '../components/QueuePositionBadge'
 import { PendingRoundTimer } from '../run/PendingRoundTimer'
+import { IgnoreBackBadge, IgnoreButton, IgnoresChip } from '../components/RunIgnore'
+import { useReviewMe } from '../useReview'
 
 export function OpenFindingsCell({ run }: { run: ReviewRunSummaryDto }) {
   if (run.openFindings === 0)
@@ -89,6 +91,7 @@ export function EvalCell({ run }: { run: ReviewRunSummaryDto }) {
 export function RunsTable({ runs, now }: { runs: ReviewRunSummaryDto[]; now: number }) {
   const navigate = useNavigate()
   const evals = runs.some((r) => !!r.eval)
+  const login = useReviewMe().data?.login
   return (
     <Paper withBorder radius="md">
       <Table.ScrollContainer minWidth={1180} type="native">
@@ -115,7 +118,8 @@ export function RunsTable({ runs, now }: { runs: ReviewRunSummaryDto[]; now: num
               <Table.Tr
                 key={r.id}
                 onClick={() => navigate(`/reviews/${r.id}`)}
-                style={{ cursor: 'pointer', opacity: FINISHED_STATUSES.includes(r.status) ? 0.6 : 1 }}
+                style={{ cursor: 'pointer', opacity: FINISHED_STATUSES.includes(r.status) || r.ignoredByMe ? 0.6 : 1 }}
+                data-ignored={!!r.ignoredByMe}
               >
                 <Table.Td maw={460}>
                   <Group gap={6} wrap="nowrap">
@@ -123,6 +127,12 @@ export function RunsTable({ runs, now }: { runs: ReviewRunSummaryDto[]; now: num
                     <Anchor component={Link} to={`/reviews/${r.id}`} size="sm" fw={500} c="gray.1" truncate onClick={(e) => e.stopPropagation()}>
                       {r.subject.title}
                     </Anchor>
+                    {/* GitHub #344: who ignores the PR, and the viewer's own Ignore. */}
+                    <Group gap={4} wrap="nowrap" onClick={(e) => e.stopPropagation()}>
+                      <IgnoreBackBadge run={r} />
+                      <IgnoresChip run={r} />
+                      {login && <IgnoreButton run={r} login={login} />}
+                    </Group>
                   </Group>
                   <Group gap={8} wrap="nowrap" mt={2}>
                     <AuthorLine run={r} />

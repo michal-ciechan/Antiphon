@@ -61,7 +61,9 @@ public sealed partial class ReviewService(
     ReviewActivationEvalGate? activation = null,
     ReviewActivationEvalContext? activationInputs = null,
     ReviewPoller? poller = null,
-    IOptions<ReviewPollingSettings>? polling = null)
+    IOptions<ReviewPollingSettings>? polling = null,
+    IReviewIgnoreStore? ignores = null,
+    IOptions<ReviewQueueSettings>? queueSettings = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
@@ -264,7 +266,37 @@ public sealed partial class ReviewService(
         var paused = (await PausesAsync([run], ct)).GetValueOrDefault(run.Id);
         var detail = ToDetail(run, counts.GetValueOrDefault(id), costs.GetValueOrDefault(id), workflow, existing, gateSubject, live, others, paused);
         await SetQueueAsync([detail], ct);
+        await SetIgnoresAsync([detail], ct);
         return detail;
+    }
+
+    /// <summary>
+    /// GitHub #344: the viewer ignores the run's pull request (<paramref name="ignore"/>) or stops ignoring it, for them alone; a new round or
+    /// run of the same pull request stays ignored. Ignoring again restarts the ignore (its time and what <c>IgnoreUntil</c> compares with).
+    /// Returns the run as the lists show it.
+    /// </summary>
+    public async Task<ReviewRunSummaryDto> SetIgnoredAsync(Guid runId, bool ignore, CancellationToken ct)
+    {
+        if (ignores is null)
+            throw new InvalidOperationException("The review ignore store is not registered.");
+        if (string.IsNullOrWhiteSpace(viewer.Login))
+            throw new BadRequestException("Ignoring a pull request needs a signed-in review viewer.");
+        var summary = (await GetSummariesAsync([runId], ct)).Items.FirstOrDefault() ?? throw reads.RunNotFound(runId);
+        if (ignore)
+            await ignores.SetAsync(ReviewIgnores.Snapshot(summary, viewer.Login, viewer.DisplayName, Now()), ct);
+        else
+            await ignores.RemoveAsync(ReviewIgnores.KeyOf(summary.Subject), ReviewIgnores.LoginKey(viewer.Login), ct);
+        await SetIgnoresAsync([summary], ct);
+        return summary;
+    }
+
+    /// <summary>GitHub #344: who ignores each run's pull request, whether the viewer does, and why the viewer's own ignore came back.</summary>
+    private async Task SetIgnoresAsync(IReadOnlyList<ReviewRunSummaryDto> summaries, CancellationToken ct)
+    {
+        if (ignores is null || summaries.Count == 0)
+            return;
+        var rows = await ignores.ForPrsAsync(summaries.Select(s => ReviewIgnores.KeyOf(s.Subject)).Distinct().ToList(), ct);
+        ReviewIgnores.Apply(summaries, rows, viewer.Login, queueSettings?.Value.IgnoreMode ?? ReviewQueueSettings.Gate);
     }
 
     /// <summary>
@@ -4254,6 +4286,7 @@ public sealed partial class ReviewService(
                 paused.GetValueOrDefault(r.Id)))
             .ToList();
         await SetQueueAsync(summaries, ct);
+        await SetIgnoresAsync(summaries, ct);
         return summaries;
     }
 

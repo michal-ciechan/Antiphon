@@ -20,8 +20,10 @@ import { QueryErrorAlert } from './components/ReviewProblem'
 import { NotMeButton } from './queue/NotMeButton'
 import { QueueFilterBar } from './queue/QueueFilterBar'
 import { combineQueries, invalidQueryMessage, useQueueChips } from './queue/queueFilters'
-import { placeInSections, useSectionView } from './queue/queueSections'
-import { AddSectionButton, SectionBlocks, type SectionBlock } from './runs/RunSections'
+import { placeInSections, splitIgnored, useSectionView } from './queue/queueSections'
+import { AddSectionButton, IgnoredByMe, SectionBlocks, type SectionBlock } from './runs/RunSections'
+import { IgnoreBackBadge, IgnoreButton, IgnoredModeControl, IgnoresChip } from './components/RunIgnore'
+import ignoreClasses from './components/RunIgnore.module.css'
 import { useSetUrlParam } from '../../shared/useUrlState'
 import { useReviewLiveUpdates } from './reviewApi'
 import { GATE_KIND_META, SLA_META } from './reviewMeta'
@@ -31,7 +33,7 @@ import { RunPrRef } from './components/RunPrRef'
 import { useNow } from './useNow'
 import { PendingRoundTimer } from './run/PendingRoundTimer'
 import { openHumanGate } from './run/runPause'
-import { useAssignGate, useGateDecision, useNudgeGate, usePassGate, useReviewMe, useReviewQueue } from './useReview'
+import { useAssignGate, useGateDecision, useIgnoreKey, useNudgeGate, usePassGate, useReviewMe, useReviewQueue } from './useReview'
 import { useReviewUiStore } from './useReviewUiStore'
 import { RunHealthBadge } from './components/RunHealthBadge'
 import { PausedBadge } from './triggers/RunTriggerDetails'
@@ -88,9 +90,12 @@ function QueueRow({ item, viewer, now }: { item: QueueItemDto; viewer: ReviewVie
   const mine = gate.assigneeLogin === viewer.login
   const inTeam = gate.teamKey !== null && viewer.teams.includes(gate.teamKey)
   const notMeAllowed = mine || (gate.assigneeLogin === null && inTeam)
+  const ignoreKey = useIgnoreKey(viewer.login)
 
   return (
-    <Table.Tr data-testid={`review-queue-row-${run.id}`}>
+    // GitHub #344: an ignored row shown here is dimmed; the I key on the focused row ignores or un-ignores it.
+    <Table.Tr data-testid={`review-queue-row-${run.id}`} data-ignored={!!run.ignoredByMe} tabIndex={0} onKeyDown={ignoreKey(run)}
+      className={run.ignoredByMe ? ignoreClasses.ignoredRow : (run.ignoreCount ?? 0) > 0 ? ignoreClasses.othersIgnoredRow : undefined}>
       <Table.Td style={{ minWidth: 130 }}>
         <GateKindBadge kind={gate.kind} title={run.openGate?.id === gate.id ? run.openGate.title : null} />
       </Table.Td>
@@ -107,6 +112,9 @@ function QueueRow({ item, viewer, now }: { item: QueueItemDto; viewer: ReviewVie
           <RunHealthBadge run={run} showHostApproval={false} />
           {/* CARD-2540 (GitHub #297): automatic rounds on the PR are paused. */}
           <PausedBadge run={run} />
+          <IgnoreBackBadge run={run} />
+          <IgnoresChip run={run} />
+          <IgnoreButton run={run} login={viewer.login} />
         </Group>
         {gate.reasons.length > 0 && <GateReasonList reasons={gateReasonsOf(gate.reasons, gate.reasonDetails)} runId={run.id} color="pink.4" />}
         <GatePasses passes={gate.passes} now={now} note={false} />
@@ -353,14 +361,18 @@ function QueueBody({ viewer }: { viewer: ReviewViewerDto }) {
   const sectionView = useSectionView()
   const placement = useMemo(() => placeInSections(rows, (item) => item.run, sectionView.custom), [rows, sectionView.custom])
   const restOrder = sectionView.sections.find((s) => s.builtIn === 'rest')?.order ?? 100
+  // GitHub #344: each section, and the queue table (key `queue`), hides the viewer's ignored PRs unless set to show them or only them.
   const blocks: SectionBlock[] = sectionView.custom.map((section) => {
-    const items = placement.sections.get(section.key) ?? []
+    const { shown, ignored } = splitIgnored(placement.sections.get(section.key) ?? [], (item) => item.run, sectionView.ignoredMode(section.key))
     return {
-      key: section.key, title: section.name, count: items.length, color: 'blue', testId: 'review-queue-section', hint: section.query ?? undefined,
+      key: section.key, title: section.name, count: shown.length, ignored, color: 'blue', testId: 'review-queue-section', hint: section.query ?? undefined,
       queryHint: true, own: section.source === 'mine' ? section : undefined,
-      body: <QueueTable items={items} viewer={viewer} now={now} loading={false} empty="No item matches this section." />,
+      body: <QueueTable items={shown} viewer={viewer} now={now} loading={false} empty="No item matches this section." />,
     }
   })
+  const mainMode = sectionView.ignoredMode('queue')
+  const main = splitIgnored(placement.rest, (item) => item.run, mainMode)
+  const ignoredRuns = [...new Map(rows.filter((item) => item.run.ignoredByMe).map((item) => [item.run.id, item.run])).values()]
   const before = blocks.filter((_, i) => sectionView.custom[i].order < restOrder)
   const after = blocks.filter((_, i) => sectionView.custom[i].order >= restOrder)
   const sectionKeys = blocks.map((b) => b.key)
@@ -433,9 +445,20 @@ function QueueBody({ viewer }: { viewer: ReviewViewerDto }) {
       </Tabs>
       {current.error && !invalidQuery && <QueryErrorAlert title="Could not load the queue" error={current.error} onRetry={() => void current.refetch()} retrying={current.isFetching} />}
       <SectionBlocks blocks={before} view={sectionView} allKeys={sectionKeys} hiddenFrom={[]} />
-      <QueueTable items={placement.rest} viewer={viewer} now={now} loading={current.isLoading}
+      {(main.ignored > 0 || mainMode !== 'hide') && (
+        <Group gap="xs" justify="flex-end" data-testid="review-queue-ignored">
+          {mainMode === 'hide' && (
+            <Text size="xs" c="dimmed">
+              +{main.ignored} ignored
+            </Text>
+          )}
+          <IgnoredModeControl mode={mainMode} onChange={(mode) => sectionView.setIgnoredMode('queue', mode)} title="the queue" />
+        </Group>
+      )}
+      <QueueTable items={main.shown} viewer={viewer} now={now} loading={current.isLoading}
         empty={current.error ? null : scope === 'Mine' ? 'Nothing waiting on you.' : scope === 'MyPrs' ? 'None of your PRs waits on anyone.' : 'Nothing in this queue.'} />
       <SectionBlocks blocks={after} view={sectionView} allKeys={sectionKeys} hiddenFrom={blocks} />
+      <IgnoredByMe runs={ignoredRuns} login={viewer.login} />
       <Text size="xs" c="dimmed">
         "Mine" is what is assigned to you plus unassigned items from your teams that you haven't passed. "Take" is disabled on your own PRs. Passes and
         reassignments count as passes in stats, not as decisions.

@@ -76,6 +76,9 @@ public sealed class ReviewRunQuery
             "A push is waiting for its debounced round (updateDebounceSeconds): the run shows when it starts (GitHub #308)."),
         new("hostapproved", "true or false", "hostapproved:true",
             "A person who may decide the open gate approved the pull request on the code host, and the gate shows it (not dismissed; Review:Policy:AcceptHostApproval, GitHub #333)."),
+        new("ignored", "me or a login (wildcards allowed)", "-ignored:me",
+            "The person ignores the pull request in their review queue (GitHub #344); your sections leave out what you ignore unless set to show it."),
+        new("ignores", "a number, as open:", "ignores:>2", "How many people ignore the pull request (GitHub #344)."),
     ];
 
     /// <summary>Every qualifier, in <see cref="Reference"/> order.</summary>
@@ -403,6 +406,9 @@ public sealed class ReviewRunQuery
             "pending" => Flag(value, (run, _) => run.PendingRound is not null),
             // GitHub #333: an approval on the code host the open gate shows.
             "hostapproved" => Flag(value, (run, _) => run.OpenGate?.HostApproval is { DismissedAt: null }),
+            // GitHub #344: the pull request is ignored by the viewer (me) or by a login; ignores: counts the people who ignore it.
+            "ignored" => AnyOf(values, Ignored),
+            "ignores" => Compare(value, Number, (run, _) => run.IgnoreCount),
             "size" => AnyOf(values, v => Sizes.FirstOrDefault(s => s.Equals(v, StringComparison.OrdinalIgnoreCase)) is { } size
                 ? new Test((run, _) => string.Equals(run.Subject.Size, size, StringComparison.OrdinalIgnoreCase))
                 : throw new FormatException($"use {string.Join(", ", Sizes)}.")),
@@ -421,6 +427,14 @@ public sealed class ReviewRunQuery
     {
         var glob = Glob(value);
         return new Test((run, _) => read(run).Any(glob.IsMatch));
+    }
+
+    private static Node Ignored(string value)
+    {
+        if (value.TrimStart('@').Equals("me", StringComparison.OrdinalIgnoreCase))
+            return new Test((run, _) => run.IgnoredByMe);
+        var glob = Glob(value.TrimStart('@'));
+        return new Test((run, _) => run.IgnoredBy.Any(i => glob.IsMatch(i.Login)));
     }
 
     private static Node Repo(string value) => value.Contains('/')

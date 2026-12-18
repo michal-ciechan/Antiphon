@@ -36,6 +36,7 @@ import type {
   ReviewRunListResult,
   ReviewIterationTrigger,
   ReviewRunSummaryDto,
+  ReviewIgnoreDto,
   ReviewStage,
   ReviewViewerDto,
   RunFindingResponse,
@@ -199,6 +200,15 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
   const progressStepMs = options.progressStepMs ?? 1500
   const actor = options.actor ?? (() => 'asmith')
   const random = options.random ?? Math.random
+  /** GitHub #344: who ignores which pull request (keyed as the server keys it: repo#number, else the run), kept for the session. */
+  const ignores = new Map<string, ReviewIgnoreDto[]>()
+  const prKeyOf = (run: ReviewRunDetailDto) =>
+    run.subject.prNumber != null ? `${run.subject.repo}#${run.subject.prNumber}`.toLowerCase() : `run:${run.id}`
+  /** The fake keeps an ignore until Un-ignore (IgnoreUntil forever). */
+  function ignoreFields(run: ReviewRunDetailDto) {
+    const by = ignores.get(prKeyOf(run)) ?? []
+    return { ignoredByMe: by.some((i) => i.login === actor().toLowerCase()), ignoreCount: by.length, ignoredBy: by, ignoreBack: null }
+  }
 
   let runs = new Map<string, ReviewRunDetailDto>()
   let findings: ReviewFindingDto[] = []
@@ -323,6 +333,7 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
       updatedAt: run.updatedAt,
       waitingOn: run.waitingOn,
       openGate: openGateOf(run),
+      ...ignoreFields(run),
     }
   }
 
@@ -404,7 +415,7 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
   }
 
   function viewRun(run: ReviewRunDetailDto): ReviewRunDetailDto {
-    return { ...run, gates: run.gates.map((g) => viewGate(run, g)), openGate: openGateOf(run) }
+    return { ...run, gates: run.gates.map((g) => viewGate(run, g)), openGate: openGateOf(run), ...ignoreFields(run) }
   }
 
   /** GitHub #90, as the server's `ReviewOpenGateDto.From`: the newest gate not Done, with its readable title. */
@@ -892,6 +903,18 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         touch(run)
         emit(runId)
         return viewRun(run)
+      }),
+
+    // GitHub #344: per person, per pull request; the run itself does not change.
+    setIgnored: (runId, ignore) =>
+      respond(() => {
+        const run = requireRun(runId)
+        const key = prKeyOf(run)
+        const me = actor().toLowerCase()
+        const others = (ignores.get(key) ?? []).filter((i) => i.login !== me)
+        ignores.set(key, ignore ? [...others, { login: me, displayName: null, at: isoNow() }] : others)
+        emit(runId)
+        return summaryOf(run)
       }),
 
     closeRun: (runId, request: CloseReviewRunRequest) =>
