@@ -3571,7 +3571,7 @@ public sealed partial class ReviewService(
         gate.AssigneeLogin = assignee;
         gate.AssigneeDisplayName = settings.Value.Viewers.TryGetValue(assignee, out var known) ? known.DisplayName : null;
         gate.Status = ReviewQueueItemStatus.Assigned;
-        await TouchAndSaveAsync(gate, ct);
+        await SaveGateAssignmentAsync(gate, ct);
         return ToDto(gate, await GateSubjectAsync(subject.Host, subject.Repo, subject.AuthorLogin, ct), workflow);
     }
 
@@ -3675,7 +3675,7 @@ public sealed partial class ReviewService(
         gate.AssigneeLogin = null;
         gate.AssigneeDisplayName = null;
         gate.Status = ReviewQueueItemStatus.Unassigned;
-        await TouchAndSaveAsync(gate, ct);
+        await SaveGateAssignmentAsync(gate, ct);
         return ToDto(gate, author, workflow);
     }
 
@@ -3822,13 +3822,7 @@ public sealed partial class ReviewService(
         // gate is still open, so of two racing decisions one wins and the other is refused; the winner posts the decision once.
         await using (var transaction = await unit.BeginAsync(ct, joinExisting: false))
         {
-            await work.LockRunWriteAsync(run.Id, ct);
-            var current = await work.GateStatusAsync(gate.Id, ct);
-            if (current == ReviewQueueItemStatus.Done)
-            {
-                unit.Discard();
-                throw new ConflictException($"Review gate {gateId} is already decided.", "review_gate_decided");
-            }
+            var current = await LockOpenGateAsync(gate, ct);
 
             // CARD-2410: the early BehindHeadSha read is stale once a hold commits in the gap before this lock.
             // The tracked gate is already staged Done; the hold predicate has to see the locked row.
@@ -4127,12 +4121,31 @@ public sealed partial class ReviewService(
         return gate;
     }
 
-    private async Task TouchAndSaveAsync(ReviewGate gate, CancellationToken ct)
+    // Decisions, assignments and passes share the run lock. The executor relies on the assignee
+    // recorded at decision time, so a stale queue write must never change a decided gate.
+    private async Task<ReviewQueueItemStatus> LockOpenGateAsync(ReviewGate gate, CancellationToken ct)
+    {
+        await work.LockRunWriteAsync(gate.RunId, ct);
+        var current = await work.GateStatusAsync(gate.Id, ct);
+        if (current == ReviewQueueItemStatus.Done)
+        {
+            unit.Discard();
+            throw new ConflictException($"Review gate {gate.Id} is already decided.", "review_gate_decided");
+        }
+        return current;
+    }
+
+    private async Task SaveGateAssignmentAsync(ReviewGate gate, CancellationToken ct)
     {
         var run = await store.FindRunAsync(Scope, gate.RunId, ReviewRunGraph.Run, tracked: true, ct)
             ?? throw reads.NotFound("Review gate", gate.Id);
-        run.UpdatedAt = Now();
-        await unit.SaveAsync(ct);
+        await using (var transaction = await unit.BeginAsync(ct, joinExisting: false))
+        {
+            await LockOpenGateAsync(gate, ct);
+            run.UpdatedAt = Now();
+            await unit.SaveAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
         await PublishAsync(gate.RunId, ct);
     }
 
