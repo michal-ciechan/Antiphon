@@ -1379,6 +1379,208 @@ public sealed class VolumeRetirementReceiptTests
             (run.IsCompleted ? "; " + (await run).Output : "; child still waiting"));
     }
 
+    [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task C2614_Refused_gate_preserves_intents()
+    {
+        NativeLinuxGate.Require(NativeLinuxReason);
+        const string prefix = "antiphon-runner-temp_";
+        const string state = prefix + "runner-state";
+        const string dind = prefix + "dind-data";
+        const string diagnosis = "RecycleGitAuditUnknown reason=proof-stale";
+        string[] targets = [state, dind, prefix + "runner-tmp", prefix + "work"];
+        using var fixture = new C1008HostFixture(main: false);
+        var volumes = fixture.Docker["volumes"]!.DeepClone().AsObject();
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        var calls = 0;
+        void Record(string entry)
+        {
+            int count = fixture.Trace.Length;
+            Console.WriteLine($"C2614 entry={entry} dockerCalls={count - calls} elapsedMs={timer.ElapsedMilliseconds}");
+            calls = count;
+            timer.Restart();
+        }
+
+        await VolumeRetirementFixture.ReadyPreview(fixture);
+        Record("preview");
+        var root = Path.GetDirectoryName(ReceiptPath(fixture))!;
+        var ready = await File.ReadAllTextAsync(ReceiptPath(fixture));
+        var priorPhase = JsonNode.Parse(ready)!["phaseNonce"]!.GetValue<string>();
+        var immutable = Path.Combine(root, $"preview-{priorPhase}.json");
+        await CheckRetirementClocks(fixture);
+        Record("clocks");
+
+        foreach (var resume in new[] { false, true })
+        {
+            fixture.ReloadDocker();
+            string[] purposes = resume ? ["apply", state, dind] : ["apply", state];
+            string[] removed = resume ? [state] : [];
+            var requests = new List<string[]>();
+            var proofs = 0;
+            Task<string?> Reply(string line)
+            {
+                if (line.StartsWith("C1609_PROOF_REQUEST ", StringComparison.Ordinal))
+                {
+                    proofs++;
+                    return Task.FromResult<string?>("C1609_REFUSED");
+                }
+                if (!line.StartsWith("C1609_CONTROL_REQUEST ", StringComparison.Ordinal)) return Task.FromResult<string?>(null);
+                var fields = line.Split(' ');
+                requests.Add(fields);
+                var accept = fields.Length == 5 && requests.Count < purposes.Length && fields[2] == purposes[requests.Count - 1];
+                return Task.FromResult<string?>(accept ? "C1609_CONTROL_RESPONSE " + string.Join(" ", fields.Skip(1)) : "C1609_REFUSED");
+            }
+
+            var extra = "C1609_EXCHANGE=1\n";
+            if (resume)
+            {
+                extra += """
+                    C1008_RESUME=1
+                    c1609_load_retirement
+                    eval "$(declare -f c1609_effect_publication_fresh | sed '1s/c1609_effect_publication_fresh/c2614_fresh/')"
+                    c1609_effect_publication_fresh() {
+                        if [ "$#" = 0 ]; then
+                            jq -r --slurpfile docker "$C1008_FIXTURE_ROOT/docker.json" '
+                              .intents[] | .name as $target | [$target, .result, ($docker[0].volumes[$target] != null)] | @tsv
+                            ' "$(c1609_retirement_root)/receipt.json" >> "$C1008_FIXTURE_ROOT/fence"
+                        fi
+                        c2614_fresh "$@"
+                    }
+                    """;
+            }
+            var run = await fixture.Run("retire-temp-runner", extra, control: Reply);
+            Record(resume ? "resume" : "apply");
+            var receipt = JsonNode.Parse(await File.ReadAllTextAsync(ReceiptPath(fixture)))!;
+            var label = resume ? "later intent" : "first intent";
+            foreach (var ledger in new[] { "intents", "effects" })
+            {
+                var rows = receipt[ledger]?.AsArray() ?? new JsonArray();
+                rows.Select(row => row!["name"]!.GetValue<string>()).ShouldBe(removed, label + " " + ledger + " " + run.Output);
+                foreach (var row in rows) row!["result"]!.GetValue<string>().ShouldBe("removed", label);
+            }
+            fixture.Removed.ShouldBe(removed, label);
+            fixture.Trace.Where(args => args is ["volume", "rm", ..]).Select(args => args[^1]).ShouldBe(removed, label);
+            if (resume)
+            {
+                var path = Path.Combine(fixture.Root, "fence");
+                var observations = File.Exists(path) ? await File.ReadAllLinesAsync(path) : Array.Empty<string>();
+                observations.ShouldBe(new[] { state + "\tpending\ttrue" }, "pre-remove fence");
+                volumes.Remove(state);
+            }
+
+            run.Exit.ShouldBe(2, run.Output);
+            proofs.ShouldBe(0);
+            requests.Select(r => r[2]).ShouldBe(purposes, run.Output);
+            var result = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.Root, "evidence", "retire-temp-runner", "c590-result.json")))!;
+            result["accepted"]!.GetValue<bool>().ShouldBeFalse();
+            result["exit"]!.GetValue<int>().ShouldBe(2);
+            result["diagnosis"]!.GetValue<string>().ShouldBe(diagnosis);
+            receipt["operationId"]!.GetValue<string>().ShouldBe(VolumeRetirementFixture.Operation);
+            receipt["consumed"]!.GetValue<bool>().ShouldBeTrue();
+            receipt["state"]!.GetValue<string>().ShouldBe(resume ? "PartialRefused" : "Refused");
+            (await File.ReadAllTextAsync(immutable)).ShouldBe(ready);
+            var journal = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.Root, "server", "recycle",
+                VolumeRetirementFixture.Operation + ".json")))!;
+            journal["operationId"]!.GetValue<string>().ShouldBe(VolumeRetirementFixture.Operation);
+            journal["diagnosis"]!.GetValue<string>().ShouldBe(diagnosis);
+            journal["outcome"]!.GetValue<string>().ShouldBe(resume ? "partial" : "refused");
+            journal["volumes"]!.AsObject().Count.ShouldBe(4);
+            foreach (var target in targets)
+                journal["volumes"]![target]!["outcome"]!.GetValue<string>().ShouldBe(removed.Contains(target) ? "removed" : "pending");
+            var persisted = JsonNode.Parse(await File.ReadAllTextAsync(fixture.StatePath))!;
+            JsonNode.DeepEquals(persisted["volumes"], volumes).ShouldBeTrue("surviving volume identities");
+
+            var phase = JsonNode.Parse(await File.ReadAllTextAsync(LifecyclePath(fixture)))!["nonce"]!.GetValue<string>();
+            phase.ShouldNotBe(priorPhase);
+            priorPhase = phase;
+            var accepted = Directory.GetFiles(root, "control-*.json").Select(file => JsonNode.Parse(File.ReadAllText(file))!)
+                .Where(row => row["phaseNonce"]!.GetValue<string>() == phase).ToArray();
+            accepted.Length.ShouldBe(purposes.Length - 1);
+            foreach (var request in requests)
+            {
+                request.Length.ShouldBe(5);
+                request[3].ShouldBe("none");
+                request[4].ShouldBe(Antiphon.Nightly.C1609HostProof.Sha256(""));
+                var file = Path.Combine(root, $"control-{request[1]}.json");
+                if (request[2] == purposes[^1])
+                {
+                    File.Exists(file).ShouldBeFalse("no accepted record for refused control");
+                    continue;
+                }
+                var row = JsonNode.Parse(await File.ReadAllTextAsync(file))!;
+                row["phaseNonce"]!.GetValue<string>().ShouldBe(phase);
+                row["exchangeNonce"]!.GetValue<string>().ShouldBe(request[1]);
+                row["purpose"]!.GetValue<string>().ShouldBe(request[2]);
+                row["proofDigest"]!.GetValue<string>().ShouldBe(request[3]);
+                row["objectsDigest"]!.GetValue<string>().ShouldBe(request[4]);
+            }
+        }
+    }
+
+    private static async Task CheckRetirementClocks(C1008HostFixture fixture)
+    {
+        // Consume a copy. The live fixture keeps the original Ready bytes for Apply.
+        var check = await CheckPreview(fixture, """
+            umask 077
+            original="$root"
+            SERVER2_ROOT="$C1008_FIXTURE_ROOT/clock-server"
+            root="$(c1609_retirement_root)"
+            mkdir -p "$root"
+            nonce="$(jq -r .phaseNonce "$file")"
+            cp "$file" "$original/lifecycle.json" "$original/preview-$nonce.json" "$root/"
+            file="$root/receipt.json"
+            stamp="$(date -u -d "$(jq -r .readyAt "$file")" +%s)"
+            date() {
+                if [ "$*" = '-u +%s' ]; then printf '%s\n' "$epoch"; else command date "$@"; fi
+            }
+            epoch=$((stamp+901))
+            status=0
+            c1609_require_ready_preview || status=$?
+            printf 'ready901=%s\n' "$status"
+            cmp "$file" "$original/receipt.json"
+            (
+                CASE_DIR="$SERVER2_ROOT/case"
+                C1008_HOST_PROOF="$SERVER2_ROOT/proof"
+                mkdir "$CASE_DIR" "$C1008_HOST_PROOF"
+                C1609_PROOF_NONCE="$(printf '%032d' 1)"
+                C1609_PROOF_INVENTORY="$(printf '%064d' 2)"
+                printf '%s\n' 'c1008-host-proof 2' "operation $C1008_OPERATION" "origin $C1609_PROOF_INVENTORY" \
+                    'repo repos/1' "created $stamp" "nonce $C1609_PROOF_NONCE" "inventory $C1609_PROOF_INVENTORY" \
+                    "bundle $C1609_PROOF_INVENTORY" "advertisement $C1609_PROOF_INVENTORY" 'count 1' "completed $stamp" \
+                    > "$C1008_HOST_PROOF/$(printf '%064d' 3)"
+                for age in -61 -60 900 901; do
+                    epoch=$((stamp+age))
+                    status=0
+                    c1609_publication_fresh || status=$?
+                    printf 'proof%s=%s\n' "$age" "$status"
+                done
+                C1609_CONTROL_STARTED=500
+                c1609_monotonic_ms() { printf '%s\n' "$tick"; }
+                for age in 11000 11001; do
+                    tick=$((C1609_CONTROL_STARTED+age))
+                    status=0
+                    c1609_effect_publication_fresh || status=$?
+                    printf 'effect%s=%s\n' "$age" "$status"
+                done
+            )
+            epoch=$((stamp+900))
+            """);
+        var lines = check.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        lines.ShouldContain("ready901=1", "ready age " + check.Output);
+        lines.Where(line => line.StartsWith("proof", StringComparison.Ordinal))
+            .ShouldBe(new[] { "proof-61=1", "proof-60=0", "proof900=0", "proof901=1" }, "proof age " + check.Output);
+        lines.Where(line => line.StartsWith("effect", StringComparison.Ordinal))
+            .ShouldBe(new[] { "effect11000=0", "effect11001=1" }, "effect age " + check.Output);
+        check.Exit.ShouldBe(0, "ready age " + check.Output);
+        var root = Path.Combine(fixture.Root, "clock-server");
+        var copy = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(root, "retirement", VolumeRetirementFixture.Operation, "receipt.json")))!;
+        copy["consumed"]!.GetValue<bool>().ShouldBeTrue("ready age");
+        var diagnostic = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(root, "case", "c1609-publication-diagnostic.json")))!;
+        diagnostic["stage"]!.GetValue<string>().ShouldBe("effect");
+        diagnostic["elapsedMs"]!.GetValue<int>().ShouldBe(11001);
+        diagnostic["limitMs"]!.GetValue<int>().ShouldBe(11000);
+    }
+
     private static async Task<(int Exit, string Output)> CheckPreview(C1008HostFixture fixture, string mutation = "")
     {
         return await VolumeRetirementFixture.Bash($$"""
