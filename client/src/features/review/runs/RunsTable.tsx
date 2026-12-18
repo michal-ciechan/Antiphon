@@ -15,6 +15,18 @@ import { nonBlockingText } from './openCounts'
 import { RunHealthBadge } from '../components/RunHealthBadge'
 import { QueuePositionBadge } from '../components/QueuePositionBadge'
 import { PendingRoundTimer } from '../run/PendingRoundTimer'
+import { ReviewLatestButton } from '../run/RunPauseControls'
+import { summaryHumanGate } from '../run/runPause'
+
+function RoundActions({ run }: { run: ReviewRunSummaryDto }) {
+  const gate = summaryHumanGate(run)
+  return (
+    <>
+      {gate && run.behindHeadSha && <ReviewLatestButton run={run} gate={gate} size="compact-xs" />}
+      {run.pendingRound && <PendingRoundTimer run={run} gate={gate} size="compact-xs" />}
+    </>
+  )
+}
 
 export function OpenFindingsCell({ run }: { run: ReviewRunSummaryDto }) {
   if (run.openFindings === 0)
@@ -133,7 +145,13 @@ export function RunsTable({ runs, now }: { runs: ReviewRunSummaryDto[]; now: num
                 </Table.Td>
                 <Table.Td>
                   <StageText stage={r.stage} openGate={r.openGate} runId={r.id} />
-                  <Group gap={4}><RunStatusBadge status={displayedRunStatus(r)} size="xs" /><BehindBadge run={r} /><QueuePositionBadge run={r} /><PausedBadge run={r} /><PendingRoundTimer run={r} size="compact-xs" /></Group>
+                  <Group gap={4}>
+                    <RunStatusBadge status={displayedRunStatus(r)} size="xs" />
+                    <BehindBadge run={r} />
+                    <QueuePositionBadge run={r} />
+                    <PausedBadge run={r} />
+                    <RoundActions run={r} />
+                  </Group>
                   <RunTriggerPolicyStatus run={r} />
                   <RunActivity run={r} now={now} />
                 </Table.Td>

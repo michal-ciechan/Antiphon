@@ -36,7 +36,7 @@ export function canReviewNow(run: ReviewRunSummaryDto): boolean {
 }
 
 /** GitHub #308: the timer button's tooltip, line by line. */
-export function pendingRoundLines(pending: ReviewPendingRoundDto, now: number, canStart: boolean): string[] {
+export function pendingRoundLines(pending: ReviewPendingRoundDto, now: number, canStart: boolean, refusal?: string | null): string[] {
   const left = Date.parse(pending.dueAt) - now
   const updates = pending.updatesSinceReview
   const heads = pending.reviewedHead ? `${shortSha(pending.reviewedHead)} → ${shortSha(pending.latestHead)}` : shortSha(pending.latestHead)
@@ -49,6 +49,6 @@ export function pendingRoundLines(pending: ReviewPendingRoundDto, now: number, c
       : `Waiting ${fmtWait(pending.debounceSeconds)} after the last push before reviewing again. Next round at ${fmtAt(pending.dueAt, now)} (${left > 0 ? `in ${fmtLeft(left)}` : 'starting now'}).`,
     `${updates} update${updates === 1 ? '' : 's'} since the last review (${heads})${lastPush}.`,
     ...(pending.maxDueAt ? [`Max wait reached at ${fmtAt(pending.maxDueAt, now)}.`] : []),
-    canStart ? 'Click to review the changes now.' : 'Ask the author or a maintainer to review now.',
+    refusal ?? (canStart ? 'Click to review the changes now.' : 'Ask the author or a maintainer to review now.'),
   ]
 }

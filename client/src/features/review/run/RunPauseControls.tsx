@@ -2,12 +2,12 @@ import { Alert, Button, Group, Menu, Modal, Select, Stack, Text, Textarea, Toolt
 import { notifications } from '@mantine/notifications'
 import { useState } from 'react'
 import { TbChevronDown, TbPlayerPause, TbPlayerPlay, TbRefreshDot } from 'react-icons/tb'
-import type { ReviewGateDto, ReviewRunSummaryDto } from '../../../api/reviewEngine'
+import type { ReviewRunSummaryDto } from '../../../api/reviewEngine'
 import { ReviewProblemText } from '../components/ReviewProblem'
 import { reviewProblem, notifyReviewError } from '../reviewErrors'
 import { fmtAgo, shortSha } from '../reviewFormat'
 import { FINISHED_STATUSES } from '../runs/runFilters'
-import { canPause, fmtUntil, gateRoundRefusal, MAX_PAUSE_REASON, newCommitsText, pausedText, untilChoices } from './runPause'
+import { canPause, fmtUntil, type GateRoundRights, gateRoundRefusal, MAX_PAUSE_REASON, newCommitsText, pausedText, untilChoices } from './runPause'
 import { useChangeReviewPause, useRequestReviewRound } from '../useReview'
 
 type PauseAction = 'pause' | 'resume'
@@ -121,29 +121,32 @@ export function PauseButton({ run }: { run: ReviewRunSummaryDto }) {
  * gate (`gate`) the server decides that gate as Another round, as the viewer, so the button is disabled, with the reason, for a viewer who
  * cannot decide it.
  */
-export function ReviewLatestButton({ run, gate = null, size = 'xs' }: { run: ReviewRunSummaryDto; gate?: ReviewGateDto | null; size?: 'xs' | 'compact-xs' }) {
+export function ReviewLatestButton({ run, gate = null, size = 'xs' }: { run: ReviewRunSummaryDto; gate?: GateRoundRights | null; size?: 'xs' | 'compact-xs' }) {
   const round = useRequestReviewRound(run.id)
   if (!run.behindHeadSha || FINISHED_STATUSES.includes(run.status)) return null
   const refusal = gateRoundRefusal(gate)
   const what = gate
     ? `Decides the open gate as Another round, as you: a review round on the current head (${shortSha(run.behindHeadSha)})`
     : `Starts a review round on the current head (${shortSha(run.behindHeadSha)})`
+  const button = (
+    <Button
+      size={size}
+      leftSection={<TbRefreshDot size={size === 'xs' ? 14 : 12} />}
+      loading={round.isPending}
+      disabled={!!refusal}
+      onClick={(event) => {
+        event.stopPropagation()
+        round.mutate({}, { onError: (error) => notifyReviewError('Review latest changes failed', error) })
+      }}
+      data-testid="review-run-review-latest"
+    >
+      Review latest changes
+    </Button>
+  )
   return (
     <Tooltip label={`${newCommitsText(run)}. ${refusal ?? what}${!refusal && run.paused ? '; automatic rounds stay paused' : ''}`} withArrow multiline w={320}
       openDelay={300}>
-      <Button
-        size={size}
-        leftSection={<TbRefreshDot size={size === 'xs' ? 14 : 12} />}
-        loading={round.isPending}
-        disabled={!!refusal}
-        onClick={(event) => {
-          event.stopPropagation()
-          round.mutate({}, { onError: (error) => notifyReviewError('Review latest changes failed', error) })
-        }}
-        data-testid="review-run-review-latest"
-      >
-        Review latest changes
-      </Button>
+      {refusal ? <span onClick={(event) => event.stopPropagation()}>{button}</span> : button}
     </Tooltip>
   )
 }

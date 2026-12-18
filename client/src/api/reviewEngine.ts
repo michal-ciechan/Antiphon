@@ -284,6 +284,10 @@ export interface ReviewOpenGateDto {
   title: string
   assignee: string | null
   openedAt: string
+  /** The list includes rights on human gates with a behind head or pending round. Older servers omit them. */
+  allowedDecisions?: GateDecision[] | null
+  viewerCanDecide?: boolean | null
+  viewerCannotDecideReason?: string | null
   /** GitHub #226: the assignee's login (the gate's claim); null when unassigned. */
   assigneeLogin?: string | null
   /** GitHub #226: the logins the gate's open ask is addressed to by name. */
