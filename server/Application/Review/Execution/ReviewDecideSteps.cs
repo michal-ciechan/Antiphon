@@ -833,16 +833,18 @@ public static class ReviewDecideSteps
         var output = ReadGateOutput(execution);
         // A later submission can replace the opening flag. Only a gate passed in this walk may still be unsaved.
         var hostApproval = gate is null ? output?.HostApproval : ReviewHostApproval.Read(gate.HostApprovalJson);
-        if (!ReviewHostApproval.Decides(hostApproval))
+        if (!ReviewHostApproval.DecidedGate(hostApproval))
             hostApproval = null;
         var by = hostApproval?.Login ?? gate?.DecidedBy ?? "a human";
         // GitHub #133: an approval made through a BYOA key says so on the code host too.
         var via = hostApproval is not null ? ReviewHostApproval.Via(hostApproval, walk.Run.Subject.Host.ToString()) : ReviewViewer.Via(gate?.DecidedViaByoaKeyId);
         await walk.SetStatusAsync(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Success, $"Approved by {by}{via}", ct);
         walk.Run.Status = ReviewRunStatus.Approved;
-        // A skipped gate also follows the approve edge. Only a person's decision on this execution can authorize a new vote.
+        // Local decision permissions are broader than permission to cast a vote on the PR.
         string? review = null;
-        if (hostApproval is null && gate is not null && gate.Id == output?.GateId && !string.IsNullOrWhiteSpace(gate.DecidedBy))
+        if (hostApproval is null && gate is not null && gate.Id == output?.GateId
+            && !string.IsNullOrWhiteSpace(gate.DecidedBy) && !ReviewDisputes.IsAuthor(walk.Run, gate.DecidedBy)
+            && (string.IsNullOrWhiteSpace(gate.AssigneeLogin) || string.Equals(gate.AssigneeLogin, gate.DecidedBy, StringComparison.OrdinalIgnoreCase)))
             review = await ReviewGateApprovalReview.PostAsync(walk, gate.Kind, gate.DecidedBy, via, gate.Reasons, ct);
 
         execution.OutputJson = ReviewWalk.ToJson(new ApprovalRecord(walk.HeadSha, walk.Iteration.BaseSha, by, []) { GateReview = review });
