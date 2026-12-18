@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -181,8 +182,9 @@ public sealed record ReviewDiffCoverage(int Iteration, int Changed, int Whole, i
     /// <summary>
     /// The partial coverage paragraph with up to <see cref="MaxInSummary"/> unseen production paths, and a collapsed table
     /// whenever group measurements exist. In compact mode protect free text before adding the table's own fold.
+    /// The bounded fallback supplies the UTF-8 bytes available beyond the all-groups-omitted notice.
     /// </summary>
-    public string? SummaryLine(string newline, bool compact = false)
+    public string? SummaryLine(string newline, bool compact = false, int? extraGroupBytes = null)
     {
         if (!Partial && Groups.Count == 0)
             return null;
@@ -204,17 +206,39 @@ public sealed record ReviewDiffCoverage(int Iteration, int Changed, int Whole, i
         {
             if (text.Length > 0)
                 text += newline + newline;
-            text += $"<details><summary>Coverage per reviewer group</summary>{newline}{newline}"
+            static string Omitted(int count) => $"{count} reviewer {(count == 1 ? "group" : "groups")} omitted. See the run page for full coverage.";
+            if (extraGroupBytes is <= 0)
+                return text + Omitted(Groups.Count);
+
+            var header = $"<details><summary>Coverage per reviewer group</summary>{newline}{newline}"
                 + $"| Group | Whole | Opened | Pointed at, unseen | Pack tokens |{newline}|---|---:|---:|---:|---:|{newline}";
-            foreach (var group in Groups)
-                text += $"| `{Display(group.GroupKey.Replace("`", "'").Replace("|", "/"))}` | {group.Whole} | {group.Opened} | {group.RelevantUnseen} of {group.Relevant} | "
-                    + $"{group.PackTokens.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} |{newline}";
+            var footer = "";
             if (DiffBudgetTokens is { } budget)
-                text += $"{newline}The shared diff used {(DiffTokens ?? 0).ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} of its "
+                footer = $"{newline}The shared diff used {(DiffTokens ?? 0).ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} of its "
                     + $"{budget.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)}-token budget"
                     + (PackTier is { } tier ? $" (the pack tier for changes of {tier.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} tokens or more)" : "")
                     + ".";
-            text += $"{newline}{newline}</details>";
+            footer += $"{newline}{newline}</details>";
+
+            // The reserved notice can only shrink as rows fit. Keep its blank line and the closing fold intact.
+            var remaining = (extraGroupBytes ?? int.MaxValue) - Encoding.UTF8.GetByteCount(header + newline + newline + footer);
+            var table = new StringBuilder(header);
+            var shown = 0;
+            foreach (var group in Groups)
+            {
+                var row = $"| `{Display(group.GroupKey.Replace("`", "'").Replace("|", "/"))}` | {group.Whole} | {group.Opened} | {group.RelevantUnseen} of {group.Relevant} | "
+                    + $"{group.PackTokens.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} |{newline}";
+                remaining -= Encoding.UTF8.GetByteCount(row);
+                if (remaining < 0)
+                    break;
+                table.Append(row);
+                shown++;
+            }
+            if (shown == 0)
+                return text + Omitted(Groups.Count);
+            if (shown < Groups.Count)
+                table.Append(newline).Append(Omitted(Groups.Count - shown)).Append(newline);
+            text += table.Append(footer).ToString();
         }
 
         return text;

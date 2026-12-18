@@ -98,11 +98,11 @@ internal static class ReviewSummaryRenderer
         var factsHeld = policy is null ? null : FactsHeld(ReviewRoundsPolicy.FactsHeld(inline.Concat(summaryOnly), walk.Run.Round, policy));
         var coverage = ReviewWalk.Output<CollateOutput>(walk.LatestOf("CollateFindings"))?.DiffCoverage;
         var footer = Footer(belowBar, verify, verifySkipped, newline, fixCheck, PolicyPaths(walk.Run.EffectivePolicy, newline), carried, factsHeld);
-        string Closing(bool folded)
+        string Closing(bool folded, int? extraGroupBytes = null)
         {
             // Keep the generated coverage fold live. SummaryLine protects its own path and group text.
             var text = folded ? ReviewCompactSummary.Inert(footer) : footer;
-            return coverage?.SummaryLine(newline, folded) is { } line ? text + newline + line + newline : text;
+            return coverage?.SummaryLine(newline, folded, extraGroupBytes) is { } line ? text + newline + line + newline : text;
         }
         // GitHub #92: summary-only findings in full, when the repo's policy asks for it.
         var details = policy?.SummaryOnlyDetails ?? false;
@@ -120,7 +120,7 @@ internal static class ReviewSummaryRenderer
         // template keeps its own shape. Off (the default) adds nothing, so the default body is the legacy body byte for byte.
         Func<string, string> shape = body => body;
         var compact = ReviewCompactSummary.IsOn(policy);
-        var closing = compact ? Closing(true) : Closing(false) + costFooter;
+        string DefaultClosing(int? extraGroupBytes = null) => Closing(compact, extraGroupBytes) + (compact ? "" : costFooter);
         // The open findings by severity, this round's and the still-open carried ones: the compact line and the #278 template slots.
         var counts = ReviewCompactSummary.Counts.Of(inline.Concat(summaryOnly).Select(f => f.Severity)
             .Concat((carriedFindings ?? []).Select(c => c.Severity)));
@@ -156,7 +156,7 @@ internal static class ReviewSummaryRenderer
                     throw new FormatException("The layout renders over the size limit.");
             }
             var legacy = shape(standardHeader + overviewBlock + Findings(inline, summaryOnly, literal: false, newline, details: details, notInline: notInline,
-                inert: compact).Body + closing);
+                inert: compact).Body + DefaultClosing());
             if (legacy.Length <= MaxLegacyBodyCharacters)
                 return new(legacy, summaryOnly.Count);
             walk.Warnings.Add("Oversized Publish summary; used the bounded default summary.");
@@ -193,7 +193,8 @@ internal static class ReviewSummaryRenderer
             }
         }
 
-        // Reserve whole Markdown blocks before accepting any finding records.
+        // Reserve the fixed blocks and a group omission notice. Findings get first claim on the remaining bytes.
+        var closing = DefaultClosing(0);
         var notice = $"{newline}{TruncationNotice}{newline}";
         var budget = MaxCustomBodyBytes - Encoding.UTF8.GetByteCount(shape(standardHeader + overviewBlock + closing + notice));
         if (budget < 0)
@@ -203,6 +204,8 @@ internal static class ReviewSummaryRenderer
         }
 
         var fallback = Findings(inline, summaryOnly, literal: true, newline, budget, details, notInline);
+        if (coverage is { Groups.Count: > 0 })
+            closing = DefaultClosing(budget - Encoding.UTF8.GetByteCount(fallback.Body));
         return new(shape(standardHeader + overviewBlock + fallback.Body + closing + (fallback.Truncated ? notice : "")), fallback.SummaryOnlyCount);
 
         string Section(string name) => name switch
