@@ -24,19 +24,47 @@ function listedFindings(gate: ReviewGateDto): GateReasonDto[] {
   return (gate.reasonDetails ?? []).filter((r) => r.kind === 'disputed-finding' && !!r.findingKey)
 }
 
+function recordedChoice(outcome: GateReasonDto['settled']): { decision: GateDecision; status: string } | undefined {
+  switch (outcome) {
+    case 'upheld': return { decision: 'Approve', status: 'dismissed' }
+    case 'kept': return { decision: 'AnotherRound', status: 'open' }
+    case 'closed': return { decision: 'Close', status: 'disputed' }
+  }
+}
+
+function disputeRows(gate: ReviewGateDto, findings: ReviewFindingDto[]) {
+  const byKey = new Map(findings.map((f) => [f.key, f]))
+  return listedFindings(gate).map((reason) => {
+    const key = reason.findingKey!
+    const finding = byKey.get(key)
+    const waiting = gate.status !== 'Done' && finding?.status === 'Disputed' && !reason.settled
+    return { key, reason, finding, waiting }
+  })
+}
+
 /** A decided gate: what was decided, by whom (`decidedBy`), when, and the steer. */
 function DecidedGate({ gate, now }: { gate: ReviewGateDto; now: number }) {
   const copy = decisionCopy(gate.kind)
   // GitHub #336: a disputed findings gate decided one way for one finding and another way for another, or closed because every
   // finding on it was settled elsewhere.
-  const outcomes = new Set(listedFindings(gate).map((r) => r.settled).filter((s) => s === 'upheld' || s === 'kept' || s === 'closed'))
-  const superseded = gate.kind === 'DisputedFindings' && !gate.decision && gate.reasons.some((r) => r.startsWith('superseded:'))
+  const dispute = gate.kind === 'DisputedFindings'
+  const outcomes = new Set<GateDecision>()
+  if (dispute) {
+    for (const reason of listedFindings(gate)) {
+      const choice = recordedChoice(reason.settled)
+      if (choice) outcomes.add(choice.decision)
+    }
+  }
+  const decision = outcomes.values().next().value ?? gate.decision
+  const superseded = dispute && !gate.decision && gate.reasons.some((r) => r.startsWith('superseded:'))
   const label = superseded
-    ? 'Superseded: every finding on it was settled'
+    ? gate.reasons.includes('superseded: every disputed finding on it was settled')
+      ? 'Superseded: every finding on it was settled'
+      : 'Superseded'
     : outcomes.size > 1
       ? 'Decided finding by finding'
-      : gate.decision
-        ? (copy[gate.decision]?.label ?? gate.decision)
+      : decision
+        ? (copy[decision]?.label ?? decision)
         : 'Decided'
   return (
     <Stack gap={4} data-testid="review-gate-decided">
@@ -82,31 +110,27 @@ function DecidedGate({ gate, now }: { gate: ReviewGateDto; now: number }) {
  * it), or how it was settled, by whom and when (elsewhere, or on this gate).
  */
 function DisputedFindingRows({
-  gate,
-  findings,
+  rows,
   decisions,
   choices,
   onChoose,
   disabled,
   now,
 }: {
-  gate: ReviewGateDto
-  findings: ReviewFindingDto[]
+  rows: ReturnType<typeof disputeRows>
   decisions: GateDecision[]
   choices: Record<string, GateDecision>
   onChoose: (key: string, decision: GateDecision) => void
   disabled: boolean
   now: number
 }) {
-  const listed = listedFindings(gate)
-  if (listed.length === 0) return null
+  if (rows.length === 0) return null
   return (
     <Stack gap={4} mb={6} data-testid="dispute-findings">
-      {listed.map((reason) => {
-        const key = reason.findingKey!
-        const finding = findings.find((f) => f.key === key)
-        const waiting = gate.status !== 'Done' && finding?.status === 'Disputed' && !reason.settled
-        const settled = settledPhrase(reason.settled) ?? (finding ? (finding.status === 'Disputed' ? 'still disputed' : finding.status.toLowerCase()) : 'removed')
+      {rows.map(({ key, reason, finding, waiting }) => {
+        const current = finding?.status.toLowerCase() ?? 'removed'
+        const recorded = recordedChoice(reason.settled)?.status ?? reason.settled
+        const settled = settledPhrase(reason.settled) ?? (current === 'disputed' ? 'still disputed' : settledPhrase(current))
         return (
           <Box key={key} data-testid={`dispute-finding-${key}`}>
             <Text size="xs" fw={600}>
@@ -143,6 +167,9 @@ function DisputedFindingRows({
                       {fmtAgo(reason.settledAt, now)}
                     </Text>
                   </Tooltip>
+                )}
+                {recorded && recorded !== current && (
+                  <Text size="xs" fw={600}>Now {settledPhrase(current)}</Text>
                 )}
               </Group>
             )}
@@ -185,16 +212,15 @@ export function GatePanel({
   const mergeGate = gate.kind === 'MergeGate'
   const viewerName = personLabel(viewer.login, viewer.displayName)
   // GitHub #336: the listed findings still waiting for a decision, and the choice for each (its own, else "apply to all").
-  const waitingKeys = dispute
-    ? listedFindings(gate)
-        .filter((r) => !r.settled && findings.find((f) => f.key === r.findingKey)?.status === 'Disputed')
-        .map((r) => r.findingKey!)
-    : []
+  const rows = dispute ? disputeRows(gate, findings) : []
+  const waitingKeys = rows.filter((row) => row.waiting).map((row) => row.key)
   const chosen = Object.fromEntries(
     waitingKeys.map((k) => [k, choices[k] ?? decision]).filter((e): e is [string, GateDecision] => !!e[1]),
   )
-  const perFinding = new Set(Object.values(chosen)).size > 1
-  const effective = decision ?? (Object.values(chosen)[0] as GateDecision | undefined) ?? null
+  const selected = Object.values(chosen)
+  const perFinding = new Set(selected).size > 1
+  const first = selected.at(0) ?? null
+  const effective = perFinding ? decision ?? first : first ?? decision
   const ready = !!effective && (!dispute || waitingKeys.every((k) => !!chosen[k]))
 
   const applyToAll = (d: GateDecision) => {
@@ -263,8 +289,7 @@ export function GatePanel({
       </Box>
       {dispute && (
         <DisputedFindingRows
-          gate={gate}
-          findings={findings}
+          rows={rows}
           decisions={decisions}
           choices={chosen}
           onChoose={(key, d) => setChoices((c) => ({ ...c, [key]: d }))}
@@ -300,7 +325,7 @@ export function GatePanel({
               Apply to all
             </Text>
           )}
-          <Radio.Group value={decision ?? ''} onChange={(v) => applyToAll(v as GateDecision)}>
+          <Radio.Group value={ready && !perFinding ? effective : ''} onChange={(v) => applyToAll(v as GateDecision)}>
             <Stack gap={6}>
               {decisions.map((d) => (
                 <Radio
