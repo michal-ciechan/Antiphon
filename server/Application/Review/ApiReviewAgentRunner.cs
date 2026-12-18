@@ -19,8 +19,8 @@ namespace Antiphon.Server.Application.Review;
 /// handle and returns <see cref="ReviewAgentStatus.Pending"/>; a poll completes with the answer and its usage. The prompt is the
 /// same brief and pack the CLI reviewers get, cut into the shared prefix (the brief and the pack's shared section), the group's
 /// checks, and the rest; the <c>anthropic-messages</c> dialect puts a prompt-cache breakpoint after each of the first two, and
-/// the prefix warm-up (GitHub #162, <c>Review:Reviewers:PrefixWarmup</c>) lets the first reviewer of an iteration write the cache
-/// before the others start, so the shared prefix is written once per run.
+/// the prefix warm-up (GitHub #162, <c>Review:Reviewers:PrefixWarmup</c>) gives the first reviewer of an iteration a chance to
+/// warm the cache before the others start.
 /// <para>GitHub #173 follow-up: each call is single shot unless its tool loop is on (<see cref="ReviewAgentApiSettings.ToolLoopFor"/>):
 /// with <c>Review:Agents:Api:ToolLoop</c> <c>plan</c> (the default) when the context plan (#172) says the pack is insufficient (a changed
 /// production file or a caller or consumer outside it, or a caller search cut short), with <c>on</c> (or <c>Tools</c>) always; an eval
@@ -321,6 +321,7 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
 
             var tools = directory is null ? null : new ReviewApiTools(directory, maxToolChars);
             var prompt = Prompt(request, options, tools is not null, _reviewers?.Value.SharedPrefixAsSystem ?? true);
+            run.Lead?.SetPrefixChars(prompt.Shared.Length);
             var caps = (_reviewers?.Value.Limits ?? new ReviewReviewerLimitSettings()).For(request.Tier, endpoint.Model, null, request.SettingsGroupKey);
             var target = await TargetAsync(request, prompt, stopping);
             // GitHub #162 follow-up: the cache affinity key a load-balancing gateway can route on, so the reviewers sharing the prefix
@@ -394,7 +395,7 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         finally
         {
             // GitHub #162: a first reviewer that ends (or fails) before any answer lets the others start.
-            run.Lead?.Open();
+            run.Lead?.End();
             slot?.Dispose();
             if (directory is not null && repoPath is not null)
             {
@@ -450,8 +451,7 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 var response = await CallAsync(client, call, totals.Turns, target, callStop.Token);
                 inFlightChars = 0;
                 totals.Add(response);
-                // GitHub #162: the provider has the prompt, so its shared prefix is cached: the other reviewers may start.
-                run.Lead?.Open();
+                run.Lead?.FirstOutput(request);
                 if (response.Text.Length > 0)
                     latest = response.Text;
                 transcript.Append(TranscriptLine(response)).Append('\n');

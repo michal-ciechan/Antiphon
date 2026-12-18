@@ -313,8 +313,8 @@ A call that never reached its model call spent nothing.
 | `Categories:<category>:Tier`, `:Chain`, `:Profile` | The model for a category's checks. Exactly one per row. A check's own `model:` front matter and a matching path win. |
 | `Paths:...:Fallback`, `Categories:...:Fallback` | GitHub #153: with `Chain` only, the tier whose reviewer answers when the chain gives no usable answer. |
 | `ChainFallback` | GitHub #153: that tier for every chain route that names none. Unset (default): the reviewer fails. |
-| `PrefixWarmup` | GitHub #162: `auto` (default) or `off`. With `auto`, the `cli` (and GitHub #173 `api`, until the first answer) reviewers of one iteration that share a CLI profile and model start one at a time at first: the first starts alone, the others once it has produced its first output event (its prompt prefix is then in the provider's prompt cache), or after `PrefixWarmupMaxWaitSeconds`, or when it ends. `off` starts them all at once. |
-| `PrefixWarmupMaxWaitSeconds` | GitHub #162: the longest the other reviewers wait on the first one (20). |
+| `PrefixWarmup` | In each run iteration, `auto` (default) selects one lead per CLI profile and model or per API provider, dialect and model. Before taking a slot, followers wait for the lead's first CLI output or API response, the lead's end without output, or their own timeout. `off` bypasses warm-up entirely. |
+| `PrefixWarmupMaxWaitSeconds` | Each follower waits up to **120 seconds** by default to allow for large packs. Set `20` to restore the previous limit. Set `0` to proceed immediately while keeping lead measurements in `auto` mode. |
 | `PrefixAsSystemPrompt` | GitHub #162 follow-up: `auto` (default) or `off`. With `auto` the shared prefix is its own cached block: appended system text for the `claude-code` CLI profile (`--append-system-prompt-file`, only the group's part on stdin), a second system block with a breakpoint for the `api` transport's `anthropic-messages` dialect. `off`: the whole brief is one user block, as before. |
 | `CacheAffinity`, `CacheAffinityHeader` | GitHub #162 follow-up: the routing key every reviewer call carries so a load-balancing gateway keeps the reviewers that share a prefix on one backend (each backend has its own prompt cache): `pack` (default, a hash of the shared prefix), `run` (the run id) or `off` (no header), in the header `x-session-affinity` (a request header on the `api` transport, an `ANTHROPIC_CUSTOM_HEADERS` line for the `claude-code` CLI profile). The gateway must be set up to route on it; a gateway that ignores the header is unaffected. |
 | `Session` (`per-group`), `FreshSessionForOwn` (`false`) | GitHub #270: `per-group` runs every reviewer group as its own one-shot CLI call, all at once. `shared` runs the groups on the same `claude-code` CLI profile and model one after the other as follow-up prompts in one resumed Claude Code session (`--session-id`, then `--resume`): bin-packed groups first, then `own` groups, then bypass groups. The first group sends the whole pack; each later one only its own checks after a short preface, with the same shared prefix as system text, so the pack, the files already read and the earlier turns are read from the prompt cache. Each follow-up still answers in `review-findings/1` for its own checks; the fan-out records each group's session (`session`: id, `resumed`, `after`, and a `note` when it had to start a new one) and its prompt cache read and write beside its cost, turns and tool calls. A group that cannot resume (the earlier group failed or was capped, the CLI refused the session, an answer did not parse) starts a new session with the whole pack. Groups on a completion chain, the `api` or `delegation` transport, another CLI profile, a shadow replica, and a chain of one keep their own call. Session calls are never served from or written to the model-call cache. `FreshSessionForOwn`: each `own` group gets a fresh context instead of following the session. An eval variant's `reviewerSession` overrides `Session` per run. Live: an override applies on the next fan-out pass. |
@@ -890,8 +890,7 @@ picks checks.
   are held in memory, so a restart loses them; the Refresh button on the run page reruns them.
   GitHub #162: the reviewers of one iteration share one working folder (`antiphon-review-cli/<run>-<iteration>`), and the brief
   puts the reviewer group, attempt, assigned checks and pack hash after the context pack, so everything up to the end of the
-  pack's shared prefix is the same bytes for every reviewer and can be read from the provider's prompt cache
-  (`Review:Reviewers:PrefixWarmup` orders the starts so the first one's prefix is cached before the others send theirs). Each
+  pack's shared prefix is the same bytes for every reviewer and can be read from the provider's prompt cache. Each
   reviewer node records its prompt-cache read, write and uncached input tokens; the node panel shows them under the tokens, and
   the `ShowCost` footer's run totals add `prompt cache: N read, N written, N uncached` once any call recorded them.
   GitHub #162 follow-up: the provider's prompt cache matches at cache breakpoints (the ends of content blocks), not at an arbitrary
@@ -900,8 +899,21 @@ picks checks.
   the pack up to the group's own part) as appended system text, `--append-system-prompt-file <file>` (a file under the work root,
   outside the checkout, removed after the call), and only the group's part on stdin; the system prompt then ends with the shared
   prefix and its own breakpoint, which the next reviewer's lookup can match. The `api` transport (#173, `anthropic-messages`)
-  sends the shared prefix as a second system block with a `cache_control` breakpoint. `off` keeps the whole brief in one user
-  block, as before. Codex and `openai-chat` (prefix-cached providers) are unchanged.
+  sends the shared prefix as a second system block with a `cache_control` breakpoint. With `PrefixAsSystemPrompt=off`, the CLI
+  keeps the whole brief on stdin and the API keeps the shared segment in the user message. Codex and `openai-chat`
+  (prefix-cached providers) are unchanged.
+
+  **Tuning prefix warm-up.** With `Review:Reviewers:PrefixWarmup=auto`, match the Information logs by run, iteration and
+  `WarmupKey`. The lead reports `LeadFirstOutputSeconds` once, even if every follower has timed out. Timing starts when the
+  lead joins at dispatch, including scheduling, slot wait and prompt preparation. CLI startup events do not count.
+  The first API response counts even if it only requests a tool. `PrefixChars` measures the lead's shared brief and pack
+  in characters, excluding group checks. `EstimatedPrefixTokens` rounds up at four characters per token.
+
+  Each waiting follower logs its own `WaitSeconds`, the limit when it started waiting and the release reason. Only a
+  first-output release includes the lead time. The size is unknown if the wait ends before the lead formats its prompt.
+  Compare lead times and sizes with first-turn cache reads and writes before changing the 120-second limit.
+  Waiting for output gives followers a chance to reuse the prefix. Provider routing can still cause a miss.
+
   **Gateway backend affinity.** Behind a load-balancing gateway (LiteLLM and similar) that spreads calls over several backend
   deployments, each deployment has its own prompt cache, so a reviewer routed to another deployment writes the prefix again even
   with the layout above (a probe of one gateway: 8 reads in 18 identical calls). Cross-reviewer cache reads need the gateway to

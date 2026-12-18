@@ -68,16 +68,14 @@ public sealed class ReviewReviewerSettings
     public const string PrefixWarmupOff = "off";
 
     /// <summary>
-    /// GitHub #162: <c>auto</c> (the default) or <c>off</c>. With <c>auto</c>, the one-shot CLI reviewers (<c>Review:Agents:Transport</c>
-    /// = <c>cli</c>) of one iteration that share a CLI profile and model start one at a time at first: the first starts, and the others
-    /// wait until it has produced its first output event (the provider then holds the shared prompt prefix in its prompt cache), or
-    /// for at most <see cref="PrefixWarmupMaxWaitSeconds"/>, or until it ends. <c>off</c> starts them all at once, as before.
-    /// Delegated reviewers (long-running sessions) are not affected.
+    /// With <c>auto</c> (the default), CLI and API followers give the lead a chance to warm the provider's prompt cache.
+    /// They wait for its first output or its end, up to <see cref="PrefixWarmupMaxWaitSeconds"/> each.
+    /// <c>off</c> bypasses the wait. Delegated reviewers (long-running sessions) are unaffected.
     /// </summary>
     public string PrefixWarmup { get; set; } = PrefixWarmupAuto;
 
     /// <summary>GitHub #162: the longest the other reviewers wait on the first one's output; a slow first call never stalls them longer.</summary>
-    public int PrefixWarmupMaxWaitSeconds { get; set; } = 20;
+    public int PrefixWarmupMaxWaitSeconds { get; set; } = 120;
 
     /// <summary>GitHub #162: true for <c>auto</c> (or no value); false for <c>off</c>.</summary>
     public bool WarmsPrefix => !string.Equals(PrefixWarmup?.Trim(), PrefixWarmupOff, StringComparison.OrdinalIgnoreCase);

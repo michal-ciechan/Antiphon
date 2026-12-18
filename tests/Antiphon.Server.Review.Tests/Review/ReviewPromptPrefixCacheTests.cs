@@ -131,7 +131,7 @@ public class ReviewPromptPrefixCacheTests
         var waiting = warmups.FollowAsync(style, warmups.Join("silent").Follow!, CancellationToken.None);
         settings.PrefixWarmupMaxWaitSeconds = 0;
         clock.Advance(TimeSpan.FromSeconds(5));
-        silent.Open();
+        silent.End();
         silent.Opened.IsCompleted.ShouldBeTrue();
         await waiting;
         var ended = log.Entries.ShouldHaveSingleItem();
@@ -146,7 +146,7 @@ public class ReviewPromptPrefixCacheTests
         clock.Advance(TimeSpan.FromSeconds(2));
         waiting = warmups.FollowAsync(style, warmups.Join("active").Follow!, CancellationToken.None);
         clock.Advance(TimeSpan.FromSeconds(5));
-        active.Open();
+        active.FirstOutput(Group("security", "SEED-0001"));
         active.Opened.IsCompleted.ShouldBeTrue();
         await waiting;
         var followed = log.Entries.Single(e => e.Fields["WarmupKey"] is "active" && e.Fields["WarmupRole"] is "follower");
