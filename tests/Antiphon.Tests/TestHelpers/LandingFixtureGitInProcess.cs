@@ -3,8 +3,8 @@ namespace Antiphon.Tests.TestHelpers;
 /// <summary>
 /// The land fixtures' most common setup commands done with libgit2 in the test process instead of a git child:
 /// `rev-parse HEAD`, `add .` and `commit [--allow-empty] -m &lt;message&gt;` at a checkout's root, run through
-/// <see cref="LandingGitFixture.RequiredAsync"/> only (fixture setup; every command the land code under test runs
-/// still starts git through the same <see cref="LandingGitFixture.FixtureGit"/>). Each is recorded in the fixture
+/// <see cref="LandingGitFixture.RequiredAsync"/> only. The land code uses <see cref="LandingGitFixture.FixtureGit"/>
+/// directly, with its own in-process answers and Git fallback. Each setup command is recorded in the fixture
 /// git's Trace and Commands (and the optional C448 evidence) as if it had run, so a test that reads them sees what it
 /// saw before. libgit2 here reads no user or system config (the assembly hooks apply LibGit2ConfigIsolation): the
 /// view the fixture's git children have (GIT_CONFIG_NOSYSTEM, an empty GIT_CONFIG_GLOBAL, a HOME of their own), with

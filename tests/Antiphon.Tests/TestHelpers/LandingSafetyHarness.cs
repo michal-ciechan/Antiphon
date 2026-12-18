@@ -53,6 +53,9 @@ internal sealed class LandingSafetyHarness : IAsyncDisposable
         Schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         BuildServices();
         await SeedAsync();
+        // Only this harness created both default branches. Attached worlds and independent readers stay cold.
+        if (Fixture.SourceBranch is null && GitOverride is null)
+            Fixture.Git.KnownBranches = Fixture.Coordinates;
     }
 
     /// <summary>
