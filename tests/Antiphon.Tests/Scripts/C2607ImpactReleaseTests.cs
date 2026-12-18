@@ -262,7 +262,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         using var w = new World(history, impactSource: true);
         w.StageGreen("impact-carry");
         var native = history.Policy.RequiredSuites.Where(s => s is not ("client" or "scripts")).ToArray();
-        var skip = native.Select(s => (suite: s, chunk: s == "antiphon" ? "K" : s.Replace("-", "")))
+        var skip = native.OrderBy(s => "groups-planned-" + s + ".json", StringComparer.OrdinalIgnoreCase).Select(s => (suite: s, chunk: s == "antiphon" ? "K" : s.Replace("-", "")))
             .Select(p => new { p.suite, p.chunk, classes = new[] { "Cases." + p.chunk + "Tests" }, passedSha = history.B }).ToArray();
         var run = new[] { ("F", "failed"), ("U", "unrun"), ("H", "impacted") }.Select(p =>
             new { suite = "antiphon", chunk = p.Item1, classes = new[] { "Cases." + p.Item1 + "Tests" }, why = p.Item2 }).ToArray();
@@ -530,21 +530,25 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
 
     private static void Vary(string path, Action<JsonObject> change, Action verify)
     {
+        var written = File.GetLastWriteTimeUtc(path);
         var bytes = File.ReadAllBytes(path);
         var doc = Doc(path);
         change(doc);
         Write(path, doc);
+        File.SetLastWriteTimeUtc(path, written);
         try { verify(); }
-        finally { File.WriteAllBytes(path, bytes); }
+        finally { File.WriteAllBytes(path, bytes); File.SetLastWriteTimeUtc(path, written); }
     }
 
     private static void Replace(string path, string from, string to, Action verify)
     {
         var text = File.ReadAllText(path);
         text.ShouldContain(from);
+        var written = File.GetLastWriteTimeUtc(path);
         File.WriteAllText(path, text.Replace(from, to, StringComparison.Ordinal));
+        File.SetLastWriteTimeUtc(path, written);
         try { verify(); }
-        finally { File.WriteAllText(path, text); }
+        finally { File.WriteAllText(path, text); File.SetLastWriteTimeUtc(path, written); }
     }
 
     private static void Missing(string path, Action verify)
@@ -672,7 +676,13 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             if (incoming != null) args = [.. args, "--carry", incoming];
             QualificationRestart.Run(args, TextWriter.Null, error, (_, argv) =>
                 new NightlyGitResult(0, argv[0] == "rev-parse" ? argv[^1][..40] : "")).ShouldBe(0, error.ToString());
+            var seed = Doc(Seed);
+            seed["createdAtUtc"] = Now;
+            seed["contentHash"] = StoppedSeedFiles.ContentHash(ReadJsonObject(seed));
+            Write(Seed, seed);
         }
+
+        private static object ReadJsonObject(JsonObject value) => NightlyJson.ParseText(value.ToJsonString(), 1024, true)!;
 
         private static string TrxRow(string id, string display, string outcome) =>
             $"<UnitTestResult testId=\"{id}\" testName=\"{display}\" outcome=\"{outcome}\">" +
@@ -731,7 +741,11 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                     File.WriteAllText(text, run + "\n");
                     File.SetLastWriteTimeUtc(text, NightTime);
                     rows.Add(new { id = suite, chunk, log = text, timedOut = false, skipped = false, result = fail ? "fail" : "pass", exitCode = fail ? 1 : 0 });
-                    if (suite == "client") Write(stem + ".json", new { success = true, numFailedTests = 0, numPassedTests = 1 });
+                    if (suite == "client")
+                    {
+                        Write(stem + ".json", new { success = true, numFailedTests = 0, numPassedTests = 1 });
+                        File.SetLastWriteTimeUtc(stem + ".json", NightTime);
+                    }
                     if (process) continue;
                     Trx(stem + ".trx", Definition(name, cls, "Run") + (skip ? Definition(name + "L", cls, "Linux") : ""),
                         TrxRow(name, "Run", fail ? "Failed" : "Passed") + (skip ? TrxRow(name + "L", "Linux", "NotExecuted") : ""),
@@ -750,7 +764,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                     sourceDigest = sha, policyDigest = policy.PolicyHash, groups, requiredPartitionExact = true });
             }
             Write(Path.Combine(log, "dispatch-schedule.json"), new { format = "antiphon-nightly-dispatch-v1", runId = run, attempt = "1",
-                preparationComplete = true, unresolved = Array.Empty<string>(), historyDigest = first ? "" : NightlyPaths.FileSha256(Seed), entries });
+                preparationComplete = true, unresolved = Array.Empty<string>(), historyFallbackReason = first ? "history-not-requested" : "", historyDigest = first ? "" : NightlyPaths.FileSha256(Seed), entries });
             var summary = JsonSerializer.SerializeToNode(new { runId = run, attempt = "1", candidateId = Id(sha), sha, expectedSha = sha,
                 gitRef = "origin/" + Line, logDir = log, timingRoot = timing, profile = "rc", trigger = "rc", startedAt = Now,
                 coverageScope = scope, platform = "windows", policyHash = policy.PolicyHash, selectedSuites = policy.RequiredSuites,

@@ -184,6 +184,7 @@ internal sealed class RcImpactCredit
         internal object Seed;
         internal Run Prior;
         internal readonly Dictionary<Key, Group> Groups = new();
+        internal readonly Dictionary<string, Dictionary<string, object>> Nodes = new();
         internal readonly HashSet<Key> Scheduled = new();
         internal readonly Dictionary<Key, string> Carried = new();
         internal readonly Dictionary<string, int> Passes = new(), Skips = new();
@@ -374,6 +375,7 @@ internal sealed class RcImpactCredit
             var census = NightlyCensus.Census(nodes, exclusions, true);
             Require(PsValue.IsTrue(PsValue.Prop(census, "Ok")), "impact-discovery-census");
             var required = nodes.Where(n => !NightlyCensus.Excluded(n, exclusions, true)).ToDictionary(n => Value(n, "Uid"), StringComparer.Ordinal);
+            r.Nodes[suite] = new Dictionary<string, object>(required, StringComparer.Ordinal);
             foreach (var group in Rows(manifest, "groups"))
             {
                 var key = new Key(suite, S(group, "chunk"));
@@ -403,11 +405,15 @@ internal sealed class RcImpactCredit
         var schedule = r.Schedule = Read(r.Log, "dispatch-schedule.json", "impact-schedule-missing");
         Require(S(schedule, "format") == "antiphon-nightly-dispatch-v1" && S(schedule, "runId") == r.Id && S(schedule, "attempt") == r.Attempt
             && Is(schedule, "preparationComplete", true), "impact-schedule-identity");
-        Require(S(schedule, "historyDigest") == r.SeedDigest && S(schedule, "historyFallbackReason") == "" && Rows(schedule, "unresolved").Count == 0,
+        var fallback = S(schedule, "historyFallbackReason");
+        Require(S(schedule, "historyDigest") == r.SeedDigest && (fallback == "" || r.Prior == null && fallback == "history-not-requested")
+            && Rows(schedule, "unresolved").Count == 0,
             "impact-schedule-history");
 
         var prepared = r.Policy.RequiredSuites.Select(s => (object)new PlainObject(("id", s), ("project", r.Policy.Object.Suites[s].Project),
+            ("nodes", r.Nodes.GetValueOrDefault(s)?.Values.ToArray() ?? []),
             ("chunks", r.Groups.Where(p => p.Key.Suite == s).Select(p => (object)new PlainObject(("id", p.Key.Chunk),
+                ("nodes", p.Value.Uids.Select(uid => r.Nodes[s][uid]).ToArray()),
                 ("classes", p.Value.Classes), ("repositoryInvariant", p.Key.Chunk.StartsWith("invariant-", StringComparison.Ordinal)))).ToArray()))).ToArray();
         var expected = NightlyDispatch.ImpactSchedule(prepared, r.Plan, [], [], r.SeedDigest, r.Seed, "", r.Id, r.Attempt, r.Sha, _now, _ => { }, out _);
         Require(PsValue.AsArray(PsValue.Prop(expected, "unresolved")).Length == 0, "impact-unresolved");
@@ -468,11 +474,13 @@ internal sealed class RcImpactCredit
             if (key.Suite == "client")
             {
                 var json = Read(r.Log, stem + ".json", "impact-client-missing");
+                Require(NightlyChunkVerdict.Freshness(PathIn(r.Log, stem + ".json"), r.Log, started, "").Ok, "impact-client-stale");
                 Require(Is(json, "success", true) && Number(json, "numFailedTests") == 0 && Number(json, "numPassedTests") > 0, "impact-client-failed");
             }
             return;
         }
         var path = FileIn(r.Log, stem + ".trx", origin ? "impact-origin-trx" : "impact-native-trx");
+        Require(NightlyChunkVerdict.Freshness(path, r.Log, started, "").Ok, "impact-trx-stale");
         var verdict = RcChunkOutcome.Read(exit, false, path, r.Roster, "windows");
         Require(verdict.Outcome == "Passed", origin ? "impact-origin-verdict" : "impact-native-verdict:" + verdict.Reason.Split(':')[0]);
         var actual = NightlyTrx.ReadIdentities(path);
