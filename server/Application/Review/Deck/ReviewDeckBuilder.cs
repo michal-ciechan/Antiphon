@@ -31,7 +31,18 @@ public sealed record ReviewDeckInputs(
 }
 
 /// <summary>A question seeded by code: a verified finding (with its file:line) or a high-risk selected check no finding answers.</summary>
-public sealed record ReviewDeckSeed(string Id, string Level, string Body, string DefaultAsk, IReadOnlyList<DeckRef> Refs, string Source, string? CheckId);
+public sealed record ReviewDeckSeed(string Id, string Level, string Body, string DefaultAsk, IReadOnlyList<DeckRef> Refs, string Source, string? CheckId)
+{
+    internal bool Matches(DeckQuestionBlock question, DeckEvidenceCompatibility evidence)
+    {
+        if (Source != question.Source || CheckId != question.CheckId || Level != question.Level || !Refs.SequenceEqual(question.Refs))
+            return false;
+        // Fitting can hide the end of a title. Only the matching evidence stamp can vouch for the missing words.
+        var unchanged = evidence == DeckEvidenceCompatibility.Compatible ||
+            (Source == "finding" && evidence == DeckEvidenceCompatibility.DecisionsChanged);
+        return Body == question.Body.Text || (unchanged && ReviewDeckOutline.IsShortened(Body, question.Body.Text));
+    }
+}
 
 /// <summary>The code-written half of a deck and the request for the model-written half.</summary>
 public sealed record ReviewDeckDraft(ReviewDeckInputs Inputs, DeckHunks Hunks, IReadOnlyList<DeckTestRow> Tests, string? FocusFile,
@@ -286,7 +297,8 @@ public static class ReviewDeckBuilder
     {
         var inputs = draft.Inputs;
         var (level, reason) = CodeRisk(inputs);
-        var compatible = ReviewDeckEvidence.Compatibility(story, inputs.FindingEvidence) == DeckEvidenceCompatibility.Compatible;
+        var evidence = ReviewDeckEvidence.Compatibility(story, inputs.FindingEvidence);
+        var compatible = evidence == DeckEvidenceCompatibility.Compatible;
         DeckBlock RefreshRisk(DeckBlock block) => block switch
         {
             DeckSummaryBlock summary when !compatible || summary.Risk.Reason.Label == "verified" || Rank(level) >= Rank(summary.Risk.Level) =>
@@ -307,11 +319,9 @@ public static class ReviewDeckBuilder
             {
                 var promptSeeds = draft.Seeds;
                 var previous = slide.Columns.SelectMany(c => c).OfType<DeckQuestionBlock>().Where(q => q.Source != "model").ToList();
-                if (previous.Count != promptSeeds.Count || previous.Zip(promptSeeds).Any(pair =>
-                        pair.First.Source != pair.Second.Source || pair.First.CheckId != pair.Second.CheckId
-                        || pair.First.Body.Text != pair.Second.Body || pair.First.Level != pair.Second.Level
-                        || !pair.First.Refs.SequenceEqual(pair.Second.Refs)))
-                    return FitChanged(QuestionsSlide(promptSeeds.Select(s => SeedQuestion(s, null)).ToList()));
+                if (previous.Count != promptSeeds.Count || previous.Zip(promptSeeds).Any(pair => !pair.Second.Matches(pair.First, evidence)))
+                    return FitChanged(QuestionsSlide(promptSeeds.Select(s =>
+                        SeedQuestion(s, previous.FirstOrDefault(q => s.Matches(q, evidence))?.Ask)).ToList()));
             }
             var changed = false;
             var columns = slide.Columns.Select(c => c.Select(block =>
@@ -822,12 +832,13 @@ public static class ReviewDeckBuilder
         var risk = answer.Summary!.Risk is { Level: { } modelRisk } model && Rank(modelRisk) > Rank(codeRisk)
             ? new DeckRisk(modelRisk, Text(model.Reason ?? "", "inferred", false))
             : new DeckRisk(codeRisk, new DeckText(codeReason, "verified"));
-        var summary = new DeckSummaryBlock(
-            Text(answer.Summary.Headline!, "inferred", false),
-            Text(answer.Summary.Why!, answer.Summary.WhyLabel ?? "inferred", false),
-            (answer.Summary.Points ?? []).Take(6).Select(p => Text(p.Text ?? "", p.Label, IdentifiersInDiff(p.Text, diffText)))
+        DeckSummaryBlock Summary(AnswerSummary prose) => new(
+            Text(prose.Headline!, "inferred", false),
+            Text(prose.Why!, prose.WhyLabel ?? "inferred", false),
+            (prose.Points ?? []).Take(6).Select(p => Text(p.Text ?? "", p.Label, IdentifiersInDiff(p.Text, diffText)))
                 .Where(p => p.Text.Length > 0).ToList(),
             totals, risk);
+        var summary = Summary(answer.Summary);
 
         var rollout = Steps(answer.Rollout, "No rollout plan in the PR body or the diff.");
 
@@ -847,7 +858,8 @@ public static class ReviewDeckBuilder
             // GitHub #317: one finding: the claim, its path, the evidence, what verify checked and the question.
             ReviewDeckKinds.Finding => ReviewDeckFinding.Slides(draft, summary, flows, questions),
             // GitHub #314: a layer's outline sets the slides and their order.
-            _ when draft.Prompt?.Outline is { } outline => OutlineSlides(draft, outline, summary, flows, questions, rollout, contracts, answer, problems),
+            _ when draft.Prompt?.Outline is { } outline => OutlineSlides(draft, outline, summary,
+                answer.StorySummary is { } storyProse ? Summary(storyProse) : summary, flows, questions, rollout, contracts, answer, problems),
             ReviewDeckKinds.Release => ReleaseSlides(draft, summary, rollout, contracts, answer),
             _ => Slides(draft, summary, flows, questions, rollout, contracts),
         };
@@ -918,8 +930,8 @@ public static class ReviewDeckBuilder
     /// first flow (the flow slides then show the rest); a slide with a word limit is fitted to it.
     /// </summary>
     private static List<DeckSlide> OutlineSlides(ReviewDeckDraft draft, IReadOnlyList<ReviewDeckOutlineSlide> outline, DeckSummaryBlock summary,
-        List<DeckFlowBlock> flows, List<DeckQuestionBlock> questions, List<DeckText> rollout, List<string> contracts, DeckAnswer answer,
-        List<string> problems)
+        DeckSummaryBlock storySummary, List<DeckFlowBlock> flows, List<DeckQuestionBlock> questions, List<DeckText> rollout,
+        List<string> contracts, DeckAnswer answer, List<string> problems)
     {
         var release = draft.Kind == ReviewDeckKinds.Release;
         var storyTakesFlow = outline.Any(s => s.Slide == ReviewDeckOutline.Story) && flows.Count > 0;
@@ -929,7 +941,7 @@ public static class ReviewDeckBuilder
             var made = entry.Slide switch
             {
                 ReviewDeckOutline.Change => [ChangeSlide(draft, summary, entry.Files)],
-                ReviewDeckOutline.Story => [StorySlide(summary, flows.FirstOrDefault())],
+                ReviewDeckOutline.Story => [StorySlide(storySummary, flows.FirstOrDefault())],
                 ReviewDeckOutline.Flows => flows.Skip(storyTakesFlow ? 1 : 0).Select(FlowSlide).ToList(),
                 ReviewDeckOutline.ReadFirst => ReadFirstSlide(draft) is { } readFirst ? [readFirst] : [],
                 ReviewDeckOutline.Questions => questions.Count > 0 ? [QuestionsSlide(questions)] : [],
@@ -1124,7 +1136,11 @@ public static class ReviewDeckBuilder
     // The model's answer ($defs/answer). GitHub #219: the release deck adds config, rollback and watch.
     internal sealed record DeckAnswer(AnswerSummary? Summary, IReadOnlyList<AnswerFlow>? Flows, IReadOnlyList<AnswerAsk>? Asks,
         IReadOnlyList<AnswerQuestion>? Questions, IReadOnlyList<AnswerText>? Rollout, IReadOnlyList<AnswerContract>? Contracts,
-        IReadOnlyList<AnswerText>? Config = null, IReadOnlyList<AnswerText>? Rollback = null, IReadOnlyList<AnswerText>? Watch = null);
+        IReadOnlyList<AnswerText>? Config = null, IReadOnlyList<AnswerText>? Rollback = null, IReadOnlyList<AnswerText>? Watch = null)
+    {
+        // Only reconstruction can supply a separately fitted Story. The model still writes one summary.
+        internal AnswerSummary? StorySummary { get; init; }
+    }
 
     internal sealed record AnswerSummary(string? Headline, string? Why, string? WhyLabel, IReadOnlyList<AnswerText>? Points, AnswerRisk? Risk);
 
