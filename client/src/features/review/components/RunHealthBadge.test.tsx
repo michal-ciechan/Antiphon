@@ -1,8 +1,12 @@
+import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
-import type { ReviewRunChecksDto, ReviewRunSummaryDto } from '../../../api/reviewEngine'
-import { renderWithProviders, screen, userEvent, within } from '../../../test/utils'
+import type { ReviewHostApprovalNote, ReviewOpenGateDto, ReviewRunChecksDto, ReviewRunSummaryDto } from '../../../api/reviewEngine'
+import { server } from '../../../test/mocks/server'
+import { renderWithProviders, screen, settleQueries, userEvent, within } from '../../../test/utils'
 import { createFakeReviewApi } from '../fake/fakeReviewApi'
-import { RunHealthBadge } from './RunHealthBadge'
+import { forceReviewApiMode } from '../reviewApi'
+import { ReviewQueuePage } from '../ReviewQueuePage'
+import { ChecksDetails, RunHealthBadge } from './RunHealthBadge'
 import { healthParts } from './runHealth'
 
 // GitHub #283: each row's open findings by severity, its required checks (GitHub #282) and an open human gate; clean only when both are green.
@@ -35,6 +39,124 @@ const checks = (state: ReviewRunChecksDto['state'], lines: ReviewRunChecksDto['c
   summary: `CI: ${lines.filter((c) => c.state === 'passed').length}/${lines.length} passed`,
   readAt: '2026-12-15T12:00:00Z',
   checks: lines,
+})
+
+describe('CARD-2596 run health', () => {
+  const reviewedSha = 'b'.repeat(40)
+
+  it('C2596_open_gate_names_the_GitHub_approver', async () => {
+    const gate: ReviewOpenGateDto = {
+      id: 'newest', kind: 'ApprovalGate', nodeId: 'human-approve', title: 'Approval gate', assignee: null, openedAt: '2026-12-15T11:00:00Z',
+    }
+    const note: ReviewHostApprovalNote = {
+      login: 'lee', reviewId: '721', action: 'flagged', commitSha: 'a'.repeat(40), reviewedHead: reviewedSha, commitsSince: 2,
+      submittedAt: '2026-12-15T10:00:00Z', seenAt: '2026-12-15T11:00:00Z',
+    }
+    const openGate = { ...gate, hostApproval: note }
+    const base = await aRun({ status: 'AtGate' })
+    const run = { ...base, subject: { ...base.subject, authorLogin: 'dana', headSha: reviewedSha }, openGate }
+    const { rerender, unmount } = renderWithProviders(<RunHealthBadge run={run} />)
+    const gateBadge = () => screen.getByTestId('review-run-health-gate')
+    expect(gateBadge()).toHaveTextContent('GitHub approval by @lee at aaaaaaa · gate open')
+    expect(gateBadge()).toBeVisible()
+    expect(gateBadge()).not.toHaveTextContent('bbbbbbb')
+    expect(healthParts(run)).toMatchObject([{ key: 'gate', color: 'pink' }])
+
+    const dismissed = { ...gate, hostApproval: { ...note, dismissedAt: '2026-12-15T11:30:00Z' } }
+    const noNote = { ...gate, hostApproval: null }
+    for (const inactive of [dismissed, gate, noNote]) {
+      rerender(<RunHealthBadge run={{ ...run, openGate: inactive }} />)
+      expect(gateBadge().textContent).toBe('👤 needs approval')
+    }
+    const noCommit = { ...gate, hostApproval: { ...note, commitSha: null } }
+    rerender(<RunHealthBadge run={{ ...run, openGate: noCommit }} />)
+    expect(gateBadge().textContent).toBe('👤 GitHub approval by @lee · gate open')
+    const queueProps = { run, showHostApproval: false }
+    rerender(<RunHealthBadge {...queueProps} />)
+    expect(gateBadge().textContent).toBe('👤 needs approval')
+    unmount()
+
+    // The queue item can be for a different gate than the run's newest open gate.
+    const item = (await fake.getQueue('All')).items[0]
+    const queueRun = { ...run, id: item.run.id }
+    const queueGate = { ...item.gate, id: 'queue', hostApproval: { ...note, login: 'sam', reviewId: '722' } }
+    server.use(
+      http.get('/api/review-me', () => HttpResponse.json({ login: 'viewer', displayName: null, teams: [] })),
+      http.get('/api/review-queue', () => HttpResponse.json({ items: [{ ...item, run: queueRun, gate: queueGate }], total: 1 })),
+      http.get('/api/review-queue-sections', () => HttpResponse.json({ sections: [], state: {} })),
+      http.get('/api/review-queue-filters', () => HttpResponse.json({ filters: [], saved: [], on: {}, qualifiers: [] })),
+    )
+    forceReviewApiMode('http')
+    try {
+      const page = renderWithProviders(<ReviewQueuePage />)
+      await settleQueries(page.queryClient)
+      const row = screen.getByTestId(`review-queue-row-${queueRun.id}`)
+      expect(within(row).getByTestId('review-run-health-gate').textContent).toBe('👤 needs approval')
+      expect(within(row).getByTestId('review-gate-host-approval')).toHaveTextContent('@sam')
+      expect(row).not.toHaveTextContent('@lee')
+      page.unmount()
+    } finally {
+      forceReviewApiMode(null)
+    }
+  })
+
+  it('C2596_check_details_keep_both_heads_after_recovery', async () => {
+    const latestSha = 'c'.repeat(40)
+    const reviewed = {
+      ...checks('passed', [{ name: 'build', state: 'passed', url: 'https://ci.example/b', description: 'Reviewed OK' }]),
+      headSha: reviewedSha, watching: true,
+    }
+    const latest = {
+      ...checks('failed', [{ name: 'build', state: 'failed', url: 'https://ci.example/c', description: 'Latest failed' }]),
+      headSha: latestSha, summary: 'CI: 0/1 passed, build failed',
+    }
+    const recovered = { ...reviewed, latest }
+    const { rerender } = renderWithProviders(<ChecksDetails checks={recovered} />)
+    expect(screen.getAllByRole('link', { name: 'build' })).toHaveLength(2)
+    const blocks = screen.getAllByRole('group')
+    expect(blocks).toHaveLength(2)
+    const first = within(blocks[0])
+    const second = within(blocks[1])
+    expect(first.getByText('Reviewed bbbbbbb · CI: 1/1 passed')).toBeVisible()
+    expect(second.getByText('Latest ccccccc · CI: 0/1 passed, build failed')).toBeVisible()
+    expect(first.getByRole('link', { name: 'build' })).toHaveAttribute('href', 'https://ci.example/b')
+    expect(second.getByRole('link', { name: 'build' })).toHaveAttribute('href', 'https://ci.example/c')
+    expect(first.getByTestId('review-run-health-check')).toHaveAttribute('data-state', 'passed')
+    expect(second.getByTestId('review-run-health-check')).toHaveAttribute('data-state', 'failed')
+    expect(first.getByTestId('review-run-health-check-description')).toHaveTextContent('Reviewed OK')
+    expect(second.getByTestId('review-run-health-check-description')).toHaveTextContent('Latest failed')
+    expect(first.getByTestId('review-run-health-watching')).toBeVisible()
+    expect(second.queryByTestId('review-run-health-watching')).toBeNull()
+
+    const base = await aRun({ clean: true, behindHeadSha: latestSha, checks: recovered })
+    const run = { ...base, subject: { ...base.subject, headSha: reviewedSha } }
+    expect(healthParts(run).map((p) => p.key)).toEqual(['clean'])
+    expect(healthParts(run).map((p) => p.label)).toEqual(['✅ clean'])
+
+    const unknown = {
+      ...checks('pending', []), headSha: reviewedSha, unknown: true, summary: 'CI unknown: cannot read the required checks (HTTP 404)',
+      latest: { ...checks('passed', [{ name: 'build', state: 'passed', url: 'https://ci.example/c' }]), headSha: latestSha },
+    }
+    rerender(<ChecksDetails checks={unknown} />)
+    const oldHead = within(screen.getByRole('group', { name: 'Reviewed bbbbbbb' }))
+    const newHead = within(screen.getByRole('group', { name: 'Latest ccccccc' }))
+    expect(oldHead.getByText(/Reviewed bbbbbbb · CI unknown: .*HTTP 404/)).toBeVisible()
+    expect(oldHead.queryByTestId('review-run-health-check')).toBeNull()
+    expect(newHead.queryByText(/404/)).toBeNull()
+    expect(newHead.getByText('Latest ccccccc · CI: 1/1 passed')).toBeVisible()
+    expect(newHead.getByRole('link', { name: 'build' })).toHaveAttribute('href', 'https://ci.example/c')
+    expect(newHead.getByTestId('review-run-health-check')).toHaveAttribute('data-state', 'passed')
+    expect(healthParts({ ...run, checks: unknown }).map((p) => p.label)).toEqual([
+      '✅ clean', '❔ reviewed head: CI unknown · latest head: ✅ CI 1/1 passed',
+    ])
+
+    rerender(<ChecksDetails checks={reviewed} />)
+    expect(screen.getByText('Required checks: CI: 1/1 passed')).toBeVisible()
+    expect(screen.getByRole('link', { name: 'build' })).toHaveAttribute('href', 'https://ci.example/b')
+    expect(screen.queryByText(/Latest/)).toBeNull()
+    rerender(<ChecksDetails checks={null} />)
+    expect(screen.getByText('Required checks: not read on this head yet')).toBeVisible()
+  })
 })
 
 describe('GH333 checks that could not be read', () => {
