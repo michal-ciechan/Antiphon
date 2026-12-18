@@ -124,6 +124,13 @@ public sealed record ClaudeCliResult(string Text, string Model, long InputTokens
 
     /// <summary>GitHub #164: the turns the CLI reported (<c>num_turns</c>) for a capped call; null when not reported.</summary>
     public int? Turns { get; init; }
+
+    /// <summary>
+    /// GitHub #339: Claude Code's <c>usage</c>, this call's own tokens split as a price table prices them, named after
+    /// <see cref="Model"/>, with no cost. On a resumed session <see cref="Models"/> and <see cref="CostUsd"/> can hold the whole
+    /// session so far while this stays the call's own. Null when the result had no <c>usage</c>.
+    /// </summary>
+    public ClaudeCliModelUsage? CallUsage { get; init; }
 }
 
 /// <summary>

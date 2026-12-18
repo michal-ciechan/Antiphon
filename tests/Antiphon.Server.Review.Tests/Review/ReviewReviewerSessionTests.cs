@@ -241,6 +241,56 @@ public class ReviewReviewerSessionTests
     }
 
     [Test]
+    public void C339_a_resumed_follow_up_is_priced_from_its_own_usage_when_model_usage_holds_the_session()
+    {
+        // GitHub #339, the issue's last Opus follow-up (Claude Code 2.1.327): usage is this call's own; modelUsage and
+        // total_cost_usd are the session's so far.
+        const string Opus = "claude-opus-5-5";
+        const string Stdout = """
+            {"type":"result","subtype":"success","is_error":false,"result":"done","total_cost_usd":4.43,
+             "usage":{"input_tokens":4,"cache_creation_input_tokens":1738,"cache_read_input_tokens":382612,"output_tokens":612},
+             "modelUsage":{"claude-opus-5-5":{"inputTokens":40,"outputTokens":4100,"cacheReadInputTokens":9313258,"cacheCreationInputTokens":384350,"costUSD":4.43}}}
+            """;
+        var answer = ClaudeCliProcess.Parse(0, Stdout.ReplaceLineEndings(" "), "");
+        answer.CallUsage.ShouldBe(new ClaudeCliModelUsage(Opus, 4, 612, 382_612, 1_738));
+        (answer.InputTokens, answer.CostUsd, answer.Models.ShouldNotBeNull().Single().CacheReadTokens).ShouldBe((384_354L, 4.43m, 9_313_258L));
+        var providers = new Dictionary<string, ReviewProviderPriceSettings>
+        {
+            ["claude-cli"] = new() { Prices = { [Opus] = new() { Input = 5m, Output = 25m, CacheRead = 0.5m, CacheWrite = 6.25m } } },
+        };
+        ReviewModelPricing.Price(providers, ReviewCliProfiles.ClaudeCode, Opus, answer, null).CostUsd.ShouldBeGreaterThan(5m, "as recorded before");
+
+        // No earlier report (a restart), or one that is not where this call resumed (calls overlapped): the call's own usage
+        // still prices it, and the CLI's cost shrinks in proportion (Claude's ratios: input 1, output 5, read 0.1, write 1.25).
+        var overlapped = new ClaudeCliResult("", Opus, 300_000, 500, 3.90m) { Models = [new(Opus, 30, 3_600, 8_100_000, 380_000, 3.90m)] };
+        foreach (var (before, label) in new[] { ((ClaudeCliResult?)null, "no earlier report"), (overlapped, "not at the resume point") })
+        {
+            var mine = ReviewReviewerSessions.ThisCall(answer, before, streamedInput: 384_354);
+            (mine.InputTokens, mine.OutputTokens, mine.CostUsd, mine.Text).ShouldBe((384_354L, 612L, 0.134535m, "done"), label);
+            mine.Models.ShouldNotBeNull(label).Single().ShouldBe(new ClaudeCliModelUsage(Opus, 4, 612, 382_612, 1_738, 0.134535m), label);
+            CliReviewAgentRunner.PromptCache(mine).ShouldBe((382_612L, 1_738L, 4L), label);
+            ReviewModelPricing.Price(providers, ReviewCliProfiles.ClaudeCode, Opus, mine, null).CostUsd.ShouldBe(0.2174885m, label);
+            ReviewModelPricing.Price(null, ReviewCliProfiles.ClaudeCode, Opus, mine, null).CostUsd.ShouldBe(0.134535m, label + " (CLI cost)");
+        }
+
+        // A helper model's history comes off the earlier report where every field grew; the cost is the models' sum.
+        var withHelper = answer with
+        {
+            CostUsd = 4.45m, Models = [answer.Models!.Single(), new("claude-haiku-5-5", 20, 300, 5_000, 100, 0.02m)],
+        };
+        var helperBefore = overlapped with { Models = [overlapped.Models!.Single(), new("claude-haiku-5-5", 15, 200, 4_000, 80, 0.015m)] };
+        var split = ReviewReviewerSessions.ThisCall(withHelper, helperBefore, streamedInput: 384_354);
+        split.Models.ShouldNotBeNull().ShouldBe([
+            new(Opus, 4, 612, 382_612, 1_738, 0.134535m), new("claude-haiku-5-5", 5, 100, 1_000, 20, 0.005m)]);
+        split.CostUsd.ShouldBe(0.139535m);
+
+        // A call whose modelUsage is its own (no more than its usage) is left as it is.
+        var own = answer with { Models = [new(Opus, 4, 612, 382_612, 1_738, 0.13m)], CostUsd = 0.13m };
+        ReviewReviewerSessions.ThisCall(own, null, streamedInput: 384_354).ShouldBeSameAs(own);
+        ReviewReviewerSessions.ThisCall(own, overlapped, streamedInput: 384_354).ShouldBeSameAs(own);
+    }
+
+    [Test]
     public void C2522_a_resume_that_finds_no_conversation_keeps_that_public_reason()
     {
         var stdout = "{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"total_cost_usd\":0}";

@@ -169,7 +169,11 @@ public class ClaudeCliTransportTests
              "modelUsage":{"claude-haiku-5-5":{"inputTokens":2,"outputTokens":4,"costUSD":0.00065989}}}
             """;
         var parsed = ClaudeCliProcess.Parse(0, ok.ReplaceLineEndings(" "), "");
-        parsed.ShouldBe(new ClaudeCliResult("pong", "claude-haiku-5-5", 3907, 4, 0.0006598900000000001m) { Models = parsed.Models });
+        parsed.ShouldBe(new ClaudeCliResult("pong", "claude-haiku-5-5", 3907, 4, 0.0006598900000000001m)
+        {
+            Models = parsed.Models,
+            CallUsage = new("claude-haiku-5-5", 2, 4, 649, 3256), // GitHub #339: usage's own split, kept apart from modelUsage
+        });
         parsed.Models.ShouldNotBeNull().ShouldHaveSingleItem().ShouldBe(new ClaudeCliModelUsage("claude-haiku-5-5", 2, 4, 0, 0, 0.00065989m),
             "GitHub #152: modelUsage's own split, per model");
 

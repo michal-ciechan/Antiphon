@@ -141,18 +141,54 @@ public static class ReviewReviewerSessions
 
     /// <summary>
     /// A resumed call can report session totals throughout, or just in modelUsage and cost. The stream identifies the first case.
-    /// In the second, subtract the previous raw report only when the resulting model input accounts for this call's usage exactly.
+    /// In the second, subtract the previous raw report when the resulting model input accounts for this call's usage exactly.
+    /// GitHub #339: otherwise (no earlier report, or one that is not where this call resumed, as when calls overlap) a main model
+    /// whose modelUsage holds more than the call's own usage is counting the session's history: it takes the call's usage, and the
+    /// CLI's cost for it shrinks in the same proportion; a helper model takes off the earlier report where it can.
     /// </summary>
-    public static ClaudeCliResult ThisCall(ClaudeCliResult answer, ClaudeCliResult? before, long streamedInput)
-    {
-        if (before is null)
-            return answer;
+    public static ClaudeCliResult ThisCall(ClaudeCliResult answer, ClaudeCliResult? before, long streamedInput) =>
+        (before is null ? null : SinceEarlier(answer, before, streamedInput)) ?? OwnUsage(answer, before) ?? answer;
 
+    private static ClaudeCliResult? OwnUsage(ClaudeCliResult answer, ClaudeCliResult? before)
+    {
+        if (answer.CallUsage is not { } own || answer.Models is not { Count: > 0 } models
+            || models.FirstOrDefault(m => m.Model == answer.Model) is not { } main || Input(main) <= Input(own))
+            return null;
+
+        var share = Weight(main) > 0 ? Weight(own) / Weight(main) : 0m;
+        var earlier = (before?.Models ?? []).ToDictionary(m => m.Model, StringComparer.Ordinal);
+        var mine = models.Select(m => ReferenceEquals(m, main)
+            ? own with { Model = main.Model, CostUsd = main.CostUsd is { } mainCost ? Round(mainCost * share) : null }
+            : earlier.TryGetValue(m.Model, out var e) && m.InputTokens >= e.InputTokens && m.OutputTokens >= e.OutputTokens
+                && m.CacheReadTokens >= e.CacheReadTokens && m.CacheWriteTokens >= e.CacheWriteTokens
+                ? m with
+                {
+                    InputTokens = m.InputTokens - e.InputTokens, OutputTokens = m.OutputTokens - e.OutputTokens,
+                    CacheReadTokens = m.CacheReadTokens - e.CacheReadTokens, CacheWriteTokens = m.CacheWriteTokens - e.CacheWriteTokens,
+                    CostUsd = m.CostUsd is { } helperCost && e.CostUsd is { } prior ? Math.Max(0m, helperCost - prior) : m.CostUsd,
+                }
+                : m).ToList();
+        return answer with
+        {
+            CostUsd = mine.All(m => m.CostUsd is not null) ? mine.Sum(m => m.CostUsd!.Value) : Round(answer.CostUsd * share),
+            Models = mine,
+        };
+
+        // Claude's price ratios (uncached input 1, output 5, cache read 0.1, cache write 1.25) for every model the CLI serves.
+        static decimal Weight(ClaudeCliModelUsage usage) =>
+            usage.InputTokens + 5m * usage.OutputTokens + 0.1m * usage.CacheReadTokens + 1.25m * usage.CacheWriteTokens;
+        static decimal Round(decimal cost) => Math.Round(cost, 6, MidpointRounding.AwayFromZero);
+    }
+
+    private static long Input(ClaudeCliModelUsage model) => model.InputTokens + model.CacheReadTokens + model.CacheWriteTokens;
+
+    private static ClaudeCliResult? SinceEarlier(ClaudeCliResult answer, ClaudeCliResult before, long streamedInput)
+    {
         var fullyCumulative = streamedInput > 0 && answer.InputTokens > streamedInput + streamedInput / 10
             && answer.InputTokens >= before.InputTokens && answer.OutputTokens >= before.OutputTokens && answer.CostUsd >= before.CostUsd;
         var earlier = (before.Models ?? []).ToDictionary(m => m.Model, StringComparer.Ordinal);
         if (!fullyCumulative && !ModelsIncludeHistory())
-            return answer;
+            return null;
 
         return answer with
         {
@@ -196,7 +232,5 @@ public static class ReviewReviewerSessions
 
             return total != answer.InputTokens && (mainDeltaMatches || previous > 0 && total - previous == answer.InputTokens);
         }
-
-        static long Input(ClaudeCliModelUsage model) => model.InputTokens + model.CacheReadTokens + model.CacheWriteTokens;
     }
 }

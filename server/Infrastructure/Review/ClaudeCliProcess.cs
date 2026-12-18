@@ -377,7 +377,10 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
         if (split.Count == 0 && usage is not null)
             split.Add(new(model ?? "unknown", Long(usage, "input_tokens"), output, Long(usage, "cache_read_input_tokens"),
                 Long(usage, "cache_creation_input_tokens"), cost));
-        return new ClaudeCliResult(text, model ?? "unknown", input, output, cost) { Models = split.Count == 0 ? null : split };
+        // GitHub #339: the call's own usage, kept apart from modelUsage (the session's totals so far on a resume).
+        var own = usage is null ? null : new ClaudeCliModelUsage(model ?? "unknown", Long(usage, "input_tokens"), Long(usage, "output_tokens"),
+            Long(usage, "cache_read_input_tokens"), Long(usage, "cache_creation_input_tokens"));
+        return new ClaudeCliResult(text, model ?? "unknown", input, output, cost) { Models = split.Count == 0 ? null : split, CallUsage = own };
     }
 
     private static JsonObject? ReadResult(string stdout)
