@@ -93,7 +93,7 @@ public sealed class ServerGitProcessTests
         InProcessGitReads.ChildReadsSameRepository(new ProcessStartInfo("git")).ShouldBeTrue();
         if (!OperatingSystem.IsWindows()) return "git";
 
-        var image = Antiphon.Checkpoints.CheckpointGitExecutable.Current();
+        var image = GitExecutable.Current();
         if (SitesRow)
         {
             string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MSYSTEM")).ShouldBeTrue();

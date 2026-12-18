@@ -40,7 +40,7 @@ public sealed class CheckpointGitAdapter : ICheckpointGit
         var start = new ProcessStartInfo("git") { WorkingDirectory = repository };
         foreach (var argument in new[] { "show", revision })
             start.ArgumentList.Add(argument);
-        var result = CheckpointProcessRunner.RunBytes(start, 30_000, git: true, CheckpointGitExecutable.Current);
+        var result = CheckpointProcessRunner.RunBytes(start, 30_000, git: true, Antiphon.GitInProcess.GitExecutable.Current);
         if (result.TimedOut || result.Exit != 0) throw new IOException("git show " + revision + " failed");
         return result.Stdout;
     }

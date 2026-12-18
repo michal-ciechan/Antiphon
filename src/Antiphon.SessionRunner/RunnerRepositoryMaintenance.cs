@@ -240,6 +240,7 @@ public sealed class RunnerRepositoryMaintenance
         foreach (var key in psi.Environment.Keys.Where(key => key.StartsWith("GIT_CONFIG_", StringComparison.Ordinal)).ToArray())
             psi.Environment.Remove(key);
         psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
+        Antiphon.GitInProcess.GitExecutable.ApplyTo(psi);
 
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(TimeSpan.FromSeconds(_options.BudgetSeconds));

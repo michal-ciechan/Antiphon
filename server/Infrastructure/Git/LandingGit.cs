@@ -334,6 +334,7 @@ public class LandingGit : ILandingGit
         ConfigureProcess(start);
         ApplyIdentity(start);
         ServerGitProcess.DisableAutoMaintenance(start);
+        GitExecutable.ApplyTo(start);
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
         var journal = IsMutating(arguments) ? await RepositoryChildJournal.BeginAsync(repository, options.Child, ct) : null;
         // CARD-0824 S4a round 3 Review B-1: writing the journal awaits. A caller's switch is read here, last before the
@@ -1318,6 +1319,7 @@ public class LandingGit : ILandingGit
         ConfigureProcess(start);
         ApplyIdentity(start);
         ServerGitProcess.DisableAutoMaintenance(start);
+        GitExecutable.ApplyTo(start);
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
         // CARD-1432 D2 (Review 9e126982): the update-ref --stdin deletion batch is a mutating child like
         // every other update-ref, so it carries the same standing journal record (begin, started,

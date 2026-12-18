@@ -1188,6 +1188,7 @@ public sealed partial class RunnerWorkspaceService
             span?.SetTag("git.spawned", false);
             return answered;
         }
+        Antiphon.GitInProcess.GitExecutable.ApplyTo(psi);
         // One budget for the command: what an in-process attempt (a libgit2 fetch that failed slowly) spent is not
         // given to git again.
         budget -= Stopwatch.GetElapsedTime(answering);

@@ -198,7 +198,7 @@ public sealed class CheckpointGitFidelityTests : CheckpointTestBase
     /// <summary>
     /// The real adapter's two routes: libgit2 in process (what a test host and the tool use where it loads), and the
     /// hardened git child (a host without libgit2, and every read libgit2 declines), which parses git's porcelain and
-    /// ls-files output and starts git through CheckpointGitExecutable.
+    /// ls-files output and starts git through the shared GitExecutable resolver.
     /// </summary>
     public enum Route { LibGit2, GitChild }
 

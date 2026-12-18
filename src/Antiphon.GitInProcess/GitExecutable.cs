@@ -1,25 +1,32 @@
-namespace Antiphon.Checkpoints;
+using System.Diagnostics;
+
+namespace Antiphon.GitInProcess;
 
 /// <summary>
-/// The program the adapter's git children start. "git" everywhere, except where Windows would start Git for Windows'
-/// launcher, <c>&lt;Git&gt;\cmd\git.exe</c>: that launcher only sets up its environment and starts
-/// <c>&lt;Git&gt;\&lt;mingw64|ucrt64|clangarm64&gt;\bin\git.exe</c> of the same installation as a second process (with its own
-/// console host), so a checkpoint run paid three processes per git read. Here the adapter starts that git.exe directly.
-/// <para>
-/// The trust and resolution rules do not change: the installation is the one Windows would have picked for "git"
-/// (the same search CreateProcess makes: the parent's image folder, its current folder, the system folders, then
-/// PATH in order), and any doubt keeps "git": a git.exe found before PATH, a quoted or relative PATH entry ahead of
-/// the hit, a first git.exe that is not in a folder named cmd, no inner git.exe or more than one. The children run
-/// only builtins with system and global config, hooks, fsmonitor, external diff, attributes and filter/textconv
-/// drivers switched off (CheckpointProcessRunner.HardenGit and the driver lookup), so nothing the launcher adds to the
-/// environment (its PATH prefix for helper programs, MSYSTEM) reaches anything they run; HOME, when unset, git.exe
-/// derives the same way the launcher does. The arguments, the environment the adapter sets and the hardening are the
-/// same for either program.
-/// </para>
+/// Bypass the extra Git for Windows launcher process only when the parent's executable search
+/// identifies a single inner git.exe beside the winning cmd\git.exe. Any doubt keeps "git".
 /// </summary>
-internal static class CheckpointGitExecutable
+internal static class GitExecutable
 {
     private static readonly string[] InnerFolders = ["mingw64", "ucrt64", "clangarm64"];
+
+    /// <summary>For configured server and runner children, after in-process eligibility has been decided.</summary>
+    internal static void ApplyTo(ProcessStartInfo start)
+    {
+        // With MSYSTEM already set, git.exe can skip setting up PATH for hooks and helpers.
+        if (!OperatingSystem.IsWindows() || start.FileName != "git"
+            || start.Environment.TryGetValue("MSYSTEM", out var system) && !string.IsNullOrEmpty(system))
+            return;
+
+        string program;
+        try { program = Current(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
+            or NotSupportedException or System.Security.SecurityException)
+        {
+            return;
+        }
+        start.FileName = program;
+    }
 
     /// <summary>The program for a git child started now by this process.</summary>
     public static string Current() =>

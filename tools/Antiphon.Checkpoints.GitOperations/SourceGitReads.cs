@@ -156,7 +156,7 @@ internal static class SourceGitReads
         var start = new ProcessStartInfo("git") { WorkingDirectory = repository };
         foreach (var arg in args) start.ArgumentList.Add(arg);
         CheckpointProcessRunner.BytesResult result;
-        try { result = CheckpointProcessRunner.RunBytes(start, 30_000, git: true, CheckpointGitExecutable.Current); }
+        try { result = CheckpointProcessRunner.RunBytes(start, 30_000, git: true, Antiphon.GitInProcess.GitExecutable.Current); }
         catch (System.ComponentModel.Win32Exception) { throw new SourceReadException("git_start"); }
         if (result.TimedOut) throw new SourceReadException("git_timeout");
         return result;

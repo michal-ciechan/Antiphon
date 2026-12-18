@@ -1354,6 +1354,7 @@ public sealed partial class WorktreeManager : IWorktreeManager
         };
 
         ServerGitProcess.DisableAutoMaintenance(psi);
+        GitExecutable.ApplyTo(psi);
         if (forceEnglish)
             psi.Environment["LC_ALL"] = "C";
         foreach (var argument in arguments)

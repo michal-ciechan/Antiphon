@@ -1,3 +1,4 @@
+using Antiphon.GitInProcess;
 using Antiphon.Observability;
 using System.Diagnostics;
 using System.Text;
@@ -353,6 +354,7 @@ public class GitService : IGitService
             CreateNoWindow = true
         };
         ServerGitProcess.DisableAutoMaintenance(psi);
+        GitExecutable.ApplyTo(psi);
 
         _logger.LogDebug("Running git process");
 
@@ -417,6 +419,7 @@ public class GitService : IGitService
             CreateNoWindow = true
         };
         ServerGitProcess.DisableAutoMaintenance(psi);
+        GitExecutable.ApplyTo(psi);
 
         _logger.LogDebug("Running git process");
 
