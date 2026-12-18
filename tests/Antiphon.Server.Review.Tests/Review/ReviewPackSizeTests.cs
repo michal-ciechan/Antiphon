@@ -343,7 +343,7 @@ public sealed class ReviewPackSizeTests
             new() { GroupKey = original.Key, Path = test, Reads = 2 },
             new() { GroupKey = replica.Key, Path = test, Greps = 1 },
             new() { GroupKey = shadow.Key, Path = shared, Reads = 1 },
-        ], recorded.ShadowKeys(), [], default)).ShouldNotBeNull();
+        ], recorded.ShadowKeys(), recorded.Groups, [], default)).ShouldNotBeNull();
         contrast.Opened.ShouldBe(1, "union opened");
         contrast.Groups[1].Opened.ShouldBe(0, "replica opened");
         contrast.Groups[1].Relevant.ShouldBe(2, "replica relevant");

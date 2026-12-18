@@ -716,12 +716,13 @@ header is about 2k tokens), so no changed file is named only. Each group's suffi
 ledger reason names each file's class and what happened to it, and the packs node summary says it per class: "Diff: 3 of
 3 production files, 1 of 1 test file, 0 of 218 snapshot/fixture files (summarised)".
 
-GitHub #295, shards: the files cut to hunk headers are shared out among the real groups (shadow groups excluded, a replica
-gets its original's share), each up to `PackShardTokenBudget` (24,000 tokens by default; 0 turns it off). Production files
+GitHub #295, shards. The engine shares out files cut to hunk headers or outlines among the real groups. Each group gets up
+to `PackShardTokenBudget` (24,000 tokens by default, 0 turns it off). Shadow groups get no share. A replica gets its original's
+share through the recorded settings key. Production files
 go first, largest first, each to the group whose checks point at it most (the same trigger relevance) that has room, else to
 the group with the most room; a production file no group has room for still goes to the group with the most room, which runs
 over, so every changed production file is whole in some pack. Tests, config and docs take what room is left and otherwise stay
-as headers. After the shared prefix come any check evidence, first-party package sources and review configuration baseline,
+as headers or outlines. After the shared prefix come any check evidence, first-party package sources and review configuration baseline,
 then the group's share under "## Diff given to this group". The pack records spans in that order, with the shard labelled
 `diff`. When reading older packs, the prompt artifact writer orders spans by start and skips overlaps so it never slices
 backwards (GitHub #309). The group's list of omitted files excludes its own share and names the group holding any other
@@ -732,21 +733,25 @@ all groups instead of one per group. `FullDiffTokens` (0, off, by default) sends
 instead. Both keys can be set per repo (`Repos`), per policy layer and per run (`policyOverrides`), and must stay within
 three quarters of `ReviewerContextTokens` (200,000).
 
-GitHub #295, coverage: collate measures what the reviewers saw of the iteration's changed files: whole in a pack (the shared
-diff or a share), hunk headers only, opened by a reviewer (from the transcripts' reads; shadow reviewers do not count), and
-seen by none. The changed files the capped steps did not check (`FileConventions:MaxFiles`, `RegexMaxFiles`, 300 each) are
-listed with it. It is stored on the collate output (`diffCoverage`), returned on the run (`ReviewRunDetailDto.diffCoverage`),
-and, when some file was not whole in a pack, written on the collate summary and in the summary comment's footer ("**Diff
-coverage:** ...", then the first 10 production files no reviewer saw). Production files no reviewer saw add a run warning,
-and `HumanRequiredWhenProductionUnseen` (off by default) makes them a reason a person approves the run.
+GitHub #295, coverage. Collate counts each changed file once across the shared diff and all real groups' shares. It records
+whole files, outlines, headers only, files opened by a reviewer (positive transcript reads, excluding shadows), and files
+seen by none. It also lists files the capped steps skipped (`FileConventions:MaxFiles`, `RegexMaxFiles`, 300 each).
+The run returns the stored collate output (`diffCoverage`) as `ReviewRunDetailDto.diffCoverage`. The aggregate paragraph on
+the node and in the default comment appears only for partial coverage, including skipped files or a refused diff. It names
+up to ten unseen production files in the comment. Unseen production files add a run warning and, when
+`HumanRequiredWhenProductionUnseen` is on, require human approval.
 
 GitHub #327, large pull requests. The shared diff fills its budget class by class, and within a class a file over a quarter of
 the budget waits until the smaller files had their turn, so one very large file no longer leaves many small ones as headers.
 An added file that still does not fit (every hunk `@@ -0,0`) is outlined instead of showing its one header: a line of counts,
 the header, then its type and member declarations with their line numbers (`ReviewOutline`: declaration keywords in C#,
 TypeScript, Python, Go, Rust, Kotlin and similar, members with an access or storage modifier, Markdown headings; statements
-are left out), or its first 12 lines when it declares nothing, at most 40 lines and 1,500 characters. Outlines take at most a
-quarter of the budget, outside it, and an outlined file is still shared out whole to a group like a headers-only one. Decks keep
+are left out), or up to its first 12 lines when it declares nothing. Each outline has a limit of 40 numbered lines and
+1,500 characters, with at most 160 source characters per line. The extra allowance for all outlines is one quarter of
+the shared budget. In rank order, each remaining addition targets an equal share of the remaining characters, including
+its heading, hunk headers and any omission marker. A first complete numbered line can exceed that target if it fits the
+allowance. Otherwise the file keeps its hunk headers and spends no outline room. An outline still needs a whole section
+in a shard or a reviewer read to count as seen. Decks keep
 plain rank order and headers. The pack budgets come from the repo (`Repos:<repo>:PackDiffTokenBudget`, new, beside
 `PackShardTokenBudget` and `FullDiffTokens`), then the `PackTiers` tier the scope's diff falls in. Each pack's scope line adds the
 scope's note, so a reviewer knows why a round reviews the whole change ("The head has not moved since the last iteration;
@@ -759,8 +764,14 @@ The coverage now counts outlined files apart from headers-only ones, keeps every
 the summary comment still names the first 10), and measures each real group: changed files whole in its pack (the shared diff and
 its own share), opened by its reviewer, and the left-out files its checks point at that it neither had whole nor opened (with
 their paths), with its pack's and share's tokens. It records the shared diff's budget, what its whole sections used and the tier
-that set it. The collate summary adds "Coverage per group: ...", the summary comment's coverage paragraph a collapsed "Coverage
-per reviewer group" table, and the run page's Lookups tab shows it all above the lookups, with the complete unseen list.
+that set it. Reads, pointed-at paths and pack estimates belong to the individual reviewer, including each replica.
+Whenever group measurements exist, the collate summary adds "Coverage per group" and the default comment includes a
+collapsed "Coverage per reviewer group" table, even when the groups together covered every file. Compact comments nest
+that table before the cost footer. Paths and group names cannot open or close the compact folds. The run page's Lookups
+tab shows the group rows and the complete unseen list above the lookups.
+
+Known limitation (CARD-2590). A run owns its inputs and output. Concurrent outside writes are unsupported. A display
+can lag until the next normal retry.
 
 GitHub #296, a refused diff: between compare and the git mirror the run rebuilds the diff from the changed files' patches
 (`pulls/{n}/files`, paged; the compare's `files` for a range). GitHub leaves the patch out for very large files, so patches that

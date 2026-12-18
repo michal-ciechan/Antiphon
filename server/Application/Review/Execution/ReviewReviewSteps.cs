@@ -804,8 +804,9 @@ public static class ReviewReviewSteps
         var captured = await ReviewContextReadRecorder.RecordAsync(walk, childNodeId, ct);
         var groupReads = ReviewContextReadRecorder.Summarise(captured.Rows);
         // GitHub #172 follow-up: the iteration's context metrics (plan, packs, prompt cache, reads), on every run, not only eval runs.
+        var grouping = ReviewWalk.Output<GroupOutput>(walk.LatestOf(ReviewWorkflowSteps.GroupChecks)) ?? new GroupOutput([]);
         var contextMetrics = ReviewContextMetrics.From(walk.Iteration.Iteration, ReviewContextPlanSteps.PlanOf(walk),
-            ReviewWalk.Output<GroupOutput>(walk.LatestOf(ReviewWorkflowSteps.GroupChecks))?.Groups ?? [],
+            grouping.Groups,
             ReviewWalk.Output<PacksOutput>(walk.LatestOf(ReviewWorkflowSteps.BuildPacks)),
             walk.Run.Nodes.Where(n => n.NodeId == childNodeId && n.Iteration == walk.Iteration.Iteration && n.ItemKey != null).ToList(), captured);
         var outputs = walk.Run.Nodes
@@ -815,8 +816,7 @@ public static class ReviewReviewSteps
             .ToList();
         // GitHub #210: the shadow reviewers' outputs are kept apart: none of their findings, check rows or outstanding rows reach the
         // candidates, the unverified checks or the fix check, so nothing a shadow check says is verified, posted or counted.
-        var shadowKeys = ReviewWalk.Output<GroupOutput>(walk.LatestOf(ReviewWorkflowSteps.GroupChecks))?.ShadowKeys()
-            ?? new HashSet<string>(StringComparer.Ordinal);
+        var shadowKeys = grouping.ShadowKeys();
         var shadowOutputs = outputs.Where(o => shadowKeys.Contains(o.Group)).ToList();
         outputs.RemoveAll(o => shadowKeys.Contains(o.Group));
         // GitHub #80: static-analysis findings from this iteration's AnalyseSarif step join as one more group.
@@ -1074,7 +1074,7 @@ public static class ReviewReviewSteps
         var (outstanding, reviewerRows) = await ReviewFixVerifySteps.ApplyReviewerRowsAsync(walk, outputs, ct);
         var (shadow, shadowChecks) = await ShadowFindingsAsync(walk, shadowOutputs, diff, files, ct);
         // GitHub #295: what the reviewers saw of the changed files; production files none saw flag the run.
-        var coverage = await ReviewDiffCoverage.MeasureAsync(walk, captured.Rows, shadowKeys, candidates.Select(c => c.File), ct);
+        var coverage = await ReviewDiffCoverage.MeasureAsync(walk, captured.Rows, shadowKeys, grouping.Groups, candidates.Select(c => c.File), ct);
         if (coverage?.Warning() is { } unseenWarning && !walk.Warnings.Contains(unseenWarning))
             walk.Warnings.Add(unseenWarning);
         var summary = $"{candidates.Count} findings from {outputs.Count} reviewers"
@@ -1083,8 +1083,8 @@ public static class ReviewReviewSteps
             + (outstanding.Count > 0 ? $"\nOutstanding findings: {string.Join("; ", outstanding)}" : "")
             + (contextMetrics.Groups > 0 ? $"\nContext: {contextMetrics.Text()}" : "")
             + (coverage is { Partial: true } ? $"\nDiff coverage: {coverage.Describe()}" : "")
-            // GitHub #327: what each reviewer group saw, when the diff did not fit.
-            + (coverage is { Partial: true, Groups.Count: > 0 } ? $"\nCoverage per group: {coverage.DescribeGroups()}" : "")
+            // Even a complete union can leave a group without a file its checks point at.
+            + (coverage is { Groups.Count: > 0 } ? $"\nCoverage per group: {coverage.DescribeGroups()}" : "")
             + (externalTwins.Count > 0
                 ? "\nAlready raised on the PR by other reviewers (GitHub #262): "
                   + string.Join("; ", externalTwins.Select(t => $"{t.Title} (also raised by @{t.Author} at {t.Path}:{t.Line})"))
