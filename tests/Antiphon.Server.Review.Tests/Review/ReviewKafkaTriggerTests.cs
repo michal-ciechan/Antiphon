@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using System.Text;
 using Confluent.Kafka;
 using Microsoft.Extensions.Configuration;
@@ -6,6 +7,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -455,6 +457,117 @@ public class ReviewKafkaTriggerTests
     private static readonly TimeSpan Guard = TimeSpan.FromSeconds(2);
 
     [Test]
+    public async Task C2573_status_timing_includes_routing_and_stops_at_handoff()
+    {
+        var clock = new FakeTimeProvider();
+        using var telemetry = new DispatchTelemetry();
+        await using var broker = new Broker(clock, telemetry);
+        var run = broker.Workers.Seed(7);
+        var delivery = Guid.NewGuid();
+        var hold = new ReadGate();
+        broker.Workers.Host.BeforeGetPullRequest = (_, ct) => hold.Wait(ct);
+        broker.Interrupt = at => clock.Advance(TimeSpan.FromMilliseconds(at == "route" ? 1250 : 250));
+        telemetry.Listen(() => ReviewTriggerReceipt.Current is { } receipt && ReferenceEquals(receipt, broker.Receipt));
+
+        var read = broker.Read(Broker.Record(0, 10, delivery));
+        try
+        {
+            await hold.Entered.Task.WaitAsync(Guard);
+            read.IsCompletedSuccessfully.ShouldBeTrue("handoff returned");
+            broker.Receipt.Completion.IsCompleted.ShouldBeFalse("worker still reading");
+            telemetry.Timing("status", "acme/widgets", 1).ShouldBe((1.5, 1500L, LogLevel.Information), "status timing");
+        }
+        finally
+        {
+            hold.Release.TrySetResult();
+            await Task.WhenAll(read, broker.Receipt?.Completion ?? Task.CompletedTask).WaitAsync(Guard);
+        }
+
+        broker.Workers.Saves.ShouldBe([new RefreshFixture.Save(delivery, broker.Workers.Id, 7, run, "live 7", "abc")]);
+        broker.Workers.Queue.ToDto().Failed.ShouldBe(0L);
+    }
+
+    [Test]
+    public async Task C2573_open_timing_includes_ledger_write()
+    {
+        using var fixture = new CoverageFixture();
+        using var telemetry = new DispatchTelemetry();
+        var actions = new FakeActions();
+        var dispatcher = new ReviewTriggerDispatcher(actions, fixture.Health, telemetry, fixture.Ledger, fixture.Coverage,
+            time: fixture.Clock);
+        var delivery = Guid.NewGuid();
+        var evt = OpenEvent(delivery.ToString("D"), 11);
+        fixture.ObserveOpen(11);
+        var write = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Store.Write = write.Task;
+        telemetry.Listen(() => CodeHostCallContext.Current.DeliveryId == delivery);
+
+        var dispatch = dispatcher.HandleAsync(ReviewWebhookEvents.Map(evt, "/antiphon"), default, evt);
+        bool handled;
+        try
+        {
+            var note = fixture.Store.Notes.ShouldHaveSingleItem();
+            (note.Kind, note.Pr, note.DeliveryId).ShouldBe(("late", (int?)11, evt.DeliveryId));
+            dispatch.IsCompleted.ShouldBeFalse("ledger write pending");
+            fixture.Clock.Advance(TimeSpan.FromSeconds(1));
+        }
+        finally
+        {
+            write.TrySetResult();
+            handled = await dispatch.WaitAsync(Guard);
+        }
+
+        handled.ShouldBeTrue();
+        actions.Calls.ShouldBe(["refresh example-org/example-repo#11"]);
+        telemetry.Timing("pull_request", "example-org/example-repo", 0).ShouldBe((1d, 1000L, LogLevel.Debug), "ledger timing");
+    }
+
+    private sealed class DispatchTelemetry : ILogger<ReviewTriggerDispatcher>, IDisposable
+    {
+        private readonly MeterListener _listener = new();
+        private readonly List<(double Seconds, string? Unit, KeyValuePair<string, object?>[] Tags)> _samples = [];
+        private readonly List<(LogLevel Level, Dictionary<string, object?> Fields)> _logs = [];
+
+        public void Listen(Func<bool> isOurDelivery)
+        {
+            _listener.InstrumentPublished = (instrument, listener) =>
+            {
+                if (instrument.Meter.Name == "Antiphon.Review.Triggers" && instrument.Name == "antiphon.review.triggers.handle_duration")
+                    listener.EnableMeasurementEvents(instrument);
+            };
+            _listener.SetMeasurementEventCallback<double>((instrument, seconds, tags, _) =>
+            {
+                if (isOurDelivery())
+                    _samples.Add((seconds, instrument.Unit, tags.ToArray()));
+            });
+            _listener.Start();
+        }
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => logLevel is LogLevel.Debug or LogLevel.Information;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (IsEnabled(logLevel) && state is IEnumerable<KeyValuePair<string, object?>> fields)
+                _logs.Add((logLevel, fields.ToDictionary()));
+        }
+
+        public (double Seconds, long Milliseconds, LogLevel Level) Timing(string eventType, string repo, int tracked)
+        {
+            var sample = _samples.ShouldHaveSingleItem();
+            sample.Unit.ShouldBe("s");
+            sample.Tags.ShouldHaveSingleItem().ShouldBe(new KeyValuePair<string, object?>("event", eventType));
+            var (level, fields) = _logs.ShouldHaveSingleItem();
+            fields["EventType"].ShouldBe(eventType);
+            fields["Repo"].ShouldBe(repo);
+            fields["Tracked"].ShouldBe(tracked);
+            return (sample.Seconds, fields["Milliseconds"].ShouldBeOfType<long>(), level);
+        }
+
+        public void Dispose() => _listener.Dispose();
+    }
+
+    [Test]
     public async Task C2572_first_record_keeps_its_restart_position()
     {
         await using var busy = new Broker();
@@ -653,9 +766,10 @@ public class ReviewKafkaTriggerTests
         public ReviewKafkaOffsets Offsets { get; } = new();
         public ReviewTriggerReceipt Receipt { get; private set; } = null!;
 
-        public Broker()
+        public Broker(TimeProvider? time = null, ILogger<ReviewTriggerDispatcher>? logger = null)
         {
-            var dispatcher = new ReviewTriggerDispatcher(this, Workers.Health, NullLogger<ReviewTriggerDispatcher>.Instance);
+            var dispatcher = new ReviewTriggerDispatcher(this, Workers.Health, logger ?? NullLogger<ReviewTriggerDispatcher>.Instance,
+                time: time);
             _handler = new(Options.Create(new ReviewTriggerSettings { Kafka = new() { Enabled = true, Topic = Topic } }),
                 Options.Create(new ReviewPollingSettings()), new ConfigurationBuilder().Build(), dispatcher,
                 Workers.Health, NullLogger<ReviewKafkaTriggerConsumer>.Instance);
@@ -793,10 +907,11 @@ public class ReviewKafkaTriggerTests
     private sealed class FakeCoverageStore : IReviewTriggerCoverageStore
     {
         public List<ReviewTriggerCoverageNote> Notes { get; } = [];
+        public Task Write { get; set; } = Task.CompletedTask;
         public Task AddAsync(ReviewTriggerCoverageNote note, CancellationToken ct)
         {
             Notes.Add(note);
-            return Task.CompletedTask;
+            return Write;
         }
 
         public Task<IReadOnlyList<ReviewTriggerCoverageGroup>> ReportAsync(DateTimeOffset since, string? kind, CancellationToken ct) =>
