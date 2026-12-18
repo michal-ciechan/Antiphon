@@ -1,7 +1,9 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
@@ -12,9 +14,14 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -29,6 +36,8 @@ namespace Antiphon.Tests.Review;
 public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHoldTests.Factory factory)
 {
     private const string Repo = "acme/hold";
+    private const string CommandRepo = "acme/gate-commands";
+    private static readonly CodeHostRepositoryIdentity CommandIdentity = new(new Uri("https://github.example/api/v3/"), 25703);
     private const string HoldDescription = "Human review is still required; a push does not close this gate";
     private static readonly string BaseSha = new('a', 40);
     private static readonly string ReviewedHead = new('b', 40);
@@ -91,6 +100,7 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
         AnnouncesBehind(seeded.Pr).ShouldBeFalse();
         var replies = seeded.Pr.Read(pr => pr.ConversationReplies.Count);
         replies.ShouldBe(1);
+        seeded.Pr.Read(pr => pr.ConversationReplies.Single()).ShouldContain("Another round");
 
         seeded.Pr.Push(SecondHead, [], "");
         using var again = await client.PostAsync($"/api/review-runs/{seeded.RunId}/refresh", null, ct);
@@ -163,11 +173,280 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
         run.Iterations.ShouldContain(iteration => iteration.Trigger == "another-round");
         run.Status.ShouldBe(ReviewRunStatus.Queued);
 
+        await IntakeAsync(seeded, await AssertQueuedAsync(seeded, "Check the new commits", ct), ct);
+
         // Not behind, parked at the gate: a person's request is the gate's Another round too.
         var parked = await SeedAsync(ct);
         using var again = await client.PostAsJsonAsync($"/api/review-runs/{parked.RunId}/rounds", new { }, ct);
         again.StatusCode.ShouldBe(HttpStatusCode.OK, await again.Content.ReadAsStringAsync(ct));
         (await GateAsync(parked.RunId, ct)).Decision.ShouldBe(ReviewGateDecision.AnotherRound);
+    }
+
+    [Test]
+    [NotInParallel("card-2410-hold-seam")]
+    public async Task C2570_approval_click_decides_and_intakes(CancellationToken ct)
+    {
+        using var client = factory.CreateClient();
+        var key = new CodeHostRepositoryIdentity(new Uri("https://github.example/api/v3/"), 25701).Key;
+        var seeded = await ApprovalAsync(ct, key);
+        var pause = await PauseAsync(client, seeded, key, ct);
+        var head = new string('1', 40);
+        await BehindAsync(seeded, ct, head, pause);
+        await HoldAsync(seeded, head, ct);
+        var before = await RunAsync(seeded.RunId, ct);
+        before.BehindCommits.ShouldBe(3);
+        var notice = before.BehindNoticeCommentId.ShouldNotBeNull();
+        notice.ShouldNotBeEmpty();
+        using var response = await client.PostAsJsonAsync(seeded.Rounds, new { steerPrompt = "  Review this change  " }, ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(ct));
+        var queued = await AssertQueuedAsync(seeded, "Review this change", ct);
+        (await response.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("paused").GetProperty("by").GetString().ShouldBe("ops");
+        using var busy = await client.PostAsJsonAsync(seeded.Rounds, new { }, ct);
+        await AssertProblemAsync(busy, HttpStatusCode.Conflict, "review_run_busy");
+        var stillQueued = await AssertQueuedAsync(seeded, "Review this change", ct);
+        AssertSameWork(queued, stillQueued);
+        await IntakeAsync(seeded, queued, ct, restart: true, notice: notice);
+
+        // The gate and its work must roll back together, even after EF sent the writes.
+        var failed = await ApprovalAsync(ct);
+        var original = await BehindAsync(failed, ct);
+        factory.Cut.RunId = failed.RunId;
+        try
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            await Should.ThrowAsync<EnqueueFailure>(() => AsOps(scope.ServiceProvider).RequestRoundAsync(failed.RunId, null, "ops", ct));
+            factory.Cut.Failures.ShouldBe(1);
+        }
+        finally
+        {
+            factory.Cut.RunId = null;
+        }
+        await AssertUnchangedAsync(failed, original, ct);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var store = scope.ServiceProvider.GetRequiredService<IReviewWorkflowExecutorStore>();
+            (await store.ClaimableRunIdsAsync(SeedTime, ct)).ShouldNotContain(failed.RunId);
+        }
+        using var retry = await client.PostAsJsonAsync(failed.Rounds, new { }, ct);
+        retry.StatusCode.ShouldBe(HttpStatusCode.OK, await retry.Content.ReadAsStringAsync(ct));
+        await IntakeAsync(failed, await AssertQueuedAsync(failed, null, ct), ct, notice: original.Run.BehindNoticeCommentId.ShouldNotBeNull());
+
+        // A competing Close commits between the read and the locked decision.
+        var race = await ApprovalAsync(ct);
+        var parked = await BehindAsync(race, ct);
+        var entered = 0;
+        ReviewService.BeforeDecideWriteLockAsync = async (gateId, token) =>
+        {
+            if (gateId != race.GateId || Interlocked.Exchange(ref entered, 1) != 0)
+                return;
+            using var close = await client.PostAsJsonAsync($"/api/review-gates/{gateId}/decision", new { decision = "Close" }, token);
+            close.StatusCode.ShouldBe(HttpStatusCode.OK, await close.Content.ReadAsStringAsync(token));
+        };
+        try
+        {
+            using var loser = await client.PostAsJsonAsync(race.Rounds, new { }, ct);
+            await AssertProblemAsync(loser, HttpStatusCode.Conflict, "review_gate_decided");
+        }
+        finally
+        {
+            ReviewService.BeforeDecideWriteLockAsync = null;
+        }
+        (await GateAsync(race.RunId, ct)).Decision.ShouldBe(ReviewGateDecision.Close);
+        var closed = await RunAsync(race.RunId, ct);
+        closed.Status.ShouldBe(ReviewRunStatus.Closed);
+        AssertSameWork(parked.Run, closed);
+        DecisionPosts(race).Single().ShouldContain("closed by ops");
+    }
+
+    [Test]
+    public async Task C2570_review_gate_refuses_unauthorized_rounds(CancellationToken ct)
+    {
+        using var client = factory.CreateClient();
+        var review = await SeedAsync(ct, routeOutcome: "findings");
+        var original = await BehindAsync(review, ct);
+        foreach (var (viewer, code, reason) in new[]
+        {
+            ("author", "review_gate_not_decider", "You are the author"),
+            ("reader", "review_gate_repo_permission", "needs write permission"),
+        })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, review.Rounds) { Content = JsonContent.Create(new { }) };
+            request.Headers.Add("X-Review-Viewer", viewer);
+            using var refused = await client.SendAsync(request, ct);
+            (await AssertProblemAsync(refused, HttpStatusCode.Forbidden, code)).ShouldContain(reason);
+            await AssertUnchangedAsync(review, original, ct);
+        }
+
+        var restricted = await ApprovalAsync(ct, restricted: true);
+        var blocked = await BehindAsync(restricted, ct);
+        using var conflict = await client.PostAsJsonAsync(restricted.Rounds, new { }, ct);
+        var message = await AssertProblemAsync(conflict, HttpStatusCode.Conflict, "review_run_at_gate");
+        foreach (var text in new[] { message, BehindComment(restricted), Status(restricted, PushedHead) })
+        {
+            text.ShouldContain("gate");
+            text.ShouldNotContain("Another round", Case.Insensitive);
+            text.ShouldNotContain("/antiphon recheck");
+        }
+        await AssertUnchangedAsync(restricted, blocked, ct);
+        using var allowed = await client.PostAsJsonAsync(review.Rounds, new { }, ct);
+        allowed.StatusCode.ShouldBe(HttpStatusCode.OK, await allowed.Content.ReadAsStringAsync(ct));
+        await AssertQueuedAsync(review, null, ct);
+
+        // Neither half of the parked identity alone confers decision authority.
+        foreach (var mismatch in new[] { "node", "iteration", "merge" })
+        {
+            var other = mismatch == "merge" ? await MergeAsync(ct) : await ApprovalAsync(ct);
+            await BehindAsync(other, ct);
+            await using (var scope = factory.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var gate = await db.ReviewGates.SingleAsync(g => g.Id == other.GateId, ct);
+                if (mismatch == "node")
+                    gate.NodeId = "human-review";
+                if (mismatch == "iteration")
+                    gate.Iteration++;
+                await db.SaveChangesAsync(ct);
+            }
+            using var plain = await client.PostAsJsonAsync(other.Rounds, new { }, ct);
+            plain.StatusCode.ShouldBe(HttpStatusCode.OK, await plain.Content.ReadAsStringAsync(ct));
+            var superseded = await GateAsync(other.RunId, ct);
+            superseded.Decision.ShouldBeNull(mismatch);
+            superseded.DecidedBy.ShouldBeNull();
+            superseded.Status.ShouldBe(ReviewQueueItemStatus.Done);
+            (await RunAsync(other.RunId, ct)).Iterations.Single(i => i.Iteration == 2).Trigger.ShouldBe("recheck");
+            DecisionPosts(other).ShouldBeEmpty();
+        }
+    }
+
+    [Test]
+    public async Task C2570_commands_and_notices_explain_the_gate(CancellationToken ct)
+    {
+        using var client = factory.CreateClient();
+        var seeded = await ApprovalAsync(ct, CommandIdentity.Key, repo: CommandRepo);
+        var refusal = await PauseAsync(client, seeded, CommandIdentity.Key, ct);
+        var head = new string('2', 40);
+        var before = await BehindAsync(seeded, ct, head, refusal);
+        foreach (var marker in new[] { "comment:2570", ReviewCommand.RequestPrefix + "ops", null })
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var conflict = await Should.ThrowAsync<ConflictException>(() =>
+                AsOps(scope.ServiceProvider).RequestRoundAsync(seeded.RunId, null, "ops", marker, ct));
+            conflict.Code.ShouldBe("review_run_at_gate");
+            AssertGuidance(conflict.Message);
+            await AssertUnchangedAsync(seeded, before, ct);
+        }
+        var notice = before.Run.BehindNoticeCommentId.ShouldNotBeNull();
+        var body = BehindComment(seeded);
+        AssertGuidance(body);
+        body.ShouldContain(refusal);
+        body.ShouldContain("3 new commits");
+        body.ShouldContain(head[..7]);
+        var paused = Status(seeded, head);
+        AssertGuidance(paused);
+        paused.ShouldContain("paused by ops");
+        using var resume = await client.PostAsync($"/api/review-runs/{seeded.RunId}/resume", null, ct);
+        resume.EnsureSuccessStatusCode();
+        var resumed = Status(seeded, head);
+        AssertGuidance(resumed);
+        resumed.ShouldNotContain("paused");
+        var again = await PauseAsync(client, seeded, CommandIdentity.Key, ct);
+        AssertGuidance(Status(seeded, head));
+        Status(seeded, head).ShouldContain("paused by ops");
+        var next = new string('3', 40);
+        var updated = await BehindAsync(seeded, ct, next, again);
+        updated.Run.BehindNoticeCommentId.ShouldBe(notice);
+        var edit = seeded.Pr.Read(pr => pr.ConversationEdits.Single());
+        edit.CommentId.ShouldBe(notice);
+        edit.Body.ShouldBe(BehindComment(seeded));
+        AssertGuidance(edit.Body);
+        edit.Body.ShouldContain(next[..7]);
+        edit.Body.ShouldContain(again);
+        await AssertCommandDeliveryAsync(seeded, ct);
+        await AssertUnchangedAsync(seeded, updated, ct);
+
+        var missed = await SeedAsync(ct, routeOutcome: "findings");
+        missed.Pr.Push(PushedHead, [], "");
+        (await RunAsync(missed.RunId, ct)).BehindHeadSha.ShouldBeNull();
+        for (var i = 0; i < 2; i++)
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            await AsOps(scope.ServiceProvider).AnnounceMissedRoundAsync(missed.RunId, PushedHead, ct);
+        }
+        var failure = BehindComment(missed);
+        failure.ShouldContain("the automatic round for these commits did not start");
+        AssertGuidance(failure);
+        AssertGuidance(Status(missed, PushedHead));
+        missed.Pr.Read(pr => pr.ConversationEdits.Count).ShouldBe(0);
+    }
+
+    [Test]
+    public async Task C2570_list_projects_selected_gate_rights(CancellationToken ct)
+    {
+        var review = await SeedAsync(ct, routeOutcome: "findings");
+        var pending = await ApprovalAsync(ct);
+        var restricted = await ApprovalAsync(ct, restricted: true);
+        var idle = await ApprovalAsync(ct);
+        var merge = await MergeAsync(ct);
+        await BehindAsync(review, ct);
+        await HoldAsync(pending, PushedHead, ct);
+        (await RunAsync(pending.RunId, ct)).BehindHeadSha.ShouldBeNull();
+        await BehindAsync(restricted, ct);
+        await BehindAsync(merge, ct);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.ReviewGates.Add(new ReviewGate
+            {
+                Id = Guid.NewGuid(), RunId = restricted.RunId, Kind = ReviewGateKind.ReviewGate, NodeId = "human-review", Iteration = 1,
+                Status = ReviewQueueItemStatus.Unassigned, OpenedAt = SeedTime.AddMinutes(-1),
+            });
+            await db.SaveChangesAsync(ct);
+        }
+
+        foreach (var viewer in new[] { "ops", "author", "reader" })
+        {
+            using var client = factory.CreateClient();
+            client.DefaultRequestHeaders.Add("X-Review-Viewer", viewer);
+            var list = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs?repo={Repo}", ct);
+            JsonElement Open(Seeded seed)
+            {
+                var gate = list.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetGuid() == seed.RunId).GetProperty("openGate");
+                gate.GetProperty("id").GetGuid().ShouldBe(seed.GateId);
+                return gate;
+            }
+
+            var eligible = new[] { restricted, review, pending };
+            foreach (var seed in eligible)
+            {
+                var gate = Open(seed);
+                gate.TryGetProperty("allowedDecisions", out var decisions).ShouldBeTrue();
+                decisions.EnumerateArray().Select(d => d.GetString()).ShouldBe(seed == restricted
+                    ? new[] { "Approve", "Close" } : new[] { "Approve", "AnotherRound", "Close" });
+                gate.GetProperty("viewerCanDecide").GetBoolean().ShouldBe(viewer == "ops");
+                var reason = Reason(gate);
+                if (viewer == "author")
+                    reason.ShouldBe("You are the author");
+                else if (viewer == "reader")
+                    reason.ShouldNotBeNull().ShouldContain("needs write permission");
+                else
+                    reason.ShouldBeNull();
+            }
+            foreach (var seed in new[] { idle, merge })
+                foreach (var field in new[] { "allowedDecisions", "viewerCanDecide", "viewerCannotDecideReason" })
+                    (Open(seed).TryGetProperty(field, out var value) && value.ValueKind != JsonValueKind.Null).ShouldBeFalse(field);
+
+            factory.ListCalls[viewer].ShouldBe(1);
+            foreach (var seed in eligible)
+            {
+                var detail = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{seed.RunId}", ct);
+                var full = detail.GetProperty("gates").EnumerateArray().Single(g => g.GetProperty("id").GetGuid() == seed.GateId);
+                var summary = Open(seed);
+                summary.GetProperty("allowedDecisions").GetRawText().ShouldBe(full.GetProperty("allowedDecisions").GetRawText());
+                summary.GetProperty("viewerCanDecide").GetBoolean().ShouldBe(full.GetProperty("viewerCanDecide").GetBoolean());
+                Reason(summary).ShouldBe(Reason(full));
+            }
+        }
+        static string? Reason(JsonElement gate) => gate.TryGetProperty("viewerCannotDecideReason", out var reason) ? reason.GetString() : null;
     }
 
     [Test]
@@ -427,20 +706,317 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
         run.Iterations.ShouldContain(iteration => iteration.Trigger == "push");
     }
 
-    private async Task RefreshUpdateOnlyAsync(Guid runId, CodeHostPullRequest fresh, CancellationToken ct)
+    private static ReviewService AsOps(IServiceProvider services) =>
+        ActivatorUtilities.CreateInstance<ReviewService>(services, new ReviewViewer("ops", null, []));
+
+    private Task<Seeded> ApprovalAsync(CancellationToken ct, string? key = null, bool restricted = false, string repo = Repo) =>
+        SeedAsync(ct, "human-approve", ReviewGateKind.ApprovalGate, "clean", key, restricted, repo);
+
+    private Task<Seeded> MergeAsync(CancellationToken ct) =>
+        SeedAsync(ct, "merge-gate", ReviewGateKind.MergeGate, "clean");
+
+    private async Task<string> PauseAsync(HttpClient client, Seeded seed, string key, CancellationToken ct)
+    {
+        using var response = await client.PostAsJsonAsync($"/api/review-runs/{seed.RunId}/pause", new { reason = "pairing" }, ct);
+        response.EnsureSuccessStatusCode();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
+        var pause = ReviewPause.Of(await store.ActiveOverridesAsync(key, seed.Number, ct)).ShouldNotBeNull();
+        pause.Actor.ShouldBe("ops");
+        pause.Reason.ShouldBe("pairing");
+        return ReviewPause.Describe(pause);
+    }
+
+    private async Task<(ReviewRun Run, ReviewGate Gate)> BehindAsync(Seeded seed, CancellationToken ct, string? countedHead = null,
+        string? refusal = null)
+    {
+        var head = countedHead ?? PushedHead;
+        seed.Pr.Push(head, [], "");
+        var fresh = await factory.Host.GetPullRequestAsync(new CodeHostTarget("github", ReviewHost.GitHub, seed.Repo, seed.Number), ct);
+        var key = (seed.Repo, ReviewedHead, head);
+        if (countedHead is not null)
+            factory.Host.PrComparisons[key] = new(ReviewedHead, head, ReviewedHead, 3, 0, []);
+        try
+        {
+            await RefreshUpdateOnlyAsync(seed.RunId, fresh, ct, refusal);
+        }
+        finally
+        {
+            if (countedHead is not null)
+                factory.Host.PrComparisons.TryRemove(key, out _);
+        }
+        var run = await RunAsync(seed.RunId, ct);
+        var gate = await GateAsync(seed.RunId, ct);
+        gate.Id.ShouldBe(seed.GateId);
+        gate.Status.ShouldBe(ReviewQueueItemStatus.Unassigned);
+        run.Status.ShouldBe(ReviewRunStatus.AtGate);
+        run.Nodes.Single(n => n.ItemKey is null && n.NodeId == gate.NodeId && n.Iteration == gate.Iteration)
+            .Status.ShouldBe(ReviewNodeStatus.Waiting);
+        run.Subject.HeadSha.ShouldBe(ReviewedHead);
+        run.BehindHeadSha.ShouldBe(head);
+        run.BehindSince.ShouldNotBeNull();
+        run.Iterations.Single().Round.ShouldBe(3);
+        run.Round.ShouldBe(3);
+        return (run, gate);
+    }
+
+    private async Task HoldAsync(Seeded seed, string head, CancellationToken ct)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var due = await AsOps(scope.ServiceProvider).HoldRoundAsync(seed.RunId, head, SeedTime, "author", 60, 120, ct);
+        due.ShouldBe(SeedTime.AddMinutes(1));
+        var run = await RunAsync(seed.RunId, ct);
+        run.PendingRoundHead.ShouldBe(head);
+        run.PendingRoundDueAt.ShouldBe(due);
+        run.PendingRoundPushes.ShouldBe(1);
+    }
+
+    private static void AssertSameWork(ReviewRun before, ReviewRun after)
+    {
+        after.Iterations.Select(i => i.Id).Order().ShouldBe(before.Iterations.Select(i => i.Id).Order());
+        after.Nodes.Select(n => n.Id).Order().ShouldBe(before.Nodes.Select(n => n.Id).Order());
+    }
+
+    private async Task AssertUnchangedAsync(Seeded seed, (ReviewRun Run, ReviewGate Gate) before, CancellationToken ct)
+    {
+        var gate = await GateAsync(seed.RunId, ct);
+        gate.Status.ShouldBe(ReviewQueueItemStatus.Unassigned);
+        gate.Id.ShouldBe(seed.GateId);
+        gate.Reasons.ShouldBe(before.Gate.Reasons);
+        gate.Decision.ShouldBeNull();
+        gate.DecidedAt.ShouldBeNull();
+        gate.DecidedBy.ShouldBeNull();
+        gate.SteerPrompt.ShouldBeNull();
+        var run = await RunAsync(seed.RunId, ct);
+        run.Status.ShouldBe(ReviewRunStatus.AtGate);
+        run.Nodes.Single(n => n.NodeId == before.Gate.NodeId && n.Iteration == before.Gate.Iteration).Status.ShouldBe(ReviewNodeStatus.Waiting);
+        run.Subject.HeadSha.ShouldBe(ReviewedHead);
+        (run.Round, run.BotOnlyRounds).ShouldBe((3, 3));
+        static object State(ReviewRun r) => new
+        {
+            r.BehindHeadSha, r.BehindSince, r.BehindCommits, r.BehindNoticeCommentId, r.PendingRoundHead, r.PendingRoundDueAt,
+            r.PendingRoundDebounceSeconds, r.PendingRoundMaxDueAt, r.PendingRoundPushes, r.PendingRoundFirstPushAt,
+            r.PendingRoundLastPushAt, r.PendingRoundLastPushBy, r.SteerPrompt,
+        };
+        State(run).ShouldBe(State(before.Run));
+        AssertSameWork(before.Run, run);
+        DecisionPosts(seed).ShouldBeEmpty();
+    }
+
+    private static string[] DecisionPosts(Seeded seed) => seed.Pr.Read(pr => pr.ConversationReplies.Where(b => b.Contains(" decided: ")).ToArray());
+
+    private async Task<ReviewRun> AssertQueuedAsync(Seeded seed, string? steer, CancellationToken ct)
+    {
+        var gate = await GateAsync(seed.RunId, ct);
+        gate.Id.ShouldBe(seed.GateId);
+        gate.Decision.ShouldBe(ReviewGateDecision.AnotherRound);
+        gate.Status.ShouldBe(ReviewQueueItemStatus.Done);
+        gate.DecidedBy.ShouldBe("ops");
+        gate.DecidedAt.ShouldNotBeNull();
+        gate.SteerPrompt.ShouldBe(steer);
+        gate.Reasons.ShouldNotContain(r => r.StartsWith("superseded:", StringComparison.Ordinal));
+        var run = await RunAsync(seed.RunId, ct);
+        var waiting = run.Nodes.Single(n => n.NodeId == gate.NodeId && n.Iteration == gate.Iteration);
+        waiting.Status.ShouldBe(ReviewNodeStatus.Succeeded);
+        waiting.Outcome.ShouldBe("another-round");
+        run.Round.ShouldBe(4);
+        run.BotOnlyRounds.ShouldBe(0);
+        run.Status.ShouldBe(ReviewRunStatus.Queued);
+        run.Stage.ShouldBe(ReviewStage.Intake);
+        run.WaitingOn.ShouldBe(ReviewWaitingOn.Bot);
+        run.SteerPrompt.ShouldBe(steer);
+        run.PendingRoundHead.ShouldBeNull();
+        run.PendingRoundDueAt.ShouldBeNull();
+        run.PendingRoundMaxDueAt.ShouldBeNull();
+        run.PendingRoundFirstPushAt.ShouldBeNull();
+        run.PendingRoundLastPushAt.ShouldBeNull();
+        run.PendingRoundLastPushBy.ShouldBeNull();
+        run.PendingRoundDebounceSeconds.ShouldBeNull();
+        run.PendingRoundPushes.ShouldBe(0);
+        run.BehindHeadSha.ShouldBeNull();
+        run.BehindSince.ShouldBeNull();
+        run.BehindCommits.ShouldBeNull();
+        run.Iterations.Count.ShouldBe(2);
+        var next = run.Iterations.Single(i => i.Iteration == 2);
+        next.Round.ShouldBe(4);
+        next.Trigger.ShouldBe("another-round");
+        next.HeadSha.ShouldBeNull();
+        var intake = run.Nodes.Single(n => n.Iteration == 2);
+        intake.NodeId.ShouldBe(ReviewIntake.NodeId);
+        intake.ItemKey.ShouldBeNull();
+        intake.Status.ShouldBe(ReviewNodeStatus.Pending);
+        var post = DecisionPosts(seed).Single();
+        post.ShouldContain("ops");
+        post.ShouldContain("another round (round 4)");
+        return run;
+    }
+
+    private async Task IntakeAsync(Seeded seed, ReviewRun queued, CancellationToken ct, bool restart = false, string? notice = null)
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(SeedTime.AddDays(1)));
+        var lease = TimeSpan.FromSeconds(Math.Max(30, factory.Services.GetRequiredService<IOptions<ReviewExecutorSettings>>().Value.LeaseSeconds));
+        async Task ClaimAsync(bool busy)
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var store = scope.ServiceProvider.GetRequiredService<IReviewWorkflowExecutorStore>();
+            var now = clock.GetUtcNow().UtcDateTime;
+            if (!busy)
+                (await store.ClaimableRunIdsAsync(now - lease, ct)).ShouldContain(seed.RunId);
+            (await store.ClaimAsync(seed.RunId, now, now - lease, ct)).ShouldBe(busy ? 0 : 1);
+        }
+        await ClaimAsync(busy: false);
+        if (restart)
+        {
+            clock.Advance(TimeSpan.FromSeconds(1));
+            await ClaimAsync(busy: true);
+            clock.Advance(lease);
+            await ClaimAsync(busy: false);
+        }
+
+        seed.Pr.Push(SecondHead, [], "");
+        var nextId = queued.Iterations.Single(i => i.Iteration == 2).Id;
+        var intakeId = queued.Nodes.Single(n => n.Iteration == 2).Id;
+        await using (var scope = ReviewSystemViewer.CreateScope(factory.Services.GetRequiredService<IServiceScopeFactory>(), "antiphon"))
+        {
+            var services = scope.ServiceProvider;
+            var run = await services.GetRequiredService<IReviewWorkflowExecutorStore>().TrackedWalkRunAsync(seed.RunId, ct);
+            run.Status.ShouldBe(ReviewRunStatus.Running);
+            var iteration = run.Iterations.MaxBy(i => i.Iteration).ShouldNotBeNull();
+            iteration.Id.ShouldBe(nextId);
+            var workflow = await services.GetRequiredService<ReviewWorkflowService>()
+                .LoadPinnedAsync(services.GetRequiredService<IReviewStore>(), run.WorkflowRevisionId, ct);
+            var walk = new ReviewWalk(services, services.GetRequiredService<IReviewWalkStore>(), services.GetRequiredService<IUnitOfWork>(),
+                run, iteration, workflow, clock);
+            var frontier = walk.Frontier().ShouldNotBeNull();
+            frontier.Id.ShouldBe(intakeId);
+            frontier.Status.ShouldBe(ReviewNodeStatus.Pending);
+            var result = await ReviewIntakeSteps.IntakeAsync(walk, workflow.Node(ReviewIntake.NodeId).ShouldNotBeNull(), frontier, ct);
+            result.Kind.ShouldBe(NodeResultKind.Succeeded);
+            (await walk.SaveIfOpenAsync(ct)).ShouldBeTrue();
+        }
+        var saved = await RunAsync(seed.RunId, ct);
+        AssertSameWork(queued, saved);
+        saved.Nodes.Single(n => n.Id == intakeId).Status.ShouldBe(ReviewNodeStatus.Succeeded);
+        saved.Iterations.Single(i => i.Id == nextId).HeadSha.ShouldBe(SecondHead);
+        saved.Iterations.Single(i => i.Iteration == 1).HeadSha.ShouldBe(ReviewedHead);
+        saved.Subject.HeadSha.ShouldBe(SecondHead);
+        saved.Round.ShouldBe(4);
+        saved.BehindNoticeCommentId.ShouldBeNull();
+        if (notice is not null)
+        {
+            var edit = seed.Pr.Read(pr => pr.ConversationEdits.Single(e => e.CommentId == notice));
+            edit.Body.ShouldContain("Round 4 is reviewing");
+            edit.Body.ShouldContain(SecondHead[..7]);
+        }
+    }
+
+    private static string Status(Seeded seed, string head)
+    {
+        var status = seed.Pr.Status(ReviewWalk.ApprovalStatusContext, head).ShouldNotBeNull();
+        status.State.ShouldBe(CodeHostStatusState.Pending);
+        return status.Description;
+    }
+
+    private static string BehindComment(Seeded seed) =>
+        seed.Pr.Read(pr => pr.ConversationReplies.Single(b => b.Contains("Antiphon review is behind")));
+
+    private static void AssertGuidance(string text)
+    {
+        text.ShouldContain("Another round");
+        text.ShouldContain("gate");
+        text.ShouldNotContain("/antiphon recheck");
+    }
+
+    private async Task AssertCommandDeliveryAsync(Seeded seed, CancellationToken ct)
+    {
+        var host = factory.Host;
+        var clock = new FakeTimeProvider(new DateTimeOffset(SeedTime.AddDays(1)));
+        var repo = new ReviewPollingRepo { Repo = CommandRepo };
+        ReviewPoller Start() => new(factory.Services.GetRequiredService<IServiceScopeFactory>(), new ReviewPollingState(),
+            Options.Create(new ReviewPollingSettings()), clock, NullLogger<ReviewPoller>.Instance);
+        async Task<ReviewPollingCommandClaim> ClaimAsync(string id)
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var claim = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Set<ReviewPollingCommandClaim>().AsNoTracking()
+                .SingleAsync(c => c.RepositoryKey == CommandIdentity.Key && c.PrNumber == seed.Number && c.CommentId == id, ct);
+            var reply = claim.Reply.ShouldNotBeNull();
+            reply.ShouldContain(ReviewCommand.AnswerTag(id));
+            reply.ShouldContain("Not queued");
+            AssertGuidance(reply);
+            return claim;
+        }
+        string[] Received(string id) => seed.Pr.Read(pr => pr.ConversationReplies.Where(b => b.Contains(ReviewCommand.AnswerTag(id))).ToArray());
+
+        const string review = "257001", recheck = "257002";
+        using var poller = Start();
+        host.ContainsPullRequest = (target, number) => target.Repo == CommandRepo && number == seed.Number;
+        try
+        {
+            host.Comment(seed.Number, review, "ops", "MEMBER", "/antiphon review", clock.GetUtcNow().UtcDateTime);
+            (await poller.PollRepositoryAsync(repo, "test", ct)).Error.ShouldBeNull();
+            var delivered = await ClaimAsync(review);
+            Received(review).Single().ShouldBe(delivered.Reply);
+            delivered.AcknowledgedAt.ShouldNotBeNull();
+
+            clock.Advance(TimeSpan.FromSeconds(1));
+            host.Comment(seed.Number, recheck, "ops", "MEMBER", "/antiphon recheck", clock.GetUtcNow().UtcDateTime);
+            using var barrier = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            barrier.CancelAfter(TimeSpan.FromSeconds(30));
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            host.BeforeConversationReply = async (target, token) =>
+            {
+                if (target.PrNumber != seed.Number || !entered.TrySetResult())
+                    return;
+                await release.Task.WaitAsync(token);
+                throw new CodeHostException(CodeHostFailureKind.Rejected, "synthetic loss before posting the answer");
+            };
+            var pass = poller.PollRepositoryAsync(repo, "test", barrier.Token);
+            ReviewPollingCommandClaim committed;
+            try
+            {
+                (await Task.WhenAny(entered.Task, pass).WaitAsync(barrier.Token)).ShouldBe(entered.Task);
+                committed = await ClaimAsync(recheck);
+                committed.AcknowledgedAt.ShouldBeNull();
+                Received(recheck).ShouldBeEmpty();
+            }
+            finally
+            {
+                release.TrySetResult();
+                await pass;
+            }
+            host.BeforeConversationReply = null;
+            (await pass).Error.ShouldBeNull();
+            (await ClaimAsync(recheck)).AcknowledgedAt.ShouldBeNull();
+            Received(recheck).ShouldBeEmpty();
+            using var restarted = Start();
+            (await restarted.PollRepositoryAsync(repo, "test", ct)).Error.ShouldBeNull();
+            Received(recheck).Single().ShouldBe(committed.Reply);
+            (await ClaimAsync(recheck)).AcknowledgedAt.ShouldNotBeNull();
+            Received(review).Single().ShouldBe(delivered.Reply);
+        }
+        finally
+        {
+            host.BeforeConversationReply = null;
+            host.ContainsPullRequest = null;
+        }
+    }
+
+    private async Task RefreshUpdateOnlyAsync(Guid runId, CodeHostPullRequest fresh, CancellationToken ct, string? refusal = null)
     {
         await using var scope = ReviewSystemViewer.CreateScope(factory.Services.GetRequiredService<IServiceScopeFactory>(), "antiphon");
         var service = scope.ServiceProvider.GetRequiredService<ReviewService>();
-        await service.RefreshAsync(runId, null, ct, fresh: fresh, updateOnly: true);
+        await service.RefreshAsync(runId, null, ct, fresh: fresh, updateOnly: true, refusal: refusal);
     }
 
-    private static async Task AssertProblemAsync(HttpResponseMessage response, HttpStatusCode status, string code)
+    private static async Task<string> AssertProblemAsync(HttpResponseMessage response, HttpStatusCode status, string code)
     {
         var body = await response.Content.ReadAsStringAsync();
         response.StatusCode.ShouldBe(status, body);
         response.Content.Headers.ContentType!.MediaType.ShouldBe("application/problem+json");
         var problem = JsonSerializer.Deserialize<JsonElement>(body);
         problem.GetProperty("code").GetString().ShouldBe(code);
+        return problem.GetProperty("detail").GetString().ShouldNotBeNull();
     }
 
     /// <summary>
@@ -490,13 +1066,24 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
     }
 
     private async Task<Seeded> SeedAsync(CancellationToken ct, string nodeId = "human-review",
-        ReviewGateKind kind = ReviewGateKind.ReviewGate, string routeOutcome = ReviewRoundsPolicy.RouteBotRoundLimit, string? repositoryKey = null)
+        ReviewGateKind kind = ReviewGateKind.ReviewGate, string routeOutcome = ReviewRoundsPolicy.RouteBotRoundLimit, string? repositoryKey = null,
+        bool restricted = false, string repo = Repo)
     {
         var number = Interlocked.Increment(ref _nextPr);
         var pr = factory.Host.Open(number, "Hold gate", "author", BaseSha, ReviewedHead, [], "");
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var definition = ReviewWorkflowYaml.LoadDefault();
+        if (restricted)
+        {
+            var approval = definition.Node("human-approve")!;
+            var parameters = new Dictionary<string, object?>(approval.Params) { ["decisions"] = new[] { "approve", "close" } };
+            definition = definition with
+            {
+                Nodes = definition.Nodes.Select(n => n == approval ? n with { Params = parameters } : n).ToArray(),
+                Edges = definition.Edges.Where(e => e.From != approval.Id || e.Label != "another-round").ToArray(),
+            };
+        }
         var hash = definition.Hash();
         await RevisionGate.WaitAsync(ct);
         ReviewWorkflowRevision revision;
@@ -523,7 +1110,7 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
         var gateId = Guid.NewGuid();
         var subject = new ReviewSubject
         {
-            Id = Guid.NewGuid(), Host = ReviewHost.GitHub, Repo = Repo, PrNumber = number, Title = "Hold gate", ProviderRepositoryKey = repositoryKey,
+            Id = Guid.NewGuid(), Host = ReviewHost.GitHub, Repo = repo, PrNumber = number, Title = "Hold gate", ProviderRepositoryKey = repositoryKey,
             AuthorLogin = "author", BaseRef = "main", HeadRef = $"fix/pr-{number}", BaseSha = BaseSha, HeadSha = ReviewedHead,
             CreatedAt = SeedTime,
         };
@@ -568,7 +1155,7 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
             Status = ReviewQueueItemStatus.Unassigned, OpenedAt = SeedTime,
         });
         await db.SaveChangesAsync(ct);
-        return new Seeded(runId, gateId, number, pr);
+        return new Seeded(runId, gateId, number, pr, repo);
     }
 
     private async Task<ReviewGate> GateAsync(Guid runId, CancellationToken ct)
@@ -589,14 +1176,69 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
             .SingleAsync(run => run.Id == runId, ct);
     }
 
-    private sealed record Seeded(Guid RunId, Guid GateId, int Number, ScriptedPr Pr);
+    private sealed record Seeded(Guid RunId, Guid GateId, int Number, ScriptedPr Pr, string Repo)
+    {
+        public string Rounds => $"/api/review-runs/{RunId}/rounds";
+    }
+
+    private sealed class RepoAccess(IHttpContextAccessor http, ConcurrentDictionary<string, int> listCalls) : IReviewRepoAccess
+    {
+        public Task<ReviewRepositoryPermission?> GetPermissionAsync(string repo, GitHubSignInUser user, CancellationToken ct) =>
+            Task.FromResult<ReviewRepositoryPermission?>(null);
+
+        public Task<string?> GetLoginPermissionAsync(string repo, string login, CancellationToken ct)
+        {
+            if (repo == Repo && http.HttpContext?.Request.Path == "/api/review-runs")
+                listCalls.AddOrUpdate(login, 1, (_, count) => count + 1);
+            return Task.FromResult<string?>(login switch { "ops" or "author" => "write", "reader" => "read", _ => null });
+        }
+    }
+
+    private sealed class EnqueueFailure : Exception;
+
+    internal sealed class EnqueueCut : SaveChangesInterceptor
+    {
+        internal Guid? RunId { get; set; }
+        internal int Failures { get; private set; }
+        private DbContext? _saving;
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
+            InterceptionResult<int> result, CancellationToken ct = default)
+        {
+            if (RunId is { } id && eventData.Context!.ChangeTracker.Entries<ReviewIteration>().Any(e =>
+                    e.State == EntityState.Added && e.Entity.RunId == id && e.Entity.Trigger == "another-round"))
+                _saving = eventData.Context;
+            return base.SavingChangesAsync(eventData, result, ct);
+        }
+
+        public override ValueTask<int> SavedChangesAsync(SaveChangesCompletedEventData eventData, int result, CancellationToken ct = default)
+        {
+            if (_saving is not null && _saving == eventData.Context)
+            {
+                _saving = null;
+                Failures++;
+                throw new EnqueueFailure();
+            }
+            return base.SavedChangesAsync(eventData, result, ct);
+        }
+    }
 
     public sealed class Factory : AntiphonWebAppFactory
     {
-        internal ScriptedCodeHost Host { get; } = new() { RefuseReusedNumbers = true, RepositoryIdentity = target => target.Repository };
+        internal EnqueueCut Cut { get; } = new();
+        internal ConcurrentDictionary<string, int> ListCalls { get; } = new();
+        internal ScriptedCodeHost Host { get; } = new()
+        {
+            RefuseReusedNumbers = true,
+            RepositoryIdentity = target => target.Repo == CommandRepo ? CommandIdentity : target.Repository,
+        };
 
         protected override void ApplyTestOverrides(IServiceCollection services)
         {
+            services.AddDbContext<AppDbContext>(options => options.AddInterceptors(Cut));
+            services.RemoveAll<IReviewRepoAccess>();
+            services.AddSingleton<IReviewRepoAccess>(sp => new RepoAccess(sp.GetRequiredService<IHttpContextAccessor>(), ListCalls));
+            services.PostConfigure<ReviewPolicySettings>(options => options.AuthorMayDecideRepos.Clear());
             services.RemoveAll<ICodeHost>();
             services.AddSingleton<ICodeHost>(Host);
             services.PostConfigure<ReviewExecutorSettings>(options => options.Enabled = false);
@@ -605,6 +1247,7 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
             {
                 options.AllowViewerHeader = true;
                 options.DefaultViewerLogin = "ops";
+                options.HeaderViewerRequiredRepoPermission = "write";
             });
         }
     }
