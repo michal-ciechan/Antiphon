@@ -184,7 +184,9 @@ internal sealed class RealHerdrContractTarget : IHerdrContractTarget
         Environment.GetEnvironmentVariable(ExeOverrideEnv) is { Length: > 0 } candidate ? candidate : null;
 
     public static string ExecutablePath =>
-        ExeOverride ?? HerdrPaneDisposalGuardedLiveTests.LiveFixture.InstalledExecutablePath;
+        HerdrReleaseMatrix.Resolve(Environment.GetEnvironmentVariable("ANTIPHON_HERDR_TEST_VERSION"),
+            ExeOverride, HerdrPaneDisposalGuardedLiveTests.LiveFixture.InstalledExecutablePath, HerdrReleaseMatrix.Staging,
+            HerdrReleaseMatrix.Read(), () => Directory.CreateTempSubdirectory("herdr-release-"));
 
     public string Name => HerdrContractTargets.Real;
     public bool IsReal => true;
