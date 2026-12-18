@@ -32,10 +32,12 @@ namespace Antiphon.Nightly
         /// NightlyDiagnostics.ParseRecords plus a DiscoveredCount property (the raw marker count the caller
         /// checks the parse against), so the text crosses into .NET once.
         /// </summary>
-        public static object ParseRecords(string text, string kind, string path)
+        public static object ParseRecords(string text, string kind, string path) => ParseRecords(text, kind, path, false);
+
+        internal static object ParseRecords(string text, string kind, string path, bool includeDisplayName)
         {
             var count = DiscoveredMarkerCount(text);
-            var parsed = NightlyDiagnostics.ParseRecords(text, kind, path);
+            var parsed = NightlyDiagnostics.ParseRecords(text, kind, path, includeDisplayName);
             PsValue.AddNote(parsed, "DiscoveredCount", count);
             return parsed;
         }

@@ -45,7 +45,11 @@ namespace Antiphon.Nightly
         /// ConvertFrom-NightlyDiagnosticLog: the diagnostic log at path as nodes ({ Nodes }), or - for a golden JSON log -
         /// the discovery or execution document it holds. kind: discovery or execution.
         /// </summary>
-        public static object Read(string path, string kind)
+        public static object Read(string path, string kind) => Read(path, kind, false);
+
+        // Impact also reconciles the TRX display with the terminal record carrying the UID.
+        // Keep the ordinary diagnostic and discovery document shapes unchanged.
+        internal static object Read(string path, string kind, bool includeDisplayName)
         {
             if (string.IsNullOrEmpty(path) || (!File.Exists(path) && !Directory.Exists(path))) throw Refuse("missing diagnostic " + path);
             var text = File.ReadAllText(path);
@@ -55,13 +59,13 @@ namespace Antiphon.Nightly
             {
                 var obj = NightlyJson.ParseText(text, 1024, true) ?? throw Refuse("unreadable diagnostic json " + path);
                 if (Same(kind, "discovery")) return DiscoveryDocument(obj, DiscoveryFormat);
-                if (Same(kind, "execution")) return ExecutionJson(obj);
+                if (Same(kind, "execution")) return ExecutionJson(obj, includeDisplayName);
                 return obj;
             }
             AssertPinnedVersions(text);
             // The record scan refuses in record order and counts the raw markers independently of framing, so an orphan
             // or ambiguous marker in display text still prevents a partial inventory.
-            var parsed = DiagScan.ParseRecords(text, kind, path);
+            var parsed = DiagScan.ParseRecords(text, kind, path, includeDisplayName);
             var discoveredCount = Convert.ToInt32(PsValue.Prop(parsed, "DiscoveredCount"), System.Globalization.CultureInfo.InvariantCulture);
             var error = PsValue.Str(PsValue.Prop(parsed, "Error"));
             if (error.Length > 0) throw Refuse(error);
@@ -188,7 +192,9 @@ namespace Antiphon.Nightly
         }
 
         /// <summary>ConvertFrom-NightlyExecutionJson: the golden execution document's terminal nodes ({ Nodes }).</summary>
-        public static object ExecutionJson(object document)
+        public static object ExecutionJson(object document) => ExecutionJson(document, false);
+
+        private static object ExecutionJson(object document, bool includeDisplayName)
         {
             var format = PsValue.Str(PsValue.Prop(document, "format"));
             if (!Same(format, ExecutionFormat)) throw Refuse("unknown execution format " + format);
@@ -209,8 +215,10 @@ namespace Antiphon.Nightly
                 var ns = PsValue.Str(PsValue.Prop(n, "namespace"));
                 var className = PsValue.Str(PsValue.Prop(n, "className"));
                 if (string.IsNullOrWhiteSpace(className)) className = string.IsNullOrWhiteSpace(ns) ? typeName : ns + "." + typeName;
-                nodes.Add(Note("Uid", uid, "State", state, "Outcome", state, "Type", typeName, "Method", PsValue.Str(PsValue.Prop(n, "method")),
-                    "Namespace", ns, "ClassName", className, "Excluded", false, "Categories", new object[0]));
+                var node = Note("Uid", uid, "State", state, "Outcome", state, "Type", typeName, "Method", PsValue.Str(PsValue.Prop(n, "method")),
+                    "Namespace", ns, "ClassName", className, "Excluded", false, "Categories", new object[0]);
+                if (includeDisplayName) PsValue.AddNote(node, "DisplayName", PsValue.Str(PsValue.Prop(n, "displayName")));
+                nodes.Add(node);
             }
             return Note("Nodes", nodes.ToArray());
         }

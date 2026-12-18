@@ -153,6 +153,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         received.PriorFailuresPath.ShouldBe(seed);
         var preparedSuites = new List<string>();
         var starts = new List<string>();
+        NightlyRunState? impactState = null;
         var bindings = NightlyTestsWorld.SeamedBindings();
         bindings.ImpactSteps = state => new NightlyDispatchSteps
         {
@@ -172,6 +173,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             },
             RunChunk = (suite, chunk) =>
             {
+                impactState = state;
                 preparedSuites.ShouldBe(history.Policy.RequiredSuites);
                 var id = Field(suite, "id");
                 var name = Field(chunk, "id");
@@ -191,6 +193,22 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         receiver["suites"]!.AsArray().Count.ShouldBe(6);
         receiver["seamed"]!.GetValue<bool>().ShouldBeTrue();
         Doc(Path.Combine(received.LogRoot, "dispatch-schedule.json"))["entries"]!.AsArray()[0]!["priorFailure"]!.GetValue<bool>().ShouldBeTrue();
+        // Drive one native chunk with the receiver's actual Impact settings and a recording host.
+        using (var native = new NightlyChunkWorld())
+        {
+            var state = impactState.ShouldNotBeNull();
+            state.Host = native.Host;
+            state.StartedAt = native.Context().StartedAt;
+            state.PublishObservation = native.Published.Add;
+            var chunk = NightlyChunkWorld.Chunk("producer");
+            new NightlySuiteRunner(state).RunChunk(new NightlyPreparedSuite(native.Suite(), [chunk]), chunk);
+            var produced = (IDictionary)state.SuiteResults.Last();
+            var stem = Path.Combine(received.LogRoot, "antiphon-producer");
+            var diagnostic = Path.Combine(stem + "-execution", "log.diag");
+            produced["executionDiagnostic"].ShouldBe(diagnostic);
+            produced["executionDiagnosticDigest"].ShouldBe(NightlyPaths.FileSha256(diagnostic));
+            produced["trxDigest"].ShouldBe(NightlyPaths.FileSha256(stem + ".trx"));
+        }
         received.SelectionDigest = new string('e', 64);
         var bad = NightlyTests.Run(received, w.Night.Host(), NightlyTestsWorld.SeamedBindings());
         bad.Refusal.ShouldContain("selection-hop-digest");
@@ -344,6 +362,15 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                 Replace(diag, "K-B", "K-other", () => parameter.DenyProof("impact-terminal-uid", "parameter-substitution"));
                 Replace(diag, "Passed", "Failed", () => parameter.DenyProof("impact-terminal-outcome", "terminal-failed"));
                 Replace(results, "Run(B)", "Run(A)", () => parameter.DenyProof("impact-terminal-case", "trx-only-duplicate"));
+                parameter.RejectProof(parameter.Summary, d =>
+                {
+                    var row = d["suites"]![0]!.AsObject();
+                    row.Remove("executionDiagnostic");
+                    row.Remove("executionDiagnosticDigest");
+                    row.Remove("trxDigest");
+                }, "impact-execution-digest", "missing-binding");
+                Replace(results, "Run(B)", "Run(C)", () =>
+                    Replace(diag, "Run(B)", "Run(C)", () => parameter.DenyProof("impact-execution-digest", "changed-pair")));
             },
             _ => Replace(Path.Combine(w.OldLog, "antiphon-K.trx"), "Run(B)", "Run(C)", () =>
                 w.DenyProof("impact-terminal-case", "carried-trx-only-substitution")),
@@ -436,6 +463,13 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         w.StageGreen("impact-carry");
         Replace(Path.Combine(w.OldLog, "antiphon-K.trx"), "Run(B)", "Run(A)", () =>
             w.DenyProof("impact-terminal-case", "impact-origin-trx-only"));
+        foreach (var impact in new[] { false, true })
+        {
+            using var invalid = new World(history, impactSource: impact, substituteBeforeExport: true);
+            invalid.Settle().CreditKind.ShouldBeEmpty("substituted-before-export");
+            invalid.Reason.ShouldBe("impact-terminal-case", $"original evidence impact={impact}");
+            File.Exists(invalid.Green).ShouldBeFalse();
+        }
         var native = history.Policy.RequiredSuites.Where(s => s is not ("client" or "scripts")).ToArray();
         var skip = native.OrderBy(s => "groups-planned-" + s + ".json", StringComparer.OrdinalIgnoreCase).Select(s => (suite: s, chunk: s == "antiphon" ? "K" : s.Replace("-", "")))
             .Select(p => new { p.suite, p.chunk, classes = new[] { "Cases." + p.chunk + "Tests" }, passedSha = history.B }).ToArray();
@@ -866,7 +900,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
 
         internal World(ImpactHistory h, bool impactSource = false, bool direct = false, bool whole = false,
             bool badCold = false, bool wrongRange = false, bool packs = true, bool stopped = false,
-            bool windowsExclusions = false, bool? earlierFailure = null)
+            bool windowsExclusions = false, bool? earlierFailure = null, bool substituteBeforeExport = false)
         {
             _history = h;
             _badCold = badCold;
@@ -908,7 +942,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             });
             Bind(request);
             Write(Path.Combine(OldLog, "owner.json"), new { runId = Source, candidateId = Id(h.B), sha = h.B, startedAt = Now });
-            Plans(OldLog, timing, Source, h.B, request.SelectionMode);
+            Plans(OldLog, timing, Source, h.B, request.SelectionMode, substituteBeforeExport);
             if (stopped)
             {
                 var path = Path.Combine(OldLog, "summary.json");
@@ -1013,7 +1047,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         }
 
         private static readonly DateTime NightTime = DateTime.Parse(Now, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal);
-        private void Plans(string log, string timing, string run, string sha, string scope)
+        private void Plans(string log, string timing, string run, string sha, string scope, bool substituteBeforeExport = false)
         {
             var policy = _history.Policy;
             var old = run == Source;
@@ -1082,7 +1116,8 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                     }
                     File.SetLastWriteTimeUtc(diag, NightTime);
                     Trx(stem + ".trx", Definition(name, cls, "Run") + (parameter ? Definition("second", cls, "Run") : "") + (skip ? Definition(name + "L", cls, "Linux") : ""),
-                        TrxRow(name, parameter ? "Run(A)" : "Run", fail ? "Failed" : "Passed") + (parameter ? TrxRow("second", "Run(B)", "Passed") : "") +
+                        TrxRow(name, parameter ? "Run(A)" : "Run", fail ? "Failed" : "Passed") +
+                        (parameter ? TrxRow("second", substituteBeforeExport ? "Run(A)" : "Run(B)", "Passed") : "") +
                         (skip ? TrxRow(name + "L", "Linux", "NotExecuted") : ""), fail ? 0 : parameter ? 2 : 1, fail ? 1 : 0, skip ? 1 : 0);
                 }
                 if (process) continue;
@@ -1115,6 +1150,17 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                 requiredSuites = policy.RequiredSuites, selectionAttemptDigest = NightlyPaths.FileSha256(Path.Combine(attempt, "selection-attempt.json")),
                 impactDigest = selector["impactDigest"]?.ToString(), reasons = Array.Empty<string>(), coverageComplete = !old, testsPassed = !old,
                 succeeded = !old, reportDelivered = !old, suites = rows })!.AsObject();
+            if (scope == "Impact")
+                foreach (var row in summary["suites"]!.AsArray())
+                {
+                    var id = row!["id"]!.ToString();
+                    if (id is "client" or "scripts") continue;
+                    var stem = Path.Combine(log, id + "-" + row["chunk"]);
+                    var diagnostic = Path.Combine(stem + "-execution", "run.diag");
+                    row["executionDiagnostic"] = diagnostic;
+                    row["executionDiagnosticDigest"] = NightlyPaths.FileSha256(diagnostic);
+                    row["trxDigest"] = NightlyPaths.FileSha256(stem + ".trx");
+                }
             if (!old) SummaryChange?.Invoke(summary);
             Write(Path.Combine(log, "summary.json"), summary);
         }
