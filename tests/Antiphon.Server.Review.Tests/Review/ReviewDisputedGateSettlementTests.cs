@@ -217,6 +217,99 @@ public sealed class ReviewDisputedGateSettlementTests
         queries.ShouldHaveSingleItem().ShouldContain("resolvedBy { login }");
     }
 
+    [Test]
+    public async Task C2599_general_lead_in_cannot_dispute_the_only_named_item()
+    {
+        var run = Run();
+        var (f4, f5) = (Finding("F4", run.Id), Finding("F5", run.Id));
+        var events = new List<ReviewFindingEvent>();
+        var signals = new List<ReviewLearnSignal>();
+        var review = new CodeHostSubmittedReview("r9", 12, "author", "NONE",
+            BodyQuote + "\n\nThe cache policy is by design. F4 fixed in abc1234.", "COMMENTED", Created.AddMinutes(30));
+        Task ApplyAsync() => ReviewConversationReplies.ApplyAsync(run, [f4, f5], [], [review],
+            null, "author", true, new ReviewReplyIntentSettings { Enabled = false }, null, null, Now,
+            events.Add, signals.Add, CancellationToken.None);
+
+        await ApplyAsync();
+
+        var reply = f4.Events.ShouldHaveSingleItem();
+        reply.Action.ShouldBe(ReviewFindingAction.Fixed);
+        reply.Intent.ShouldBe(ReviewReplyIntent.FixedOrWillFix);
+        f4.Status.ShouldBe(ReviewFindingStatus.WillFix);
+        reply.Text.ShouldBe("F4 fixed in abc1234.\n\n(pr review r9 F4)");
+        events.ShouldHaveSingleItem().Id.ShouldBe(reply.Id);
+        var signal = signals.ShouldHaveSingleItem();
+        signal.FindingId.ShouldBe(f4.Id);
+        signal.FindingEventId.ShouldBe(reply.Id);
+        signal.Outcome.ShouldBe(ReviewReplyIntent.FixedOrWillFix);
+        f5.Status.ShouldBe(ReviewFindingStatus.Open);
+        f5.Events.ShouldBeEmpty();
+
+        await ApplyAsync();
+
+        events.ShouldHaveSingleItem().Id.ShouldBe(reply.Id);
+        signals.ShouldHaveSingleItem().Id.ShouldBe(signal.Id);
+        f4.Events.ShouldHaveSingleItem().Id.ShouldBe(reply.Id);
+        f5.Events.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void C2599_each_item_uses_its_own_key_title_or_location()
+    {
+        var (f4, f5, f7) = (Finding("F4"), Finding("F5"), Finding("F7"));
+        f4.Title = "Avoid a redundant check";
+        f5.Title = "Remove the duplicate import";
+        f7.Title = "Handle cancellation in the worker";
+        (f5.FilePath, f7.FilePath, f7.LineStart) = ("src/Imports.cs", "src/Job.cs", 42);
+        IReadOnlyList<ReviewStatementBinding> Bind(string text) => ReviewConversationReplies.BindItems(text, [f4, f5, f7]);
+
+        var items = Bind("- **F4**: removed; Remove the duplicate import is intentional.\nsrc/Job.cs:42 fixed.");
+        items.Count.ShouldBe(3);
+        items.Select(b => (b.Findings.ShouldHaveSingleItem().Key, b.Text, b.Ambiguous)).ShouldBe([
+            ("F4", "- **F4**: removed;", false),
+            ("F5", "Remove the duplicate import is intentional.", false),
+            ("F7", "src/Job.cs:42 fixed.", false),
+        ]);
+        Bind("F4 and F5 are fixed.").ShouldHaveSingleItem().Findings.ShouldBe([f4, f5]);
+        Bind("- **F7**: by design, see F4").ShouldHaveSingleItem().Findings.ShouldBe([f7]);
+        const string successive = "F4: fixed. F4: verified. Tests pass.";
+        var joined = Bind(successive).ShouldHaveSingleItem();
+        joined.Findings.ShouldBe([f4]);
+        joined.Text.ShouldBe(successive);
+
+        f7.Title = f5.Title;
+        var mixed = Bind("Remove the duplicate import is intentional. F4 fixed.");
+        mixed.Count.ShouldBe(2);
+        mixed[0].Ambiguous.ShouldBeTrue();
+        mixed[0].Findings.ShouldBe([f5, f7]);
+        mixed[0].Text.ShouldBe("Remove the duplicate import is intentional.");
+        mixed[1].Ambiguous.ShouldBeFalse();
+        mixed[1].Findings.ShouldBe([f4]);
+        mixed[1].Text.ShouldBe("F4 fixed.");
+    }
+
+    [Test]
+    public void C2599_only_a_unique_whole_file_names_a_finding()
+    {
+        var (f4, f5, f7) = (Finding("F4"), Finding("F5"), Finding("F7"));
+        (f5.FilePath, f5.LineStart) = ("src/Imports.cs", 3);
+        (f4.LineStart, f7.LineStart) = (10, 20);
+        ReviewFinding[] all = [f4, f5, f7];
+        IReadOnlyList<ReviewStatementBinding> Bind(string text) => ReviewConversationReplies.BindItems(text, all);
+
+        const string answer = "Removed `src/Imports.cs`.";
+        var item = Bind(answer).ShouldHaveSingleItem();
+        item.Ambiguous.ShouldBeFalse();
+        item.Findings.ShouldBe([f5]);
+        item.Text.ShouldBe(answer);
+        foreach (var text in new[] { "src/Service.cs", "Imports.cs", "lib/src/Imports.cs", "src/Imports.cs.bak",
+                     "src/Imports.cs:30", "> src/Imports.cs\n\nThanks." })
+            Bind(text).ShouldBeEmpty(text);
+        ReviewConversationReplies.Bind(answer, all).ShouldBeNull();
+        Bind("src/Service.cs:20 fixed.").ShouldHaveSingleItem().Findings.ShouldBe([f7]);
+        Bind("F4: removed src/Imports.cs").ShouldHaveSingleItem().Findings.ShouldBe([f4]);
+    }
+
     private const string BodyQuote = """
         > **Antiphon review**, round 1 (iteration 1)
         >
