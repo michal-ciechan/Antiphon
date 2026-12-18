@@ -72,8 +72,16 @@ public class C1514HostLoadNativeOverheadTests(C1514HostLoadFixture fixture)
         // before taking CPU snapshots so the comparison uses the same wall-clock window.
         await using var off = new NativeRunner(fixture.PrivatePath());
         await using var on = new NativeRunner(fixture.PrivatePath());
-        var addresses = await Task.WhenAll(StartAsync(off, false, pair), StartAsync(on, true, pair));
-        using var http = new HttpClient { BaseAddress = addresses[1], Timeout = TimeSpan.FromSeconds(3) };
+        // Start the control first so four cold runners don't compete for CPU. Allow twice
+        // its measured startup for the sampler, with a 5s floor (2 x 2.49s in rc 691dca88).
+        // Reserve 170s of the 230s watchdog for warmup, measurement, history and cleanup.
+        var startupLimit = TimeSpan.FromSeconds(60);
+        var (_, baseline) = await StartAsync(off, false, pair, startupLimit);
+        var remaining = startupLimit - baseline;
+        if (remaining <= TimeSpan.Zero) throw new TimeoutException($"Pair {pair} exhausted startup time on the control.");
+        var budget = TimeSpan.FromSeconds(Math.Max(5, 2 * baseline.TotalSeconds));
+        var (address, _) = await StartAsync(on, true, pair, budget < remaining ? budget : remaining);
+        using var http = new HttpClient { BaseAddress = address, Timeout = TimeSpan.FromSeconds(3) };
 
         using (TestTrace.ChunkSpan("C1514 native warmup", "pair", pair))
         {
@@ -115,7 +123,7 @@ public class C1514HostLoadNativeOverheadTests(C1514HostLoadFixture fixture)
         return (offCpu, new(onCpu, samples, measured.Length, measured[index], bytes, on.Requests, page.Samples.Count));
     }
 
-    private async Task<Uri> StartAsync(NativeRunner runner, bool enabled, int pair)
+    private async Task<(Uri Address, TimeSpan Elapsed)> StartAsync(NativeRunner runner, bool enabled, int pair, TimeSpan timeout)
     {
         var root = runner.Root;
         Directory.CreateDirectory(root);
@@ -141,11 +149,19 @@ public class C1514HostLoadNativeOverheadTests(C1514HostLoadFixture fixture)
         using var startupTrace = TestTrace.ChunkSpan("C1514 native child startup", "enabled", enabled);
         startupTrace?.SetTag("pair", pair);
         var startup = Stopwatch.StartNew();
-        var address = await runner.StartAsync(info);
-        Console.WriteLine(FormattableString.Invariant($"C1514 startup pair={pair} enabled={enabled} elapsedMs={startup.Elapsed.TotalMilliseconds:F1}"));
+        Uri address;
+        try
+        {
+            address = await runner.StartAsync(info, timeout);
+        }
+        finally
+        {
+            startup.Stop();
+            Console.WriteLine(FormattableString.Invariant($"C1514 startup pair={pair} enabled={enabled} elapsedMs={startup.Elapsed.TotalMilliseconds:F1} budgetMs={timeout.TotalMilliseconds:F1}"));
+        }
         address.Port.ShouldNotBe(17204);
         address.Port.ShouldNotBe(8080);
-        return address;
+        return (address, startup.Elapsed);
     }
 
     private static async Task<Tick[]> ReadTicksAsync(ChannelReader<Tick> ticks, int count, TimeSpan timeout, long notBefore = long.MinValue)
@@ -199,7 +215,7 @@ public class C1514HostLoadNativeOverheadTests(C1514HostLoadFixture fixture)
                 "known", "Lease", 0, 4, 0, null, 6), context.RequestAborted);
         }
 
-        public async Task<Uri> StartAsync(ProcessStartInfo info)
+        public async Task<Uri> StartAsync(ProcessStartInfo info, TimeSpan timeout)
         {
             _process.StartInfo = info;
             _process.OutputDataReceived += (_, e) => Capture(e.Data);
@@ -208,7 +224,7 @@ public class C1514HostLoadNativeOverheadTests(C1514HostLoadFixture fixture)
             _started.ShouldBeTrue();
             _process.BeginOutputReadLine();
             _process.BeginErrorReadLine();
-            return await _listening.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            return await _listening.Task.WaitAsync(timeout);
         }
 
         private void Capture(string? line)
