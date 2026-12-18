@@ -247,6 +247,15 @@ internal sealed class LandingGitFixture : IAsyncDisposable
         internal const string Name = "C448 Fixture";
         internal const string Email = "fixture@example.invalid";
         internal LandSourceCoordinates? KnownBranches { get; set; }
+        internal Action<LandingDestination, string, LandingRemoteObservation>? AfterObservation { get; set; }
+        public override async Task<LandingRemoteObservation> ObserveAsync(string repository, LandingDestination destination,
+            string sourceSha, string observationRef, CancellationToken ct)
+        {
+            var result = await base.ObserveAsync(repository, destination, sourceSha, observationRef, ct);
+            AfterObservation?.Invoke(destination, sourceSha, result);
+            return result;
+        }
+
         public List<string[]> Trace { get; } = [];
         public string? HooksPathOverride { get; set; }
         /// <summary>CARD-0688: every command with the directory it ran in.</summary>

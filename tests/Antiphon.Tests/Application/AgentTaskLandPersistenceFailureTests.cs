@@ -1,3 +1,5 @@
+using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -133,20 +135,33 @@ public sealed class AgentTaskLandPersistenceFailureTests
         await Should.ThrowAsync<LandingSafetyHarness.InjectedSaveFailure>(() => h.RunAsync());
         h.Fault.Triggered.ShouldBeTrue();
         var before = (await h.OperationAsync()).ShouldNotBeNull();
+        before.Phase.ShouldBe(LandPhase.PushStarted);
         before.PushExitCode.HasValue.ShouldBe(afterCommit);
+        if (afterCommit) before.PushExitCode.ShouldBe(0);
+        before.Publication.ShouldBe(LandPublicationOutcome.Unconfirmed);
         before.RemoteConfirmedAt.ShouldBeNull();
         h.Fixture.Git.Trace.ShouldNotContain(a => a.Contains("remove"));
         Directory.Exists(h.Fixture.Source).ShouldBeTrue();
-        (await h.Fixture.RequiredAsync(h.Fixture.Remote, "rev-parse", h.Fixture.TargetRef)).Trim().ShouldBe(source);
+        var target = (await h.Fixture.RequiredAsync(h.Fixture.Remote, "rev-parse", h.Fixture.TargetRef)).Trim();
+        target.ShouldBe(source);
+        var verified = before.VerifiedSourceSha.ShouldNotBeNull();
+        var destination = new LandingDestination(before.RemoteName, before.DestinationFullRef, before.RemoteFingerprint);
+
         h.Fixture.Git.Trace.Clear();
         await h.RestartServicesAsync();
+        var observations = new List<(LandingDestination Destination, string SourceSha, LandingRemoteObservation Result)>();
+        h.Fixture.Git.AfterObservation = (dest, sha, result) => observations.Add((dest, sha, result));
+        h.Fixture.Git.Observed.ShouldBeFalse();
         await h.RunAsync();
         var after = (await h.OperationAsync()).ShouldNotBeNull();
         after.Id.ShouldBe(before.Id);
+        observations.ShouldContain(o => o.Destination == destination && o.SourceSha == verified
+            && o.Result.Reason == null && o.Result.ContainsSource && o.Result.Sha == target);
+        after.ObservedRemoteTargetSha.ShouldBe(target);
         after.RemoteConfirmedAt.ShouldNotBeNull();
+        new AgentTaskLandingState().HasPublication(after).ShouldBeTrue();
         after.Cleanup.ShouldBe(LandCleanupStatus.Complete);
-        h.Fixture.Git.Trace.ShouldNotContain(a => a[0] == "push");
-        h.Fixture.Git.Trace.ShouldContain(a => a[0] == "ls-remote");
+        h.Fixture.Git.Trace.Count(a => GitSubcommand.Of(a) == "push").ShouldBe(0);
         await h.Fixture.AssertRemoteSourceAsync();
     }
 
