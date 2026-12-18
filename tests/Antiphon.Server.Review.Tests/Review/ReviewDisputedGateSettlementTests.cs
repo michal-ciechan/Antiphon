@@ -346,6 +346,21 @@ public sealed class ReviewDisputedGateSettlementTests
         }
     }
 
+    [Test]
+    [Arguments("src/Imports.cs~")]
+    [Arguments("@src/Imports.cs")]
+    public async Task C2599_a_longer_filename_cannot_dispute_the_unique_file(string filename)
+    {
+        var run = Run();
+        var f5 = Finding("F5", run.Id);
+        (f5.FilePath, f5.LineStart) = ("src/Imports.cs", 3);
+
+        await ApplyReviewAsync(run, $"Removed `{filename}` by design.", f5);
+
+        f5.Status.ShouldBe(ReviewFindingStatus.Open);
+        f5.Events.ShouldBeEmpty();
+    }
+
     private static Task ApplyReviewAsync(ReviewRun run, string body, params ReviewFinding[] findings) =>
         ReviewConversationReplies.ApplyAsync(run, findings, [],
             [new CodeHostSubmittedReview("r9", 12, "author", "NONE", body, "COMMENTED", Created.AddMinutes(30))],
