@@ -1,7 +1,8 @@
 import { createElement, type ComponentProps, type ComponentType } from 'react'
 import { describe, expect, test, vi } from 'vitest'
 import { renderWithProviders, screen, userEvent, within } from '../../../test/utils'
-import type { DeckDetail } from './deckApi'
+import downloadSource from '../../../../../server/Application/Review/Deck/ReviewDeckHtml.cs?raw'
+import type { DeckDetail, DeckSlide } from './deckApi'
 import { deckRefUrl } from './deckLinks'
 import { deckCoverage, deckCoverageLabel } from './deckCoverageSummary'
 import { DeckShell } from './DeckShell'
@@ -11,9 +12,12 @@ import { slideForKey } from './deckNav'
 vi.mock('@xyflow/react', async (importOriginal) => {
   const original = await importOriginal<typeof import('@xyflow/react')>()
   type CanvasProps = ComponentProps<typeof original.ReactFlow>
-  function Canvas({ nodes, nodeTypes, onNodeClick, onNodesChange }: CanvasProps) {
+  function Canvas({ nodes, edges, nodeTypes, onNodeClick, onNodesChange }: CanvasProps) {
     return (
       <div>
+        {edges?.map((edge) => (
+          <span key={edge.id} data-testid="edge" data-from={edge.source} data-to={edge.target} data-stroke={edge.style?.stroke} />
+        ))}
         {nodes?.map((node) => {
           const View = nodeTypes?.[node.type ?? ''] as ComponentType<{ data: unknown }> | undefined
           return (
@@ -90,7 +94,140 @@ function renderAt(hash: string) {
   return renderWithProviders(<DeckShell detail={detail} />)
 }
 
+function storyDeck(historical: boolean) {
+  const copy = structuredClone(detail)
+  const [change, path] = copy.story.slides
+  const graph = path.columns[0][0]
+  if (graph.type !== 'flow') throw new Error('Expected the save graph')
+  graph.edges = [{ from: 'old', to: 'save', state: 'removed' }, { from: 'save', to: 'release', state: 'added' }]
+  const story: DeckSlide = {
+    kicker: 'Before and after', title: 'Releasing a lease', layout: 'two',
+    columns: [
+      historical ? [{ type: 'card', title: 'Earlier summary', body: { text: 'It leaked', label: 'inferred' } }] : change.columns[0],
+      [graph],
+    ],
+  }
+  path.title = 'Before and after'
+  path.columns = [[{ ...graph, id: 'flow2' }]]
+  copy.deck.slides = 2
+  copy.story.slides = historical ? [path, story] : [story, path]
+  return { copy, storyAt: historical ? '2' : '1', pathAt: historical ? '1' : '2' }
+}
+
+// Parse the actual download into a detached document. Its script and listeners only see this fixture's navigation.
+function openDownload(copy: DeckDetail, start: string) {
+  const html = downloadSource.slice(downloadSource.indexOf('<!doctype html>'), downloadSource.lastIndexOf('</html>') + 7)
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  doc.getElementById('story')!.textContent = JSON.stringify(copy.story)
+  doc.getElementById('hunks')!.textContent = JSON.stringify(copy.hunks)
+  doc.getElementById('images')!.textContent = '{}'
+  const location = { hash: '#/' + start }
+  const history = { replaceState: (_state: unknown, _title: string, hash: string) => { location.hash = hash } }
+  const run = new Function('document', 'window', 'location', 'history', doc.querySelector('script:not([type])')!.textContent!)
+  run(doc, new EventTarget(), location, history)
+  return doc
+}
+
 describe('the React deck (GitHub #221)', () => {
+  test('C2566_ReactStory', async () => {
+    for (const historical of [false, true]) {
+      const { copy, storyAt, pathAt } = storyDeck(historical)
+      window.history.replaceState(null, '', '/reviews/r1/decks/d1#/' + storyAt)
+      const view = renderWithProviders(<DeckShell detail={copy} />)
+      const checkStory = () => {
+        expect(screen.queryByTestId('flow-node-old')).toBeInTheDocument()
+        expect(screen.getByTestId('deck-shell')).toHaveAttribute('data-slide', storyAt)
+        for (const [id, state, label] of [['old', 'removed', 'Save without release'], ['save', 'changed', 'Lease.SaveAsync'], ['release', 'added', 'Release the lock']]) {
+          const node = screen.getByTestId('flow-node-' + id)
+          expect(node).toHaveAttribute('data-state', state)
+          expect(node).toHaveTextContent(label)
+        }
+        const edges = screen.getAllByTestId('edge')
+        expect(edges).toHaveLength(2)
+        expect(edges.map(({ dataset }) => [dataset.from, dataset.to, dataset.stroke])).toEqual([
+          ['old', 'save', '#e03131'], ['save', 'release', '#2f9e44'],
+        ])
+        expect(screen.queryByTestId('flow-toggle')).toBeNull()
+      }
+      const checkPath = (after: boolean) => {
+        expect(screen.getByTestId('deck-shell')).toHaveAttribute('data-slide', pathAt)
+        expect(screen.getByTestId('flow-toggle')).toBeVisible()
+        expect(screen.getByTestId('flow-node-save')).toBeInTheDocument()
+        expect(screen.queryByTestId('flow-node-release') !== null).toBe(after)
+        expect(screen.queryByTestId('flow-node-old') !== null).toBe(!after)
+      }
+      checkStory()
+      await userEvent.keyboard('B')
+      checkStory()
+      await userEvent.keyboard(pathAt)
+      checkPath(true)
+      await userEvent.click(within(screen.getByTestId('flow-toggle')).getByText('Before'))
+      checkPath(false)
+      await userEvent.keyboard(storyAt)
+      checkStory()
+      await userEvent.keyboard('b')
+      checkStory()
+      await userEvent.keyboard(pathAt)
+      checkPath(false)
+      await userEvent.click(screen.getByTestId('flow-node-save'))
+      expect(await screen.findByTestId('hunk-h1')).toHaveTextContent('@@ -10,3 +10,4 @@')
+      await userEvent.keyboard('{Escape}')
+      expect(screen.queryByTestId('hunk-h1')).toBeNull()
+      checkPath(false)
+      view.unmount()
+    }
+  })
+
+  test('C2566_OfflineStory', () => {
+    for (const historical of [false, true]) {
+      const { copy, storyAt, pathAt } = storyDeck(historical)
+      const doc = openDownload(copy, storyAt)
+      const key = (key: string) => doc.dispatchEvent(new KeyboardEvent('keydown', { key }))
+      const toggle = doc.getElementById('ba')!
+      const node = (state: string) => doc.querySelector<HTMLElement>('.flow .node.' + state)
+      const checkStory = () => {
+        expect(node('removed')?.querySelector('span')?.textContent).toBe('Save without release')
+        expect(doc.getElementById('pos')!.textContent).toBe(storyAt + ' / 2')
+        expect(node('changed')?.querySelector('span')?.textContent).toBe('Lease.SaveAsync')
+        expect(node('added')?.querySelector('span')?.textContent).toBe('Release the lock')
+        const lines = doc.querySelectorAll('.flow svg line')
+        expect(lines).toHaveLength(2)
+        const x = (state: string) => parseInt(node(state)!.style.left)
+        const y = (state: string) => parseInt(node(state)!.style.top) + 22
+        for (const [i, from, to, color] of [[0, 'removed', 'changed', '#cf222e'], [1, 'changed', 'added', '#1a7f37']] as const) {
+          expect(['x1', 'y1', 'x2', 'y2'].map((a) => Number(lines[i].getAttribute(a)))).toEqual([x(from) + 170, y(from), x(to), y(to)])
+          expect(lines[i].getAttribute('stroke')).toBe(color)
+        }
+        expect(toggle.hidden).toBe(true)
+      }
+      const checkPath = (after: boolean) => {
+        expect(doc.getElementById('pos')!.textContent).toBe(pathAt + ' / 2')
+        expect(toggle.hidden).toBe(false)
+        expect(node('changed')).not.toBeNull()
+        expect(node('added') !== null).toBe(after)
+        expect(node('removed') !== null).toBe(!after)
+      }
+      checkStory()
+      key('B')
+      checkStory()
+      key(pathAt)
+      checkPath(true)
+      toggle.click()
+      checkPath(false)
+      key(storyAt)
+      checkStory()
+      key('b')
+      checkStory()
+      key(pathAt)
+      checkPath(false)
+      node('changed')!.click()
+      expect(doc.querySelector('#drawer.open')?.textContent).toContain('@@ -10,3 +10,4 @@')
+      key('Escape')
+      expect(doc.querySelector('#drawer.open')).toBeNull()
+      checkPath(false)
+    }
+  })
+
   test('C2562 long labels and subtitles wrap and leave room for the next node in the column', async () => {
     const label = 'Test builds block leg records of one booking, each with a drop copy sent to the matching trader'
     const symbol = 'SendMatchingTraderDropCopy'
