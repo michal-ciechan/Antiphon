@@ -5,44 +5,46 @@ using TUnit.Core;
 
 namespace Antiphon.Tests.Infrastructure;
 
-// CARD-1520: per-entry cleanup must keep the preflight reason, or a distinct
-// content/creation-record mismatch, with the deletion stage and path. The
-// refusal is what the checkpoint report persists. Deletion stays fail-closed.
+// The report persists the root preflight failure or the specific entry that failed custody.
 [Category("Unit")]
 public sealed class CheckpointPerEntryRefusalReasonTests
 {
     [Test]
-    public void Git_preflight_failure_keeps_the_reason_stage_and_path_and_does_not_unlink()
+    public void Git_preflight_failure_at_the_output_root_preserves_files_and_directories()
     {
-        var file = new HostCleanupCheckpointFixture();
-        file.Seal();
-        file.Io.GitResult = request => request.Arguments.Any(argument => argument == file.Payload)
-            ? new(0, "", "", true)
-            : new(0, "", "", false);
+        var f = new HostCleanupCheckpointFixture();
+        var child = Path.Combine(f.Root, "child");
+        f.Io.CreateDirectory(child);
+        f.Seal();
+        f.Io.GitRequests.Clear();
+        f.Io.GitResult = request => new(0, "", "", request.Arguments[^1] == f.Root);
 
-        var fileReason = file.Ledger.Remove(file.Root);
-        fileReason.ShouldBe(Refusal(file.Payload, "file", "preflight=git-timeout"),
-            "CARD-1520.Git_preflight_failure.file");
-        file.Io.Count("unlink", file.Payload).ShouldBe(0, "CARD-1520.Git_preflight_failure.file:unlink");
-        file.Io.Count("unlink").ShouldBe(0, "CARD-1520.Git_preflight_failure.file:no-unlink");
-        file.Io.Text(file.Payload).ShouldBe("original", "CARD-1520.Git_preflight_failure.file:bytes");
-        AssertPersisted(fileReason!, "CARD-1520.Git_preflight_failure.file");
+        var reason = f.Ledger.Remove(f.Root);
+        reason.ShouldBe("git-timeout");
+        f.Io.GitRequests.Select(request => request.Arguments[^1]).ShouldBe([f.Root]);
+        f.Io.Count("unlink").ShouldBe(0);
+        f.Io.Count("rmdir").ShouldBe(0);
+        f.Io.Text(f.Payload).ShouldBe("original");
+        f.Io.DirectoryExists(child).ShouldBeTrue();
+        AssertPersisted(reason!, "CARD-1520.Git_preflight_failure.root");
+    }
 
-        var directory = new HostCleanupCheckpointFixture();
-        var child = Path.Combine(directory.Root, "child");
-        directory.Io.CreateDirectory(child);
-        directory.Seal();
-        directory.Io.GitResult = request => request.Arguments.Any(argument => argument == child)
-            ? new(0, "", "", true)
-            : new(0, "", "", false);
+    [Test]
+    public void Direct_removal_checks_the_entire_output_once()
+    {
+        var f = new HostCleanupCheckpointFixture();
+        var child = Path.Combine(f.Root, "child");
+        f.Io.CreateDirectory(child);
+        f.Seal();
+        f.Io.GitRequests.Clear();
+        f.Io.Events.Clear();
 
-        var directoryReason = directory.Ledger.Remove(directory.Root);
-        directoryReason.ShouldBe(Refusal(child, "directory", "preflight=git-timeout"),
-            "CARD-1520.Git_preflight_failure.directory");
-        directoryReason.ShouldNotBe(fileReason, "CARD-1520.Git_preflight_failure.stage");
-        directory.Io.Count("rmdir", child).ShouldBe(0, "CARD-1520.Git_preflight_failure.directory:rmdir");
-        directory.Io.DirectoryExists(child).ShouldBeTrue("CARD-1520.Git_preflight_failure.directory:kept");
-        AssertPersisted(directoryReason!, "CARD-1520.Git_preflight_failure.directory");
+        f.Ledger.Remove(f.Root).ShouldBeNull();
+        f.Io.GitRequests.Select(request => request.Arguments[^1]).ShouldBe([f.Root]);
+        f.Io.Count("stream", f.Payload).ShouldBe(1);
+        f.Io.Count("unlink", f.Payload).ShouldBe(1);
+        f.Io.Count("rmdir", child).ShouldBe(1);
+        f.Io.DirectoryExists(f.Root).ShouldBeFalse();
     }
 
     [Test]
@@ -50,16 +52,14 @@ public sealed class CheckpointPerEntryRefusalReasonTests
     {
         var f = new HostCleanupCheckpointFixture();
         f.Seal();
-        var reads = 0;
-        f.Io.Before = (op, path) =>
-        {
-            if (op == "open-read" && path == f.Payload && ++reads == 2)
-                f.Io.Put(path, "changed!");
-        };
+        // Keep the same identity and length so only the digest distinguishes the edit.
+        f.Io.Nodes[f.Payload].Bytes = "changed!"u8.ToArray();
+        f.Io.Events.Clear();
 
         var reason = f.Ledger.Remove(f.Root);
-        reason.ShouldBe(Refusal(f.Payload, "file", "content-or-creation-record-mismatch"),
-            "CARD-1520.Changed_content.file");
+        reason.ShouldBe("output-ledger-mismatch; left in place: " + f.Payload);
+        f.Io.Count("stream", f.Payload).ShouldBe(1);
+        f.Io.Count("unlink").ShouldBe(0);
         reason.ShouldNotContain("preflight=", Case.Sensitive, "CARD-1520.Changed_content.distinct");
         reason.ShouldNotContain("git-timeout", Case.Sensitive, "CARD-1520.Changed_content.distinct-git");
         f.Io.Count("unlink", f.Payload).ShouldBe(0, "CARD-1520.Changed_content.file:unlink");
