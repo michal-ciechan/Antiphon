@@ -319,6 +319,8 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             h => DuplicateObservation(h, impact: false, failed: true),
             h => DuplicateObservation(h, impact: true, failed: true),
             h => DuplicateObservation(h, impact: true, failed: false),
+            h => ProjectedDuplicate(h, impact: false),
+            h => ProjectedDuplicate(h, impact: true),
             h =>
             {
                 using var real = new World(h);
@@ -429,6 +431,45 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         result.CreditKind.ShouldBeEmpty(label);
         w.Reason.ShouldBe("impact-stopped-duplicate", label);
         File.Exists(w.Green).ShouldBeFalse(label);
+    }
+
+    private static void ProjectedDuplicate(ImpactHistory history, bool impact)
+    {
+        var label = impact ? "projected-impact" : "projected-full";
+        using var w = new World(history, stopped: true, impactSource: impact, earlierFailure: true);
+        var timing = Path.Combine(w.Night.Logs, "timing-" + Source);
+        var journal = TestPhaseJournal.JournalRoot(timing);
+        var projection = TestPhasePublication.CompleteProjection(w.OldLog, timing, "stopped",
+            new TestPhasePublicationScope { QualificationTimingRoot = timing });
+        projection.Refused.ShouldBeFalse(projection.Reason);
+        var raw = projection.Records.Cast<TestPhaseJournalRecord>().Where(r => r.FreshChunk == "K").ToArray();
+        raw.Select(r => JsonNode.Parse(r.FreshJson)!["exitCode"]!.GetValue<int>()).ShouldBe(new[] { 1, 0 }, label);
+        var rows = Doc(Path.Combine(timing, "groups-executed.json"))["chunks"]!.AsArray();
+        rows.Count.ShouldBe(projection.Records.Count - 1, label);
+        rows.Single(c => c!["chunk"]!.ToString() == "K")!["exitCode"]!.GetValue<int>().ShouldBe(0, label);
+        Doc(Path.Combine(timing, "groups-executed.state.json"))["publicationComplete"]!.GetValue<bool>().ShouldBeTrue(label);
+        Doc(w.Carry)["chunks"]!.AsArray().Single(c => c!["chunk"]!.ToString() == "K")!["passedSha"]!.ToString().ShouldBe(history.B);
+
+        var held = Path.Combine(w.Night.Root, "held-journal");
+        Directory.Move(journal, held);
+        Directory.Exists(journal).ShouldBeFalse();
+        const string reason = "impact-stopped-execution";
+        var result = w.Settle();
+        (result.ExitCode, result.TestsPassed, result.ReportDelivered).ShouldBe((0, true, true), label);
+        result.ShouldSatisfyAllConditions(
+            r => r.CreditKind.ShouldBeEmpty(label),
+            r => r.GreenPath.ShouldBeNullOrEmpty(label),
+            _ => w.Reason.ShouldBe(reason, label),
+            _ => Doc(w.Night.LastRunPath)["gateCredit"]!.GetValue<bool>().ShouldBeFalse(label),
+            _ => File.Exists(w.Green).ShouldBeFalse(label),
+            _ => w.Refuse(reason, label, Run, preview: true),
+            _ =>
+            {
+                Directory.Move(held, journal);
+                w.Refuse("impact-stopped-duplicate", label + "-restored", Run, preview: true);
+                File.Move(Path.Combine(journal, projection.Generation, $"{raw[0].Sequence:D8}.json"), Path.Combine(w.Night.Root, "held-failure"));
+                w.Refuse(reason, label + "-gap", Run, preview: true);
+            });
     }
 
     private static void StoppedCarry(ImpactHistory history, bool impact)
