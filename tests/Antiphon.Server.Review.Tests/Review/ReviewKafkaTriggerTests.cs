@@ -724,6 +724,10 @@ public class ReviewKafkaTriggerTests
             broker.Routes.Count(d => d == id).ShouldBe(2, "retry route");
             await broker.WaitForReceiptAndOffset();
             await broker.Read(Broker.Record(0, offset + 1, id));
+            // The duplicate can still be waiting on the dispatcher's cached completion.
+            if (broker.Offsets.Oldest() is { } duplicate)
+                await duplicate.WaitAsync(Guard);
+            await broker.Read(Broker.Record(1, offset)); // Trigger a commit without consuming more of partition 0.
             broker.Routes.Count(d => d == id).ShouldBe(2, "completed routes");
             broker.Applies.Count(d => d == id).ShouldBe(1, "completed applies");
             broker.Workers.Saves.Where(s => s.Delivery == id).ToArray().ShouldBe(
