@@ -227,6 +227,10 @@ public sealed class ReviewTriggerDispatcher(IReviewTriggerActions actions, Revie
 
         try
         {
+            // GitHub #321: time the routing decision and ledger write through handoff to the refresh workers.
+            var clock = time ?? TimeProvider.System;
+            var started = clock.GetTimestamp();
+
             // GitHub #185: a pull request's new push is a schedule event too (enrolled for review or not).
             RaisePrPushed(action, evt);
             if (action.Kind == ReviewTriggerKind.TeamMembershipChanged && evt is not null)
@@ -257,9 +261,6 @@ public sealed class ReviewTriggerDispatcher(IReviewTriggerActions actions, Revie
             if (evt is not null && ledger is not null)
                 await ledger.EventAsync(route.Repo.Repo, evt, action, ct, route.Repo.RequireLabel);
 
-            // GitHub #321: the time per event, by type (with #322 the decision and hand-over; the refresh time is the workers').
-            var clock = time ?? TimeProvider.System;
-            var started = clock.GetTimestamp();
             await actions.ApplyAsync(route, action, evt, ct);
             // The consume loop awaits this handoff before dispatching again. Cache only the completion.
             if (ReviewTriggerReceipt.Current is { } receipt)
