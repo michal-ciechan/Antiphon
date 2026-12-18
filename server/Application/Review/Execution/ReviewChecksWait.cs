@@ -13,7 +13,7 @@ namespace Antiphon.Server.Application.Review.Execution;
 /// PR comment naming it, until a push or a re-run that passes; still pending after <c>ChecksTimeoutMinutes</c> is <c>checks-timeout</c>.
 /// Check events and every poll re-read the checks (the review service's refresh). GitHub #337: <c>watch</c> awaits the same checks as
 /// <c>required</c> but does not hold the approval while they run: the bot approves at once and watches them afterwards
-/// (<see cref="ReviewChecksWatch"/>); a check that already failed still holds it.
+/// (<see cref="ReviewChecksWatch"/>). A failure holds approval unless the policy explicitly waives it.
 /// </summary>
 public static class ReviewChecksWait
 {
@@ -37,7 +37,7 @@ public static class ReviewChecksWait
     public const int DefaultTimeoutMinutes = 120;
     public const int MaxTimeoutMinutes = 7 * 24 * 60;
 
-    /// <summary>The wait event when every awaited check passed (or none is awaited).</summary>
+    /// <summary>The wait event that admits bot approval. Under watch, the saved verdict can still be pending or failed.</summary>
     public const string Passed = "checks-passed";
 
     /// <summary>The wait event when awaited checks were still pending at the deadline.</summary>
@@ -137,11 +137,10 @@ public static class ReviewChecksWait
     /// <summary>
     /// Where the awaited checks stand. <c>required</c> awaits the branch's required checks and <see cref="Spec.Required"/> (a name not
     /// reported yet is expected, so pending); <c>all</c> awaits every reported check too. Ignored names and Antiphon's own statuses are
-    /// never awaited. A failed check fails the wait when <see cref="Spec.FailedBlock"/> (even while others run); otherwise it is named and
-    /// passed over. CARD-2534: an unknown result never passes: a host that reads no checks while <see cref="Spec.Required"/> names an
-    /// awaited (not ignored) check, and a required list the host could not read (or read only in part) while <see cref="Spec.Required"/>
-    /// names no awaited check, keep the wait pending (<c>CI unknown</c>); it goes to a person only when a refresh finds it past the
-    /// deadline (CARD-2535).
+    /// never awaited. Watch always records failures, even while other checks run. Other modes pass over failures when
+    /// <see cref="Spec.FailedBlock"/> is false. An unknown result never passes (CARD-2534). The verdict stays pending
+    /// (<c>CI unknown</c>) when the host reports no checks despite an awaited name in <see cref="Spec.Required"/>, or when the
+    /// required list is unreadable or incomplete and <see cref="Spec.Required"/> names no awaited check.
     /// </summary>
     public static State Evaluate(CodeHostChecks? read, Spec spec)
     {
@@ -188,7 +187,7 @@ public static class ReviewChecksWait
         var waiting = awaited.Where(c => c.State is "pending" or "expected").ToList();
         var passed = awaited.Count(c => c.State == "passed");
         var counts = $"CI: {passed}/{awaited.Count} passed";
-        if (failed.Count > 0 && spec.FailedBlock)
+        if (failed.Count > 0 && (spec.FailedBlock || spec.Mode == Watch))
             return new(Verdict.Failed, awaited, $"{counts}, {Names(failed)} failed" + (waiting.Count > 0 ? $", {Names(waiting)} still running" : ""));
         if (unknown is not null)
             return new(Verdict.Pending, awaited,
@@ -267,6 +266,16 @@ public static class ReviewChecksWait
     public static ParkState Park(State state) =>
         new(ReviewRunStatus.AwaitingChecks, ReviewStage.Approval, state.Verdict == Verdict.Failed ? ReviewWaitingOn.Author : ReviewWaitingOn.Bot);
 
+    /// <summary>The summary for the bot approval route on entry or refresh, or null to keep waiting.</summary>
+    internal static string? ApprovalSummary(Spec spec, State state)
+    {
+        if (state.Verdict == Verdict.Passed)
+            return state.Summary;
+        if (spec.Mode == Watch && (state.Verdict == Verdict.Pending || (state.Verdict == Verdict.Failed && !spec.FailedBlock)))
+            return ReviewChecksWatch.Prefix + state.Summary;
+        return null;
+    }
+
     /// <summary>The <c>await-checks</c> wait as the walk reaches it: decided now, or parked until a check event, a poll or the deadline.</summary>
     internal static async Task<NodeResult> WaitAsync(ReviewWalk walk, WorkflowNode node, IReadOnlyList<string> awaits, CancellationToken ct)
     {
@@ -275,12 +284,8 @@ public static class ReviewChecksWait
         var state = spec.Mode == Off ? Evaluate(null, spec) : await ReadStateAsync(walk.Host, walk.Binding.Target, run.Subject.BaseRef, walk.HeadSha, spec, ct);
         var output = new Output(awaits, spec, walk.Now().AddMinutes(spec.TimeoutMinutes), state);
         run.ChecksJson = Record(state, spec, walk.HeadSha, walk.Now());
-        if (state.Verdict == Verdict.Passed)
-            return NodeResult.Ok(Passed, state.Summary, output);
-        // GitHub #337: watch approves while the checks run (or cannot be read yet) and reads them again after the approval; a check that
-        // already failed holds the approval as under required.
-        if (spec.Mode == Watch && state.Verdict == Verdict.Pending)
-            return NodeResult.Ok(Passed, ReviewChecksWatch.Prefix + state.Summary, output);
+        if (ApprovalSummary(spec, state) is { } summary)
+            return NodeResult.Ok(Passed, summary, output);
         if (run.DryRun)
             return NodeResult.Stop(ReviewRunStatus.Closed, "would-wait", $"Dry run: would wait at {node.Id}: {state.Summary}.", output);
 

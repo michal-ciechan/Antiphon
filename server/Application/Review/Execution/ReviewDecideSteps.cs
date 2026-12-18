@@ -400,14 +400,14 @@ public static class ReviewDecideSteps
 
         await walk.SetStatusAsync(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Success, "Approved by Antiphon", ct);
         run.Status = ReviewRunStatus.Approved;
-        // GitHub #337: under WaitForChecks watch the approval came while the checks ran; the run keeps reading them on this head, and the
-        // summary's last line follows them.
-        var watched = checks is { State.Verdict: not ReviewChecksWait.Verdict.Passed } && checks.Spec.Mode == ReviewChecksWait.Watch;
-        if (watched && !run.DryRun)
+        // A green check can fail on a rerun. Watch the head for both posted and reused bot approvals.
+        var watched = !run.DryRun && (approved || already is not null) && checks?.Spec.Mode == ReviewChecksWait.Watch;
+        if (watched)
             run.ChecksJson = ReviewChecksWatch.Start(checks!.State, checks.Spec, walk.HeadSha, walk.Now());
         return NodeResult.Ok(null,
             (already is not null ? $"Approved: {already}; no second approval posted" : $"Approved {ReviewIntake.Short(walk.HeadSha)}{(approved ? "" : " (the code host takes no approvals)")}")
             + $"; not checked: {string.Join(", ", notChecked)}"
+            + (watched && checks!.State.Verdict == ReviewChecksWait.Verdict.Failed ? "; CI failure waived for approval (FailedChecksBlock off)" : "")
             + (checks is not null && !watched ? $"; {checks.State.Summary}" : "")
             + (advice.Count > 0 ? $"; approved over advice: {string.Join(", ", advice.Select(f => $"{f.Key} {f.Severity.ToString().ToLowerInvariant()}"
                 + (adviceWhy.GetValueOrDefault(f.Key) is { } why ? $" ({why})" : "")))}" : "")

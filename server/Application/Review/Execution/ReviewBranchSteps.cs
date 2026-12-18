@@ -173,14 +173,14 @@ public static class ReviewBranchSteps
         if (!walk.Host.Capabilities.CanMerge || walk.Run.Subject.PrNumber is null)
             return NodeResult.Ok(null, "The code host cannot merge; left to the author", new MergeOutput("unsupported", head, method, null, null));
 
-        // GitHub #337: under WaitForChecks watch the bot approved before CI finished; the merge still waits for every awaited check to pass.
+        // GitHub #337: under watch every awaited check must pass on the fresh merge read.
         var checks = ReviewChecksWait.For(walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy);
         if (checks.Mode == ReviewChecksWait.Watch && !walk.Run.DryRun)
         {
             var state = await ReviewChecksWait.ReadStateAsync(walk.Host, walk.Binding.Target, walk.Run.Subject.BaseRef, head, checks, ct);
             if (state.Verdict != ReviewChecksWait.Verdict.Passed)
-                return NodeResult.Fail($"Not merging {ReviewIntake.Short(head)}: the awaited checks have not all passed ({state.Summary}); under "
-                    + "WaitForChecks watch the approval came before CI finished, so the PR is left to merge once they pass",
+                return NodeResult.Fail($"Not merging {ReviewIntake.Short(head)}: the awaited checks have not all passed ({state.Summary}). "
+                    + "Under WaitForChecks watch, merge the PR once they pass.",
                     output: new MergeOutput("checks-not-passed", head, method, null, state.Summary));
         }
 
