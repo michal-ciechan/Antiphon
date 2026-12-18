@@ -127,7 +127,7 @@ public static class ReviewConversationReplies
         return answer.Length == 0 ? [] : Statements(answer).SelectMany(s => Items(s, findings)).ToList();
     }
 
-    private static readonly Regex ItemBreak = new(@"(?<=[;.!?])\s+", RegexOptions.CultureInvariant);
+    private static readonly Regex BacktickSpanOrItemBreak = new(@"`[^`]*`|(?<=[;.!?])\s+", RegexOptions.CultureInvariant);
     // A colon or dash marks a label. Emphasis alone can also start a joint answer ("**F2** and **F3** ...").
     private static readonly Regex KeyLabel = new(@"^(?:[-*+]\s+|\d+[.)]\s+)?(?:\*\*|`)?(?<key>F\d+)(?:\*\*|`)?(?:\s*:|\s+[-–—]\s+)",
         RegexOptions.CultureInvariant);
@@ -189,15 +189,17 @@ public static class ReviewConversationReplies
     {
         foreach (var line in text.Split('\n'))
         {
-            var first = true;
-            foreach (var part in ItemBreak.Split(line))
+            var start = 0;
+            foreach (Match match in BacktickSpanOrItemBreak.Matches(line))
             {
-                var item = part.Trim();
-                if (item.Length == 0)
+                // Consume the whole span so punctuation inside a filename cannot start another item.
+                if (line[match.Index] == '`')
                     continue;
-                yield return (item, first);
-                first = false;
+                yield return (line[start..match.Index].Trim(), start == 0);
+                start = match.Index + match.Length;
             }
+            if (line[start..].Trim() is { Length: > 0 } last)
+                yield return (last, start == 0);
         }
     }
 
