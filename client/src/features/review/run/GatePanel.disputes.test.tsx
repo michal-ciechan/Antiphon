@@ -1,9 +1,11 @@
+import { notifications } from '@mantine/notifications'
 import { HttpResponse, http } from 'msw'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FindingStatus, GateDecisionRequest, GateReasonDto, ReviewFindingDto, ReviewGateDto, ReviewViewerDto } from '../../../api/reviewEngine'
 import { server } from '../../../test/mocks/server'
 import { renderWithProviders, screen, userEvent, waitFor, within } from '../../../test/utils'
 import { createFakeReviewApi } from '../fake/fakeReviewApi'
+import * as seed from '../fake/seed'
 import { forceReviewApiMode } from '../reviewApi'
 import { GatePanel } from './GatePanel'
 
@@ -143,5 +145,114 @@ describe('GH336 disputed findings gate', () => {
     })
     renderWithProviders(<GatePanel run={superseded.run} gate={superseded.gate} findings={superseded.findings} viewer={viewer} now={now} />)
     expect(within(await screen.findByTestId('review-gate-decided')).getByText('Superseded: every finding on it was settled')).toBeInTheDocument()
+  })
+})
+
+describe('CARD-2599 disputed findings gate', () => {
+  it('C2599_uniform_overrides_replace_the_bulk_choice', async () => {
+    forceReviewApiMode('http')
+    const { run, gate, findings } = await disputeGate([reason('F5'), reason('F10')], { F5: 'Disputed', F10: 'Disputed' })
+    const sent: { id: string; body: GateDecisionRequest }[] = []
+    server.use(
+      http.post('/api/review-gates/:id/decision', async ({ params, request }) => {
+        sent.push({ id: String(params.id), body: (await request.json()) as GateDecisionRequest })
+        return HttpResponse.json(run)
+      }),
+    )
+    const dismiss = 'Agree with the author: dismiss the finding'
+    const keep = 'Agree with the review: keep the finding open'
+    const user = userEvent.setup()
+    const show = vi.spyOn(notifications, 'show').mockReturnValue('recorded')
+    try {
+      const { rerender } = renderWithProviders(<GatePanel run={run} gate={gate} findings={findings} viewer={viewer} now={now} />)
+      await user.click(await screen.findByLabelText(dismiss))
+      const radios = ['F5', 'F10'].map((key) => within(screen.getByTestId(`dispute-finding-${key}`)).getByLabelText('Keep open'))
+      for (const radio of radios) await user.click(radio)
+      for (const radio of radios) expect(radio).toBeChecked()
+      const button = screen.getByTestId('review-gate-decide')
+      expect(button).toHaveTextContent(keep)
+      await user.click(button)
+      await waitFor(() => expect(sent).toHaveLength(1))
+      expect(sent[0].id).toBe(gate.id)
+      expect(sent[0].body.decision).toBe('AnotherRound')
+      expect(sent[0].body.findings).toEqual({ F5: 'AnotherRound', F10: 'AnotherRound' })
+      await waitFor(() => expect(show).toHaveBeenCalledWith(expect.objectContaining({ title: `${keep}: recorded` })))
+
+      const done = await disputeGate(
+        [reason('F5', { settled: 'kept' }), reason('F10', { settled: 'kept' })],
+        { F5: 'Open', F10: 'Open' },
+        { status: 'Done', decision: 'Approve', decidedBy: viewer.login, decidedAt: '2026-12-17T17:55:00Z' },
+      )
+      rerender(<GatePanel {...done} viewer={viewer} now={now} />)
+      expect(within(screen.getByTestId('review-gate-decided')).getByText(keep)).toBeInTheDocument()
+      const legacy = { ...done.gate, reasonDetails: [reason('F5'), reason('F10')] }
+      rerender(<GatePanel {...done} gate={legacy} viewer={viewer} now={now} />)
+      expect(within(screen.getByTestId('review-gate-decided')).getByText(dismiss)).toBeInTheDocument()
+    } finally {
+      show.mockRestore()
+    }
+  })
+
+  it('C2599_live_status_preserves_settlement_history', async () => {
+    const history = { settled: 'accepted', settledBy: 'lee', settledAt: '2026-12-17T17:50:00Z' }
+    const { run, gate, findings } = await disputeGate([reason('F5', history), reason('F10')], { F5: 'Open', F10: 'Disputed' })
+    const { rerender } = renderWithProviders(<GatePanel run={run} gate={gate} findings={findings} viewer={viewer} now={now} />)
+    const row = await screen.findByTestId('dispute-finding-F5')
+    expect(row).toHaveTextContent(/\bopen\b/i)
+    expect(row).toHaveTextContent('accepted')
+    expect(row).toHaveTextContent('lee')
+    expect(row).toHaveTextContent('10m ago')
+    expect(within(row).queryAllByRole('radio')).toHaveLength(0)
+    expect(within(screen.getByTestId('dispute-finding-F10')).getAllByRole('radio')).toHaveLength(3)
+
+    const disputed = findings.map((f) => ({ ...f, status: 'Disputed' as const }))
+    rerender(<GatePanel run={run} gate={gate} findings={disputed} viewer={viewer} now={now} />)
+    const again = screen.getByTestId('dispute-finding-F5')
+    expect(again).toHaveTextContent(/\bdisputed\b/i)
+    expect(again).toHaveTextContent('accepted')
+    expect(again).toHaveTextContent('lee')
+    expect(again).toHaveTextContent('10m ago')
+    expect(within(again).queryAllByRole('radio')).toHaveLength(0)
+    const pushed: ReviewGateDto = {
+      ...gate, status: 'Done', decision: null, decidedAt: '2026-12-17T17:55:00Z',
+      reasons: [...gate.reasons, 'superseded: a push moved the head to ccccccc'],
+    }
+    rerender(<GatePanel run={run} gate={pushed} findings={disputed} viewer={viewer} now={now} />)
+    const heading = screen.getByTestId('review-gate-decided')
+    expect(heading).toBeInTheDocument()
+    expect(heading).not.toHaveTextContent('every finding on it was settled')
+    expect(screen.queryAllByRole('radio')).toHaveLength(0)
+
+    const options = { latencyMs: 0, now: () => now, actor: () => 'hmartin' }
+    const id = seed.runIdFor(618)
+    const data = seed.createSeed(now)
+    const seeded = data.runs.find((r) => r.id === id)!.gates.find((g) => g.kind === 'DisputedFindings')!
+    const recorded = reason('F1', history)
+    seeded.reasonDetails = [recorded]
+    seeded.reasons = [recorded.text]
+    const create = vi.spyOn(seed, 'createSeed').mockReturnValueOnce(data)
+    let typed: ReturnType<typeof createFakeReviewApi>
+    try {
+      typed = createFakeReviewApi(options)
+    } finally {
+      create.mockRestore()
+    }
+    const legacy = createFakeReviewApi(options)
+    try {
+      const status = async (api: typeof typed) => (await api.listFindings(id)).items.find((f) => f.key === 'F1')!.status
+      expect(await status(typed)).toBe('Disputed')
+      await typed.decideGate(seeded.id, { decision: 'Approve' })
+      expect(await status(typed)).toBe('Disputed')
+      expect((await typed.getRun(id)).gates.find((g) => g.id === seeded.id)!.reasonDetails).toEqual([recorded])
+
+      const textOnly = (await legacy.getRun(id)).gates.find((g) => g.kind === 'DisputedFindings')!
+      expect(textOnly.reasonDetails ?? []).toHaveLength(0)
+      expect(await status(legacy)).toBe('Disputed')
+      await legacy.decideGate(textOnly.id, { decision: 'Approve' })
+      expect(await status(legacy)).toBe('Dismissed')
+    } finally {
+      typed.dispose()
+      legacy.dispose()
+    }
   })
 })
