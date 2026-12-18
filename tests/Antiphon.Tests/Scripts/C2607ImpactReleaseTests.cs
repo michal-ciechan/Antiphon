@@ -367,8 +367,18 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         stopped.StageGreen("stopped-inherited");
         stopped.Publish(true).ExitCode.ShouldBe(0);
         Tree(timing).ShouldBe(before, "read-only-recovery");
-        Missing(Path.Combine(stopped.OldLog, "antiphon-K-execution", "run.diag"),
-            () => stopped.Refuse("impact-execution-missing", "stopped-origin"));
+        // LatestDiagnosticLog also considers non-.diag files in the execution directory.
+        var folder = Path.Combine(stopped.OldLog, "antiphon-K-execution");
+        var path = Path.Combine(folder, "run.diag");
+        var held = Path.Combine(stopped.OldLog, "held.diag");
+        File.Move(path, held);
+        try
+        {
+            Directory.GetFiles(folder).ShouldBeEmpty();
+            stopped.DenyProof("impact-execution-missing", "stopped-origin-proof");
+            stopped.Refuse("impact-execution-missing", "stopped-origin");
+        }
+        finally { File.Move(held, path); }
     }
 
     [Test]
