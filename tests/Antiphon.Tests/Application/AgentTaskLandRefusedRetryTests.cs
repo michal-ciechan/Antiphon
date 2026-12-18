@@ -367,7 +367,11 @@ public sealed class AgentTaskLandRefusedRetryTests
         listsBefore.ShouldBe(2);
         Convert.ToInt32(entry.State["WorktreeList"]).ShouldBeLessThanOrEqualTo(9);
         Convert.ToInt32(entry.State["Inspections"]).ShouldBeLessThanOrEqualTo(2);
-        Convert.ToInt32(entry.State["Processes"]).ShouldBeLessThanOrEqualTo(260);
+        var processes = Convert.ToInt32(entry.State["Processes"]);
+        processes.ShouldBeGreaterThan(0);
+        processes.ShouldBeLessThanOrEqualTo(260);
+        var meanMs = 1000d * Convert.ToDouble(entry.State["GitSeconds"]) / processes;
+        Console.WriteLine(FormattableString.Invariant($"C688_PROFILE_MEAN_MS: {meanMs:F3}"));
         remoteBefore.ShouldBeLessThanOrEqualTo(14);
         Convert.ToInt32(entry.State["Remote"]).ShouldBeLessThanOrEqualTo(20);
         foreach (var phase in new[] { "reset=", "rebase=", "verify=", "push=", "canonical=", "cleanup=" })
