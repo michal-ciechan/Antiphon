@@ -177,6 +177,7 @@ internal sealed class RcImpactCredit
     {
         internal string Id, Sha, Candidate, Dir, Log, Timing, Attempt, Blob, Carry, SeedDigest = "";
         internal JsonObject Summary, Selection, Schedule;
+        internal bool Stopped;
         internal AuthorityPolicy Policy;
         internal IReadOnlyDictionary<string, string> Inputs;
         internal RcSkipEntry[] Roster;
@@ -214,7 +215,7 @@ internal sealed class RcImpactCredit
             && S(a, "baselineSha") == S(selection, "baselineSha"), "impact-selection-digest");
         var blob = _io?.PolicyBlob?.Invoke(sha) ?? ReleaseAuthority.ReadPinnedBlob(_checkout, sha);
         var policy = ReleaseAuthority.PolicyFromBytes(blob.Bytes);
-        Require(S(a["contract"], "policyHash") == policy.PolicyHash, "policy-hash-mismatch");
+        Require(S(a["contract"], "policyHash") == policy.PolicyHash && ReleaseAuthority.GitBlobId(blob.Bytes) == blob.BlobId, "policy-hash-mismatch");
         _evidence.Add(sha + ":" + blob.BlobId + ":" + policy.PolicyHash);
         var timing = S(a, "timingRoot");
         var logs = Path.GetDirectoryName(timing);
@@ -236,7 +237,9 @@ internal sealed class RcImpactCredit
         ReleaseSelectionAttempt.AssertPath(log, logs, _checkout);
         var run = new Run { Id = id, Sha = sha, Candidate = candidate, Dir = dir, Timing = timing, Log = log,
             Attempt = Number(a, "attempt").ToString(CultureInfo.InvariantCulture), Selection = selection, Policy = policy, Blob = blob.BlobId };
-        var summary = run.Summary = Read(log, "summary.json", "impact-summary-missing");
+        run.Stopped = !current && !File.Exists(PathIn(log, "summary.json"));
+        var summary = run.Summary = Read(log, run.Stopped ? "owner.json" : "summary.json", "impact-summary-missing");
+        if (run.Stopped) Require(S(summary, "candidateId") == candidate && S(summary, "attempt") == run.Attempt, "impact-stopped-owner");
         Require(S(summary, "runId") == id && S(summary, "sha") == sha && S(summary, "expectedSha") == sha && Line(S(summary, "gitRef")) == _line
             && S(summary, "timingRoot") == timing && S(summary, "logDir") == log && S(summary, "profile") == "rc" && S(summary, "trigger") == "rc"
             && S(summary, "platform") == "windows" && S(summary, "coverageScope") == mode, "impact-summary-identity");
@@ -336,6 +339,7 @@ internal sealed class RcImpactCredit
                 && Arg("-PriorFailuresDigest") == r.SeedDigest && args.Contains("-AcceptCrossCandidateSeed")
                 && Path.GetFileName(Arg("-ImpactSelectionPath")) == QualificationRestart.SelectionFile
                 && Path.GetFileName(Arg("-PriorFailuresPath")) == QualificationRestart.SeedFile
+                && !NightlyPaths.HasReparseAncestor(Arg("-ImpactSelectionPath")) && !NightlyPaths.HasReparseAncestor(Arg("-PriorFailuresPath"))
                 && File.ReadAllBytes(Arg("-ImpactSelectionPath")).SequenceEqual(File.ReadAllBytes(path))
                 && File.ReadAllBytes(Arg("-PriorFailuresPath")).SequenceEqual(File.ReadAllBytes(seedPath)), "impact-legacy-launch");
         }
@@ -395,6 +399,18 @@ internal sealed class RcImpactCredit
                 Require(r.Groups.TryAdd(key, new Group(classes, ids.Order(StringComparer.Ordinal).ToArray(), methods.Order(StringComparer.Ordinal).ToArray())), "impact-plan-duplicate");
             }
             Require(required.Count == 0, "impact-plan-roster");
+        }
+        if (r.Stopped)
+        {
+            var executed = Read(r.Timing, "groups-executed.json", "impact-stopped-execution");
+            Require(Is(executed, "manufacturedPassed", false), "impact-stopped-execution");
+            foreach (var row in Rows(executed, "chunks"))
+            {
+                Require(S(row, "runId") == r.Id && S(row, "attempt") == r.Attempt, "impact-stopped-identity");
+                var key = new Key(S(row, "suite"), S(row, "chunk"));
+                Require(r.Groups.ContainsKey(key) && r.Results.TryAdd(key, row), "impact-stopped-result");
+            }
+            return;
         }
         foreach (var row in Rows(r.Summary, "suites"))
             Require(r.Results.TryAdd(new Key(S(row, "id"), S(row, "chunk")), row), "impact-duplicate-result");
@@ -463,11 +479,15 @@ internal sealed class RcImpactCredit
         Require(r.Results.TryGetValue(key, out var row), "impact-result-missing");
         var stem = key.Suite + "-" + key.Chunk;
         var exit = Number(row, "exitCode");
-        Require(Is(row, "timedOut", false) && Is(row, "skipped", false) && S(row, "result") == "pass" &&
-            (!row.AsObject().ContainsKey("coverageComplete") || Is(row, "coverageComplete", true)), "impact-result-failed");
+        if (r.Stopped)
+            Require(Is(row, "coverageComplete", true) && Is(row, "testsPassed", true) && Is(row, "manufacturedPassed", false)
+                && Is(row, "trxMissing", false), "impact-stopped-verdict");
+        else
+            Require(Is(row, "timedOut", false) && Is(row, "skipped", false) && S(row, "result") == "pass" &&
+                (!row.AsObject().ContainsKey("coverageComplete") || Is(row, "coverageComplete", true)), "impact-result-failed");
         var log = FileIn(r.Log, stem + "-tests.log", "impact-log-missing");
         var started = ReleaseGateCredit.RequiredUtc(S(r.Summary, "startedAt"));
-        Require(S(row, "log") == log && NightlyChunkVerdict.Freshness(log, r.Log, started, r.Id).Ok, "impact-log-stale");
+        Require((r.Stopped || S(row, "log") == log) && NightlyChunkVerdict.Freshness(log, r.Log, started, r.Id).Ok, "impact-log-stale");
         if (key.Suite is "client" or "scripts")
         {
             Require(exit == 0, "impact-process-exit");
@@ -481,6 +501,7 @@ internal sealed class RcImpactCredit
         }
         var path = FileIn(r.Log, stem + ".trx", origin ? "impact-origin-trx" : "impact-native-trx");
         Require(NightlyChunkVerdict.Freshness(path, r.Log, started, "").Ok, "impact-trx-stale");
+        if (r.Stopped) Require(S(row, "trxDigest") == NightlyPaths.FileSha256(path), "impact-stopped-digest");
         var verdict = RcChunkOutcome.Read(exit, false, path, r.Roster, "windows");
         Require(verdict.Outcome == "Passed", origin ? "impact-origin-verdict" : "impact-native-verdict:" + verdict.Reason.Split(':')[0]);
         var actual = NightlyTrx.ReadIdentities(path);
