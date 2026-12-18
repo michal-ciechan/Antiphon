@@ -140,31 +140,63 @@ public static class ReviewReviewerSessions
         "recorded.\n\n";
 
     /// <summary>
-    /// This call's share of a resumed call's result. A resumed session may report the session's totals so far: when the result counts more
-    /// input than this call's own stream did (<paramref name="streamedInput"/>, the input of the model calls it made), and at least the earlier
-    /// call's totals (<paramref name="before"/>), the earlier totals are taken off. Otherwise the result is this call's alone, as is.
+    /// A resumed call can report session totals throughout, or just in modelUsage and cost. The stream identifies the first case.
+    /// In the second, subtract the previous raw report only when the resulting model input accounts for this call's usage exactly.
     /// </summary>
     public static ClaudeCliResult ThisCall(ClaudeCliResult answer, ClaudeCliResult? before, long streamedInput)
     {
-        if (before is null || streamedInput <= 0 || answer.InputTokens <= streamedInput + streamedInput / 10
-            || answer.InputTokens < before.InputTokens || answer.OutputTokens < before.OutputTokens || answer.CostUsd < before.CostUsd)
+        if (before is null)
             return answer;
+
+        var fullyCumulative = streamedInput > 0 && answer.InputTokens > streamedInput + streamedInput / 10
+            && answer.InputTokens >= before.InputTokens && answer.OutputTokens >= before.OutputTokens && answer.CostUsd >= before.CostUsd;
         var earlier = (before.Models ?? []).ToDictionary(m => m.Model, StringComparer.Ordinal);
+        if (!fullyCumulative && !ModelsIncludeHistory())
+            return answer;
+
         return answer with
         {
-            InputTokens = answer.InputTokens - before.InputTokens,
-            OutputTokens = answer.OutputTokens - before.OutputTokens,
-            CostUsd = answer.CostUsd - before.CostUsd,
-            Turns = answer.Turns is { } turns && before.Turns is { } had && turns >= had ? turns - had : answer.Turns,
+            InputTokens = fullyCumulative ? answer.InputTokens - before.InputTokens : answer.InputTokens,
+            OutputTokens = fullyCumulative ? answer.OutputTokens - before.OutputTokens : answer.OutputTokens,
+            CostUsd = answer.CostUsd >= before.CostUsd ? answer.CostUsd - before.CostUsd : answer.CostUsd,
+            Turns = fullyCumulative && answer.Turns is { } turns && before.Turns is { } had && turns >= had ? turns - had : answer.Turns,
             Models = answer.Models?.Select(m => earlier.TryGetValue(m.Model, out var e)
                 ? m with
                 {
                     InputTokens = Math.Max(0, m.InputTokens - e.InputTokens), OutputTokens = Math.Max(0, m.OutputTokens - e.OutputTokens),
                     CacheReadTokens = Math.Max(0, m.CacheReadTokens - e.CacheReadTokens),
                     CacheWriteTokens = Math.Max(0, m.CacheWriteTokens - e.CacheWriteTokens),
-                    CostUsd = m.CostUsd is { } cost && e.CostUsd is { } had2 ? Math.Max(0m, cost - had2) : m.CostUsd,
+                    CostUsd = m.CostUsd is { } cost && e.CostUsd is { } prior && (fullyCumulative || cost >= prior)
+                        ? Math.Max(0m, cost - prior) : m.CostUsd,
                 }
                 : m).ToList(),
         };
+
+        bool ModelsIncludeHistory()
+        {
+            if (answer.InputTokens <= 0 || earlier.Count == 0 || answer.Models is not { Count: > 0 } models)
+                return false;
+
+            // Background models can fall outside usage. An exact raw match takes precedence over either possible delta.
+            long total = 0, previous = 0;
+            var mainDeltaMatches = false;
+            foreach (var model in models)
+            {
+                var input = Input(model);
+                var prior = earlier.TryGetValue(model.Model, out var old) ? Input(old) : 0;
+                total += input;
+                previous += prior;
+                if (model.Model == answer.Model)
+                {
+                    if (input == answer.InputTokens)
+                        return false;
+                    mainDeltaMatches = prior > 0 && input - prior == answer.InputTokens;
+                }
+            }
+
+            return total != answer.InputTokens && (mainDeltaMatches || previous > 0 && total - previous == answer.InputTokens);
+        }
+
+        static long Input(ClaudeCliModelUsage model) => model.InputTokens + model.CacheReadTokens + model.CacheWriteTokens;
     }
 }
