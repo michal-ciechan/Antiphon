@@ -16,6 +16,7 @@ import { FindingsTab } from './run/findings/FindingsTab'
 import { CloseRunModal } from './run/CloseRunModal'
 import { openGate, viewerBlockReason } from './run/gateRules'
 import { RequestRoundModal } from './run/RequestRoundModal'
+import { openHumanGate } from './run/runPause'
 import { RunTriggerDetails } from './triggers/RunTriggerDetails'
 import { RunHeader } from './run/RunHeader'
 import { RunActivity } from './components/RunActivity'
@@ -85,7 +86,7 @@ export function ReviewRunPage() {
   const run = useReviewRun(runId)
   const findings = useReviewFindings(runId)
   const refresh = useRefreshReviewRun(runId ?? '')
-  const [roundOpen, setRoundOpen] = useState(false)
+  const [roundRequest, setRoundRequest] = useState<{ runId: string; gateId?: string } | null>(null)
   const [closeOpen, setCloseOpen] = useState(false)
   const requestRefresh = () =>
     refresh.mutate(undefined, {
@@ -148,11 +149,12 @@ export function ReviewRunPage() {
     <Stack gap="sm" p="md">
       <FakeApiBanner />
       {run.error && <QueryErrorAlert title="Could not refresh the run; showing the last copy" error={run.error} onRetry={() => void run.refetch()} retrying={run.isFetching} />}
-      <RunHeader run={r} now={now} onRefresh={requestRefresh} refreshing={refresh.isPending} onRequestRound={() => setRoundOpen(true)} onCloseRun={() => setCloseOpen(true)} />
+      <RunHeader run={r} now={now} onRefresh={requestRefresh} refreshing={refresh.isPending}
+        onRequestRound={() => setRoundRequest({ runId: r.id, gateId: openHumanGate(r.gates)?.id })} onCloseRun={() => setCloseOpen(true)} />
       <RunTriggerDetails run={r} />
       <RunActivity run={r} now={now} />
       <RunChangePanel runId={r.id} now={now} />
-      <RequestRoundModal runId={r.id} opened={roundOpen} onClose={() => setRoundOpen(false)} />
+      <RequestRoundModal runId={r.id} opened={roundRequest?.runId === r.id} gateId={roundRequest?.gateId} onClose={() => setRoundRequest(null)} />
       <CloseRunModal runId={r.id} opened={closeOpen} onClose={() => setCloseOpen(false)} />
       {gate && tab !== 'findings' && (
         <Paper withBorder p={6} radius="md" style={{ borderLeft: '3px solid var(--mantine-color-pink-6)' }}>

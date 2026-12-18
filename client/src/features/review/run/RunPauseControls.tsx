@@ -136,7 +136,7 @@ export function ReviewLatestButton({ run, gate = null, size = 'xs' }: { run: Rev
       disabled={!!refusal}
       onClick={(event) => {
         event.stopPropagation()
-        round.mutate({}, { onError: (error) => notifyReviewError('Review latest changes failed', error) })
+        round.mutate({ expectedGateId: gate?.id }, { onError: (error) => notifyReviewError('Review latest changes failed', error) })
       }}
       data-testid="review-run-review-latest"
     >

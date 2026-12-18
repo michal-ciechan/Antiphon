@@ -171,7 +171,8 @@ test('C2540_review_latest_changes_shows_when_the_head_moved_whatever_the_pause',
   queryClient.setQueryData(reviewEngineKeys.run(behind.id), {
     ...behind, behindHeadSha: null, gates: [gate({ id: 'later-gate', runId: behind.id })],
   })
-  await vi.waitFor(() => expect(within(header).queryByTestId('review-run-review-latest')).not.toBeInTheDocument())
+  await settleQueries(queryClient)
+  expect(within(header).queryByTestId('review-run-review-latest')).not.toBeInTheDocument()
   await user.click(screen.getByTestId('review-round-submit'))
   await settleQueries(queryClient)
   expect(calls).toEqual([{ path: 'rounds', body: { steerPrompt: 'Check the latest push' }, gateId: behind.gates[0].id }])
@@ -411,15 +412,20 @@ async function tooltip(target: HTMLElement, other?: HTMLElement) {
       target.dispatchEvent(new MouseEvent('mouseenter'))
       await vi.advanceTimersByTimeAsync(350)
     })
-    const text = screen.getByRole('tooltip').textContent
-    await act(async () => {
-      target.dispatchEvent(new MouseEvent('mouseleave'))
-      other?.dispatchEvent(new MouseEvent('mouseleave'))
-      await vi.advanceTimersByTimeAsync(350)
-    })
-    return text
+    const id = target.getAttribute('aria-describedby')
+    const hint = screen.getAllByRole('tooltip').find((element) => element.id === id)
+    expect(hint).toBeInTheDocument()
+    return hint!.textContent
   } finally {
-    vi.useRealTimers()
+    try {
+      await act(async () => {
+        target.dispatchEvent(new MouseEvent('mouseleave'))
+        other?.dispatchEvent(new MouseEvent('mouseleave'))
+        await vi.advanceTimersByTimeAsync(350)
+      })
+    } finally {
+      vi.useRealTimers()
+    }
   }
 }
 
@@ -482,12 +488,14 @@ test('C2570_table_refuses_latest_and_timer', async () => {
     const latest = screen.queryByTestId('review-run-review-latest')
     if (pendingOnly) expect(latest).toBeNull()
     else expect(latest).toBeDisabled()
+    const user = userEvent.setup()
     for (const button of latest ? [timer, latest] : [timer]) {
       const wrapper = button.parentElement!
       const hint = await tooltip(wrapper, button === latest ? timer.parentElement! : undefined)
       expect(hint).toContain(reason)
       expect(hint).not.toContain('Click to review')
-      await userEvent.setup().click(wrapper)
+      await user.click(wrapper)
+      await user.unhover(wrapper)
     }
     await settleQueries(view.queryClient)
     expect(writes).toEqual([])

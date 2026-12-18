@@ -8,7 +8,7 @@ import { useRequestReviewRound } from '../useReview'
 /** The server's limit on a steer prompt. */
 const MAX_STEER = 4000
 
-function RoundForm({ runId, onDone }: { runId: string; onDone: () => void }) {
+function RoundForm({ runId, gateId, onDone }: { runId: string; gateId?: string; onDone: () => void }) {
   const request = useRequestReviewRound(runId)
   const [steer, setSteer] = useState('')
   const problem = request.error ? reviewProblem(request.error, 'The review API refused the round.') : null
@@ -19,7 +19,7 @@ function RoundForm({ runId, onDone }: { runId: string; onDone: () => void }) {
       onSubmit={(e) => {
         e.preventDefault()
         const steerPrompt = steer.trim()
-        request.mutate(steerPrompt ? { steerPrompt } : {}, {
+        request.mutate({ expectedGateId: gateId, steerPrompt: steerPrompt || undefined }, {
           onSuccess: (run) => {
             notifications.show({ color: 'gray', message: `Round ${run.round} queued${steerPrompt ? ' with your steer' : ''}.` })
             onDone()
@@ -64,11 +64,11 @@ function RoundForm({ runId, onDone }: { runId: string; onDone: () => void }) {
 }
 
 /** `POST /api/review-runs/{id}/rounds`: a review round with an optional steer; a refusal (409) shows in the modal. */
-export function RequestRoundModal({ runId, opened, onClose }: { runId: string; opened: boolean; onClose: () => void }) {
+export function RequestRoundModal({ runId, gateId, opened, onClose }: { runId: string; gateId?: string; opened: boolean; onClose: () => void }) {
   return (
     <Modal opened={opened} onClose={onClose} title={<Text fw={700}>Request review round</Text>} size="md">
       {/* mounted only while open, so each opening starts from a clean form and no stale refusal */}
-      {opened && <RoundForm runId={runId} onDone={onClose} />}
+      {opened && <RoundForm runId={runId} gateId={gateId} onDone={onClose} />}
     </Modal>
   )
 }
