@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Checks;
@@ -145,6 +146,101 @@ public class ReviewReviewerSessionTests
     }
 
     [Test]
+    public async Task C2604_resumes_charge_only_each_calls_usage()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "antiphon-review-cli-tests", Guid.NewGuid().ToString("N"));
+        var cli = new CumulativeModelsCli();
+        try
+        {
+            await using var runner = new CliReviewAgentRunner(cli, new NoCheckout(),
+                Options.Create(new ReviewAgentSettings { Cli = { CostBasis = "actual" } }),
+                TimeProvider.System, NullLogger<CliReviewAgentRunner>.Instance, root,
+                reviewers: Options.Create(new ReviewReviewerSettings { PrefixWarmup = "off", SessionConfigDirectory = Path.Combine(root, "config") }));
+            var start = await RunToEndAsync(runner, Group("correctness", "SEED-0001") with { Session = new(SessionId, Resume: false) });
+            var first = await RunToEndAsync(runner, Group("style", "SEED-0002") with { Session = new(SessionId, Resume: true) });
+            var second = await RunToEndAsync(runner, Group("security", "SEED-0003") with { Session = new(SessionId, Resume: true) });
+
+            cli.Calls.ShouldBe([(SessionId, false), (SessionId, true), (SessionId, true)], "session-flags");
+            Check(start, 9_280_010, 700, 10, 8_900_000, 380_000, 4.10m, "start");
+            Check(first, 33_264, 800, 6, 30_646, 2_612, 0.23m, "first-resume");
+            Check(second, 384_354, 612, 4, 382_612, 1_738, 0.10m, "second-resume");
+            (start.CostUsd + first.CostUsd + second.CostUsd).ShouldBe(4.43m, "session-cost");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+
+        static void Check(ReviewAgentUsage call, long input, long output, long fresh, long read, long write, decimal cost, string label) =>
+            (call.InputTokens, call.OutputTokens, call.UncachedInputTokens, call.CacheReadTokens, call.CacheWriteTokens,
+                call.CostUsd, call.Turns, call.CostSource, call.Model)
+            .ShouldBe((input, output, (long?)fresh, (long?)read, (long?)write, cost, (int?)1, "cli", "claude-opus-5-5"), label);
+    }
+
+    [Test]
+    public void C2604_resumed_model_deltas_feed_table_and_cli_pricing()
+    {
+        var before = new ClaudeCliResult("", "opus", 1_120, 50, 0.552m)
+        {
+            Turns = 2, Models = [new("opus", 100, 50, 1_000, 20, 0.50m), new("helper", 20, 9, 30, 4, 0.05m)],
+        };
+        var opus = new ClaudeCliModelUsage("opus", 102, 55, 1_400, 30, 0.56m);
+        var helper = new ClaudeCliModelUsage("helper", 23, 11, 37, 5, 0.07m);
+        var added = new ClaudeCliModelUsage("Helper", 4, 1, 8, 2, 0.01m);
+        var report = new ClaudeCliResult(Findings, "opus", 412, 5, 0.645m, "claude-code", "2.1.327")
+        {
+            Turns = 5, Models = [helper, added, opus], CredentialFingerprint = "test-fingerprint", CapReason = "MaxTurns",
+        };
+        var providers = new Dictionary<string, ReviewProviderPriceSettings>
+        {
+            ["claude-cli"] = new() { Prices = { ["opus"] = new() { Input = 4m, Output = 20m, CacheRead = 0.2m, CacheWrite = 5m } } },
+        };
+        ClaudeCliResult Resume(ClaudeCliResult result) => ReviewReviewerSessions.ThisCall(result, before, result.InputTokens);
+
+        // Some results include the helpers in usage, others count only the main model.
+        var main = Resume(report);
+        var combined = Resume(report with { InputTokens = 437, OutputTokens = 8 });
+        var mainPrice = ReviewModelPricing.Price(providers, ReviewCliProfiles.ClaudeCode, "opus", main, null);
+        var combinedPrice = ReviewModelPricing.Price(providers, ReviewCliProfiles.ClaudeCode, "opus", combined, null);
+        (mainPrice.CostUsd, mainPrice.Source).ShouldBe((0.030238m, "mixed"), "main-price");
+        (combinedPrice.CostUsd, combinedPrice.Source).ShouldBe((0.030238m, "mixed"), "combined-price");
+        CheckUsage(main, 412, 5, "main-usage");
+        CheckUsage(combined, 437, 8, "combined-usage");
+
+        // A higher cost alone proves nothing. For ownMain the combined delta coincidentally matches usage too.
+        var ownSplit = report with { InputTokens = 1_611 };
+        var ambiguous = report with { InputTokens = 436 };
+        var ownMain = report with
+        {
+            InputTokens = 1_532, OutputTokens = 55, CostUsd = 0.630m, Models = [opus, new("helper", 1_140, 11, 30, 4, 0.07m)],
+        };
+        Resume(ownSplit).ShouldBeSameAs(ownSplit, "own-split");
+        Resume(ambiguous).ShouldBeSameAs(ambiguous, "inconclusive");
+        Resume(ownMain).ShouldBeSameAs(ownMain, "own-main");
+
+        var reset = Resume(report with
+        {
+            CostUsd = 0.010m, Models = [helper with { CostUsd = 0.01m, OutputTokens = 8 }, added, opus with { CostUsd = null }],
+        });
+        reset.CostUsd.ShouldBe(0.010m, "reset-cost");
+        reset.Models.ShouldNotBeNull("reset-models").OrderBy(m => m.Model, StringComparer.Ordinal).ShouldBe(
+            [new("Helper", 4, 1, 8, 2, 0.01m), new("helper", 3, 0, 7, 1, 0.01m), new("opus", 2, 5, 400, 10)], "reset-models");
+
+        var boundary = report with { InputTokens = 1_540, OutputTokens = 55, Models = null };
+        ReviewReviewerSessions.ThisCall(boundary, before, streamedInput: 1_400).InputTokens.ShouldBe(1_540, "stream-boundary");
+
+        static void CheckUsage(ClaudeCliResult call, long input, long output, string label)
+        {
+            (call.InputTokens, call.OutputTokens, call.Turns, call.CostUsd).ShouldBe((input, output, (int?)5, 0.093m), label);
+            (call.Text, call.Model, call.CliName, call.CliVersion, call.CredentialFingerprint, call.CapReason)
+                .ShouldBe((Findings, "opus", "claude-code", "2.1.327", "test-fingerprint", "MaxTurns"), label);
+            call.Models.ShouldNotBeNull(label).OrderBy(m => m.Model, StringComparer.Ordinal).ShouldBe(
+                [new("Helper", 4, 1, 8, 2, 0.01m), new("helper", 3, 2, 7, 1, 0.02m), new("opus", 2, 5, 400, 10, 0.06m)], label);
+        }
+    }
+
+    [Test]
     public void C2522_a_resume_that_finds_no_conversation_keeps_that_public_reason()
     {
         var stdout = "{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"total_cost_usd\":0}";
@@ -248,8 +344,8 @@ public class ReviewReviewerSessionTests
         var started = await runner.RunAsync(request, CancellationToken.None);
         await runner.Completion(started.Handle!)!.WaitAsync(TimeSpan.FromSeconds(30));
         var done = await runner.RunAsync(request with { Handle = started.Handle }, CancellationToken.None);
-        done.Status.ShouldBe(ReviewAgentStatus.Completed);
-        return done.Usage.ShouldNotBeNull();
+        done.Status.ShouldBe(ReviewAgentStatus.Completed, $"{request.GroupKey}-status");
+        return done.Usage.ShouldNotBeNull($"{request.GroupKey}-usage");
     }
 
     /// <summary>One reviewer group: the shared pack prefix, then the group's own checks (the pack spans say where they start).</summary>
@@ -279,6 +375,38 @@ public class ReviewReviewerSessionTests
             await request.CaptureEventLineAsync("{\"type\":\"assistant\",\"message\":{\"id\":\"m" + index + "\",\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":3000,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0,\"output_tokens\":300}}}");
             var calls = index + 1;
             return new ClaudeCliResult(Findings, "claude-opus-5-5", 3_000L * calls, 300L * calls, 0.20m * calls);
+        }
+    }
+
+    /// <summary>Claude reports this call's usage alongside the session's running modelUsage and cost.</summary>
+    private sealed class CumulativeModelsCli : IClaudeCli
+    {
+        public List<(string? Id, bool Resume)> Calls { get; } = [];
+
+        public async Task<ClaudeCliResult> RunAsync(ClaudeCliRequest request, CancellationToken ct)
+        {
+            const string model = "claude-opus-5-5";
+            var index = Calls.Count;
+            Calls.Add((request.SessionId, request.ResumeSession));
+            var (fresh, output, read, write, inputTokens, outputTokens, cacheReadInputTokens, cacheCreationInputTokens, costUSD) = index switch
+            {
+                0 => (10, 700, 8_900_000, 380_000, 10, 700, 8_900_000, 380_000, 4.10m),
+                1 => (6, 800, 30_646, 2_612, 16, 1_500, 8_930_646, 382_612, 4.33m),
+                2 => (4, 612, 382_612, 1_738, 20, 2_112, 9_313_258, 384_350, 4.43m),
+                _ => throw new InvalidOperationException("Unexpected reviewer call"),
+            };
+            var usage = new { input_tokens = fresh, output_tokens = output, cache_read_input_tokens = read, cache_creation_input_tokens = write };
+            await request.CaptureEventLineAsync!(JsonSerializer.Serialize(new { type = "assistant", message = new { id = $"m{index}", model, usage } }));
+            var line = JsonSerializer.Serialize(new
+            {
+                type = "result", subtype = "success", is_error = false, result = Findings, usage, total_cost_usd = costUSD,
+                modelUsage = new Dictionary<string, object>
+                {
+                    [model] = new { inputTokens, outputTokens, cacheReadInputTokens, cacheCreationInputTokens, costUSD },
+                },
+            });
+            await request.CaptureEventLineAsync(line);
+            return ClaudeCliProcess.Parse(0, line, "");
         }
     }
 
