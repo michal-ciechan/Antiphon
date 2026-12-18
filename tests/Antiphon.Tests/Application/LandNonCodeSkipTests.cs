@@ -80,7 +80,9 @@ public sealed class LandNonCodeSkipTests
         var row = await db.StageOutcomes.SingleAsync(o => o.SubjectTaskId == h.Fixture.TaskId && o.Stage == OrchestrationStage.Verify);
         row.Outcome.ShouldBe(StageOutcomeKind.Skipped);
         row.Detail.ShouldBe("non-code");
-        (await h.Fixture.RequiredAsync(h.Fixture.Remote, "rev-parse", h.Fixture.TargetRef)).Trim().ShouldBe(op.RebasedSourceSha);
+        var tip = (await h.Fixture.RequiredAsync(h.Fixture.Remote, "rev-parse", h.Fixture.TargetRef)).Trim();
+        tip.ShouldBe(op.RebasedSourceSha);
+        op.ObservedRemoteTargetSha.ShouldBe(tip);
     }
 
     [Test]

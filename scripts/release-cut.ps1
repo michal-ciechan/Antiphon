@@ -27,10 +27,11 @@
     value, and the CLI would read the production default. Exit 9: the CLI could not be built
     or started (one stderr line, then a record with refusal release-cut-cli-unavailable).
     -PassThru returns the record (read back from the CLI's --result-file) and never exits.
-    -SelectionMode Impact (task 17f33138) is qualification-only and needs -ImpactSelectionPath
-    (the release-mode impacted-classes JSON); it runs the prior failures, then only the
-    chunks of the selected classes (task 4996c6f8), and never publishes. No library is
-    dot-sourced except the launcher itself.
+    -SelectionMode Impact requires -BaselineSha and -ImpactSelectionPath (the
+    release-uncapped range JSON). It runs selected native chunks plus client and
+    scripts, reports credit and stops for human publication. For a repair use
+    the planner's LAUNCH arguments with nightly-run.ps1 through the supervisor.
+    No library is dot-sourced except the launcher itself.
 
     ASCII-only on purpose - parseable under Windows PowerShell 5.1.
 #>

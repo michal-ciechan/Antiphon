@@ -263,6 +263,16 @@ namespace Antiphon.Nightly
             return PsValue.Record(("Path", path), ("Digest", Sha(path)));
         }
 
+        // Recompute the same evidence payload without creating a second envelope on disk.
+        internal static string ReplayPayload(string run, string timing, string id, string candidate, string sha)
+        {
+            var export = new SeedExport(new HistoryLinkCache(), HistoryNodeIdentity.ForceWindows, null)
+            {
+                SourceRunId = id, SourceCandidateId = candidate, SourceSha = sha,
+            };
+            return export.Run(run, null, timing);
+        }
+
         private sealed class SeedExport
         {
             private readonly HistoryLinkCache _links;
@@ -284,13 +294,13 @@ namespace Antiphon.Nightly
 
             public string Run(string runDirectory, string outputPath, string timingRoot)
             {
-                if (string.IsNullOrWhiteSpace(runDirectory) || string.IsNullOrWhiteSpace(outputPath)) throw new NightlyRefusal("seed-path-required");
+                if (string.IsNullOrWhiteSpace(runDirectory) || outputPath != null && string.IsNullOrWhiteSpace(outputPath)) throw new NightlyRefusal("seed-path-required");
                 _root = HistoryLinkCache.FullPath(runDirectory);
                 if (string.IsNullOrEmpty(_root) || string.Equals(_root, Path.GetPathRoot(_root), StringComparison.Ordinal)) throw new NightlyRefusal("seed-source-root-refused");
-                var output = Path.GetFullPath(outputPath);
-                if (UnderRoot(output, _root)) throw new NightlyRefusal("seed-output-inside-source");
+                var output = outputPath == null ? null : Path.GetFullPath(outputPath);
+                if (output != null && UnderRoot(output, _root)) throw new NightlyRefusal("seed-output-inside-source");
                 NoLink(_links, _root, _force);
-                NoLink(_links, output, _force);
+                if (output != null) NoLink(_links, output, _force);
                 if (!Directory.Exists(_root)) throw new NightlyRefusal("seed-source-missing");
                 if (File.Exists(output)) throw new NightlyRefusal("seed-output-exists");
 
@@ -306,6 +316,19 @@ namespace Antiphon.Nightly
                     Adopt(summary, "sha", ref SourceSha, "seed-summary-sha-mismatch");
                     Adopt(summary, "candidateId", ref SourceCandidateId, "seed-summary-candidate-mismatch");
                     declaredTiming = PsValue.Str(PsValue.Prop(summary, "timingRoot"));
+                }
+                else
+                {
+                    // A stopped executor leaves its full identity. Use it before the short-ID
+                    // fallback, which cannot distinguish siblings or represent every legal ID.
+                    var ownerPath = Path.Combine(_root, "owner.json");
+                    if (File.Exists(ownerPath))
+                    {
+                        NoLink(_links, ownerPath, _force);
+                        var owner = NightlyJson.ParseText(ReadInput(ownerPath, false), 1024, true) ?? throw new NightlyRefusal("seed-owner-schema");
+                        Claim(owner, "runId", ref SourceRunId);
+                        declaredTiming = PsValue.Str(PsValue.Prop(owner, "timingRoot"));
+                    }
                 }
                 var inRunPlans = 0;
                 foreach (var name in Directory.EnumerateFiles(_root))
@@ -330,7 +353,7 @@ namespace Antiphon.Nightly
                     SourceRunId = Path.GetFileName(_timing).Substring(7);
                     _timing = ResolveTimingRoot(_root, _timing, SourceRunId, _force);
                 }
-                if (_timing != null && UnderRoot(output, _timing)) throw new NightlyRefusal("seed-output-inside-source");
+                if (output != null && _timing != null && UnderRoot(output, _timing)) throw new NightlyRefusal("seed-output-inside-source");
 
                 // The run directory and, when plans live beside it, the timing sibling: every entry link-checked.
                 var walk = _links.Walk(_timing != null ? new[] { _root, _timing } : new[] { _root }, _force);
@@ -358,13 +381,13 @@ namespace Antiphon.Nightly
                 }
 
                 var documents = new List<object>();
-                var plannedKeys = new HashSet<string>(StringComparer.Ordinal);
+                var plannedFiles = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var file in plans)
                 {
                     var document = NightlyJson.ParseText(ReadInput(file.FullName, false), 1024, true) ?? throw new NightlyRefusal("seed-plan-schema");
                     documents.Add(document);
                     foreach (var group in PsValue.AsArray(PsValue.Prop(document, "groups")))
-                        plannedKeys.Add(PsValue.Str(PsValue.Prop(document, "suite")) + "/" + PsValue.Str(PsValue.Prop(group, "chunk")));
+                        plannedFiles.Add(PsValue.Str(PsValue.Prop(document, "suite")) + "-" + PsValue.Str(PsValue.Prop(group, "chunk")) + ".trx");
                 }
                 if (string.IsNullOrEmpty(SourceRunId)) SourceRunId = PsValue.Str(PsValue.Prop(documents[0], "runId"));
                 if (string.IsNullOrEmpty(SourceSha)) SourceSha = PsValue.Str(PsValue.Prop(documents[0], "sourceDigest"));
@@ -377,11 +400,13 @@ namespace Antiphon.Nightly
                 trxFiles.Sort((a, b) => ByName(a.Name, b.Name));
                 foreach (var trxFile in trxFiles)
                 {
+                    // A planned antiphon-scripts group also matches the older antiphon-<chunk> pattern.
+                    // Resolve the complete producer filename before trying the orphan heuristic.
+                    if (plannedFiles.Contains(trxFile.Name)) continue;
                     var match = OrphanTrx.Match(trxFile.Name);
                     if (!match.Success) continue;
                     var orphanSuite = match.Groups[1].Value;
                     var orphanChunk = match.Groups[2].Value;
-                    if (plannedKeys.Contains(orphanSuite + "/" + orphanChunk)) continue;
                     var orphanClasses = new List<object>();
                     try
                     {
@@ -460,6 +485,7 @@ namespace Antiphon.Nightly
                     { "failedTests", failed.ToArray() },
                     { "evidence", evidence.ToArray() },
                 };
+                if (output == null) return SeedJson.Text(payload, false);
                 var envelope = new OrderedDictionary
                 {
                     { "format", Format }, { "seedKind", Kind }, { "sourceRunId", SourceRunId }, { "sourceCandidateId", SourceCandidateId },

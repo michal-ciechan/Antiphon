@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Dtos;
 using Shouldly;
 using TUnit.Core;
 
@@ -10,6 +11,143 @@ namespace Antiphon.Tests.TestHelpers;
 [ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class LandingFixtureGitInProcessTests
 {
+    [Test]
+    public async Task C2593_Default_land_branch_checks_need_no_child()
+    {
+        await using var harness = new LandingSafetyHarness();
+        await harness.InitializeAsync();
+        var fixture = harness.Fixture;
+        var git = fixture.Git;
+        var evidence = git.Evidence.ShouldNotBeNull();
+        var evidenceCalls = 0;
+        git.Evidence = args =>
+        {
+            evidenceCalls++;
+            return evidence(args);
+        };
+        git.Observed.ShouldBeFalse();
+
+        var actual = await CheckPairAsync(git);
+        var reader = new LandingGitFixture.FixtureGit(Path.Combine(fixture.Root, "home"), fixture.TaskId);
+        var reference = await CheckPairAsync(reader);
+        reference.Profile.Processes.ShouldBe(2);
+        actual.Source.ShouldBe(reference.Source);
+        actual.Target.ShouldBe(reference.Target);
+        evidenceCalls.ShouldBe(2);
+
+        var optedOut = string.Equals(Environment.GetEnvironmentVariable("ANTIPHON_GIT_INPROCESS")?.Trim(),
+            "off", StringComparison.OrdinalIgnoreCase);
+        var capturing = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ANTIPHON_C448_EVIDENCE"));
+        actual.Profile.Processes.ShouldBe(optedOut || capturing ? 2 : 0);
+
+        async Task<(LandingGitResult Source, LandingGitResult Target, LandingGitProfile Profile)> CheckPairAsync(
+            LandingGitFixture.FixtureGit instance)
+        {
+            var traceStart = instance.Trace.Count;
+            var commandStart = instance.Commands.Count;
+            using var scope = instance.BeginOperationScope();
+            var source = await instance.RunAsync(fixture.Repository, ["check-ref-format", fixture.SourceRef], CancellationToken.None);
+            var target = await instance.RunAsync(fixture.Repository, ["check-ref-format", fixture.TargetRef], CancellationToken.None);
+            foreach (var result in new[] { source, target })
+            {
+                result.ExitCode.ShouldBe(0);
+                result.Output.ShouldBeEmpty();
+                result.Diagnostic.ShouldBeEmpty();
+                result.WroteStandardError.ShouldBeFalse();
+            }
+            instance.Trace.Count.ShouldBe(traceStart + 2);
+            instance.Commands.Count.ShouldBe(commandStart + 2);
+            foreach (var (index, name) in new[] { (0, fixture.SourceRef), (1, fixture.TargetRef) })
+            {
+                var expected = new[] { "check-ref-format", name };
+                instance.Trace[traceStart + index].ShouldBe(expected);
+                var command = instance.Commands[commandStart + index];
+                command.Directory.ShouldBe(fixture.Repository);
+                command.Arguments.ShouldBe(expected);
+            }
+            scope.Profile.RefFormatHits.ShouldBe(0);
+            return (source, target, scope.Profile);
+        }
+    }
+
+    [Test]
+    public async Task C2593_Nonfixture_checks_and_faults_still_reach_git()
+    {
+        await using var harness = new LandingSafetyHarness();
+        await harness.InitializeAsync();
+        var fixture = harness.Fixture;
+        var git = fixture.Git;
+        await CheckFallbackAsync(fixture.Repository, "refs/heads/Master", 0);
+        await CheckFallbackAsync(fixture.Repository, fixture.SourceRef + "..bad", 1);
+        await CheckFallbackAsync(fixture.Observer, fixture.SourceRef, 0);
+        var resolved = await git.RunAsync(fixture.Repository, ["rev-parse", fixture.TargetRef], CancellationToken.None);
+        resolved.Succeeded.ShouldBeTrue(resolved.Diagnostic);
+        resolved.Output.Trim().ShouldBe(fixture.SeedSha);
+
+        // The target is still cold. An injected failure must not warm the real runner's memo.
+        string[] check = ["check-ref-format", fixture.TargetRef];
+        LandingGitResult? failure = new(128, "", "injected-format-failure");
+        var evidence = git.Evidence.ShouldNotBeNull();
+        var callbacks = new List<string>();
+        Task Record(string hook)
+        {
+            callbacks.Add(hook);
+            return Task.CompletedTask;
+        }
+        git.BeforeCommandAsync = (_, _, _) => Record("token");
+        git.BeforeCommand = (_, _) =>
+        {
+            callbacks.Add("inject");
+            return Task.FromResult(failure);
+        };
+        git.BeforeObservedCommand = _ => Record("before");
+        git.Evidence = args =>
+        {
+            callbacks.Add("evidence");
+            return evidence(args);
+        };
+        git.AfterCommand = (_, _, _) => Record("after");
+        var traceStart = git.Trace.Count;
+        var commandStart = git.Commands.Count;
+        using (var scope = git.BeginOperationScope())
+        {
+            var injected = await git.RunAsync(fixture.Repository, check, CancellationToken.None);
+            injected.ExitCode.ShouldBe(128);
+            injected.Diagnostic.ShouldBe("injected-format-failure");
+            injected.Output.ShouldBeEmpty();
+            git.Trace.Skip(traceStart).Single().ShouldBe(check);
+            var command = git.Commands.Skip(commandStart).Single();
+            command.Directory.ShouldBe(fixture.Repository);
+            command.Arguments.ShouldBe(check);
+            scope.Profile.Processes.ShouldBe(0);
+            callbacks.ShouldBe(new[] { "token", "inject" });
+        }
+
+        callbacks.Clear();
+        failure = null;
+        await CheckFallbackAsync(fixture.Repository, fixture.TargetRef, 0);
+        callbacks.ShouldBe(new[] { "token", "inject", "before", "evidence", "after" });
+
+        git.BeforeCommandAsync = null;
+        git.BeforeCommand = null;
+        git.BeforeObservedCommand = null;
+        git.Evidence = evidence;
+        git.AfterCommand = null;
+        git.Observed.ShouldBeFalse();
+        await Should.ThrowAsync<OperationCanceledException>(() =>
+            git.RunAsync(fixture.Repository, check, new CancellationToken(canceled: true)));
+
+        async Task CheckFallbackAsync(string directory, string name, int exitCode)
+        {
+            using var scope = git.BeginOperationScope();
+            var result = await git.RunAsync(directory, ["check-ref-format", name], CancellationToken.None);
+            result.ExitCode.ShouldBe(exitCode);
+            result.Diagnostic.ShouldBe(exitCode == 0 ? "" : "git_exit_1");
+            scope.Profile.RefFormatHits.ShouldBe(0);
+            scope.Profile.Processes.ShouldBe(1, name);
+        }
+    }
+
     [Test]
     public async Task In_process_setup_leaves_what_git_leaves()
     {

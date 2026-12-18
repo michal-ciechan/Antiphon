@@ -174,7 +174,14 @@ namespace Antiphon.Nightly
             }).ToList();
         }
 
-        private static void Write(TextWriter output, string outDir, object seed, string seedPath, RcImpactPlan impact, List<Row> rows, string oldSha, string newSha)
+        internal static (string Selection, string Carry) Replay(object seed, RcImpactPlan impact, string incoming, string oldSha, string newSha)
+        {
+            var carry = string.IsNullOrEmpty(incoming) ? new List<Row>() : ReadCarry(incoming, oldSha);
+            var rendered = Render(seed, Classify(seed, impact, carry, oldSha), oldSha, newSha);
+            return (rendered.Selection, rendered.Carry);
+        }
+
+        private static (string Selection, string Carry, List<Row> Run, List<Row> Skip) Render(object seed, List<Row> rows, string oldSha, string newSha)
         {
             string[] order = { "failed", "unrun", "impacted" };
             var run = order.SelectMany(why => rows.Where(r => r.Why == why)).ToList();
@@ -186,7 +193,6 @@ namespace Antiphon.Nightly
                 return (JsonNode)o;
             }).ToArray());
             var runId = PsValue.Str(PsValue.Prop(seed, "sourceRunId"));
-            var candidate = PsValue.Str(PsValue.Prop(seed, "sourceCandidateId"));
             var selection = new JsonObject
             {
                 ["ok"] = true, ["mode"] = "restart", ["schema"] = 1, ["complete"] = true, ["oldSha"] = oldSha, ["newSha"] = newSha,
@@ -195,10 +201,18 @@ namespace Antiphon.Nightly
             };
             var carry = new JsonObject { ["format"] = CarryFormat, ["sha"] = newSha, ["sourceRunId"] = runId, ["chunks"] = Rows(skip, true) };
             var indented = new JsonSerializerOptions { WriteIndented = true };
+            return (selection.ToJsonString(indented), carry.ToJsonString(indented), run, skip);
+        }
+
+        private static void Write(TextWriter output, string outDir, object seed, string seedPath, RcImpactPlan impact, List<Row> rows, string oldSha, string newSha)
+        {
+            var (selection, carry, run, skip) = Render(seed, rows, oldSha, newSha);
+            var runId = PsValue.Str(PsValue.Prop(seed, "sourceRunId"));
+            var candidate = PsValue.Str(PsValue.Prop(seed, "sourceCandidateId"));
             var selectionPath = Path.Combine(outDir, SelectionFile);
             var carryPath = Path.Combine(outDir, CarryFile);
-            File.WriteAllText(selectionPath, selection.ToJsonString(indented), Utf8);
-            File.WriteAllText(carryPath, carry.ToJsonString(indented), Utf8);
+            File.WriteAllText(selectionPath, selection, Utf8);
+            File.WriteAllText(carryPath, carry, Utf8);
 
             var known = rows.Where(r => r.Seconds.HasValue).Select(r => r.Seconds.Value).ToList();
             var mean = known.Count > 0 ? known.Average() : (double?)null;
@@ -261,9 +275,11 @@ namespace Antiphon.Nightly
         }
 
         // impacted-classes --range old..new --release-uncapped --json, in-process on the repository.
-        private static string Impacted(string repo, string oldSha, string newSha)
+        internal static string Impacted(string repo, string oldSha, string newSha, IReadOnlyDictionary<string, string> inputs = null, NightlyGit git = null)
         {
             var options = ImpactedClassesOptions.Parse(new[] { "--range", oldSha + ".." + newSha, "--release-uncapped", "--json", "--repo", repo }, repo, repo);
+            options.PinnedInputs = inputs;
+            options.RangeGit = git;
             var output = new StringWriter();
             var error = new StringWriter();
             var code = ImpactedClasses.Run(options, NightlyHost.Production(output, error));

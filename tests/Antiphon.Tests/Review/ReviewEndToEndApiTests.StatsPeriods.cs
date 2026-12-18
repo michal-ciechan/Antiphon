@@ -19,6 +19,10 @@ public partial class ReviewEndToEndApiTests
 {
     private static readonly DateTime StatsSlot = new(2025, 12, 15, 9, 0, 0, DateTimeKind.Utc);
 
+    // Its own repository name: a seeded subject with a repository key makes every keyless run of that name in this shared host look like
+    // a reused name, so while these seeds existed the deck tests' acme/widgets runs would be left out of their decks.
+    private const string StatsRepo = "acme/stats-2556";
+
     private static ReviewRun StatsRun(int pr, string? layer, params string[] owners)
     {
         var started = StatsSlot.AddHours(-12);
@@ -27,7 +31,7 @@ public partial class ReviewEndToEndApiTests
             Id = Guid.NewGuid(), StartedAt = started, UpdatedAt = started, CostUsd = pr, Status = ReviewRunStatus.Closed,
             Subject = new ReviewSubject
             {
-                Id = Guid.NewGuid(), Host = ReviewHost.GitHub, Repo = "acme/widgets", ProviderRepositoryKey = "github|2556",
+                Id = Guid.NewGuid(), Host = ReviewHost.GitHub, Repo = StatsRepo, ProviderRepositoryKey = "github|2556",
                 PrNumber = pr, AuthorLogin = "stats-ari", OwnerTeams = [.. owners], CreatedAt = started,
             },
             ConfigBundles = layer is null ? null : ReviewConfigBundleStamp.Of([], layer, [], []).ToJson(),

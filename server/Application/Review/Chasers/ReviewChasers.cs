@@ -492,7 +492,9 @@ public static class ReviewChasers
 
     /// <summary>The personal digest's lines for <paramref name="login"/>: what each PR needs from them, oldest first.</summary>
     public static List<Item> PersonalItems(IEnumerable<ReviewRunSummaryDto> runs, string login, Config config, DateTime nowUtc, string baseUrl) =>
-        runs.Select(run =>
+        // GitHub #344: a pull request the person ignores (and still does, per Review:Queue:IgnoreUntil) is not chased.
+        runs.Where(run => !run.IgnoredBy.Any(i => string.Equals(i.Login, ReviewIgnores.LoginKey(login), StringComparison.Ordinal)))
+            .Select(run =>
             {
                 var parts = new List<string>();
                 if (Open(run) is { } open)

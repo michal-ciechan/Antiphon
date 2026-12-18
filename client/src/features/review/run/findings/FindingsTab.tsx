@@ -1,4 +1,4 @@
-import { Badge, Box, Group, Paper, Stack, Text } from '@mantine/core'
+import { Badge, Box, Button, Group, Paper, Stack, Text } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -18,6 +18,7 @@ import { FindingDetail } from './FindingDetail'
 import { FindingList } from './FindingList'
 import { ShadowFindings } from './ShadowFindings'
 import { groupFindings } from './findingGroups'
+import { FIX_BUCKETS, fixBucket, fixCounts, type FixBucket } from './fixStatus'
 import { SubmitBar } from './SubmitBar'
 
 /**
@@ -66,7 +67,12 @@ export function FindingsTab({
   const refresh = useRefreshReviewRun(run.id)
   // A local review (commit range, no pull request) has nowhere to post: replies stay in Antiphon.
   const hostless = run.subject.host === 'Local'
-  const groups = useMemo(() => groupFindings(findings, hostless), [findings, hostless])
+  // GitHub #320: what the fix checks say over all findings, each count a filter of the list.
+  const [fixFilter, setFixFilter] = useState<FixBucket | null>(null)
+  const checked = findings.some((f) => f.fixCheck)
+  const counts = useMemo(() => fixCounts(findings), [findings])
+  const shown = useMemo(() => (fixFilter ? findings.filter((f) => fixBucket(f) === fixFilter) : findings), [findings, fixFilter])
+  const groups = useMemo(() => groupFindings(shown, hostless), [shown, hostless])
   const selected = findings.find((f) => f.id === selectedId) ?? groups[0]?.items[0]
   // GitHub #113: the selected finding goes into the BYOA drawer's context.
   useByoaSelection(selected ? findingSelection(selected, run.id) : null)
@@ -95,6 +101,31 @@ export function FindingsTab({
 
   return (
     <Stack gap="sm">
+      {checked && (
+        <Group gap={6} wrap="wrap" data-testid="review-fix-counts">
+          <Text size="xs" c="dimmed">
+            Fix check:
+          </Text>
+          {FIX_BUCKETS.map(({ bucket, label, color }) => (
+            <Button
+              key={bucket}
+              size="compact-xs"
+              color={color}
+              variant={fixFilter === bucket ? 'filled' : 'light'}
+              disabled={counts[bucket] === 0 && fixFilter !== bucket}
+              onClick={() => setFixFilter((current) => (current === bucket ? null : bucket))}
+              data-testid={`review-fix-filter-${bucket}`}
+            >
+              {label} {counts[bucket]}
+            </Button>
+          ))}
+          {fixFilter && (
+            <Button size="compact-xs" variant="subtle" color="gray" onClick={() => setFixFilter(null)}>
+              Show all
+            </Button>
+          )}
+        </Group>
+      )}
       <Box
         style={{
           display: 'grid',

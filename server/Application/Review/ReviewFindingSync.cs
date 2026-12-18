@@ -152,10 +152,11 @@ public sealed class ReviewFindingSync(IReviewFindingSyncStore store, IUnitOfWork
     /// <summary>
     /// Whether syncing <paramref name="evt"/> resolves the thread: a dismissal, a cleared blocker, a deferral, or a bot <c>Fixed</c>
     /// (a confirmed fix). A person's <c>Fixed</c> is a claim the next check confirms (GitHub #146) and resolves only with
-    /// <paramref name="trustAuthor"/> (<c>Review:Policy:FixVerify:TrustAuthorFixed</c>).
+    /// <paramref name="trustAuthor"/> (<c>Review:Policy:FixVerify:TrustAuthorFixed</c>). GitHub #320: a person's Confirm fixed resolves it.
     /// </summary>
     public static bool Resolves(ReviewFindingEvent evt, bool trustAuthor) =>
-        Resolving.Contains(evt.Action) || (evt.Action == ReviewFindingAction.Fixed && (evt.ActorLogin == Execution.ReviewWalk.BotLogin || trustAuthor));
+        Resolving.Contains(evt.Action) || (evt.Action == ReviewFindingAction.Fixed
+            && (evt.ActorLogin == Execution.ReviewWalk.BotLogin || trustAuthor || ReviewFixConfirmation.IsConfirmation(evt)));
 
     // Review 18d5bdc5 D-1: only another reviewer's outdated thread; Antiphon's own fix-check "Outdated at" confirmation still posts.
     private static bool IsOutdatedResolve(ReviewFinding finding, ReviewFindingEvent evt) =>
@@ -167,6 +168,11 @@ public sealed class ReviewFindingSync(IReviewFindingSyncStore store, IUnitOfWork
         // GitHub #133: a response made through a BYOA key is attributed "via BYOA" on the code host.
         var who = (evt.ActorDisplayName ?? evt.ActorLogin) + ReviewViewer.Via(evt.ViaByoaKeyId);
         var reason = evt.ReasonCategory is { } r ? $" ({r})" : "";
+        if (ReviewFixConfirmation.IsConfirmation(evt))
+        {
+            var confirmed = $"{who} confirmed this is fixed.\n\n{evt.Text![ReviewFixConfirmation.ConfirmedPrefix.Length..]}";
+            return findingLink is null ? confirmed : $"{confirmed}\n\n{findingLink}";
+        }
         var head = evt.Action switch
         {
             ReviewFindingAction.WillFix => $"{who} will fix this.",

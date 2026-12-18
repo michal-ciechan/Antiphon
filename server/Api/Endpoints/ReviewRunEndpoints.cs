@@ -274,7 +274,7 @@ public static class ReviewRunEndpoints
                 new ReviewRunEvalFilter(evalId, suite, evalCase, variant) is { Any: true } eval ? eval : null, author,
                 await queries.MatcherAsync(q, ct));
             if (groupBy == "sections")
-                return Results.Ok(list with { Groups = await sections.GroupAsync(list.Items, ct) });
+                return Results.Ok(list with { Groups = await sections.GroupAsync(list.Items, ct, q) });
             if (await sections.TaggerAsync(ct) is { } tag)
                 foreach (var run in list.Items)
                     tag(run);
@@ -322,6 +322,13 @@ public static class ReviewRunEndpoints
 
         runs.MapGet("/{id:guid}", async (Guid id, ReviewService service, CancellationToken ct) => Results.Ok(await service.GetRunAsync(id, ct)))
             .AllowRepositoryReview();
+
+        // GitHub #344: the viewer ignores the run's pull request in their own review queue (every run and round of it), or stops ignoring
+        // it. Both return the run as the lists show it (ignoredByMe, ignoreCount, ignoredBy).
+        runs.MapPut("/{id:guid}/ignore", async (Guid id, ReviewService service, CancellationToken ct) =>
+            Results.Ok(await service.SetIgnoredAsync(id, ignore: true, ct))).AllowRepositoryReview();
+        runs.MapDelete("/{id:guid}/ignore", async (Guid id, ReviewService service, CancellationToken ct) =>
+            Results.Ok(await service.SetIgnoredAsync(id, ignore: false, ct))).AllowRepositoryReview();
 
         runs.MapPost("/{id:guid}/events/replay", async (Guid id, ReviewReadScope reads, ReviewViewer viewer,
             IOptions<ReviewKafkaEventSettings> settings, IReviewOutboxDispatcher outbox, CancellationToken ct) =>
@@ -689,6 +696,12 @@ public static class ReviewRunEndpoints
 
         review.MapPost("/api/review-findings/{id:guid}/responses", async (Guid id, FindingResponseRequest request, HttpContext http, ReviewService service, CancellationToken ct) =>
             ByoaRequest.OkWithApprovalHint(http, await service.RespondAsync(id, request, ct), IsApprovingResponse(request.Action)))
+            .AllowRepositoryReview();
+
+        // GitHub #320: Confirm fixed or Still present on a finding's unconfirmed fix-check verdict.
+        review.MapPost("/api/review-findings/{id:guid}/fix-verdict",
+                async (Guid id, FixVerdictDecisionRequest request, ReviewService service, CancellationToken ct) =>
+                    Results.Ok(await service.DecideFixVerdictAsync(id, request, ct)))
             .AllowRepositoryReview();
 
         // GitHub #190: a person corrects what a classified reply means; the correction is a learn signal of its own.

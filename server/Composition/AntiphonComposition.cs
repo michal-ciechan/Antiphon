@@ -323,6 +323,16 @@ internal static class AntiphonComposition
             .Bind(builder.Configuration.GetSection(ReviewContextMapSettings.SectionName))
             .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<ReviewContextMapSettings>, ReviewContextMapSettingsValidator>();
+        // GitHub #344: when an ignored pull request comes back to its person (forever, push or gate); a bad value stops startup.
+        builder.Services.AddOptions<ReviewQueueSettings>()
+            .Bind(builder.Configuration.GetSection(ReviewQueueSettings.SectionName))
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<ReviewQueueSettings>, ReviewQueueSettingsValidator>();
+        // GitHub #346: author resolution for pull requests a service account opened; a blank entry or a bad pattern stops startup.
+        builder.Services.AddOptions<ReviewAuthorSettings>()
+            .Bind(builder.Configuration.GetSection(ReviewAuthorSettings.SectionName))
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<ReviewAuthorSettings>, ReviewAuthorSettingsValidator>();
         // GitHub #138: file classes for the decision diff window (and #137's size exclusions); a bad class name or glob stops startup.
         builder.Services.AddOptions<ReviewFileSettings>()
             .Bind(builder.Configuration.GetSection(ReviewFileSettings.SectionName))
@@ -1842,6 +1852,8 @@ internal static class AntiphonComposition
         // GitHub #284: the review chasers (a team digest of clean PRs waiting for an approval or a merge, a personal digest of the PRs each
         // author must act on), on once Review:Policy:Chasers (or a layer's chasers) is set; a pass every minute.
         builder.Services.AddScoped<IReviewChaserStore, ReviewChaserStore>();
+        // GitHub #344: the review queue's per-person ignores (Review:Queue:IgnoreUntil says when an ignored PR comes back).
+        builder.Services.AddScoped<IReviewIgnoreStore, ReviewIgnoreStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Chasers.ReviewChaserService>();
         builder.Services.AddHostedService<Antiphon.Server.Application.Review.Chasers.ReviewChaserScheduler>();
         // GitHub #298: the review stats (team and personal pages) and their scheduled daily and weekly digests, on once
@@ -1946,6 +1958,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<CodeHostRouter>();
         builder.Services.AddSingleton<ReviewConfigEvents>();
         builder.Services.AddScoped<ReviewIntake>();
+        // GitHub #346: resolves the person behind a service account's pull request at intake and on each later read.
+        builder.Services.AddScoped<ReviewAuthorResolver>();
         // The "New review" text box (POST /api/review-runs/resolve, Review:Intake): patterns first, then a cheap model.
         builder.Services.AddSingleton<IReviewIntakeGit, ReviewIntakeGit>();
         builder.Services.AddScoped<ReviewIntakeResolver>();

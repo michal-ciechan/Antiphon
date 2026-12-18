@@ -103,6 +103,55 @@ Consequences that are deliberate, not incidental:
 - The once-nightly London due-date / 08:00 readiness model and the watchdog timing model
   are unchanged.
 
+### Impact qualification and human publication (CARD-2607)
+
+Use explicit Impact for the long-lived rc line, including its numeric suffix.
+The shared launcher still defaults to Full. An Impact intent alone has
+`executionEvidence=false`. The Windows executor must finish successfully
+with complete coverage of the selection, a delivered report, and zero exits.
+Diagnostic, partial, no-report and Incremental runs (including fallback) cannot
+supply Impact credit. The Full ledger and card readback apply to Full only.
+
+1. Journal the live tip with `scripts\antiphon.cmd release-candidate --ref <rc-line> --release-root <root>`.
+   Check the returned candidate ID and full SHA against the exact remote ref.
+   Keep the checkout clean at that pin and use private rc state and log roots.
+2. For the first cut save `impacted-classes --range <base>..<new> --release-uncapped --json`
+   from the candidate checkout as UTF-8 JSON. Supply `-SelectionMode Impact -BaselineSha <base>
+   -ImpactSelectionPath <file>`. The base must be a proper ancestor. No passes carry into this run.
+3. After a fix, keep the source directory and journal the new pin. Run
+   `qualification-plan-restart --stopped-run-directory <old-log> --old-sha <old> --new-sha <new>
+   --repo <checkout> --output-directory <empty>`, adding `--carry <previous>\restart-carry.json`
+   for inherited passes. Preserve selection, carry and seed bytes. Copy the printed
+   `LAUNCH -SelectionMode Impact -ImpactSelectionPath <out>\restart-selection.json
+   -PriorFailuresPath <seed> -PriorFailuresDigest <sha256> -AcceptCrossCandidateSeed
+   -SeedSourceCandidateId <source>` arguments into the supervisor's `nightlyArguments`
+   for `nightly-run.ps1`. The cut wrapper lacks the seed arguments.
+4. Include `-Ref <rc-line> -Profile rc -Trigger rc -ExpectedSha <new> -RunId <runId>
+   -ReleaseRoot <root> -StateRoot <state> -LogRoot <logs>`. Keep the native lock
+   and supervisor procedure. Only the operator may stop the live run. Preserve
+   `<logs>\timing-<runId>`, the original run directory, dispatch schedule, discovery,
+   logs, TRX and client JSON through promotion. Every pinned suite is prepared.
+   Failures run first, followed by owed work including unfinished, affected and new
+   groups. Both process suites run. Incomplete selection runs whole within Impact.
+   Each inherited pass needs its original execution and all intervening skips.
+5. Under `<root>\candidates\<id>\attempts\<runId>` retain the selection, attempt,
+   bound inputs and `impact-run.json`. Stage the Linux packs below. A late pack
+   leaves Windows success intact. The human can preview that exact attempt with
+   `scripts\antiphon.cmd publish-release --candidate-id <id> --impact-run <runId>
+   --release-root <root> --checkout-root <checkout> --what-if`. Preview writes
+   nothing. Verify the pin, scope and distinct executed and carried counts before
+   separately authorizing publication without `--what-if`. With a credited
+   `complete-green.json` the run option is optional. A cut never publishes Impact.
+   Promotion requires separate human authorization and repeats admission even
+   when the final already exists. Both operations recheck the live head.
+
+An old advisory Full label (for example run `55030320`) needs the exact original
+terminal state or matching supervisor copy staged as `impact-run.json`, its
+`launch-record.json`, original selection and attempt, seed, carry and logs.
+Name the run explicitly. Keep its false bit intact. On refusal restore the
+missing original or qualify again with Impact. Never patch a green. A new
+tip needs new Windows and Linux evidence.
+
 ## Serialising the two lanes
 
 Native work is expensive and must never overlap. Both entrypoints acquire one shared
@@ -116,6 +165,23 @@ A live owner is **never** stolen on age. On contention a scheduled RC writes a
 queue. The master schedule keeps its existing missed-run and readiness consequences - an RC
 is never killed to make master green. Assembly-local `ParallelLimiter<ProcessSpawnLimit>`
 limiters are per test project and are **not** cross-process locks; this file is.
+
+Stage CARD-2368 evidence under `candidates/<id>/linux/` for Impact admission.
+Keep `holder.json` with `sha`, probe `path` and `sha256`, and `fallback.json`
+with `sha`, `slot=granted`, numeric `exitCode` and the evaluated `Properties` below.
+Under each of `Antiphon.Tests/` and `Antiphon.SessionRunner.Tests/` retain
+`discovery.json` with `sha` and the expanded `cases` array of `Class.Method(args)`
+(simple class, omit empty parentheses, spaces and quotes). Put each original
+strict pack in its own child directory with `report.json` and `rows/<CP-id>/run.trx`.
+Use one pack and one shared build per project with the exact separate rows
+in the CARD-2368 checklist. Strict test receipts now include `trxSha256` in the
+CHECKPOINT line. Regenerate older companion packs that lack it at the tested pin.
+Keep the original Linux paths in the report when copying the pack.
+Retain all files required by pack verification. Prepare the checkpoint tool
+under a build slot before admission. The gate runs the prebuilt tool's
+`validate --evidence <report.json> --expected-source-sha <sha> --verify-pack`
+and checks the actual Linux identities including every Reset and Rehome
+argument. The historical 63 passes are not a fixed count.
 
 ### Opt-in rc Impact build scope
 
@@ -154,7 +220,7 @@ its lock. The new launch takes its own build slot.
 The next eligible Windows Impact run should witness the detached handoff,
 the MSBuild closure and staged helper files. Compare its discovered UIDs
 and selected dispatch entries with a clean run at the same pin and with the
-same suite and carry inputs. Impact retains its existing gate-credit rules.
+same suite and carry inputs. Apply the Impact evidence checks above.
 
 ## Inspecting and stopping a qualification
 
@@ -319,7 +385,7 @@ describe the required roster, not an execution receipt. Linux results do not dis
 any Windows obligation; there is no cross-host receipt merger or new profile.
 
 **Linux workspace slot layout and custody (CARD-2368)** is an owner-run companion to Windows
-Full, required from the first rc carrying CARD-2368. Windows Full excludes the native classes it
+Impact and Full, required from the first rc carrying CARD-2368. Windows excludes the native classes it
 needs, so a Windows skip earns no credit. For each candidate tip the rc owner dispatches the Linux
 worktree task lane with `--platform Linux --start-ref <full rc SHA>` (no `--runner`; re-read runner
 defaults and availability first), requires the started HEAD to equal that SHA and a clean worktree
@@ -708,7 +774,7 @@ See [key custody](agent-credentials.md#5-key-custody).
 |---|---|
 | `scripts\antiphon.cmd release-candidate --ref <ref>` | Journal an existing `rc/YYYY-MM-DD` tip, or keep today's create-only push for a legacy stamp ref. An omitted `--ref` refuses. |
 | `scripts/release-cut.ps1` (`scripts\antiphon.cmd release-cut --ref <rc/YYYY-MM-DD>`) | The lane entrypoint: journal the named rc ref, run the `rc` profile on it and publish only on RC complete-green. The script is the launcher Windmill starts; the lane is the `release-cut` command, which runs the candidate, the rc run and the publisher in one process. |
-| `scripts\antiphon.cmd publish-release --candidate-id <id> [--what-if]` | On a long-lived id, write `vMAJOR.YYYYMMDD.PATCH-rc.K` and a GitHub pre-release at the tested SHA. A legacy stamp id still publishes a final tag directly. |
+| `scripts\antiphon.cmd publish-release --candidate-id <id> [--impact-run <runId>] [--what-if]` | On a long-lived id, write `vMAJOR.YYYYMMDD.PATCH-rc.K` and a GitHub pre-release at the tested SHA. A legacy stamp id still publishes a final tag directly. |
 | `scripts\antiphon.cmd promote-release --tag <vMAJOR.YYYYMMDD.PATCH-rc.K> --candidate-id <id> [--what-if]` | Write final `vMAJOR.YYYYMMDD.PATCH` at the same peeled SHA. It does not delete the pre-release tag. A legacy `vYYYY.MM.DD.N-rc.K` promotes to `vYYYY.MM.DD.N`. |
 | `scripts\antiphon.cmd release-status` | Is the running build a published release? Read-only. |
 | `scripts\antiphon.cmd register-release-gates` | Idempotent Windmill registration front door. |
@@ -806,6 +872,7 @@ The pre-release sequence, each transition journalled **before** the next begins:
 8. publish the draft, then persist the release id and URL
 
 `scripts\antiphon.cmd promote-release` then writes `vMAJOR.YYYYMMDD.PATCH` at that same peeled SHA. It
+replays the Impact proof and checks the published digests for Impact. For Full it
 revalidates the pinned authority, Full ledger, script and source-tree hashes and release-card
 readback on every attempt, including an already-matching final. Its explicit
 `--repository` and `--antiphon-api-url` inputs follow the publisher's defaults.
@@ -1071,8 +1138,7 @@ paths, missing TUnit batch dispositions, unresolved imports/references, cycles a
 fall back to Full. Client and script inputs also fall back to Full.
 
 `mode=Scoped` describes a shadow proposal only: `effectiveMode=Full`,
-`coverageScope=Full`, `gateCredit=false`, `executionEvidence=false`. Every release
-still executes the existing full nine-suite profile. This manifest is not a
+`coverageScope=Full`, `gateCredit=false`, `executionEvidence=false`. This historical shadow mode executes the full profile. Explicit Impact uses the separate procedure above. This manifest is not a
 qualification receipt, unchanged-project proof, or permission to reuse old groups.
 Admission of scoped gate credit and shadow/full comparison qualification remain
 future CARD-1545 slices; the next full RC run is unchanged.

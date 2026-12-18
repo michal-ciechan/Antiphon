@@ -58,6 +58,9 @@ public partial class AppDbContext
     /// <summary>GitHub #284: where each review chaser stands (last slot, last digest sent).</summary>
     public DbSet<ReviewChaserState> ReviewChaserStates => Set<ReviewChaserState>();
 
+    /// <summary>GitHub #344: who ignores which pull request in their review queue.</summary>
+    public DbSet<ReviewPrIgnore> ReviewPrIgnores => Set<ReviewPrIgnore>();
+
     public DbSet<ReviewConfigObservation> ReviewConfigObservations => Set<ReviewConfigObservation>();
 
     public DbSet<ReviewTriggerCoverageEntry> ReviewTriggerCoverageNotes => Set<ReviewTriggerCoverageEntry>();
@@ -336,6 +339,19 @@ public partial class AppDbContext
             e.Property(row => row.LastHash).HasMaxLength(64);
         });
 
+        // GitHub #344: one ignore per pull request and person.
+        model.Entity<ReviewPrIgnore>(e =>
+        {
+            e.ToTable("ReviewPrIgnores");
+            e.HasKey(row => row.Id);
+            e.Property(row => row.PrKey).HasMaxLength(400);
+            e.Property(row => row.Login).HasMaxLength(200);
+            e.Property(row => row.DisplayName).HasMaxLength(200);
+            e.Property(row => row.HeadSha).HasMaxLength(64);
+            e.HasIndex(row => new { row.PrKey, row.Login }).IsUnique();
+            e.HasIndex(row => row.Login);
+        });
+
         model.Entity<ReviewUserPreference>(e =>
         {
             e.ToTable("ReviewUserPreferences");
@@ -436,6 +452,7 @@ public partial class AppDbContext
             e.Property(s => s.AuthorLogin).HasMaxLength(200);
             e.Property(s => s.AuthorDisplayName).HasMaxLength(200);
             e.Property(s => s.AuthorResolvedBy).HasMaxLength(200);
+            e.Property(s => s.AuthorResolutionJson).HasColumnType("jsonb");
             e.Property(s => s.OpenedByLogin).HasMaxLength(200);
             e.Property(s => s.BaseRef).HasMaxLength(500);
             e.Property(s => s.HeadRef).HasMaxLength(500);

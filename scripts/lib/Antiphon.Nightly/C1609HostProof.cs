@@ -1156,7 +1156,12 @@ namespace Antiphon.Nightly
         /// withdrawn-ref record, its reason token in LiveProofReason and timing.Reason (control-deadline when the budget ran out).
         /// </summary>
         public void AssertLiveOriginProof(string originUrl, string repoRelative, string operationId, string proofFile, IReadOnlyList<string> approvedOrigins,
-            int? networkBudgetMs = null, C1609Timing timing = null)
+            int? networkBudgetMs = null, C1609Timing timing = null) =>
+            AssertLiveOriginProof(originUrl, repoRelative, operationId, proofFile, approvedOrigins, networkBudgetMs, timing,
+                new Dictionary<string, string[]>(StringComparer.Ordinal));
+
+        internal void AssertLiveOriginProof(string originUrl, string repoRelative, string operationId, string proofFile, IReadOnlyList<string> approvedOrigins,
+            int? networkBudgetMs, C1609Timing timing, Dictionary<string, string[]> advertisements)
         {
             var budgetMs = networkBudgetMs ?? ControlWindowMs();
             LiveProofReason = "";
@@ -1193,8 +1198,12 @@ namespace Antiphon.Nightly
                 _files.Directory.CreateDirectory(scratch);
                 AssertLiveScratchCustody(scratch);
                 var lsRemote = new[] { "ls-remote", originUrl, "refs/heads/*", "refs/tags/*", "refs/antiphon/salvage/*" };
-                var text = ControlStep(timing, watch, budgetMs, "ls-remote", () => HostGit(repoRelative, lsRemote, Remaining(watch, budgetMs), scratch));
-                var advertisement = ControlStep(timing, watch, budgetMs, "live-parse", () => ReadAdvertisement(text));
+                if (!advertisements.TryGetValue(originUrl, out var advertisement))
+                {
+                    var text = ControlStep(timing, watch, budgetMs, "ls-remote", () => HostGit(repoRelative, lsRemote, Remaining(watch, budgetMs), scratch));
+                    advertisement = ControlStep(timing, watch, budgetMs, "live-parse", () => ReadAdvertisement(text));
+                    advertisements.Add(originUrl, advertisement);
+                }
                 var live = new Dictionary<string, string>(StringComparer.Ordinal);
                 var changed = new List<string>();
                 ControlStep(timing, watch, budgetMs, "compare", () =>

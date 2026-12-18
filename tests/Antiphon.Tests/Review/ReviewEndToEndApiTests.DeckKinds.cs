@@ -204,8 +204,12 @@ public partial class ReviewEndToEndApiTests
             const string gatewayHead = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
             factory.Host.Open(21911, "LEASE-21911 Release the lease", "dana", BaseSha, HeadSha, DeckFiles, DeckDiff);
             factory.Host.Open(21912, "LEASE-21911 Call the lease from the gateway", "lee", BaseSha, gatewayHead, GatewayFiles, GatewayDiff);
-            var widgets = await WalkPublishAsync(21911, PublishGraph(new Dictionary<string, object?>()), Rows(),
-                arrange: r => r.Subject.Title = "LEASE-21911 Release the lease");
+            // The owner's run carries its own repository key (DeckRepositoryKey).
+            var widgets = await WalkPublishAsync(21911, PublishGraph(new Dictionary<string, object?>()), Rows(), arrange: r =>
+            {
+                r.Subject.Title = "LEASE-21911 Release the lease";
+                r.Subject.ProviderRepositoryKey = DeckRepositoryKey(21911);
+            });
             var gateway = await WalkPublishAsync(21912, PublishGraph(new Dictionary<string, object?>()), Rows(), arrange: r =>
             {
                 r.Subject.Repo = "acme/gateway";
@@ -300,7 +304,7 @@ public partial class ReviewEndToEndApiTests
             [
                 Producer("collate", ReviewNodeKind.Join, 1, new CollateOutput([], [], [])),
                 Producer("verify", ReviewNodeKind.Completion, 2, new VerifyOutput([], [], true)),
-            ]);
+            ], arrange: r => r.Subject.ProviderRepositoryKey = DeckRepositoryKey(21921));
             factory.Host.RangeCommits[("acme/widgets", "v219.0", "v219.1")] =
             [
                 new CodeHostCommit("c1", [], "Merge pull request #21921 from acme/fix-lease\n\nRelease the lease"),
@@ -358,4 +362,11 @@ public partial class ReviewEndToEndApiTests
         response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
         return await response.Content.ReadFromJsonAsync<JsonElement>();
     }
+
+    /// <summary>
+    /// A repository key of the deck test's own, so its members resolve by key. Other tests in this shared host store acme/widgets subjects
+    /// with a repository identity (the owners test does, and the open-run and stats tests did), and next to those a keyless acme/widgets run looks like a reused name
+    /// that a deck leaves out: the decks then failed whenever they ran after one of those tests.
+    /// </summary>
+    private static string DeckRepositoryKey(int number) => $"https://github.example/api/v3/|{number}";
 }

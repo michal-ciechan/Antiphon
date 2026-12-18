@@ -26,8 +26,14 @@ public sealed class ReviewSubject
     /// <summary>The account that opened the PR; differs from <see cref="AuthorLogin"/> when the author was resolved.</summary>
     public string OpenedByLogin { get; set; } = "";
 
-    /// <summary>How the author was resolved when the PR author was a service account (design 11.5).</summary>
+    /// <summary>
+    /// How the author was resolved when the PR author was a service account (design 11.5, GitHub #346): <c>requested-by</c>,
+    /// <c>co-authored-by</c>, <c>commit-author</c>, <c>ticket</c>, <c>branch</c>, <c>model</c> or <c>unknown</c>.
+    /// </summary>
     public string? AuthorResolvedBy { get; set; }
+
+    /// <summary>GitHub #346: the stored resolution (candidates, the model's pick, the head and body it read), as JSON.</summary>
+    public string? AuthorResolutionJson { get; set; }
 
     public string BaseRef { get; set; } = "";
     public string HeadRef { get; set; } = "";

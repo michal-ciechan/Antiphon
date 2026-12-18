@@ -25,8 +25,8 @@ public partial class ReviewEndToEndApiTests
         using var firstAttempt = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
         var ct = deadline.Token;
         var fixture = await SeedRunningVerifyAsync(21115, ct);
-        using var first = ActivatorUtilities.CreateInstance<ReviewWorkflowExecutor>(factory.Services, fixture.Clock);
-        using var second = ActivatorUtilities.CreateInstance<ReviewWorkflowExecutor>(factory.Services, fixture.Clock);
+        using var first = ActivatorUtilities.CreateInstance<ReviewWorkflowExecutor>(factory.Services, fixture.Clock, OnlyFixtureRun(fixture));
+        using var second = ActivatorUtilities.CreateInstance<ReviewWorkflowExecutor>(factory.Services, fixture.Clock, OnlyFixtureRun(fixture));
         var committed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         factory.VerifyCut.Arm(fixture.VerifyId, async token =>
         {
@@ -88,7 +88,7 @@ public partial class ReviewEndToEndApiTests
         using var deadline = new CancellationTokenSource(StepTimeout);
         var ct = deadline.Token;
         var fixture = await SeedRunningVerifyAsync(21116, ct);
-        using var executor = ActivatorUtilities.CreateInstance<ReviewWorkflowExecutor>(factory.Services, fixture.Clock);
+        using var executor = ActivatorUtilities.CreateInstance<ReviewWorkflowExecutor>(factory.Services, fixture.Clock, OnlyFixtureRun(fixture));
         factory.VerifyCut.Arm(fixture.VerifyId, _ => throw new InvalidOperationException("Verify committed before successor"));
         try
         {
@@ -142,6 +142,10 @@ public partial class ReviewEndToEndApiTests
             }, ct);
         return new(run, verify.Id, candidate, pr, clock, lease);
     }
+
+    // The test's executors run a day ahead, so every running run of the shared host looks stale to them: they claim only the fixture's.
+    private OnlyRunsExecutorScopes OnlyFixtureRun(VerifyRecoveryFixture fixture) =>
+        new(factory.Services.GetRequiredService<IServiceScopeFactory>(), fixture.Run.Id);
 
     private async Task<ReviewRun> ReadRecoveryRunAsync(Guid id, CancellationToken ct)
     {

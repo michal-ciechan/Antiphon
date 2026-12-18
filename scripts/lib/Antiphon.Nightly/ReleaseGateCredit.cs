@@ -224,14 +224,18 @@ namespace Antiphon.Nightly
             return Decide(new PlainCreditState(state));
         }
 
-        private static ReleaseGateCreditVerdict Decide(ICreditState state)
+        internal static ReleaseGateCreditVerdict Verdict(IReadOnlyDictionary<string, object> state, RcImpactCredit proof) =>
+            proof == null ? Verdict(state) : Decide(new PlainCreditState(state), proof);
+
+        private static ReleaseGateCreditVerdict Decide(ICreditState state, RcImpactCredit proof = null)
         {
             var kind = CreditKind(state.Text("profile"), state.Text("trigger"), state.Text("ref"));
             if (string.IsNullOrWhiteSpace(kind))
                 return new ReleaseGateCreditVerdict { CreditKind = "", Ok = false, Reasons = new[] { "unknown-credit-identity" }, RequestedKind = "" };
             var reasons = new List<string>();
             // Absent scope is the historical v1 Full record. Explicit scope must be Full.
-            if (state.Has("coverageScope") && !(state.Value("coverageScope") is string scope && scope == "Full")) reasons.Add("full-credit-scope-required");
+            var qualified = proof != null && kind == "rc-release" && proof.Matches(state.Text("candidateId"), state.Text("sha"), state.Text("runId"), state.Text("coverageScope"));
+            if (!qualified && (state.Value("selectionMode") is "Impact" || state.Has("coverageScope") && !(state.Value("coverageScope") is string scope && scope == "Full"))) reasons.Add("full-credit-scope-required");
             reasons.AddRange(GreenReasons(state));
             if (kind == "rc-release")
             {

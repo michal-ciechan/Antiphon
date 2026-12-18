@@ -36,6 +36,7 @@ import type {
   ReviewRunListResult,
   ReviewIterationTrigger,
   ReviewRunSummaryDto,
+  ReviewIgnoreDto,
   ReviewStage,
   ReviewViewerDto,
   RunFindingResponse,
@@ -199,6 +200,15 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
   const progressStepMs = options.progressStepMs ?? 1500
   const actor = options.actor ?? (() => 'asmith')
   const random = options.random ?? Math.random
+  /** GitHub #344: who ignores which pull request (keyed as the server keys it: repo#number, else the run), kept for the session. */
+  const ignores = new Map<string, ReviewIgnoreDto[]>()
+  const prKeyOf = (run: ReviewRunDetailDto) =>
+    run.subject.prNumber != null ? `${run.subject.repo}#${run.subject.prNumber}`.toLowerCase() : `run:${run.id}`
+  /** The fake keeps an ignore until Un-ignore (IgnoreUntil forever). */
+  function ignoreFields(run: ReviewRunDetailDto) {
+    const by = ignores.get(prKeyOf(run)) ?? []
+    return { ignoredByMe: by.some((i) => i.login === actor().toLowerCase()), ignoreCount: by.length, ignoredBy: by, ignoreBack: null }
+  }
 
   let runs = new Map<string, ReviewRunDetailDto>()
   let findings: ReviewFindingDto[] = []
@@ -323,6 +333,7 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
       updatedAt: run.updatedAt,
       waitingOn: run.waitingOn,
       openGate: openGateOf(run),
+      ...ignoreFields(run),
     }
   }
 
@@ -404,7 +415,7 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
   }
 
   function viewRun(run: ReviewRunDetailDto): ReviewRunDetailDto {
-    return { ...run, gates: run.gates.map((g) => viewGate(run, g)), openGate: openGateOf(run) }
+    return { ...run, gates: run.gates.map((g) => viewGate(run, g)), openGate: openGateOf(run), ...ignoreFields(run) }
   }
 
   /** GitHub #90, as the server's `ReviewOpenGateDto.From`: the newest gate not Done, with its readable title. */
@@ -847,6 +858,29 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         return undefined
       }),
 
+    // GitHub #320: as the server, only the fix check: each open finding gets a verdict at the head, here one leaning fixed below the bar.
+    checkFixes: (runId) =>
+      respond(() => {
+        const run = requireRun(runId)
+        if (run.status === 'Closed' || run.status === 'Merged' || run.subject.prNumber === null || run.dryRun)
+          throw problem(409, 'Check fixes needs an active, live pull request review.')
+        if (run.status === 'Queued' || run.status === 'Running') throw problem(409, 'Wait for the current review to finish before checking fixes.')
+        const head = run.subject.headSha
+        const open = findingsOf(runId).filter((f) => f.status === 'Open' || f.status === 'WillFix' || f.status === 'Disputed')
+        for (const f of open)
+          f.fixCheck = {
+            verdict: 'unverified', leaning: 'fixed', confidence: 0.65, threshold: 0.8, commit: null,
+            citation: f.lineStart !== null ? `${f.filePath}:${f.lineStart}` : null, head, detail: null, excerpt: f.hunk, checkedAt: isoNow(),
+            decision: null, decidedBy: null, decidedAt: null, canDecide: true,
+          }
+        touch(run)
+        emit(runId)
+        return {
+          method: 'fake', note: null, since: head, head,
+          verdicts: open.map((f) => ({ key: f.key, verdict: 'unverified' as const, confidence: 0.65, leaning: 'fixed' })),
+        }
+      }),
+
     requestRound: (runId, request: ReviewRoundRequest) =>
       respond(() => {
         const run = requireRun(runId)
@@ -892,6 +926,18 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         touch(run)
         emit(runId)
         return viewRun(run)
+      }),
+
+    // GitHub #344: per person, per pull request; the run itself does not change.
+    setIgnored: (runId, ignore) =>
+      respond(() => {
+        const run = requireRun(runId)
+        const key = prKeyOf(run)
+        const me = actor().toLowerCase()
+        const others = (ignores.get(key) ?? []).filter((i) => i.login !== me)
+        ignores.set(key, ignore ? [...others, { login: me, displayName: null, at: isoNow() }] : others)
+        emit(runId)
+        return summaryOf(run)
       }),
 
     closeRun: (runId, request: CloseReviewRunRequest) =>
@@ -1037,6 +1083,27 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         const error = responseError(f, request)
         if (error) throw problem(error.includes('outdated') ? 409 : 422, error, { [f.key]: [error] })
         applyResponse(f, request)
+        const run = requireRun(f.runId)
+        touch(run)
+        emit(run.id)
+        return f
+      }),
+
+    // GitHub #320: as the server, Confirm fixed closes the finding with the person recorded; Still present replies and reopens a will-fix.
+    decideFixVerdict: (findingId, decision) =>
+      respond(() => {
+        const f = requireFinding(findingId)
+        const check = f.fixCheck
+        if (!check?.canDecide) throw problem(409, `${f.key} has no unconfirmed fix-check verdict to answer.`)
+        const said = `The fix check at \`${check.head.slice(0, 7)}\` said looks addressed (p=${(check.confidence ?? 0).toFixed(2)}, below the ${check.threshold.toFixed(2)} bar)`
+        if (decision === 'fixed') applyResponse(f, { action: 'Fixed', text: `Confirmed fixed. ${said}.` })
+        else {
+          const reopen = f.status === 'WillFix' || f.status === 'Fixed'
+          applyResponse(f, { action: 'Reply', text: `Still present. ${said}; the code still has the problem.` })
+          if (reopen) f.status = 'Open'
+        }
+        const login = actor()
+        f.fixCheck = { ...check, decision, decidedBy: personName(login) ?? login, decidedAt: isoNow(), canDecide: false }
         const run = requireRun(f.runId)
         touch(run)
         emit(run.id)

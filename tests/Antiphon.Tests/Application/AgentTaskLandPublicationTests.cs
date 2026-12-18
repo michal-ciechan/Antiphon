@@ -387,7 +387,14 @@ public sealed partial class AgentTaskLandPublicationTests
         op.ObservedRemoteTargetSha.ShouldBe((await h.Fixture.RequiredAsync(h.Fixture.Remote, "rev-parse", h.Fixture.TargetRef)).Trim());
         (await h.Fixture.RequiredAsync(h.Fixture.Repository, "rev-parse", op.RecoveryRefPrefix + "/source")).Trim().ShouldBe(sha);
         Directory.Exists(h.Fixture.Source).ShouldBeFalse();
-        h.Fixture.Git.Trace.Count(a => a[0] == "push").ShouldBe(alreadyPresent ? 0 : 1);
+        var pushes = h.Fixture.Git.Trace.Where(a => GitSubcommand.Of(a) == "push").ToArray();
+        pushes.Length.ShouldBe(alreadyPresent ? 0 : 1);
+        if (!alreadyPresent)
+        {
+            op.DestinationFullRef.ShouldBe(h.Fixture.TargetRef);
+            var push = pushes.Single();
+            push.Skip(LandingGitProfile.SubcommandIndex(push) + 1).ShouldContain($"{op.VerifiedSourceSha}:{op.DestinationFullRef}");
+        }
         await h.Fixture.AssertRemoteSourceAsync();
     }
 

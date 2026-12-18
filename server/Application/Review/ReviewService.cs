@@ -61,7 +61,10 @@ public sealed partial class ReviewService(
     ReviewActivationEvalGate? activation = null,
     ReviewActivationEvalContext? activationInputs = null,
     ReviewPoller? poller = null,
-    IOptions<ReviewPollingSettings>? polling = null)
+    IOptions<ReviewPollingSettings>? polling = null,
+    IReviewIgnoreStore? ignores = null,
+    IOptions<ReviewQueueSettings>? queueSettings = null,
+    ReviewAuthorResolver? authors = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
@@ -264,7 +267,37 @@ public sealed partial class ReviewService(
         var paused = (await PausesAsync([run], ct)).GetValueOrDefault(run.Id);
         var detail = ToDetail(run, counts.GetValueOrDefault(id), costs.GetValueOrDefault(id), workflow, existing, gateSubject, live, others, paused);
         await SetQueueAsync([detail], ct);
+        await SetIgnoresAsync([detail], ct);
         return detail;
+    }
+
+    /// <summary>
+    /// GitHub #344: the viewer ignores the run's pull request (<paramref name="ignore"/>) or stops ignoring it, for them alone; a new round or
+    /// run of the same pull request stays ignored. Ignoring again restarts the ignore (its time and what <c>IgnoreUntil</c> compares with).
+    /// Returns the run as the lists show it.
+    /// </summary>
+    public async Task<ReviewRunSummaryDto> SetIgnoredAsync(Guid runId, bool ignore, CancellationToken ct)
+    {
+        if (ignores is null)
+            throw new InvalidOperationException("The review ignore store is not registered.");
+        if (string.IsNullOrWhiteSpace(viewer.Login))
+            throw new BadRequestException("Ignoring a pull request needs a signed-in review viewer.");
+        var summary = (await GetSummariesAsync([runId], ct)).Items.FirstOrDefault() ?? throw reads.RunNotFound(runId);
+        if (ignore)
+            await ignores.SetAsync(ReviewIgnores.Snapshot(summary, viewer.Login, viewer.DisplayName, Now()), ct);
+        else
+            await ignores.RemoveAsync(ReviewIgnores.KeyOf(summary.Subject), ReviewIgnores.LoginKey(viewer.Login), ct);
+        await SetIgnoresAsync([summary], ct);
+        return summary;
+    }
+
+    /// <summary>GitHub #344: who ignores each run's pull request, whether the viewer does, and why the viewer's own ignore came back.</summary>
+    private async Task SetIgnoresAsync(IReadOnlyList<ReviewRunSummaryDto> summaries, CancellationToken ct)
+    {
+        if (ignores is null || summaries.Count == 0)
+            return;
+        var rows = await ignores.ForPrsAsync(summaries.Select(s => ReviewIgnores.KeyOf(s.Subject)).Distinct().ToList(), ct);
+        ReviewIgnores.Apply(summaries, rows, viewer.Login, queueSettings?.Value.IgnoreMode ?? ReviewQueueSettings.Gate);
     }
 
     /// <summary>
@@ -465,6 +498,9 @@ public sealed partial class ReviewService(
             OpenedByLogin = local ? viewer.Login : pr.AuthorLogin,
             CreatedAt = now,
         };
+        // GitHub #346: a pull request a service account opened is attributed to the person behind it (design 11.5).
+        if (!local && authors is not null)
+            await authors.ApplyAsync(subject, pr, null, ct);
         // GitHub #160: the layered review policy (org, team, workflow graph, the repo file at the base SHA, run overrides) resolved
         // now and stamped on the run. A refused override stops intake here: 400, or 403 for a gate lowered without permission.
         ReviewResolvedPolicy? resolvedPolicy = null;
@@ -826,6 +862,9 @@ public sealed partial class ReviewService(
         var now = Now();
         if (run.Subject.Host == ReviewHost.GitHub && pr.Title.Length > 0)
             run.Subject.Title = pr.Title;
+        // GitHub #346: a new head or an edited body resolves a service account's pull request's author again.
+        if (authors is not null)
+            await authors.ApplyAsync(run.Subject, pr, run.Id, ct);
         run.UpdatedAt = now;
 
         // GitHub #64: the PR's review threads (replies, resolved state, other reviewers' comments), before any terminal state.
@@ -1423,6 +1462,8 @@ public sealed partial class ReviewService(
             throw new ConflictException($"The PR is {pr.State} on the code host; Refresh finishes the run.", "review_run_finished");
         if (run.Subject.Host == ReviewHost.GitHub && pr.Title.Length > 0)
             run.Subject.Title = pr.Title;
+        if (authors is not null)
+            await authors.ApplyAsync(run.Subject, pr, run.Id, ct);
         var previousHead = run.Subject.HeadSha.Length > 0 ? run.Subject.HeadSha : current.HeadSha ?? "";
         var moved = !string.Equals(pr.HeadSha, previousHead, StringComparison.OrdinalIgnoreCase);
         if (parked is not null)
@@ -3153,6 +3194,7 @@ public sealed partial class ReviewService(
         ReviewPolicySettings? runPolicy = null;
         var proxied = new HashSet<string>(StringComparer.Ordinal);
         var noDiff = new HashSet<string>(StringComparer.Ordinal);
+        IReadOnlyDictionary<string, ReviewLatestFixVerdict> fixVerdicts = new Dictionary<string, ReviewLatestFixVerdict>();
         if (findings.Count != 0)
         {
             var header = await work.RunPolicyHeaderAsync(runId, ct);
@@ -3171,12 +3213,16 @@ public sealed partial class ReviewService(
                 foreach (var (key, assessment) in output.VerificationByFinding ?? new Dictionary<string, ReviewVerification>())
                     verification.TryAdd(key, assessment);
             }
+
+            fixVerdicts = await LatestFixVerdictsAsync(runId, workflow, ct);
         }
 
         // GitHub #190: people's corrections of reply classifications.
         var corrections = await IntentCorrectionsAsync(findings.Select(f => f.Id).ToList(), ct);
+        var threshold = runPolicy?.FixVerify.Threshold ?? 0;
         var items = findings.OrderBy(f => KeyOrder(f.Key)).ThenBy(f => f.Key, StringComparer.Ordinal)
-            .Select(f => ToDto(f, runPolicy, verification.GetValueOrDefault(f.Key), proxied.Contains(f.Key), corrections, noDiff.Contains(f.Key))).ToList();
+            .Select(f => ToDto(f, runPolicy, verification.GetValueOrDefault(f.Key), proxied.Contains(f.Key), corrections, noDiff.Contains(f.Key),
+                ReviewFixConfirmation.Dto(f, fixVerdicts.GetValueOrDefault(f.Key), threshold))).ToList();
         return new ReviewListDto<ReviewFindingDto>(items, items.Count);
     }
 
@@ -3223,6 +3269,60 @@ public sealed partial class ReviewService(
             findings.Items.Where(f => f.Posted).ToList(),
             findings.Items.Where(f => !f.Posted).ToList(),
             dropped.Items);
+    }
+
+    /// <summary>
+    /// GitHub #320: each finding's latest fix-check verdict on the run: the workflow's fix-verify nodes, manual fix checks, and the fix
+    /// checks inside reconcile and finish reports.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<string, ReviewLatestFixVerdict>> LatestFixVerdictsAsync(Guid runId, WorkflowDefinition workflow,
+        CancellationToken ct)
+    {
+        var nodes = workflow.Nodes.Where(n => n.Run == ReviewFixVerifySteps.Step).Select(n => n.Id)
+            .Append(ReviewNodeExecution.ManualFixCheck).Append(ReconcileNode).Append(FinishReportNode).Distinct().ToList();
+        return ReviewFixConfirmation.Latest(await work.PublishExecutionsAsync(runId, nodes, ct));
+    }
+
+    /// <summary>
+    /// GitHub #320: a person's one-click answer to a finding's unconfirmed fix-check verdict (below the bar after escalation).
+    /// <c>fixed</c> (Confirm fixed) closes it as <c>Fixed</c> with the person recorded; it is not a claim, so no later fix check
+    /// reopens it, and finding sync resolves the thread. <c>present</c> (Still present) records the person's reply, posted on the
+    /// thread, and reopens a will-fix finding or a person's unconfirmed Fixed; an agreed or deferred finding keeps its status.
+    /// </summary>
+    public async Task<ReviewFindingDto> DecideFixVerdictAsync(Guid findingId, FixVerdictDecisionRequest request, CancellationToken ct)
+    {
+        if (request.Decision is not (ReviewFixConfirmation.Fixed or ReviewFixConfirmation.Present))
+            throw new ValidationException("decision", "The decision is fixed (Confirm fixed) or present (Still present).");
+        var finding = await store.FindFindingAsync(Scope, findingId, ct)
+            ?? throw reads.NotFound("Review finding", findingId);
+        var run = await store.FindRunAsync(Scope, finding.RunId, ReviewRunGraph.Run, tracked: true, ct)
+            ?? throw reads.NotFound("Review finding", findingId);
+        EnsureRespondable(run);
+        var header = await work.RunPolicyHeaderAsync(run.Id, ct);
+        var threshold = (ReviewPolicyLayering.LayeredPolicyOf(header.EffectivePolicy) ?? policy.Value).ForRepo(header.Repo).Policy.FixVerify.Threshold;
+        var workflow = await workflows.LoadPinnedAsync(store, header.WorkflowRevisionId, ct);
+        var latest = (await LatestFixVerdictsAsync(run.Id, workflow, ct)).GetValueOrDefault(finding.Key);
+        if (latest is null || ReviewFixConfirmation.Dto(finding, latest, threshold) is not { CanDecide: true })
+            throw new ConflictException($"{finding.Key} has no unconfirmed fix-check verdict to answer.", "review_fix_verdict_not_unconfirmed");
+
+        var said = $"The fix check at `{ReviewIntake.Short(latest.Head)}` said {ReviewFixConfirmation.Said(latest.Verdict, threshold)}";
+        if (request.Decision == ReviewFixConfirmation.Fixed)
+            Apply(finding, new FindingResponseRequest(ReviewFindingAction.Fixed, Text: $"{ReviewFixConfirmation.ConfirmedPrefix}{said}."));
+        else
+        {
+            var reopen = finding.Status == ReviewFindingStatus.WillFix || ReviewRoundsPolicy.IsClaimedFixed(finding);
+            Apply(finding, new FindingResponseRequest(ReviewFindingAction.Reply,
+                Text: $"{ReviewFixConfirmation.StillPresentPrefix}{said}; the code still has the problem."));
+            if (reopen)
+                finding.Status = ReviewFindingStatus.Open;
+        }
+
+        run.BotOnlyRounds = 0;
+        run.UpdatedAt = Now();
+        await unit.SaveAsync(ct);
+        await PublishAsync(run.Id, ct);
+        executor.Wake();
+        return ToDto(finding, fixCheck: ReviewFixConfirmation.Dto(finding, latest, threshold));
     }
 
     public async Task<ReviewFindingDto> RespondAsync(Guid findingId, FindingResponseRequest request, CancellationToken ct)
@@ -4280,6 +4380,7 @@ public sealed partial class ReviewService(
                 paused.GetValueOrDefault(r.Id)))
             .ToList();
         await SetQueueAsync(summaries, ct);
+        await SetIgnoresAsync(summaries, ct);
         return summaries;
     }
 
@@ -4537,6 +4638,11 @@ public sealed partial class ReviewService(
         Labels = s.Labels,
         IsDraft = s.IsDraft,
         Size = s.ChangedLines is { } lines ? ReviewIntake.SizeBucket(lines) : null,
+        AuthorResolution = ReviewAuthorResolutionRecord.Read(s.AuthorResolutionJson) is { } resolution
+            ? new ReviewAuthorResolutionDto(resolution.By,
+                resolution.Candidates.Select(c => new ReviewAuthorCandidateDto(c.Login, c.Signal, c.Evidence)).ToList(),
+                resolution.ModelPick, resolution.ModelConfidence, resolution.ModelProblem, resolution.CommitsProblem, resolution.At)
+            : null,
     };
 
     public static NodeExecutionDto ToDto(ReviewNodeExecution n)
@@ -4622,7 +4728,8 @@ public sealed partial class ReviewService(
     /// applied; <paramref name="verification"/> and <paramref name="proxied"/> (from the publish output) sharpen its reason.
     /// </summary>
     public static ReviewFindingDto ToDto(ReviewFinding f, ReviewPolicySettings? policy = null, ReviewVerification? verification = null,
-        bool proxied = false, IReadOnlyDictionary<Guid, ReviewLearnSignal>? corrections = null, bool noDiff = false)
+        bool proxied = false, IReadOnlyDictionary<Guid, ReviewLearnSignal>? corrections = null, bool noDiff = false,
+        ReviewFindingFixCheckDto? fixCheck = null)
     {
         var placement = ReviewFindingPlacementView.Describe(f, policy, verification, proxied, noDiff);
         return new(
@@ -4642,6 +4749,7 @@ public sealed partial class ReviewService(
             PlacementReason = placement.Reason,
             RoundBar = placement.RoundBar,
             Reactions = ReviewReactions.Read(f.ReactionsJson) is { } reactions ? ReviewFindingReactionsDto.From(reactions) : null,
+            FixCheck = fixCheck,
         };
     }
 

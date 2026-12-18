@@ -158,6 +158,17 @@ namespace Antiphon.Nightly
 
         // The warm path, without the lock: the folder the pointer names, when its manifest still matches the inputs (the
         // recorded size and time, else the bytes). Anything unreadable falls through to the locked publish.
+        internal static bool ValidatePack(string checkout, IReadOnlyList<string> arguments)
+        {
+            var dll = Published(checkout);
+            if (dll == null) throw new NightlyRefusal("impact-validator-not-prebuilt");
+            using var lease = CliCache.OpenLease(Path.GetDirectoryName(dll));
+            var args = new List<string> { "exec", dll };
+            args.AddRange(arguments);
+            var host = NightlyHost.Production(TextWriter.Null, TextWriter.Null);
+            return host.Launch(new NightlyLaunch("dotnet", args, checkout, CaptureOutput: true)).ExitCode == 0;
+        }
+
         private static string Published(string checkout)
         {
             try

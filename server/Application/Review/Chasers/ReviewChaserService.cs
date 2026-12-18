@@ -27,10 +27,22 @@ public sealed record ReviewChaserPreviewDto(string Kind, string Target, bool On,
 {
     /// <summary>GitHub #333: a team digest's sections, each with its query, link and items (the one default section when none is set).</summary>
     public IReadOnlyList<ReviewChaserSectionDto> Sections { get; init; } = [];
+
+    /// <summary>
+    /// GitHub #345: the chaser's resolved <c>MaxLines</c> (lines listed before "+N more"), so a renderer of its own can follow the layers.
+    /// </summary>
+    public int MaxLines { get; init; }
+
+    /// <summary>GitHub #345: the chaser's resolved <c>QuietWhenEmpty</c>: true leaves an empty section out, false shows it as "none".</summary>
+    public bool QuietWhenEmpty { get; init; }
 }
 
-/// <summary>GitHub #333: one section of a team digest: its heading, query, link, items and why its query does not parse (null when it does).</summary>
-public sealed record ReviewChaserSectionDto(string Title, string Query, string Link, IReadOnlyList<ReviewChaserItemDto> Items, int Total, string? Problem);
+/// <summary>
+/// GitHub #333: one section of a team digest: its heading, query, link, items and why its query does not parse (null when it does).
+/// GitHub #345: <see cref="MaxLines"/> is the section's resolved line limit (its own, else the chaser's).
+/// </summary>
+public sealed record ReviewChaserSectionDto(string Title, string Query, string Link, IReadOnlyList<ReviewChaserItemDto> Items, int Total, string? Problem,
+    int MaxLines);
 
 /// <summary>GitHub #284: what one scheduled pass did for one chaser: sent, empty, unchanged or missed.</summary>
 /// <summary>GitHub #288: an author's nudge: who it went to (<c>@login</c> or the team), the chat destinations it reached, and when the next may go.</summary>
@@ -304,7 +316,7 @@ public sealed class ReviewChaserService(
         next.LastSentAt = context.Now;
         next.LastHash = digest.Hash;
         next.LastCount = digest.Total;
-        await store.SaveAsync(next, Event(digest, sentTo, context.Now), ct);
+        await store.SaveAsync(next, Event(digest, config, sentTo, context.Now), ct);
         logger.LogInformation("Review chaser {Kind} {Target}: {Count} PRs, sent to {SentTo}", kind, target, digest.Total,
             sentTo.Count == 0 ? "no chat (event only)" : string.Join(", ", sentTo));
         return [new(kind, target, "sent", slot, sentTo)];
@@ -330,7 +342,10 @@ public sealed class ReviewChaserService(
             : null;
         return new ReviewChaserPreviewDto(kind, target, off is null, digest.Text, Items(digest.Items, context.Now), digest.Total, digest.Query, digest.Link,
             sendsTo, off is null && reason is null, reason ?? note, off is null ? ReviewChasers.NextSlot(config, zone, context.Now) : null, state?.LastSentAt,
-            zone.Id, because) { Sections = SectionDtos(digest, context.Now) };
+            zone.Id, because)
+        {
+            Sections = SectionDtos(digest, context.Now), MaxLines = config.MaxLines, QuietWhenEmpty = config.QuietWhenEmpty,
+        };
     }
 
     private ReviewChasers.Digest Build(string kind, string target, ReviewChasers.Config config, Context context)
@@ -359,12 +374,18 @@ public sealed class ReviewChaserService(
             Math.Round(Math.Max(0, (now - i.Since).TotalHours), 1), i.Action, i.Link)).ToList();
 
     private static List<ReviewChaserSectionDto> SectionDtos(ReviewChasers.Digest digest, DateTime now) =>
-        digest.Sections.Select(s => new ReviewChaserSectionDto(s.Title, s.Query, s.Link, Items(s.Items, now), s.Items.Count, s.Problem)).ToList();
+        digest.Sections.Select(s => new ReviewChaserSectionDto(s.Title, s.Query, s.Link, Items(s.Items, now), s.Items.Count, s.Problem,
+            s.MaxLines)).ToList();
 
-    private static object Event(ReviewChasers.Digest digest, IReadOnlyList<string> sentTo, DateTime now) => new
+    /// <summary>
+    /// The <c>review.digest.ready</c> payload. GitHub #345: it carries the resolved <c>maxLines</c> (the chaser's, and each section's) and
+    /// <c>quietWhenEmpty</c>, so an external notifier rendering the event itself follows the team layer without parsing <c>text</c>.
+    /// </summary>
+    internal static object Event(ReviewChasers.Digest digest, ReviewChasers.Config config, IReadOnlyList<string> sentTo, DateTime now) => new
     {
         kind = digest.Kind, target = digest.Target, at = now, total = digest.Total, query = digest.Query, link = digest.Link,
-        items = Items(digest.Items, now), sections = SectionDtos(digest, now), text = digest.Text, sentTo,
+        items = Items(digest.Items, now), sections = SectionDtos(digest, now), maxLines = config.MaxLines,
+        quietWhenEmpty = config.QuietWhenEmpty, text = digest.Text, sentTo,
     };
 
     // ---- delivery ----

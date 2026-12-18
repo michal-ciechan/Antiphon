@@ -1867,6 +1867,26 @@ a known bot login). In that case the `resolve-author` workflow runs:
 
 The deciding signal is recorded.
 
+**As built (GitHub #346).** Intake runs the resolution inline (no separate workflow node) for a PR whose author matches
+`Review:Authors:ServiceAccounts` (unset: `Review:RunsList:ServiceAccounts`, `*[bot]` by default). Step 3 (the general agent) is not built.
+- **Code signals, in order:** a `Requested by:` / `On behalf of:` line in the body (`Review:Authors:RequestedByPatterns`; a login, or a
+  display name mapped through the Users table: `@Person One` is `person-one`), `Co-authored-by` trailers, commit authors and committers
+  (the code host's account, else the email: the user's own, GitHub's noreply form, or `first.last@` / `first-last@` as a known login), the
+  owner of the card whose key is in the title or branch (`ticket`: a card identifier or its linked issue key, the card's owner, else its
+  creator), then a branch prefix that is a known login. AI tools' and the host's own identities (`Review:Authors:IgnoreIdentities`), the
+  opening account and every service account never count. A name or email that maps to no known person is not guessed at.
+- **One person named:** they are the author and the first signal that named them decides. **Several:** the decision chain
+  `Review:Authors:Chain` (default `decisions-default`) answers a `choice` between them with the body and every signal's evidence as
+  state; its pick and confidence are recorded and `authorResolvedBy` is `model`. When no chain is set or it fails, the first signal's
+  person stands and the reason is recorded. **None:** the author stays the service account and `authorResolvedBy` is `unknown`, so the
+  PR is on its team queue only.
+- The run keeps `openedByLogin` (the bot), `authorLogin` (the person) and `authorResolvedBy` (`requested-by`, `co-authored-by`,
+  `commit-author`, `ticket`, `branch`, `model` or `unknown`), and the subject's `authorResolution` holds every candidate with what it
+  read. The resolved author is the author everywhere: personal digests, "My PRs", `author:` queries, waiting on the author, stats and the
+  author-may-not-approve rule. `openedby:` queries the opening account; trigger rules keep matching the author the code host reports.
+- **Re-resolved** on each later read of the PR (refresh, polling, each round's intake) whose head or body changed, until a person has
+  decided one of the run's gates; from then on the author stays.
+
 ### 11.6 Blockers, dismissals and incidents
 
 - **The bot never approves while a blocker is open** (D-21, 4.10).

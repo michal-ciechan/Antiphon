@@ -80,6 +80,9 @@ namespace Antiphon.Nightly
         /// <summary>Write-QualificationActiveChunkIdentity (the heartbeat, W2-nightly S10); null records none.</summary>
         public Action<NightlyActiveChunk> ActiveChunk { get; set; }
 
+        /// <summary>Recorded preparation and child answers for an in-process dispatch witness. Never creditable.</summary>
+        public Func<NightlyRunState, NightlyDispatchSteps> ImpactSteps { get; set; }
+
         /// <summary>The class-cost file the launch planner prices with; null: scripts/lib/nightly-class-costs.json of the product root.</summary>
         public string ClassCostPath { get; set; }
 
@@ -178,6 +181,8 @@ namespace Antiphon.Nightly
                     {
                         RepositoryRoot = repoRoot, CandidateSha = sha, CandidateRef = options.GitRef, Repository = options.Repository, Profile = profile,
                         ReleaseRoot = options.ReleaseRoot, CandidateId = options.CandidateId, RunId = runId, SelectionMode = options.SelectionMode,
+                        ImpactSelectionPath = options.ImpactSelectionPath, PriorFailuresPath = options.PriorFailuresPath, PriorFailuresDigest = options.PriorFailuresDigest,
+                        AcceptCrossCandidateSeed = options.AcceptCrossCandidateSeed, SeedSourceCandidateId = options.SeedSourceCandidateId,
                         BaselineSha = options.BaselineSha, BaselineReceiptPath = options.BaselineReceiptPath, QualificationPath = options.QualificationPath,
                         TimingRoot = options.TimingRoot, TrainManifestPath = options.TrainManifestPath, ReleaseIntentPath = options.ReleaseIntentPath,
                         SelectionAttemptPath = options.SelectionAttemptPath, SelectionAttemptDigest = options.SelectionAttemptDigest,
@@ -351,6 +356,21 @@ namespace Antiphon.Nightly
                 var coverageScope = impact != null ? RcImpactSelection.CoverageScope : incremental == null ? "Full" : "Incremental";
                 try
                 {
+                    // A stopped run may never get to summary.json. Preserve the actual executor's
+                    // identity alongside its native execution receipts for a subsequent restart.
+                    if (profile == "rc" && selection != null && incremental == null)
+                    {
+                        WriteAtomicJson(Path.Combine(logRoot, "owner.json"), new OrderedDictionary
+                        {
+                            ["runId"] = invocationId, ["attempt"] = attempt, ["sha"] = sha, ["seamed"] = bindings.ImpactSteps != null, ["expectedSha"] = options.ExpectedSha,
+                            ["candidateId"] = options.CandidateId, ["gitRef"] = options.GitRef, ["trigger"] = options.Trigger,
+                            ["profile"] = profile, ["platform"] = platform, ["coverageScope"] = coverageScope,
+                            ["startedAt"] = Stamp(startedAt), ["timingRoot"] = timingRoot, ["logDir"] = logRoot,
+                            ["selectionAttemptDigest"] = options.SelectionAttemptDigest, ["policyHash"] = policyHash,
+                            ["requiredSuites"] = requiredSuites, ["selectedSuites"] = selectedSuites,
+                            ["impactDigest"] = impact == null ? "" : NightlyPaths.FileSha256(options.ImpactSelectionPath)
+                        });
+                    }
                     var docker = host.Probe.Docker() ?? new NightlyProbeRow { ExitCode = 1 };
                     preflight["docker"] = new OrderedDictionary { { "exitCode", docker.ExitCode }, { "version", docker.Version ?? "" }, { "detail", docker.Detail ?? "" } };
                     if (docker.ExitCode != 0) { dockerOk = false; overallFailed = true; outcome = NightlyTestsPlan.Outcome(outcome, "PREFLIGHT"); coverageComplete = false; }
@@ -560,6 +580,7 @@ namespace Antiphon.Nightly
                             BuildSeconds = qualificationBuildSeconds,
                             ProfileAware = profileAware,
                             ChunkReceiptVersion = incremental == null ? 0 : RcChunkReceipt.Version,
+                            BindImpactEvidence = impact != null,
                             ValidatedHosts = validatedHosts,
                             RequiredSuites = requiredSuites.Cast<object>().ToArray(),
                             ChunksBySuite = chunksBySuite,
@@ -602,7 +623,7 @@ namespace Antiphon.Nightly
                             if (impact != null)
                             {
                                 dispatchFailure = null;
-                                var steps = runner.Steps();
+                                var steps = bindings.ImpactSteps?.Invoke(state) ?? runner.Steps();
                                 if (rcImpactBuild)
                                 {
                                     var runChunk = steps.RunChunk;
@@ -783,6 +804,14 @@ namespace Antiphon.Nightly
                     { "suites", suiteResults.ToArray() },
                     { "invocationId", invocationId },
                 };
+                if (impact != null)
+                {
+                    if (bindings.ImpactSteps != null) summary["seamed"] = true;
+                    summary["candidateId"] = options.CandidateId;
+                    summary["attempt"] = attempt;
+                    summary["selectionAttemptDigest"] = options.SelectionAttemptDigest;
+                    summary["impactDigest"] = NightlyPaths.FileSha256(options.ImpactSelectionPath);
+                }
                 // D-5, dispatchProgress and the streamed summary.json write.
                 WriteRunSummary(summary, suiteResults.ToArray(), dispatchSchedule, sha, completedAt, summaryPath, logRoot, phaseTimingDirectory, Scope());
                 RunLine(host, "wrote " + summaryPath);

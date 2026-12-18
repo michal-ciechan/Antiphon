@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Antiphon.GitInProcess;
 using Shouldly;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
@@ -149,8 +150,8 @@ internal sealed class LandingGitFixture : IAsyncDisposable
 
     public async Task<string> RequiredAsync(string path, params string[] arguments)
     {
-        // Fixture setup's most common commands run in process (LandingFixtureGitInProcess), recorded as if git ran
-        // them; the rest, and every command of the land code under test, start git.
+        // Setup has its own shortcuts. Other requests go through the same runner as landing, which can
+        // answer reads in process or start Git.
         if (LandingFixtureGitInProcess.TryRun(Git, path, arguments) is { } output) return output;
         var result = await Git.RunAsync(path, arguments, CancellationToken.None);
         if (!result.Succeeded) throw new InvalidOperationException($"fixture_git_failed:{arguments[0]}:{result.ExitCode}");
@@ -245,6 +246,16 @@ internal sealed class LandingGitFixture : IAsyncDisposable
     {
         internal const string Name = "C448 Fixture";
         internal const string Email = "fixture@example.invalid";
+        internal LandSourceCoordinates? KnownBranches { get; set; }
+        internal Action<LandingDestination, string, LandingRemoteObservation>? AfterObservation { get; set; }
+        public override async Task<LandingRemoteObservation> ObserveAsync(string repository, LandingDestination destination,
+            string sourceSha, string observationRef, CancellationToken ct)
+        {
+            var result = await base.ObserveAsync(repository, destination, sourceSha, observationRef, ct);
+            AfterObservation?.Invoke(destination, sourceSha, result);
+            return result;
+        }
+
         public List<string[]> Trace { get; } = [];
         public string? HooksPathOverride { get; set; }
         /// <summary>CARD-0688: every command with the directory it ran in.</summary>
@@ -272,8 +283,7 @@ internal sealed class LandingGitFixture : IAsyncDisposable
         private readonly System.Collections.Concurrent.ConcurrentDictionary<int, byte> _children = new();
 
         /// <summary>
-        /// Whether a test watches or rewrites this git's commands (a hook, a hooks path, a subclass): then every
-        /// fixture command starts git too (<see cref="LandingFixtureGitInProcess"/>).
+        /// A hook, hooks path or subclass disables the fixture shortcuts so the test sees the usual runner.
         /// </summary>
         internal bool Observed => GetType() != typeof(FixtureGit) || HooksPathOverride is not null
             || BeforeCommand is not null || BeforeCommandAsync is not null || BeforeObservedCommand is not null
@@ -281,7 +291,7 @@ internal sealed class LandingGitFixture : IAsyncDisposable
 
         /// <summary>A fixture command done in process, recorded as <see cref="RunAsync"/> records one it runs (Trace and
         /// Commands, then the C448 evidence). Its git_start and git_exit rows are written together once it took effect;
-        /// no capture runs for it, as the <see cref="Evidence"/> writer runs only for a git child.</summary>
+        /// none of these setup commands require a capture from the <see cref="Evidence"/> writer.</summary>
         internal void RecordInProcess(string repository, string[] arguments)
         {
             Trace.Add(arguments.ToArray());
@@ -370,7 +380,17 @@ internal sealed class LandingGitFixture : IAsyncDisposable
             if (BeforeObservedCommand is not null) await BeforeObservedCommand(arguments);
             if (Evidence is not null) await Evidence(arguments);
             LandingEvidence.Write(taskId, "git_start", new { repository, arguments });
-            var result = await base.RunAsync(repository, arguments, ct);
+            LandingGitResult result;
+            if (arguments is ["check-ref-format", var name] && KnownBranches is { } branches
+                && repository == branches.RepositoryPath
+                && (name == branches.SourceFullRef || name == branches.TargetFullRef)
+                && InProcessGitReads.Enabled && !Observed && !LandingEvidence.Enabled)
+            {
+                ct.ThrowIfCancellationRequested();
+                result = new(0, "", "");
+            }
+            else
+                result = await base.RunAsync(repository, arguments, ct);
             LandingEvidence.Write(taskId, "git_exit", new { arguments, result.ExitCode, result.RebaseHeadSha });
             if (AfterCommand is not null) await AfterCommand(repository, arguments, result);
             return result;

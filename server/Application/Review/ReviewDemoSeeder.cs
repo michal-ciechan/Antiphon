@@ -154,7 +154,7 @@ public sealed class ReviewDemoSeeder(IReviewDemoSeedStore store, IUnitOfWork wor
     {
         var run = Run(ReviewHost.GitHub, "acme/platform-infra", 77, "Bump Postgres to 16.4 in the staging stack",
             "renovate[bot]", "Renovate", "renovate/postgres-16.x", ["@acme/platform", "kofi-a"], hoursAgo: 8);
-        run.Subject.AuthorResolvedBy = "Co-authored-by";
+        run.Subject.AuthorResolvedBy = ReviewAuthorResolution.CoAuthoredBy;
         run.Subject.OpenedByLogin = "renovate[bot]";
         run.Subject.AuthorLogin = "kofi-a";
         run.Subject.AuthorDisplayName = "Kofi Asante";

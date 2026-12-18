@@ -1,6 +1,6 @@
 ---
 name: antiphon-rc-qualification
-description: Observe a Windows Full rc qualification, route failures to Linux fixers, integrate repairs, and prepare the next candidate without disturbing the live run. Use for the rc qualification operating loop, not publishing or promoting releases.
+description: Observe a Windows Impact rc qualification, route failures to Linux fixers, integrate repairs, and prepare the next candidate without disturbing the live run. Use for the rc qualification operating loop, not publishing or promoting releases.
 ---
 
 # Antiphon rc qualification
@@ -32,7 +32,7 @@ These directions override the cited standing rules in
 
 ## Numbered operating procedure
 
-1. **Record and observe the pinned Windows Full run.** Record the full candidate SHA,
+1. **Journal and observe the pinned Windows Impact run.** Record the full candidate SHA,
    rc branch, run ID and exact paths supplied by its owner. The layout is
    `C:\Antiphon\releases\candidates\rc-<date>-<sha12>\logs\<run>`,
    `C:\Antiphon\releases\state-<id>\last-run.json`, and
@@ -202,7 +202,7 @@ These directions override the cited standing rules in
    dispatch a verification-only successor at the pushed tip. A task Failed at its
    ceiling can still have a live session; read its transcript before deciding.
 
-7. **Protect human-only boundaries.** Tags, publish and promote stay human-only.
+7. **Protect human-only boundaries.** A credited Impact cut stops for human handoff. Tags, publish and promote stay human-only.
    Never kill this live qualification's sessions, touch the live qualification supervisor/lock/files, or
    modify anything under `C:\Antiphon` outside explicitly assigned, owned work.
    Do not use `-AllowWorktree` or `--hard` in this workflow. Do not use
@@ -213,16 +213,16 @@ These directions override the cited standing rules in
    `GET /api/cards/{id}/private-notes`; never print secrets. No unscoped recursive
    or batch deletion: delegates delete only verified exact literal owned paths.
 
-8. **Prepare a fresh Full run after integration.** Once fixes are on rc, record the
-   new rc tip and create a fresh Full candidate under the release-gate procedure.
+8. **Prepare a fresh Impact repair after integration.** Once fixes are on rc, record the
+   new rc tip and journal a fresh Impact candidate under the release-gate procedure.
    The old candidate keeps its own source; stopping it is the operator's decision,
    not the orchestrator's. No second native owner: wait for release of the native
-   lock before running the owed per-fix native command list or a new Full run.
+   lock before running the owed per-fix native command list or a new Impact run.
    Retain test class, exact command, fix SHA and eventual native counts for each
    obligation. Use failed-first ordering and scoped lanes when implemented and
    authorized; do not treat in-progress plans as implemented release credit.
 
-9. **Apply the ordering policy and leave open decisions open.** Priority is failures
+9. **Keep the restart selection, seed digest and carry with the run.** Priority is failures
    first; then the oldest things never run or unfinished (each lane resumes after
    its last passed chunk); then affected lanes only since the last rc run.
    A planner proposes the nodes; a validator disposes before execution. The graph
@@ -243,7 +243,16 @@ These directions override the cited standing rules in
 
 ### Supervisor launch set (CARD-1667)
 
-A new Full run is started with the `antiphon-scripts` qualification commands of the candidate
+Before launch use `scripts\antiphon.cmd release-candidate --ref <rc-line> --release-root <root>`
+and verify the exact remote SHA. Follow the [Impact procedure](../../../docs/release-gates.md#impact-qualification-and-human-publication-card-2607).
+For a first cut add `-SelectionMode Impact -BaselineSha <base> -ImpactSelectionPath <uncapped-json>`.
+After repairs use the printed `LAUNCH` arguments from `qualification-plan-restart`, including
+`-ImpactSelectionPath <out>\restart-selection.json -PriorFailuresPath <seed> -PriorFailuresDigest <sha256> -AcceptCrossCandidateSeed -SeedSourceCandidateId <source>`.
+Pass the previous `restart-carry.json` to the planner with `--carry` when applicable.
+In both cases include `-Ref <rc-line> -ExpectedSha <sha> -Profile rc -Trigger rc -RunId <id> -ReleaseRoot <root>`
+and private state and log roots in `nightlyArguments`. Keep the same run ID throughout.
+
+A new Impact run is started with the `antiphon-scripts` qualification commands of the candidate
 checkout (`scripts\antiphon.cmd <command>` on Windows, `scripts/antiphon <command>` on sh), never
 with a private copy. The launch record (`launch-record.json`) is written into the owned task
 directory. Run 7f8e9fd1 lost its supervisor (2026-11-02) because the supervisor shared its
@@ -356,6 +365,12 @@ and record the printed request ids with the run identity. It does not wait for l
 cold-reset at their release) and is a no-op until a runner enables workspace slots.
 
 ## Handoff
+
+Give the human the candidate ID, run ID, pin, credit or refusal, retained log and
+timing paths and CARD-2368 packs under `<root>\candidates\<id>\linux`. The human
+previews `publish-release --candidate-id <id> --impact-run <runId> --what-if`
+with the matching release and checkout roots. Restore missing originals or qualify
+a fresh Impact pin if refused. Never alter a green or publish automatically.
 
 Keep run identity, remote rc/master SHAs, active fix families, full pushed SHAs,
 publication observations, owed native commands, and open decisions in the caller's

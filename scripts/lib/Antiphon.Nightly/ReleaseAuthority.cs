@@ -202,6 +202,7 @@ namespace Antiphon.Nightly
     /// <summary>Test-ReleaseGateAuthority's result.</summary>
     public sealed class AuthorityCheck
     {
+        internal RcImpactCredit Impact { get; init; }
         public bool Ok { get; set; }
         public string[] Reasons { get; set; } = new string[0];
         public PinnedAuthority Pinned { get; set; }
@@ -353,15 +354,15 @@ namespace Antiphon.Nightly
             try
             {
                 process = Process.Start(start);
+                var buffer = new MemoryStream();
+                var copy = process.StandardOutput.BaseStream.CopyToAsync(buffer);
+                var error = process.StandardError.ReadToEndAsync();
                 if (stdinText != null)
                 {
                     var input = new UTF8Encoding(false).GetBytes(stdinText);
                     process.StandardInput.BaseStream.Write(input, 0, input.Length);
                     process.StandardInput.Close();
                 }
-                var buffer = new MemoryStream();
-                var copy = process.StandardOutput.BaseStream.CopyToAsync(buffer);
-                var error = process.StandardError.ReadToEndAsync();
                 if (!process.WaitForExit(GitTimeoutMilliseconds))
                 {
                     try { process.Kill(true); } catch (Exception) { }
@@ -1140,12 +1141,23 @@ namespace Antiphon.Nightly
                 { "evidence", evidence },
                 { "summaryDigest", summaryDigest ?? "" },
             };
+            return BindPublication(dir, doc, noWrite);
+        }
+
+        internal static void WritePublication(string path, string digest, OrderedDictionary inputs) =>
+            PlainJson.WriteAtomic(path, new OrderedDictionary { { "digest", digest }, { "inputs", inputs } });
+
+        internal static PublicationAuthority BindPublication(string dir, OrderedDictionary doc, bool noWrite, bool impact = false)
+        {
             var digest = Sha256Text(PlainJson.Canonical(doc));
             var path = System.IO.Path.Combine(dir, "publication-authority.json");
             var existing = PlainJson.Read(path);
+            if (impact && File.Exists(path) && (existing == null ||
+                Sha256Text(PlainJson.Canonical(AuthorityValue.Get(existing, "inputs"))) != digest))
+                throw new NightlyRefusal("publication-authority-changed");
             if (existing != null && AuthorityValue.Str(AuthorityValue.Get(existing, "digest")) != digest)
                 return new PublicationAuthority { Ok = false, Reason = "publication-authority-changed", Digest = digest, Path = path };
-            if (existing == null && !noWrite) PlainJson.WriteAtomic(path, new OrderedDictionary { { "digest", digest }, { "inputs", doc } });
+            if (existing == null && !noWrite) WritePublication(path, digest, doc);
             return new PublicationAuthority { Ok = true, Reason = "", Digest = digest, Path = path };
         }
 

@@ -186,8 +186,9 @@ namespace Antiphon.LiveLane
         /// hashes were resealed.
         /// Smaller builds step 3 moved it from 5a51ab7b to 254fa5a3: the server.review rule also covers src/Antiphon.Server.Review,
         /// the migrations rule src/Antiphon.Server.Migrations, and the catalog and policy hashes were resealed.
+        /// CARD-2607 adds opt-in execution display names to the diagnostic reader for Impact case reconciliation.
         /// </summary>
-        public const string Pinned = "254fa5a3be0e9243cee2286d0e608df7e7d1e05e272a3c05b86a4a521ce75632";
+        public const string Pinned = "56b4b5cc710ed1673d8c39317f71ffcebc595e0d4fefffdd8454cd9dfa89126b";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

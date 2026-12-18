@@ -45,7 +45,9 @@ public sealed class ReviewRunQuery
     public static readonly IReadOnlyList<QualifierHelp> Reference =
     [
         new("author", "a login (* and ? are wildcards), @org/team, @my-teams or @me", "-author:*[bot]",
-            "The pull request's author. @org/team is the team's members (the GitHub org sync, with manual overrides); @name with no org is a known team's slug, else the login."),
+            "The pull request's author: for one a service account opened, the person resolved behind it (GitHub #346). @org/team is the team's members (the GitHub org sync, with manual overrides); @name with no org is a known team's slug, else the login."),
+        new("openedby", "a login (wildcards allowed), @org/team, @my-teams or @me", "-openedby:renovate*",
+            "The account that opened the pull request (GitHub #346): the author, or the service account when the author was resolved."),
         new("repo", "owner/name or a name, wildcards allowed", "repo:acme/*", "The repository; a value without / matches the name under any owner."),
         new("org", "an owner, wildcards allowed", "org:acme", "The repository's owner (organization or user)."),
         new("owner", "a login, @org/team or @my-teams", "owner:@acme/payments", "A code owner of the changed paths."),
@@ -76,6 +78,9 @@ public sealed class ReviewRunQuery
             "A push is waiting for its debounced round (updateDebounceSeconds): the run shows when it starts (GitHub #308)."),
         new("hostapproved", "true or false", "hostapproved:true",
             "A person who may decide the open gate approved the pull request on the code host, and the gate shows it (not dismissed; Review:Policy:AcceptHostApproval, GitHub #333)."),
+        new("ignored", "me or a login (wildcards allowed)", "-ignored:me",
+            "The person ignores the pull request in their review queue (GitHub #344); your sections leave out what you ignore unless set to show it."),
+        new("ignores", "a number, as open:", "ignores:>2", "How many people ignore the pull request (GitHub #344)."),
     ];
 
     /// <summary>Every qualifier, in <see cref="Reference"/> order.</summary>
@@ -354,6 +359,7 @@ public sealed class ReviewRunQuery
         return name switch
         {
             "author" => AnyOf(values, Author),
+            "openedby" => AnyOf(values, OpenedBy),
             "repo" => AnyOf(values, Repo),
             "org" => AnyOf(values, v => Matching(v, run => [RepoOwner(run.Subject.Repo)])),
             "owner" => AnyOf(values, Owner),
@@ -403,6 +409,9 @@ public sealed class ReviewRunQuery
             "pending" => Flag(value, (run, _) => run.PendingRound is not null),
             // GitHub #333: an approval on the code host the open gate shows.
             "hostapproved" => Flag(value, (run, _) => run.OpenGate?.HostApproval is { DismissedAt: null }),
+            // GitHub #344: the pull request is ignored by the viewer (me) or by a login; ignores: counts the people who ignore it.
+            "ignored" => AnyOf(values, Ignored),
+            "ignores" => Compare(value, Number, (run, _) => run.IgnoreCount),
             "size" => AnyOf(values, v => Sizes.FirstOrDefault(s => s.Equals(v, StringComparison.OrdinalIgnoreCase)) is { } size
                 ? new Test((run, _) => string.Equals(run.Subject.Size, size, StringComparison.OrdinalIgnoreCase))
                 : throw new FormatException($"use {string.Join(", ", Sizes)}.")),
@@ -423,34 +432,47 @@ public sealed class ReviewRunQuery
         return new Test((run, _) => read(run).Any(glob.IsMatch));
     }
 
+    private static Node Ignored(string value)
+    {
+        if (value.TrimStart('@').Equals("me", StringComparison.OrdinalIgnoreCase))
+            return new Test((run, _) => run.IgnoredByMe);
+        var glob = Glob(value.TrimStart('@'));
+        return new Test((run, _) => run.IgnoredBy.Any(i => glob.IsMatch(i.Login)));
+    }
+
     private static Node Repo(string value) => value.Contains('/')
         ? Matching(value, run => [run.Subject.Repo])
         : Matching(value, run => [RepoName(run.Subject.Repo)]);
 
-    private static Node Author(string value)
+    private static Node Author(string value) => Person(value, run => run.Subject.AuthorLogin);
+
+    // GitHub #346: openedby: tests the account that opened the pull request, as author: tests the (resolved) author.
+    private static Node OpenedBy(string value) => Person(value, run => run.Subject.OpenedByLogin);
+
+    private static Node Person(string value, Func<ReviewRunSummaryDto, string> who)
     {
         if (!value.StartsWith('@'))
         {
             var glob = Glob(value);
-            return new Test((run, _) => glob.IsMatch(run.Subject.AuthorLogin));
+            return new Test((run, _) => glob.IsMatch(who(run)));
         }
 
         var team = value[1..];
         if (team.Equals("me", StringComparison.OrdinalIgnoreCase))
-            return new Test((run, context) => context.ViewerLogin is { } me && run.Subject.AuthorLogin.Equals(me, StringComparison.OrdinalIgnoreCase));
+            return new Test((run, context) => context.ViewerLogin is { } me && who(run).Equals(me, StringComparison.OrdinalIgnoreCase));
         if (team.Equals("my-teams", StringComparison.OrdinalIgnoreCase))
-            return new Test((run, context) => context.ViewerTeams.Any(t => Members(context, t).Contains(run.Subject.AuthorLogin)));
+            return new Test((run, context) => context.ViewerTeams.Any(t => Members(context, t).Contains(who(run))));
         if (!team.Contains('/'))
         {
             // GitHub #280 follow-up: @name with no org is a team's slug when a known team has it, else a login with a stray @ (which
             // used to match nothing).
             var login = Glob(team);
             return new Test((run, context) => KnownTeam(context, team)
-                ? Members(context, team).Contains(run.Subject.AuthorLogin)
-                : login.IsMatch(run.Subject.AuthorLogin));
+                ? Members(context, team).Contains(who(run))
+                : login.IsMatch(who(run)));
         }
 
-        return new Test((run, context) => Members(context, team).Contains(run.Subject.AuthorLogin));
+        return new Test((run, context) => Members(context, team).Contains(who(run)));
     }
 
     private static bool KnownTeam(ReviewQueryContext context, string team) =>

@@ -115,6 +115,27 @@ export type ReviewCodeHostErrorCode = 'review_code_host_rejected' | 'review_code
 
 // ---------------------------------------------------------------- DTOs
 
+/** GitHub #346: one person a signal named (requested-by, co-authored-by, commit-author, ticket, branch), with what it read. */
+export interface ReviewAuthorCandidateDto {
+  login: string
+  signal: string
+  evidence: string
+}
+
+/** GitHub #346: the stored author resolution of a PR a service account opened. */
+export interface ReviewAuthorResolutionDto {
+  /** the deciding signal, model or unknown */
+  by: string
+  candidates: ReviewAuthorCandidateDto[]
+  modelPick: string | null
+  modelConfidence: number | null
+  /** why no model chose when the signals named several people */
+  modelProblem: string | null
+  /** why the commits were not read */
+  commitsProblem: string | null
+  at: string
+}
+
 export interface ReviewSubjectDto {
   id: string
   host: ReviewHost
@@ -125,7 +146,10 @@ export interface ReviewSubjectDto {
   url: string | null
   authorLogin: string
   authorDisplayName: string | null
-  /** e.g. 'Co-authored-by' when the PR author was a service account */
+  /**
+   * GitHub #346: how the author of a PR a service account opened was resolved: requested-by, co-authored-by, commit-author, ticket,
+   * branch, model or unknown (no signal named anyone; the author stays the service account). Null for a PR a person opened.
+   */
   authorResolvedBy: string | null
   /** the account that opened the PR; differs from authorLogin when the author was resolved */
   openedByLogin: string
@@ -148,6 +172,8 @@ export interface ReviewSubjectDto {
   isDraft?: boolean
   /** GitHub #280: the size bucket of the counted changed lines (XS, S, M, L, XL); null before intake measured it. */
   size?: string | null
+  /** GitHub #346: every person a signal named, and the model's pick when it chose; null when the author was not resolved. */
+  authorResolution?: ReviewAuthorResolutionDto | null
 }
 
 export interface CodeOwnerDto {
@@ -229,6 +255,21 @@ export interface ReviewRunSummaryDto {
   failureReason?: string | null
   /** GitHub #293: a queued run's place in the review executor's queue; absent for any other run. */
   queue?: ReviewRunQueueDto | null
+  /** GitHub #344: the viewer ignores the run's pull request (their sections leave it out unless set to show ignored). */
+  ignoredByMe?: boolean
+  /** GitHub #344: how many people ignore the run's pull request now. */
+  ignoreCount?: number
+  /** GitHub #344: who ignores the run's pull request now, oldest first. */
+  ignoredBy?: ReviewIgnoreDto[]
+  /** GitHub #344: why the viewer's ignore came back (`Review:Queue:IgnoreUntil`), shown as "back: ..."; absent while it holds. */
+  ignoreBack?: string | null
+}
+
+/** GitHub #344: one person ignoring a pull request in their review queue (lower-case login). */
+export interface ReviewIgnoreDto {
+  login: string
+  displayName?: string | null
+  at: string
 }
 
 /**
@@ -1156,6 +1197,8 @@ export interface ReviewFindingDto {
   placementReason?: string | null
   /** GitHub #167: the round's posting bar applied */
   roundBar?: ReviewRoundBarDto | null
+  /** GitHub #320: the latest fix-check verdict and a person's answer to it; absent when no fix check judged the finding */
+  fixCheck?: ReviewFindingFixCheckDto | null
   id: string
   runId: string
   /** F1 */
@@ -1183,6 +1226,43 @@ export interface ReviewFindingDto {
   syncState: SyncState
   externalThreadUrl: string | null
   events: FindingEventDto[]
+}
+
+/** GitHub #115/#320: a fix-check verdict. `unverified` was judged below the bar (or not answered); `untouched` had no change to judge. */
+export type FixVerdict = 'fixed' | 'partly' | 'not-fixed' | 'outdated' | 'unverified' | 'untouched'
+
+/**
+ * GitHub #320: a finding's latest fix-check verdict. `leaning` is the way an unverified answer leaned and `confidence` its probability,
+ * against the run's `threshold`. `decision` is a person's Confirm fixed (`fixed`) or Still present (`present`) after it; `canDecide`
+ * says the verdict is unconfirmed and still open to that answer.
+ */
+export interface ReviewFindingFixCheckDto {
+  verdict: FixVerdict
+  leaning: Exclude<FixVerdict, 'unverified' | 'untouched'> | null
+  confidence: number | null
+  threshold: number
+  commit: string | null
+  /** `path:line` */
+  citation: string | null
+  head: string
+  /** what the check said on the PR, when it said anything */
+  detail: string | null
+  /** a short excerpt of the evidence: the hunk with the flagged line, or the head lines around it */
+  excerpt: string | null
+  checkedAt: string
+  decision?: 'fixed' | 'present' | null
+  decidedBy?: string | null
+  decidedAt?: string | null
+  canDecide?: boolean
+}
+
+/** GitHub #320: what `POST /api/review-runs/{id}/fix-check` returns. */
+export interface FixCheckReportDto {
+  method: string
+  note: string | null
+  since: string
+  head: string
+  verdicts: { key: string; verdict: FixVerdict; confidence: number | null; leaning?: string | null; detail?: string | null }[]
 }
 
 /** GitHub #274: what kind of file a lookup named: held by the pack, a changed file whose diff it did not hold, or an unchanged file. */
@@ -1794,12 +1874,22 @@ export interface ReviewApi {
   /** A manual round away from a human gate. A newly opened gate causes a conflict. */
   requestRound(runId: string, request: ReviewRoundRequest): Promise<ReviewRunDetailDto>
   /**
+   * GitHub #320: only the fix check, at the PR's current head, with an optional steer: no round, no reviewer call. 409 when the run is
+   * busy, finished, dry or not a live PR, or fix verification is off.
+   */
+  checkFixes(runId: string, request: ReviewRoundRequest): Promise<FixCheckReportDto>
+  /**
    * CARD-2540 (GitHub #297): pause automatic rounds on the run's PR (as `/antiphon pause`), with an optional reason; pushes then start
    * no round until resumed. 409 on a dry, finished or non-PR run.
    */
   pauseRun(runId: string, request: { reason?: string | null; until?: string | null }): Promise<ReviewRunDetailDto>
   /** CARD-2540: resume automatic rounds on the run's PR (as `/antiphon resume`). */
   resumeRun(runId: string, request?: { reason?: string | null }): Promise<ReviewRunDetailDto>
+  /**
+   * GitHub #344: the viewer ignores the run's pull request in their own review queue (every run and round of it), or stops ignoring it;
+   * returns the run as the lists show it.
+   */
+  setIgnored(runId: string, ignore: boolean): Promise<ReviewRunSummaryDto>
   /**
    * Closes the run (GH-56): outstanding work ends, the history stays. 404 out of scope, 409
    * `review_run_finished` for a merged run, 422 for a reason over 2,000 characters; an already
@@ -1832,6 +1922,8 @@ export interface ReviewApi {
   respondToFinding(findingId: string, request: FindingResponseRequest): Promise<ReviewFindingDto>
   /** GitHub #190: corrects a classified reply; the correction is recorded as a learn signal. */
   correctReplyIntent(findingId: string, eventId: string, request: ReplyIntentCorrectionRequest): Promise<ReviewFindingDto>
+  /** GitHub #320: Confirm fixed (`fixed`) or Still present (`present`) on an unconfirmed fix-check verdict. */
+  decideFixVerdict(findingId: string, decision: 'fixed' | 'present'): Promise<ReviewFindingDto>
   respondToRun(runId: string, responses: RunFindingResponse[]): Promise<{ items: ReviewFindingDto[] }>
   /** GitHub #280: `q` is a review list query (docs/features/012-review-engine/queue-filters.md). */
   getQueue(scope: QueueScope, login?: string, q?: string): Promise<ListResult<QueueItemDto>>
@@ -1917,8 +2009,11 @@ export const httpReviewApi: ReviewApi = {
   reconcileRun: (runId) => apiPost(`/review-runs/${enc(runId)}/reconcile`, {}),
   requestGateRound: (runId, gateId, request) => apiPost(`/review-runs/${enc(runId)}/rounds`, request, { 'X-Review-Gate-Id': gateId }),
   requestRound: (runId, request) => apiPost(`/review-runs/${enc(runId)}/rounds`, request),
+  checkFixes: (runId, request) => apiPost(`/review-runs/${enc(runId)}/fix-check`, request),
   pauseRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/pause`, request),
   resumeRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/resume`, request ?? {}),
+  setIgnored: (runId, ignore) =>
+    ignore ? apiPut(`/review-runs/${enc(runId)}/ignore`, {}) : apiDelete(`/review-runs/${enc(runId)}/ignore`),
   closeRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/close`, request),
   publishDryRun: (runId, approve) => apiPost(`/review-runs/${enc(runId)}/publish-dry-run${approve ? '?approve=true' : ''}`, {}),
   promoteDryRun: (runId, approve) => apiPost(`/review-runs/${enc(runId)}/promote-dry-run${approve ? '?approve=true' : ''}`, {}),
@@ -1939,6 +2034,7 @@ export const httpReviewApi: ReviewApi = {
   respondToFinding: (findingId, request) => apiPost(`/review-findings/${enc(findingId)}/responses`, request),
   correctReplyIntent: (findingId, eventId, request) =>
     apiPost(`/review-findings/${enc(findingId)}/events/${enc(eventId)}/intent`, request),
+  decideFixVerdict: (findingId, decision) => apiPost(`/review-findings/${enc(findingId)}/fix-verdict`, { decision }),
   respondToRun: (runId, responses) => apiPost(`/review-runs/${enc(runId)}/responses`, { responses }),
   getQueue: (scope, login, q) => apiGet(`/review-queue${query({ scope, login, q: q || undefined })}`),
   assignGate: (gateId, login) => apiPost(`/review-gates/${enc(gateId)}/assign`, login ? { login } : {}),

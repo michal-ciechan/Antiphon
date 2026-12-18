@@ -232,6 +232,9 @@ public partial class ReviewEndToEndApiTests
             teamPreview.GetProperty("sendsTo").EnumerateArray().Select(s => s.GetString()).ShouldBe(["slack:CCHASE"]);
             var teamItem = teamPreview.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("runId").GetString() == id);
             teamItem.GetProperty("action").GetString().ShouldBe("ready to merge (approved: a person confirms the merge here, or merges on the code host)");
+            (teamPreview.GetProperty("maxLines").GetInt32(), teamPreview.GetProperty("quietWhenEmpty").GetBoolean()).ShouldBe((10, true),
+                "GitHub #345: the resolved limits (the defaults here)");
+            teamPreview.GetProperty("sections").EnumerateArray().Select(s => s.GetProperty("maxLines").GetInt32()).ShouldBe([10]);
             var personalPreview = await ChaserPreviewAsync(client, $"login={author}");
             personalPreview.GetProperty("sendsTo").EnumerateArray().Select(s => s.GetString()).ShouldBe(["slack:DCHASE"]);
             personalPreview.GetProperty("items").EnumerateArray().Select(i => (i.GetProperty("runId").GetString(), i.GetProperty("action").GetString()))
@@ -286,6 +289,11 @@ public partial class ReviewEndToEndApiTests
                 using var data = JsonDocument.Parse(digest.Data);
                 data.RootElement.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("runId").GetString()).ShouldContain(id);
                 data.RootElement.GetProperty("sentTo").EnumerateArray().Select(s => s.GetString()).ShouldBe(["slack:CCHASE"]);
+                // GitHub #345: the resolved limits travel with the event, for a notifier that renders it itself.
+                var maxLines = policy.Chasers!.Team!.MaxLines ?? 10;
+                data.RootElement.GetProperty("maxLines").GetInt32().ShouldBe(maxLines);
+                data.RootElement.GetProperty("quietWhenEmpty").GetBoolean().ShouldBe(policy.Chasers.Team.QuietWhenEmpty ?? true);
+                data.RootElement.GetProperty("sections").EnumerateArray().Select(s => s.GetProperty("maxLines").GetInt32()).ShouldAllBe(n => n == maxLines);
                 db.ReviewOutboxEvents.Remove(digest);
                 await db.SaveChangesAsync();
             }

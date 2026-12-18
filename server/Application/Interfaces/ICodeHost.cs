@@ -678,6 +678,12 @@ public sealed record CodeHostCommit(string Sha, IReadOnlyList<string> Parents, s
 {
     public bool IsMerge => Parents.Count > 1;
 
+    /// <summary>GitHub #346: who wrote the commit (git's author, with the host account it maps to when the host knows one).</summary>
+    public CodeHostCommitPerson? Author { get; init; }
+
+    /// <summary>GitHub #346: who committed it (git's committer, with the host account when known).</summary>
+    public CodeHostCommitPerson? Committer { get; init; }
+
     /// <summary>The message's first line.</summary>
     public string Subject => Message.ReplaceLineEndings("\n").Split('\n')[0].Trim();
 }
@@ -715,6 +721,9 @@ public enum CodeHostStatusState
 }
 
 /// <summary>A commit status: <c>antiphon/review</c> or <c>antiphon/approval</c> (design 4.11).</summary>
+/// <summary>GitHub #346: a commit's author or committer: git's name and email, and the code host account (login) when it maps to one.</summary>
+public sealed record CodeHostCommitPerson(string? Name, string? Email, string? Login);
+
 public sealed record CodeHostCommitStatus(string Context, CodeHostStatusState State, string Description, string? TargetUrl);
 
 /// <summary>GitHub #209: an approval already on the PR at a head: the host's review id, who left it and its link.</summary>

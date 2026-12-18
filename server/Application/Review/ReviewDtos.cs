@@ -31,7 +31,14 @@ public sealed record ReviewRunListDto(
 /// <c>me</c>, <c>team</c> (one per team, with <c>Team</c>), <c>anyone</c> or <c>rest</c>. <c>Collapsed</c> and <c>Hidden</c> are the viewer's.
 /// </summary>
 public sealed record ReviewRunGroupDto(string Key, string Name, string Kind, string? Team, int Order, bool Collapsed, bool Hidden,
-    IReadOnlyList<Guid> RunIds);
+    IReadOnlyList<Guid> RunIds)
+{
+    /// <summary>GitHub #344: what the section does with the viewer's ignored pull requests: <c>hide</c> (the default), <c>show</c> or <c>only</c>.</summary>
+    public string IgnoredMode { get; init; } = ReviewQueueSectionStateDto.HideIgnored;
+
+    /// <summary>GitHub #344: how many of the section's runs the viewer ignores (left out of <see cref="RunIds"/> while hidden).</summary>
+    public int Ignored { get; init; }
+}
 
 public sealed record ReviewItemsDto<T>(IReadOnlyList<T> Items);
 
@@ -67,7 +74,26 @@ public sealed record ReviewSubjectDto(
 
     /// <summary>GitHub #280: the size bucket of the counted changed lines (XS, S, M, L, XL); null before intake measured it.</summary>
     public string? Size { get; init; }
+
+    /// <summary>
+    /// GitHub #346: how the author of a pull request a service account opened was resolved: every person a signal named, and the
+    /// model's pick and confidence when it chose between them. Null when the author was not resolved (a person opened it).
+    /// </summary>
+    public ReviewAuthorResolutionDto? AuthorResolution { get; init; }
 }
+
+/// <summary>GitHub #346: one person a signal named (<c>requested-by</c>, <c>co-authored-by</c>, <c>commit-author</c>, <c>ticket</c>, <c>branch</c>).</summary>
+public sealed record ReviewAuthorCandidateDto(string Login, string Signal, string Evidence);
+
+/// <summary>GitHub #346: the stored author resolution; <c>By</c> is the deciding signal, <c>model</c> or <c>unknown</c>.</summary>
+public sealed record ReviewAuthorResolutionDto(
+    string By,
+    IReadOnlyList<ReviewAuthorCandidateDto> Candidates,
+    string? ModelPick,
+    double? ModelConfidence,
+    string? ModelProblem,
+    string? CommitsProblem,
+    DateTime At);
 
 /// <summary>A code owner: <c>Kind</c> is <c>Team</c> or <c>User</c>.</summary>
 public sealed record ReviewOwnerDto(string Kind, string Name);
@@ -252,6 +278,22 @@ public class ReviewRunSummaryDto
     /// <summary>GitHub #293: a queued run's place in the review executor's queue and what it waits for; null for any other run.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ReviewRunQueueDto? Queue { get; set; }
+
+    /// <summary>GitHub #344: the viewer ignores the run's pull request (their sections leave it out unless set to show ignored).</summary>
+    public bool IgnoredByMe { get; set; }
+
+    /// <summary>GitHub #344: how many people ignore the run's pull request now (the "N ignores" chip).</summary>
+    public int IgnoreCount { get; set; }
+
+    /// <summary>GitHub #344: who ignores the run's pull request now, oldest first.</summary>
+    public IReadOnlyList<ReviewIgnoreDto> IgnoredBy { get; set; } = [];
+
+    /// <summary>
+    /// GitHub #344: why the viewer's ignore of the pull request is no longer in force (<c>Review:Queue:IgnoreUntil</c>: "you were assigned",
+    /// "a new gate opened", ...), shown as "back: ..."; null when they do not ignore it, or still do.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? IgnoreBack { get; set; }
 }
 
 /// <summary>
@@ -746,6 +788,9 @@ public sealed record ReviewFindingDto(
 
     /// <summary>GitHub #335: people's reactions on the finding's comment, as the last sync read them; null when none was seen.</summary>
     public ReviewFindingReactionsDto? Reactions { get; init; }
+
+    /// <summary>GitHub #320: the finding's latest fix-check verdict and a person's answer to it; null when no fix check judged it.</summary>
+    public ReviewFindingFixCheckDto? FixCheck { get; init; }
 }
 
 /// <summary>
@@ -760,6 +805,34 @@ public sealed record ReviewFindingReactionsDto(int Positive, int Negative, IRead
 
 /// <summary>GitHub #335: one reaction: who, its content (<c>+1</c>), what it meant (<c>positive</c>, <c>negative</c>, <c>ignored</c>) and when.</summary>
 public sealed record ReviewFindingReactionDto(string Login, string Content, string Meaning, DateTime ReactedAt);
+
+/// <summary>
+/// GitHub #320: a finding's latest fix-check verdict (<c>fixed</c>, <c>partly</c>, <c>not-fixed</c>, <c>outdated</c>, <c>unverified</c> or
+/// <c>untouched</c>), with the way an unverified answer leaned, its probability against the run's <see cref="Threshold"/>, the cited
+/// <c>path:line</c>, the head it was checked at and a short excerpt of the evidence. <see cref="Decision"/> (<c>fixed</c> or
+/// <c>present</c>) is a person's Confirm fixed or Still present after it; <see cref="CanDecide"/> says the verdict is unconfirmed and
+/// still open to that answer.
+/// </summary>
+public sealed record ReviewFindingFixCheckDto(
+    string Verdict,
+    string? Leaning,
+    double? Confidence,
+    double Threshold,
+    string? Commit,
+    string? Citation,
+    string Head,
+    string? Detail,
+    string? Excerpt,
+    DateTime CheckedAt)
+{
+    public string? Decision { get; init; }
+    public string? DecidedBy { get; init; }
+    public DateTime? DecidedAt { get; init; }
+    public bool CanDecide { get; init; }
+}
+
+/// <summary>GitHub #320: <c>POST /api/review-findings/{id}/fix-verdict</c>: <c>fixed</c> (Confirm fixed) or <c>present</c> (Still present).</summary>
+public sealed record FixVerdictDecisionRequest(string Decision);
 
 /// <summary>
 /// A candidate dropped before publishing (GitHub #79): <c>Stage</c> is <c>collate</c> (a duplicate, or an

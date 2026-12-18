@@ -230,7 +230,10 @@ public partial class ReviewEndToEndApiTests
             var wait = Node(run, 1, "await-fixes");
             (wait.GetProperty("status").GetString(), wait.GetProperty("outcome").GetString()).ShouldBe(("Succeeded", "recheck"),
                 "the recheck took the wait; the stale refresh did not complete it again with push");
-            run.GetProperty("iterations").GetArrayLength().ShouldBe(2, "the stale push started no other round");
+            // Seen once under load (3 iterations); the message names each round's trigger and head so a repeat says which round it was.
+            var rounds = string.Join("; ", run.GetProperty("iterations").EnumerateArray().Select(i =>
+                $"it{i.GetProperty("iteration").GetInt32()} {i.GetProperty("trigger").GetString()} at {i.GetProperty("headSha").GetString()?[..7]}"));
+            run.GetProperty("iterations").GetArrayLength().ShouldBe(2, $"the stale push started no other round ({rounds})");
             run.GetProperty("iterations").EnumerateArray().Single(i => i.GetProperty("iteration").GetInt32() == 2)
                 .GetProperty("trigger").GetString().ShouldBe("recheck");
             run.GetProperty("nodes").EnumerateArray().Where(n => n.GetProperty("iteration").GetInt32() == 2)

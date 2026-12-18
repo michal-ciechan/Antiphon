@@ -160,6 +160,9 @@ public interface IReviewServiceStore : IReviewCredentialSpendReader
     /// <summary>The run's gates that are not Done, tracked.</summary>
     Task<List<ReviewGate>> OpenGatesTrackedAsync(Guid runId, CancellationToken ct);
 
+    /// <summary>GitHub #346: who decided each of the run's decided gates (a login, or a display name for some older decisions).</summary>
+    Task<List<string>> GateDecidersAsync(Guid runId, CancellationToken ct);
+
     void AddIteration(ReviewIteration iteration);
 
     void AddNodeExecution(ReviewNodeExecution node);

@@ -5,6 +5,9 @@ using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Interfaces;
 
+/// <summary>GitHub #346: a card's people, by the key that found it (the card identifier or its linked issue's key, upper case).</summary>
+public sealed record CardTicketPeople(string Key, string? OwnerLogin, string? CreatedByLogin);
+
 public interface ICardStore
 {
     Task<Board?> FindBoardForCreationAsync(Guid boardId, CancellationToken ct);
@@ -19,6 +22,12 @@ public interface ICardStore
     Task<bool> CardExistsAsync(Guid cardId, CancellationToken ct);
     Task<CardScopeResult> ResolveIdentifierAsync(string canonical, CardScopeContext scope, CancellationToken ct);
     Task<List<Guid>> FindForeignIdentifierAsync(string raw, Guid? explicitBoardId, CancellationToken ct);
+
+    /// <summary>
+    /// GitHub #346: the owner and creator of each card whose identifier or linked issue key is one of <paramref name="keys"/>
+    /// (case-insensitive), for author resolution. A key two cards share is left out.
+    /// </summary>
+    Task<List<CardTicketPeople>> TicketPeopleAsync(IReadOnlyCollection<string> keys, CancellationToken ct);
     Task<string?> FindBoardNameAsync(Guid boardId, CancellationToken ct);
     Task<BoardColumn?> FindColumnAsync(Guid columnId, CancellationToken ct);
     Task ReloadAsync(Card card, CancellationToken ct);

@@ -25,7 +25,7 @@ qualifier or value is an error, never free text, so a typo cannot silently match
 
 | Qualifier | Values | Example | Matches |
 |---|---|---|---|
-| `author:` | a login (`*` and `?` are wildcards), `@org/team`, `@my-teams` or `@me` | `-author:*[bot]` | The pull request's author. `@org/team` is the team's members (the GitHub org sync, with manual overrides); `@my-teams` the members of your teams. `@name` with no org is a known team's slug, else the login (a stray `@`, which used to match nothing). |
+| `author:` | a login (`*` and `?` are wildcards), `@org/team`, `@my-teams` or `@me` | `-author:*[bot]` | The pull request's author: for one a service account opened, the person resolved behind it (GitHub #346; see [Service accounts](#service-accounts)), so `-author:*[bot]` keeps an agent's pull request that resolved to a person. `@org/team` is the team's members (the GitHub org sync, with manual overrides); `@my-teams` the members of your teams. `@name` with no org is a known team's slug, else the login (a stray `@`, which used to match nothing). |
 | `repo:` | `owner/name` or a name, wildcards allowed | `repo:acme/*` | The repository; a value without `/` matches the name under any owner. |
 | `org:` | an owner, wildcards allowed | `org:acme` | The repository's owner (organization or user). |
 | `owner:` | a login, `@org/team` or `@my-teams` | `owner:@acme/payments` | A code owner of the changed paths. A bare team slug (`@payments`) matches that slug in any org. |
@@ -41,6 +41,7 @@ qualifier or value is an error, never free text, so a typo cannot silently match
 | `cost:` | dollars, as `open:` (`$` optional) | `cost:>5` | What the run has spent, in USD (actual plus estimated). |
 | `age:` | a duration with a unit (`m`, `h`, `d` or `w`), as `open:` | `age:<7d` | The time since the run started. |
 | `draft:` | `true` or `false` | `draft:false` | The pull request is a draft (as intake last read it). |
+| `openedby:` | as `author:` | `-openedby:renovate*` | GitHub #346: the account that opened the pull request: the author, or the service account when the author was resolved. `-openedby:renovate*` drops dependency bots without dropping agent-opened pull requests a person answers for. |
 | `bot:` | `true` or `false` | `bot:true` | The author is a service account: a login matching `Review:RunsList:ServiceAccounts` (GitHub apps, `*[bot]`, by default). |
 | `size:` | `XS`, `S`, `M`, `L` or `XL` | `size:L,XL` | The size bucket of the counted changed lines (GitHub #137: XS under 10, S under 50, M under 250, L under 1000, XL above). |
 | `checks:` | `passed`, `pending`, `failed`, `none`, `off` or `unknown` | `checks:failed` | GitHub #283: the required checks on the head as the run last read them at `await-checks` (GitHub #282). `none`: nothing is required; `off`: `WaitForChecks` is off; `unknown`: not read on this head yet (the run has not reached the wait, or a push moved the head), or could not be read (`CI unknown`, GitHub #333). For a run behind the PR head whose reviewed head could not be read, the latest head's checks count (GitHub #333). |
@@ -48,6 +49,8 @@ qualifier or value is an error, never free text, so a typo cannot silently match
 | `behind:` | `true` or `false` | `behind:true` | GitHub #284: the pull request moved on past the reviewed head and the review has not caught up (a push or a recheck is due). |
 | `paused:` | `true` or `false` | `paused:true` | GitHub #297: automatic re-review is paused on the pull request (Pause on the run page, or `/antiphon pause`); pushes start no round until it resumes. Use `paused:true behind:true` to find paused reviews with new commits or `-paused:true` to hide paused reviews. |
 | `pending:` | `true` or `false` | `pending:true` | GitHub #308: a push is waiting for its debounced round (`updateDebounceSeconds`); the row's timer shows when it starts. |
+| `ignored:` | `me` or a login (wildcards allowed) | `-ignored:me` | GitHub #344: the person ignores the pull request in their review queue (and still does, per `Review:Queue:IgnoreUntil`). Sections leave out what the viewer ignores by default; a search that names `ignored:` decides for itself. |
+| `ignores:` | a number, as `open:` | `ignores:>2` | GitHub #344: how many people ignore the pull request, so a team can see what everybody is ignoring. |
 | `hostapproved:` | `true` or `false` | `hostapproved:true` | GitHub #333: a person who may decide the open gate approved the pull request on the code host, and the gate shows it (`Review:Policy:AcceptHostApproval` `flag`, an earlier head, or a decision that was refused; a dismissed review no longer counts). Use `owner:@acme/payments hostapproved:true` for PRs that need a click, not a review. |
 
 Labels, the draft flag and the size are stored on the run's subject by intake (each round re-reads them); a run from before
@@ -93,6 +96,13 @@ choice. The search box is `?q=` on both pages.
 
 `Review:RunsList:ServiceAccounts` (a list of login globs) is what `bot:true` matches. Unset, it is GitHub apps (`*[bot]`). A
 blank entry refuses startup.
+
+GitHub #346: a pull request a service account opened is attributed to the person behind it at intake (design 11.5): a
+`Requested by:` line, a human `Co-authored-by` trailer, the commit authors, the owner of the card in the title or branch, or the
+branch prefix. Its `author:` is then that person and `openedby:` the service account; `bot:` tests the author, so it no longer
+matches a resolved pull request. When nothing names anyone the author stays the service account (`authorResolvedBy: unknown`). The
+settings are under `Review:Authors` ([getting-started.md](getting-started.md)); `Review:Authors:ServiceAccounts`, when set, replaces
+this list for resolution only.
 
 ## API
 

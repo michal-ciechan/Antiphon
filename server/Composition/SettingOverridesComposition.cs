@@ -43,6 +43,10 @@ internal static class SettingOverridesComposition
         builder.Services.AddLiveOptions<ReviewIntakeSettings>();
         // GitHub #274: the context-miss map; ReviewContextMapQuery (scoped) and the context plan step read .Value per request and per walk.
         builder.Services.AddLiveOptions<ReviewContextMapSettings>();
+        // GitHub #344: the review lists read Review:Queue:IgnoreUntil per request.
+        builder.Services.AddLiveOptions<ReviewQueueSettings>();
+        // GitHub #346: author resolution reads Review:Authors on each resolution.
+        builder.Services.AddLiveOptions<ReviewAuthorSettings>();
         // CARD-2493: the review background services (executor, polling, Kafka triggers, OTLP trace export) read these every tick; the
         // Kafka consumer reconnects when its connection settings change.
         builder.Services.AddLiveOptions<ReviewExecutorSettings>();

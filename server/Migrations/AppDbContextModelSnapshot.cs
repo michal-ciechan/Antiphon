@@ -11924,6 +11924,52 @@ namespace Antiphon.Server.Migrations
                     b.ToTable("ReviewPollingCommandClaims", (string)null);
                 });
 
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewPrIgnore", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DisplayName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid?>("GateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("HeadSha")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("IgnoredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Login")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("PrKey")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)");
+
+                    b.Property<bool>("WasAssigned")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("WasNamed")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Login");
+
+                    b.HasIndex("PrKey", "Login")
+                        .IsUnique();
+
+                    b.ToTable("ReviewPrIgnores", (string)null);
+                });
+
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewPromptChangeRequest", b =>
                 {
                     b.Property<Guid>("Id")
@@ -12560,6 +12606,9 @@ namespace Antiphon.Server.Migrations
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<string>("AuthorResolutionJson")
+                        .HasColumnType("jsonb");
 
                     b.Property<string>("AuthorResolvedBy")
                         .HasMaxLength(200)
