@@ -1,7 +1,11 @@
+using System.Net;
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Review;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -175,6 +179,80 @@ public sealed class ReviewHostApprovalTests
         ReviewHostApproval.Decides(dismissed).ShouldBeFalse();
         ReviewHostApproval.Describe(dismissed).ShouldEndWith("; that review was dismissed");
         ReviewHostApproval.Via(note).ShouldBe(" on GitHub (review 9)");
+    }
+
+    [Test]
+    public async Task C2597_A_change_request_beyond_the_review_page_bound_prevents_approval()
+    {
+        var reviews = Enumerable.Range(1, 1001).Select(id => new
+        {
+            id, user = new { login = "dana" }, commit_id = Head, submitted_at = Now.AddSeconds(id - 1001),
+            state = id switch { 1 => "APPROVED", 1001 => "CHANGES_REQUESTED", _ => "COMMENTED" },
+        }).ToArray();
+        var count = 999;
+        using var http = new HttpClient(new GitHubHandler(uri =>
+        {
+            var page = int.Parse(System.Web.HttpUtility.ParseQueryString(uri.Query)["page"]!);
+            return JsonSerializer.Serialize(reviews.Take(count).Skip((page - 1) * 100).Take(100));
+        }));
+        var (host, target) = GitHub(http);
+        var input = new ReviewHostApproval.Input(ReviewHostApproval.Approve, "erin", Head, [], ["dana"], new HashSet<string>(), Now);
+        (await ReviewHostApproval.EvaluateAsync(host, target, input, CancellationToken.None)).ShouldNotBeNull().Action
+            .ShouldBe(ReviewHostApproval.Approved);
+
+        count = reviews.Length;
+        (await ReviewHostApproval.EvaluateAsync(host, target, input, CancellationToken.None)).ShouldBeNull();
+        var failure = await Should.ThrowAsync<CodeHostException>(() => host.ListApprovalsAsync(target, CancellationToken.None));
+        failure.Kind.ShouldBe(CodeHostFailureKind.TooLarge);
+    }
+
+    [Test]
+    public async Task C2597_A_finding_on_either_side_of_a_rename_blocks_carry()
+    {
+        var files = new[] { new { filename = "New.cs", previous_filename = "Old.cs", status = "renamed" } };
+        (await CompareApprovalAsync(files, "Other.cs")).Action.ShouldBe(ReviewHostApproval.Carried);
+        (await CompareApprovalAsync(files, "New.cs")).Action.ShouldBe(ReviewHostApproval.Older);
+        (await CompareApprovalAsync(files, "Old.cs")).Action.ShouldBe(ReviewHostApproval.Older);
+    }
+
+    [Test]
+    public async Task C2597_A_capped_comparison_cannot_clear_open_findings()
+    {
+        var files = Enumerable.Range(1, 300).Select(i => new { filename = $"File{i}.cs", status = "modified" }).ToArray();
+        (await CompareApprovalAsync(files[..299], "Omitted.cs")).Action.ShouldBe(ReviewHostApproval.Carried);
+        (await CompareApprovalAsync(files)).Action.ShouldBe(ReviewHostApproval.Carried);
+        var note = await CompareApprovalAsync(files, "Omitted.cs");
+        note.Action.ShouldBe(ReviewHostApproval.Older);
+        ReviewHostApproval.Describe(note).ShouldNotContain("with open findings in them");
+        (await CompareApprovalAsync(null, "Omitted.cs")).Action.ShouldBe(ReviewHostApproval.Older);
+    }
+
+    private static async Task<ReviewHostApprovalNote> CompareApprovalAsync(object? files, params string[] open)
+    {
+        using var http = new HttpClient(new GitHubHandler(uri => uri.AbsolutePath.EndsWith("/reviews", StringComparison.Ordinal)
+            ? JsonSerializer.Serialize(new[] { new { id = 1, user = new { login = "dana" }, state = "APPROVED", commit_id = Earlier, submitted_at = Now } })
+            : JsonSerializer.Serialize(new { ahead_by = 1, behind_by = 0, files })));
+        var (host, target) = GitHub(http);
+        var input = new ReviewHostApproval.Input(ReviewHostApproval.Approve, "erin", Head, [], ["dana"], open.ToHashSet(), Now);
+        return (await ReviewHostApproval.EvaluateAsync(host, target, input, CancellationToken.None)).ShouldNotBeNull();
+    }
+
+    private static (GitHubCodeHost Host, CodeHostTarget Target) GitHub(HttpClient http)
+    {
+        const string api = "https://ghe.example/api/v3/";
+        var settings = new ReviewCodeHostSettings();
+        settings.Hosts[Target.HostId] = new ReviewCodeHost { Kind = ReviewHost.GitHub, BaseUrl = api };
+        return (new GitHubCodeHost(http, Options.Create(settings), new CodeHostResponseCache()),
+            Target with { Repository = new CodeHostRepositoryIdentity(new Uri(api), 501) });
+    }
+
+    private sealed class GitHubHandler(Func<Uri, string> body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                RequestMessage = request, Content = new StringContent(body(request.RequestUri!)),
+            });
     }
 
     private static Task<ReviewHostApprovalNote?> EvaluateAsync(ScriptedCodeHost host, string mode, IReadOnlyList<string>? owners = null,
