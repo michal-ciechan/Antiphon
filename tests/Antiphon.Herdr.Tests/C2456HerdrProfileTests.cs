@@ -161,6 +161,26 @@ public sealed class C2456HerdrProfileTests
         finally { HerdrPeerIdentity.ForceUnavailable.Value = original; }
         await InspectAsync(22, false);
         await InspectAsync(20, true);
+        initial.SupportsGuardedDisposal.ShouldBeFalse();
+        var peer = new HerdrServerProfile("a", initial with { InstanceId = "14:70" });
+        peer.Matches("a", "14:70").ShouldBeTrue();
+        peer.Matches("a", "14:71").ShouldBeFalse();
+        peer.Matches("b", "14:70").ShouldBeFalse();
+        new HerdrServerProfile("a", initial with { InstanceId = null }).Matches("a", null).ShouldBeFalse();
+        a.BeforeRequest = null;
+        a.TransformResult = null;
+        foreach (var protocol in new[] { 20, 21, 22, 23 })
+        {
+            a.Profile = protocol == 20 ? FakeHerdrProfile.V082 : FakeHerdrProfile.V095;
+            a.PingProtocol = protocol;
+            var observed = await client.ConnectAndValidateAsync(ct);
+            var profile = new HerdrServerProfile(a.EndpointPath, observed);
+            profile.ReplaysClosedPanes.ShouldBe(protocol == 20);
+            observed.SupportsGuardedDisposal.ShouldBe(protocol == 20);
+            observed.Unverified.ShouldBe(protocol == 23);
+            if (protocol == 20) profile.Capabilities.ShouldBeNull();
+            else profile.Capabilities.ShouldBe(new HerdrServerCapabilities(true, true, 1, true, true, true));
+        }
 
         async Task InspectAsync(int protocol, bool allowed)
         {

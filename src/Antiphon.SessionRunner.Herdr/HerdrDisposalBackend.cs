@@ -18,7 +18,7 @@ internal sealed class HerdrDisposalBackend(HerdrClient client, IHerdrRunnerHost 
     {
         var backend = await client.ConnectAndValidateAsync(cancellationToken);
         // GitHub #250: only the protocols the best-effort guard was verified live against; any other refuses this action alone.
-        if (!HerdrProtocols.DisposalVerified.Contains(backend.Protocol) || backend.InstanceId is null)
+        if (!backend.SupportsGuardedDisposal)
             throw new HerdrLaunchException("The selected backend protocol or process identity cannot be verified.", HerdrPaneDisposalCodes.GuardUnavailable);
         var pane = await client.PaneGetAsync(paneId, cancellationToken);
         if (pane.PaneId != paneId || string.IsNullOrWhiteSpace(pane.TerminalId))

@@ -448,6 +448,13 @@ without restarting the runner, including a database override pushed from the ser
 `Unverified` and herdr 0.9's `ping.capabilities` (null from 0.8.x). Upstream herdr changes are checked
 daily (GitHub #255).
 
+The client remembers an exact `unknown_method` only from a matched first response for a known
+RPC. The next call on the same endpoint and identified process fails before writing a frame.
+A new process, changed version, protocol or capabilities, or unavailable peer identity prevents
+reuse. Ping always runs. A late response belongs to the peer that received the request.
+Only an initial `pane_not_found` subscription rejection triggers immediate verification.
+The same error on an acknowledged stream takes the normal reconnect delay.
+
 **The pane process census (GitHub #263).** On Windows, herdr's `pane.process_info` lists one
 foreground process per pane: the topmost process herdr recognises as an agent, else the pane shell.
 That is herdr's code in 0.8.2 and 0.9.x alike. A nested shell, an editor or a build is never listed,
