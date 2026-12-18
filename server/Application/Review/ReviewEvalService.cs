@@ -357,10 +357,10 @@ public sealed class ReviewEvalService(
         if (overrides.ReviewerToolLoop is { } toolLoop && ReviewApiToolLoops.Normalize(toolLoop) is null)
             throw new ValidationException("reviewerToolLoop",
                 $"Reviewer tool loop '{toolLoop}' is not {ReviewApiToolLoops.Off}, {ReviewApiToolLoops.Plan} or {ReviewApiToolLoops.On}.");
-        // GitHub #270: the reviewer session arm of the A/B is per-group or shared.
+        // GitHub #270, #342: the reviewer session arm of the A/B is per-group, shared or fork.
         if (overrides.ReviewerSession is { } session && ReviewReviewerSettings.ParseSession(session) is null)
-            throw new ValidationException("reviewerSession",
-                $"Reviewer session '{session}' is not {ReviewReviewerSettings.SessionPerGroup} or {ReviewReviewerSettings.SessionShared}.");
+            throw new ValidationException("reviewerSession", $"Reviewer session '{session}' is not {ReviewReviewerSettings.SessionPerGroup}, "
+                + $"{ReviewReviewerSettings.SessionShared} or {ReviewReviewerSettings.SessionFork}.");
         if (overrides.DecisionChain is { } decision && decisionSettings?.Value.Chains is { } decisions
             && !(decisions.TryGetValue(decision, out var entries) && entries.Count > 0))
             throw new ValidationException("decisionChain", $"Decision chain '{decision}' is not configured (Review:Decisions:Chains).");

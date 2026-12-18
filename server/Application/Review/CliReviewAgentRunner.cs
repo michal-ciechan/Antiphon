@@ -64,6 +64,9 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
 
     /// <summary>GitHub #270: per shared session, the totals its last call reported and when, so a resumed call records only its own share.</summary>
     private readonly ConcurrentDictionary<string, (ClaudeCliResult Totals, DateTimeOffset At)> _sessions = new(StringComparer.Ordinal);
+
+    /// <summary>GitHub #342: per fork base session id, the base call (once) and when it last touched the prompt cache.</summary>
+    private readonly ConcurrentDictionary<string, ForkBase> _forkBases = new(StringComparer.Ordinal);
     private readonly string _root;
     private readonly IReviewArtifactStore? _artifacts;
     private readonly IOptions<ReviewTracePropagationSettings>? _propagation;
@@ -130,7 +133,10 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         var key = HandlePrefix + id;
         var run = new Run(model.Value) { Handle = key };
         _runs[key] = run;
-        var (lead, follow) = JoinWarmup(request, profile, model.Value);
+        // GitHub #342: a fork session's base call is its chain's warm-up, so forks never wait on the prefix warm-up as well.
+        var (lead, follow) = request.Session is { Fork: true } && profile.Name == ReviewCliProfiles.ClaudeCodeName
+            ? (null, null)
+            : JoinWarmup(request, profile, model.Value);
         run.Lead = lead;
         // GitHub #279: a call stopped before its model call starts is abandoned; the server's own stop abandons every call.
         run.Abandon = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token);
@@ -333,7 +339,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 // only its own part of the pack, after a short preface: the brief, the pack and the files it read are already in context. The
                 // same shared prefix goes as system text again, so the whole conversation so far is read from the prompt cache.
                 var session = profile.Name == ReviewCliProfiles.ClaudeCodeName ? request.Session : null;
-                if (session is { Resume: true })
+                if (session is { Resume: true, Fork: false })
                     stdin = ReviewReviewerSessions.FollowUpPreface + (sharedEnd > 0 && sharedEnd < prompt.Length ? prompt[sharedEnd..] : prompt);
                 // GitHub #162 follow-up: the cache affinity key a load-balancing gateway can route on (ANTHROPIC_CUSTOM_HEADERS).
                 var affinity = ReviewPromptPrefix.AffinityHeader(_reviewers?.Value, request, shared);
@@ -361,6 +367,25 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
 
                 if (caps.MaxMinutes is { } maxMinutes && TimeSpan.FromMinutes(maxMinutes) < timeout)
                     capStop.CancelAfter(TimeSpan.FromMinutes(maxMinutes));
+
+                // GitHub #342: a fork session. The chain's base call (once per runner) loads the shared prefix and the pack, then this group
+                // continues from it in a session of its own with only its own part, so it reads the pack from the prompt cache.
+                ClaudeCliResult? baseTotals = null;
+                ClaudeCliResult? baseRan = null;
+                if (session is { Fork: true })
+                {
+                    if (sharedEnd <= 0 || sharedEnd >= prompt.Length)
+                        throw new ReviewAgentRunnerException($"Reviewer {request.GroupKey}: the brief has no shared prefix to fork a base session from");
+                    var baseCall = new ClaudeCliRequest(
+                        systemFile is null ? shared + "\n\n" + ReviewReviewerSessions.ForkBasePrompt : ReviewReviewerSessions.ForkBasePrompt,
+                        model, ReviewerTools, directory, timeout, requested)
+                    {
+                        LaunchEnvironment = environment, AppendSystemPromptFile = systemFile, CustomHeaders = headers, SessionId = session.Id,
+                    };
+                    (baseTotals, baseRan) = await ForkBaseAsync(request, session.Id, baseCall, stopping);
+                    stdin = ReviewReviewerSessions.ForkPreface + prompt[sharedEnd..];
+                }
+
                 var callStarted = Stopwatch.GetTimestamp();
                 ClaudeCliResult answer;
                 string? capLimit = null;
@@ -371,10 +396,18 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                     {
                         LaunchEnvironment = environment, MaxTurns = caps.MaxTurns, MaxBudgetUsd = caps.MaxCostUsd, Stop = capStop.Token,
                         AppendSystemPromptFile = systemFile, CustomHeaders = headers,
-                        SessionId = session?.Id, ResumeSession = session?.Resume == true,
+                        SessionId = session?.Id, ResumeSession = session?.Resume == true, ForkSession = session?.Fork == true,
                     }, prompt, systemFile is null ? null : shared, packStart!.Value, profile, run, stopping);
                     capLimit = answer.CapReason;
-                    if (session is not null)
+                    if (session is { Fork: true })
+                    {
+                        // GitHub #342: only this fork's own usage, never the base's again (the base's totals are the earlier report).
+                        long streamed;
+                        lock (run)
+                            streamed = run.LiveUsage.InputTokens;
+                        answer = ReviewReviewerSessions.ThisCall(answer, baseTotals, streamed);
+                    }
+                    else if (session is not null)
                     {
                         // GitHub #270: what this call added, should the CLI report the session's totals so far on a resume.
                         var reported = answer with { Text = "" };
@@ -445,6 +478,19 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                             request.RunId, request.GroupKey, profile.Label, answer.Model, cap.Describe());
                 }
 
+                // GitHub #342: the chain's base call (or refresh turn) this call ran first, priced the same way; the fan-out charges it.
+                ReviewAgentUsage BaseUsage(ClaudeCliResult ran)
+                {
+                    var price = ReviewModelPricing.Price(_review?.Value.Providers, profile, model, ran, options.Cli.PriceMultiplier);
+                    var cache = PromptCache(ran);
+                    return new ReviewAgentUsage(profile.Provider, ran.Model, ReviewTransport.OneShot, ran.InputTokens, ran.OutputTokens, price.CostUsd,
+                        basis, ran.CliName, ran.CliVersion, price.Source)
+                    {
+                        CostTable = price.Table, CredentialFingerprint = ran.CredentialFingerprint,
+                        CacheReadTokens = cache?.Read, CacheWriteTokens = cache?.Write, UncachedInputTokens = cache?.Uncached,
+                    };
+                }
+
                 // GitHub #201: the call's agent turns and tool calls (by tool), as its stream reported them; the CLI's own turn count
                 // (a capped Claude Code result's num_turns) wins when it gave one.
                 int? callTurns, callTools;
@@ -470,6 +516,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                     CredentialFingerprint = answer.CredentialFingerprint,
                     CacheReadTokens = promptCache?.Read, CacheWriteTokens = promptCache?.Write, UncachedInputTokens = promptCache?.Uncached,
                     Turns = callTurns, ToolCalls = callTools, Tools = toolNames, PrefixCache = prefixCache,
+                    ForkBase = baseRan is null ? null : BaseUsage(baseRan),
                 }, null);
                 _logger.LogInformation("Review run {RunId} reviewer {Group}: {Cli} {Model} answered ({InputTokens} in, {OutputTokens} out, prompt cache {CacheRead} read, {CacheWrite} written, {Uncached} uncached; prefix hit {PrefixHit} of {PrefixTokens} tokens on the first turn ({FirstRead} read, {FirstWrite} written); ${Cost} from {CostSource}, CLI reported ${CliCost}; {CliName} {CliVersion})",
                     request.RunId, request.GroupKey, profile.Label, answer.Model, answer.InputTokens, answer.OutputTokens, promptCache?.Read,
@@ -694,6 +741,72 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     /// GitHub #162: the first prefix warm-up per run iteration, CLI profile and model leads; a later reviewer of the same key follows
     /// it. Both are null with <c>Review:Reviewers:PrefixWarmup</c> = <c>off</c>.
     /// </summary>
+    /// <summary>
+    /// GitHub #342: the fork base session <paramref name="id"/>. The first fork of a chain runs <paramref name="call"/> (the base call) while
+    /// the others wait, so no fork starts before the base's cache write is complete. A base older than
+    /// <c>Review:Reviewers:ForkMaxBaseAgeSeconds</c> gets one cheap throwaway fork first, which reads the pack back from the prompt cache and
+    /// so keeps it there. Returns the base's reported totals (what a fork's report may still include) and the call this fork ran for the
+    /// chain (the base or the refresh), else null. A base that failed fails every fork of it, each of which then runs on its own.
+    /// </summary>
+    private async Task<(ClaudeCliResult Totals, ClaudeCliResult? Ran)> ForkBaseAsync(ReviewAgentRequest request, string id, ClaudeCliRequest call,
+        CancellationToken ct)
+    {
+        var entry = _forkBases.GetOrAdd(id, _ => new ForkBase { At = _time.GetUtcNow() });
+        await entry.Gate.WaitAsync(ct);
+        try
+        {
+            if (entry.Failure is { } failure)
+                throw new ReviewAgentRunnerException($"Reviewer {request.GroupKey}: fork base session {id} failed: {failure}");
+            if (entry.Totals is null)
+            {
+                ClaudeCliResult started;
+                try
+                {
+                    started = await _cli.RunAsync(call, ct);
+                }
+                catch (ClaudeCliException ex)
+                {
+                    (entry.Failure, entry.At) = (ex.Message, _time.GetUtcNow());
+                    throw new ReviewAgentRunnerException($"Reviewer {request.GroupKey}: fork base session {id} failed: {ex.Message}");
+                }
+
+                (entry.Totals, entry.At) = (started with { Text = "" }, _time.GetUtcNow());
+                var cache = PromptCache(started);
+                _logger.LogInformation("Review run {RunId}: fork base session {Session} started by reviewer {Group} ({Model}; prompt cache {CacheWrite} "
+                    + "written, {CacheRead} read, {Uncached} uncached; ${Cost} from the CLI)", request.RunId, id, request.GroupKey, started.Model,
+                    cache?.Write, cache?.Read, cache?.Uncached, started.CostUsd);
+                return (entry.Totals, started);
+            }
+
+            var maxAge = _reviewers?.Value.ForkMaxBaseAgeSeconds ?? new ReviewReviewerSettings().ForkMaxBaseAgeSeconds;
+            var age = _time.GetUtcNow() - entry.At;
+            if (maxAge <= 0 || age <= TimeSpan.FromSeconds(maxAge))
+                return (entry.Totals, null);
+            try
+            {
+                var refreshed = await _cli.RunAsync(call with
+                {
+                    Prompt = ReviewReviewerSessions.ForkBaseRefreshPrompt, ResumeSession = true, ForkSession = true,
+                }, ct);
+                entry.At = _time.GetUtcNow();
+                _logger.LogInformation("Review run {RunId}: fork base session {Session} was {Age:0} s old, so reviewer {Group} refreshed it first",
+                    request.RunId, id, age.TotalSeconds, request.GroupKey);
+                return (entry.Totals, refreshed);
+            }
+            catch (ClaudeCliException ex)
+            {
+                // The fork still runs: it reads the base if the cache still holds it, else writes the pack again (the fan-out flags it).
+                _logger.LogWarning("Review run {RunId}: refreshing fork base session {Session} for reviewer {Group} failed ({Reason})",
+                    request.RunId, id, request.GroupKey, ex.Message);
+                return (entry.Totals, null);
+            }
+        }
+        finally
+        {
+            entry.Gate.Release();
+        }
+    }
+
     private (ReviewPrefixWarmups.Gate? Lead, ReviewPrefixWarmups.Gate? Follow) JoinWarmup(ReviewAgentRequest request, ReviewCliProfile profile,
         string model) =>
         _warmups.Join($"{request.RunId:N}/{request.Iteration}/{profile.Name}/{model}");
@@ -1026,6 +1139,12 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
             if (totals.At < cutoff)
                 _sessions.TryRemove(id, out _);
         }
+
+        foreach (var (id, forkBase) in _forkBases)
+        {
+            if (forkBase.At < cutoff && forkBase.Gate.CurrentCount == 1)
+                _forkBases.TryRemove(id, out _);
+        }
     }
 
     private static void TryDelete(string directory)
@@ -1049,6 +1168,15 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
 
         /// <summary>GitHub #232: the package checkouts cut into the folder, removed before it.</summary>
         public IReadOnlyList<(string RepoPath, string Directory)> Packages { get; set; } = [];
+    }
+
+    /// <summary>GitHub #342: a fork base session: its base call's reported totals (or its failure) and when it last touched the cache.</summary>
+    private sealed class ForkBase
+    {
+        public SemaphoreSlim Gate { get; } = new(1, 1);
+        public ClaudeCliResult? Totals { get; set; }
+        public string? Failure { get; set; }
+        public DateTimeOffset At { get; set; }
     }
 
     private sealed class Run(string model)

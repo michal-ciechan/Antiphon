@@ -102,7 +102,15 @@ public sealed record ReviewAgentRequest(
 /// GitHub #270: a reviewer group's place in a shared CLI session: the session's id (a UUID the fan-out chose) and whether this call
 /// resumes it (a follow-up prompt) or starts it.
 /// </summary>
-public sealed record ReviewAgentSession(string Id, bool Resume);
+public sealed record ReviewAgentSession(string Id, bool Resume)
+{
+    /// <summary>
+    /// GitHub #342: resume <see cref="Id"/> (the chain's base session) as a fork (<c>--fork-session</c>): the call continues from the base
+    /// in a session of its own, and starts the base first when no call of this runner has (or refreshes it when it is older than
+    /// <c>Review:Reviewers:ForkMaxBaseAgeSeconds</c>).
+    /// </summary>
+    public bool Fork { get; init; }
+}
 
 /// <summary>GitHub #232: a read-only checkout a reviewer's working folder gets: <see cref="Repo"/> at <see cref="Sha"/> in <see cref="Folder"/>.</summary>
 public sealed record ReviewPackageCheckout(string Repo, string Sha, string Folder);
@@ -278,6 +286,13 @@ public sealed record ReviewAgentUsage(
     /// from it; null when the transport did not report the first turn's usage (delegated, chain-routed, a cache hit).
     /// </summary>
     public ReviewPrefixCacheUse? PrefixCache { get; init; }
+
+    /// <summary>
+    /// GitHub #342: the base session call (or its refresh turn) this fork's call ran first for its chain (<c>Session</c> <c>fork</c>), priced
+    /// the same way. It is not this group's usage: the fan-out step charges it to the fan-out node, so every fork records only its own and
+    /// the run's total is the base's plus the forks'. Null when another fork ran it.
+    /// </summary>
+    public ReviewAgentUsage? ForkBase { get; init; }
 }
 
 /// <summary>

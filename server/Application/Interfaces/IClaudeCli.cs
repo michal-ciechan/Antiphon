@@ -89,6 +89,9 @@ public sealed record ClaudeCliRequest(string Prompt, string Model, IReadOnlyList
 
     /// <summary>GitHub #270: <see cref="SessionId"/> names a session an earlier call kept, which this call resumes.</summary>
     public bool ResumeSession { get; init; }
+
+    /// <summary>GitHub #342: with <see cref="ResumeSession"/>, continue in a new session of its own (<c>--fork-session</c>), leaving the resumed one as it was.</summary>
+    public bool ForkSession { get; init; }
 }
 
 public sealed record ClaudeCliRawOutput(int ExitCode, string Stdout, string Stderr);

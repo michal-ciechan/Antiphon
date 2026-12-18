@@ -84,8 +84,9 @@ public sealed record ReviewRunOverrides
     public string? ReviewerToolLoop { get; init; }
 
     /// <summary>
-    /// GitHub #270: this run's reviewer session mode (<c>per-group</c> or <c>shared</c>), over <c>Review:Reviewers:Session</c>, so an eval
-    /// can A/B one resumed CLI session for the groups against one call per group.
+    /// GitHub #270: this run's reviewer session mode (<c>per-group</c>, <c>shared</c> or, GitHub #342, <c>fork</c>), over
+    /// <c>Review:Reviewers:Session</c>, so an eval can A/B one resumed CLI session for the groups, forks of one base session and one call
+    /// per group.
     /// </summary>
     public string? ReviewerSession { get; init; }
 
@@ -216,6 +217,7 @@ public sealed record ReviewRunOverrides
             Limits = instance.Limits,
             Session = instance.Session,
             FreshSessionForOwn = instance.FreshSessionForOwn,
+            ForkMaxBaseAgeSeconds = instance.ForkMaxBaseAgeSeconds,
         };
         foreach (var (key, route) in own.Categories)
             merged.Categories[key] = route;

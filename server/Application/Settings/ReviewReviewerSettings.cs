@@ -28,6 +28,7 @@ public sealed class ReviewReviewerSettings
 
     public const string SessionPerGroup = "per-group";
     public const string SessionShared = "shared";
+    public const string SessionFork = "fork";
 
     /// <summary>
     /// GitHub #270: <c>per-group</c> (the default): every reviewer group is its own one-shot CLI call, all started at once.
@@ -37,8 +38,22 @@ public sealed class ReviewReviewerSettings
     /// Each follow-up still answers in <c>review-findings/1</c> for its own checks and records its own cost, turns and cache use. Groups on a
     /// completion chain, the <c>api</c> transport, another CLI profile or a shadow replica keep their own call. An eval variant's
     /// <c>reviewerSession</c> overrides it per run.
+    /// GitHub #342: <c>fork</c>: the same groups share one base session instead: a base call per chain loads the shared prefix and the
+    /// pack once (the only call that writes it to the prompt cache), then every group runs at once as a fork of it
+    /// (<c>--resume &lt;base&gt; --fork-session</c>) with only its own checks, so each reads the pack from the cache, sees no other group's
+    /// turns and records only its own usage; the base call's cost goes on the fan-out step.
     /// </summary>
     public string Session { get; set; } = SessionPerGroup;
+
+    /// <summary>
+    /// GitHub #342: with <see cref="Session"/> <c>fork</c>, the oldest a base session may be when a fork starts (under the provider's
+    /// five-minute cache lifetime). An older base gets one cheap turn first, which reads the pack back from the cache and keeps it warm.
+    /// 0 never refreshes.
+    /// </summary>
+    public int ForkMaxBaseAgeSeconds { get; set; } = 240;
+
+    /// <summary>GitHub #342: whether <paramref name="mode"/> (a parsed <see cref="Session"/>) chains groups on one claude-code session.</summary>
+    public static bool SharesSession(string? mode) => ParseSession(mode) is SessionShared or SessionFork;
 
     /// <summary>
     /// GitHub #270: with <see cref="Session"/> <c>shared</c>, each <c>own</c> group (<c>group: own</c>, <c>Review:Policy:OwnGroupChecks</c>)
@@ -54,13 +69,14 @@ public sealed class ReviewReviewerSettings
     /// </summary>
     public string? SessionConfigDirectory { get; set; }
 
-    /// <summary>GitHub #270: <c>per-group</c> or <c>shared</c> (no value is the default, <c>per-group</c>); null for an unknown value.</summary>
+    /// <summary>GitHub #270, #342: <c>per-group</c>, <c>shared</c> or <c>fork</c> (no value is the default, <c>per-group</c>); null for an unknown value.</summary>
     public static string? ParseSession(string? value) => string.IsNullOrWhiteSpace(value)
         ? SessionPerGroup
         : value.Trim().ToLowerInvariant() switch
         {
             SessionPerGroup => SessionPerGroup,
             SessionShared => SessionShared,
+            SessionFork => SessionFork,
             _ => null,
         };
 
@@ -306,7 +322,9 @@ public sealed class ReviewReviewerSettingsValidator(IOptions<ReviewAgentSettings
         // GitHub #270: the reviewer session mode is per-group or shared.
         if (ReviewReviewerSettings.ParseSession(options.Session) is null)
             problems.Add($"{ReviewReviewerSettings.SectionName}:Session '{options.Session!.Trim()}' is not known; use " +
-                $"'{ReviewReviewerSettings.SessionPerGroup}' (the default) or '{ReviewReviewerSettings.SessionShared}'.");
+                $"'{ReviewReviewerSettings.SessionPerGroup}' (the default), '{ReviewReviewerSettings.SessionShared}' or '{ReviewReviewerSettings.SessionFork}'.");
+        if (options.ForkMaxBaseAgeSeconds < 0)
+            problems.Add($"{ReviewReviewerSettings.SectionName}:ForkMaxBaseAgeSeconds must not be negative.");
         // CARD-2522: the shared session's Claude Code config directory is an absolute path.
         if (!string.IsNullOrWhiteSpace(options.SessionConfigDirectory) && !Path.IsPathFullyQualified(options.SessionConfigDirectory.Trim()))
             problems.Add($"{ReviewReviewerSettings.SectionName}:SessionConfigDirectory '{options.SessionConfigDirectory.Trim()}' is not an absolute path.");

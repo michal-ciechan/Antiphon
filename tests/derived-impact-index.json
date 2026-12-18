@@ -3806,18 +3806,18 @@
     },
     {
       "path": "server/Application/Review/Execution/ReviewReviewSteps.cs",
-      "classes": 47,
+      "classes": 48,
       "reason": "cap",
-      "owed": 22,
+      "owed": 23,
       "first": [
         "ReviewDeckQuestionsTests",
         "ReviewDeckTests",
         "ReviewExecutionArtifactApiTests",
         "ReviewPromptPrefixCacheTests",
+        "ReviewReviewerSessionTests",
         "ReviewTraceCostTests",
         "ReviewTraceExportTests",
-        "ReviewTraceOtlpExporterTests",
-        "ReviewTraceSessionSpansTests"
+        "ReviewTraceOtlpExporterTests"
       ],
       "owedClasses": [
         "ApiReviewAgentRunnerTests",
@@ -3836,6 +3836,7 @@
         "ReviewParsedDataProducerTests",
         "ReviewPromptPrefixCacheTests",
         "ReviewRegexCheckTests",
+        "ReviewReviewerSessionTests",
         "ReviewShippedRangeSelectionTests",
         "ReviewTraceCostTests",
         "ReviewTraceExportTests",
@@ -22838,14 +22839,16 @@
     },
     {
       "path": "tests/Antiphon.Tests/Application/PublishedCardCompletionTests.cs",
-      "classes": 27,
+      "classes": 28,
       "reason": "cap",
-      "owed": 2,
+      "owed": 3,
       "first": [
+        "PublishedBranchDeletionServiceUnitTests",
         "RemoteWorkspaceReadinessUnitTests",
         "RemoteWorkspaceServiceUnitTests"
       ],
       "owedClasses": [
+        "PublishedBranchDeletionServiceUnitTests",
         "RemoteWorkspaceReadinessUnitTests",
         "RemoteWorkspaceServiceUnitTests"
       ]
@@ -51786,6 +51789,7 @@
         "HerdrPaneDisposalGuardedLiveTests",
         "HerdrPaneDisposalIdentityTests",
         "RetirementCoordinatorDrainTests",
+        "ReviewEndToEndApiTests",
         "ReviewImageRevisionReaderTests",
         "ServerOutageRecoveryUnitTests",
         "TerminalSeatReleaseTests",
@@ -61596,11 +61600,11 @@
         "OperatorShutdownCoordinatorUnitTests",
         "OwnedGitProcessContractTests",
         "PipelineHandoffObservationTests",
-        "PublishedBranchDeletionServiceUnitTests",
         "ReviewCliProfileProcessTests",
         "ReviewLayerBundleTests",
         "ReviewLayerReMergeTests",
         "ReviewPromptPrefixCacheTests",
+        "ReviewReviewerSessionTests",
         "ReviewSourceConversionTests",
         "ReviewStoredCredentialTests",
         "RunSchedulerTests",

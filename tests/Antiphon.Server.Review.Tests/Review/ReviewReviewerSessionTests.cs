@@ -6,6 +6,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Review;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -68,7 +69,7 @@ public class ReviewReviewerSessionTests
             cli, null, "acme/widgets", null).ShouldBeNull("a completion chain answers on its own");
 
         ReviewReviewerSettingsValidator.Problems(new ReviewReviewerSettings { Session = "both" }, new ReviewAgentSettings())
-            .ShouldBe(["Review:Reviewers:Session 'both' is not known; use 'per-group' (the default) or 'shared'."]);
+            .ShouldBe(["Review:Reviewers:Session 'both' is not known; use 'per-group' (the default), 'shared' or 'fork'."]);
         ReviewReviewerSettingsValidator.Problems(new ReviewReviewerSettings { Session = " Shared " }, new ReviewAgentSettings()).ShouldBeEmpty();
     }
 
@@ -389,6 +390,124 @@ public class ReviewReviewerSessionTests
         }
     }
 
+    /// <summary>
+    /// GitHub #342: <c>fork</c> chains the same groups as <c>shared</c>, but every one forks the chain's base session instead of following the
+    /// group before it, so none waits on another. The base id is a UUID fixed by run, iteration and chain, the same for every group.
+    /// </summary>
+    [Test]
+    public void C342_a_fork_session_links_every_chained_group_to_its_chains_base_and_none_to_another_group()
+    {
+        ReviewGroup[] groups = [G("security", bypass: true), G("seed-0004", own: true), G("correctness"), G("style"), G("alone", shadow: true)];
+        var plan = ReviewReviewerSessions.For(groups, " Fork ", freshOwn: false, _ => "claude-code opus");
+        // A shadow replica keeps its own call.
+        plan.Links.Keys.Order(StringComparer.Ordinal).ShouldBe(["correctness", "security", "seed-0004", "style"]);
+        plan.Links.Values.ShouldAllBe(link => link.Fork && link.After == null && link.Chain == "claude-code opus");
+        ReviewReviewerSessions.For(groups, "fork", freshOwn: true, _ => "claude-code opus").Links.ContainsKey("seed-0004")
+            .ShouldBeFalse("FreshSessionForOwn keeps an own group out of the fork chain as well");
+
+        ReviewReviewerSettings.ParseSession(" FORK ").ShouldBe(ReviewReviewerSettings.SessionFork);
+        ReviewReviewerSettings.SharesSession("fork").ShouldBeTrue();
+        ReviewReviewerSettings.SharesSession("per-group").ShouldBeFalse();
+        ReviewReviewerSettingsValidator.Problems(new ReviewReviewerSettings { Session = "fork" }, new ReviewAgentSettings()).ShouldBeEmpty();
+        ReviewReviewerSettingsValidator.Problems(new ReviewReviewerSettings { ForkMaxBaseAgeSeconds = -1 }, new ReviewAgentSettings())
+            .ShouldBe(["Review:Reviewers:ForkMaxBaseAgeSeconds must not be negative."]);
+
+        var id = ReviewReviewerSessions.BaseId(RunId, 1, "claude-code opus");
+        Guid.TryParse(id, out _).ShouldBeTrue(id);
+        id[14].ShouldBe('5', "a name-based UUID");
+        ReviewReviewerSessions.BaseId(RunId, 1, "claude-code opus").ShouldBe(id, "every group and every pass finds the same base");
+        ReviewReviewerSessions.BaseId(RunId, 2, "claude-code opus").ShouldNotBe(id, "a new iteration forks a new base");
+        ReviewReviewerSessions.BaseId(RunId, 1, "claude-code haiku").ShouldNotBe(id, "each chain has its own base");
+    }
+
+    [Test]
+    public void C342_a_fork_call_resumes_the_base_in_a_session_of_its_own()
+    {
+        var request = new ClaudeCliRequest("prompt", "opus", [], Path.GetTempPath(), TimeSpan.FromMinutes(1)) { SessionId = SessionId };
+        string.Join(' ', ClaudeCliProcess.Arguments(request with { ResumeSession = true, ForkSession = true }))
+            .ShouldContain($"--resume {SessionId} --fork-session --strict-mcp-config");
+        ClaudeCliProcess.Arguments(request with { ResumeSession = true }).ShouldNotContain("--fork-session");
+        ClaudeCliProcess.Arguments(request with { ForkSession = true }).ShouldNotContain("--fork-session", "only a resumed session forks");
+    }
+
+    [Test]
+    public void C342_the_collate_line_reports_each_chains_base_write_each_forks_cache_use_and_the_fallbacks()
+    {
+        var chain = new Antiphon.Server.Application.Review.Execution.ReviewForkChain(SessionId, 280_000, 1.75m,
+        [
+            new("correctness", 280_000, 600, 400, RewrotePack: false),
+            new("style", 1_200, 279_500, 300, RewrotePack: true),
+        ]);
+        ReviewReviewerSessions.DescribeForks([chain], 1).ShouldBe("Fork sessions: base 6f3c2a10 wrote 280,000 cache tokens ($1.75); "
+            + "correctness read 280,000, wrote 600, 400 uncached, style read 1,200, wrote 279,500, 300 uncached (wrote the pack again: a cache miss); "
+            + "1 group ran on its own instead (one-shot)");
+        ReviewReviewerSessions.DescribeForks(null, 2).ShouldBe("Fork sessions: 2 groups ran on their own instead (one-shot)");
+        ReviewReviewerSessions.DescribeForks([], 0).ShouldBeNull();
+    }
+
+    /// <summary>
+    /// GitHub #342: three groups forking one chain. The first to arrive runs the base call (the shared prefix as system text, a one-word
+    /// request on stdin) while the others wait; then all three forks run at once, each resuming the base with <c>--fork-session</c>, the
+    /// same system text, tools and model, and only its own part. Each records only its own usage; the base's rides on one of them, for the
+    /// fan-out to charge. A base older than <c>ForkMaxBaseAgeSeconds</c> gets one throwaway refresh fork first.
+    /// </summary>
+    [Test]
+    public async Task C342_forks_wait_for_one_base_call_then_run_together_with_their_own_parts_and_their_own_usage()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "antiphon-review-cli-tests", Guid.NewGuid().ToString("N"));
+        var clock = new FakeTimeProvider(DateTimeOffset.Parse("2026-12-18T12:00:00Z"));
+        var cli = new ForkCli(forks: 3);
+        var baseId = ReviewReviewerSessions.BaseId(RunId, 1, "claude-code opus");
+        try
+        {
+            await using var runner = new CliReviewAgentRunner(cli, new NoCheckout(),
+                Options.Create(new ReviewAgentSettings { Cli = { CostBasis = "actual", MaxParallel = 4 } }), clock,
+                NullLogger<CliReviewAgentRunner>.Instance, root,
+                reviewers: Options.Create(new ReviewReviewerSettings { SessionConfigDirectory = Path.Combine(root, "config"), ForkMaxBaseAgeSeconds = 240 }));
+            ReviewAgentRequest Fork(string group, string check) =>
+                Group(group, check) with { Session = new ReviewAgentSession(baseId, Resume: true) { Fork = true } };
+
+            var usages = await Task.WhenAll(
+                RunToEndAsync(runner, Fork("correctness", "SEED-0001")),
+                RunToEndAsync(runner, Fork("style", "SEED-0002")),
+                RunToEndAsync(runner, Fork("security", "SEED-0003")));
+
+            cli.Events.Take(2).ShouldBe(["base-start", "base-end"], "no fork starts before the base call's cache write is complete");
+            cli.Events.Count(e => e == "base-start").ShouldBe(1, "one base call per chain");
+            var baseCall = cli.Calls.Single(c => !c.Request.ResumeSession);
+            (baseCall.Request.SessionId, baseCall.Request.Prompt).ShouldBe((baseId, ReviewReviewerSessions.ForkBasePrompt));
+            var forks = cli.Calls.Where(c => c.Request.ResumeSession).ToList();
+            forks.Count.ShouldBe(3, "the forks met at once: they ran together, not one after another");
+            foreach (var fork in forks)
+            {
+                (fork.Request.SessionId, fork.Request.ForkSession).ShouldBe((baseId, true));
+                fork.Appended.ShouldNotBeNull().ShouldBe(baseCall.Appended, "the base's system text exactly, or the cache prefix breaks");
+                (fork.Request.Model, fork.Request.Tools).ShouldBe((baseCall.Request.Model, baseCall.Request.Tools));
+                fork.Request.Prompt.ShouldStartWith(ReviewReviewerSessions.ForkPreface + "## Checks\n### SEED-000");
+                fork.Request.Prompt.ShouldNotContain("shared diff line", Case.Sensitive, "the pack is the base's");
+            }
+            baseCall.Appended.ShouldNotBeNull().ShouldContain("shared diff line 199");
+
+            usages.ShouldAllBe(u => u.CostUsd == 0.20m && u.CacheReadTokens == 280_000 && u.CacheWriteTokens == 600);
+            var charged = usages.Where(u => u.ForkBase != null).ShouldHaveSingleItem().ForkBase.ShouldNotBeNull();
+            (charged.CostUsd, charged.CacheWriteTokens, charged.OutputTokens).ShouldBe((1.75m, (long?)280_000, 5L));
+
+            // Five minutes on, the base is past ForkMaxBaseAgeSeconds: one cheap throwaway fork reads it back into the cache first.
+            clock.Advance(TimeSpan.FromMinutes(5));
+            cli.Reset(forks: 1);
+            var late = await RunToEndAsync(runner, Fork("style", "SEED-0002"));
+            cli.Calls.Select(c => (c.Request.ResumeSession, c.Request.ForkSession)).ShouldBe([(true, true), (true, true)]);
+            cli.Calls[0].Request.Prompt.ShouldBe(ReviewReviewerSessions.ForkBaseRefreshPrompt);
+            late.ForkBase.ShouldNotBeNull().CostUsd.ShouldBe(0.01m, "the refresh is the chain's, charged on the fan-out");
+            late.CostUsd.ShouldBe(0.20m);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static async Task<ReviewAgentUsage> RunToEndAsync(CliReviewAgentRunner runner, ReviewAgentRequest request)
     {
         var started = await runner.RunAsync(request, CancellationToken.None);
@@ -457,6 +576,60 @@ public class ReviewReviewerSessionTests
             });
             await request.CaptureEventLineAsync(line);
             return ClaudeCliProcess.Parse(0, line, "");
+        }
+    }
+
+    /// <summary>
+    /// GitHub #342: a CLI for fork sessions. A base call (a new session) writes the 280,000-token pack to the cache; a refresh fork reads it
+    /// for a cent; a group's fork reads it and reports only its own usage. The group forks of a round wait until all of them have started.
+    /// </summary>
+    private sealed class ForkCli(int forks) : IClaudeCli
+    {
+        private TaskCompletionSource _met = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _waiting = forks;
+
+        public List<(ClaudeCliRequest Request, string? Appended)> Calls { get; } = [];
+        public List<string> Events { get; } = [];
+
+        public void Reset(int forks)
+        {
+            lock (Calls)
+            {
+                Calls.Clear();
+                Events.Clear();
+                (_met, _waiting) = (new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), forks);
+            }
+        }
+
+        public async Task<ClaudeCliResult> RunAsync(ClaudeCliRequest request, CancellationToken ct)
+        {
+            const string model = "claude-opus-5-5";
+            var appended = request.AppendSystemPromptFile is { } file ? await File.ReadAllTextAsync(file, ct) : null;
+            lock (Calls)
+                Calls.Add((request, appended));
+            if (!request.ResumeSession)
+            {
+                lock (Calls)
+                    Events.Add("base-start");
+                await Task.Delay(100, ct);
+                lock (Calls)
+                    Events.Add("base-end");
+                return new ClaudeCliResult("ready", model, 280_010, 5, 1.75m) { Models = [new(model, 10, 5, 0, 280_000, 1.75m)] };
+            }
+
+            if (request.Prompt == ReviewReviewerSessions.ForkBaseRefreshPrompt)
+                return new ClaudeCliResult("ready", model, 280_020, 5, 0.01m) { Models = [new(model, 20, 5, 280_000, 0, 0.01m)] };
+
+            lock (Calls)
+            {
+                Events.Add("fork-start");
+                if (--_waiting == 0)
+                    _met.TrySetResult();
+            }
+            await _met.Task.WaitAsync(TimeSpan.FromSeconds(20), ct);
+            var usage = new { input_tokens = 400, cache_read_input_tokens = 280_000, cache_creation_input_tokens = 600, output_tokens = 300 };
+            await request.CaptureEventLineAsync!(JsonSerializer.Serialize(new { type = "assistant", message = new { id = "f", model, usage } }));
+            return new ClaudeCliResult(Findings, model, 281_000, 300, 0.20m) { Models = [new(model, 400, 300, 280_000, 600, 0.20m)] };
         }
     }
 

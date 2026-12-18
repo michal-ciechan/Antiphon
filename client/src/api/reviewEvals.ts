@@ -380,7 +380,10 @@ export interface ReviewEvalVariantDto {
   reviewerTransport?: string | null
   /** GitHub #173 follow-up: the api reviewers' tool loop for the case runs (off: single shot, plan: when the context plan says the pack is insufficient, on) */
   reviewerToolLoop?: string | null
-  /** GitHub #270: `per-group` (one CLI call per reviewer group) or `shared` (the groups as follow-ups in one resumed session). */
+  /**
+   * GitHub #270: `per-group` (one CLI call per reviewer group) or `shared` (the groups as follow-ups in one resumed session). GitHub #342:
+   * `fork` (one base session per chain holds the pack; every group runs at once as a fork of it).
+   */
   reviewerSession?: string | null
   /** GitHub #275: the per-group prefetch arms of an A/B */
   contextPrefetchMode?: string | null

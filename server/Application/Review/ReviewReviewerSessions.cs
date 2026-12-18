@@ -12,8 +12,11 @@ namespace Antiphon.Server.Application.Review;
 /// </summary>
 public static class ReviewReviewerSessions
 {
-    /// <summary>A group's place in a chain: the chain's key (CLI profile and model) and the group it follows (null for the first).</summary>
-    public sealed record Link(string Chain, string? After);
+    /// <summary>
+    /// A group's place in a chain: the chain's key (CLI profile and model) and the group it follows (null for the first). GitHub #342: with
+    /// <see cref="Fork"/>, the group follows no other: it forks the chain's base session.
+    /// </summary>
+    public sealed record Link(string Chain, string? After, bool Fork = false);
 
     /// <summary>
     /// The plan: each chained group's <see cref="Link"/> (a group not in it runs on its own), and the order the fan-out visits the groups
@@ -27,8 +30,10 @@ public static class ReviewReviewerSessions
     /// <summary>The plan for <paramref name="groups"/> under <paramref name="mode"/>; <paramref name="chainKey"/> is null for a group that cannot share.</summary>
     public static Plan For(IReadOnlyList<ReviewGroup> groups, string? mode, bool freshOwn, Func<ReviewGroup, string?> chainKey)
     {
-        if (ReviewReviewerSettings.ParseSession(mode) != ReviewReviewerSettings.SessionShared)
+        var parsed = ReviewReviewerSettings.ParseSession(mode);
+        if (!ReviewReviewerSettings.SharesSession(parsed))
             return Plan.PerGroup(groups);
+        var fork = parsed == ReviewReviewerSettings.SessionFork;
         var keyed = groups.Where(g => !g.Shadow && !(freshOwn && g.Own)).Select(g => (Group: g, Chain: chainKey(g)))
             .Where(x => x.Chain is not null).ToList();
         var links = new Dictionary<string, Link>(StringComparer.Ordinal);
@@ -40,7 +45,7 @@ public static class ReviewReviewerSessions
             if (members.Count < 2)
                 continue;
             for (var i = 0; i < members.Count; i++)
-                links[members[i].Key] = new Link(chain.Key, i == 0 ? null : members[i - 1].Key);
+                links[members[i].Key] = fork ? new Link(chain.Key, null, Fork: true) : new Link(chain.Key, i == 0 ? null : members[i - 1].Key);
             chained.AddRange(members);
         }
 
@@ -104,7 +109,7 @@ public static class ReviewReviewerSessions
     public static string? StartupWarning(string? session, string? configured, string home, Func<string, string?> environment,
         Func<string, bool> writable, Func<string, bool> fileExists)
     {
-        if (ReviewReviewerSettings.ParseSession(session) != ReviewReviewerSettings.SessionShared)
+        if (!ReviewReviewerSettings.SharesSession(session))
             return null;
         const string Shared = $"{ReviewReviewerSettings.SectionName}:Session is shared, but";
         const string Effect = "so follow-up reviewer groups cannot resume the shared session and each runs on its own";
@@ -131,6 +136,53 @@ public static class ReviewReviewerSessions
         var used = (sessions ?? []).OfType<Execution.ReviewerSessionUse>().ToList();
         return used.Count == 0 ? null : (used.Count(s => s.Resumed), used.Count(s => s.Note is not null));
     }
+
+    /// <summary>
+    /// GitHub #342: the base session id of a chain in a run iteration (a UUID, as <c>--session-id</c> needs), the same on every pass and
+    /// for every group of the chain, so the forks find one base.
+    /// </summary>
+    public static string BaseId(Guid runId, int iteration, string chain)
+    {
+        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"review-fork-base {runId:N} {iteration} {chain}"));
+        hash[6] = (byte)((hash[6] & 0x0F) | 0x50); // RFC 4122 name-based shape (version 5, variant 10).
+        hash[8] = (byte)((hash[8] & 0x3F) | 0x80);
+        return new Guid(hash.AsSpan(0, 16), bigEndian: true).ToString();
+    }
+
+    /// <summary>
+    /// GitHub #342: what a fork's base call asks for: nothing but an acknowledgement, so it costs the pack's cache write and little else.
+    /// </summary>
+    public const string ForkBasePrompt =
+        "This review session holds the shared review brief and context pack above, for several reviewer groups that each continue from "
+        + "here with their own checks. Do not read any files and do not review yet. Reply with the single word: ready";
+
+    /// <summary>GitHub #342: how the note of a group that meant to fork a base session, but ran on its own, starts.</summary>
+    public const string ForkNotePrefix = "forking the chain's base session";
+
+    /// <summary>
+    /// GitHub #342: the collate summary's line for fork sessions: per chain, the base's cache write and cost, then each fork's cache read,
+    /// write and uncached input, a fork that wrote the pack again flagged; and how many groups ran on their own. Null without either.
+    /// </summary>
+    public static string? DescribeForks(IReadOnlyList<Execution.ReviewForkChain>? chains, int fallbacks)
+    {
+        var parts = (chains ?? []).Select(chain => FormattableString.Invariant(
+                $"base {chain.BaseSession[..Math.Min(8, chain.BaseSession.Length)]} wrote {chain.BaseCacheWriteTokens:N0} cache tokens (${chain.BaseCostUsd:0.####}); ")
+            + string.Join(", ", chain.Forks.Select(f => FormattableString.Invariant(
+                $"{f.Group} read {f.CacheReadTokens ?? 0:N0}, wrote {f.CacheWriteTokens ?? 0:N0}, {f.UncachedInputTokens ?? 0:N0} uncached")
+                + (f.RewrotePack ? " (wrote the pack again: a cache miss)" : ""))))
+            .ToList();
+        if (fallbacks > 0)
+            parts.Add(fallbacks == 1 ? "1 group ran on its own instead (one-shot)" : $"{fallbacks} groups ran on their own instead (one-shot)");
+        return parts.Count == 0 ? null : "Fork sessions: " + string.Join("; ", parts);
+    }
+
+    /// <summary>GitHub #342: the one cheap turn that keeps an older base session in the prompt cache.</summary>
+    public const string ForkBaseRefreshPrompt = "Still there? Reply with the single word: ready";
+
+    /// <summary>GitHub #342: what a fork's prompt says before the group's own part of the pack.</summary>
+    public const string ForkPreface =
+        "The brief and the context pack above apply to you. Review only the checks below, and answer with a review-findings/1 document "
+        + "for these checks.\n\n";
 
     /// <summary>What a follow-up prompt says before the group's own part of the pack.</summary>
     public const string FollowUpPreface =

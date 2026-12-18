@@ -69,7 +69,31 @@ public sealed record ReviewerOutput(
 
     /// <summary>GitHub #270: the shared reviewer session this group ran in; null for a group on its own one-shot call, and in older outputs.</summary>
     public ReviewerSessionUse? Session { get; init; }
+
+    /// <summary>
+    /// GitHub #342: the chain's base session call (and any refresh turn) this group's call ran first; its cost is on the fan-out node, not
+    /// this group's. Null when another fork ran it, and outside <c>fork</c> sessions.
+    /// </summary>
+    public ReviewForkBaseUse? ForkBase { get; init; }
 }
+
+/// <summary>GitHub #342: what a fork session's base calls cost: the prompt cache tokens they wrote and read, and their price.</summary>
+public sealed record ReviewForkBaseUse(long CacheWriteTokens, long CacheReadTokens, decimal CostUsd, int Calls)
+{
+    public static ReviewForkBaseUse? Add(ReviewForkBaseUse? total, ReviewAgentUsage? usage) => usage is null ? total
+        : new((total?.CacheWriteTokens ?? 0) + (usage.CacheWriteTokens ?? 0), (total?.CacheReadTokens ?? 0) + (usage.CacheReadTokens ?? 0),
+            (total?.CostUsd ?? 0) + usage.CostUsd, (total?.Calls ?? 0) + 1);
+}
+
+/// <summary>
+/// GitHub #342: one fork chain of the fan-out: its base session, what its base calls wrote to the prompt cache and cost, and each fork's
+/// cache read, write and uncached input. <see cref="ReviewForkUse.RewrotePack"/> flags a fork that wrote more than it read (a cache miss
+/// on the base, so it wrote the pack again).
+/// </summary>
+public sealed record ReviewForkChain(string BaseSession, long BaseCacheWriteTokens, decimal BaseCostUsd, IReadOnlyList<ReviewForkUse> Forks);
+
+/// <inheritdoc cref="ReviewForkChain"/>
+public sealed record ReviewForkUse(string Group, long? CacheReadTokens, long? CacheWriteTokens, long? UncachedInputTokens, bool RewrotePack);
 
 /// <summary>
 /// GitHub #270: a reviewer group's part in a shared CLI session (<c>Review:Reviewers:Session</c> <c>shared</c>): the session's
@@ -86,7 +110,16 @@ public sealed record ReviewerSessionUse(string Id, bool Resumed, string? After =
     /// </summary>
     public bool? StoreUnusable { get; init; }
 
+    /// <summary>
+    /// GitHub #342: true when this group ran as a fork of its chain's base session (<c>Session</c> <c>fork</c>; <see cref="Id"/> is the
+    /// base's id): it saw the base and its own turns only, never another group's. Null otherwise.
+    /// </summary>
+    public bool? Forked { get; init; }
+
     public static ReviewerSessionUse Start(string? note = null) => new(Guid.NewGuid().ToString(), Resumed: false) { Note = note };
+
+    /// <summary>GitHub #342: a group that forks the base session <paramref name="baseId"/> of its chain.</summary>
+    public static ReviewerSessionUse Fork(string baseId) => new(baseId, Resumed: true) { Forked = true };
 
     /// <summary>CARD-2522: a chained group that runs on its own because the run's session store is not usable.</summary>
     public static ReviewerSessionUse OnItsOwn(string note) => Start(note) with { StoreUnusable = true };
@@ -154,6 +187,9 @@ public sealed record FanOutOutput(IReadOnlyList<ReviewGroupRecord> Groups)
     /// ran in a shared session. An A/B reads it to tell when <c>shared</c> did not actually share.
     /// </summary>
     public int? SessionFallbacks { get; init; }
+
+    /// <summary>GitHub #342: each fork chain's base session, its cache write and cost, and each fork's cache use; null without fork sessions.</summary>
+    public IReadOnlyList<ReviewForkChain>? ForkChains { get; init; }
 }
 
 /// <summary>
@@ -305,6 +341,12 @@ public sealed record CollateOutput(IReadOnlyList<FindingCandidate> Candidates, I
 
     /// <summary>GitHub #210: each shadow check's row from its reviewer (pass, finding, n/a or unverified); null with none.</summary>
     public IReadOnlyList<ShadowCheckResult>? ShadowChecks { get; init; }
+
+    /// <summary>GitHub #342: each fork chain's base cache write and cost and each fork's cache use; null without fork sessions.</summary>
+    public IReadOnlyList<ReviewForkChain>? ForkChains { get; init; }
+
+    /// <summary>GitHub #342: how many groups meant to fork a base session ran on their own instead (one-shot); null for none.</summary>
+    public int? ForkFallbacks { get; init; }
 }
 
 /// <summary>
@@ -446,6 +488,11 @@ public static class ReviewReviewSteps
                     // CARD-2522: it neither waits nor resumes; it runs now, on its own, as per-group does.
                     sessionUse = ReviewerSessionUse.OnItsOwn(StoreUnusableNote);
                 }
+                else if (link.Fork)
+                {
+                    // GitHub #342: no waiting on another group: it forks the chain's base session, which its runner starts once.
+                    sessionUse = ReviewerSessionUse.Fork(ReviewReviewerSessions.BaseId(walk.Run.Id, walk.Iteration.Iteration, link.Chain));
+                }
                 else if (link.After is { } after)
                 {
                     var before = walk.Latest(childNodeId, after);
@@ -491,6 +538,7 @@ public static class ReviewReviewSteps
             var prefixCache = previous?.PrefixCache;
             var toolLoop = previous?.ToolLoop;
             var lostRestarts = previous?.LostRestarts ?? 0;
+            var forkBase = previous?.ForkBase;
             try
             {
                 while (true)
@@ -511,7 +559,7 @@ public static class ReviewReviewSteps
                                 // CARD-2522: a group on its own after an unusable session store sends no session (no persistence).
                                 Session = sessionUse is null || sessionUse.StoreUnusable == true
                                     ? null
-                                    : new ReviewAgentSession(sessionUse.Id, sessionUse.Resumed),
+                                    : new ReviewAgentSession(sessionUse.Id, sessionUse.Resumed) { Fork = sessionUse.Forked == true },
                             },
                             resumeFallback: model.ChainFallback is not null, ct);
                     }
@@ -522,7 +570,8 @@ public static class ReviewReviewSteps
                         logger.LogWarning("Review run {RunId} reviewer {Group}: call {Handle} was lost (most likely a server restart); starting it again",
                             walk.Run.Id, group.Key, previous?.Handle);
                         previous = null;
-                        if (sessionUse is { StoreUnusable: not true })
+                        // GitHub #342: a fork forks its chain's base again; any other session use starts a new session.
+                        if (sessionUse is { StoreUnusable: not true, Forked: not true })
                             sessionUse = ReviewerSessionUse.Start("the call was lost, so it started again in a new session");
                         continue;
                     }
@@ -538,8 +587,19 @@ public static class ReviewReviewSteps
                                     + "session store (set CLAUDE_CONFIG_DIR or Review:Reviewers:SessionConfigDirectory to a writable folder), so the "
                                     + "run's remaining reviewer groups run on their own", walk.Run.Id, group.Key, sessionUse.Id, ex.Message);
                             storeUnusable = true;
-                            sessionUse = ReviewerSessionUse.OnItsOwn(
-                                $"resuming reviewer {sessionUse.After}'s session found no conversation, so this group ran on its own");
+                            sessionUse = ReviewerSessionUse.OnItsOwn(sessionUse.Forked == true
+                                ? $"{ReviewReviewerSessions.ForkNotePrefix} found no conversation, so this group ran on its own"
+                                : $"resuming reviewer {sessionUse.After}'s session found no conversation, so this group ran on its own");
+                            continue;
+                        }
+
+                        // GitHub #342: a fork that cannot resume its base runs one-shot with the whole pack, counted as a fallback.
+                        if (sessionUse.Forked == true)
+                        {
+                            logger.LogWarning("Review run {RunId} reviewer {Group}: forking base session {Session} failed ({Reason}); running on its own",
+                                walk.Run.Id, group.Key, sessionUse.Id, ex.Message);
+                            // A session of its own (not StoreUnusable, which would stop every other group of the run sharing).
+                            sessionUse = ReviewerSessionUse.Start($"{ReviewReviewerSessions.ForkNotePrefix} failed, so this group ran on its own");
                             continue;
                         }
 
@@ -563,7 +623,8 @@ public static class ReviewReviewSteps
                         if (trace.Answers.Count > 0)
                             answers = trace.Answers;
                     }
-                    Usage(walk, child, result.Usage);
+                    Usage(walk, child, result.Usage, execution);
+                    forkBase = ReviewForkBaseUse.Add(forkBase, result.Usage?.ForkBase);
                     activity = ReviewerActivity.Add(activity, result.Usage);
                     prefixCache = result.Usage?.PrefixCache ?? prefixCache;
                     toolLoop = result.ToolLoop ?? toolLoop;
@@ -580,6 +641,7 @@ public static class ReviewReviewSteps
                             Model = model, DecisionAnswers = answers, Activity = activity, PrefixCache = prefixCache, ToolLoop = toolLoop,
                             LostRestarts = lostRestarts == 0 ? null : lostRestarts,
                             Session = sessionUse,
+                            ForkBase = forkBase,
                         });
                         break;
                     }
@@ -598,6 +660,7 @@ public static class ReviewReviewSteps
                             ToolLoop = toolLoop,
                             LostRestarts = lostRestarts == 0 ? null : lostRestarts,
                             Session = sessionUse,
+                            ForkBase = forkBase,
                         });
                         break;
                     }
@@ -628,6 +691,7 @@ public static class ReviewReviewSteps
                                 ToolLoop = toolLoop,
                                 LostRestarts = lostRestarts == 0 ? null : lostRestarts,
                                 Session = sessionUse,
+                                ForkBase = forkBase,
                             });
                         break;
                     }
@@ -672,6 +736,7 @@ public static class ReviewReviewSteps
                             ToolLoop = toolLoop,
                             LostRestarts = lostRestarts == 0 ? null : lostRestarts,
                             Session = sessionUse,
+                            ForkBase = forkBase,
                         });
                     break;
                 }
@@ -698,10 +763,16 @@ public static class ReviewReviewSteps
         var groupRecords = children.Select(c => GroupRecord(c.Group, c.Child, agentSettings, walk.Run.CliProfile, subject.Repo, runTransport)).ToList();
         // CARD-2522 (GitHub #292): how many groups resumed the shared session and how many fell back, so an A/B sees when shared did not share.
         var sessionCounts = ReviewReviewerSessions.Counts(groupRecords.Select(g => g.Session));
+        var forkChains = ForkChains(children.Select(c => c.Child).ToList());
         var record = new FanOutOutput(groupRecords)
         {
-            SessionResumed = sessionCounts?.Resumed, SessionFallbacks = sessionCounts?.Fallbacks,
+            SessionResumed = sessionCounts?.Resumed, SessionFallbacks = sessionCounts?.Fallbacks, ForkChains = forkChains,
         };
+        // GitHub #342: a fork that wrote the pack again (the base was not in the prompt cache) is a run warning, naming the groups.
+        foreach (var chain in forkChains ?? [])
+            if (chain.Forks.Where(f => f.RewrotePack).Select(f => f.Group).ToList() is { Count: > 0 } missed)
+                walk.Warnings.Add($"Fork reviewer session {chain.BaseSession[..8]}: {string.Join(", ", missed)} wrote the pack to the prompt cache "
+                    + "again instead of reading it from the base session");
         // CARD-2522: an unusable session store is one run warning, however many groups it sent on their own.
         if (groupRecords.Any(g => g.Session?.StoreUnusable == true))
             walk.Warnings.Add(StoreUnusableWarning);
@@ -717,6 +788,33 @@ public static class ReviewReviewSteps
             return NodeResult.Poll($"{children.Count(c => c.Child.Status == ReviewNodeStatus.Succeeded)}/{children.Count} reviewers done");
         return NodeResult.Ok(null, $"{children.Count} reviewers done: "
             + string.Join(", ", children.Select(c => $"{c.Group.Key} {ReviewWalk.Output<ReviewerOutput>(c.Child)?.Findings.Count ?? 0}")), record);
+    }
+
+    /// <summary>GitHub #342: each fork chain of the fan-out's groups (by base session), in the order its first group appears; null when none.</summary>
+    internal static IReadOnlyList<ReviewForkChain>? ForkChains(IReadOnlyList<ReviewNodeExecution> children)
+    {
+        var forks = children.Select(c => (Child: c, Output: SafeOutput(c))).Where(x => x.Output?.Session is { Forked: true }).ToList();
+        if (forks.Count == 0)
+            return null;
+        return forks.GroupBy(x => x.Output!.Session!.Id, StringComparer.Ordinal).Select(chain =>
+        {
+            var bases = chain.Select(x => x.Output!.ForkBase).OfType<ReviewForkBaseUse>().ToList();
+            return new ReviewForkChain(chain.Key, bases.Sum(b => b.CacheWriteTokens), bases.Sum(b => b.CostUsd),
+                chain.Select(x => new ReviewForkUse(x.Child.ItemKey ?? x.Child.NodeId, x.Child.PromptCacheReadTokens, x.Child.PromptCacheWriteTokens,
+                    x.Child.UncachedInputTokens, (x.Child.PromptCacheWriteTokens ?? 0) > (x.Child.PromptCacheReadTokens ?? 0))).ToList());
+        }).ToList();
+
+        static ReviewerOutput? SafeOutput(ReviewNodeExecution execution)
+        {
+            try
+            {
+                return ReviewWalk.Output<ReviewerOutput>(execution);
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return null;
+            }
+        }
     }
 
     /// <summary>CARD-2522: the note on a chained group that ran on its own because the run's session store is not usable.</summary>
@@ -1077,12 +1175,18 @@ public static class ReviewReviewSteps
         var coverage = await ReviewDiffCoverage.MeasureAsync(walk, captured.Rows, shadowKeys, grouping.Groups, candidates.Select(c => c.File), ct);
         if (coverage?.Warning() is { } unseenWarning && !walk.Warnings.Contains(unseenWarning))
             walk.Warnings.Add(unseenWarning);
+        // GitHub #342: per fork chain, the base's cache write and each fork's cache use; and the forks that ran on their own instead.
+        var reviewerNodes = walk.Run.Nodes.Where(n => n.NodeId == childNodeId && n.Iteration == walk.Iteration.Iteration && n.ItemKey != null).ToList();
+        var forkChains = ForkChains(reviewerNodes);
+        var forkFallbacks = reviewerNodes.Count(n => SessionOf(n)?.Note?.StartsWith(ReviewReviewerSessions.ForkNotePrefix, StringComparison.Ordinal) == true);
+        var forkText = ReviewReviewerSessions.DescribeForks(forkChains, forkFallbacks);
         var summary = $"{candidates.Count} findings from {outputs.Count} reviewers"
             + (dropped.Count > 0 ? $"; {dropped.Count} dropped ({string.Join(", ", dropped.GroupBy(d => d.Reason.Split(' ')[0]).Select(g => $"{g.Count()} {g.Key}"))})" : "")
             + (shadowOutputs.Count > 0 ? $"\nShadow: {shadow.Count} findings from {shadowOutputs.Count} shadow reviewers (recorded only, never posted or counted)" : "")
             + (outstanding.Count > 0 ? $"\nOutstanding findings: {string.Join("; ", outstanding)}" : "")
             + (contextMetrics.Groups > 0 ? $"\nContext: {contextMetrics.Text()}" : "")
             + (coverage is { Partial: true } ? $"\nDiff coverage: {coverage.Describe()}" : "")
+            + (forkText is null ? "" : $"\n{forkText}")
             // Even a complete union can leave a group without a file its checks point at.
             + (coverage is { Groups.Count: > 0 } ? $"\nCoverage per group: {coverage.DescribeGroups()}" : "")
             + (externalTwins.Count > 0
@@ -1099,6 +1203,8 @@ public static class ReviewReviewSteps
             DiffCoverage = coverage,
             Shadow = shadowOutputs.Count > 0 ? shadow : null,
             ShadowChecks = shadowOutputs.Count > 0 ? shadowChecks : null,
+            ForkChains = forkChains,
+            ForkFallbacks = forkFallbacks > 0 ? forkFallbacks : null,
         }, semanticUsage);
     }
 
@@ -2133,10 +2239,13 @@ public static class ReviewReviewSteps
             child.OutputJson = ReviewWalk.ToJson(output);
     }
 
-    private static void Usage(ReviewWalk walk, ReviewNodeExecution child, ReviewAgentUsage? usage)
+    private static void Usage(ReviewWalk walk, ReviewNodeExecution child, ReviewAgentUsage? usage, ReviewNodeExecution? fanOut = null)
     {
         if (usage is null)
             return;
+        // GitHub #342: a fork session's base call is the chain's, not this group's: it goes on the fan-out node.
+        if (usage.ForkBase is { } forkBase && fanOut is not null)
+            Usage(walk, fanOut, forkBase with { ForkBase = null });
         child.Provider = usage.Provider;
         child.Model = usage.Model;
         child.Transport = usage.Transport;
