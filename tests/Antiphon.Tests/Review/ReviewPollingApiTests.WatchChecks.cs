@@ -422,6 +422,88 @@ public partial class ReviewPollingApiTests
         }
     }
 
+    [Test]
+    public async Task C2601_watch_keeps_the_waiver_when_wildcard_failures_reorder()
+    {
+        const int number = 26016;
+        using var queue = WatchQueue();
+        var (pr, client, policy, triggers, owned) = WatchSetup(number, queue);
+        string? id = null;
+        try
+        {
+            policy.WaitForChecks = "watch";
+            policy.WatchOnFailure = "dismiss";
+            policy.FailedChecksBlock = false;
+            policy.RequiredChecks = ["ci/*"];
+            var a = new CodeHostCheck("ci/a", CodeHostCheckState.Failed);
+            var b = new CodeHostCheck("ci/b", CodeHostCheckState.Failed);
+            factory.Host.Checks[HeadSha] = [a, b];
+            id = await StartRunAsync(client, number);
+            var run = await WatchRunAsync(client, id);
+            RequireMergeGate(run);
+            Watched(run, "failed", 0, 2);
+            pr.Read(p => p.Approvals.ToList()).ShouldBe([HeadSha]);
+
+            factory.Host.Checks[HeadSha] = [b, a];
+            var checks = Watched(await triggers.RefreshAsync(client, id, "failure", b.Name), "failed", 0, 2);
+            checks.GetProperty("checks")[0].GetProperty("name").GetString().ShouldBe(b.Name);
+            pr.Read(p => p.Dismissals.Count).ShouldBe(0, "reordered waiver");
+            pr.Read(p => p.Approvals.ToList()).ShouldBe([HeadSha]);
+            WatchComments(pr).ShouldBeEmpty();
+        }
+        finally
+        {
+            policy.RequiredChecks = null;
+            policy.FailedChecksBlock = null;
+            await WatchCleanupAsync(client, id, owned);
+        }
+    }
+
+    [Test]
+    public async Task C2601_watch_distinguishes_a_waived_name_with_a_comma_from_two_failures()
+    {
+        const int number = 26017;
+        using var queue = WatchQueue();
+        var (pr, client, policy, triggers, owned) = WatchSetup(number, queue);
+        string? id = null;
+        try
+        {
+            policy.WaitForChecks = "watch";
+            policy.WatchOnFailure = "dismiss";
+            policy.FailedChecksBlock = false;
+            policy.RequiredChecks = ["ci/*"];
+            factory.Host.Checks[HeadSha] = [new CodeHostCheck("ci/a,ci/b", CodeHostCheckState.Failed)];
+            id = await StartRunAsync(client, number);
+            var run = await WatchRunAsync(client, id);
+            RequireMergeGate(run);
+            Watched(run, "failed", 0, 1);
+            pr.Read(p => p.Approvals.ToList()).ShouldBe([HeadSha]);
+            WatchComments(pr).ShouldBeEmpty();
+
+            var a = new CodeHostCheck("ci/a", CodeHostCheckState.Failed);
+            var b = new CodeHostCheck("ci/b", CodeHostCheckState.Failed);
+            factory.Host.Checks[HeadSha] = [a, b];
+            Watched(await triggers.RefreshAsync(client, id, "failure", a.Name), "failed", 0, 2);
+            pr.Read(p => p.Dismissals.Count).ShouldBe(1, "distinct failed set");
+            pr.Read(p => p.Dismissals.Single().Sha).ShouldBe(HeadSha);
+            pr.Read(p => p.Approvals.Count).ShouldBe(0);
+            var comment = WatchComments(pr).ShouldHaveSingleItem();
+            comment.ShouldContain("required check failed: `ci/a`");
+            comment.ShouldContain("required check failed: `ci/b`");
+            comment.ShouldContain("dismissed its approval");
+
+            factory.Host.Checks[HeadSha] = [b, a];
+            Watched(await triggers.RefreshAsync(client, id, "failure", b.Name), "failed", 0, 2);
+            WatchComments(pr).ShouldBe([comment]);
+        }
+        finally
+        {
+            policy.RequiredChecks = null;
+            policy.FailedChecksBlock = null;
+            await WatchCleanupAsync(client, id, owned);
+        }
+    }
+
     private const string FailedBuildLink = "- required check failed: [build](https://ci.example/build/2601)";
 
     private static CodeHostCheck WatchBuild(CodeHostCheckState state) => new("build", state, "https://ci.example/build/2601");
