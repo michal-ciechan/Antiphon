@@ -26,8 +26,12 @@ internal static class HerdrRunnerComposition
             "LabelFollowCooldownMinutes must be positive").Validate(s => s.LabelFollowObservationTimeoutSeconds > 0,
             "LabelFollowObservationTimeoutSeconds must be positive").ValidateOnStart();
         // GitHub #263: through the monitor, so the protocol policy (AllowUnverifiedProtocol, MinProtocol) applies live.
-        services.AddSingleton(sp => new HerdrClient(
-            sp.GetRequiredService<IOptionsMonitor<HerdrSettings>>(), sp.GetService<ILogger<HerdrClient>>()));
+        services.AddSingleton(sp =>
+        {
+            var settings = sp.GetRequiredService<IOptionsMonitor<HerdrSettings>>();
+            return new HerdrClient(settings.CurrentValue, logger: sp.GetService<ILogger<HerdrClient>>(),
+                live: () => settings.CurrentValue, clock: sp.GetService<TimeProvider>());
+        });
         services.AddSingleton<HerdrPaneDisposalService>();
         return services;
     }
@@ -40,6 +44,7 @@ internal static class HerdrRunnerComposition
         services.AddHostedService<HerdrEventPumpService>();
         // CARD-0163: display-only transcript state labels; inert unless the optional Herdr lane is enabled.
         services.AddHostedService<HerdrStatusPushService>();
+        services.AddHostedService<HerdrDiscoveryService>();
         return services;
     }
 

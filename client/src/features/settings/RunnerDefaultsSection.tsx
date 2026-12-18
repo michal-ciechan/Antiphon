@@ -8,7 +8,7 @@ import {
   useRunnerDefaults,
   type RunnerDefaultsDto,
 } from '../../api/runnerDefaults'
-import { useSessionRunners } from '../../api/sessionRunners'
+import { type SessionRunnerCatalogueEntry, useSessionRunners } from '../../api/sessionRunners'
 import type { AgentKind } from '../../api/boards'
 import { pendingReadLabel } from './routingSettingsModel'
 
@@ -99,7 +99,7 @@ function RunnerDefaultsForm({
   onSave,
 }: {
   current: RunnerDefaultsDto
-  catalogue: { runnerId: string; displayName: string; platform: string | null; available: boolean }[]
+  catalogue: SessionRunnerCatalogueEntry[]
   /** Set when the catalogue read failed: a stored runner is then not known to be missing. */
   catalogueUnknown: string | null
   history: {
@@ -200,6 +200,7 @@ function RunnerDefaultsForm({
             {catalogueUnknown}
           </Text>
         )}
+        {catalogue.map((runner) => <RunnerHerdr key={runner.runnerId} runner={runner} />)}
         {conflict && (
           <Alert color="red" data-testid="runner-defaults-conflict">
             {conflict}
@@ -262,5 +263,37 @@ function RunnerDefaultsForm({
         </Stack>
       </Stack>
     </Paper>
+  )
+}
+
+function RunnerHerdr({ runner }: { runner: SessionRunnerCatalogueEntry }) {
+  const { runnerId, displayName, herdr } = runner
+  const testId = `runner-herdr-${runnerId}`
+  if (!herdr) return <Text size="sm" c="dimmed" data-testid={testId}>{displayName} · Herdr unknown</Text>
+
+  const { profile, version, protocol, observedAtUtc } = herdr
+  const flags = profile.capabilities
+  const features = flags && [
+    flags.liveHandoff && 'live handoff',
+    flags.detachedServerDaemon && 'detached server',
+    flags.surfaceInterest && 'surface interest',
+    flags.healthCheck && 'health check',
+    flags.sshAgentRegistration && 'SSH agent registration',
+    flags.endpointProtocolGeneration != null && `endpoint generation ${flags.endpointProtocolGeneration}`,
+  ].filter(Boolean).join(', ')
+  return (
+    <details data-testid={testId}>
+      <summary>
+        {displayName} · Herdr {version} · protocol {protocol} · {profile.unverified ? 'unverified' : 'verified'} ·{' '}
+        {profile.replaysClosedPanes ? 'close replay' : 'live events'}
+      </summary>
+      <Text size="sm" c="dimmed">
+        Observed <time dateTime={observedAtUtc}>{observedAtUtc}</time> ·{' '}
+        {flags ? features || 'No capabilities advertised' : 'Capabilities unknown'}
+      </Text>
+      {profile.unsupportedMethods.length > 0 && (
+        <Text size="sm">Unsupported methods · {profile.unsupportedMethods.join(', ')}</Text>
+      )}
+    </details>
   )
 }

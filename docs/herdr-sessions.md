@@ -455,6 +455,13 @@ reuse. Ping always runs. A late response belongs to the peer that received the r
 Only an initial `pane_not_found` subscription rejection triggers immediate verification.
 The same error on an acknowledged stream takes the normal reconnect delay.
 
+An enabled idle runner makes one background ping at startup. The connect budget covers the
+response too. A failed probe leaves the sample unknown until an ordinary validation succeeds.
+The local capabilities, phone-home registration and heartbeats carry the last successful
+observation. Settings shows it per available runner, including when the ping completed.
+A newer connection starts from its own registration. Neither discovery nor a reported feature
+grants launch or disposal rights. Phone-home still advertises only PtyHost.
+
 **The pane process census (GitHub #263).** On Windows, herdr's `pane.process_info` lists one
 foreground process per pane: the topmost process herdr recognises as an agent, else the pane shell.
 That is herdr's code in 0.8.2 and 0.9.x alike. A nested shell, an editor or a build is never listed,

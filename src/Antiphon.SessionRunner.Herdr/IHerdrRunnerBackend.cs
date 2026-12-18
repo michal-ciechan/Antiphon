@@ -25,6 +25,7 @@ internal interface IHerdrRunnerBackend
 
     /// <summary>True when this runner process has a Herdr client.</summary>
     bool IsAvailable { get; }
+    RunnerHerdrObservationDto? Observation { get; }
 
     /// <summary>Throws the Herdr unavailable exception (503 herdr_unreachable) when <see cref="IsAvailable"/> is false.</summary>
     void EnsureAvailable();

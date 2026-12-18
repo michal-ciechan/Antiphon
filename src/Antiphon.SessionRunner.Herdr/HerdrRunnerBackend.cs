@@ -45,6 +45,28 @@ internal sealed class HerdrRunnerBackend<TSession> : IHerdrRunnerBackend
 
     public bool IsAvailable => _herdrClient is not null;
 
+    public RunnerHerdrObservationDto? Observation
+    {
+        get
+        {
+            if (_herdrClient?.Settings.Enabled != true) return null;
+            var (profile, at) = _herdrClient.LastValidation;
+            if (profile is null) return null;
+
+            var info = profile.Info;
+            // Keep diagnostics to a short version token, even for an unverified peer.
+            if (info.Version.Length > 64 || !char.IsAsciiLetterOrDigit(info.Version[0])
+                || info.Version.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '-' or '+')))
+                return null;
+
+            var flags = profile.Capabilities;
+            return new(info.Version, info.Protocol, at, new(info.Unverified, profile.ReplaysClosedPanes,
+                profile.UnsupportedMethods(), flags is null ? null : new(flags.LiveHandoff,
+                    flags.DetachedServerDaemon, flags.SurfaceInterest, flags.HealthCheck,
+                    flags.SshAgentRegistration, flags.EndpointProtocolGeneration)));
+        }
+    }
+
     public TimeSpan PaneReadTimeout { get; }
 
     public HerdrPlacementCoordinator Placement => _placement;

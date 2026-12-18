@@ -137,6 +137,9 @@ public static class SessionRunnerCatalogue
             !current || described?.Stale == true,
             described?.Capabilities?.Features ?? [],
             draining,
-            eligible && !draining && !retired);
+            eligible && !draining && !retired)
+        {
+            Herdr = current && described is { Available: true, Stale: false } ? described.Capabilities?.Herdr : null,
+        };
     }
 }

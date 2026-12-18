@@ -915,7 +915,10 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
             CodexCliVersionError: cli?.CodexCliVersionError,
             CodexCliLauncherFingerprint: cli?.CodexCliLauncherFingerprint,
             PtyBackendDeprecated: decision.Deprecated,
-            PtyForwardsPasteMarkers: PtyBackendPolicy.ForwardsPasteMarkers(decision.Backend));
+            PtyForwardsPasteMarkers: PtyBackendPolicy.ForwardsPasteMarkers(decision.Backend))
+        {
+            Herdr = Herdr.Observation,
+        };
     }
 
     public IReadOnlyList<RunnerTaskConversation> GetTaskTranscriptRanges(Guid sessionId, Guid taskId) =>

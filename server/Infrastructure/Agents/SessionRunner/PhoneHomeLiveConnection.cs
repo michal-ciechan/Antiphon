@@ -101,6 +101,7 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
         _capacity = capacity;
         Platform = platform;
         Capabilities = capabilities;
+        _herdr = capabilities?.Herdr;
         _codexCliObserved = codexCliObserved;
         _repositoryMaintenanceObserved = repositoryMaintenanceObserved;
         LastHeartbeatUtc = clock.GetUtcNow();
@@ -125,6 +126,8 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
 
     /// <summary>The capabilities DTO the runner sent with its registration, or null.</summary>
     public RunnerCapabilitiesDto? Capabilities { get; }
+    private volatile RunnerHerdrObservationDto? _herdr;
+    internal RunnerHerdrObservationDto? Herdr => _herdr;
 
     /// <summary>CARD-1763. Pty read validators for this connection. A reconnect is a new instance.</summary>
     internal PhoneHomePtyReads PtyReads { get; } = new();
@@ -645,6 +648,9 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
                 {
                     var reported = payload.Deserialize<PhoneHomeCapacityHeartbeat>(PhoneHomeFraming.Json);
                     ProducerPressure = reported?.EventPressure;
+                    // This epoch's receive loop is the only writer. A learned method keeps the ping time.
+                    if (reported?.Herdr is { } sample && (_herdr is not { } prior || sample.ObservedAtUtc >= prior.ObservedAtUtc))
+                        _herdr = sample;
                     if (reported?.CodexCli is { } cli) _codexCliObserved?.Invoke(this, cli);
                     if (reported?.RepositoryMaintenance is { } maintenance)
                         _repositoryMaintenanceObserved?.Invoke(this, maintenance);

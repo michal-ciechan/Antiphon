@@ -96,7 +96,9 @@ public sealed class HerdrRunnerObservationTests
                     }
                     if (mode == "stop")
                     {
-                        await worker.StopAsync(ct).WaitAsync(Join);
+                        // Stop must cancel the in-flight ping without the deadline's help.
+                        using var stop = new CancellationTokenSource(Join);
+                        await worker.StopAsync(stop.Token);
                         world.Clock.Advance(TimeSpan.FromSeconds(1));
                         world.Clock.Fired.ShouldBeFalse();
                     }
@@ -140,6 +142,9 @@ public sealed class HerdrRunnerObservationTests
         await using var w = new World(fake);
         var localBefore = w.Local();
         var remoteBefore = Wire(w.Adapter.Capabilities());
+        await w.RegisterAsync(ct);
+        var registrationBefore = w.Http.Body.GetProperty("capabilities");
+        Absent(registrationBefore);
         Absent(localBefore);
         Absent(remoteBefore);
         Absent(Wire(localBefore.Deserialize<RunnerCapabilitiesDto>(Json)!));
@@ -149,7 +154,7 @@ public sealed class HerdrRunnerObservationTests
         var local = w.Local();
         var request = await w.RegisterAsync(ct);
         var registration = w.Http.Body.GetProperty("capabilities");
-        foreach (var (current, old) in new[] { (local, localBefore), (registration, remoteBefore), (Wire(w.Adapter.Capabilities()), remoteBefore) })
+        foreach (var (current, old) in new[] { (local, localBefore), (registration, registrationBefore), (Wire(w.Adapter.Capabilities()), remoteBefore) })
         {
             Advertised(Sample(current, "0.9.5", 22, T));
             current.GetProperty("features").GetRawText().ShouldBe(old.GetProperty("features").GetRawText());

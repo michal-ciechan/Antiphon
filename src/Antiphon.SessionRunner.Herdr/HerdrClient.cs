@@ -23,6 +23,8 @@ public sealed class HerdrClient : IHerdrLabelReader
     private readonly string? _socketOverride;
     private readonly ILogger? _logger;
     private readonly IHerdrProcessTable? _processTable;
+    private readonly TimeProvider _clock;
+    private DateTimeOffset _observedAtUtc;
     private readonly object _profileGate = new();
     private volatile HerdrServerProfile? _profile;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _warnedProcessPanes = new(StringComparer.Ordinal);
@@ -43,13 +45,19 @@ public sealed class HerdrClient : IHerdrLabelReader
     }
 
     internal HerdrClient(HerdrSettings settings, string? socketOverride = null, ILogger? logger = null,
-        Func<HerdrSettings>? live = null, IHerdrProcessTable? processTable = null)
+        Func<HerdrSettings>? live = null, IHerdrProcessTable? processTable = null, TimeProvider? clock = null)
     {
+        _clock = clock ?? TimeProvider.System;
         _settings = settings;
         _live = live ?? (() => _settings);
         _socketOverride = socketOverride;
         _logger = logger;
         _processTable = processTable ?? (OperatingSystem.IsWindows() ? new WindowsHerdrProcessTable() : null);
+    }
+
+    internal (HerdrServerProfile? Profile, DateTimeOffset At) LastValidation
+    {
+        get { lock (_profileGate) return (_profile, _observedAtUtc); }
     }
 
     internal HerdrSettings Settings => _settings;
@@ -104,6 +112,7 @@ public sealed class HerdrClient : IHerdrLabelReader
             {
                 if (_profile?.CanReuse(observed.Endpoint, info) != true)
                     _profile = new HerdrServerProfile(observed.Endpoint, info);
+                _observedAtUtc = _clock.GetUtcNow();
             }
             return info;
         }
