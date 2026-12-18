@@ -213,10 +213,10 @@ namespace Antiphon.Nightly
                                         if (proc.HasExited) throw Refuse("controller-eof");
                                         var destination = Join(evidenceRoot, "exchange-" + exchange);
                                         _files.Directory.CreateDirectory(destination);
-                                        var network = Stopwatch.StartNew();
+                                        var network = clock.GetTimestamp();
                                         var exports = (ProofExports ?? RetireProofExports)(destination, run, operation, "true", projectId, true, remaining, previousDirectory,
                                             requiredDigest, kind == "renew", phase);
-                                        networkMs += network.ElapsedMilliseconds;
+                                        networkMs += (long)clock.GetElapsedTime(network).TotalMilliseconds;
                                         if (networkMs > 600000 || exports.Count != 4) throw Refuse("network-deadline");
                                         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                                         foreach (var export in exports)
@@ -232,7 +232,7 @@ namespace Antiphon.Nightly
                                         objectDigest = requiredDigest;
                                         response = "C1609_PROOF_RESPONSE " + exchange + " " + name + " " + values["C1008_OPERATION_STARTED"] + " " + values["C1609_PROOF_NONCE"] + " "
                                             + values["C1609_PROOF_INVENTORY"] + " " + previousDigest + " " + prior + " " + requiredDigest;
-                                        var elapsed = network.ElapsedMilliseconds;
+                                        var elapsed = (long)clock.GetElapsedTime(network).TotalMilliseconds;
                                         AppendJson(Join(evidenceRoot, "coordinator-exchanges.jsonl"), w =>
                                         {
                                             w.WriteStartObject();

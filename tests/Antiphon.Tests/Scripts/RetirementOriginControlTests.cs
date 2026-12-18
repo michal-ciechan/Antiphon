@@ -1,6 +1,7 @@
 using System.IO.Abstractions;
 using System.Text.Json.Nodes;
 using Antiphon.Nightly;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -72,6 +73,492 @@ public sealed class RetirementOriginControlTests
         result.Receipt.ShouldContain("failure-reason=control-deadline\n");
         result.Receipt.ShouldContain("control-step=ls-remote\n");
         result.Receipt.ShouldContain("control-limit-ms=3000\n");
+    }
+
+    private const string RunnerState = "antiphon-runner-temp_runner-state";
+    private const string Dind = "antiphon-runner-temp_dind-data";
+    private const string RunnerTmp = "antiphon-runner-temp_runner-tmp";
+    private const string Work = "antiphon-runner-temp_work";
+    private const int CeilingMs = 26_000_000;
+
+    [Test]
+    public void C2614_Apply_renews_each_gate()
+    {
+        using var desktop = new Desktop();
+        var apply = new Peer(desktop) { OnRead = purpose => { if (purpose == "apply") desktop.Advance(6000); } };
+        apply.Proof(182000);
+        apply.Gate("apply", 143000);
+        apply.Gate(RunnerState, 276589);
+        apply.Gate(Dind, 143000);
+        apply.Gate(RunnerTmp, 143000);
+        apply.Gate(Work, 143000);
+        apply.Run();
+
+        apply.Grants.ShouldBe(Enumerable.Repeat(600000, 6), "apply grants " + apply.Detail);
+        apply.CheckSuccess(8000);
+    }
+
+    [Test]
+    public void C2614_Resume_starts_fresh()
+    {
+        using var desktop = new Desktop();
+        var first = new Peer(desktop);
+        first.Proof();
+        first.Gate("apply");
+        first.Gate(RunnerState);
+        first.Run();
+        first.CheckSuccess(8000);
+
+        desktop.Advance(CeilingMs + 1);
+        desktop.World.Variables["ANTIPHON_RETIRE_CONTROL_WINDOW_MS"] = "3000";
+        var resume = new Peer(desktop);
+        resume.Proof(205000);
+        foreach (var purpose in new[] { "apply", Dind, RunnerTmp, Work }) resume.Gate(purpose, 205000);
+        resume.Run();
+
+        resume.Replies.ShouldContain(resume.Expected[3], "resume first target " + resume.Detail);
+        resume.Grants.ShouldBe(Enumerable.Repeat(600000, 5));
+        resume.CheckSuccess(3000);
+    }
+
+    [Test]
+    public void C2614_Late_proof_is_withheld()
+    {
+        using var desktop = new Desktop();
+        var late = new Peer(desktop);
+        late.Proof();
+        late.Gate("apply");
+        late.Gate(RunnerState, 600001);
+        late.Run();
+        late.CheckRefusal("late renewal", "network-deadline", replies: 3, exports: 3);
+
+        var duplicate = new Peer(desktop) { DuplicateExport = true };
+        duplicate.Proof();
+        duplicate.Run();
+        duplicate.CheckRefusal("export count", "network-deadline", replies: 0, exports: 1);
+
+        var staged = new Peer(desktop);
+        staged.Proof(599999);
+        desktop.Files.AfterExchange = () => desktop.Advance(1);
+        staged.Run();
+        desktop.Files.AfterExchange = null;
+        staged.Exchanges.ShouldHaveSingleItem()["networkMs"]!.GetValue<long>().ShouldBe(599999);
+        staged.Writes.ShouldBe(0, "late write");
+        staged.CheckRefusal("late write", "network-deadline", replies: 0, exports: 1);
+
+        var stalled = new Peer(desktop) { StallWrite = true };
+        stalled.Proof(599999);
+        stalled.Run();
+        stalled.Writes.ShouldBe(1);
+        stalled.CheckRefusal("write timeout", "response-deadline", replies: 0, exports: 1);
+    }
+
+    [Test]
+    public void C2614_Failed_bundle_stops_renewal()
+    {
+        using var desktop = new Desktop();
+        var peer = new Peer(desktop) { FailBundle = true };
+        peer.Proof();
+        peer.Gate("apply");
+        peer.Gate(RunnerState);
+        peer.Run();
+
+        desktop.FailedUpload.ShouldBe(("tiny graph", 23), peer.Detail + desktop.Session.Proof.HostProofReason);
+        peer.EscapedExit.ShouldBe(2, "upload abort");
+        peer.CheckPrefix("upload abort", replies: 3, exports: 3);
+        var result = JsonNode.Parse(File.ReadAllText(Path.Combine(peer.ExportRoots[2], "c590-result.json")))!;
+        result["accepted"]!.GetValue<bool>().ShouldBeFalse();
+        result["diagnosis"]!.GetValue<string>().ShouldBe("RecycleReceiptUnavailable");
+        result["exit"]!.GetValue<int>().ShouldBe(2);
+        peer.CheckTransport(2, "", "", "upload abort");
+    }
+
+    [Test]
+    public void C2614_Withdrawn_ref_stops_dind()
+    {
+        using var desktop = new Desktop();
+        var peer = new Peer(desktop) { WithdrawAt = Dind };
+        peer.Proof();
+        peer.Gate("apply");
+        peer.Gate(RunnerState);
+        peer.Gate(Dind);
+        peer.Run();
+
+        peer.CheckReads();
+        peer.CheckRefusal("withdrawn reply", "withdrawn-ref", replies: 6, exports: 4, site: C1609HostProof.Site);
+        peer.CheckControls(8000, "withdrawn-ref");
+        var refused = peer.Controls.Last();
+        refused["step"]!.GetValue<string>().ShouldBe("compare");
+        refused["origins"]![1]!["reason"]!.GetValue<string>().ShouldBe("withdrawn-ref");
+        desktop.Session.Proof.OriginMovedDiagnosis.ShouldBe("RecycleOriginMoved reason=withdrawn-ref repo=repos/2 " +
+            "ref=refs/heads/second old=2222222222222222222222222222222222222222 new=deleted");
+    }
+
+    [Test]
+    public void C2614_Outer_deadline_caps_proof()
+    {
+        using var desktop = new Desktop();
+        foreach (var left in new[] { 1000, 600000 })
+        {
+            var clipped = new Peer(desktop) { AfterFirstFlush = () => desktop.Advance(CeilingMs - left) };
+            clipped.Proof();
+            clipped.Proof(left);
+            clipped.Run();
+            clipped.Grants.ShouldBe(new[] { 600000, left }, "outer grant");
+            clipped.CheckRefusal("outer reply", "deadline", replies: 1, exports: 2);
+        }
+
+        var buffered = new Peer(desktop) { BufferBoth = true, AfterFirstFlush = () => desktop.Advance(CeilingMs - 0.5) };
+        buffered.Proof();
+        buffered.Proof();
+        buffered.Run();
+        buffered.Grants.Count.ShouldBe(1, "buffered dispatch");
+        buffered.CheckRefusal("buffered dispatch", "deadline", replies: 1, exports: 1);
+
+        var exiting = new Peer(desktop) { OnExit = () => desktop.Advance(CeilingMs) };
+        exiting.Proof();
+        exiting.Run();
+        exiting.CheckRefusal("late exit", "deadline", replies: 1, exports: 1);
+    }
+
+    [Test]
+    public void C2614_Outer_deadline_caps_control()
+    {
+        using var desktop = new Desktop();
+        var peer = new Peer(desktop, bindings: 1)
+        {
+            AfterFirstFlush = () => desktop.Advance(CeilingMs - 4000),
+            OnRead = _ => desktop.Advance(4001)
+        };
+        peer.Proof();
+        peer.Control("apply");
+        peer.Run();
+
+        var record = peer.Controls.ShouldHaveSingleItem();
+        var origin = record["origins"]!.AsArray().ShouldHaveSingleItem()!;
+        origin["limitMs"]!.GetValue<int>().ShouldBe(4000, "origin grant");
+        record["outcome"]!.GetValue<string>().ShouldBe("refused", "late control");
+        origin["outcome"]!.GetValue<string>().ShouldBe("passed");
+        peer.CheckReads();
+        peer.CheckControls(8000, "deadline");
+        peer.CheckRefusal("late control", "deadline", replies: 1, exports: 1);
+    }
+
+    private sealed class ExchangeFiles : FileSystem
+    {
+        public Action? AfterExchange { get; set; }
+        public override IFile File => new ObservedFile(this);
+
+        private sealed class ObservedFile(ExchangeFiles files) : FileWrapper(files)
+        {
+            public override void AppendAllText(string path, string? contents)
+            {
+                base.AppendAllText(path, contents);
+                if (Path.GetFileName(path) == "coordinator-exchanges.jsonl") files.AfterExchange?.Invoke();
+            }
+        }
+    }
+
+    private sealed class Desktop : IC1609Processes, IDisposable
+    {
+        public C590BridgeWorld World { get; } = new();
+        public FakeTimeProvider Clock { get; } = new();
+        public ExchangeFiles Files { get; } = new();
+        public C590Bridge.Session Session { get; }
+        public (string Bytes, int Exit)? FailedUpload { get; private set; }
+
+        public Desktop()
+        {
+            Session = new C590Bridge.Session(World.Checkout, World.Host(new StringWriter(), new StringWriter()), Files,
+                new C590BridgeSeams { World = World, Processes = this }, false);
+        }
+
+        public void Advance(double ms) => Clock.Advance(TimeSpan.FromMilliseconds(ms));
+
+        public C1609ProcessResult Run(C1609ProcessCall call)
+        {
+            var result = World.Run(call);
+            if (FailedUpload == null && call.FileName == "scp" && call.Arguments[^1].Contains(":/", StringComparison.Ordinal)
+                && call.Arguments[^1].EndsWith(".bundle", StringComparison.Ordinal))
+            {
+                result = new C1609ProcessResult(23, "");
+                FailedUpload = (File.ReadAllText(call.Arguments[^2]), result.ExitCode);
+            }
+            return result;
+        }
+
+        public void Dispose() => World.Dispose();
+    }
+
+    // A single-commit graph behind the real inventory, renewal, proof writer and SCP path.
+    private static C1609ProcessResult GraphGit(C1609ProcessCall call)
+    {
+        var args = call.Arguments;
+        var tip = Main[..40];
+        if (args.Contains("ls-remote")) return new(0, Main);
+        if (args.Contains("unbundle") || args.Contains("show-ref")) return new(0, Main.Replace('\t', ' '));
+        if (args.Contains("cat-file")) return new(0, tip + " commit\n");
+        if (args.Contains("--count")) return new(0, "0\n");
+        if (args.Contains("--parents")) File.WriteAllText(call.OutputFile, tip + "\n");
+        if (args.Contains("bundle") && args.Contains("create")) File.WriteAllText(args[^2], "tiny graph");
+        return new(0, "");
+    }
+
+    // Prepare the peer's expected lines independently, including the prior digest for a
+    // pipelined renewal. Normally each flush releases exactly one more request.
+    private sealed class Peer(Desktop desktop, int bindings = 2) : StringWriter, IC1609Duplex
+    {
+        private const string Project = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+        private const string Operation = VolumeRetirementFixture.Operation;
+        private readonly string _phase = Guid.NewGuid().ToString("N");
+        private readonly string _root = Directory.CreateDirectory(Path.Combine(desktop.World.Root, Guid.NewGuid().ToString("N"))).FullName;
+        private readonly C590BridgeWorld.QueueReader _output = new();
+        private readonly C590BridgeWorld.QueueReader _error = new();
+        private readonly List<string> _requests = [];
+        private readonly List<(string Nonce, string Purpose)> _controls = [];
+        private readonly List<(string Nonce, string Url)> _reads = [];
+        private readonly List<(string Nonce, string Digest, int Ms, string[] Exports)> _proofs = [];
+        private readonly List<(string Phase, string Prior, string Objects, bool Cover, bool Coordinated)> _calls = [];
+        private readonly List<(string Phase, string Prior, string Objects, bool Cover, bool Coordinated)> _expectedCalls = [];
+        private string _previous = "";
+        private string _digest = "none";
+        private string _objects = C1609HostProof.Sha256("");
+        private int? _exit;
+        private string _receipt = "";
+        private bool _closed;
+
+        public List<string> ExportRoots { get; } = [];
+        public List<int> Grants { get; } = [];
+        public List<string> Expected { get; } = [];
+        public List<string> Replies { get; } = [];
+        public int Writes { get; private set; }
+        public int? EscapedExit { get; private set; }
+        public string Detail => _receipt + string.Join("\n", Replies);
+        public JsonNode[] Exchanges => Records("coordinator-exchanges.jsonl");
+        public JsonNode[] Controls => Records("coordinator-controls.jsonl");
+        public Action? AfterFirstFlush { get; init; }
+        public Action? OnExit { get; init; }
+        public Action<string>? OnRead { get; init; }
+        public string? WithdrawAt { get; init; }
+        public bool FailBundle { get; init; }
+        public bool DuplicateExport { get; init; }
+        public bool StallWrite { get; init; }
+        public bool BufferBoth { get; init; }
+
+        private JsonNode[] Records(string name) =>
+            File.ReadLines(Path.Combine(_root, name)).Select(line => JsonNode.Parse(line)!).ToArray();
+
+        public void Gate(string purpose, int ms = 0)
+        {
+            Proof(ms);
+            Control(purpose);
+        }
+
+        public void Control(string purpose)
+        {
+            var nonce = Guid.NewGuid().ToString("N");
+            _controls.Add((nonce, purpose));
+            var fields = $"{nonce} {purpose} {_digest} {_objects}";
+            _requests.Add("C1609_CONTROL_REQUEST " + fields);
+            Expected.Add("C1609_CONTROL_RESPONSE " + fields);
+        }
+
+        public void Proof(int ms = 0)
+        {
+            var renew = _proofs.Count > 0;
+            var kind = renew ? "renew" : "initial";
+            var exchange = Guid.NewGuid().ToString("N");
+            var nonce = Guid.NewGuid().ToString("N");
+            var name = $"c1008-proof-{Operation}-1700000000-{nonce}";
+            var root = Path.Combine(_root, "exchange-" + exchange);
+            var upload = FailBundle && _proofs.Count == 2;
+            var list = Directory.CreateDirectory(upload ? desktop.World.Remote : Path.Combine(root, "inventory-" + _phase)).FullName;
+            var repos = Enumerable.Range(1, bindings).Select(i => $"repos/{i}").ToArray();
+            var hash = C1609HostProof.Sha256(Origin);
+            var names = repos.Select(repo => C1609HostProof.Sha256(repo + "\n" + Origin)).ToArray();
+            var refs = repos.Select((_, i) => i == 0 || FailBundle ? Main : Second).ToArray();
+            var origins = string.Concat(repos.Select((repo, i) =>
+                $"C1008_PRIVATE_ORIGIN repo={repo} origin={Origin} originHash={hash} proofName={names[i]}\n"));
+            var inventory = C1609HostProof.Sha256(origins);
+            var required = renew ? string.Concat(repos.Select((repo, i) =>
+                $"C1609_PROVED_OBJECT repo={repo} object={refs[i][..40]} type=commit\n")) : "";
+            File.WriteAllText(Path.Combine(list, "private-origins.txt"), origins);
+            File.WriteAllText(Path.Combine(list, "published-objects.txt"), required);
+            File.WriteAllText(Path.Combine(list, "trusted-origins.json"),
+                new JsonObject { ["schema"] = 1, ["projectId"] = Project, ["origins"] = new JsonArray(Origin) }.ToJsonString());
+            _objects = C1609HostProof.Sha256(required);
+            _expectedCalls.Add((_phase, _previous, _objects, renew, true));
+            _requests.Add($"C1609_PROOF_REQUEST {exchange} {_phase} {kind} {_digest} {_objects}");
+            if (upload)
+            {
+                File.WriteAllText(Path.Combine(list, "c590-result.json"), """{"accepted":true,"diagnosis":"","exit":0}""");
+                desktop.World.Rules([new JsonObject { ["name"] = "scp", ["copyFrom"] = list }]);
+                _proofs.Add((exchange, "", ms, []));
+                return;
+            }
+
+            var directory = Directory.CreateDirectory(Path.Combine(root, name)).FullName;
+            for (var i = 0; i < bindings; i++)
+            {
+                var file = Path.Combine(directory, names[i]);
+                var bundle = "graph for " + repos[i];
+                File.WriteAllText(file + ".bundle", bundle);
+                File.WriteAllText(file, $"c1008-host-proof 2\noperation {Operation}\norigin {hash}\nrepo {repos[i]}\n" +
+                    $"created 1700000000\nnonce {nonce}\ninventory {inventory}\nbundle {C1609HostProof.Sha256(bundle)}\n" +
+                    $"advertisement {C1609HostProof.Sha256(refs[i])}\ncount 1\ncompleted 1700000000\n{refs[i]}");
+            }
+            var rows = Directory.GetFiles(directory).Select(path =>
+                Path.GetFileName(path) + " " + C1609HostProof.Sha256(File.ReadAllText(path)) + "\n");
+            var digest = C1609HostProof.Sha256(string.Concat(rows.Order(StringComparer.Ordinal)));
+            Expected.Add($"C1609_PROOF_RESPONSE {exchange} {name} 1700000000 {nonce} {inventory} {digest} {_digest} {_objects}");
+            _proofs.Add((exchange, digest, ms, [$"export C1008_HOST_PROOF='{name}'", "export C1008_OPERATION_STARTED='1700000000'",
+                $"export C1609_PROOF_NONCE='{nonce}'", $"export C1609_PROOF_INVENTORY='{inventory}'"]));
+            _previous = directory;
+            _digest = digest;
+        }
+
+        public void Run()
+        {
+            var world = desktop.World;
+            world.CoordinatorProcess = this;
+            world.Git = call =>
+            {
+                var fields = _requests[Replies.Count].Split(' ');
+                _reads.Add((fields[1], call.Arguments.SkipWhile(a => a != "ls-remote").Skip(1).First()));
+                OnRead?.Invoke(fields[2]);
+                return new C1609ProcessResult(0, fields[2] == WithdrawAt ? Main : Main + Second);
+            };
+            desktop.Session.ProofExports = (root, run, op, remote, project, coordinated, grant, previous, objects, cover, phase) =>
+            {
+                ExportRoots.Add(root);
+                Grants.Add(grant);
+                _calls.Add((phase, previous, objects, cover, coordinated));
+                var proof = _proofs[_calls.Count - 1];
+                desktop.Advance(proof.Ms);
+                if (FailBundle && _calls.Count == 3)
+                {
+                    world.Git = GraphGit;
+                    return desktop.Session.RetireProofExports(root, run, op, remote, project, coordinated, grant, previous, objects, cover, phase);
+                }
+                return DuplicateExport ? [.. proof.Exports, proof.Exports[0]] : proof.Exports;
+            };
+            _output.Write((BufferBoth ? string.Join("\n", _requests) : _requests[0]) + "\n");
+            var receipt = Path.Combine(_root, "remote-output.txt");
+            try
+            {
+                _exit = desktop.Session.Coordinate("true", _root, "run", Operation, Project, receipt, desktop.Clock,
+                    () => throw new InvalidOperationException("Unexpected poll with synchronous pipes"));
+            }
+            catch (C590Exit e) { EscapedExit = e.Code; }
+            _receipt = File.ReadAllText(receipt);
+        }
+
+        public TextReader Stdout => _output;
+        public TextReader Stderr => _error;
+        public TextWriter Stdin => this;
+        public bool HasExited { get; private set; }
+        public int ExitCode => 0;
+        public bool WaitForExit(int milliseconds)
+        {
+            OnExit?.Invoke();
+            return HasExited;
+        }
+
+        public void Kill()
+        {
+            _output.Complete();
+            _error.Complete();
+            HasExited = true;
+        }
+
+        public override void Close()
+        {
+            _closed = true;
+            Kill();
+            base.Close();
+        }
+
+        public override Task WriteLineAsync(string? value)
+        {
+            Writes++;
+            if (StallWrite) return new TaskCompletionSource().Task;
+            Replies.Add(value!);
+            return Task.CompletedTask;
+        }
+
+        public override void Flush()
+        {
+            if (Replies.Count == 1) AfterFirstFlush?.Invoke();
+            if (Replies.Count == _requests.Count) Kill();
+            else if (!BufferBoth) _output.Write(_requests[Replies.Count] + "\n");
+        }
+
+        public void CheckTransport(int code, string site, string reason, string label)
+        {
+            var lines = _receipt.Split('\n');
+            lines.Take(4).ShouldBe(new[] { $"transport-exit={code}", "failure-line=0",
+                "failure-script=" + site, "failure-reason=" + reason }, label);
+            _closed.ShouldBeTrue(label);
+        }
+
+        public void CheckPrefix(string label, int replies, int exports)
+        {
+            Replies.ShouldBe(Expected.Take(replies), label + " " + Detail);
+            ExportRoots.ShouldBe(_proofs.Take(exports).Select(p => Path.Combine(_root, "exchange-" + p.Nonce)), label);
+            _calls.ShouldBe(_expectedCalls.Take(exports), label);
+        }
+
+        public void CheckRefusal(string label, string reason, int replies, int exports, string site = C1609Coordinator.Site)
+        {
+            CheckPrefix(label, replies, exports);
+            _exit.ShouldBe(2, label);
+            CheckTransport(2, site, reason, label);
+        }
+
+        public void CheckReads() => _reads.ShouldBe(_controls.Select(c => (c.Nonce, Origin)), "fresh reads " + Detail);
+
+        public void CheckControls(int window, string lastReason = "")
+        {
+            var controls = Controls;
+            controls.Select(c => c["limitMs"]!.GetValue<int>()).ShouldBe(Enumerable.Repeat(window, _controls.Count), "configured window");
+            for (var i = 0; i < controls.Length; i++)
+            {
+                var row = controls[i];
+                var reason = i == controls.Length - 1 ? lastReason : "";
+                row["nonce"]!.GetValue<string>().ShouldBe(_controls[i].Nonce);
+                row["purpose"]!.GetValue<string>().ShouldBe(_controls[i].Purpose);
+                row["outcome"]!.GetValue<string>().ShouldBe(reason == "" ? "passed" : "refused");
+                row["reason"]!.GetValue<string>().ShouldBe(reason);
+                var origins = row["origins"]!.AsArray();
+                origins.Count.ShouldBe(bindings);
+                foreach (var origin in origins)
+                {
+                    origin!["limitMs"]!.GetValue<int>().ShouldBeInRange(1, window);
+                    if (reason == "") origin["outcome"]!.GetValue<string>().ShouldBe("passed");
+                }
+            }
+        }
+
+        public void CheckSuccess(int window)
+        {
+            CheckPrefix("proof chain", _requests.Count, _proofs.Count);
+            _exit.ShouldBe(0, Detail);
+            CheckTransport(0, "", "", "proof chain");
+            var records = Exchanges;
+            records.Length.ShouldBe(_proofs.Count);
+            for (var i = 0; i < records.Length; i++)
+            {
+                var row = records[i];
+                var proof = _proofs[i];
+                row["nonce"]!.GetValue<string>().ShouldBe(proof.Nonce, "proof chain");
+                row["kind"]!.GetValue<string>().ShouldBe(i == 0 ? "initial" : "renew");
+                row["networkMs"]!.GetValue<int>().ShouldBe(proof.Ms);
+                row["proofDigest"]!.GetValue<string>().ShouldBe(proof.Digest, "proof chain");
+                row["objectsDigest"]!.GetValue<string>().ShouldBe(_expectedCalls[i].Objects);
+            }
+            CheckReads();
+            CheckControls(window);
+        }
     }
 
     private sealed record Result(int Exit, string Receipt, string Diagnosis, List<string> Queries, string[] Responses);
