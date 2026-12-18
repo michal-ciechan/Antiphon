@@ -481,6 +481,7 @@ test('C2570_table_refuses_latest_and_timer', async () => {
 })
 
 test('C2570_behind_guidance_follows_the_gate', async () => {
+  const user = userEvent.setup()
   const advice = 'New commits since the review. Choose Another round at the gate to review them.'
   const approval = summaryGate('ApprovalGate')
   const detail = { ...open(), behindHeadSha: HEAD, behindSince: since, openGate: approval,
@@ -496,7 +497,8 @@ test('C2570_behind_guidance_follows_the_gate', async () => {
   ] as const) {
     for (const expanded of [true, false]) {
       const view = renderWithProviders(<BehindBadge run={run} detail={expanded} />)
-      const text = expanded ? screen.getByText(/Head ef50a8/).textContent : await tooltip(screen.getByText('Behind'))
+      if (!expanded) await user.hover(screen.getByText('Behind'))
+      const text = expanded ? screen.getByText(/Head ef50a8/).textContent : (await screen.findByRole('tooltip')).textContent
       expect(text).toContain(HEAD)
       expect(text).toContain(new Date(since).toLocaleString())
       expect(text).toContain(expected)
