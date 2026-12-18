@@ -10,23 +10,13 @@ import { RunActivity } from '../components/RunActivity'
 import { BOT_ROUND_LIMIT, displayedRunStatus, WAITING_ON_META } from '../reviewMeta'
 import { fmtAgo, runCostSplit } from '../reviewFormat'
 import { RunPrRef } from '../components/RunPrRef'
+import { ReviewLatestButton } from '../run/RunPauseControls'
+import { summaryHumanGate } from '../run/runPause'
 import { FINISHED_STATUSES } from './runFilters'
 import { nonBlockingText } from './openCounts'
 import { RunHealthBadge } from '../components/RunHealthBadge'
 import { QueuePositionBadge } from '../components/QueuePositionBadge'
 import { PendingRoundTimer } from '../run/PendingRoundTimer'
-import { ReviewLatestButton } from '../run/RunPauseControls'
-import { summaryHumanGate } from '../run/runPause'
-
-function RoundActions({ run }: { run: ReviewRunSummaryDto }) {
-  const gate = summaryHumanGate(run)
-  return (
-    <>
-      {gate && run.behindHeadSha && <ReviewLatestButton run={run} gate={gate} size="compact-xs" />}
-      {run.pendingRound && <PendingRoundTimer run={run} gate={gate} size="compact-xs" />}
-    </>
-  )
-}
 
 export function OpenFindingsCell({ run }: { run: ReviewRunSummaryDto }) {
   if (run.openFindings === 0)
@@ -94,6 +84,16 @@ export function EvalCell({ run }: { run: ReviewRunSummaryDto }) {
         {e.variant ?? 'no variant'} · #{e.repeat}
       </Text>
     </Stack>
+  )
+}
+
+function RoundActions({ run }: { run: ReviewRunSummaryDto }) {
+  const gate = summaryHumanGate(run)
+  return (
+    <>
+      {gate && run.behindHeadSha && <ReviewLatestButton run={run} gate={gate} size="compact-xs" />}
+      {run.pendingRound && <PendingRoundTimer run={run} gate={gate} size="compact-xs" />}
+    </>
   )
 }
 
