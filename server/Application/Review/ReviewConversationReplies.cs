@@ -128,31 +128,50 @@ public static class ReviewConversationReplies
     }
 
     private static readonly Regex ItemBreak = new(@"(?<=[;.!?])\s+", RegexOptions.CultureInvariant);
-    private static readonly Regex LeadingKey = new(@"^(?:[-*+]\s+|\d+[.)]\s+)?(?:\*\*|`)?(?<key>F\d+)(?:\*\*|`)?(?::|\s|$)", RegexOptions.CultureInvariant);
+    // A label owns cross-references in its answer. A bare leading key can start a joint assertion ("F2 and F3 ...").
+    private static readonly Regex KeyLabel = new(@"^(?:[-*+]\s+|\d+[.)]\s+)?(?:(?<key>F\d+):|(?:\*\*|`)(?<key>F\d+)(?:\*\*|`)(?=:|\s|$))",
+        RegexOptions.CultureInvariant);
 
     private static IReadOnlyList<ReviewStatementBinding> Items(string text, IReadOnlyList<ReviewFinding> findings)
     {
-        var whole = BindText(text, findings);
-        if (whole is null || whole.Ambiguous || whole.Findings.Count < 2)
-            return whole is null ? [] : [whole];
-
-        var groups = new List<(StringBuilder Text, ReviewStatementBinding? Binding)>();
+        var groups = new List<(StringBuilder Text, ReviewStatementBinding Binding)>();
         foreach (var (item, newLine) in SplitItems(text))
         {
-            var binding = LeadingKey.Match(item) is { Success: true } lead
+            var binding = KeyLabel.Match(item) is { Success: true } lead
                 && findings.FirstOrDefault(f => f.Key == lead.Groups["key"].Value) is { } keyed
                     ? new ReviewStatementBinding(item, [keyed], false)
-                    : BindText(item, findings);
-            if (binding is not null || groups.Count == 0)
+                    : BindText(item, findings) ?? BindFile(item, findings);
+            if (binding is not null && (groups.Count == 0 || groups[^1].Binding.Ambiguous != binding.Ambiguous
+                || !groups[^1].Binding.Findings.SequenceEqual(binding.Findings)))
                 groups.Add((new StringBuilder(item), binding));
-            else
+            else if (groups.Count > 0)
                 groups[^1].Text.Append(newLine ? "\n" : " ").Append(item);
         }
 
-        var bound = groups.Where(g => g.Binding is not null).ToList();
-        if (bound.Select(g => string.Join(",", g.Binding!.Findings.Select(f => f.Key))).Distinct().Count() < 2)
-            return [whole];
-        return bound.Select(g => g.Binding! with { Text = g.Text.ToString() }).ToList();
+        return groups.Select(g => g.Binding with { Text = g.Text.ToString() }).ToList();
+    }
+
+    // Only an answer item can name a finding by file alone. Quotes and fix claims still need a key, title or location.
+    private static ReviewStatementBinding? BindFile(string text, IReadOnlyList<ReviewFinding> findings)
+    {
+        var matches = findings.Where(f => !string.IsNullOrEmpty(f.FilePath) && FileMatches(text, f.FilePath)).Take(2).ToList();
+        return matches.Count == 1 ? new ReviewStatementBinding(text, matches, false) : null;
+    }
+
+    private static bool FileMatches(string text, string path)
+    {
+        var from = 0;
+        while (text.IndexOf(path, from, StringComparison.Ordinal) is var at && at >= 0)
+        {
+            var end = at + path.Length;
+            var sentenceEnd = end == text.Length - 1 && text[end] == '.';
+            var hasLine = end + 1 < text.Length && text[end] == ':' && char.IsAsciiDigit(text[end + 1]);
+            if ((at == 0 || !IsPathChar(text[at - 1])) && !hasLine
+                && (end == text.Length || sentenceEnd || !IsPathChar(text[end])))
+                return true;
+            from = at + 1;
+        }
+        return false;
     }
 
     private static IEnumerable<(string Item, bool NewLine)> SplitItems(string text)

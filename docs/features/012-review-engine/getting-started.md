@@ -2243,12 +2243,16 @@ A GitHub quote reply in a PR comment (`> **F4** ...`, a blank line, the answer) 
 quoted finding: the paragraphs after the quote stay with it until the next quote or `F8:` line, and a key
 the answer mentions in passing ("together with F3") does not move it to that other finding.
 
-A reply on the review body is read item by item (GitHub #336). A quote of the review body itself (a
-quote that does not open on a finding) is only context: it does not tie the answer to the findings the
-body lists. Each line, sentence or `;`-separated item of the answer goes to the finding it names by key,
-title or `path:line`, so "cache race fixed in abc1234; F4 removed the duplicate block" gives F4 only "F4
-removed the duplicate block". An item that names no finding stays with the item before it, and a reply
-that names none is a general reply: it disputes nothing, even a finding listed only in the review body.
+A reply on the review body is read item by item (GitHub #336). A quote of the whole review supplies
+context only. A general introduction like “The cache policy is by design” applies to no finding.
+Each line, sentence or clause separated by a semicolon names its own findings. Antiphon checks for a
+whole key first, then an exact title of at least 16 characters, then an exact `path:line`. In the answer
+itself, a whole repository-relative path like `src/Imports.cs` also works if just one eligible finding
+uses that file. A different line number or a longer path won't match by file alone.
+
+“F2 and F3 are fixed” answers both. A label like `- **F7**:` keeps the item with F7 even if it mentions
+F4. Consecutive items for the same finding stay together, including follow-up sentences that name
+no finding. A general reply disputes nothing.
 
 ### 7.8 Reacting to a finding (GitHub #335)
 
