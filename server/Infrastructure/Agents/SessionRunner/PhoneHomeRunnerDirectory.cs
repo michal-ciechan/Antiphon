@@ -1160,6 +1160,7 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
             var caps = live?.Capabilities ?? slot.Capabilities;
             return caps is null ? null : caps with
             {
+                Herdr = live?.Herdr,
                 CodexCliVersion = slot.CodexCli?.CodexCliVersion,
                 CodexCliVersionCheckedAtUtc = slot.CodexCli?.CodexCliVersionCheckedAtUtc,
                 CodexCliVersionError = slot.CodexCli?.CodexCliVersionError,

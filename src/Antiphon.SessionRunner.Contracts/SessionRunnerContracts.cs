@@ -1161,7 +1161,25 @@ public sealed record RunnerCapabilitiesDto(
     // GitHub #257: the repos (owner/name) whose declared commands this runner runs for Command schedules; null or empty with
     // ScheduledCommandsV1 absent = it runs none.
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<string>? ScheduledCommandRepos = null);
+    IReadOnlyList<string>? ScheduledCommandRepos = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RunnerHerdrObservationDto? Herdr { get; init; }
+}
+
+/// <summary>Last successful server validation. Diagnostic only, independent of launch capabilities.</summary>
+public sealed record RunnerHerdrObservationDto(
+    string Version, int Protocol, DateTimeOffset ObservedAtUtc, RunnerHerdrProfileDto Profile);
+
+public sealed record RunnerHerdrProfileDto(
+    bool Unverified, bool ReplaysClosedPanes, IReadOnlyList<string> UnsupportedMethods,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    RunnerHerdrCapabilitiesDto? Capabilities);
+
+public sealed record RunnerHerdrCapabilitiesDto(
+    bool LiveHandoff, bool DetachedServerDaemon, bool SurfaceInterest, bool HealthCheck, bool SshAgentRegistration,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    int? EndpointProtocolGeneration);
 
 /// <summary>Build identity of the running session-runner process (CARD-0112).</summary>
 public sealed record RunnerBuildDto(

@@ -1,3 +1,6 @@
+using System.Text.Json.Serialization;
+using Antiphon.SessionRunner.Contracts;
+
 namespace Antiphon.Server.Application.Dtos;
 
 /// <summary>CARD-0710. One row of GET /api/session-runners. No secrets or workspace roots.</summary>
@@ -22,5 +25,8 @@ public sealed record SessionRunnerCatalogueEntryDto(
     string? CodexCliVersionError = null,
     bool? CodexCliVersionStale = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RunnerHerdrObservationDto? Herdr { get; init; }
+
     public HostLoadAdvice? Load { get; init; }
 }

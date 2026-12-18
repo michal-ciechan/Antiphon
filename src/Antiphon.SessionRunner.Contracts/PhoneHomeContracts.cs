@@ -254,7 +254,11 @@ public sealed record PhoneHomeCapacityHeartbeat(int Capacity, RunnerCodexCliVers
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     RunnerRepositoryMaintenanceStatus? RepositoryMaintenance = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    RunnerHostStatsDto? HostStats = null);
+    RunnerHostStatsDto? HostStats = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RunnerHerdrObservationDto? Herdr { get; init; }
+}
 
 public sealed record PhoneHomeProducerPressure(bool WaitingForCredit, int PendingEvents, int PendingBytes);
 
