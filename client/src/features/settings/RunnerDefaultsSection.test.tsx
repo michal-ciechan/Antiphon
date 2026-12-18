@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { act, renderWithProviders, screen, userEvent, waitFor, within } from '../../test/utils'
 import { server } from '../../test/mocks/server'
 import { runnerDefaultKeys } from '../../api/runnerDefaults'
+import { sessionRunnerKeys } from '../../api/sessionRunners'
 import { RunnerDefaultsSection } from './RunnerDefaultsSection'
 
 vi.mock('@mantine/notifications', () => ({ notifications: { show: vi.fn() } }))
@@ -136,6 +137,62 @@ describe('RunnerDefaultsSection', () => {
 describe('C1270 runner defaults read state', () => {
   const desktopRunner = { runnerId: 'desktop', displayName: 'Desktop', platform: 'windows', available: true, dispatchEligible: true, unavailableReason: null, capacity: 6, occupied: 0, capacityKind: 'delegatedTasks', stale: false, features: [] }
   const server2Runner = { runnerId: 'server2', displayName: 'server2', platform: 'linux', available: true, dispatchEligible: true, unavailableReason: null, capacity: null, occupied: null, capacityKind: 'sessions', stale: false, features: [] }
+
+  it('shows Herdr per runner without changing the draft', async () => {
+    const observedAtUtc = '2026-12-17T01:02:03Z'
+    const desktop = { version: '0.8.2', protocol: 20, observedAtUtc,
+      profile: { replaysClosedPanes: true, unverified: false, unsupportedMethods: [] } }
+    const capabilities = { liveHandoff: true, detachedServerDaemon: false, surfaceInterest: true,
+      healthCheck: true, sshAgentRegistration: false, endpointProtocolGeneration: 1 }
+    let changed = false
+    const saved: unknown[] = []
+    server.use(
+      http.get('/api/runner-defaults', () => HttpResponse.json(defaults)),
+      http.get('/api/runner-defaults/revisions', () => HttpResponse.json({ revisions: [], nextBeforeRevision: null })),
+      http.get('/api/session-runners', () => HttpResponse.json([
+        { ...desktopRunner, herdr: desktop },
+        { ...server2Runner, displayName: 'Build runner', herdr: {
+          version: changed ? '0.10.0' : '0.9.5', protocol: changed ? 23 : 22, observedAtUtc,
+          profile: { capabilities, replaysClosedPanes: false, unverified: changed,
+            unsupportedMethods: changed ? ['pane.read'] : [] },
+        } },
+        { ...server2Runner, runnerId: 'old', displayName: 'Legacy' },
+      ])),
+      http.put('/api/runner-defaults', async ({ request }) => {
+        saved.push(await request.json())
+        return HttpResponse.json({ ...defaults, revision: 4 })
+      }),
+    )
+    const { queryClient } = renderWithProviders(<RunnerDefaultsSection />)
+    const local = await screen.findByTestId('runner-herdr-desktop')
+    expect(local).toHaveTextContent('Desktop · Herdr 0.8.2 · protocol 20 · verified · close replay')
+    expect(local).toHaveTextContent(observedAtUtc)
+    expect(local).toHaveTextContent('Capabilities unknown')
+    const remote = screen.getByTestId('runner-herdr-server2')
+    expect(remote).toHaveTextContent('Build runner · Herdr 0.9.5 · protocol 22 · verified · live events')
+    expect(remote).toHaveTextContent(observedAtUtc)
+    expect(remote).toHaveTextContent('health check')
+    expect(remote).toHaveTextContent('endpoint generation 1')
+    expect(screen.getByTestId('runner-herdr-old')).toHaveTextContent('Legacy · Herdr unknown')
+    const global = screen.getByTestId('runner-defaults-global')
+    expect(global).toHaveValue('Build runner · linux')
+    await userEvent.click(global)
+    await userEvent.click(await screen.findByRole('option', { name: 'Desktop' }))
+    const reason = screen.getByTestId('runner-defaults-reason')
+    await userEvent.type(reason, '  use local  ')
+    changed = true
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: sessionRunnerKeys.all }) })
+    await waitFor(() => expect(remote).toHaveTextContent('Herdr 0.10.0 · protocol 23 · unverified'))
+    expect(remote).toHaveTextContent('pane.read')
+    expect(local).not.toHaveTextContent('pane.read')
+    expect(global).toHaveValue('Desktop')
+    expect(reason).toHaveValue('  use local  ')
+    await userEvent.click(screen.getByTestId('runner-defaults-save'))
+    await waitFor(() => expect(saved).toEqual([{
+      expectedRevision: 3, globalRunnerId: 'desktop', kindDefaults: [{ agentKind: 'Codex', runnerId: 'desktop' }],
+      reason: 'use local', provenance: 'Human',
+    }]))
+  })
 
   it.each(['failed', 'loading', 'empty'] as const)('C1270 V-2 runner defaults history read %s', async (state) => {
     server.use(
