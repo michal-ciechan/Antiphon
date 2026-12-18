@@ -258,9 +258,19 @@ public static class ReviewChecksWait
     internal static string FailedList(State state) =>
         string.Join("\n", state.Failed.Select(c => $"- required check failed: {(c.Url is { Length: > 0 } url ? $"[{c.Name}]({url})" : $"`{c.Name}`")}"));
 
-    /// <summary>The failed checks as one key, so a failure already announced is not announced again.</summary>
-    public static string? FailureKey(State state, string headSha) =>
-        state.Verdict == Verdict.Failed ? $"{headSha}:{string.Join(",", state.Failed.Select(c => c.Name))}" : null;
+    /// <summary>Identify a waived or announced set by head and failed names, independent of report order.</summary>
+    public static string? FailureKey(State state, string headSha)
+    {
+        if (state.Verdict != Verdict.Failed)
+            return null;
+
+        var failed = state.Failed;
+        // Only a single name without commas has an unambiguous legacy key.
+        if (failed is [var only] && !only.Name.Contains(','))
+            return $"{headSha}:{only.Name}";
+
+        return ReviewWalk.ToJson(new { headSha, names = failed.Select(c => c.Name).Order(StringComparer.Ordinal) });
+    }
 
     /// <summary>How a run waiting here reads: awaiting checks; on the bot while they run, on the author once one failed.</summary>
     public static ParkState Park(State state) =>
