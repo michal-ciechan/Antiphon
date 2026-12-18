@@ -1343,7 +1343,8 @@ public sealed class GitHubCodeHost(
     }
 
     /// <summary>
-    /// GitHub #209: the posting identity's <c>APPROVED</c> review at <paramref name="headSha"/> (<c>GET pulls/{n}/reviews</c>, paged), or null.
+    /// GitHub #209: the posting identity's <c>APPROVED</c> review at <paramref name="headSha"/> (<c>GET pulls/{n}/reviews</c>, paged).
+    /// Only a short page establishes that there is no match.
     /// </summary>
     public async Task<CodeHostExistingApproval?> FindApprovalAsync(CodeHostTarget target, string headSha, CancellationToken ct)
     {
@@ -1361,9 +1362,9 @@ public sealed class GitHubCodeHost(
                     return new(entry.TryGetProperty("id", out var id) ? id.ToString() : null, by, Text(entry, "html_url"));
             }
             if (entries.RootElement.GetArrayLength() < PageSize)
-                break;
+                return null;
         }
-        return null;
+        throw new CodeHostException(CodeHostFailureKind.TooLarge, "Incomplete review history cannot establish whether the bot already approved this head.");
     }
 
     /// <summary>
