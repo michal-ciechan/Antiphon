@@ -73,35 +73,34 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
         Func<string?>? inventoryCheck, ToolCopyAuthority? toolAuthority)
     {
         var full = Canonical(path);
-        var reason = full is null ? "path-unsafe" : Evaluate(full, ownership);
-        if (reason is not null)
-            return new DeleteResult { Disposition = DeleteDisposition.Refused, Path = full ?? path, Reason = reason };
-        if (!Exists(full!))
-            return new DeleteResult { Disposition = DeleteDisposition.Skipped, Path = full!, Reason = null };
+        DeleteResult Result(DeleteDisposition disposition, string? reason = null) =>
+            new() { Disposition = disposition, Path = full ?? path, Reason = reason };
+
+        if (full is null) return Result(DeleteDisposition.Refused, "path-unsafe");
+        if (Evaluate(full, ownership) is { } refusal) return Result(DeleteDisposition.Refused, refusal);
+        if (!Exists(full)) return Result(DeleteDisposition.Skipped);
+
+        if (!ownership.FileOnly && toolAuthority is null)
+        {
+            var custody = inventoryCheck?.Invoke()
+                ?? OwnedOutputLedger.Remove(full, ownership.DryRun, rootAdmitted: true, beforeDelete);
+            if (custody is not null) return Result(DeleteDisposition.Refused, custody);
+            return Result(ownership.DryRun ? DeleteDisposition.DryRun : DeleteDisposition.Deleted);
+        }
 
         beforeDelete?.Invoke();
-        // The recheck after beforeDelete repeats every check but the tracked lookup, which this delete made once above
-        // (owner decision 2026-12-17: one tracked check per delete; a path tracked mid-delete is the accepted residue).
-        reason = Evaluate(full!, ownership, trackedChecked: true) ?? inventoryCheck?.Invoke();
-        if (reason is not null)
-            return new DeleteResult { Disposition = DeleteDisposition.Refused, Path = full!, Reason = reason };
-        if (ownership.DryRun)
-            return new DeleteResult { Disposition = DeleteDisposition.DryRun, Path = full!, Reason = null };
+        if (inventoryCheck?.Invoke() is { } reason) return Result(DeleteDisposition.Refused, reason);
+        if (ownership.DryRun) return Result(DeleteDisposition.DryRun);
 
         if (ownership.FileOnly)
         {
-            if (!SafeWrite.MatchesCreation(full!))
-                return new DeleteResult { Disposition = DeleteDisposition.Refused, Path = full!, Reason = "left in place: " + full + "; current-process creation record missing or changed" };
-            if (context.Registry.Identity(full!) is not { } expected)
-                return new DeleteResult { Disposition = DeleteDisposition.Refused, Path = full!, Reason = "left in place: " + full + "; current-process creation record missing or changed" };
-            Io.DeleteAnchored(full!, expected, directory: false);
+            if (!SafeWrite.MatchesCreation(full) || context.Registry.Identity(full) is not { } expected)
+                return Result(DeleteDisposition.Refused, "left in place: " + full + "; current-process creation record missing or changed");
+            Io.DeleteAnchored(full, expected, directory: false);
         }
-        else
-        {
-            var custody = toolAuthority is null ? OwnedOutputLedger.Remove(full!, false, trackedChecked: true) : toolAuthority.Remove(full!, trackedChecked: true);
-            if (custody is not null) return new DeleteResult { Disposition = DeleteDisposition.Refused, Path = full!, Reason = custody };
-        }
-        return new DeleteResult { Disposition = DeleteDisposition.Deleted, Path = full!, Reason = null };
+        else if (toolAuthority!.Remove(full, trackedChecked: true) is { } stopped)
+            return Result(DeleteDisposition.Refused, stopped);
+        return Result(DeleteDisposition.Deleted);
     }
 
     public string? Refusal(string path, DeleteOwnership ownership)
@@ -149,7 +148,7 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
         FileOnly = fileOnly,
     };
 
-    private string? Evaluate(string full, DeleteOwnership ownership, bool trackedChecked = false)
+    private string? Evaluate(string full, DeleteOwnership ownership)
     {
         var reparse = ReparseReason(full, ownership.IsolatedRoot);
         if (reparse is not null)
@@ -173,7 +172,7 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
                 return "not-created-by-run";
         }
 
-        var git = GitRefusal(full, ownership.AllowOutsideRepository, ownership.GitExecutable, ownership.GitTimeoutMilliseconds, trackedChecked);
+        var git = GitRefusal(full, ownership.AllowOutsideRepository, ownership.GitExecutable, ownership.GitTimeoutMilliseconds);
         if (git is not null)
             return git;
         if (ownership.FileOnly || !Io.DirectoryExists(full))
@@ -253,14 +252,12 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
         return null;
     }
 
-    private bool IsGitMetadataName(string path) =>
+    internal static bool IsGitMetadataName(string path) =>
         string.Equals(Path.GetFileName(path), ".git", StringComparison.Ordinal);
 
     // A git answer is required. No metadata is "not a repository", and that is a refusal
     // unless the caller proved this file sits outside any repository.
-    // trackedChecked: this operation already asked the tracked-path question for this path; the repository checks
-    // still run, the lookup does not.
-    private string? GitRefusal(string full, bool allowOutsideRepository, string? gitExecutable, int timeoutMs, bool trackedChecked = false)
+    private string? GitRefusal(string full, bool allowOutsideRepository, string? gitExecutable, int timeoutMs)
     {
         var start = Io.DirectoryExists(full) && !IsReparse(full) ? full : Path.GetDirectoryName(full);
         if (string.IsNullOrEmpty(start))
@@ -268,8 +265,6 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
         var owner = FindOwner(start);
         if (owner is null)
             return allowOutsideRepository ? null : "not-a-repository";
-        if (trackedChecked)
-            return null;
         if (Answered(owner, [full], [], gitExecutable, out var answer))
             return answer;
 

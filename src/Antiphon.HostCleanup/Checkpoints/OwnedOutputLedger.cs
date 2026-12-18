@@ -119,61 +119,49 @@ public sealed class CheckpointOutputLedger(CheckpointCleanupContext context)
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return 0; }
     }
 
-    public string? Check(string root) => Check(root, trackedChecked: false);
+    public string? Check(string root) => Remove(root, dryRun: true);
 
-    private string? Check(string root, bool trackedChecked)
+    public string? Remove(string root, bool dryRun = false) =>
+        Remove(root, dryRun, rootAdmitted: false, beforeDelete: null);
+
+    // CheckpointDelete.Evaluate admits the whole tree, including tracked descendants.
+    // Direct ledger callers still need their own root preflight.
+    internal string? Remove(string root, bool dryRun, bool rootAdmitted, Action? beforeDelete)
     {
+        Dictionary<string, string> entries;
         try
         {
-            var preflight = SafeWrite.Preflight(root, [root], null, null, tracked: !trackedChecked);
-            if (preflight is not null) return preflight;
+            if (!rootAdmitted && SafeWrite.Preflight(root, [root]) is { } preflight) return preflight;
             if (!Io.FileExists(Path.Combine(root, Ledger))) return "output-ledger-missing";
             if (!SafeWrite.WasCreated(root)) return "output-memory-authority-missing; left in place: " + root + "; remove it manually";
             if (!SafeWrite.MatchesIdentity(root)) return "output-identity-mismatch; left in place: " + root;
-            var actual = Inventory(root);
-            foreach (var path in actual.Keys.Append(Ledger))
+            // The outer index cannot describe a nested checkout. Scheduled deletes
+            // already checked for Git metadata in CheckpointDelete.TreeReason.
+            entries = Inventory(root, rejectNestedRepository: !rootAdmitted);
+            entries.Add(Ledger, "file");
+            foreach (var path in entries.Keys)
                 if (!SafeWrite.MatchesCreation(Path.Combine(root, path)))
                     return "output-ledger-mismatch; left in place: " + Path.Combine(root, path);
-            return null;
         }
+        catch (NestedRepositoryException) { return "nested_repository"; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         { return "output-inventory-failed"; }
-    }
 
-    public string? Remove(string root, bool dryRun = false) => Remove(root, dryRun, trackedChecked: false);
-
-    // One tracked-path lookup per removal (owner decision 2026-12-17): the root's, made by Check unless the delete
-    // that called this already made it (trackedChecked). An entry is under the root, so the root's answer covers it;
-    // every entry still gets its link and containment preflight and its creation-record check.
-    internal string? Remove(string root, bool dryRun, bool trackedChecked)
-    {
-        var refusal = Check(root, trackedChecked);
-        if (refusal is not null || dryRun) return refusal;
-        // No recursive deletion: an unrecorded late addition keeps its directory alive.
-        var entries = Inventory(root).Keys.Append(Ledger).OrderByDescending(path => path.Count(c => c == '/')).ToList();
-        foreach (var relative in entries.Where(path => !Io.DirectoryExists(Path.Combine(root, path))))
+        beforeDelete?.Invoke();
+        if (dryRun) return null;
+        // Delete only the inventory just verified. Files go first, then directories
+        // deepest first. A late addition keeps its directory alive.
+        foreach (var (relative, kind) in entries.OrderBy(entry => entry.Value == "directory")
+                     .ThenByDescending(entry => entry.Key.Count(c => c == '/')))
         {
-            var stopped = DeleteRecorded(root, Path.Combine(root, relative), directory: false);
+            var stopped = DeleteRecorded(Path.Combine(root, relative), directory: kind == "directory");
             if (stopped is not null) return stopped;
         }
-        foreach (var relative in entries.Where(path => Io.DirectoryExists(Path.Combine(root, path))))
-        {
-            var stopped = DeleteRecorded(root, Path.Combine(root, relative), directory: true);
-            if (stopped is not null) return stopped;
-        }
-        return DeleteRecorded(root, root, directory: true);
+        return DeleteRecorded(root, directory: true);
     }
 
-    private string? DeleteRecorded(string root, string full, bool directory)
+    private string? DeleteRecorded(string full, bool directory)
     {
-        // CARD-1520: the persisted refusal must keep which gate stopped the
-        // unlink. Preflight already names tracked, link, and git outcomes.
-        // A content or creation-record mismatch is a different fact.
-        var stage = directory ? "directory" : "file";
-        if (SafeWrite.Preflight(root, [full], null, null, tracked: false) is { } preflight)
-            return PerEntryRefusal(full, stage, "preflight=" + preflight);
-        if (!SafeWrite.MatchesCreation(full))
-            return PerEntryRefusal(full, stage, "content-or-creation-record-mismatch");
         if (context.Registry.Identity(full) is not { } expected)
             return "left in place: " + full;
         try
@@ -186,9 +174,6 @@ public sealed class CheckpointOutputLedger(CheckpointCleanupContext context)
         }
         return null;
     }
-
-    private static string PerEntryRefusal(string full, string stage, string detail) =>
-        "left in place: " + full + "; stage=" + stage + "; " + detail;
 
     // Linux ENOTEMPTY is errno 39. Windows ERROR_DIR_NOT_EMPTY is 145. The virtual
     // fixture says "directory not empty". The code must be the whole token: win32=145
@@ -215,7 +200,9 @@ public sealed class CheckpointOutputLedger(CheckpointCleanupContext context)
         return false;
     }
 
-    private Dictionary<string, string> Inventory(string root)
+    private sealed class NestedRepositoryException : IOException;
+
+    private Dictionary<string, string> Inventory(string root, bool rejectNestedRepository = false)
     {
         var entries = new Dictionary<string, string>(StringComparer.Ordinal);
         var queue = new Queue<string>();
@@ -224,10 +211,14 @@ public sealed class CheckpointOutputLedger(CheckpointCleanupContext context)
         {
             foreach (var path in Io.Enumerate(directory))
             {
+                if (rejectNestedRepository && CheckpointDelete.IsGitMetadataName(path))
+                    throw new NestedRepositoryException();
                 if (!Io.PlainlyNotReparsePoint(path)
                     && (Io.LinkTarget(path) is not null || (Io.Attributes(path) & FileAttributes.ReparsePoint) != 0))
                     throw new IOException("linked output");
-                var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
+                // Only normalize real separators. On Unix a literal backslash belongs to
+                // the name, and interpreting it as a separator could escape the admitted root.
+                var relative = Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/');
                 if (relative == Ledger) continue;
                 if (Io.DirectoryExists(path)) { entries.Add(relative, "directory"); queue.Enqueue(path); }
                 else { entries.Add(relative, "file-size:" + Io.Length(path)); }
