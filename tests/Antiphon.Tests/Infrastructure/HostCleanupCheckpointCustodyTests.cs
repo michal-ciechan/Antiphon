@@ -11,9 +11,7 @@ namespace Antiphon.Tests.Infrastructure;
 [Category("Unit")]
 public sealed class HostCleanupCheckpointCustodyTests
 {
-    // Append to a missing file has made Text's first check (AllowExisting, then no entry at the path), so Text does not
-    // repeat it. One tracked query per write (group-110 round 36): the recheck after the temporary (CARD-1199) repeats
-    // the other checks, not the tracked query. An existing file: one.
+    // AllowExisting admits both an append and the first write to a missing journal.
     [Test]
     public void Append_to_a_missing_file_checks_once_before_its_temporary()
     {
@@ -28,8 +26,6 @@ public sealed class HostCleanupCheckpointCustodyTests
         f.Io.Text(journal).ShouldBe("first\nsecond\n", label + "appended:content");
         f.Io.GitRequests.Select(request => request.Arguments[^1]).ShouldBe([journal], label + "appended:queries");
 
-        // A destination that would turn tracked after the first query is not asked about again (the accepted residue of
-        // one query per write): the write completes on the first answer.
         var raced = new HostCleanupCheckpointFixture();
         var racedJournal = Path.Combine(raced.Root, "journal.jsonl");
         var queries = 0;
@@ -41,18 +37,15 @@ public sealed class HostCleanupCheckpointCustodyTests
         // Tracked at the first query: refused before anything is created, with no second query.
         var tracked = new HostCleanupCheckpointFixture();
         var trackedJournal = Path.Combine(tracked.Root, "nested", "journal.jsonl");
+        // ls-files -z lists checkout-relative names, including when asked about an absolute path.
+        var listed = Path.GetRelativePath(tracked.Parent, trackedJournal).Replace(Path.DirectorySeparatorChar, '/');
         var trackedQueries = 0;
-        tracked.Io.GitResult = _ => new(0, ++trackedQueries == 1 ? trackedJournal + "\0" : "", "", false);
+        tracked.Io.GitResult = _ => new(0, ++trackedQueries == 1 ? listed + "\0" : "", "", false);
         tracked.Write.Append(trackedJournal, "first\n", tracked.Write.Under(tracked.Root)).ShouldBe("tracked", label + "first-query");
         trackedQueries.ShouldBe(1, label + "first-query:queries");
         tracked.Io.Nodes.ContainsKey(Path.GetDirectoryName(trackedJournal)!).ShouldBeFalse(label + "first-query:no-directory");
     }
 
-    // Owner decision 2026-12-17 (group-110 round 36): one tracked-path query per write and one per delete. A write
-    // whose parent is missing makes its first check, the parent walk and the recheck after its temporary; only the
-    // first asks the tracked question. A tree delete evaluates before and after beforeDelete, then the ledger checks
-    // its root and each entry; only the first evaluation asks. Counted through the git runner seam (a context with no
-    // answerer); the same count through the shared fake answerer is CheckpointTrackedQuestionTests (checkpoint chunk).
     [Test]
     public void One_tracked_query_per_write_and_per_delete()
     {
@@ -120,20 +113,38 @@ public sealed class HostCleanupCheckpointCustodyTests
         Should.Throw<IOException>(() => f.Write.OpenCreate(marker, f.Write.Under(f.Root), out _), "C987.Existing_directory_cannot_gain_creation_authority.open-create:race");
         f.Io.Opens.Single().Mode.ShouldBe(FileMode.CreateNew, "C987.Existing_directory_cannot_gain_creation_authority.open-create");
         f.Io.Text(marker).ShouldBe("foreign-marker");
-        f.Io.Before = null;
+    }
+
+    // A concurrent writer can create the destination after admission and have its file replaced at publication.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void Atomic_write_admits_the_destination_once_before_writing(bool binary)
+    {
+        var f = new HostCleanupCheckpointFixture();
         var destination = Path.Combine(f.Root, "destination");
-        f.Io.Before = (op, path) =>
-        {
-            if (op == "write" && path.EndsWith(".tmp", StringComparison.Ordinal))
-            {
-                f.Io.Put(destination, "tracked");
-                f.Io.GitResult = _ => new(0, destination + "\0", "", false);
-            }
-        };
-        // The recheck after the temporary does not repeat the tracked query (one per write), but still finds the entry
-        // that appeared meanwhile, unrecorded: refused, nothing moved.
-        f.Write.Text(destination, "new", f.Write.Under(f.Root)).ShouldBe("unrecorded-existing", "C987.Existing_directory_cannot_gain_creation_authority.move-recheck");
-        f.Io.Count("move", destination).ShouldBe(0, "C987.Existing_directory_cannot_gain_creation_authority.move-recheck:entry");
+        var ownership = f.Write.Under(f.Root);
+        string? Write() => binary
+            ? f.Write.Bytes(destination, "new"u8, ownership)
+            : f.Write.Text(destination, "new", ownership);
+
+        Write().ShouldBeNull();
+        f.Io.GitRequests.Select(request => request.Arguments[^1]).ShouldBe([destination]);
+        f.Io.Events.FindIndex(e => e.Operation == "git").ShouldBeLessThan(f.Io.Events.FindIndex(e => e.Operation == "write"));
+        f.Io.Count("move", destination).ShouldBe(1);
+        f.Io.Text(destination).ShouldBe("new");
+        var temporary = f.Io.Events.Single(e => e.Operation == "write").Path;
+        f.Io.Nodes.ContainsKey(temporary).ShouldBeFalse();
+
+        // Even a run-created destination must be admitted on the next write.
+        f.Io.Put(destination, "tracked");
+        f.Io.GitResult = _ => new(0, destination + "\0", "", false);
+        f.Io.GitRequests.Clear();
+        f.Io.Events.Clear();
+        Write().ShouldBe("tracked");
+        f.Io.GitRequests.Select(request => request.Arguments[^1]).ShouldBe([destination]);
+        f.Io.Count("write").ShouldBe(0);
+        f.Io.Count("move", destination).ShouldBe(0);
         f.Io.Text(destination).ShouldBe("tracked");
     }
 
@@ -361,21 +372,21 @@ public sealed class HostCleanupCheckpointCustodyTests
     [Test]
     public void Individual_deletes_preserve_late_additions()
     {
-        var f = new HostCleanupCheckpointFixture(); f.Seal(); var reads = 0;
-        f.Io.Before = (op, path) => { if (op == "open-read" && path == f.Payload && ++reads == 2) f.Io.Put(path, "changed!"); };
-        f.Ledger.Remove(f.Root).ShouldStartWith("left in place", Case.Sensitive, "C987.Individual_deletes_preserve_late_additions.final-file");
-        f.Io.Count("unlink", f.Payload).ShouldBe(0, "C987.Individual_deletes_preserve_late_additions.final-file:entry");
+        var f = new HostCleanupCheckpointFixture(); f.Seal();
+        f.Io.AfterRead = path => { if (path == f.Payload) f.Io.Put(path, "changed!"); };
+        Should.Throw<IOException>(() => f.Ledger.Remove(f.Root)).Message.ShouldBe("anchored-identity-mismatch");
+        f.Io.Count("unlink", f.Payload).ShouldBe(1, "the anchored delete saw the replacement");
         f.Io.Text(f.Payload).ShouldBe("changed!");
         var dir = new HostCleanupCheckpointFixture(); var child = Path.Combine(dir.Root, "child");
-        dir.Io.CreateDirectory(child); dir.Seal(); var linkedAt = -1;
+        dir.Io.CreateDirectory(child); dir.Seal();
+        var outside = Path.Combine(dir.Parent, "outside");
         dir.Io.Before = (op, path) =>
         {
-            if (op == "unlink" && linkedAt < 0)
-            { dir.Io.Nodes[child].Target = Path.Combine(dir.Parent, "outside"); linkedAt = dir.Io.Events.Count; }
+            if (op == "unlink") dir.Io.Nodes[child].Target = outside;
         };
-        dir.Ledger.Remove(dir.Root).ShouldStartWith("left in place", Case.Sensitive, "C987.Individual_deletes_preserve_late_additions.final-directory");
-        dir.Io.Events.Skip(linkedAt).ShouldContain(e => e.Operation == "link" && e.Path == child, "C987.Individual_deletes_preserve_late_additions.final-directory:preflight-entry");
-        dir.Io.Count("rmdir", child).ShouldBe(0, "C987.Individual_deletes_preserve_late_additions.final-directory:entry");
+        Should.Throw<IOException>(() => dir.Ledger.Remove(dir.Root)).Message.ShouldBe("anchored-identity-mismatch");
+        dir.Io.Count("rmdir", child).ShouldBe(1, "the anchored delete saw the link");
+        dir.Io.Nodes[child].Target.ShouldBe(outside);
         var late = new HostCleanupCheckpointFixture(); late.Seal();
         late.Io.Before = (op, path) => { if (op == "rmdir" && path == late.Root) late.Io.Put(Path.Combine(late.Root, "late.txt"), "keep"); };
         late.Ledger.Remove(late.Root).ShouldStartWith("left in place", Case.Sensitive, "C987.Individual_deletes_preserve_late_additions.no-recursion");

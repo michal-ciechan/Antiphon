@@ -15,7 +15,7 @@ namespace Antiphon.Tests.Checkpoints;
 // (CheckpointProcessRunner, tools/Antiphon.Checkpoints.GitOperations) changes, and in rc Full.
 [Category("Unit")]
 [ParallelLimiter<CheckpointGitSpawnLimit>]
-public sealed class CheckpointAdmissionGitContractTests : CheckpointTestBase
+public sealed partial class CheckpointAdmissionGitContractTests : CheckpointTestBase
 {
     [Test]
     [Timeout(60_000)]

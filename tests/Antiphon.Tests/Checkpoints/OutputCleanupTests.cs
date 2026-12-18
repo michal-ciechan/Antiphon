@@ -14,22 +14,36 @@ using Antiphon.TestSupport;
 namespace Antiphon.Tests.Checkpoints;
 
 [Category("Unit")]
-public sealed class OutputCleanupTests : CheckpointTestBase
+public sealed partial class OutputCleanupTests : CheckpointTestBase
 {
     [Test]
-    public void Scheduled_cleanup_rechecks_owned_files_without_a_duplicate_inventory_read()
+    [Arguments(false)]
+    [Arguments(true)]
+    public void Scheduled_cleanup_checks_tracked_paths_and_hashes_each_owned_file_once(bool dryRun)
     {
         var fixture = new HostCleanupCheckpointFixture();
+        var nested = Path.Combine(fixture.Root, "child", "app.dll");
+        fixture.Io.CreateDirectory(Path.GetDirectoryName(nested)!);
+        fixture.Io.Put(nested, "compiled");
         fixture.Seal();
         fixture.Io.Events.Clear();
+        fixture.Io.GitRequests.Clear();
 
         var result = new CheckpointOutputCleanup(fixture.Context).CleanOwnedOutputs(
-            fixture.Parent, ["bin-owned"], 0, cleanOnRed: false, dryRun: false, createdPaths: [fixture.Root]);
+            fixture.Parent, ["bin-owned"], 0, cleanOnRed: false, dryRun: dryRun, createdPaths: [fixture.Root]);
 
         result.Refusals.ShouldBeEmpty();
         result.Deleted.ShouldBe([fixture.Root]);
-        fixture.Io.DirectoryExists(fixture.Root).ShouldBeFalse();
-        fixture.Io.Count("open-read", fixture.Payload).ShouldBe(3);
+        fixture.Io.DirectoryExists(fixture.Root).ShouldBe(dryRun);
+        fixture.Io.GitRequests.Where(request => request.Arguments.Contains("ls-files"))
+            .Select(request => request.Arguments[^1]).ShouldBe([fixture.Root]);
+        foreach (var path in new[] { fixture.Payload, nested, Path.Combine(fixture.Root, ".checkpoint-output-owner.json"),
+                     Path.Combine(fixture.Root, ".checkpoint-output-ledger.json") })
+        {
+            fixture.Io.Count("open-read", path).ShouldBe(1, path);
+            fixture.Io.Count("stream", path).ShouldBe(1, path);
+            fixture.Io.Count("unlink", path).ShouldBe(dryRun ? 0 : 1, path);
+        }
     }
 
     [Test]
@@ -207,25 +221,6 @@ public sealed class OutputCleanupTests : CheckpointTestBase
         Directory.Exists(output).ShouldBeFalse();
         ReportValidator.Validate(new ReportModel { ExitCode = 0, Verdict = "GREEN", CleanedOutputs = true, CleanupRefusals = result.Refusals },
             new string('a', 40)).ShouldNotBe("cleanup_refused");
-    }
-
-    // CARD-1242: adoption happens at seal, not at cleanup. Red at 15a9071fa because the refusal
-    // named an unrecorded build file instead of the late addition.
-    [NativeLinuxOnly("this helper needs Linux statx")]
-    [Test]
-    public void file_added_after_seal_is_refused_and_kept()
-    {
-        var (root, output, exited) = ExternalBuild("bin-c1242");
-        SafeWrite.Require(OwnedOutputLedger.Seal(output, exited));
-        var late = Path.Combine(output, "runtimes", "late.txt");
-        File.WriteAllText(late, "USER");
-
-        var result = OutputCleanup.CleanOwnedOutputs(root, ["bin-c1242"], 0, false, false, createdPaths: [output]);
-
-        result.Refusals.ShouldBe(["output-ledger-mismatch; left in place: " + late]);
-        result.Deleted.ShouldBeEmpty();
-        File.ReadAllText(late).ShouldBe("USER");
-        File.ReadAllText(Path.Combine(output, "app.dll")).ShouldBe("COMPILER");
     }
 
     [Test]

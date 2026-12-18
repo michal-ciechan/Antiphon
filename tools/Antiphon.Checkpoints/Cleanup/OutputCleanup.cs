@@ -92,8 +92,6 @@ public sealed class CheckpointOutputCleanup(CheckpointCleanupContext context)
             if (!owned.Contains(name) || !context.Io.DirectoryExists(full))
                 continue;
 
-            var ledgerRefusal = new CheckpointDelete(context).Refusal(full, new DeleteOwnership { IsolatedRoot = root, CreatedPaths = createdPaths, RequireInventory = true, RequireBinName = true, AllowOutsideRepository = false, GitExecutable = gitExecutable }) ?? new CheckpointOutputLedger(context).Check(full);
-            if (ledgerRefusal is not null) { Console.Error.WriteLine("left in place: " + full + "; remove it manually"); refusals.Add(ledgerRefusal); continue; }
             var result = new CheckpointDelete(context).Apply(full, new DeleteOwnership
             {
                 IsolatedRoot = root,
@@ -103,9 +101,12 @@ public sealed class CheckpointOutputCleanup(CheckpointCleanupContext context)
                 DryRun = dryRun,
                 AllowOutsideRepository = false,
                 GitExecutable = gitExecutable,
-            }, beforeDelete, inventoryCheck: dryRun ? () => new CheckpointOutputLedger(context).Check(full) : null);
+            }, beforeDelete);
             if (result.Disposition == DeleteDisposition.Refused)
+            {
+                Console.Error.WriteLine("left in place: " + full + "; remove it manually");
                 refusals.Add(result.Reason ?? "refused");
+            }
             else if (result.Disposition is DeleteDisposition.Deleted or DeleteDisposition.DryRun)
                 deleted.Add(result.Path);
         }
@@ -161,16 +162,16 @@ public sealed class CheckpointOutputCleanup(CheckpointCleanupContext context)
                 : new ToolCopyCleanup(context: context).ObserveExecutor(dir);
             if (observed.Verdict != ProcessVerdict.Dead)
                 continue;
-            var refusal = new CheckpointDelete(context).Refusal(dir, new DeleteOwnership { IsolatedRoot = resultsRoot, CreatedPaths = [dir], RequireBinName = false, AllowOutsideRepository = true }) ?? new CheckpointOutputLedger(context).Check(dir);
-            if (refusal is not null) { refusals.Add(refusal); continue; }
-            if (dryRun)
+            var removed = new CheckpointDelete(context).Apply(dir, new DeleteOwnership
             {
-                deleted.Add(dir);
-                continue;
-            }
-
-            var removed = new CheckpointDelete(context).Apply(dir, new DeleteOwnership { IsolatedRoot = resultsRoot, CreatedPaths = [dir], RequireBinName = false, AllowOutsideRepository = true }, inventoryCheck: () => new CheckpointOutputLedger(context).Check(dir));
-            if (removed.Disposition == DeleteDisposition.Deleted && !context.Io.DirectoryExists(dir) && !context.Io.FileExists(dir))
+                IsolatedRoot = resultsRoot,
+                CreatedPaths = [dir],
+                RequireBinName = false,
+                AllowOutsideRepository = true,
+                DryRun = dryRun,
+            });
+            if (removed.Disposition == DeleteDisposition.DryRun
+                || removed.Disposition == DeleteDisposition.Deleted && !context.Io.DirectoryExists(dir) && !context.Io.FileExists(dir))
                 deleted.Add(dir);
             else if (removed.Disposition == DeleteDisposition.Refused || context.Io.DirectoryExists(dir) || context.Io.FileExists(dir))
                 refusals.Add(string.IsNullOrWhiteSpace(removed.Reason) ? "still-present" : removed.Reason);

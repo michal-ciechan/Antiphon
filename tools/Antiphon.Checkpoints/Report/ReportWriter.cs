@@ -118,10 +118,9 @@ public static class ReportWriter
         foreach (var path in new[] { Path.Combine(runDirectory, "report.md"), Path.Combine(runDirectory, "report.json") })
             if (write.Refusal(path, ownership) is string refusal)
                 throw new IOException("refused: required " + Path.GetFileName(path) + " receipt-write-failed: " + refusal);
-        // The pre-check above is report.md's first check (nothing was written since). report.json's write makes its
-        // own again: report.md was replaced after its pre-check.
+        // Publishing the markdown leaves the separately admitted JSON destination untouched.
         var markdownRefusal = write.Text(Path.Combine(runDirectory, "report.md"), markdown, ownership, firstCheckMade: true);
-        var jsonRefusal = write.Text(Path.Combine(runDirectory, "report.json"), json, ownership);
+        var jsonRefusal = write.Text(Path.Combine(runDirectory, "report.json"), json, ownership, firstCheckMade: true);
         if (markdownRefusal is not null || jsonRefusal is not null)
             throw new IOException("refused: required " + (markdownRefusal is not null ? "report.md" : "report.json") + " receipt-write-failed: " + (markdownRefusal ?? jsonRefusal));
         if (ReceiptFile.ReadText(context, Path.Combine(runDirectory, "report.md")) != markdown
