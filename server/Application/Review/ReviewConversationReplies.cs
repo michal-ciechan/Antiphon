@@ -154,7 +154,17 @@ public static class ReviewConversationReplies
     // Only an answer item can name a finding by file alone. Quotes and fix claims still need a key, title or location.
     private static ReviewStatementBinding? BindFile(string text, IReadOnlyList<ReviewFinding> findings)
     {
-        var matches = findings.Where(f => !string.IsNullOrEmpty(f.FilePath) && FileMatches(text, f.FilePath)).Take(2).ToList();
+        // Inside backticks the entire span is the filename, including spaces and punctuation.
+        var parts = text.Split('`');
+        bool Matches(string path)
+        {
+            for (var i = 0; i < parts.Length; i++)
+                if (i % 2 == 0 ? FileMatches(parts[i], path) : parts[i] == path)
+                    return true;
+            return false;
+        }
+
+        var matches = findings.Where(f => !string.IsNullOrEmpty(f.FilePath) && Matches(f.FilePath)).Take(2).ToList();
         return matches.Count == 1 ? new ReviewStatementBinding(text, matches, false) : null;
     }
 
@@ -164,10 +174,11 @@ public static class ReviewConversationReplies
         while (text.IndexOf(path, from, StringComparison.Ordinal) is var at && at >= 0)
         {
             var end = at + path.Length;
-            var sentenceEnd = end == text.Length - 1 && text[end] == '.';
-            var hasLine = end + 1 < text.Length && text[end] == ':' && char.IsAsciiDigit(text[end + 1]);
-            if ((at == 0 || !IsPathChar(text[at - 1])) && !hasLine
-                && (end == text.Length || sentenceEnd || !IsPathChar(text[end])))
+            var startsToken = at == 0 || char.IsWhiteSpace(text[at - 1]) || text[at - 1] is '(' or '[' or '"' or '\'';
+            var punctuation = end < text.Length && text[end] is '.' or ',' or ':' or ';' or '!' or '?'
+                && (end + 1 == text.Length || char.IsWhiteSpace(text[end + 1]));
+            var endsToken = end == text.Length || char.IsWhiteSpace(text[end]) || text[end] is ')' or ']' or '"' or '\'' || punctuation;
+            if (startsToken && endsToken)
                 return true;
             from = at + 1;
         }
