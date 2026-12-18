@@ -1235,6 +1235,13 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         return viewGate(run, gate)
       }),
 
+    requestGateRound: async (runId, gateId, { steerPrompt }) => {
+      const gate = openGateOf(requireRun(runId))
+      if (gate?.id !== gateId || (gate.kind !== 'ReviewGate' && gate.kind !== 'ApprovalGate'))
+        throw problem(409, 'The requested gate is missing or has changed.')
+      return api.decideGate(gateId, { decision: 'AnotherRound', steerPrompt })
+    },
+
     decideGate: (gateId, request: GateDecisionRequest) =>
       respond(() => {
         const { run, gate } = findGate(gateId)
