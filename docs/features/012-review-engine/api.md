@@ -1279,7 +1279,10 @@ so every deploy used to read everything again.
 **Where it lives.** `Store:Root` (absolute). When it is empty the store sits beside an explicitly set
 `DataProtection:KeyRingPath`: every compose stack sets that to `/state/keyring` on its persistent `/state` volume, so the
 store is `/state/store` there. With neither set it is `%LOCALAPPDATA%\Antiphon\store` on Windows and
-`<data root>/antiphon/store` elsewhere. The root is read once, at startup.
+`<data root>/antiphon/store` elsewhere. The root is read once, at startup. At startup the server logs the resolved root
+and checks that it can be written (it makes the directory and writes and deletes a probe file): `Store root: <path>
+(writable).`, or a warning naming the reason and `Store:Root` when it cannot be, for example a read-only root file system or
+HOME with no key-ring path set (GitHub #323 follow-up). An unwritable store still serves every read as a miss.
 
 **Format.** One file per entry, `<root>/<namespace>/<hash[0..2]>/<hash>` (the hash is the key's SHA-256): a small binary
 header (magic `ALS1`, created, last read, expires, the fetch time, the key, a version such as a commit SHA or an ETag,

@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Store;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -184,6 +185,54 @@ public sealed class LocalStoreTests
         new StoreSettings().For(StoreSettings.CodeOwners).Ttl.ShouldBe(TimeSpan.FromDays(7));
         new StoreSettings { Namespaces = { [StoreSettings.CodeOwners] = new() { MaxBytes = 10 } } }.For(StoreSettings.CodeOwners)
             .Ttl.ShouldBe(TimeSpan.FromDays(7), "a namespace setting keeps the built-in values it does not set");
+    }
+
+    /// <summary>
+    /// GitHub #323 follow-up: at start the sweeper logs the resolved root and whether it can be written: information for a writable root
+    /// (the probe file leaves nothing behind), a warning naming Store:Root for one that cannot be (here, a path under a file).
+    /// </summary>
+    [Test]
+    public void C323_startup_reports_the_store_root_and_warns_when_it_cannot_be_written()
+    {
+        var root = Root();
+        try
+        {
+            var settings = new Monitor(new StoreSettings());
+            var log = new ListLogger();
+            using (var store = Store(root, settings, TimeProvider.System))
+            {
+                LocalStoreSweeper.ReportRoot(store, log);
+                log.Entries.ShouldBe([(LogLevel.Information, $"Store root: {store.Root} (writable).")]);
+                Directory.EnumerateFileSystemEntries(store.Root).ShouldBeEmpty("the probe file is removed");
+            }
+
+            var file = Path.Combine(root, "not-a-directory");
+            File.WriteAllText(file, "x");
+            using var blocked = Store(Path.Combine(file, "store"), settings, TimeProvider.System);
+            log.Entries.Clear();
+            blocked.RootProblem().ShouldNotBeNull();
+            LocalStoreSweeper.ReportRoot(blocked, log);
+            var (level, message) = log.Entries.ShouldHaveSingleItem();
+            level.ShouldBe(LogLevel.Warning);
+            message.ShouldStartWith($"The store root {blocked.Root} cannot be written (");
+            message.ShouldEndWith("Set Store:Root to a writable directory on a persistent volume.");
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    private sealed class ListLogger : ILogger
+    {
+        public List<(LogLevel Level, string Message)> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Entries.Add((logLevel, formatter(state, exception)));
     }
 
     private static LocalStore Store(string root, IOptionsMonitor<StoreSettings> settings, TimeProvider time) =>

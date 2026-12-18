@@ -3443,9 +3443,9 @@
     },
     {
       "path": "server/Application/Interfaces/ICodeHost.cs",
-      "classes": 92,
+      "classes": 93,
       "reason": "cap",
-      "owed": 67,
+      "owed": 68,
       "first": [
         "ReviewDisputedGateSettlementTests",
         "ReviewFileConventionsTests",
@@ -3489,6 +3489,7 @@
         "ReviewExternalTwinsTests",
         "ReviewFileConventionsTests",
         "ReviewFinalPromptTests",
+        "ReviewGateApprovalReviewTests",
         "ReviewGateChecksTests",
         "ReviewGuardTests",
         "ReviewLayerBundleTests",
@@ -3953,16 +3954,18 @@
     },
     {
       "path": "server/Application/Review/ReviewPolicySettingsValidator.cs",
-      "classes": 29,
+      "classes": 30,
       "reason": "cap",
-      "owed": 4,
+      "owed": 5,
       "first": [
+        "ReviewReviewerActivityTests",
         "ReviewRiskTierTests",
         "ReviewRoundsPolicyTests",
         "ReviewRoutedGroupingTests",
         "ReviewRunQueryTests"
       ],
       "owedClasses": [
+        "ReviewReviewerActivityTests",
         "ReviewRiskTierTests",
         "ReviewRoundsPolicyTests",
         "ReviewRoutedGroupingTests",
@@ -10151,9 +10154,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
-      "classes": 98,
+      "classes": 99,
       "reason": "cap",
-      "owed": 73,
+      "owed": 74,
       "first": [
         "ReviewCarryForwardTests",
         "ReviewDeckKindsTests",
@@ -10200,6 +10203,7 @@
         "ReviewFactsBlockTests",
         "ReviewFindingSyncUnitTests",
         "ReviewFixEvidenceTests",
+        "ReviewGateApprovalReviewTests",
         "ReviewGuardTests",
         "ReviewLayerBundleTests",
         "ReviewLayerReviewerCountTests",
@@ -33706,6 +33710,13 @@
       ]
     },
     {
+      "path": "server/Application/Review/Execution/ReviewGateApprovalReview.cs",
+      "classes": [
+        "ReviewEndToEndApiTests",
+        "ReviewGateApprovalReviewTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/Execution/ReviewGateChecks.cs",
       "classes": [
         "ReviewChaserSectionsTests",
@@ -35075,10 +35086,10 @@
         "ReviewFileConventionsTests",
         "ReviewFixEvidenceTests",
         "ReviewFixVerifierTests",
+        "ReviewGateApprovalReviewTests",
         "ReviewPackShardTests",
         "ReviewPackSizeTests",
         "ReviewQueueSectionServiceTests",
-        "ReviewReviewerActivityTests",
         "ReviewSizeDeletedFilesTests",
         "ReviewSizeTests",
         "ReviewSummaryLayoutTests",
@@ -51933,6 +51944,12 @@
       "classes": [
         "LocalStoreTests",
         "ReviewCodeOwnersResolveTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Store/LocalStoreSweeper.cs",
+      "classes": [
+        "LocalStoreTests"
       ]
     },
     {

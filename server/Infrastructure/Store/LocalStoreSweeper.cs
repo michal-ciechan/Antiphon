@@ -14,6 +14,7 @@ public sealed class LocalStoreSweeper(LocalStore store, IOptionsMonitor<StoreSet
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        ReportRoot(store, logger);
         while (!stoppingToken.IsCancellationRequested)
         {
             if (settings.CurrentValue.SweepEnabled)
@@ -41,5 +42,19 @@ public sealed class LocalStoreSweeper(LocalStore store, IOptionsMonitor<StoreSet
                 return;
             }
         }
+    }
+
+    /// <summary>
+    /// GitHub #323 follow-up: once at start, the store's resolved root (<c>Store:Root</c>, else beside the key ring, else the platform
+    /// data folder) and whether it can be written, so a deployment whose default lands on a read-only file system is told at startup
+    /// rather than finding every read a miss.
+    /// </summary>
+    public static void ReportRoot(LocalStore store, ILogger logger)
+    {
+        if (store.RootProblem() is { } problem)
+            logger.LogWarning("The store root {Root} cannot be written ({Reason}): cached data such as CODEOWNERS is fetched again on every use. "
+                + "Set Store:Root to a writable directory on a persistent volume.", store.Root, problem);
+        else
+            logger.LogInformation("Store root: {Root} (writable).", store.Root);
     }
 }

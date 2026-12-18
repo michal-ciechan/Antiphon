@@ -67,6 +67,26 @@ public sealed class LocalStore : ILocalStore, IDisposable
 
     public string Root { get; }
 
+    /// <summary>
+    /// GitHub #323 follow-up: whether <see cref="Root"/> can be written: the directory is made and a probe file written and deleted.
+    /// Null when it can; else why not (a read-only root file system or HOME, a path under a file, no permission).
+    /// </summary>
+    public string? RootProblem()
+    {
+        try
+        {
+            Directory.CreateDirectory(Root);
+            var probe = Path.Combine(Root, $".write-probe-{Guid.NewGuid():N}.tmp");
+            File.WriteAllBytes(probe, []);
+            File.Delete(probe);
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return ex.Message;
+        }
+    }
+
     public async Task<LocalStoreEntry?> GetAsync(string ns, string key, CancellationToken ct, bool includeExpired = false)
     {
         var space = SpaceOf(ns);
