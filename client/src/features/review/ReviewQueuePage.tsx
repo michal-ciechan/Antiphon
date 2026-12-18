@@ -15,6 +15,7 @@ import { FakeApiBanner } from './components/FakeApiBanner'
 import { GatePasses } from './components/GatePasses'
 import { OwnerChips } from './components/OwnerChips'
 import { PersonChip } from './components/PersonChip'
+import { ResolvedAuthorTag } from './components/ResolvedAuthor'
 import { GateKindBadge } from './components/ReviewBadges'
 import { QueryErrorAlert } from './components/ReviewProblem'
 import { NotMeButton } from './queue/NotMeButton'
@@ -132,17 +133,7 @@ function QueueRow({ item, viewer, now }: { item: QueueItemDto; viewer: ReviewVie
       </Table.Td>
       <Table.Td>
         <PersonChip login={run.subject.authorLogin} displayName={run.subject.authorDisplayName} size="xs" room="medium" />
-        {(run.subject.authorResolvedBy || run.subject.openedByLogin !== run.subject.authorLogin) && (
-          <Tooltip
-            multiline
-            w={300}
-            label={`${run.subject.openedByLogin !== run.subject.authorLogin ? `Opened by @${run.subject.openedByLogin}. ` : ''}Author resolved via ${run.subject.authorResolvedBy ?? 'an unknown rule'}.`}
-          >
-            <Text size="10px" c="grape.4">
-              {run.subject.openedByLogin !== run.subject.authorLogin ? `opened by @${run.subject.openedByLogin}` : 'resolved author'}
-            </Text>
-          </Tooltip>
-        )}
+        <ResolvedAuthorTag subject={run.subject} />
       </Table.Td>
       <Table.Td>
         {/* GitHub #287: the assignment said once; the status badge only when it says more than the person chip. */}

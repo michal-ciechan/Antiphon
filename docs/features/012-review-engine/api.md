@@ -67,10 +67,11 @@ interface ReviewSubjectDto {
   id: string; host: ReviewHost; repo: string /* owner/name */; prNumber: number | null
   repositoryKey: string | null /* immutable repository identity issuer|id captured at intake (ReviewSubjects.ProviderRepositoryKey); the key a Repository-scoped workflow save takes (GH-62 S2); null for local and legacy subjects captured without one */
   title: string; url: string | null; authorLogin: string; authorDisplayName: string | null
-  authorResolvedBy: string | null /* e.g. 'Co-authored-by' when the PR author was a service account */
-  openedByLogin: string /* the account that opened the PR; differs from authorLogin when the author was resolved */
+  authorResolvedBy: string | null /* GitHub #346: for a PR a service account opened, the deciding signal: 'requested-by', 'co-authored-by', 'commit-author', 'ticket', 'branch', 'model' (a decision chain chose between people), or 'unknown' (nothing named anyone; authorLogin stays the service account). Null for a PR a person opened. design 11.5 */
+  openedByLogin: string /* the account that opened the PR; differs from authorLogin when the author was resolved. The q qualifier openedby: tests it (GitHub #346) */
   baseRef: string; headRef: string; baseSha: string; headSha: string
   owners: { kind: 'Team' | 'User'; name: string }[] /* code owners of the changed paths */
+  authorResolution?: { by: string; candidates: { login: string; signal: string; evidence: string }[]; modelPick: string | null; modelConfidence: number | null; modelProblem: string | null; commitsProblem: string | null; at: string } | null /* GitHub #346: every person a signal named with what it read, the model's pick and confidence when it chose, why no model chose or the commits were not read; null when the author was not resolved */
 }
 
 interface BlastRadiusDto { reach: number; externalContract: number; data: number; rollbackAtRelease: number; reversalAfterMonths: number; exposure: number } // 1-5 each, or null when not categorised

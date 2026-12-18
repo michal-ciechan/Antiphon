@@ -792,7 +792,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 430,
+      "classes": 431,
       "reason": "allowlist"
     },
     {
@@ -3444,9 +3444,9 @@
     },
     {
       "path": "server/Application/Interfaces/ICodeHost.cs",
-      "classes": 93,
+      "classes": 94,
       "reason": "cap",
-      "owed": 68,
+      "owed": 69,
       "first": [
         "ReviewDependencyGraphTests",
         "ReviewFileConventionsTests",
@@ -3466,6 +3466,7 @@
         "GitHubReactionsTests",
         "GitHubThreadResolutionTests",
         "GuidesApiTests",
+        "ReviewAuthorResolutionTests",
         "ReviewBaseMovedScopeTests",
         "ReviewChaserSectionsTests",
         "ReviewCheckLayersTests",
@@ -34372,6 +34373,18 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewAuthorResolution.cs",
+      "classes": [
+        "ReviewAuthorResolutionTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewAuthorResolver.cs",
+      "classes": [
+        "ReviewEndToEndApiTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewBehindNotice.cs",
       "classes": [
         "ReviewBehindNoticeTests",
@@ -35495,6 +35508,7 @@
       "classes": [
         "DelegateBranchNameTests",
         "ImpactedClassesSelectorTests",
+        "ReviewAuthorResolutionTests",
         "ReviewChaserSectionsTests",
         "ReviewChasersTests",
         "ReviewChecksWaitTests",
@@ -43636,6 +43650,12 @@
         "ReviewTriggerPolicyApiTests",
         "ReviewTrustedProxyViewerTests",
         "TrustedProxyCurrentUserTests"
+      ]
+    },
+    {
+      "path": "server/Application/Settings/ReviewAuthorSettings.cs",
+      "classes": [
+        "ReviewAuthorResolutionTests"
       ]
     },
     {
@@ -58779,6 +58799,7 @@
     {
       "path": "tests/Antiphon.Server.Review.Tests/Review/ReviewRunQueryTests.cs",
       "classes": [
+        "ReviewAuthorResolutionTests",
         "ReviewChaserSectionsTests",
         "ReviewChasersTests",
         "ReviewChecksWaitTests",

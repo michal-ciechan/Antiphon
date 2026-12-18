@@ -63,7 +63,8 @@ public sealed partial class ReviewService(
     ReviewPoller? poller = null,
     IOptions<ReviewPollingSettings>? polling = null,
     IReviewIgnoreStore? ignores = null,
-    IOptions<ReviewQueueSettings>? queueSettings = null)
+    IOptions<ReviewQueueSettings>? queueSettings = null,
+    ReviewAuthorResolver? authors = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
@@ -497,6 +498,9 @@ public sealed partial class ReviewService(
             OpenedByLogin = local ? viewer.Login : pr.AuthorLogin,
             CreatedAt = now,
         };
+        // GitHub #346: a pull request a service account opened is attributed to the person behind it (design 11.5).
+        if (!local && authors is not null)
+            await authors.ApplyAsync(subject, pr, null, ct);
         // GitHub #160: the layered review policy (org, team, workflow graph, the repo file at the base SHA, run overrides) resolved
         // now and stamped on the run. A refused override stops intake here: 400, or 403 for a gate lowered without permission.
         ReviewResolvedPolicy? resolvedPolicy = null;
@@ -858,6 +862,9 @@ public sealed partial class ReviewService(
         var now = Now();
         if (run.Subject.Host == ReviewHost.GitHub && pr.Title.Length > 0)
             run.Subject.Title = pr.Title;
+        // GitHub #346: a new head or an edited body resolves a service account's pull request's author again.
+        if (authors is not null)
+            await authors.ApplyAsync(run.Subject, pr, run.Id, ct);
         run.UpdatedAt = now;
 
         // GitHub #64: the PR's review threads (replies, resolved state, other reviewers' comments), before any terminal state.
@@ -1448,6 +1455,8 @@ public sealed partial class ReviewService(
             throw new ConflictException($"The PR is {pr.State} on the code host; Refresh finishes the run.", "review_run_finished");
         if (run.Subject.Host == ReviewHost.GitHub && pr.Title.Length > 0)
             run.Subject.Title = pr.Title;
+        if (authors is not null)
+            await authors.ApplyAsync(run.Subject, pr, run.Id, ct);
         var previousHead = run.Subject.HeadSha.Length > 0 ? run.Subject.HeadSha : current.HeadSha ?? "";
         var moved = !string.Equals(pr.HeadSha, previousHead, StringComparison.OrdinalIgnoreCase);
         if (parked is not null)
@@ -4603,6 +4612,11 @@ public sealed partial class ReviewService(
         Labels = s.Labels,
         IsDraft = s.IsDraft,
         Size = s.ChangedLines is { } lines ? ReviewIntake.SizeBucket(lines) : null,
+        AuthorResolution = ReviewAuthorResolutionRecord.Read(s.AuthorResolutionJson) is { } resolution
+            ? new ReviewAuthorResolutionDto(resolution.By,
+                resolution.Candidates.Select(c => new ReviewAuthorCandidateDto(c.Login, c.Signal, c.Evidence)).ToList(),
+                resolution.ModelPick, resolution.ModelConfidence, resolution.ModelProblem, resolution.CommitsProblem, resolution.At)
+            : null,
     };
 
     public static NodeExecutionDto ToDto(ReviewNodeExecution n)

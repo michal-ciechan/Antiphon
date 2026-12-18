@@ -1,4 +1,3 @@
-import { UserAvatar } from '../../../shared/people/UserAvatar'
 import { Alert, Anchor, Badge, Box, Button, Group, Paper, Stack, Text, Tooltip } from '@mantine/core'
 import { useState } from 'react'
 import { TbAlertTriangle, TbArrowLeft, TbChecks, TbExternalLink, TbGitBranch, TbMessagePlus, TbPlayerPlay, TbRefresh, TbSend, TbX } from 'react-icons/tb'
@@ -41,6 +40,7 @@ import { PromoteDryRunModal } from './PromoteDryRunModal'
 import { PausedBanner, PauseButton, ReviewLatestButton } from './RunPauseControls'
 import { RunIgnoreControls } from '../components/RunIgnore'
 import { CheckFixesButton } from './CheckFixesModal'
+import { ResolvedAuthorNote } from '../components/ResolvedAuthor'
 import { PendingRoundTimer } from './PendingRoundTimer'
 import { openHumanGate } from './runPause'
 import { ReviewDownloadMenu } from './download/ReviewDownloadMenu'
@@ -199,7 +199,6 @@ export function RunHeader({
   onCloseRun?: () => void
 }) {
   const s = run.subject
-  const openedByOther = s.openedByLogin !== s.authorLogin
   const failed = run.status === 'Failed' ? failedExecution(run) : undefined
   return (
     <Stack gap={6} data-testid="review-run-header">
@@ -278,20 +277,7 @@ export function RunHeader({
           </Text>
           <Group gap={10} mt={4} wrap="wrap">
             <PersonChip login={s.authorLogin} displayName={s.authorDisplayName} size="xs" room="wide" />
-            {openedByOther ? (
-              <Text size="xs" c="grape.3">
-                opened by <UserAvatar login={s.openedByLogin} size="xs" room="wide" />
-                {s.authorResolvedBy ? `, author resolved via ${s.authorResolvedBy}` : ', author resolved'}
-              </Text>
-            ) : (
-              s.authorResolvedBy && (
-                <Tooltip multiline w={320} label={`Resolved author: ${s.authorResolvedBy}`}>
-                  <Badge size="xs" variant="light" color="grape" tt="none">
-                    resolved author
-                  </Badge>
-                </Tooltip>
-              )
-            )}
+            <ResolvedAuthorNote subject={s} />
             <Group gap={4} wrap="nowrap">
               <TbGitBranch size={12} color="var(--mantine-color-dimmed)" />
               <Text size="xs" ff="monospace" c="dimmed">

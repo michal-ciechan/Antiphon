@@ -44,7 +44,9 @@ public sealed partial class ReviewTriggerStore(AppDbContext db,
             .Where(r => !r.DryRun && r.GitHubRepositoryKey != null && r.GitHubPrNumber != null)
             .GroupBy(r => new { r.GitHubRepositoryKey, r.GitHubPrNumber })
             .Select(g => g.OrderByDescending(r => r.StartedAt).ThenByDescending(r => r.Id)
-                .Select(r => new { r.Id, r.GitHubRepositoryKey, r.GitHubPrNumber, r.Status, r.UpdatedAt, r.Subject.Repo, r.Subject.BaseRef, r.Subject.HeadSha, r.Subject.AuthorLogin }).First())
+                // GitHub #346: trigger rules match the author as the code host reports it, so a resolved run gives the opening account.
+                .Select(r => new { r.Id, r.GitHubRepositoryKey, r.GitHubPrNumber, r.Status, r.UpdatedAt, r.Subject.Repo, r.Subject.BaseRef, r.Subject.HeadSha,
+                    AuthorLogin = r.Subject.OpenedByLogin != "" ? r.Subject.OpenedByLogin : r.Subject.AuthorLogin }).First())
             .ToListAsync(ct);
         var closedIds = rows.Where(r => r.Status == ReviewRunStatus.Closed && r.UpdatedAt >= floor.UtcDateTime)
             .Select(r => r.Id).ToArray();

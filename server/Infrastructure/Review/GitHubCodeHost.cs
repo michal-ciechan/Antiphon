@@ -385,7 +385,8 @@ public sealed class GitHubCodeHost(
 
     /// <summary>
     /// GitHub #115: <c>GET compare/{base}...{head}</c>'s <c>commits</c>: the commits on head and not on base, oldest first, each with
-    /// its parents and message (GitHub lists up to 250).
+    /// its parents and message (GitHub lists up to 250). GitHub #346: and its author and committer (git's name and email, and the
+    /// GitHub account each maps to, when one does).
     /// </summary>
     public async Task<IReadOnlyList<CodeHostCommit>?> ListCommitsAsync(CodeHostTarget target, string baseSha, string headSha, CancellationToken ct)
     {
@@ -398,9 +399,24 @@ public sealed class GitHubCodeHost(
                 c.TryGetProperty("parents", out var parents) && parents.ValueKind == JsonValueKind.Array
                     ? parents.EnumerateArray().Select(p => Text(p, "sha")).OfType<string>().ToList()
                     : [],
-                c.TryGetProperty("commit", out var commit) && commit.ValueKind == JsonValueKind.Object ? Text(commit, "message") ?? "" : ""))
+                c.TryGetProperty("commit", out var commit) && commit.ValueKind == JsonValueKind.Object ? Text(commit, "message") ?? "" : "")
+            {
+                Author = CommitPerson(c, "author"),
+                Committer = CommitPerson(c, "committer"),
+            })
             .Where(c => c.Sha.Length > 0)
             .ToList();
+    }
+
+    // GitHub #346: commit.{author|committer} carries git's name and email; the top-level {author|committer} the GitHub account, or null.
+    private static CodeHostCommitPerson? CommitPerson(JsonElement item, string role)
+    {
+        var git = item.TryGetProperty("commit", out var commit) && commit.ValueKind == JsonValueKind.Object
+            && commit.TryGetProperty(role, out var person) && person.ValueKind == JsonValueKind.Object ? person : default;
+        var account = item.TryGetProperty(role, out var user) && user.ValueKind == JsonValueKind.Object ? Text(user, "login") : null;
+        var name = git.ValueKind == JsonValueKind.Object ? Text(git, "name") : null;
+        var email = git.ValueKind == JsonValueKind.Object ? Text(git, "email") : null;
+        return name is null && email is null && account is null ? null : new CodeHostCommitPerson(name, email, account);
     }
 
     /// <summary>GitHub #232: <c>GET tags</c>, up to three pages of 100, as the API orders them.</summary>

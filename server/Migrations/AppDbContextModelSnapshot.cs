@@ -12607,6 +12607,9 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<string>("AuthorResolutionJson")
+                        .HasColumnType("jsonb");
+
                     b.Property<string>("AuthorResolvedBy")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");

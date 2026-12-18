@@ -74,7 +74,26 @@ public sealed record ReviewSubjectDto(
 
     /// <summary>GitHub #280: the size bucket of the counted changed lines (XS, S, M, L, XL); null before intake measured it.</summary>
     public string? Size { get; init; }
+
+    /// <summary>
+    /// GitHub #346: how the author of a pull request a service account opened was resolved: every person a signal named, and the
+    /// model's pick and confidence when it chose between them. Null when the author was not resolved (a person opened it).
+    /// </summary>
+    public ReviewAuthorResolutionDto? AuthorResolution { get; init; }
 }
+
+/// <summary>GitHub #346: one person a signal named (<c>requested-by</c>, <c>co-authored-by</c>, <c>commit-author</c>, <c>ticket</c>, <c>branch</c>).</summary>
+public sealed record ReviewAuthorCandidateDto(string Login, string Signal, string Evidence);
+
+/// <summary>GitHub #346: the stored author resolution; <c>By</c> is the deciding signal, <c>model</c> or <c>unknown</c>.</summary>
+public sealed record ReviewAuthorResolutionDto(
+    string By,
+    IReadOnlyList<ReviewAuthorCandidateDto> Candidates,
+    string? ModelPick,
+    double? ModelConfidence,
+    string? ModelProblem,
+    string? CommitsProblem,
+    DateTime At);
 
 /// <summary>A code owner: <c>Kind</c> is <c>Team</c> or <c>User</c>.</summary>
 public sealed record ReviewOwnerDto(string Kind, string Name);

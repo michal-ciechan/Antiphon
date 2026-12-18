@@ -138,6 +138,10 @@ public sealed class ReviewServiceStore(AppDbContext db) : IReviewServiceStore
     public Task<List<ReviewGate>> OpenGatesTrackedAsync(Guid runId, CancellationToken ct) =>
         db.ReviewGates.Where(g => g.RunId == runId && g.Status != ReviewQueueItemStatus.Done).ToListAsync(ct);
 
+    public Task<List<string>> GateDecidersAsync(Guid runId, CancellationToken ct) =>
+        db.ReviewGates.AsNoTracking().Where(g => g.RunId == runId && g.DecidedAt != null && g.DecidedBy != null)
+            .Select(g => g.DecidedBy!).ToListAsync(ct);
+
     public void AddIteration(ReviewIteration iteration) => db.ReviewIterations.Add(iteration);
 
     public void AddNodeExecution(ReviewNodeExecution node) => db.ReviewNodeExecutions.Add(node);

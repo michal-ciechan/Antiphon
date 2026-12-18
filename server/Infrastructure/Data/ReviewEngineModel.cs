@@ -452,6 +452,7 @@ public partial class AppDbContext
             e.Property(s => s.AuthorLogin).HasMaxLength(200);
             e.Property(s => s.AuthorDisplayName).HasMaxLength(200);
             e.Property(s => s.AuthorResolvedBy).HasMaxLength(200);
+            e.Property(s => s.AuthorResolutionJson).HasColumnType("jsonb");
             e.Property(s => s.OpenedByLogin).HasMaxLength(200);
             e.Property(s => s.BaseRef).HasMaxLength(500);
             e.Property(s => s.HeadRef).HasMaxLength(500);

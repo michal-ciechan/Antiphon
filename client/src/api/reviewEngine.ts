@@ -115,6 +115,27 @@ export type ReviewCodeHostErrorCode = 'review_code_host_rejected' | 'review_code
 
 // ---------------------------------------------------------------- DTOs
 
+/** GitHub #346: one person a signal named (requested-by, co-authored-by, commit-author, ticket, branch), with what it read. */
+export interface ReviewAuthorCandidateDto {
+  login: string
+  signal: string
+  evidence: string
+}
+
+/** GitHub #346: the stored author resolution of a PR a service account opened. */
+export interface ReviewAuthorResolutionDto {
+  /** the deciding signal, model or unknown */
+  by: string
+  candidates: ReviewAuthorCandidateDto[]
+  modelPick: string | null
+  modelConfidence: number | null
+  /** why no model chose when the signals named several people */
+  modelProblem: string | null
+  /** why the commits were not read */
+  commitsProblem: string | null
+  at: string
+}
+
 export interface ReviewSubjectDto {
   id: string
   host: ReviewHost
@@ -125,7 +146,10 @@ export interface ReviewSubjectDto {
   url: string | null
   authorLogin: string
   authorDisplayName: string | null
-  /** e.g. 'Co-authored-by' when the PR author was a service account */
+  /**
+   * GitHub #346: how the author of a PR a service account opened was resolved: requested-by, co-authored-by, commit-author, ticket,
+   * branch, model or unknown (no signal named anyone; the author stays the service account). Null for a PR a person opened.
+   */
   authorResolvedBy: string | null
   /** the account that opened the PR; differs from authorLogin when the author was resolved */
   openedByLogin: string
@@ -148,6 +172,8 @@ export interface ReviewSubjectDto {
   isDraft?: boolean
   /** GitHub #280: the size bucket of the counted changed lines (XS, S, M, L, XL); null before intake measured it. */
   size?: string | null
+  /** GitHub #346: every person a signal named, and the model's pick when it chose; null when the author was not resolved. */
+  authorResolution?: ReviewAuthorResolutionDto | null
 }
 
 export interface CodeOwnerDto {

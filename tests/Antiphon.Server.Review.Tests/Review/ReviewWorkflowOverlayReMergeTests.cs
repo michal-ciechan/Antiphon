@@ -312,10 +312,11 @@ public class ReviewWorkflowOverlayReMergeTests
     public void C2164_ReviewService_trailing_parameters_and_getting_started_sentences()
     {
         var parameters = typeof(ReviewService).GetConstructors().Single().GetParameters();
-        var trailing = parameters[^8..];
-        // GitHub #333: the polling settings (the behind-run checks throttle); GitHub #344: then the ignore store and the queue settings.
+        var trailing = parameters[^9..];
+        // GitHub #333: the polling settings (the behind-run checks throttle); GitHub #344: then the ignore store and the queue settings;
+        // GitHub #346: then the author resolver.
         trailing.Select(parameter => parameter.Name).ShouldBe(
-            ["overlayMergeAgent", "overlayLayers", "activation", "activationInputs", "poller", "polling", "ignores", "queueSettings"]);
+            ["overlayMergeAgent", "overlayLayers", "activation", "activationInputs", "poller", "polling", "ignores", "queueSettings", "authors"]);
         var completions = parameters.Single(parameter => parameter.Name == "completions");
         completions.Position.ShouldBeLessThan(trailing[0].Position);
         foreach (var optional in trailing.Prepend(completions))

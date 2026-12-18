@@ -30,6 +30,9 @@ public static class ReviewIntakeSteps
         var snapshot = await walk.Services.GetRequiredService<ReviewIntake>().ReadAsync(walk.Run.Subject, ct, pin: pin);
         if (walk.Run.Subject.Host == ReviewHost.GitHub && snapshot.PullRequest.Title.Length > 0)
             walk.Run.Subject.Title = snapshot.PullRequest.Title;
+        // GitHub #346: each round's read of the PR resolves a service account's pull request's author again when it moved.
+        if (pin is null && walk.Services.GetService<ReviewAuthorResolver>() is { } authors)
+            await authors.ApplyAsync(walk.Run.Subject, snapshot.PullRequest, walk.Run.Id, ct);
         ReviewIntake.Apply(walk.Run.Subject, walk.Iteration, execution, snapshot, execution.StartedAt ?? walk.Now());
         walk.Run.BaseTipSha = snapshot.PullRequest.BaseSha;
         if (ReviewIntake.EndedStatus(snapshot.PullRequest) is { } ended && walk.Run.Subject.PrNumber is not null && pin is null)

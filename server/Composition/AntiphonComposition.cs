@@ -328,6 +328,11 @@ internal static class AntiphonComposition
             .Bind(builder.Configuration.GetSection(ReviewQueueSettings.SectionName))
             .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<ReviewQueueSettings>, ReviewQueueSettingsValidator>();
+        // GitHub #346: author resolution for pull requests a service account opened; a blank entry or a bad pattern stops startup.
+        builder.Services.AddOptions<ReviewAuthorSettings>()
+            .Bind(builder.Configuration.GetSection(ReviewAuthorSettings.SectionName))
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<ReviewAuthorSettings>, ReviewAuthorSettingsValidator>();
         // GitHub #138: file classes for the decision diff window (and #137's size exclusions); a bad class name or glob stops startup.
         builder.Services.AddOptions<ReviewFileSettings>()
             .Bind(builder.Configuration.GetSection(ReviewFileSettings.SectionName))
@@ -1953,6 +1958,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<CodeHostRouter>();
         builder.Services.AddSingleton<ReviewConfigEvents>();
         builder.Services.AddScoped<ReviewIntake>();
+        // GitHub #346: resolves the person behind a service account's pull request at intake and on each later read.
+        builder.Services.AddScoped<ReviewAuthorResolver>();
         // The "New review" text box (POST /api/review-runs/resolve, Review:Intake): patterns first, then a cheap model.
         builder.Services.AddSingleton<IReviewIntakeGit, ReviewIntakeGit>();
         builder.Services.AddScoped<ReviewIntakeResolver>();

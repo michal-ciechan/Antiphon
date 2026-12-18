@@ -116,6 +116,23 @@ public sealed class CardStore(AppDbContext db) : ICardStore
             .ToListAsync(ct);
     }
 
+    public async Task<List<CardTicketPeople>> TicketPeopleAsync(IReadOnlyCollection<string> keys, CancellationToken ct)
+    {
+        var upper = keys.Select(k => k.ToUpperInvariant()).Distinct().ToList();
+        if (upper.Count == 0)
+            return [];
+        var rows = await db.Cards.AsNoTracking()
+            .Where(c => upper.Contains(c.Identifier.ToUpper())
+                || (c.ExternalIssueRef != null && upper.Contains(c.ExternalIssueRef.ExternalKey.ToUpper())))
+            .Select(c => new { c.Id, c.Identifier, External = c.ExternalIssueRef != null ? c.ExternalIssueRef.ExternalKey : null, c.OwnerLogin, c.CreatedByLogin })
+            .ToListAsync(ct);
+        return upper
+            .Select(key => rows.Where(r => r.Identifier.ToUpperInvariant() == key || r.External?.ToUpperInvariant() == key)
+                .DistinctBy(r => r.Id).ToList() is [var only] ? new CardTicketPeople(key, only.OwnerLogin, only.CreatedByLogin) : null)
+            .OfType<CardTicketPeople>()
+            .ToList();
+    }
+
     public Task<string?> FindBoardNameAsync(Guid boardId, CancellationToken ct) =>
         db.Boards.AsNoTracking()
                 .Where(b => b.Id == boardId)

@@ -29,6 +29,13 @@ import type {
 import { botApproval, candidateDecision, noHumanApproval } from './nodeDecisionFixture'
 import { DEFAULT_WORKFLOW, NODE_KIND_BY_ID } from './workflowSeed'
 
+/** GitHub #346: the evidence line each seeded resolution's signal read. */
+const RESOLUTION_EVIDENCE: Record<string, (author: string, headRef: string) => string> = {
+  'co-authored-by': (author) => `Co-authored-by: ${author} <${author}@users.noreply.github.com>`,
+  'commit-author': (author) => `author of 3f2a9c1: ${author} <${author}@lumen.example>`,
+  ticket: (author, headRef) => `${(headRef.match(/card-\d+/i)?.[0] ?? 'CARD-1').toUpperCase()} belongs to @${author}`,
+}
+
 /**
  * Seed data for the in-memory review API. Fictional org ("lumen"), people, PRs and incidents,
  * adapted from the review-engine proposal mocks. Times are minutes before `now`, so the data looks
@@ -516,7 +523,7 @@ const RUN_SEEDS: RunSeed[] = [
     iterations: [{ startMinAgo: 1, headSha: 'a07f5e2', reviewers: [], verifyModel: 'haiku', outcome: { kind: 'running', until: 'categorise' } }],
   },
   {
-    n: 621, repo: 'lumen/payments-api', pr: 621, title: 'Bump Npgsql from 9.0.3 to 9.0.4', headRef: 'renovate/npgsql-9.x', author: 'ksato', resolvedBy: 'Dependency owner in CODEOWNERS (/Directory.Packages.props)', openedBy: 'renovate[bot]',
+    n: 621, repo: 'lumen/payments-api', pr: 621, title: 'Bump Npgsql from 9.0.3 to 9.0.4', headRef: 'renovate/npgsql-9.x', author: 'ksato', resolvedBy: 'commit-author', openedBy: 'renovate[bot]',
     owners: ['payments-core'], teamKey: 'payments-core', status: 'Queued', stage: 'Intake', round: 1, botOnlyRounds: 0,
     needsHumanApproval: null, waitingOn: 'Bot', startedMinAgo: 1, updatedMinAgo: 1, blast: null, categories: [],
     iterations: [{ startMinAgo: 1, headSha: '5d20e8b', reviewers: [], verifyModel: 'haiku', outcome: { kind: 'queued' } }],
@@ -577,14 +584,14 @@ const RUN_SEEDS: RunSeed[] = [
     ],
   },
   {
-    n: 617, repo: 'lumen/payments-api', pr: 617, title: 'Hotfix: correct VAT rounding on invoices', headRef: 'hotfix/vat-rounding', author: 'hmartin', resolvedBy: 'Co-authored-by trailer on 2/2 commits', openedBy: 'release-train',
+    n: 617, repo: 'lumen/payments-api', pr: 617, title: 'Hotfix: correct VAT rounding on invoices', headRef: 'hotfix/vat-rounding', author: 'hmartin', resolvedBy: 'co-authored-by', openedBy: 'release-train',
     owners: ['payments-core'], teamKey: 'payments-core', status: 'AtGate', stage: 'HumanGate', round: 1, botOnlyRounds: 0,
     needsHumanApproval: true, waitingOn: 'Humans', startedMinAgo: 6 * 60 + 30, updatedMinAgo: 6 * 60,
     blast: blast(2, 0.2, 0.3, 1, 2, 4), categories: ['hotfix', 'invoicing'],
     iterations: [{ startMinAgo: 6 * 60 + 25, headSha: 'c40d1e7', reviewers: [R('correctness', 'sonnet')], verifyModel: 'haiku', outcome: { kind: 'human-approve' } }],
   },
   {
-    n: 1835, repo: 'lumen/antiphon', pr: 1835, title: 'Status checks: throttle progress descriptions', headRef: 'delegate/card-1860-status-throttle', author: 'grao', resolvedBy: 'Co-authored-by trailer on 4/4 commits', openedBy: 'antiphon-delegate',
+    n: 1835, repo: 'lumen/antiphon', pr: 1835, title: 'Status checks: throttle progress descriptions', headRef: 'delegate/card-1860-status-throttle', author: 'grao', resolvedBy: 'ticket', openedBy: 'antiphon-delegate',
     owners: ['platform-runtime'], teamKey: 'platform-runtime', status: 'AwaitingMerge', stage: 'BranchMaintenance', round: 2, botOnlyRounds: 2,
     needsHumanApproval: false, waitingOn: 'Author', startedMinAgo: 9 * 60, updatedMinAgo: 3 * 60,
     blast: blast(1, 0.1, 0.02, 1, 1, 2), categories: ['chore'],
@@ -1090,6 +1097,18 @@ export function createSeed(now: number): FakeSeed {
       authorDisplayName: personName(s.author),
       authorResolvedBy: s.resolvedBy ?? null,
       openedByLogin: s.openedBy ?? s.author,
+      // GitHub #346: what the deciding signal read.
+      authorResolution: s.resolvedBy
+        ? {
+            by: s.resolvedBy,
+            candidates: [{ login: s.author, signal: s.resolvedBy, evidence: RESOLUTION_EVIDENCE[s.resolvedBy]?.(s.author, s.headRef) ?? s.resolvedBy }],
+            modelPick: null,
+            modelConfidence: null,
+            modelProblem: null,
+            commitsProblem: null,
+            at: '2026-12-01T09:00:00Z',
+          }
+        : null,
       baseRef: 'main',
       headRef: s.headRef,
       baseSha: sha(`${s.n}:base`),
