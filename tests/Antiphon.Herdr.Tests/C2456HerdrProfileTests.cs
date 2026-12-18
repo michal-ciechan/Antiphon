@@ -210,6 +210,7 @@ public sealed class C2456HerdrProfileTests
 
         fake.Profile = FakeHerdrProfile.V095 with { Version = "0.9.4" };
         fake.ErrorIdOverride = "unrelated";
+        fake.FailMethod(Subscribe, Missing);
         await Should.ThrowAsync<HerdrProtocolException>(ReadAsync);
         fake.ErrorIdOverride = null;
         callbacks.ShouldBe(0);
@@ -337,7 +338,11 @@ public sealed class C2456HerdrProfileTests
         finally
         {
             await pump.StopAsync(CancellationToken.None).WaitAsync(Join);
-            if (pump.ExecuteTask != null) await pump.ExecuteTask.WaitAsync(Join);
+            if (pump.ExecuteTask is { } execution)
+            {
+                try { await execution.WaitAsync(Join); }
+                catch (OperationCanceledException) when (execution.IsCanceled) { }
+            }
             await runtime.KillAsync(id, TimeSpan.FromSeconds(2), CancellationToken.None);
             await runtime.DisposeAsync();
             root.Delete(true);
