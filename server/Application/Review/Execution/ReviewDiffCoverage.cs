@@ -115,15 +115,22 @@ public sealed record ReviewDiffCoverage(int Iteration, int Changed, int Whole, i
     /// </summary>
     public static IReadOnlyList<ReviewGroupCoverage> MeasureGroups(IReadOnlySet<string> changed, IReadOnlySet<string> sharedWhole,
         IReadOnlyList<(string GroupKey, int PackTokens)> packs, IReadOnlyList<ReviewPackShard> shards, IReadOnlyList<ReviewPackGroupFiles> relevant,
-        IReadOnlyList<ReviewContextRead> reads)
+        IReadOnlyList<ReviewContextRead> reads, IReadOnlyList<ReviewGroup>? groups = null)
     {
+        // Only the shard is shared with the original. A replica has its own checks, reads and pack estimate.
+        var settingsKeys = (groups ?? []).GroupBy(g => g.Key, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First().SettingsGroupKey, StringComparer.Ordinal);
+        var shares = shards.ToLookup(s => s.GroupKey, StringComparer.Ordinal);
+        var files = relevant.ToLookup(r => r.GroupKey, StringComparer.Ordinal);
+        var positiveReads = reads.Where(r => r.Reads > 0 && changed.Contains(r.Path)).ToLookup(r => r.GroupKey, r => r.Path, StringComparer.Ordinal);
         var result = new List<ReviewGroupCoverage>();
         foreach (var (key, tokens) in packs)
         {
-            var share = shards.FirstOrDefault(s => s.GroupKey == key);
+            var settingsKey = settingsKeys.GetValueOrDefault(key, key);
+            var share = shares[settingsKey].FirstOrDefault();
             var whole = sharedWhole.Concat(share?.Paths ?? []).Where(changed.Contains).ToHashSet(StringComparer.Ordinal);
-            var opened = reads.Where(r => r.GroupKey == key && r.Reads > 0 && changed.Contains(r.Path)).Select(r => r.Path).ToHashSet(StringComparer.Ordinal);
-            var pointed = relevant.FirstOrDefault(r => r.GroupKey == key)?.Relevant ?? [];
+            var opened = positiveReads[key].ToHashSet(StringComparer.Ordinal);
+            var pointed = files[key].FirstOrDefault()?.Relevant ?? [];
             var unseen = pointed.Where(p => !whole.Contains(p) && !opened.Contains(p)).ToList();
             result.Add(new(key, whole.Count, opened.Count, pointed.Count, unseen.Count, tokens, (int)Math.Min((share?.Chars ?? 0) / 4, int.MaxValue))
             {
@@ -172,28 +179,35 @@ public sealed record ReviewDiffCoverage(int Iteration, int Changed, int Whole, i
     }
 
     /// <summary>
-    /// The summary comment's coverage paragraph, or null when every changed file was whole in a pack and no step skipped any (the
-    /// default body then stays as it was): the line (server-written counts and names), then the unseen production files (the first
-    /// <see cref="MaxInSummary"/>), each a code span so no path is read as Markdown.
+    /// The partial coverage paragraph with up to <see cref="MaxInSummary"/> unseen production paths, and a collapsed table
+    /// whenever group measurements exist. In compact mode protect free text before adding the table's own fold.
     /// </summary>
-    public string? SummaryLine(string newline)
+    public string? SummaryLine(string newline, bool compact = false)
     {
-        if (!Partial)
+        if (!Partial && Groups.Count == 0)
             return null;
-        var text = $"**Diff coverage:** {Describe()}.";
-        if (UnseenProduction.Count > 0)
+        string Display(string value) => compact ? ReviewCompactSummary.Inert(value) : value;
+        var text = "";
+        if (Partial)
         {
-            text += $"{newline}Production files no reviewer saw: {string.Join(", ", UnseenProduction.Take(MaxInSummary).Select(p => $"`{p.Replace("`", "'")}`"))}";
-            text += ProductionUnseen > MaxInSummary ? $" and {ProductionUnseen - MaxInSummary} more." : ".";
+            text = $"**Diff coverage:** {Display(Describe())}.";
+            if (UnseenProduction.Count > 0)
+            {
+                var paths = UnseenProduction.Take(MaxInSummary).Select(p => $"`{Display(p.Replace("`", "'"))}`");
+                text += $"{newline}Production files no reviewer saw: {string.Join(", ", paths)}";
+                text += ProductionUnseen > MaxInSummary ? $" and {ProductionUnseen - MaxInSummary} more." : ".";
+            }
         }
 
         // GitHub #327: per reviewer group, collapsed: what each saw, what its checks pointed at that it did not see, and its pack's size.
         if (Groups.Count > 0)
         {
-            text += $"{newline}{newline}<details><summary>Coverage per reviewer group</summary>{newline}{newline}"
+            if (text.Length > 0)
+                text += newline + newline;
+            text += $"<details><summary>Coverage per reviewer group</summary>{newline}{newline}"
                 + $"| Group | Whole | Opened | Pointed at, unseen | Pack tokens |{newline}|---|---:|---:|---:|---:|{newline}";
             foreach (var group in Groups)
-                text += $"| `{group.GroupKey.Replace("`", "'").Replace("|", "/")}` | {group.Whole} | {group.Opened} | {group.RelevantUnseen} of {group.Relevant} | "
+                text += $"| `{Display(group.GroupKey.Replace("`", "'").Replace("|", "/"))}` | {group.Whole} | {group.Opened} | {group.RelevantUnseen} of {group.Relevant} | "
                     + $"{group.PackTokens.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} |{newline}";
             if (DiffBudgetTokens is { } budget)
                 text += $"{newline}The shared diff used {(DiffTokens ?? 0).ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} of its "
@@ -223,7 +237,7 @@ public sealed record ReviewDiffCoverage(int Iteration, int Changed, int Whole, i
     /// <paramref name="findingFiles"/> are the iteration's findings' files (GitHub #296).
     /// </summary>
     internal static async Task<ReviewDiffCoverage?> MeasureAsync(ReviewWalk walk, IReadOnlyList<ReviewContextRead> reads, IReadOnlySet<string> shadowKeys,
-        IEnumerable<string> findingFiles, CancellationToken ct)
+        IReadOnlyList<ReviewGroup> reviewerGroups, IEnumerable<string> findingFiles, CancellationToken ct)
     {
         var packs = ReviewWalk.Output<PacksOutput>(walk.LatestOf(Workflows.ReviewWorkflowSteps.BuildPacks));
         if (packs is null || packs.Mode != ReviewPackContextMode.Diff || packs.LedgerIncluded + packs.LedgerExcluded == 0)
@@ -248,7 +262,7 @@ public sealed record ReviewDiffCoverage(int Iteration, int Changed, int Whole, i
         // GitHub #327: per real group (shadow groups do not count), from the packs' record of each group's share and pointed-at files.
         var groups = packs.GroupFiles is null ? []
             : MeasureGroups(changed, sharedWhole, packs.Packs.Where(p => !shadowKeys.Contains(p.Group)).Select(p => (p.Group, p.Tokens)).ToList(),
-                packs.Shards ?? [], packs.GroupFiles, reads);
+                packs.Shards ?? [], packs.GroupFiles, reads, reviewerGroups);
         return Measure(walk.Iteration.Iteration, scope.Files.Select(f => (f.Path, classifier.Classify(f.Path))).ToList(), whole, opened, skipped,
             packs.Outlined?.ToHashSet(StringComparer.Ordinal)) with
         {

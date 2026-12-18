@@ -103,6 +103,10 @@ public sealed record ReviewPackDiff(IReadOnlyList<ReviewPackDiffPart> Parts, IRe
     [JsonIgnore]
     public IReadOnlyDictionary<string, string> Sections { get; init; } = new Dictionary<string, string>();
 
+    // Each group describes its own share against the same prefix.
+    internal IReadOnlySet<string> OutlinedPaths { get; } = Files.Where(f => f.State == ReviewPackDiffState.Outlined)
+        .Select(f => f.Path).ToHashSet(StringComparer.Ordinal);
+
     /// <summary>
     /// GitHub #331: the characters of summarised-class files that went whole into the diff (a class whose <c>InPack</c> is <c>whole</c>, or a
     /// diff of summarised files alone); 0 when they were all counted. Not serialized.
@@ -201,8 +205,19 @@ public sealed record ReviewPackDiff(IReadOnlyList<ReviewPackDiffPart> Parts, IRe
             }
         }
 
-        // GitHub #327: an added file that did not fit shows an outline (its signatures), within a quarter of the budget, outside it.
-        var outlineRoom = forDeck ? 0L : budget / OutlineShare;
+        // Share the extra quarter among cut additions in rank order. A short excerpt leaves more for the next file.
+        var outlineRoom = forDeck ? 0 : budget / OutlineShare;
+        var additions = outlineRoom > 0 ? ordered.Where(f => !whole.Contains(f.Path) && IsAdded(f)).ToList() : [];
+        var outlines = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (var i = 0; i < additions.Count && outlineRoom > 0; i++)
+        {
+            var target = outlineRoom / (additions.Count - i);
+            if (Outline(additions[i], target, outlineRoom) is not { } outline)
+                continue;
+            outlines.Add(additions[i].Path, outline);
+            outlineRoom -= outline.Length;
+        }
+
         foreach (var file in ordered)
         {
             string text;
@@ -211,10 +226,9 @@ public sealed record ReviewPackDiff(IReadOnlyList<ReviewPackDiffPart> Parts, IRe
                 states[file.Path] = ReviewPackDiffState.Full;
                 text = file.Text;
             }
-            else if (outlineRoom > 0 && IsAdded(file) && Outline(file) is { } outline && outline.Length <= outlineRoom)
+            else if (outlines.TryGetValue(file.Path, out var outline))
             {
                 states[file.Path] = ReviewPackDiffState.Outlined;
-                outlineRoom -= outline.Length;
                 text = outline;
             }
             else
@@ -236,10 +250,14 @@ public sealed record ReviewPackDiff(IReadOnlyList<ReviewPackDiffPart> Parts, IRe
         var text = new StringBuilder().Append("### ").Append(file.Path).Append(": ").Append(ReviewFileClassifier.Label(file.Class))
             .Append(" file over the diff budget, +").Append(file.Added.ToString(CultureInfo.InvariantCulture)).Append(" -")
             .Append(file.Removed.ToString(CultureInfo.InvariantCulture)).Append(" lines; hunk headers only, open the file to review it\n");
-        var headers = file.Text.Split('\n').Where(l => l.StartsWith("@@", StringComparison.Ordinal)).Select(l => l.TrimEnd('\r')).ToList();
-        foreach (var header in headers)
-            text.Append(header.Length > MaxHeaderChars ? header[..MaxHeaderChars] + " ..." : header).Append('\n');
+        AppendHeaders(text, file);
         return text.ToString();
+    }
+
+    private static void AppendHeaders(StringBuilder text, RankedDiffFile file)
+    {
+        foreach (var header in file.Text.Split('\n').Where(l => l.StartsWith("@@", StringComparison.Ordinal)).Select(l => l.TrimEnd('\r')))
+            text.Append(header.Length > MaxHeaderChars ? header[..MaxHeaderChars] + " ..." : header).Append('\n');
     }
 
     /// <summary>GitHub #327: whether every hunk of the file starts at <c>-0,0</c>: the file is new in this scope.</summary>
@@ -250,33 +268,46 @@ public sealed record ReviewPackDiff(IReadOnlyList<ReviewPackDiffPart> Parts, IRe
     /// <summary>
     /// GitHub #327: an added file over the budget as a line of counts, its hunk header and an outline: its type and member signatures with
     /// their line numbers at the head (<see cref="ReviewOutline"/>), or its first <see cref="OutlineFirstLines"/> lines when none is
-    /// found, at most <see cref="MaxOutlineLines"/> lines and <see cref="MaxOutlineChars"/> characters. Null when it has no added line.
+    /// found, at most <see cref="MaxOutlineLines"/> lines and <see cref="MaxOutlineChars"/> characters. Allow the first useful
+    /// entry to exceed the target. Return null if even that entry cannot fit in the remaining room.
     /// </summary>
-    internal static string? Outline(RankedDiffFile file)
+    private static string? Outline(RankedDiffFile file, int target, int room)
     {
+        var limit = Math.Min(room, MaxOutlineChars);
+        target = Math.Min(target, limit);
         var added = ReviewOutline.AddedLines(file.Text);
         if (added.Count == 0)
             return null;
         var signatures = added.Where(l => ReviewOutline.IsSignature(file.Path, l.Text)).ToList();
         var shown = signatures.Count > 0 ? signatures : added.Take(OutlineFirstLines).ToList();
         var text = new StringBuilder().Append("### ").Append(file.Path).Append(": ").Append(ReviewFileClassifier.Label(file.Class))
-            .Append(" file added, over the diff budget, +").Append(file.Added.ToString(CultureInfo.InvariantCulture)).Append(" lines; ")
-            .Append(signatures.Count > 0 ? "outline of its declarations" : $"its first {shown.Count} lines")
-            .Append(" (line: text), open the file to review it\n");
-        foreach (var header in file.Text.Split('\n').Where(l => l.StartsWith("@@", StringComparison.Ordinal)).Select(l => l.TrimEnd('\r')))
-            text.Append(header.Length > MaxHeaderChars ? header[..MaxHeaderChars] + " ..." : header).Append('\n');
+            .Append(" file added, over the diff budget, +").Append(file.Added.ToString(CultureInfo.InvariantCulture)).Append(" lines; ");
+        var labelStart = text.Length;
+        var label = signatures.Count > 0 ? "outline of its declarations" : $"its first {shown.Count} lines";
+        text.Append(label).Append(" (line: text), open the file to review it\n");
+        AppendHeaders(text, file);
         var listed = 0;
+        var hasContent = false;
         foreach (var (line, body) in shown)
         {
             var entry = $"{line.ToString(CultureInfo.InvariantCulture),5}: {(body.Length > 160 ? body[..160] + " ..." : body)}\n";
-            if (listed == MaxOutlineLines || text.Length + entry.Length > MaxOutlineChars)
+            if (listed == MaxOutlineLines || text.Length + entry.Length > (hasContent ? target : limit))
                 break;
             text.Append(entry);
+            hasContent |= body.Length > 0;
             listed++;
         }
 
+        if (!hasContent)
+            return null;
         if (listed < shown.Count)
-            text.Append("   ... ").Append((shown.Count - listed).ToString(CultureInfo.InvariantCulture)).Append(" more\n");
+        {
+            if (signatures.Count == 0)
+                text.Replace(label, "head excerpt", labelStart, label.Length);
+            var marker = $"   ... {(shown.Count - listed).ToString(CultureInfo.InvariantCulture)} more\n";
+            if (text.Length + marker.Length <= target)
+                text.Append(marker);
+        }
         return text.ToString();
     }
 

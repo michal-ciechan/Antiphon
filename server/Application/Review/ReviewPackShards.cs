@@ -3,7 +3,7 @@ using System.Text;
 namespace Antiphon.Server.Application.Review;
 
 /// <summary>
-/// GitHub #295: one reviewer group's share of the diff the shared prefix cut to hunk headers: the whole sections of <see cref="Paths"/>,
+/// GitHub #295: one reviewer group's share of the diff the shared prefix cut to headers or outlines: the whole sections of <see cref="Paths"/>,
 /// <see cref="Chars"/> characters in all. <see cref="OverBudget"/> when a production file no group had room for was given to it anyway.
 /// </summary>
 public sealed record ReviewPackShard(string GroupKey, IReadOnlyList<string> Paths, long Chars, bool OverBudget);
@@ -77,7 +77,10 @@ public static class ReviewPackShards
         var text = $"{given.Count} of {cut.Count} {(cut.Count == 1 ? "file" : "files")} over the shared budget whole in {list.Count} "
             + $"{(list.Count == 1 ? "group's pack" : "groups' packs")} ({production.Count(f => given.Contains(f.Path))} of {production.Count} production)";
         if (list.Count == 0)
-            text += "; PackShardTokenBudget is 0 or there is no reviewer group, so they are hunk headers only";
+        {
+            var form = SharedForm(cut.Count(f => f.State == ReviewPackDiffState.Outlined), cut.Count);
+            text += $"; PackShardTokenBudget is 0 or there is no reviewer group, so they are {form}";
+        }
         var over = list.Count(s => s.OverBudget);
         if (over > 0)
             text += $"; {over} {(over == 1 ? "group runs" : "groups run")} over PackShardTokenBudget to hold a production file";
@@ -87,11 +90,18 @@ public static class ReviewPackShards
     /// <summary>The group's shard as a pack section: a heading, one line on what it is, and the files' whole diff sections in changed-file order.</summary>
     public static string Section(ReviewPackShard shard, ReviewPackDiff packDiff)
     {
+        var form = SharedForm(shard.Paths.Count(packDiff.OutlinedPaths.Contains), shard.Paths.Count);
         var text = new StringBuilder().AppendLine().AppendLine("## Diff given to this group")
             .Append("The shared diff above shows these ").Append(shard.Paths.Count).Append(shard.Paths.Count == 1 ? " file" : " files")
-            .AppendLine(" as hunk headers only; here is their whole diff. Other reviewer groups hold the whole diff of the other files cut to headers.");
+            .Append(" as ").Append(form).Append("; here is their whole diff.");
+        if (packDiff.OutlinedPaths.Count == 0)
+            text.Append(" Other reviewer groups hold the whole diff of the other files cut to headers.");
+        text.AppendLine();
         foreach (var path in shard.Paths)
             text.Append(packDiff.Sections.GetValueOrDefault(path) ?? "");
         return text.ToString();
     }
+
+    private static string SharedForm(int outlined, int total) =>
+        outlined == 0 ? "hunk headers only" : outlined == total ? "outlines" : "outlines or hunk headers";
 }

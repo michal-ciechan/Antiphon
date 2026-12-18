@@ -96,9 +96,14 @@ internal static class ReviewSummaryRenderer
         // GitHub #155 follow-up: findings shown on their facts score that the round row's FactsBlock rule keeps from blocking; with the
         // rule off (the default) there are none and the body is unchanged.
         var factsHeld = policy is null ? null : FactsHeld(ReviewRoundsPolicy.FactsHeld(inline.Concat(summaryOnly), walk.Run.Round, policy));
-        // GitHub #295: the diff coverage when some changed file was not whole in a pack; full coverage adds nothing.
-        var coverage = ReviewWalk.Output<CollateOutput>(walk.LatestOf("CollateFindings"))?.DiffCoverage?.SummaryLine(newline);
-        var footer = Footer(belowBar, verify, verifySkipped, newline, fixCheck, PolicyPaths(walk.Run.EffectivePolicy, newline), carried, factsHeld, coverage);
+        var coverage = ReviewWalk.Output<CollateOutput>(walk.LatestOf("CollateFindings"))?.DiffCoverage;
+        var footer = Footer(belowBar, verify, verifySkipped, newline, fixCheck, PolicyPaths(walk.Run.EffectivePolicy, newline), carried, factsHeld);
+        string Closing(bool folded)
+        {
+            // Keep the generated coverage fold live. SummaryLine protects its own path and group text.
+            var text = folded ? ReviewCompactSummary.Inert(footer) : footer;
+            return coverage?.SummaryLine(newline, folded) is { } line ? text + newline + line + newline : text;
+        }
         // GitHub #92: summary-only findings in full, when the repo's policy asks for it.
         var details = policy?.SummaryOnlyDetails ?? false;
         // GitHub #193: each entry's "Not inline" reason is the rule that placed it (as the run page names it), not always the diff.
@@ -111,11 +116,11 @@ internal static class ReviewSummaryRenderer
         ReviewRunUsage? usage = null;
         var costLine = policy is null ? null : ReviewRunUsage.FooterFor(walk, policy, "publish", newline);
         var costFooter = costLine is not null ? $"{newline}{costLine}{newline}" : "";
-        var closing = footer + costFooter;
         // GitHub #278: SummaryShape compact folds the default body into one <details> block, the cost footer nested last; an authored
         // template keeps its own shape. Off (the default) adds nothing, so the default body is the legacy body byte for byte.
         Func<string, string> shape = body => body;
         var compact = ReviewCompactSummary.IsOn(policy);
+        var closing = compact ? Closing(true) : Closing(false) + costFooter;
         // The open findings by severity, this round's and the still-open carried ones: the compact line and the #278 template slots.
         var counts = ReviewCompactSummary.Counts.Of(inline.Concat(summaryOnly).Select(f => f.Severity)
             .Concat((carriedFindings ?? []).Select(c => c.Severity)));
@@ -129,7 +134,6 @@ internal static class ReviewSummaryRenderer
             // CARD-2487 review D-1: no model-written details tag (the deck card preview on the run link, a fix-check citation, a carried
             // finding's detail) may close the block early; the header and footer are server-written apart from such text.
             standardHeader = ReviewCompactSummary.Inert(standardHeader);
-            closing = ReviewCompactSummary.Inert(footer);
             var line = ReviewCompactSummary.Line(ReviewCompactSummary.Verdict(counts, null, "no open findings"), walk.Run.Round, counts,
                 ReviewRunUsage.From(walk).RunUrl, ReviewCompactSummary.Cost(walk, policy!));
             shape = body => ReviewCompactSummary.Wrap(line, body, costLine, newline);
@@ -208,7 +212,7 @@ internal static class ReviewSummaryRenderer
                 ? $"{walk.Run.Subject.Repo} #{number}" : walk.Run.Subject.Repo),
             "round" => walk.Run.Round.ToString(CultureInfo.InvariantCulture),
             "iteration" => walk.Iteration.Iteration.ToString(CultureInfo.InvariantCulture),
-            "defaultBody" => (heading + Findings(inline, summaryOnly, literal: true, newline, details: details, notInline: notInline).Body + footer).TrimEnd(),
+            "defaultBody" => (heading + Findings(inline, summaryOnly, literal: true, newline, details: details, notInline: notInline).Body + Closing(false)).TrimEnd(),
             "findings" => Findings(inline, summaryOnly, literal: true, newline, details: details, notInline: notInline).Body.TrimEnd(),
             "belowBar" => BelowBar(belowBar) ?? "",
             "verification" => Verification(verify, verifySkipped) ?? "",
@@ -329,7 +333,7 @@ internal static class ReviewSummaryRenderer
     }
 
     private static string Footer(int belowBar, VerifyOutput? verify, bool verifySkipped, string newline, string? fixCheck = null,
-        string? policyPaths = null, string? carried = null, string? factsHeld = null, string? coverage = null)
+        string? policyPaths = null, string? carried = null, string? factsHeld = null)
     {
         var text = new StringBuilder();
         if (BelowBar(belowBar) is { } below)
@@ -347,8 +351,6 @@ internal static class ReviewSummaryRenderer
             text.Append(newline).Append(carried).Append(newline);
         if (policyPaths is not null)
             text.Append(newline).Append(policyPaths).Append(newline);
-        if (coverage is not null)
-            text.Append(newline).Append(coverage).Append(newline);
         return text.ToString();
     }
 
