@@ -429,11 +429,7 @@ public sealed class ReviewPackSizeTests
         (coverage with { Groups = [] }).SummaryLine("\n").ShouldBe("**Diff coverage:** 1 changed file: 0 whole in a reviewer's pack, "
             + $"1 outlined, 0 hunk headers only, 0 opened by a reviewer; 1 no reviewer saw (1 production).\nProduction files no reviewer saw: `{path}`.");
 
-        walk.Run.Nodes.Add(new ReviewNodeExecution
-        {
-            Id = Guid.NewGuid(), RunId = walk.Run.Id, Iteration = 1, Sequence = walk.Run.Nodes.Count + 1, NodeId = "verify",
-            Status = ReviewNodeStatus.Succeeded, Model = "scripted", InputTokens = 100, OutputTokens = 10, CostUsd = 0.4m, CostBasis = "actual",
-        });
+        AddCost(walk);
         var body = Publish(walk, "Citation </details>");
         body.ShouldContain("**Diff coverage:** 1 changed file");
         body.ShouldContain("| Group | Whole | Opened | Pointed at, unseen | Pack tokens |");
@@ -450,6 +446,61 @@ public sealed class ReviewPackSizeTests
         body.IndexOf("<details><summary>Cost and cache details", StringComparison.Ordinal).ShouldBe(tags[4].Index);
         Publish(walk, template: "{{findings}}").ShouldNotContain("Coverage per reviewer group");
     }
+
+    [Test]
+    public void C2579_oversized_full_coverage_keeps_whole_rows_within_the_publish_budget()
+    {
+        var own = Enumerable.Range(1, 200).Select(i => $"check{i:000}".PadRight(90, 'x'))
+            .Select(id => new ReviewGroup(id, [id], false, "deep", 100) { Own = true }).ToList();
+        var groups = ReviewGrouping.ExpandReviewerCounts(own, new Dictionary<string, int> { ["deep"] = 3 });
+        groups.Count.ShouldBe(600);
+        var coverage = new ReviewDiffCoverage(1, 1, 1, 0, 0, 0, 0)
+        {
+            Groups = groups.Select(g => new ReviewGroupCoverage(g.Key, 1, 0, 0, 0, 501, 0)).ToList(),
+            DiffTokens = 24, DiffBudgetTokens = 100,
+        };
+        coverage.Partial.ShouldBeFalse();
+        foreach (var compact in new[] { false, true })
+        {
+            using var world = new World(Section("src/S.cs", 20), new() { SummaryShape = compact ? "compact" : "default", ShowCost = "footer" });
+            var walk = world.Walk();
+            Save(walk, "collate", new CollateOutput([], [], []) { DiffCoverage = coverage });
+            AddCost(walk);
+            var findings = new List<ReviewFinding> { new() { Key = "F1", FilePath = "src/S.cs", Title = "Keep this finding" } };
+            // Force the byte-bounded fallback even without the table. The citation also costs more bytes than characters.
+            if (compact)
+                findings.Add(new() { Key = "F2", FilePath = "src/S.cs", Title = new string('x', 66_000) });
+            var result = ReviewSummaryRenderer.Render(walk, walk.Workflow.Node("publish")!, null, null, [], findings, 0, null, false,
+                fixCheck: new string('é', 4_000));
+            var body = result.Body;
+            body.Length.ShouldBeLessThanOrEqualTo(65_536, "Publish comment limit");
+            if (compact)
+            {
+                System.Text.Encoding.UTF8.GetByteCount(body).ShouldBeLessThanOrEqualTo(ReviewSummaryRenderer.MaxCustomBodyBytes);
+                body.ShouldContain("Some findings were omitted");
+            }
+            result.SummaryOnlyCount.ShouldBe(1);
+            body.ShouldContain("Keep this finding");
+            var rows = body.ReplaceLineEndings("\n").Split('\n').Where(line => line.StartsWith("| `", StringComparison.Ordinal)).ToList();
+            rows.Count.ShouldBeGreaterThan(0);
+            rows.Count.ShouldBeLessThan(600);
+            rows.ShouldBe(groups.Take(rows.Count).Select(g => $"| `{g.Key}` | 1 | 0 | 0 of 0 | 501 |"));
+            body.ShouldContain($"{600 - rows.Count} reviewer groups omitted");
+            body.ShouldContain("The shared diff used 24 of its 100-token budget.");
+            Count(body, CoverageOpen).ShouldBe(1);
+            Count(body, "<details>").ShouldBe(compact ? 3 : 2);
+            Count(body, "</details>").ShouldBe(compact ? 3 : 2);
+            var cost = body.IndexOf("<details><summary>Cost and cache details</summary>", StringComparison.Ordinal);
+            cost.ShouldBeGreaterThan(body.IndexOf("</details>", StringComparison.Ordinal));
+            ReviewDiffCoverage.Of(walk.Run).ShouldNotBeNull().Groups.Select(g => g.GroupKey).ShouldBe(groups.Select(g => g.Key));
+        }
+    }
+
+    private static void AddCost(ReviewWalk walk) => walk.Run.Nodes.Add(new ReviewNodeExecution
+    {
+        Id = Guid.NewGuid(), RunId = walk.Run.Id, Iteration = 1, Sequence = walk.Run.Nodes.Count + 1, NodeId = "verify",
+        Status = ReviewNodeStatus.Succeeded, Model = "scripted", InputTokens = 100, OutputTokens = 10, CostUsd = 0.4m, CostBasis = "actual",
+    });
 
     private const string Repo = "acme/widgets";
     private const string CoverageOpen = "<details><summary>Coverage per reviewer group</summary>";
