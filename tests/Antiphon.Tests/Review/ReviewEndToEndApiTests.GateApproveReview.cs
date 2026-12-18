@@ -121,7 +121,7 @@ public partial class ReviewEndToEndApiTests
         Node(parked, 1, "needs-human-approval").GetProperty("outcome").GetString().ShouldBe("yes", "skip-route");
         var node = Node(parked, 1, "human-approve");
         (node.GetProperty("status").GetString(), node.GetProperty("outcome").GetString()).ShouldBe(("Succeeded", "approve"), "skip-edge");
-        node.GetProperty("summary").GetString()!.ShouldContain("passed without a person", "skip-summary");
+        node.GetProperty("summary").GetString()!.ShouldContain("passed without a person", Case.Sensitive, "skip-summary");
 
         await using var scope = factory.Services.CreateAsyncScope();
         var sp = scope.ServiceProvider;
@@ -205,14 +205,14 @@ public partial class ReviewEndToEndApiTests
         var run = await WaitForGateAsync(client, id, "ReviewGate");
         var route = Node(run, 1, "route");
         route.GetProperty("outcome").GetString().ShouldBe("bot-round-limit", "limit-route");
-        route.GetProperty("summary").GetString()!.ShouldContain("1 open findings above the bar (F1 blocker)", "limit-blocker");
+        route.GetProperty("summary").GetString()!.ShouldContain("1 open findings above the bar (F1 blocker)", Case.Sensitive, "limit-blocker");
         var gate = OpenGate(run, "ReviewGate");
         gate.GetProperty("reasons").EnumerateArray().Select(r => r.GetString()).ShouldContain(reason, "limit-gate-reason");
         var (_, record) = await ApproveToMergeAsync(client, id, gate, pr, "human-review");
         pr.Read(p => p.Approvals.ToList()).ShouldBe([HeadSha], "limit-votes");
         var body = pr.Read(p => p.ApprovalBodies.ShouldHaveSingleItem("limit-body")).ReplaceLineEndings("\n");
-        body.ShouldStartWith($"Approved in Antiphon by lee at the review gate ([view the review in Antiphon](<https://antiphon.test/reviews/{id}>)).", "limit-by");
-        body.ShouldContain($"The gate asked a person because:\n- {ReviewSummaryRenderer.Literal(reason)}", "limit-reason");
+        body.ShouldStartWith($"Approved in Antiphon by lee at the review gate ([view the review in Antiphon](<https://antiphon.test/reviews/{id}>)).", Case.Sensitive, "limit-by");
+        body.ShouldContain($"The gate asked a person because:\n- {ReviewSummaryRenderer.Literal(reason)}", Case.Sensitive, "limit-reason");
         record.GateReview.ShouldBe("posted", "limit-result");
     }
 
