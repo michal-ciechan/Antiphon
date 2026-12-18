@@ -830,8 +830,9 @@ public static class ReviewDecideSteps
         if (ReviewWalk.Output<ApprovalRecord>(execution) is { ApprovedSha.Length: > 0 })
             return;
         var gate = await walk.Store.ApprovingGateAsync(walk.Key, execution, ct);
+        var output = ReadGateOutput(execution);
         // A later submission can replace the opening flag. Only a gate passed in this walk may still be unsaved.
-        var hostApproval = gate is null ? GateHostApproval(execution) : ReviewHostApproval.Read(gate.HostApprovalJson);
+        var hostApproval = gate is null ? output?.HostApproval : ReviewHostApproval.Read(gate.HostApprovalJson);
         if (!ReviewHostApproval.Decides(hostApproval))
             hostApproval = null;
         var by = hostApproval?.Login ?? gate?.DecidedBy ?? "a human";
@@ -839,35 +840,19 @@ public static class ReviewDecideSteps
         var via = hostApproval is not null ? ReviewHostApproval.Via(hostApproval, walk.Run.Subject.Host.ToString()) : ReviewViewer.Via(gate?.DecidedViaByoaKeyId);
         await walk.SetStatusAsync(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Success, $"Approved by {by}{via}", ct);
         walk.Run.Status = ReviewRunStatus.Approved;
-        // GitHub #343: a person's click (not an approval on the code host, which is a review already) may post the bot's approving review.
+        // A skipped gate also follows the approve edge. Only a person's decision on this execution can authorize a new vote.
         string? review = null;
-        if (hostApproval is null)
-        {
-            var kind = gate?.Kind ?? (walk.Workflow.Node(execution.NodeId) is { } node ? GateKindOf(node) : ReviewGateKind.ApprovalGate);
-            IReadOnlyList<string> reasons = gate?.Reasons ?? GateReasonsOf(execution) ?? [];
-            review = await ReviewGateApprovalReview.PostAsync(walk, kind, by, via, reasons, ct);
-        }
+        if (hostApproval is null && gate is not null && gate.Id == output?.GateId && !string.IsNullOrWhiteSpace(gate.DecidedBy))
+            review = await ReviewGateApprovalReview.PostAsync(walk, gate.Kind, gate.DecidedBy, via, gate.Reasons, ct);
 
         execution.OutputJson = ReviewWalk.ToJson(new ApprovalRecord(walk.HeadSha, walk.Iteration.BaseSha, by, []) { GateReview = review });
     }
 
-    private static IReadOnlyList<string>? GateReasonsOf(ReviewNodeExecution execution)
+    private static GateOutput? ReadGateOutput(ReviewNodeExecution execution)
     {
         try
         {
-            return ReviewWalk.Output<GateOutput>(execution)?.Reasons;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
-    private static ReviewHostApprovalNote? GateHostApproval(ReviewNodeExecution execution)
-    {
-        try
-        {
-            return ReviewWalk.Output<GateOutput>(execution)?.HostApproval;
+            return ReviewWalk.Output<GateOutput>(execution);
         }
         catch (JsonException)
         {
