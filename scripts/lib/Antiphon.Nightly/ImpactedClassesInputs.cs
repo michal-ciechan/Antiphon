@@ -286,11 +286,12 @@ namespace Antiphon.Nightly
         /// </summary>
         public static string WithoutCommentLines(string text) => CommentLine.Replace(text, "");
 
-        public static ImpactedClassesCensus Scan(string repo, Regex declaration, IReadOnlyList<Regex> derive, bool includeInvariants = false)
+        public static ImpactedClassesCensus Scan(string repo, Regex declaration, IReadOnlyList<Regex> derive, bool includeInvariants = false,
+            IReadOnlyDictionary<string, string> pinned = null)
         {
             var result = new ImpactedClassesCensus();
             var root = Path.Combine(repo, "tests");
-            if (!Directory.Exists(root)) return result;
+            if (pinned == null && !Directory.Exists(root)) return result;
             var prefix = repo.Replace('\\', '/').TrimEnd('/') + "/";
             long readTicks = 0, declarationTicks = 0, deriveTicks = 0;
             var stack = new Stack<string>();
@@ -298,19 +299,20 @@ namespace Antiphon.Nightly
             while (stack.Count != 0)
             {
                 var dir = stack.Pop();
-                foreach (var child in Directory.EnumerateDirectories(dir))
+                foreach (var child in pinned == null ? Directory.EnumerateDirectories(dir) : Array.Empty<string>())
                 {
                     var name = Path.GetFileName(child);
                     if (string.Equals(name, "bin", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "obj", StringComparison.OrdinalIgnoreCase)) continue;
                     stack.Push(child);
                 }
-                foreach (var file in Directory.EnumerateFiles(dir, "*.cs"))
+                foreach (var file in pinned == null ? Directory.EnumerateFiles(dir, "*.cs") :
+                    pinned.Keys.Where(p => p.StartsWith("tests/", StringComparison.Ordinal) && p.EndsWith(".cs", StringComparison.Ordinal)))
                 {
                     var full = file.Replace('\\', '/');
                     var relative = full.StartsWith(prefix, StringComparison.Ordinal) ? full.Substring(prefix.Length) : full;
                     if (relative.Contains("/bin/", StringComparison.Ordinal) || relative.Contains("/obj/", StringComparison.Ordinal)) continue;
                     var phase = Stopwatch.GetTimestamp();
-                    var text = File.ReadAllText(file);
+                    var text = pinned?[file] ?? File.ReadAllText(file);
                     readTicks += Stopwatch.GetTimestamp() - phase;
                     phase = Stopwatch.GetTimestamp();
                     foreach (var match in DeclarationLines(text, declaration))

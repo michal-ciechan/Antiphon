@@ -29,6 +29,10 @@ namespace Antiphon.Nightly
         /// <summary>The GitHub adapter (release-view, release-create, release-upload, release-publish).</summary>
         public ReleaseGateGitHub GitHub { get; init; }
 
+        public Func<IReadOnlyList<string>, bool> ValidatePack { get; init; }
+        public Func<string, PinnedBlob> PolicyBlob { get; init; }
+        public Func<string, IReadOnlyDictionary<string, string>> SelectorInputs { get; init; }
+
         /// <summary>The publisher's clock (D-15: evidence may not post-date it); refused outside test mode.</summary>
         public Func<DateTime> UtcNow { get; init; }
 

@@ -32,6 +32,9 @@ namespace Antiphon.Nightly
     /// <summary>The impacted-classes command's options (the parameters of the deleted scripts/impacted-classes.ps1).</summary>
     public sealed class ImpactedClassesOptions
     {
+        // In-process qualification replay can address a historical pin without checking it out.
+        internal IReadOnlyDictionary<string, string> PinnedInputs { get; set; }
+        internal NightlyGit RangeGit { get; set; }
         /// <summary>The CLI's usage line.</summary>
         public const string Usage = "impacted-classes --range <git-range> | --file-list <file> | --path <path,path> | --merge-subset [--range <git-range> | --file-list <file> | --path <path,path>]"
             + " | --repository-invariants [--json] [--audit] [--repo <dir>] [--table <json>] | (--range <git-range> | --file-list <file> | --path <path,path>) --release-uncapped --json [--repo <dir>] [--table <json>] | --release-evidence --baseline-sha <sha> --candidate-sha <sha> --target-platform <linux|windows> --json [--repo <dir>]";
@@ -279,7 +282,7 @@ namespace Antiphon.Nightly
                 throw new ImpactedClassesStop(2);
             }
 
-            if (!File.Exists(table) && !Directory.Exists(table))
+            if (_options.PinnedInputs == null && !File.Exists(table) && !Directory.Exists(table))
             {
                 _host.Error.WriteLine("impacted-classes table was not found: " + table);
                 if (_json) ExitJson(RefusalRecord("table not found: " + table), 1);
@@ -290,7 +293,7 @@ namespace Antiphon.Nightly
             JsonDocument document = null;
             try
             {
-                var raw = File.ReadAllText(table);
+                var raw = _options.PinnedInputs?["tests/impacted-classes.json"] ?? File.ReadAllText(table);
                 var jsonClock = Stopwatch.StartNew();
                 if (!string.IsNullOrWhiteSpace(raw)) document = JsonDocument.Parse(raw, ImpactedJson.ReadOptions);
                 AddTiming("jsonInputMs", jsonClock.Elapsed.TotalMilliseconds);
@@ -317,7 +320,7 @@ namespace Antiphon.Nightly
                 derive.Add(new Regex(string.Join("|", parsed.DerivePatterns.Select(pattern => "(?:" + pattern + ")")), RegexOptions.CultureInvariant | RegexOptions.Compiled));
             SetTiming("censusCompileMs", 0);
             var walkClock = Stopwatch.StartNew();
-            _census = ImpactedClassesCensus.Scan(_repo, ImpactedClassesCensus.Declaration, derive, _options.MergeSubset || _options.RepositoryInvariants);
+            _census = ImpactedClassesCensus.Scan(_repo, ImpactedClassesCensus.Declaration, derive, _options.MergeSubset || _options.RepositoryInvariants, _options.PinnedInputs);
             SetTiming("censusWalkMs", walkClock.Elapsed.TotalMilliseconds);
             SetTiming("censusReadMs", _census.ReadMilliseconds);
             SetTiming("censusDeclarationsMs", _census.DeclarationMilliseconds);
@@ -628,11 +631,15 @@ namespace Antiphon.Nightly
             try
             {
                 var directory = Path.Combine(_repo, project);
-                var files = Directory.Exists(directory) ? Directory.GetFiles(directory, "*.csproj") : Array.Empty<string>();
+                var files = _options.PinnedInputs == null
+                    ? Directory.Exists(directory) ? Directory.GetFiles(directory, "*.csproj") : Array.Empty<string>()
+                    : _options.PinnedInputs.Keys.Where(p => p.EndsWith(".csproj", StringComparison.Ordinal) &&
+                        Path.GetDirectoryName(p)?.Replace('\\', '/') == project).ToArray();
                 if (files.Length == 1)
                 {
                     name = Path.GetFileNameWithoutExtension(files[0]);
-                    var declared = XDocument.Load(files[0]).Descendants().FirstOrDefault(x => x.Name.LocalName == "AssemblyName")?.Value?.Trim();
+                    var xml = _options.PinnedInputs == null ? XDocument.Load(files[0]) : XDocument.Parse(_options.PinnedInputs[files[0]]);
+                    var declared = xml.Descendants().FirstOrDefault(x => x.Name.LocalName == "AssemblyName")?.Value?.Trim();
                     if (!string.IsNullOrEmpty(declared) && declared.IndexOf('$') < 0) name = declared;
                 }
             }
@@ -940,6 +947,7 @@ namespace Antiphon.Nightly
         private List<string> ProjectDirectories()
         {
             var catalogPath = Path.Combine(_repo, "tests", "test-selection-policy.json");
+            if (_options.PinnedInputs != null) return ImpactedProjects.Directories(_options.PinnedInputs["tests/test-selection-policy.json"]);
             if (!File.Exists(catalogPath) && !Directory.Exists(catalogPath)) return ImpactedProjects.Directories(null);
             try
             {
@@ -1070,7 +1078,7 @@ namespace Antiphon.Nightly
             if (_index != null) return _index;
             var clock = Stopwatch.StartNew();
             var path = Path.Combine(_repo, "tests", "derived-impact-index.json");
-            if (!File.Exists(path) && !Directory.Exists(path))
+            if (_options.PinnedInputs == null && !File.Exists(path) && !Directory.Exists(path))
             {
                 SetTiming("indexHydrationMs", clock.Elapsed.TotalMilliseconds);
                 return _index = new ImpactedDerivedIndex();
@@ -1078,7 +1086,7 @@ namespace Antiphon.Nightly
             try
             {
                 string text;
-                try { text = File.ReadAllText(path); }
+                try { text = _options.PinnedInputs?["tests/derived-impact-index.json"] ?? File.ReadAllText(path); }
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { throw new ImpactedIndexRefusal(e.Message); }
                 var jsonClock = Stopwatch.StartNew();
                 if (string.IsNullOrWhiteSpace(text)) throw new ImpactedIndexRefusal("expected an object");
@@ -1226,6 +1234,11 @@ namespace Antiphon.Nightly
         // streams read as UTF-8, no timeout.
         private (int Exit, string Stdout, string Stderr) Git(params string[] arguments)
         {
+            if (_options.RangeGit != null)
+            {
+                var result = _options.RangeGit(_repo, arguments);
+                return (result.ExitCode, result.Output ?? "", "");
+            }
             var start = new ProcessStartInfo("git")
             {
                 WorkingDirectory = _repo, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,

@@ -386,7 +386,7 @@ namespace Antiphon.Nightly
                     var bound = ReleaseSelectionAttempt.Create(new ReleaseSelectionRequest
                     {
                         RepositoryRoot = checkout, Repository = options.Repository ?? "", ReleaseRoot = releaseRoot, CandidateSha = result.Sha,
-                        CandidateId = result.CandidateId, CandidateRef = result.Ref, Profile = "rc", RunId = runId, SelectionMode = effectiveMode,
+                        CandidateId = result.CandidateId, CandidateRef = result.Ref, Profile = "rc", RunId = runId, SelectionMode = effectiveMode, ImpactSelectionPath = options.ImpactSelectionPath,
                         BaselineSha = baselineSha, BaselineReceiptPath = options.BaselineReceiptPath ?? "", QualificationPath = options.QualificationPath ?? "",
                         TimingRoot = timingRoot, TrainManifestPath = options.TrainManifestPath ?? "", ReleaseIntentPath = options.ReleaseIntentPath ?? "",
                         SelectionAttemptPath = attemptPath, SelectionAttemptDigest = attemptDigest, SelectionPath = selectionPath,
@@ -397,6 +397,7 @@ namespace Antiphon.Nightly
                     selectionPath = bound.SelectionPath;
                     selectionDigest = bound.SelectionDigest;
                     baselineSha = bound.BaselineSha;
+                    if (RcImpactSelection.Is(effectiveMode)) options.ImpactSelectionPath = ReleaseSelectionAttempt.Retained(attemptPath);
                     result.Selection = bound.Selection;
                 }
                 catch (Exception e) when (!(e is OutOfMemoryException))
@@ -463,8 +464,10 @@ namespace Antiphon.Nightly
             }
             if (RcImpactSelection.Is(options.SelectionMode))
             {
-                // An Impact run never reaches the publisher: a tag needs an exact-SHA Full run.
-                Say("impact request is qualification-only; publishing nothing (coverageScope " + RcImpactSelection.CoverageScope + ").");
+                var decision = PsValue.Str(NightlyRun.ResultRecord(run)["creditKind"]);
+                Say("Impact " + result.CandidateId + " sha=" + result.Sha + " run=" + runId + " credit=" +
+                    (decision.Length > 0 ? decision : "uncredited") + ". Human handoff: publish-release --candidate-id " +
+                    result.CandidateId + " --impact-run " + runId + " --what-if");
                 result.ExitCode = 0;
                 return result;
             }

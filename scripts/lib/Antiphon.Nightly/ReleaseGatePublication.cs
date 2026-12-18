@@ -117,7 +117,7 @@ namespace Antiphon.Nightly
                 document != null && document.TryGetValue(name, out var value) ? PsValue.Str(value) : "";
             bool Marker(string name) => green != null && green.TryGetValue(name, out var value) && PsValue.IsTrue(value);
             var reasons = new List<string>();
-            var verdict = ReleaseGateCredit.Verdict(green);
+            var verdict = ReleaseGateCredit.Verdict(green, authority?.Impact);
             if (!string.Equals(verdict.CreditKind, "rc-release", StringComparison.OrdinalIgnoreCase)) reasons.Add("not-rc-complete-green");
             if (candidate == null) reasons.Add("missing-candidate-journal");
             else

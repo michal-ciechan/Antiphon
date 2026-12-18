@@ -113,7 +113,7 @@ public sealed class RcImpactSelectionTests
         world.Runs.ShouldBeEmpty();
 
         // Task 4996c6f8: the executor is wired, so a valid selection runs (WhatIf here: no journal) and carries its path to
-        // the run and the tests hop; the run is still qualification-only and never reaches the publisher.
+        // the run and the tests hop; the cut still hands off and never reaches the publisher.
         const string path = "/state/impact.json";
         var cut = ReleaseCut.Run(world.Options(o => { o.SelectionMode = "Impact"; o.ImpactSelectionPath = path; o.WhatIf = true; o.RunId = "impact-run"; }),
             world.Host(new FakeSelector(TwoClassSelection)));
@@ -124,7 +124,7 @@ public sealed class RcImpactSelectionTests
         var hop = NightlyRun.TestsHopOptions(run, "checkout", "logs", new string('a', 40), "rc", "impact-run", "", "", "", "attempt.json", "", "", "", "", "", "");
         (hop.SelectionMode, hop.ImpactSelectionPath).ShouldBe(("Impact", path));
         NightlyTestsOptions.Parse(hop.ToArguments()).ImpactSelectionPath.ShouldBe(path);
-        world.Lines.ShouldContain(l => l.Contains("impact request is qualification-only", StringComparison.Ordinal));
+        world.Lines.ShouldContain(l => l.Contains("Human handoff: publish-release", StringComparison.Ordinal));
         world.Lines.ShouldNotContain(l => l.StartsWith("[publish-release]", StringComparison.Ordinal));
 
         // The run marker the run applies to its final state: no gate credit, so the release gate refuses it.

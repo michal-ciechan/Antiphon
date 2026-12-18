@@ -205,13 +205,14 @@ namespace Antiphon.Nightly
         /// every chunk. Otherwise a chunk is kept when its id is a prior failure of the suite, or when the suite's test project
         /// (its csproj or directory) is a project of a selected class and the chunk holds that class (its classes compared by
         /// simple type name) or names no class (a chunk the plan cannot map runs with its suite's selection). A suite with no
-        /// project (client, scripts) keeps only its prior failures. A restart selection (suiteId names the suite) keeps what
+        /// project (client, scripts) always runs. A restart selection (suiteId names the suite) keeps what
         /// RestartChunks keeps.
         /// </summary>
         public static object[] SelectChunks(RcImpactPlan plan, string suiteProject, object[] chunks, ICollection<string> priorChunkIds, string suiteId = "")
         {
             chunks = chunks ?? Array.Empty<object>();
             if (plan == null) throw new NightlyRefusal(SelectionRequired);
+            if (suiteId is "client" or "scripts") return chunks;
             if (plan.Restart != null) return RestartChunks(plan.Restart, suiteId ?? "", chunks, priorChunkIds);
             if (plan.Whole) return chunks;
             var project = ProjectDirectory(suiteProject);
@@ -238,16 +239,18 @@ namespace Antiphon.Nightly
         {
             bool Mine(RcRestartChunk row) => string.Equals(row.Suite, suiteId, StringComparison.OrdinalIgnoreCase);
             var runIds = new HashSet<string>(restart.Run.Where(Mine).Select(row => row.Chunk), StringComparer.Ordinal);
-            var skipIds = new HashSet<string>(restart.Skip.Where(Mine).Select(row => row.Chunk), StringComparer.Ordinal);
-            var skipped = new HashSet<string>(restart.Skip.Where(Mine).SelectMany(row => row.Classes).Select(SimpleName), StringComparer.Ordinal);
-            skipped.ExceptWith(restart.Run.Where(Mine).SelectMany(row => row.Classes).Select(SimpleName));
+            var skip = restart.Skip.Where(Mine).ToArray();
+            var runClasses = restart.Run.Where(Mine).SelectMany(row => row.Classes).Select(SimpleName).ToHashSet(StringComparer.Ordinal);
             return chunks.Where(chunk =>
             {
                 var id = PsValue.Str(PsValue.Prop(chunk, "id"));
                 if ((priorChunkIds != null && priorChunkIds.Contains(id)) || runIds.Contains(id)) return true;
                 var held = PsValue.Prop(chunk, "classes");
                 var classes = (held == null ? Array.Empty<object>() : PsValue.AsArray(held)).Select(PsValue.Str).Where(c => c.Length > 0).ToArray();
-                return classes.Length == 0 ? !skipIds.Contains(id) : !classes.All(c => skipped.Contains(SimpleName(c)));
+                // A renamed group can inherit a single unchanged membership. A namesake,
+                // split, merge or unknown class is work, even when the group ID survived.
+                return classes.Length == 0 || classes.Any(c => runClasses.Contains(SimpleName(c)))
+                    || skip.Count(row => row.Classes.Length == classes.Length && row.Classes.ToHashSet(StringComparer.Ordinal).SetEquals(classes)) != 1;
             }).ToArray();
         }
 
@@ -285,7 +288,7 @@ namespace Antiphon.Nightly
         {
             if (state == null || !Is(selectionMode)) return;
             state["selectionMode"] = Mode;
-            state["coverageScope"] = CoverageScope;
+            if (PsValue.Str(state["coverageScope"]) != "PlatformDiagnostic") state["coverageScope"] = CoverageScope;
             state["gateCredit"] = false;
         }
 
