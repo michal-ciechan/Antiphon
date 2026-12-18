@@ -316,7 +316,8 @@ namespace Antiphon.Nightly
             result.ManifestDigest = manifestDigest;
 
             var publishJournal = paths.PublishJournalPath;
-            if (File.Exists(publishJournal))
+            // ProjectImpact already compared every required field, including manifestDigest.
+            if (impact == null && File.Exists(publishJournal))
             {
                 var prior = ReleaseGateHost.ReadDocument(publishJournal);
                 foreach (var (field, value) in new[] { ("tag", tag), ("sha", sha), ("manifestDigest", manifestDigest), ("publicationAuthorityDigest", publicationAuthority.Digest) })
@@ -327,6 +328,12 @@ namespace Antiphon.Nightly
                 }
             }
 
+            ReleaseGatePublication.ImpactRelease recipient = null;
+            if (impact != null && ReleaseGateJournal.HasStep(publishJournal, "draft-created"))
+            {
+                if (!reservation.Reused) throw new NightlyRefusal("impact-reservation-missing");
+                recipient = ReleaseGatePublication.ReadImpactRelease(remote, checkout, tag, paths);
+            }
             if (options.WhatIf)
             {
                 Line(host, "WhatIf: would publish " + tag + " at " + sha);
@@ -344,8 +351,15 @@ namespace Antiphon.Nightly
                 intent["runId"] = impact.RunId;
                 intent["summaryDigest"] = manifest["summaryDigest"];
                 if (!File.Exists(paths.GreenPath)) ReleaseGateJournal.WriteAtomic(paths.GreenPath, ReleaseGateJournal.Text(impact.Green()));
-                ReleaseGatePublication.ProjectImpact(paths, authority, green, tag, false, true);
-                journals.Reserve(publicationJournal, candidateId, sha, cutUtc, remoteTags, major);
+                // Freeze the allocation before committing anything derived from its date or sequence.
+                if (!reservation.Reused)
+                {
+                    journals.Reserve(publicationJournal, candidateId, sha, cutUtc, remoteTags, major);
+                    var saved = journals.Proposal(publicationJournal, candidateId, sha, cutUtc, remoteTags, major);
+                    if (!saved.Reused || saved.Tag != tag) throw new NightlyRefusal("impact-reservation-mismatch");
+                }
+                if (!File.Exists(publicationAuthority.Path))
+                    ReleaseAuthority.WritePublication(publicationAuthority.Path, publicationAuthority.Digest, assets.Inputs);
             }
             journals.WriteStep(publishJournal, "intent", intent);
             PlainJson.WriteAtomic(paths.ManifestPath, manifest);
@@ -394,9 +408,12 @@ namespace Antiphon.Nightly
                 var create = Bag(("tag", tag), ("notesFile", notesPath));
                 var parsed = ReleaseGateTags.Tag(tag);
                 if (parsed.Ok && parsed.Prerelease) create["prerelease"] = true;
-                if (remote.GitHub("release-create", create, checkout).ExitCode != 0 && remote.GitHub("release-view", Bag(("tag", tag)), checkout).ExitCode != 0)
+                var created = remote.GitHub("release-create", create, checkout);
+                if (impact != null)
+                    recipient = ReleaseGatePublication.ReadImpactRelease(remote, checkout, tag, paths, creating: true);
+                else if (created.ExitCode != 0 && remote.GitHub("release-view", Bag(("tag", tag)), checkout).ExitCode != 0)
                     return Refuse("draft-create-failed", 1, "REFUSED: draft creation failed and no release exists for the tag.");
-                journals.WriteStep(publishJournal, "draft-created", null);
+                journals.WriteStep(publishJournal, "draft-created", recipient == null ? null : Bag(("releaseId", recipient.Id)));
             }
 
             // 6/7. The assets, each journalled and read back by digest.
@@ -411,31 +428,52 @@ namespace Antiphon.Nightly
                 var name = Path.GetFileName(asset);
                 var step = "asset:" + name;
                 if (ReleaseGateJournal.HasStep(publishJournal, step)) continue;
-                if (remote.GitHub("release-upload", Bag(("tag", tag), ("asset", asset)), checkout).ExitCode != 0)
-                    return Refuse("asset-upload-failed:" + name, 1, "REFUSED: asset upload failed (" + name + "); release stays a draft.");
+                if (recipient == null || !recipient.Assets.Contains(name))
+                {
+                    var upload = Bag(("tag", tag), ("asset", asset));
+                    if (impact != null) upload["createOnly"] = true;
+                    if (remote.GitHub("release-upload", upload, checkout).ExitCode != 0)
+                        return Refuse("asset-upload-failed:" + name, 1, "REFUSED: asset upload failed (" + name + "); release stays a draft.");
+                    if (impact != null)
+                        recipient = ReleaseGatePublication.ReadImpactRelease(remote, checkout, tag, paths, justUploaded: name);
+                }
                 journals.WriteStep(publishJournal, step, new OrderedDictionary { { step + ":digest", ReleaseAuthority.FileSha256(asset) } });
             }
 
             // 8. Publish the draft, then persist the final identity.
-            if (remote.GitHub("release-publish", Bag(("tag", tag)), checkout).ExitCode != 0)
-            {
-                var view = remote.GitHub("release-view", Bag(("tag", tag)), checkout);
-                var isDraft = true;
-                if (view.ExitCode == 0 && view.Body != null) isDraft = PsValue.IsTrue(PsValue.Prop(view.Body, "isDraft"));
-                if (isDraft) return Refuse("publish-failed", 1, "REFUSED: publish failed; the draft remains pending, not released.");
-            }
-            var readback = remote.GitHub("release-view", Bag(("tag", tag)), checkout);
             var releaseId = "";
             var releaseUrl = "";
             var stillDraft = false;
-            if (readback.ExitCode == 0 && readback.Body != null)
+            if (impact != null)
             {
-                releaseId = PsValue.Str(PsValue.Prop(readback.Body, "id"));
-                releaseUrl = PsValue.Str(PsValue.Prop(readback.Body, "url"));
-                stillDraft = PsValue.IsTrue(PsValue.Prop(readback.Body, "isDraft"));
+                if (recipient.Draft)
+                {
+                    var publish = remote.GitHub("release-publish", Bag(("tag", tag)), checkout);
+                    recipient = ReleaseGatePublication.ReadImpactRelease(remote, checkout, tag, paths);
+                    if (recipient.Draft && publish.ExitCode != 0)
+                        return Refuse("publish-failed", 1, "REFUSED: publish failed; the draft remains pending, not released.");
+                }
+                releaseId = recipient.Id;
+                releaseUrl = recipient.Url;
+                stillDraft = recipient.Draft;
             }
-            if (impact != null && (Blank(releaseId) || Blank(releaseUrl) || PsValue.Prop(readback.Body, "isDraft") is not bool))
-                return Refuse("publish-readback", 1, "REFUSED: incomplete release identity.");
+            else
+            {
+                if (remote.GitHub("release-publish", Bag(("tag", tag)), checkout).ExitCode != 0)
+                {
+                    var view = remote.GitHub("release-view", Bag(("tag", tag)), checkout);
+                    var isDraft = true;
+                    if (view.ExitCode == 0 && view.Body != null) isDraft = PsValue.IsTrue(PsValue.Prop(view.Body, "isDraft"));
+                    if (isDraft) return Refuse("publish-failed", 1, "REFUSED: publish failed; the draft remains pending, not released.");
+                }
+                var readback = remote.GitHub("release-view", Bag(("tag", tag)), checkout);
+                if (readback.ExitCode == 0 && readback.Body != null)
+                {
+                    releaseId = PsValue.Str(PsValue.Prop(readback.Body, "id"));
+                    releaseUrl = PsValue.Str(PsValue.Prop(readback.Body, "url"));
+                    stillDraft = PsValue.IsTrue(PsValue.Prop(readback.Body, "isDraft"));
+                }
+            }
             if (stillDraft) return Refuse("still-draft", 1, "REFUSED: readback still reports a draft.");
             journals.WriteStep(publishJournal, "published", new OrderedDictionary
             {

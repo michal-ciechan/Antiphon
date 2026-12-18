@@ -122,11 +122,11 @@ namespace Antiphon.Nightly
             return proof;
         }
 
-        internal sealed record ImpactAssets(OrderedDictionary Manifest, OrderedDictionary Summary, PublicationAuthority Publication);
+        internal sealed record ImpactAssets(OrderedDictionary Manifest, OrderedDictionary Summary, PublicationAuthority Publication, OrderedDictionary Inputs);
 
         // Compute the same public shape for a first attempt, draft recovery, and a promotion recheck.
         internal static ImpactAssets ProjectImpact(ReleaseGateCandidatePaths paths, AuthorityCheck authority,
-            IReadOnlyDictionary<string, object> green, string tag, bool promotion, bool write = false)
+            IReadOnlyDictionary<string, object> green, string tag, bool promotion)
         {
             var proof = authority.Impact;
             var pin = authority.Pinned.Authority;
@@ -142,7 +142,7 @@ namespace Antiphon.Nightly
                 ["repository"] = pin.Repository, ["policyBlobId"] = pin.PolicyBlobId, ["policyHash"] = pin.PolicyHash,
                 ["coverageScope"] = "Impact", ["impactDigest"] = proof.Digest, ["summaryDigest"] = summaryDigest
             };
-            var pub = ReleaseAuthority.BindPublication(ReleaseAuthority.Dir(paths.Root), inputs, !write, true);
+            var pub = ReleaseAuthority.BindPublication(ReleaseAuthority.Dir(paths.Root), inputs, true, true);
             if (!pub.Ok) throw new NightlyRefusal(pub.Reason);
             var fields = new OrderedDictionary(StringComparer.OrdinalIgnoreCase);
             foreach (DictionaryEntry pair in summary) fields.Add(pair.Key, pair.Value);
@@ -173,7 +173,44 @@ namespace Antiphon.Nightly
                         throw new NightlyRefusal("impact-asset-changed:" + Path.GetFileName(path));
                 }
             }
-            return new ImpactAssets(manifest, summary, pub);
+            return new ImpactAssets(manifest, summary, pub, inputs);
+        }
+
+        internal sealed record ImpactRelease(string Id, string Url, bool Draft, HashSet<string> Assets);
+
+        // Use the recipient's release ID and SHA-256s. A draft can be missing a pending upload,
+        // but a recorded upload, or either asset on a published release, must still be present.
+        internal static ImpactRelease ReadImpactRelease(ReleaseGateRemote remote, string checkout, string tag,
+            ReleaseGateCandidatePaths paths, bool creating = false, string justUploaded = "")
+        {
+            var view = remote.GitHub("release-view", new Hashtable { ["tag"] = tag, ["assets"] = true }, checkout);
+            var body = view.Body;
+            var id = PsValue.Prop(body, "id") as string;
+            var url = PsValue.Prop(body, "url") as string;
+            var journal = paths.PublishJournalPath;
+            var prior = ReleaseGateHost.ReadDocument(journal);
+            var published = ReleaseGateJournal.HasStep(journal, "published");
+            if (view.ExitCode != 0 || string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(url)
+                || PsValue.Prop(body, "tagName") as string != tag || PsValue.Prop(body, "isDraft") is not bool draft
+                || creating && !draft || !creating && ReleaseGateHost.Text(prior, "releaseId") != id
+                || published && (draft || ReleaseGateHost.Text(prior, "releaseUrl") != url)
+                || PsValue.Prop(body, "assets") is not object[] assets)
+                throw new NightlyRefusal("impact-remote-release");
+
+            var found = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var name in new[] { "release-manifest.json", "verification-summary.json" })
+            {
+                var step = "asset:" + name;
+                var stored = assets.Where(a => PsValue.Prop(a, "name") as string == name).ToArray();
+                var recorded = ReleaseGateJournal.HasStep(journal, step);
+                if (stored.Length == 0 && draft && !recorded && name != justUploaded) continue;
+                var digest = recorded ? ReleaseGateHost.Text(prior, step + ":digest")
+                    : ReleaseAuthority.FileDigest(Path.Combine(paths.Root, name));
+                if (stored.Length != 1 || digest.Length != 64 || PsValue.Prop(stored[0], "digest") as string != "sha256:" + digest)
+                    throw new NightlyRefusal("impact-remote-asset:" + name);
+                found.Add(name);
+            }
+            return new ImpactRelease(id, url, draft, found);
         }
 
         public static string ManifestDigest(object manifest) => TestPhaseRecords.Sha256Text(NightlyDocuments.CanonicalJson(manifest));

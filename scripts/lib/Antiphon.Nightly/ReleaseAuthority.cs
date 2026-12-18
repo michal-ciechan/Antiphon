@@ -1144,6 +1144,9 @@ namespace Antiphon.Nightly
             return BindPublication(dir, doc, noWrite);
         }
 
+        internal static void WritePublication(string path, string digest, OrderedDictionary inputs) =>
+            PlainJson.WriteAtomic(path, new OrderedDictionary { { "digest", digest }, { "inputs", inputs } });
+
         internal static PublicationAuthority BindPublication(string dir, OrderedDictionary doc, bool noWrite, bool impact = false)
         {
             var digest = Sha256Text(PlainJson.Canonical(doc));
@@ -1154,7 +1157,7 @@ namespace Antiphon.Nightly
                 throw new NightlyRefusal("publication-authority-changed");
             if (existing != null && AuthorityValue.Str(AuthorityValue.Get(existing, "digest")) != digest)
                 return new PublicationAuthority { Ok = false, Reason = "publication-authority-changed", Digest = digest, Path = path };
-            if (existing == null && !noWrite) PlainJson.WriteAtomic(path, new OrderedDictionary { { "digest", digest }, { "inputs", doc } });
+            if (existing == null && !noWrite) WritePublication(path, digest, doc);
             return new PublicationAuthority { Ok = true, Reason = "", Digest = digest, Path = path };
         }
 

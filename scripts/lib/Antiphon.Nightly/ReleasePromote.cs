@@ -236,6 +236,7 @@ namespace Antiphon.Nightly
             if (impact != null)
             {
                 ReleaseGatePublication.ProjectImpact(paths, authority, green, preTag, true);
+                ReleaseGatePublication.ReadImpactRelease(remote, checkout, preTag, paths);
                 var published = ReleaseGateHost.ReadDocument(paths.PublishJournalPath);
                 foreach (var field in new[] { "releaseId", "releaseUrl" })
                     if (ReleaseGateHost.Text(published, field) != ReleaseGateJournal.Str(reservation.Row[field]))
