@@ -126,6 +126,12 @@ namespace Antiphon.Nightly
             return new HerdrContractResult(true, passed, Math.Max(failed, failedRows.Count), skipped, failedRows, note);
         }
 
+        internal static void ConfigureCandidate(ProcessStartInfo start, string exe)
+        {
+            start.Environment["ANTIPHON_HEADED_TESTS"] = "1";
+            start.Environment["ANTIPHON_HERDR_EXE"] = exe;
+        }
+
         private static async Task<HerdrContractResult> RunRowsAsync(string exe, string repoRoot, CancellationToken ct)
         {
             var start = new ProcessStartInfo("dotnet")
@@ -137,8 +143,7 @@ namespace Antiphon.Nightly
             };
             foreach (var a in new[] { "run", "--project", TestProject, "-c", "Release", "--", "--treenode-filter", RowFilter })
                 start.ArgumentList.Add(a);
-            start.Environment["ANTIPHON_HEADED_TESTS"] = "1";
-            start.Environment["ANTIPHON_HERDR_EXE"] = exe;
+            ConfigureCandidate(start, exe);
             var output = new StringBuilder();
             using var process = new Process { StartInfo = start };
             process.OutputDataReceived += (_, e) => { if (e.Data is not null) lock (output) output.AppendLine(e.Data); };

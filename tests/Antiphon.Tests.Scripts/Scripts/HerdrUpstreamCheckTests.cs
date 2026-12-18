@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json.Nodes;
 using Antiphon.Nightly;
 using Shouldly;
@@ -180,6 +181,30 @@ public sealed class HerdrUpstreamCheckTests
         changes.Single(c => c.Item == "event/Status=working").Breaking.ShouldBeFalse();
         changes.First().Used.ShouldBeTrue("what Antiphon uses comes first");
         HerdrApiSchema.ProtocolFromWire("pub const PROTOCOL_VERSION: u32 = 22;\n").ShouldBe(22);
+    }
+
+    [Test]
+    public void The_contract_host_uses_the_downloaded_candidate_even_with_an_inherited_matrix_pin()
+    {
+        const string pin = "ANTIPHON_HERDR_TEST_VERSION";
+        var candidate = Path.Combine("verified", "0.9.5", "herdr.exe");
+        foreach (var inherited in new[] { "0.9.4", "", null })
+        {
+            var start = new ProcessStartInfo("dotnet");
+            if (inherited is null)
+                start.Environment.Remove(pin);
+            else
+                start.Environment[pin] = inherited;
+            start.Environment.ContainsKey(pin).ShouldBe(inherited is not null);
+            start.Environment["ANTIPHON_HERDR_EXE"] = "installed.exe";
+            start.Environment["ANTIPHON_HEADED_TESTS"] = "0";
+
+            ProcessHerdrContractRunner.ConfigureCandidate(start, candidate);
+
+            start.Environment["ANTIPHON_HERDR_EXE"].ShouldBe(candidate);
+            start.Environment["ANTIPHON_HEADED_TESTS"].ShouldBe("1");
+            start.Environment.ContainsKey(pin).ShouldBeFalse();
+        }
     }
 
     [Test]
