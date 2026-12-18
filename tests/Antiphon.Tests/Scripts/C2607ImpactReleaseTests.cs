@@ -208,7 +208,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         w.Reject(w.Summary, d => d["suites"]![0]!["timedOut"] = true, "impact-result-failed", "timeout");
         var trx = Path.Combine(w.Log, "antiphon-H.trx");
         Replace(trx, "Linux only.", "unknown", () => w.Refuse("impact-native-verdict", "unexpected-skip"));
-        Replace(trx, "Cases.HTests", "Cases.OtherTests", () => w.Refuse("impact-native-identity", "wrong-identity"));
+        Replace(trx, "name=\"Run\"", "name=\"Different\"", () => w.Refuse("impact-native-identity", "wrong-identity"));
         Replace(trx, "total=\"2\"", "total=\"7\"", () => w.Refuse("impact-native-verdict", "wrong-counter"));
         var pack = Path.Combine(w.RunnerPack, "report.json");
         w.InvalidPack = true;
@@ -245,6 +245,8 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         Write(failed.Green, new { runId = "earlier" });
         failed.Settle().ExitCode.ShouldBe(3, "report-exit");
         Doc(failed.Green)["runId"]!.ToString().ShouldBe("earlier");
+        using var stopped = new World(history, stopped: true);
+        stopped.StageGreen("stopped-full");
         using var cold = new World(history, badCold: true);
         cold.Settle().CreditKind.ShouldBeEmpty("cold-verdict");
         cold.Reason.ShouldBe("impact-origin-verdict");
@@ -326,6 +328,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         cut.Lines.ShouldContain(line => line.Contains("credit=rc-release") && line.Contains("--impact-run direct-b"));
         cut.Lines.Count(l => l.StartsWith("[publish-release]")).ShouldBe(0, "human-only");
         cut.GitHub.Trace.Count.ShouldBe(0);
+        cut.PublisherGit.Trace.ShouldBeEmpty("human-only");
     }
 
     [Test]
@@ -599,7 +602,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         private readonly bool _direct, _whole;
 
         internal World(ImpactHistory h, bool impactSource = false, bool direct = false, bool whole = false,
-            bool badCold = false, bool wrongRange = false, bool packs = true)
+            bool badCold = false, bool wrongRange = false, bool packs = true, bool stopped = false)
         {
             _history = h;
             _badCold = badCold;
@@ -641,6 +644,23 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             Bind(request);
             Write(Path.Combine(OldLog, "owner.json"), new { runId = Source, candidateId = Id(h.B), sha = h.B, startedAt = Now });
             Plans(OldLog, timing, Source, h.B, request.SelectionMode);
+            if (stopped)
+            {
+                var path = Path.Combine(OldLog, "summary.json");
+                var owner = Doc(path);
+                var chunks = owner["suites"]!.AsArray().Where(r => r!["id"]!.ToString() is not ("client" or "scripts")).Select(row =>
+                {
+                    var suite = row!["id"]!.ToString();
+                    var chunk = row["chunk"]!.ToString();
+                    return new { suite, chunk, runId = Source, attempt = "1", manufacturedPassed = false, testsPassed = chunk != "F",
+                        coverageComplete = true, exitCode = chunk == "F" ? 1 : 0, trxMissing = false,
+                        trxDigest = NightlyPaths.FileSha256(Path.Combine(OldLog, suite + "-" + chunk + ".trx")) };
+                }).ToArray();
+                Write(Path.Combine(timing, "groups-executed.json"), new { version = 1, manufacturedPassed = false, chunks });
+                owner.Remove("suites");
+                Write(Path.Combine(OldLog, "owner.json"), owner);
+                File.Delete(path);
+            }
             Restart(OldLog, h.B);
         }
 

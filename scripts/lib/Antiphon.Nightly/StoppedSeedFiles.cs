@@ -368,13 +368,13 @@ namespace Antiphon.Nightly
                 }
 
                 var documents = new List<object>();
-                var plannedKeys = new HashSet<string>(StringComparer.Ordinal);
+                var plannedFiles = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var file in plans)
                 {
                     var document = NightlyJson.ParseText(ReadInput(file.FullName, false), 1024, true) ?? throw new NightlyRefusal("seed-plan-schema");
                     documents.Add(document);
                     foreach (var group in PsValue.AsArray(PsValue.Prop(document, "groups")))
-                        plannedKeys.Add(PsValue.Str(PsValue.Prop(document, "suite")) + "/" + PsValue.Str(PsValue.Prop(group, "chunk")));
+                        plannedFiles.Add(PsValue.Str(PsValue.Prop(document, "suite")) + "-" + PsValue.Str(PsValue.Prop(group, "chunk")) + ".trx");
                 }
                 if (string.IsNullOrEmpty(SourceRunId)) SourceRunId = PsValue.Str(PsValue.Prop(documents[0], "runId"));
                 if (string.IsNullOrEmpty(SourceSha)) SourceSha = PsValue.Str(PsValue.Prop(documents[0], "sourceDigest"));
@@ -387,11 +387,13 @@ namespace Antiphon.Nightly
                 trxFiles.Sort((a, b) => ByName(a.Name, b.Name));
                 foreach (var trxFile in trxFiles)
                 {
+                    // A planned antiphon-scripts group also matches the older antiphon-<chunk> pattern.
+                    // Resolve the complete producer filename before trying the orphan heuristic.
+                    if (plannedFiles.Contains(trxFile.Name)) continue;
                     var match = OrphanTrx.Match(trxFile.Name);
                     if (!match.Success) continue;
                     var orphanSuite = match.Groups[1].Value;
                     var orphanChunk = match.Groups[2].Value;
-                    if (plannedKeys.Contains(orphanSuite + "/" + orphanChunk)) continue;
                     var orphanClasses = new List<object>();
                     try
                     {

@@ -353,6 +353,21 @@ namespace Antiphon.Nightly
                 var coverageScope = impact != null ? RcImpactSelection.CoverageScope : incremental == null ? "Full" : "Incremental";
                 try
                 {
+                    // A stopped run may never get to summary.json. Preserve the actual executor's
+                    // identity alongside its native execution receipts for a subsequent restart.
+                    if (profile == "rc" && selection != null && incremental == null)
+                    {
+                        WriteAtomicJson(Path.Combine(logRoot, "owner.json"), new OrderedDictionary
+                        {
+                            ["runId"] = invocationId, ["attempt"] = attempt, ["sha"] = sha, ["expectedSha"] = options.ExpectedSha,
+                            ["candidateId"] = options.CandidateId, ["gitRef"] = options.GitRef, ["trigger"] = options.Trigger,
+                            ["profile"] = profile, ["platform"] = platform, ["coverageScope"] = coverageScope,
+                            ["startedAt"] = Stamp(startedAt), ["timingRoot"] = timingRoot, ["logDir"] = logRoot,
+                            ["selectionAttemptDigest"] = options.SelectionAttemptDigest, ["policyHash"] = policyHash,
+                            ["requiredSuites"] = requiredSuites, ["selectedSuites"] = selectedSuites,
+                            ["impactDigest"] = impact == null ? "" : NightlyPaths.FileSha256(options.ImpactSelectionPath)
+                        });
+                    }
                     var docker = host.Probe.Docker() ?? new NightlyProbeRow { ExitCode = 1 };
                     preflight["docker"] = new OrderedDictionary { { "exitCode", docker.ExitCode }, { "version", docker.Version ?? "" }, { "detail", docker.Detail ?? "" } };
                     if (docker.ExitCode != 0) { dockerOk = false; overallFailed = true; outcome = NightlyTestsPlan.Outcome(outcome, "PREFLIGHT"); coverageComplete = false; }
