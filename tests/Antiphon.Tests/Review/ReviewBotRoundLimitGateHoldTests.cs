@@ -254,7 +254,8 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
         try
         {
             await using var scope = factory.Services.CreateAsyncScope();
-            await Should.ThrowAsync<EnqueueFailure>(() => AsOps(scope.ServiceProvider).RequestRoundAsync(failed.RunId, null, "ops", ct));
+            await Should.ThrowAsync<EnqueueFailure>(() =>
+                AsOps(scope.ServiceProvider).RequestRoundFromViewerAsync(failed.RunId, null, "ops", failed.GateId, ct));
             factory.Cut.Failures.ShouldBe(1);
         }
         finally

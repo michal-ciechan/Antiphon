@@ -228,13 +228,13 @@ public sealed class ReviewPublications
         var matches = comments.Where(c => c.PrNumber == claim.PrNumber
             && (c.Body.Contains(deliveryTag, StringComparison.Ordinal)
                 || verdictTag is not null && c.Body.Contains(verdictTag, StringComparison.Ordinal))).ToList();
-        if (matches.Any(c => !MatchesSummary(c.Body, expected)))
+        if (matches.Any(c => !MatchesStoredReply(c.Body, expected)))
             return Task.FromResult(Marker.Ambiguous);
         // REST returns the account login. The app and the account named by its bare slug are distinct.
         return VerifyAuthorsAsync(binding, matches.Select(c => c.AuthorLogin).ToList(), StringComparer.OrdinalIgnoreCase.Equals, ct);
     }
 
-    private static bool MatchesSummary(string body, string expected)
+    internal static bool MatchesStoredReply(string body, string expected)
     {
         if (body == expected)
             return true;
