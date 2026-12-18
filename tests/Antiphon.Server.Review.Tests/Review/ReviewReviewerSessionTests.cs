@@ -224,7 +224,7 @@ public class ReviewReviewerSessionTests
             CostUsd = 0.010m, Models = [helper with { CostUsd = 0.01m, OutputTokens = 8 }, added, opus with { CostUsd = null }],
         });
         reset.CostUsd.ShouldBe(0.010m, "reset-cost");
-        reset.Models.ShouldNotBeNull("reset-models").OrderBy(m => m.Model, StringComparer.Ordinal).ShouldBe(
+        reset.Models.ShouldNotBeNull("reset-models").OrderBy(m => m.Model, StringComparer.Ordinal).ToArray().ShouldBe(
             [new("Helper", 4, 1, 8, 2, 0.01m), new("helper", 3, 0, 7, 1, 0.01m), new("opus", 2, 5, 400, 10)], "reset-models");
 
         var boundary = report with { InputTokens = 1_540, OutputTokens = 55, Models = null };
@@ -235,7 +235,7 @@ public class ReviewReviewerSessionTests
             (call.InputTokens, call.OutputTokens, call.Turns, call.CostUsd).ShouldBe((input, output, (int?)5, 0.093m), label);
             (call.Text, call.Model, call.CliName, call.CliVersion, call.CredentialFingerprint, call.CapReason)
                 .ShouldBe((Findings, "opus", "claude-code", "2.1.327", "test-fingerprint", "MaxTurns"), label);
-            call.Models.ShouldNotBeNull(label).OrderBy(m => m.Model, StringComparer.Ordinal).ShouldBe(
+            call.Models.ShouldNotBeNull(label).OrderBy(m => m.Model, StringComparer.Ordinal).ToArray().ShouldBe(
                 [new("Helper", 4, 1, 8, 2, 0.01m), new("helper", 3, 2, 7, 1, 0.02m), new("opus", 2, 5, 400, 10, 0.06m)], label);
         }
     }
