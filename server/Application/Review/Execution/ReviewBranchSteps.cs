@@ -2,10 +2,12 @@ using System.Text;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Workflows;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileSystemGlobbing;
+using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review.Execution;
 
@@ -182,16 +184,40 @@ public static class ReviewBranchSteps
                     output: new MergeOutput("checks-not-passed", head, method, null, state.Summary));
         }
 
-        var merge = await walk.Host.MergeAsync(walk.Binding.Target, head, method, ct);
+        CodeHostMerge merge;
+        try
+        {
+            merge = await walk.Host.MergeAsync(walk.Binding.Target, head, method, ct);
+        }
+        catch (CodeHostException ex) when (ReviewGateApprovalReview.NeedsApprovingReview(ex.Message))
+        {
+            return await NeedsApprovingReviewAsync(walk, head, method, ex.Message, ct);
+        }
+
         if (walk.Run.DryRun)
             return NodeResult.Ok(null, $"Dry run: would merge {ReviewIntake.Short(head)} by {method}; not sent (GitHub #88)",
                 new MergeOutput("dry-run", head, method, null, merge.Message));
+        if (!merge.Merged && ReviewGateApprovalReview.NeedsApprovingReview(merge.Message))
+            return await NeedsApprovingReviewAsync(walk, head, method, merge.Message!, ct);
         if (!merge.Merged)
             return NodeResult.Fail($"The code host did not merge {ReviewIntake.Short(head)}: {merge.Message ?? "no reason given"}",
                 output: new MergeOutput("refused", head, method, merge.MergeSha, merge.Message));
         return NodeResult.Ok(null,
             $"Merged {ReviewIntake.Short(head)} by {method}{(merge.MergeSha is { Length: > 0 } sha ? $" as {ReviewIntake.Short(sha)}" : "")}",
             new MergeOutput("merged", head, method, merge.MergeSha, merge.Message));
+    }
+
+    /// <summary>
+    /// GitHub #343: a merge the code host refused because the PR lacks a required approving review. The reason is a run warning and a PR
+    /// comment (not only the step's failure), and the step fails so <c>onFailure: continue</c> parks the PR for a person.
+    /// </summary>
+    private static async Task<NodeResult> NeedsApprovingReviewAsync(ReviewWalk walk, string head, string method, string detail, CancellationToken ct)
+    {
+        var why = ReviewGateApprovalReview.MergeRefusal(walk.Run.Subject.Host.ToString(), detail);
+        walk.Warnings.Add(why);
+        var url = ReviewRunUrl.Create(walk.Services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl, walk.Run.Id);
+        await ReviewGateSummary.PostAsync(walk, ReviewGateSummary.MergeRefusedBody(why, url), "The merge refusal note", ct);
+        return NodeResult.Fail($"Not merged {ReviewIntake.Short(head)}: {why}", output: new MergeOutput("needs-approving-review", head, method, null, detail));
     }
 
     private static bool Same(string? a, string? b) => !string.IsNullOrEmpty(a) && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);

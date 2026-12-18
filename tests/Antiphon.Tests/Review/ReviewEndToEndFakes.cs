@@ -580,6 +580,19 @@ public sealed class ScriptedCodeHost : ICodeHost
         }
     }
 
+    /// <summary>
+    /// GitHub #343: the PR's base requires <see cref="ScriptedPr.RequiredApprovals"/> approving reviews (none when 0); the PR's approvals of
+    /// its head count towards it.
+    /// </summary>
+    public Task<CodeHostReviewRequirement?> GetReviewRequirementAsync(CodeHostTarget target, string baseRef, CancellationToken ct)
+    {
+        var pr = Of(target);
+        lock (pr)
+            return Task.FromResult(pr.RequiredApprovals <= 0 ? null : new CodeHostReviewRequirement(pr.RequiredApprovals, false,
+                pr.Approvals.Count(sha => string.Equals(sha, pr.HeadSha, StringComparison.OrdinalIgnoreCase)) >= pr.RequiredApprovals,
+                $"https://github.test/{target.Repo}/pull/{pr.Number}"));
+    }
+
     /// <summary>GitHub #337: dismisses the bot's approval at the head: it moves from the PR's approvals to its dismissals.</summary>
     public Task<bool> DismissApprovalAsync(CodeHostTarget target, string headSha, string message, CancellationToken ct)
     {
@@ -619,6 +632,11 @@ public sealed class ScriptedCodeHost : ICodeHost
         {
             if (!string.IsNullOrEmpty(expectedHeadSha) && pr.HeadSha != expectedHeadSha)
                 throw new CodeHostException(CodeHostFailureKind.Unavailable, "GitHub PUT merge: HTTP 409: Head branch was modified.", 409);
+            // GitHub #343: branch protection that requires approving reviews refuses the merge as GitHub does.
+            if (pr.RequiredApprovals > 0
+                && pr.Approvals.Count(sha => string.Equals(sha, pr.HeadSha, StringComparison.OrdinalIgnoreCase)) < pr.RequiredApprovals)
+                throw new CodeHostException(CodeHostFailureKind.Rejected, $"GitHub PUT repos/{target.Repo}/pulls/{pr.Number}/merge: HTTP 405: "
+                    + $"At least {pr.RequiredApprovals} approving review is required by reviewers with write access.", 405);
             pr.Merges.Add((expectedHeadSha, method));
             pr.State = CodeHostPullRequestState.Merged;
             return Task.FromResult(new CodeHostMerge(true, new string('a', 40), "Pull Request successfully merged"));
@@ -846,6 +864,9 @@ public sealed class ScriptedPr(int number, string title, string author, string b
     public Dictionary<string, ScriptedReviewReceipt> AcceptedReviews { get; } = new(StringComparer.Ordinal);
     public List<(string Sha, CodeHostCommitStatus Status)> Statuses { get; } = [];
     public List<string> Approvals { get; } = [];
+
+    /// <summary>GitHub #343: the approving reviews the base branch requires before a merge (0: none).</summary>
+    public int RequiredApprovals { get; set; }
 
     /// <summary>GitHub #337: the approvals dismissed, with the head and the dismissal message.</summary>
     public List<(string Sha, string Message)> Dismissals { get; } = [];

@@ -1447,6 +1447,41 @@ public partial class GitHubCodeHostTests
     }
 
     [Test]
+    public async Task C343_the_review_requirement_reads_the_review_decision_and_the_largest_required_approval_count()
+    {
+        // GitHub #343: the ruleset's pull_request rule names the count; branch protection needs admin to read, so its 403 is passed over.
+        string? decision = "REVIEW_REQUIRED";
+        var rules = """[ { "type": "deletion" }, { "type": "pull_request", "parameters": { "required_approving_review_count": 2, "require_code_owner_review": true } } ]""";
+        var protection = Json(HttpStatusCode.Forbidden, """{"message":"Must have admin rights to Repository."}""");
+        HttpResponseMessage Respond(HttpRequestMessage r) => r.RequestUri!.PathAndQuery switch
+        {
+            "/api/v3/repositories/501/pulls/42" => Json(HttpStatusCode.OK,
+                """{ "node_id": "PR_kw42", "html_url": "https://ghe.example/acme/widgets/pull/42" }"""),
+            "/api/graphql" => Json(HttpStatusCode.OK, decision is null
+                ? """{ "data": { "node": { "reviewDecision": null } } }"""
+                : $$"""{ "data": { "node": { "reviewDecision": "{{decision}}" } } }"""),
+            "/api/v3/repositories/501/rules/branches/release/1.2" => Json(HttpStatusCode.OK, rules),
+            "/api/v3/repositories/501/branches/release/1.2/protection/required_pull_request_reviews" => protection,
+            var other => throw new InvalidOperationException($"Unexpected request {other}"),
+        };
+
+        var host = Host(new FakeHandler(Respond));
+        (await host.GetReviewRequirementAsync(Bound, "release/1.2", CancellationToken.None))
+            .ShouldBe(new CodeHostReviewRequirement(2, true, false, "https://ghe.example/acme/widgets/pull/42"));
+
+        // Branch protection readable and asking for more: its count wins; an APPROVED decision satisfies it.
+        (decision, rules) = ("APPROVED", "[]");
+        protection = Json(HttpStatusCode.OK, """{ "required_approving_review_count": 3, "require_code_owner_reviews": false }""");
+        (await Host(new FakeHandler(Respond)).GetReviewRequirementAsync(Bound, "release/1.2", CancellationToken.None))
+            .ShouldBe(new CodeHostReviewRequirement(3, false, true, "https://ghe.example/acme/widgets/pull/42"));
+
+        // Nothing requires a review: no decision, no rule, no protection.
+        decision = null;
+        protection = Json(HttpStatusCode.NotFound, """{"message":"Branch not protected"}""");
+        (await Host(new FakeHandler(Respond)).GetReviewRequirementAsync(Bound, "release/1.2", CancellationToken.None)).ShouldBeNull();
+    }
+
+    [Test]
     public async Task The_bots_approval_at_the_head_is_found_and_others_are_not()
     {
         // GitHub #209: bot-approve and publish-dry-run skip a second approval of the same head.

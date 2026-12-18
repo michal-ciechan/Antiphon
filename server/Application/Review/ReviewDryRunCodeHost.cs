@@ -156,6 +156,10 @@ public sealed class ReviewDryRunCodeHost(ICodeHost inner, ReviewRun run, Func<Da
     public Task<CodeHostExistingApproval?> FindApprovalAsync(CodeHostTarget target, string headSha, CancellationToken ct) =>
         inner.FindApprovalAsync(target, headSha, ct);
 
+    /// <summary>GitHub #343: a read, passed through.</summary>
+    public Task<CodeHostReviewRequirement?> GetReviewRequirementAsync(CodeHostTarget target, string baseRef, CancellationToken ct) =>
+        inner.GetReviewRequirementAsync(target, baseRef, ct);
+
     public Task ApproveAsync(CodeHostTarget target, string headSha, string body, CancellationToken ct)
     {
         Record(new(now(), "approve", headSha, "approval review", body));

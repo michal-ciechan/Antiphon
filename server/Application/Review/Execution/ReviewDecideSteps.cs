@@ -48,6 +48,12 @@ public sealed record ApprovalRecord(string ApprovedSha, string? ReviewedBase, st
 
     /// <summary>GitHub #117: the rationale the bot approval carried, from needs-human-approval.</summary>
     public string? Rationale { get; init; }
+
+    /// <summary>
+    /// GitHub #343: what a person's gate approval posted on the code host under <c>Review:Policy:GateApprovePostsReview</c> <c>review</c>:
+    /// <c>posted</c> (an approving review naming the person), or why not. Null when the policy posts none, or the code host decided it.
+    /// </summary>
+    public string? GateReview { get; init; }
 }
 
 public sealed record GateOutput(Guid GateId, IReadOnlyList<string> Reasons)
@@ -624,6 +630,14 @@ public static class ReviewDecideSteps
         IReadOnlyList<string> reasons = kind == ReviewGateKind.MergeGate
             ? ["approved: a person confirms the merge here, or merges on the code host"]
             : GateReasons(walk, execution);
+        // GitHub #343: before Merge is offered, whether the base branch still needs an approving review the PR does not have; Merge stays
+        // offered, with the reason on the gate and a run warning, so nobody presses it expecting it to work.
+        if (kind == ReviewGateKind.MergeGate && !walk.Run.DryRun && ReviewWalk.Output<GateOutput>(execution) is null
+            && await ReviewGateApprovalReview.UnmetAsync(walk, ct) is { } unmet)
+        {
+            reasons = [.. reasons, unmet];
+            walk.Warnings.Add(unmet);
+        }
         // GitHub #227: the reasons as data, with each check's title and severity from the run's selection.
         var details = ReviewGateReasons.Structure(reasons,
             reasons.Any(r => ReviewGateReasons.CheckReason().IsMatch(r)) ? await ReviewSelectionSteps.SelectedChecksAsync(walk, ct) : null);
@@ -825,7 +839,28 @@ public static class ReviewDecideSteps
         var via = hostApproval is not null ? ReviewHostApproval.Via(hostApproval, walk.Run.Subject.Host.ToString()) : ReviewViewer.Via(gate?.DecidedViaByoaKeyId);
         await walk.SetStatusAsync(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Success, $"Approved by {by}{via}", ct);
         walk.Run.Status = ReviewRunStatus.Approved;
-        execution.OutputJson = ReviewWalk.ToJson(new ApprovalRecord(walk.HeadSha, walk.Iteration.BaseSha, by, []));
+        // GitHub #343: a person's click (not an approval on the code host, which is a review already) may post the bot's approving review.
+        string? review = null;
+        if (hostApproval is null)
+        {
+            var kind = gate?.Kind ?? (walk.Workflow.Node(execution.NodeId) is { } node ? GateKindOf(node) : ReviewGateKind.ApprovalGate);
+            IReadOnlyList<string> reasons = gate?.Reasons ?? GateReasonsOf(execution) ?? [];
+            review = await ReviewGateApprovalReview.PostAsync(walk, kind, by, via, reasons, ct);
+        }
+
+        execution.OutputJson = ReviewWalk.ToJson(new ApprovalRecord(walk.HeadSha, walk.Iteration.BaseSha, by, []) { GateReview = review });
+    }
+
+    private static IReadOnlyList<string>? GateReasonsOf(ReviewNodeExecution execution)
+    {
+        try
+        {
+            return ReviewWalk.Output<GateOutput>(execution)?.Reasons;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static ReviewHostApprovalNote? GateHostApproval(ReviewNodeExecution execution)

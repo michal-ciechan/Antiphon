@@ -262,6 +262,15 @@ internal static partial class ReviewGateSummary
         return text.Append('\n').ToString();
     }
 
+    /// <summary>GitHub #343: a merge the code host refused for want of an approving review, said on the PR.</summary>
+    public static string MergeRefusedBody(string text, string? url)
+    {
+        var body = new StringBuilder(Heading).Append(" · merge: ").Append(text);
+        if (RunLink(url) is { Length: > 0 } link)
+            body.Append("\n\n").Append(link);
+        return body.Append('\n').ToString();
+    }
+
     /// <summary>GitHub #334: what a gate did with an approval on the code host (shown only, or dismissed), said on the PR.</summary>
     public static string HostApprovalBody(ReviewGateKind kind, string text, string? url)
     {

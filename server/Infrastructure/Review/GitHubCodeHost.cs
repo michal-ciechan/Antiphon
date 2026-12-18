@@ -1350,6 +1350,65 @@ public sealed class GitHubCodeHost(
         return null;
     }
 
+    /// <summary>
+    /// GitHub #343: the PR's <c>reviewDecision</c> (GraphQL: null when nothing requires a review, <c>APPROVED</c> when the reviews satisfy
+    /// it), and the approving review count from the base branch's rulesets (<c>pull_request</c> rules, readable with read access) and its
+    /// branch protection (readable only with admin access: a refusal, or none, leaves the rulesets' count).
+    /// </summary>
+    public async Task<CodeHostReviewRequirement?> GetReviewRequirementAsync(CodeHostTarget target, string baseRef, CancellationToken ct)
+    {
+        var number = RequirePr(target);
+        using var pull = Parse(await GetAsync(target, $"{RepoPath(target)}/pulls/{number}", JsonMediaType, ct), "pull request");
+        var node = Text(pull.RootElement, "node_id")
+            ?? throw new CodeHostException(CodeHostFailureKind.Unavailable, "GitHub did not identify the pull request node.");
+        using var doc = await GraphQlAsync(target, ReviewDecisionQuery, new Dictionary<string, object?> { ["id"] = node }, ct);
+        var decision = doc.RootElement.TryGetProperty("data", out var data) && data.TryGetProperty("node", out var pr)
+            && pr.ValueKind == JsonValueKind.Object
+            ? Text(pr, "reviewDecision")
+            : null;
+
+        var count = 0;
+        var owners = false;
+        try
+        {
+            using var rules = ParseArray(await GetAsync(target, $"{RepoPath(target)}/rules/branches/{EscapeRef(baseRef)}", JsonMediaType, ct),
+                "branch rules");
+            foreach (var rule in rules.RootElement.EnumerateArray())
+            {
+                if (Text(rule, "type") != "pull_request" || !rule.TryGetProperty("parameters", out var parameters)
+                    || parameters.ValueKind != JsonValueKind.Object)
+                    continue;
+                count = Math.Max(count, Int(parameters, "required_approving_review_count"));
+                owners |= parameters.TryGetProperty("require_code_owner_review", out var codeOwners) && codeOwners.ValueKind == JsonValueKind.True;
+            }
+        }
+        catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.Rejected)
+        {
+        }
+
+        try
+        {
+            using var protection = Parse(await GetAsync(target,
+                $"{RepoPath(target)}/branches/{EscapeRef(baseRef)}/protection/required_pull_request_reviews", JsonMediaType, ct), "branch protection");
+            count = Math.Max(count, Int(protection.RootElement, "required_approving_review_count"));
+            owners |= protection.RootElement.TryGetProperty("require_code_owner_reviews", out var codeOwners)
+                && codeOwners.ValueKind == JsonValueKind.True;
+        }
+        catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.Rejected)
+        {
+        }
+
+        if (decision is null && count == 0)
+            return null;
+        return new(count, owners, decision is null or "APPROVED", Text(pull.RootElement, "html_url"));
+    }
+
+    public const string ReviewDecisionQuery = """
+        query($id: ID!) {
+          node(id: $id) { ... on PullRequest { reviewDecision } }
+        }
+        """;
+
     /// <summary>How long a rebase is waited for, and how often the head is re-read meanwhile.</summary>
     private static readonly TimeSpan RebaseSettleBudget = TimeSpan.FromSeconds(20);
 

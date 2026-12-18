@@ -156,6 +156,10 @@ internal sealed class ReviewAuditedCodeHost(
     public Task<CodeHostExistingApproval?> FindApprovalAsync(CodeHostTarget target, string headSha, CancellationToken ct) =>
         inner.FindApprovalAsync(target, headSha, ct);
 
+    /// <summary>GitHub #343: a read, passed through.</summary>
+    public Task<CodeHostReviewRequirement?> GetReviewRequirementAsync(CodeHostTarget target, string baseRef, CancellationToken ct) =>
+        inner.GetReviewRequirementAsync(target, baseRef, ct);
+
     private Task WriteAsync(CodeHostTarget target, string operation, string? sha, Func<CodeHostWriteIntent, Task> write,
         CancellationToken ct, object? details = null, string? resourceId = null, string? matchValue = null) =>
         WriteAsync(target, operation, sha, async intent =>

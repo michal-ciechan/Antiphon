@@ -2069,6 +2069,24 @@ What each decision does:
 - **Another round** reviews again, and passes any steer text to every reviewer.
 - **Close** stops reviewing the PR.
 
+**A gate approval as a GitHub review (GitHub #343).** A branch whose protection or ruleset requires an approving review
+does not merge on `antiphon/approval` alone. `Review:Policy:GateApprovePostsReview` (also per repo, and in a layer or a
+run's policy overrides) says what a person's **Approve** at `human-approve` or `human-review` posts besides the status:
+
+| Value | What it posts |
+|---|---|
+| `none` (unset) | Nothing: the status only, as before. |
+| `review` | An approving review by the bot account at the reviewed head: "Approved in Antiphon by X at the approval gate (link to the run)", then the reasons the gate asked a person. It follows the `bot-approve` rules: the reviewed head only (a head that moved posts nothing; branch protection's stale-review rule handles new pushes), and never a second approval of a head the bot already approved. An approval decided by a review on GitHub (#334) posts nothing more. The `human-approve` step's output records `gateReview`: `posted`, or why it was not. A code host refusal is noted there and logged; the gate's approval stands. |
+
+Before the merge gate offers Merge, Antiphon reads whether the base branch still needs approving reviews: the PR's
+`reviewDecision`, and the count from the branch's rulesets (`pull_request` rule) and its branch protection (readable
+only with admin access; without it the rulesets' count stands). When they are not met, the gate's reasons and a run
+warning say "GitHub still needs N approving review(s) from someone with write access (a code owner among them, when code
+owners must approve) before it will merge (PR link)". Merge stays offered. A merge GitHub refuses with its 405
+("approving review is required") fails the `merge` step with that reason, as a run warning and a PR comment
+("**Antiphon review** · merge: GitHub needs an approving review before it merges ..."), and the run parks at
+`await-merge` for a person.
+
 The merge gate passes by itself when there is nothing for Antiphon to merge: no PR, or a code host
 that cannot merge. A person can also merge on GitHub at any time, and that ends the run.
 

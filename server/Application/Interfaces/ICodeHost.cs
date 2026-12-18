@@ -190,6 +190,14 @@ public interface ICodeHost
         Task.FromResult<CodeHostExistingApproval?>(null);
 
     /// <summary>
+    /// GitHub #343: whether the PR's base branch requires approving reviews before a merge (branch protection or a ruleset), how many,
+    /// whether code owners must approve, and whether the PR's current reviews satisfy it. Null when nothing requires a review, or the
+    /// host cannot tell. Read only.
+    /// </summary>
+    Task<CodeHostReviewRequirement?> GetReviewRequirementAsync(CodeHostTarget target, string baseRef, CancellationToken ct) =>
+        Task.FromResult<CodeHostReviewRequirement?>(null);
+
+    /// <summary>
     /// Brings the PR branch up to date with its base. <see cref="CodeHostBranchUpdate.NewHeadSha"/> is the
     /// new head when the host reports it at once, or null when the update is asynchronous (GitHub).
     /// </summary>
@@ -711,6 +719,13 @@ public sealed record CodeHostCommitStatus(string Context, CodeHostStatusState St
 
 /// <summary>GitHub #209: an approval already on the PR at a head: the host's review id, who left it and its link.</summary>
 public sealed record CodeHostExistingApproval(string? ReviewId, string? Login, string? Url);
+
+/// <summary>
+/// GitHub #343: the approving reviews a PR's base branch requires before a merge. <see cref="RequiredApprovals"/> is 0 when the host says
+/// a review is required but not how many; <see cref="Satisfied"/> is whether the PR's current reviews meet it; <see cref="Url"/> is the
+/// PR's page.
+/// </summary>
+public sealed record CodeHostReviewRequirement(int RequiredApprovals, bool CodeOwners, bool Satisfied, string? Url);
 
 /// <summary>A branch update: whether it was made, the new head when known at once, and the host's message.</summary>
 public sealed record CodeHostBranchUpdate(bool Updated, string? NewHeadSha, string? Message);
