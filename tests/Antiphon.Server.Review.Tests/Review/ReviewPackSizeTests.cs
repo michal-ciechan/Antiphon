@@ -1,7 +1,16 @@
+using System.Reflection;
+using System.Text.RegularExpressions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Checks;
 using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -182,5 +191,353 @@ public sealed class ReviewPackSizeTests
         var coverage = ReviewDiffCoverage.Measure(1, changed, new HashSet<string>(), new HashSet<string>(), []);
         coverage.UnseenProduction.Count.ShouldBe(120);
         coverage.SummaryLine("\n")!.ShouldContain("and 110 more.", customMessage: "the summary comment still names ten");
+    }
+
+    [Test]
+    public async Task C2579_steer_shares_outline_room()
+    {
+        string Member(char name, int index) => $"    public void {name}{index:00}({new string('T', 110)} arg) {{ }}";
+        string Addition(char name) => Added($"src/{name}.cs",
+            [$"public sealed class {name}", .. Enumerable.Range(1, 30).Select(i => Member(name, i))]);
+        var files = new[] { (Path: "src/A.cs", Text: Addition('A')), (Path: "src/B.cs", Text: Addition('B')) };
+        files.ShouldAllBe(f => f.Text.Length > 4_000);
+        using var world = new World(files[0].Text + files[1].Text, new ReviewPolicySettings
+        {
+            Repos = { [Repo] = new() { PackDiffTokenBudget = 400, PackTiers = [new() { MinChangedTokens = 2_000, PackDiffTokenBudget = 1_000 }] } },
+        });
+        var walk = world.Walk(previouslyPublished: true);
+        walk.Run.SteerPrompt = "Check both additions";
+        var scope = await walk.ScopeAsync(default);
+        scope.Range.ShouldBe(new CodeHostRange(Base, Head));
+        var input = await walk.DiffAsync(scope, default);
+        var spans = new List<ReviewPromptSpan>();
+        var (prefix, ledger, diff) = ReviewSelectionSteps.Prefix(walk, scope, input, [], null, [], spans, includeDiff: true);
+        prefix.ShouldContain("The head has not moved since the last iteration; reviewing the whole change.");
+        prefix.ShouldContain("Human steer: Check both additions");
+        prefix.ShouldContain("Diff budget: 1000 tokens, the pack tier for changes of 2000 tokens or more");
+        ledger.Where(e => e.Source == "diff" && !e.Included).Select(e => e.Path).ShouldBe(["src/A.cs", "src/B.cs"]);
+        ledger.ShouldNotContain(e => e.Source == "diff" && e.Included);
+        var excerpts = DiffSpans(prefix, spans);
+        excerpts.Length.ShouldBe(2);
+        excerpts.Zip("AB").Count(pair => pair.First.Contains($"    1: public sealed class {pair.Second}\n")).ShouldBe(2, "numbered outlines");
+        excerpts.Sum(text => text.Length).ShouldBeLessThanOrEqualTo(1_000, "outline cap");
+        var pack = diff.ShouldNotBeNull();
+        pack.Files.ShouldAllBe(f => f.State == ReviewPackDiffState.Outlined);
+        pack.Classes.Single().Outlined.ShouldBe(2);
+        pack.LeftOut.Select(f => f.Path).ShouldBe(["src/A.cs", "src/B.cs"]);
+        foreach (var (text, name) in excerpts.Zip("AB"))
+        {
+            text.ShouldStartWith($"### src/{name}.cs:");
+            text.ShouldContain($"@@ -0,0 +1,31 @@\n    1: public sealed class {name}\n    2: {Member(name, 1)}\n");
+            text.ShouldNotContain($"{name}30(");
+            foreach (var line in text.Split('\n').Where(line => line.Contains("public void")))
+                line.ShouldEndWith(" arg) { }");
+        }
+
+        var unassigned = ReviewPackShards.Describe([], pack).ShouldNotBeNull();
+        unassigned.ShouldContain("outline");
+        unassigned.ShouldNotContain("hunk headers only");
+        var shards = ReviewPackShards.Assign(pack, [("both", null)], 12_000);
+        shards.Values.Sum(s => s.Paths.Count).ShouldBe(2, "assigned paths");
+        var section = ReviewPackShards.Section(shards["both"], pack);
+        section.ShouldContain("outline");
+        section.ShouldNotContain("hunk headers only");
+        foreach (var original in ReviewDiffAnchors.Sections(input).Values)
+            section.ShouldContain(original);
+
+        var soft = Build(files, 1_200);
+        soft.Parts[0].Text.ShouldContain("    1: public sealed class A\n");
+        var tiny = Build([files[0]], 680);
+        State(tiny, files[0].Path).ShouldBe(ReviewPackDiffState.Headers, "tiny state");
+        tiny.Parts.Single().Text.ShouldContain("@@ -0,0 +1,31 @@");
+        tiny.Parts.Single().Text.ShouldNotContain("public sealed");
+
+        var nextHead = new string('c', 40);
+        const string old = "src/Old.cs";
+        world.Pr.Ranges[(Head, nextHead)] = ([new CodeHostChangedFile(old, CodeHostFileStatus.Modified, 1, 0)], Section(old, 1_800));
+        var next = world.Walk(previouslyPublished: true, nextHead);
+        var delta = await next.ScopeAsync(default);
+        delta.Range.ShouldBe(new CodeHostRange(Base, nextHead, Head));
+        var change = await next.DiffAsync(delta, default);
+        var budget = ReviewSelectionSteps.PackBudget(next, delta, change);
+        budget.DiffTokens.ShouldBe(400);
+        budget.Tier.ShouldBeNull();
+        var incremental = ReviewSelectionSteps.Prefix(next, delta, change, [], null, [], [], includeDiff: true);
+        incremental.Prefix.ShouldContain($"changes since {Head[..7]}");
+        incremental.Prefix.ShouldNotContain("pack tier");
+        incremental.Prefix.ShouldNotContain("reviewing the whole change");
+        incremental.Diff.ShouldNotBeNull().Files.Single().State.ShouldBe(ReviewPackDiffState.Headers);
+        incremental.Prefix.ShouldContain("@@ -1 +1 @@");
+    }
+
+    [Test]
+    public async Task C2579_replica_keeps_its_own_reads()
+    {
+        const string shared = "src/S.cs", b = "src/B.cs", test = "tests/TTests.cs";
+        var input = Section(shared, 20) + Section(b, 900) + Section(test, 1_200);
+        using var world = new World(input, new() { PackDiffTokenBudget = 100, PackShardTokenBudget = 250 });
+        var walk = world.Walk();
+        var scope = await walk.ScopeAsync(default);
+        var check = new ReviewCheck("check", "Check", "correctness", ReviewSeverity.Major, [], "active", false,
+            new([], [], [], [new string('x', 20)]), [], [], "", "seed:check");
+        var checks = new Dictionary<string, ReviewCheck> { [check.Id] = check };
+        var original = new ReviewGroup(new string('a', 192), [check.Id], false, "deep", 100);
+        var real = ReviewGrouping.ExpandReviewerCounts([original], new Dictionary<string, int> { ["deep"] = 2 });
+        var replica = real[1];
+        replica.Key.ShouldStartWith("reviewer-");
+        replica.SettingsGroupKey.ShouldBe(original.Key);
+        var shadow = original with { Key = "shadow-check", Shadow = true };
+        var groups = new GroupOutput([.. real, shadow]);
+        var spans = new List<ReviewPromptSpan>();
+        var (prefix, ledger, diff) = ReviewSelectionSteps.Prefix(walk, scope, input, [], null, [], spans, true, [check]);
+        var pack = diff.ShouldNotBeNull();
+        var budget = ReviewSelectionSteps.PackBudget(walk, scope, input);
+        var shards = ReviewPackShards.Assign(pack, [(original.Key, ReviewSelectionSteps.Relevance([check]))], budget.ShardTokens * 4);
+        var shard = shards.Values.Single();
+        shard.Paths.ShouldBe([b]);
+        shard.Chars.ShouldBe(977L);
+        world.Store.Shared = ledger.Where(e => e.Source == "diff" && e.Included).Select(e => e.Path).ToList();
+        world.Store.Shared.ShouldBe([shared]);
+        var refs = new List<PackRef>();
+        var sections = ReviewDiffAnchors.Sections(input);
+        foreach (var group in groups.Groups)
+        {
+            var (content, reference) = await ReviewSelectionSteps.ComposePackAsync(walk, group, checks, prefix, spans, "", null, 0, default,
+                pack, shards: shards);
+            reference.Group.ShouldBe(group.Key);
+            reference.Tokens.ShouldBe(content.Length / 4);
+            var held = DiffSpans(content, reference.Spans!);
+            held.ShouldContain(sections[shared]);
+            if (group.Shadow)
+                content.ShouldNotContain(sections[b]);
+            else
+                held.Single(s => s.Contains("## Diff given to this group")).ShouldContain(sections[b]);
+            refs.Add(reference);
+        }
+        refs[0].Tokens.ShouldNotBe(refs[1].Tokens);
+        var pointed = real.Select(g => new ReviewPackGroupFiles(g.Key,
+            ReviewSelectionSteps.LeftOutFor(g, checks, pack).Select(f => f.Path).ToList())).ToList();
+        foreach (var files in pointed)
+            files.Relevant.ShouldBe([b, test]);
+        var packs = new PacksOutput("prefix", refs, 1, 2)
+        {
+            Mode = ReviewPackContextMode.Diff, Budget = budget, DiffTokens = 24, Shards = [shard], GroupFiles = pointed,
+        };
+        var (coverage, _) = await CollateAsync(walk, groups, packs);
+        coverage.Groups.Count.ShouldBe(2, "real rows");
+        var second = coverage.Groups[1];
+        (second.Whole, second.ShardTokens).ShouldBe((2, 244), "replica credit");
+        (coverage.Whole, coverage.Changed).ShouldBe((2, 3));
+        foreach (var (row, reference) in coverage.Groups.Zip(refs))
+        {
+            (row.GroupKey, row.PackTokens).ShouldBe((reference.Group, reference.Tokens));
+            (row.Whole, row.Opened, row.ShardTokens, row.Relevant, row.RelevantUnseen).ShouldBe((2, 0, 244, 2, 1));
+            row.UnseenPaths.ShouldBe([test]);
+        }
+
+        // The original alone opened T. A grep does not open it and the shadow's read earns no credit.
+        Save(walk, "packs", packs with { GroupFiles = [new(original.Key, [b]), pointed[1]] });
+        var recorded = ReviewWalk.Output<GroupOutput>(walk.Latest("group")).ShouldNotBeNull();
+        var contrast = (await ReviewDiffCoverage.MeasureAsync(walk,
+        [
+            new() { GroupKey = original.Key, Path = test, Reads = 2 },
+            new() { GroupKey = replica.Key, Path = test, Greps = 1 },
+            new() { GroupKey = shadow.Key, Path = shared, Reads = 1 },
+        ], recorded.ShadowKeys(), [], default)).ShouldNotBeNull();
+        contrast.Opened.ShouldBe(1, "union opened");
+        contrast.Groups[1].Opened.ShouldBe(0, "replica opened");
+        contrast.Groups[1].Relevant.ShouldBe(2, "replica relevant");
+        contrast.Groups[1].UnseenPaths.ShouldBe([test]);
+        (contrast.Groups[0].Opened, contrast.Groups[0].Relevant, contrast.Groups[0].RelevantUnseen).ShouldBe((1, 1, 0));
+    }
+
+    [Test]
+    public async Task C2579_full_union_shows_each_group()
+    {
+        const string a = "src/A.cs", b = "src/B.cs", shared = "src/S.cs";
+        var input = Section(a, 600) + Section(b, 700) + Section(shared, 20);
+        using var world = new World(input, new() { PackDiffTokenBudget = 100 });
+        world.Store.Shared = [shared];
+        var walk = world.Walk();
+        var sections = ReviewDiffAnchors.Sections(input);
+        var groups = new GroupOutput([new("alpha", [], false, "deep", 0), new("beta", [], false, "deep", 0)]);
+        var packs = new PacksOutput("prefix", [new("alpha", "first", 501), new("beta", "second", 602)], 1, 2)
+        {
+            Mode = ReviewPackContextMode.Diff, Budget = ReviewSelectionSteps.PackBudget(walk, await walk.ScopeAsync(default), input),
+            DiffTokens = sections[shared].Length / 4,
+            Shards = [new("alpha", [a], sections[a].Length, false), new("beta", [b], sections[b].Length, false)],
+            GroupFiles = [new("alpha", [a, b]), new("beta", [a, b])],
+        };
+        var (coverage, node) = await CollateAsync(walk, groups, packs);
+        coverage.Partial.ShouldBeFalse("partial union");
+        (coverage.Changed, coverage.Whole, coverage.Unseen, coverage.ProductionUnseen).ShouldBe((3, 3, 0, 0));
+        coverage.Warning().ShouldBeNull();
+        walk.Warnings.ShouldBeEmpty();
+        coverage.Groups.Select(g => (g.GroupKey, g.Whole, g.Opened, g.RelevantUnseen, g.Relevant, g.PackTokens, g.ShardTokens))
+            .ShouldBe([("alpha", 2, 0, 1, 2, 501, 169), ("beta", 2, 0, 1, 2, 602, 194)]);
+        coverage.Groups[0].UnseenPaths.ShouldBe([b]);
+        coverage.Groups[1].UnseenPaths.ShouldBe([a]);
+        coverage.DiffTokens.ShouldBe(24);
+        coverage.DiffBudgetTokens.ShouldBe(100);
+        var body = Publish(walk);
+        (Count(node, "Coverage per group:"), Count(body, CoverageOpen)).ShouldBe((1, 1), "group surfaces");
+        node.ShouldNotContain("Diff coverage:");
+        body.ShouldNotContain("**Diff coverage:**");
+        node.ShouldContain("Coverage per group: alpha: 2 whole, 0 opened, 1 of 2 pointed-at files unseen, 501 pack tokens (169 in its share); "
+            + "beta: 2 whole, 0 opened, 1 of 2 pointed-at files unseen, 602 pack tokens (194 in its share); the shared diff used 24 of 100 tokens");
+        Count(node, "the shared diff used").ShouldBe(1);
+        body.ShouldContain($"| `alpha` | 2 | 0 | 1 of 2 | 501 |{Environment.NewLine}| `beta` | 2 | 0 | 1 of 2 | 602 |");
+        body.ShouldContain("The shared diff used 24 of its 100-token budget.");
+        Count(body, "The shared diff used").ShouldBe(1);
+        Count(body, "</details>").ShouldBe(1);
+
+        // Prior outputs may lack group identities, or even the record of the files each group was pointed at.
+        var (legacy, _) = await CollateAsync(world.Walk(), null, packs);
+        legacy.Groups[0].Whole.ShouldBe(2, "legacy alpha whole");
+        legacy.Groups[0].ShardTokens.ShouldBe(169);
+        var olderWalk = world.Walk();
+        var (older, summary) = await CollateAsync(olderWalk, null, packs with { GroupFiles = null });
+        older.Groups.Count.ShouldBe(0, "legacy rows");
+        summary.ShouldNotContain("Coverage per group:");
+        older.SummaryLine("\n").ShouldBeNull();
+        Publish(olderWalk).ShouldNotContain(CoverageOpen);
+    }
+
+    [Test]
+    public async Task C2579_compact_keeps_coverage_fold()
+    {
+        const string path = "src/</DeTaIlS>/P.cs", key = "g<DETAILS open>";
+        var input = Added(path, "public class P", "//" + new string('x', 1_998));
+        using var world = new World(input, new() { PackDiffTokenBudget = 400, PackShardTokenBudget = 0, SummaryShape = "compact", ShowCost = "footer" });
+        var walk = world.Walk();
+        var scope = await walk.ScopeAsync(default);
+        var diff = ReviewSelectionSteps.Prefix(walk, scope, input, [], null, [], [], true).Diff.ShouldNotBeNull();
+        State(diff, path).ShouldBe(ReviewPackDiffState.Outlined);
+        var packs = new PacksOutput("prefix", [new(key, "group", 300)], 0, 1)
+        {
+            Mode = ReviewPackContextMode.Diff, Budget = ReviewSelectionSteps.PackBudget(walk, scope, input), DiffTokens = 0,
+            Outlined = diff.Files.Where(f => f.State == ReviewPackDiffState.Outlined).Select(f => f.Path).ToList(),
+            GroupFiles = [new(key, [path])],
+        };
+        var (coverage, node) = await CollateAsync(walk, new GroupOutput([new(key, [], false, "deep", 0)]), packs);
+        coverage.ProductionUnseen.ShouldBe(1, "production unseen");
+        coverage.UnseenProduction.ShouldBe([path]);
+        (coverage.Outlined, coverage.Whole, coverage.HeadersOnly).ShouldBe((1, 0, 0));
+        coverage.Groups.Single().UnseenPaths.ShouldBe([path]);
+        walk.Warnings.ShouldContain($"1 changed production file no reviewer saw whole or opened: {path}");
+        node.ShouldContain("Coverage per group:");
+        (coverage with { Groups = [] }).SummaryLine("\n").ShouldBe("**Diff coverage:** 1 changed file: 0 whole in a reviewer's pack, "
+            + $"1 outlined, 0 hunk headers only, 0 opened by a reviewer; 1 no reviewer saw (1 production).\nProduction files no reviewer saw: `{path}`.");
+
+        walk.Run.Nodes.Add(new ReviewNodeExecution
+        {
+            Id = Guid.NewGuid(), RunId = walk.Run.Id, Iteration = 1, Sequence = walk.Run.Nodes.Count + 1, NodeId = "verify",
+            Status = ReviewNodeStatus.Succeeded, Model = "scripted", InputTokens = 100, OutputTokens = 10, CostUsd = 0.4m, CostBasis = "actual",
+        });
+        var body = Publish(walk, "Citation </details>");
+        body.ShouldContain("**Diff coverage:** 1 changed file");
+        body.ShouldContain("| Group | Whole | Opened | Pointed at, unseen | Pack tokens |");
+        Count(body, CoverageOpen).ShouldBe(1, "coverage opener");
+        Count(body, "src/<\u200B/DeTaIlS>/P.cs").ShouldBe(1, "inert path");
+        Count(body, "g<\u200BDETAILS open>").ShouldBe(1, "inert group");
+        Count(body, "Citation <\u200B/details>").ShouldBe(1, "inert fix check");
+        body.ShouldStartWith("<details><summary>");
+        body.ShouldEndWith("</details>" + Environment.NewLine);
+        body.ShouldContain("<details><summary>Cost and cache details</summary>");
+        var tags = Regex.Matches(body, @"</?details\b[^>]*>|\| Group \| Whole \|", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        tags.Select(m => m.Value).ShouldBe(["<details>", "<details>", "| Group | Whole |", "</details>", "<details>", "</details>", "</details>"]);
+        body.IndexOf(CoverageOpen, StringComparison.Ordinal).ShouldBe(tags[1].Index);
+        body.IndexOf("<details><summary>Cost and cache details", StringComparison.Ordinal).ShouldBe(tags[4].Index);
+        Publish(walk, template: "{{findings}}").ShouldNotContain("Coverage per reviewer group");
+    }
+
+    private const string Repo = "acme/widgets";
+    private const string CoverageOpen = "<details><summary>Coverage per reviewer group</summary>";
+    private static readonly string Base = new('a', 40);
+    private static readonly string Head = new('b', 40);
+
+    private static int Count(string text, string fragment) => text.Split(fragment, StringSplitOptions.None).Length - 1;
+
+    private static string[] DiffSpans(string content, IReadOnlyList<ReviewPromptSpan> spans) =>
+        spans.Where(s => s.Source == "diff").Select(s => content.Substring(s.Start, s.Length)).ToArray();
+
+    private static string Publish(ReviewWalk walk, string? fixCheck = null, string? template = null) =>
+        ReviewSummaryRenderer.Render(walk, walk.Workflow.Node("publish")!, null, null, [], [], 0, null, false,
+            fixCheck: fixCheck, templateOverride: (template, "instance"), inspect: (_, _) => { }).Body;
+
+    private static void Save(ReviewWalk walk, string node, object output) => walk.Run.Nodes.Add(new ReviewNodeExecution
+    {
+        Id = Guid.NewGuid(), RunId = walk.Run.Id, NodeId = node, Iteration = walk.Iteration.Iteration, Sequence = walk.Run.Nodes.Count + 1,
+        Status = ReviewNodeStatus.Succeeded, OutputJson = ReviewWalk.ToJson(output),
+    });
+
+    private static async Task<(ReviewDiffCoverage Coverage, string Summary)> CollateAsync(ReviewWalk walk, GroupOutput? groups, PacksOutput packs)
+    {
+        if (groups is not null)
+            Save(walk, "group", groups);
+        Save(walk, "packs", packs);
+        var result = await ReviewReviewSteps.CollateAsync(walk, walk.Workflow.Node("collate")!, new ReviewNodeExecution(), default);
+        Save(walk, "collate", result.Output.ShouldBeOfType<CollateOutput>());
+        return (ReviewDiffCoverage.Of(walk.Run).ShouldNotBeNull(), result.Summary);
+    }
+
+    private sealed class World : IDisposable
+    {
+        private readonly ServiceProvider _services;
+        private readonly IReviewWalkStore _store = DispatchProxy.Create<IReviewWalkStore, CoverageStore>();
+        public CoverageStore Store => (CoverageStore)_store;
+        public ScriptedPr Pr { get; }
+
+        public World(string diff, ReviewPolicySettings policy)
+        {
+            var host = new ScriptedCodeHost();
+            var files = ReviewDiffAnchors.Sections(diff).Select(s => new CodeHostChangedFile(s.Key,
+                s.Value.Contains("new file mode") ? CodeHostFileStatus.Added : CodeHostFileStatus.Modified, ReviewOutline.AddedLines(s.Value).Count, 0)).ToList();
+            Pr = host.Open(1, "Coverage", "dana", Base, Head, files, diff);
+            var hosts = new ReviewCodeHostSettings();
+            hosts.ApplyDefaults();
+            _services = new ServiceCollection().AddSingleton(Options.Create(policy))
+                .AddSingleton(new CodeHostRouter([host], Options.Create(hosts))).BuildServiceProvider();
+        }
+
+        public ReviewWalk Walk(bool previouslyPublished = false, string? nextHead = null)
+        {
+            var clock = new FakeTimeProvider();
+            var round = previouslyPublished ? 2 : 1;
+            var current = new ReviewIteration
+            {
+                Iteration = round, Round = round, BaseSha = Base, HeadSha = nextHead ?? Head, StartedAt = clock.GetUtcNow().UtcDateTime,
+                Trigger = nextHead is not null ? "push" : previouslyPublished ? "steer" : "opened",
+            };
+            var run = new ReviewRun
+            {
+                Id = Guid.NewGuid(), Round = round, StartedAt = current.StartedAt,
+                Subject = new ReviewSubject { Host = ReviewHost.GitHub, Repo = Repo, PrNumber = 1, BaseSha = Base, HeadSha = nextHead ?? Head },
+            };
+            if (previouslyPublished)
+            {
+                run.Iterations.Add(new ReviewIteration { Iteration = 1, Round = 1, Trigger = "opened", BaseSha = Base, HeadSha = Head });
+                run.Nodes.Add(new ReviewNodeExecution
+                {
+                    Id = Guid.NewGuid(), RunId = run.Id, Iteration = 1, Sequence = 1, NodeId = "publish", Status = ReviewNodeStatus.Succeeded,
+                });
+            }
+            run.Iterations.Add(current);
+            return new ReviewWalk(_services, _store, null!, run, current, ReviewWorkflowYaml.LoadDefault(), clock);
+        }
+
+        public void Dispose() => _services.Dispose();
+    }
+
+    public class CoverageStore : DispatchProxy
+    {
+        public List<string> Shared { get; set; } = [];
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => targetMethod?.Name switch
+        {
+            nameof(IReviewWalkStore.TrackedOpenFindingsAsync) => Task.FromResult(new List<ReviewFinding>()),
+            nameof(IReviewWalkStore.DiffLedgerPathsAsync) => Task.FromResult(Shared),
+            _ => throw new NotSupportedException(targetMethod?.Name),
+        };
     }
 }
