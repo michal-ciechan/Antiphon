@@ -131,8 +131,20 @@ namespace Antiphon.Nightly
                 clock ??= TimeProvider.System;
                 waitForPoll ??= () => Thread.Sleep(10);
                 var startedAt = clock.GetTimestamp();
-                TimeSpan Elapsed() => clock.GetElapsedTime(startedAt);
-                long networkMs = 0;
+
+                // The invocation includes SSH startup, audits, controls and cleanup. Each bound
+                // proof request has its own 600 s window within that ceiling, through the reply.
+                int RemainingMs(long? proofStartedAt = null)
+                {
+                    var now = clock.GetTimestamp();
+                    var outerLeft = 26_000_000 - clock.GetElapsedTime(startedAt, now).TotalMilliseconds;
+                    if (outerLeft < 1) throw Refuse("deadline");
+                    if (!proofStartedAt.HasValue) return (int)outerLeft;
+                    var proofLeft = 600_000 - clock.GetElapsedTime(proofStartedAt.Value, now).TotalMilliseconds;
+                    if (proofLeft < 1) throw Refuse("network-deadline");
+                    return (int)Math.Min(outerLeft, proofLeft);
+                }
+
                 var previousDirectory = "";
                 var previousDigest = "none";
                 var objectDigest = C1609HostProof.Sha256("");
@@ -161,9 +173,7 @@ namespace Antiphon.Nightly
                     foreach (var s in streams) s.Next();
                     while (true)
                     {
-                        // Content has its own 10800 s cap, network work shares 600 s, and each confirmation is bounded. This outer cap
-                        // cannot shorten a valid scan.
-                        if (Elapsed().TotalSeconds > 26000) throw Refuse("deadline");
+                        RemainingMs();
                         if (!exitedAt.HasValue && proc.HasExited) exitedAt = clock.GetTimestamp();
                         var drainExpired = exitedAt.HasValue && clock.GetElapsedTime(exitedAt.Value) >= TimeSpan.FromSeconds(2);
                         if (drainExpired)
@@ -194,6 +204,7 @@ namespace Antiphon.Nightly
                                     lineBuffer = lineBuffer.Substring(newline + 1);
                                     if (line.Length > 8192) throw Refuse("line-bound");
                                     var response = "";
+                                    long? proofStartedAt = null;
                                     var proofMatch = ProofRequest.Match(line);
                                     var controlMatch = proofMatch.Success ? Match.Empty : ControlRequest.Match(line);
                                     if (proofMatch.Success)
@@ -208,16 +219,15 @@ namespace Antiphon.Nightly
                                         if (!nonces.Add(exchange) || !string.Equals(prior, previousDigest, StringComparison.Ordinal)
                                             || (kind == "initial" && previousDirectory.Length > 0) || (kind == "renew" && previousDirectory.Length == 0))
                                             throw Refuse("exchange-binding");
-                                        var remaining = 600000 - (int)networkMs;
-                                        if (remaining <= 0) throw Refuse("network-deadline");
+                                        proofStartedAt = clock.GetTimestamp();
                                         if (proc.HasExited) throw Refuse("controller-eof");
                                         var destination = Join(evidenceRoot, "exchange-" + exchange);
                                         _files.Directory.CreateDirectory(destination);
-                                        var network = clock.GetTimestamp();
+                                        var remaining = RemainingMs(proofStartedAt);
                                         var exports = (ProofExports ?? RetireProofExports)(destination, run, operation, "true", projectId, true, remaining, previousDirectory,
                                             requiredDigest, kind == "renew", phase);
-                                        networkMs += (long)clock.GetElapsedTime(network).TotalMilliseconds;
-                                        if (networkMs > 600000 || exports.Count != 4) throw Refuse("network-deadline");
+                                        RemainingMs(proofStartedAt);
+                                        if (exports.Count != 4) throw Refuse("network-deadline");
                                         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                                         foreach (var export in exports)
                                         {
@@ -232,7 +242,7 @@ namespace Antiphon.Nightly
                                         objectDigest = requiredDigest;
                                         response = "C1609_PROOF_RESPONSE " + exchange + " " + name + " " + values["C1008_OPERATION_STARTED"] + " " + values["C1609_PROOF_NONCE"] + " "
                                             + values["C1609_PROOF_INVENTORY"] + " " + previousDigest + " " + prior + " " + requiredDigest;
-                                        var elapsed = (long)clock.GetElapsedTime(network).TotalMilliseconds;
+                                        var elapsed = (long)clock.GetElapsedTime(proofStartedAt.Value).TotalMilliseconds;
                                         AppendJson(Join(evidenceRoot, "coordinator-exchanges.jsonl"), w =>
                                         {
                                             w.WriteStartObject();
@@ -262,6 +272,7 @@ namespace Antiphon.Nightly
                                         var record = control;
                                         try
                                         {
+                                            RemainingMs();
                                             if (previousDirectory.Length > 0)
                                             {
                                                 var inventoryDirectory = Join(Path.GetDirectoryName(previousDirectory), "inventory-" + phaseBinding);
@@ -277,7 +288,7 @@ namespace Antiphon.Nightly
                                                 foreach (var row in rows)
                                                 {
                                                     var remaining = Math.Min(controlWindowMs - (int)(controlWatch.ElapsedMilliseconds - cleanupMs),
-                                                        600000 - (int)networkMs - (int)controlWatch.ElapsedMilliseconds);
+                                                        RemainingMs());
                                                     if (remaining <= 0) throw Refuse("control-deadline");
                                                     var timing = new C1609Timing();
                                                     record.Origins.Add(timing);
@@ -288,6 +299,7 @@ namespace Antiphon.Nightly
                                                 }
                                             }
                                             record.Step = "complete";
+                                            RemainingMs();
                                             if (controlWatch.ElapsedMilliseconds - cleanupMs > controlWindowMs) throw Refuse("control-deadline");
                                             record.Outcome = "passed";
                                         }
@@ -304,7 +316,6 @@ namespace Antiphon.Nightly
                                             record.CleanupMs = 0;
                                             foreach (var originTiming in record.Origins) record.CleanupMs += originTiming.CleanupMs;
                                             record.ElapsedMs = controlWatch.ElapsedMilliseconds - record.CleanupMs;
-                                            networkMs += controlWatch.ElapsedMilliseconds;
                                             AppendJson(Join(evidenceRoot, "coordinator-controls.jsonl"), w =>
                                             {
                                                 w.WriteStartObject();
@@ -330,8 +341,9 @@ namespace Antiphon.Nightly
                                     if (response.Length > 0)
                                     {
                                         if (proc.HasExited) throw Refuse("controller-eof");
+                                        var writeLimitMs = Math.Min(10000, RemainingMs(proofStartedAt));
                                         var write = proc.Stdin.WriteLineAsync(response);
-                                        if (!write.Wait(10000)) throw Refuse("response-deadline");
+                                        if (!write.Wait(writeLimitMs)) throw Refuse("response-deadline");
                                         write.GetAwaiter().GetResult();
                                         proc.Stdin.Flush();
                                     }
@@ -348,6 +360,7 @@ namespace Antiphon.Nightly
                     }
                     if (!proc.WaitForExit(2000)) throw Refuse("exit");
                     code = proc.ExitCode;
+                    if (code == 0) RemainingMs();
                 }
                 catch (Exception e) when (!(e is C590Exit))
                 {

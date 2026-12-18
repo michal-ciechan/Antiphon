@@ -535,6 +535,24 @@ advertisement/bundle equality validation refuses `RecycleGitAuditUnknown`, even
 when every advertised head is already present locally. Temp/v2 has no present-head
 fallback. Main/v1 retains its existing head-only behavior.
 
+For coordinated temp/v2 retirement, Preview, Apply and an authorized Resume
+each have a **26,000-second invocation ceiling** starting before SSH. Host
+waits, audits, census, transfers, live checks, cleanup and replies all count.
+Each bound initial proof or renewal gets **up to 600 seconds** of the time
+left. All repositories, graph retries, uploads, validation and the reply share
+that request's allowance. The host independently waits 600 seconds for its
+reply. Main/v1 still shares its 600-second fetch allowance across the audit.
+
+With private origins, Apply renews at the apply gate and before removing
+each present volume, even when the object list is unchanged. Resume keeps
+the operation and ledger, starts with a fresh proof and repeats those gates
+for remaining targets. Each live control gets its own desktop window of
+8,000 ms by default (`ANTIPHON_RETIRE_CONTROL_WINDOW_MS` accepts 3,000–8,000).
+Git reads share that window and must fit the remaining invocation time.
+Scratch cleanup counts only against the invocation ceiling. The host checks
+proof completion age independently (−60 through 900 seconds) and checks the
+900-second Ready lifetime at Apply admission.
+
 A v2 offline scan with a supplied bundle is provisional (exit 6/Unknown). The
 enclosing coordinator must complete it with live origin renewal in that same
 invocation before Ready or any volume removal. It rechecks repository/origin
@@ -550,9 +568,9 @@ When both time-namespace interfaces are absent, the explicit global clock domain
 is used; present but unreadable interfaces still refuse.
 The 11-second host fence is provisional (operator decision 2026-11-16, CARD-1955).
 It was 5 seconds until the native one-repository control measured 5,070 and 5,050 ms;
-twice the worst sample, rounded up, is 11 seconds. Only the host fence changed: the
-desktop keeps its 5-second control and Git limits (`NetworkBudgetMs` 1..5000), the
-host keeps its 10-second response read, and the proof lifetime stays 900 seconds.
+twice the worst sample, rounded up, is 11 seconds. The host waits 10 seconds
+for the control response. Its effect fence also covers the time spent observing
+the bindings before that request.
 The change widens the origin-withdrawal race by at most six seconds. Re-measure and
 tighten if a measured exchange exceeds 8 seconds, or after the first five native
 applies; see [the decision note](investigations/2026-11-16-retire-temp-fence-11s.md).
@@ -761,10 +779,22 @@ The host fence is provisionally **11,000 ms**, `C1609_EFFECT_WINDOW_MS` in
 observation, control exchange, custody writes and each effect. Native one-repository
 samples were 5,070 and 5,050 ms against the previous 5,000 ms fence. Re-measure and
 tighten if a measured exchange exceeds 8 seconds, or after the first five native
-applies. This does not extend the desktop budgets: control and Git remain 5,000 ms,
-the host response uses `read -t 10`, and proof lifetime remains 900 seconds. The
-constant's comment records the provisional decision and its revisit trigger;
-[C1609Coordinator.cs](../scripts/lib/Antiphon.Nightly/C1609Coordinator.cs) owns the desktop control deadline.
+applies. The host uses `read -t 10` for control replies. The desktop
+[coordinator](../scripts/lib/Antiphon.Nightly/C1609Coordinator.cs) bounds control
+and Git work by the configured window (default and maximum 8,000 ms) and the
+remaining invocation time. Proof lifetime remains 900 seconds.
+
+On the desktop, check `failure-reason` in `remote-output.txt`. The invocation
+limit reports `deadline`, a late proof reports `network-deadline`, a late live
+check reports `control-deadline` and a timed-out reply reports `response-deadline`.
+Match the nonce to `coordinator-exchanges.jsonl` (`networkMs` measures that
+exchange through digest preparation) or `coordinator-controls.jsonl`. A failed
+upload records `RecycleReceiptUnavailable` in `exchange-<nonce>/c590-result.json`.
+Staging alone grants no removal. A refused renewal or control at a volume gate
+stops Apply or Resume with `RecycleGitAuditUnknown reason=proof-stale` before
+that volume's intent. Inspect the consumed receipt and journal for `Refused`
+with no intents or `PartialRefused` with earlier intents retained. The final
+host fence can still stop a removal after its intent is durable.
 
 On a host fence refusal, `c1609_publication_diagnostic` appends fixed-field records to
 `/home/mc/antiphon-server2/retirement/<operation-id>/publication-diagnostics.jsonl`.
@@ -879,7 +909,7 @@ detail. The coordinator console shows only the `DIAGNOSIS=` line.
 | `RecycleGitAuditUnknown reason=registry-project detail=<registry>` | The registry has no entry for this retirement's project id. Compare it with the `RECYCLE_PROJECT id=` line. |
 | `RecycleOriginMoved reason=withdrawn-ref repo=<repo> ref=<ref> old=<sha> new=<sha-or-deleted>` | Retryable publication change (CARD-1986). A depended ref disappeared or rewound, a tag moved, or a depended ref raced the final ancestry read. Start a fresh preview and apply with its new token after publication settles; never reuse the refused token. A fast-forward is accepted only after Git proves ancestry. Unrelated branch changes and new branches do not invalidate a proof bound to the audited objects. Local changes in the retiring volume still fail the independent inventory/audit checks. |
 | `RecycleGitAuditUnknown reason=unapproved-origin detail=<private-origins.txt>` | An inventory origin is not listed. `sed -n 's/^C1008_PRIVATE_ORIGIN .* origin=\([^ ]*\) .*/\1/p' <private-origins.txt> \| sort -u` lists the exact strings. Review each one before adding it. |
-| `RecycleGitAuditUnknown reason=proof-exchange stage=<stage>` | The registry passed and the desktop proof exchange failed. `request` means the host's proof-set check failed before it sent the request. `response` means no reply came within 600 s, or the desktop coordinator stopped. `binding` means the reply did not match the request or the inventory digest. `freshness` means the proof failed custody or age checks. `digest` means the proof set digest differed. `record` means the host could not persist the exchange. On the desktop, read `remote-output.txt` (`transport-exit`, `failure-line`, `failure-script`, `failure-reason`), `coordinator-exchanges.jsonl` and the `exchange-*` directories under `.antiphon/rolling-server2/<run-id>/`. `failure-script` is the throwing script's leaf name and `failure-reason` is the fixed token from that throw (`proof`, `protocol`, `git`, or `other`). |
+| `RecycleGitAuditUnknown reason=proof-exchange stage=<stage>` | The registry passed and the desktop proof exchange failed. `request` means the host's proof-set check failed before it sent the request. `response` means no reply came within 600 s, or the desktop coordinator stopped. `binding` means the reply did not match the request or the inventory digest. `freshness` means the proof failed custody or age checks. `digest` means the proof set digest differed. `record` means the host could not persist the exchange. On the desktop, read `remote-output.txt` (`transport-exit`, `failure-line`, `failure-script`, `failure-reason`), `coordinator-exchanges.jsonl` and the `exchange-*` directories under `.antiphon/rolling-server2/<run-id>/`. `failure-script` is the throwing script's leaf name and `failure-reason` can identify a [deadline](#host-freshness-fence-and-diagnostics-2026-11-16) or another refusal such as `proof`, `protocol`, `git` or `other`. |
 
 `RecycleUnpublishedWork` and `RecycleWorktreeDirty` from the inventory keep their bare form.
 A bare `RecycleGitAuditUnknown` from this step means the host could not create or record
