@@ -333,12 +333,14 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             },
             _ => Replace(Path.Combine(w.OldLog, "antiphon-K-execution", "run.diag"), "K-B", "K-other", () =>
                 w.DenyProof("impact-terminal-uid", "carried-parameter")),
+            _ => Replace(Path.Combine(w.Log, "antiphon-H-execution", "run.diag"), "Passed", "Failed",
+                () => w.DenyProof("impact-terminal-outcome", "terminal-disagreement")),
             _ => w.RejectProof(pack, d => d["builds"]!.AsArray().Clear(), "impact-linux-build", "missing-build"),
             _ => w.RejectProof(pack, d => d["rows"]![1]!["build"] = "other", "impact-linux-build", "row-build"),
             _ => w.RejectProof(pack, d => d["rows"]![1]!["filter"] = "/*/*/Unrelated/Run", "impact-linux-filter", "wrong-filter"),
             _ => w.RejectProof(pack, d => d["rows"]![1]!["trx"] = d["rows"]![2]!["trx"]!.DeepClone(), "impact-linux-binding", "report-trx"),
             _ => Replace(w.CensusTrx, "uid0", "stale0", () => w.DenyProof("impact-linux-binding", "stale-result")),
-            _ => w.VaryCensus("total=\"54\"", "total=\"55\"", "impact-linux-trx", "linux-counters"));
+            _ => w.VaryCensus("notExecuted=\"0\"", "notExecuted=\"1\"", "impact-linux-trx", "linux-counters"));
         using var cold = new World(history, badCold: true);
         cold.Settle().CreditKind.ShouldBeEmpty("cold-verdict");
         cold.Reason.ShouldBe("impact-origin-verdict");
@@ -434,6 +436,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.Copy(file, target, true);
         }
+        File.AppendAllText(Path.Combine(checkout, ".git", "config"), "\n[remote \"origin\"]\n    url = " + NightlyRunOptions.DefaultRemoteUrl + "\n");
         Write(Path.Combine(checkout, ReleaseCandidate.OwnedMarker), new { kind = "release-clone" });
         Write(Path.Combine(checkout, ".antiphon-nightly-owned"), new { origin = NightlyRunOptions.DefaultRemoteUrl });
         cut.Answer = o => launched.Settle(launchOptions: o);
@@ -1284,7 +1287,13 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         }
 
         internal void RejectProof(string file, Action<JsonObject> action, string reason, string label) =>
-            Vary(file, action, () => DenyProof(reason, label));
+            Vary(file, action, () =>
+            {
+                if (file == Schedule || file == Summary)
+                    Vary(Facts, facts => facts[file == Schedule ? "scheduleDigest" : "summaryDigest"] = NightlyPaths.FileSha256(file),
+                        () => DenyProof(reason, label));
+                else DenyProof(reason, label);
+            });
 
         internal void Reject(string file, Action<JsonObject> action, string reason, string label) =>
             Vary(file, action, () => Refuse(reason, label));
