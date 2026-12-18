@@ -10,6 +10,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using System.Xml;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -636,6 +637,70 @@ internal sealed class RcImpactCredit
         }
     }
 
+    private const string WorkspaceFilter = "/*/*/(C0824WorkspaceSlotResetTests*)|(C0824WorkspaceSlotRehomeTests*)/*";
+
+    private static string CompanionFilter(string name) =>
+        name.StartsWith("C0824WorkspaceSlotResetTests.", StringComparison.Ordinal) ||
+        name.StartsWith("C0824WorkspaceSlotRehomeTests.", StringComparison.Ordinal)
+            ? WorkspaceFilter : "/*/*/" + name.Replace('.', '/');
+
+    private void LinuxResult(string pack, JsonNode report, JsonNode row, string project, string[] expected, HashSet<Guid> executions)
+    {
+        var id = S(row, "id");
+        var filter = S(row, "filter");
+        var line = S(row, "line");
+        // Linux absolute paths in the original receipt remain strings on the Windows coordinator.
+        // Resolve only the corresponding relative name inside the retained pack.
+        var evidence = S(report, "evidence");
+        var runId = S(report, "runId");
+        ReleaseSelectionAttempt.Component(runId);
+        var suffix = "/rows/" + id + "/run.trx";
+        Require(evidence.StartsWith("/", StringComparison.Ordinal) && evidence.EndsWith("/" + runId + "/report.md", StringComparison.Ordinal)
+            && S(row, "trx") == evidence[..^"/report.md".Length] + suffix
+            && line.StartsWith("CHECKPOINT " + id + " ", StringComparison.Ordinal)
+            && line.Contains(" filter=" + filter + " executed=", StringComparison.Ordinal)
+            && line.Contains(" trx=" + S(row, "trx") + " slot=", StringComparison.Ordinal), "impact-linux-binding");
+        var file = PathIn(pack, Path.Combine("rows", id, "run.trx"));
+        Require(File.Exists(file), "impact-linux-trx");
+        var bytes = File.ReadAllBytes(file);
+        var digest = ReleaseAuthority.Sha256(bytes);
+        Require(line.EndsWith(" trxSha256=" + digest, StringComparison.Ordinal), "impact-linux-binding");
+        _evidence.Add(project + suffix + "=" + digest);
+
+        var doc = new XmlDocument { XmlResolver = null };
+        using (var reader = XmlReader.Create(new MemoryStream(bytes), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit }))
+            doc.Load(reader);
+        var times = doc.DocumentElement?.SelectSingleNode("./*[local-name()='Times']") as XmlElement;
+        var start = ReleaseGateCredit.Utc(times?.GetAttribute("start"));
+        var end = ReleaseGateCredit.Utc(times?.GetAttribute("finish"));
+        Require(start >= ReleaseGateCredit.Utc(S(report, "startedAt")) && end >= start
+            && end <= ReleaseGateCredit.Utc(S(report, "endedAt")), "impact-linux-binding");
+        var count = Number(row, "passed");
+        var counters = doc.DocumentElement?.SelectSingleNode("./*[local-name()='ResultSummary']/*[local-name()='Counters']") as XmlElement;
+        var summary = NightlyTrx.RunSummary(doc);
+        var identities = NightlyTrx.Identities(doc);
+        Require(summary.Present && summary.Outcome == "Completed" && summary.Total == count && summary.Executed == count
+            && summary.Passed == count && summary.NotExecuted == 0 && counters?.GetAttribute("failed") == "0"
+            && identities.Error.Length == 0 && identities.Rows.Length == count && identities.Rows.All(c => c.Outcome == "Passed"),
+            "impact-linux-trx");
+        var results = doc.SelectNodes("/*[local-name()='TestRun']/*[local-name()='Results']/*[local-name()='UnitTestResult']");
+        Require(results.Count == count, "impact-linux-trx");
+        foreach (XmlElement result in results)
+            Require(Guid.TryParse(result.GetAttribute("executionId"), out var execution) && execution != Guid.Empty
+                && executions.Add(execution), "impact-linux-binding");
+        var actual = new List<string>();
+        foreach (var test in identities.Rows)
+        {
+            var name = Case(test.ClassName, test.MethodName, test.Display);
+            var ns = project == "Antiphon.Tests" ? name.StartsWith("HealthEndpointTests.", StringComparison.Ordinal)
+                ? ".Application" : ".Infrastructure" : "";
+            Require(test.ClassName == project + ns + "." + name.Split('.')[0] && (test.Display == test.MethodName ||
+                test.Display.StartsWith(test.MethodName + "(", StringComparison.Ordinal) && test.Display.EndsWith(')')), "impact-linux-census");
+            actual.Add(name);
+        }
+        Require(actual.Order(StringComparer.Ordinal).SequenceEqual(expected), "impact-linux-census");
+    }
+
     private void Linux(string root, string tools)
     {
         var holder = Read(root, "holder.json", "impact-linux-probe");
@@ -647,52 +712,50 @@ internal sealed class RcImpactCredit
             && S(props, "BaseIntermediateOutputPath").EndsWith("/artifacts/obj/Antiphon.Server.GitOperations/", StringComparison.Ordinal)
             && S(props, "ArtifactsProjectName") == "Antiphon.Server.GitOperations"
             && new[] { "AssemblyName", "RootNamespace", "PackageId" }.All(k => S(props, k) == "Antiphon.Server.Git"), "impact-linux-layout");
+        var executions = new HashSet<Guid>();
         foreach (var project in new[] { "Antiphon.Tests", "Antiphon.SessionRunner.Tests" })
         {
             var folder = PathIn(root, project);
             var expected = Companion(project).Order(StringComparer.Ordinal).ToArray();
             var discovery = Read(folder, "discovery.json", "impact-linux-discovery");
             Require(S(discovery, "sha") == Sha && Strings(discovery, "cases").Order(StringComparer.Ordinal).SequenceEqual(expected), "impact-linux-discovery");
-            var found = new List<string>();
-            foreach (var pack in Directory.GetDirectories(folder).Order(StringComparer.Ordinal))
+            var filters = expected.GroupBy(CompanionFilter).ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
+            var packs = Directory.GetDirectories(folder);
+            Require(packs.Length == 1, "impact-linux-report");
+            var pack = packs[0];
+            var report = Read(pack, "report.json", "impact-linux-report");
+            var path = PathIn(pack, "report.json");
+            string[] command = { "validate", "--evidence", path, "--expected-source-sha", Sha, "--verify-pack" };
+            Require(_io?.ValidatePack?.Invoke(command) ?? CheckpointTool.ValidatePack(tools, command), "impact-linux-validation");
+            Require(S(report, "commit") == Sha && S(report, "verdict") == "GREEN" && Number(report, "exitCode") == 0
+                && Regex.IsMatch(S(report["host"], "os"), @"\b(Linux|Ubuntu|Debian|Fedora|Alpine)\b", RegexOptions.IgnoreCase), "impact-linux-host");
+            void Strict(JsonNode item)
             {
-                var report = Read(pack, "report.json", "impact-linux-report");
-                var path = PathIn(pack, "report.json");
-                string[] command = { "validate", "--evidence", path, "--expected-source-sha", Sha, "--verify-pack" };
-                Require(_io?.ValidatePack?.Invoke(command) ?? CheckpointTool.ValidatePack(tools, command), "impact-linux-validation");
-                Require(S(report, "commit") == Sha && S(report, "verdict") == "GREEN" && Number(report, "exitCode") == 0
-                    && Regex.IsMatch(S(report["host"], "os"), @"\b(Linux|Ubuntu|Debian|Fedora|Alpine)\b", RegexOptions.IgnoreCase), "impact-linux-host");
-                void Strict(JsonNode item)
-                {
-                    var source = item["source"];
-                    Require(S(source, "sourceMode") == "strict" && S(source, "state") == "clean" && S(source, "buildSource") == "verified"
-                        && S(source?["start"], "commit") == Sha && S(source?["end"], "commit") == Sha, "impact-linux-source");
-                }
-                Strict(report);
-                var builds = Rows(report, "builds").Where(b => S(b, "state") != "unused").ToArray();
-                foreach (var build in builds)
-                {
-                    Strict(build);
-                    Require(S(build, "project").Replace('\\', '/').TrimEnd('/') == "tests/" + project && S(build, "state") == "ok", "impact-linux-build");
-                }
-                var rows = Rows(report, "rows");
-                Require(rows.Count > 0, "impact-linux-rows");
-                foreach (var row in rows)
-                {
-                    Strict(row);
-                    var id = S(row, "id");
-                    ReleaseSelectionAttempt.Component(id);
-                    Require(Number(row, "passed") > 0 && Number(row, "executed") == Number(row, "passed") &&
-                        Number(row, "failed") == 0 && Number(row, "skipped") == 0 && Number(row, "exitCode") == 0 &&
-                        S(row, "state") == "green", "impact-linux-row");
-                    var trx = Path.Combine("rows", id, "run.trx");
-                    if (rows.Count == 1 && !File.Exists(PathIn(pack, trx))) trx = "run.trx";
-                    var cases = NightlyTrx.ReadIdentities(FileIn(pack, trx, "impact-linux-trx"));
-                    Require(cases.Length == Number(row, "passed") && cases.All(c => c.Outcome == "Passed"), "impact-linux-trx");
-                    found.AddRange(cases.Select(c => Case(c.ClassName, c.MethodName, c.Display)));
-                }
+                var source = item["source"];
+                Require(S(source, "sourceMode") == "strict" && S(source, "state") == "clean" && S(source, "buildSource") == "verified"
+                    && S(source?["start"], "commit") == Sha && S(source?["end"], "commit") == Sha, "impact-linux-source");
             }
-            Require(found.Order(StringComparer.Ordinal).SequenceEqual(expected), "impact-linux-census");
+            Strict(report);
+            var builds = Rows(report, "builds").Where(b => S(b, "state") != "unused").ToArray();
+            Require(builds.Length == 1, "impact-linux-build");
+            var build = builds[0];
+            Strict(build);
+            Require(S(build, "project").Replace('\\', '/').TrimEnd('/') == "tests/" + project && S(build, "state") == "ok"
+                && S(build, "id").Length > 0, "impact-linux-build");
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var row in Rows(report, "rows"))
+            {
+                Strict(row);
+                var id = S(row, "id");
+                ReleaseSelectionAttempt.Component(id);
+                Require(S(row, "build") == S(build, "id") && row["command"] == null, "impact-linux-build");
+                Require(ids.Add(id) && Number(row, "reruns") == 0 && Number(row, "passed") > 0
+                    && Number(row, "executed") == Number(row, "passed") && Number(row, "failed") == 0
+                    && Number(row, "skipped") == 0 && Number(row, "exitCode") == 0 && S(row, "state") == "green", "impact-linux-row");
+                Require(filters.Remove(S(row, "filter"), out var cases), "impact-linux-filter");
+                LinuxResult(pack, report, row, project, cases, executions);
+            }
+            Require(filters.Count == 0, "impact-linux-rows");
         }
     }
 }

@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Antiphon.Nightly;
+using CheckpointTooling = Antiphon.Checkpoints;
 using Antiphon.Tests.Scripts.Nightly;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
@@ -335,10 +336,12 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             _ => Replace(Path.Combine(w.Log, "antiphon-H-execution", "run.diag"), "Passed", "Failed",
                 () => w.DenyProof("impact-terminal-outcome", "terminal-disagreement")),
             _ => w.RejectProof(pack, d => d["builds"]!.AsArray().Clear(), "impact-linux-build", "missing-build"),
+            _ => w.RejectProof(pack, d => d["rows"]!.AsArray().RemoveAt(1), "impact-linux-rows", "missing-filter"),
             _ => w.RejectProof(pack, d => d["rows"]![1]!["build"] = "other", "impact-linux-build", "row-build"),
             _ => w.RejectProof(pack, d => d["rows"]![1]!["filter"] = "/*/*/Unrelated/Run", "impact-linux-filter", "wrong-filter"),
             _ => w.RejectProof(pack, d => d["rows"]![1]!["trx"] = d["rows"]![2]!["trx"]!.DeepClone(), "impact-linux-binding", "report-trx"),
             _ => Replace(w.CensusTrx, "uid0", "stale0", () => w.DenyProof("impact-linux-binding", "stale-result")),
+            _ => w.VaryCensus("2026-12-18", "2026-12-17", "impact-linux-binding", "old-execution"),
             _ => w.VaryCensus("notExecuted=\"0\"", "notExecuted=\"1\"", "impact-linux-trx", "linux-counters"));
         using var cold = new World(history, badCold: true);
         cold.Settle().CreditKind.ShouldBeEmpty("cold-verdict");
@@ -1045,13 +1048,18 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         {
             var folder = Path.Combine(Linux, project);
             Write(Path.Combine(folder, "discovery.json"), new { sha = Sha, cases });
-            var pin = new { commit = Sha };
-            var source = new { sourceMode = "strict", state = "clean", buildSource = "verified", start = pin, end = pin };
+            var pin = new CheckpointTooling.SourceObservation(Sha, 0, new string('d', 64), NightTime, "known");
+            var source = new CheckpointTooling.SourceEvidence { SourceMode = "strict", State = "clean", BuildSource = "verified", Start = pin, End = pin };
             var pack = Path.Combine(folder, "pack");
-            var reportRows = new List<object>();
+            var report = new CheckpointTooling.ReportModel
+            {
+                Commit = Sha, Source = source, RunId = "pack", StartedAt = NightTime, EndedAt = NightTime,
+                Evidence = "/host/pack/report.md", Host = new() { Os = "Debian GNU/Linux" },
+                Builds = [new() { Id = "shared", State = "ok", Project = "tests/" + project, Source = source }]
+            };
             void Row(string filter, IEnumerable<string> names)
             {
-                var id = "CP-" + (reportRows.Count + 1);
+                var id = "CP-" + (report.Rows.Count + 1);
                 var results = Path.Combine(pack, "rows", id, "run.trx");
                 string defs = "", rows = "";
                 var count = 0;
@@ -1064,17 +1072,23 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                 }
                 Trx(results, defs, rows, count);
                 var trx = $"/host/pack/rows/{id}/run.trx";
-                reportRows.Add(new { source, id, filter, build = "shared", trx, reruns = 0,
-                    line = $"CHECKPOINT {id} commit={Sha} build=ok filter={filter} executed={count} passed={count} failed=0 skipped=0 trx={trx} slot=granted waited=0s dirty=0 source={Sha} sourceState=clean buildSource=verified sourceMode=strict trxSha256={NightlyPaths.FileSha256(results)}",
-                    state = "green", passed = count, executed = count, failed = 0, skipped = 0, exitCode = 0 });
+                var observed = CheckpointTooling.TrxReport.Parse(results, bindDigest: true);
+                observed.Executed.ShouldBe(count);
+                observed.Sha256.ShouldBe(NightlyPaths.FileSha256(results), "strict-trx-bytes");
+                var line = CheckpointTooling.CheckpointLine.Format(new CheckpointTooling.CheckpointLineModel
+                {
+                    Name = id, Commit = Sha, Filter = filter, Source = source, Slot = "granted", Trx = trx,
+                    Executed = count.ToString(), Passed = count.ToString(), TrxSha256 = observed.Sha256
+                });
+                report.Rows.Add(new() { Source = source, Id = id, Filter = filter, Build = "shared", Trx = trx, Line = line,
+                    State = "green", Passed = count, Executed = count, Failed = 0, Skipped = 0 });
             }
             if (project != "Antiphon.Tests")
                 Row("/*/*/(C0824WorkspaceSlotResetTests*)|(C0824WorkspaceSlotRehomeTests*)/*", cases.Skip(3));
             foreach (var test in cases.Take(project == "Antiphon.Tests" ? 6 : 3))
                 Row("/*/*/" + test.Replace('.', '/'), [test]);
-            Write(Path.Combine(pack, "report.json"), new { commit = Sha, source, runId = "pack", startedAt = Now, endedAt = Now,
-                evidence = "/host/pack/report.md", verdict = "GREEN", exitCode = 0, host = new { os = "Debian GNU/Linux" },
-                builds = new[] { new { id = "shared", state = "ok", project = "tests/" + project, source } }, rows = reportRows });
+            CheckpointTooling.ReportValidator.Validate(report, Sha).ShouldBeNull("companion-receipt");
+            File.WriteAllText(Path.Combine(pack, "report.json"), CheckpointTooling.ReportWriter.JsonText(report));
         }
 
         internal string CensusTrx => Path.Combine(RunnerPack, "rows", "CP-1", "run.trx");
@@ -1083,7 +1097,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         {
             var digest = NightlyPaths.FileSha256(CensusTrx);
             Replace(CensusTrx, from, to, () =>
-                Replace(Path.Combine(RunnerPack, "report.json"), digest, NightlyPaths.FileSha256(CensusTrx), () => DenyProof(reason, label)));
+                Replace(Path.Combine(RunnerPack, "report.json"), digest, NightlyPaths.FileSha256(CensusTrx), () => { DenyProof(reason, label); Refuse(reason, label); }));
         }
 
         internal IDictionary RequestMap() => Map(("RepositoryRoot", _history.Repo.Root), ("CandidateSha", Sha), ("CandidateRef", Line),
