@@ -126,7 +126,7 @@ internal sealed class HerdrEventPumpService : BackgroundService
                     _logger.LogDebug("Herdr event pump recycling subscription after pane-set change");
                     backoffSeconds = Math.Max(1, _settings.EventsReconnectMinSeconds);
                 }
-                catch (HerdrApiException ex) when (string.Equals(ex.Code, "pane_not_found", StringComparison.Ordinal))
+                catch (HerdrApiException ex) when (ex.SubscriptionRejected && ex.Code == "pane_not_found")
                 {
                     _logger.LogWarning(ex, "Herdr subscribe pane_not_found — verifying set and retrying");
                     await BaselineSweepAsync(stoppingToken);

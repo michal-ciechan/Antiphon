@@ -23,7 +23,8 @@ public sealed class HerdrClient : IHerdrLabelReader
     private readonly string? _socketOverride;
     private readonly ILogger? _logger;
     private readonly IHerdrProcessTable? _processTable;
-    private volatile HerdrServerInfo? _validated;
+    private readonly object _profileGate = new();
+    private volatile HerdrServerProfile? _profile;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _warnedProcessPanes = new(StringComparer.Ordinal);
 
     public HerdrClient(IOptions<HerdrSettings> settings, ILogger<HerdrClient>? logger = null)
@@ -99,7 +100,11 @@ public sealed class HerdrClient : IHerdrLabelReader
                 Unverified = unverified,
                 Capabilities = HerdrServerCapabilities.From(result),
             };
-            _validated = info;
+            lock (_profileGate)
+            {
+                if (_profile?.CanReuse(observed.Endpoint, info) != true)
+                    _profile = new HerdrServerProfile(observed.Endpoint, info);
+            }
             return info;
         }
         catch (KeyNotFoundException ex)
@@ -119,7 +124,7 @@ public sealed class HerdrClient : IHerdrLabelReader
     /// </summary>
     private void WarnIfProcessListMayBeShort(string paneId, HerdrPaneProcessInfo info)
     {
-        if (_validated is not { Unverified: true } server)
+        if (_profile?.Info is not { Unverified: true } server)
             return;
         var listed = info.ForegroundProcesses?.Count ?? 0;
         if (listed > 1 || !_warnedProcessPanes.TryAdd(paneId, 0))
@@ -138,23 +143,24 @@ public sealed class HerdrClient : IHerdrLabelReader
         CancellationToken cancellationToken) =>
         (await SendCoreAsync(method, parameters, false, cancellationToken)).Result;
 
-    private async Task<(JsonElement Result, string? InstanceId)> SendCoreAsync(
+    private async Task<(JsonElement Result, string? InstanceId, string Endpoint)> SendCoreAsync(
         string method, object? parameters, bool identifyServer, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(method);
         EnsureEnabled();
 
         var requestId = Guid.NewGuid().ToString("N");
+        var endpoint = ResolveSocketPath();
         await using var connection = await HerdrTransport.ConnectAsync(
-            ResolveSocketPath(), _settings.ConnectTimeoutMs, cancellationToken);
+            endpoint, _settings.ConnectTimeoutMs, cancellationToken);
         var writer = CreateWriter(connection.Stream);
         var reader = CreateReader(connection.Stream);
         try
         {
             var instanceId = identifyServer ? connection.InstanceId : null;
-            await WriteRequestAsync(writer, new HerdrRequest(requestId, method, parameters), cancellationToken);
-            var response = await ReadResponseAsync(reader, cancellationToken);
-            return (RequireResult(response, requestId), instanceId);
+            var result = await RequestAsync(endpoint, connection.InstanceId, writer, reader,
+                new HerdrRequest(requestId, method, parameters), false, cancellationToken);
+            return (result, instanceId, endpoint);
         }
         finally
         {
@@ -517,19 +523,15 @@ public sealed class HerdrClient : IHerdrLabelReader
         await ConnectAndValidateAsync(cancellationToken);
 
         var requestId = Guid.NewGuid().ToString("N");
+        var endpoint = ResolveSocketPath();
         await using var connection = await HerdrTransport.ConnectAsync(
-            ResolveSocketPath(), _settings.ConnectTimeoutMs, cancellationToken);
+            endpoint, _settings.ConnectTimeoutMs, cancellationToken);
         var writer = CreateWriter(connection.Stream);
         var reader = CreateReader(connection.Stream);
         try
         {
-            await WriteRequestAsync(writer,
-                new HerdrRequest(requestId, "events.subscribe", new { subscriptions }), cancellationToken);
-            var acknowledgement = await ReadResponseAsync(reader, cancellationToken);
-            // Subscribe-only: herdr suffixes the error id as "<id>:sub:N:probe" (CARD-0162 E2).
-            // Accept equality or a "{requestId}:" prefix so pane_not_found surfaces as
-            // HerdrApiException instead of a protocol mismatch.
-            _ = RequireResult(acknowledgement, requestId, allowSuffixedId: true);
+            await RequestAsync(endpoint, connection.InstanceId, writer, reader,
+                new HerdrRequest(requestId, "events.subscribe", new { subscriptions }), true, cancellationToken);
             // GitHub #250: herdr 0.9 subscriptions start with live events (no replayed history), so a caller's
             // initial snapshot runs here, after the acknowledgement: events from now on wait in the pipe.
             if (afterSubscribed is not null)
@@ -580,10 +582,28 @@ public sealed class HerdrClient : IHerdrLabelReader
         }
     }
 
-    private async Task WriteRequestAsync(StreamWriter writer, HerdrRequest request, CancellationToken cancellationToken)
+    private async Task<JsonElement> RequestAsync(string endpoint, string? instanceId, StreamWriter writer,
+        StreamReader reader, HerdrRequest request, bool subscribing, CancellationToken cancellationToken)
     {
+        var profile = _profile;
+        if (profile?.Matches(endpoint, instanceId) != true)
+            profile = null;
+        profile?.RequireAvailable(request.Method);
         var json = JsonSerializer.Serialize(request, _jsonOptions);
         await writer.WriteLineAsync(json.AsMemory(), cancellationToken);
+        using var response = await ReadResponseAsync(reader, cancellationToken);
+        try
+        {
+            // Only the initial correlated response can describe method support.
+            return RequireResult(response, request.Id, allowSuffixedId: subscribing);
+        }
+        catch (HerdrApiException ex)
+        {
+            ex.SubscriptionRejected = subscribing;
+            if (ex.Code == "unknown_method")
+                profile?.LearnUnsupported(request.Method);
+            throw;
+        }
     }
 
     private static async Task<JsonDocument> ReadResponseAsync(StreamReader reader, CancellationToken cancellationToken)
@@ -650,6 +670,8 @@ public sealed class HerdrClient : IHerdrLabelReader
 
 public sealed record HerdrServerInfo(string Version, int Protocol, string? InstanceId = null)
 {
+    internal bool SupportsGuardedDisposal => InstanceId is not null && HerdrProtocols.DisposalVerified.Contains(Protocol);
+
     /// <summary>GitHub #263: the protocol is at or above the floor but outside <see cref="HerdrProtocols.IsVerified"/> (20-22).</summary>
     public bool Unverified { get; init; }
 
@@ -738,6 +760,7 @@ public sealed class HerdrApiException : Exception
     }
 
     public string Code { get; }
+    internal bool SubscriptionRejected { get; set; }
 }
 
 public sealed class HerdrBackendUnavailableException : Exception
