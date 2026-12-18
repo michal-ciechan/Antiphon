@@ -98,3 +98,245 @@ Apply [performance standards](../../testing-and-build.md#performance-standards) 
 Budget about 10–15 Git invocations once to prepare the commits, zero per-test setup and teardown launches. Use the assembly's `ParallelLimiter<ProcessSpawnLimit>`. The Unit cases have zero product launches. Estimate up to six local Git reads in the binding case and up to six per other method for pinned inputs and version reads. Use the existing cached blob reads and fake remote, range input and checkpoint-tool answers at the I/O boundary for the matrices. Feed fixture diffs into the real selector for replay. Stub only external facts, never a passing Impact verdict. Exercise the real evidence decision and compare recipient state. No nested builds, live HTTP, GitHub, shell or agent launches. Allow one process per Git call on Linux (~0.1 s) and up to three including launcher children on Windows (~0.6 s per call per R10). Local reads fit the existing 30 s Git guard. Measure actual starts and include any extra children.
 
 **Limits and recording.** Target 19 min for the shared build/row override (2 × 555.07 s rounded up), track test execution separately against 132 s (2 × 65.67 s rounded up). Keep the derived total allowance and budget admission separately at 8 and 4 min for build and test. No new method or production timeout. Retain ignored `.antiphon/checkpoints/<run-id>/` reports, TRX and timings with SHA, host/load, OS, roster, batch, per-case durations, phase and slot times. Separate filesystem, Git/process and other external spans from wall, unknown phases and remainder. Collect red, green and the first three matching rc observations per platform, retain failed evidence separately and recalibrate to about twice measured p95. Any expected or observed selection, batch, row or run over 30 minutes goes to Debug with those timings and exact run identity.
+
+## Verification design
+
+### Inspection
+
+At `5091d53872d6bbc7e00bb148dbfe7b36ca971ea9` the five S0 methods are prospective. Keep the six single-result Unit tests and five single-result Integration tests. Name each internal case in its assertion message.
+
+| Bodies read | Boundary exercised |
+|---|---|
+| All six `RcImpactSelectionTests` bodies, nested DispatchWorld and FakeSelector, ReleaseCutWorld.Fake/Host, ReleaseCut.Run, RcImpactSelection.Plan/SelectChunks/Mark and NightlyDispatch.RunImpact | Intent, failed-first order, process completion, diagnostic scope and the human stop → V-1, V-3, R-1–R-3 |
+| ReleaseSelectionFixtures.Bind/Tree, SelectionRepository, ReleaseSelectionAttempt.Create/Save/Read/ResolveMembers, NightlyRunWorld.Options/Bindings/TestsHop, NightlyRunHops, NightlyTests.Run, NightlyRun.Core/ResultRecord and ReleaseGateRunTests.C599_MasterStateIsolation | Sealed bytes through both receivers and persisted decision → V-1–V-3, R-4 |
+| QualificationRestartTests.World and recut case, QualificationRestart.Run/Classify/CarryMatch/Write, StoppedSeedFiles.Export/ChunkRow, PriorFailureHistory.Resolve, TestPhaseManifests.WritePlanned, NightlyFixture.WriteTrx, RcChunkOutcome.Read/Bind and NightlyChunkRunner | Source membership, range, pass origins and terminal results → V-2, V-3, R-5–R-6 |
+| ReleaseGateFixture.Create/NewRcGreen/Seams, fake remote and GitHub stores, C599_AssetRecovery/PublishRecovery and C1311_MovingTipAuthority, ReleaseGateCredit.Verdict, ReleaseAuthority pin and policy readers, ReleaseGateHost, Gate/NewManifest, Publish, Promote and PromotionReservation/RecordFinalTag | Evidence admission, disclosure, side effects and recovery → V-4, V-5, R-7–R-9 |
+| Checkpoint Program.Validate, ReceiptQualification, [companion roster](../../release-gates.md#the-rc-coverage-profile) and Reset/Rehome argument declarations | Validator boundary and additional Linux checks → V-2, V-4, R-7, R-9 |
+
+### Delivery inventory
+
+No new or changed asynchronous delivery, queue, caller wake-up or session input. Busy, eligible, enqueue/crash and UserPrompt cases do not apply. Report delivery itself is unchanged. The synchronous substitute returns the report exit for the exact run summary. It supplies an input to settlement only. No live delivery claim.
+
+| Producer → destination | Persistence, recovery and independent receipt |
+|---|---|
+| Attempt writer → self-hop → tests | Reparse both launches in process. Match retained bytes and digests to the receiving summary and actual dispatch by candidate, SHA, run and attempt. Rebinding identical input is inert. A swap refuses before launch. |
+| Windows run and staged Linux packs → credit → supervisor or named publisher | Reopen attempt facts, terminal state and candidate green by full identity. Read the parent's completion JSON. Supply the missing companion later to that exact attempt. A write failure cannot advertise credit. |
+| Publisher → Git remote and GitHub → promoter | Reopen both journals, remote refs and stored release by candidate, run, tag, SHA and digests. Recover an interrupted draft and an unrecorded final. Require the resulting assets, draft state, release ID/URL and recorded final. Exit status or a sent write alone proves none of these. |
+
+Use both stateful recipients in explicit test mode. Record local tag attempts and distinguish tag object from peel in the Git adapter because FakeReleaseRemote.Key collapses them. Retain accepted asset bytes and draft notes in the fake because FakeReleaseGitHub stores only filenames. Observe stored state separately from traces. Bind a counting, refusing card reader. Never contact the default API. The host seams simulate external facts, independent of the recorded run's seamed flag.
+
+### Proves it works now
+
+**Shared example.** Use four full commits A → B → C → D on `rc/2026-12-17.2`, with major 1 and a fixed publisher clock on 18 December 2026 UTC. Journal the candidate with the matching remote head. Include the contract files, v4 policy, skip roster, source inputs and a tiny consistent impact table, index and class census. Feed known changed paths to the production uncapped selector at the pin. Give the tooling checkout a different mapping. Set the Windows execution probe independently of the coordinator OS. Use independent expected rows and file hashes. Never fake the proof result.
+
+- At B use four antiphon groups F (failed), U (unfinished), H (passed and impacted) and K (passed and cold). Give every other required native suite one cold pass. Use unique qualified classes and planned IDs. Include an excluded discovery node. Write closed TRX with definitions, times, results, summary and counters for completed groups. The minimal WriteTrx output alone lacks these. Export the seed from retained plans, owner, logs and timing. Keep the original failed row even when completed is true.
+- B → C changes H. Reassign the IDs of F and K, retain their identities and add new group N. The planner lists F, U, H in that reason order, with K and the other cold passes skipped at B. The executor also owes N and both process groups. With no invariant prefix, F runs first. Expect four native groups executed, one passing row each plus one Windows-rostered NotExecuted with matching trace in H, two fresh successful process groups and one carried group per native suite (27 here). Keep carry, process successes, four passes and one tolerated skip distinct. K needs no new TRX. Derive all totals from fixture membership.
+- Keep failure cases isolated. Start each from the passing input, vary one fact and update dependent envelope hashes except the digest under test. Exercise invalid inner evidence before green issuance so an unrelated stale outer hash cannot mask it. On refusal assert the specific reason and no new credit for that run. For command admission require exit 3, false success flags and unchanged journals, assets, local tags and recipients. Compare snapshots taken **after** staging each variation. Apply separate expectations to interrupted writes.
+
+V-1 · Integration · `C2607ImpactReleaseTests.C2607_RestartAttemptMatchesExecutor`. Use NightlyRun.SelectionAttempt with the request map, then read both files. Check requested/effective/scope all Impact, intent executionEvidence false, restart source and seed, exact retained selection/carry and digest chain, no baseline-absent. Repeat with the same ID. Remove the disposable original before the self-hop. Parse both hops with NightlyRunHops, execute NightlyTests.Run with recorded child answers and assert all pinned suites were prepared before narrowing. Check the receiving summary, retained input path and executed groups. **CP-1** observes Full at the first sealed mode assertion.
+
+V-2 · Integration · `C2607ImpactReleaseTests.C2607_RepairedRunEarnsCredit`. Run the B → C example from an unpublished red Full source, with cross-candidate consent, source ID and seed digest. Use NightlyRunWorld with explicit rc profile/trigger, private rc state, NoReport false and the real attempt writer. Exercise child settlement and parent ResultRecord. Assert successful tests and report before checking the child's credit. Reopen impact-run.json with its locators, complete-green.json and last-run.json. Require the same candidate, SHA and run, Impact scope and matching decision wherever reported, gateCredit true, rc-release and bound evidence digest on green. Keep all four master sentinels and the rc state's master-green path unchanged. **CP-1** sees empty credit after a successful report.
+
+V-3 · Integration · `C2607ImpactReleaseTests.C2607_ImpactCanSupplyCarry`. Start a separate history with a direct A → B Impact using BaselineSha, no inherited passes, no Full files or published ancestor. Select K and leave a native class unselected. Prove the direct case earns credit. Also use a stopped or red direct B with an actual K pass, F failure and unfinished work. Repair at C, then D with K still unaffected. Prove credit on repair, rerun of unproved omissions and inheritance through C's skip back to B's actual TRX. No prior green is required. Exercise a real non-preview direct ReleaseCut with SkipPublish false and successful run. Require tested identity, decision and human handoff with zero publisher entry or writes. Stage B independently. Assert C’s repair credit first in **CP-1**, which sees no credit. Exercise direct admission and the non-preview cut in separate copies so a direct green cannot seed the repair.
+
+V-4 · Integration · `C2607ImpactReleaseTests.C2607_PublishRetainedImpact`. Start with only the journal, credited Impact green and its backing evidence. Ordinary ReleasePublish.Run with the candidate ID must publish. **CP-1** reaches the existing Full gate and refuses. Separately start with successful Windows facts but no Linux packs or green. Supply the packs later. Parse the explicit run option, preview, then publish and recover as in R-8. With empty occupancy expect v1.20261218.0-rc.1 at C, one published reservation and one non-draft GitHub release whose ID and URL match the journals. Check both asset bytes against their digests and the manifest, summary and notes against the example's counts. No Full authority, ledger or card access.
+
+V-5 · Integration · `C2607ImpactReleaseTests.C2607_PromoteImpactAtPin`. Independently seed the published reservation, publish journal, proof, manifest, authority digest, release and pre-tag at C. Call ReleasePromote.Run directly. **CP-1** refuses at not-rc-complete-green. Expect exit 0, promoted true, one new final v1.20261218.0 peeled to C with the same final in the reservation. A second call returns resumed true, promoted false. Preserve the pre-tag and GitHub state.
+
+### Guards the regression
+
+Use these names for the narrowed C2200 descriptions from S0. Update the cut's obsolete message assertion only after CP-1. R-4–R-9 are cases inside V-1–V-5.
+
+R-1 · `RcImpactSelectionTests.C2200_An_unproved_Impact_state_earns_no_release_gate_credit`. With identical valid flags, the Full control still earns rc-release. State-only Impact fails even with a fabricated true gateCredit.
+
+R-1 · `RcImpactSelectionTests.C2200_Impact_is_an_accepted_selection_mode_and_Incremental_still_refuses` retains the existing parser and default expectations.
+
+R-1 · `RcImpactSelectionTests.C2200_Batch_splits_a_37974_character_selection_under_the_limit_with_each_class_once` retains the ordered exact class sequence.
+
+R-2 · `RcImpactSelectionTests.C2200_An_Impact_cut_hands_off_without_publishing`. Missing path refuses before run. Preview forwards selection and identity and never enters the publisher. Pair with V-3's non-preview control because WhatIf alone would also stop a broken cut.
+
+R-3 · `RcImpactSelectionTests.C2200_Impact_runs_prior_failures_selected_chunks_and_both_process_groups`. Add scripts/all to DispatchWorld and the input list. Starts and schedule must be antiphon/p4 (only prior failure), antiphon/g1, antiphon/p3, client/all, scripts/all. Complete exactly client and scripts. Exclude g2 and session-runner's namesake. **CP-1** stops after p3.
+
+R-3 · `RcImpactSelectionTests.C2200_An_incomplete_Impact_selection_schedules_every_selected_suite_whole` retains whole-suite completion and the capped owed refusal.
+
+R-4 · `C2607ImpactReleaseTests.C2607_RestartAttemptMatchesExecutor`. Check conflicting rebind, digest and scope swaps, omitted seed consent or digest and unsafe IDs, linked retained input, checkout path or escaped log. No tests on a bad hop.
+
+R-4 · `C2607ImpactReleaseTests.C2607_RepairedRunEarnsCredit`. Try missing/Full executor scope, Linux PlatformDiagnostic, Incremental fallback, no-report, diagnostic, seamed, partial and nonterminal runs. Reject string booleans, false flags, missing run/hash, textual zero and nonzero exits, reversed time and finish 121 s ahead (120 s allowed). A report exit 3 survives optimistic summary flags. Obstruct only the green leaf with a directory after a valid proof. Assert a write failure with no green path or reported credit. An earlier green stays attributable only to its original run. At settlement change only the live head or fail its lookup and require no credit.
+
+R-5 · `C2607ImpactReleaseTests.C2607_ImpactCanSupplyCarry`. Break each source join separately, including same eight-character run prefix, sibling .3, foreign repository, unknown scope, same pin, non-ancestor (also for the direct base), missing prior attempt, cycle, altered evidence digest or fabricated completed pass. With a valid envelope, change the origin TRX to a failure or an unexpected skip. Require a traceable actual pass and each consumed intermediate skip. Mixed origins, added members, ambiguous simple names and unmapped groups must execute or refuse. Compare CLI output with independently specified ordered UTF-8 selection and carry bytes. Add one trailing space to each file separately, keeping JSON valid and storage hashes consistent. Reject both. Exclude the timestamped envelope and text estimate from byte replay. Reject capped, hand-picked, wrong override or absent ranges and repair without failed-first input. Uncertain but genuine uncapped selection must execute whole under Impact.
+
+R-6 · `C2607ImpactReleaseTests.C2607_RepairedRunEarnsCredit`. Remove a required suite or discovery ID from the plan. Separately remove the schedule, change attempt, duplicate or reorder a priority row, inject fallback/unresolved history, omit a result or add a timeout. Keep aggregate flags true. Change a TRX identity at equal count, a counter or just the skip trace. Require the corresponding plan, schedule or native refusal.
+
+R-6 · `C2607ImpactReleaseTests.C2607_ImpactCanSupplyCarry`. Drop F, U, H or N from both schedule and results. Require a missing obligation refusal. Fail scripts, stale a process log, remove client JSON or report failed client tests. Require the corresponding process refusal.
+
+R-7 · `C2607ImpactReleaseTests.C2607_RepairedRunEarnsCredit`. Stage both projects' packs with report, TRX and discovery plus holder identity and leased fallback properties. Observe validation of each pack on the positive path with pack verification and the full candidate SHA. Fail the second validation or supply no pack, a wrong pin, head/implicit source mode, unverified build, or non-Linux host.
+
+R-7 · `C2607ImpactReleaseTests.C2607_PublishRetainedImpact`. Check missing probe, incorrect artifact folder or assembly identity. With generic validation passing, compare actual TRX against all five named layout/reference cases, guarded MVC smoke, every Reset/Rehome argument and the named custody and process-scan rows. Substitute EACCES for EBUSY in C0824_InjectedFsFailureQuarantines at equal count. Also exercise missing, failed and skipped rows. No count-only credit.
+
+R-8 · `C2607ImpactReleaseTests.C2607_PublishRetainedImpact`. Refuse a mismatched requested ID, journal, full pin (keep the first 12 digits), expected SHA, origin, dirty/wrong HEAD, tested sources, pinned policy, suite override or digest. Check moved, absent, duplicate and failed exact head observations at preview and retry. Keep tags resolvable during head failures. Preview must leave the entire release tree and recipients byte-identical. No green plus no explicit run refuses even with a newer complete attempt. Name the original run. Accept a pre-change advisory Full label only with its original Impact launch, selection, seed, proven execution and replay. Preserve the old false bit and files. Reject a missing launch, contradictory or mixed shapes and broken Full with a nearby Impact. Compare legacy Full manifest bytes to a fixed pre-change sample. Check public Impact fields and counts, absence of unavailable Full keys and private canaries in all three outputs.
+
+R-8 · `C2607ImpactReleaseTests.C2607_PublishRetainedImpact`. Fail the verification-summary upload before acceptance. Require exit 1, unpublished reservation, pending draft and first asset only. Before retry, vary the proof, selected run, summary, manifest or publication authority independently. Refuse drift before any writes. Restore, lose the publish response after acceptance, then require successful readback and reuse of the same reservation, tag, draft ID and assets. An acknowledgment with a still-draft recipient cannot mark publication.
+
+R-9 · `C2607ImpactReleaseTests.C2607_PromoteImpactAtPin`. On fresh, preview and matching-final paths exercise moved/unresolved head and changed evidence. Include missing, short or wrong pre-tag peel, conflicting final and missing, duplicate, unpublished or conflicting reservation. No local tag, remote or journal mutation on admission refusal or preview. Fail JournalWrite only when persisting the verified final. Require exit 1, promotion-journal-write-failed, remote final at C and no recorded final. Recheck authority before resuming that final, then record and read back the same tuple with no second tag or push.
+
+### Guard inventory
+
+Each row names one safety decision. Field permutations in R-1–R-9 exercise that decision in the same method. Include the unchanged protections at the new Impact boundary. No uncovered guard is deferred to a broad suite.
+
+| Guard | Plan and invariant | Control |
+|---|---|---|
+| G-1 | D-1 · Impact requires a validated proof. | PC-1 |
+| G-2 | D-1/2 · Only explicit Windows rc Impact execution qualifies. Preserve diagnostics. | PC-2 |
+| G-3 | D-1 · Terminal booleans and numeric exits are typed before conversion. | PC-3 |
+| G-4 | D-1 · Successful, reported, unseamed runs only, excluding fallback. | PC-4 |
+| G-5 | D-1 · A failed report remains a failed run. | PC-5 |
+| G-6 | D-1 · Ordered times within clock skew. | PC-6 |
+| G-7 | D-1 · Exact journal, request, branch, pin and attempt tuple. | PC-7 |
+| G-8 | D-1 · Clean pinned checkout and matching destination. | PC-8 |
+| G-9 | D-1 · Fresh Found head at the exact candidate on each admission. | PC-9 |
+| G-10 | D-1 · Policy, exclusions, overrides and source inputs come from the tested commit. | PC-10 |
+| G-11 | D-2 · Truthful sealed selection and attempt, intent only. | PC-11 |
+| G-12 | D-2 · Immutable input and hop digest agreement. | PC-12 |
+| G-13 | D-2 · A second bind cannot replace an immutable attempt. | PC-13 |
+| G-14 | D-2 · Consumers use retained input and prepare the pinned universe. | PC-14 |
+| G-15 | D-3.1 · Full source identity on the same rc line and proper ancestor. | PC-15 |
+| G-16 | D-3.1 · Ancestry must be proved, including direct ranges. | PC-16 |
+| G-17 | D-3.2 · Source-backed seed and pass, even when source is red. | PC-17 |
+| G-18 | D-3.2 · Each inherited skip leads to a unique executed origin without gaps or cycles. | PC-18 |
+| G-19 | D-3.3/4 · Pinned uncapped range and required failed-first inputs. | PC-19 |
+| G-20 | D-3.3 · Exact selection bytes. | PC-20 |
+| G-21 | D-3.3 · Exact outgoing carry bytes. | PC-21 |
+| G-22 | D-3.4 · Direct Impact has zero inheritance and needs no Full anchor. | PC-22 |
+| G-23 | D-3.4 · Incomplete selector input runs whole. | PC-23 |
+| G-24 | D-3.5 · Native plans partition pinned discovery after exclusions. | PC-24 |
+| G-25 | D-3.5 · Only unchanged, unambiguous membership can be omitted. | PC-25 |
+| G-26 | D-3.5 · Both process suites run and complete even for class selection. | PC-26 |
+| G-27 | D-3.6 · Failed-first dispatch discharges the entire expected schedule. | PC-27 |
+| G-28 | D-3.6 · One terminal result per scheduled identity. | PC-28 |
+| G-29 | D-3.6 · Native TRX identity, counters and pinned skip verdict. | PC-29 |
+| G-30 | D-3.6 · Process success, freshness and client JSON are mandatory. | PC-30 |
+| G-31 | D-4 · All retained packs validate at this SHA. | PC-31 |
+| G-32 | D-4 · Explicit strict, verified, successful native Linux evidence. | PC-32 |
+| G-33 | D-4 · Complete discovery and expanded TRX census with no substitutions. | PC-33 |
+| G-34 | D-4 · Holder identity and leased fallback properties match. | PC-34 |
+| G-35 | D-5 · Retained IDs, evidence paths, links and log roots are confined. | PC-35 |
+| G-36 | D-5 · Successful settlement reaches the supervisor and only the candidate store. | PC-36 |
+| G-37 | D-5 · Failed atomic green write never advertises success. | PC-37 |
+| G-38 | D-5 · Missing Linux proof preserves successful Windows facts without issuing green. | PC-38 |
+| G-39 | D-5 · Late proof binds only the explicitly named run. | PC-39 |
+| G-40 | D-5 · Old advisory Full exception requires original Impact launch and binding. | PC-40 |
+| G-41 | D-6 · Verified Impact bypasses Full-only inputs. Mixed or broken Full stays closed. | PC-41 |
+| G-42 | D-6 · Reopened green binds every validated input. | PC-42 |
+| G-43 | D-6 · Authority, manifest and journal agree on resume. | PC-43 |
+| G-44 | D-6 · Preview validates without writing. | PC-44 |
+| G-45 | D-6 · Public Impact counts distinguish executed and carried work. | PC-45 |
+| G-46 | D-6 · Public allowlists keep private data out. | PC-46 |
+| G-47 | D-6 · Historical Full manifest shape and bytes stay stable. | PC-47 |
+| G-48 | D-6 · A credited cut still stops for human publication. | PC-48 |
+| G-49 | D-6 · Incomplete assets leave one recoverable draft. | PC-49 |
+| G-50 | D-6 · Publication requires a non-draft recipient readback. | PC-50 |
+| G-51 | D-6 · Tag verification uses the exact peel, including promotion. | PC-51 |
+| G-52 | D-6 · Promotion requires a unique published reservation. | PC-52 |
+| G-53 | D-6 · Matching final still requires the same validated evidence. | PC-53 |
+| G-54 | D-6 · Verified final requires durable recording and resumes without repush. | PC-54 |
+
+### Positive controls
+
+**54 guards, 54 mapped, 0 missing, 0 duplicate PC maps.** All pending. One compiling production defect per row, variant A, in the owning D-step above. The last cell names the case's first decisive assertion. Use stable, unique assertion labels, including earlier checks. Exercise a valid sibling and isolate the indicated change. Where the oracle is refusal, distinguish the specific cause from a denial by an earlier guard. Observe the validator result directly for inner checks before a later gate can mask the defect. Never change the fixture or disable other checks to make a mutation fail.
+
+All are **higher-tier-required** (`binding-missing`), **binding required after Code**. Code runs ordinary V/R only. Review checks the mapping and ordinary evidence. No mutation pass commissioned. For a separately authorized post-land Mutation, bind all rows against the verified landing with the [mechanical contract](../../mechanical-pc-contract.md). Record exact unique preimage, replacement, file closure, hashes, build and selector, assertion site, refusal token and reachability at that revision. Keep fresh evidence per PC. For each literal filter in tests/Antiphon.Tests require baseline exit 0 with one pass, break and rebuild, exit 1 with only that method red at the indicated assertion, restore exact bytes and rebuild, exit 0 with one pass. Zero skips throughout. A build or setup failure, stale output, wrong assertion, surviving mutant or unproved reachability is a finding.
+
+| PC | Variant A and reachability | Detecting filter | Expected red (correct → defect) |
+|---|---|---|---|
+| PC-1 | Let Verdict accept the bit alone. Set it true on otherwise valid state. | `/*/*/RcImpactSelectionTests/C2200_An_unproved_Impact_state_earns_no_release_gate_credit` | `bare-marker` Ok false → true |
+| PC-2 | Force Impact into the final state on Linux despite executor scope. Check scope before the missing-credit assertion. | `/*/*/C2607ImpactReleaseTests/C2607_RepairedRunEarnsCredit` | `linux-scope` PlatformDiagnostic → Impact |
+| PC-3 | Use truth conversion for raw testsPassed. Supply the string true with all exits zero. | `/*/*/C2607ImpactReleaseTests/C2607_RepairedRunEarnsCredit` | `typed-result` raw flag refusal → credit |
+| PC-4 | Ignore the seamed marker in retained facts. All report and test evidence passes. | `/*/*/C2607ImpactReleaseTests/C2607_RepairedRunEarnsCredit` | `seamed-run` uncredited → credited |
+| PC-5 | Derive overall exit from tests alone. Return 3 from the report after a complete passing run. | `/*/*/C2607ImpactReleaseTests/C2607_RepairedRunEarnsCredit` | `report-exit` run exit 3 → 0 |
+| PC-6 | Allow 121 seconds of future skew. Use an otherwise ordered run. | `/*/*/C2607ImpactReleaseTests/C2607_RepairedRunEarnsCredit` | `future-end` time refusal → credit |
+| PC-7 | Compare journal SHA by its first 12 digits. Change only the tail, leaving the derived ID unchanged. | `/*/*/C2607ImpactReleaseTests/C2607_PublishRetainedImpact` | `journal-pin` refusal → admitted |
+| PC-8 | Ignore checkout origin. Keep requested and recorded repository equal and head correct. | `/*/*/C2607ImpactReleaseTests/C2607_PublishRetainedImpact` | `foreign-origin` refusal → admitted |
+| PC-9 | Use the cached pin as live head on draft resume. Advance only the branch after upload failure. | `/*/*/C2607ImpactReleaseTests/C2607_PublishRetainedImpact` | `retry-head` moved refusal → publish |
+| PC-10 | Accept the caller's subset override after validating the complete policy. Omit only scripts in the override. | `/*/*/C2607ImpactReleaseTests/C2607_PublishRetainedImpact` | `suite-override` required-suites-mismatch → admitted |
+| PC-11 | Write Full as selection effectiveMode before hashing. Inspect the file before invoking Read. | `/*/*/C2607ImpactReleaseTests/C2607_RestartAttemptMatchesExecutor` | `sealed-mode` Impact → Full |
+| PC-12 | Skip the retained selection byte check in Read. Add whitespace after sealing, leave outer files intact. Call Read directly. | `/*/*/C2607ImpactReleaseTests/C2607_RestartAttemptMatchesExecutor` | `swapped-bytes` digest refusal → return |
+| PC-13 | Reuse an existing attempt without comparing the new input. Supply the same ID with different valid bytes before hop validation. | `/*/*/C2607ImpactReleaseTests/C2607_RestartAttemptMatchesExecutor` | `rebind-conflict` refused → reused |
+| PC-14 | Forward the original path into TestsHopOptions. Observe parsed input before opening the removed original. | `/*/*/C2607ImpactReleaseTests/C2607_RestartAttemptMatchesExecutor` | `bound-hop` retained path → original path |
+| PC-15 | Compare source lines by date alone. Give the otherwise valid source its own .3 identity on the same ancestor. | `/*/*/C2607ImpactReleaseTests/C2607_ImpactCanSupplyCarry` | `sibling-line` lineage refusal → credit |
+| PC-16 | Treat Git's non-ancestor answer as success for a direct base. Reuse the same range output. | `/*/*/C2607ImpactReleaseTests/C2607_ImpactCanSupplyCarry` | `base-ancestor` ancestry refusal → credit |
+| PC-17 | Accept a completed cold row without consulting its verdict. Use a closed unrostered skip with a valid seed and no failedTests entry for K. | `/*/*/C2607ImpactReleaseTests/C2607_RepairedRunEarnsCredit` | `cold-verdict` invalid pass → carry |
+| PC-18 | Trust C's passedSha without opening B. Retain C's skip and remove only B's origin TRX for D. | `/*/*/C2607ImpactReleaseTests/C2607_ImpactCanSupplyCarry` | `missing-origin` missing evidence → credit |
+| PC-19 | Trust a supplied override instead of recomputing. Build a self-consistent plan and results omitting H from the selected hits. | `/*/*/C2607ImpactReleaseTests/C2607_ImpactCanSupplyCarry` | `range-replay` selection refusal → credit |
+| PC-20 | Trim selection before comparing. Add one space only to the selection. | `/*/*/C2607ImpactReleaseTests/C2607_ImpactCanSupplyCarry` | `plan-byte` replay refusal → credit |
+| PC-21 | Trim carry before comparing. Add one space only to the carry. | `/*/*/C2607ImpactReleaseTests/C2607_ImpactCanSupplyCarry` | `carry-byte` replay refusal → credit |
+| PC-22 | Require a Full predecessor only on direct admission. Supply a valid A → B range and no archive. | `/*/*/C2607ImpactReleaseTests/C2607_ImpactCanSupplyCarry` | `first-impact` rc-release → empty credit |
+| PC-23 | Drop the complete-false condition from Plan. The owed row is explicitly listed and no fallback field is set. | `/*/*/RcImpactSelectionTests/C2200_An_incomplete_Impact_selection_schedules_every_selected_suite_whole` | `whole-selection` Whole true → false |
+| PC-24 | Trust the partition flag alone. Add a required UID to discovery only, preserving plan and result agreement. | `/*/*/C2607ImpactReleaseTests/C2607_RepairedRunEarnsCredit` | `missing-member` roster refusal → credit |
+| PC-25 | Match solely by simple class name. Reuse K's group ID with another namespace and omit that group. | `/*/*/C2607ImpactReleaseTests/C2607_ImpactCanSupplyCarry` | `changed-class` omitted group refused → accepted |
+| PC-26 | Leave scripts outside the unconditional process selection. No prior scripts failure can select it. | `/*/*/RcImpactSelectionTests/C2200_Impact_runs_prior_failures_selected_chunks_and_both_process_groups` | `process-starts` five starts → four, scripts/all absent |
+| PC-27 | Use scheduled entries as the expected set. Drop new N from schedule and results together while retaining its plan. | `/*/*/C2607ImpactReleaseTests/C2607_ImpactCanSupplyCarry` | `new-obligation` missing N → credit |
+| PC-28 | Take the first matching result. Duplicate H with identical outcome and keep aggregate counts unchanged. | `/*/*/C2607ImpactReleaseTests/C2607_RepairedRunEarnsCredit` | `duplicate-result` duplicate refusal → credit |
+| PC-29 | Ignore skip trace in the native verdict. Change just the NotExecuted trace for an otherwise allowed identity. | `/*/*/C2607ImpactReleaseTests/C2607_RepairedRunEarnsCredit` | `unexpected-skip` skip refusal → credit |
+| PC-30 | Accept client exit zero alone. Remove only the client result JSON and preserve fresh logs. | `/*/*/C2607ImpactReleaseTests/C2607_ImpactCanSupplyCarry` | `client-proof` missing JSON → credit |
+| PC-31 | Use only the first validator result. Return invalid for the second pack with otherwise complete rows. | `/*/*/C2607ImpactReleaseTests/C2607_RepairedRunEarnsCredit` | `pack-failed` no credit → credit |
+| PC-32 | Accept head mode. Keep generic validation green and every SHA correct. | `/*/*/C2607ImpactReleaseTests/C2607_RepairedRunEarnsCredit` | `strict-source` no credit → credit |
+| PC-33 | Compare totals only. Substitute EACCES for EBUSY, retaining distinct test IDs and the genuine discovery roster. | `/*/*/C2607ImpactReleaseTests/C2607_PublishRetainedImpact` | `linux-cases` census refusal → admitted |
+| PC-34 | Omit the fallback assembly check. Leave the folder and probe valid but change AssemblyName. | `/*/*/C2607ImpactReleaseTests/C2607_PublishRetainedImpact` | `linux-layout` layout refusal → admitted |
+| PC-35 | Omit link rejection on the retained path. Point to an identical file via a fixture-owned directory link. | `/*/*/C2607ImpactReleaseTests/C2607_RestartAttemptMatchesExecutor` | `linked-input` path refusal → read |
+| PC-36 | Serialize last-run without creditKind on success. Keep the child result and green correct. Read matching parent JSON first. | `/*/*/C2607ImpactReleaseTests/C2607_RepairedRunEarnsCredit` | `hop-credit` rc-release → empty |
+| PC-37 | Set GreenPath even on failed write. Obstruct only the final target and inspect the result before file reads. | `/*/*/C2607ImpactReleaseTests/C2607_RepairedRunEarnsCredit` | `write-failed` absent path → reported path |
+| PC-38 | Skip saving the retained attempt when packs are absent. Run Windows settlement and inspect files before staging packs. | `/*/*/C2607ImpactReleaseTests/C2607_PublishRetainedImpact` | `retained-run` impact-run.json present → absent |
+| PC-39 | Select the newest attempt when the option is absent and no green exists. Give that attempt valid packs. | `/*/*/C2607ImpactReleaseTests/C2607_PublishRetainedImpact` | `no-implicit-run` missing-evidence → published |
+| PC-40 | Ignore missing launch for the legacy case. Keep archived false bit and all replay inputs intact. | `/*/*/C2607ImpactReleaseTests/C2607_PublishRetainedImpact` | `legacy-launch` refusal → admitted |
+| PC-41 | Send the complete Impact green through Full authority lookup. No authority file exists. | `/*/*/C2607ImpactReleaseTests/C2607_PublishRetainedImpact` | `impact-publish` published true → false |
+| PC-42 | Ignore the saved proof digest on first publish. Alter just that field on a complete green without any publish journal. | `/*/*/C2607ImpactReleaseTests/C2607_PublishRetainedImpact` | `green-digest` refusal → admitted |
+| PC-43 | Omit the prior manifestDigest comparison on retry. Change only that publish journal field on a pending draft. | `/*/*/C2607ImpactReleaseTests/C2607_PublishRetainedImpact` | `resume-digest` journal-mismatch → publish |
+| PC-44 | Persist the late green during preview. Begin with a named valid attempt and no green. | `/*/*/C2607ImpactReleaseTests/C2607_PublishRetainedImpact` | `preview-tree` unchanged → new green |
+| PC-45 | Add carried groups into executed in the Impact projection. Use the mixed B → C case. | `/*/*/C2607ImpactReleaseTests/C2607_PublishRetainedImpact` | `public-counts` executed 6 → 33 at this pin |
+| PC-46 | Append a private log locator to Impact notes. Seed a harmless unique path sentinel. | `/*/*/C2607ImpactReleaseTests/C2607_PublishRetainedImpact` | `public-notes` absent → sentinel present |
+| PC-47 | Include the Impact scope key in the Full allowlist. Render a known legacy sample without the key. | `/*/*/C2607ImpactReleaseTests/C2607_PublishRetainedImpact` | `full-shape` original bytes → extra null key |
+| PC-48 | Remove only the Impact return in ReleaseCut. Run the credited case with neither stop switch. Record publisher entry even if the gate refuses. | `/*/*/C2607ImpactReleaseTests/C2607_ImpactCanSupplyCarry` | `human-only` publisher entries 0 → 1 |
+| PC-49 | Continue after failed summary upload. Inject failure before storing it and leave publish enabled. | `/*/*/C2607ImpactReleaseTests/C2607_PublishRetainedImpact` | `pending-draft` draft true → false |
+| PC-50 | Ignore stillDraft after acknowledged publish. Fake acceptance without changing draft state. | `/*/*/C2607ImpactReleaseTests/C2607_PublishRetainedImpact` | `draft-readback` still-draft → claimed published |
+| PC-51 | Substitute the green SHA for the pre-tag peel on promotion. Let only the pre-tag peel differ, with the branch, reservation and green at C. | `/*/*/C2607ImpactReleaseTests/C2607_PromoteImpactAtPin` | `wrong-peel` credited-sha-mismatch → final issued |
+| PC-52 | Skip the initial reservation veto. Duplicate the matching reservation with no final. Observe local tag attempts before any later recording refusal. | `/*/*/C2607ImpactReleaseTests/C2607_PromoteImpactAtPin` | `ambiguous-reservation` tag attempts 0 → 1 |
+| PC-53 | Return resumed success on matching final before requalification. Change just a Linux receipt after the verified push. | `/*/*/C2607ImpactReleaseTests/C2607_PromoteImpactAtPin` | `resume-proof` refusal → resumed |
+| PC-54 | Treat RecordFinalTag failure as success. Fail only the post-push journal write with final already at C. | `/*/*/C2607ImpactReleaseTests/C2607_PromoteImpactAtPin` | `record-final` exit 1 → 0 |
+
+### Out of scope
+
+No actual qualification, companion build, tag, release, card HTTP, promotion, activation, CI, deployment or historical credit. This is portable decision coverage. The Windows probe and file-backed Linux examples cannot certify either host. The separate owner procedure still needs original receipts at the live tip. No change to Full producers, archive policy, shadow experiments or launcher defaults. An outside writer racing an owned path is unsupported. Rechecking it within an admission would add complexity. A new human attempt must resolve the live remote again.
+
+### Existing tests affected
+
+Only `C2607ImpactReleaseTests` (new) and `RcImpactSelectionTests` (changed) run here. Keep the [existing test inventory](#existing-tests-affected), including the CARD-1782 nightly-live-lane mapping to `LiveLaneRunnerTests` and `NightlyCoreGoldenTests`. The named compatibility, planner, documentation and limiter census classes including `ReleaseCutTests`, `ReleaseBranchModelDocumentationTests` and `ProcessSpawnLimitTests` stay with rc under [rule 8](../../orchestration-loop.md#standing-operating-rules). No migrations, public DTOs or routes, operation labels, remote script functions or statement budgets change.
+
+### Cost
+
+- **Code floor 42 min** for the two filters below. Expected work stays 11 min per tree, **22 min** combined. For each row round up twice the [small Linux proxy](#performance-budget) for build plus execution, 2 × (555.07 + 65.67) s = 1,241.48 s → 21 min. These are separate p95s, provisional on both platforms. Use 19 min for the shared build/row deadline instead of the importer's 63 min. Track execution against 132 s and admission separately against 8 min build and 4 min test. Derived total is 52 min per selected invocation, 94 min over the table by formula. Keep the independent wall cap at 33 min per invocation including admission. The expected run remains 11 min. Apply the phase, evidence, recalibration and over-30-minute Debug rules above.
+- **Mutation floor 1,782 min if commissioned, 0 min in this task.** Budget each literal filter separately at 11 min per fresh phase including build, setup, test and teardown. 54 × 11 = 594 min each for baseline, mutant red and restored green. Combined floors **1,824 min**, expected work 22 + 1,782 = **1,804 min**, excluding queueing, authoring, binding, reporting and retries. These are separate invocations. No PC evidence is implied. Combining both direct classes saves two cold builds across red and green, about 18.5 min at the build proxy. Different commits prevent further build sharing.
+- **[R10/R11](../../test-performance-standards.md#r10-cheap-seams).** Share one immutable history per assembly, budget 15 Git calls once (15 Linux starts or up to 45 Windows processes including launcher children, about 1.5/9 s). Populate files directly, commit only the four pins. Reuse the fixture helpers and fake recipients without invoking Create's per-case Git and loopback setup, default green or placeholder hash. Private copies own mutable state. The six Unit methods can overlap. Serialize the five Integration methods under the assembly's ProcessSpawnLimit (width one) for the local Git reads. Native Git is justified here by the production commit, blob and version readers which bypass the remote fake. No shell replay of qualification or command-text assertions.
+- Per-test **setup / product / teardown** starts below are provisional ceilings for normal paths, including all internal cases together. Windows time uses 0.6 s per Git call including children. Use the existing directory junction helper only for the Windows link case. Other Git, process, report and checkpoint-tool answers use the plan's host boundaries. Never cache a verdict. Share immutable pinned reads, index identities and follow each consumed source once per admission to avoid rescanning origin chains per group. Advance the two injected clocks, with no polling or sleeps. Count actual starts, including any uncached reads, and retain timings as specified above. No additional seam or timeout required.
+
+| Methods | Linux starts | Windows starts | Launch time Linux / Windows |
+|---|---|---|---|
+| Each R-1–R-3 Unit method, including parser, batch and whole | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 s |
+| V-1 binding, hop and link | 0 / 6 / 0 | 1 / 18 / 0 | 0.6 / 4.2 s |
+| Each of V-2, V-3 and V-5, pinned reads | 0 / 6 / 0 | 0 / 18 / 0 | 0.6 / 3.6 s |
+| V-4 including repeated pinned version reads on preview and recovery | 0 / 8 / 0 | 0 / 24 / 0 | 0.8 / 4.8 s |
+
+### Checkpoints
+
+Closed list, Any lane, one isolated build and one TUnit host per committed tree. S0 compiles against existing APIs. Use on-disk inputs and existing entry points for the six specified red assertions. Extend the same five methods for the new seams and explicit option in S1–S2. Commit and push before each run. Run the first command at S0 and the second only after S1 and S2.
+
+```sh
+scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-18-card-2607-impact-publication-plan.md --rows CP-1 --expected-source-sha "$(git rev-parse HEAD)" --row-timeout 19m --hard-wall-timeout 33m --max-wait 570s
+scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-18-card-2607-impact-publication-plan.md --rows CP-2 --expected-source-sha "$(git rev-parse HEAD)" --row-timeout 19m --hard-wall-timeout 33m --max-wait 570s
+```
+
+On exit 75 continue `scripts/antiphon checkpoints wait <run-id> --max-wait 570s` until terminal. Exit 4 means unrun. Retain per-row fresh TRX, report, timings, SHA, granted slots, clean source and verified build with unedited CHECKPOINT lines. Inspect the exact 11 executed identities, including wildcard suffix collisions. CP-1 must fail only on V-1–V-5 and the narrow R-3 assertion. A missing option, build error, fixture refusal, skip or zero execution is insufficient. CP-2 must pass all cases.
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
+|---|---|---|---|---|---|---|---:|---:|
+| CP-1 | S0 | `tests/Antiphon.Tests -> bin-c2607-red/` | impact-red | `/*/*/(C2607ImpactReleaseTests*)\|(RcImpactSelectionTests*)/*` | V-1, V-2, V-3, V-4, V-5, R-1, R-2, R-3 | 11 executed, 5 passed, 6 failed, 0 skipped | 11 | 21 |
+| CP-2 | S1-S2 | `tests/Antiphon.Tests -> bin-c2607-green/` | impact-green | `/*/*/(C2607ImpactReleaseTests*)\|(RcImpactSelectionTests*)/*` | V-1, V-2, V-3, V-4, V-5, R-1, R-2, R-3, R-4, R-5, R-6, R-7, R-8, R-9 | 11 executed, 11 passed, 0 failed, 0 skipped | 11 | 21 |
