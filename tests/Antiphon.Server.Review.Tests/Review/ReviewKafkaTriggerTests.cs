@@ -645,7 +645,7 @@ public class ReviewKafkaTriggerTests
             if (sibling.HasValue) fresh.Workers.Seed(8, "C", sibling);
             fresh.Workers.Host.Pr(7).HeadSha = "B";
             await fresh.Read(retained);
-            await fresh.Receipt.Completion.WaitAsync(Guard);
+            await fresh.WaitForReceiptAndOffset();
             await fresh.Read(Broker.Record(0, 11));
             fresh.Workers.Saves.Single(s => s.Pr == 7).Head.ShouldBe("B", "replayed head");
             fresh.Workers.Saves.ShouldBe([new RefreshFixture.Save(key, fresh.Workers.Id, 7, id, "live 7", "B", "B")], "replay recipients");
@@ -722,7 +722,7 @@ public class ReviewKafkaTriggerTests
             broker.Interrupt = null;
             await broker.Read(record);
             broker.Routes.Count(d => d == id).ShouldBe(2, "retry route");
-            await broker.Receipt.Completion.WaitAsync(Guard);
+            await broker.WaitForReceiptAndOffset();
             await broker.Read(Broker.Record(0, offset + 1, id));
             broker.Routes.Count(d => d == id).ShouldBe(2, "completed routes");
             broker.Applies.Count(d => d == id).ShouldBe(1, "completed applies");
@@ -801,6 +801,10 @@ public class ReviewKafkaTriggerTests
 
         public long[] Saved(int partition) => _commits.Where(o => o.Partition.Value == partition).Select(o => o.Offset.Value).ToArray();
         public ConsumeResult<string, string> RestartRecord() => _log[_commits.Last(o => o.Partition.Value == 0)];
+
+        // Receipt.Completion creates a new WhenAll. The next read commits against the one the consumer kept.
+        public Task WaitForReceiptAndOffset() =>
+            Task.WhenAll(Receipt.Completion, Offsets.Oldest() ?? Task.CompletedTask).WaitAsync(Guard);
 
         private object? Call(string method, object?[] args)
         {
