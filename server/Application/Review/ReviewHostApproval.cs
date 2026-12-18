@@ -62,8 +62,11 @@ public static class ReviewHostApproval
             yield return $"{prefix}:AcceptHostApproval '{mode}' is not {string.Join(", ", Modes)}.";
     }
 
-    /// <summary>Whether the approval decides the gate (it was not only shown, and has not been dismissed).</summary>
-    public static bool Decides(ReviewHostApprovalNote? note) => note is { Action: Approved or Carried, DismissedAt: null };
+    /// <summary>A later dismissal leaves the gate decision and its attribution intact.</summary>
+    public static bool DecidedGate(ReviewHostApprovalNote? note) => note is { Action: Approved or Carried };
+
+    /// <summary>Only a current approval can decide an open gate.</summary>
+    public static bool Decides(ReviewHostApprovalNote? note) => note is { DismissedAt: null } && DecidedGate(note);
 
     public static string Serialize(ReviewHostApprovalNote note) => JsonSerializer.Serialize(note, Json);
 
