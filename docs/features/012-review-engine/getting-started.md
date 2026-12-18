@@ -2437,8 +2437,9 @@ curl -X POST "$BASE/api/review-runs/<run>/publish-dry-run?approve=true"
 ### Check fixes on demand (GitHub #320)
 
 Use `POST /api/review-runs/{id}/fix-check` with an optional `steerPrompt` or the PR command in
-section 7.5. The manual check runs just `fix-verify` on a live, open PR. It leaves the review round,
-gates, last reviewed head and automatic review budgets alone. Wait for a queued or running review
+section 7.5. The manual check runs just `fix-verify` on a live, open PR. When a verdict settles a dispute,
+the check updates its disputed findings gate in the same save and closes it if that was the last dispute.
+The round, workflow gates, last reviewed head and automatic review budgets stay unchanged. Wait for a queued or running review
 to finish first. A change to the PR head or base during the check invalidates the result.
 
 The verifier checks open findings and claims together. If the change since a finding was raised

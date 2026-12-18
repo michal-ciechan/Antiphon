@@ -321,15 +321,18 @@ interface GateReason { kind: 'check-requires-human' | 'check-unverified' | 'text
 ```
 
 GitHub #228: a `DisputedFindings` gate lists each escalated dispute as a `disputed-finding` reason, with the finding's
-`findingKey`, check, title and severity. Its decisions are `Approve` (uphold: each listed finding still disputed is dismissed,
-a blocker cleared with NotABlocker, with the dispute's reason), `AnotherRound` (keep: the findings are open again) and `Close`
-(no change: the findings stay disputed and the adjudicator does not ask again). The PR author may not decide it unless the
-repo lets authors decide gates. GitHub #336: `GateDecisionRequest.findings` (`{ "F5": "Approve", "F10": "AnotherRound" }`)
-decides listed findings one by one, and `decision` covers the rest; a key the gate does not list is 400, and `findings` on any
-other gate kind is 400. A listed finding that leaves `Disputed` another way (its page, an ask, a PR command, a resolved
-thread, the fix check, the author policy) gets `settled` (the status it moved to, lower case: `dismissed`, `accepted`,
-`fixed`, `open`, ...; `removed` for a finding the run no longer has), `settledBy` and `settledAt` on its reason: at once
-for a response, at the next sync otherwise. A decision on the gate sets `settled` to `upheld`, `kept` or `closed`. Once
+`findingKey`, check, title and severity. `Approve` dismisses a finding or clears a blocker with NotABlocker, using the
+dispute's reason. `AnotherRound` reopens it. `Close` leaves it disputed without another adjudication. The PR author may
+decide only if the repo allows it. GitHub #336 added `GateDecisionRequest.findings` (for example,
+`{ "F5": "Approve", "F10": "AnotherRound" }`). The `decision` default covers the remaining choices. An unlisted key
+or a nonempty map on another kind of gate returns 422. Both defaults and overrides apply only while the reason is
+unsettled and the finding is still `Disputed`. A later dispute needs its own escalation.
+
+When a finding leaves `Disputed` elsewhere, its reason records the new status in lower case (`settled`), the actor
+(`settledBy`) and the time (`settledAt`). Page, ask and command responses update the gate immediately. Thread sync
+records host resolutions and author decisions. A manual check, reconcile or workflow check saves the gate with
+the verdict, using the bot login and the finding's transition time. Only a full reconciliation can mark a missing
+finding `removed`. A decision on the gate sets `settled` to `upheld`, `kept` or `closed`. Once
 every listed finding is settled the gate closes by itself (`status` `Done`, no `decision`) with the text reason
 `superseded: every disputed finding on it was settled`.
 

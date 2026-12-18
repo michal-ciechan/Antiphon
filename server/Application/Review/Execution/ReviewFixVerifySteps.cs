@@ -47,8 +47,10 @@ public static class ReviewFixVerifySteps
                     ReviewFixVerifier.ExtensionArguments(finding, evidence), token),
             ReadDescription = walk.PullRequestDescriptionAsync,
         };
+        var disputed = ReviewDisputes.DisputedInputs(findings);
         var result = await verifier.VerifyAsync(walk.Host, walk.Binding.Target, scope, findings, ReadAsync, (_, e) => walk.Store.AddFindingEvent(e),
             walk.Overrides?.DecisionChain is { Length: > 0 } runChain ? runChain : node.StringParam("chain"), ct);
+        await ReviewDisputes.ReconcileCheckedAsync(walk, disputed, ct);
         var usage = result.Calls.Count > 0 ? NodeUsage.From(result.Calls, result.CostUsd) : null;
         var report = result.Report;
         var summary = report.Describe();
@@ -114,6 +116,7 @@ public static class ReviewFixVerifySteps
         var verdicts = (Report(walk)?.Verdicts ?? []).ToDictionary(v => v.Key, StringComparer.OrdinalIgnoreCase);
         var trustAuthor = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.FixVerify.TrustAuthorFixed;
         var findings = await walk.Store.TrackedFindingsWithEventsAsync(walk.Key, ct);
+        var disputed = ReviewDisputes.DisputedInputs(findings);
         var head = ReviewIntake.Short(walk.Iteration.HeadSha ?? walk.HeadSha);
         var notes = new List<string>();
         var outcomes = new List<ReviewerRowOutcome>();
@@ -200,6 +203,7 @@ public static class ReviewFixVerifySteps
             }
         }
 
+        await ReviewDisputes.ReconcileCheckedAsync(walk, disputed, ct);
         return (notes, outcomes);
 
         static IReadOnlyList<string> Groups(IEnumerable<(string Group, AbfOutstanding Row)> rows) =>

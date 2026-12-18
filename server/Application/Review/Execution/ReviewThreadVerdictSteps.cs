@@ -37,10 +37,12 @@ public static class ReviewThreadVerdictSteps
         // Open threads, and outdated ones (D-6: an outdated thread gets its reply on a verdict pass, never from the sync path).
         var statuses = ReviewRoundsPolicy.OpenStatuses.Append(ReviewFindingStatus.Outdated).ToList();
         var findings = await walk.Store.TrackedOpenFindingsWithEventsAsync(walk.Key, statuses, ct);
+        var disputed = ReviewDisputes.DisputedInputs(findings);
         var head = walk.Iteration.HeadSha ?? walk.HeadSha;
         var policy = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
         var verdicts = await ReviewThreadVerdicts.ApplyAsync(findings, head, policy, walk.Services.GetService<DecisionChain>(), ReadAsync, walk.Now(),
             walk.Store.AddFindingEvent, ct, token => walk.Host.ListApprovalsAsync(walk.Binding.Target, token));
+        await ReviewDisputes.ReconcileCheckedAsync(walk, disputed, ct);
         return NodeResult.Ok(null, Describe(verdicts), verdicts);
 
         async Task<string?> ReadAsync(string path)
