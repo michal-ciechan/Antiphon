@@ -194,12 +194,12 @@ public sealed class ReviewRefreshQueue(IOptions<ReviewTriggerSettings> settings,
     {
         var started = time.GetTimestamp();
         // Only this worker owns the removed item. A new arrival can only change its successor.
-        var unfinished = new List<(Contribution Part, Exception? Failure)>();
+        var unfinished = new List<(Contribution Part, Exception? Failure, DateTimeOffset FailedAt)>();
         foreach (var part in item.Parts)
         {
             if (part.NotBefore > time.GetUtcNow())
             {
-                unfinished.Add((part, null));
+                unfinished.Add((part, null, default));
                 continue;
             }
             try
@@ -215,7 +215,7 @@ public sealed class ReviewRefreshQueue(IOptions<ReviewTriggerSettings> settings,
             }
             catch (Exception ex)
             {
-                unfinished.Add((part, ex));
+                unfinished.Add((part, ex, time.GetUtcNow()));
             }
         }
 
@@ -229,7 +229,7 @@ public sealed class ReviewRefreshQueue(IOptions<ReviewTriggerSettings> settings,
             var newer = item.Mergeable ? lane.Background : null;
             var covered = false;
             item.Parts.Clear();
-            foreach (var (part, failure) in unfinished)
+            foreach (var (part, failure, failedAt) in unfinished)
             {
                 if (newer?.Parts.Any(p => p.Kind == part.Kind) == true)
                 {
@@ -246,7 +246,7 @@ public sealed class ReviewRefreshQueue(IOptions<ReviewTriggerSettings> settings,
                         continue;
                     }
                     var backoff = TimeSpan.FromSeconds(Math.Min(300, 5 * Math.Pow(6, part.Attempts - 1)));
-                    part.NotBefore = time.GetUtcNow() + backoff;
+                    part.NotBefore = failedAt + backoff;
                     _retried++;
                     logger.LogWarning(failure, "Review refresh for {Repo}#{Pr} failed (try {Attempt}); retrying in {Seconds}s.",
                         key.RepositoryId, key.Pr, part.Attempts, backoff.TotalSeconds);
