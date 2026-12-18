@@ -685,7 +685,9 @@ key `triggers:health`.
 | `ForMinutes` (15) | How long it must stay behind before the notice. |
 | `Channel`, `Users` | Where the notices go, as a cap notice's `notify` (GitHub #303). |
 
-Each event's handling time is logged (Information past a second, else Debug) with its type, repository and tracked-run count.
+For each successfully applied event, the dispatcher measures routing, any ledger write and the handoff to refresh workers.
+The timer stops at handoff, so it excludes worker execution. For direct calls it runs until inline work finishes.
+The log includes the event type, repository and tracked-run count. Durations over one second log at Information, otherwise at Debug.
 The `Antiphon.Review.Triggers` meter has `antiphon.review.triggers.handle_duration` (seconds, by `event`) and gauges for the
 consumer's `lag` and the refresh workers' `refresh_waiting`, `refresh_running` and `refresh_oldest_waiting`.
 
