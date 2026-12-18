@@ -19,7 +19,7 @@ internal sealed class HerdrDiscoveryService(HerdrClient client, ILogger<HerdrDis
         }
         catch (OperationCanceledException) when (probe.IsCancellationRequested) { }
         catch (Exception ex) when (ex is HerdrBackendUnavailableException or HerdrProtocolException or HerdrApiException
-            or IOException or InvalidOperationException or FormatException or ArgumentException)
+            or IOException or UnauthorizedAccessException or InvalidOperationException or FormatException or ArgumentException)
         {
             logger.LogDebug("Herdr startup discovery unavailable ({Failure})", ex.GetType().Name);
         }
