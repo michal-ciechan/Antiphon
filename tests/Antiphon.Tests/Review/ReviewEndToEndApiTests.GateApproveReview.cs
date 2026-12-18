@@ -112,6 +112,7 @@ public partial class ReviewEndToEndApiTests
             policyOverrides = new
             {
                 gateApprovePostsReview = "review",
+                acceptHostApproval = "approve",
                 gatesOff = new Dictionary<string, string[]> { ["human-approve"] = ["acme/widgets"] },
             },
         }, ct);
@@ -166,6 +167,20 @@ public partial class ReviewEndToEndApiTests
         gate.HostApprovalJson = ReviewHostApproval.Serialize(new("lee", "93401", HeadSha, walk.Now(), ReviewHostApproval.Approved, HeadSha, 0, walk.Now()));
         await CheckAsync("host", gate.Id);
         pr.Status("antiphon/approval", HeadSha).ShouldNotBeNull().Description.ShouldBe("Approved by lee on GitHub (review 93401)", "host-attribution");
+
+        // Keep the queued state private to this transaction so the dismissal always precedes the next executor call.
+        gate.HostApprovalJson = ReviewHostApproval.Serialize(new("lee", "93402", HeadSha, walk.Now(), ReviewHostApproval.Approved, HeadSha, 0, walk.Now()));
+        await db.SaveChangesAsync(ct);
+        await db.ReviewRuns.Where(r => r.Id == id).ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, ReviewRunStatus.Queued), ct);
+        var service = ActivatorUtilities.CreateInstance<ReviewService>(sp, new ReviewViewer("ops", null, []));
+        var dismissal = await service.PlanHostApprovalAsync(id, new("93402", "lee", "dismissed", HeadSha, "dismissed", "MEMBER"), ct);
+        dismissal.Changed.ShouldBeTrue("host-dismissal");
+        ReviewHostApproval.Read(gate.HostApprovalJson).ShouldNotBeNull().DismissedAt.ShouldNotBeNull("host-dismissed-at");
+        writes = StatusWrites();
+        await CheckAsync("dismissed-host", gate.Id);
+        (StatusWrites() - writes).ShouldBe(1, "dismissed-host-status");
+        pr.Status("antiphon/approval", HeadSha).ShouldNotBeNull().Description.ShouldBe("Approved by lee on GitHub (review 93402)", "dismissed-host-attribution");
+
         gate.HostApprovalJson = null;
         try
         {
@@ -208,7 +223,7 @@ public partial class ReviewEndToEndApiTests
         route.GetProperty("summary").GetString()!.ShouldContain("1 open findings above the bar (F1 blocker)", Case.Sensitive, "limit-blocker");
         var gate = OpenGate(run, "ReviewGate");
         gate.GetProperty("reasons").EnumerateArray().Select(r => r.GetString()).ShouldContain(reason, "limit-gate-reason");
-        var (_, record) = await ApproveToMergeAsync(client, id, gate, pr, "human-review");
+        var (_, record) = await ApproveToMergeAsync(client, id, gate, pr, "human-review", assignee: "LeE");
         pr.Read(p => p.Approvals.ToList()).ShouldBe([HeadSha], "limit-votes");
         var body = pr.Read(p => p.ApprovalBodies.ShouldHaveSingleItem("limit-body")).ReplaceLineEndings("\n");
         body.ShouldStartWith($"Approved in Antiphon by lee at the review gate ([view the review in Antiphon](<https://antiphon.test/reviews/{id}>)).", Case.Sensitive, "limit-by");
@@ -253,6 +268,29 @@ public partial class ReviewEndToEndApiTests
         pr.Read(p => p.ApprovalBodies.Count).ShouldBe(0, "refused-bodies");
         record.GateReview.ShouldBe($"not posted: {refusal}", "refused-result");
         await AssertUnmetAsync(parked, pr.Number);
+
+        // Both decisions are permitted locally. Neither person can authorize a vote on the PR.
+        var other = OpenContractPr(26094);
+        var otherId = await StartWithOverridesAsync(client, other.Number, new { gateApprovePostsReview = "review" });
+        var otherGate = OpenGate(await WaitForGateAsync(client, otherId, "ApprovalGate"), "ApprovalGate");
+        await ApproveToMergeAsync(client, otherId, otherGate, other, "human-approve", assignee: "kim");
+
+        var author = OpenContractPr(26095);
+        var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
+        var previous = policy.AuthorMayDecideRepos;
+        try
+        {
+            policy.AuthorMayDecideRepos = [.. previous, "acme/widgets"];
+            var authorId = await StartWithOverridesAsync(client, author.Number, new { gateApprovePostsReview = "review" });
+            var authorGate = OpenGate(await WaitForGateAsync(client, authorId, "ApprovalGate"), "ApprovalGate");
+            await ApproveToMergeAsync(client, authorId, authorGate, author, "human-approve", by: "DANA");
+        }
+        finally
+        {
+            policy.AuthorMayDecideRepos = previous;
+        }
+        (other.Read(p => p.Approvals.Count), author.Read(p => p.Approvals.Count)).ShouldBe((0, 0), "non-assignee and PR author votes");
+        (other.Read(p => p.ApprovalBodies.Count), author.Read(p => p.ApprovalBodies.Count)).ShouldBe((0, 0), "non-assignee and PR author bodies");
     }
 
     private ScriptedPr OpenContractPr(int number)
@@ -264,10 +302,15 @@ public partial class ReviewEndToEndApiTests
     }
 
     private async Task<(JsonElement Parked, ApprovalRecord Record)> ApproveToMergeAsync(HttpClient client, string id,
-        JsonElement gate, ScriptedPr pr, string nodeId)
+        JsonElement gate, ScriptedPr pr, string nodeId, string by = "lee", string? assignee = null)
     {
         var gateId = gate.GetProperty("id").GetGuid();
-        await DecideAsync(client, gate, "lee");
+        if (assignee is not null)
+        {
+            using var assigned = await client.PostAsJsonAsync($"/api/review-gates/{gateId}/assign", new { login = assignee });
+            assigned.StatusCode.ShouldBe(HttpStatusCode.OK, await assigned.Content.ReadAsStringAsync());
+        }
+        await DecideAsync(client, gate, by);
         var parked = await WaitForGateAsync(client, id, "MergeGate");
         var runId = Guid.Parse(id);
         await using var scope = factory.Services.CreateAsyncScope();
@@ -275,10 +318,11 @@ public partial class ReviewEndToEndApiTests
             .SingleAsync(g => g.RunId == runId && g.Id == gateId);
         (decided.NodeId, decided.Iteration, decided.Status).ShouldBe((nodeId, 1, ReviewQueueItemStatus.Done), "saved-gate");
         decided.Decision.ShouldBe(ReviewGateDecision.Approve, "saved-decision");
-        decided.DecidedBy.ShouldBe("lee", "saved-person");
+        decided.AssigneeLogin.ShouldBe(assignee, "saved-assignee");
+        decided.DecidedBy.ShouldBe(by, "saved-person");
         pr.Status("antiphon/approval", HeadSha).ShouldNotBeNull().State.ShouldBe(CodeHostStatusState.Success, "approval-status");
         var record = ReviewWalk.Output<ApprovalRecord>(await NodeAsync(runId, nodeId)).ShouldNotBeNull("saved-approval");
-        (record.ApprovedSha, record.By).ShouldBe((HeadSha, "lee"), "approval-head-person");
+        (record.ApprovedSha, record.By).ShouldBe((HeadSha, by), "approval-head-person");
         return (parked, record);
     }
 
