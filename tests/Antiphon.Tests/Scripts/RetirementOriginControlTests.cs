@@ -204,7 +204,7 @@ public sealed class RetirementOriginControlTests
             clipped.Proof();
             clipped.Proof(left);
             clipped.Run();
-            clipped.Grants.ShouldBe(new[] { 600000, left }, "outer grant");
+            clipped.Grants.ToArray().ShouldBe(new[] { 600000, left }, "outer grant");
             clipped.CheckRefusal("outer reply", "deadline", replies: 1, exports: 2);
         }
 
@@ -254,7 +254,7 @@ public sealed class RetirementOriginControlTests
             public override void AppendAllText(string path, string? contents)
             {
                 base.AppendAllText(path, contents);
-                if (Path.GetFileName(path) == "coordinator-exchanges.jsonl") files.AfterExchange?.Invoke();
+                if (System.IO.Path.GetFileName(path) == "coordinator-exchanges.jsonl") files.AfterExchange?.Invoke();
             }
         }
     }
