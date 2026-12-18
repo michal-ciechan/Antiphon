@@ -6,10 +6,11 @@ namespace Antiphon.Tests.Review;
 public sealed class ScriptedRepoAccess : IReviewRepoAccess
 {
     public Dictionary<string, string> Permissions { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public Func<string, Task<string?>>? LoginPermission { get; set; }
 
     public Task<ReviewRepositoryPermission?> GetPermissionAsync(string repo, GitHubSignInUser user, CancellationToken ct) =>
         Task.FromResult<ReviewRepositoryPermission?>(null);
 
     public Task<string?> GetLoginPermissionAsync(string repo, string login, CancellationToken ct) =>
-        Task.FromResult(Permissions.TryGetValue(login, out var permission) ? permission : null);
+        LoginPermission?.Invoke(login) ?? Task.FromResult(Permissions.TryGetValue(login, out var permission) ? permission : null);
 }

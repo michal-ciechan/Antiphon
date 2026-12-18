@@ -291,6 +291,63 @@ public partial class ReviewEndToEndApiTests
         }
         (other.Read(p => p.Approvals.Count), author.Read(p => p.Approvals.Count)).ShouldBe((0, 0), "non-assignee and PR author votes");
         (other.Read(p => p.ApprovalBodies.Count), author.Read(p => p.ApprovalBodies.Count)).ShouldBe((0, 0), "non-assignee and PR author bodies");
+
+        await AssertStalePassCannotAuthorizeVoteAsync(client);
+    }
+
+    private async Task AssertStalePassCannotAuthorizeVoteAsync(HttpClient client)
+    {
+        var pr = OpenContractPr(26096);
+        var executor = factory.Services.GetRequiredService<IOptions<ReviewExecutorSettings>>().Value;
+        var settings = factory.Services.GetRequiredService<IOptions<ReviewSettings>>().Value;
+        var enabled = executor.Enabled;
+        var permission = settings.HeaderViewerRequiredRepoPermission;
+        try
+        {
+            // Pause subsequent polls from inside the first walk. The queued approval must wait for the pass to finish.
+            factory.Decisions.BeforeDecision = _ => executor.Enabled = false;
+            var id = await StartWithOverridesAsync(client, pr.Number, new { gateApprovePostsReview = "review" });
+            var gate = OpenGate(await WaitForGateAsync(client, id, "ApprovalGate"), "ApprovalGate");
+            executor.Enabled.ShouldBeFalse("pause-before-approval");
+            var gateId = gate.GetProperty("id").GetGuid();
+            using var assigned = await client.PostAsJsonAsync($"/api/review-gates/{gateId}/assign", new { login = "kim" });
+            assigned.StatusCode.ShouldBe(HttpStatusCode.OK, await assigned.Content.ReadAsStringAsync());
+
+            // PassAsync has read Kim's open gate when it asks for permission. Commit Lee's decision in a separate request.
+            settings.HeaderViewerRequiredRepoPermission = "write";
+            factory.RepoAccess.LoginPermission = async login =>
+            {
+                if (login == "kim")
+                    await DecideAsync(client, gate, "lee");
+                return "write";
+            };
+            using var request = Request(HttpMethod.Post, $"/api/review-gates/{gateId}/pass", "kim", new { reason = "Away" });
+            using var passed = await client.SendAsync(request);
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var saved = await db.ReviewGates.AsNoTracking().Include(g => g.Passes).SingleAsync(g => g.Id == gateId);
+            saved.Decision.ShouldBe(ReviewGateDecision.Approve, "concurrent-decision");
+            saved.DecidedBy.ShouldBe("lee", "concurrent-decider");
+
+            executor.Enabled = enabled;
+            factory.Services.GetRequiredService<ReviewExecutorSignal>().Wake();
+            await WaitForGateAsync(client, id, "MergeGate");
+            pr.Read(p => p.Approvals.Count).ShouldBe(0, "stale-pass-votes");
+            var record = await ApprovalRecordAsync(saved.RunId);
+            (record.ApprovedSha, record.By).ShouldBe((HeadSha, "lee"), "concurrent-approval");
+            record.GateReview.ShouldBeNull("stale-pass-review");
+            passed.StatusCode.ShouldBe(HttpStatusCode.Conflict, "stale-pass-conflict");
+            (await passed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString().ShouldBe("review_gate_decided");
+            (saved.Status, saved.AssigneeLogin).ShouldBe((ReviewQueueItemStatus.Done, "kim"), "decision-assignee");
+            saved.Passes.ShouldBeEmpty("no-late-pass");
+        }
+        finally
+        {
+            factory.Decisions.BeforeDecision = null;
+            factory.RepoAccess.LoginPermission = null;
+            settings.HeaderViewerRequiredRepoPermission = permission;
+            executor.Enabled = enabled;
+        }
     }
 
     private ScriptedPr OpenContractPr(int number)
