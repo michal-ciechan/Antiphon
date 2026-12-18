@@ -115,16 +115,20 @@ public partial class ReviewEndToEndApiTests
     public async Task Promoting_a_dry_run_is_refused_while_a_live_run_is_open_on_the_pr()
     {
         const int number = 2464;
+        // Its own repository name, with the identity for that name only: the identity is stored on the subject, and a keyed acme/widgets
+        // subject would make every keyless acme/widgets run in this shared host look like a reused name (decks then leave those runs out).
+        const string repo = "acme/promote-2464";
         var pr = OpenMajorPr(number);
         // The open-run rule keys on the repository identity the code host reports.
-        factory.Host.RepositoryIdentity = _ => new CodeHostRepositoryIdentity(new Uri("https://github.example/api/v3/"), 145);
+        var identity = new CodeHostRepositoryIdentity(new Uri("https://github.example/api/v3/"), 145);
+        factory.Host.RepositoryIdentity = target => target.Repo == repo ? identity : null;
         using var client = factory.CreateClient();
         try
         {
-            var liveId = await StartAsync(client, "acme/widgets", number);
+            var liveId = await StartAsync(client, repo, number);
             await WaitForAsync(client, liveId, "AwaitingFixes");
             // GitHub #209: the live run is open on this head, so the dry run beside it is an explicit choice.
-            var dryId = await StartDryRunAsync(client, "acme/widgets", number, newRun: true);
+            var dryId = await StartDryRunAsync(client, repo, number, newRun: true);
             await WaitForAsync(client, dryId, "Closed");
 
             using var refused = await client.PostAsync($"/api/review-runs/{dryId}/promote-dry-run", null);
@@ -140,7 +144,7 @@ public partial class ReviewEndToEndApiTests
             promoted.StatusCode.ShouldBe(HttpStatusCode.OK, await promoted.Content.ReadAsStringAsync());
             await WaitForAsync(client, dryId, "AwaitingFixes");
 
-            using var intake = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = "acme/widgets", prNumber = number });
+            using var intake = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo, prNumber = number });
             intake.StatusCode.ShouldBe(HttpStatusCode.OK, "the promoted run is the PR's open run now");
             var existing = await intake.Content.ReadFromJsonAsync<JsonElement>();
             (existing.GetProperty("id").GetString(), existing.GetProperty("existing").GetBoolean()).ShouldBe((dryId, true));
