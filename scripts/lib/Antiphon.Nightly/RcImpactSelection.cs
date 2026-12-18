@@ -264,7 +264,7 @@ namespace Antiphon.Nightly
                 : throw new NightlyRefusal(SelectionInvalid)).ToArray();
 
         // tests/X/X.csproj, tests\X\ and tests/X are the project tests/X.
-        private static string ProjectDirectory(string project)
+        internal static string ProjectDirectory(string project)
         {
             var path = (project ?? "").Trim().Replace('\\', '/').TrimEnd('/');
             if (path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)) path = path.Substring(0, Math.Max(0, path.LastIndexOf('/')));

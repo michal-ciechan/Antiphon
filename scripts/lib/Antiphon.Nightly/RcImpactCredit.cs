@@ -142,7 +142,8 @@ internal sealed class RcImpactCredit
         Require(ReleaseGateCredit.FullSha(sha) && ReleaseGateCredit.RcLine(_line) && ReleaseGateCredit.Candidate(_line, sha).CandidateId == candidate
             && S(_facts, "candidateId") == candidate && S(_facts, "runId") == run && S(_facts, "expectedSha") == sha, "impact-run-identity");
         Require(S(journal, "candidateId") == candidate && S(journal, "sha") == sha && Line(S(journal, "ref")) == _line
-            && Is(journal, "pushed", true), "impact-journal-pin");
+            && Number(journal, "schemaVersion") == 1 && Line(S(journal, "sourceRef")) == _line
+            && Is(journal, "pushed", false) && ReleaseAuthority.RepositoryName(S(journal, "remoteUrl")) == _repository, "impact-journal-pin");
         Require(S(_facts, "phase") == "final" && S(_facts, "profile") == "rc" && S(_facts, "trigger") == "rc"
             && S(_facts, "selectionMode") == "Impact" && S(_facts, "coverageScope") == "Impact" && S(_facts, "platform") == "windows"
             && S(_facts, "requestedSelectionMode") is "" or "Impact", "impact-scope");
@@ -172,7 +173,7 @@ internal sealed class RcImpactCredit
     }
 
     private readonly record struct Key(string Suite, string Chunk);
-    private sealed record Group(string[] Classes, string[] Uids, string[] Methods);
+    private sealed record Group(string[] Classes, string[] Uids, string[] Methods, bool Invariant = false);
     private sealed class Run
     {
         internal string Id, Sha, Candidate, Dir, Log, Timing, Attempt, Blob, Carry, SeedDigest = "";
@@ -181,7 +182,7 @@ internal sealed class RcImpactCredit
         internal AuthorityPolicy Policy;
         internal IReadOnlyDictionary<string, string> Inputs;
         internal RcSkipEntry[] Roster;
-        internal RcImpactPlan Plan;
+        internal RcImpactPlan Plan, Range;
         internal object Seed;
         internal Run Prior;
         internal readonly Dictionary<Key, Group> Groups = new();
@@ -317,7 +318,7 @@ internal sealed class RcImpactCredit
             "impact-ancestry");
         Require(legacy || S(r.Selection, "kind") == S(doc, "mode") && S(r.Selection, "impactDigest") == NightlyPaths.FileSha256(path), "impact-plan-digest");
         var uncapped = QualificationRestart.Impacted(_checkout, old, r.Sha, r.Inputs, _io?.Git);
-        var plan = RcImpactSelection.Plan(new TextSelector(uncapped));
+        var plan = r.Range = RcImpactSelection.Plan(new TextSelector(uncapped));
         if (!restart)
         {
             Require(!legacy && S(doc, "mode") == "release-uncapped" && JsonNode.DeepEquals(doc, JsonNode.Parse(uncapped))
@@ -376,6 +377,8 @@ internal sealed class RcImpactCredit
                 && S(manifest, "sourceDigest") == r.Sha && S(manifest, "policyDigest") == r.Policy.PolicyHash
                 && Is(manifest, "requiredPartitionExact", true), "impact-plan-identity");
             var discovery = NightlyDiagnosticLog.ReadDiscovery(FileIn(r.Log, suite + "-profile.discovery.json", "impact-discovery"));
+            var assembly = S(manifest, "assemblyDigest");
+            Require(Regex.IsMatch(assembly, "^[a-f0-9]{64}$") && assembly == Value(discovery, "AssemblyHash"), "impact-plan-assembly");
             var exclusions = NightlyPolicy.ProfileExclusions(r.Policy.Object, "rc", suite, "windows");
             var nodes = PsValue.AsArray(PsValue.Prop(discovery, "Nodes"));
             var census = NightlyCensus.Census(nodes, exclusions, true);
@@ -393,18 +396,22 @@ internal sealed class RcImpactCredit
                 foreach (var uid in ids)
                 {
                     Require(required.Remove(uid, out var node), "impact-plan-roster");
-                    var cls = Value(node, "ClassName");
+                    var cls = NightlyCensus.BareClassIdentity(Value(node, "ClassName"));
                     found.Add(cls);
                     methods.Add(cls + "." + Value(node, "Method"));
                 }
                 Require(ids.Length > 0 && (classes.Length == 0 || found.SetEquals(classes)), "impact-plan-members");
-                Require(r.Groups.TryAdd(key, new Group(classes, ids.Order(StringComparer.Ordinal).ToArray(), methods.Order(StringComparer.Ordinal).ToArray())), "impact-plan-duplicate");
+                var invariant = key.Chunk.StartsWith("invariant-", StringComparison.Ordinal);
+                Require(found.All(c => NightlyTestsPlan.IsInvariantClass(c) == invariant)
+                    && ids.All(uid => NightlyTestsPlan.RepositoryInvariantNode(r.Nodes[suite][uid]) == invariant), "impact-invariant-group");
+                Require(r.Groups.TryAdd(key, new Group(classes, ids.Order(StringComparer.Ordinal).ToArray(),
+                    methods.Order(StringComparer.Ordinal).ToArray(), invariant)), "impact-plan-duplicate");
             }
             Require(required.Count == 0, "impact-plan-roster");
         }
         if (r.Stopped)
         {
-            var executed = Read(r.Timing, "groups-executed.json", "impact-stopped-execution");
+            var executed = StoppedExecution(r);
             Require(Is(executed, "manufacturedPassed", false), "impact-stopped-execution");
             foreach (var row in Rows(executed, "chunks"))
             {
@@ -416,6 +423,53 @@ internal sealed class RcImpactCredit
         }
         foreach (var row in Rows(r.Summary, "suites"))
             Require(r.Results.TryAdd(new Key(S(row, "id"), S(row, "chunk")), row), "impact-duplicate-result");
+    }
+
+    // A hard stop can precede the flat projection. Read only the committed, digest-checked
+    // prefix. Opening a writer (even for recovery) could create files during preview.
+    private JsonObject StoppedExecution(Run r)
+    {
+        const string reason = "impact-stopped-execution";
+        var journal = TestPhaseJournal.JournalRoot(r.Timing);
+        if (!Directory.Exists(journal)) return Read(r.Timing, "groups-executed.json", reason);
+        var pointer = Read(journal, "current.json", reason);
+        var generation = S(pointer, "generation");
+        Require(S(pointer, "timingRoot") == r.Timing && Guid.TryParseExact(generation, "N", out _), reason);
+        var dir = PathIn(journal, generation);
+        var meta = Read(dir, "metadata.json", reason);
+        Require(S(pointer, "metadataDigest") == NightlyPaths.FileSha256(PathIn(dir, "metadata.json"))
+            && S(meta, "generation") == generation && S(meta, "runId") == r.Id && S(meta, "attempt") == r.Attempt
+            && S(meta, "source") == r.Sha && Is(meta, "unresolved", false), reason);
+        foreach (var file in Directory.EnumerateFiles(dir, "*.json")) PathIn(dir, Path.GetFileName(file));
+        var prefix = TestPhaseJournal.ReadGenerationPrefix(dir);
+        Require(!prefix.Corrupt && prefix.Records.Count > 0 && prefix.Records.Cast<TestPhaseJournalRecord>()
+            .All(row => row.Kind == "chunk" && row.HeaderRun == r.Id && row.HeaderAttempt == r.Attempt), reason);
+        var text = TestPhaseJournal.ProjectedDocument(new TestPhaseJournalContext { Records = prefix.Records });
+        Require(!string.IsNullOrEmpty(text), reason);
+        _evidence.Add("stopped-prefix=" + ReleaseAuthority.Sha256Text(text));
+        return JsonNode.Parse(text).AsObject();
+    }
+
+    // Selection comes from the pinned range, independently of the supplied plan. A missing
+    // class must not disappear from both the input to SelectChunks and its replay.
+    private static void SelectedClasses(Run r)
+    {
+        foreach (var (suite, nodes) in r.Nodes)
+        {
+            var project = RcImpactSelection.ProjectDirectory(r.Policy.Object.Suites[suite].Project);
+            var selected = r.Range.Entries.Where(e => e.Project.Length == 0 ||
+                string.Equals(project, RcImpactSelection.ProjectDirectory(e.Project), StringComparison.OrdinalIgnoreCase))
+                .Select(e => RcImpactSelection.SimpleName(e.Class)).ToHashSet(StringComparer.Ordinal);
+            if (selected.Count == 0) continue;
+            var classes = nodes.ToDictionary(p => p.Key, p => RcImpactSelection.SimpleName(Value(p.Value, "ClassName")));
+            var eligible = classes.Values.ToHashSet(StringComparer.Ordinal);
+            foreach (var exclusion in r.Policy.Exclusions.Where(e => e.Suite == suite && e.Methods.Length == 0))
+                if (!eligible.Contains(RcImpactSelection.SimpleName(exclusion.Class))) selected.Remove(RcImpactSelection.SimpleName(exclusion.Class));
+            Require(selected.IsSubsetOf(eligible), "impact-selected-class");
+            foreach (var pair in r.Groups.Where(p => p.Key.Suite == suite))
+                if (pair.Value.Uids.Any(uid => selected.Contains(classes[uid])))
+                    Require(r.Scheduled.Contains(pair.Key), "impact-selected-class");
+        }
     }
 
     private void Dispatch(Run r, bool current)
@@ -432,7 +486,7 @@ internal sealed class RcImpactCredit
             ("nodes", r.Nodes.GetValueOrDefault(s)?.Values.ToArray() ?? []),
             ("chunks", r.Groups.Where(p => p.Key.Suite == s).Select(p => (object)new PlainObject(("id", p.Key.Chunk),
                 ("nodes", p.Value.Uids.Select(uid => r.Nodes[s][uid]).ToArray()),
-                ("classes", p.Value.Classes), ("repositoryInvariant", p.Key.Chunk.StartsWith("invariant-", StringComparison.Ordinal)))).ToArray()))).ToArray();
+                ("classes", p.Value.Classes), ("repositoryInvariant", p.Value.Invariant))).ToArray()))).ToArray();
         var expected = NightlyDispatch.ImpactSchedule(prepared, r.Plan, [], [], r.SeedDigest, r.Seed, "", r.Id, r.Attempt, r.Sha, _now, _ => { }, out _);
         Require(PsValue.AsArray(PsValue.Prop(expected, "unresolved")).Length == 0, "impact-unresolved");
         var entries = Rows(schedule, "entries");
@@ -445,9 +499,15 @@ internal sealed class RcImpactCredit
             Require(S(entry, "suite") == key.Suite && S(entry, "chunk") == key.Chunk && Number(entry, "dispatchOrdinal") == i
                 && Number(entry, "canonicalOrdinal") == (int)PsValue.Prop(owed[i], "canonicalOrdinal")
                 && Is(entry, "priorFailure", PsValue.IsTrue(PsValue.Prop(owed[i], "priorFailure"))), "impact-schedule-order");
+            Require(S(entry, "phase") == (r.Groups[key].Invariant ? "repository-invariant" : ""), "impact-invariant-phase");
             r.Scheduled.Add(key);
             if (current) Verdict(r, key, false);
         }
+        SelectedClasses(r);
+        var prefixCount = r.Scheduled.Count(k => r.Groups[k].Invariant);
+        if (prefixCount > 0 || schedule["invariantPrefix"] != null)
+            Require(Is(schedule["invariantPrefix"], "complete", true)
+                && Number(schedule["invariantPrefix"], "executedGroups") == prefixCount, "impact-invariant-prefix");
         Require(r.Results.Keys.All(r.Scheduled.Contains), "impact-unscheduled-result");
         if (r.Prior != null)
         {
@@ -482,8 +542,10 @@ internal sealed class RcImpactCredit
         var stem = key.Suite + "-" + key.Chunk;
         var exit = Number(row, "exitCode");
         if (r.Stopped)
-            Require(Is(row, "coverageComplete", true) && Is(row, "testsPassed", true) && Is(row, "manufacturedPassed", false)
-                && Is(row, "trxMissing", false), "impact-stopped-verdict");
+            // The persistent writer observes cumulative flags *before* this verdict.
+            // Only the chunk's own exit, TRX and terminal nodes can establish its pass.
+            Require(Is(row, "manufacturedPassed", false) && Is(row, "trxMissing", false)
+                && S(row, "trx") == stem + ".trx", "impact-stopped-verdict");
         else
             Require(Is(row, "timedOut", false) && Is(row, "skipped", false) && S(row, "result") == "pass" &&
                 (!row.AsObject().ContainsKey("coverageComplete") || Is(row, "coverageComplete", true)), "impact-result-failed");
@@ -508,6 +570,31 @@ internal sealed class RcImpactCredit
         Require(verdict.Outcome == "Passed", origin ? "impact-origin-verdict" : "impact-native-verdict:" + verdict.Reason.Split(':')[0]);
         var actual = NightlyTrx.ReadIdentities(path);
         Require(actual.Select(v => v.Identity).Order(StringComparer.Ordinal).SequenceEqual(r.Groups[key].Methods), "impact-native-identity");
+        var group = r.Groups[key];
+        if (group.Invariant && !r.Stopped)
+            Require(Is(row, "coverageComplete", true) && Strings(row, "observedInvariantUids").Order(StringComparer.Ordinal)
+                .SequenceEqual(group.Uids), "impact-invariant-uids");
+        var folder = PathIn(r.Log, stem + "-execution");
+        var diagnostic = NightlyDiagnosticLog.Latest(folder);
+        Require(!string.IsNullOrEmpty(diagnostic), "impact-execution-missing");
+        diagnostic = FileIn(folder, Path.GetFileName(diagnostic), "impact-execution-missing");
+        Require(NightlyChunkVerdict.Freshness(diagnostic, r.Log, started, "").Ok, "impact-execution-stale");
+        if (row["executionDiagnostic"] != null || row["executionDiagnosticDigest"] != null || !r.Stopped && row["trxDigest"] != null)
+            Require(S(row, "executionDiagnostic") == diagnostic && S(row, "executionDiagnosticDigest") == RcChunkReceipt.FileDigest(diagnostic)
+                && S(row, "trxDigest") == RcChunkReceipt.FileDigest(path), "impact-execution-digest");
+        var terminal = PsValue.AsArray(PsValue.Prop(NightlyDiagnosticLog.Read(diagnostic, "execution"), "Nodes"));
+        Require(terminal.Select(n => Value(n, "Uid")).Order(StringComparer.Ordinal).SequenceEqual(group.Uids), "impact-terminal-uid");
+        var outcomes = new List<(string Method, string Outcome)>();
+        foreach (var node in terminal)
+        {
+            var expected = r.Nodes[key.Suite][Value(node, "Uid")];
+            var cls = NightlyCensus.BareClassIdentity(Value(node, "ClassName"));
+            var method = Value(node, "Method");
+            Require(cls == NightlyCensus.BareClassIdentity(Value(expected, "ClassName")) && method == Value(expected, "Method"), "impact-terminal-identity");
+            outcomes.Add((cls + "." + method, NightlyClassNames.NormalizedOutcome(Value(node, "Outcome"))));
+        }
+        Require(outcomes.Order().SequenceEqual(actual.Select(t => (t.Identity, t.Outcome == "NotExecuted" ? "Skipped" : t.Outcome)).Order()),
+            "impact-terminal-outcome");
         var passes = actual.Count(v => v.Outcome == "Passed");
         r.Passes[key.Suite] = r.Passes.GetValueOrDefault(key.Suite) + passes;
         r.Skips[key.Suite] = r.Skips.GetValueOrDefault(key.Suite) + actual.Length - passes;

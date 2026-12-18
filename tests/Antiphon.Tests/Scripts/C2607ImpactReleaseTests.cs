@@ -293,7 +293,6 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             h =>
             {
                 using var real = new World(h);
-                real.JournalTip();
                 var journal = Path.Combine(real.Candidate, "candidate.json");
                 var original = File.ReadAllBytes(journal);
                 Doc(journal)["pushed"]!.GetValue<bool>().ShouldBeFalse();
@@ -859,11 +858,6 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             Night.Git = new FakeGit(Sha);
             Remote.HeadSha = Sha;
             Remote.Set("refs/heads/" + Line, Sha);
-            Write(Path.Combine(Candidate, "candidate.json"), new { schemaVersion = 1, candidateId = Id(Sha), @ref = Line, sha = Sha, cutUtc = Now, pushed = true });
-        }
-
-        internal void JournalTip()
-        {
             var result = ReleaseCandidate.Run(new ReleaseCandidateOptions { Ref = Line, ReleaseRoot = Root },
                 Night.Host(), new System.IO.Abstractions.FileSystem(), Host().Remote(true));
             result.ExitCode.ShouldBe(0, result.Refusal);
