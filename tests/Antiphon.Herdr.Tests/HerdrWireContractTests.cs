@@ -43,6 +43,7 @@ public class HerdrWireContractTests
     {
         HerdrContractTargets.SkipIfNotEligible(target);
         await using var herdr = await HerdrContractTargets.StartAsync(target, cancellationToken);
+        HerdrContractTargets.AssertTarget(herdr);
         var client = herdr.Client;
         var created = await client.WorkspaceCreateAsync(herdr.Root, "c17b-replay-" + Guid.NewGuid().ToString("N")[..8], cancellationToken);
         var doomed = await client.TabCreateAsync(created.WorkspaceId, herdr.Root, env: null, "doomed", cancellationToken);
@@ -50,7 +51,13 @@ public class HerdrWireContractTests
         (await client.PaneListAsync(created.WorkspaceId, cancellationToken))
             .ShouldNotContain(p => p.PaneId == doomed.InitialPaneId, $"[{target}] pane.close removed the pane");
 
-        var replays = HerdrProtocols.ReplaysClosedPanes(herdr.Protocol);
+        var replays = target switch
+        {
+            HerdrContractTargets.Fake => FakeHerdrProfile.V082.ReplaysClosedPanes,
+            HerdrContractTargets.Fake09 => FakeHerdrProfile.V095.ReplaysClosedPanes,
+            _ when HerdrReleaseSession.Release is { } release => release.Version == "0.8.2",
+            _ => herdr.Protocol <= 20,
+        };
         foreach (var subscriber in new[] { "first", "second" })
         {
             var events = await CollectAsync(client, [new HerdrSubscription(HerdrEventTypes.PaneClosedSubscribe)],
@@ -97,6 +104,7 @@ public class HerdrWireContractTests
     {
         HerdrContractTargets.SkipIfNotEligible(target);
         await using var herdr = await HerdrContractTargets.StartAsync(target, cancellationToken);
+        HerdrContractTargets.AssertTarget(herdr);
         var client = herdr.Client;
         var created = await client.WorkspaceCreateAsync(herdr.Root, "c17b-content-" + Guid.NewGuid().ToString("N")[..8], cancellationToken);
         var paneId = created.RootPane.PaneId;
@@ -132,6 +140,7 @@ public class HerdrWireContractTests
     {
         HerdrContractTargets.SkipIfNotEligible(target);
         await using var herdr = await HerdrContractTargets.StartAsync(target, cancellationToken);
+        HerdrContractTargets.AssertTarget(herdr);
         var client = herdr.Client;
         var created = await client.WorkspaceCreateAsync(herdr.Root, "c17b-errors-" + Guid.NewGuid().ToString("N")[..8], cancellationToken);
         var pane = HerdrContractTargets.Unknown(created.RootPane.PaneId);
@@ -190,6 +199,7 @@ public class HerdrWireContractTests
     {
         HerdrContractTargets.SkipIfNotEligible(target);
         await using var herdr = await HerdrContractTargets.StartAsync(target, cancellationToken);
+        HerdrContractTargets.AssertTarget(herdr);
         var client = herdr.Client;
         var created = await client.WorkspaceCreateAsync(herdr.Root, "c17b-subscribe-" + Guid.NewGuid().ToString("N")[..8], cancellationToken);
         var unknown = HerdrContractTargets.Unknown(created.RootPane.PaneId);
@@ -216,6 +226,7 @@ public class HerdrWireContractTests
     {
         HerdrContractTargets.SkipIfNotEligible(target);
         await using var herdr = await HerdrContractTargets.StartAsync(target, cancellationToken);
+        HerdrContractTargets.AssertTarget(herdr);
         var client = herdr.Client;
         var created = await client.WorkspaceCreateAsync(herdr.Root, "c17b-process-" + Guid.NewGuid().ToString("N")[..8], cancellationToken);
         var paneId = created.RootPane.PaneId;

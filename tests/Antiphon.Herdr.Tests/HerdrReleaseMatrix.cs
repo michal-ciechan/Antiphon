@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -41,7 +42,80 @@ internal static class HerdrReleaseMatrix
         return JsonNode.Parse(bytes)!;
     }
 
+    internal static string Candidate(string? candidate, string installed)
+    {
+        if (candidate is not null && !File.Exists(candidate))
+            throw new FileNotFoundException("Explicit Herdr candidate does not exist.", candidate);
+        return candidate ?? installed;
+    }
+
     internal static string Resolve(string? pin, string? candidate, string installed, string staging,
-        IReadOnlyList<HerdrRelease> releases, Func<DirectoryInfo> extractionRoot) =>
-        candidate ?? installed;
+        IReadOnlyList<HerdrRelease> releases, Func<DirectoryInfo> extractionRoot)
+    {
+        if (pin is null) return Candidate(candidate, installed);
+
+        var release = releases.SingleOrDefault(r => r.Version == pin)
+            ?? throw new InvalidDataException($"Unknown Herdr release '{pin}'.");
+        var path = Path.Combine(staging, release.Version, ArchiveName);
+        if (!File.Exists(path)) throw new FileNotFoundException($"Missing Herdr {pin} archive.", path);
+        using var input = File.OpenRead(path);
+        var hash = Convert.ToHexStringLower(SHA256.HashData(input));
+        if (hash != release.ArchiveSha256)
+            throw new InvalidDataException($"Herdr {pin} archive SHA-256 {hash}, expected {release.ArchiveSha256}.");
+        input.Position = 0;
+        using var zip = new ZipArchive(input, ZipArchiveMode.Read);
+        var executables = zip.Entries.Where(e => e.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (executables.Count != 1 || !executables[0].Name.Equals("herdr.exe", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"Herdr {pin} archive must contain exactly one executable named herdr.exe.");
+        if (zip.Entries.Any(e => Path.IsPathRooted(e.FullName) || e.FullName.Split('/', '\\').Contains("..")))
+            throw new InvalidDataException($"Herdr {pin} archive escapes the extraction directory.");
+        var root = extractionRoot();
+        zip.ExtractToDirectory(root.FullName);
+        return Path.Combine(root.FullName, executables[0].FullName.Replace('/', Path.DirectorySeparatorChar));
+    }
+
+    internal static void RequireReady(HerdrServerInfo info, string ownedInstance, HerdrRelease? release)
+    {
+        if (info.InstanceId != ownedInstance)
+            throw new InvalidDataException("Herdr ping did not come from the owned process.");
+        if (release is not null && (info.Version != release.Version || info.Protocol != release.Protocol))
+            throw new InvalidDataException($"Expected Herdr {release.Version}/{release.Protocol}, observed {info.Version}/{info.Protocol}.");
+    }
+}
+
+/// <summary>Own a single verified release for the lifetime of this test host.</summary>
+public sealed class HerdrReleaseSession
+{
+    private static DirectoryInfo? _root;
+    internal static HerdrRelease? Release { get; private set; }
+    internal static string? Executable { get; private set; }
+    internal static string? Pin => Environment.GetEnvironmentVariable("ANTIPHON_HERDR_TEST_VERSION");
+
+    [TUnit.Core.Before(TUnit.Core.HookType.TestSession)]
+    public static void Prepare()
+    {
+        if (Pin is not { } pin) return;
+        if (!OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable(HerdrLiveSession.EnvFlag) != "1")
+            throw new InvalidOperationException("Pinned Herdr contracts require Windows and ANTIPHON_HEADED_TESTS=1.");
+        var releases = HerdrReleaseMatrix.Read();
+        try
+        {
+            Executable = HerdrReleaseMatrix.Resolve(pin, null, "", HerdrReleaseMatrix.Staging, releases,
+                () => _root = Directory.CreateTempSubdirectory("herdr-release-"));
+            Release = releases.Single(r => r.Version == pin);
+        }
+        catch
+        {
+            Cleanup();
+            throw;
+        }
+    }
+
+    [TUnit.Core.After(TUnit.Core.HookType.TestSession)]
+    public static void Cleanup()
+    {
+        Release = null;
+        Executable = null;
+        Interlocked.Exchange(ref _root, null)?.Delete(true);
+    }
 }

@@ -76,6 +76,12 @@ internal static class HerdrContractTargets
         if (!OperatingSystem.IsWindows())
             throw new SkipTestException("The real Herdr contract target is the installed Windows herdr.exe");
         var optIn = Environment.GetEnvironmentVariable(HerdrLiveSession.EnvFlag);
+        if (HerdrReleaseSession.Pin is not null)
+        {
+            if (optIn != "1" || HerdrReleaseSession.Executable is null)
+                throw new InvalidOperationException("No admitted headed Herdr release.");
+            return;
+        }
         if (optIn == "1" && RealHerdrContractTarget.ExeOverride is { } candidate && !File.Exists(candidate))
         {
             throw new InvalidOperationException(
@@ -104,6 +110,16 @@ internal static class HerdrContractTargets
         {
             await started.DisposeAsync();
             throw;
+        }
+    }
+
+    internal static void AssertTarget(IHerdrContractTarget target)
+    {
+        if (target.IsReal && HerdrReleaseSession.Release is { } release)
+        {
+            var ping = target.ShouldBeOfType<RealHerdrContractTarget>().Info.ShouldNotBeNull();
+            ping.Version.ShouldBe(release.Version);
+            ping.Protocol.ShouldBe(release.Protocol);
         }
     }
 
@@ -184,9 +200,9 @@ internal sealed class RealHerdrContractTarget : IHerdrContractTarget
         Environment.GetEnvironmentVariable(ExeOverrideEnv) is { Length: > 0 } candidate ? candidate : null;
 
     public static string ExecutablePath =>
-        HerdrReleaseMatrix.Resolve(Environment.GetEnvironmentVariable("ANTIPHON_HERDR_TEST_VERSION"),
-            ExeOverride, HerdrPaneDisposalGuardedLiveTests.LiveFixture.InstalledExecutablePath, HerdrReleaseMatrix.Staging,
-            HerdrReleaseMatrix.Read(), () => Directory.CreateTempSubdirectory("herdr-release-"));
+        HerdrReleaseSession.Pin is null
+            ? HerdrReleaseMatrix.Candidate(ExeOverride, HerdrPaneDisposalGuardedLiveTests.LiveFixture.InstalledExecutablePath)
+            : HerdrReleaseSession.Executable ?? throw new InvalidOperationException("No admitted Herdr executable.");
 
     public string Name => HerdrContractTargets.Real;
     public bool IsReal => true;
@@ -242,10 +258,10 @@ internal sealed class RealHerdrContractTarget : IHerdrContractTarget
         }
 
         Info.ShouldNotBeNull("the owned isolated herdr never answered ping");
-        Info.InstanceId.ShouldNotBeNull().ShouldStartWith(_server.Id + ":");
-        Console.WriteLine(
-            $"Herdr contract real target {_session}: version={Info.Version} protocol={Info.Protocol} unverified={Info.Unverified} "
-            + $"capabilities={Info.Capabilities?.ToString() ?? "none"} instance={Info.InstanceId} root={Root}");
+        var release = HerdrReleaseSession.Release;
+        HerdrReleaseMatrix.RequireReady(Info, $"{_server.Id}:{_server.StartTime.ToUniversalTime().Ticks}", release);
+        Console.WriteLine($"Herdr target={release?.Version ?? "candidate"} sha256={release?.ArchiveSha256 ?? "unpinned"} "
+            + $"version={Info.Version} protocol={Info.Protocol} owned=true");
     }
 
     public async Task ArrangeForegroundChildAsync(string paneId, CancellationToken cancellationToken)

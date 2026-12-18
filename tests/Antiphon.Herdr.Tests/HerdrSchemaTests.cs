@@ -1,3 +1,4 @@
+using Antiphon.SessionRunner.Contracts;
 using System.IO.Compression;
 using System.Reflection;
 using System.Text.Json;
@@ -67,8 +68,20 @@ public sealed class HerdrSchemaTests
         calls.Count(m => m.Groups[1].Value == "pane.report_metadata").ShouldBe(2);
         sent.Order().ShouldBe(map.Keys.Order());
         sent.Count.ShouldBe(25);
-        foreach (var rpc in map.Values.Where(x => x.Getter != null))
-            source.ShouldContain($"RequireGetterPayload(result, \"{rpc.Result}\", \"{rpc.Getter}\"");
+        var getters = Regex.Matches(source, """RequireGetterPayload\(result, "(\w+)", "(\w+)", (.*)\);""");
+        getters.Count.ShouldBe(2);
+        foreach (Match getter in getters)
+        {
+            var rpc = map[getter.Groups[2].Value + ".get"];
+            rpc.Result.ShouldBe(getter.Groups[1].Value);
+            rpc.Getter.ShouldBe(getter.Groups[2].Value);
+            var fields = rpc.Model!.GetProperties().Select(p => p.GetCustomAttribute<JsonPropertyNameAttribute>()!.Name);
+            foreach (Match name in Regex.Matches(getter.Groups[3].Value, "\"(\\w+)\""))
+                fields.ShouldContain(name.Groups[1].Value);
+        }
+        var request = typeof(HerdrClient).GetNestedType("HerdrRequest", BindingFlags.NonPublic)!;
+        request.GetProperties().Select(p => p.GetCustomAttribute<JsonPropertyNameAttribute>()!.Name)
+            .Order().ShouldBe(new[] { "id", "method", "params" });
     }
 
     [Test]
@@ -159,7 +172,7 @@ public sealed class HerdrSchemaTests
             if ((string?)node["$ref"] is not { } reference) return node;
             var parts = reference.Split('/');
             var section = node;
-            while (section.Parent?.Parent != null && section.Parent != node.Root["schemas"]) section = section.Parent;
+            while (section.Parent is { } parent && parent != node.Root["schemas"]) section = parent;
             if (parts.Length != 5 || parts[0] != "#" || parts[1] != "schemas" || parts[3] != "$defs"
                 || node.Root["schemas"]![parts[2]] != section || section["$defs"]?[parts[4]] is not { } target)
                 throw new InvalidDataException($"Missing local reference {reference}");
@@ -336,7 +349,53 @@ public sealed class HerdrSchemaTests
                 File.Delete(zip);
             }
             File.Exists(Path.Combine(root.FullName, "herdr.exe")).ShouldBeFalse();
+
+            var pong = new HerdrServerInfo("0.9.5", 22, "42:17");
+            HerdrReleaseMatrix.RequireReady(pong, "42:17", release);
+            foreach (var different in new[] { pong with { Version = "0.9.4" }, pong with { Protocol = 20 },
+                pong with { InstanceId = "42:18" } })
+                Should.Throw<InvalidDataException>(() => HerdrReleaseMatrix.RequireReady(different, "42:17", release));
+
+            HerdrClient Endpoint(string name) => new(new HerdrSettings { Enabled = true, SocketPath = Path.Combine(root.FullName, name) });
+            var owned = Endpoint("owned");
+            var ambient = Endpoint("default");
+            HerdrCodexTurn.SelectClient("0.9.5", owned, ambient).ResolveSocketPath().ShouldBe(Path.Combine(root.FullName, "owned"));
+            HerdrCodexTurn.SelectClient(null, null, ambient).ShouldBeSameAs(ambient);
+            Should.Throw<InvalidOperationException>(() => HerdrCodexTurn.SelectClient("0.9.5", null, ambient));
+            CheckTurnEvidence();
         }
         finally { root.Delete(true); }
+    }
+    private static void CheckTurnEvidence()
+    {
+        var session = Guid.NewGuid();
+        const string prompt = "Send the complete test prompt including nonce-12345";
+        const string reply = "scripted reply";
+        static TimeSpan Ms(int n) => TimeSpan.FromMilliseconds(n);
+        HerdrCodexTurn.Entry Entry(long sequence, string kind, string? text, string? reason = null) =>
+            new(new RunnerTranscriptEvent(session, sequence, kind, null, null, null, null, text,
+                null, null, null, null, reason), Ms((int)sequence));
+        var user = Entry(11, TranscriptKinds.UserPrompt, prompt);
+        var answer = Entry(12, TranscriptKinds.AssistantText, reply);
+        var end = Entry(13, TranscriptKinds.TurnEnd, null);
+        HerdrCodexTurn.Status[] live = [new("p", "working", Ms(0)), new("p", "done", Ms(9))];
+        HerdrCodexTurn.Verdict Check(HerdrCodexTurn.Entry[]? transcript = null,
+            HerdrCodexTurn.Status[]? statuses = null, bool post = true) =>
+            HerdrCodexTurn.Evaluate(session, "p", 10, prompt, reply, post, transcript ?? [user, answer, end],
+                statuses ?? live, Ms(20));
+        var valid = Check();
+        valid.Receipt.ShouldBeTrue();
+        valid.Done.ShouldBe(Ms(9));
+        Check(post: false).Receipt.ShouldBeFalse();
+        Check([Entry(11, TranscriptKinds.UserPrompt, "nonce-12345"), answer, end]).Receipt.ShouldBeFalse();
+        Check([Entry(10, TranscriptKinds.UserPrompt, prompt), answer, end]).Receipt.ShouldBeFalse();
+        Check([user, Entry(12, TranscriptKinds.AssistantText, "other"), end]).Receipt.ShouldBeFalse();
+        Check([user, answer, Entry(13, TranscriptKinds.TurnEnd, null, TranscriptKinds.StopReasons.Cancelled)]).Receipt.ShouldBeFalse();
+        Check([user, Entry(12, TranscriptKinds.UserPrompt, "interrupt"), answer, end]).Receipt.ShouldBeFalse();
+        Check([user, answer]).Receipt.ShouldBeFalse();
+        Check(statuses: [new("p", "done", Ms(0)), live[1]]).Done.ShouldBeNull();
+        Check(statuses: [live[0], new("other", "done", Ms(9))]).Done.ShouldBeNull();
+        Check(statuses: [live[0], new("p", "done", Ms(21))]).Done.ShouldBeNull();
+        Check(statuses: [live[0], new("p", "done", Ms(19))]).Done.ShouldBe(Ms(19));
     }
 }

@@ -44,6 +44,7 @@ public class HerdrContractTests
     {
         HerdrContractTargets.SkipIfNotEligible(target);
         await using var herdr = await HerdrContractTargets.StartAsync(target, cancellationToken);
+        HerdrContractTargets.AssertTarget(herdr);
         var client = herdr.Client;
         var cwd = Directory.CreateDirectory(Path.Combine(herdr.Root, "cwd")).FullName;
         var logs = Directory.CreateDirectory(Path.Combine(herdr.Root, "logs")).FullName;
@@ -103,6 +104,7 @@ public class HerdrContractTests
     {
         HerdrContractTargets.SkipIfNotEligible(target);
         await using var herdr = await HerdrContractTargets.StartAsync(target, cancellationToken);
+        HerdrContractTargets.AssertTarget(herdr);
         var client = herdr.Client;
         var root = herdr.Root;
         var label = "c462-" + Guid.NewGuid().ToString("N");
