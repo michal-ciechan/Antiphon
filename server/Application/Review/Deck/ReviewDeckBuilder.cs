@@ -199,21 +199,21 @@ public static class ReviewDeckBuilder
         _ => null,
     };
 
-    /// <summary>GitHub #314: how many flows the slides before <paramref name="index"/> hold (a story slide holds one, as a call path does).</summary>
-    internal static int FlowsBefore(DeckStory story, int index) =>
-        story.Slides.Take(index).Sum(s => s.Columns.Sum(c => c.Count(b => b is DeckFlowBlock)));
+    /// <summary>Model order can differ from slide order. Use position only when the slide has no stored flow ordinal.</summary>
+    internal static int FlowIndex(DeckStory story, int index) =>
+        story.Slides[index].Columns.SelectMany(c => c).OfType<DeckFlowBlock>().FirstOrDefault()?.Id switch
+        {
+            "flow1" => 0,
+            "flow2" => 1,
+            _ => story.Slides.Take(index).Sum(s => s.Columns.Sum(c => c.Count(b => b is DeckFlowBlock))),
+        };
 
     /// <summary>GitHub #219: the kicker of the slide a section is made into, in a deck of <paramref name="kind"/>.</summary>
     private static string KickerOf(string section, string kind) => section switch
     {
-        "summary" => kind == ReviewDeckKinds.Summary ? "Summary card" : kind == ReviewDeckKinds.Finding ? ReviewDeckFinding.ClaimKicker : "The change",
-        "flows" => "Call path",
-        "questions" => "Questions",
-        "config" => "Configuration",
-        "rollback" => "Rollback",
-        "watch" => "Watch after release",
-        "story" => ReviewDeckOutline.StoryKicker,
-        _ => "Rollout",
+        "summary" when kind == ReviewDeckKinds.Summary => "Summary card",
+        "summary" when kind == ReviewDeckKinds.Finding => ReviewDeckFinding.ClaimKicker,
+        _ => ReviewDeckOutline.Kicker(section == "summary" ? ReviewDeckOutline.Change : section),
     };
 
     private static string Seeded(IReadOnlyList<ReviewDeckSeed> seeds) => string.Join("\n", seeds.Select(s => $"{s.Id} [{s.Level}, {s.Source}] {s.Body}"
@@ -282,7 +282,7 @@ public static class ReviewDeckBuilder
 
     // Use the same count and code risk in the prompt and after replacing Questions, including
     // already written summaries. An inferred risk belongs only to the evidence it was written for.
-    internal static DeckStory RefreshEvidence(DeckStory story, ReviewDeckDraft draft, bool refreshQuestions = false)
+    internal static DeckStory RefreshEvidence(DeckStory story, ReviewDeckDraft draft, bool refreshQuestions = false, List<string>? problems = null)
     {
         var inputs = draft.Inputs;
         var (level, reason) = CodeRisk(inputs);
@@ -297,6 +297,10 @@ public static class ReviewDeckBuilder
             _ => block,
         };
 
+        DeckSlide FitChanged(DeckSlide slide) =>
+            draft.Prompt?.Outline?.FirstOrDefault(s => ReviewDeckOutline.Kicker(s.Slide) == slide.Kicker)?.Words is { } words
+                ? ReviewDeckOutline.Fit(slide, words, problems) : slide;
+
         DeckSlide Refresh(DeckSlide slide)
         {
             if (refreshQuestions && slide.Kicker == "Questions")
@@ -307,9 +311,16 @@ public static class ReviewDeckBuilder
                         pair.First.Source != pair.Second.Source || pair.First.CheckId != pair.Second.CheckId
                         || pair.First.Body.Text != pair.Second.Body || pair.First.Level != pair.Second.Level
                         || !pair.First.Refs.SequenceEqual(pair.Second.Refs)))
-                    return QuestionsSlide(promptSeeds.Select(s => SeedQuestion(s, null)).ToList());
+                    return FitChanged(QuestionsSlide(promptSeeds.Select(s => SeedQuestion(s, null)).ToList()));
             }
-            return slide with { Columns = slide.Columns.Select(c => c.Select(RefreshRisk).ToList()).ToList() };
+            var changed = false;
+            var columns = slide.Columns.Select(c => c.Select(block =>
+            {
+                var refreshed = RefreshRisk(block);
+                changed |= refreshed != block;
+                return refreshed;
+            }).ToList()).ToList();
+            return changed ? FitChanged(slide with { Columns = columns }) : slide;
         }
 
         return story with
@@ -936,6 +947,12 @@ public static class ReviewDeckBuilder
 
         if (outline.Any(s => s.Slide == ReviewDeckOutline.Story) && flows.Count == 0)
             problems.Add($"{ReviewDeckOutline.StoryKicker}: the answer has no flow, so the slide shows the summary alone.");
+        if (slides.Count == 0)
+        {
+            const string message = "No content is available for the slides requested by this outline.";
+            problems.Add(message);
+            slides.Add(new("No content", "Nothing to show", "single", [[new DeckCardBlock("Deck outline", new(message, "missing"))]]));
+        }
         return slides;
     }
 

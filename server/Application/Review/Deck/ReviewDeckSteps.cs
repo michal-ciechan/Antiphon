@@ -116,8 +116,7 @@ public static class ReviewDeckSteps
         var slide = story.Slides[index];
         var section = ReviewDeckBuilder.SectionOf(slide)
             ?? throw new InvalidOperationException($"Slide {index + 1} ({slide.Kicker}) is written by code from the diff, not by the model.");
-        // GitHub #314: the flows on earlier slides (a story slide holds one too), so the flow keeps its id.
-        var flowIndex = ReviewDeckBuilder.FlowsBefore(story, index);
+        var flowIndex = ReviewDeckBuilder.FlowIndex(story, index);
         var inputs = await InputsAsync(walk, deck.FocusFile, ct);
         var prompt = await ReviewDeckPrompts.ForWalkAsync(walk, deck.Kind, ct);
         var draft = ReviewDeckBuilder.Prepare(inputs, walk.Services.GetRequiredService<ReviewFileClassifier>(), deck.Kind, prompt);
@@ -152,10 +151,11 @@ public static class ReviewDeckSteps
             || (latest.Pending?.Contains(index) == true) != (story.Pending?.Contains(index) == true)
             || prior.Count != ReviewDeckSlideVersion.Read(deck.SlideVersionsJson).Count(v => v.Slide == index)
             || index >= latest.Slides.Count || ReviewWalk.ToJson(latest.Slides[index]) != ReviewWalk.ToJson(slide)
-            || ReviewDeckBuilder.FlowsBefore(latest, index) != flowIndex)
+            || ReviewDeckBuilder.FlowIndex(latest, index) != flowIndex)
             throw new ConflictException("The slide or its evidence changed. Refresh the deck and retry.", "review_deck_slide_conflict");
 
-        var updated = ReplaceSlide(latest, index, WithCoverageOverride(latest, made), draft);
+        var notes = problems.ToList();
+        var updated = ReplaceSlide(latest, index, WithCoverageOverride(latest, made), draft, notes);
         ReviewDeckSlideVersion? version = null;
         if (first)
         {
@@ -173,7 +173,7 @@ public static class ReviewDeckSteps
                     "deck", current.Model, 0, 0, 0m, current.CreatedBy, current.CreatedAt, []));
             version = new(index, prior.Count == 0 ? 2 : prior.Max(v => v.Version) + 1, made.Kicker, made.Title,
                 JsonSerializer.SerializeToElement(made, ReviewWalk.Json), "regenerate", answered.ServedBy.ResolvedModel,
-                input, output, answered.CostUsd, createdBy, walk.Now(), problems);
+                input, output, answered.CostUsd, createdBy, walk.Now(), notes);
             versions.Add(version);
             current.StoryJson = ReviewWalk.ToJson(updated with { Prompts = prompt.Stamp });
             current.SlideVersionsJson = ReviewWalk.ToJson(versions);
@@ -187,7 +187,7 @@ public static class ReviewDeckSteps
     }
 
     // Apply to the latest stored story under the caller's lock. Regeneration also completes a pending slide.
-    private static DeckStory ReplaceSlide(DeckStory story, int index, DeckSlide written, ReviewDeckDraft draft)
+    private static DeckStory ReplaceSlide(DeckStory story, int index, DeckSlide written, ReviewDeckDraft draft, List<string> problems)
     {
         var inputs = draft.Inputs;
         var slides = story.Slides.ToList();
@@ -205,7 +205,7 @@ public static class ReviewDeckSteps
         if (written.Kicker != "Questions" || evidence is not (DeckEvidenceCompatibility.Compatible or DeckEvidenceCompatibility.FindingsChanged)
             || slides.Count(s => s.Kicker == "Questions") != 1)
             return updated;
-        return ReviewDeckBuilder.RefreshEvidence(updated, draft) with { FindingEvidence = inputs.FindingEvidence };
+        return ReviewDeckBuilder.RefreshEvidence(updated, draft, problems: problems) with { FindingEvidence = inputs.FindingEvidence };
     }
 
     // Avoid repeating a large PR's complete path list on every slide written from the same diff as its outline.

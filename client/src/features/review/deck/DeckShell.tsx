@@ -40,7 +40,16 @@ function isTyping(target: EventTarget | null): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable
 }
 
-function Block({ block, ctx, after, setAfter, open }: { block: DeckBlock; ctx: DeckContext; after: boolean; setAfter: (v: boolean) => void; open: (n: DeckFlowNode) => void }) {
+const isStory = (slide: DeckSlide) => slide.kicker === 'Before and after'
+
+function Block({ block, ctx, after, combined, setAfter, open }: {
+  block: DeckBlock
+  ctx: DeckContext
+  after: boolean
+  combined: boolean
+  setAfter: (v: boolean) => void
+  open: (n: DeckFlowNode) => void
+}) {
   switch (block.type) {
     case 'summary':
       return (
@@ -57,7 +66,7 @@ function Block({ block, ctx, after, setAfter, open }: { block: DeckBlock; ctx: D
     case 'flow':
       return (
         <BlockCard testId="block-flow">
-          <FlowDiagram block={block} after={after} onAfterChange={setAfter} onOpen={open} />
+          <FlowDiagram block={block} after={after} combined={combined} onAfterChange={setAfter} onOpen={open} />
         </BlockCard>
       )
     case 'hunk':
@@ -137,7 +146,7 @@ export function DeckSlideView({ slide, ctx, after, setAfter, open, coverage }: {
         {slide.columns.map((column, i) => (
           <div key={i} style={{ minWidth: 0 }}>
             {column.map((block, j) => (
-              <Block key={j} block={block} ctx={ctx} after={after} setAfter={setAfter} open={open} />
+              <Block key={j} block={block} ctx={ctx} after={after} combined={isStory(slide)} setAfter={setAfter} open={open} />
             ))}
           </div>
         ))}
@@ -166,6 +175,7 @@ export function DeckShell({
   const location = useLocation()
   const navigate = useNavigate()
   const current = deckSlideIndex(location.hash, count)
+  const slide = story.slides[Math.max(0, current)]
   const [after, setAfter] = useState(true)
   const [help, setHelp] = useState(false)
   const [drawer, setDrawer] = useState<DeckFlowNode | null>(null)
@@ -205,7 +215,7 @@ export function DeckShell({
         return
       }
       if (event.key === 'b' || event.key === 'B') {
-        setAfter((a) => !a)
+        if (slide && !isStory(slide)) setAfter((a) => !a)
         return
       }
       if (drawer) return
@@ -217,9 +227,8 @@ export function DeckShell({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [current, count, go, drawer])
+  }, [current, count, go, drawer, slide])
 
-  const slide = story.slides[Math.max(0, current)]
   const open = useCallback((node: DeckFlowNode) => setDrawer(node), [])
 
   return (

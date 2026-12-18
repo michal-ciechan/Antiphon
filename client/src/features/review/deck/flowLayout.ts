@@ -10,11 +10,12 @@ export const STATE_COLORS: Record<DeckNodeState, { border: string; background: s
   same: { border: 'var(--mantine-color-default-border)', background: 'var(--mantine-color-body)' },
 }
 
-/** The nodes and edges a flow shows Before (no added ones) or After (no removed ones). */
-export function flowView(block: FlowBlock, after: boolean) {
-  const nodes = block.nodes.filter((n) => (after ? n.state !== 'removed' : n.state !== 'added'))
+/** Story shows the whole path. Ordinary flows show one side of the change. */
+export function flowView(block: FlowBlock, after: boolean, combined = false) {
+  const visible = (state: DeckNodeState) => combined || state !== (after ? 'removed' : 'added')
+  const nodes = block.nodes.filter((n) => visible(n.state))
   const ids = new Set(nodes.map((n) => n.id))
-  const edges = block.edges.filter((e) => ids.has(e.from) && ids.has(e.to) && (after ? e.state !== 'removed' : e.state !== 'added'))
+  const edges = block.edges.filter((e) => ids.has(e.from) && ids.has(e.to) && visible(e.state))
   return { nodes, edges }
 }
 
