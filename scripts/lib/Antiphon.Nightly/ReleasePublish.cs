@@ -1,5 +1,5 @@
 // CARD-0599 D-8/D-15, CARD-1311 and CARD-1339: publish one CalVer tag and GitHub Release for the exact tested SHA,
-// `antiphon-scripts publish-release --candidate-id <id> [...]`. It replaced scripts/publish-release.ps1 (deleted with unit
+// `antiphon-scripts publish-release --candidate-id <id> [--impact-run <run-id>] [...]`. It replaced scripts/publish-release.ps1 (deleted with unit
 // 14 of docs/superpowers/plans/2026-11-22-remaining-ps1-to-csharp.md, which also deleted promote-release.ps1); the release
 // cut (ReleaseCut, the release-cut command) runs it in process. The cases run in process (ReleasePublishFixture and the classes that use it).
 //
@@ -56,7 +56,7 @@ namespace Antiphon.Nightly
 
         private static readonly string[] Valued =
         {
-            "--candidate-id", "--release-root", "--checkout-root", "--repository", "--expected-policy-hash", "--required-suites", "--antiphon-api-url",
+            "--candidate-id", "--impact-run", "--release-root", "--checkout-root", "--repository", "--expected-policy-hash", "--required-suites", "--antiphon-api-url",
         };
 
         private static readonly string[] Switches = { "--what-if" };
@@ -66,6 +66,7 @@ namespace Antiphon.Nightly
 
         /// <summary>The candidate to publish; blank refuses missing-candidate.</summary>
         public string CandidateId { get; set; } = "";
+        public string ImpactRun { get; set; } = "";
 
         /// <summary>The owned release clone; blank is &lt;ReleaseRoot&gt;\checkout.</summary>
         public string CheckoutRoot { get; set; } = "";
@@ -106,6 +107,7 @@ namespace Antiphon.Nightly
             return new ReleasePublishOptions
             {
                 ReleaseRoot = flags.Value("--release-root", DefaultReleaseRoot),
+                ImpactRun = flags.Value("--impact-run", ""),
                 CandidateId = flags.Value("--candidate-id", ""),
                 CheckoutRoot = flags.Value("--checkout-root", ""),
                 Repository = flags.Value("--repository", DefaultRepository),
@@ -228,24 +230,18 @@ namespace Antiphon.Nightly
             var checkout = Blank(options.CheckoutRoot) ? Path.Combine(releaseRoot, "checkout") : options.CheckoutRoot;
             var repository = options.Repository ?? "";
 
+            ReleaseSelectionAttempt.Component(candidateId);
             var paths = ReleaseGateCredit.CandidatePaths(releaseRoot, candidateId);
-            foreach (var needed in new[] { paths.GreenPath, paths.JournalPath })
-                if (!File.Exists(needed)) return Refuse("missing-evidence", 3, "REFUSED: missing " + needed + ".");
+            if (!File.Exists(paths.JournalPath)) throw new NightlyRefusal("missing-evidence");
             var green = ReleaseGateHost.ReadDocument(paths.GreenPath);
             var candidate = ReleaseGateHost.ReadDocument(paths.JournalPath);
+            var attemptUtc = remote.UtcNow();
+            var impact = ReleaseGatePublication.OpenImpact(paths, releaseRoot, candidateId, options.ImpactRun, checkout,
+                repository, remote, host, attemptUtc, options.ScriptsRoot, ref green);
             var sha = ReleaseGateHost.Text(green, "sha");
             result.Sha = sha;
-
-            // Resolve the remote candidate before any gate decision: a moved ref must fail, and an unresolved remote is not
-            // treated as agreement.
-            var remoteSha = remote.Head(checkout, ReleaseGateHost.Text(candidate, "ref")).Sha;
-
-            // D-15: the authority is re-verified on every attempt, recovery included. It never reads summary.json; the pinned
-            // blob and the ledger are the only inputs. Repository is the publication destination (it must equal the frozen
-            // value and the checkout's origin); evidence may not post-date the publisher's clock; the receipt must match the
-            // release card as the Antiphon API serves it now.
-            var attemptUtc = remote.UtcNow();
-            var authority = ReleaseAuthority.Check(paths.Root, checkout, green, candidate, repository, attemptUtc, apiUrl, options.ScriptsRoot, host.Reader);
+            var remoteSha = impact?.Sha ?? remote.Head(checkout, ReleaseGateHost.Text(candidate, "ref")).Sha;
+            var authority = impact?.Authority() ?? ReleaseAuthority.Check(paths.Root, checkout, green, candidate, repository, attemptUtc, apiUrl, options.ScriptsRoot, host.Reader);
             var gate = ReleaseGatePublication.Gate(green, candidate, remoteSha, authority, options.ExpectedPolicyHash, options.RequiredSuites);
             if (!gate.Ok)
             {
@@ -255,7 +251,7 @@ namespace Antiphon.Nightly
             var inventory = remote.TagInventory(checkout);
             if (!inventory.Ok) return Refuse("remote-tag-inventory-failed", 3, "REFUSED: remote tag inventory could not be read.");
             var pinned = authority.Pinned.Authority;
-            var ledger = PlainJson.Read(Path.Combine(ReleaseAuthority.Dir(paths.Root), "ledger.json"));
+            var ledger = impact == null ? PlainJson.Read(Path.Combine(ReleaseAuthority.Dir(paths.Root), "ledger.json")) : null;
             var suites = authority.Suites.Cast<object>().ToArray();
             var exclusions = pinned.Exclusions.Select(e => (object)new OrderedDictionary
             {
@@ -265,8 +261,8 @@ namespace Antiphon.Nightly
             {
                 { "profile", "rc" }, { "policyHash", pinned.PolicyHash ?? "" }, { "suites", suites }, { "exclusions", exclusions },
             }));
-            var publicationAuthority = ReleaseAuthority.Publication(paths.Root, authority.Pinned, summaryDigest, options.WhatIf);
-            if (!publicationAuthority.Ok) return Refuse(publicationAuthority.Reason, 3, "REFUSED: " + publicationAuthority.Reason + ".");
+            var publicationAuthority = impact == null ? ReleaseAuthority.Publication(paths.Root, authority.Pinned, summaryDigest, options.WhatIf) : null;
+            if (publicationAuthority != null && !publicationAuthority.Ok) return Refuse(publicationAuthority.Reason, 3, "REFUSED: " + publicationAuthority.Reason + ".");
 
             var publicationJournal = Path.Combine(releaseRoot, "publications.json");
             // A candidate without a cut time is cut now (the wall clock); a long-lived candidate's tag is dated by the
@@ -278,7 +274,7 @@ namespace Antiphon.Nightly
             // (version-file-missing, version-file-malformed) before anything is reserved.
             var major = ReleaseGateTags.MajorAt(checkout, sha);
             // Read-only: -WhatIf reports the proposed tag and never reserves it, so publications.json is untouched.
-            var reservation = options.WhatIf
+            var reservation = options.WhatIf || impact != null
                 ? journals.Proposal(publicationJournal, candidateId, sha, cutUtc, remoteTags, major)
                 : journals.Reserve(publicationJournal, candidateId, sha, cutUtc, remoteTags, major);
             var tag = reservation.Tag;
@@ -301,8 +297,10 @@ namespace Antiphon.Nightly
                 }
             }
 
+            var assets = impact == null ? null : ReleaseGatePublication.ProjectImpact(paths, authority, green, tag, false);
+            if (assets != null) publicationAuthority = assets.Publication;
             var capabilities = green != null && green.TryGetValue("capabilities", out var listed) && PsValue.IsTrue(listed) ? PsValue.AsArray(listed) : Array.Empty<object>();
-            var manifest = ReleaseGatePublication.NewManifest(new OrderedDictionary(StringComparer.OrdinalIgnoreCase)
+            var manifest = assets?.Manifest ?? ReleaseGatePublication.NewManifest(new OrderedDictionary(StringComparer.OrdinalIgnoreCase)
             {
                 { "repository", repository }, { "tag", tag }, { "candidateRef", ReleaseGateHost.Text(candidate, "ref") }, { "candidateId", candidateId },
                 { "sha", sha }, { "nativeRunId", ReleaseGateHost.Text(green, "runId") }, { "windmillJobId", ReleaseGateHost.Text(green, "windmillJobId") },
@@ -336,11 +334,20 @@ namespace Antiphon.Nightly
                 return result;
             }
 
-            journals.WriteStep(publishJournal, "intent", new OrderedDictionary
+            var intent = new OrderedDictionary
             {
                 { "candidateId", candidateId }, { "tag", tag }, { "sha", sha }, { "manifestDigest", manifestDigest }, { "repository", repository },
                 { "publicationAuthorityDigest", publicationAuthority.Digest },
-            });
+            };
+            if (impact != null)
+            {
+                intent["runId"] = impact.RunId;
+                intent["summaryDigest"] = manifest["summaryDigest"];
+                if (!File.Exists(paths.GreenPath)) ReleaseGateJournal.WriteAtomic(paths.GreenPath, ReleaseGateJournal.Text(impact.Green()));
+                ReleaseGatePublication.ProjectImpact(paths, authority, green, tag, false, true);
+                journals.Reserve(publicationJournal, candidateId, sha, cutUtc, remoteTags, major);
+            }
+            journals.WriteStep(publishJournal, "intent", intent);
             PlainJson.WriteAtomic(paths.ManifestPath, manifest);
 
             // 2/3. The local annotated tag, then a create-only push of that tag alone.
@@ -394,7 +401,7 @@ namespace Antiphon.Nightly
 
             // 6/7. The assets, each journalled and read back by digest.
             var summaryAssetPath = Path.Combine(paths.Root, "verification-summary.json");
-            PlainJson.WriteAtomic(summaryAssetPath, new OrderedDictionary
+            PlainJson.WriteAtomic(summaryAssetPath, assets?.Summary ?? new OrderedDictionary
             {
                 { "schemaVersion", 1 }, { "tag", tag }, { "sha", sha }, { "profile", "rc" }, { "policyHash", pinned.PolicyHash ?? "" },
                 { "suites", manifest["suites"] }, { "exclusions", manifest["exclusions"] },
@@ -427,6 +434,8 @@ namespace Antiphon.Nightly
                 releaseUrl = PsValue.Str(PsValue.Prop(readback.Body, "url"));
                 stillDraft = PsValue.IsTrue(PsValue.Prop(readback.Body, "isDraft"));
             }
+            if (impact != null && (Blank(releaseId) || Blank(releaseUrl) || PsValue.Prop(readback.Body, "isDraft") is not bool))
+                return Refuse("publish-readback", 1, "REFUSED: incomplete release identity.");
             if (stillDraft) return Refuse("still-draft", 1, "REFUSED: readback still reports a draft.");
             journals.WriteStep(publishJournal, "published", new OrderedDictionary
             {
@@ -457,6 +466,8 @@ namespace Antiphon.Nightly
             sb.AppendLine("Candidate: " + M("candidateId") + " (" + M("candidateRef") + ")");
             sb.AppendLine("Profile: " + M("profile") + "   policy hash: " + M("policyHash"));
             sb.AppendLine("Native run: " + M("nativeRunId"));
+            if (M("coverageScope") == "Impact")
+                sb.AppendLine("Impact executed groups " + M("executedGroups") + ", carried groups " + M("carriedGroups"));
             sb.AppendLine("");
             sb.AppendLine(Blank(previousTag) ? "Previous release: none - there is no earlier release." : "Previous release: " + previousTag);
             sb.AppendLine("");
@@ -465,6 +476,12 @@ namespace Antiphon.Nightly
             {
                 if (row == null) continue;
                 string R(string name) => PsValue.Str(PsValue.Prop(row, name));
+                if (M("coverageScope") == "Impact")
+                {
+                    sb.AppendLine("- " + R("id") + " executed groups " + R("executedGroups") + ", carried groups " + R("carriedGroups")
+                        + (R("id") is "client" or "scripts" ? ", process passed" : ", passed " + R("passed") + ", tolerated skips " + R("toleratedSkips")));
+                    continue;
+                }
                 sb.AppendLine("- " + R("id") + ": discovered " + R("discovered") + ", required " + R("required") + ", executed " + R("executed") + ", passed "
                     + R("passed") + ", failed " + R("failed") + ", skipped " + R("skipped") + ", excluded " + R("excluded"));
             }

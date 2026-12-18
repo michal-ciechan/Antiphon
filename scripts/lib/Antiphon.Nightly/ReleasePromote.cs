@@ -194,12 +194,15 @@ namespace Antiphon.Nightly
             if (pre.Status != Found) return Refuse("tag-peel", 3, "REFUSED: pre-release tag " + preTag + " peeled to " + peeled + ".");
             result.Sha = peeled;
 
+            ReleaseSelectionAttempt.Component(candidateId);
             var paths = ReleaseGateCredit.CandidatePaths(releaseRoot, candidateId);
             foreach (var needed in new[] { paths.GreenPath, paths.JournalPath })
                 if (!File.Exists(needed)) return Refuse("missing-evidence", 3, "REFUSED: missing " + needed + ".");
             var green = ReleaseGateHost.ReadDocument(paths.GreenPath);
             var candidate = ReleaseGateHost.ReadDocument(paths.JournalPath);
-            var verdict = ReleaseGateCredit.Verdict(green);
+            var impact = ReleaseGatePublication.OpenImpact(paths, releaseRoot, candidateId, "", checkout, options.Repository,
+                remote, host, remote.UtcNow(), options.ScriptsRoot, ref green);
+            var verdict = ReleaseGateCredit.Verdict(green, impact);
             if (!string.Equals(verdict.CreditKind, "rc-release", StringComparison.OrdinalIgnoreCase) || !verdict.Ok)
                 return Refuse("not-rc-complete-green", 3, "REFUSED: credit is not rc-release (" + string.Join(",", verdict.Reasons) + ").");
             if (!Same(ReleaseGateHost.Text(green, "candidateId"), candidateId) || !Same(ReleaseGateHost.Text(candidate, "candidateId"), candidateId))
@@ -210,7 +213,7 @@ namespace Antiphon.Nightly
             // The tested SHA is what is promoted. A live tip that has moved is a different candidate. Refuse before any tag or
             // GitHub write.
             var reference = ReleaseGateHost.Text(candidate, "ref");
-            var live = remote.Head(checkout, reference);
+            var live = impact == null ? remote.Head(checkout, reference) : new ReleaseGateRef(ReleaseGateRef.Found, impact.Sha);
             if (live.Status != Found) return Refuse("remote-candidate-unresolved", 3, "REFUSED: live ref " + reference + " did not resolve.");
             if (!Same(live.Sha, peeled)) return Refuse("remote-candidate-moved", 3, "REFUSED: live " + reference + " is " + live.Sha + "; pre-release peels to " + peeled + ".");
 
@@ -220,7 +223,7 @@ namespace Antiphon.Nightly
                 return Refuse("final-tag-conflict", 3, "REFUSED: final tag " + finalName + " already points at " + final.Sha + ".");
 
             // Requalify every attempt, including read-only previews and same-final recovery.
-            var authority = ReleaseAuthority.Check(paths.Root, checkout, green, candidate, options.Repository ?? "", remote.UtcNow(), apiUrl, options.ScriptsRoot, host.Reader);
+            var authority = impact?.Authority() ?? ReleaseAuthority.Check(paths.Root, checkout, green, candidate, options.Repository ?? "", remote.UtcNow(), apiUrl, options.ScriptsRoot, host.Reader);
             var gate = ReleaseGatePublication.Gate(green, candidate, live.Sha, authority, "", Array.Empty<string>());
             if (!gate.Ok)
             {
@@ -230,6 +233,14 @@ namespace Antiphon.Nightly
             var publications = Path.Combine(releaseRoot, "publications.json");
             var reservation = ReleaseGateJournal.PromotionReservation(publications, candidateId, peeled, preTag, finalName);
             if (!reservation.Ok) return Refuse(reservation.Reason, 3, "REFUSED: " + reservation.Reason + ".");
+            if (impact != null)
+            {
+                ReleaseGatePublication.ProjectImpact(paths, authority, green, preTag, true);
+                var published = ReleaseGateHost.ReadDocument(paths.PublishJournalPath);
+                foreach (var field in new[] { "releaseId", "releaseUrl" })
+                    if (ReleaseGateHost.Text(published, field) != ReleaseGateJournal.Str(reservation.Row[field]))
+                        throw new NightlyRefusal("journal-mismatch:" + field);
+            }
             var resume = final.Status == Found;
             if (options.WhatIf)
             {

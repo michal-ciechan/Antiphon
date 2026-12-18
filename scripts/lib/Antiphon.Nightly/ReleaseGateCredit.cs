@@ -235,7 +235,7 @@ namespace Antiphon.Nightly
             var reasons = new List<string>();
             // Absent scope is the historical v1 Full record. Explicit scope must be Full.
             var qualified = proof != null && kind == "rc-release" && proof.Matches(state.Text("candidateId"), state.Text("sha"), state.Text("runId"), state.Text("coverageScope"));
-            if (!qualified && state.Has("coverageScope") && !(state.Value("coverageScope") is string scope && scope == "Full")) reasons.Add("full-credit-scope-required");
+            if (!qualified && (state.Value("selectionMode") is "Impact" || state.Has("coverageScope") && !(state.Value("coverageScope") is string scope && scope == "Full"))) reasons.Add("full-credit-scope-required");
             reasons.AddRange(GreenReasons(state));
             if (kind == "rc-release")
             {
