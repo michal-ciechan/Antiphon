@@ -173,6 +173,10 @@ Under each of `Antiphon.Tests/` and `Antiphon.SessionRunner.Tests/` retain
 `discovery.json` with `sha` and the expanded `cases` array of `Class.Method(args)`
 (simple class, omit empty parentheses, spaces and quotes). Put each original
 strict pack in its own child directory with `report.json` and `rows/<CP-id>/run.trx`.
+Use one pack and one shared build per project with the exact separate rows
+in the CARD-2368 checklist. Strict test receipts now include `trxSha256` in the
+CHECKPOINT line. Regenerate older companion packs that lack it at the tested pin.
+Keep the original Linux paths in the report when copying the pack.
 Retain all files required by pack verification. Prepare the checkpoint tool
 under a build slot before admission. The gate runs the prebuilt tool's
 `validate --evidence <report.json> --expected-source-sha <sha> --verify-pack`

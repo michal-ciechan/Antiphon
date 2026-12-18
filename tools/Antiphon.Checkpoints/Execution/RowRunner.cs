@@ -372,7 +372,7 @@ public sealed class RowRunner
             return WithTiming(noTrx, Unmeasured(ExitCodes.Invalid, "no-trx"));
         }
 
-        var parsed = TrxReport.Parse(trxPath);
+        var parsed = TrxReport.Parse(trxPath, bindDigest: request.Source.SourceMode == SourceEvidence.StrictMode);
         var evidenceRefusal = EvidenceRefusal(request);
         if (evidenceRefusal is not null)
             combined.WriteLine("refused: " + evidenceRefusal);
@@ -523,6 +523,7 @@ public sealed class RowRunner
             Failed = parsed.Failed.ToString(),
             Skipped = parsed.Skipped.ToString(),
             Trx = Path.GetFullPath(trxPath),
+            TrxSha256 = parsed.Sha256,
             Slot = request.Slot,
             SlotReason = request.SlotReason,
             WaitedSeconds = request.WaitedSeconds,

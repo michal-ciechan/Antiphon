@@ -21,6 +21,7 @@ public sealed class SlowClass
 
 public sealed class TrxParseResult
 {
+    internal string? Sha256 { get; init; }
     public bool Ok { get; init; }
     public int ExitCode { get; init; }
     public string? Error { get; init; }
@@ -57,15 +58,21 @@ public static class TrxReport
         "Failed", "Error", "Timeout", "Aborted",
     };
 
-    public static TrxParseResult Parse(string path)
+    public static TrxParseResult Parse(string path) => Parse(path, bindDigest: false);
+
+    internal static TrxParseResult Parse(string path, bool bindDigest)
     {
         if (!File.Exists(path))
             return Bad("no TRX at " + path);
 
         XDocument doc;
+        string? digest = null;
         try
         {
-            doc = SecureXml.Parse(ReceiptFile.ReadText(path));
+            var bytes = ReceiptFile.ReadBytes(path);
+            using var reader = new StreamReader(new MemoryStream(bytes));
+            doc = SecureXml.Parse(reader.ReadToEnd());
+            if (bindDigest) digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
         }
         catch (Exception ex)
         {
@@ -164,6 +171,7 @@ public static class TrxReport
 
         return new TrxParseResult
         {
+            Sha256 = digest,
             Ok = true,
             ExitCode = ExitCodes.Green,
             Executed = executed,

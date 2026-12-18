@@ -12,6 +12,7 @@ public sealed class CheckpointLineModel
     public string? Failed { get; init; }
     public string? Skipped { get; init; }
     public string? Trx { get; init; }
+    internal string? TrxSha256 { get; init; }
     public string Slot { get; init; } = "unavailable";
     public string? SlotReason { get; init; }
     public int WaitedSeconds { get; init; }
@@ -54,6 +55,7 @@ public static class CheckpointLine
             line += " sourceMode=" + mode;
         if (model.Source.CleanSource)
             line += " cleanSource=true externalInputs=" + (model.Source.ExternalInputs?.Digest ?? "missing");
+        if (model.TrxSha256 is { } digest) line += " trxSha256=" + digest;
         return line;
     }
 }
