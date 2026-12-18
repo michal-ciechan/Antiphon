@@ -33,6 +33,23 @@ public static class ReviewDeckOutline
     public const int MinWords = 20;
     public const int MaxWords = 1000;
 
+    internal static string Kicker(string slide) => slide switch
+    {
+        Change => "The change",
+        Story => StoryKicker,
+        Flows => "Call path",
+        ReadFirst => "Read first",
+        Questions => "Questions",
+        Rollout => "Rollout",
+        Tests => "Test plan",
+        Config => "Configuration",
+        Rollback => "Rollback",
+        Watch => "Watch after release",
+        PostRelease => "Post-release tests",
+        Images => ReviewDeckBuilder.ImagesKicker,
+        _ => slide,
+    };
+
     /// <summary>The slides an outline of <paramref name="kind"/> may name; empty for a kind with no outline (summary card, multi-PR decks).</summary>
     public static IReadOnlyList<string> SlidesOf(string kind) => kind switch
     {
@@ -72,12 +89,14 @@ public static class ReviewDeckOutline
         for (var i = 0; i < outline.Count; i++)
         {
             var slide = outline[i];
-            text.Append(i + 1).Append(". ").Append(Describe(slide, outline, kind));
+            text.Append(i + 1).Append(". ").Append(Kicker(slide.Slide)).Append(": ").Append(Describe(slide, outline, kind));
             if (slide.Words is { } words)
                 text.Append($" At most {words} words.");
             text.Append('\n');
         }
 
+        if (outline.Any(s => s.Words is not null))
+            text.Append(ProseRule).Append('\n');
         if (kind == ReviewDeckKinds.Reviewer)
         {
             if (!Has(outline, Story) && !Has(outline, Flows))
@@ -97,6 +116,9 @@ public static class ReviewDeckOutline
         return text.ToString().TrimEnd();
     }
 
+    private const string ProseRule = "Count whitespace-separated words across the headline, why, points and risk reason, "
+        + "question bodies and asks, plan steps and card titles and bodies. Exclude graph labels, screenshots, files, hunks and test rows.";
+
     /// <summary>
     /// The note on one outline, write or regenerate call (<paramref name="call"/>: <c>outline</c> or <c>slide-&lt;section&gt;</c>): the
     /// whole outline for the outline call, the slide's word limit for a slide call. Null when there is nothing to add.
@@ -107,45 +129,89 @@ public static class ReviewDeckOutline
             return Note(outline, kind);
         var section = call.StartsWith(ReviewDeckPrompts.CallSectionPrefix, StringComparison.Ordinal) ? call[ReviewDeckPrompts.CallSectionPrefix.Length..] : call;
         return ForSection(outline, section)?.Words is { } words
-            ? $"This slide holds at most {words} words of prose (the deck's layer sets it); keep to the few points that matter most."
+            ? $"This slide holds at most {words} words of prose (the deck's layer sets it). {ProseRule}"
             : null;
     }
 
     private static string Describe(ReviewDeckOutlineSlide slide, IReadOnlyList<ReviewDeckOutlineSlide> outline, string kind) => slide.Slide switch
     {
-        Change => slide.Files ? "The change: the summary and the changed files." : "The change: the summary.",
-        Story => $"{StoryKicker}: the summary and the first flow on one slide; that flow's first node is the state before the change and its "
+        Change => slide.Files ? "the summary and the changed files." : "the summary.",
+        Story => "the summary and the first flow on one slide; that flow's first node is the state before the change and its "
             + "last node the state after.",
-        Flows => Has(outline, Story) ? "Call path: one slide for each further flow." : "Call path: one slide for each flow.",
-        ReadFirst => "Read first: the file to start with and its hunks (written by code).",
-        Questions => "Questions: the seeded questions and any extra ones for the author.",
-        Rollout => kind == ReviewDeckKinds.Release ? "Rollout: the rollout order and contracts." : "Rollout: how it ships, and contracts.",
-        Tests => "Test plan: the test rows (written by code).",
-        Config => "Configuration: the configuration and deployment changes.",
-        Rollback => "Rollback: the rollback plan.",
-        Watch => "Watch after release: what to watch after release.",
-        PostRelease => "Post-release tests: the post-release test rows (written by code).",
-        Images => "Screenshots: the pull request's own screenshots (shown by code).",
+        Flows => Has(outline, Story) ? "one slide for each further flow." : "one slide for each flow.",
+        ReadFirst => "the file to start with and its hunks (written by code).",
+        Questions => "the seeded questions and any extra ones for the author.",
+        Rollout => kind == ReviewDeckKinds.Release ? "the rollout order and contracts." : "how it ships, and contracts.",
+        Tests => "the test rows (written by code).",
+        Config => "the configuration and deployment changes.",
+        Rollback => "the rollback plan.",
+        Watch => "what to watch after release.",
+        PostRelease => "the post-release test rows (written by code).",
+        Images => "the pull request's own screenshots (shown by code).",
         var other => other,
     };
 
     /// <summary>
-    /// Keeps <paramref name="slide"/> within <paramref name="words"/> words of prose: leaves out a trailing contracts card, then trailing
-    /// questions, plan steps and summary points (one of each stays), and records what was left out in <paramref name="problems"/>.
+    /// Drop whole items first, then shorten the remaining prose without losing any nonempty field.
     /// </summary>
-    internal static DeckSlide Fit(DeckSlide slide, int words, List<string> problems)
+    internal static DeckSlide Fit(DeckSlide slide, int words, List<string>? problems)
     {
-        var columns = slide.Columns.Select(c => c.ToList()).ToList();
-        var before = Total(columns);
-        var cut = 0;
-        while (Total(columns) > words && DropOne(columns))
-            cut++;
-        if (cut == 0)
+        var before = slide.Columns.Sum(c => c.Sum(Words));
+        if (before <= words)
             return slide;
-        var after = Total(columns);
-        problems.Add($"{slide.Kicker}: {cut} item(s) left out to keep the slide within {words} words ({before} -> {after})"
-            + (after > words ? "; still over" : "") + ".");
-        return slide with { Columns = columns.Select(c => (IReadOnlyList<DeckBlock>)c).ToList() };
+        var columns = slide.Columns.Select(c => c.ToList()).ToList();
+        var after = before;
+        var cut = 0;
+        while (after > words && DropOne(columns))
+        {
+            cut++;
+            after = Total(columns);
+        }
+
+        if (after > words)
+        {
+            // After whole-item removal, at most one prose block remains on an outlined slide.
+            foreach (var column in columns)
+                for (var i = 0; i < column.Count; i++)
+                    column[i] = Shorten(column[i], after - words);
+            after = Total(columns);
+        }
+
+        var action = cut == 0 ? "prose shortened" : $"{cut} item(s) left out";
+        problems?.Add($"{slide.Kicker}: {action} to keep the slide within {words} words ({before} -> {after}).");
+        var summary = columns.SelectMany(c => c).OfType<DeckSummaryBlock>().FirstOrDefault();
+        return slide with { Title = summary?.Headline.Text ?? slide.Title, Columns = columns };
+    }
+
+    private static DeckBlock Shorten(DeckBlock block, int excess)
+    {
+        // Trim supporting text first. Keep at least one word of each nonempty field.
+        string Trim(string text)
+        {
+            if (excess == 0)
+                return text;
+            var parts = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            var keep = Math.Max(1, parts.Length - excess);
+            if (keep >= parts.Length)
+                return text;
+            excess -= parts.Length - keep;
+            return string.Join(" ", parts, 0, keep) + "…";
+        }
+
+        DeckText FitText(DeckText field) => field with { Text = Trim(field.Text) };
+        return block switch
+        {
+            DeckSummaryBlock s => s with
+            {
+                Why = FitText(s.Why),
+                Headline = FitText(s.Headline),
+                Risk = s.Risk with { Reason = FitText(s.Risk.Reason) },
+            },
+            DeckQuestionBlock q => q with { Ask = Trim(q.Ask), Body = FitText(q.Body) },
+            DeckPlanBlock plan => plan with { Steps = plan.Steps.Select(FitText).ToList() },
+            DeckCardBlock card => card with { Body = FitText(card.Body), Title = Trim(card.Title) },
+            _ => block,
+        };
     }
 
     internal static int Count(string? text) => string.IsNullOrWhiteSpace(text) ? 0 : text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;

@@ -459,7 +459,8 @@ public static class ReviewDeckIncremental
                             Risk: null);
                         break;
                     case DeckFlowBlock f:
-                        state.Flows.Add((key, key, new AnswerFlow(f.Title,
+                        // The first model flow belongs to Story, wherever the layer displays it.
+                        state.Flows.Insert(key == "story" ? 0 : state.Flows.Count, (key, key, new AnswerFlow(f.Title,
                             f.Nodes.Select(n => new AnswerNode(n.Id, n.Label, n.State, n.Symbol, n.Hunks.Select(h => map.GetValueOrDefault(h)).OfType<string>().ToList(),
                                 n.Ref?.Path, n.Ref?.Line)).ToList(),
                             f.Edges.Select(e => new AnswerEdge(e.From, e.To, e.State)).ToList(), key)));
@@ -508,19 +509,16 @@ public static class ReviewDeckIncremental
         var changes = new List<ReviewDeckSlideChange>();
         var carried = new Dictionary<int, int>();
         var used = new HashSet<int>();
-        var flow = 0;
-        var flows = state.Flows.Take(2).ToList();
         for (var i = 0; i < slides.Count; i++)
         {
             var key = keys[i];
             string? origin = key;
             var stateKey = key;
-            // GitHub #314: a story slide holds the first flow, so it takes the first flow entry as a call path does.
+            // Match the output block to its origin in model order, independently of the slide key.
             if (slides[i].Kicker == "Call path"
                 || (slides[i].Kicker == ReviewDeckOutline.StoryKicker && slides[i].Columns.Any(c => c.Any(b => b is DeckFlowBlock))))
             {
-                var entry = flow < flows.Count ? flows[flow] : default;
-                flow++;
+                var entry = state.Flows.ElementAtOrDefault(FlowIndex(story, i));
                 (origin, stateKey) = (entry.Origin, entry.Key ?? key);
             }
 
@@ -643,6 +641,9 @@ public sealed class ReviewDeckUpdateState
             Mark(key, ReviewDeckSlideChange.Updated, whole ? "rewritten in full" : "");
         }
 
+        // Only standalone paths are numbered in the update prompt.
+        string NextFlowKey() => $"flow{(Flows.FirstOrDefault().Key == "story" ? Flows.Count : Flows.Count + 1)}";
+
         if (whole && answer.Flows is not null && scope is null)
         {
             // A whole deck's answer: its flows replace the previous ones, position by position.
@@ -650,7 +651,7 @@ public sealed class ReviewDeckUpdateState
             Flows.Clear();
             foreach (var (flow, i) in answer.Flows.Select((f, i) => (f, i)))
             {
-                var key = $"flow{i + 1}";
+                var key = i < before.Count ? before[i].Key : NextFlowKey();
                 Flows.Add((i < before.Count ? before[i].Origin : null, key, flow));
                 Mark(key, i < before.Count ? ReviewDeckSlideChange.Updated : ReviewDeckSlideChange.Added, "rewritten in full");
             }
@@ -671,7 +672,7 @@ public sealed class ReviewDeckUpdateState
                 {
                     if (Flows.Any(f => string.Equals(f.Flow.Title, flow.Title, StringComparison.OrdinalIgnoreCase)))
                         continue;
-                    var key = flow.Id is { Length: > 0 } id && Flows.All(f => f.Key != id) ? id : $"flow{Flows.Count + 1}";
+                    var key = flow.Id is { Length: > 0 } id && Flows.All(f => f.Key != id) ? id : NextFlowKey();
                     if (Flows.Count >= 2)
                     {
                         Problems.Add($"flow {key} ({flow.Title}) was not added: a deck has at most two flows.");

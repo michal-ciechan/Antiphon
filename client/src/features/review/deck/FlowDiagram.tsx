@@ -54,18 +54,20 @@ const NODE_TYPES: NodeTypes = { deck: DeckFlowNodeView }
 export function FlowDiagram({
   block,
   after,
+  combined = false,
   onAfterChange,
   onOpen,
 }: {
   block: FlowBlock
   after: boolean
+  combined?: boolean
   onAfterChange: (after: boolean) => void
   onOpen: (node: DeckFlowNode) => void
 }) {
   const [sizes, setSizes] = useState(() => new Map<string, Dimensions>())
   const [flow, setFlow] = useState<ReactFlowInstance<Node<DeckNodeData>>>()
   const { nodes, edges } = useMemo(() => {
-    const view = flowView(block, after)
+    const view = flowView(block, after, combined)
     const at = layout(view.nodes, view.edges, sizes)
     const flowNodes: Node<DeckNodeData>[] = view.nodes.map((n) => ({
       id: n.id,
@@ -83,7 +85,7 @@ export function FlowDiagram({
       style: { stroke: STATE_COLORS[e.state]?.border ?? '#888', strokeWidth: 2, strokeDasharray: e.state === 'same' ? undefined : '6 3' },
     }))
     return { nodes: flowNodes, edges: flowEdges }
-  }, [block, after, onOpen, sizes])
+  }, [block, after, combined, onOpen, sizes])
 
   useEffect(() => {
     if (nodes.length && nodes.every((node) => node.measured)) void flow?.fitView()
@@ -99,17 +101,19 @@ export function FlowDiagram({
             </Badge>
           ))}
         </Group>
-        <SegmentedControl
-          size="xs"
-          aria-label="Before or after"
-          value={after ? 'after' : 'before'}
-          onChange={(value) => onAfterChange(value === 'after')}
-          data={[
-            { value: 'before', label: 'Before' },
-            { value: 'after', label: 'After (B)' },
-          ]}
-          data-testid="flow-toggle"
-        />
+        {!combined && (
+          <SegmentedControl
+            size="xs"
+            aria-label="Before or after"
+            value={after ? 'after' : 'before'}
+            onChange={(value) => onAfterChange(value === 'after')}
+            data={[
+              { value: 'before', label: 'Before' },
+              { value: 'after', label: 'After (B)' },
+            ]}
+            data-testid="flow-toggle"
+          />
+        )}
       </Group>
       <div style={{ height: 320, border: '1px solid var(--mantine-color-default-border)', borderRadius: 8 }}>
         <ReactFlow

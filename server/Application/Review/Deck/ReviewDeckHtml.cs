@@ -133,8 +133,12 @@ public static class ReviewDeckHtml
           d.appendChild(el('h3','',node.label));if(node.ref)d.appendChild(link(node.ref));(node.hunks||[]).forEach(function(id){d.appendChild(hunkView(id))});
           if(!(node.hunks||[]).length)d.appendChild(el('p','','No hunk for this node.'));d.classList.add('open')}
         function closeDrawer(){document.getElementById('drawer').classList.remove('open')}
-        function flow(b){var wrap=el('div','');var shown=b.nodes.filter(function(n){return after?n.state!=='removed':n.state!=='added'});
-          var ids={};shown.forEach(function(n){ids[n.id]=n});var edges=b.edges.filter(function(e){return ids[e.from]&&ids[e.to]&&(after?e.state!=='removed':e.state!=='added')});
+        function isStory(){return S.slides[cur].kicker==='Before and after'}
+        function toggle(){if(!isStory()){after=!after;render()}}
+        function flow(b){var wrap=el('div',''),combined=isStory();
+          function visible(item){return combined||item.state!==(after?'removed':'added')}
+          var shown=b.nodes.filter(visible);
+          var ids=Object.create(null);shown.forEach(function(n){ids[n.id]=n});var edges=b.edges.filter(function(e){return ids[e.from]&&ids[e.to]&&visible(e)});
           var depth={};shown.forEach(function(n){depth[n.id]=0});for(var i=0;i<shown.length;i++)edges.forEach(function(e){if(depth[e.to]<depth[e.from]+1&&depth[e.from]<shown.length)depth[e.to]=depth[e.from]+1});
           var rows={},box=el('div','flow'),w=0,hgt=0;shown.forEach(function(n){var d=depth[n.id];rows[d]=(rows[d]||0)+1;var x=20+d*210,y=20+(rows[d]-1)*80;n._x=x;n._y=y;w=Math.max(w,x+190);hgt=Math.max(hgt,y+70)});
           box.style.height=hgt+'px';var svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('width',w);svg.setAttribute('height',hgt);svg.style.position='absolute';
@@ -142,7 +146,7 @@ public static class ReviewDeckHtml
             ln.setAttribute('x2',c._x);ln.setAttribute('y2',c._y+22);ln.setAttribute('stroke',e.state==='added'?'#1a7f37':e.state==='removed'?'#cf222e':'#8a8f98');ln.setAttribute('stroke-width','2');svg.appendChild(ln)});
           box.appendChild(svg);shown.forEach(function(n){var d=el('div','node '+n.state);d.tabIndex=0;d.style.left=n._x+'px';d.style.top=n._y+'px';d.appendChild(el('span','',n.label));
             d.appendChild(el('small','',n.state+(n.symbol?' · '+n.symbol:'')+' · '+n.provenance));d.onclick=function(){drawer(n)};d.onkeydown=function(ev){if(ev.key==='Enter'){ev.preventDefault();drawer(n)}};box.appendChild(d)});
-          wrap.appendChild(el('div','',(after?'After':'Before')+' · '+b.title));wrap.appendChild(box);return wrap}
+          wrap.appendChild(el('div','',combined?b.title:(after?'After':'Before')+' · '+b.title));wrap.appendChild(box);return wrap}
         function block(b){var c=el('div','card');
           if(b.type==='summary'){c.appendChild(el('h3','',''));c.firstChild.appendChild(lbl(b.headline));c.appendChild(lbl(b.why));var ul=el('ul');b.points.forEach(function(p){var li=el('li');li.appendChild(lbl(p));ul.appendChild(li)});c.appendChild(ul);
             var t=b.totals;c.appendChild(el('div','','Production +'+t.productionAdded+' / -'+t.productionRemoved+' · Tests +'+t.testAdded+' / -'+t.testRemoved+' · '+t.files+' files'));
@@ -165,16 +169,17 @@ public static class ReviewDeckHtml
             tr.appendChild(el('td','risk-'+r.risk,r.risk+' risk'));tr.appendChild(el('td','chip '+r.testsTone,r.tests));pt.appendChild(tr)});c.appendChild(pt)}
           return c}
         function render(){var s=S.slides[cur];var m=document.getElementById('slide');m.innerHTML='';m.appendChild(el('div','kicker',s.kicker));m.appendChild(el('h1','',s.title));
+          document.getElementById('ba').hidden=isStory();
           var cols=el('div','cols '+(s.layout==='single'?'':s.layout));s.columns.forEach(function(col){var d=el('div');col.forEach(function(b){d.appendChild(block(b))});cols.appendChild(d)});m.appendChild(cols);
           document.getElementById('pos').textContent=(cur+1)+' / '+S.slides.length;if(location.hash!=='#/'+(cur+1))try{history.replaceState(null,'','#/'+(cur+1))}catch(x){}}
         function go(i){cur=Math.max(0,Math.min(S.slides.length-1,i));closeDrawer();render()}
         document.getElementById('title').textContent=pr.repo+(pr.number?' #'+pr.number:'')+': '+pr.title;
         var chips=document.getElementById('chips');(pr.chips||[]).forEach(function(c){chips.appendChild(el('span','chip '+c.tone,c.label))});
         document.getElementById('prev').onclick=function(){go(cur-1)};document.getElementById('next').onclick=function(){go(cur+1)};
-        document.getElementById('ba').onclick=function(){after=!after;render()};var help=document.getElementById('help');document.getElementById('helpb').onclick=function(){help.style.display=help.style.display==='block'?'none':'block'};
+        document.getElementById('ba').onclick=toggle;var help=document.getElementById('help');document.getElementById('helpb').onclick=function(){help.style.display=help.style.display==='block'?'none':'block'};
         document.addEventListener('keydown',function(e){if(e.target&&e.target.className&&String(e.target.className).indexOf('node')===0&&e.key==='Enter')return;
           var k=e.key;if(k==='ArrowRight'||k==='PageDown'||k===' '){e.preventDefault();go(cur+1)}else if(k==='ArrowLeft'||k==='PageUp'){e.preventDefault();go(cur-1)}
-          else if(k==='Home')go(0);else if(k==='End')go(S.slides.length-1);else if(/^[1-9]$/.test(k))go(+k-1);else if(k==='b'||k==='B'){after=!after;render()}
+          else if(k==='Home')go(0);else if(k==='End')go(S.slides.length-1);else if(/^[1-9]$/.test(k))go(+k-1);else if(k==='b'||k==='B'){toggle()}
           else if(k==='?')help.style.display=help.style.display==='block'?'none':'block';else if(k==='Escape'){closeDrawer();help.style.display='none'}});
         window.addEventListener('hashchange',function(){var n=parseInt((location.hash.match(/^#\/(\d+)/)||[])[1]||'1',10);if(n-1!==cur)go(n-1)});
         var start=parseInt((location.hash.match(/^#\/(\d+)/)||[])[1]||document.documentElement.getAttribute('data-start')||'1',10);go(start-1);

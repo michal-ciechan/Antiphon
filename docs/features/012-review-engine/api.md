@@ -1094,43 +1094,61 @@ All remaining text, including sections with other names such as `slide-guidance`
 an override. Whole-deck generation uses the entire file. Moving text between calls changes the prompt version
 even when the whole-deck text stays the same.
 
-**A layer sets the slides and their order (GitHub #314).** `deck.outlines` (`Review:Policy:Deck:Outlines`, in a
-layer's `policy.yaml` or a repo entry) replaces the built-in slide set of a reviewer or release deck with a list of
-slides in order, built from the slides the engine already makes. A slide left out is not made, so Read first and
-the Test plan are optional:
+**A layer sets the slides and their order (GitHub #314).** In an org bundle, put this example in
+`policy.yaml` to give the approver a story deck at the gate.
 
 ```yaml
-deck:
-  outlines:
-    reviewer:                    # a story deck for the person who approves at the gate
-      - { slide: story, words: 120 }
-      - { slide: flows, words: 120 }
-      - { slide: change, files: false, words: 120 }
-      - { slide: rollout, words: 120 }
+policy:
+  deck:
+    outlines:
+      reviewer:
+        - { slide: story, words: 120 }
+        - { slide: images }
+        - { slide: read-first, words: 120 }
+        - { slide: flows }
+        - { slide: rollout, words: 120 }
 ```
+
+The picker previews **Before and after → Screenshots → Read first → Call path → Rollout** even before
+generation. With a focus file, paired screenshots and two flows, the deck has those five slides. With
+one flow, it has four. In `prompts/pr-deck/slide-reviewer.md`, ask for the first graph to connect the old
+state through the changed rule to the new state, then a second graph tracing one real call path.
+
+Set `deck.outlines` per kind in a layer, a repo entry or `Review:Policy:Deck:Outlines`. A list replaces
+the previous list. An absent or empty effective list keeps the built-in deck. Omit `read-first` to skip the
+focus file, or use `{ slide: change, files: false, words: 120 }` for a summary without files. Omitting
+`questions` also suppresses question seeds. The engine skips entries with no images, focus file,
+questions or available call paths. If every entry in a nonempty outline is skipped, the deck opens on
+one **No content** slide marked `missing` and reports the reason in `problems`.
 
 | Slide | What it shows |
 |---|---|
-| `change` | The change: the summary, and the file list unless `files: false` |
-| `story` | Before and after (reviewer only): the summary and the first flow on one two-column slide; the model is asked for a flow whose first node is the state before the change and whose last node the state after |
-| `flows` | Call path: one slide per flow (after a story slide, the flows after the first) |
-| `read-first` | Read first: the focus file and its hunks (code-written) |
-| `questions` | Questions: the seeded and the model's questions |
-| `rollout` | Rollout: the plan and contracts |
-| `tests` | Test plan: the test rows (code-written) |
-| `config`, `rollback`, `watch`, `post-release` | The release deck's slides (release only) |
-| `images` | Screenshots: the PR body's screenshots (GitHub #315; code-written) |
+| `change` | The change includes the summary and the file list unless `files: false` |
+| `story` | Before and after pairs the summary with the first model flow (reviewer only) |
+| `flows` | One Call path slide per flow, excluding the first flow whenever Story is present |
+| `read-first` | Read first shows the focus file and its hunks |
+| `questions` | Seeded questions and questions from the model |
+| `rollout` | The rollout plan and contracts |
+| `tests` | Test plan rows written by code |
+| `config`, `rollback`, `watch`, `post-release` | Configuration, rollback, monitoring and post-release tests (release only) |
+| `images` | Screenshots from the PR body (GitHub #315) |
 
-`words` (20 to 1000) limits a slide's prose: the summary, plan steps, questions and cards; flows, hunks, file lists
-and test rows are not counted. The model is told each slide's limit, and code keeps it: it leaves out a trailing
-contracts card, then the last questions, plan steps and summary points (one of each stays), and lists what it left
-out in the deck's `problems`. The deck instructions name the slides in order, and the fields no slide shows (for
-example "there is no Questions slide: answer asks and questions as []"), so the model writes only what is shown.
-The outline is part of the prompt version, so changing it marks the kind's stored decks stale. The story slide is
-written by the model like the other model slides: in an outline-first deck it is pending until opened (one call
-for its summary and flow), and Regenerate rewrites both. The settings validator names an outline for any other
-kind, a slide the kind does not make, a slide listed twice, a word limit out of range and `files` on any slide but
-`change`.
+Story shows the whole graph at once in the viewer and in new downloads, including added and removed
+nodes and edges. The Before/After switch and B shortcut apply to ordinary paths. Their setting survives a
+visit to Story. Story can appear anywhere in the list. If the model supplies no flow, Story keeps the
+summary and reports the omission. In an outline-first deck, opening Story writes the summary and flow
+in one call. Regenerate rewrites both.
+
+`words` (20–1000) sets a per-slide limit on whitespace-separated words. It covers the headline, why,
+summary points, risk reason, question bodies and asks, plan steps, and card titles and bodies.
+Graph labels, screenshots, hunks, file lists, test rows and navigation are outside the count. The
+model receives the limit. The builder drops trailing items first, then shortens remaining prose at
+word boundaries with an attached ellipsis (…). It gives priority to the risk reason and question body.
+Assembly reports the original and final counts in `problems`.
+
+Changing the outline changes the prompt version and marks stored decks of that kind stale. The validator
+accepts outlines for `reviewer` and `release` only, requires unique supported slides and in-range word limits,
+and accepts `files` only on `change`.
 
 **Screenshots from the PR body (GitHub #315).** Code reads the PR body's images (Markdown `![alt](src)` and
 `<img src alt>`) and keeps only files of the PR's own repository: a relative path (read at the head), or a

@@ -124,7 +124,7 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
 
         var workflow = await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
         var members = await MembersAsync(run, headers, ct);
-        var versions = await PromptVersionsAsync(run, workflow, ct);
+        var prompts = await PromptVersionsAsync(run, workflow, ct);
         var latest = run.Iterations.MaxBy(i => i.Iteration);
         var walk = latest is null ? null : new ReviewWalk(services, walkStore, work, run, latest, workflow, time);
         if (walk is not null && ReviewDeckReadiness.MissingInputs(walk).Count > 0)
@@ -135,7 +135,7 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
         foreach (var h in headers)
         {
             var group = members.GetValueOrDefault(h.Id);
-            var row = Summary(h, runId, head, group?.Members, versions.GetValueOrDefault(h.Kind));
+            var row = Summary(h, runId, head, group?.Members, prompts.GetValueOrDefault(h.Kind)?.Version);
             if (!row.Stale && ReviewDeckKinds.IsMulti(row.Kind))
             {
                 if (await ReviewDeckReadiness.CompatibleAsync(decks, h, group?.Key, ct) is null)
@@ -179,15 +179,17 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
             var kindSetting = kind.Id == ReviewDeckKinds.Reviewer ? setting : await SettingAsync(run, ct, kind.Id);
             var ofKind = rows.Where(r => r.Kind == kind.Id).ToList();
             var ready = ofKind.FirstOrDefault(r => !r.Stale);
-            kinds.Add(new ReviewDeckKindStateDto(kind.Id, kind.Label, kind.Scope, kind.Outline, kind.Description,
+            var prompt = prompts[kind.Id];
+            var outline = prompt.Outline?.Select(s => ReviewDeckOutline.Kicker(s.Slide)).ToList() ?? kind.Outline;
+            kinds.Add(new ReviewDeckKindStateDto(kind.Id, kind.Label, kind.Scope, outline, kind.Description,
                 kindSetting.Disabled ? "disabled" : ready is not null ? "ready" : ofKind.Count > 0 ? "stale" : "none", ready?.Id, kindSetting,
-                versions.GetValueOrDefault(kind.Id) ?? ReviewDeckKinds.PromptVersionOf(kind.Id),
+                prompt.Version,
                 kind.Scope == ReviewDeckKinds.PrScope ? $"/reviews/{runId:D}/decks/current?kind={kind.Id}" : null));
         }
 
         var deckPolicy = RunPolicy(run).ForRepo(run.Subject.Repo).Policy;
         return new ReviewDeckListDto(runId, rows, node, setting, head,
-            versions.GetValueOrDefault(ReviewDeckKinds.Reviewer) ?? ReviewDeckBuilder.PromptVersion, state, current?.Id,
+            prompts[ReviewDeckKinds.Reviewer].Version, state, current?.Id,
             await decks.RecentCostAsync(run.Subject.Repo, ct), incremental.Enabled, incremental.BudgetChars, kinds,
             deckPolicy.Deck?.PerSlide != false, deckPolicy.Deck?.PrefetchNext == true);
     }
@@ -974,14 +976,13 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
         d.RegenerationCostUsd, d.PreviousDeckId, d.PreviousHeadSha, d.UpdateMode, d.BaseSha, d.Finding);
 
     /// <summary>
-    /// GitHub #220: each kind's prompt version for this run. With no instance folder and no config bundles this is the built-in version,
-    /// and a host failure while reading bundles falls back to it so a list stays readable.
+    /// Resolve the version and outline together for each kind. A host failure still leaves the run's policy available locally.
     /// </summary>
-    private async Task<IReadOnlyDictionary<string, string>> PromptVersionsAsync(ReviewRun run, Workflows.WorkflowDefinition? workflow, CancellationToken ct)
+    private async Task<IReadOnlyDictionary<string, ReviewDeckPrompt>> PromptVersionsAsync(ReviewRun run, Workflows.WorkflowDefinition? workflow, CancellationToken ct)
     {
         var deck = RunPolicy(run).ForRepo(run.Subject.Repo).Policy.Deck;
-        Dictionary<string, string> Fallback() => ReviewDeckKinds.All.ToDictionary(k => k.Id,
-            k => ReviewDeckPrompts.Resolve(k.Id, diffChars: deck?.DiffChars, deck: deck).Version);
+        Dictionary<string, ReviewDeckPrompt> Fallback() => ReviewDeckKinds.All.ToDictionary(k => k.Id,
+            k => ReviewDeckPrompts.Resolve(k.Id, diffChars: deck?.DiffChars, deck: deck));
         try
         {
             var path = services.GetService<IOptions<ReviewSettings>>()?.Value.Layers.DeckPromptsPath;
@@ -994,9 +995,9 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
             var walk = new ReviewWalk(services, walkStore, work, run, iteration, workflow, time);
             if (string.IsNullOrWhiteSpace(path) && (await walk.BundlesAsync(ct)).Count == 0)
                 return Fallback();
-            var map = new Dictionary<string, string>(StringComparer.Ordinal);
+            var map = new Dictionary<string, ReviewDeckPrompt>(StringComparer.Ordinal);
             foreach (var kind in ReviewDeckKinds.All)
-                map[kind.Id] = (await ReviewDeckPrompts.ForWalkAsync(walk, kind.Id, ct)).Version;
+                map[kind.Id] = await ReviewDeckPrompts.ForWalkAsync(walk, kind.Id, ct);
             return map;
         }
         catch (Exception ex) when (ex is CodeHostException or InvalidOperationException)
@@ -1010,8 +1011,8 @@ public sealed partial class ReviewDeckService(IReviewStore store, IReviewDeckSto
 
     private async Task<string> PromptVersionAsync(ReviewRun run, string kind, WorkflowDefinition? workflow, CancellationToken ct)
     {
-        var versions = await PromptVersionsAsync(run, workflow, ct);
-        return versions.TryGetValue(kind, out var version) ? version : ReviewDeckKinds.PromptVersionOf(kind);
+        var prompts = await PromptVersionsAsync(run, workflow, ct);
+        return prompts.GetValueOrDefault(kind)?.Version ?? ReviewDeckKinds.PromptVersionOf(kind);
     }
 
     /// <summary>

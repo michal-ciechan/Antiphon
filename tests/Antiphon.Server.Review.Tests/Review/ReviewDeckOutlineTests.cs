@@ -104,13 +104,13 @@ public sealed class ReviewDeckOutlineTests
         write.Instructions.ShouldContain("This slide holds at most 120 words of prose", Case.Sensitive);
         ReviewDeckBuilder.RejectSlideAnswer("story")("""{"summary":{"headline":"x","why":"y","risk":{"level":"low"}}}""").ShouldNotBeNull();
 
-        var (written, _) = await ReviewDeckBuilder.AssembleSlideAsync(draft, Answer(), "story", ReviewDeckBuilder.FlowsBefore(story, 0), Read, CancellationToken.None);
+        var (written, _) = await ReviewDeckBuilder.AssembleSlideAsync(draft, Answer(), "story", ReviewDeckBuilder.FlowIndex(story, 0), Read, CancellationToken.None);
         written.ShouldNotBeNull().Kicker.ShouldBe(ReviewDeckOutline.StoryKicker);
         written.Columns[0].ShouldHaveSingleItem().ShouldBeOfType<DeckSummaryBlock>().Headline.Text.ShouldBe("Retry takes optional overrides");
         written.Columns[1].ShouldHaveSingleItem().ShouldBeOfType<DeckFlowBlock>().Id.ShouldBe("flow1");
 
-        ReviewDeckBuilder.FlowsBefore(story, 1).ShouldBe(1, "the story slide holds the first flow");
-        var (flow, _) = await ReviewDeckBuilder.AssembleSlideAsync(draft, Answer(), "flows", ReviewDeckBuilder.FlowsBefore(story, 1), Read, CancellationToken.None);
+        ReviewDeckBuilder.FlowIndex(story, 1).ShouldBe(1, "the story slide holds the first flow");
+        var (flow, _) = await ReviewDeckBuilder.AssembleSlideAsync(draft, Answer(), "flows", ReviewDeckBuilder.FlowIndex(story, 1), Read, CancellationToken.None);
         flow.ShouldNotBeNull().Kicker.ShouldBe("Call path");
         flow.Columns.ShouldHaveSingleItem().ShouldHaveSingleItem().ShouldBeOfType<DeckFlowBlock>().Id.ShouldBe("flow2");
     }
@@ -229,7 +229,7 @@ public sealed class ReviewDeckOutlineTests
             """;
         var first = Context(draft, pending, first: true);
         var (written, problems) = await ReviewDeckBuilder.AssembleSlideAsync(draft, firstAnswer, "story",
-            ReviewDeckBuilder.FlowsBefore(first, 0), Read, CancellationToken.None);
+            ReviewDeckBuilder.FlowIndex(first, 0), Read, CancellationToken.None);
         var summary = Summary(written.ShouldNotBeNull());
         var count = SummaryWords(summary);
         count.ShouldBeLessThanOrEqualTo(20);
@@ -255,7 +255,7 @@ public sealed class ReviewDeckOutlineTests
         const string why = "Each caller can choose a smaller retry limit";
         var (regenerated, notes) = await ReviewDeckBuilder.AssembleSlideAsync(draft, $$$"""
             {"summary":{"headline":"{{{title}}}","why":"{{{why}}}","risk":{"level":"low"}},"flows":[{{{Rule}}}]}
-            """, "story", ReviewDeckBuilder.FlowsBefore(next, 0), Read, CancellationToken.None);
+            """, "story", ReviewDeckBuilder.FlowIndex(next, 0), Read, CancellationToken.None);
         var exact = Summary(regenerated.ShouldNotBeNull());
         SummaryWords(exact).ShouldBe(20);
         (exact.Headline.Text, exact.Why.Text).ShouldBe((title, why));
@@ -264,9 +264,12 @@ public sealed class ReviewDeckOutlineTests
         story = story with { Slides = [regenerated, story.Slides[1]] };
         var finding = inputs.Findings.Single() with { Title = string.Join(" ", Enumerable.Repeat("risk", 18)) };
         var changed = Outlined(inputs with { Findings = [finding] }, outline);
-        var refreshed = ReviewDeckBuilder.RefreshEvidence(story, changed);
+        var refreshNotes = new List<string>();
+        var refreshed = ReviewDeckBuilder.RefreshEvidence(story, changed, problems: refreshNotes);
         var updated = Summary(refreshed.Slides[0]);
         SummaryWords(updated).ShouldBeLessThanOrEqualTo(20);
+        refreshNotes.ShouldContain(p => p.StartsWith("Before and after:", StringComparison.Ordinal)
+            && p.Contains($"26 -> {SummaryWords(updated)}", StringComparison.Ordinal));
         updated.Risk.ShouldBe(new DeckRisk("medium", new(reason + " The worst verified finding is major.", "verified")));
         updated.Totals.ShouldBe(summary.Totals);
         ReviewWalk.ToJson(Flow(refreshed.Slides[0])).ShouldBe(ReviewWalk.ToJson(Flow(regenerated)));
@@ -303,7 +306,7 @@ public sealed class ReviewDeckOutlineTests
                 var id = index == 0 ? "worker" : "rule";
                 var answer = DeckAnswer(index == 0 ? Worker : Rule).Replace($"\"{id}\"", $"\"{id}{suffix}\"", StringComparison.Ordinal);
                 var (slide, _) = await ReviewDeckBuilder.AssembleSlideAsync(draft, answer, section,
-                    ReviewDeckBuilder.FlowsBefore(saved, index), Read, CancellationToken.None);
+                    ReviewDeckBuilder.FlowIndex(saved, index), Read, CancellationToken.None);
                 var flow = Flow(slide.ShouldNotBeNull());
                 flow.Id.ShouldBe(index == 0 ? "flow2" : "flow1");
                 flow.Nodes.ShouldContain(n => n.Id == id + suffix);
@@ -314,7 +317,7 @@ public sealed class ReviewDeckOutlineTests
             }
         }
         var noBlock = saved.Slides[1] with { Columns = [saved.Slides[1].Columns[0]] };
-        ReviewDeckBuilder.FlowsBefore(saved with { Slides = [saved.Slides[0], noBlock] }, 1).ShouldBe(1);
+        ReviewDeckBuilder.FlowIndex(saved with { Slides = [saved.Slides[0], noBlock] }, 1).ShouldBe(1);
 
         var keys = ReviewDeckIncremental.Keys(whole.Story);
         keys.ShouldBe(["flow1", "story"]);

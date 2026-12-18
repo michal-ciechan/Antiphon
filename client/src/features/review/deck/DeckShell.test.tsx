@@ -163,7 +163,8 @@ describe('the React deck (GitHub #221)', () => {
       checkPath(true)
       await userEvent.click(within(screen.getByTestId('flow-toggle')).getByText('Before'))
       checkPath(false)
-      await userEvent.keyboard(storyAt)
+      // The switch keeps focus on a radio input, where the shell deliberately ignores shortcuts.
+      await userEvent.click(screen.getByRole('button', { name: 'Slide ' + storyAt + ': Releasing a lease' }))
       checkStory()
       await userEvent.keyboard('b')
       checkStory()
