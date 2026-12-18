@@ -313,6 +313,8 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                 missing.Settle().CreditKind.ShouldBeEmpty("joint-omission");
                 missing.Reason.ShouldBe("impact-selected-class");
             },
+            _ => w.RejectProof(Path.Combine(w.Candidate, "candidate.json"), d => d["remoteUrl"] = "https://github.com/other/repo",
+                "impact-journal-pin", "journal-origin"),
             _ => w.RejectProof(w.Plan, d => d["assemblyDigest"] = new string('a', 64), "impact-plan-assembly", "assembly-binding"),
             h =>
             {
@@ -478,8 +480,9 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         row["releaseId"]!.ToString().ShouldBe(release.Id);
         var carried = history.Policy.RequiredSuites.Length - 2;
         w.Assets.Count.ShouldBe(2);
-        foreach (var (name, asset) in w.Assets)
+        foreach (var (name, bytes) in w.Assets)
         {
+            var asset = System.Text.Encoding.UTF8.GetString(bytes);
             var doc = JsonNode.Parse(asset)!;
             doc["coverageScope"]!.ToString().ShouldBe("Impact");
             doc["executedGroups"]!.GetValue<int>().ShouldBe(6, "public-counts");
@@ -532,6 +535,8 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                 interrupted.StageGreen();
                 Should.Throw<IOException>(() => interrupted.Publish()).Message.ShouldContain("journal fault");
                 File.Exists(interrupted.Reservations).ShouldBeFalse();
+                File.Exists(Path.Combine(ReleaseAuthority.Dir(interrupted.Candidate), "publication-authority.json"))
+                    .ShouldBeFalse("no-authority-before-allocation");
                 interrupted.RecordFailure = false;
                 interrupted.Night.Clock = NightlyRunWorld.At("2026-12-19T00:01:00Z");
                 var retry = interrupted.Publish();
@@ -545,12 +550,15 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                 var original = late.Assets[asset];
                 late.Assets.Remove(asset);
                 late.Refuse("impact-remote-asset", "draft-deleted");
-                late.Assets[asset] = original + " ";
+                late.Assets[asset] = [.. original, 32];
                 late.Refuse("impact-remote-asset", "draft-changed");
                 late.Assets[asset] = original;
                 late.ViewTag = Final;
                 late.Refuse("impact-remote-release", "draft-tag");
                 late.ViewTag = null;
+                late.ViewId = "different";
+                late.Refuse("impact-remote-release", "draft-replaced");
+                late.ViewId = null;
             });
         late.HeadAnswer = history.D + "\trefs/heads/" + Line;
         late.Refuse("remote-candidate-moved", "retry-head");
@@ -566,6 +574,8 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         recovered.Resumed.ShouldBeTrue();
         late.Hub.Releases.Single().Id.ShouldBe(draft.Id);
         late.Hub.Releases.Single().Assets.Count.ShouldBe(2);
+        late.Assets.Count.ShouldBe(2, "recipient-recovered");
+        late.Assets["verification-summary.json"].ShouldBe(File.ReadAllBytes(Path.Combine(late.Candidate, "verification-summary.json")));
 
         using var fresh = new World(history);
         fresh.StageGreen();
@@ -654,6 +664,8 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         w.Remote.Set("refs/tags/" + Tag, "bad");
         w.Deny("tag-peel", "short");
         w.Remote.Set("refs/tags/" + Tag, history.C);
+        w.Peel = "";
+        w.Deny("tag-peel", "direct-without-peel");
         w.Peel = history.B;
         w.Deny("credited-sha-mismatch", "wrong-peel");
         w.Peel = null;
@@ -662,7 +674,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         w.ViewTag = null;
         const string summary = "verification-summary.json";
         var stored = w.Assets[summary];
-        w.Assets[summary] += " ";
+        w.Assets[summary] = [.. stored, 32];
         w.Deny("impact-remote-asset", "promotion-changed");
         w.Assets[summary] = stored;
         w.Remote.Set("refs/tags/" + Final, history.D);
@@ -746,11 +758,11 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         internal readonly FakeReleaseRemote Remote = new();
         internal readonly FakeReleaseGitHub Hub = new();
         internal readonly List<string[]> Validations = [];
-        internal readonly Dictionary<string, string> Assets = [];
+        internal readonly Dictionary<string, byte[]> Assets = [];
         internal string Notes = "", Status = "", Origin = NightlyRunOptions.DefaultRemoteUrl;
         internal bool InvalidPack, NonAncestor, StillDraft, RecordFailure, DropUpload;
         internal bool Decorated, OmitSelected, Invariant;
-        internal string? ViewTag, Peel;
+        internal string? ViewTag, ViewId, Peel;
         internal string? HeadAnswer;
         internal string Root => Night.Releases;
         internal string Sha { get; private set; }
@@ -1200,8 +1212,8 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             published["asset:release-manifest.json:digest"] = NightlyPaths.FileSha256(manifestPath);
             published["asset:verification-summary.json:digest"] = NightlyPaths.FileSha256(summaryPath);
             Write(PublishJournal, published);
-            Assets.Add("release-manifest.json", File.ReadAllText(manifestPath));
-            Assets.Add("verification-summary.json", File.ReadAllText(summaryPath));
+            Assets.Add("release-manifest.json", File.ReadAllBytes(manifestPath));
+            Assets.Add("verification-summary.json", File.ReadAllBytes(summaryPath));
             Hub.Seed(new FakeReleaseGitHub.StoredRelease { Id = releaseId, TagName = Tag, Url = releaseUrl, Assets = ["release-manifest.json", "verification-summary.json"] });
             Remote.Replace(("refs/heads/" + Line, Sha), ("refs/tags/" + Tag, Sha));
         }
@@ -1219,7 +1231,8 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
             {
                 var reference = args[^1];
                 if (!reference.EndsWith("^{}")) return new(0, new string('e', 40) + "\t" + reference);
-                if (Peel != null && reference == "refs/tags/" + Tag + "^{}") return new(0, Peel + "\t" + reference);
+                if (Peel != null && reference == "refs/tags/" + Tag + "^{}")
+                    return new(0, Peel.Length == 0 ? "" : Peel + "\t" + reference);
             }
             return answer;
         }
@@ -1246,14 +1259,16 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                     if (verb == "release-publish" && StillDraft) return new ReleaseGateGitHubResult(0, "", verb, null);
                     if (verb == "release-upload" && DropUpload) return new ReleaseGateGitHubResult(0, "", verb, null);
                     var file = verb == "release-upload" ? (string)args["asset"]! : "";
-                    var received = file.Length == 0 ? "" : File.ReadAllText(file);
+                    var received = file.Length == 0 ? Array.Empty<byte>() : File.ReadAllBytes(file);
                     var answer = Hub.Run(verb, args, directory);
                     if (file.Length > 0 && answer.ExitCode == 0) Assets.Add(Path.GetFileName(file), received);
                     if (verb == "release-view" && answer.Body is IDictionary body)
                     {
+                        args.Contains("assets").ShouldBeTrue("remote-asset-request");
                         if (ViewTag != null) body["tagName"] = ViewTag;
+                        if (ViewId != null) body["id"] = ViewId;
                         body["assets"] = Assets.Select(pair => Map(("name", pair.Key),
-                            ("digest", "sha256:" + TestSelectionJson.Sha256Text(pair.Value)))).ToArray();
+                            ("digest", "sha256:" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(pair.Value))))).ToArray();
                     }
                     return answer;
                 }

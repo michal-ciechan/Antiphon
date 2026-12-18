@@ -280,13 +280,16 @@ namespace Antiphon.Nightly
             switch (verb)
             {
                 case "release-view":
-                    return new[] { "release", "view", Arg("tag"), "--json", "id,name,url,isDraft,tagName" };
+                    return new[] { "release", "view", Arg("tag"), "--json", arguments?.Contains("assets") == true
+                        ? "id,name,url,isDraft,tagName,assets" : "id,name,url,isDraft,tagName" };
                 case "release-create":
                     var create = new List<string> { "release", "create", Arg("tag"), "--verify-tag", "--draft", "--title", Arg("tag"), "--notes-file", Arg("notesFile") };
                     if (arguments != null && arguments.Contains("prerelease") && PsValue.IsTrue(arguments["prerelease"])) create.Add("--prerelease");
                     return create;
                 case "release-upload":
-                    return new[] { "release", "upload", Arg("tag"), Arg("asset"), "--clobber" };
+                    return arguments?.Contains("createOnly") == true
+                        ? new[] { "release", "upload", Arg("tag"), Arg("asset") }
+                        : new[] { "release", "upload", Arg("tag"), Arg("asset"), "--clobber" };
                 case "release-publish":
                     return new[] { "release", "edit", Arg("tag"), "--draft=false" };
                 default:
