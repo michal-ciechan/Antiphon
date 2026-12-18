@@ -317,6 +317,19 @@ namespace Antiphon.Nightly
                     Adopt(summary, "candidateId", ref SourceCandidateId, "seed-summary-candidate-mismatch");
                     declaredTiming = PsValue.Str(PsValue.Prop(summary, "timingRoot"));
                 }
+                else
+                {
+                    // A stopped executor leaves its full identity. Use it before the short-ID
+                    // fallback, which cannot distinguish siblings or represent every legal ID.
+                    var ownerPath = Path.Combine(_root, "owner.json");
+                    if (File.Exists(ownerPath))
+                    {
+                        NoLink(_links, ownerPath, _force);
+                        var owner = NightlyJson.ParseText(ReadInput(ownerPath, false), 1024, true) ?? throw new NightlyRefusal("seed-owner-schema");
+                        Claim(owner, "runId", ref SourceRunId);
+                        declaredTiming = PsValue.Str(PsValue.Prop(owner, "timingRoot"));
+                    }
+                }
                 var inRunPlans = 0;
                 foreach (var name in Directory.EnumerateFiles(_root))
                 {
