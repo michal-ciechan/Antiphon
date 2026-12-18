@@ -9,6 +9,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Review.Workflows;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -145,7 +146,7 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
         using (var refresh = await client.PostAsync($"/api/review-runs/{seeded.RunId}/refresh", null, ct))
             refresh.StatusCode.ShouldBe(HttpStatusCode.Accepted, await refresh.Content.ReadAsStringAsync(ct));
 
-        using (var asAuthor = new HttpRequestMessage(HttpMethod.Post, $"/api/review-runs/{seeded.RunId}/rounds") { Content = JsonContent.Create(new { }) })
+        using (var asAuthor = seeded.Click())
         {
             asAuthor.Headers.Add("X-Review-Viewer", "author");
             using var refused = await client.SendAsync(asAuthor, ct);
@@ -162,7 +163,7 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
         }
         (await GateAsync(seeded.RunId, ct)).Status.ShouldBe(ReviewQueueItemStatus.Unassigned);
 
-        using var response = await client.PostAsJsonAsync($"/api/review-runs/{seeded.RunId}/rounds", new { steerPrompt = "Check the new commits" }, ct);
+        using var response = await client.SendAsync(seeded.Click("Check the new commits"), ct);
         response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(ct));
         var gate = await GateAsync(seeded.RunId, ct);
         (gate.Status, gate.Decision, gate.DecidedBy, gate.SteerPrompt)
@@ -177,7 +178,7 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
 
         // Not behind, parked at the gate: a person's request is the gate's Another round too.
         var parked = await SeedAsync(ct);
-        using var again = await client.PostAsJsonAsync($"/api/review-runs/{parked.RunId}/rounds", new { }, ct);
+        using var again = await client.SendAsync(parked.Click(), ct);
         again.StatusCode.ShouldBe(HttpStatusCode.OK, await again.Content.ReadAsStringAsync(ct));
         (await GateAsync(parked.RunId, ct)).Decision.ShouldBe(ReviewGateDecision.AnotherRound);
     }
@@ -197,15 +198,54 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
         before.BehindCommits.ShouldBe(3);
         var notice = before.BehindNoticeCommentId.ShouldNotBeNull();
         notice.ShouldNotBeEmpty();
-        using var response = await client.PostAsJsonAsync(seeded.Rounds, new { steerPrompt = "  Review this change  " }, ct);
+        using var response = await client.SendAsync(seeded.Click("  Review this change  "), ct);
         response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(ct));
         var queued = await AssertQueuedAsync(seeded, "Review this change", ct);
         (await response.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("paused").GetProperty("by").GetString().ShouldBe("ops");
-        using var busy = await client.PostAsJsonAsync(seeded.Rounds, new { }, ct);
+        using var busy = await client.SendAsync(seeded.Click("  Review this change  "), ct);
         await AssertProblemAsync(busy, HttpStatusCode.Conflict, "review_run_busy");
         var stillQueued = await AssertQueuedAsync(seeded, "Review this change", ct);
         AssertSameWork(queued, stillQueued);
         await IntakeAsync(seeded, queued, ct, restart: true, notice: notice);
+
+        // After intake, park the same run at the same node in a later iteration. Replay the original HTTP request.
+        var later = Guid.NewGuid();
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var run = await db.ReviewRuns.Include(r => r.Nodes).SingleAsync(r => r.Id == seeded.RunId, ct);
+            run.Status = ReviewRunStatus.AtGate;
+            run.Stage = ReviewStage.HumanGate;
+            run.WaitingOn = ReviewWaitingOn.Humans;
+            db.ReviewNodeExecutions.Add(new ReviewNodeExecution
+            {
+                Id = Guid.NewGuid(), RunId = run.Id, NodeId = "human-approve", Kind = ReviewNodeKind.Gate, Iteration = 2,
+                Sequence = run.Nodes.Max(n => n.Sequence) + 1, Status = ReviewNodeStatus.Waiting, StartedAt = SeedTime.AddDays(2),
+            });
+            db.ReviewGates.Add(new ReviewGate
+            {
+                Id = later, RunId = run.Id, NodeId = "human-approve", Kind = ReviewGateKind.ApprovalGate, Iteration = 2,
+                Status = ReviewQueueItemStatus.Unassigned, OpenedAt = SeedTime.AddDays(2),
+            });
+            await db.SaveChangesAsync(ct);
+        }
+        var waiting = await RunAsync(seeded.RunId, ct);
+        using var replay = await client.SendAsync(seeded.Click("  Review this change  "), ct);
+        (await AssertProblemAsync(replay, HttpStatusCode.Conflict, "review_gate_changed")).ShouldContain("gate");
+        using var missing = await client.PostAsJsonAsync(seeded.Rounds, new { }, ct);
+        await AssertProblemAsync(missing, HttpStatusCode.Conflict, "review_gate_changed");
+        var after = await RunAsync(seeded.RunId, ct);
+        after.Status.ShouldBe(ReviewRunStatus.AtGate);
+        after.Round.ShouldBe(4);
+        AssertSameWork(waiting, after);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var gate = await scope.ServiceProvider.GetRequiredService<AppDbContext>().ReviewGates.SingleAsync(g => g.Id == later, ct);
+            gate.Status.ShouldBe(ReviewQueueItemStatus.Unassigned);
+            gate.Decision.ShouldBeNull();
+            gate.DecidedBy.ShouldBeNull();
+        }
+        DecisionPosts(seeded).Length.ShouldBe(1);
 
         // The gate and its work must roll back together, even after EF sent the writes.
         var failed = await ApprovalAsync(ct);
@@ -227,7 +267,7 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
             var store = scope.ServiceProvider.GetRequiredService<IReviewWorkflowExecutorStore>();
             (await store.ClaimableRunIdsAsync(SeedTime, ct)).ShouldNotContain(failed.RunId);
         }
-        using var retry = await client.PostAsJsonAsync(failed.Rounds, new { }, ct);
+        using var retry = await client.SendAsync(failed.Click(), ct);
         retry.StatusCode.ShouldBe(HttpStatusCode.OK, await retry.Content.ReadAsStringAsync(ct));
         await IntakeAsync(failed, await AssertQueuedAsync(failed, null, ct), ct, notice: original.Run.BehindNoticeCommentId.ShouldNotBeNull());
 
@@ -244,7 +284,7 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
         };
         try
         {
-            using var loser = await client.PostAsJsonAsync(race.Rounds, new { }, ct);
+            using var loser = await client.SendAsync(race.Click(), ct);
             await AssertProblemAsync(loser, HttpStatusCode.Conflict, "review_gate_decided");
         }
         finally
@@ -270,7 +310,7 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
             ("reader", "review_gate_repo_permission", "needs write permission"),
         })
         {
-            using var request = new HttpRequestMessage(HttpMethod.Post, review.Rounds) { Content = JsonContent.Create(new { }) };
+            using var request = review.Click();
             request.Headers.Add("X-Review-Viewer", viewer);
             using var refused = await client.SendAsync(request, ct);
             (await AssertProblemAsync(refused, HttpStatusCode.Forbidden, code)).ShouldContain(reason);
@@ -279,7 +319,7 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
 
         var restricted = await ApprovalAsync(ct, restricted: true);
         var blocked = await BehindAsync(restricted, ct);
-        using var conflict = await client.PostAsJsonAsync(restricted.Rounds, new { }, ct);
+        using var conflict = await client.SendAsync(restricted.Click(), ct);
         var message = await AssertProblemAsync(conflict, HttpStatusCode.Conflict, "review_run_at_gate");
         foreach (var text in new[] { message, BehindComment(restricted), Status(restricted, PushedHead) })
         {
@@ -288,9 +328,37 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
             text.ShouldNotContain("/antiphon recheck");
         }
         await AssertUnchangedAsync(restricted, blocked, ct);
-        using var allowed = await client.PostAsJsonAsync(review.Rounds, new { }, ct);
+        using var allowed = await client.SendAsync(review.Click(), ct);
         allowed.StatusCode.ShouldBe(HttpStatusCode.OK, await allowed.Content.ReadAsStringAsync(ct));
         await AssertQueuedAsync(review, null, ct);
+
+        using var agent = factory.CreateClient();
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var keys = scope.ServiceProvider.GetRequiredService<ByoaKeyService>();
+            var key = await keys.CreateAsync(new("ops", "ops", null, null, null), new("round writer", [ByoaScopes.ReviewsWrite]), ct);
+            agent.DefaultRequestHeaders.Add(ByoaAuth.HeaderName, key.Secret);
+        }
+        var approval = await ApprovalAsync(ct);
+        var ordinary = await SeedAsync(ct, routeOutcome: "findings");
+        var approvalBefore = await BehindAsync(approval, ct);
+        var reviewBefore = await BehindAsync(ordinary, ct);
+        using var approvalAttempt = await agent.SendAsync(approval.Click(), ct);
+        using var reviewAttempt = await agent.SendAsync(ordinary.Click(), ct);
+        (approvalAttempt.StatusCode, reviewAttempt.StatusCode).ShouldBe((HttpStatusCode.Forbidden, HttpStatusCode.Forbidden));
+        await AssertProblemAsync(approvalAttempt, HttpStatusCode.Forbidden, "byoa_key_not_allowed");
+        await AssertProblemAsync(reviewAttempt, HttpStatusCode.Forbidden, "byoa_key_not_allowed");
+        await AssertUnchangedAsync(approval, approvalBefore, ct);
+        await AssertUnchangedAsync(ordinary, reviewBefore, ct);
+
+        // A write-only key can still request a recheck away from a human gate.
+        var merge = await MergeAsync(ct);
+        await BehindAsync(merge, ct);
+        using var stale = await client.SendAsync((merge with { GateId = review.GateId }).Click(), ct);
+        await AssertProblemAsync(stale, HttpStatusCode.Conflict, "review_gate_changed");
+        using var recheck = await agent.PostAsJsonAsync(merge.Rounds, new { }, ct);
+        recheck.StatusCode.ShouldBe(HttpStatusCode.OK, await recheck.Content.ReadAsStringAsync(ct));
+        (await RunAsync(merge.RunId, ct)).Iterations.Single(i => i.Iteration == 2).Trigger.ShouldBe("recheck");
 
         // Neither half of the parked identity alone confers decision authority.
         foreach (var mismatch in new[] { "node", "iteration", "merge" })
@@ -949,7 +1017,10 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
 
         const string review = "257001", recheck = "257002";
         using var poller = Start();
-        host.ContainsPullRequest = (target, number) => target.Repo == CommandRepo && number == seed.Number;
+        const int otherPr = 25709;
+        const string postingLogin = "review-app[bot]";
+        host.PostingLogin = target => target.Repo == CommandRepo ? postingLogin : null;
+        host.ContainsPullRequest = (target, number) => target.Repo == CommandRepo && (number == seed.Number || number == otherPr);
         try
         {
             host.Comment(seed.Number, review, "ops", "MEMBER", "/antiphon review", clock.GetUtcNow().UtcDateTime);
@@ -989,16 +1060,40 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
             (await pass).Error.ShouldBeNull();
             (await ClaimAsync(recheck)).AcknowledgedAt.ShouldBeNull();
             Received(recheck).ShouldBeEmpty();
+            // None of these is a receipt. Each matches two of the PR, posting login and full stored reply.
+            var now = clock.GetUtcNow().UtcDateTime;
+            host.Comment(otherPr, "copy", postingLogin, "NONE", committed.Reply!, now);
+            host.Comment(seed.Number, "impostor", "review-app", "NONE", committed.Reply!, now);
+            host.Comment(seed.Number, "quote", postingLogin, "NONE", "Quoted: " + committed.Reply, now);
+            // A copied tag cannot suppress the command before a durable claim exists either.
+            const string third = "257003";
+            host.Comment(seed.Number, "forged", "other", "NONE", ReviewCommand.AnswerTag(third), now);
+            host.Comment(seed.Number, third, "ops", "MEMBER", "/antiphon review", now);
             using var restarted = Start();
             (await restarted.PollRepositoryAsync(repo, "test", ct)).Error.ShouldBeNull();
             Received(recheck).Single().ShouldBe(committed.Reply);
             (await ClaimAsync(recheck)).AcknowledgedAt.ShouldNotBeNull();
+            Received(review).Single().ShouldBe(delivered.Reply);
+            Received(third).Single().ShouldBe((await ClaimAsync(third)).Reply);
+
+            // A post that succeeded before the stamp was lost must not be sent again.
+            await using (var scope = factory.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var claim = await db.Set<ReviewPollingCommandClaim>().SingleAsync(c => c.RepositoryKey == CommandIdentity.Key && c.CommentId == review, ct);
+                claim.AcknowledgedAt = null;
+                await db.SaveChangesAsync(ct);
+            }
+            host.Comment(seed.Number, "genuine", postingLogin, "NONE", delivered.Reply + $"\n\n<!-- antiphon-write:{Guid.NewGuid():N} -->", now);
+            (await restarted.PollRepositoryAsync(repo, "test", ct)).Error.ShouldBeNull();
+            (await ClaimAsync(review)).AcknowledgedAt.ShouldNotBeNull();
             Received(review).Single().ShouldBe(delivered.Reply);
         }
         finally
         {
             host.BeforeConversationReply = null;
             host.ContainsPullRequest = null;
+            host.PostingLogin = null;
         }
     }
 
@@ -1179,6 +1274,16 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
     private sealed record Seeded(Guid RunId, Guid GateId, int Number, ScriptedPr Pr, string Repo)
     {
         public string Rounds => $"/api/review-runs/{RunId}/rounds";
+
+        public HttpRequestMessage Click(string? steer = null)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, Rounds)
+            {
+                Content = steer is null ? JsonContent.Create(new { }) : JsonContent.Create(new { steerPrompt = steer }),
+            };
+            request.Headers.Add("X-Review-Gate-Id", GateId.ToString());
+            return request;
+        }
     }
 
     private sealed class RepoAccess(IHttpContextAccessor http, ConcurrentDictionary<string, int> listCalls) : IReviewRepoAccess
