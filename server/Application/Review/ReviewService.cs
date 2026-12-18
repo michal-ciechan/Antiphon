@@ -1307,16 +1307,17 @@ public sealed partial class ReviewService(
     /// <summary>The longest steer prompt a round request takes.</summary>
     public const int MaxSteerPromptLength = 4000;
 
-    /// <summary>
-    /// <c>POST /api/review-runs/{id}/rounds</c>: a signed-in person's round request. GitHub #310: at a human gate it is that gate's
-    /// Another round, decided as them; pushes, commands and reconciliation stay refused there.
-    /// </summary>
-    public async Task<ReviewRunDetailDto> RequestRoundAsync(Guid runId, string? steerPrompt, string actor, CancellationToken ct)
+    public Task<ReviewRunDetailDto> RequestRoundAsync(Guid runId, string? steerPrompt, string actor, CancellationToken ct) =>
+        RequestRoundFromViewerAsync(runId, steerPrompt, actor, null, ct);
+
+    /// <summary>GitHub #310: only a person's request naming the current human gate can decide it as Another round.</summary>
+    public async Task<ReviewRunDetailDto> RequestRoundFromViewerAsync(Guid runId, string? steerPrompt, string actor,
+        Guid? expectedGateId, CancellationToken ct)
     {
         // Wait for any in-flight behind edit and keep the gate through the caught-up edit.
         // Poller commands and reconciliation already own this gate and call the inner overload.
         using var syncGate = await EnterRunSyncAsync(runId, ct);
-        return await RequestRoundAsync(runId, steerPrompt, actor, null, ct, fresh: null, byPerson: true);
+        return await RequestRoundAsync(runId, steerPrompt, actor, null, ct, fresh: null, fromViewer: true, expectedGateId: expectedGateId);
     }
 
     /// <summary>
@@ -1333,7 +1334,7 @@ public sealed partial class ReviewService(
         RequestRoundAsync(runId, steerPrompt, actor, marker, ct, fresh: null);
 
     internal async Task<ReviewRunDetailDto> RequestRoundAsync(Guid runId, string? steerPrompt, string actor, string? marker,
-        CancellationToken ct, CodeHostPullRequest? fresh, bool reopen = false, bool byPerson = false)
+        CancellationToken ct, CodeHostPullRequest? fresh, bool reopen = false, bool fromViewer = false, Guid? expectedGateId = null)
     {
         using var attribution = CodeHostCallContext.Refresh(runId);
         var run = await store.FindRunAsync(Scope, runId, ReviewRunGraph.Walk, tracked: true, ct)
@@ -1356,22 +1357,33 @@ public sealed partial class ReviewService(
         // A push can leave a human gate open. Only the person's POST may decide it, through the normal decision lock.
         var atGate = run.Status == ReviewRunStatus.AtGate || parked?.Kind == ReviewNodeKind.Gate;
         List<ReviewGate>? open = null;
+        ReviewGate? gate = null;
         if (run.BehindHeadSha is not null || atGate)
         {
             open = await work.OpenGatesTrackedAsync(run.Id, ct);
-            var (gate, _) = HumanGate(run, open, parked, fallback: run.BehindHeadSha is null);
-            if (gate is not null || run.BehindHeadSha is null)
-            {
-                var offersRound = gate is not null && OffersAnotherRound(gate, await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct));
-                if (byPerson && gate is not null && offersRound)
-                    return await DecideAsync(gate.Id, new GateDecisionRequest(ReviewGateDecision.AnotherRound, steer), ct);
+            (gate, _) = HumanGate(run, open, parked, fallback: run.BehindHeadSha is null);
+        }
+        // Keys decide only through the explicit decision route, which requires reviews.approve.
+        if (gate is not null && viewer.ByoaKeyId is not null)
+            throw new ForbiddenException("Sign in to request another round at a human gate.", "byoa_key_not_allowed");
+        if (fromViewer && expectedGateId != gate?.Id)
+        {
+            if (run.Status is ReviewRunStatus.Queued or ReviewRunStatus.Running)
+                throw RoundTakenMeanwhile(run.Id);
+            throw new ConflictException("The requested gate is missing or has changed. Refresh the run and check the current gate.",
+                "review_gate_changed");
+        }
+        if (gate is not null || (atGate && run.BehindHeadSha is null))
+        {
+            var offersRound = gate is not null && OffersAnotherRound(gate, await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct));
+            if (fromViewer && gate is not null && offersRound)
+                return await DecideAsync(gate.Id, new GateDecisionRequest(ReviewGateDecision.AnotherRound, steer), ct);
 
-                var gateNode = parked?.Kind == ReviewNodeKind.Gate ? parked.NodeId : "human";
-                var advice = offersRound
-                    ? "A person who may decide the gate reviews the latest changes with Another round there (or Review latest changes on the run page), with an optional steer prompt."
-                    : "Open the gate to see the available decisions.";
-                throw new ConflictException($"Review run {run.Id} is waiting at its {gateNode} gate. {advice}", "review_run_at_gate");
-            }
+            var gateNode = parked?.Kind == ReviewNodeKind.Gate ? parked.NodeId : "human";
+            var advice = offersRound
+                ? "A person who may decide the gate reviews the latest changes with Another round there (or Review latest changes on the run page), with an optional steer prompt."
+                : "Open the gate to see the available decisions.";
+            throw new ConflictException($"Review run {run.Id} is waiting at its {gateNode} gate. {advice}", "review_run_at_gate");
         }
 
         var now = Now();

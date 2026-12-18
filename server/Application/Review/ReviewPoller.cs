@@ -456,7 +456,6 @@ public sealed partial class ReviewPoller(
         var memory = _comments.GetOrAdd(repositoryKey, _ => new CommentMemory());
         var since = memory.Cursor ?? floor;
         var comments = await binding.Host.ListConversationCommentsAsync(binding.Target, since, ct);
-        var answered = comments.SelectMany(c => ReviewCommand.AnsweredIds(c.Body)).ToHashSet(StringComparer.Ordinal);
 
         // The cursor is the newest comment seen (the listing's since is inclusive), held back to the
         // oldest command that failed for a transient reason so the next pass retries it.
@@ -476,14 +475,7 @@ public sealed partial class ReviewPoller(
                 continue;
             }
 
-            // Only the durable claim can suppress a fix check. A repository listing can include
-            // a copied tag from another PR or a comment with no verifiable author.
-            if (command.Verb != ReviewCommand.CheckFixes && answered.Contains(comment.Id))
-            {
-                memory.Remember(comment.Id);
-                continue;
-            }
-
+            // A copied answer tag cannot suppress a command. TryHandleCommandAsync checks its durable claim.
             try
             {
                 if (await TryHandleCommandAsync(store, decisions, work, binding, repo, name, repositoryKey, open, comment, command, marker, tally, ct))
@@ -609,8 +601,8 @@ public sealed partial class ReviewPoller(
     /// <summary>
     /// Resends the stored replies of commands this repository accepted but never acknowledged (a
     /// crash after commit, or a failed send), oldest first and at most
-    /// <see cref="MaxAcknowledgementsPerPass"/> per queue per pass. An ordinary reply already on the PR (its answer tag is in
-    /// a comment listed since the claim) is stamped instead. The command itself is never run again.
+    /// <see cref="MaxAcknowledgementsPerPass"/> per queue per pass. An ordinary reply already posted by this account
+    /// on the intended PR is stamped instead. The command itself is never run again.
     /// </summary>
     private async Task ReconcileAcknowledgementsAsync(IReviewPollingStore store, IUnitOfWork work, CodeHostBinding binding, string name, string repositoryKey,
         DateTime floor, IReadOnlyDictionary<int, CodeHostOpenPullRequest> open, Tally tally, CancellationToken ct)
@@ -628,12 +620,11 @@ public sealed partial class ReviewPoller(
         if (pending.Count == 0)
             return;
 
-        HashSet<string> answered;
+        ILookup<int, CodeHostConversationComment> comments;
         try
         {
             var since = pending.Min(claim => claim.ClaimedAt) ?? floor;
-            answered = (await binding.Host.ListConversationCommentsAsync(binding.Target, since, ct))
-                .SelectMany(comment => ReviewCommand.AnsweredIds(comment.Body)).ToHashSet(StringComparer.Ordinal);
+            comments = (await binding.Host.ListConversationCommentsAsync(binding.Target, since, ct)).ToLookup(c => c.PrNumber);
         }
         catch (CodeHostException ex)
         {
@@ -643,14 +634,27 @@ public sealed partial class ReviewPoller(
 
         foreach (var claim in pending)
         {
-            if (answered.Contains(claim.CommentId))
+            var prNumber = claim.PrNumber!.Value;
+            var reply = claim.Reply!;
+            var matches = comments[prNumber].Where(c => ReviewPublications.MatchesStoredReply(c.Body, reply)).ToList();
+            if (reply.Length > 0 && matches.Count > 0)
             {
-                await store.MarkAcknowledgedAsync(repositoryKey, claim.CommentId, Now(), onlyPending: true, ct);
-                continue;
+                // REST distinguishes an app's [bot] login from the account with its bare slug.
+                string? login = null;
+                await ActAsync(tally, $"verify reply on #{prNumber}", async () =>
+                {
+                    login = await binding.Host.GetPostingLoginAsync(binding.Target with { PrNumber = prNumber }, ct);
+                }, ct);
+                if (string.IsNullOrWhiteSpace(login) || login.Equals("ghost", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (matches.Any(c => string.Equals(c.AuthorLogin, login, StringComparison.OrdinalIgnoreCase)))
+                {
+                    await store.MarkAcknowledgedAsync(repositoryKey, claim.CommentId, Now(), onlyPending: true, ct);
+                    continue;
+                }
             }
 
-            var prNumber = claim.PrNumber!.Value;
-            await AcknowledgeAsync(store, work, binding, name, repositoryKey, claim.CommentId, prNumber, claim.Reply!, ct,
+            await AcknowledgeAsync(store, work, binding, name, repositoryKey, claim.CommentId, prNumber, reply, ct,
                 open.GetValueOrDefault(prNumber)?.HeadSha);
         }
     }

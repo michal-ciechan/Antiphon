@@ -657,9 +657,11 @@ public static class ReviewRunEndpoints
             Results.Ok(await service.CloseAsync(id, request?.Reason, ct)))
             .AllowRepositoryReview();
 
-        // A manual review round with an optional steer; 409 at a gate (decide it instead), when finished or busy.
-        runs.MapPost("/{id:guid}/rounds", async (Guid id, ReviewRoundRequest? request, ReviewService service, ReviewViewer viewer, CancellationToken ct) =>
-            Results.Ok(await service.RequestRoundAsync(id, request?.SteerPrompt, viewer.Login, ct)))
+        // A gated click names the gate the viewer saw. A plain round cannot decide a newly opened gate.
+        runs.MapPost("/{id:guid}/rounds", async (Guid id, ReviewRoundRequest? request,
+            [Microsoft.AspNetCore.Mvc.FromHeader(Name = "X-Review-Gate-Id")] Guid? expectedGateId,
+            ReviewService service, ReviewViewer viewer, CancellationToken ct) =>
+            Results.Ok(await service.RequestRoundFromViewerAsync(id, request?.SteerPrompt, viewer.Login, expectedGateId, ct)))
             .AllowRepositoryReview();
 
         // CARD-2540 (GitHub #297): pause or resume automatic rounds on the run's PR (as /antiphon pause and resume do), with an optional
