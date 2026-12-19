@@ -343,6 +343,212 @@ public sealed class C2546WorkspaceSlotObservationTests
         }
     }
 
+    [Test]
+    public async Task UpgradeKeepsRefusalsAndStuckReleasesOffTheFirstPage(CancellationToken ct)
+    {
+        await using var peer = await _host.ConnectPeerAsync();
+        await using var rig = await ReleaseRig(peer);
+        const string offline = "offline";
+        await using var db = rig.NewDb();
+        // Persist the old warning formats, before a preparation id was included in the text.
+        var older = Enumerable.Range(0, 50).Select(i => Seed(offline, "ws-01", i % 2 == 0, 3)).ToArray();
+        var ambiguous = Seed(rig.RunnerId, "ws-02", true, 3);
+        db.Add(Preparation(ambiguous.Id, rig.RunnerId, Guid.NewGuid(), rig.Now));
+        var partial = Seed(rig.RunnerId, "ws-03", false, 2);
+        await db.SaveChangesAsync(ct);
+        var later = await rig.SeedAsync(task =>
+        {
+            task.Status = AgentTaskStatus.Succeeded;
+            task.CompletedAt = rig.Now;
+            task.RemoteWorktreePath = "/work/worktrees/ws-04";
+            task.RemoteWorkspaceSlotId = "ws-04";
+            task.RemoteWorkspaceSlotGeneration = 1;
+        });
+        peer.Reply = frame => frame.Operation != PhoneHomeOperation.WorkspaceSlotRelease ? null
+            : frame.Payload!.Value.GetProperty("slotId").GetString() == "ws-03" ? Refusal(frame)
+            : Result(frame, new PhoneHomeWorkspaceSlotReleaseResponse("released", "ws-04", 1));
+
+        (await Reconcile(rig, ct)).ShouldBe(1, "old warnings cannot hide a later eligible lease");
+        (await rig.ReadTaskAsync(later)).RemoteWorkspaceSlotReleasedAt.ShouldBe(rig.Now);
+        (await Reconcile(rig, ct)).ShouldBe(0);
+        peer.RequestCount(PhoneHomeOperation.WorkspaceSlotRelease).ShouldBe(2);
+        var store = new WorkspaceSlotReleaseStore(db);
+        foreach (var task in new[] { older[0], older[1], partial })
+        {
+            var history = (await store.ReadHistoryAsync(task, ct)).ShouldNotBeNull();
+            history.Refusals.ShouldBe(3);
+            history.Stuck.ShouldBeTrue();
+            await RecordRelease(rig, task, ct);
+            (await rig.ReadTaskAsync(task.Id)).RemoteWorkspaceSlotReleasedAt.ShouldBe(rig.Now);
+        }
+        await Should.ThrowAsync<ConflictException>(() => RecordRelease(rig, ambiguous, ct));
+        (await rig.ReadTaskAsync(ambiguous.Id)).RemoteWorktreePath.ShouldBe("/work/worktrees/ws-02");
+        var attention = new AttentionService(new AttentionStore(db), _host.Local, Options.Create(new SupervisionSettings()),
+            Options.Create(new DelegationSettings { WorkspaceSlotsEnabled = true }), Clock, NullLogger<AttentionService>.Instance,
+            runnerDirectory: _host.Directory);
+        var warning = (await attention.GetAsync(ct, includeProgressProbe: false)).Items
+            .Single(i => i.TaskId == ambiguous.Id && i.Kind.ToString() == Kind);
+        warning.Severity.ShouldBe(AlertSeverity.Warning);
+        warning.Actions.ShouldBeEmpty();
+        (warning.Headline + warning.Evidence).ShouldContain("ws-02");
+
+        AgentTask Seed(string runner, string slot, bool master, int count)
+        {
+            var id = Guid.NewGuid();
+            var at = rig.Now.AddMinutes(-1);
+            var task = new AgentTask
+            {
+                Id = id, RootTaskId = id, Attempt = 1, RunnerId = runner, Status = AgentTaskStatus.Succeeded,
+                CreatedAt = at, CompletedAt = at, RemoteWorktreePath = "/work/worktrees/" + slot,
+                RemoteWorkspaceSlotId = slot, RemoteWorkspaceSlotGeneration = 1,
+            };
+            db.Add(task);
+            db.Add(Preparation(id, runner, runner == offline ? Guid.NewGuid() : rig.Live.RunnerStoreId, at));
+            var reason = master ? WorkspaceSlotCodes.UnknownSlot : WorkspaceSlotCodes.GenerationMismatch;
+            var tuple = $"slot {slot} generation 1 task attempt 1";
+            for (var n = 1; n <= count; n++)
+                Warn($"{WorkspaceSlotCodes.ReleaseUnknown}: {tuple} was refused as {reason} by runner '{runner}' (attempt {n} of 3).");
+            if (count == 3)
+                Warn($"{WorkspaceSlotCodes.ReleaseStuck}: {tuple} " + (master
+                    ? $"is unknown to runner '{runner}' after 3 attempts; nothing asks it again. "
+                    : $"was refused by runner '{runner}' after 3 attempts ({reason}). Automatic retries stopped. ")
+                    + "Find the runner that holds the lease and release it there, or record the release with "
+                    + $"POST /api/session-runners/{runner}/workspace-slots/{slot}/record-release.");
+            return task;
+
+            void Warn(string detail) => db.Add(new AgentTaskEvent
+                { Id = Guid.NewGuid(), AgentTaskId = id, Type = AgentTaskEventType.Warning, Detail = detail, At = at });
+        }
+    }
+
+    [Test]
+    public async Task ReturningStoreReusesItsOwnSuccessfulPreparation(CancellationToken ct)
+    {
+        var capabilities = new RunnerCapabilitiesDto("InboxConhost", "inbox", "test", false,
+            Features: [RunnerCapabilityFeatures.WorkspaceSlotV1]);
+        await using var replacement = await _host.ConnectPeerAsync(capabilities: capabilities);
+        await using var rig = await ReleaseRig(replacement);
+        var id = await rig.SeedAsync();
+        var original = Preparation(id, rig.RunnerId, Guid.NewGuid(), rig.Now.AddYears(-1));
+        await using (var db = rig.NewDb())
+        {
+            db.Add(original);
+            await db.SaveChangesAsync(ct);
+        }
+        const string slot = "ws-01";
+        const string path = "/work/worktrees/ws-01";
+        var lease = new PhoneHomeWorkspaceMirrorResponse(path, SlotId: slot, Generation: 1);
+        replacement.Reply = frame => frame.Operation switch
+        {
+            PhoneHomeOperation.WorkspaceMirror => Result(frame, lease),
+            PhoneHomeOperation.WorkspaceSlotRelease => Refusal(frame),
+            _ => null,
+        };
+        var second = await Prepare(replacement);
+        second.PreparationId.ShouldNotBe(original.PreparationId);
+        second.RunnerStoreId.ShouldBe(rig.Live.RunnerStoreId.ToString("D"));
+        await using var target = await ConnectRedirectAsync();
+        await OccupyRedirect(rig, ct);
+        _host.Directory.ApplyState(rig.RunnerId, new(true, Clock.GetUtcNow(), "drain", Redirect, false, null, null, null));
+        try
+        {
+            for (var i = 0; i < 3; i++) await rig.TickAsync();
+            replacement.RequestCount(PhoneHomeOperation.WorkspaceSlotRelease).ShouldBe(3);
+            await RecordRelease(rig, await rig.ReadTaskAsync(id), ct);
+            await rig.TickAsync();
+        }
+        finally { _host.Directory.ApplyState(rig.RunnerId, new(false, null, null, null, false, null, null, null)); }
+
+        // The queued task comes back to its first runner after the original store returns.
+        await using (var db = rig.NewDb())
+        {
+            var task = await db.AgentTasks.SingleAsync(t => t.Id == id, ct);
+            task.RunnerId.ShouldBe(Redirect);
+            task.RemoteWorkspaceSlotReleasedAt.ShouldBe(rig.Now);
+            task.RunnerId = rig.RunnerId;
+            await db.SaveChangesAsync(ct);
+        }
+        RetireAndClear();
+        await using var returning = await _host.ConnectPeerAsync(storeId: Guid.Parse(original.RunnerStoreId), capabilities: capabilities);
+        _host.Directory.MarkRecovered(_host.Directory.SnapshotLive(rig.RunnerId));
+        try
+        {
+            var calls = 0;
+            returning.Reply = frame => frame.Operation switch
+            {
+                PhoneHomeOperation.WorkspaceMirror => Result(frame, lease),
+                PhoneHomeOperation.WorkspaceSlotRelease => ++calls == 1 ? Refusal(frame)
+                    : Result(frame, new PhoneHomeWorkspaceSlotReleaseResponse("released", slot, 1)),
+                _ => null,
+            };
+            (await Prepare(returning)).PreparationId.ShouldBe(original.PreparationId);
+            await using (var db = rig.NewDb())
+            {
+                var task = await db.AgentTasks.SingleAsync(t => t.Id == id, ct);
+                task.Status = AgentTaskStatus.Succeeded;
+                task.CompletedAt = rig.Now;
+                await db.SaveChangesAsync(ct);
+            }
+            (await Reconcile(rig, ct)).ShouldBe(0);
+            returning.RequestCount(PhoneHomeOperation.WorkspaceSlotRelease).ShouldBe(1, "the newer preparation does not own this lease");
+            var current = await rig.ReadTaskAsync(id);
+            await Should.ThrowAsync<ConflictException>(() => RecordRelease(rig, current, ct));
+            (await rig.ReadTaskAsync(id)).RemoteWorktreePath.ShouldBe(path);
+            (await rig.EventsAsync(id, AgentTaskEventType.Warning)).ShouldContain(e =>
+                e.Detail.StartsWith(WorkspaceSlotCodes.ReleaseUnknown) && e.Detail.Contains(original.PreparationId.ToString("D"))
+                && e.Detail.Contains("attempt 1 of 3"));
+            (await Reconcile(rig, ct)).ShouldBe(1);
+            (await rig.ReadTaskAsync(id)).RemoteWorkspaceSlotReleasedAt.ShouldBe(rig.Now);
+        }
+        finally { RetireAndClear(); }
+
+        async Task<PhoneHomeWorkspaceMirrorBinding> Prepare(PhoneHomeScriptedPeer peer)
+        {
+            rig.Preparer.TryBegin(id, rig.RunnerId).ShouldBeTrue();
+            await rig.Preparer.WhenIdleAsync(ct);
+            var sent = peer.Incoming.Single(f => f.Operation == PhoneHomeOperation.WorkspaceMirror)
+                .Payload!.Value.Deserialize<PhoneHomeWorkspaceMirrorRequest>(PhoneHomeFraming.Json)!;
+            sent.Slot.ShouldBe(true);
+            var task = await rig.ReadTaskAsync(id);
+            task.RemoteWorkspaceSlotReleasedAt.ShouldBeNull();
+            task.RemoteWorktreePath.ShouldBe(path);
+            task.Attempt.ShouldBe(1);
+            return sent.Binding.ShouldNotBeNull();
+        }
+
+        void RetireAndClear()
+        {
+            _host.Directory.Disconnect(_host.Directory.SnapshotLive(rig.RunnerId).ShouldNotBeNull(), "store-replaced");
+            Clock.Advance(TimeSpan.FromSeconds(91));
+            var now = Clock.GetUtcNow();
+            _host.Directory.ApplyState(rig.RunnerId, new(true, now, "retire", null, false, null, now, "store-replaced"));
+            _host.Directory.ApplyState(rig.RunnerId, new(false, null, null, null, false, null, null, null));
+        }
+    }
+
+    private static TaskWorktreeMirrorBinding Preparation(Guid id, string runner, Guid store, DateTime at) => new()
+    {
+        Id = Guid.NewGuid(), TaskId = id, Attempt = 1, RunnerId = runner, RunnerStoreId = store.ToString("D"),
+        PreparationId = Guid.NewGuid(), CreatedAt = at, CreationBaselineSha = new string('1', 40),
+        RepositoryIdentity = "repo", SourceFullRef = "refs/heads/" + RemoteWorkspaceService.OwnedBranch(id),
+    };
+
+    private static async Task RecordRelease(Rig rig, AgentTask task, CancellationToken ct)
+    {
+        await using var db = rig.NewDb();
+        await WorkspaceSlotReleaseService.RecordOperatorReleaseAsync(new WorkspaceSlotReleaseStore(db),
+            new EfUnitOfWork(db), new EfSetBasedWriter(db), Clock, task.RunnerId!, task.RemoteWorkspaceSlotId!,
+            task.Id, 1, "released", "operator", ct);
+    }
+
+    private static PhoneHomeFrame Result(PhoneHomeFrame frame, object body) =>
+        new(PhoneHomeFrameKind.Result, frame.Epoch, frame.RequestId, frame.Operation,
+            JsonSerializer.SerializeToElement(body, PhoneHomeFraming.Json));
+
+    private static PhoneHomeFrame Refusal(PhoneHomeFrame frame) =>
+        new(PhoneHomeFrameKind.Error, frame.Epoch, frame.RequestId, frame.Operation,
+            ErrorCode: PhoneHomeProblemTypes.UnsupportedTarget, ErrorDetail: WorkspaceSlotCodes.GenerationMismatch, StatusCode: 409);
+
     private static Task<Rig> ReleaseRig(PhoneHomeScriptedPeer peer) =>
         Rig.StartAsync(s => s.WorkspaceSlotsEnabled = true, runnerSettings: Configure,
             transport: new(Clock, _host, peer, _host.Directory.SnapshotLive(_host.AllowedRunnerId).ShouldNotBeNull()),
