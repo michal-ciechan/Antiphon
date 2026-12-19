@@ -178,6 +178,10 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     {
         PhaseCut?.Invoke("enter");
         var current = _ledger.Read();
+        // Startup can leave a failed transition in custody. Even a new preparation
+        // for that task must not take a free sibling while the first lease is unresolved.
+        if (request.Recipient is not null && current.Slots.Any(s => s.TaskId == request.TaskId && IsTransition(s)))
+            throw Refuse("Workspace slot recovery is incomplete for task " + request.TaskId);
         // D-A replay: a lost reply resends the same preparation and gets the same slot back.
         var replay = current.Slots.FirstOrDefault(slot => slot.State == WorkspaceSlotStates.Leased
             && slot.TaskId == request.TaskId && slot.PreparationId == request.PreparationId);
@@ -2381,7 +2385,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     {
         var slot = ReadReleaseOwner(_ledger.Read(), request);
         return slot.State is WorkspaceSlotStates.Releasing or WorkspaceSlotStates.Rehoming
-            ? await RecoverTransitionAsync(slot, ct) : null;
+            ? await RecoverTransitionAsync(slot, isolateFailure: false, ct) : null;
     }
 
     internal async Task RecoverForMirrorAsync(Guid taskId, CancellationToken ct)
@@ -2391,18 +2395,15 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         var blocked = false;
         foreach (var slot in _ledger.Read().Slots.Where(IsTransition))
         {
-            try { await RecoverTransitionAsync(slot, ct); }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
+            if (await RecoverTransitionAsync(slot, isolateFailure: true, ct) is null)
                 blocked |= slot.TaskId == taskId;
-            }
         }
         if (blocked)
             throw Refuse("Workspace slot recovery is incomplete for task " + taskId);
     }
 
-    private async Task<PhoneHomeWorkspaceSlotReleaseResponse> RecoverTransitionAsync(
-        WorkspaceSlotRecord slot, CancellationToken ct)
+    private async Task<PhoneHomeWorkspaceSlotReleaseResponse?> RecoverTransitionAsync(
+        WorkspaceSlotRecord slot, bool isolateFailure, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         try
@@ -2424,7 +2425,10 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             _logger?.LogWarning(ex,
                 "Workspace slot recovery failed on runner {Runner} slot {Slot} generation {Generation} task {Task} state {State}",
                 RunnerId, slot.Id, slot.LeaseGeneration, slot.TaskId, slot.State);
-            throw;
+            ct.ThrowIfCancellationRequested();
+            if (!isolateFailure)
+                throw;
+            return null;
         }
     }
 
@@ -2446,7 +2450,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                     await FinishDirectColdResetAsync(slot, ct);
                     break;
                 case WorkspaceSlotStates.Leasing or WorkspaceSlotStates.Releasing or WorkspaceSlotStates.Rehoming:
-                    await RecoverTransitionAsync(slot, ct);
+                    await RecoverTransitionAsync(slot, isolateFailure: confirmed is null && !_ledger.IsDirect, ct);
                     break;
                 case WorkspaceSlotStates.ColdResetting:
                 case WorkspaceSlotStates.Leased when confirmed is not null && !confirmed.Contains((slot.Id, slot.LeaseGeneration)):
