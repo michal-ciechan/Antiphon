@@ -1504,6 +1504,12 @@ Capability flags: `SupportsCheckRuns`, `CanResolveThreads`, `ApprovalCountsForMe
   server's mirror. Diffs and file content come from git, not the API.
 - **Cache layer.** A wrapper around any adapter. Content addressed by SHA is cached forever; other
   responses use ETags. It keeps a per-host rate-limit budget.
+- **Call spending (GitHub #324).** The GitHub adapter keeps ETag answers in the store (namespace `code-host`), so a
+  restart revalidates with `304`s. One refresh, trigger event or reconcile reads each URL once, and a fresh
+  `pull_request` event answers its own pull request read. Each operation counts its calls against a budget
+  (`Review:CodeHostCalls:RefreshBudget`); past it, the review-thread sync waits for the next pass. Events keep a
+  per-pull-request state (namespace `pr-state`). Event-enrolled repositories are not polled, so a daily reconcile reads
+  each tracked pull request again, compares it with that state and repairs what a missed event left behind.
 - **Base URL.** Configurable, for GitHub Enterprise Server and company proxies.
 
 ### 8.5 Events: webhooks, polling and Refresh

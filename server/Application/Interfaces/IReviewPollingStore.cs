@@ -5,8 +5,10 @@ namespace Antiphon.Server.Application.Interfaces;
 
 /// <param name="GateChecksJson">GitHub #300: the kept checks of a run at a person's gate (GitHub #337: or approved, for a watched run; null for
 /// other runs), for the poll's refresh.</param>
+/// <param name="BehindHeadSha">GitHub #324: the head the run was left behind (null when it is not behind), so the daily reconcile does not
+/// count a run already behind at the pull request's head as drifted.</param>
 internal sealed record ReviewPollingRunHead(Guid Id, int PrNumber, ReviewRunStatus Status, string HeadSha,
-    DateTime StartedAt, bool Walked, string? GateChecksJson = null, DateTime? LastIterationAt = null);
+    DateTime StartedAt, bool Walked, string? GateChecksJson = null, DateTime? LastIterationAt = null, string? BehindHeadSha = null);
 
 internal interface IReviewPollingStore
 {

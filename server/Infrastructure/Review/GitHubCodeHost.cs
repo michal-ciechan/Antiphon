@@ -30,11 +30,17 @@ public sealed class GitHubCodeHost(
     GitHubAppTokens? appTokens = null,
     TimeProvider? time = null,
     ILogger<GitHubCodeHost>? logger = null,
-    CodeHostCallStats? callStats = null) : ICodeHost
+    CodeHostCallStats? callStats = null,
+    IOptions<ReviewCodeHostCallSettings>? callSettings = null,
+    ReviewPrStates? prStates = null) : ICodeHost
 {
+    private static readonly ReviewCodeHostCallSettings DefaultCalls = new();
     private readonly GitHubAppTokens _appTokens = appTokens ?? new GitHubAppTokens();
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly ConcurrentDictionary<string, string> _postingLogins = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>GitHub #324: <c>Review:CodeHostCalls</c>, read per use.</summary>
+    private ReviewCodeHostCallSettings Calls => callSettings?.Value ?? DefaultCalls;
 
     public const string DefaultApiRoot = "https://api.github.com";
     public const string JsonMediaType = "application/vnd.github+json";
@@ -106,13 +112,33 @@ public sealed class GitHubCodeHost(
     public async Task<CodeHostPullRequest> GetPullRequestAsync(CodeHostTarget target, CancellationToken ct)
     {
         var issuer = ApiRoot(Host(target));
-        var body = await GetAsync(target, $"{RepoPath(target)}/pulls/{RequirePr(target)}", JsonMediaType, ct, issuer);
+        var number = RequirePr(target);
+        // GitHub #324: a fresh pull_request event's payload answers its own refresh's read (ReviewPrStates.FreshPayload).
+        var reads = CodeHostCallContext.Current.Reads;
+        var fromPayload = false;
+        if (target.Repository is not { } wanted || reads is null || CodeHostCallContext.Current.LiveRead
+            || !(fromPayload = reads.TryGet(CodeHostReadScope.PayloadKey(wanted.Key, number), _time.GetUtcNow(),
+                TimeSpan.FromSeconds(Math.Max(1, Calls.PayloadSeconds)), out var body)))
+            body = await GetAsync(target, $"{RepoPath(target)}/pulls/{number}", JsonMediaType, ct, issuer);
         using var doc = Parse(body, "pull request");
         var pullRequest = ParsePullRequest(doc.RootElement);
         var baseRef = doc.RootElement.GetProperty("base");
-        return baseRef.TryGetProperty("repo", out var repository) && ReadId(repository) is long repositoryId
-            ? pullRequest with { Repository = new CodeHostRepositoryIdentity(issuer, repositoryId) }
-            : pullRequest;
+        if (!baseRef.TryGetProperty("repo", out var repository) || ReadId(repository) is not long repositoryId)
+            return pullRequest;
+        var identity = new CodeHostRepositoryIdentity(issuer, repositoryId);
+        if (reads is not null)
+        {
+            // GitHub #324: the same pull request under the other URL form is answered too; both name the repository this body is of.
+            var now = _time.GetUtcNow();
+            reads.Remember(ReadKey(target.HostId, JsonMediaType, FormattableString.Invariant($"repositories/{repositoryId}/pulls/{number}")), body, now);
+            if (Text(repository, "full_name")?.Split('/') is [{ Length: > 0 } owner, { Length: > 0 } name])
+                reads.Remember(ReadKey(target.HostId, JsonMediaType,
+                    $"repos/{Uri.EscapeDataString(owner)}/{Uri.EscapeDataString(name)}/pulls/{number}"), body, now);
+        }
+
+        if (prStates is not null)
+            await prStates.RecordReadAsync(identity.Key, doc.RootElement, fromPayload ? "event-payload" : "read", ct);
+        return pullRequest with { Repository = identity };
     }
 
     public async Task<IReadOnlyList<string>?> ReadTemplateEvidenceAsync(CodeHostTarget target, CodeHostTemplateEvidence kind,
@@ -651,7 +677,7 @@ public sealed class GitHubCodeHost(
         budget.CancelAfter(TimeSpan.FromSeconds(seconds));
         try
         {
-            using var call = new HttpCall(_time, request, apiPath, logger, callStats);
+            using var call = Call(request, apiPath);
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token);
             if (issuer is not null && (response.RequestMessage?.RequestUri is not { } responseUri || !issuer.IsBaseOf(responseUri) || responseUri != uri))
                 throw new CodeHostException(CodeHostFailureKind.Rejected, "GitHub did not answer from the expected API endpoint.");
@@ -817,32 +843,58 @@ public sealed class GitHubCodeHost(
         var readable = false;
         string? incomplete = null;
         var branch = EscapeRef(baseRef);
-        try
-        {
-            using var protection = Parse(await GetAsync(target, $"{repo}/branches/{branch}/protection/required_status_checks", JsonMediaType, ct),
-                "required status checks");
+        // GitHub #324 (#306): a protection the token cannot read (403, or a 404 that may hide one) is remembered for the repository, and
+        // "not protected" for the branch, for Review:CodeHostCalls:ProtectionUnreadableHours: no call is made until the time runs out.
+        var now = _time.GetUtcNow();
+        var memoHours = TimeSpan.FromHours(Math.Max(0, Calls.ProtectionUnreadableHours));
+        var repoMemo = $"protection|{target.HostId}|{repo}";
+        var branchMemo = $"{repoMemo}|{branch}";
+        var unreadable = await cache.RecallAsync(repoMemo, now, ct);
+        if (unreadable is null && await cache.RecallAsync(branchMemo, now, ct) == ProtectionNone)
             readable = true;
-            if (protection.RootElement.TryGetProperty("contexts", out var contexts) && contexts.ValueKind == JsonValueKind.Array)
-                names.UnionWith(contexts.EnumerateArray().Where(c => c.ValueKind == JsonValueKind.String).Select(c => c.GetString()!));
-            if (protection.RootElement.TryGetProperty("checks", out var required) && required.ValueKind == JsonValueKind.Array)
-                names.UnionWith(required.EnumerateArray().Select(c => Text(c, "context")).OfType<string>());
-        }
-        catch (CodeHostException ex) when (ex.Kind == CodeHostFailureKind.NotFound && ProvesNoRequiredChecks(ex))
+        else if (unreadable is not null)
         {
-            readable = true;
-        }
-        catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.Rejected)
-        {
-            // No permission to read the protection, or a 404 that may hide one: the branch summary may still say (CARD-2557, GitHub
-            // #306); else the rulesets may, but not all.
-            if (ex.StatusCode is 403 or 404
-                && await BranchRequiredChecksAsync(target, $"{repo}/branches/{branch}", ct) is { } recovered)
+            if (await BranchRequiredChecksAsync(target, $"{repo}/branches/{branch}", ct) is { } recovered)
             {
                 names.UnionWith(recovered);
                 readable = true;
             }
             else
-                incomplete = $"the branch protection of {baseRef} could not be read: HTTP {ex.StatusCode}";
+                incomplete = $"the branch protection of {baseRef} could not be read: HTTP {unreadable}";
+        }
+        else
+        {
+            try
+            {
+                using var protection = Parse(await GetAsync(target, $"{repo}/branches/{branch}/protection/required_status_checks", JsonMediaType, ct),
+                    "required status checks");
+                readable = true;
+                if (protection.RootElement.TryGetProperty("contexts", out var contexts) && contexts.ValueKind == JsonValueKind.Array)
+                    names.UnionWith(contexts.EnumerateArray().Where(c => c.ValueKind == JsonValueKind.String).Select(c => c.GetString()!));
+                if (protection.RootElement.TryGetProperty("checks", out var required) && required.ValueKind == JsonValueKind.Array)
+                    names.UnionWith(required.EnumerateArray().Select(c => Text(c, "context")).OfType<string>());
+            }
+            catch (CodeHostException ex) when (ex.Kind == CodeHostFailureKind.NotFound && ProvesNoRequiredChecks(ex))
+            {
+                readable = true;
+                await cache.RememberAsync(branchMemo, ProtectionNone, memoHours, now, ct);
+            }
+            catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.Rejected)
+            {
+                // No permission to read the protection, or a 404 that may hide one: the branch summary may still say (CARD-2557, GitHub
+                // #306); else the rulesets may, but not all.
+                if (ex.StatusCode is 403 or 404)
+                    await cache.RememberAsync(repoMemo, ex.StatusCode.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        memoHours, now, ct);
+                if (ex.StatusCode is 403 or 404
+                    && await BranchRequiredChecksAsync(target, $"{repo}/branches/{branch}", ct) is { } recovered)
+                {
+                    names.UnionWith(recovered);
+                    readable = true;
+                }
+                else
+                    incomplete = $"the branch protection of {baseRef} could not be read: HTTP {ex.StatusCode}";
+            }
         }
 
         try
@@ -929,6 +981,9 @@ public sealed class GitHubCodeHost(
     /// CARD-2534: the protection 404s that mean no protection requires a check: an unprotected branch, or one whose protection has no
     /// required status checks. Any other 404 may hide a missing permission.
     /// </summary>
+    /// <summary>GitHub #324: the remembered answer for a branch that GitHub says is not protected.</summary>
+    private const string ProtectionNone = "none";
+
     private static bool ProvesNoRequiredChecks(CodeHostException ex) =>
         ex.Message.EndsWith("HTTP 404: Branch not protected", StringComparison.Ordinal)
         || ex.Message.EndsWith("HTTP 404: Required status checks not enabled", StringComparison.Ordinal);
@@ -1273,6 +1328,10 @@ public sealed class GitHubCodeHost(
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue("Antiphon-Review", "1.0"));
         await AuthorizeAsync(request, target, host, ct);
         request.Content = new StringContent(JsonSerializer.Serialize(new { query, variables }), System.Text.Encoding.UTF8, "application/json");
+        // GitHub #324: a mutation is a write: the scope's reads are forgotten.
+        var mutation = query.AsSpan().TrimStart().StartsWith("mutation", StringComparison.Ordinal);
+        if (mutation)
+            CodeHostCallContext.Current.Reads?.Forget();
 
         var seconds = Math.Max(1, host.TimeoutSeconds);
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -1280,7 +1339,7 @@ public sealed class GitHubCodeHost(
         string body;
         try
         {
-            using var call = new HttpCall(_time, request, "graphql", logger, callStats);
+            using var call = Call(request, "graphql");
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token);
             if (target.Repository is not null && response.RequestMessage?.RequestUri != endpoint)
                 throw new CodeHostException(CodeHostFailureKind.Rejected, "GitHub GraphQL redirected away from the repository issuer.");
@@ -1295,6 +1354,11 @@ public sealed class GitHubCodeHost(
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             throw new CodeHostException(CodeHostFailureKind.Unavailable, $"GitHub POST graphql: no response within {seconds}s.");
+        }
+        finally
+        {
+            if (mutation)
+                CodeHostCallContext.Current.Reads?.Forget();
         }
 
         var doc = Parse(body, "GraphQL response");
@@ -2190,7 +2254,13 @@ public sealed class GitHubCodeHost(
         requireExactEndpoint |= target.Repository is not null;
         var uri = new Uri(ApiRoot(host.BaseUrl), path);
         var key = $"{target.HostId}|{accept}|{uri}";
-        var cached = persisted ? validator : cache.Get(key);
+        // GitHub #324: within one refresh or event, a repeated read is answered from the first answer. Not a read validated by the
+        // caller's own stored version (CARD-2575): it needs the response's ETag, and keeps its answer itself.
+        var reads = persisted ? null : CodeHostCallContext.Current.Reads;
+        var readKey = ReadKey(target.HostId, accept, path);
+        if (reads is not null && !CodeHostCallContext.Current.LiveRead && reads.TryGet(readKey, _time.GetUtcNow(), ReadWindow, out var answered))
+            return (answered, null);
+        var cached = persisted ? validator : await cache.GetAsync(key, ct);
 
         using var request = new HttpRequestMessage(HttpMethod.Get, uri);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accept));
@@ -2205,7 +2275,7 @@ public sealed class GitHubCodeHost(
         budget.CancelAfter(TimeSpan.FromSeconds(seconds));
         try
         {
-            using var call = new HttpCall(_time, request, path, logger, callStats);
+            using var call = Call(request, path);
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token);
             if (issuer is not null && (response.RequestMessage?.RequestUri is not { } responseUri
                     || !issuer.IsBaseOf(responseUri) || requireExactEndpoint && responseUri != uri))
@@ -2213,6 +2283,7 @@ public sealed class GitHubCodeHost(
             if (response.StatusCode == HttpStatusCode.NotModified && cached is not null)
             {
                 call.Complete(response, null);
+                reads?.Remember(readKey, cached.Body, _time.GetUtcNow());
                 return (cached.Body, response.Headers.ETag?.ToString() ?? cached.ETag);
             }
             var body = await call.ReadBodyAsync(response, budget.Token);
@@ -2220,7 +2291,8 @@ public sealed class GitHubCodeHost(
                 throw Failure(response, body, "GET", path);
             var etag = response.Headers.ETag?.ToString();
             if (etag is not null && !persisted)
-                cache.Set(key, etag, body);
+                await cache.SetAsync(key, etag, body, ct);
+            reads?.Remember(readKey, body, _time.GetUtcNow());
             return (body, etag);
         }
         catch (HttpRequestException ex)
@@ -2244,13 +2316,16 @@ public sealed class GitHubCodeHost(
         request.Headers.TryAddWithoutValidation("X-GitHub-Api-Version", ApiVersion);
         await AuthorizeAsync(request, target, host, ct);
         request.Content = new StringContent(JsonSerializer.Serialize(payload), System.Text.Encoding.UTF8, "application/json");
+        // GitHub #324: a write changes what the scope read: later reads go to the host.
+        var reads = CodeHostCallContext.Current.Reads;
+        reads?.Forget();
 
         var seconds = Math.Max(1, host.TimeoutSeconds);
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(TimeSpan.FromSeconds(seconds));
         try
         {
-            using var call = new HttpCall(_time, request, path, logger, callStats);
+            using var call = Call(request, path);
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token);
             if (target.Repository is not null && response.RequestMessage?.RequestUri != uri)
                 throw new CodeHostException(CodeHostFailureKind.Rejected, "GitHub redirected a repository-bound write.");
@@ -2267,11 +2342,24 @@ public sealed class GitHubCodeHost(
         {
             throw new CodeHostException(CodeHostFailureKind.Unavailable, $"GitHub {method.Method} {path}: no response within {seconds}s.");
         }
+        finally
+        {
+            reads?.Forget();
+        }
     }
 
     /// <summary>One adapter send through the body read, including failed sends and conditional rechecks.</summary>
+    /// <summary>One measured send, counted against the scope's budget (GitHub #324).</summary>
+    private HttpCall Call(HttpRequestMessage request, string path) => new(_time, request, path, logger, callStats, Calls.RefreshBudget);
+
+    /// <summary>GitHub #324: how long a read scope's answer serves a repeat.</summary>
+    private TimeSpan ReadWindow => TimeSpan.FromSeconds(Math.Max(0, Calls.ReadScopeSeconds));
+
+    /// <summary>GitHub #324: a read scope's key for a GET: the host, the media type and the path relative to the API root.</summary>
+    private static string ReadKey(string hostId, string accept, string path) => $"{hostId}|{accept}|{path}";
+
     private sealed class HttpCall(TimeProvider clock, HttpRequestMessage request, string path, ILogger<GitHubCodeHost>? logger,
-        CodeHostCallStats? callStats) : IDisposable
+        CodeHostCallStats? callStats, int budget = 0) : IDisposable
     {
         // Registration can invoke listeners too. Create the instruments once, inside Complete's guard.
         private static readonly Lazy<Instruments> Metrics = new(() => new Instruments());
@@ -2329,6 +2417,18 @@ public sealed class GitHubCodeHost(
                 var route = Route(path);
                 var outcome = status is { } code ? ((int)code).ToString(System.Globalization.CultureInfo.InvariantCulture) : "error";
                 var context = CodeHostCallContext.Current;
+                try
+                {
+                    // GitHub #324: the scope's budget; crossing it is said once, with the calls by endpoint.
+                    if (context.Reads is { } reads && reads.Count(route, budget))
+                        logger?.LogInformation(
+                            "Review code host {Caller} for run {RunId} (event {EventType}) reached its budget of {Budget} calls: {Breakdown}. "
+                            + "Work that can wait goes to the next pass.", context.Caller, context.RunId, context.EventType, budget, reads.Breakdown());
+                }
+                catch (Exception)
+                {
+                    // Counting never affects the send.
+                }
                 try
                 {
                     callStats?.Record(clock.GetUtcNow(), context, start.Method, route, outcome, elapsed, start.RequestBytes, responseBytes);
@@ -2566,19 +2666,50 @@ public sealed class GitHubCodeHost(
 
 /// <summary>
 /// ETag-validated response bodies for code host GETs (design 8.4), keyed by host, media type and URL.
-/// Bounded: past <see cref="MaxEntries"/> it starts again, and bodies over <see cref="MaxBodyChars"/>
-/// are not kept. Content addressed by SHA could be kept forever; that split comes with the mirror.
+/// Bounded: past <see cref="MaxEntries"/> the memory copy starts again, and bodies over <see cref="MaxBodyChars"/>
+/// are not kept. GitHub #324: each answer is also kept in the store (namespace <see cref="Namespace"/>, its ETag as the entry's
+/// version) while <c>Review:CodeHostCalls:PersistResponses</c> is on, so after a restart, or once the memory copy started again, a
+/// read is still a conditional request that the host answers with a cheap <c>304</c>. The store's caps and unread rule bound it.
 /// </summary>
-public sealed class CodeHostResponseCache : IResettableCache
+public sealed class CodeHostResponseCache(ILocalStore? store = null, IOptions<ReviewCodeHostCallSettings>? settings = null) : IResettableCache
 {
     public const int MaxEntries = 512;
     public const int MaxBodyChars = 4_000_000;
+
+    /// <summary>GitHub #324: the store namespace of persisted answers.</summary>
+    public const string Namespace = StoreSettings.CodeHost;
 
     public sealed record Entry(string ETag, string Body);
 
     private readonly ConcurrentDictionary<string, Entry> _entries = new(StringComparer.Ordinal);
 
+    private bool Persist => store is not null && (settings?.Value.PersistResponses ?? true);
+
     public Entry? Get(string key) => _entries.TryGetValue(key, out var entry) ? entry : null;
+
+    /// <summary>The memory copy, else (GitHub #324) the stored one, which the memory then keeps.</summary>
+    public async Task<Entry?> GetAsync(string key, CancellationToken ct)
+    {
+        if (Get(key) is { } entry)
+            return entry;
+        if (!Persist)
+            return null;
+        try
+        {
+            if (await store!.GetAsync(Namespace, key, ct) is { Info.Version: { Length: > 0 } etag } stored)
+            {
+                entry = new Entry(etag, System.Text.Encoding.UTF8.GetString(stored.Value));
+                Keep(key, entry);
+                return entry;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            // An unreadable store is a miss: the read goes to the host unconditionally.
+        }
+
+        return null;
+    }
 
     public void Set(string key, string etag, string body)
     {
@@ -2588,10 +2719,85 @@ public sealed class CodeHostResponseCache : IResettableCache
             return;
         }
 
-        if (_entries.Count >= MaxEntries && !_entries.ContainsKey(key))
-            _entries.Clear();
-        _entries[key] = new Entry(etag, body);
+        Keep(key, new Entry(etag, body));
     }
 
-    public void Clear() => _entries.Clear();
+    /// <summary><see cref="Set"/>, and (GitHub #324) the store's copy.</summary>
+    public async Task SetAsync(string key, string etag, string body, CancellationToken ct)
+    {
+        Set(key, etag, body);
+        if (!Persist || body.Length > MaxBodyChars)
+            return;
+        try
+        {
+            await store!.PutAsync(Namespace, key, System.Text.Encoding.UTF8.GetBytes(body), new LocalStorePut(Version: etag), ct);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The memory copy still serves this process.
+        }
+    }
+
+    private void Keep(string key, Entry entry)
+    {
+        if (_entries.Count >= MaxEntries && !_entries.ContainsKey(key))
+            _entries.Clear();
+        _entries[key] = entry;
+    }
+
+    private readonly ConcurrentDictionary<string, (string Value, DateTimeOffset Until)> _memos = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// GitHub #324: a remembered fact about the host (a branch protection the token cannot read, GitHub #306) until its time runs out;
+    /// kept in the store too, so a restart does not ask again. Null when none is remembered.
+    /// </summary>
+    public async Task<string?> RecallAsync(string key, DateTimeOffset now, CancellationToken ct)
+    {
+        if (_memos.TryGetValue(key, out var memo))
+        {
+            if (memo.Until > now)
+                return memo.Value;
+            _memos.TryRemove(key, out _);
+        }
+
+        if (store is null)
+            return null;
+        try
+        {
+            if (await store.GetAsync(Namespace, "memo|" + key, ct) is { Info.Expires: { } until } stored && until > now)
+            {
+                var value = System.Text.Encoding.UTF8.GetString(stored.Value);
+                _memos[key] = (value, until);
+                return value;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+        }
+
+        return null;
+    }
+
+    public async Task RememberAsync(string key, string value, TimeSpan duration, DateTimeOffset now, CancellationToken ct)
+    {
+        if (duration <= TimeSpan.Zero)
+            return;
+        _memos[key] = (value, now + duration);
+        if (store is null)
+            return;
+        try
+        {
+            await store.PutAsync(Namespace, "memo|" + key, System.Text.Encoding.UTF8.GetBytes(value), new LocalStorePut(Ttl: duration), ct);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    public void Clear()
+    {
+        _entries.Clear();
+        _memos.Clear();
+        store?.DeleteNamespace(Namespace);
+    }
 }

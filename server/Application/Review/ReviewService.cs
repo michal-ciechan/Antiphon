@@ -868,7 +868,13 @@ public sealed partial class ReviewService(
         run.UpdatedAt = now;
 
         // GitHub #64: the PR's review threads (replies, resolved state, other reviewers' comments), before any terminal state.
-        var sync = await SyncThreadsAsync(run, now, ct);
+        // GitHub #324: past the refresh's call budget an open pull request's sync waits for the next pass; a run that ends still syncs.
+        ReviewThreadSyncResult? sync = null;
+        if (pr.State == CodeHostPullRequestState.Open && CodeHostCallContext.Current.Reads is { OverBudget: true } spent)
+            logger?.LogInformation("Review {RunId}: the thread sync waits for the next pass; this refresh already made {Calls} code-host calls ({Breakdown}).",
+                run.Id, spent.Calls, spent.Breakdown());
+        else
+            sync = await SyncThreadsAsync(run, now, ct);
         void ReportSync()
         {
             if (sync is not null)
@@ -2601,7 +2607,10 @@ public sealed partial class ReviewService(
             {
                 try
                 {
-                    pr = await binding.Host.GetPullRequestAsync(binding.Target, ct);
+                    // GitHub #324: the author is proof, so it is read from the host after both listings, never from an earlier read
+                    // of this refresh.
+                    using (CodeHostCallContext.LiveReads())
+                        pr = await binding.Host.GetPullRequestAsync(binding.Target, ct);
                 }
                 catch (CodeHostException)
                 {

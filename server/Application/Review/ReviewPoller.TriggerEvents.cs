@@ -102,6 +102,11 @@ public sealed partial class ReviewPoller
     private async Task ApplyPrEventAsync(ReviewTriggerRoute route, int number, ReviewTrackedPr? tracked,
         ReviewTriggerAction action, ReviewWebhookEvent? evt, Tally tally, CancellationToken ct, bool afterDebounce = false)
     {
+        // GitHub #324: one pull request's share of an event reads through one scope (a refresh it starts shares it), and a fresh
+        // pull_request event's payload answers that pull request's read, with no API call.
+        using var reads = CodeHostCallContext.Current.Reads is null ? CodeHostCallContext.PullRequestReads() : null;
+        if (prStates?.FreshPayload(evt, number) is { } payload)
+            CodeHostCallContext.Current.Reads?.Remember(CodeHostReadScope.PayloadKey(route.RepositoryId, number), payload, time.GetUtcNow());
         await ApplyPrEventCoreAsync(route, number, tracked, action, evt, tally, ct, afterDebounce);
         // GitHub #334: an approval (or a dismissed review) on the code host is a gate input as well as a thread refresh. It is recorded as its
         // own trigger decision, so the head's UpdateRun row does not swallow it.
@@ -349,60 +354,73 @@ public sealed partial class ReviewPoller
             {
                 await ActAsync(tally, $"#{tracked.Pr}", async () =>
                 {
-                    await using var scope = scopes.CreateAsyncScope();
-                    var binding = scope.ServiceProvider.GetRequiredService<CodeHostRouter>()
-                        .Resolve(repo.Host, repo.Repo, tracked.Pr, null, null);
-                    if (await TryReadPrAsync(binding, tracked.RepositoryId, tracked.Pr, ct) is not { } pr)
-                    {
-                        // The name now resolves to a different repository (deleted and recreated, or transferred): the
-                        // run's own repository is gone, so say so once and leave the run alone rather than fail every pass.
-                        if (_reportedUnboundRuns.TryAdd(tracked.RunId, 0))
-                            logger.LogInformation("Reconciliation skipped tracked review {RunId} for {Repo}#{Pr}: the name now belongs to a different repository.",
-                                tracked.RunId, repo.Repo, tracked.Pr);
-                        return;
-                    }
-                    var run = latest.GetValueOrDefault(tracked.Pr);
-                    if (run?.Id != tracked.RunId)
-                        return;
-                    if (tracked.State == ReviewTrackedState.ClosedWithPr && pr.State != CodeHostPullRequestState.Open)
-                        return;
-                    if (pr.State == CodeHostPullRequestState.Open && pr.RequestedReviewers.Count > 0)
-                    {
-                        var services = scope.ServiceProvider;
-                        var audited = services.GetRequiredService<CodeHostRouter>().AuditWrites(
-                            binding with { Target = binding.Target with { Repository = pr.Repository } });
-                        // The group's repository lease (above) already orders this with commands and manual rounds.
-                        if (await ReconcileRequestAsync(services.GetRequiredService<IReviewPollingStore>(),
-                            services.GetRequiredService<IReviewTriggerStore>(), services.GetRequiredService<IUnitOfWork>(),
-                            audited, repo, tracked.RepositoryId, OpenPr(tracked.Pr, pr), run, tally, ct, enrolled: false))
-                            return;
-                    }
-                    var evt = pr.State != CodeHostPullRequestState.Open ? ReviewTriggerEvent.Closed
-                        : tracked.State == ReviewTrackedState.ClosedWithPr ? ReviewTriggerEvent.Reopened
-                        : SameHead(pr.HeadSha, run.HeadSha) ? ReviewTriggerEvent.Other : ReviewTriggerEvent.Synchronize;
-                    var rules = await RulesAsync(repo, tracked.RepositoryId, pr.AuthorLogin, ct);
-                    var facts = await FileFactsAsync(binding, tracked.RepositoryId, tracked.Pr, Facts(pr), false, tracked.State, rules, pr, ct);
-                    var outcome = Decide(false, tracked.State, facts, evt, rules,
-                        overrides: await ActiveOverridesAsync(scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>(),
-                            tracked.RepositoryId, tracked.Pr, ct));
-                    await RecordDecisionAsync(scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>(), repo, tracked.RepositoryId,
-                        tracked.Pr, pr.HeadSha, evt, outcome, ct);
-                    await WithServiceAsync(PollerActor, async service =>
-                    {
-                        if (tracked.State == ReviewTrackedState.Open)
-                            await ApplyTrackedAsync(service, repo, tracked.RepositoryId, tracked.RunId, tracked.Pr, pr, evt, outcome, tally,
-                                fromEvent: false, ct);
-                        else if (evt == ReviewTriggerEvent.Reopened && outcome.Result == ReviewTriggerResult.NewRound)
-                            await service.RequestRoundAsync(tracked.RunId, null, PollerActor, null, ct, pr, reopen: true);
-                        return true;
-                    });
-                    tally.Refreshed++;
+                    // GitHub #324: each pull request reads through its own scope.
+                    using var reads = CodeHostCallContext.PullRequestReads();
+                    if (await ReconcileOneAsync(repo, tracked, latest.GetValueOrDefault(tracked.Pr), tally, ct))
+                        tally.Refreshed++;
                 }, ct);
             }
             // A group whose runs were all skipped (their repository is gone) did nothing worth reporting per pass.
             if (tally.Refreshed > 0 || tally.Commands > 0 || tally.Error is not null)
                 results.Add(tally.ToDto());
         }
+    }
+
+    /// <summary>
+    /// One tracked pull request's reconcile: read it (or take <paramref name="known"/>), then decide and apply as an event would. False
+    /// when it was left alone (its repository is gone, the run is no longer the latest, a closed run's PR is still closed).
+    /// GitHub #324: shared by the poll pass and the daily reconcile.
+    /// </summary>
+    private async Task<bool> ReconcileOneAsync(ReviewPollingRepo repo, ReviewTrackedPr tracked, ReviewPollingRunHead? run, Tally tally,
+        CancellationToken ct, CodeHostPullRequest? known = null)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var binding = scope.ServiceProvider.GetRequiredService<CodeHostRouter>()
+            .Resolve(repo.Host, repo.Repo, tracked.Pr, null, null);
+        if ((known ?? await TryReadPrAsync(binding, tracked.RepositoryId, tracked.Pr, ct)) is not { } pr)
+        {
+            // The name now resolves to a different repository (deleted and recreated, or transferred): the
+            // run's own repository is gone, so say so once and leave the run alone rather than fail every pass.
+            if (_reportedUnboundRuns.TryAdd(tracked.RunId, 0))
+                logger.LogInformation("Reconciliation skipped tracked review {RunId} for {Repo}#{Pr}: the name now belongs to a different repository.",
+                    tracked.RunId, repo.Repo, tracked.Pr);
+            return false;
+        }
+        if (run?.Id != tracked.RunId)
+            return false;
+        if (tracked.State == ReviewTrackedState.ClosedWithPr && pr.State != CodeHostPullRequestState.Open)
+            return false;
+        if (pr.State == CodeHostPullRequestState.Open && pr.RequestedReviewers.Count > 0)
+        {
+            var services = scope.ServiceProvider;
+            var audited = services.GetRequiredService<CodeHostRouter>().AuditWrites(
+                binding with { Target = binding.Target with { Repository = pr.Repository } });
+            // The group's repository lease (above) already orders this with commands and manual rounds.
+            if (await ReconcileRequestAsync(services.GetRequiredService<IReviewPollingStore>(),
+                services.GetRequiredService<IReviewTriggerStore>(), services.GetRequiredService<IUnitOfWork>(),
+                audited, repo, tracked.RepositoryId, OpenPr(tracked.Pr, pr), run, tally, ct, enrolled: false))
+                return false;
+        }
+        var evt = pr.State != CodeHostPullRequestState.Open ? ReviewTriggerEvent.Closed
+            : tracked.State == ReviewTrackedState.ClosedWithPr ? ReviewTriggerEvent.Reopened
+            : SameHead(pr.HeadSha, run.HeadSha) ? ReviewTriggerEvent.Other : ReviewTriggerEvent.Synchronize;
+        var rules = await RulesAsync(repo, tracked.RepositoryId, pr.AuthorLogin, ct);
+        var facts = await FileFactsAsync(binding, tracked.RepositoryId, tracked.Pr, Facts(pr), false, tracked.State, rules, pr, ct);
+        var outcome = Decide(false, tracked.State, facts, evt, rules,
+            overrides: await ActiveOverridesAsync(scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>(),
+                tracked.RepositoryId, tracked.Pr, ct));
+        await RecordDecisionAsync(scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>(), repo, tracked.RepositoryId,
+            tracked.Pr, pr.HeadSha, evt, outcome, ct);
+        await WithServiceAsync(PollerActor, async service =>
+        {
+            if (tracked.State == ReviewTrackedState.Open)
+                await ApplyTrackedAsync(service, repo, tracked.RepositoryId, tracked.RunId, tracked.Pr, pr, evt, outcome, tally,
+                    fromEvent: false, ct);
+            else if (evt == ReviewTriggerEvent.Reopened && outcome.Result == ReviewTriggerResult.NewRound)
+                await service.RequestRoundAsync(tracked.RunId, null, PollerActor, null, ct, pr, reopen: true);
+            return true;
+        });
+        return true;
     }
 
     private static async Task<CodeHostPullRequest> ReadPrAsync(CodeHostBinding binding, string repositoryId, int number, CancellationToken ct)

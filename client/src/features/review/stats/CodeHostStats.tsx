@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
 import { getApiErrorMessage } from '../../../api/client'
 import { reviewStatsApi, type CodeHostCall, type CodeHostCallGroup } from '../../../api/reviewStats'
+import { DailyReconcile } from './DailyReconcile'
 
 /** A read of this server's measurements. Refreshing or narrowing the view never contacts GitHub. */
 export function CodeHostStats() {
@@ -71,6 +72,7 @@ export function CodeHostStats() {
           </Group>
         </>
       ))}
+      <DailyReconcile />
     </Stack>
   )
 }

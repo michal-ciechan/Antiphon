@@ -91,3 +91,32 @@ describe('Code host calls', () => {
     expect(screen.queryByText(/No GitHub calls recorded/)).not.toBeInTheDocument()
   })
 })
+
+describe('Daily reconcile', () => {
+  it('shows the last pass with what drifted and what it did, and says when none has run', async () => {
+    server.use(http.get(api, () => HttpResponse.json(report)))
+    const queryClient = await openPage()
+    expect(screen.getByText(/No pass yet/)).toBeInTheDocument()
+
+    server.use(http.get('/api/review-stats/reconcile', () => HttpResponse.json({
+      last: {
+        startedAt: '2026-12-19T06:00:00Z', finishedAt: '2026-12-19T06:02:00Z', trigger: 'daily', tracked: 12, checked: 12, drifted: 2,
+        fixed: 1, recorded: 3, failed: 1, left: 0,
+        items: [
+          { repo: 'acme/widgets', pr: 42, runId, drift: ['head', 'run head'], action: 'refreshed' },
+          { repo: 'acme/widgets', pr: 43, runId: deliveryId, drift: [], action: 'failed', error: 'GitHub GET pulls/43: HTTP 502' },
+        ],
+      },
+    })))
+    await queryClient.invalidateQueries({ queryKey: ['reviewStats', 'reconcile'] })
+    await settleQueries(queryClient)
+    expect(screen.getByText(/read 12 of 12 tracked pull\s+requests · 2 drifted · 1 repaired · 3 recorded for the first time · 1 failed/))
+      .toBeInTheDocument()
+    const table = within(screen.getByRole('table', { name: 'Drifted pull requests' }))
+    expect(table.getByText('acme/widgets#42')).toBeInTheDocument()
+    expect(table.getByRole('link', { name: 'Open the run for acme/widgets#42' })).toHaveAttribute('href', '/reviews/' + runId)
+    expect(table.getByText('run head')).toBeInTheDocument()
+    expect(table.getByText('refreshed')).toBeInTheDocument()
+    expect(table.getByText('failed: GitHub GET pulls/43: HTTP 502')).toBeInTheDocument()
+  })
+})

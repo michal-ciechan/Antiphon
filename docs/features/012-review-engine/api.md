@@ -566,6 +566,8 @@ on the `kind` field. See the
 | GET | `/api/review-costs/{view}` | Set `view` to `authors`, `teams` or `repos`. Optional query parameters include `days` or `since`, `team`, `repo`, `bots`, `teamBy`, `rapidMinutes` and `format=json\|csv`. | Review rounds and cost grouped by PR author, team or repository. Rows add up to `total` (GitHub #276). |
 | GET | `/api/review-costs/runs/{runId}` | `?teamBy=&rapidMinutes=` | GitHub #276: one pull request's rounds with trigger, cost and findings |
 | GET | `/api/review-stats/code-host` | Optional `endpoint` (method, space, normalized route), `caller`, `before` | Review operators only. Returns `observed` since startup, `retained` (latest 8,192), `oldestAt`, `newestAt`, `matched`, `byEndpoint`, `byCaller`, `recent` and `nextBefore`. Both exact filters apply to the groups and history. Times are milliseconds and sizes are body bytes. Pass `nextBefore` as `before` for the next 50 older calls. The exclusive sequence cursor applies only to history on this server process. |
+| GET | `/api/review-stats/reconcile` | | GitHub #324. Review operators only. `{ last }`: the last daily reconcile (null before the first): `startedAt`, `finishedAt`, `trigger` (`daily` or `operator`), `tracked`, `checked`, `drifted`, `fixed`, `recorded` (read for the first time), `failed`, `left` (over `MaxPullRequests`) and `items`, one per pull request that drifted or failed: `{ repo, pr, runId, drift[], action, error }`. `action` is `refreshed`, `none` or `failed`. |
+| POST | `/api/review-stats/reconcile` | | GitHub #324. Review operators only. Runs a reconcile pass now (it waits for one already running) and returns its report. |
 | GET | `/api/review-stats/teams/{org}/{team}` | `?days=&since=&until=` | GitHub #298: a team's review stats over the period (default the 7 days to now) and the period before: `{ kind, target, current, previous, link, truncated }`; see [stats-digests.md](stats-digests.md) |
 | GET | `/api/review-stats/people/{login}` | `?days=&since=&until=` (`me` is the viewer) | GitHub #298: a person's review stats, with the gates they handled and their team's medians |
 | POST | `/api/review-triggers/explain` | `{ repo, pr }` or `{ repo, facts }` | Runs the trigger resolver for a PR (or what-if facts) and returns the decision, per-field provenance, locks and opt-outs, and the per-file table (first 200 files) with the deciding file per field. For a PR with a resolved repository identity, `approvalEvents` contains up to 25 retained `ReviewTriggerDecisionSummary` rows visible to the viewer for that repository and PR across heads, ordered by `createdAt` then `id` descending. Includes ignored approvals and dismissals with their recorded result and reason. An empty history returns `[]`. Hypothetical facts and unresolved identities omit the field. |
@@ -1336,10 +1338,10 @@ sweeper runs at startup and every `Store:SweepInterval` (default 1 hour; `Store:
 | `Store:MaxBytes` | 1073741824 | live |
 | `Store:SweepInterval` | `01:00:00` (at least a minute) | live |
 | `Store:SweepEnabled` | `true` | live |
-| `Store:Namespaces:<ns>:Ttl` | none (`codeowners`: 7 days) | live |
+| `Store:Namespaces:<ns>:Ttl` | none (`codeowners`, `pr-state`: 7 days) | live |
 | `Store:Namespaces:<ns>:UnreadDeleteAfter` | 7 days | live |
-| `Store:Namespaces:<ns>:ArchiveRetention` | 30 days | live |
-| `Store:Namespaces:<ns>:MaxBytes` | none (the store's cap only) | live |
+| `Store:Namespaces:<ns>:ArchiveRetention` | 30 days (`pr-state`: 7 days, `code-host`: none) | live |
+| `Store:Namespaces:<ns>:MaxBytes` | none, the store's cap only (`code-host`: 256 MiB) | live |
 
 A namespace is lower-case letters, digits and `-`. Every key but the root is read on each use, so a database
 override (`PUT /api/settings/overrides`) applies at once.
@@ -1374,4 +1376,19 @@ only) deletes one key (`?key=`), every key under a prefix (`?prefix=`), or the w
   divergent comparison drops it. The decision is made before the route filter, so an unrouted repository's copy goes
   too, and it waits for a read in flight so that read cannot write the old owners back. Copies at a commit are kept.
 
-Not built yet: the `pr-state` namespace (GitHub #324).
+**Code-host answers (namespace `code-host`, GitHub #324).** Each GitHub GET answer that carries an ETag, keyed by host,
+media type and URL, with the ETag as its version (`Review:CodeHostCalls:PersistResponses`). After a restart the next read
+sends `If-None-Match` and a `304` costs no rate limit and no body. Least recently read answers go first past 256 MiB, and
+nothing is archived. Remembered facts share the namespace under `memo|`: a repository whose branch protection answered
+403 or 404, or a branch with no protection, for `ProtectionUnreadableHours`.
+
+**Pull request state (namespace `pr-state`, GitHub #324).** One entry per tracked pull request, keyed by the repository's
+canonical identity and the number: state, head and base (ref and SHA), title, a hash of the body, draft, mergeable,
+labels, requested reviewers and teams, the latest review per reviewer, the comment and thread cursors and the checks at
+the head. Events keep it current with no call: `pull_request` (the whole object), `pull_request_review`, review comments
+and threads, `issue_comment`, `status`, `check_run` and `push` (the head of open pull requests on the pushed branch). Every
+pull request read writes it too. An unchanged entry is written at most hourly. The daily reconcile compares a fresh read
+with it, and keeps its last report under `reconcile-report`.
+
+Not built yet: one GraphQL query for everything a refresh reads of a pull request (GitHub #324 kept the REST reads, each
+answered once and revalidated by ETag).

@@ -224,6 +224,14 @@ user-secrets, and are JSON arrays in appsettings.
 | `Authors:RequestedByPatterns` (a `Requested by:` / `On behalf of:` line) | GitHub #346. Regexes over the body; the first group is read from its start as a known display name or login, else an `@login`. A set list replaces the default. A blank entry, a bad regex or a pattern with no group refuses to start. Live. |
 | `Authors:IgnoreIdentities` (AI tools and GitHub) | GitHub #346. Logins, emails and names (globs) that never count as the author: by default `*[bot]`, Claude (`noreply@anthropic.com`), Copilot, Cursor, Codex, `web-flow` and `noreply@github.com`. A set list replaces the default. Live. |
 | `Authors:Chain` (`decisions-default`) | GitHub #346. The decision chain whose `choice` picks the author when the signals name more than one person; its pick and confidence are recorded. Blank: no model is asked and the first signal's person stands. Live. |
+| `CodeHostCalls:ReadScopeSeconds` (30) | GitHub #324. Within one refresh, trigger event or reconcile of a pull request, a GET repeated within this many seconds gets the first answer again with no call. The pull request read under its `/repositories/{id}` and `/repos/{owner}/{name}` forms counts as one read. Any write through the code host forgets the remembered answers. Workflow reads never use them. 0 turns it off. Live. |
+| `CodeHostCalls:RefreshBudget` (40) | GitHub #324. The GitHub calls one refresh, trigger event or reconcile may make. Reaching it is logged once, with the calls by route. Past it, a refresh of an open pull request leaves the review-thread sync to the next pass. 0: no budget. Live. |
+| `CodeHostCalls:PersistResponses` (on) | GitHub #324. Keeps GitHub's answers that carry an ETag in the store (namespace `code-host`), so after a restart a read sends `If-None-Match` and usually gets a `304` instead of the whole body. Off: they are kept in memory only (512 answers). Live. |
+| `CodeHostCalls:ProtectionUnreadableHours` (24) | GitHub #324. After branch protection answers 403 or 404 for a repository (a token that is not an admin's), or a branch is not protected, how many hours required checks skip that read and go to the branch summary and the rulesets. 0 asks every time. Live. |
+| `CodeHostCalls:PayloadSeconds` (120) | GitHub #324. A `pull_request` event produced at most this many seconds ago answers its own refresh's read of that pull request from the payload, with no call. An older event (a backlog) reads the pull request. 0 always reads. Live. |
+| `CodeHostCalls:Reconcile:Enabled` (on) | GitHub #324. The daily reconcile: event-enrolled repositories are not polled, so once a day each tracked pull request is read again (mostly a `304`), compared with what events left, and repaired as a poll would: a missed push leaves the run behind, a missed close ends it. Off: no pass. Live. |
+| `CodeHostCalls:Reconcile:IntervalHours` (24), `:FirstDelayMinutes` (10) | GitHub #324. Hours between passes, counted from the last pass's start (kept across restarts), at least 1. With no pass recorded, the first starts this many minutes after startup. Live. |
+| `CodeHostCalls:Reconcile:PauseMs` (1000), `:MaxPullRequests` (500) | GitHub #324. The pause between two pull requests, so a pass never bursts, and the most one pass reads (at least 1); the rest wait for the next pass. Live. |
 | `RunsList:FailedActiveDays` (7) | GitHub #116. How many days after its last update a failed run stays on the runs page's default view; after that it counts as finished, like `Merged` and `Closed`. 0: a failed run is finished at once. A negative value refuses to start, naming the key. |
 | `DependencyGraph:DotnetPath` (none: `dotnet` on PATH) | GitHub #246. The dotnet host the dependency graph's sandboxed restore runs (an SDK's `dotnet`, such as a mounted SDK). With no SDK there, the graph says once that the restore is unavailable and shows declared versions; see "Dependency graph". |
 | `DependencyGraph:FallbackSources:<n>` (none: nuget.org) | GitHub #251. The feeds (http(s) URLs or absolute folders) the restore uses when the repository's nuget.config names none, in place of nuget.org: list the internal feed a build agent normally supplies. An empty or relative entry refuses to start. |
@@ -1784,8 +1792,22 @@ sum by (caller, method, route) (increase(review_code_host_http_calls_total[1h]))
 The duration histogram and request and response byte counters under `review_code_host_http_`
 use the same dimensions plus `status`. Each page and conditional request counts separately.
 Nested reads use the innermost caller, so an intake's CODEOWNERS fetch appears under `owners`.
-Other callers include `intake`, `thread-sync`, `fix-check`, `checks`, `poll`, `trigger`, `refresh`
-and `workflow`. Calls outside these operations use `other`.
+Other callers include `intake`, `thread-sync`, `fix-check`, `checks`, `poll`, `trigger`, `refresh`,
+`reconcile` and `workflow`. Calls outside these operations use `other`.
+
+**Fewer calls (GitHub #324).** A refresh, trigger event or reconcile reads each URL once: a second
+GET of the same URL within `Review:CodeHostCalls:ReadScopeSeconds` gets the first answer, and any
+write forgets them. A fresh `pull_request` event answers its own pull request read. Answers with an
+ETag are kept in the store, so a restart revalidates them with a `304`. A repository whose branch
+protection the token cannot read is remembered for a day. Each operation counts its calls against
+`RefreshBudget` and logs once when it reaches it, naming its busiest routes.
+
+**Daily reconcile.** Event-enrolled repositories are not polled. Once a day (10 minutes after the
+first startup, then every `Reconcile:IntervalHours`), each tracked pull request is read again and
+compared with the state events keep (namespace `pr-state`). What drifted (`state`, `head`, `base`,
+`title`, `body`, `draft`, `labels`, `reviewers`, `run head`, `run state`) is repaired as a poll
+would and listed under **Daily reconcile** on the Code host calls page. Pull requests with nothing
+new are read but not listed. `POST /api/review-stats/reconcile` runs a pass now.
 
 The `review_code_host_http_recent_duration_seconds` gauge reports seconds for the same
 in-memory window by `method`, `route`, `caller` and `statistic` (`p50`, `p95`, `max`) across

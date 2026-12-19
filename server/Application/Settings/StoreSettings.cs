@@ -13,6 +13,12 @@ public sealed partial class StoreSettings
     /// <summary>The built-in namespace of CODEOWNERS files (7 days; at a commit they never go stale, so the time is only for space).</summary>
     public const string CodeOwners = "codeowners";
 
+    /// <summary>GitHub #324: the built-in namespace of tracked pull requests' state (7 days from the last write, archived 7 more).</summary>
+    public const string PrState = "pr-state";
+
+    /// <summary>GitHub #324: the built-in namespace of ETag-validated code-host answers (unread for 7 days: deleted; at most 256 MiB).</summary>
+    public const string CodeHost = "code-host";
+
     /// <summary>
     /// The store's directory, absolute. Empty: <c>%LOCALAPPDATA%\Antiphon\store</c> on Windows, else
     /// <c>$XDG_DATA_HOME/antiphon/store</c> (or <c>~/.local/share/antiphon/store</c>). Put it on the persistent volume. Read at startup.
@@ -34,7 +40,16 @@ public sealed partial class StoreSettings
     /// <summary>A namespace's settings: what is set for it, over the built-in defaults.</summary>
     public StoreNamespaceSettings For(string ns)
     {
-        var builtIn = ns == CodeOwners ? new StoreNamespaceSettings { Ttl = TimeSpan.FromDays(7) } : new StoreNamespaceSettings();
+        var builtIn = ns switch
+        {
+            CodeOwners => new StoreNamespaceSettings { Ttl = TimeSpan.FromDays(7) },
+            // GitHub #324: a tracked pull request's state lives 7 days from its last write (the daily reconcile rewrites every tracked
+            // one), then the archive keeps it 7 more.
+            PrState => new StoreNamespaceSettings { Ttl = TimeSpan.FromDays(7), ArchiveRetention = TimeSpan.FromDays(7) },
+            // GitHub #324: persisted code-host answers are only worth their ETag: never archived, and at most 256 MiB.
+            CodeHost => new StoreNamespaceSettings { ArchiveRetention = TimeSpan.Zero, MaxBytes = 256L << 20 },
+            _ => new StoreNamespaceSettings(),
+        };
         if (!Namespaces.TryGetValue(ns, out var set))
             return builtIn;
         return new StoreNamespaceSettings

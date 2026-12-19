@@ -2,6 +2,7 @@ using Antiphon.Server.Api.Middleware;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Stats;
+using Microsoft.AspNetCore.Mvc;
 
 namespace Antiphon.Server.Api.Endpoints;
 
@@ -24,6 +25,29 @@ public static class ReviewStatsEndpoints
             if (!reads.IsOperator(viewer))
                 throw new ForbiddenException("Code host calls require review operator access.", "review_operator_required");
             return Results.Ok(calls.Read(endpoint, caller, before));
+        }).WithTags("Review engine");
+
+        // GitHub #324: the daily reconcile of event-enrolled pull requests: its last report, and a pass now.
+        app.MapGet("/api/review-stats/reconcile", async ([FromServices] ReviewPoller poller, ReviewReadScope reads, ReviewViewer viewer, HttpContext http,
+            CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            if (!viewer.IsAuthenticated)
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (!reads.IsOperator(viewer))
+                throw new ForbiddenException("The reconcile report requires review operator access.", "review_operator_required");
+            return Results.Ok(new ReviewPrReconcileStatus(await poller.LastReconcileAsync(ct)));
+        }).WithTags("Review engine");
+
+        app.MapPost("/api/review-stats/reconcile", async ([FromServices] ReviewPoller poller, ReviewReadScope reads, ReviewViewer viewer, HttpContext http,
+            CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            if (!viewer.IsAuthenticated)
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (!reads.IsOperator(viewer))
+                throw new ForbiddenException("A reconcile pass requires review operator access.", "review_operator_required");
+            return Results.Ok(await poller.ReconcileDailyAsync("operator", ct));
         }).WithTags("Review engine");
 
         var group = app.MapGroup("/api/review-stats").WithTags("Review engine")

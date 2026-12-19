@@ -38,6 +38,8 @@ public static class SettingKeys
         // GitHub #344: when an ignored pull request comes back, read per list request.
         "Review:Queue",
         "Review:Authors",
+        // GitHub #324: read per code-host call and per reconcile check.
+        "Review:CodeHostCalls",
         // CARD-2424's command node keys sit in the root Review section, but the step and the runner read them from the options monitor.
         "Review:CommandNodesEnabled", "Review:CommandIsolation", "Review:CommandTimeoutSeconds",
         // CARD-2493: the review background services read their settings every tick.

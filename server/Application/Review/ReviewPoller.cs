@@ -45,7 +45,8 @@ public sealed partial class ReviewPoller(
     TimeProvider time,
     ILogger<ReviewPoller> logger,
     ReviewTriggerHealth? triggers = null,
-    ReviewTriggerLedger? ledger = null, ReviewTriggerSnapshot? policy = null, ReviewRefreshQueue? refreshes = null) : BackgroundService
+    ReviewTriggerLedger? ledger = null, ReviewTriggerSnapshot? policy = null, ReviewRefreshQueue? refreshes = null,
+    ReviewPrStates? prStates = null, IOptions<ReviewCodeHostCallSettings>? callSettings = null) : BackgroundService
 {
     /// <summary>The <c>author_association</c> values whose commands are acted on.</summary>
     public static readonly IReadOnlySet<string> TrustedAssociations =

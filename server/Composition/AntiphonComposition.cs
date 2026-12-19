@@ -333,6 +333,11 @@ internal static class AntiphonComposition
             .Bind(builder.Configuration.GetSection(ReviewAuthorSettings.SectionName))
             .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<ReviewAuthorSettings>, ReviewAuthorSettingsValidator>();
+        // GitHub #324: how the review engine spends code-host calls (read scope, budget, persisted answers, the daily reconcile).
+        builder.Services.AddOptions<ReviewCodeHostCallSettings>()
+            .Bind(builder.Configuration.GetSection(ReviewCodeHostCallSettings.SectionName))
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<ReviewCodeHostCallSettings>, ReviewCodeHostCallSettingsValidator>();
         // GitHub #138: file classes for the decision diff window (and #137's size exclusions); a bad class name or glob stops startup.
         builder.Services.AddOptions<ReviewFileSettings>()
             .Bind(builder.Configuration.GetSection(ReviewFileSettings.SectionName))
@@ -2002,6 +2007,9 @@ internal static class AntiphonComposition
             .RemoveAllLoggers();
         builder.Services.AddHostedService<ReviewTraceOtlpExporter>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<ReviewPoller>());
+        // GitHub #324: tracked pull requests' state (namespace pr-state), and the daily reconcile of event-enrolled ones.
+        builder.Services.AddSingleton<ReviewPrStates>();
+        builder.Services.AddHostedService<ReviewPrReconciler>();
         // GitHub #297: a pause with an auto-resume time ends by itself within a minute of it.
         builder.Services.AddHostedService<ReviewPauseExpiryWorker>();
         builder.Services.AddSingleton<ReviewSourceWatcher>();

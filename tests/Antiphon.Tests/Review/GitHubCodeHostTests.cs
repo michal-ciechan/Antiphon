@@ -687,7 +687,7 @@ public partial class GitHubCodeHostTests
                     """),
             var other => throw new InvalidOperationException($"Unexpected request {other}"),
         });
-        var host = Host(handler);
+        var host = Host(handler, AskProtectionEachTime);
 
         var read = await host.GetChecksAsync(Target, "release/v2", "head1", CancellationToken.None);
 
@@ -743,7 +743,7 @@ public partial class GitHubCodeHostTests
             "/api/v3/repos/acme/widgets/rules/branches/main?per_page=100" => Json(HttpStatusCode.OK, "[]"),
             var other => throw new InvalidOperationException($"Unexpected request {other}"),
         });
-        var host = Host(handler);
+        var host = Host(handler, AskProtectionEachTime);
 
         (await Should.ThrowAsync<CodeHostException>(() => host.GetChecksAsync(Target, "main", "head1", CancellationToken.None)))
             .StatusCode.ShouldBe(403, "check-runs 403 is not read as no checks");
@@ -1895,8 +1895,15 @@ public partial class GitHubCodeHostTests
         report.Recent[2].ResponseBytes.ShouldBe(png.LongLength);
     }
 
-    private static GitHubCodeHost Host(FakeHandler handler) =>
-        new(new HttpClient(handler), Options.Create(Settings()), new CodeHostResponseCache());
+    private static GitHubCodeHost Host(FakeHandler handler, ReviewCodeHostCallSettings? calls = null) =>
+        new(new HttpClient(handler), Options.Create(Settings()), new CodeHostResponseCache(),
+            callSettings: calls is null ? null : Options.Create(calls));
+
+    /// <summary>
+    /// GitHub #324 remembers an unreadable or absent branch protection for a day. Tests that change the protection's answer between
+    /// reads of one host turn that off, so each read asks again.
+    /// </summary>
+    private static readonly ReviewCodeHostCallSettings AskProtectionEachTime = new() { ProtectionUnreadableHours = 0 };
 
     private static ReviewCodeHostSettings Settings()
     {

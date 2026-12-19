@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
@@ -16,6 +17,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -26,6 +28,7 @@ namespace Antiphon.Tests.Review;
 public partial class GitHubCodeHostTests
 {
     private const string ReportPath = "/api/review-stats/code-host";
+    private const string ReconcilePath = "/api/review-stats/reconcile";
     private const string PullEndpoint = "GET /repositories/{id}/pulls/{number}";
 
     [Test, NotInParallel]
@@ -43,6 +46,9 @@ public partial class GitHubCodeHostTests
         builder.Services.AddScoped(sp => new ReviewReadScope(null!, sp.GetRequiredService<IOptions<ReviewSettings>>(), null!));
         builder.Services.AddScoped<ReviewStatsQuery>();
         builder.Services.AddScoped<ReviewStatsService>();
+        // GitHub #324: a poller with no trigger policy, so a reconcile pass has nothing to read.
+        builder.Services.AddSingleton(sp => new ReviewPoller(sp.GetRequiredService<IServiceScopeFactory>(), new ReviewPollingState(),
+            Options.Create(new ReviewPollingSettings()), TimeProvider.System, NullLogger<ReviewPoller>.Instance));
         await using var app = builder.Build();
         app.UseMiddleware<ExceptionMiddleware>();
         var login = "";
@@ -71,7 +77,20 @@ public partial class GitHubCodeHostTests
         (await client.GetAsync(ReportPath, ct)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
         login = "reader";
         (await client.GetAsync(ReportPath, ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await client.GetAsync(ReconcilePath, ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await client.PostAsync(ReconcilePath, null, ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         login = "ops";
+
+        // GitHub #324: the last daily reconcile (none yet), a pass now, and that pass as the last.
+        (await client.GetFromJsonAsync<JsonElement>(ReconcilePath, ct)).GetProperty("last").ValueKind.ShouldBe(JsonValueKind.Null);
+        using (var pass = await client.PostAsync(ReconcilePath, null, ct))
+        {
+            pass.StatusCode.ShouldBe(HttpStatusCode.OK);
+            var reconciled = await pass.Content.ReadFromJsonAsync<JsonElement>(ct);
+            (reconciled.GetProperty("trigger").GetString(), reconciled.GetProperty("checked").GetInt32()).ShouldBe(("operator", 0));
+        }
+        (await client.GetFromJsonAsync<JsonElement>(ReconcilePath, ct)).GetProperty("last").GetProperty("trigger").GetString()
+            .ShouldBe("operator");
         async Task<JsonElement> ReportAsync(string query = "")
         {
             using var response = await client.GetAsync(ReportPath + query, ct);
@@ -113,8 +132,9 @@ public partial class GitHubCodeHostTests
             ok.Headers.ETag = new("\"private-version\"");
             return ok;
         });
+        // GitHub #324 would answer the refresh's repeated reads from its first; this report needs each read to reach the host.
         var host = ActivatorUtilities.CreateInstance<GitHubCodeHost>(app.Services, new HttpClient(handler),
-            Options.Create(Settings()), new CodeHostResponseCache(), clock);
+            Options.Create(Settings()), new CodeHostResponseCache(), clock, Options.Create(new ReviewCodeHostCallSettings { ReadScopeSeconds = 0 }));
         var run = Guid.NewGuid();
         var delivery = Guid.NewGuid();
         var push = new ReviewTriggerAction(ReviewTriggerKind.BaseMoved, "push", Target.Repo, 501, null, "private-branch",

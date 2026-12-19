@@ -105,6 +105,8 @@ export const handlers: HttpHandler[] = [
   http.get('/api/review-triggers/decisions', () => HttpResponse.json([])),
   // GitHub #303: no cap notice unless a test serves one.
   http.get('/api/review-triggers/caps', () => HttpResponse.json([])),
+  // GitHub #324: no daily reconcile has run unless a test serves a report.
+  http.get('/api/review-stats/reconcile', () => HttpResponse.json({ last: null })),
   // The board search box also asks the server (debounced); no hits unless a test says otherwise.
   http.get('/api/cards/search', () =>
     HttpResponse.json({ cards: [], total: 0, truncated: false, nextPageToken: null })),

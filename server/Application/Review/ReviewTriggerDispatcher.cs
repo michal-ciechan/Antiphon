@@ -186,7 +186,7 @@ public interface IReviewTriggerActions
 
 public sealed class ReviewTriggerDispatcher(IReviewTriggerActions actions, ReviewTriggerHealth health,
     ILogger<ReviewTriggerDispatcher> logger, ReviewTriggerLedger? ledger = null, ReviewTriggerCoverage? coverage = null,
-    IScheduleEventSink? scheduleEvents = null, TimeProvider? time = null)
+    IScheduleEventSink? scheduleEvents = null, TimeProvider? time = null, ReviewPrStates? prStates = null)
 {
     private const int MaxRemembered = 10_000;
     private sealed class Delivery
@@ -264,6 +264,9 @@ public sealed class ReviewTriggerDispatcher(IReviewTriggerActions actions, Revie
 
             if (evt is not null && ledger is not null)
                 await ledger.EventAsync(route.Repo.Repo, evt, action, ct, route.Repo.RequireLabel);
+            // GitHub #324: the event's payload updates the tracked pull requests' state, with no API call.
+            if (evt is not null && prStates is not null)
+                await prStates.RecordEventAsync(route.RepositoryId, evt, ct);
 
             await actions.ApplyAsync(route, action, evt, ct);
             // The consume loop awaits this handoff before dispatching again. Cache only the completion.

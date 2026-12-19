@@ -108,6 +108,33 @@ export interface CodeHostCallReport {
   nextBefore?: number | null
 }
 
+/** GitHub #324: one pull request the daily reconcile found drifted (or could not read), and what it did. */
+export interface PrReconcileItem {
+  repo: string
+  pr: number
+  runId: string
+  /** `state`, `head`, `base`, `title`, `body`, `draft`, `labels`, `reviewers`, `run head`, `run state` */
+  drift: string[]
+  /** `refreshed`, `none` or `failed` */
+  action: string
+  error?: string | null
+}
+
+/** GitHub #324: one daily reconcile pass of the event-enrolled repositories' tracked pull requests. */
+export interface PrReconcileReport {
+  startedAt: string
+  finishedAt: string
+  trigger: string
+  tracked: number
+  checked: number
+  drifted: number
+  fixed: number
+  recorded: number
+  failed: number
+  left: number
+  items: PrReconcileItem[]
+}
+
 function query(period: StatsPeriod) {
   const params = new URLSearchParams()
   if (period.since) params.set('since', period.since)
@@ -125,6 +152,8 @@ export const reviewStatsApi = {
     if (before) params.set('before', before)
     return apiGet<CodeHostCallReport>(`/review-stats/code-host${params.size ? '?' + params.toString() : ''}`)
   },
+  /** GitHub #324: the last daily reconcile's report (null before the first pass). */
+  reconcile: () => apiGet<{ last: PrReconcileReport | null }>('/review-stats/reconcile'),
   team: (team: string, period: StatsPeriod) =>
     apiGet<ReviewStats>(`/review-stats/teams/${team.split('/').map(encodeURIComponent).join('/')}${query(period)}`),
   person: (login: string, period: StatsPeriod) => apiGet<ReviewStats>(`/review-stats/people/${encodeURIComponent(login)}${query(period)}`),
