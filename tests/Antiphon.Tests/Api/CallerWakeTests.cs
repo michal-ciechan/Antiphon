@@ -14,6 +14,7 @@ using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -118,6 +119,7 @@ public partial class CallerWakeTests
         var early = await PollAsync();
         early.GetProperty("reportTaskIds").GetArrayLength().ShouldBe(0);
         early.GetProperty("shortfall").GetInt32().ShouldBe(0);
+        early.GetProperty("unlistedReportCount").GetInt32().ShouldBe(0, "V-4: the hook reads this JSON name");
 
         rig.World.Clock.Advance(TimeSpan.FromMinutes(11));
         async Task<bool> HasAttentionAsync()
@@ -188,7 +190,9 @@ public partial class CallerWakeTests
         duplicate.GetProperty("reportTaskIds").GetArrayLength().ShouldBe(0);
         duplicate.GetProperty("shortfall").GetInt32().ShouldBe(0);
         rig.World.Clock.Advance(TimeSpan.FromMinutes(10));
-        (await PollAsync()).GetProperty("reportTaskIds")[0].GetGuid().ShouldBe(taskId);
+        var relisted = await PollAsync();
+        relisted.GetProperty("reportTaskIds")[0].GetGuid().ShouldBe(taskId);
+        relisted.GetProperty("unlistedReportCount").GetInt32().ShouldBe(0, "V-4: one owed report, none unlisted");
         await rig.World.Services.GetRequiredService<AgentTaskService>().GetAsync(taskId, default, rig.World.CallerSessionId);
         rig.World.Clock.Advance(TimeSpan.FromMinutes(10));
         var afterRead = await PollAsync();
@@ -444,6 +448,166 @@ public partial class CallerWakeTests
         var stillOwed = new (string Name, Guid Id)[] { ("V-1 N", bySnapshot), ("V-1 P", byReceipt) }
             .Where(row => owed.Contains(row.Id)).Select(row => row.Name).ToArray();
         stillOwed.ShouldBeEmpty("confirmed identical cancels are not owed; still owed: " + string.Join(", ", stillOwed));
+    }
+
+    [Test]
+    public async Task C2382_Wake_lists_recent_reports_oldest_first_and_counts_the_rest()
+    {
+        await using var rig = await C544DeliveryRig.CreateAsync(busy: false, postEvidenceSettleMs: 0);
+        var caller = rig.World.CallerSessionId;
+        var now = rig.World.Clock.GetUtcNow().UtcDateTime;
+        AgentTask Row(DateTime completedAt)
+        {
+            var id = Guid.NewGuid();
+            return new()
+            {
+                Id = id, RootTaskId = id, Kind = AgentTaskKind.Worker, Role = AgentTaskRole.Debug,
+                Title = "Wake " + id.ToString()[..8], Goal = "Wake", WorkingDirectory = rig.World.CallerDirectory,
+                Status = AgentTaskStatus.Succeeded, Result = "report " + id, ReplyTo = AgentTaskReplyTo.Session,
+                ParentSessionId = caller, CreatedAt = completedAt.AddDays(-1), CompletedAt = completedAt,
+            };
+        }
+        var edge = Row(now - TimeSpan.FromDays(7) + TimeSpan.FromMinutes(1));
+        var middle = Enumerable.Range(0, 15).Select(k => Row(now - TimeSpan.FromDays(2) + TimeSpan.FromHours(k))).ToArray();
+        var newest = Row(now - TimeSpan.FromMinutes(11));
+        var agedEdge = Row(now - TimeSpan.FromDays(7) - TimeSpan.FromMinutes(1));
+        var agedOld = Row(now - TimeSpan.FromDays(60));
+        await using var db = rig.World.CreateContext();
+        db.AgentTasks.AddRange(new[] { edge, newest, agedEdge, agedOld }.Concat(middle));
+        await db.SaveChangesAsync();
+        Guid[] expected = [edge.Id, .. middle.Select(t => t.Id)];
+
+        Task<OwedReportPage> ListAsync()
+        {
+            var at = rig.World.Clock.GetUtcNow().UtcDateTime;
+            return new CallerWakeStore(db).ListOwedReportsAsync(
+                at - CallerWakeService.ReportInterval, at - CallerWakeService.ReportHorizon, caller, default);
+        }
+        async Task<int> AttentionCountAsync()
+        {
+            var groups = await new AttentionStore(db).ListOwedReportGroupsAsync(
+                rig.World.Clock.GetUtcNow().UtcDateTime - CallerWakeService.ReportInterval, default);
+            return groups.Single(g => g.SessionId == caller).Count;
+        }
+
+        var page = await ListAsync();
+        page.Ids.ShouldBe(expected); // the 16 oldest in-horizon reports, edge row first
+        page.Unlisted.ShouldBe(3, "newest beyond 16 plus both aged reports");
+        var owed = await CallerWakeStore.OwedReports(db, now - CallerWakeService.ReportInterval, caller)
+            .Select(t => t.Id).ToListAsync();
+        owed.ShouldContain(agedOld.Id, "an aged report stays owed");
+        owed.ShouldContain(agedEdge.Id, "an aged report stays owed");
+        (await AttentionCountAsync()).ShouldBe(19, "the attention feed counts every unread report");
+
+        var tasks = rig.World.Services.GetRequiredService<AgentTaskService>();
+        foreach (var id in expected) await tasks.GetAsync(id, default, caller);
+        rig.World.Clock.Advance(TimeSpan.FromMinutes(10));
+        page = await ListAsync();
+        page.Ids.ShouldBe([newest.Id]);
+        page.Unlisted.ShouldBe(2);
+
+        await tasks.GetAsync(newest.Id, default, caller);
+        page = await ListAsync();
+        page.Ids.ShouldBeEmpty();
+        page.Unlisted.ShouldBe(0, "an empty listing counts nothing");
+        (await AttentionCountAsync()).ShouldBe(2, "aged reports stay in the attention feed");
+    }
+
+    [Test]
+    [Arguments(3)]
+    [Arguments(0)]
+    public async Task C2382_Hook_states_the_credential_rule_and_the_unlisted_count(int unlisted)
+    {
+        var checkout = C1514Support.RepoRoot();
+        const string script = "scripts/hooks/orchestrator-caller-wake.mjs";
+        using var settings = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(checkout, ".claude", "settings.json")));
+        JsonElement? Registered(string hookEvent) => settings.RootElement.GetProperty("hooks").GetProperty(hookEvent)
+            .EnumerateArray().SelectMany(entry => entry.GetProperty("hooks").EnumerateArray())
+            .Where(h => h.TryGetProperty("args", out var args) && args.GetArrayLength() > 0
+                && args[0].GetString()!.EndsWith(script, StringComparison.Ordinal)
+                && h.TryGetProperty("asyncRewake", out var rewake) && rewake.ValueKind == JsonValueKind.True)
+            .Select(h => (JsonElement?)h).FirstOrDefault();
+        Registered("SessionStart").ShouldNotBeNull("SessionStart registers the caller wake with asyncRewake");
+        var stop = Registered("Stop");
+        stop.ShouldNotBeNull("Stop registers the caller wake with asyncRewake");
+
+        var agentId = Guid.NewGuid();
+        var sessionId = Guid.NewGuid();
+        var generation = DateTime.UtcNow;
+        var token = "c2382-secret-" + Guid.NewGuid().ToString("N");
+        var idA = Guid.NewGuid();
+        var idB = Guid.NewGuid();
+        string? seenToken = null;
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Logging.ClearProviders();
+        await using var app = builder.Build();
+        app.MapPost("/api/orchestrators/{agentId:guid}/caller-wake", (HttpContext http) =>
+        {
+            seenToken = http.Request.Headers[AgentTaskEndpoints.TokenHeader].ToString();
+            return Results.Json(new { reportTaskIds = new[] { idA, idB }, unlistedReportCount = unlisted, shortfall = 0, idle = true });
+        });
+        await app.StartAsync();
+
+        var state = Path.Combine(Path.GetTempPath(), "c2382-hook-" + Guid.NewGuid().ToString("N"));
+        var start = new ProcessStartInfo("node")
+        {
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        start.ArgumentList.Add(stop.Value.GetProperty("args")[0].GetString()!.Replace("${CLAUDE_PROJECT_DIR}", checkout));
+        start.Environment["ANTIPHON_SESSION_ID"] = sessionId.ToString();
+        start.Environment["ANTIPHON_SESSION_GENERATION"] = generation.ToString("O");
+        start.Environment["ANTIPHON_ORCHESTRATOR"] = "1";
+        start.Environment.Remove("ANTIPHON_TASK_ID");
+        start.Environment["ANTIPHON_HOOK_STATE_DIR"] = state;
+        start.Environment["ANTIPHON_AGENT_ID"] = agentId.ToString();
+        start.Environment["ANTIPHON_TASK_TOKEN"] = token;
+        start.Environment["ANTIPHON_API"] = app.Urls.Single();
+        using var hook = Process.Start(start)!;
+        try
+        {
+            await hook.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new { hook_event_name = "Stop", session_id = sessionId }));
+            hook.StandardInput.Close();
+            var stderr = hook.StandardError.ReadToEndAsync();
+            var stdout = hook.StandardOutput.ReadToEndAsync();
+            await hook.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            var nudge = await stderr;
+            hook.ExitCode.ShouldBe(2, "Claude's native idle wake: " + nudge);
+            var output = await stdout;
+            output.ShouldBeEmpty();
+            seenToken.ShouldBe(token, "the hook sent the credential, so the privacy check below is not vacuous");
+            nudge.ShouldNotContain(token, Case.Sensitive, "the hook never prints the task credential");
+            output.ShouldNotContain(token, Case.Sensitive);
+
+            var lines = nudge.Split('\n').Select(l => l.TrimEnd('\r')).ToArray();
+            var status = lines.Where(l => l.Contains(" delegate status ", StringComparison.Ordinal)).ToArray();
+            status.Length.ShouldBe(2, nudge);
+            status[0].TrimEnd().EndsWith(" delegate status " + idA, StringComparison.Ordinal).ShouldBeTrue(
+                "each status command stands alone on its line: " + nudge);
+            status[1].TrimEnd().EndsWith(" delegate status " + idB, StringComparison.Ordinal).ShouldBeTrue(
+                "each status command stands alone on its line: " + nudge);
+            var header = lines.Single(l => l.StartsWith("[Antiphon] ", StringComparison.Ordinal));
+            header.ShouldContain("credential", Case.Insensitive, "the notice names the session credential");
+            header.ShouldContain("does not clear", Case.Insensitive, "a fetch without the credential does not clear");
+            var notListed = lines.Where(l => !l.Contains(" delegate status ", StringComparison.Ordinal)
+                && l.Contains("not listed", StringComparison.Ordinal)).ToArray();
+            if (unlisted > 0)
+            {
+                notListed.Length.ShouldBe(1, nudge);
+                notListed[0].ShouldContain(unlisted + " more", Case.Sensitive);
+            }
+            else
+            {
+                notListed.ShouldBeEmpty(nudge);
+            }
+        }
+        finally
+        {
+            if (!hook.HasExited) hook.Kill(entireProcessTree: true);
+            await hook.WaitForExitAsync();
+            if (Directory.Exists(state)) Directory.Delete(state, recursive: true);
+        }
     }
 
     private static object[] WithheldShortfall(C544DeliveryRig rig, Guid agentId, Guid sessionId, long sequence,

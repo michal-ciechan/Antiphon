@@ -4,6 +4,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Tests.TestHelpers.Ports;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -50,6 +51,57 @@ public sealed class CallerWakePolicyTests
             service.PollAsync(store.Agent.Id, store.Session.Id, store.Session.StartedAt, ReportStore.Token, default);
     }
 
+    [Test]
+    public async Task C2382_Unlisted_count_rides_only_a_claimed_report_wake()
+    {
+        var store = new ReportStore { TurnEnded = true };
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var database = new InMemoryDatabase();
+        var a = new CallerWakeService(store, database.OpenUnitOfWork(), shortfall: null!, clock, cache);
+        var b = new CallerWakeService(store, database.OpenUnitOfWork(), shortfall: null!, clock, cache);
+        var id = store.ReportId;
+
+        // (a) A claimed listing wake carries the store's remainder count.
+        store.Page = new OwedReportPage([id], 3);
+        var first = await PollAsync(a);
+        first.ReportTaskIds.ShouldBe([id]);
+        first.UnlistedReportCount.ShouldBe(3, "step a: the claimed wake carries the count");
+
+        // (b) Inside the cooldown nothing is listed and nothing is counted.
+        clock.Advance(TimeSpan.FromMinutes(1));
+        var cooled = await PollAsync(a);
+        cooled.ReportTaskIds.ShouldBeEmpty();
+        cooled.UnlistedReportCount.ShouldBe(0, "step b: no listing inside the cooldown");
+
+        // (c) B wins the claim from inside A's store read: A lost it and carries no count.
+        clock.Advance(TimeSpan.FromMinutes(11));
+        CallerWakeService.Wake? bWake = null;
+        store.DuringList = async () => bWake = await PollAsync(b);
+        var lost = await PollAsync(a);
+        lost.ReportTaskIds.ShouldBeEmpty("step c: A lost the claim");
+        lost.UnlistedReportCount.ShouldBe(0, "step c: a lost claim carries no count");
+        lost.Idle.ShouldBeTrue();
+        bWake.ShouldNotBeNull();
+        bWake.ReportTaskIds.ShouldBe([id]);
+        bWake.UnlistedReportCount.ShouldBe(3, "step c: the winner carries the count");
+
+        // (d) An aged-only page lists nothing, so it never wakes with a count.
+        clock.Advance(TimeSpan.FromMinutes(11));
+        store.Page = new OwedReportPage([], 5);
+        var agedOnly = await PollAsync(a);
+        agedOnly.ReportTaskIds.ShouldBeEmpty();
+        agedOnly.UnlistedReportCount.ShouldBe(0, "step d: an aged-only backlog does not wake");
+        return;
+
+        async Task<CallerWakeService.Wake> PollAsync(CallerWakeService service)
+        {
+            var wake = await service.PollAsync(store.Agent.Id, store.Session.Id, store.Session.StartedAt, ReportStore.Token, default);
+            wake.ShouldNotBeNull();
+            return wake;
+        }
+    }
+
     private sealed class ReportStore : ICallerWakeStore
     {
         public const string Token = "test-task-token";
@@ -72,8 +124,18 @@ public sealed class CallerWakePolicyTests
         public Task<long> LastSequenceAsync(Guid sessionId, CancellationToken ct) => Task.FromResult(TurnEnded ? 1L : 0L);
         public Task<bool> HasTurnEndAsync(Guid sessionId, DateTime started, CancellationToken ct) => Task.FromResult(TurnEnded);
         public Task<bool> IsWorkingAsync(Guid sessionId, CancellationToken ct) => Task.FromResult(Working);
-        public Task<List<Guid>> ListOwedReportsAsync(DateTime cutoff, Guid sessionId, CancellationToken ct) =>
-            Task.FromResult<List<Guid>>([ReportId]);
+        public OwedReportPage? Page { get; set; }
+        public Func<Task>? DuringList { get; set; }
+
+        public async Task<OwedReportPage> ListOwedReportsAsync(DateTime cutoff, DateTime horizon, Guid sessionId, CancellationToken ct)
+        {
+            if (DuringList is { } during)
+            {
+                DuringList = null;
+                await during();
+            }
+            return Page ?? new OwedReportPage([ReportId], 0);
+        }
 
         public Task<bool> HasTranscriptAfterAsync(Guid sessionId, long observed, CancellationToken ct) => Task.FromResult(false);
 

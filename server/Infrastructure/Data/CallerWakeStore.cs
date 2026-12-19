@@ -38,9 +38,10 @@ public sealed class CallerWakeStore(AppDbContext db) : ICallerWakeStore
     public async Task<bool> IsWorkingAsync(Guid sessionId, CancellationToken ct) =>
         (await TranscriptWorkingStateQuery.ReadAsync(db, [sessionId], ct, "callerwakeservice.pollasync"))[sessionId];
 
-    public Task<List<Guid>> ListOwedReportsAsync(DateTime cutoff, Guid sessionId, CancellationToken ct) =>
-        OwedReports(db, cutoff, sessionId).OrderBy(t => t.CompletedAt).ThenBy(t => t.Id)
-            .Select(t => t.Id).Take(16).ToListAsync(ct);
+    // CARD-2382 S1 stub: horizon ignored and no remainder count.
+    public async Task<OwedReportPage> ListOwedReportsAsync(DateTime cutoff, DateTime horizon, Guid sessionId, CancellationToken ct) =>
+        new(await OwedReports(db, cutoff, sessionId).OrderBy(t => t.CompletedAt).ThenBy(t => t.Id)
+            .Select(t => t.Id).Take(16).ToListAsync(ct), 0);
 
     public Task<KeepSixOrchestrator?> FindReminderAsync(Guid agentId, Guid sessionId, DateTime now, DateTime cutoff,
         string noteHeader, CancellationToken ct) =>
