@@ -24,7 +24,7 @@ if (args.Length > 0 && args[0] == PosixProcessSpawner.DetachFlag)
 var options = PtyHostOptions.Parse(args);
 var log = new HostLog(options.LogFile);
 
-log.Info($"pty-host starting: session {options.SessionId}, pipe {options.PipeName}, pid {Environment.ProcessId}");
+log.Info($"pty-host starting: session {options.SessionId}, pipe {options.PipeName}, {LinuxHostDiagnostics.Describe(Environment.ProcessId)}");
 
 await using var session = new HostSession(options, log);
 var server = new PtyHostServer(options, session, log);
