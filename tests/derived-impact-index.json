@@ -6171,9 +6171,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskService.cs",
-      "classes": 223,
+      "classes": 224,
       "reason": "cap",
-      "owed": 198,
+      "owed": 199,
       "first": [
         "ChannelOutboundDeadlineTests",
         "DefaultRunnerRerouteTests",
@@ -6281,6 +6281,7 @@
         "DelegationCapabilityServiceUnitTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "DelegationPipelineE2ETests",
+        "DelegationReportFormatterTests",
         "DelegationRetryEventKindTests",
         "DelegationScopeHoldTests",
         "DelegationSequencingE2ETests",
@@ -6869,9 +6870,9 @@
     },
     {
       "path": "server/Application/Services/DelegationReportFormatter.cs",
-      "classes": 188,
+      "classes": 189,
       "reason": "cap",
-      "owed": 163,
+      "owed": 164,
       "first": [
         "AgentTaskSettlementRaceTests",
         "ClosingReportNudgeLifecycleTests",
@@ -7032,6 +7033,7 @@
         "TaskSupervisionReceiptTests",
         "TerminalRunnerSeatReleaseTests",
         "TerminalTaskResidueTests",
+        "TranscriptPromptSpanUnitTests",
         "UnixDeliveryCeilingTests",
         "VerificationRoundBriefTests",
         "VerificationRoundDeliveryTests",
@@ -9977,9 +9979,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewAgentSettings.cs",
-      "classes": 42,
+      "classes": 43,
       "reason": "cap",
-      "owed": 17,
+      "owed": 18,
       "first": [
         "ReviewModelPricingTests",
         "ReviewSignInApiTests",
@@ -9997,6 +9999,7 @@
         "ReviewAgentAnswerRecoveryTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewCommandNodeTests",
+        "ReviewEngineScriptsTests",
         "ReviewFinalPromptServiceUnitTests",
         "ReviewFinalPromptTests",
         "ReviewIntakeGitTests",
@@ -11294,8 +11297,8 @@
       "reason": "cap",
       "owed": 548,
       "first": [
+        "AgentTaskCheckServiceUnitTests",
         "AgentTaskConcurrencyLimitTests",
-        "AgentTaskDeliveryWatchdogTests",
         "AgentTaskLandMonitoringTests",
         "AttentionServiceTests",
         "ComplexityDispatcherTests",
@@ -11324,13 +11327,13 @@
         "AgentTaskCatchUpSettlementTests",
         "AgentTaskCheckRemapTests",
         "AgentTaskCheckScheduleTests",
+        "AgentTaskCheckServiceUnitTests",
         "AgentTaskCheckSweepTests",
         "AgentTaskCommitEndpointTests",
         "AgentTaskConcurrencyLimitTests",
         "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskDecisionQuestionApiTests",
         "AgentTaskDecisionQuestionIntegrationTests",
-        "AgentTaskDeliveryWatchdogTests",
         "AgentTaskDetailBlockedContextTests",
         "AgentTaskDispatchFailureTests",
         "AgentTaskDispatcherPredicateTests",
@@ -21272,21 +21275,22 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/PromptSubmissionMatch.cs",
-      "classes": 68,
+      "classes": 70,
       "reason": "cap",
-      "owed": 43,
+      "owed": 45,
       "first": [
         "StandingBootQueueWitnessTests",
+        "AgentTaskDeliveryWatchdogTests",
         "AgentTaskLandPublicationTests",
         "AgentTaskLandQueueAgingTests",
         "AgentTaskWorktreeLockOutcomeTests",
         "C0824RefOnlyReceiptTests",
         "CheckCompactionFactEquivalenceTests",
-        "CheckCompactionFactLoadTests",
-        "CodexBootWedgeProbeTests"
+        "CheckCompactionFactLoadTests"
       ],
       "owedClasses": [
         "AgentSessionInterruptedLaunchResumeTests",
+        "AgentTaskDeliveryWatchdogTests",
         "AgentTaskLandDeliveryE2ETests",
         "AgentTaskLandPublicationTests",
         "AgentTaskLandQueueAgingTests",
@@ -21327,6 +21331,7 @@
         "SessionMessageQueueSpillTests",
         "SessionRuntimeActionRoutingTests",
         "StandingBootQueueWitnessTests",
+        "TranscriptPromptSpanUnitTests",
         "WorktreeLandingCleanupRetryTests",
         "WorktreeRetirementRaceTests"
       ]
@@ -45043,7 +45048,7 @@
       "path": "server/Domain/Entities/AgentTask.cs",
       "classes": [
         "AgentTaskCheckInterpreterTests",
-        "AgentTaskCheckServiceUnitTests",
+        "AgentTaskDeliveryWatchdogTests",
         "AgentTaskDispatchBaseGuardTests",
         "AgentTaskPoolTests",
         "AgentTaskReplyIntegrationTests",
