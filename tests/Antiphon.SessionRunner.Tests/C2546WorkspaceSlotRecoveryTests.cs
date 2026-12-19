@@ -18,6 +18,56 @@ namespace Antiphon.SessionRunner.Tests;
 public sealed class C2546WorkspaceSlotRecoveryTests
 {
     [Test]
+    public async Task FailedFirstAddAtRestartDoesNotBlockSiblingSlots(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var mirror = MirrorFrame(scratch.RequestB());
+        PhoneHomeWorkspaceMirrorResponse a;
+        WorkspaceSlotRecord pending;
+        await using (var runner = new Runner(scratch))
+        {
+            a = await runner.Mirror(scratch.RequestA(), ct);
+            await runner.Interrupt(mirror, "leasing", ct);
+            pending = runner.Pool.Ledger().Slots.Single(s => s.TaskId == TaskB);
+            pending.State.ShouldBe(WorkspaceSlotStates.Leasing);
+            pending.Creation.ShouldNotBeNull();
+            Registrations(scratch).ShouldBe([a.Path]);
+        }
+
+        var fault = new GitFault((_, args) => args.Contains("add") && args.Contains(pending.Path),
+            "cannot create reserved worktree", remaining: int.MaxValue);
+        scratch.Faults.Add(fault);
+        await using (var restarted = new Runner(scratch))
+        {
+            var release = await restarted.Send(ReleaseFrame(a, TaskA), ct);
+            fault.Hits.ShouldBe(1);
+            AssertSettled(release, a, "released");
+            restarted.Log.Entries.ShouldContain(line => line.Contains(pending.Id) && line.Contains(fault.Stderr));
+        }
+
+        // A cold retry of B must not take A's now free tree. An independent mirror can.
+        await using var next = new Runner(scratch);
+        (await next.Send(mirror, ct)).Kind.ShouldBe(PhoneHomeFrameKind.Error);
+        fault.Hits.ShouldBe(2);
+        var c = await next.Mirror(scratch.RequestC(), ct);
+        c.Path.ShouldBe(a.Path);
+        c.Generation.ShouldBe(a.Generation + 1);
+        ScratchGit.Head(c.Path).ShouldBe(scratch.ShaC);
+        fault.Hits.ShouldBe(3);
+        var ledger = next.Pool.Ledger();
+        var held = ledger.Slots.Single(s => s.TaskId == TaskB);
+        held.Id.ShouldBe(pending.Id);
+        held.State.ShouldBe(WorkspaceSlotStates.Leasing);
+        held.Creation.ShouldBe(pending.Creation);
+        held.PreparationId.ShouldBe(pending.PreparationId);
+        Path.Exists(pending.Path).ShouldBeFalse();
+        Registrations(scratch).ShouldBe([a.Path]);
+        ledger.QuarantinedDirectories.ShouldBeEmpty();
+        scratch.Clock.Advance(TimeSpan.FromMinutes(5));
+        AssertTransition(await next.Heartbeat(ct), pending, T0, 300);
+    }
+
+    [Test]
     public async Task InterruptedFirstLeaseDoesNotConsumeQuarantine(CancellationToken ct)
     {
         using var scratch = Create();
