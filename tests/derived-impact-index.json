@@ -10327,16 +10327,18 @@
     },
     {
       "path": "server/Application/Settings/ReviewPollingSettings.cs",
-      "classes": 29,
+      "classes": 30,
       "reason": "cap",
-      "owed": 4,
+      "owed": 5,
       "first": [
+        "ReviewRunIntakeApiTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowSaveGuardApiTests",
         "ReviewWorkflowScopedSaveApiTests",
         "SettingOverridesApiTests"
       ],
       "owedClasses": [
+        "ReviewRunIntakeApiTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowSaveGuardApiTests",
         "ReviewWorkflowScopedSaveApiTests",
@@ -23774,11 +23776,12 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/RecordingOperatorHttp.cs",
-      "classes": 31,
+      "classes": 32,
       "reason": "cap",
-      "owed": 6,
+      "owed": 7,
       "first": [
         "C1960WorkspaceSlotsScriptTests",
+        "C2503WorkspaceSlotsColdResetGateTests",
         "OrchestratorWorkspaceCommandTests",
         "ProjectScriptWorkspaceTests",
         "RoutingPinScriptTests",
@@ -23787,6 +23790,7 @@
       ],
       "owedClasses": [
         "C1960WorkspaceSlotsScriptTests",
+        "C2503WorkspaceSlotsColdResetGateTests",
         "DelegateScriptInterruptSwitchTests",
         "DelegateScriptRunnerSwitchTests",
         "OrchestratorWorkspaceCommandTests",
@@ -24053,16 +24057,18 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/C1514Support.cs",
-      "classes": 28,
+      "classes": 29,
       "reason": "cap",
-      "owed": 3,
+      "owed": 4,
       "first": [
+        "C1677TempSweepTests",
         "C2126CloneFamilySweepTests",
         "C2126EvidenceRetentionTests",
         "C1677TempFamilyRegistryTests"
       ],
       "owedClasses": [
         "C1677TempFamilyRegistryTests",
+        "C1677TempSweepTests",
         "C2126CloneFamilySweepTests",
         "C2126EvidenceRetentionTests"
       ]
@@ -24236,9 +24242,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs",
-      "classes": 156,
+      "classes": 157,
       "reason": "cap",
-      "owed": 131,
+      "owed": 132,
       "first": [
         "AgentTaskLandRemoteSourceRetentionATests",
         "AgentTaskLandRemoteSourceRetentionBTests",
@@ -24299,6 +24305,7 @@
         "GatedCommitServiceTests",
         "GitDiffSpikeTests",
         "GitIndexLockPathTests",
+        "GitProbeConsoleTests",
         "GitPushUrlCacheTests",
         "GitTreeTemplateTests",
         "GitWorkspaceServiceIndexLockTests",
@@ -24385,9 +24392,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 833,
+      "classes": 834,
       "reason": "cap",
-      "owed": 808,
+      "owed": 809,
       "first": [
         "RoutingPinCandidateDispatchTests",
         "WorktreeIgnoredContentClassifierTests",
@@ -24940,6 +24947,7 @@
         "ReviewCheckLayersTests",
         "ReviewCheckLinksTests",
         "ReviewCheckParserTests",
+        "ReviewChecksRefresherTests",
         "ReviewChecksWaitTests",
         "ReviewChecksWatchTests",
         "ReviewCliFailureWorkflowTests",
@@ -28424,6 +28432,12 @@
       ]
     },
     {
+      "path": "scripts/hooks/orchestrator-caller-wake.mjs",
+      "classes": [
+        "CallerWakeTests"
+      ]
+    },
+    {
       "path": "scripts/lib/Antiphon.CliLauncher/Antiphon.CliLauncher.csproj",
       "classes": [
         "CliLauncherTests"
@@ -30054,6 +30068,7 @@
         "ReviewBehindNoticeTests",
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewCapsTests",
+        "ReviewChecksRefresherTests",
         "ReviewCodeOwnersTests",
         "ReviewKafkaTriggerTests",
         "ReviewPauseWordingTests",
@@ -32091,6 +32106,13 @@
       "path": "server/Application/Interfaces/IByoaTokenCommandRunner.cs",
       "classes": [
         "ByoaGatewayCredentialServiceTests"
+      ]
+    },
+    {
+      "path": "server/Application/Interfaces/ICallerWakeStore.cs",
+      "classes": [
+        "CallerWakePolicyTests",
+        "CallerWakeTests"
       ]
     },
     {
@@ -35442,12 +35464,31 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewPoller.ChecksRefresh.cs",
+      "classes": [
+        "CodeOwnersRefreshTests",
+        "GitHubCodeHostTests",
+        "ReviewBackgroundLiveSettingsTests",
+        "ReviewBotRoundLimitGateHoldTests",
+        "ReviewChecksRefresherTests",
+        "ReviewEvalsTests",
+        "ReviewKafkaTriggerTests",
+        "ReviewPauseWordingTests",
+        "ReviewPollingApiTests",
+        "ReviewPollingPathMatchTests",
+        "ReviewRefreshWorkersTests",
+        "ReviewSignInApiTests",
+        "ReviewTriggerPolicyApiTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewPoller.DailyReconcile.cs",
       "classes": [
         "CodeOwnersRefreshTests",
         "GitHubCodeHostTests",
         "ReviewBackgroundLiveSettingsTests",
         "ReviewBotRoundLimitGateHoldTests",
+        "ReviewChecksRefresherTests",
         "ReviewEvalsTests",
         "ReviewKafkaTriggerTests",
         "ReviewPauseWordingTests",
@@ -35465,6 +35506,7 @@
         "GitHubCodeHostTests",
         "ReviewBackgroundLiveSettingsTests",
         "ReviewBotRoundLimitGateHoldTests",
+        "ReviewChecksRefresherTests",
         "ReviewEvalsTests",
         "ReviewKafkaTriggerTests",
         "ReviewPauseWordingTests",
@@ -35482,6 +35524,7 @@
         "GitHubCodeHostTests",
         "ReviewBackgroundLiveSettingsTests",
         "ReviewBotRoundLimitGateHoldTests",
+        "ReviewChecksRefresherTests",
         "ReviewEvalsTests",
         "ReviewKafkaTriggerTests",
         "ReviewPauseWordingTests",
@@ -35499,6 +35542,7 @@
         "GitHubCodeHostTests",
         "ReviewBackgroundLiveSettingsTests",
         "ReviewBotRoundLimitGateHoldTests",
+        "ReviewChecksRefresherTests",
         "ReviewEvalsTests",
         "ReviewKafkaTriggerTests",
         "ReviewPauseWordingTests",
@@ -35516,6 +35560,7 @@
         "GitHubCodeHostTests",
         "ReviewBackgroundLiveSettingsTests",
         "ReviewBotRoundLimitGateHoldTests",
+        "ReviewChecksRefresherTests",
         "ReviewEvalsTests",
         "ReviewKafkaTriggerTests",
         "ReviewPauseWordingTests",
@@ -35534,6 +35579,7 @@
         "GitHubCodeHostTests",
         "ReviewBackgroundLiveSettingsTests",
         "ReviewBotRoundLimitGateHoldTests",
+        "ReviewChecksRefresherTests",
         "ReviewDisputesTests",
         "ReviewEvalsTests",
         "ReviewKafkaTriggerTests",
@@ -36265,6 +36311,7 @@
       "classes": [
         "CodeOwnersRefreshTests",
         "GuidesApiTests",
+        "ReviewChecksRefresherTests",
         "ReviewCodeOwnersTests",
         "ReviewEndToEndApiTests",
         "ReviewPollingApiTests",
@@ -36278,6 +36325,7 @@
       "classes": [
         "CodeOwnersRefreshTests",
         "GuidesApiTests",
+        "ReviewChecksRefresherTests",
         "ReviewCodeOwnersTests",
         "ReviewEndToEndApiTests",
         "ReviewPollingApiTests",
@@ -36291,6 +36339,7 @@
       "classes": [
         "CodeOwnersRefreshTests",
         "GuidesApiTests",
+        "ReviewChecksRefresherTests",
         "ReviewCodeOwnersTests",
         "ReviewEndToEndApiTests",
         "ReviewPollingApiTests",
@@ -36304,6 +36353,7 @@
       "classes": [
         "CodeOwnersRefreshTests",
         "GuidesApiTests",
+        "ReviewChecksRefresherTests",
         "ReviewCodeOwnersTests",
         "ReviewEndToEndApiTests",
         "ReviewPollingApiTests",
@@ -44217,6 +44267,7 @@
         "GitHubCodeHostTests",
         "ReviewBackgroundLiveSettingsTests",
         "ReviewBotRoundLimitGateHoldTests",
+        "ReviewChecksRefresherTests",
         "ReviewCodeOwnersTests",
         "ReviewConversationReplySyncTests",
         "ReviewEvalsTests",
@@ -44230,7 +44281,6 @@
         "ReviewRefreshWorkersTests",
         "ReviewRepoLockTests",
         "ReviewRoundComingBehindTests",
-        "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
         "ReviewSignInServiceUnitTests",
         "ReviewTriggerAlertsTests",
@@ -53362,6 +53412,12 @@
       ]
     },
     {
+      "path": "src/Antiphon.GitInProcess/GitProbeConsole.cs",
+      "classes": [
+        "GitProbeConsoleTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.GitInProcess/GitRemoteConfigView.cs",
       "classes": [
         "LibGit2VsGitDifferentialTests"
@@ -53370,6 +53426,7 @@
     {
       "path": "src/Antiphon.GitInProcess/GitStatusConfigAgreement.cs",
       "classes": [
+        "GitProbeConsoleTests",
         "LibGit2VsGitWorkingTreeVerdictTests"
       ]
     },
@@ -63321,6 +63378,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Review/ReviewChecksRefresherTests.cs",
+      "classes": [
+        "ReviewPollingApiTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Review/ReviewCompactSummaryTests.cs",
       "classes": [
         "ReviewCompactSummaryWiringTests",
@@ -64836,8 +64899,8 @@
         "C1677RetentionSettingsTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepServerTests",
-        "C1677TempSweepTests",
         "CallerWakeTests",
+        "LiveLaneDiscoveryTests",
         "NativeLinuxPolicyExecutionTests",
         "NightlyPolicyTests",
         "NightlyRunTests",
@@ -66185,6 +66248,7 @@
         "CheckpointEvidenceContentTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "LinuxOwnedGitProcessTests",
+        "LiveLaneDiscoveryTests",
         "LiveLaneIsolationInvariantTests",
         "NightlyProbeSupervisorTests",
         "OwnedFixtureProcessTests",
