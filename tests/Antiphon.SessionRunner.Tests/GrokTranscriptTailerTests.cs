@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json.Nodes;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -53,7 +54,7 @@ public class GrokTranscriptTailerTests
         """{"timestamp":1787509580,"method":"session/update","params":{"sessionId":"53a16758-ab46-4f19-b955-3dc705680206","update":{"sessionUpdate":"tool_call_update","toolCallId":"call-1a938f13-b2cd-422d-940c-a3f9d273d2de-25","status":"completed","content":[{"type":"content","content":{"type":"text","text":"User has answered your questions: \"CARD-0158 build is clear from the plan. Proceeding with S1 (disarm Debug EscalateAfterMinutes) + S2 (historical fixture pin tests). Any preference before I start?\"=\"Proceed as planned (Recommended)\". You can now continue with the user's answers in mind."}}],"rawOutput":{"type":"AskUserQuestion","UserAnswered":{"message":"User has answered your questions: \"CARD-0158 build is clear from the plan. Proceeding with S1 (disarm Debug EscalateAfterMinutes) + S2 (historical fixture pin tests). Any preference before I start?\"=\"Proceed as planned (Recommended)\". You can now continue with the user's answers in mind."}}},"_meta":{"totalTokens":87307,"eventId":"53a16758-ab46-4f19-b955-3dc705680206-385","agentTimestampMs":1787509579151,"promptId":"08600b09-c208-4059-b5dc-c4042f2133db","streamStartMs":1787507816149,"turnStartMs":1787507754053,"updateType":"ToolCallUpdate","updateParams":{"toolCallId":"call-1a938f13-b2cd-422d-940c-a3f9d273d2de-25","status":"Completed"}}}}""";
 
     // Measured completed-update shape of a non-question tool (incident lines 88–90): status=completed,
-    // different toolCallId, file-body content. Must NOT become a ToolResult.
+    // file-body content. CARD-2449: an ordinary ToolResult (ToolName null).
     private const string ReadFileCompletedUpdateRow =
         """{"timestamp":1786999682,"method":"session/update","params":{"sessionId":"01a01178-bfe3-7493-b326-1785d2ebf7db","update":{"sessionUpdate":"tool_call_update","toolCallId":"call-bb331df7-4505-47df-822e-d2e29fd0a19c-0","status":"completed","content":[{"type":"content","content":{"type":"text","text":"# project-context.md\nAntiphon agent context"}}]}},"_meta":{"eventId":"01a01178-bfe3-7493-b326-1785d2ebf7db-90","agentTimestampMs":1786999682651,"promptId":"fb469fb0-6940-476a-bc78-fdf757090144"}}""";
 
@@ -188,12 +189,133 @@ public class GrokTranscriptTailerTests
         text.ShouldStartWith(GrokQuestionTool.CompletedAnswerPrefix);
     }
 
+    // ------------------------------------------------------------------ CARD-2449 ordinary tool results
+
+    // FX-6: server2 /state/grok/sessions/%2Fwork%2Fworktrees%2Fws-11/4c16baef-13db-49b6-b179-099476d7d201/updates.jsonl
+    // lines 97 (the opening tool_call) and 105 (its failed update), verbatim.
+    private const string ListDirToolCallRow =
+        """{"timestamp":1796887292,"method":"session/update","params":{"sessionId":"4c16baef-13db-49b6-b179-099476d7d201","update":{"sessionUpdate":"tool_call","toolCallId":"call-0f4afe9d-64fa-4e67-bdc9-cee541f85c69-19","title":"list_dir","rawInput":{"target_directory":"/work/worktrees/ws-11/docs/cards"},"_meta":{"x.ai/tool":{"version":1,"name":"list_dir","kind":"list","namespace":"grok_build","label":"List Files","read_only":true}}},"_meta":{"totalTokens":64613,"eventId":"4c16baef-13db-49b6-b179-099476d7d201-455","agentTimestampMs":1796887283697,"promptId":"835b9f06-a16e-4a52-a85a-0849f1d2499d","streamStartMs":1796887279525,"turnStartMs":1796887149711,"updateType":"ToolCall","updateParams":{"toolCallId":"call-0f4afe9d-64fa-4e67-bdc9-cee541f85c69-19","title":"list_dir","kind":"Other","status":"Pending"}}}}""";
+
+    private const string ListDirFailedUpdateRow =
+        """{"timestamp":1796887292,"method":"session/update","params":{"sessionId":"4c16baef-13db-49b6-b179-099476d7d201","update":{"sessionUpdate":"tool_call_update","toolCallId":"call-0f4afe9d-64fa-4e67-bdc9-cee541f85c69-19","status":"failed","rawOutput":{"type":"ListDir","NotFound":"Error: /work/worktrees/ws-11/docs/cards does not exist.\nNote: your current working directory is /work/worktrees/ws-11"}},"_meta":{"totalTokens":64613,"eventId":"4c16baef-13db-49b6-b179-099476d7d201-464","agentTimestampMs":1796887284106,"promptId":"835b9f06-a16e-4a52-a85a-0849f1d2499d","streamStartMs":1796887279525,"turnStartMs":1796887149711,"updateType":"ToolCallUpdate","updateParams":{"toolCallId":"call-0f4afe9d-64fa-4e67-bdc9-cee541f85c69-19","status":"Failed"}}}}""";
+
+    private const string ReadFileCallIdA = "call-bb331df7-4505-47df-822e-d2e29fd0a19c-0";
+    private const string ReadFileCallIdB = "call-bb331df7-4505-47df-822e-d2e29fd0a19c-1";
+    private const string C2449TruncationMarker = "…[truncated]";
+
+    // Call B: the real read_file rows with only the toolCallId and eventId varied.
+    private static string ToolCallRowB() => ToolCallRow
+        .Replace(ReadFileCallIdA, ReadFileCallIdB, StringComparison.Ordinal)
+        .Replace($"{Sid}-86", $"{Sid}-87", StringComparison.Ordinal);
+
+    private static string ReadFileCompletedUpdateRowB() => ReadFileCompletedUpdateRow
+        .Replace(ReadFileCallIdA, ReadFileCallIdB, StringComparison.Ordinal)
+        .Replace($"{Sid}-90", $"{Sid}-91", StringComparison.Ordinal);
+
+    private static string ReadFileCompletedUpdateWithText(string text)
+    {
+        var row = JsonNode.Parse(ReadFileCompletedUpdateRow)!;
+        row["params"]!["update"]!["content"]![0]!["content"]!["text"] = text;
+        return row.ToJsonString();
+    }
+
+    /// <summary>CARD-2449 V-6 (replaces Completed_read_file_update_is_not_a_ToolResult): an ordinary completed update is a ToolResult.</summary>
     [Test]
-    public void Completed_read_file_update_is_not_a_ToolResult()
+    public void C2449_Grok_completed_read_file_update_is_a_ToolResult()
+    {
+        var n = new GrokTranscriptNormalizer();
+        n.Normalize(ToolCallRow).Select(p => p.Kind).ShouldBe([TranscriptKinds.ToolCall]);
+
+        var result = n.Normalize(ReadFileCompletedUpdateRow).ShouldHaveSingleItem();
+        result.Kind.ShouldBe(TranscriptKinds.ToolResult);
+        result.ToolUseId.ShouldBe(ReadFileCallIdA);
+        result.Text.ShouldBe("# project-context.md\nAntiphon agent context");
+        result.ToolName.ShouldBeNull();
+        result.ToolIsError.ShouldBe(false);
+        result.Uuid.ShouldBe($"{Sid}-90");
+        result.Role.ShouldBe("user");
+    }
+
+    /// <summary>CARD-2449 V-7 (FX-6): a failed update is an error ToolResult carrying the raw output.</summary>
+    [Test]
+    public void C2449_Grok_failed_update_is_an_error_ToolResult()
+    {
+        var n = new GrokTranscriptNormalizer();
+        n.Normalize(ListDirToolCallRow).Select(p => p.Kind).ShouldBe([TranscriptKinds.ToolCall]);
+
+        var result = n.Normalize(ListDirFailedUpdateRow).ShouldHaveSingleItem();
+        result.Kind.ShouldBe(TranscriptKinds.ToolResult);
+        result.ToolIsError.ShouldBe(true);
+        result.Text.ShouldNotBeNull().ShouldContain("does not exist");
+        result.ToolUseId.ShouldBe("call-0f4afe9d-64fa-4e67-bdc9-cee541f85c69-19");
+    }
+
+    /// <summary>
+    /// CARD-2449 V-8: a result is held while another call of the turn is still open, so the deadline tail stays a
+    /// ToolCall; the last completion emits the held results first, in arrival order.
+    /// </summary>
+    [Test]
+    public void C2449_Grok_result_is_held_while_another_call_is_open()
     {
         var n = new GrokTranscriptNormalizer();
         n.Normalize(ToolCallRow);
-        n.Normalize(ReadFileCompletedUpdateRow).ShouldBeEmpty();
+        n.Normalize(ToolCallRowB());
+
+        n.Normalize(ReadFileCompletedUpdateRow).ShouldBeEmpty("A completes while B is still open");
+
+        var parts = n.Normalize(ReadFileCompletedUpdateRowB());
+        parts.Select(p => (p.Kind, p.ToolUseId, p.Uuid)).ShouldBe(
+        [
+            (TranscriptKinds.ToolResult, ReadFileCallIdA, $"{Sid}-90"),
+            (TranscriptKinds.ToolResult, ReadFileCallIdB, $"{Sid}-91"),
+        ]);
+    }
+
+    /// <summary>
+    /// CARD-2449 V-9: turn_completed emits a held result before its TurnEnd, and a result arriving after the turn
+    /// ended (its call no longer open) emits nothing.
+    /// </summary>
+    [Test]
+    public void C2449_Grok_held_result_precedes_TurnEnd_and_a_late_result_is_dropped()
+    {
+        var n = new GrokTranscriptNormalizer();
+        n.Normalize(ToolCallRow);
+        n.Normalize(ToolCallRowB());
+        n.Normalize(ReadFileCompletedUpdateRow);
+
+        var end = n.Normalize(TurnCompletedRow).ToList();
+        var result = end.Where(p => p.Kind == TranscriptKinds.ToolResult).ShouldHaveSingleItem();
+        result.ToolUseId.ShouldBe(ReadFileCallIdA);
+        end.IndexOf(result).ShouldBeLessThan(end.FindIndex(p => p.Kind == TranscriptKinds.TurnEnd));
+
+        n.Normalize(ReadFileCompletedUpdateRowB()).ShouldBeEmpty("B completes after its turn ended");
+    }
+
+    /// <summary>CARD-2449 V-10a: ordinary result text is capped at 4,000 characters plus the marker, as Claude's is.</summary>
+    [Test]
+    public void C2449_Grok_result_text_is_capped_like_Claude()
+    {
+        var n = new GrokTranscriptNormalizer();
+        n.Normalize(ToolCallRow);
+
+        var result = n.Normalize(ReadFileCompletedUpdateWithText(new string('x', 10_000))).ShouldHaveSingleItem();
+        var text = result.Text.ShouldNotBeNull();
+        text.ShouldEndWith(C2449TruncationMarker);
+        text.Length.ShouldBe(4_000 + C2449TruncationMarker.Length);
+    }
+
+    /// <summary>CARD-2449 V-10b: ordinary output that starts with the answer prefix can never be a confirm candidate.</summary>
+    [Test]
+    public void C2449_Grok_result_starting_with_the_answer_prefix_cannot_confirm()
+    {
+        var n = new GrokTranscriptNormalizer();
+        n.Normalize(ToolCallRow);
+
+        var result = n.Normalize(ReadFileCompletedUpdateWithText(GrokQuestionTool.CompletedAnswerPrefix + " ls"))
+            .ShouldHaveSingleItem();
+        result.Kind.ShouldBe(TranscriptKinds.ToolResult);
+        result.Text.ShouldNotBeNull().ShouldContain(" ls");
+        GrokQuestionTool.IsConfirmingResult(result.ToolName, result.Text).ShouldBeFalse();
     }
 
     [Test]
