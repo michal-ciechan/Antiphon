@@ -2,8 +2,10 @@ using System.IO.Abstractions.TestingHelpers;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Nightly;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Tests.Review;
 using Antiphon.Tests.Scripts.Nightly;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
@@ -233,6 +235,26 @@ public sealed class ReviewEngineScriptsTests
         var refused = Standalone(new Machine(), "--mirror-path", Mirror, "--local-only", "--sign-in", "--public-base-url", "https://x.example");
         refused.Exit.ShouldBe(1);
         refused.Error.ShouldContain("--sign-in needs GitHub");
+    }
+
+    [Test]
+    public void Standalone_reviewer_model_reaches_the_bound_review_agents_cli_models()
+    {
+        // CARD-2201: --reviewer-model wrote Review:Agents:Models, which nothing binds; the reviewers read Review:Agents:Cli.
+        var machine = new Machine();
+        var run = Standalone(machine, "--mirror-path", Mirror, "--local-only", "--no-client", "--reviewer-model", "haiku");
+
+        run.Exit.ShouldBe(0, run.Error);
+        var environment = machine.Starts.ShouldHaveSingleItem().Environment;
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(environment.Where(e => e.Key.StartsWith("Review__", StringComparison.Ordinal))
+                .Select(e => new KeyValuePair<string, string?>(e.Key.Replace("__", ":"), e.Value)))
+            .Build();
+        var cli = configuration.GetSection(ReviewAgentSettings.SectionName).Get<ReviewAgentSettings>().ShouldNotBeNull().Cli;
+
+        cli.ModelFor("deep").ShouldBe("haiku");
+        cli.ModelFor("standard").ShouldBe("haiku");
+        cli.DefaultModel.ShouldBe("haiku");
     }
 
     [Test]
