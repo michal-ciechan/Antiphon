@@ -195,13 +195,23 @@ public sealed class C2546WorkspaceSlotObservationTests
     {
         await using var peer = await _host.ConnectPeerAsync();
         await using var rig = await ReleaseRig(peer);
-        peer.Reply = frame => frame.Operation != PhoneHomeOperation.WorkspaceSlotRelease ? null
-            : frame.Payload!.Value.GetProperty("slotId").GetString() == "ws-02"
-                ? new(PhoneHomeFrameKind.Result, frame.Epoch, frame.RequestId, frame.Operation,
-                    JsonSerializer.SerializeToElement(new PhoneHomeWorkspaceSlotReleaseResponse("released", "ws-02", 1), PhoneHomeFraming.Json))
-                : new(PhoneHomeFrameKind.Error, frame.Epoch, frame.RequestId, frame.Operation,
-                    ErrorCode: PhoneHomeProblemTypes.UnsupportedTarget, ErrorDetail: WorkspaceSlotCodes.GenerationMismatch, StatusCode: 409);
         var old = await rig.SeedAsync(task => Owed(task, "ws-01", rig.Now.AddMinutes(-1)));
+        var calls = 0;
+        peer.Reply = frame =>
+        {
+            if (frame.Operation != PhoneHomeOperation.WorkspaceSlotRelease) return null;
+            if (frame.Payload!.Value.GetProperty("slotId").GetString() == "ws-02")
+                return new(PhoneHomeFrameKind.Result, frame.Epoch, frame.RequestId, frame.Operation,
+                    JsonSerializer.SerializeToElement(new PhoneHomeWorkspaceSlotReleaseResponse("released", "ws-02", 1), PhoneHomeFraming.Json));
+
+            // An old peer without evidence, a different store, and a different task all fail closed.
+            calls++;
+            var proof = new WorkspaceSlotSettlement(rig.RunnerId, calls == 2 ? RedirectStore : rig.Live.RunnerStoreId,
+                "ws-01", 1, calls == 3 ? Guid.NewGuid() : old, "released");
+            return new(PhoneHomeFrameKind.Error, frame.Epoch, frame.RequestId, frame.Operation,
+                Payload: calls == 1 ? null : JsonSerializer.SerializeToElement(proof, PhoneHomeFraming.Json),
+                ErrorCode: PhoneHomeProblemTypes.UnsupportedTarget, ErrorDetail: WorkspaceSlotCodes.GenerationMismatch, StatusCode: 409);
+        };
         for (var pass = 0; pass < 4; pass++)
             (await Reconcile(rig, ct)).ShouldBe(0);
         peer.RequestCount(PhoneHomeOperation.WorkspaceSlotRelease).ShouldBe(3);
