@@ -7,6 +7,7 @@ using Antiphon.SessionRunner.Contracts;
 using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Time.Testing;
+using Microsoft.Win32.SafeHandles;
 using Shouldly;
 using TUnit.Core;
 using TUnit.Core.Exceptions;
@@ -41,7 +42,7 @@ public partial class Card1619LinuxHostExitTests(Card1619LinuxHostExitTests.HostP
         }
     }
 
-    private async Task<HostObservation> ObserveHostAsync(int? signal)
+    private async Task<HostObservation> ObserveHostAsync(int? signal, bool stallLog = false)
     {
         using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var ct = watchdog.Token;
@@ -101,6 +102,15 @@ public partial class Card1619LinuxHostExitTests(Card1619LinuxHostExitTests.HostP
 
             var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             client.OnDisconnected += _ => disconnected.TrySetResult();
+            using var lease = stallLog ? File.OpenHandle(log, share: FileShare.ReadWrite) : null;
+            if (lease is not null)
+            {
+                // Linux x64. Request an ignored SIGURG instead of SIGIO for this descriptor
+                // only. The read lease blocks the next open for append after hello.
+                const int setSignal = 10, sigUrg = 23, setLease = 1024, readLock = 0;
+                Fcntl(lease, setSignal, sigUrg).ShouldBe(0);
+                Fcntl(lease, setLease, readLock).ShouldBe(0);
+            }
             using (TestTrace.Span("card2141.stop"))
             {
                 if (signal is int number)
@@ -111,6 +121,16 @@ public partial class Card1619LinuxHostExitTests(Card1619LinuxHostExitTests.HostP
                 }
                 else
                     await client.ShutdownAsync(ct);
+            }
+
+            if (lease is not null)
+            {
+                using var span = TestTrace.Span("card2141.exit-under-lease");
+                var exited = host.WaitForExit(1000);
+                // A BREAKING lease proves an actual writer reached the kernel and the
+                // test still owns the stall. Closing this descriptor releases it.
+                File.ReadAllText($"/proc/self/fdinfo/{lease.DangerousGetHandle()}").ShouldContain("BREAKING");
+                exited.ShouldBeTrue($"Host must exit on signal {signal} before the log lease is released");
             }
 
             await Task.WhenAll(TestTrace.SpanAsync("card2141.pipe-drop", () => disconnected.Task.WaitAsync(ct)),
@@ -299,6 +319,9 @@ public partial class Card1619LinuxHostExitTests(Card1619LinuxHostExitTests.HostP
 
     [DllImport("libc", EntryPoint = "kill", SetLastError = true)]
     private static extern int Kill(int pid, int signal);
+
+    [DllImport("libc", EntryPoint = "fcntl", SetLastError = true)]
+    private static extern int Fcntl(SafeFileHandle file, int command, int argument);
 
     private static string StartTicks(int pid)
     {
