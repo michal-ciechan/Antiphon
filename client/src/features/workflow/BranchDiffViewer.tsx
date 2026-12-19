@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { prLabel } from '../../shared/prLinks'
+import { checkedPrUrl, prLabel } from '../../shared/prLinks'
 import { Box, Stack, Text, Group, Badge, Collapse, UnstyledButton, Loader, Alert, Anchor, Button } from '@mantine/core'
 import { VscChevronDown, VscChevronRight, VscDiff, VscAdd, VscRemove } from 'react-icons/vsc'
 import { TbAlertCircle, TbCheck, TbGitPullRequest, TbRefresh } from 'react-icons/tb'
@@ -263,6 +263,18 @@ export function BranchDiffViewer({ workflowId }: BranchDiffViewerProps) {
     )
   }
 
+  // CARD-2537: the PR badge links only a checked https pull request URL of this number (any repo, as ContextPanel).
+  const prUrl = checkedPrUrl('', data.prNumber, data.prUrl)
+  const prBadge = (
+    <Badge
+      size="xs"
+      color={data.prState === 'merged' ? 'violet' : data.prState === 'closed' ? 'red' : 'blue'}
+      variant="light"
+      leftSection={<TbGitPullRequest size={10} />}
+    >
+      PR {prLabel('', data.prNumber)}
+    </Badge>
+  )
   const totalAdditions = files.reduce((s, f) => s + f.additions, 0)
   const totalDeletions = files.reduce((s, f) => s + f.deletions, 0)
 
@@ -284,18 +296,14 @@ export function BranchDiffViewer({ workflowId }: BranchDiffViewerProps) {
           {data.baseBranch}...{data.headBranch.split('/').pop()}
         </Text>
         <Group gap={4} ml="auto">
-          {data.prUrl && (
-            <Anchor href={data.prUrl} target="_blank" rel="noopener noreferrer" style={{ display: 'flex', alignItems: 'center' }}>
-              <Badge
-                size="xs"
-                color={data.prState === 'merged' ? 'violet' : data.prState === 'closed' ? 'red' : 'blue'}
-                variant="light"
-                leftSection={<TbGitPullRequest size={10} />}
-              >
-                PR {prLabel('', data.prNumber)}
-              </Badge>
-            </Anchor>
-          )}
+          {data.prUrl &&
+            (prUrl ? (
+              <Anchor href={prUrl} target="_blank" rel="noopener noreferrer" style={{ display: 'flex', alignItems: 'center' }}>
+                {prBadge}
+              </Anchor>
+            ) : (
+              prBadge
+            ))}
           <Badge size="xs" color="green" variant="light">
             +{totalAdditions}
           </Badge>

@@ -57,8 +57,8 @@ export function prUrlParts(prUrl: string | null | undefined): { origin: string; 
 
 /**
  * CARD-2537: the link a pull request reference may use. A given URL counts only when it is https and its path is exactly
- * `/<owner>/<name>/pull/<number>` naming this repo (any case; a bare-name repo matches the name, an empty repo any) and number, or,
- * without a number, `/<owner>/<name>` or below it. It is rebuilt from the parsed URL (no query, fragment or user info; a GitHub
+ * `/<owner>/<name>/pull/<number>` naming this repo (any case; a bare-name repo matches the name, an empty repo any but only with a
+ * number) and number, or, without a number, `/<owner>/<name>` or below it. It is rebuilt from the parsed URL (no query, fragment or user info; a GitHub
  * Enterprise host is kept). Any other given URL becomes the github.com link of an owner/name repo, else null. No URL stays null.
  */
 export function checkedPrUrl(repo: string, number: number | null | undefined, url: string | null | undefined): string | null {
@@ -68,7 +68,8 @@ export function checkedPrUrl(repo: string, number: number | null | undefined, ur
   if (u && parts.length <= 2 && u.segments.length >= 2) {
     const [owner, name] = u.segments
     const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-    const repoMatches = parts.length === 2 ? same(owner, parts[0]) && same(name, parts[1]) : parts.length === 0 || same(name, parts[0])
+    const repoMatches =
+      parts.length === 2 ? same(owner, parts[0]) && same(name, parts[1]) : parts.length === 1 ? same(name, parts[0]) : number != null
     if (repoMatches && number == null) return `${u.origin}/${u.segments.join('/')}`
     if (repoMatches && u.segments.length === 4 && u.segments[2] === 'pull' && u.segments[3] === String(number))
       return `${u.origin}/${owner}/${name}/pull/${number}`
@@ -101,4 +102,3 @@ export function linkifyPrRefs(markdown: string, prUrl: string | null | undefined
     )
     .join('')
 }
-

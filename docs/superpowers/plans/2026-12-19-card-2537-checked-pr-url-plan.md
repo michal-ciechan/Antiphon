@@ -30,6 +30,10 @@ shared `client/src/shared/PrRef.tsx` and `client/src/shared/prLinks.ts` (GitHub 
 - V-8 `C2537_run_header_host_link_takes_only_a_checked_url` (RunHeader.checks.test.tsx)
 - V-9 `C2537_enterprise_deck_members_link_to_their_own_host` (DeckTab.test.tsx; coverage, green on master)
 - V-10 `GH286_hover_card_run_link_click_does_not_trigger_the_row_click` (PrRef.test.tsx; coverage, green on master)
+- V-11 Review 75de633b D-1: `the deck PR table links only a checked PR URL (CARD-2537 D-1)` (DeckBlocks.prTable.test.tsx, CP-2)
+- V-12 Review 75de633b D-2: `deck deep links use only a checked PR URL (CARD-2537 D-2)` (deckLinks.test.ts, CP-2)
+- V-13 Review 75de633b D-3: `the branch diff PR badge links only a checked PR URL (CARD-2537 D-3)` (BranchDiffViewer.test.tsx, CP-2)
+- V-14 Review 75de633b advisory: an empty repo accepts a URL only with a number (V-4 `C2537_an_ownerless_repo_is_never_rebuilt_and_no_url_stays_none`, CP-1)
 - R-1 the existing PrRef surfaces and link consumers stay green (CP-2).
 - R-2 the whole solution builds (CP-3; the change is client-only).
 
@@ -40,7 +44,7 @@ Closed list. Run through `dotnet run --project tools/Antiphon.Checkpoints -- run
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial | Environment |
 |---|---|---|---|---|---|---|---|---|---|---|
 | CP-1 | S1 | n/a | c2537-prref | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/shared src/shared/prLinks.test.ts src/shared/PrRef.test.tsx src/features/review/run/RunHeader.checks.test.tsx src/features/review/deck/DeckTab.test.tsx` | V-1..V-10 | `CLIENT TESTS EXIT CODE: 0`; 0 failed | n/a | 6 | true | n/a |
-| CP-2 | S1 | n/a | c2537-surfaces | `scripts/antiphon test-client src/shared/prRefScan.test.ts src/features/afterMerge/AfterMerge.test.tsx src/features/review/OpenGateSurfaces.test.tsx src/features/review/components/GateAssignment.test.tsx src/features/review/deck/deckLinks.test.ts src/features/review/policy/ReviewPolicyPage.test.tsx src/features/review/run/ConfigTab.test.tsx src/features/review/run/FinalPrompts.test.tsx src/features/review/run/ReviewerActivity.test.tsx src/features/review/run/RunCostFooter.test.tsx src/features/teamHome/MyChanges.test.tsx src/features/review/run/findings/FindingsTab.test.tsx` | R-1 | `CLIENT TESTS EXIT CODE: 0`; 0 failed | n/a | 8 | true | n/a |
+| CP-2 | S1 | n/a | c2537-surfaces | `scripts/antiphon test-client src/shared/prRefScan.test.ts src/features/afterMerge/AfterMerge.test.tsx src/features/review/OpenGateSurfaces.test.tsx src/features/review/components/GateAssignment.test.tsx src/features/review/deck/deckLinks.test.ts src/features/review/deck/DeckBlocks.prTable.test.tsx src/features/workflow/BranchDiffViewer.test.tsx src/features/review/policy/ReviewPolicyPage.test.tsx src/features/review/run/ConfigTab.test.tsx src/features/review/run/FinalPrompts.test.tsx src/features/review/run/ReviewerActivity.test.tsx src/features/review/run/RunCostFooter.test.tsx src/features/teamHome/MyChanges.test.tsx src/features/review/run/findings/FindingsTab.test.tsx` | R-1 | `CLIENT TESTS EXIT CODE: 0`; 0 failed | n/a | 8 | true | n/a |
 | CP-3 | S1 | n/a | c2537-sln | `dotnet build Antiphon.sln -p:UseAppHost=false -maxcpucount:${ANTIPHON_BUILD_SLOT_MAXCPUCOUNT:-6} --nologo` | R-2 | exit 0 | n/a | 20 | true | ANTIPHON_LINUX_COMPILER_POLICY=0 |
 
 ## Pending positive controls (SourceLanding Mutation)
@@ -55,9 +59,14 @@ Closed list. Run through `dotnet run --project tools/Antiphon.Checkpoints -- run
 - PC-8 `RunHeader`: host link uses `s.url` -> V-8 red.
 - PC-9 `PrRef`: remove `onClick={stop}` from the run icon link, and separately from the hover card's code-host link -> V-10 red.
 - PC-10 `DeckTab`: member PrRef without `url` -> V-9 red.
+- PC-11 `PrTable`: link `row.url` instead of the checked URL -> V-11 red.
+- PC-12 `deckRefUrl`/`deckFileUrl`: build from `target.url` instead of the checked URL (and separately the blob root from it) -> V-12 red.
+- PC-13 `BranchDiffViewer`: badge link `data.prUrl` instead of the checked URL -> V-13 red.
+- PC-14 `checkedPrUrl`: an empty repo matches without a number -> V-4 red.
 
 ## Advisories (not in scope; filed separately)
 
 - RunsBoard puts a link inside a `role=button` div (accessibility).
 - The PrRef hover card opens on mouse hover only; keyboard users cannot reach its details.
 - `prPlainText`/`prMarkdown` (copy prompts, notifications) still take the given URL unchecked.
+- No client host allowlist: a matching https path keeps any host (look-alike hosts included); trust rests on the server's configured GitHub hosts (Review 75de633b, design decision).

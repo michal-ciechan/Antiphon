@@ -1,5 +1,5 @@
 import { Anchor, Badge, Group, List, Paper, Stack, Table, Text, Title, UnstyledButton } from '@mantine/core'
-import { prLabel } from '../../../shared/prLinks'
+import { checkedPrUrl, prLabel } from '../../../shared/prLinks'
 import hljs from 'highlight.js/lib/common'
 import 'highlight.js/styles/github-dark.css'
 import { useState, type ReactNode } from 'react'
@@ -335,7 +335,8 @@ const PR_RISK_COLOR: Record<DeckPrRow['risk'], string> = { low: 'teal', medium: 
 
 /**
  * GitHub #219: the pull requests of a deck over several: each one's link, pinned head SHA, area, risk badge, test status and (a linked
- * change) its step in the rollout. `moved` names the PRs pushed since the deck pinned them (`owner/name#12`, lower case).
+ * change) its step in the rollout. `moved` names the PRs pushed since the deck pinned them (`owner/name#12`, lower case). CARD-2537: a
+ * row links its checked PR URL (`checkedPrUrl`) only.
  */
 export function PrTable({ title, rows, moved }: { title?: string | null; rows: DeckPrRow[]; moved?: ReadonlySet<string> }) {
   return (
@@ -350,11 +351,12 @@ export function PrTable({ title, rows, moved }: { title?: string | null; rows: D
           {rows.map((row) => {
             const label = prLabel(row.repo, row.number, false)
             const isMoved = moved?.has(label.toLowerCase()) ?? false
+            const url = checkedPrUrl(row.repo, row.number, row.url)
             return (
               <Table.Tr key={label} data-testid="deck-pr-row">
                 <Table.Td>
-                  {row.url ? (
-                    <Anchor href={row.url} target="_blank" rel="noreferrer" size="xs">
+                  {url ? (
+                    <Anchor href={url} target="_blank" rel="noreferrer" size="xs">
                       {label}
                     </Anchor>
                   ) : (
