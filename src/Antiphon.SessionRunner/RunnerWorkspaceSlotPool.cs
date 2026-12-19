@@ -208,10 +208,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             PhaseCut?.Invoke("leasing");
             if (created)
             {
-                var add = await RepositoryGitAsync(ct, "worktree", "add", "--detach", slot.Path, request.Sha);
-                if (add.ExitCode != 0 || !await StampDirectoryAsync(slot.Path, slot.Id, slot.DirectoryGeneration, ct))
+                if (await AddDirectoryAsync(slot.Id, slot.Path, slot.Creation!, ct) is { } error)
                 {
-                    await MutateAsync(state => Fail(state, slot.Id, "creation failed: " + Bound(add.Stderr)));
+                    await MutateAsync(state => Fail(state, slot.Id, "creation failed: " + error));
                     continue;
                 }
             }
@@ -239,6 +238,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             await MutateAsync(state =>
             {
                 var record = state.Slot(slot.Id)!;
+                record.Creation = null;
                 record.State = WorkspaceSlotStates.Leased;
                 if (request.BoundAttempt is { } admittedAttempt)
                 {
@@ -320,6 +320,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 {
                     PhaseCut?.Invoke("picked");
                     BeginTransition(picked, WorkspaceSlotStates.Leasing);
+                    picked.Creation = created ? new(picked.DirectoryGeneration, request.Sha) : null;
                     picked.TaskId = request.TaskId;
                     picked.Recipient = request.Recipient;
                     picked.PreparationId = request.PreparationId;
@@ -424,20 +425,44 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         WriteStamp(owned.AdminDir, slot.Id, slot.DirectoryGeneration, slot.LeaseGeneration, request.TaskId, request.PreparationId);
     }
 
-    /// <summary>D-1: a directory the pool just created carries its owner stamp before any later reset proves ownership.</summary>
-    private async Task<bool> StampDirectoryAsync(string path, string slotId, int directoryGeneration, CancellationToken ct)
+    private async Task<string?> AddDirectoryAsync(string slotId, string path, WorkspaceSlotCreation creation, CancellationToken ct)
     {
+        var add = await RepositoryGitAsync(ct, "worktree", "add", "--detach", path, creation.Sha);
+        if (add.ExitCode != 0)
+            return Bound(add.Stderr);
+        if (creation.Generation > 1)
+            PhaseCut?.Invoke("replacement-added");
         if (await GitDirectoryAsync(path, ct) is not { } gitDir)
-            return false;
+            return "git directory unreadable";
         try
         {
-            WriteStamp(gitDir, slotId, directoryGeneration, 0, null, null);
-            return true;
+            WriteStamp(gitDir, slotId, creation.Generation, 0, null, null);
+            return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return false;
+            return "owner stamp failed: " + Bound(ex.Message);
         }
+    }
+
+    // File.Exists also returns false on access failures. A dangling link or an unreadable
+    // registration must never authorize an add over an interrupted creation.
+    private static bool MissingEntry(string path)
+    {
+        try { File.GetAttributes(path); return false; }
+        catch (FileNotFoundException) { return true; }
+        catch (DirectoryNotFoundException) { return true; }
+    }
+
+    private async Task<bool> UncreatedAsync(string path, CancellationToken ct)
+    {
+        if (!MissingEntry(path))
+            return false;
+        var listed = await RepositoryGitAsync(ct, "worktree", "list", "--porcelain", "-z");
+        if (listed.ExitCode != 0 || listed.Stderr.Length != 0 || !listed.Stdout.StartsWith("worktree ", StringComparison.Ordinal))
+            throw new IOException("Cannot establish workspace slot registration absence.");
+        return !listed.Stdout.Split('\0').Any(field => field.StartsWith("worktree ", StringComparison.Ordinal)
+            && RunnerWorkspaceService.PathsEqual(field["worktree ".Length..], path));
     }
 
     private static void WriteStamp(string gitDir, string slotId, int directoryGeneration, int leaseGeneration, Guid? task, Guid? preparation)
@@ -552,6 +577,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                     && entry.TaskId == record.TaskId
                     && (entry.SettledLeaseGeneration is null || entry.SettledLeaseGeneration == record.LeaseGeneration));
             BeginTransition(record, WorkspaceSlotStates.Releasing);
+            record.Creation = null;
             record.ColdResetPending = ActiveColdReset(record);
             return (Clone(record), resumingQuarantine);
         });
@@ -695,6 +721,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         RecordSettlement(state, record, record.State == WorkspaceSlotStates.Rehoming ? "quarantined" : "released");
         record.Recipient = null;
         record.State = WorkspaceSlotStates.Free;
+        record.Creation = null;
         record.IdleSince = _clock.GetUtcNow();
         if (record.TaskId is { } task)
             record.LastTaskId = task;
@@ -882,8 +909,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
     private sealed record Failure(string Class, string Reason, string Detail);
 
-    /// <summary>A slot directory proven to be this slot's own worktree, and its registration (admin) directory.</summary>
-    private sealed record Owned(string Path, string AdminDir);
+    private sealed record Owned(string Path, string AdminDir, bool NeedsStamp = false);
 
     /// <summary>
     /// D-1 (review 3a354688). Read-only proof, required before any checkout, clean, update-ref or file delete,
@@ -893,7 +919,11 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     /// registration's <c>gitdir</c> back-pointer names this directory's <c>.git</c> (never a sibling's); and the
     /// pool's owner stamp there names this slot id and directory generation. Any doubt is a failure.
     /// </summary>
-    private (Owned? Owned, Failure? Failure) ProveOwnership(WorkspaceSlotRecord slot, bool requireLease = false)
+    private (Owned? Owned, Failure? Failure) ProveOwnership(WorkspaceSlotRecord slot, bool requireLease = false) =>
+        InspectRegistration(slot, requireLease, pendingReplacement: false);
+
+    private (Owned? Owned, Failure? Failure) InspectRegistration(
+        WorkspaceSlotRecord slot, bool requireLease, bool pendingReplacement)
     {
         static (Owned?, Failure?) Broken(string detail) => (null, new Failure("filesystem", "identity", detail));
         try
@@ -935,6 +965,10 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 || !RunnerWorkspaceService.PathsEqual(realBack, realDotGit))
                 return Broken("registration " + admin + " belongs to " + backTarget + ", not " + dotGit);
             var stamp = RunnerWorkspaceBindingStore.OwnerStampPath(admin);
+            // Only the read-only inspection of a journalled replacement can see an
+            // incomplete add. No checkout, reset or disposal accepts a missing stamp.
+            if (pendingReplacement && MissingEntry(stamp))
+                return (new Owned(path, Normalize(realAdmin), NeedsStamp: true), null);
             if (!File.Exists(stamp) || IsLink(stamp))
                 return Broken("registration " + admin + " has no owner stamp");
             using var json = JsonDocument.Parse(File.ReadAllText(stamp));
@@ -1031,10 +1065,16 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     private async Task<Failure?> CheckFreeAsync(WorkspaceSlotRecord slot, CancellationToken ct,
         System.Runtime.CompilerServices.StrongBox<int>? resetScans = null)
     {
-        var path = slot.Path;
         var (owned, broken) = ProveOwnership(slot);
         if (owned is null)
             return broken;
+        return await CheckFreeContentsAsync(owned, ct, resetScans);
+    }
+
+    private async Task<Failure?> CheckFreeContentsAsync(Owned owned, CancellationToken ct,
+        System.Runtime.CompilerServices.StrongBox<int>? resetScans = null)
+    {
+        var path = owned.Path;
         var gitDir = owned.AdminDir;
         if ((await SlotGitAsync(path, ct, "symbolic-ref", "-q", "HEAD")).ExitCode == 0)
             return new Failure("custody", "attached", "HEAD is on a branch");
@@ -1394,6 +1434,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             if (quarantine is not null)
                 RecordQuarantine(state, quarantine);
             var record = state.Slot(slotId)!;
+            record.Creation = null;
             CompleteDirectColdReset(state, record, "quarantined");
             var now = _clock.GetUtcNow();
             record.Rehomes.RemoveAll(at => at < now - TimeSpan.FromHours(24));
@@ -1478,7 +1519,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         string published;
         try
         {
-            published = await PublishedShaAsync(ct);
+            published = slot.Creation?.Sha ?? await PublishedShaAsync(ct);
         }
         catch (PhoneHomeAdmissionException ex)
         {
@@ -1486,29 +1527,51 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             return;
         }
 
+        string ReplacementPath(int number) => _service.WorktreeRoot + "/" + slot.Id + "-d"
+            + number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        // Keep the old quarantine in place. A cut anywhere from add to the Free write
+        // resumes the exact reserved generation and consumes no extra attempt.
         var generation = slot.DirectoryGeneration;
-        for (var tries = 0; tries < 2; tries++)
+        QuarantinedDirectoryRecord? residue = null;
+        for (var attempt = slot.Creation?.Attempt ?? 1; attempt <= 2; attempt++)
         {
-            generation++;
-            var path = _service.WorktreeRoot + "/" + slot.Id + "-d" + generation.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            while (Directory.Exists(path))
+            var creation = slot.Creation;
+            if (creation is null)
             {
-                generation++;
-                path = _service.WorktreeRoot + "/" + slot.Id + "-d" + generation.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                do { generation++; } while (!MissingEntry(ReplacementPath(generation)));
+                creation = new(generation, published, attempt);
+                await MutateAsync(state =>
+                {
+                    if (residue is not null)
+                        RecordQuarantine(state, residue);
+                    state.Slot(slotId)!.Creation = creation;
+                });
+                residue = null;
             }
 
-            var add = await RepositoryGitAsync(ct, "worktree", "add", "--detach", path, published);
-            PhaseCut?.Invoke("replacement-added");
-            if (add.ExitCode != 0 || !await StampDirectoryAsync(path, slot.Id, generation, ct))
+            generation = creation.Generation;
+            var path = ReplacementPath(generation);
+            var replacement = new WorkspaceSlotRecord { Id = slotId, Path = path, DirectoryGeneration = generation };
+            var resume = slot.Creation is not null && !await UncreatedAsync(path, ct);
+            var failure = resume
+                ? await ResumeReplacementAsync(replacement, creation.Sha, ct)
+                : await AddDirectoryAsync(slotId, path, creation, ct) is { } error
+                    ? new Failure("filesystem", "creation", error) : null;
+            if (failure is not null)
+            {
+                if (resume || !await UncreatedAsync(path, ct))
+                    residue = await PrepareQuarantineAsync(replacement, failure.Class, failure.Reason, failure.Detail, ct);
+                slot.Creation = null;
                 continue;
+            }
             PhaseCut?.Invoke("replacement-stamped");
-            var created = generation;
             await MutateAsync(state =>
             {
                 var record = state.Slot(slotId)!;
                 MarkFree(state, record);
                 record.Path = path;
-                record.DirectoryGeneration = created;
+                record.DirectoryGeneration = creation.Generation;
                 record.LastPreparationId = null;
                 record.LastResetKind = "rehome";
             });
@@ -1516,7 +1579,29 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             return;
         }
 
-        await MutateAsync(state => Fail(state, slotId, "both replacement directories failed"));
+        await MutateAsync(state =>
+        {
+            if (residue is not null)
+                RecordQuarantine(state, residue);
+            Fail(state, slotId, "both replacement directories failed");
+        });
+    }
+
+    private async Task<Failure?> ResumeReplacementAsync(WorkspaceSlotRecord replacement, string sha, CancellationToken ct)
+    {
+        var (registration, broken) = InspectRegistration(replacement, requireLease: false, pendingReplacement: true);
+        if (registration is null)
+            return broken;
+        var head = await SlotGitAsync(registration.Path, ct, "rev-parse", "HEAD");
+        if (head.ExitCode != 0 || head.Stdout.Trim() != sha)
+            return new("custody", "identity", "replacement HEAD differs from the recorded creation");
+        if (await CheckFreeContentsAsync(registration, ct) is { } failure)
+            return failure;
+        if (await UnpushedAsync(registration.Path, null, ct, fetch: false) is { } unpushed)
+            return new("custody", "unpushed", unpushed);
+        if (registration.NeedsStamp)
+            WriteStamp(registration.AdminDir, replacement.Id, replacement.DirectoryGeneration, 0, null, null);
+        return null;
     }
 
     private void Fail(WorkspaceSlotLedgerState state, string slotId, string detail)
@@ -1531,6 +1616,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         }
         if (record.TaskId is { } task)
             record.LastTaskId = task;
+        record.Creation = null;
         record.State = WorkspaceSlotStates.Failed;
         record.Detail = detail;
         Attention(state, WorkspaceSlotCodes.RehomeFailed, record.Id, record.Path, detail);
@@ -2334,6 +2420,12 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         ct.ThrowIfCancellationRequested();
         try
         {
+            // Only an unissued first lease has creation intent for its own directory.
+            // Finish that add before the ordinary settlement, including all custody checks.
+            if (slot.State == WorkspaceSlotStates.Leasing && slot.Creation is { Generation: 1 } initial
+                && slot.DirectoryGeneration == 1 && await UncreatedAsync(slot.Path, ct)
+                && await AddDirectoryAsync(slot.Id, slot.Path, initial, ct) is { } error)
+                throw new IOException("Interrupted slot creation failed: " + error);
             if (slot.State != WorkspaceSlotStates.Rehoming)
                 return await SettleAsync(slot.Id, allowDefer: false, ct);
 
