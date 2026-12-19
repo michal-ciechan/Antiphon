@@ -2932,8 +2932,11 @@ two of them share. The finding names the source, for example `inferred from 4 of
 | `indent-style` | The standard is `space` and an added or changed line indents with a tab, or it is `tab` and one indents with spaces. |
 | `indent-size` | Off unless `Rules:indent-size:Enabled` is true (GitHub #195). The standard (EditorConfig `indent_size`, a number) is set, the indentation is not tabs, and an added or changed line indents with a number of spaces that is not a multiple of it. |
 
-A file larger than `MaxFileChars`, one with a NUL character, or one the host cannot read is skipped
-and counted in the summary.
+A file `.gitattributes` declares binary is skipped before it is read. A head larger than `MaxFileChars`, one with a
+NUL character, or one the host cannot read is skipped and counted in the summary. The host checks the size before it
+buffers a changed file (CARD-2308). A modified, renamed or copied file whose base version is missing or refused is not
+treated as added. The checks that need only the head still run, and the file is reported as unverified. The step adds one
+warning naming the file and the reason. The summary never says `No file-convention findings` while a file is unverified.
 
 #### Line endings: stored files over EditorConfig (GitHub #186)
 

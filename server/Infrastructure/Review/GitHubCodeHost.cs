@@ -663,7 +663,31 @@ public sealed class GitHubCodeHost(
     /// GitHub #315: <c>GET contents/{path}?ref={sha}</c> as raw bytes (a deck's screenshot), never cached; a 404, or a file over
     /// <paramref name="maxBytes"/>, is null.
     /// </summary>
-    public async Task<byte[]?> ReadFileBytesAsync(CodeHostTarget target, string sha, string path, int maxBytes, CancellationToken ct)
+    public async Task<byte[]?> ReadFileBytesAsync(CodeHostTarget target, string sha, string path, int maxBytes, CancellationToken ct) =>
+        (await ReadRawAsync(target, sha, path, maxBytes, ct)).Bytes;
+
+    /// <summary>
+    /// CARD-2308: <c>GET contents/{path}?ref={sha}</c> as raw text, never cached, refused as over the cap before the body is buffered
+    /// (a declared length, or a body read past the byte budget for <paramref name="maxChars"/> characters), then decoded and capped
+    /// at <paramref name="maxChars"/> characters; a 404 is missing.
+    /// </summary>
+    public async Task<CodeHostBoundedFile> ReadBoundedFileAsync(CodeHostTarget target, string sha, string path, int maxChars, CancellationToken ct)
+    {
+        var (bytes, tooLarge) = await ReadRawAsync(target, sha, path, CodeHostBoundedFile.MaxBytes(maxChars), ct);
+        if (tooLarge)
+            return CodeHostBoundedFile.Over;
+        if (bytes is null)
+            return CodeHostBoundedFile.Missing;
+        using var reader = new StreamReader(new MemoryStream(bytes), System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return CodeHostBoundedFile.Of(await reader.ReadToEndAsync(ct), maxChars);
+    }
+
+    /// <summary>
+    /// GitHub #315 and CARD-2308: <c>GET contents/{path}?ref={sha}</c> as raw bytes, never cached: null bytes for a 404, and
+    /// <c>TooLarge</c> for a declared length over <paramref name="maxBytes"/> (nothing read) or a body that runs past it (read no
+    /// further than one byte past it).
+    /// </summary>
+    private async Task<(byte[]? Bytes, bool TooLarge)> ReadRawAsync(CodeHostTarget target, string sha, string path, int maxBytes, CancellationToken ct)
     {
         var host = Host(target);
         var apiPath = $"{RepoPath(target)}/contents/{EscapeRef(path)}?ref={Uri.EscapeDataString(sha)}";
@@ -687,7 +711,7 @@ public sealed class GitHubCodeHost(
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
                 call.Complete(response, "");
-                return null;
+                return (null, false);
             }
 
             if (!response.IsSuccessStatusCode)
@@ -695,26 +719,26 @@ public sealed class GitHubCodeHost(
             if (response.Content.Headers.ContentLength > maxBytes)
             {
                 call.Complete(response, "");
-                return null;
+                return (null, true);
             }
 
             await using var stream = await response.Content.ReadAsStreamAsync(budget.Token);
             using var bytes = new MemoryStream();
             var chunk = new byte[81920];
             int read;
-            while ((read = await stream.ReadAsync(chunk, budget.Token)) > 0)
+            while ((read = await stream.ReadAsync(chunk.AsMemory(0, (int)Math.Min(chunk.Length, maxBytes - bytes.Length + 1)), budget.Token)) > 0)
             {
                 if (bytes.Length + read > maxBytes)
                 {
                     call.Complete(response, "");
-                    return null;
+                    return (null, true);
                 }
 
                 bytes.Write(chunk, 0, read);
             }
 
             call.Complete(response, "");
-            return bytes.ToArray();
+            return (bytes.ToArray(), false);
         }
         catch (HttpRequestException ex)
         {
