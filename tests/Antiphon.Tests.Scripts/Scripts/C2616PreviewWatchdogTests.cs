@@ -95,7 +95,7 @@ public sealed class C2616PreviewWatchdogTests
         }.Select(x => Body(retirement, x))) + Body(remote, "c1609_load_retirement") +
             Body(remote, "c1609_temp_retirement_clearable");
 
-        var result = LinuxShellResult("set -uo pipefail\n" + functions + Harness + lifecycle + Lifecycle +
+        var result = LinuxShellResult("set -uo pipefail\n" + functions + Harness + "\n" + lifecycle + Lifecycle +
             "\n( lifecycle cut expiry error normal removal ) || { cat ./*.log; exit 90; }\n");
         result.Exit.ShouldBe(0, result.Output);
         var lines = result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
