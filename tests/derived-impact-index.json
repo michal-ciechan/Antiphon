@@ -24409,9 +24409,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 835,
+      "classes": 836,
       "reason": "cap",
-      "owed": 810,
+      "owed": 811,
       "first": [
         "RoutingPinCandidateDispatchTests",
         "WorktreeIgnoredContentClassifierTests",
@@ -24991,6 +24991,7 @@
         "ReviewDiffSourceTests",
         "ReviewDisputedGateSettlementTests",
         "ReviewDisputesTests",
+        "ReviewEndToEndApiTests",
         "ReviewEvalBudgetTests",
         "ReviewEvalCaseSnapshotTests",
         "ReviewEvalServiceUnitTests",
@@ -32238,6 +32239,7 @@
         "ReviewCommandNodeTests",
         "ReviewCredentialProfileTests",
         "ReviewDiffSourceTests",
+        "ReviewEndToEndApiTests",
         "ReviewMirrorCheckoutGitTests",
         "ReviewMirrorCheckoutTests",
         "ReviewModelCacheTests",
@@ -33581,6 +33583,7 @@
         "ReviewCliProfileTests",
         "ReviewCommandNodeTests",
         "ReviewCredentialProfileTests",
+        "ReviewEndToEndApiTests",
         "ReviewFinalPromptTests",
         "ReviewLayerReviewerCountTests",
         "ReviewMirrorCheckoutGitTests",
@@ -44320,6 +44323,7 @@
     {
       "path": "server/Application/Settings/ReviewProviderPriceSettings.cs",
       "classes": [
+        "ReviewEndToEndApiTests",
         "ReviewModelPricingTests",
         "ReviewReviewerSessionTests",
         "ReviewRoutedGroupingTests",
@@ -63431,6 +63435,12 @@
       "classes": [
         "CompletionModelTests",
         "ReviewDeckSlideTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Review/ReviewEndToEndApiTests.ReviewerReceipts.cs",
+      "classes": [
+        "DelegationDispatchRecoveryBoundaryTests"
       ]
     },
     {
