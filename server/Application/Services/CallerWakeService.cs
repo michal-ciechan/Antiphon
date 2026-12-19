@@ -11,8 +11,10 @@ public sealed class CallerWakeService(
     ICallerWakeStore store, IUnitOfWork unitOfWork, KeepSixShortfall shortfall, TimeProvider clock, IMemoryCache cache)
 {
     internal static readonly TimeSpan ReportInterval = TimeSpan.FromMinutes(10);
+    /// <summary>CARD-2382. The wake lists only reports settled within this age; older ones stay owed and are counted.</summary>
+    internal static readonly TimeSpan ReportHorizon = TimeSpan.FromDays(7);
     private static readonly object ClaimLock = new();
-    public sealed record Wake(IReadOnlyList<Guid> ReportTaskIds, int Shortfall, bool Idle = true);
+    public sealed record Wake(IReadOnlyList<Guid> ReportTaskIds, int Shortfall, bool Idle = true, int UnlistedReportCount = 0);
 
     /// <summary>Test seam: runs after the idle observation and before any cooldown is claimed.</summary>
     internal Func<CancellationToken, Task>? ClaimGate { get; set; }
@@ -54,7 +56,7 @@ public sealed class CallerWakeService(
         var now = clock.GetUtcNow().UtcDateTime;
         var reportsKey = (session.Id, "caller-wake-reports");
         List<Guid> reports = Due(reportsKey, now)
-            ? await store.ListOwedReportsAsync(now - ReportInterval, session.Id, ct)
+            ? [.. (await store.ListOwedReportsAsync(now - ReportInterval, now - ReportHorizon, session.Id, ct)).Ids]
             : [];
         var reminder = standing && KeepSixShortfall.Accepts(agent, session)
             ? await WithheldReminderAsync(agent, session.Id, now, ct) : null;
