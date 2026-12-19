@@ -28,6 +28,8 @@ namespace Antiphon.Tests.Application;
 public sealed class C2546WorkspaceSlotObservationTests
 {
     private const string Redirect = "server2-temp";
+    private static readonly Guid RedirectStore = Guid.NewGuid();
+    private static readonly Guid RedirectBoot = Guid.NewGuid();
     private const string Kind = "WorkspaceSlotTransitionStuck";
     private const string Field = "workspaceSlotTransitions";
     private static readonly FakeTimeProvider Clock = new(new DateTimeOffset(2026, 12, 18, 12, 0, 0, TimeSpan.Zero));
@@ -52,6 +54,13 @@ public sealed class C2546WorkspaceSlotObservationTests
     {
         settings.Runners[settings.AllowedRunnerId] = RollingRunnerSettings.Entry("source", settings.SharedSecret);
         settings.Runners[Redirect] = RollingRunnerSettings.Entry("redirect", settings.SharedSecret);
+    }
+
+    private static async Task<PhoneHomeScriptedPeer> ConnectRedirectAsync()
+    {
+        var peer = await _host.ConnectPeerAsync(runnerId: Redirect, storeId: RedirectStore, bootId: RedirectBoot);
+        _host.Directory.MarkRecovered(_host.Directory.SnapshotLive(Redirect));
+        return peer;
     }
 
     [Test]
@@ -111,15 +120,13 @@ public sealed class C2546WorkspaceSlotObservationTests
         settled.RemoteWorkspaceSlotReleasedAt.ShouldBe(rig.Now);
 
         // An occupied redirect admits the rebind but prevents any follow-on preparation.
-        var store = Guid.NewGuid();
-        await using var target = await _host.ConnectPeerAsync(runnerId: Redirect, storeId: store, bootId: Guid.NewGuid());
-        _host.Directory.MarkRecovered(_host.Directory.SnapshotLive(Redirect));
+        await using var target = await ConnectRedirectAsync();
         await rig.SeedOccupantAsync(SessionStatus.Running);
         await using (var db = rig.NewDb())
         {
             var occupant = await db.AgentSessions.SingleAsync(ct);
             occupant.RunnerId = Redirect;
-            occupant.RunnerStoreId = store;
+            occupant.RunnerStoreId = RedirectStore;
             await db.SaveChangesAsync(ct);
         }
         var queued = await rig.SeedAsync(task => Bind(task, "ws-01"));
@@ -203,6 +210,8 @@ public sealed class C2546WorkspaceSlotObservationTests
             Options.Create(new SupervisionSettings()), Options.Create(new DelegationSettings { WorkspaceSlotsEnabled = true }),
             Clock, NullLogger<AttentionService>.Instance, runnerDirectory: _host.Directory);
         var id = _host.AllowedRunnerId;
+        // Attention reads inventory for both runners. Establish it even when this case runs first.
+        await using var target = await ConnectRedirectAsync();
         await using var peer = await _host.ConnectPeerAsync();
         _host.Directory.MarkRecovered(_host.Directory.SnapshotLive(id));
         var since = Clock.GetUtcNow().AddSeconds(-300);
