@@ -41,8 +41,7 @@ public sealed class SubscriptionUsageSampleReaderTests
         await db.SaveChangesAsync();
 
         var reader = new SubscriptionUsageSampleReader(db);
-        (await reader.ParsedAsync(CancellationToken.None)).Select(s => s.Id).Order().ToArray()
-            .ShouldBe(new[] { older.Id, newer.Id }.Order().ToArray());
+        (await reader.LatestParsedPerKeyAsync(CancellationToken.None)).Select(s => s.Id).ShouldBe(new[] { newer.Id });
         (await reader.LatestParsedAsync(AgentKind.ClaudeCode, "max", CancellationToken.None)).ShouldNotBeNull().Id.ShouldBe(newer.Id);
         (await reader.LatestParsedAsync(AgentKind.ClaudeCode, "MAX", CancellationToken.None)).ShouldBeNull("ordinal key");
     }
