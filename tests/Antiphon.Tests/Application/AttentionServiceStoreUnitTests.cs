@@ -78,6 +78,8 @@ public sealed class AttentionServiceStoreUnitTests
 
     private sealed class FakeStore : IAttentionStore
     {
+        public Task<List<AmbiguousSlotRelease>> ListAmbiguousSlotReleasesAsync(CancellationToken ct) => throw new NotSupportedException();
+
         public List<string> Reads { get; } = [];
         public List<DateTime> Cutoffs { get; } = [];
         public List<TaskSupervisionNotice> Notices { get; init; } = [];

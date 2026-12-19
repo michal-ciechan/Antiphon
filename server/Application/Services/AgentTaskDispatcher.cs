@@ -1390,30 +1390,29 @@ public sealed partial class AgentTaskDispatcher
         var attempt = task.Attempt;
         var token = task.ConcurrencyToken;
         var desktopBinding = task.TaskRefWorkspaceBindingId;
-        Guid? store = null;
-        if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
-        {
-            store = _runners?.GetLiveStoreId(runnerId);
-            // Slot mirrors return their ledger tuple instead of a completed card-workspace
-            // binding. Their pre-request preparation still records the authoritative store.
-            var owners = await _store.ListMirrorOwnerStoreIdsAsync(
-                task.Id, attempt, runnerId, task.WorktreeBranch, task.WorktreeBaseSha, path, ct);
-            if (store is null || generation is null or <= 0 || owners.Count != 1
-                || !Guid.TryParse(owners[0], out var recordedStore) || recordedStore != store)
-                return SlotRelease.Pending;
-        }
         var releaseStore = _store.WorkspaceSlots;
         var history = await releaseStore.ReadHistoryAsync(task, ct);
         if (history is null)
             return SlotRelease.Pending;
+        Guid? store = null;
+        if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
+        {
+            if (history.PreparationId is not Guid preparation)
+                return SlotRelease.Pending;
+            store = _runners?.GetLiveStoreId(runnerId);
+            // Keep the ref and baseline checks on the preparation that produced this lease.
+            var owners = await _store.ListMirrorOwnerStoreIdsAsync(
+                task.Id, attempt, runnerId, preparation, task.WorktreeBranch, task.WorktreeBaseSha, path, ct);
+            if (store is null || generation is null or <= 0 || owners.Count != 1
+                || !Guid.TryParse(owners[0], out var recordedStore) || recordedStore != store)
+                return SlotRelease.Pending;
+        }
         if (history.Stuck || history.Refusals >= WorkspaceSlotReleaseService.UnknownSlotAttempts)
             return SlotRelease.Stuck;
         PhoneHomeWorkspaceSlotReleaseResponse response;
         try
         {
-            response = store is Guid capturedStore
-                ? await _remoteWorkspace.ReleaseSlotAsync(task, capturedStore, ct)
-                : await _remoteWorkspace.ReleaseSlotAsync(task, ct);
+            response = await _remoteWorkspace.ReleaseSlotAsync(task, history.RunnerStoreId, ct);
         }
         catch (ConflictException ex) when (WorkspaceSlotReleaseService.UnconfirmedReason(ex) is { } reason)
         {

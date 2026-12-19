@@ -308,7 +308,8 @@ public sealed class RemoteWorkspacePreparer : IAsyncDisposable
                         // Runner and attempt both have to match: a drain or a new attempt must not
                         // take this path, and a cancel of the same attempt still records it.
                         var recorded = await store.RecordPathAsync(taskId, originatingAttempt,
-                            originatingRunner, mirrored.Path, CancellationToken.None, mirrored.SlotId, mirrored.SlotGeneration);
+                            originatingRunner, mirrored.Path, CancellationToken.None, mirrored.SlotId, mirrored.SlotGeneration,
+                            mirrored.Expectation?.PreparationId);
                         if (!recorded)
                         {
                             _logger.LogWarning(

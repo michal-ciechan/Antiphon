@@ -3,6 +3,8 @@ using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Interfaces;
 
+public sealed record AmbiguousSlotRelease(Guid TaskId, string RunnerId, string SlotId, int? Generation, int Attempt);
+
 /// <summary>
 /// CARD-1729 Phase 9, round (d): the untracked reads behind <c>AttentionService</c>'s ChannelOutbound, Supervision,
 /// Leaks, Seats and TaskInputs partials, on the service's own context. Every read keeps the query, order and Take it
@@ -40,6 +42,8 @@ public interface IAttentionStore
     Task<List<TaskSupervisionNotice>> ListLateFailedNoticesAsync(CancellationToken ct);
 
     // Leaks
+
+    Task<List<AmbiguousSlotRelease>> ListAmbiguousSlotReleasesAsync(CancellationToken ct);
 
     /// <summary>The parks bound to a seat release whose sync is required, keyed by that release.</summary>
     Task<Dictionary<Guid, AgentTaskPark>> LoadSeatReleaseParksAsync(CancellationToken ct);
