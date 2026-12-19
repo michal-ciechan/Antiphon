@@ -11,7 +11,8 @@ import type {
   AgentTaskRole,
   AgentTaskSummaryDto,
 } from '../../api/agentTasks'
-import { renderWithProviders, screen, userEvent, waitFor } from '../../test/utils'
+import type { SessionRunnerCatalogueEntry } from '../../api/sessionRunners'
+import { renderWithProviders, screen, settleQueries, userEvent, waitFor } from '../../test/utils'
 import { server } from '../../test/mocks/server'
 import { PipelineStagesPanel } from './PipelineStagesPanel'
 
@@ -152,6 +153,14 @@ function liveDto(): AgentTaskPipelineDto {
   }
 }
 
+function runner(runnerId: string): SessionRunnerCatalogueEntry {
+  return {
+    runnerId, displayName: runnerId, platform: 'linux', platformObservedAt: null,
+    available: true, dispatchEligible: true, unavailableReason: null, capacity: 2, occupied: 0,
+    capacityKind: 'sessions', capacityObservedAt: null, stale: false, features: [],
+  }
+}
+
 function emptyDto(): AgentTaskPipelineDto {
   const live = liveDto()
   return {
@@ -262,6 +271,46 @@ describe('PipelineStagesPanel', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     window.history.pushState({}, '', '/')
+  })
+
+  it('C2440 shows pool counts and warns only for the degraded runner', async () => {
+    const dto = {
+      ...liveDto(),
+      runners: [
+        { ...runner('pool-east'), workspaceSlotPool: { openQuarantines: 5, maxQuarantinedDirectories: 4, degraded: true } },
+        { ...runner('pool-west'), workspaceSlotPool: { openQuarantines: 4, maxQuarantinedDirectories: 4, degraded: false } },
+        runner('pool-legacy'),
+      ],
+    }
+    servePipeline(dto)
+    const { queryClient } = renderWithProviders(<PipelineStagesPanel />)
+    await settleQueries(queryClient)
+
+    expect(screen.getByTestId('pipeline-strip')).toHaveTextContent('1 of 6 slots')
+    expect(screen.getByText(/pool-east/)).toHaveTextContent(
+      'Workspace pool degraded · 5 open quarantines, limit 4 · new slot leases blocked',
+    )
+    const healthy = screen.getByText(/pool-west/)
+    expect(healthy).toHaveTextContent('4 open quarantines, limit 4')
+    expect(healthy).not.toHaveTextContent(/degraded|blocked/i)
+    expect(screen.queryByText(/pool-legacy/)).not.toBeInTheDocument()
+  })
+
+  it('C2440 keeps the pool warning visible in an empty pipeline', async () => {
+    const dto = {
+      ...emptyDto(),
+      runners: [
+        { ...runner('pool-north'), workspaceSlotPool: { openQuarantines: 3, maxQuarantinedDirectories: 1, degraded: true } },
+      ],
+    }
+    servePipeline(dto)
+    const { queryClient } = renderWithProviders(<PipelineStagesPanel />)
+    await settleQueries(queryClient)
+
+    expect(screen.getByTestId('pipeline-empty')).toHaveTextContent('Nothing in the pipeline.')
+    expect(screen.getByText(/pool-north/)).toHaveTextContent(
+      'Workspace pool degraded · 3 open quarantines, limit 1 · new slot leases blocked',
+    )
   })
 
   it('C470 shows mutation ready running and cap', async () => {
