@@ -88,6 +88,14 @@ public interface ICodeHost
     Task<byte[]?> ReadFileBytesAsync(CodeHostTarget target, string sha, string path, int maxBytes, CancellationToken ct) =>
         Task.FromResult<byte[]?>(null);
 
+    /// <summary>
+    /// CARD-2575 (GitHub #323): a file on the repository's current default branch, read conditionally with <paramref name="prior"/> (the text
+    /// and ETag this same read returned before): an unchanged file returns that text with the host's current ETag. A file that does not
+    /// exist there is a version with no text. Null: the host has no such read, so the caller reads the branch tip instead.
+    /// </summary>
+    Task<CodeHostFileVersion?> ReadDefaultBranchFileAsync(CodeHostTarget target, string path, CodeHostFileVersion? prior,
+        CancellationToken ct) => Task.FromResult<CodeHostFileVersion?>(null);
+
     /// <summary>GitHub #80: code scanning results for the commit as SARIF, or null when the host has none.</summary>
     Task<string?> GetCodeScanningSarifAsync(CodeHostTarget target, string sha, CancellationToken ct) => Task.FromResult<string?>(null);
 
@@ -591,6 +599,9 @@ public sealed record CodeHostComparison(
     /// <summary>False when the host omitted the file list or may have cut it short.</summary>
     public bool FilesComplete { get; init; } = true;
 }
+
+/// <summary>CARD-2575: a file's text (null: there is no such file) and the ETag that validates it (null: none).</summary>
+public sealed record CodeHostFileVersion(string? Text, string? ETag);
 
 /// <summary>The base branch tip, the head's merge base with it, and how many base commits the head lacks.</summary>
 public sealed record CodeHostBranchState(string BaseTipSha, string MergeBaseSha, int BehindBy, int AheadBy);

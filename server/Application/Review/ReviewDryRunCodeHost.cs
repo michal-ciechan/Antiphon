@@ -61,6 +61,9 @@ public sealed class ReviewDryRunCodeHost(ICodeHost inner, ReviewRun run, Func<Da
     public Task<byte[]?> ReadFileBytesAsync(CodeHostTarget target, string sha, string path, int maxBytes, CancellationToken ct) =>
         inner.ReadFileBytesAsync(target, sha, path, maxBytes, ct);
 
+    public Task<CodeHostFileVersion?> ReadDefaultBranchFileAsync(CodeHostTarget target, string path, CodeHostFileVersion? prior,
+        CancellationToken ct) => inner.ReadDefaultBranchFileAsync(target, path, prior, ct);
+
     public Task<IReadOnlyList<CodeHostOpenPullRequest>> ListOpenPullRequestsAsync(CodeHostTarget target, CancellationToken ct) =>
         inner.ListOpenPullRequestsAsync(target, ct);
 
