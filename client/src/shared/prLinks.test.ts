@@ -75,6 +75,9 @@ describe('CARD-2537 checked PR URL', () => {
     // A reference whose repo is not known (the card context panel) takes a well-formed https pull request URL of its number.
     expect(checkedPrUrl('', 612, 'https://ghe.example.com/lumen/payments-api/pull/612')).toBe('https://ghe.example.com/lumen/payments-api/pull/612')
     expect(checkedPrUrl('', 612, 'http://ghe.example.com/lumen/payments-api/pull/612')).toBeNull()
+    // Without a number an unknown repo accepts no URL (it would otherwise take any https URL of two segments).
+    expect(checkedPrUrl('', null, 'https://evil.example/any/where')).toBeNull()
+    expect(checkedPrUrl('', undefined, 'https://ghe.example.com/lumen/payments-api/pull/612')).toBeNull()
     expect(checkedPrUrl(REPO, 612, null)).toBeNull()
     expect(checkedPrUrl(REPO, 612, '')).toBeNull()
   })
