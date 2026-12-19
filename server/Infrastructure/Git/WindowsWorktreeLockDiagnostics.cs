@@ -43,7 +43,7 @@ public sealed class WindowsWorktreeLockDiagnostics(WorktreeDiagnosticIO io, IOpt
             root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
             if (!io.Exists(root)) return Result(WorktreeLockStatus.PathGone, "PathGone");
             var scratch = Path.GetFullPath(io.ScratchRoot);
-            if (WorktreeNativeIO.Within(scratch, root) || WorktreeNativeIO.Within(scratch, Path.GetFullPath(gitSettings.Value.WorktreeBasePath)))
+            if (WorktreeNativeIO.Within(scratch, root) || WorktreeNativeIO.Within(scratch, WorktreeRoots.Resolve(gitSettings.Value)))
                 return Result(WorktreeLockStatus.Unavailable, "ExternalControlRootRequired");
             (version, identity) = io.ToolIdentity(executable);
             version = WorktreeHandleCsv.Sanitize(version, 80); identity = WorktreeHandleCsv.Sanitize(identity, 128);
@@ -63,7 +63,7 @@ public sealed class WindowsWorktreeLockDiagnostics(WorktreeDiagnosticIO io, IOpt
             token.ThrowIfCancellationRequested();
             using var controls = io.CreateControls(scratch);
             if (WorktreeNativeIO.Within(controls.Root, root)
-                || WorktreeNativeIO.Within(controls.Root, Path.GetFullPath(gitSettings.Value.WorktreeBasePath)))
+                || WorktreeNativeIO.Within(controls.Root, WorktreeRoots.Resolve(gitSettings.Value)))
                 return Snapshot(WorktreeLockStatus.Partial, "ExternalControlRootRequired");
             var calibration = await QueryAsync(controls.Root);
             var calibrated = new WorktreeHandleCsv().Parse(calibration.Csv, controls.Root);
@@ -89,7 +89,9 @@ public sealed class WindowsWorktreeLockDiagnostics(WorktreeDiagnosticIO io, IOpt
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && timeout.IsCancellationRequested)
         { return Snapshot(WorktreeLockStatus.TimedOut, "DiagnosticBudgetExpired"); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException
-            or ArgumentException or System.ComponentModel.Win32Exception)
+            or ArgumentException or System.ComponentModel.Win32Exception
+            // An unconfigured Git:WorktreeBasePath stays DiagnosticFailed, as its former ArgumentException was.
+            or Antiphon.Server.Application.Exceptions.ValidationException)
         { return Snapshot(owners.Count > 0 ? WorktreeLockStatus.Partial : WorktreeLockStatus.Failed,
             ex is FormatException ? "MalformedOrUnknownCsv" : "DiagnosticFailed"); }
     }
