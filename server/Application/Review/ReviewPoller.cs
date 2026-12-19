@@ -389,6 +389,7 @@ public sealed partial class ReviewPoller(
                      && !ReviewRunActivityRule.IsTerminal(r.Status)
                      && r.Status is not (ReviewRunStatus.Queued or ReviewRunStatus.Running)))
         {
+            using var runCalls = CodeHostCallContext.Poll(run.Id);
             var due = !open.TryGetValue(run.PrNumber, out var listed) || !string.Equals(listed.HeadSha, run.HeadSha, StringComparison.OrdinalIgnoreCase);
             if (!due && (run.Status == ReviewRunStatus.AwaitingChecks || (run.Status == ReviewRunStatus.AtGate
                     && Execution.ReviewGateChecks.Due(run.GateChecksJson, run.HeadSha, Now(), settings.GateChecksRefreshMinutes))

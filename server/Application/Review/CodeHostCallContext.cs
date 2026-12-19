@@ -39,6 +39,8 @@ internal sealed record CodeHostCallContext
     public static IDisposable ThreadSync(Guid runId) =>
         (Current with { Caller = "thread-sync", RunId = runId, Reads = Current.Reads ?? new CodeHostReadScope() }).Enter();
     public static IDisposable Poll() => (Current with { Caller = "poll" }).Enter();
+    /// <summary>CARD-2588: a poll read for a run it already knows; keeps the poll caller and the read scope.</summary>
+    public static IDisposable Poll(Guid runId) => (Current with { Caller = "poll", RunId = runId }).Enter();
     public static IDisposable Workflow(Guid runId) => (Current with { Caller = "workflow", RunId = runId, Reads = null }).Enter();
     public static IDisposable Refresh(Guid runId) =>
         (Current with { Caller = "refresh", RunId = runId, Reads = Current.Reads ?? new CodeHostReadScope() }).Enter();

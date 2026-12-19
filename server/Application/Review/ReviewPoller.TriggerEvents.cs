@@ -356,6 +356,7 @@ public sealed partial class ReviewPoller
                 {
                     // GitHub #324: each pull request reads through its own scope.
                     using var reads = CodeHostCallContext.PullRequestReads();
+                    using var runCalls = CodeHostCallContext.Poll(tracked.RunId);
                     if (await ReconcileOneAsync(repo, tracked, latest.GetValueOrDefault(tracked.Pr), tally, ct))
                         tally.Refreshed++;
                 }, ct);
