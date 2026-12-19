@@ -195,7 +195,7 @@ public sealed class RemoteWorkspacePreparationUnitTests
             throw new NotSupportedException();
 
         public Task<bool> RecordPathAsync(Guid taskId, int attempt, string? runnerId, string? path,
-            CancellationToken ct, string? slotId, int? slotGeneration) =>
+            CancellationToken ct, string? slotId, int? slotGeneration, Guid? preparationId) =>
             Task.FromResult(_tasks.UpdateWhere(task => task.Id == taskId && task.Attempt == attempt && task.RunnerId == runnerId,
                 task => task.RemoteWorktreePath = path) == 1);
 

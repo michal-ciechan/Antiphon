@@ -299,6 +299,13 @@ public sealed partial class AttentionService
         var alarmSnapshot = _alarms?.Current;
         items.AddRange(BuildRunnerUnavailableItems(alarmSnapshot));
         items.AddRange(BuildWorkspaceSlotTransitionItems());
+        if (_delegation.WorkspaceSlotsEnabled)
+            items.AddRange((await _store.ListAmbiguousSlotReleasesAsync(ct)).Select(slot => new AttentionItemDto(
+                AttentionKind.WorkspaceSlotTransitionStuck, AlertSeverity.Warning, slot.TaskId, null, null, null,
+                $"Workspace slot release held on {slot.RunnerId}",
+                $"Cannot identify the successful preparation for slot {slot.SlotId} generation {slot.Generation}.",
+                $"Task {slot.TaskId}, attempt {slot.Attempt}. Preserve the worktree and verify runner store ownership.",
+                null, null, [], ConditionKey: $"workspace-slot-ambiguous:{slot.TaskId:N}:{slot.Attempt}:{slot.RunnerId}:{slot.SlotId}:{slot.Generation}")));
         items.AddRange(BuildJournalStaleItems(alarmSnapshot));
         items.AddRange(await BuildWorkspaceSlotPoolItemsAsync(ct));
         items.AddRange(BuildWorkspaceDiskLowItems(_timeProvider.GetUtcNow()));

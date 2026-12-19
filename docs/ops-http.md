@@ -473,7 +473,12 @@ confirm recovery. The warning changes neither seat capacity nor cleanup policy.
   `workspace_slot_release_stuck` (review f4c293bc D-1). A matching settlement receipt
   on a generation refusal confirms the earlier release automatically and leaves the newer
   lease intact. Check the exact runner, preparation, task attempt and generation before intervening.
-  A prior runner's warnings cannot authorize recording a release after a drain redirect. The route returns 409
+  A prior runner's warnings cannot authorize recording a release after a drain redirect.
+  Use the successful `WorkspaceSlotLeased` task event to identify the preparation. A
+  returning store can use an older preparation. Pre-upgrade warnings still apply when
+  ownership is unambiguous, even with the runner offline. If Attention reports that
+  the successful preparation is unknown, preserve the worktree and verify store ownership.
+  Neither automatic release nor operator recording proceeds on ambiguous history. The route returns 409
   unless the task is bound to that runner, slot and generation, its release is not yet recorded, the task is not
   Dispatched, Working or Blocked (`workspace_slot_release_task_live`) and the stuck record exists for the task's
   current attempt and recipient. A record for another attempt or recipient yields

@@ -300,6 +300,9 @@ public enum AgentTaskEventType
     /// Appended; never renumber.
     /// </summary>
     BlockedSeatEscalated = 43,
+
+    /// <summary>CARD-2546. The successful slot preparation, saved with the lease coordinates.</summary>
+    WorkspaceSlotLeased = 44,
 }
 
 /// <summary>

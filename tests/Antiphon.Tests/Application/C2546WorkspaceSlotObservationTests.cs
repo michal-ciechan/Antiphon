@@ -267,7 +267,7 @@ public sealed class C2546WorkspaceSlotObservationTests
             var mirrored = await scope.ServiceProvider.GetRequiredService<RemoteWorkspaceService>()
                 .MirrorAsync(task, sha, "repo", binding, new(true, "test"), ct);
             (await persistence.RecordPathAsync(id, task.Attempt, runner, mirrored.Path, ct,
-                mirrored.SlotId, mirrored.SlotGeneration)).ShouldBeTrue();
+                mirrored.SlotId, mirrored.SlotGeneration, mirrored.Expectation!.PreparationId)).ShouldBeTrue();
         }
 
         async Task Record(string runner)
