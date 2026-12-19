@@ -1,4 +1,4 @@
-import { apiGet, apiPost } from './client'
+import { apiDelete, apiGet, apiPost, apiPut } from './client'
 
 /** GitHub #160: the layer an effective policy value came from. GitHub #196: `tier` is the run's risk tier's policy block. */
 export type PolicySourceLayer = 'default' | 'instance' | 'org' | 'team' | 'graph' | 'repo' | 'tier' | 'run'
@@ -96,8 +96,87 @@ export interface PolicyPreviewRequest {
   policyOverrides?: Record<string, PolicyJson>
 }
 
+/** GitHub #160: a stored layer's scope. An org key is the owner, a team key is `org/team`, a graph key is a workflow name or revision id. */
+export type PolicyLayerScope = 'org' | 'team' | 'graph'
+
+/**
+ * GitHub #160 follow-up: with `Review:Layers:PolicyEdits` `pull-request`, the bundle file an org or team layer is written to, and the
+ * pull request a write opened there (null before any write).
+ */
+export interface PolicyBundleEdit {
+  repo: string
+  path: string
+  baseRef?: string | null
+  bundleSha?: string | null
+  pullRequestNumber?: number | null
+  pullRequestUrl?: string | null
+  branch?: string | null
+  note?: string | null
+}
+
+/** GitHub #160: one stored policy layer, or one of its revisions (who, when, why). */
+export interface PolicyLayer {
+  scope: PolicyLayerScope | string
+  key: string
+  revision: number
+  policy: Record<string, PolicyJson> | null
+  updatedBy: string
+  updatedAt: string
+  reason?: string | null
+  deleted: boolean
+  bundle?: PolicyBundleEdit | null
+}
+
+/** A policy write the activation eval gate queued (`202 Accepted`) instead of applying it. */
+export interface ActivationHold {
+  id: string
+  source: string
+  suite: string
+  baselineEvalId: string
+  candidateEvalId: string
+  state: string
+  reason?: string | null
+  liveHash: string
+  candidateHash: string
+  at: string
+}
+
+/** GitHub #160: one changed path between two revisions of a layer. */
+export interface PolicyDiffEntry {
+  path: string
+  before?: PolicyJson
+  after?: PolicyJson
+}
+
+export interface PolicyLayerWrite {
+  policy: Record<string, PolicyJson>
+  reason?: string
+}
+
+/** A team key holds a `/`, so each segment is encoded. */
+const layerPath = (scope: string, key: string) => `/review-policy/layers/${encodeURIComponent(scope)}/${encodeURIComponent(key)}`
+
 export const reviewPolicyApi = {
   runPolicy: (runId: string) => apiGet<RunPolicy>(`/review-runs/${encodeURIComponent(runId)}/policy`),
   preview: (request: PolicyPreviewRequest) =>
     apiPost<Omit<RunPolicy, 'runId' | 'stamped'>>('/review-policy/preview', request),
+  layers: () => apiGet<PolicyLayer[]>('/review-policy/layers'),
+  revisions: (scope: string, key: string) => apiGet<PolicyLayer[]>(`${layerPath(scope, key)}/revisions`),
+  diff: (scope: string, key: string, from?: number, to?: number) => {
+    const query = new URLSearchParams()
+    if (from !== undefined) query.set('from', String(from))
+    if (to !== undefined) query.set('to', String(to))
+    const suffix = query.toString() ? `?${query}` : ''
+    return apiGet<PolicyDiffEntry[]>(`${layerPath(scope, key)}/diff${suffix}`)
+  },
+  /** 200 with the new revision, or 202 with the hold when the activation eval gate queued the write. */
+  writeLayer: (scope: string, key: string, write: PolicyLayerWrite) => apiPut<PolicyLayer | ActivationHold>(layerPath(scope, key), write),
+  /** 204 (undefined), or 202 with the hold when the activation eval gate queued the delete. */
+  deleteLayer: (scope: string, key: string, reason?: string) =>
+    apiDelete<ActivationHold | undefined>(`${layerPath(scope, key)}${reason ? `?reason=${encodeURIComponent(reason)}` : ''}`),
+}
+
+/** True when a write answered with the activation eval gate's hold rather than a stored layer. */
+export function isActivationHold(result: PolicyLayer | ActivationHold | undefined): result is ActivationHold {
+  return !!result && 'state' in result
 }
