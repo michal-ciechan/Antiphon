@@ -112,11 +112,14 @@ public sealed class DelegationCapabilityService
             return ToDto(current);
         }
 
+        // Keep the tracked row true to the database for later reads in this scope (its save rewrites the same value
+        // under the row lock this transaction already holds).
+        row.RevokedAt = now;
         AddEvent(row, DelegationCapabilityEventType.Revoked, now);
         await SaveAsync(ct);
         await transaction.CommitAsync(ct);
         _logger.LogWarning("Delegation capability '{Name}' revoked", row.Name);
-        return ToDto(row) with { RevokedAt = now };
+        return ToDto(row);
     }
 
     public async Task<IReadOnlyList<DelegationCapabilityDto>> ListAsync(CancellationToken ct)
