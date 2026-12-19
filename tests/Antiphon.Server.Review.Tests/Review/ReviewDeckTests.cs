@@ -192,6 +192,29 @@ public sealed class ReviewDeckTests
         html.ShouldContain("k==='Escape'");
     }
 
+    /// <summary>
+    /// CARD-2606: the offline flow placed every row 80 px below the last, so a long, wrapped label ran into the node below it. Like the
+    /// live deck (CARD-2562 flowLayout.ts), a row now starts below the measured height of the one above, with 80 px as the floor for short
+    /// rows, and the placement runs once the slide is in the page, where heights are known. No JS engine here: this reads the page source.
+    /// </summary>
+    [Test]
+    public void C2606_OfflineFlowRowsAreSpacedByMeasuredHeight()
+    {
+        var html = ReviewDeckHtml.Render(new ReviewDeck
+        {
+            Title = "d",
+            StoryJson = """{"version":1,"pr":{"title":"t"},"slides":[]}""",
+            HunksJson = """{"version":1,"files":[],"hunks":[]}""",
+        });
+
+        html.ShouldNotContain("(rows[d]-1)*80", Case.Sensitive, "no fixed row pitch: a wrapped label must push the next row down");
+        html.ShouldContain("next[c]=y+Math.max(80,n._el.offsetHeight+16)", Case.Sensitive,
+            "a short row keeps the compact 80 px pitch; a taller one gets its measured height plus a 16 px gap");
+        html.ShouldContain("m.appendChild(cols);laid.forEach(function(f){f()})", Case.Sensitive,
+            "the rows are placed after the slide is attached, when offsetHeight is real");
+        html.ShouldContain("overflow-wrap:anywhere", Case.Sensitive, "an unbroken label wraps inside the node instead of spilling out");
+    }
+
     [Test]
     public async Task A_viewer_who_cannot_read_the_run_gets_403_and_an_unknown_run_404()
     {
