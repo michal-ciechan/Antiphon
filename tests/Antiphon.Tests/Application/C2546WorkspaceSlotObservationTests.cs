@@ -8,6 +8,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -19,6 +20,7 @@ using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 using Rig = Antiphon.Tests.Application.RemoteWorkspacePreparerFixture.Rig;
+using Scratch = Antiphon.SessionRunner.Tests.C0824SlotScratch;
 
 namespace Antiphon.Tests.Application;
 
@@ -61,6 +63,203 @@ public sealed class C2546WorkspaceSlotObservationTests
         var peer = await _host.ConnectPeerAsync(runnerId: Redirect, storeId: RedirectStore, bootId: RedirectBoot);
         _host.Directory.MarkRecovered(_host.Directory.SnapshotLive(Redirect));
         return peer;
+    }
+
+    [Test]
+    public async Task MirrorFirstSettlementSurvivesReuseForReconciliationAndDrain(CancellationToken ct)
+    {
+        await using var peer = await _host.ConnectPeerAsync(capabilities: new RunnerCapabilitiesDto(
+            "InboxConhost", "inbox", "test", false, Features: [RunnerCapabilityFeatures.WorkspaceSlotV1]));
+        await using var rig = await ReleaseRig(peer);
+        using var scratch = Scratch.Create();
+        var settings = new PhoneHomeSettings
+        {
+            Enabled = true, RunnerId = rig.RunnerId, AllowedCwd = scratch.Work, RunnerRepository = scratch.Clone,
+            StoreIdPath = scratch.Root + "/store-id", CapacityStatePath = scratch.Root + "/capacity",
+            WorkspaceSlots = Scratch.Settings(),
+        };
+        File.WriteAllText(settings.StoreIdPath, rig.Live.RunnerStoreId.ToString("D"));
+        var service = scratch.Service();
+        using var pool = scratch.Pool(service: service);
+        var runner = new PhoneHomeCommandDispatcher(new C1514Runtime(), settings, time: Clock);
+        runner.UseWorkspace(service);
+        var a = await Mirror(scratch.RequestA());
+        Scratch.Plant(a.Path, "only.txt", "kept");
+        await Interrupt(a, Scratch.TaskA, settled: true);
+        var b = await Mirror(scratch.RequestB());
+        b.SlotId.ShouldBe(a.SlotId);
+        b.Generation.ShouldBe(a.Generation + 1);
+        await Interrupt(b, Scratch.TaskB, settled: false);
+        var c = await Mirror(scratch.RequestC());
+        c.SlotId.ShouldBe(b.SlotId);
+        c.Generation.ShouldBe(b.Generation + 1);
+        c.Path.ShouldBe(b.Path);
+
+        // Neither an in-memory answer nor just the last owner can cover both generations.
+        var reopened = scratch.Service();
+        using var current = scratch.Pool(service: reopened);
+        var restarted = new PhoneHomeCommandDispatcher(new C1514Runtime(), settings, time: Clock);
+        restarted.UseWorkspace(reopened);
+        var replies = new List<PhoneHomeFrame>();
+        peer.ReplyAsync = async frame =>
+        {
+            if (frame.Operation != PhoneHomeOperation.WorkspaceSlotRelease) return null;
+            var reply = await restarted.DispatchAsync(frame, ct);
+            replies.Add(reply);
+            return reply;
+        };
+        var terminal = await Bind(Scratch.TaskA, a, AgentTaskStatus.Succeeded);
+        var queued = await Bind(Scratch.TaskB, b, AgentTaskStatus.Queued);
+        (await Reconcile(rig, ct)).ShouldBe(1, "the older quarantined release must reach the terminal task");
+        var released = await rig.ReadTaskAsync(terminal);
+        released.RemoteWorktreePath.ShouldBeNull();
+        released.RemoteWorkspaceSlotReleasedAt.ShouldBe(rig.Now);
+        (await rig.EventsAsync(terminal, AgentTaskEventType.Warning)).ShouldHaveSingleItem()
+            .Detail.ShouldStartWith(WorkspaceSlotCodes.Quarantined);
+        (await Reconcile(rig, ct)).ShouldBe(0);
+        await using var target = await ConnectRedirectAsync();
+        await OccupyRedirect(rig, ct);
+        _host.Directory.ApplyState(rig.RunnerId, new(true, Clock.GetUtcNow(), "drain", Redirect, false, null, null, null));
+        try { await rig.TickAsync(); }
+        finally { _host.Directory.ApplyState(rig.RunnerId, new(false, null, null, null, false, null, null, null)); }
+        var moved = await rig.ReadTaskAsync(queued);
+        moved.RunnerId.ShouldBe(Redirect);
+        moved.RemoteWorkspaceSlotReleasedAt.ShouldBe(rig.Now);
+        moved.RemoteWorktreePath.ShouldBeNull();
+        (await rig.EventsAsync(queued, AgentTaskEventType.Warning)).ShouldContain(e =>
+            e.Detail != null && e.Detail.Contains(" released on draining runner"));
+        replies.Count.ShouldBe(2);
+        replies.ShouldAllBe(r => r.Kind == PhoneHomeFrameKind.Error && r.ErrorDetail == WorkspaceSlotCodes.GenerationMismatch);
+        peer.RequestCount(PhoneHomeOperation.WorkspaceRemove).ShouldBe(0);
+        target.RequestCount(PhoneHomeOperation.WorkspaceSlotRelease).ShouldBe(0);
+        var ledger = current.Ledger();
+        var live = ledger.Slots.ShouldHaveSingleItem();
+        live.TaskId.ShouldBe(Scratch.TaskC);
+        live.State.ShouldBe(WorkspaceSlotStates.Leased);
+        live.LeaseGeneration.ShouldBe(c.Generation!.Value);
+        ledger.QuarantinedDirectories.ShouldHaveSingleItem().IsOpen.ShouldBeTrue();
+        File.ReadAllText(Path.Combine(a.Path, "only.txt")).ShouldBe("kept");
+        File.Exists(Path.Combine(c.Path, "src/Q/Q.csproj")).ShouldBeFalse();
+
+        PhoneHomeFrame Request(PhoneHomeOperation operation, object body) =>
+            new(PhoneHomeFrameKind.Request, peer.Epoch, Guid.NewGuid(), operation,
+                JsonSerializer.SerializeToElement(body, PhoneHomeFraming.Json));
+
+        async Task<PhoneHomeWorkspaceMirrorResponse> Mirror(WorkspaceSlotLeaseRequest request)
+        {
+            var reply = await runner.DispatchAsync(Request(PhoneHomeOperation.WorkspaceMirror,
+                new PhoneHomeWorkspaceMirrorRequest(request.Branch, request.Sha, "task-" + request.TaskId.ToString("N")[..8],
+                    Binding: new(request.TaskId, 1, request.PreparationId, rig.RunnerId, rig.Live.RunnerStoreId.ToString("D")),
+                    Slot: true)), ct);
+            reply.Kind.ShouldBe(PhoneHomeFrameKind.Result, reply.ErrorDetail);
+            return reply.Payload!.Value.Deserialize<PhoneHomeWorkspaceMirrorResponse>(PhoneHomeFraming.Json)!;
+        }
+
+        async Task Interrupt(PhoneHomeWorkspaceMirrorResponse lease, Guid task, bool settled)
+        {
+            using var cut = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            pool.PhaseCut = phase =>
+            {
+                if (phase != "releasing") return;
+                cut.Cancel();
+                cut.Token.ThrowIfCancellationRequested();
+            };
+            try
+            {
+                var frame = Request(PhoneHomeOperation.WorkspaceSlotRelease,
+                    new PhoneHomeWorkspaceSlotReleaseRequest(lease.SlotId!, lease.Generation!.Value, task, settled));
+                await Should.ThrowAsync<OperationCanceledException>(() => runner.DispatchAsync(frame, cut.Token));
+                pool.Ledger().Slots.ShouldHaveSingleItem().State.ShouldBe(WorkspaceSlotStates.Releasing);
+            }
+            finally { pool.PhaseCut = null; }
+        }
+
+        async Task<Guid> Bind(Guid id, PhoneHomeWorkspaceMirrorResponse lease, AgentTaskStatus status)
+        {
+            await rig.SeedAsync(task =>
+            {
+                task.Id = task.RootTaskId = id;
+                task.WorktreeBranch = RemoteWorkspaceService.OwnedBranch(id);
+                task.RemoteWorktreePath = lease.Path;
+                task.RemoteWorkspaceSlotId = lease.SlotId;
+                task.RemoteWorkspaceSlotGeneration = lease.Generation;
+                task.Status = status;
+                if (status == AgentTaskStatus.Succeeded) task.CompletedAt = rig.Now;
+            });
+            return id;
+        }
+    }
+
+    [Test]
+    public async Task UnprovedGenerationMismatchEscalatesWithoutStarvingLaterReleases(CancellationToken ct)
+    {
+        await using var peer = await _host.ConnectPeerAsync();
+        await using var rig = await ReleaseRig(peer);
+        peer.Reply = frame => frame.Operation != PhoneHomeOperation.WorkspaceSlotRelease ? null
+            : frame.Payload!.Value.GetProperty("slotId").GetString() == "ws-02"
+                ? new(PhoneHomeFrameKind.Result, frame.Epoch, frame.RequestId, frame.Operation,
+                    JsonSerializer.SerializeToElement(new PhoneHomeWorkspaceSlotReleaseResponse("released", "ws-02", 1), PhoneHomeFraming.Json))
+                : new(PhoneHomeFrameKind.Error, frame.Epoch, frame.RequestId, frame.Operation,
+                    ErrorCode: PhoneHomeProblemTypes.UnsupportedTarget, ErrorDetail: WorkspaceSlotCodes.GenerationMismatch, StatusCode: 409);
+        var old = await rig.SeedAsync(task => Owed(task, "ws-01", rig.Now.AddMinutes(-1)));
+        for (var pass = 0; pass < 4; pass++)
+            (await Reconcile(rig, ct)).ShouldBe(0);
+        peer.RequestCount(PhoneHomeOperation.WorkspaceSlotRelease).ShouldBe(3);
+        var held = await rig.ReadTaskAsync(old);
+        held.RemoteWorkspaceSlotReleasedAt.ShouldBeNull();
+        held.RemoteWorktreePath.ShouldBe("/work/worktrees/ws-01");
+        var events = await rig.EventsAsync(old, AgentTaskEventType.Warning);
+        events.Count(e => e.Detail!.StartsWith(WorkspaceSlotCodes.ReleaseStuck)).ShouldBe(1);
+        events.Count(e => e.Detail!.Contains(WorkspaceSlotCodes.GenerationMismatch)).ShouldBeGreaterThanOrEqualTo(3);
+
+        // Copy the exact bounded refusal history into the rest of the oldest page in one save.
+        await using (var db = rig.NewDb())
+        {
+            for (var i = 1; i < 50; i++)
+            {
+                var id = Guid.NewGuid();
+                var row = new AgentTask { Id = id, RootTaskId = id, RunnerId = rig.RunnerId, Attempt = held.Attempt, CreatedAt = held.CreatedAt };
+                Owed(row, "ws-01", held.CompletedAt!.Value);
+                db.AgentTasks.Add(row);
+                db.AgentTaskEvents.AddRange(events.Select(e => new AgentTaskEvent
+                    { Id = Guid.NewGuid(), AgentTaskId = id, Type = e.Type, Detail = e.Detail, At = e.At }));
+            }
+            await db.SaveChangesAsync(ct);
+        }
+        var later = await rig.SeedAsync(task => Owed(task, "ws-02", rig.Now));
+        (await Reconcile(rig, ct)).ShouldBe(1);
+        (await rig.ReadTaskAsync(later)).RemoteWorkspaceSlotReleasedAt.ShouldBe(rig.Now);
+        peer.RequestCount(PhoneHomeOperation.WorkspaceSlotRelease).ShouldBe(4);
+
+        static void Owed(AgentTask task, string slot, DateTime at)
+        {
+            task.Status = AgentTaskStatus.Succeeded;
+            task.CompletedAt = at;
+            task.RemoteWorkspaceSlotId = slot;
+            task.RemoteWorkspaceSlotGeneration = 1;
+            task.RemoteWorktreePath = "/work/worktrees/" + slot;
+        }
+    }
+
+    private static Task<Rig> ReleaseRig(PhoneHomeScriptedPeer peer) =>
+        Rig.StartAsync(s => s.WorkspaceSlotsEnabled = true, runnerSettings: Configure,
+            transport: new(Clock, _host, peer, _host.Directory.SnapshotLive(_host.AllowedRunnerId).ShouldNotBeNull()),
+            configure: services => services.AddScoped<WorkspaceSlotReleaseService>());
+
+    private static async Task<int> Reconcile(Rig rig, CancellationToken ct)
+    {
+        await using var scope = rig.Provider.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<WorkspaceSlotReleaseService>().ReconcileAsync(ct);
+    }
+
+    private static async Task OccupyRedirect(Rig rig, CancellationToken ct)
+    {
+        await rig.SeedOccupantAsync(SessionStatus.Running);
+        await using var db = rig.NewDb();
+        var occupant = await db.AgentSessions.SingleAsync(ct);
+        occupant.RunnerId = Redirect;
+        occupant.RunnerStoreId = RedirectStore;
+        await db.SaveChangesAsync(ct);
     }
 
     [Test]
@@ -121,14 +320,7 @@ public sealed class C2546WorkspaceSlotObservationTests
 
         // An occupied redirect admits the rebind but prevents any follow-on preparation.
         await using var target = await ConnectRedirectAsync();
-        await rig.SeedOccupantAsync(SessionStatus.Running);
-        await using (var db = rig.NewDb())
-        {
-            var occupant = await db.AgentSessions.SingleAsync(ct);
-            occupant.RunnerId = Redirect;
-            occupant.RunnerStoreId = RedirectStore;
-            await db.SaveChangesAsync(ct);
-        }
+        await OccupyRedirect(rig, ct);
         var queued = await rig.SeedAsync(task => Bind(task, "ws-01"));
         _host.Directory.ApplyState(rig.RunnerId, new(true, Clock.GetUtcNow(), "drain", Redirect, false, null, null, null));
         try
