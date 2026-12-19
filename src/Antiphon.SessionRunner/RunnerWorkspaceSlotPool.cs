@@ -500,7 +500,19 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         {
             var attempts = slot.LingerAttempts + 1;
             var detail = HolderDetail(scan);
-            if (!allowDefer || attempts > Settings.LingerRetries)
+            var quarantine = !allowDefer || attempts > Settings.LingerRetries;
+            if (slot.SettledRelease && slot.TaskId is { } taskId && _logger is not null)
+            {
+                // Raw process names and probe diagnostics stay in the custody record.
+                var sample = string.Join(",", scan.Holders.Where(h => h.Pid > 0).Take(3)
+                    .Select(h => $"{h.Pid}:{(h.Kind is "cwd" or "fd" ? h.Kind : "other")}"));
+                _logger.LogWarning(
+                    "Settled workspace slot {SlotId} lease {LeaseGeneration} directory {DirectoryGeneration} task {TaskId} " +
+                    "holder scan attempt {Attempt} decision={Decision} complete={ScanComplete} count={HolderCount} sample={Sample}",
+                    slot.Id, slot.LeaseGeneration, slot.DirectoryGeneration, taskId, attempts, quarantine ? "quarantine" : "defer",
+                    scan.Complete, scan.Holders.Count, sample.Length == 0 ? "none" : sample);
+            }
+            if (quarantine)
             {
                 await QuarantineAndRehomeAsync(slot, "custody", "lingering", detail, ct);
                 return quarantined;
