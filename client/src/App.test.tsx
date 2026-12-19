@@ -68,6 +68,9 @@ vi.mock('./features/settings/SettingsPage', () => ({
 vi.mock('./features/review/ExecutionTranscriptPage', () => ({
   ExecutionTranscriptPage: () => <div>Transcript page ready</div>,
 }))
+vi.mock('./features/review/policy/ReviewPolicyPage', () => ({
+  ReviewPolicyPage: () => <div>C2450 policy page ready</div>,
+}))
 vi.mock('./features/review/checks/ReviewCheckPage', () => ({
   ReviewCheckPage: () => <div>Check page ready</div>,
 }))
@@ -93,6 +96,8 @@ const ROUTES: Array<{ path: string; content: string }> = [
   { path: '/reviews/run-1/executions/exec-1/transcript?attempt=2&content=true', content: 'Transcript page ready' },
   // GitHub #202: a check link from a PR comment, with the run whose context it shows.
   { path: '/review-checks/DATA_CHECK?run=run-1', content: 'Check page ready' },
+  // CARD-2450: the review policy authoring screen, a static segment beside reviews/:runId.
+  { path: '/reviews/policy', content: 'C2450 policy page ready' },
 ]
 
 function renderAt(path: string) {

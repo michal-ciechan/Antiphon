@@ -66,3 +66,65 @@ describe('GH209 new review on a head that already has a run', () => {
     expect(onClose).toHaveBeenCalled()
   })
 })
+
+// CARD-2450: the fields form sends an optional `policyOverrides` object (the run layer); empty sends no field, invalid JSON blocks.
+describe('CARD-2450 policy overrides on the fields form', () => {
+  async function fillFields(sent: CreateReviewRunRequest[]) {
+    const created = createSeed(Date.parse('2026-12-08T09:00:00Z')).runs[0]
+    server.use(
+      http.post('/api/review-runs', async ({ request }) => {
+        sent.push((await request.json()) as CreateReviewRunRequest)
+        return HttpResponse.json(created, { status: 201 })
+      }),
+    )
+    window.history.replaceState(null, '', '/reviews')
+    renderWithProviders(
+      <Routes>
+        <Route path="/reviews" element={<NewReviewModal opened onClose={vi.fn()} />} />
+        <Route path="/reviews/:runId" element={<div data-testid="run-page" />} />
+      </Routes>,
+    )
+    const user = userEvent.setup()
+    await user.click(await screen.findByTestId('review-intake-manual'))
+    await user.type(screen.getByTestId('review-intake-repo'), 'acme/widgets')
+    await user.type(screen.getByRole('textbox', { name: /PR number/ }), '42')
+    return user
+  }
+
+  test('C2450_fields_form_sends_policy_overrides', async () => {
+    const sent: CreateReviewRunRequest[] = []
+    const user = await fillFields(sent)
+    const box = screen.getByRole('textbox', { name: 'Policy overrides (JSON)' })
+    await user.click(box)
+    await user.paste('{"humanRequiredCategories":["auth"]}')
+    await user.click(screen.getByTestId('review-intake-submit'))
+
+    expect(await screen.findByTestId('run-page')).toBeInTheDocument()
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({ repo: 'acme/widgets', prNumber: 42, policyOverrides: { humanRequiredCategories: ['auth'] } })
+  })
+
+  test('C2450_invalid_overrides_json_blocks_submit', async () => {
+    const sent: CreateReviewRunRequest[] = []
+    const user = await fillFields(sent)
+    const box = screen.getByRole('textbox', { name: 'Policy overrides (JSON)' })
+    await user.click(box)
+    await user.paste('{"post":')
+    await user.click(screen.getByTestId('review-intake-submit'))
+
+    expect(await screen.findByText(/not valid JSON/)).toBeInTheDocument()
+    expect(sent).toHaveLength(0)
+    expect(screen.getByTestId('review-intake-submit')).toBeDisabled()
+  })
+
+  test('C2450_guard_empty_overrides_send_no_field', async () => {
+    const sent: CreateReviewRunRequest[] = []
+    const user = await fillFields(sent)
+    expect(screen.getByRole('textbox', { name: 'Policy overrides (JSON)' })).toHaveValue('')
+    await user.click(screen.getByTestId('review-intake-submit'))
+
+    expect(await screen.findByTestId('run-page')).toBeInTheDocument()
+    expect(sent).toHaveLength(1)
+    expect('policyOverrides' in sent[0]).toBe(false)
+  })
+})

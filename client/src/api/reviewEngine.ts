@@ -1,5 +1,6 @@
 import type { OpenTelemetryDocument } from '@evilmartians/agent-prism-types'
 import { apiDelete, apiGet, apiPost, apiPut } from './client'
+import type { PolicyJson } from './reviewPolicy'
 
 /**
  * Review engine API (docs/features/012-review-engine/api.md, contract v0.5). Types mirror the
@@ -1637,6 +1638,8 @@ export interface CreateReviewRunRequest {
    * run, an earlier dry run on that head exists). Without it the server answers 409 `review_run_exists_for_head` naming that run.
    */
   newRun?: boolean
+  /** GitHub #160: a policy object merged as the run layer; the server applies the instance guards (lowering a gate needs a policy admin) */
+  policyOverrides?: Record<string, PolicyJson>
 }
 
 /** GitHub #209: the 409 `review_run_exists_for_head` problem's extensions: the earlier run on the same head and how it ended. */
