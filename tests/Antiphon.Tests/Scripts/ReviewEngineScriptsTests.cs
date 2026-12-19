@@ -226,8 +226,8 @@ public sealed class ReviewEngineScriptsTests
         environment["Review__CodeHosts__Repos__0__LocalPath"].ShouldBe(Mirror);
         environment["Review__Polling__Enabled"].ShouldBe("false");
         environment.Keys.ShouldNotContain("Review__Polling__Repos__0__Repo");
-        environment["Review__Agents__DefaultModel"].ShouldBe("opus");
-        environment["Review__Agents__Models__deep"].ShouldBe("opus");
+        environment["Review__Agents__Cli__DefaultModel"].ShouldBe("opus");
+        environment["Review__Agents__Cli__Models__deep"].ShouldBe("opus");
         environment["Review__Decisions__Providers__standalone-cli__Model"].ShouldBe("sonnet");
         environment["Review__Completions__Providers__standalone-cli__Model"].ShouldBe("sonnet");
         environment["ASPNETCORE_ENVIRONMENT"].ShouldBe("ReviewStandalone");

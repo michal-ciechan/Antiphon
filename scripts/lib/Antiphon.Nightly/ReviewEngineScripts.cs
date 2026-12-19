@@ -595,10 +595,10 @@ namespace Antiphon.Nightly
                 environment.Add(Pair("Review__Polling__Repos__0__Repo", repo));
             if (!string.IsNullOrWhiteSpace(o.ReviewerModel))
             {
-                // Every tier, so a replay matches a deployed instance's reviewers.
-                environment.Add(Pair("Review__Agents__DefaultModel", o.ReviewerModel.Trim()));
-                environment.Add(Pair("Review__Agents__Models__deep", o.ReviewerModel.Trim()));
-                environment.Add(Pair("Review__Agents__Models__standard", o.ReviewerModel.Trim()));
+                // Every tier, so a replay matches a deployed instance's reviewers; the models bind at Review:Agents:Cli (CARD-2201).
+                environment.Add(Pair("Review__Agents__Cli__DefaultModel", o.ReviewerModel.Trim()));
+                environment.Add(Pair("Review__Agents__Cli__Models__deep", o.ReviewerModel.Trim()));
+                environment.Add(Pair("Review__Agents__Cli__Models__standard", o.ReviewerModel.Trim()));
             }
 
             if (o.SignIn)
