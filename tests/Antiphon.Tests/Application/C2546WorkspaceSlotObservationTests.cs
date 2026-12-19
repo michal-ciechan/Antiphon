@@ -2,6 +2,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -188,6 +190,96 @@ public sealed class C2546WorkspaceSlotObservationTests
             });
             return id;
         }
+    }
+
+    [Test]
+    public async Task DrainRefusalsStayWithTheOriginalRecipient(CancellationToken ct)
+    {
+        await using var source = await _host.ConnectPeerAsync();
+        await using var rig = await ReleaseRig(source);
+        await using var target = await ConnectRedirectAsync();
+        await OccupyRedirect(rig, ct);
+        var id = await rig.SeedAsync();
+        const string slot = "ws-01";
+        const string path = "/work/worktrees/ws-01";
+        var lease = new PhoneHomeWorkspaceMirrorResponse(path, SlotId: slot, Generation: 1);
+        source.Reply = frame => frame.Operation switch
+        {
+            PhoneHomeOperation.WorkspaceMirror => Reply(frame, lease),
+            PhoneHomeOperation.WorkspaceSlotRelease => new(PhoneHomeFrameKind.Error, frame.Epoch,
+                frame.RequestId, frame.Operation, ErrorCode: PhoneHomeProblemTypes.UnsupportedTarget,
+                ErrorDetail: WorkspaceSlotCodes.GenerationMismatch, StatusCode: 409),
+            _ => null,
+        };
+        var calls = 0;
+        target.Reply = frame => frame.Operation switch
+        {
+            PhoneHomeOperation.WorkspaceMirror => Reply(frame, lease),
+            PhoneHomeOperation.WorkspaceSlotRelease => Reply(frame,
+                new PhoneHomeWorkspaceSlotReleaseResponse(++calls == 1 ? "deferred" : "released", slot, 1)),
+            _ => null,
+        };
+
+        await Prepare(rig.RunnerId, rig.Live.RunnerStoreId);
+        _host.Directory.ApplyState(rig.RunnerId, new(true, Clock.GetUtcNow(), "drain", Redirect, false, null, null, null));
+        try
+        {
+            for (var i = 0; i < 3; i++) await rig.TickAsync();
+            source.RequestCount(PhoneHomeOperation.WorkspaceSlotRelease).ShouldBe(3);
+            await Record(rig.RunnerId);
+            await rig.TickAsync();
+        }
+        finally { _host.Directory.ApplyState(rig.RunnerId, new(false, null, null, null, false, null, null, null)); }
+        var moved = await rig.ReadTaskAsync(id);
+        moved.RunnerId.ShouldBe(Redirect);
+        moved.RemoteWorkspaceSlotReleasedAt.ShouldBe(rig.Now);
+        await Prepare(Redirect, RedirectStore);
+        await using (var db = rig.NewDb())
+        {
+            var task = await db.AgentTasks.SingleAsync(t => t.Id == id, ct);
+            task.RemoteWorkspaceSlotReleasedAt.ShouldBeNull();
+            task.Status = AgentTaskStatus.Succeeded;
+            task.CompletedAt = rig.Now;
+            await db.SaveChangesAsync(ct);
+        }
+
+        (await Reconcile(rig, ct)).ShouldBe(0);
+        target.RequestCount(PhoneHomeOperation.WorkspaceSlotRelease).ShouldBe(1, "A's refusals cannot suppress B's release");
+        await Should.ThrowAsync<ConflictException>(() => Record(Redirect));
+        (await rig.ReadTaskAsync(id)).RemoteWorktreePath.ShouldBe(path);
+        (await Reconcile(rig, ct)).ShouldBe(1);
+        target.Incoming.Where(f => f.Operation == PhoneHomeOperation.WorkspaceSlotRelease)
+            .Select(f => f.Payload!.Value.Deserialize<PhoneHomeWorkspaceSlotReleaseRequest>(PhoneHomeFraming.Json))
+            .ShouldAllBe(r => r == new PhoneHomeWorkspaceSlotReleaseRequest(slot, 1, id, true));
+        target.RequestCount(PhoneHomeOperation.WorkspaceSlotRelease).ShouldBe(2);
+        (await rig.ReadTaskAsync(id)).RemoteWorkspaceSlotReleasedAt.ShouldBe(rig.Now);
+
+        async Task Prepare(string runner, Guid store)
+        {
+            await using var scope = rig.Provider.CreateAsyncScope();
+            var persistence = scope.ServiceProvider.GetRequiredService<IRemoteWorkspacePreparationStore>();
+            var task = await rig.ReadTaskAsync(id);
+            task.Attempt.ShouldBe(1);
+            task.RunnerId.ShouldBe(runner);
+            var sha = new string('a', 40);
+            var binding = (await persistence.BeginMirrorPreparationAsync(task, sha, "repo", ct)).ShouldNotBeNull();
+            binding.RunnerStoreId.ShouldBe(store.ToString("D"));
+            var mirrored = await scope.ServiceProvider.GetRequiredService<RemoteWorkspaceService>()
+                .MirrorAsync(task, sha, "repo", binding, new(true, "test"), ct);
+            (await persistence.RecordPathAsync(id, task.Attempt, runner, mirrored.Path, ct,
+                mirrored.SlotId, mirrored.SlotGeneration)).ShouldBeTrue();
+        }
+
+        async Task Record(string runner)
+        {
+            await using var db = rig.NewDb();
+            await WorkspaceSlotReleaseService.RecordOperatorReleaseAsync(new WorkspaceSlotReleaseStore(db),
+                new EfUnitOfWork(db), new EfSetBasedWriter(db), Clock, runner, slot, id, 1, "released", "operator", ct);
+        }
+
+        static PhoneHomeFrame Reply(PhoneHomeFrame frame, object body) =>
+            new(PhoneHomeFrameKind.Result, frame.Epoch, frame.RequestId, frame.Operation,
+                JsonSerializer.SerializeToElement(body, PhoneHomeFraming.Json));
     }
 
     [Test]
