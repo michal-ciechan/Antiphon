@@ -85,6 +85,24 @@ internal static class MergeHelperContainment
         commitAndParents.Count > 0 && string.Equals(commitAndParents[0], reviewed, StringComparison.OrdinalIgnoreCase)
         || commitAndParents.Count >= 3 && string.Equals(commitAndParents[2], reviewed, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// CARD-2583 D-3/D-4: a land child's done published nothing when the destination does not contain R and the owner
+    /// branch is still R. Every other answer, an unconfirmed one included, is null (fail open).
+    /// </summary>
+    public static string? Unpublished(Result result, AgentTask helper, AgentTask owner, AgentTaskLandRequest request)
+    {
+        if (result.Verdict != Verdict.Uncontained
+            || !string.Equals(result.Pushed, request.ExpectedSourceSha, StringComparison.OrdinalIgnoreCase))
+            return null;
+        var where = string.IsNullOrWhiteSpace(helper.RemoteWorktreePath)
+            ? helper.WorktreePath ?? "the helper's worktree"
+            : $"runner mirror {helper.RemoteWorktreePath} on {helper.RunnerId}";
+        return $"{UnpublishedCode}: land resolver {DelegationReportFormatter.Short(helper.Id)} reported done, but "
+            + $"{result.Target} {result.TargetTip ?? "(unread)"} does not contain reviewed {request.ExpectedSourceSha} and "
+            + $"owner branch {owner.WorktreeBranch} is still at it, so nothing was published. Any resolution stays "
+            + $"uncommitted in {where}; land request {request.Id:N} stays NeedsResolution.";
+    }
+
     /// <summary>The Warning and Conflicted text when the helper succeeded but the request stays open.</summary>
     public static string Describe(Result result, AgentTask helper, AgentTask owner, AgentTaskLandRequest request)
     {

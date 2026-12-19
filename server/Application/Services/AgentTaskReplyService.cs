@@ -1198,6 +1198,9 @@ public sealed partial class AgentTaskReplyService
         task.CompletedAt = now;
         task.ConcurrencyToken = Guid.NewGuid();
         task.Status = status;
+        // CARD-2583 D-6: an unpublished land child's reason is caller-visible like the no-progress failure.
+        var unpublishedLandChild = status == AgentTaskStatus.Failed && AgentTaskService.IsLandResolverChild(task)
+            && failureReason?.StartsWith(MergeHelperContainment.UnpublishedCode, StringComparison.Ordinal) == true;
 
         // Roll the delegate's token spend up onto the task so the board and the per-root ceiling
         // see it. The four counters stay SEPARATE all the way to the price: collapsing them and
@@ -1269,7 +1272,7 @@ public sealed partial class AgentTaskReplyService
             AgentTaskStatus.Failed => AgentTaskEventType.Failed,
             _ => AgentTaskEventType.Completed,
         };
-        var eventDetail = task.FailureCode == AgentTaskFailureCode.CompletedWithoutProgress
+        var eventDetail = (task.FailureCode == AgentTaskFailureCode.CompletedWithoutProgress || unpublishedLandChild)
             && failureReason is not null
             ? failureReason
             : task.Status == AgentTaskStatus.Blocked && evidence == AgentTaskReportEvidence.QuestionHeuristic
@@ -1467,7 +1470,7 @@ public sealed partial class AgentTaskReplyService
         // agent. KillAsync's own SaveChanges used to flush this tracker (including the still-
         // uncommitted settlement); the pool sweeper then deleted the agent; the later save
         // threw; OnTurnEndAsync swallowed it and skipped delivery.
-        if (task.FailureCode == AgentTaskFailureCode.CompletedWithoutProgress
+        if ((task.FailureCode == AgentTaskFailureCode.CompletedWithoutProgress || unpublishedLandChild)
             && failureReason is not null)
         {
             callerWarning = callerWarning is null ? failureReason : $"{failureReason}\n\n{callerWarning}";
@@ -3929,6 +3932,26 @@ public sealed partial class AgentTaskReplyService
     }
 
     /// <summary>
+    /// CARD-2583 D-3/D-4: a land resolver child's <c>done</c> while its owner waits on a NeedsResolution request is
+    /// Failed when the fetched target lacks R and the owner branch is still R. Null keeps Succeeded (fail open).
+    /// </summary>
+    private static async Task<string?> UnpublishedLandChildReasonAsync(
+        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, CancellationToken ct)
+    {
+        if (!AgentTaskService.IsLandResolverChild(task)
+            || await db.FindBlockedWorktreeTaskTrackedAsync(task.ParentTaskId!.Value, ct) is not { } owner
+            || owner.CurrentLandRequestId is not Guid requestId
+            || await db.FindLandRequestTrackedAsync(requestId, ct)
+                is not { IsPending: true, State: LandRequestState.NeedsResolution } request)
+            return null;
+        var containment = await MergeHelperContainment.ReadAsync(services.GetService<ILandingGit>(),
+            services.GetService<IRepositoryMutationLease>(), owner, request, ct);
+        return MergeHelperContainment.Unpublished(containment, task, owner, request) is { } reason
+            ? ColumnText.Cut(reason, 3600)
+            : null;
+    }
+
+    /// <summary>
     /// CARD-0286 / CARD-0499: an explicit <c>done</c> from a Code Worktree task is Succeeded only
     /// when attributed post-dispatch progress exists. Fail open when evidence is indeterminate.
     /// Shared workspaces and non-Code roles are out of scope.
@@ -4102,6 +4125,8 @@ public sealed partial class AgentTaskReplyService
                 return null;
             if (await TryClassifyCompletedWithoutProgressAsync(services, task, body, remote.Result, ct) is { } noProgress)
                 return noProgress;
+            if (await UnpublishedLandChildReasonAsync(services, db, task, ct) is { } unpublished)
+                return (AgentTaskStatus.Failed, AgentTaskReportEvidence.Marked, body, unpublished);
             return (AgentTaskStatus.Succeeded, AgentTaskReportEvidence.Marked, body, null);
         }
         if (verdict == "blocked")
