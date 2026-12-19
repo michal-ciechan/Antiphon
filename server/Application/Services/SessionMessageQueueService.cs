@@ -5894,53 +5894,59 @@ public sealed partial class SessionMessageQueueService
 
         var pending = scope.ServiceProvider.GetService<BootWedgeRelaunchState>();
         pending?.Mark(task.Id);
-
-        var now = UtcNow();
-        foreach (var message in messages)
-        {
-            message.Status = QueuedMessageStatus.Canceled;
-            message.CanceledAt = now;
-        }
-
-        var screen = await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } snap ? snap.RenderedScreen : "";
-        // The kind's own clause (Codex: a visible MCP boot line; docs/agent-kinds.md "Codex boundary").
-        var bootHint = DeliveryEvidenceFor(session.AgentKind).BootWedgeHint(screen);
-        var already = await store.HasIncidentKindAsync(sessionId, AgentIncidentKind.BootWedged, ct);
-        if (agent is not null && !already)
-        {
-            var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
-            var detail = "No submission was confirmed within the submit window"
-                + (scopedPointer ? " after complete pointer consumption" : "; brief still in composer")
-                + (bootHint is not null ? "; " + bootHint : "")
-                + ".";
-            await supervisor.RecordIncidentAsync(
-                agent.Id, sessionId, AgentIncidentKind.BootWedged, AlertSeverity.Warning,
-                detail, ct: ct);
-        }
-
-        await store.SaveAsync(ct);
-
-        var sessions = scope.ServiceProvider.GetRequiredService<AgentSessionService>();
+        // CARD-2463 Review f6f28f14 D-1: the skip-set entry is cleared however this ends. One
+        // left behind by a throw makes FailDeadSessionTasksAsync skip the task until a restart.
         try
         {
-            await sessions.KillAsync(sessionId, ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogWarning(ex, "Could not kill boot-wedged session {SessionId}", sessionId);
-        }
+            var now = UtcNow();
+            foreach (var message in messages)
+            {
+                message.Status = QueuedMessageStatus.Canceled;
+                message.CanceledAt = now;
+            }
 
-        var limit = Math.Max(0, _delegationSettings.BootWedgeRelaunchLimit);
-        if (task.BootWedgeRelaunchCount >= limit)
-        {
-            await dispatcher.FailWedgedAtLimitAsync(task.Id, sessionId, ct);
-            pending?.Forget(task.Id);
+            var screen = await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } snap ? snap.RenderedScreen : "";
+            // The kind's own clause (Codex: a visible MCP boot line; docs/agent-kinds.md "Codex boundary").
+            var bootHint = DeliveryEvidenceFor(session.AgentKind).BootWedgeHint(screen);
+            var already = await store.HasIncidentKindAsync(sessionId, AgentIncidentKind.BootWedged, ct);
+            if (agent is not null && !already)
+            {
+                var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
+                var detail = "No submission was confirmed within the submit window"
+                    + (scopedPointer ? " after complete pointer consumption" : "; brief still in composer")
+                    + (bootHint is not null ? "; " + bootHint : "")
+                    + ".";
+                await supervisor.RecordIncidentAsync(
+                    agent.Id, sessionId, AgentIncidentKind.BootWedged, AlertSeverity.Warning,
+                    detail, ct: ct);
+            }
+
+            await store.SaveAsync(ct);
+
+            var sessions = scope.ServiceProvider.GetRequiredService<AgentSessionService>();
+            try
+            {
+                await sessions.KillAsync(sessionId, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Could not kill boot-wedged session {SessionId}", sessionId);
+            }
+
+            var limit = Math.Max(0, _delegationSettings.BootWedgeRelaunchLimit);
+            if (task.BootWedgeRelaunchCount >= limit)
+            {
+                await dispatcher.FailWedgedAtLimitAsync(task.Id, sessionId, ct);
+                return true;
+            }
+
+            await dispatcher.RelaunchWedgedAsync(task.Id, sessionId, ct);
             return true;
         }
-
-        await dispatcher.RelaunchWedgedAsync(task.Id, sessionId, ct);
-        pending?.Forget(task.Id);
-        return true;
+        finally
+        {
+            pending?.Forget(task.Id);
+        }
     }
 
     /// <summary>
