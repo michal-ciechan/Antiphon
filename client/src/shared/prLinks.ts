@@ -61,3 +61,8 @@ export function linkifyPrRefs(markdown: string, prUrl: string | null | undefined
     )
     .join('')
 }
+
+/** CARD-2537 red scaffold: the given URL as it is (master's behaviour); the check lands with the fix. */
+export function checkedPrUrl(_repo: string, _number: number | null | undefined, url: string | null | undefined): string | null {
+  return url || null
+}
