@@ -31,7 +31,9 @@ public partial class ReviewEndToEndApiTests
         var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
         var kafka = factory.Services.GetRequiredService<IOptions<ReviewKafkaEventSettings>>().Value;
         var originalOwners = settings.Owners;
-        factory.Host.Open(number, "Settle the ledger", author, BaseSha, HeadSha, Files, Diff);
+        // CARD-2577: the nudge names the author and the assignee by full name, so both have one.
+        factory.Host.Open(number, "Settle the ledger", author, BaseSha, HeadSha, Files, Diff).AuthorDisplayName = "Myprs Author";
+        var addedViewer = false;
         factory.Decisions.Offline = true;
         using var client = factory.CreateClient();
         string? id = null;
@@ -76,7 +78,7 @@ public partial class ReviewEndToEndApiTests
             toTeam.GetProperty("to").GetString().ShouldBe("@" + team);
             toTeam.GetProperty("sentTo").EnumerateArray().Select(s => s.GetString()).ShouldBe(["slack:CNUDGE"]);
             var posted = factory.Messaging.SentReplies.Skip(mark).Single(r => r.ConversationId == "CNUDGE");
-            posted.Text.ShouldStartWith($"@{author} asks @{team} to look at ");
+            posted.Text.ShouldStartWith($"Myprs Author (@{author}) asks @{team} to look at ");
             posted.Text.ShouldContain($"acme/widgets#{number}");
             posted.Text.ShouldContain($"/reviews/{id})");
             await using (var scope = factory.Services.CreateAsyncScope())
@@ -98,12 +100,14 @@ public partial class ReviewEndToEndApiTests
             // Assigned: the assignee's linked chat account gets the next one (the half hour is over).
             await ForgetNudgeAsync(gate);
             await LinkSlackAsync(reviewer, conversation: "DNUDGE", providerUserId: "UNUDGE");
+            addedViewer = settings.Viewers.TryAdd(reviewer, new ReviewViewerSettings { DisplayName = "Myprs Reviewer" });
             (await client.PostAsJsonAsync($"/api/review-gates/{gate}/assign", new { login = reviewer })).EnsureSuccessStatusCode();
             mark = factory.Messaging.SentReplies.Count;
             var toReviewer = await NudgeAsync(client, gate, author);
             (toReviewer.GetProperty("to").GetString(), string.Join(",", toReviewer.GetProperty("sentTo").EnumerateArray().Select(s => s.GetString())))
                 .ShouldBe(("@" + reviewer, "slack:DNUDGE"));
-            factory.Messaging.SentReplies.Skip(mark).Single(r => r.ConversationId == "DNUDGE").Text.ShouldStartWith($"@{author} asks @{reviewer} to look at ");
+            factory.Messaging.SentReplies.Skip(mark).Single(r => r.ConversationId == "DNUDGE").Text.ShouldStartWith(
+                $"Myprs Author (@{author}) asks Myprs Reviewer (@{reviewer}) to look at ");
 
             // Even assigned to its author, the PR stays out of the author's Mine.
             (await client.PostAsJsonAsync($"/api/review-gates/{gate}/assign", new { login = author })).EnsureSuccessStatusCode();
@@ -115,6 +119,8 @@ public partial class ReviewEndToEndApiTests
             kafka.Enabled = false;
             policy.Chasers = null;
             settings.Owners = originalOwners;
+            if (addedViewer)
+                settings.Viewers.Remove(reviewer);
             await UnlinkChatAsync(reviewer);
             if (gate is not null)
                 await ForgetNudgeAsync(gate);

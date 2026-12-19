@@ -186,7 +186,7 @@ public sealed class ScriptedCodeHost : ICodeHost
         var pr = Of(target);
         lock (pr)
         {
-            return new CodeHostPullRequest(pr.Number, pr.Title, pr.Description, pr.Author, null,
+            return new CodeHostPullRequest(pr.Number, pr.Title, pr.Description, pr.Author, pr.AuthorDisplayName,
                 "main", pr.BaseSha, $"fix/pr-{pr.Number}", pr.HeadSha, $"https://github.example/acme/widgets/pull/{pr.Number}", pr.State, false,
                 RepositoryIdentity?.Invoke(target), pr.Labels.ToList())
             {
@@ -793,6 +793,9 @@ public sealed class ScriptedPr(int number, string title, string author, string b
     public int Number { get; } = number;
     public string Title { get; } = title;
     public string Author { get; } = author;
+
+    /// <summary>CARD-2577: the author display name the host returns; null reads as none.</summary>
+    public string? AuthorDisplayName { get; set; }
 
     /// <summary>GitHub #217: the PR body the host returns.</summary>
     public string Description { get; set; } = "Keeps the lease until the save completes.";

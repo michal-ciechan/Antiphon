@@ -548,6 +548,9 @@ public static class ReviewChasers
         return string.Join(", ", notes);
     }
 
+    /// <summary>CARD-2577: a person in a digest or nudge, as <c>Display Name (@login)</c>, or <c>@login</c> when no name is known.</summary>
+    public static string Person(string login, string? displayName) => "@" + login.TrimStart('@');
+
     private static string Who(ReviewOpenGateDto gate, string team) =>
         gate.AssigneeLogin is { Length: > 0 } assignee ? "@" + assignee : "@" + team;
 
