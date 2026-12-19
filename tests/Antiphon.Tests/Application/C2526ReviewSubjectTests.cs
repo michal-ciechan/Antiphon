@@ -185,16 +185,18 @@ public sealed class C2526ReviewSubjectTests
     public async Task C2526_create_admits_a_declared_subject_review()
     {
         await using var world = await C544World.CreateAsync();
-        await ClearOwnerCardAsync(world);
 
-        var startRef = await world.CreateTaskAsync(DeclaredReview(world, world.Owner.Id));
-        (await world.TaskAsync(startRef.Id)).ReviewSubjectTaskId.ShouldBe(world.Owner.Id, "row 1 start ref");
-
-        var baseTask = await world.CreateTaskAsync(DeclaredReview(world, world.Owner.Id) with
+        // Row 2 first: --base-task requires a bound card (CARD-0442, worktree_base_card_required), so its shape is a
+        // same-card Review declaring the still-carded owner. Every other row is card-less.
+        var baseTask = await world.CreateTaskAsync(DeclaredReview(world, world.Owner.Id, world.Card.Id.ToString()) with
         {
             WorktreeBaseRequestedRef = null, WorktreeBaseTask = world.Owner.Id.ToString("D"),
         });
         (await world.TaskAsync(baseTask.Id)).ReviewSubjectTaskId.ShouldBe(world.Owner.Id, "row 2 base task");
+
+        await ClearOwnerCardAsync(world);
+        var startRef = await world.CreateTaskAsync(DeclaredReview(world, world.Owner.Id));
+        (await world.TaskAsync(startRef.Id)).ReviewSubjectTaskId.ShouldBe(world.Owner.Id, "row 1 start ref");
 
         var debug = await SeedSubjectAsync(world, t => t.Role = AgentTaskRole.Debug);
         var debugReview = await world.CreateTaskAsync(DeclaredReview(world, debug.Id));
