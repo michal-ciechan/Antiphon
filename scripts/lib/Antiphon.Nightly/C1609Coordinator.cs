@@ -123,7 +123,7 @@ namespace Antiphon.Nightly
 
             /// <summary>Invoke-C1609RetirementCoordinator: the ssh child's exit code (2 for any failure of the exchange); the receipt is written.</summary>
             internal int Coordinate(string remote, string evidenceRoot, string run, string operation, string projectId, string receiptPath,
-                TimeProvider clock = null, Action waitForPoll = null)
+                TimeProvider clock = null, Action waitForPoll = null, TimeProvider controlClock = null)
             {
                 IC1609Duplex proc = null;
                 var started = false;
@@ -265,7 +265,7 @@ namespace Antiphon.Nightly
                                         if (proc.HasExited) throw Refuse("controller-eof");
                                         // Staging a large graph can outlive its last network read. Complete this very control request with
                                         // fresh live refs, bound to the same approved inventory and proof set.
-                                        var controlWatch = Stopwatch.StartNew();
+                                        var controlWatch = new C1609ControlTimer(controlClock);
                                         long cleanupMs = 0;
                                         _proof.LiveProofReason = "";
                                         control = new ControlRecord { Nonce = exchange, Purpose = purpose, LimitMs = controlWindowMs };
@@ -293,7 +293,7 @@ namespace Antiphon.Nightly
                                                     var timing = new C1609Timing();
                                                     record.Origins.Add(timing);
                                                     _proof.AssertLiveOriginProof(row.Origin, row.Repo, operation, Join(previousDirectory, row.ProofName),
-                                                        approved, remaining, timing, advertisements);
+                                                        approved, remaining, timing, advertisements, controlClock);
                                                     // Scratch cleanup is outside the control budget.
                                                     cleanupMs += timing.CleanupMs;
                                                 }
