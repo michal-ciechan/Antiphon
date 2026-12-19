@@ -84,15 +84,16 @@ async function capture(request: Request): Promise<Captured> {
   return { method: request.method, pathname: url.pathname, search: url.searchParams, body: text ? JSON.parse(text) : undefined }
 }
 
-/** The list and (by default empty) revisions; every other route is added by the test. */
-function seed(sent: Captured[], revisions: PolicyLayer[] = []) {
+/** The list, the revisions and the diff (empty by default); the write routes are added by the test. */
+function seed(sent: Captured[], revisions: PolicyLayer[] = [], diff: PolicyDiffEntry[] = []) {
   server.use(
     http.get('/api/review-policy/layers', () => HttpResponse.json([ORG, TEAM])),
     http.get('/api/review-policy/layers/*', async ({ request }) => {
       const captured = await capture(request)
       sent.push(captured)
       if (captured.pathname.endsWith('/revisions')) return HttpResponse.json(revisions)
-      return HttpResponse.json([])
+      if (captured.pathname.endsWith('/diff')) return HttpResponse.json(diff)
+      return HttpResponse.json(null, { status: 404 })
     }),
   )
 }
@@ -221,13 +222,7 @@ describe('CARD-2450 review policy authoring screen', () => {
   test('C2450_selecting_a_revision_shows_its_diff', async () => {
     const sent: Captured[] = []
     const diff: PolicyDiffEntry[] = [{ path: 'approval.blockAtLeast', before: 'major', after: 'blocker' }]
-    seed(sent, [TEAM, layer({ ...TEAM, revision: 2, reason: 'tighten' }), layer({ ...TEAM, revision: 1, reason: 'first' })])
-    server.use(
-      http.get('/api/review-policy/layers/:scope/:key/diff', async ({ request }) => {
-        sent.push(await capture(request))
-        return HttpResponse.json(diff)
-      }),
-    )
+    seed(sent, [TEAM, layer({ ...TEAM, revision: 2, reason: 'tighten' }), layer({ ...TEAM, revision: 1, reason: 'first' })], diff)
     renderWithProviders(<ReviewPolicyPage />)
     const user = userEvent.setup()
 

@@ -1,26 +1,13 @@
-import { Alert, Badge, Code, Group, Stack, Table, Text, TextInput, Tooltip } from '@mantine/core'
+import { Alert, Badge, Code, Group, Stack, Text, TextInput, Tooltip } from '@mantine/core'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { getApiErrorMessage } from '../../../api/client'
-import { reviewPolicyApi, type PolicyJson } from '../../../api/reviewPolicy'
+import { reviewPolicyApi } from '../../../api/reviewPolicy'
 import { currentReviewApiMode } from '../reviewApi'
 import { LayerLabelText } from './LayerLabelText'
+import { PolicyValuesTable } from './PolicyValuesTable'
 import { RiskTierPanel } from './RiskTierPanel'
-
-const SOURCE_COLORS: Record<string, string> = {
-  default: 'gray',
-  instance: 'blue',
-  org: 'grape',
-  team: 'violet',
-  graph: 'cyan',
-  repo: 'teal',
-  tier: 'lime',
-  run: 'orange',
-}
-
-function show(value: PolicyJson | undefined) {
-  return value === undefined || value === null ? 'unset' : typeof value === 'string' ? value : JSON.stringify(value)
-}
+import { SOURCE_COLORS } from './policySource'
 
 /**
  * GitHub #160: the run's effective review policy (`GET /api/review-runs/{id}/policy`): every value with the layer it came
@@ -84,36 +71,7 @@ export function PolicyTab({ runId }: { runId: string }) {
         </Alert>
       ))}
       <TextInput size="xs" placeholder="Filter by path or layer" value={filter} onChange={(e) => setFilter(e.currentTarget.value)} />
-      <Table striped withTableBorder fz="xs">
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>Setting</Table.Th>
-            <Table.Th>Value</Table.Th>
-            <Table.Th>Source</Table.Th>
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {values.map((v) => (
-            <Table.Tr key={v.path} data-testid={`policy-value-${v.path}`}>
-              <Table.Td>
-                <Code>{v.path}</Code>
-              </Table.Td>
-              <Table.Td style={{ wordBreak: 'break-word' }}>{show(v.value)}</Table.Td>
-              <Table.Td>
-                <Badge size="xs" variant="light" color={SOURCE_COLORS[v.source] ?? 'gray'}>
-                  {v.source}
-                </Badge>
-                {v.detail && (
-                  <Text span size="xs" c="dimmed" ml={4}>
-                    {v.detail}
-                  </Text>
-                )}
-                <LayerLabelText label={v.label} testId={`policy-value-label-${v.path}`} />
-              </Table.Td>
-            </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
+      <PolicyValuesTable values={values} />
     </Stack>
   )
 }
