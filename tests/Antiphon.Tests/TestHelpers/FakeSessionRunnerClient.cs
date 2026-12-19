@@ -78,14 +78,37 @@ internal sealed class FakeSessionRunnerClient : ISessionRunnerClient
         return Task.FromResult(true);
     }
 
-    public async Task<RunnerCapabilitiesProbe> ProbeCapabilitiesAsync(CancellationToken ct) =>
-        CapabilityFailure ?? RunnerCapabilitiesProbe.From(await GetCapabilitiesAsync(ct));
+    /// <summary>
+    /// CARD-2463 Review f6f28f14 D-2: when set, <see cref="CapabilityFailure"/> applies only to
+    /// capability probes after this many have answered (counted by <see cref="CapabilityReads"/>,
+    /// from the fake's creation); the earlier probes answer normally. Direct
+    /// <see cref="GetCapabilitiesAsync"/> reads are not counted and do not fail in this mode.
+    /// </summary>
+    public int? CapabilityFailureAfterReads { get; set; }
+    private int _capabilityReads;
+    public int CapabilityReads => Volatile.Read(ref _capabilityReads);
+
+    public async Task<RunnerCapabilitiesProbe> ProbeCapabilitiesAsync(CancellationToken ct)
+    {
+        var read = Interlocked.Increment(ref _capabilityReads);
+        if (CapabilityFailure is { } failure && (CapabilityFailureAfterReads is not int after || read > after))
+            return failure;
+        return RunnerCapabilitiesProbe.From(await AnswerCapabilitiesAsync(ct));
+    }
 
     public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct)
     {
-        ct.ThrowIfCancellationRequested();
-        if (CapabilityFailure is not null)
+        if (CapabilityFailure is not null && CapabilityFailureAfterReads is null)
+        {
+            ct.ThrowIfCancellationRequested();
             return Task.FromResult<RunnerCapabilitiesDto?>(null);
+        }
+        return AnswerCapabilitiesAsync(ct);
+    }
+
+    private Task<RunnerCapabilitiesDto?> AnswerCapabilitiesAsync(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
         IReadOnlyList<string> backends = AdvertiseHerdr
             ? [SessionBackends.PtyHost, SessionBackends.Herdr]
             : [SessionBackends.PtyHost];

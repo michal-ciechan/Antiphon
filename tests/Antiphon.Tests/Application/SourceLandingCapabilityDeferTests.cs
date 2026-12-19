@@ -73,6 +73,69 @@ public sealed class SourceLandingCapabilityDeferTests
         }
     }
 
+    /// <summary>
+    /// V-3 (Review f6f28f14 D-2). The worktree creation read answers and the snapshot is cut; the
+    /// reservation read (<c>VerificationExecutionService.ReserveAsync</c>) is refused. The claim is
+    /// abandoned with nothing launched, the cut snapshot stays on disk, and the retried claim
+    /// reuses that same snapshot instead of failing with verification_creation_identity_mismatch.
+    /// Without the ReserveAsync catch the refused read fails the task.
+    /// </summary>
+    [Test]
+    [Timeout(180_000)]
+    public async Task C2463_refused_reservation_read_holds_and_the_retry_reuses_the_snapshot()
+    {
+        await using var world = await PostLandMutationWorld.CreateAsync(provision: false);
+        var taskId = await CreateTaskAsync(world);
+        var runner = (FakeSessionRunnerClient)world.Runner;
+        runner.CapabilityFailure = new RunnerCapabilitiesProbe(null, "limiter", Definite: false);
+        runner.CapabilityFailureAfterReads = runner.CapabilityReads + 1;
+        await using var provider = Provider(world);
+        var trees = TreesRoot(world);
+
+        var tick = await TickAsync(provider);
+
+        runner.CapabilityReads.ShouldBeGreaterThan(runner.CapabilityFailureAfterReads.Value,
+            "the reservation read must have been the refused one");
+        var cut = Directory.Exists(trees) ? Directory.GetDirectories(trees, "*", SearchOption.AllDirectories) : [];
+        cut.ShouldNotBeEmpty("the creation read answered, so the snapshot was cut before the refused reservation read");
+        await using (var db = world.Host.CreateContext())
+        {
+            var task = await db.AgentTasks.SingleAsync(t => t.Id == taskId);
+            task.Status.ShouldBe(AgentTaskStatus.Queued, task.FailureReason);
+            task.FailureReason.ShouldBeNull();
+            task.AgentSessionId.ShouldBeNull();
+            task.DispatchNotBeforeAt.ShouldNotBeNull();
+            (await db.AgentSessions.CountAsync()).ShouldBe(0);
+            (await db.VerificationExecutions.CountAsync(e => e.TaskId == taskId)).ShouldBe(0);
+            (await db.AgentTaskEvents.CountAsync(e => e.AgentTaskId == taskId && e.Type == AgentTaskEventType.Held
+                && e.Detail == RunnerLaunchDeferredException.ProblemCode)).ShouldBe(1);
+            (await db.AgentTaskEvents.CountAsync(e => e.AgentTaskId == taskId && e.Type == AgentTaskEventType.Failed))
+                .ShouldBe(0);
+        }
+        tick.Dispatched.ShouldBe(0);
+        tick.Failures.ShouldBe(0);
+
+        runner.CapabilityFailure = null;
+        await using (var db = world.Host.CreateContext())
+        {
+            var task = await db.AgentTasks.SingleAsync(t => t.Id == taskId);
+            task.DispatchNotBeforeAt = null;
+            await db.SaveChangesAsync();
+        }
+        (await TickAsync(provider)).Dispatched.ShouldBe(1);
+        await using (var db = world.Host.CreateContext())
+        {
+            var task = await db.AgentTasks.SingleAsync(t => t.Id == taskId);
+            task.Status.ShouldBe(AgentTaskStatus.Dispatched, task.FailureReason);
+            task.FailureReason.ShouldBeNull();
+            task.WorktreeBaseSha.ShouldBe(task.SourceLandingSha);
+            task.WorktreePath.ShouldNotBeNull();
+            cut.Select(Path.GetFullPath).ShouldContain(Path.GetFullPath(task.WorktreePath),
+                "the retry reuses the snapshot the held claim cut");
+            (await db.VerificationExecutions.CountAsync(e => e.TaskId == taskId)).ShouldBe(1);
+        }
+    }
+
     /// <summary>R-2. Green before and after: a definite answer without the capability still fails the task.</summary>
     [Test]
     [Timeout(180_000)]
@@ -100,9 +163,11 @@ public sealed class SourceLandingCapabilityDeferTests
             .CreateAsync(world.Request(world.Companion), world.Caller, default)).Id;
     }
 
+    private static string TreesRoot(PostLandMutationWorld world) => Path.Combine(world.Host.Fixture.Root, "trees");
+
     // The same registrations DispatcherLeaseSpanTests uses to tick a SourceLanding Mutation.
     private static ServiceProvider Provider(PostLandMutationWorld world) => DispatchBaseGuardFixture.CreateProvider(
-        world.Host.Schema.ConnectionString, Path.Combine(world.Host.Fixture.Root, "trees"),
+        world.Host.Schema.ConnectionString, TreesRoot(world),
         git: world.Host.Fixture.Git, runners: new SingleRunnerDirectory(world.Runner),
         configure: services =>
         {

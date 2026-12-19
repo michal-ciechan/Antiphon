@@ -88,6 +88,45 @@ public sealed class BootWedgeRelaunchParityTests
         events.ShouldHaveSingleItem().ShouldStartWith("boot-wedge relaunch refused: ");
     }
 
+    /// <summary>
+    /// CARD-2463 Review f6f28f14 D-1. The relaunch reservation reads the runner capabilities; a
+    /// read the server's own limiter refused throws RunnerLaunchDeferredException. Red before the
+    /// fix: it escaped RelaunchWedgedAsync, so the caller never cleared the boot-wedge skip-set and
+    /// the task sat Dispatched on the killed session. Now it is refused like an unbound session:
+    /// nothing launches, the old session stays attached (its dead-session failure is the bound)
+    /// and the event says why.
+    /// </summary>
+    [Test]
+    [Timeout(120_000)]
+    public async Task C2463_refused_capability_read_at_relaunch_is_refused_not_thrown()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        using var workspace = new TempWorkspace();
+        var sink = new RecordingLaunchSink();
+        var seeded = await SeedAsync(schema, workspace.Path, unresolvedCustody: false);
+        await using var provider = BuildHarness(schema.ConnectionString, sink,
+            runner => runner.CapabilityFailure = new RunnerCapabilitiesProbe(null, "limiter", Definite: false));
+        await using var scope = provider.CreateAsyncScope();
+        var dispatcher = scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>();
+
+        await Should.NotThrowAsync(() =>
+            dispatcher.RelaunchWedgedAsync(seeded.TaskId, seeded.OldSessionId, CancellationToken.None));
+
+        sink.Specs.ShouldBeEmpty();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var task = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == seeded.TaskId);
+        task.Status.ShouldBe(AgentTaskStatus.Dispatched);
+        task.AgentSessionId.ShouldBe(seeded.OldSessionId);
+        task.BootWedgeRelaunchCount.ShouldBe(0);
+        (await db.AgentSessions.CountAsync()).ShouldBe(1, "the refused relaunch saved no new session");
+        (await db.VerificationExecutions.CountAsync(e => e.TaskId == seeded.TaskId)).ShouldBe(0);
+        var events = await db.AgentTaskEvents.AsNoTracking()
+            .Where(e => e.AgentTaskId == seeded.TaskId)
+            .Select(e => e.Detail)
+            .ToListAsync();
+        events.ShouldHaveSingleItem().ShouldStartWith("boot-wedge relaunch refused: ");
+    }
+
     private static async Task<Seed> SeedAsync(IsolatedTestSchema schema, string workspace, bool unresolvedCustody)
     {
         var now = DateTime.UtcNow;
@@ -209,10 +248,12 @@ public sealed class BootWedgeRelaunchParityTests
         return new Seed(taskId, operationId, sessionId, sha);
     }
 
-    private static ServiceProvider BuildHarness(string connectionString, RecordingLaunchSink sink)
+    private static ServiceProvider BuildHarness(
+        string connectionString, RecordingLaunchSink sink, Action<FakeSessionRunnerClient>? configureRunner = null)
     {
         var storeId = Guid.NewGuid();
         var runner = new FakeSessionRunnerClient { VerificationStoreId = storeId };
+        configureRunner?.Invoke(runner);
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddDbContext<AppDbContext>(o => o.UseNpgsql(connectionString, n =>
