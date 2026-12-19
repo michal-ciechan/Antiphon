@@ -887,6 +887,26 @@ public sealed partial class ImpactedClassesSelectorTests
         filter.ShouldContain("(MigrationWindowGuardTests*)", Case.Sensitive);
     }
 
+    // CARD-2016: a migration or model-snapshot edit changes the schema the contract snapshots read back through the
+    // real app, so it selects ContractSnapshotTests in the E2E project beside the migration-history classes.
+    [Test]
+    [Arguments("server/Migrations/20261108121426_Card1773TranscriptPromptStampIndex.cs")]
+    [Arguments("server/Migrations/AppDbContextModelSnapshot.cs")]
+    public async Task C2016_migration_paths_select_contract_snapshot_tests(string path)
+    {
+        var ran = await RunAsync(Root(), "--path", path, "--json");
+        ran.Exit.ShouldBe(0, ran.Text);
+        using var selected = JsonDocument.Parse(ran.Stdout);
+        Names(selected, "kinds").ShouldContain("migrations", path);
+        Names(selected, "kinds").ShouldContain("contracts", path);
+        var filter = FilterRows(selected.RootElement, "filters")
+            .Single(row => row.Project == "tests/Antiphon.E2E").Filter;
+        filter.ShouldContain("(ContractSnapshotTests*)", Case.Sensitive, path);
+        FilterRows(selected.RootElement, "filters")
+            .Single(row => row.Project == "tests/Antiphon.Migrations.Tests").Filter
+            .ShouldContain("(WholeMigrationHistoryTests*)", Case.Sensitive, path);
+    }
+
     [Test]
     public async Task C1819_landing_git_selects_repository_mutation_lease_tests()
     {
