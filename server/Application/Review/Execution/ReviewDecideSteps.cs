@@ -357,11 +357,13 @@ public static class ReviewDecideSteps
         var adviceWhy = advice.Select(f => (f.Key, Why: ReviewRoundsPolicy.FactsBlockHold(f, run.Round, policy)))
             .Where(a => a.Why is not null).ToDictionary(a => a.Key, a => a.Why!, StringComparer.Ordinal);
         var notChecked = new List<string> { "ci-green", "no-open-human-threads" };
-        // GitHub #282: the await-checks wait saw every awaited check pass on this head (CARD-2534: at least one passed).
+        // GitHub #282: the await-checks wait saw every awaited check pass on this head (CARD-2534: at least one passed; CARD-2536: none
+        // failed, so a FailedChecksBlock waiver keeps ci-green listed).
         var checksWait = walk.Workflow.Nodes.Where(n => n.Kind == ReviewNodeKind.Wait && ReviewChecksWait.IsChecksWait(n.ListParam("on")))
             .Select(n => walk.Latest(n.Id)).OfType<ReviewNodeExecution>().MaxBy(n => n.Sequence);
         var checks = checksWait is { Outcome: ReviewChecksWait.Passed } ? ReviewWalk.Output<ReviewChecksWait.Output>(checksWait) : null;
-        if (checks is { State.Verdict: ReviewChecksWait.Verdict.Passed } && checks.State.Checks.Any(c => c.State == "passed"))
+        if (checks is { State.Verdict: ReviewChecksWait.Verdict.Passed } && checks.State.Checks.Any(c => c.State == "passed")
+            && checks.State.Failed.Count == 0)
             notChecked.Remove("ci-green");
         // GitHub #117: the rationale the approval question recorded for this iteration, when it said no person is needed.
         var verdict = ReviewWalk.Output<ApprovalVerdict>(walk.LatestOf("NeedsHumanApproval")) is { Required: false } noHuman ? noHuman : null;
