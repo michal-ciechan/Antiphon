@@ -58,8 +58,12 @@ public static class ReviewExternalTwins
         return result;
     }
 
+    /// <summary>CARD-2489: whether a candidate matched to another reviewer's thread is kept rather than dropped. S1 stub.</summary>
+    public static bool KeepsOverTwin(ReviewSeverity severity, IEnumerable<string> flags, ReviewPolicySettings policy) => false;
+
     /// <summary>The thread <paramref name="candidate"/> repeats under the cross-check near rule (same file, close, similar title), or null.</summary>
-    public static ReviewExternalThread? Twin(FindingCandidate candidate, IReadOnlyList<ReviewExternalThread> threads, ReviewPolicySettings dedupe)
+    public static ReviewExternalThread? Twin(FindingCandidate candidate, IReadOnlyList<ReviewExternalThread> threads, ReviewPolicySettings dedupe,
+        IReadOnlySet<string>? used = null)
     {
         if (threads.Count == 0)
             return null;

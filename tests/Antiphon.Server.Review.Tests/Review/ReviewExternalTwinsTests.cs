@@ -115,4 +115,41 @@ public class ReviewExternalTwinsTests
         var imported = new List<ReviewFinding>();
         ReviewThreadSync.Apply(run, withoutPolicy, threads, At, imported.Add, _ => { }, "antiphon-bot").Imported.ShouldBe(2, "no policy imports as before");
     }
+
+    /// <summary>
+    /// CARD-2489 D-1: a Blocker, or a candidate in a bypass category (its own or its check's flags), is never dropped for another
+    /// reviewer's thread; a major, minor or nit outside those categories keeps the GitHub #262 drop.
+    /// </summary>
+    [Test]
+    public void C2489_A_blocker_or_bypass_candidate_is_kept_over_its_twin_and_lower_severities_are_not()
+    {
+        var policy = new ReviewPolicySettings();
+
+        ReviewExternalTwins.KeepsOverTwin(ReviewSeverity.Blocker, [], policy).ShouldBeTrue("a blocker is never dropped for a twin");
+        ReviewExternalTwins.KeepsOverTwin(ReviewSeverity.Minor, ["Security"], policy).ShouldBeTrue("a bypass category blocks whatever its severity");
+        ReviewExternalTwins.KeepsOverTwin(ReviewSeverity.Major, [], policy).ShouldBeFalse();
+        ReviewExternalTwins.KeepsOverTwin(ReviewSeverity.Minor, ["performance"], policy).ShouldBeFalse();
+        ReviewExternalTwins.KeepsOverTwin(ReviewSeverity.Nit, [], policy).ShouldBeFalse();
+        ReviewExternalTwins.KeepsOverTwin(ReviewSeverity.Major, ["security"], new ReviewPolicySettings { BypassCategories = [] })
+            .ShouldBeFalse("the repo's bypass categories decide");
+    }
+
+    /// <summary>
+    /// CARD-2489 D-1 acceptance (2): a thread that matched one candidate is used. A short title ("null?") overlaps every null-related
+    /// title fully, so the 80-line wide window would let it drop a second, distinct candidate; once used, only the near window can.
+    /// </summary>
+    [Test]
+    public void C2489_A_used_thread_drops_a_second_candidate_only_under_the_near_window()
+    {
+        var threads = ReviewExternalTwins.Open([Thread("T1", "erin", "null?")], "antiphon-bot", []);
+        var policy = new ReviewPolicySettings();
+        var far = Candidate("The cache can be null after dispose", line: 60, check: "SEED-0002");
+
+        ReviewExternalTwins.Twin(far, threads, policy).ShouldNotBeNull("unused, the short title opens the wide window");
+        HashSet<string> used = ["c-T1"];
+        ReviewExternalTwins.Twin(far, threads, policy, used).ShouldBeNull("a used thread cannot drop a distinct candidate 47 lines away");
+        ReviewExternalTwins.Twin(Candidate("The lease can be null here", line: 15), threads, policy, used)
+            .ShouldNotBeNull("the near window still matches a used thread");
+        ReviewExternalTwins.Twin(far, threads, policy, new HashSet<string> { "c-T9" }).ShouldNotBeNull("another thread's use changes nothing");
+    }
 }
