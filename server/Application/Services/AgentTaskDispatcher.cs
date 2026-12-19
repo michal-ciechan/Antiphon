@@ -1428,6 +1428,7 @@ public sealed partial class AgentTaskDispatcher
             return SlotRelease.Pending;
         }
 
+        WorkspaceSlotReleaseService.LogDeferred(_logger, task, response);
         if (response.Outcome is not ("released" or "already_free" or "quarantined")
             || response.SlotId != slotId || response.Generation != generation)
             return SlotRelease.Pending;

@@ -76,6 +76,7 @@ public sealed class WorkspaceSlotReleaseService(
                 continue;
             }
 
+            LogDeferred(logger, task, response);
             if (response.Outcome is not ("released" or "already_free" or "quarantined"))
                 continue;
             var now = clock.GetUtcNow().UtcDateTime;
@@ -95,6 +96,20 @@ public sealed class WorkspaceSlotReleaseService(
         }
 
         return released;
+    }
+
+    internal static void LogDeferred(ILogger logger, AgentTask task, PhoneHomeWorkspaceSlotReleaseResponse response)
+    {
+        if (response.Outcome != "deferred")
+            return;
+
+        var reason = response.Detail == "release in progress" ? "release in progress"
+            : int.TryParse(response.Detail, NumberStyles.None, CultureInfo.InvariantCulture, out var attempt)
+                ? $"linger attempt {attempt}" : "unknown";
+        logger.LogInformation(
+            "Workspace slot release deferred on runner {Runner} slot {Slot} generation {Generation} task {Task} ageSeconds={AgeSeconds} reason={Reason}",
+            task.RunnerId, task.RemoteWorkspaceSlotId, task.RemoteWorkspaceSlotGeneration, task.Id,
+            (object?)response.AgeSeconds ?? "unknown", reason);
     }
 
     private static string SlotText(AgentTask task) =>
