@@ -225,7 +225,10 @@ public class ReviewFileConventionsTests
 
     // ---- CARD-2308: bounded reads, binary first, and an unreadable base is unverified, never a clean credit
 
-    /// <summary>V-1: a head or a base over MaxFileChars is read only through the host's bounded read (with that cap), never whole.</summary>
+    /// <summary>
+    /// V-1: a head or a base over MaxFileChars is read only through the host's bounded read (with that cap), never whole, including
+    /// when the base is also sampled for the repository's stored line endings.
+    /// </summary>
     [Test]
     public async Task C2308_a_head_or_base_over_the_cap_is_read_bounded_never_whole()
     {
@@ -246,8 +249,8 @@ public class ReviewFileConventionsTests
             });
 
             whole.ShouldNotContain(FilePath, "the changed file is never read whole");
-            scripted.ShouldNotBeNull().BoundedReads.Where(r => r.Path == FilePath).Select(r => r.MaxChars).ShouldBe(Enumerable.Repeat(80, boundedReads),
-                "the head, then (when the head fits) the base, are read with MaxFileChars as the cap");
+            scripted.ShouldNotBeNull().BoundedReads.Count(r => r.Path == FilePath && r.MaxChars == 80).ShouldBe(boundedReads,
+                "the head, then (when the head fits) the base, are read with MaxFileChars as the cap (a line-ending sample of the base has its own cap)");
             output.Findings.ShouldBeEmpty();
         }
     }
