@@ -32,14 +32,15 @@ base `8fb23c71488179c03422c19458bf40053fba9fb5`. Restart designation: server on 
   The summary counts the file as unverified and never says `No file-convention findings` while any file is unverified.
   A binary or over-cap base keeps its existing meaning (no inherited conventions, `A_base_over_the_text_size_limit_*`).
 
-Out of scope (residual, for a follow-up card): sibling and repository samples for inference are still read whole and
-capped afterwards (`MaxSampleChars`). They are base files, which a PR cannot change.
+- Sibling and repository samples (inference and stored line endings) are read through the same bounded read with the
+  existing `MaxSampleChars`, once each (`ConventionReader.ReadSampleAsync`). The repository sample includes the changed
+  file's own base, which V-1 caught being read whole at the first S2 commit `ee49d712` (CP-1 72/73).
 
 ## Verification
 
 | ID | Kind | Test | Asserts |
 |---|---|---|---|
-| V-1 | red-first | `ReviewFileConventionsTests.C2308_a_head_or_base_over_the_cap_is_read_bounded_never_whole` | an over-cap head or base is never read whole; bounded reads use `MaxFileChars` |
+| V-1 | red-first | `ReviewFileConventionsTests.C2308_a_head_or_base_over_the_cap_is_read_bounded_never_whole` | an over-cap head or base is never read whole, the repository line-ending sample included; the step's reads use `MaxFileChars` |
 | V-2 | red-first | `ReviewFileConventionsTests.C2308_a_declared_binary_file_is_skipped_before_any_read_of_it` | no read of a `.gitattributes` binary file; `1 skipped` |
 | V-3 | red-first | `ReviewFileConventionsTests.C2308_an_unreadable_base_is_unverified_and_never_a_clean_summary` | a missing or refused base gives `1 of 1 files unverified`, never `No file-convention findings`; one warning naming the file and reason, also on the walk |
 | V-4 | red-first | `ReviewFileConventionsTests.C2308_a_refused_base_keeps_head_only_findings_and_reports_unverified` | the head-only line-endings finding stays; `1 unverified`; warning names the file and reason |
@@ -59,6 +60,7 @@ Positive controls, pending for SourceLanding Mutation:
 - PC-4: in `GitHubCodeHost.ReadRawAsync`, drop the `ContentLength` pre-check. V-5 goes red at `BytesRead` 0.
 - PC-5: in `ReadRawAsync`, read whole 80 KB chunks instead of `remaining + 1`. V-5 goes red at `<= 31`.
 - PC-6: in `LocalGitCodeHost`, the `cat-file -s` pre-check. Known gap: no test observes it, because R-1 is behavioural.
+- PC-7: in `ConventionReader.ReadSampleAsync`, read samples with `ReadAsync` (whole). V-1 goes red (the base's repository sample).
 
 ### Checkpoints
 Lane: server2 (Linux). Two isolated builds (Server.Review.Tests, Antiphon.Tests) and one for Invariants. CP-2 reuses CP-1's build.

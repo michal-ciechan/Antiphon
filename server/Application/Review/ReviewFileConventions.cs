@@ -631,6 +631,7 @@ public static class ReviewFileConventions
         private const int MaxDepth = 16;
         private const int MaxSampleChars = 1_000_000;
         private readonly Dictionary<(string Sha, string Path), string?> _files = new();
+        private readonly Dictionary<string, string?> _samples = new(StringComparer.Ordinal);
         private readonly Dictionary<string, IReadOnlyList<string>> _siblings = new(StringComparer.Ordinal);
         private readonly Dictionary<string, IReadOnlyDictionary<string, ReviewLineEndings>> _repository = new(StringComparer.OrdinalIgnoreCase);
         private readonly SortedDictionary<string, (string Value, SortedSet<string> Extensions)> _workingTreeRules = new(StringComparer.Ordinal);
@@ -676,6 +677,18 @@ public static class ReviewFileConventions
             {
                 return (null, ex.Message);
             }
+        }
+
+        /// <summary>
+        /// CARD-2308: a stored file at the base sampled for line endings or inference, read once and bounded at the host by
+        /// <see cref="MaxSampleChars"/>: its text, or null when it is missing, refused, over the cap or has a NUL character.
+        /// </summary>
+        private async Task<string?> ReadSampleAsync(string path, CancellationToken ct)
+        {
+            if (_samples.TryGetValue(path, out var cached))
+                return cached;
+            var text = (await ReadChangedAsync(baseSha, path, MaxSampleChars, ct)).Text;
+            return _samples[path] = text is not null && !text.Contains('\0') ? text : null;
         }
 
         /// <summary>The rules the config files at the base declare for <paramref name="path"/>, binary included (no inference, no reads of the file).</summary>
@@ -796,7 +809,7 @@ public static class ReviewFileConventions
                 : Enumerable.Range(0, repositorySamples).Select(i => candidates[(int)((long)i * candidates.Count / repositorySamples)]).ToList();
             foreach (var file in picked)
             {
-                if (await ReadAsync(baseSha, file, ct) is { } text && text.Length <= MaxSampleChars && !text.Contains('\0'))
+                if (await ReadSampleAsync(file, ct) is { } text)
                     styles[file] = ReviewRawText.Style(ReviewRawText.Split(text));
             }
 
@@ -844,7 +857,7 @@ public static class ReviewFileConventions
             {
                 if (texts.Count >= samples)
                     break;
-                if (await ReadAsync(baseSha, sibling, ct) is { } text && text.Length <= 1_000_000 && !text.Contains('\0'))
+                if (await ReadSampleAsync(sibling, ct) is { } text)
                     texts.Add(text);
             }
 
