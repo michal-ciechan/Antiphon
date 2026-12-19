@@ -2405,6 +2405,7 @@ public sealed class GitHubCodeHost(
             ["pulls", _, "reviews", _, "comments"] => Repo + "/pulls/{number}/reviews/{review}/comments",
             ["pulls", _, "comments"] => Repo + "/pulls/{number}/comments",
             ["pulls", _, "comments", _, "replies"] => Repo + "/pulls/{number}/comments/{comment}/replies",
+            ["pulls", "comments", _, "reactions"] => Repo + "/pulls/comments/{comment}/reactions",
             ["pulls", _, "merge"] => Repo + "/pulls/{number}/merge",
             ["pulls", _, "update-branch"] => Repo + "/pulls/{number}/update-branch",
             ["contents", ..] => Repo + "/contents/{path}",
