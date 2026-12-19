@@ -470,6 +470,19 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   (CARD-2451); the debt row and its attention warning stay. A Blocked task keeps its slot
   with no deadline while parking is off. The path is cleared only after the runner's reply; the slot id
   and generation stay on the task.
+- CARD-2546. The phone-home dispatcher holds its mutation lock across checkout and
+  settlement. After an interruption a matching release can resume Releasing or Rehoming
+  for that exact slot, generation and task. A slot mirror first checks all three interrupted
+  states, including Leasing, since a lost reply may leave the server without coordinates.
+  Recovery uses the startup custody checks and the saved settlement authority. An unresolved
+  task cannot get a second lease. Independent slots can still recover. A committed Leased
+  owner survives and the same preparation can replay its receipt.
+- A runner heartbeat reports Leasing, Releasing and Rehoming at 300 seconds or later.
+  Time alone never permits a second writer. Without another request the warning can persist.
+  The transition clock survives repeated attempts in the same state. A legacy entry without
+  a timestamp uses the first observation as a lower bound. Release age includes holder backoff.
+  Both runner and server log each deferred answer. The server retains the path and release
+  obligation and leaves the unknown-slot count unchanged.
 - A lingering process defers the release (1, 2, 4 min), then quarantines the directory. Unpushed commits
   (branch tip and HEAD reflog), dirt, an identity-broken directory or a reset that cannot finish
   quarantine the DIRECTORY in place: it is `git worktree lock`ed, never deleted or moved, and the slot

@@ -230,6 +230,8 @@ export type AttentionKind =
   | 'OperatorRunnerReset'
   /** The runner's open quarantines block new workspace slot leases. */
   | 'WorkspaceSlotPoolDegraded'
+  /** A runner reports a workspace slot transition delayed for at least five minutes. */
+  | 'WorkspaceSlotTransitionStuck'
 
 /** Verbs the server already serves. The row names them so the client never infers them from kind. */
 export type AttentionAction =

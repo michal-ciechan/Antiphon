@@ -89,6 +89,7 @@ const ALL_KINDS: AttentionKind[] = [
   'FailedTaskSessionHeld',
   'CeilingHold',
   'WorkspaceDiskLow',
+  'WorkspaceSlotTransitionStuck',
   'OperatorRunnerReset',
   'WorkspaceSlotPoolDegraded',
 ]
@@ -123,7 +124,7 @@ describe('attentionVisuals', () => {
     const visual = visualOf(kind)
     expect(visual.label).toBe('Workspace slot delayed')
     expect(visual.color).toBe('warning')
-    expect(homeBucketOf(item({ kind: kind as AttentionKind, severity: 'Warning' }))).toBe('review')
+    expect(homeBucketOf(item({ kind, severity: 'Warning' }))).toBe('review')
   })
 
   it('draws TaskInputUnreadable as a warning with a task target', () => {

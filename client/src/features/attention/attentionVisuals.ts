@@ -68,6 +68,10 @@ export const ATTENTION_VISUALS: Record<AttentionKind, AttentionVisual> = {
     label: 'Workspace pool degraded', color: 'warning', icon: TbAlertTriangle,
     hint: 'Open quarantines exceed the runner’s limit and block new workspace slot leases.',
   },
+  WorkspaceSlotTransitionStuck: {
+    label: 'Workspace slot delayed', color: 'warning', icon: TbClockPause,
+    hint: 'The runner has spent at least five minutes leasing, releasing or re-homing a workspace slot. Check the runner status and release logs.',
+  },
   WorkspaceDiskLow: {
     label: 'Worktree disk low', color: 'warning', icon: TbAlertTriangle,
     hint: 'The worktree volume of an allow-listed Linux runner crossed the configured used percentage in a fresh host sample. Report only - nothing is deleted.',

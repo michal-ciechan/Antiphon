@@ -118,6 +118,9 @@ public interface ISessionRunnerDirectory
     /// </summary>
     IReadOnlyCollection<Guid> LiveRemoteSessionIds() => [];
 
+    /// <summary>Overdue transitions reported by current runner heartbeats. No RPC or database reads.</summary>
+    IReadOnlyList<(string RunnerId, Guid StoreId, WorkspaceSlotTransition Transition)> LiveWorkspaceSlotTransitions() => [];
+
     /// <summary>
     /// CARD-0679 (review 87af1bf6): remote sessions whose liveness is unknown, neither confirmed
     /// live nor confirmed gone: the last recovered connection's inventory entries that nothing has
