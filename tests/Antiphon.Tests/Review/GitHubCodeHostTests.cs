@@ -1895,6 +1895,47 @@ public partial class GitHubCodeHostTests
         report.Recent[2].ResponseBytes.ShouldBe(png.LongLength);
     }
 
+    /// <summary>
+    /// CARD-2536 (R-4(c), D-4): check runs are read in pages of 100 while a page is full and <c>total_count</c> is not reached, so a failed
+    /// run on page 2 is seen; a head still full after 10 pages fails the read (Unavailable), never a partial list read as complete.
+    /// </summary>
+    [Test]
+    public async Task C2536_check_runs_past_the_first_page_are_read_and_a_head_past_the_page_cap_fails_closed()
+    {
+        const string runs = "/api/v3/repos/acme/widgets/commits/head1/check-runs?per_page=100";
+        var firstPage = string.Join(",", Enumerable.Range(0, 100).Select(i => $$"""{"name":"run-{{i:000}}","status":"completed","conclusion":"success"}"""));
+        var handler = new FakeHandler(r => r.RequestUri!.PathAndQuery switch
+        {
+            runs => Json(HttpStatusCode.OK, $$"""{"total_count":101,"check_runs":[{{firstPage}}]}"""),
+            runs + "&page=2" => Json(HttpStatusCode.OK, """{"total_count":101,"check_runs":[{"name":"lint","status":"completed","conclusion":"failure"}]}"""),
+            "/api/v3/repos/acme/widgets/commits/head1/status?per_page=100" => Json(HttpStatusCode.OK, """{"state":"success","statuses":[]}"""),
+            "/api/v3/repos/acme/widgets/branches/main/protection/required_status_checks" => Json(HttpStatusCode.OK, """{"contexts":["lint"],"checks":[]}"""),
+            "/api/v3/repos/acme/widgets/rules/branches/main?per_page=100" => Json(HttpStatusCode.OK, "[]"),
+            var other => throw new InvalidOperationException($"Unexpected request {other}"),
+        });
+
+        var read = await Host(handler, AskProtectionEachTime).GetChecksAsync(Target, "main", "head1", CancellationToken.None);
+
+        read.ShouldNotBeNull();
+        read.Checks.ShouldContain(new CodeHostCheck("lint", CodeHostCheckState.Failed, null, "failure"), "the failed run on page 2 is read");
+        read.Checks.Count.ShouldBe(101);
+        handler.Requests.Count(r => r.Uri.Contains("/check-runs")).ShouldBe(2);
+
+        var endless = new FakeHandler(r =>
+        {
+            var query = r.RequestUri!.PathAndQuery;
+            if (!query.StartsWith(runs, StringComparison.Ordinal))
+                throw new InvalidOperationException($"Unexpected request {query}");
+            var page = query.Length == runs.Length ? 1 : int.Parse(query[(runs.Length + "&page=".Length)..], System.Globalization.CultureInfo.InvariantCulture);
+            var full = string.Join(",", Enumerable.Range(0, 100).Select(i => $$"""{"name":"p{{page}}-{{i}}","status":"completed","conclusion":"success"}"""));
+            return Json(HttpStatusCode.OK, $$"""{"total_count":5000,"check_runs":[{{full}}]}""");
+        });
+
+        var capped = await Should.ThrowAsync<CodeHostException>(() => Host(endless, AskProtectionEachTime).GetChecksAsync(Target, "main", "head1", CancellationToken.None));
+        capped.Kind.ShouldBe(CodeHostFailureKind.Unavailable, "a head past the page cap is unreadable, never a partial read");
+        endless.Requests.Count(r => r.Uri.Contains("/check-runs")).ShouldBe(10, "the read stops at the 10-page cap");
+    }
+
     private static GitHubCodeHost Host(FakeHandler handler, ReviewCodeHostCallSettings? calls = null) =>
         new(new HttpClient(handler), Options.Create(Settings()), new CodeHostResponseCache(),
             callSettings: calls is null ? null : Options.Create(calls));
