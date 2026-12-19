@@ -913,6 +913,16 @@ returns 409 `repair_source_landing_owner_required`.
 For a successful RepairSource with a Failed original owner, use an owner-bound Clean
 Final/Full Review and explicit owner self recovery; the exact command and publication
 checks are in [RepairSource succeeded; owner Failed](orchestration-loop.md#repairsource-failed-owner-recovery).
+
+`POST /api/agent-tasks` also accepts optional `reviewSubjectTaskId` (full GUID, CARD-2526), exposed by
+`scripts/antiphon delegate create --review-subject`. It declares the only landing owner a Review's evidence may bind to,
+and the evidence binds only when the Review's own checkout base equals the reviewed SHA. 422 codes:
+`review_subject_mode` (not a fresh Worker Review Worktree with `--start-ref` or `--base-task`, or combined with a
+follow-up, agent pin, RepairSource, SourceLanding or Interim round), `review_subject_not_found` (no such task, or outside
+the caller's roots) and `review_subject_invalid` (not a Code/Debug Worktree owner with branch and repository, a repair or
+SourceLanding task, another project or card, or another git common directory). An unbound Clean Review's completion
+note carries `review-evidence-warning=review_evidence_subject_unauthorized`, `_subject_not_declared` or
+`_declared_base_mismatch`.
 Dispatch refuses a `repairSourceTaskId` whose desktop owner ref is behind origin with
 `repair_source_owner_remote_ahead`, or diverged with `repair_source_owner_diverged`. Its failure
 reason gives both SHAs and directs a fresh `--worktree --start-ref <remote-sha>` task to the reviewed

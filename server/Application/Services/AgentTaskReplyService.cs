@@ -5372,8 +5372,7 @@ public sealed partial class AgentTaskReplyService
         return subject is not null && subject.Workspace == WorkspaceMode.Worktree
             && subject.RepoPath == repair.SubjectRepository && subject.WorktreeBranch == repair.SubjectBranch
             && subject.ProgressBaselineJson == repair.SubjectBaseline
-            && (current.Id == subject.Id || current.FollowUpOfTaskId == subject.Id
-                || current.CardId is { } card && subject.CardId == card);
+            && ReviewSubjectAuthority.Authorizes(current, subject);
     }
 
     private async Task<StageRecording?> RecordDelegateStageOutcomeAsync(
@@ -5491,7 +5490,12 @@ public sealed partial class AgentTaskReplyService
                 + $"observedSubjectSha={binding.ObservedSubjectSha}", now));
         foreach (var warning in consistencyWarnings)
             db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, warning, now));
-        return new(consistencyWarnings.Count == 0 ? null : string.Join("\n\n", consistencyWarnings), repair);
+        // CARD-2526 D-7: the coded subject-gate refusal (already one Warning event above) also reaches the caller's
+        // note, so an unbound Clean Review says why and how to commission one that binds. No second event.
+        var callerLines = consistencyWarnings.ToList();
+        if (!repairing && binding.Warnings.FirstOrDefault(ReviewEvidenceBindingService.IsSubjectGateWarning) is { } gate)
+            callerLines.Add(gate);
+        return new(callerLines.Count == 0 ? null : string.Join("\n\n", callerLines), repair);
     }
 
     private static async Task<int?> TryCountWorktreeCommitsAsync(
