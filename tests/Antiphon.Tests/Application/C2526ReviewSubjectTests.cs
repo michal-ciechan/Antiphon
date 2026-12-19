@@ -268,7 +268,8 @@ public sealed class C2526ReviewSubjectTests
         await Add("i3 subject Shared", "review_subject_invalid", t => t.Workspace = WorkspaceMode.Shared);
         await Add("i4 subject no branch", "review_subject_invalid", t => t.WorktreeBranch = null);
         await Add("i5 subject repair", "review_subject_invalid", t => t.RepairSourceTaskId = owner);
-        await Add("i6 subject SourceLanding", "review_subject_invalid", t => t.SourceLandingOperationId = Guid.NewGuid());
+        // i6 (subject SourceLandingOperationId set) has no row: the column is a foreign key to AgentTaskLandings and a
+        // SourceLanding task is a Worker Mutation by create, so the role rows i1/i2 already refuse that shape (G-5).
         await Add("i7 other project", "review_subject_invalid", t => t.ProjectId = foreignProject);
         await Add("i8 no project", "review_subject_invalid", t => t.ProjectId = null);
         await Add("i9 card-less review, carded subject", "review_subject_invalid", t => t.CardId = world.Card.Id);
