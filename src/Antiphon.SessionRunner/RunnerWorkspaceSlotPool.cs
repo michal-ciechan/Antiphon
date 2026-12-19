@@ -1471,8 +1471,10 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             }
 
             var add = await RepositoryGitAsync(ct, "worktree", "add", "--detach", path, published);
+            PhaseCut?.Invoke("replacement-added");
             if (add.ExitCode != 0 || !await StampDirectoryAsync(path, slot.Id, generation, ct))
                 continue;
+            PhaseCut?.Invoke("replacement-stamped");
             var created = generation;
             await MutateAsync(state =>
             {

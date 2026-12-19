@@ -18,6 +18,81 @@ namespace Antiphon.SessionRunner.Tests;
 public sealed class C2546WorkspaceSlotRecoveryTests
 {
     [Test]
+    public async Task InterruptedFirstLeaseDoesNotConsumeQuarantine(CancellationToken ct)
+    {
+        using var scratch = Create();
+        await using var runner = new Runner(scratch);
+        var request = scratch.RequestA();
+        await runner.Interrupt(MirrorFrame(request), "leasing", ct);
+        var pending = runner.OnlySlot;
+        pending.State.ShouldBe(WorkspaceSlotStates.Leasing);
+        Path.Exists(pending.Path).ShouldBeFalse();
+        Registrations(scratch).ShouldBeEmpty();
+
+        var lease = await runner.Mirror(request, ct);
+        runner.Pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
+        lease.Path.ShouldBe(pending.Path);
+        runner.OnlySlot.TaskId.ShouldBe(TaskA);
+        runner.OnlySlot.Rehomes.ShouldBeEmpty();
+        Registrations(scratch).ShouldBe([lease.Path]);
+        ScratchGit.Head(lease.Path).ShouldBe(scratch.ShaA);
+
+        // An intent alone is insufficient. Preserve an unexpected non-worktree at the reserved path.
+        var b = scratch.RequestB();
+        await runner.Interrupt(MirrorFrame(b), "leasing", ct);
+        var second = runner.Pool.Ledger().Slots.Single(s => s.TaskId == TaskB);
+        Plant(second.Path, "only.txt", "unknown owner");
+        (await runner.Mirror(b, ct)).Path.ShouldNotBe(second.Path);
+        var entry = runner.Pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        entry.Path.ShouldBe(second.Path);
+        entry.IsOpen.ShouldBeTrue();
+        File.ReadAllText(Path.Combine(second.Path, "only.txt")).ShouldBe("unknown owner");
+    }
+
+    [Test]
+    [Arguments("replacement-added")]
+    [Arguments("replacement-stamped")]
+    public async Task InterruptedReplacementResumesExactRegistration(string phase, CancellationToken ct)
+    {
+        using var scratch = Create();
+        await using var runner = new Runner(scratch);
+        var a = await runner.Mirror(scratch.RequestA(), ct);
+        Plant(a.Path, "only.txt", "keep");
+        var before = Tree(a.Path);
+        var release = ReleaseFrame(a, TaskA);
+        await runner.Interrupt(release, phase, ct);
+        runner.OnlySlot.State.ShouldBe(WorkspaceSlotStates.Rehoming);
+        var replacement = scratch.Slot("ws-01-d2");
+        var registration = GitDir(replacement);
+        Registrations(scratch).ShouldBe([a.Path, replacement]);
+        var quarantine = runner.Pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+
+        AssertSettled(await runner.Send(release, ct), a, "quarantined");
+        var free = runner.OnlySlot;
+        free.Path.ShouldBe(replacement);
+        free.DirectoryGeneration.ShouldBe(2);
+        free.State.ShouldBe(WorkspaceSlotStates.Free);
+        free.Rehomes.Count.ShouldBe(1);
+        GitDir(free.Path).ShouldBe(registration);
+        Registrations(scratch).ShouldBe([a.Path, replacement]);
+        var kept = runner.Pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        kept.DirId.ShouldBe(quarantine.DirId);
+        AssertKept(kept, a.Path, before);
+        var b = await runner.Mirror(scratch.RequestB(), ct);
+        b.Path.ShouldBe(replacement);
+        ScratchGit.Head(b.Path).ShouldBe(scratch.ShaB);
+        Registrations(scratch).ShouldBe([a.Path, replacement]);
+    }
+
+    private static string[] Registrations(C0824SlotScratch scratch)
+    {
+        var root = Path.Combine(scratch.Clone, ".git", "worktrees");
+        return !Directory.Exists(root) ? [] : Directory.GetDirectories(root)
+            .Select(dir => Path.GetDirectoryName(File.ReadAllText(Path.Combine(dir, "gitdir")).Trim())!.Replace('\\', '/'))
+            .Order(StringComparer.Ordinal).ToArray();
+    }
+
+    [Test]
     public async Task InterruptedReleaseWakesWaiter(CancellationToken ct)
     {
         using var scratch = Create();
