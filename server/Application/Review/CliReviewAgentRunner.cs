@@ -81,6 +81,9 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     /// <summary>GitHub #330: where each answer is saved as soon as it is in; null keeps answers in memory only.</summary>
     private readonly IReviewAgentAnswerStore? _answers;
 
+    /// <summary>CARD-2316: handles this server no longer held in memory whose saved answer a stop returned, and when (each once).</summary>
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _recoveredStops = new(StringComparer.Ordinal);
+
     /// <param name="propagation">GitHub #129: <c>Review:Trace:Propagation</c>; null (or off) launches without trace variables.</param>
     /// <param name="review">GitHub #152: the <c>Review:Providers</c> price tables; null (or no row) keeps the CLI's own cost figure.</param>
     /// <param name="reviewers">GitHub #162: <c>Review:Reviewers</c> for the prefix warm-up; null is its default (<c>auto</c>).</param>
@@ -108,11 +111,22 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         _defaultConfigDirectory = new Lazy<string?>(DefaultConfigDirectory);
     }
 
+    /// <summary>CARD-2316: the handle a first launch runs under, minted now so the walk commits it before the call starts.</summary>
+    public string? ReserveHandle(ReviewAgentRequest request) => HandlePrefix + Guid.NewGuid().ToString("N");
+
+    /// <summary>CARD-2316: <paramref name="request"/>'s reservation when it is one of this runner's handles; else null.</summary>
+    private static string? Reserved(ReviewAgentRequest request) =>
+        request.ReservedHandle is { Length: > 0 } reserved && reserved.StartsWith(HandlePrefix, StringComparison.Ordinal) ? reserved : null;
+
     public Task<ReviewAgentResult> RunAsync(ReviewAgentRequest request, CancellationToken ct)
     {
         Forget();
         if (request.Handle is { Length: > 0 } handle)
             return PollAsync(request, handle, ct);
+        // CARD-2316: a launch under a reservation already running here (its walk lost the acknowledgement) polls that call.
+        var reserved = Reserved(request);
+        if (reserved is not null && _runs.ContainsKey(reserved))
+            return PollAsync(request, reserved, ct);
 
         // GitHub #120: an unknown profile, or one that cannot keep the reviewer read-only, is refused here, before a
         // checkout or a process: the node fails with the reason.
@@ -130,9 +144,10 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         var id = Guid.NewGuid().ToString("N");
         // GitHub #143: a tier the profile has no row for takes the nearest more capable tier's row, and the log says so.
         var model = _settings.Value.CliModelFor(profile, request.Tier);
-        var key = HandlePrefix + id;
+        var key = reserved ?? HandlePrefix + id;
         var run = new Run(model.Value) { Handle = key };
-        _runs[key] = run;
+        if (!_runs.TryAdd(key, run))
+            return PollAsync(request, key, ct);
         // GitHub #342: a fork session's base call is its chain's warm-up, so forks never wait on the prefix warm-up as well.
         var (lead, follow) = request.Session is { Fork: true } && profile.Name == ReviewCliProfiles.ClaudeCodeName
             ? (null, null)
@@ -184,6 +199,9 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     {
         if (!_runs.TryGetValue(handle, out var run))
         {
+            // CARD-2316: a call whose saved answer a stop returned is retired like any stopped call: it never completes a poll.
+            if (_recoveredStops.ContainsKey(handle))
+                return ReviewAgentResult.Pending(handle);
             // GitHub #330: an answer saved before a restart is used, so the reviewer is not run (and paid for) again.
             if (await RecoverAsync(request, handle, ct) is { } recovered)
                 return recovered;
@@ -218,7 +236,8 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         CancellationTokenSource? stop, abandon;
         lock (run)
         {
-            if (run.Stopped || run.Taken)
+            // CARD-2316: a taken call is still open (so unbilled) when its receipt never committed; its usage is returned once.
+            if (run.Stopped)
                 return null;
             run.Stopped = true;
             if (run.FinishedAt is not null)
@@ -255,6 +274,37 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         }
         lock (run)
             return run.FinishedAt is not null ? run.Usage : null;
+    }
+
+    /// <summary>
+    /// CARD-2316: stops the call behind <paramref name="handle"/>, an open reviewer item of run <paramref name="runId"/>. A call this
+    /// server no longer holds (a restart) returns the usage of the answer saved for that run, once; an unknown call returns null.
+    /// </summary>
+    public Task<ReviewAgentUsage?> StopAsync(Guid runId, string handle, CancellationToken ct) =>
+        _runs.ContainsKey(handle) ? StopAsync(handle, ct) : StopRecoveredAsync(runId, handle, ct);
+
+    private async Task<ReviewAgentUsage?> StopRecoveredAsync(Guid runId, string handle, CancellationToken ct)
+    {
+        if (_answers is null || !handle.StartsWith(HandlePrefix, StringComparison.Ordinal) || !_recoveredStops.TryAdd(handle, _time.GetUtcNow()))
+            return null;
+        ReviewAgentAnswer? saved = null;
+        try
+        {
+            saved = await _answers.FindAsync(handle, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning("Review run {RunId}: the saved answer of stopped reviewer {Handle} could not be read ({ErrorType}: {Error}); its usage is "
+                + "not recorded", runId, handle, ex.GetType().Name, ex.Message);
+        }
+
+        if (saved is null || saved.RunId != runId)
+        {
+            _recoveredStops.TryRemove(handle, out _);
+            return null;
+        }
+
+        return JsonSerializer.Deserialize<ReviewAgentUsage>(saved.UsageJson, AnswerJson);
     }
 
     /// <summary>GitHub #279: how long a superseded call is given to stop and report its usage.</summary>
@@ -1134,6 +1184,12 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         }
 
         _warmups.Forget(cutoff);
+        foreach (var (handle, at) in _recoveredStops)
+        {
+            if (at < cutoff)
+                _recoveredStops.TryRemove(handle, out _);
+        }
+
         foreach (var (id, totals) in _sessions)
         {
             if (totals.At < cutoff)
