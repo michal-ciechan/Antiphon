@@ -414,18 +414,16 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
         return new RemoteWorkspaceMirrorResult(response.Path, response.Binding, expectation, response.SlotId, response.Generation);
     }
 
-    /// <summary>CARD-0824 S1 D-B. Releases this task's leased slot by (slot, generation, task).</summary>
-    public Task<PhoneHomeWorkspaceSlotReleaseResponse> ReleaseSlotAsync(AgentTask task, CancellationToken ct, bool taskSettled = false) =>
-        Remote(task.RunnerId).ReleaseWorkspaceSlotAsync(new PhoneHomeWorkspaceSlotReleaseRequest(
-            task.RemoteWorkspaceSlotId!, task.RemoteWorkspaceSlotGeneration ?? 0, task.Id, taskSettled), ct);
-
     /// <summary>Capture the client before checking the store so reconnect cannot redirect this command to a new store.</summary>
-    public Task<PhoneHomeWorkspaceSlotReleaseResponse> ReleaseSlotAsync(AgentTask task, Guid expectedRunnerStoreId, CancellationToken ct)
+    public Task<PhoneHomeWorkspaceSlotReleaseResponse> ReleaseSlotAsync(
+        AgentTask task, string? expectedRunnerStoreId, CancellationToken ct, bool taskSettled = false)
     {
         var client = Remote(task.RunnerId);
-        if (_runners.GetLiveStoreId(task.RunnerId) != expectedRunnerStoreId)
+        if (expectedRunnerStoreId is not null && (!Guid.TryParse(expectedRunnerStoreId, out var store)
+            || store == Guid.Empty || _runners.GetLiveStoreId(task.RunnerId) != store))
             throw new ConflictException("The workspace slot's runner store changed.", "workspace_slot_release_store_changed");
-        return client.ReleaseWorkspaceSlotAsync(new(task.RemoteWorkspaceSlotId!, task.RemoteWorkspaceSlotGeneration ?? 0, task.Id), ct);
+        return client.ReleaseWorkspaceSlotAsync(new(task.RemoteWorkspaceSlotId!, task.RemoteWorkspaceSlotGeneration ?? 0,
+            task.Id, taskSettled), ct);
     }
 
 
@@ -509,7 +507,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
         ApplyBinding(row, binding);
         await work.SaveAsync(ct);
         await readiness.RecordPathAsync(binding.TaskId, binding.Attempt,
-            binding.RunnerId, binding.WorktreePath, ct, slotId, slotGeneration);
+            binding.RunnerId, binding.WorktreePath, ct, slotId, slotGeneration, binding.PreparationId);
         if (owned.Owned) await owned.CommitAsync(ct);
         return true;
     }

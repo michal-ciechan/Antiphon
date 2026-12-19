@@ -18,7 +18,10 @@ public interface IWorkspaceSlotReleaseStore
 }
 
 /// <summary>The current lease's durable warning key and its bounded refusal history.</summary>
-public sealed record SlotReleaseHistory(string Key, int Refusals, bool Stuck);
+public sealed record SlotReleaseHistory(string Key, int Refusals, bool Stuck, string? RunnerStoreId, Guid? PreparationId)
+{
+    public const int RefusalLimit = 3;
+}
 
 /// <summary>CARD-2451. One Pending or Held settlement sync debt, as the workspace slot release policy reads it.</summary>
 public sealed record OpenSyncDebt(AgentTaskSyncDebtState State, string ReasonCode);

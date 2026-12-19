@@ -292,7 +292,7 @@ public interface IAgentTaskDispatcherStore
     Task<int> DeferDispatchNotBeforeAsync(Guid taskId, Guid token, DateTime retryAt, CancellationToken ct);
 
     Task<List<string>> ListMirrorOwnerStoreIdsAsync(
-        Guid taskId, int attempt, string runnerId, string? branch, string? baseSha, string? path, CancellationToken ct);
+        Guid taskId, int attempt, string runnerId, Guid preparationId, string? branch, string? baseSha, string? path, CancellationToken ct);
 
     Task<bool> TaskRowExistsAsync(Guid taskId, CancellationToken ct);
 

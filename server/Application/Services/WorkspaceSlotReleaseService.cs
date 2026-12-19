@@ -32,7 +32,7 @@ public sealed class WorkspaceSlotReleaseService(
     IWorkspaceSlotReleaseStore store, IUnitOfWork unitOfWork, RemoteWorkspaceService remote, TimeProvider clock, ILogger<WorkspaceSlotReleaseService> logger)
 {
     private static readonly AgentTaskStatus[] Terminal = [AgentTaskStatus.Succeeded, AgentTaskStatus.Failed, AgentTaskStatus.Canceled];
-    internal const int UnknownSlotAttempts = 3;
+    internal const int UnknownSlotAttempts = SlotReleaseHistory.RefusalLimit;
     /// <summary>CARD-1649 A-2. The longest requester the operator route records, in UTF-16 code units (<see cref="string.Length"/>).</summary>
     internal const int MaxRequesterLength = 64;
     internal const string AttemptMismatchCode = "workspace_slot_release_attempt_mismatch";
@@ -59,7 +59,7 @@ public sealed class WorkspaceSlotReleaseService(
             PhoneHomeWorkspaceSlotReleaseResponse response;
             try
             {
-                response = await remote.ReleaseSlotAsync(task, ct, taskSettled: true);
+                response = await remote.ReleaseSlotAsync(task, history.RunnerStoreId, ct, taskSettled: true);
             }
             catch (ConflictException ex) when (UnconfirmedReason(ex) is { } reason)
             {
@@ -208,9 +208,11 @@ public sealed class WorkspaceSlotReleaseService(
         // Blocked (or changed attempt, binding or release) since is refused and keeps its lease.
         var now = clock.GetUtcNow().UtcDateTime;
         var attempt = task.Attempt;
+        var revision = task.ConcurrencyToken;
         await using var transaction = await unitOfWork.BeginAsync(ct);
         var stamped = await writer.UpdateAsync<AgentTask>(
             t => t.Id == taskId && t.Attempt == attempt && t.RunnerId == runnerId && t.RemoteWorkspaceSlotId == slotId
+                && t.ConcurrencyToken == revision
                 && (t.RemoteWorkspaceSlotGeneration ?? 0) == generation && t.RemoteWorkspaceSlotReleasedAt == null
                 && !HoldingLease.Contains(t.Status),
             [ColumnValue<AgentTask>.Of(t => t.RemoteWorkspaceSlotReleasedAt, (DateTime?)now),
