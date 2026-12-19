@@ -28,6 +28,8 @@ public sealed class WorkspaceSlotRecord
     public int DirectoryGeneration { get; set; } = 1;
     public string Path { get; set; } = "";
     public int LeaseGeneration { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorkspaceSlotRecipient? Recipient { get; set; }
     public Guid? TaskId { get; set; }
     public Guid? PreparationId { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -57,6 +59,8 @@ public sealed class WorkspaceSlotRecord
     public Guid? LastTaskId { get; set; }
     public string? Detail { get; set; }
 }
+
+public sealed record WorkspaceSlotRecipient(string RunnerId, Guid StoreId);
 
 public sealed class WorkspaceSlotColdResetRecord
 {
@@ -117,6 +121,12 @@ public sealed class WorkspaceSlotLedgerState
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public WorkspaceSlotLedgerOwner? Owner { get; set; }
     public List<WorkspaceSlotRecord> Slots { get; set; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<WorkspaceSlotSettlement>? Settlements { get; set; }
+
+    internal WorkspaceSlotSettlement? Settlement(PhoneHomeWorkspaceSlotReleaseRequest request) =>
+        Settlements?.FindLast(s => s.SlotId == request.SlotId && s.Generation == request.Generation && s.TaskId == request.TaskId);
+
     // Direct preparations already issued, including those whose slot was later freed or re-used.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HashSet<Guid>? IssuedPreparations { get; set; }

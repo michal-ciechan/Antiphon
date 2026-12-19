@@ -2,6 +2,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.SessionRunner.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Infrastructure.Data;
@@ -11,7 +12,13 @@ public sealed class WorkspaceSlotReleaseStore(AppDbContext db) : IWorkspaceSlotR
     public Task<List<AgentTask>> ListOwedAsync(CancellationToken ct) =>
         db.AgentTasks
             .Where(t => t.RemoteWorkspaceSlotId != null && t.RemoteWorkspaceSlotReleasedAt == null && t.RunnerId != null)
-            .OrderBy(t => t.CompletedAt)
+            // The operator still owns stuck rows. Keep them behind actionable work before
+            // paging, using the current attempt only (WorkspaceSlotReleaseService.StuckPrefix).
+            .OrderBy(t => db.AgentTaskEvents.Any(e => e.AgentTaskId == t.Id && e.Type == AgentTaskEventType.Warning
+                && e.Detail != null && e.Detail.StartsWith(WorkspaceSlotCodes.ReleaseStuck + ": slot "
+                    + t.RemoteWorkspaceSlotId + " generation " + (t.RemoteWorkspaceSlotGeneration ?? 0).ToString()
+                    + " task attempt " + t.Attempt.ToString() + " ")))
+            .ThenBy(t => t.CompletedAt)
             .Take(50)
             .ToListAsync(ct);
 

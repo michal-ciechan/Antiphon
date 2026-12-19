@@ -695,7 +695,31 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
         PhoneHomeWorkspaceSlotReleaseRequest request, CancellationToken ct)
     {
         var frame = await _connection.RequestAsync(PhoneHomeOperation.WorkspaceSlotRelease, request, ct);
-        return Read<PhoneHomeWorkspaceSlotReleaseResponse>(frame) ?? throw Missing("workspace-slot-release");
+        if (frame is { Kind: PhoneHomeFrameKind.Error, StatusCode: 409,
+            ErrorDetail: WorkspaceSlotCodes.GenerationMismatch, Payload: { } payload })
+        {
+            try
+            {
+                if (payload.Deserialize<WorkspaceSlotSettlement>(PhoneHomeFraming.Json) is { } receipt && Matches(receipt))
+                    return new(receipt.Outcome, receipt.SlotId, receipt.Generation);
+            }
+            catch (JsonException) { } // Unreadable evidence leaves the original bounded refusal in force.
+        }
+
+        var response = Read<PhoneHomeWorkspaceSlotReleaseResponse>(frame) ?? throw Missing("workspace-slot-release");
+        if (response.SlotId != request.SlotId || response.Generation != request.Generation)
+            throw new ConflictException(WorkspaceSlotCodes.GenerationMismatch);
+        if (response is not { Outcome: "already_free", Settlement: { } prior })
+            return response;
+        if (!Matches(prior))
+            throw new ConflictException(WorkspaceSlotCodes.GenerationMismatch);
+        return response with { Outcome = prior.Outcome };
+
+        bool Matches(WorkspaceSlotSettlement receipt) =>
+            receipt.RunnerId == _connection.RunnerId && receipt.RunnerStoreId == _connection.RunnerStoreId
+            && receipt.RunnerStoreId != Guid.Empty && receipt.SlotId == request.SlotId
+            && receipt.Generation == request.Generation && receipt.TaskId == request.TaskId
+            && receipt.Outcome is "released" or "quarantined";
     }
 
     /// <summary>CARD-0824 S1. Cold-resets named slots (or all); a leased slot only records it as pending.</summary>

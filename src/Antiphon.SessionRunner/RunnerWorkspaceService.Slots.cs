@@ -44,7 +44,9 @@ public sealed partial class RunnerWorkspaceService
             await VerifyOriginAsync(repository, cloneSource, ct);
         var lease = await pool.LeaseAsync(
             new WorkspaceSlotLeaseRequest(binding.TaskId, binding.PreparationId, request.Branch!, request.Sha!,
-                request.Cold == true, direct ? binding.Attempt : null), ct);
+                request.Cold == true, direct ? binding.Attempt : null,
+                !direct && _recipientRunnerId is not null && _recipientStoreId != Guid.Empty
+                    ? new(_recipientRunnerId, _recipientStoreId) : null), ct);
         return new PhoneHomeWorkspaceMirrorResponse(lease.Path, null, lease.SlotId, lease.Generation);
     }
 }

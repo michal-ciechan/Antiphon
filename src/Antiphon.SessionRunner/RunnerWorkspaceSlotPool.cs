@@ -7,7 +7,8 @@ namespace Antiphon.SessionRunner;
 
 /// <summary>A lease request after the runner's admission (name, sha, branch, repository) passed.</summary>
 public sealed record WorkspaceSlotLeaseRequest(
-    Guid TaskId, Guid PreparationId, string Branch, string Sha, bool Cold = false, int? BoundAttempt = null);
+    Guid TaskId, Guid PreparationId, string Branch, string Sha, bool Cold = false, int? BoundAttempt = null,
+    WorkspaceSlotRecipient? Recipient = null);
 
 public sealed record WorkspaceSlotLease(string SlotId, int Generation, string Path);
 
@@ -319,6 +320,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                     PhaseCut?.Invoke("picked");
                     BeginTransition(picked, WorkspaceSlotStates.Leasing);
                     picked.TaskId = request.TaskId;
+                    picked.Recipient = request.Recipient;
                     picked.PreparationId = request.PreparationId;
                     picked.BoundAttempt = request.BoundAttempt;
                     picked.Branch = request.Branch;
@@ -494,7 +496,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             var state = _ledger.Read();
             var slot = state.Slot(request.SlotId) ?? throw Refuse(WorkspaceSlotCodes.UnknownSlot);
             if (IsReleased(slot) && slot.LeaseGeneration == request.Generation && slot.LastTaskId == request.TaskId)
-                return new PhoneHomeWorkspaceSlotReleaseResponse("already_free", slot.Id, slot.LeaseGeneration);
+                return new PhoneHomeWorkspaceSlotReleaseResponse("already_free", slot.Id, slot.LeaseGeneration)
+                    { Settlement = state.Settlement(request) };
             if (slot.LeaseGeneration != request.Generation)
                 throw Refuse(WorkspaceSlotCodes.GenerationMismatch);
             if (slot.TaskId != request.TaskId)
@@ -644,7 +647,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         await MutateAsync(state =>
         {
             var record = state.Slot(slotId)!;
-            MarkFree(record);
+            MarkFree(state, record);
             record.LastResetKind = cold ? "cold" : "warm";
             if (cold && record.ColdResetPending is { } pending)
             {
@@ -665,8 +668,19 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         _ => TimeSpan.FromMinutes(5),
     };
 
-    private void MarkFree(WorkspaceSlotRecord record)
+    // Commit the receipt in the same atomic write that ends the transition, before reuse can wake.
+    // A failed preparation or a maintenance reset has no server release obligation.
+    private static void RecordSettlement(WorkspaceSlotLedgerState state, WorkspaceSlotRecord record, string outcome)
     {
+        if (record.ReleaseRequested && record.TaskId is Guid task && record.Recipient is { } recipient)
+            (state.Settlements ??= []).Add(new(recipient.RunnerId, recipient.StoreId, record.Id,
+                record.LeaseGeneration, task, outcome));
+    }
+
+    private void MarkFree(WorkspaceSlotLedgerState state, WorkspaceSlotRecord record)
+    {
+        RecordSettlement(state, record, record.State == WorkspaceSlotStates.Rehoming ? "quarantined" : "released");
+        record.Recipient = null;
         record.State = WorkspaceSlotStates.Free;
         record.IdleSince = _clock.GetUtcNow();
         if (record.TaskId is { } task)
@@ -1375,6 +1389,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 record.LastTaskId = task;
             if (record.Rehomes.Count > Settings.MaxRehomesPerSlotPerDay)
             {
+                RecordSettlement(state, record, "quarantined");
                 record.State = WorkspaceSlotStates.Retired;
                 record.Detail = "re-homed " + record.Rehomes.Count + " times in 24 h";
                 Attention(state, WorkspaceSlotCodes.Retired, record.Id, record.Path, record.Detail);
@@ -1478,7 +1493,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             await MutateAsync(state =>
             {
                 var record = state.Slot(slotId)!;
-                MarkFree(record);
+                MarkFree(state, record);
                 record.Path = path;
                 record.DirectoryGeneration = created;
                 record.LastPreparationId = null;
@@ -1495,9 +1510,12 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     {
         var record = state.Slot(slotId)!;
         if (record.State == WorkspaceSlotStates.Rehoming)
+        {
+            RecordSettlement(state, record, "quarantined");
             _logger?.LogWarning(
                 "Workspace slot re-home failed on runner {Runner} slot {Slot} generation {Generation} task {Task} reason={Reason}",
                 RunnerId, slotId, record.LeaseGeneration, record.TaskId, detail);
+        }
         if (record.TaskId is { } task)
             record.LastTaskId = task;
         record.State = WorkspaceSlotStates.Failed;
