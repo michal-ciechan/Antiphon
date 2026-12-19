@@ -104,7 +104,8 @@
       "globs": [
         "server/**/Dtos/**",
         "server/**/*Endpoints*.cs",
-        "client/src/api/**"
+        "client/src/api/**",
+        "server/Migrations/**"
       ],
       "classes": [
         "ContractSnapshotTests"
