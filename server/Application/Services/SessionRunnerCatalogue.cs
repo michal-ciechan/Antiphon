@@ -140,6 +140,7 @@ public static class SessionRunnerCatalogue
             eligible && !draining && !retired)
         {
             Herdr = current && described is { Available: true, Stale: false } ? described.Capabilities?.Herdr : null,
+            WorkspaceSlotPool = described?.WorkspaceSlotPool,
         };
     }
 }

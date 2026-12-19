@@ -127,6 +127,9 @@ public sealed class WorkspaceSlotLedgerState
     public Dictionary<Guid, DirectColdResetReceipt>? DirectColdResetReceipts { get; set; }
 
     public WorkspaceSlotRecord? Slot(string id) => Slots.FirstOrDefault(slot => slot.Id == id);
+
+    internal WorkspaceSlotPoolSummary PoolSummary(int maximum) =>
+        new(QuarantinedDirectories.Count(entry => entry.IsOpen), maximum);
 }
 
 public sealed record DirectColdResetReceipt(
@@ -142,6 +145,27 @@ public sealed record WorkspaceSlotLedgerOwner(Guid StoreId, string Mode, string 
 public sealed class RunnerWorkspaceSlotLedger(string stateRoot) : IDisposable
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+    private int? _observedLimit;
+    private volatile WorkspaceSlotPoolSummary? _lastCommitted;
+
+    internal static RunnerWorkspaceSlotLedger ForWorkspace(string allowedCwd) =>
+        new(allowedCwd.Replace('\\', '/').TrimEnd('/') + "/workspace-slots");
+
+    internal WorkspaceSlotPoolSummary? LastCommittedSummary => _lastCommitted;
+
+    // Seed once before connecting. An unreadable store stays unknown until a successful write.
+    internal void ObservePool(int maximum, ILogger logger)
+    {
+        _observedLimit = maximum;
+        try
+        {
+            _lastCommitted = (LoadIfPresent() ?? new WorkspaceSlotLedgerState()).PoolSummary(maximum);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning("Workspace slot pool observation unavailable at startup ({Error})", ex.GetType().Name);
+        }
+    }
 
     public string StateRoot { get; } = stateRoot;
 
@@ -168,7 +192,7 @@ public sealed class RunnerWorkspaceSlotLedger(string stateRoot) : IDisposable
         {
             RequirePlainEntry(StateRoot, directory: true);
             RequirePlainEntry(LedgerPath, directory: false);
-            var state = LoadDirect() ?? new();
+            var state = LoadIfPresent() ?? new();
             if (state.Owner is not null)
                 RequireHeader(state, expected);
             else if (state.Slots.Count != 0 || state.QuarantinedDirectories.Count != 0)
@@ -207,13 +231,13 @@ public sealed class RunnerWorkspaceSlotLedger(string stateRoot) : IDisposable
     {
         RequireOwner();
         var state = IsDirect
-            ? LoadDirect() ?? throw new InvalidDataException("Workspace slot ledger is missing.")
+            ? LoadIfPresent() ?? throw new InvalidDataException("Workspace slot ledger is missing.")
             : File.Exists(LedgerPath) ? Load() : new();
         RequireHeader(state, _owner);
         return state;
     }
 
-    private WorkspaceSlotLedgerState? LoadDirect()
+    private WorkspaceSlotLedgerState? LoadIfPresent()
     {
         try
         {
@@ -245,6 +269,8 @@ public sealed class RunnerWorkspaceSlotLedger(string stateRoot) : IDisposable
         var temporary = LedgerPath + ".tmp";
         File.WriteAllText(temporary, JsonSerializer.Serialize(state, Json));
         File.Move(temporary, LedgerPath, overwrite: true);
+        if (_observedLimit is int maximum)
+            _lastCommitted = state.PoolSummary(maximum);
     }
 
     private void WriteDirect(WorkspaceSlotLedgerState state)

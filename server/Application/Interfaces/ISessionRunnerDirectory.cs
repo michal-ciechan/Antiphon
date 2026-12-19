@@ -16,7 +16,11 @@ public sealed record RunnerDescriptor(
     bool DispatchEligible,
     bool Stale,
     int? Capacity,
-    RunnerCapabilitiesDto? Capabilities);
+    RunnerCapabilitiesDto? Capabilities)
+{
+    /// <summary>Only the current eligible phone-home connection can supply this observation.</summary>
+    public WorkspaceSlotPoolSummary? WorkspaceSlotPool { get; init; }
+}
 
 public abstract record RunnerInventory
 {

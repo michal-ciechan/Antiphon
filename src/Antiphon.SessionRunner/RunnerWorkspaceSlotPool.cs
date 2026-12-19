@@ -51,7 +51,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         RunnerWorkspaceService service, PhoneHomeWorkspaceSlotSettings settings, int capacity,
         TimeProvider? clock = null, IWorkspaceSlotFileSystem? fileSystem = null,
         IWorkspaceSlotProcessProbe? processes = null, IWorkspaceSlotDiskProbe? disk = null,
-        RunnerRepositoryActivity? activity = null, IWorkspaceSlotFence? fence = null, ILogger? logger = null)
+        RunnerRepositoryActivity? activity = null, IWorkspaceSlotFence? fence = null, ILogger? logger = null,
+        RunnerWorkspaceSlotLedger? ledger = null)
     {
         _service = service;
         Settings = settings;
@@ -65,7 +66,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         _activity = activity;
         _logger = logger;
         _fence = fence ?? new WorkspaceSlotFenceFile(settings.RcFencePath);
-        _ledger = new RunnerWorkspaceSlotLedger(service.AllowedRoot + "/workspace-slots");
+        _ledger = ledger ?? RunnerWorkspaceSlotLedger.ForWorkspace(service.AllowedRoot);
     }
 
     public PhoneHomeWorkspaceSlotSettings Settings { get; }
@@ -123,11 +124,11 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             return new WorkspaceSlotLease(replay.Id, replay.LeaseGeneration, replay.Path);
         }
         RequireNewAttempt(current, request);
-        var openQuarantines = current.QuarantinedDirectories.Count(entry => entry.IsOpen);
-        if (openQuarantines > Settings.MaxQuarantinedDirectories)
+        var summary = current.PoolSummary(Settings.MaxQuarantinedDirectories);
+        if (summary.Degraded)
         {
             _logger?.LogWarning("Workspace slot pool degraded: {OpenQuarantines} open quarantined directories exceed {Maximum}",
-                openQuarantines, Settings.MaxQuarantinedDirectories);
+                summary.OpenQuarantines, summary.MaxQuarantinedDirectories);
             throw Refuse(WorkspaceSlotCodes.PoolDegraded);
         }
         if (BranchCheckedOut(request.Branch, except: null))

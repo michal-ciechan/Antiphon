@@ -5,11 +5,42 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Services;
 
 public sealed partial class AttentionService
 {
+    private async Task<List<AttentionItemDto>> BuildWorkspaceSlotPoolItemsAsync(CancellationToken ct)
+    {
+        if (_runnerDirectory is null) return [];
+
+        var items = new List<AttentionItemDto>();
+        foreach (var runnerId in _runnerDirectory.KnownRunnerIds)
+        {
+            // Remote descriptors are local snapshots. Describing the desktop would probe it.
+            if (RunnerRequestIntent.IsDesktopBinding(runnerId)) continue;
+            try
+            {
+                var runner = await _runnerDirectory.DescribeAsync(runnerId, ct);
+                if (runner?.WorkspaceSlotPool is not { Degraded: true } pool) continue;
+
+                items.Add(new AttentionItemDto(
+                    AttentionKind.WorkspaceSlotPoolDegraded, AlertSeverity.Warning,
+                    null, null, null, null,
+                    $"Runner {runnerId} workspace pool degraded",
+                    $"New slot leases blocked · {pool.OpenQuarantines} open quarantines, limit {pool.MaxQuarantinedDirectories}.",
+                    WorkspaceSlotCodes.PoolDegraded, null, null, [],
+                    ConditionKey: $"workspace-slot-pool-degraded:{runnerId}"));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                _logger.LogDebug(ex, "Workspace pool observation unavailable for runner {RunnerId}", runnerId);
+            }
+        }
+        return items;
+    }
+
     private static List<AttentionItemDto> BuildRunnerUnavailableItems(RunnerAlarmSnapshot? snapshot)
     {
         var episodes = snapshot?.Episodes;

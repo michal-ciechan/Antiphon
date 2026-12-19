@@ -298,6 +298,7 @@ public sealed partial class AttentionService
         var alarmSnapshot = _alarms?.Current;
         items.AddRange(BuildRunnerUnavailableItems(alarmSnapshot));
         items.AddRange(BuildJournalStaleItems(alarmSnapshot));
+        items.AddRange(await BuildWorkspaceSlotPoolItemsAsync(ct));
         items.AddRange(BuildWorkspaceDiskLowItems(_timeProvider.GetUtcNow()));
         items.AddRange(BuildHostIoWaitItems(_hostIoWaitAttention?.Snapshot() ?? []));
         if (_attention.SeatWatchEnabled)
