@@ -925,7 +925,7 @@ public sealed class TaskWorktreeRetirementService
         { return false; }
     }
 
-    private string ResolveManagedRoot()
+    internal string ResolveManagedRoot()
     {
         var configured = _git.WorktreeBasePath;
         return string.IsNullOrWhiteSpace(configured) ? "" : Path.GetFullPath(configured);
