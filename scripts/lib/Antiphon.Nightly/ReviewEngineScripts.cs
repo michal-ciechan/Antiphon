@@ -509,7 +509,9 @@ namespace Antiphon.Nightly
         /// CARD-2204: with --local-only, the inherited variables the server keeps (case-insensitive); every other inherited variable
         /// is removed from its start, so an agent shell's tokens and the nested-Claude markers (CLAUDECODE, CLAUDE_CODE_*) never
         /// reach it or a reviewer claude -p. System and profile folders, temp, locale, the .NET toolchain, proxies and CA bundles,
-        /// and the Claude CLI's own config folder.
+        /// and the Claude CLI's own config folder, its subscription sign-in (CLAUDE_CODE_OAUTH_TOKEN, a claude setup-token token) and
+        /// the Windows CLI's Git Bash path (Review r1 D-1). Bedrock and Vertex (CLAUDE_CODE_USE_BEDROCK/VERTEX with AWS_*/GOOGLE_*
+        /// cloud credentials) are not kept: they are no documented reviewer sign-in and their credentials reach far beyond this server.
         /// </summary>
         public static readonly IReadOnlyCollection<string> InheritedAllowList = new HashSet<string>(new[]
         {
@@ -519,6 +521,7 @@ namespace Antiphon.Nightly
             "ALLUSERSPROFILE", "PUBLIC", "TEMP", "TMP", "TMPDIR", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TZ",
             "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR", "DOTNET_ROOT", "DOTNET_CLI_HOME", "NUGET_PACKAGES",
             "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "CLAUDE_CONFIG_DIR",
+            "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_GIT_BASH_PATH",
         }, StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
@@ -597,6 +600,8 @@ namespace Antiphon.Nightly
                 // Local repo, reviewed by commit range.
                 environment.Add(Pair(KeyVariable, null));
                 environment.Add(Pair(TokenVariable, null));
+                // Review r1 D-2: the Review__ prefix would keep a sign-in client secret from an earlier --sign-in run; no GitHub here.
+                environment.Add(Pair(OAuthSecretVariable, null));
                 environment.Add(Pair("Review__CodeHosts__Repos__0__Repo", repo));
                 environment.Add(Pair("Review__CodeHosts__Repos__0__Host", "local"));
                 environment.Add(Pair("Review__CodeHosts__Repos__0__LocalPath", o.MirrorPath));
