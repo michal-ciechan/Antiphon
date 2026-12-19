@@ -266,7 +266,7 @@ public sealed class C2440WorkspacePoolVisibilityTests
         var pipeline = new AgentTaskPipelineStatusService(store, settings,
             new AreaMapLoader(settings, NullLogger<AreaMapLoader>.Instance), fleet.Clock, directory: fleet.Directory);
         var feed = new AttentionService(new AttentionStore(db), fleet.Directory.Local, Options.Create(new SupervisionSettings()),
-            settings, fleet.Clock, NullLogger<AttentionService>.Instance, runnerDirectory: fleet.Directory,
+            settings, fleet.Clock, NullLogger<AttentionService>.Instance, runnerDirectory: new AlarmDirectory(fleet.Directory),
             attention: Options.Create(new AttentionSettings { SeatWatchEnabled = false }));
 
         async Task<(bool Catalogue, bool Pipeline, int Warnings)> ReadAsync()
