@@ -723,6 +723,87 @@ public partial class AgentTaskDeliveryWatchdogTests
         stopper.Killed.ShouldContain(sessionId);
     }
 
+    /// <summary>
+    /// CARD-2582 (task db58308e): the complete Codex boot pointer is transcript seq 1, the delegate
+    /// worked, reported done and ended its turn, and the queue row still reads Pending after two
+    /// attempts. A complete UserPrompt receipt is the delivery verdict; the row is stale.
+    /// </summary>
+    private static async Task<(AgentTask Task, Guid SessionId, string Pointer, string ApiCallId)> SeedC2582Async()
+    {
+        var task = await SeedDispatchedTaskAsync(dispatchedMinutesAgo: 98, kind: AgentKind.Codex);
+        var sessionId = task.AgentSessionId!.Value;
+        var dispatched = task.DispatchedAt!.Value;
+        var pointer = DelegationReportFormatter.BuildBriefPointer(
+            task, new DelegationSettings(), spillPath: "/tmp/antiphon/briefs/c2582.md", fullLength: 20_000,
+            agentKind: AgentKind.Codex);
+        await SeedBriefAsync(
+            sessionId, pointer, QueuedMessageStatus.Pending, deliveryAttempts: 2,
+            verdict: DeliveryVerdict.NoComposerEvidence, lastDeliveryStartedAt: dispatched.AddMinutes(1));
+        return (task, sessionId, pointer, $"msg_{Guid.NewGuid():N}");
+    }
+
+    [Test]
+    public async Task C2582_a_completed_turn_with_a_complete_pointer_receipt_settles_despite_a_pending_brief()
+    {
+        var (harness, stopper) = CreateHarness();
+        var (task, sessionId, pointer, apiCallId) = await SeedC2582Async();
+        await SeedEntryAsync(sessionId, TranscriptKinds.UserPrompt, pointer, task.DispatchedAt!.Value.AddMinutes(1));
+        await SeedEntryAsync(
+            sessionId, TranscriptKinds.AssistantText,
+            "Pushed 13246f22e.\n" + DelegationReportFormatter.ReportToken(task.Id, "done"),
+            DateTime.UtcNow.AddSeconds(-4), apiCallId: apiCallId);
+        await SeedEntryAsync(sessionId, TranscriptKinds.TurnEnd, null, DateTime.UtcNow.AddSeconds(-3), apiCallId: apiCallId);
+
+        await harness.FailNeverStartedAsync(CancellationToken.None);
+
+        await using var verify = CreateContext();
+        var settled = await verify.AgentTasks.SingleAsync(t => t.Id == task.Id);
+        settled.Status.ShouldBe(AgentTaskStatus.Succeeded, settled.FailureReason);
+        settled.ReportEvidence.ShouldBe(AgentTaskReportEvidence.Marked);
+        (settled.FailureReason ?? "").ShouldNotContain("never delivered");
+        stopper.Killed.ShouldNotContain(sessionId);
+    }
+
+    [Test]
+    public async Task C2582_a_complete_receipt_with_no_report_yet_is_left_dispatched()
+    {
+        // The CARD-0046 "response text still in flight" shape: a TurnEnd 3 s ago with an ApiCallId,
+        // inside the 120 s final-message grace, and no report text yet. Arm 2 defers.
+        var (harness, stopper) = CreateHarness();
+        var (task, sessionId, pointer, apiCallId) = await SeedC2582Async();
+        await SeedEntryAsync(sessionId, TranscriptKinds.UserPrompt, pointer, task.DispatchedAt!.Value.AddMinutes(1));
+        await SeedEntryAsync(sessionId, TranscriptKinds.TurnEnd, null, DateTime.UtcNow.AddSeconds(-3), apiCallId: apiCallId);
+
+        await harness.FailNeverStartedAsync(CancellationToken.None);
+
+        await using var verify = CreateContext();
+        var open = await verify.AgentTasks.SingleAsync(t => t.Id == task.Id);
+        open.Status.ShouldBe(AgentTaskStatus.Dispatched, open.FailureReason);
+        open.FailureReason.ShouldBeNull();
+        stopper.Killed.ShouldNotContain(sessionId);
+    }
+
+    [Test]
+    public async Task C2582_a_truncated_marked_pointer_still_fails_arm_1()
+    {
+        // R-1 / D-2: a marker hit on the head of the pointer is not a complete receipt.
+        var (harness, stopper) = CreateHarness();
+        var (task, sessionId, pointer, apiCallId) = await SeedC2582Async();
+        var truncated = pointer[..(pointer.Length / 2)];
+        PromptSubmissionMatch.IsConfirmedBy(pointer, truncated).ShouldBeTrue();
+        PromptSubmissionMatch.IsCompleteIn(pointer, truncated).ShouldBeFalse();
+        await SeedEntryAsync(sessionId, TranscriptKinds.UserPrompt, truncated, task.DispatchedAt!.Value.AddMinutes(1));
+        await SeedEntryAsync(sessionId, TranscriptKinds.TurnEnd, null, DateTime.UtcNow.AddSeconds(-3), apiCallId: apiCallId);
+
+        await harness.FailNeverStartedAsync(CancellationToken.None);
+
+        await using var verify = CreateContext();
+        var failed = await verify.AgentTasks.SingleAsync(t => t.Id == task.Id);
+        failed.Status.ShouldBe(AgentTaskStatus.Failed);
+        failed.FailureReason.ShouldContain("still queued Pending");
+        stopper.Killed.ShouldContain(sessionId);
+    }
+
     [Test]
     public async Task a_sent_brief_on_a_working_session_is_not_deferred()
     {
@@ -2605,6 +2686,28 @@ public partial class AgentTaskDeliveryWatchdogTests
         await db.SaveChangesAsync();
     }
 
+    /// <summary>CARD-2582: a brief row with an explicit typed body and delivery history.</summary>
+    private static async Task SeedBriefAsync(
+        Guid sessionId, string body, QueuedMessageStatus status, int deliveryAttempts,
+        DeliveryVerdict? verdict, DateTime? lastDeliveryStartedAt)
+    {
+        await using var db = CreateContext();
+        db.SessionQueuedMessages.Add(new SessionQueuedMessage
+        {
+            Id = Guid.NewGuid(),
+            AgentSessionId = sessionId,
+            Body = body,
+            Status = status,
+            Sequence = 1,
+            Origin = QueuedMessageOrigin.Delegation,
+            DeliveryAttempts = deliveryAttempts,
+            DeliveryVerdict = verdict,
+            LastDeliveryStartedAt = lastDeliveryStartedAt,
+            CreatedAt = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync();
+    }
+
     /// <summary>
     /// A real (non-housekeeping) UserPrompt after dispatch, no TurnEnd — <c>started</c> and
     /// <c>IsWorkingAsync</c> both true. The live miss's Codex compact-as-work shape.
@@ -2667,7 +2770,8 @@ public partial class AgentTaskDeliveryWatchdogTests
     }
 
     private static async Task SeedEntryAsync(
-        Guid sessionId, string kind, string? text, DateTime? timestamp, string? toolName = null)
+        Guid sessionId, string kind, string? text, DateTime? timestamp, string? toolName = null,
+        string? apiCallId = null)
     {
         await using var db = CreateContext();
         var seq = await db.TranscriptEntries
@@ -2684,6 +2788,7 @@ public partial class AgentTaskDeliveryWatchdogTests
             Role = kind == TranscriptKinds.UserPrompt ? "user" : "assistant",
             Text = text,
             ToolName = toolName,
+            ApiCallId = apiCallId,
             Timestamp = timestamp,
             CreatedAt = at,
             StopReason = kind == TranscriptKinds.TurnEnd ? "end_turn" : null,

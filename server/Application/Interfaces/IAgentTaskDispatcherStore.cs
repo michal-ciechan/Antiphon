@@ -43,7 +43,8 @@ public sealed record DeliverySessionSnap(
 /// <summary>The brief row the delivery watchdog reads. Untracked.</summary>
 public sealed record DeliveryBriefRow(
     Guid Id, DateTime CreatedAt, QueuedMessageStatus Status, int DeliveryAttempts,
-    DateTime? SentAt, DateTime? CanceledAt, DateTime? LastDeliveryStartedAt, DeliveryVerdict? DeliveryVerdict);
+    DateTime? SentAt, DateTime? CanceledAt, DateTime? LastDeliveryStartedAt, DeliveryVerdict? DeliveryVerdict,
+    string Body);
 
 /// <summary>An uncorrelated-report incident the delivery watchdog considers. Untracked.</summary>
 public sealed record UncorrelatedIncidentRow(Guid? SessionId, DateTime CreatedAt);
