@@ -831,6 +831,9 @@ public sealed partial class ReviewService(
     /// <summary>GitHub #308: the pending rounds to re-arm when the poller starts.</summary>
     internal Task<IReadOnlyList<ReviewPendingRoundRow>> PendingRoundsAsync(CancellationToken ct) => store.PendingRoundsAsync(ct);
 
+    /// <summary>CARD-2535: the runs waiting on checks, instance-wide, for the checks refresher.</summary>
+    internal Task<IReadOnlyList<Guid>> AwaitingChecksRunIdsAsync(CancellationToken ct) => store.AwaitingChecksRunIdsAsync(ct);
+
     // Polling and event deliveries already hold the repository gate.
     internal async Task RefreshAsync(Guid id, Action<CodeHostPullRequest>? onChange, CancellationToken ct,
         Action<CodeHostPullRequest, DateTime, ReviewThreadSyncResult>? onSync = null,
