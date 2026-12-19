@@ -67,6 +67,99 @@ public sealed class C2616PreviewWatchdogTests
         Run("mismatch").ShouldContain("mismatch status=2");
     }
 
+    // D-1 (Review d5dbaf5d): a failed or expired watchdog refuses the audit, but a helper
+    // whose absence is proved is still durably joined, so a later deploy can clear.
+    [Test]
+    public void Watchdog_failure_refuses_but_joins_a_removed_helper()
+    {
+        static string Read(string name) =>
+            File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", name)).Replace("\r\n", "\n");
+        static string Body(string text, string name)
+        {
+            var start = text.IndexOf("\n" + name + "() {\n", StringComparison.Ordinal);
+            start.ShouldBeGreaterThanOrEqualTo(0, name);
+            return text[(start + 1)..(text.IndexOf("\n}\n", start, StringComparison.Ordinal) + 3)];
+        }
+
+        var remote = Read("c590-remote.sh");
+        var retirement = Read("c1008-retirement.sh");
+        var functions = remote[remote.IndexOf("c1008_resolve_audit_cap() {", StringComparison.Ordinal)
+            ..remote.IndexOf("c1008_git_program() {", StringComparison.Ordinal)] +
+            remote[remote.IndexOf("c1008_preview_release() {", StringComparison.Ordinal)
+            ..remote.IndexOf("c1008_audit_checked() {", StringComparison.Ordinal)];
+        // Real lifecycle storage, join, phase end and deploy clearance replace the stubs.
+        var lifecycle = string.Concat(new[]
+        {
+            "c1609_custody", "c1609_persist", "c1609_read_canonical", "c1609_lifecycle_valid",
+            "c1609_phase_helper", "c1609_phase_helpers_joined", "c1609_phase_end", "c1609_receiptless_preview_exempt",
+        }.Select(x => Body(retirement, x))) + Body(remote, "c1609_load_retirement") +
+            Body(remote, "c1609_temp_retirement_clearable");
+
+        var result = LinuxShellResult("set -uo pipefail\n" + functions + Harness + lifecycle + Lifecycle +
+            "\n( lifecycle cut expiry error normal removal ) || { cat ./*.log; exit 90; }\n");
+        result.Exit.ShouldBe(0, result.Output);
+        var lines = result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        foreach (var name in new[] { "cut", "expiry", "error" })
+        {
+            lines.ShouldContain($"{name} status=2 refusal=1", $"{name}-refusal");
+            lines.ShouldContain($"{name} joined=[true] phase=0 clear=0 reason=", $"{name}-join-after-watch-failure");
+        }
+        lines.ShouldContain($"expiry watchdog {Owned}");
+        lines.ShouldContain("normal status=0 refusal=0");
+        lines.ShouldContain("normal joined=[true] phase=0 clear=0 reason=");
+        // Unverified removal stays fail-closed.
+        lines.ShouldContain("removal status=2 refusal=1");
+        lines.ShouldContain("removal joined=[false] phase=1 clear=1 reason=TempRetirementJournalUnknown");
+    }
+
+    // Each case owns a private retirement root whose lifecycle names an exited owner.
+    private const string Lifecycle = """
+
+        # Fake Docker reads the registered label; storage and join stay real.
+        eval "real_$(declare -f c1609_phase_helper)"
+        eval "real_$(declare -f c1609_phase_helpers_joined)"
+        c1609_phase_helper() { echo "$2" > label; note register; real_c1609_phase_helper "$@"; }
+        c1609_phase_helpers_joined() { note join; real_c1609_phase_helpers_joined; }
+        lifecycle() {
+            local scenario log status output timer ticks eof dir phase clear refusal
+            c1609_retirement_loaded=1
+            umask 022
+            for scenario in "$@"; do
+                log="$PWD/$scenario.log"
+                : > watch; : > identity; : > present
+                SERVER2_ROOT="$(pwd -P)/server-$scenario"
+                dir="$SERVER2_ROOT/retirement/$C1008_OPERATION"
+                mkdir -p -- "$dir" || bad mkdir
+                ticks="$(awk '{sub(/^.*\) /, ""); print $20}' "/proc/$$/stat")" || bad ticks
+                jq -ncS --arg op "$C1008_OPERATION" --argjson pid "$$" --arg ticks "$((ticks + 1))" --arg nonce "${owned:0:32}" '{
+                  schema:2,phase:"Preview",active:true,complete:true,readyPublished:false,daemon:"fixture-daemon",
+                  nonce:$nonce,operationId:$op,owner:{pid:$pid,startTicks:$ticks},children:[]}' > "$dir/lifecycle.json" || bad lifecycle
+                C1609_PHASE_ROOT=$dir C1609_PHASE_PID=$BASHPID C1609_PHASE_NONCE=${owned:0:32} C1609_READY_INVALIDATION_FAILED=0
+                c1008_volume() { echo '{}'; }
+                status=0
+                audit >out || status=$?
+                if [[ $scenario == cut ]]; then echo rescue >&7; fi
+                eof=0
+                builtin read -r -t 2 <&16 || eof=$?
+                [[ $eof == 1 ]] || bad lifetime
+                builtin read -r timer ticks <identity || bad missing-identity
+                local deadline=$((SECONDS + 2))
+                while live_timer; do (( SECONDS < deadline )) || bad survivor; done
+                refusal=0
+                grep -qx 'audit check=preview-helper status=2 repo=.' out && refusal=1
+                note "status=$status refusal=$refusal"
+                phase=0; c1609_phase_end || phase=$?
+                C1609_PHASE_ROOT=
+                c1008_volume() { echo null; }
+                clear=0; c1609_clear_reason=
+                c1609_temp_retirement_clearable >/dev/null || clear=$?
+                note "joined=$(jq -c '[.children[].joined]' "$dir/lifecycle.json") phase=$phase clear=$clear reason=${c1609_clear_reason:-}"
+                cat "$log"
+                ! grep -q ' invalid ' "$log" || return 90
+            done
+        }
+        """;
+
     // The owner has an independent read end of life. Only the timer writes it. Even the
     // old grandchild must exit before we return a result, including on the expected red.
     private const string Harness = """
@@ -122,6 +215,13 @@ public sealed class C2616PreviewWatchdogTests
                     echo repositories=1
                     if [[ $scenario == client ]]; then return 124; fi ;;
                 inspect)
+                    if [[ $2 == c1008-preview-* ]]; then
+                        # The pre-create check runs before this run registers its label.
+                        local registered=$(<label)
+                        if [[ -s present && $2 == "c1008-preview-${registered/:/-}" ]]; then echo '[{}]'; return 0; fi
+                        echo "Error: No such object: $2" >&2
+                        return 1
+                    fi
                     [[ $2 == "$owned" && -s present ]] || return 1
                     local actual=$(<label)
                     if [[ $scenario == mismatch ]]; then actual=foreign; fi
@@ -261,7 +361,7 @@ public sealed class C2616PreviewWatchdogTests
                     $2=="register" { r++ } $2=="client" { c++ } $2~/^client-exit=/ { e++ }
                     $2~/^watch=/ { w++ } $2=="rm" { d++ } $2=="join" { j++ }
                     END { if (r!=1 || c!=1 || e!=1 || w!=1 || d!=(mode=="mismatch"?0:1) || j>1 ||
-                        (mode~/^(normal|again|inventory|signal|client|join|mismatch)$/ && j!=1)) exit 1 }
+                        (mode~/^(normal|again|inventory|signal|client|join|mismatch|cut|expiry|error)$/ && j!=1)) exit 1 }
                 ' "$log" || return 90
             done
         }
