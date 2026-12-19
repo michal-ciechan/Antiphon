@@ -564,6 +564,144 @@ public class PhoneHomeLaunchTransportTests
         (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == world.TaskId)).RemoteWorktreePath.ShouldBeNull();
     }
 
+    // CARD-2618. The server's own phone-home admission gate refuses a request before its frame
+    // is written. Inside the launch's Start-to-ready segment that refusal is retried at 1, 2 and
+    // 4 s on the service clock: the Launch is re-sent before its ack, readiness is re-awaited on
+    // the same adapter after it. A runner answer (its wire 429 included) is never retried.
+    [Test]
+    public async Task C2618_Readiness_read_refused_before_send_retries_and_ends_Running()
+    {
+        await using var world = await LaunchWorld.CreateAsync(limits: new PhoneHomeLimits(MaxInFlightRequests: 2));
+        world.HoldExitWatch();
+        var held = world.HoldAsync();
+
+        var launch = world.Launch();
+        await world.WaitForAdmissionRetriesOrEndAsync(launch, 1);
+
+        launch.IsCompleted.ShouldBeFalse($"the refused readiness read is retried; the launch ended: {launch.Exception?.GetBaseException()}");
+        (await world.ReadAdmissionRetryWarningsAsync()).ShouldHaveSingleItem().Detail.ShouldContain("attempt 1");
+        world.PeerA.RequestCount(PhoneHomeOperation.Snapshot).ShouldBe(0);
+        world.PeerA.Launches.Count.ShouldBe(1);
+
+        await world.ReleaseHeldAsync(held);
+        var error = await world.AdvanceUntilEndedAsync(launch);
+
+        var session = await world.ReadSessionAsync();
+        error.ShouldBeNull();
+        session.Status.ShouldBe(SessionStatus.Running);
+        world.PeerA.Launches.Count.ShouldBe(1, "an acknowledged launch only re-awaits readiness");
+        world.PeerA.RequestCount(PhoneHomeOperation.Snapshot).ShouldBeGreaterThanOrEqualTo(1);
+        world.PeerA.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(0);
+        (await world.ReadKillIntentsAsync()).ShouldBeEmpty();
+        (await world.ReadAdmissionRetryWarningsAsync()).Count.ShouldBe(1);
+    }
+
+    [Test]
+    public async Task C2618_Launch_refused_before_send_is_resent_once_admitted()
+    {
+        await using var world = await LaunchWorld.CreateAsync(limits: new PhoneHomeLimits(MaxInFlightRequests: 2));
+        world.HoldExitWatch();
+        var held = new[] { world.HoldAsync(), world.HoldAsync() };
+
+        var launch = world.Launch();
+        await world.WaitForAdmissionRetriesOrEndAsync(launch, 1);
+
+        launch.IsCompleted.ShouldBeFalse($"the refused Launch is re-sent; the launch ended: {launch.Exception?.GetBaseException()}");
+        world.PeerA.Launches.Count.ShouldBe(0);
+        (await world.ReadAdmissionRetryWarningsAsync()).ShouldHaveSingleItem().Detail.ShouldContain("attempt 1");
+
+        await world.ReleaseHeldAsync(held);
+        var error = await world.AdvanceUntilEndedAsync(launch);
+
+        var session = await world.ReadSessionAsync();
+        error.ShouldBeNull();
+        session.Status.ShouldBe(SessionStatus.Running);
+        world.PeerA.Launches.Count.ShouldBe(1);
+        SessionGeneration.Equal(AcceptedStartedAtOf(world.PeerA.Launches[0]), world.Generation)
+            .ShouldBeTrue("the re-sent Launch carries the accepted generation fence");
+        world.PeerA.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(0);
+        (await world.ReadKillIntentsAsync()).ShouldBeEmpty();
+        (await world.ReadAdmissionRetryWarningsAsync()).Count.ShouldBe(1);
+    }
+
+    [Test]
+    public async Task C2618_Retries_are_bounded_on_the_service_clock()
+    {
+        // The C2584 world: the exit watch holds the only slot, so the gate never frees.
+        await using var world = await LaunchWorld.CreateAsync(kind: AgentKind.Codex,
+            limits: new PhoneHomeLimits(MaxInFlightRequests: 1));
+        world.PeerA.SilentFor(PhoneHomeOperation.Get);
+
+        var launch = world.Launch();
+        await world.WaitForAdmissionRetriesOrEndAsync(launch, 1);
+        launch.IsCompleted.ShouldBeFalse($"the refused readiness read is retried; the launch ended: {launch.Exception?.GetBaseException()}");
+
+        await world.AdvanceUntilAdmissionRetriesAsync(launch, 2, TimeSpan.FromSeconds(1.5));
+        await world.AdvanceUntilAdmissionRetriesAsync(launch, 3, TimeSpan.FromSeconds(2.5));
+        var warnings = await world.ReadAdmissionRetryWarningsAsync();
+        warnings.Count.ShouldBe(3);
+        // Each delay starts after its warning is saved, stamped on the service clock.
+        (warnings[1].At - warnings[0].At).ShouldBeInRange(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1.5));
+        (warnings[2].At - warnings[1].At).ShouldBeInRange(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2.5));
+
+        await world.AdvanceClockToAsync(warnings[2].At + TimeSpan.FromSeconds(3.9));
+        launch.IsCompleted.ShouldBeFalse("the third backoff is 4 s");
+        (await world.ReadAdmissionRetryWarningsAsync()).Count.ShouldBe(3);
+
+        var error = await world.AdvanceUntilEndedAsync(launch);
+        error.ShouldBeOfType<PhoneHomeTransportException>().Code.ShouldBe(PhoneHomeProblemTypes.RequestLimit);
+        var details = (await world.ReadAdmissionRetryWarningsAsync()).Select(w => w.Detail).ToList();
+        details.Count.ShouldBe(3, "the retries are bounded");
+        details[0].ShouldContain("attempt 1");
+        details[1].ShouldContain("attempt 2");
+        details[2].ShouldContain("attempt 3");
+        world.PeerA.RequestCount(PhoneHomeOperation.Snapshot).ShouldBe(0);
+        world.PeerA.Launches.Count.ShouldBe(1);
+        world.PeerA.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(0);
+        (await world.ReadKillIntentsAsync()).ShouldBe([world.Pending]);
+        (await world.ReadSessionAsync()).Status.ShouldBe(SessionStatus.Failed);
+    }
+
+    [Test]
+    public async Task C2618_Stop_during_backoff_cancels_the_retry_and_launches_nothing()
+    {
+        await using var world = await LaunchWorld.CreateAsync(limits: new PhoneHomeLimits(MaxInFlightRequests: 2));
+        world.HoldExitWatch();
+        var held = new[] { world.HoldAsync(), world.HoldAsync() };
+
+        var launch = world.Launch();
+        await world.WaitForAdmissionRetriesOrEndAsync(launch, 1);
+        launch.IsCompleted.ShouldBeFalse($"the refused Launch is re-sent; the launch ended: {launch.Exception?.GetBaseException()}");
+
+        // The gate also refuses the cancel-launch kill; the stop still marks the row.
+        (await world.StopAsync(default)).ShouldBeFalse();
+        (await world.ReadSessionAsync()).Status.ShouldBe(SessionStatus.Stopping);
+
+        await world.ReleaseHeldAsync(held);
+        var error = await world.AdvanceUntilEndedAsync(launch);
+
+        error.ShouldBeOfType<ConflictException>().Code.ShouldBe("specialist_start_intent_revoked");
+        world.PeerA.Launches.Count.ShouldBe(0, "a stop during the backoff wins over the retry");
+        world.PeerA.Sessions.ShouldBeEmpty();
+        (await world.ReadAdmissionRetryWarningsAsync()).Count.ShouldBe(1);
+        (await world.ReadSessionAsync()).Status.ShouldNotBeOneOf(SessionStatus.Running, SessionStatus.Starting);
+    }
+
+    [Test]
+    public async Task C2618_Runner_429_on_readiness_is_not_retried()
+    {
+        await using var world = await LaunchWorld.CreateAsync(kind: AgentKind.Codex);
+        world.PeerA.Reply = request => request.Operation == PhoneHomeOperation.Snapshot ? Refusal(request) : null;
+
+        var error = await world.AdvanceUntilEndedAsync(world.Launch());
+
+        error.ShouldBeOfType<ConflictException>().Code.ShouldBe(PhoneHomeProblemTypes.RequestLimit);
+        world.PeerA.RequestCount(PhoneHomeOperation.Snapshot).ShouldBe(1, "the runner answered; its 429 is not retried");
+        (await world.ReadAdmissionRetryWarningsAsync()).ShouldBeEmpty();
+        world.PeerA.Launches.Count.ShouldBe(1);
+        (await world.ReadSessionAsync()).Status.ShouldBe(SessionStatus.Failed);
+    }
+
     [Test]
     public async Task C2584_Failed_task_is_orphan_despite_pool_pointer_but_a_successful_warm_seat_is_owned()
     {
@@ -1265,6 +1403,79 @@ public class PhoneHomeLaunchTransportTests
             catch (Exception ex)
             {
                 return ex;
+            }
+        }
+
+        // CARD-2618 fixture: requests that hold phone-home admission slots until the test answers them.
+        private int _exitWatchGets;
+
+        /// <summary>Leaves only the first Get (the exit watch's, issued inside Start) in flight.</summary>
+        public void HoldExitWatch() =>
+            PeerA.SilentWhen(f => f.Operation == PhoneHomeOperation.Get && Interlocked.Increment(ref _exitWatchGets) == 1);
+
+        /// <summary>One admitted Health request the peer leaves unanswered (the launch never issues Health).</summary>
+        public Task<PhoneHomeFrame> HoldAsync()
+        {
+            PeerA.SilentFor(PhoneHomeOperation.Health);
+            return _host.Directory.SnapshotLive()!.RequestAsync(PhoneHomeOperation.Health, null, CancellationToken.None);
+        }
+
+        /// <summary>Answers every held Health request and awaits them, so the slots are free before the clock moves.</summary>
+        public async Task ReleaseHeldAsync(params Task<PhoneHomeFrame>[] held)
+        {
+            foreach (var frame in PeerA.Incoming.ToArray()
+                .Where(f => f.Kind == PhoneHomeFrameKind.Request && f.Operation == PhoneHomeOperation.Health))
+                await PeerA.EmitAsync(Result(frame, new { status = "Healthy" }));
+            await Task.WhenAll(held).WaitAsync(TimeSpan.FromSeconds(10));
+        }
+
+        public async Task<List<(DateTime At, string Detail)>> ReadAdmissionRetryWarningsAsync()
+        {
+            await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(_schema.ConnectionString));
+            var rows = await db.AgentTaskEvents.AsNoTracking()
+                .Where(e => e.AgentTaskId == TaskId && e.Type == AgentTaskEventType.Warning
+                    && e.Detail != null && e.Detail.Contains("refused by the phone-home in-flight limit"))
+                .OrderBy(e => e.At)
+                .Select(e => new { e.At, e.Detail })
+                .ToListAsync();
+            return rows.Select(r => (r.At, r.Detail ?? "")).ToList();
+        }
+
+        /// <summary>Real-time wait (no clock movement) for <paramref name="count"/> admission retry warnings or the launch's end.</summary>
+        public async Task WaitForAdmissionRetriesOrEndAsync(Task launch, int count)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (!launch.IsCompleted && (await ReadAdmissionRetryWarningsAsync()).Count < count && DateTime.UtcNow < deadline)
+                await Task.Delay(20);
+        }
+
+        /// <summary>
+        /// Steps the service clock 100 ms at a time until <paramref name="count"/> admission retry
+        /// warnings exist, failing if that takes more than <paramref name="cap"/> of service time.
+        /// </summary>
+        public async Task AdvanceUntilAdmissionRetriesAsync(Task launch, int count, TimeSpan cap)
+        {
+            var started = Clock.GetUtcNow();
+            var deadline = DateTime.UtcNow.AddSeconds(20);
+            while ((await ReadAdmissionRetryWarningsAsync()).Count < count && !launch.IsCompleted
+                && Clock.GetUtcNow() - started <= cap && DateTime.UtcNow < deadline)
+            {
+                Clock.Advance(TimeSpan.FromMilliseconds(100));
+                await Task.Delay(20);
+            }
+
+            (await ReadAdmissionRetryWarningsAsync()).Count.ShouldBe(count,
+                $"admission retry {count} within {cap.TotalSeconds} s of service time; launch ended: {launch.Exception?.GetBaseException()}");
+        }
+
+        /// <summary>Steps the service clock to exactly <paramref name="target"/>, never past it.</summary>
+        public async Task AdvanceClockToAsync(DateTime target)
+        {
+            while (Clock.GetUtcNow().UtcDateTime < target)
+            {
+                var remaining = target - Clock.GetUtcNow().UtcDateTime;
+                Clock.Advance(remaining < TimeSpan.FromMilliseconds(100) ? remaining : TimeSpan.FromMilliseconds(100));
+                await Task.Delay(20);
             }
         }
 
