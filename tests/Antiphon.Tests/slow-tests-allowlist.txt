@@ -462,3 +462,6 @@ Antiphon.Tests.Application.SessionMessageQueueUnreadableDialogTests
 
 # CARD-2441: ReviewRecoveryWorld fixture with real Git refs and isolated PostgreSQL; Ready-debt rebind refusal matrix over lease-busy settlements.
 Antiphon.Tests.Application.C2441ReviewRebindAfterLeaseBusyTests
+
+# CARD-2463: PostLandMutationWorld with real Git and isolated PostgreSQL; SourceLanding dispatcher ticks over limiter-refused custody reads.
+Antiphon.Tests.Application.SourceLandingCapabilityDeferTests
