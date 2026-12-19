@@ -347,6 +347,30 @@ describe('the Deck tab (GitHub #218)', () => {
     await waitFor(() => expect(opened).toBe('?kind=release'))
   })
 
+  // CARD-2537 (A): a pinned member of a GitHub Enterprise deck links on that host: the server sends each member's URL and the
+  // reference keeps it (https, this repo and number).
+  test('C2537_enterprise_deck_members_link_to_their_own_host', async () => {
+    const linkedId = '66666666-6666-6666-6666-666666666666'
+    const linked = { ...summary, id: linkedId, kind: 'linked', kindLabel: 'Linked change',
+      members: [
+        { repo: 'acme/web', prNumber: 34, title: 'w', headSha: 'e'.repeat(40), moved: false, url: 'https://ghe.example.com/acme/web/pull/34' },
+        { repo: 'acme/api', prNumber: 12, title: 'a', headSha: 'c'.repeat(40), moved: false, url: 'https://ghe.example.com/acme/api/pull/12' },
+      ] }
+    server.use(
+      http.get('/api/review-preferences', () => HttpResponse.json({ login: 'dana', deckGeneration: null })),
+      http.get('/api/review-runs/:id/decks', () =>
+        HttpResponse.json({ runId, deckNode: null, decks: [linked], generation, state: 'ready', currentDeckId: linkedId })),
+      http.get('/api/review-runs/:id/decks/:deckId', () => HttpResponse.json({ ...detail, deck: linked })),
+    )
+    window.history.replaceState(null, '', `/reviews/${runId}?tab=deck&deck=${linkedId}`)
+    const { queryClient } = renderWithProviders(<DeckTab runId={runId} />)
+    await settleQueries(queryClient)
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: 'acme/web#34' })).toHaveAttribute('href', 'https://ghe.example.com/acme/web/pull/34'),
+    )
+    expect(screen.getByRole('link', { name: 'acme/api#12' })).toHaveAttribute('href', 'https://ghe.example.com/acme/api/pull/12')
+  })
+
   test('a picked version replaces only its slide', () => {
     const d = { ...detail, slideVersions: [{ slide: 0, version: 1, content: card('The change', 'Old') }] } as unknown as DeckDetail
     const story = storyAtVersions(d, { 0: 1 })

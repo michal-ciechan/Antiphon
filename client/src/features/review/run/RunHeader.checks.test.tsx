@@ -58,3 +58,17 @@ describe('GH337 run page checks', () => {
     expect(screen.queryByTestId('review-run-checks-panel')).toBeNull()
   })
 })
+
+// CARD-2537 D-1: the run header's code-host link takes the same checked URL as the reference, never the stored one as given.
+describe('CARD-2537 run header host link', () => {
+  it('C2537_run_header_host_link_takes_only_a_checked_url', async () => {
+    const run = await fake.getRun(runIdFor(612))
+    const detail = { ...run, subject: { ...run.subject, url: 'http://evil.example/x' } }
+    renderWithProviders(<RunHeader run={detail} now={now} onRefresh={() => {}} refreshing={false} />)
+    const github = 'https://github.com/lumen/payments-api/pull/612'
+    expect(screen.getByRole('link', { name: 'lumen/payments-api#612' })).toHaveAttribute('href', github)
+    const host = screen.getByRole('link', { name: detail.subject.host })
+    expect(host).toHaveAttribute('href', github)
+    expect(host).toHaveAttribute('rel', 'noopener noreferrer')
+  })
+})
