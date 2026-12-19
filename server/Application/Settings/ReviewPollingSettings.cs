@@ -38,6 +38,12 @@ public sealed class ReviewPollingSettings
     public int GateChecksRefreshMinutes { get; set; } = 10;
 
     /// <summary>
+    /// CARD-2535: seconds between the passes that read the runs waiting on checks again (at most 10 runs per pass), whether or not
+    /// polling is on. At least 30; 0 or less turns the checks refresh off. Read on every tick, so a change needs no restart.
+    /// </summary>
+    public int ChecksRefreshSeconds { get; set; } = 120;
+
+    /// <summary>
     /// GitHub #234: an accepted <c>/antiphon review</c> or <c>/antiphon recheck</c> is answered by the <c>eyes</c> reaction and the
     /// pending commit status only, with no conversation comment. True posts the old "Review started, round N queued." reply as well.
     /// A refused or failed command always gets its reply (and a <c>confused</c> reaction).

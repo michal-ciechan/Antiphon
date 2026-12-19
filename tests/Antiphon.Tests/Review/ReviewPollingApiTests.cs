@@ -708,6 +708,8 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
             {
                 s.Enabled = false;
                 s.IntervalSeconds = 600;
+                // CARD-2535 D-7: only a test's own refresher, on a fake clock, reads the runs waiting on checks.
+                s.ChecksRefreshSeconds = 0;
                 s.Repos = [new ReviewPollingRepo { Repo = Repo }];
             });
         }
