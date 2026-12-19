@@ -228,6 +228,8 @@ export type AttentionKind =
    * requester, the reason and each killed session with its age and server=known or server=absent.
    */
   | 'OperatorRunnerReset'
+  /** The runner's open quarantines block new workspace slot leases. */
+  | 'WorkspaceSlotPoolDegraded'
 
 /** Verbs the server already serves. The row names them so the client never infers them from kind. */
 export type AttentionAction =

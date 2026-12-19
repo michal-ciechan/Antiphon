@@ -121,7 +121,9 @@ At 01:13Z the investigation counted 5 open entries. At 01:40Z the same five were
 
 ### Count the open quarantines
 
-Read the ledger inside the standing runner container. The investigation used container `antiphon-runner-session-runner-1` and path `/work/workspace-slots/ledger.json`. Print only `dirId`, `slotId`, `class`, `reason`, `branch`, and `bytes`. Do not print paths, heads, errors, or file contents, and do not paste the ledger. The runner image (`docker/session-runner-grok/Dockerfile`, target `session-testing`) installs `jq` and does not install `python3`. This count runs `jq` inside the container. No command in this runbook runs `python3` on the server2 host.
+With CARD-2440 visibility deployed, first find the affected runner in `GET /api/session-runners` or the pipeline's `runners` array. Read [`workspaceSlotPool`](ops-http.md#runner-workspace-slots-card-0824-s1). The pool blocks new slot leases when `openQuarantines` exceeds `maxQuarantinedDirectories`. The pipeline shows both counts even when empty. Attention shows one `WorkspaceSlotPoolDegraded` warning per affected runner. A missing observation leaves the count unknown, so a disappearing warning alone cannot confirm recovery.
+
+If the count is unavailable or you need individual directory details, read the ledger inside the standing runner container. The investigation used container `antiphon-runner-session-runner-1` and path `/work/workspace-slots/ledger.json`. Print only `dirId`, `slotId`, `class`, `reason`, `branch`, and `bytes`. Do not print paths, heads, errors, or file contents, and do not paste the ledger. The runner image (`docker/session-runner-grok/Dockerfile`, target `session-testing`) installs `jq` and does not install `python3`. This count runs `jq` inside the container. No command in this runbook runs `python3` on the server2 host.
 
 On the server2 host, bash:
 
@@ -135,7 +137,7 @@ From the desktop, pwsh (PowerShell 7). The remote command is one single-quoted a
 ssh -o BatchMode=yes -o ConnectTimeout=30 mc@server2 'docker exec antiphon-runner-session-runner-1 jq -r ''[.quarantinedDirectories[]|select(.isOpen)] | "open \(length)", (.[] | "\(.dirId) \(.slotId) \(.class) \(.reason) \(.branch) \(.bytes)")'' /work/workspace-slots/ledger.json'
 ```
 
-`open` greater than 4 is the degraded pool. The 01:13Z rows, from the investigation table, were:
+Compare `open` with the runner's configured limit. At the default limit of 4, the fifth open directory blocks new leases. The investigation recorded these five directories at 01:13Z.
 
 | dirId | slotId | class / reason | branch | GiB |
 |---|---|---|---|---|

@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { apiGet, apiPost } from './client'
 import type { AgentModelLevel } from './agents'
 import type { AgentKind } from './boards'
+import type { SessionRunnerCatalogueEntry } from './sessionRunners'
 
 /**
  * Delegated agent tasks (feature 007). One task is one delegated unit of work — deliberately not a
@@ -679,6 +680,7 @@ export interface AgentTaskPipelineStageDto {
 
 export interface AgentTaskPipelineDto {
   asOf: string
+  runners?: SessionRunnerCatalogueEntry[]
   recommendationsAreAdvisory: boolean
   maxConcurrentTasks: number
   inFlightAgainstCap: number
