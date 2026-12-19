@@ -410,8 +410,10 @@ public sealed class DerivedImpactIndexTests
         ran.Exit.ShouldBe(0, ran.Text);
         using var json = JsonDocument.Parse(ran.Stdout);
         // CARD-2082 follow-up: a migration path also selects the path-scoped persistence model checks.
-        Strings(json.RootElement, "kinds").ShouldBe(["migrations", "persistence-model-checks"]);
+        // CARD-2016: and the contracts row, so the E2E contract snapshots run against the migrated schema.
+        Strings(json.RootElement, "kinds").ShouldBe(["contracts", "migrations", "persistence-model-checks"]);
         var classes = Strings(json.RootElement, "classes");
+        classes.ShouldContain("ContractSnapshotTests");
         var windows = WholeClasses(json.RootElement, "windowsFilters");
         var windowsOnly = await CommittedWindowsOnly();
         foreach (var name in HandMigrationClasses)
