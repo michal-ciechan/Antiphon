@@ -5,6 +5,7 @@ using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -309,6 +310,105 @@ public partial class ReviewPollingApiTests
             var approval = Summary(run, "bot-approve")!;
             approval.ShouldContain("not checked: ci-green, no-open-human-threads;", Case.Sensitive, "no awaited check passed: CI was not seen green");
             approval.ShouldContain("CI: 0/1 passed, build failed (FailedChecksBlock off)");
+        }
+        finally
+        {
+            policy.FailedChecksBlock = null;
+            factory.Host.RequiredChecks = null;
+            factory.Host.Checks.Clear();
+            factory.Host.ContainsPullRequest = null;
+            if (id is not null)
+                (await client.PostAsJsonAsync($"/api/review-runs/{id}/close", new { reason = "test done" })).EnsureSuccessStatusCode();
+        }
+    }
+
+    /// <summary>
+    /// CARD-2536 (R-3, D-1): a <c>check_run</c> that names a PR with no tracked run, and a <c>status</c> at its head (no PR), on an enrolled
+    /// repo are handled (routed as enrolled) but start no run and record no trigger decision. Two guards keep this right: the per-PR path
+    /// with no tracked run needs no head SHA, and a check event refreshes only an open tracked run. Green by design; its red is PC-1.
+    /// </summary>
+    [Test]
+    public async Task C2536_a_check_event_on_an_untracked_pr_of_an_enrolled_repo_starts_no_run_and_records_no_decision()
+    {
+        const string repo = "acme/c2536-checks";
+        const int number = 25360;
+        var identity = new CodeHostRepositoryIdentity(DefaultIdentity.Issuer, 2536);
+        var originalIdentity = factory.Host.RepositoryIdentity;
+        factory.Host.RepositoryIdentity = target => target.Repo == repo ? identity : originalIdentity?.Invoke(target);
+        factory.Host.ContainsPullRequest = (target, candidate) => target.Repo == repo && candidate == number;
+        factory.Host.Open(number, "Tidy the lease names", "dana", BaseSha, HeadSha, Files, Diff);
+        using var client = factory.CreateClient();
+        var services = factory.Services;
+        var snapshot = services.GetRequiredService<ReviewTriggerSnapshot>();
+        var dispatcher = services.GetRequiredService<ReviewTriggerDispatcher>();
+        await using var scope = services.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
+        var row = new ReviewTriggerRepository(ReviewHost.GitHub, identity.Key, repo, "acme", true, "ops", DateTimeOffset.UtcNow);
+        try
+        {
+            await store.SetEnrollmentAsync(row, default);
+            await snapshot.ReloadAsync(default);
+
+            await SendAsync("check_run", "completed", new
+            {
+                repository = new { id = identity.Id, full_name = repo },
+                check_run = new { id = 25360, name = "build", head_sha = HeadSha, conclusion = "success", pull_requests = new[] { new { number } } },
+            });
+            await SendAsync("status", null, new
+            {
+                repository = new { id = identity.Id, full_name = repo }, id = 25362, sha = HeadSha, context = "ci/lint", state = "failure",
+            });
+
+            (await RunsByPrInRepoAsync(client, repo, number)).ShouldBeEmpty("a check event never starts a run for an untracked PR");
+            (await store.DecisionsAsync(ReviewRunScope.Instance, identity.Key, number, null, 10, default))
+                .ShouldBeEmpty("a check event is not a start trigger: no decision is recorded for the untracked PR");
+        }
+        finally
+        {
+            await store.SetEnrollmentAsync(row with { Enrolled = false }, default);
+            await snapshot.ReloadAsync(default);
+            factory.Host.ContainsPullRequest = null;
+            factory.Host.RepositoryIdentity = originalIdentity;
+            factory.Host.Pr(number).Close();
+        }
+
+        async Task SendAsync(string type, string? action, object payload)
+        {
+            var evt = new ReviewWebhookEvent(type, action, JsonSerializer.SerializeToElement(payload), $"c2536-{Guid.NewGuid():N}", false);
+            (await dispatcher.HandleAsync(ReviewWebhookEvents.Map(evt, "/antiphon"), default, evt))
+                .ShouldBeTrue($"the {type} event routes to the enrolled repo (not vacuous)");
+        }
+    }
+
+    /// <summary>
+    /// CARD-2536 (R-4(a), D-2): with FailedChecksBlock off, one awaited check passed beside one that failed: the wait passes and the bot
+    /// approves, but CI was not green, so the approval keeps <c>ci-green</c> in its "not checked" list.
+    /// </summary>
+    [Test]
+    public async Task C2536_bot_approval_keeps_ci_green_not_checked_when_a_check_failed_beside_a_passed_one_and_failures_do_not_block()
+    {
+        const int number = 25361;
+        var pr = OpenCleanPr(number);
+        using var client = factory.CreateClient();
+        var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
+        string? id = null;
+        try
+        {
+            policy.FailedChecksBlock = false;
+            factory.Host.RequiredChecks = ["build", "lint"];
+            factory.Host.Checks[HeadSha] =
+            [
+                new CodeHostCheck("build", CodeHostCheckState.Passed, "https://ci.example/build/6", "success"),
+                new CodeHostCheck("lint", CodeHostCheckState.Failed, "https://ci.example/lint/6", "failure"),
+            ];
+            id = await StartRunAsync(client, number);
+
+            var run = await UntilRunAsync(client, id, r => pr.Read(p => p.Approvals.Contains(HeadSha)) && Summary(r, "bot-approve") is not null);
+            Node(run, 1, "await-checks").GetProperty("outcome").GetString().ShouldBe("checks-passed");
+            var approval = Summary(run, "bot-approve")!;
+            approval.ShouldContain("not checked: ci-green, no-open-human-threads;", Case.Sensitive, "lint failed: CI was not seen green");
+            approval.ShouldContain("CI: 1/2 passed, lint failed (FailedChecksBlock off)");
+            pr.Read(p => p.Approvals.Contains(HeadSha)).ShouldBeTrue("the waiver still approves");
         }
         finally
         {
