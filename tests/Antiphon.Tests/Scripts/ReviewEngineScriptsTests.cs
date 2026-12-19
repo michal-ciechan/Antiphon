@@ -282,15 +282,13 @@ public sealed class ReviewEngineScriptsTests
         // CARD-2204: the server builds under the build slot first; a failed build or a slot timeout (exit 4) starts nothing.
         var failed = new Machine { SlotExit = 1 };
         var run = Standalone(failed, "--mirror-path", Mirror);
-        (run.Exit, run.Error).ShouldBe((1, $"The server build failed (exit 1): dotnet build {Path.Combine(Source, "server")}.
-"));
+        (run.Exit, run.Error).ShouldBe((1, $"The server build failed (exit 1): dotnet build {Path.Combine(Source, "server")}.\n"));
         failed.Starts.ShouldBeEmpty();
         failed.Disk.File.Exists(PidFile).ShouldBeFalse();
 
         var noSlot = new Machine { SlotExit = 4 };
         run = Standalone(noSlot, "--mirror-path", Mirror, "--local-only");
-        (run.Exit, run.Error).ShouldBe((1, "The server build got no build slot (exit 4); nothing was started.
-"));
+        (run.Exit, run.Error).ShouldBe((1, "The server build got no build slot (exit 4); nothing was started.\n"));
         noSlot.Starts.ShouldBeEmpty();
     }
 
@@ -300,8 +298,7 @@ public sealed class ReviewEngineScriptsTests
         // CARD-2204: a local-only mirror with its remote removed printed git's error from git fetch origin.
         var machine = new Machine();
         machine.Disk.AddDirectory(Path.Combine(Mirror, ".git"));
-        machine.Answers["git -C " + Mirror + " remote"] = new ReviewToolResult(2, "", "error: No such remote 'origin'
-");
+        machine.Answers["git -C " + Mirror + " remote"] = new ReviewToolResult(2, "", "error: No such remote 'origin'\n");
         var run = Standalone(machine, "--mirror-path", Mirror, "--local-only", "--no-client");
 
         (run.Exit, run.Error).ShouldBe((0, ""));
