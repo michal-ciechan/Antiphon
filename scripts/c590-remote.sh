@@ -8979,7 +8979,7 @@ c1008_audit() {
 # that id is still running, so a helper --rm already removed is not killed.
 c1008_preview_release() {
     local id="" label="" cid="" inspected="" got="" running="" watch="" candidate=""
-    local writer reader status=0
+    local writer reader
     id="${c1008_preview_owned_id:-}"
     label="${c1008_preview_owned_label:-}"
     cid="${c1008_preview_cidfile:-}"
@@ -8993,10 +8993,13 @@ c1008_preview_release() {
     c1008_preview_cidfile=''
     c1008_preview_watch_pid=''
     c1008_preview_watch_fd=''
+    # Watchdog health is not helper cleanup. A broken or expired watch is
+    # recorded for finish to refuse; the return value covers cleanup only, so
+    # a helper proved absent is still durably joined.
     if [ -n "$watch" ]; then
-        [ -z "$writer" ] || exec {writer}>&- || status=1
-        [ -z "$reader" ] || exec {reader}<&- || status=1
-        wait "$watch" || status=1
+        [ -z "$writer" ] || exec {writer}>&- || c1008_preview_watch_failed=1
+        [ -z "$reader" ] || exec {reader}<&- || c1008_preview_watch_failed=1
+        wait "$watch" || c1008_preview_watch_failed=1
     fi
     if [ -z "$id" ] && [ -n "$cid" ] && [ -f "$cid" ]; then
         id="$(tr -d '[:space:]' < "$cid" 2>/dev/null || true)"
@@ -9013,11 +9016,11 @@ c1008_preview_release() {
             select(.Name==$name and .Config.Labels["io.antiphon.preview-audit"]==$label) |
             .Id | select(type=="string" and test("^[0-9a-f]{64}$"))')" || return 1
     fi
-    [[ "$id" =~ ^[0-9a-f]{64}$ ]] || return "$status"
-    [ -n "$label" ] || return "$status"
-    inspected="$(docker inspect "$id" 2>/dev/null)" || return "$status"
+    [[ "$id" =~ ^[0-9a-f]{64}$ ]] || return 0
+    [ -n "$label" ] || return 0
+    inspected="$(docker inspect "$id" 2>/dev/null)" || return 0
     got="$(printf '%s' "$inspected" | jq -r '.[0].Config.Labels["io.antiphon.preview-audit"] // empty' 2>/dev/null || true)"
-    [ "$got" = "$label" ] || return "$status"
+    [ "$got" = "$label" ] || return 0
     running="$(printf '%s' "$inspected" | jq -r '.[0].State.Running // empty' 2>/dev/null || true)"
     if [ "$running" = "true" ]; then
         docker kill "$id" >/dev/null 2>&1 || true
@@ -9026,7 +9029,7 @@ c1008_preview_release() {
     if docker inspect "$id" >/dev/null 2>&1; then
         return 1
     fi
-    return "$status"
+    return 0
 }
 
 c1008_preview_restore_traps() {
@@ -9079,6 +9082,8 @@ c1008_preview_finish() {
     c1008_preview_release || release_status=$?
     c1008_preview_restore_traps
     if [ "$release_status" = 0 ]; then c1609_phase_helpers_joined || release_status=1; fi
+    # Expiry or a broken watch refuses after the join, even if the client succeeded.
+    [ "${c1008_preview_watch_failed:-}" != 1 ] || release_status=1
     if [ "$release_status" != 0 ]; then
         printf 'audit check=preview-helper status=2 repo=.\n'
         return 2
@@ -9123,6 +9128,7 @@ c1008_audit_readonly() {
     c1008_preview_run_pid=''
     c1008_preview_watch_pid=''
     c1008_preview_watch_fd=''
+    c1008_preview_watch_failed=''
     c1008_preview_output_file=''
     facts="$(c1008_volume "$work")" || return 2
     if [ "$facts" = null ]; then
