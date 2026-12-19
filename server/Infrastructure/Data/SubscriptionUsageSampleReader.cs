@@ -13,6 +13,13 @@ public sealed class SubscriptionUsageSampleReader(AppDbContext db) : ISubscripti
             .Where(s => s.ParseStatus == SubscriptionUsageParseStatus.Parsed && s.RemainingPercent != null)
             .ToListAsync(ct);
 
+    // CARD-2246 S1: the pre-fix behaviour moved behind the new seam (loads every retained sample).
+    public async Task<IReadOnlyList<SubscriptionUsageSample>> LatestParsedPerKeyAsync(CancellationToken ct) =>
+        (await ParsedAsync(ct))
+            .GroupBy(s => (s.Provider, s.SubscriptionKey))
+            .Select(g => g.OrderByDescending(x => x.ObservedAt).First())
+            .ToList();
+
     public Task<SubscriptionUsageSample?> LatestParsedAsync(
         AgentKind provider, string subscriptionKey, CancellationToken ct) =>
         db.SubscriptionUsageSamples.AsNoTracking()

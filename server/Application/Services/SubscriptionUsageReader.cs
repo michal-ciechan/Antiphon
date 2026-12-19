@@ -21,13 +21,9 @@ public sealed class SubscriptionUsageReader
     public async Task<IReadOnlyList<SubscriptionUsageSnapshot>> GetLatestAsync(CancellationToken ct)
     {
         var now = _time.GetUtcNow().UtcDateTime;
-        var parsed = await _samples.ParsedAsync(ct);
+        var latest = await _samples.LatestParsedPerKeyAsync(ct);
 
-        return parsed
-            .GroupBy(s => (s.Provider, s.SubscriptionKey))
-            .Select(g => g.OrderByDescending(x => x.ObservedAt).First())
-            .Select(s => ToSnapshot(s, now))
-            .ToList();
+        return latest.Select(s => ToSnapshot(s, now)).ToList();
     }
 
     public async Task<SubscriptionUsageSnapshot?> GetLatestAsync(
