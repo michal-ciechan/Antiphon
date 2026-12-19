@@ -35,6 +35,8 @@ My actions: https://antiphon.example/reviews?q=author%3A%40me%20%28waiting%3Ame%
 - acme/web#9 · Red CI · CI failed: lint · [open](…)
 ```
 
+Digest and nudge messages name a person as `Name (@login)` when a display name is known, for example `needs Lee Park (@lee) approval`, and as `@login` otherwise (CARD-2577).
+
 ## Turning them on
 
 Setting `Review:Policy:Chasers` turns on both digests by default. **Every owning team gets a team digest even if you set only

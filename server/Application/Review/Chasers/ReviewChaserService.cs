@@ -228,7 +228,7 @@ public sealed class ReviewChaserService(
         if (gate.AssigneeLogin is { Length: > 0 } assignee)
         {
             to = "@" + assignee.TrimStart('@');
-            text = NudgeText(item, to, now);
+            text = NudgeText(item, ReviewChasers.Person(assignee, gate.AssigneeDisplayName), now);
             sentTo = await DeliverAsync(ReviewChasers.PersonalKind, assignee.TrimStart('@').ToLowerInvariant(), ReviewChasers.ForPersonal(policy.Value.Chasers), text, ct);
         }
         else if (gate.TeamKey is { Length: > 0 } teamKey)
@@ -260,7 +260,7 @@ public sealed class ReviewChaserService(
         return new ReviewNudgeResultDto(gate.Id, to, sentTo, now, now + NudgeCooldown, text);
     }
 
-    private string NudgeText(QueueItemDto item, string to, DateTime now)
+    private string NudgeText(QueueItemDto item, string who, DateTime now)
     {
         var run = item.Run;
         var reference = run.Subject.PrNumber is { } number ? $"{run.Subject.Repo}#{number}" : run.Subject.Repo;
@@ -269,7 +269,7 @@ public sealed class ReviewChaserService(
         var waited = item.SlaWorkingMinutes > 0
             ? $"waiting {Hours(item.AgeWorkingMinutes)} of a {Hours(item.SlaWorkingMinutes)} SLA (working time)"
             : $"waiting {Hours(item.AgeWorkingMinutes)} (working time)";
-        return $"@{run.Subject.AuthorLogin.TrimStart('@')} asks {to} to look at {pr} \"{run.Subject.Title}\": " +
+        return $"{ReviewChasers.Person(run.Subject.AuthorLogin, run.Subject.AuthorDisplayName)} asks {who} to look at {pr} \"{run.Subject.Title}\": " +
                $"{ReviewOpenGateDto.TitleFor(item.Gate.Kind, null)}, {waited}. [Open in Antiphon]({baseUrl}/reviews/{run.Id})";
     }
 
