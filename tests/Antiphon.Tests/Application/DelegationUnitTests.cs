@@ -634,6 +634,57 @@ public class DelegationReportFormatterTests
         (first < 0 || first == last).ShouldBeTrue();
     }
 
+    /// <summary>
+    /// CARD-2583 D-2: a land resolver child's goal ends with a push step, so its brief tells it to commit and push
+    /// exactly as the goal names, and never carries the no-commit line, the commit line or the runner branch contract.
+    /// </summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void C2583_land_resolver_brief_has_one_publication_contract(bool runnerBound)
+    {
+        var task = NewTask();
+        task.Role = AgentTaskRole.Merge;
+        task.Workspace = WorkspaceMode.Worktree;
+        task.ParentTaskId = Guid.NewGuid();
+        task.RequestedWorktreeBaseMode = RequestedWorktreeBaseMode.Target;
+        task.WorktreeBaseRequestedRef = "07ed14d6aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        task.CommitOnSettle = CommitOnSettlePolicy.Never;
+        if (runnerBound)
+        {
+            task.RunnerId = "server2";
+            task.RemoteWorktreePath = "/work/worktrees/ws-1";
+            task.WorktreeBranch = "feat/card-task-7f3a2b91";
+        }
+        AgentTaskService.IsLandResolverChild(task).ShouldBeTrue("the fixture row has the land child shape");
+
+        var brief = DelegationReportFormatter.BuildBrief(task, Settings);
+
+        brief.ShouldContain(DelegationReportFormatter.LandResolverPublishLine);
+        brief.ShouldNotContain(DelegationReportFormatter.DoNotCommitLine);
+        brief.ShouldNotContain(DelegationReportFormatter.SharedWriteCommitLine);
+        brief.ShouldNotContain("--- runner branch contract ---");
+    }
+
+    /// <summary>CARD-2583 D-2: a hand-made Merge Worktree row without a start ref is not a land child (CARD-2472).</summary>
+    [Test]
+    public void C2583_hand_made_merge_worktree_brief_keeps_the_do_not_commit_line()
+    {
+        var task = NewTask();
+        task.Role = AgentTaskRole.Merge;
+        task.Workspace = WorkspaceMode.Worktree;
+        task.ParentTaskId = Guid.NewGuid();
+        task.RequestedWorktreeBaseMode = RequestedWorktreeBaseMode.Target;
+        task.WorktreeBaseRequestedRef = null;
+        task.CommitOnSettle = CommitOnSettlePolicy.Never;
+        AgentTaskService.IsLandResolverChild(task).ShouldBeFalse("no start ref, so not a land child");
+
+        var brief = DelegationReportFormatter.BuildBrief(task, Settings);
+
+        brief.ShouldContain(DelegationReportFormatter.DoNotCommitLine);
+        brief.ShouldNotContain(DelegationReportFormatter.LandResolverPublishLine);
+    }
+
     [Test]
     public void reported_repository_paths_normalize_relative_and_absolute_windows_forms()
     {

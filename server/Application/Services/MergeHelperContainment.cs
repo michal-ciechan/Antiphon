@@ -14,6 +14,9 @@ namespace Antiphon.Server.Application.Services;
 internal static class MergeHelperContainment
 {
     internal const string UnconfirmedCode = "merge_helper_containment_unconfirmed";
+
+    /// <summary>CARD-2583 D-5: a land child reported done, yet the target lacks R and the owner branch never moved.</summary>
+    internal const string UnpublishedCode = "merge_helper_unpublished";
     private const int FirstParentWalkLimit = 1000;
 
     internal enum Verdict { Supersede, Uncontained, Unconfirmed }

@@ -143,9 +143,9 @@ public partial class AgentTaskReplyIntegrationTests
     /// shape on the real spawner), dispatched into its own worktree the way the dispatcher provisions one.
     /// </summary>
     private static async Task<LandChild> SeedLandChildAsync(TestScopeFactory factory, ScratchGitRepo repo, Guid ownerId,
-        string startRef)
+        string startRef, Guid? parentSessionId = null)
     {
-        var (task, sessionId) = await SeedDispatchedTaskAsync(repo.Path, configure: t =>
+        var (task, sessionId) = await SeedDispatchedTaskAsync(repo.Path, parentSessionId, configure: t =>
         {
             t.RootTaskId = ownerId;
             t.ParentTaskId = ownerId;

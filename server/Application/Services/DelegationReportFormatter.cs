@@ -141,6 +141,15 @@ public static class DelegationReportFormatter
         "Do NOT commit or push. Leave your changes in the working tree for the caller to review, and name every file you changed in your report.";
 
     /// <summary>
+    /// CARD-2583 D-2: the one publication contract of a land resolver child
+    /// (<see cref="AgentTaskService.IsLandResolverChild"/>), whose goal ends with its own push step.
+    /// </summary>
+    internal const string LandResolverPublishLine =
+        "This is a land conflict-resolution seat. When your goal's steps succeed, commit the resolution and push it exactly "
+        + "as the goal's push step names; a staged or uncommitted resolution is not done. If you cannot commit and push it, "
+        + "report blocked or failed with the reason, never done.";
+
+    /// <summary>
     /// The full brief: marker, metadata, the caller's goal verbatim, then the reporting contract.
     /// Composed SERVER-SIDE so a calling agent cannot forget it and every delegate gets the same one.
     /// </summary>
