@@ -84,11 +84,18 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         _root = string.IsNullOrWhiteSpace(workRoot) ? Path.Combine(Path.GetTempPath(), "antiphon-review-api") : workRoot;
     }
 
+    /// <summary>CARD-2316: the handle a first launch runs under, minted now so the walk commits it before the call starts.</summary>
+    public string? ReserveHandle(ReviewAgentRequest request) => HandlePrefix + Guid.NewGuid().ToString("N");
+
     public Task<ReviewAgentResult> RunAsync(ReviewAgentRequest request, CancellationToken ct)
     {
         Forget();
         if (request.Handle is { Length: > 0 } handle)
             return Task.FromResult(Poll(request, handle));
+        // CARD-2316: a launch under a reservation already running here (its walk lost the acknowledgement) polls that call.
+        var reserved = request.ReservedHandle is { Length: > 0 } r && r.StartsWith(HandlePrefix, StringComparison.Ordinal) ? r : null;
+        if (reserved is not null && _runs.ContainsKey(reserved))
+            return Task.FromResult(Poll(request, reserved));
 
         var options = _settings.Value;
         var api = options.Api;
@@ -100,12 +107,13 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
             ?? throw new ReviewAgentRunnerException($"Reviewer {request.GroupKey} was not started: {ReviewAgentSettings.SectionName}:Api:Dialect " +
                 $"'{api.Dialect}' is not served; use {ReviewCompletionDialects.AnthropicMessages} or {ReviewCompletionDialects.OpenAiChat}.");
         var endpoint = Endpoint(api, model.Value);
-        var id = Guid.NewGuid().ToString("N");
+        var id = reserved?[HandlePrefix.Length..] ?? Guid.NewGuid().ToString("N");
         var key = HandlePrefix + id;
         // GitHub #173 follow-up: single shot, or the tool loop when the context plan says the pack is insufficient (ToolLoop plan).
         var toolLoop = api.ToolLoopFor(request.ToolLoop, request.PackCoverage);
         var run = new Run(id, endpoint.Model) { ToolLoop = toolLoop };
-        _runs[key] = run;
+        if (!_runs.TryAdd(key, run))
+            return Task.FromResult(Poll(request, key));
         // GitHub #162: the first reviewer per run iteration, endpoint and model writes the shared prefix; the others follow it.
         var (lead, follow) = _warmups.Join($"{request.RunId:N}/{request.Iteration}/api/{endpoint.Provider}/{endpoint.Dialect}/{endpoint.Model}");
         run.Lead = lead;
@@ -238,7 +246,8 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         CancellationTokenSource? stop, abandon;
         lock (run)
         {
-            if (run.Stopped || run.Taken)
+            // CARD-2316: a taken call is still open (so unbilled) when its receipt never committed; its usage is returned once.
+            if (run.Stopped)
                 return null;
             run.Stopped = true;
             if (run.FinishedAt is not null)

@@ -121,7 +121,10 @@ public class ReviewSupersededUsageTests
             var third = await runner.RunAsync(taken, CancellationToken.None);
             await runner.Completion(third.Handle!)!.WaitAsync(TimeSpan.FromSeconds(30));
             (await runner.RunAsync(taken with { Handle = third.Handle }, CancellationToken.None)).Status.ShouldBe(ReviewAgentStatus.Completed);
-            (await runner.StopAsync(third.Handle!, CancellationToken.None)).ShouldBeNull("its walk already recorded the usage");
+            // CARD-2316 (D-11): a taken call is billed by the commit that closes its item, after which Refresh no longer lists it; while
+            // it is still listed its receipt never committed, so the stop returns its usage, once.
+            (await runner.StopAsync(third.Handle!, CancellationToken.None)).ShouldNotBeNull("its receipt may not have committed").CostUsd.ShouldBe(0.2m);
+            (await runner.StopAsync(third.Handle!, CancellationToken.None)).ShouldBeNull("each handle is stopped once");
         }
         finally
         {
