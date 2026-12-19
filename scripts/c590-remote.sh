@@ -7098,7 +7098,7 @@ c1008_resolve_audit_cap() {
 }
 
 c1008_git_program() {
-    local program insert file stub
+    local LC_ALL=C program insert file stub prefix suffix
     program="$(cat <<'C1008_GIT'
 # CARD-1105 / CARD-1316. One overall budget for the whole audit. A clean standing
 # server2 volume (800 repositories) measured 5225 s, so the default is 10800 s
@@ -8745,11 +8745,13 @@ C1008_GIT
             stub=$'# C1609_CONTENT_AUDIT_INSERT\nc1609_prepare_common() { c1609_skip_publication=0; }\nc1609_consider_fetch_head() { consider_pseudoref "$1" FETCH_HEAD; }\nc1609_list_offenders() { :; }\nc1609_finish_blocks() { :; }'
             case "$program" in
                 *"$stub"*)
-                    before="${program%%"$stub"*}"
-                    after="${program#*"$stub"}"
-                    case "$after" in
+                    # The first match gives the byte offset. A second #*stub
+                    # search retries the glob at every possible prefix length.
+                    prefix="${program%%"$stub"*}"
+                    suffix="${program:${#prefix}+${#stub}}"
+                    case "$suffix" in
                         *"$stub"*) ;;
-                        *) program="${before}${insert}${after}" ;;
+                        *) program="${prefix}${insert}${suffix}" ;;
                     esac
                     ;;
             esac
