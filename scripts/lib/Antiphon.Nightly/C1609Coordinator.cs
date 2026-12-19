@@ -73,7 +73,7 @@ namespace Antiphon.Nightly
             }
 
             /// <summary>Get-C1609ProofSetDigest: the digest of a staged proof set (each proof and bundle name and its SHA-256).</summary>
-            private string ProofSetDigest(string directory)
+            private string ProofSetDigest(string directory, C1609ProofFiles bindings)
             {
                 var lines = new List<string>();
                 foreach (var file in _files.Directory.EnumerateFileSystemEntries(directory))
@@ -82,9 +82,10 @@ namespace Antiphon.Nightly
                     if (string.Equals(name, "host-proof.log", StringComparison.Ordinal)) continue;
                     if (!Regex.IsMatch(name, "^[0-9a-f]{64}(\\.bundle)?$") || (_files.FileInfo.New(file).Attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
                         throw Refuse("proof-custody");
-                    lines.Add(name + " " + _proof.FileSha256(file));
+                    lines.Add(name + " " + bindings.Include(file, _proof));
                 }
                 if (lines.Count == 0) throw Refuse("proof-empty");
+                if (lines.Count != bindings.Count) throw Refuse("proof-custody");
                 var array = lines.ToArray();
                 Array.Sort(array, StringComparer.Ordinal);
                 return C1609HostProof.Sha256(string.Join("\n", array) + "\n");
@@ -147,6 +148,7 @@ namespace Antiphon.Nightly
 
                 var previousDirectory = "";
                 var previousDigest = "none";
+                C1609ProofFiles bindings = null;
                 var objectDigest = C1609HostProof.Sha256("");
                 var nonces = new HashSet<string>(StringComparer.Ordinal);
                 var lineBuffer = "";
@@ -224,8 +226,12 @@ namespace Antiphon.Nightly
                                         var destination = Join(evidenceRoot, "exchange-" + exchange);
                                         _files.Directory.CreateDirectory(destination);
                                         var remaining = RemainingMs(proofStartedAt);
-                                        var exports = (ProofExports ?? RetireProofExports)(destination, run, operation, "true", projectId, true, remaining, previousDirectory,
-                                            requiredDigest, kind == "renew", phase);
+                                        bindings = new C1609ProofFiles();
+                                        var exports = ProofExports == null
+                                            ? RetireProofExports(destination, run, operation, "true", projectId, true, remaining, previousDirectory,
+                                                requiredDigest, kind == "renew", phase, bindings)
+                                            : ProofExports(destination, run, operation, "true", projectId, true, remaining, previousDirectory,
+                                                requiredDigest, kind == "renew", phase);
                                         RemainingMs(proofStartedAt);
                                         if (exports.Count != 4) throw Refuse("network-deadline");
                                         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -238,7 +244,7 @@ namespace Antiphon.Nightly
                                         if (values.Count != 4) throw Refuse("proof-response");
                                         var name = Path.GetFileName(values["C1008_HOST_PROOF"]);
                                         previousDirectory = Join(destination, name);
-                                        previousDigest = ProofSetDigest(previousDirectory);
+                                        previousDigest = ProofSetDigest(previousDirectory, bindings);
                                         objectDigest = requiredDigest;
                                         response = "C1609_PROOF_RESPONSE " + exchange + " " + name + " " + values["C1008_OPERATION_STARTED"] + " " + values["C1609_PROOF_NONCE"] + " "
                                             + values["C1609_PROOF_INVENTORY"] + " " + previousDigest + " " + prior + " " + requiredDigest;
@@ -283,6 +289,7 @@ namespace Antiphon.Nightly
                                                     throw Refuse("control-origin");
                                                 var approved = allowed.Select(RollingPs.Str).ToArray();
                                                 var rows = C1609HostProof.ReadPrivateOriginLines(_files.File.ReadAllText(Join(inventoryDirectory, "private-origins.txt")));
+                                                if (!bindings.Covers(rows)) throw Refuse("proof");
                                                 // Share only the live refs. Every control nonce needs a fresh observation of each exact URL.
                                                 var advertisements = new Dictionary<string, string[]>(StringComparer.Ordinal);
                                                 foreach (var row in rows)
@@ -293,7 +300,7 @@ namespace Antiphon.Nightly
                                                     var timing = new C1609Timing();
                                                     record.Origins.Add(timing);
                                                     _proof.AssertLiveOriginProof(row.Origin, row.Repo, operation, Join(previousDirectory, row.ProofName),
-                                                        approved, remaining, timing, advertisements, controlClock);
+                                                        approved, remaining, timing, advertisements, bindings, controlClock);
                                                     // Scratch cleanup is outside the control budget.
                                                     cleanupMs += timing.CleanupMs;
                                                 }
@@ -424,7 +431,7 @@ namespace Antiphon.Nightly
             /// </summary>
             internal IReadOnlyList<string> RetireProofExports(string evidenceRoot, string run, string recycleOperation, string inventoryRemote, string projectId,
                 bool coordinated, int networkBudgetMs = 600000, string previousProofDirectory = "", string requiredObjectDigest = "", bool requireObjectCoverage = false,
-                string inventoryPhaseNonce = "")
+                string inventoryPhaseNonce = "", C1609ProofFiles bindings = null)
             {
                 var networkWatch = Stopwatch.StartNew();
                 if (!Regex.IsMatch(run ?? "", "^[a-z0-9]+$") || !Regex.IsMatch(recycleOperation ?? "", "^c1008[0-9a-f]{32}$")) Result(evidenceRoot, false, "RecycleGitAuditUnknown", 2, print: false);
@@ -521,22 +528,27 @@ namespace Antiphon.Nightly
                 var graphs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var row in rows)
                 {
+                    var bundleFile = Join(localDir, row.ProofName + ".bundle");
                     try
                     {
                         if (graphs.TryGetValue(row.OriginHash, out var sourceName))
+                        {
                             _proof.CopyOriginProof(localDir, sourceName, row.Repo, row.Origin);
+                            bindings?.BindCopy(Join(localDir, sourceName + ".bundle"), bundleFile);
+                        }
                         else
                         {
                             var remaining = networkBudgetMs - (int)phaseWatch.ElapsedMilliseconds;
                             if (coordinated) remaining = Math.Min(remaining, networkBudgetMs - (int)networkWatch.ElapsedMilliseconds);
                             var required = requiredByOrigin[row.OriginHash].Select(pair => new C1609RequiredObject(pair.Key, pair.Value)).ToArray();
                             var previousFile = string.IsNullOrEmpty(previousProofDirectory) ? "" : Join(previousProofDirectory, row.ProofName);
-                            _proof.WriteOriginProof(new C1609ProofRequest
+                            var digest = _proof.WriteOriginProofWithDigest(new C1609ProofRequest
                             {
                                 OriginUrl = row.Origin, RepoRelative = row.Repo, OperationId = recycleOperation, ProofDirectory = localDir, CreatedUnix = startedAt, LogPath = logPath,
                                 PhaseNonce = phaseNonce, InventoryDigest = requestDigest, ApprovedOrigins = approved, NetworkBudgetMs = remaining, RequiredObjects = required,
                                 PreviousProofFile = previousFile, FreshGraph = requireObjectCoverage,
                             });
+                            bindings?.Bind(bundleFile, digest);
                             graphs[row.OriginHash] = row.ProofName;
                         }
                     }
@@ -551,7 +563,6 @@ namespace Antiphon.Nightly
                     if (!_files.File.Exists(proofFile) && !_files.Directory.Exists(proofFile)) Result(evidenceRoot, false, "RecycleGitAuditUnknown", 2, print: false);
                     if (ProofScp(new[] { "-o", "BatchMode=yes", proofFile, "mc@server2:" + remoteDir + "/" + row.ProofName }, coordinated, networkWatch, networkBudgetMs) != 0)
                         Result(evidenceRoot, false, "RecycleReceiptUnavailable", 2, print: false);
-                    var bundleFile = Join(localDir, row.ProofName + ".bundle");
                     if (_files.File.Exists(bundleFile) || _files.Directory.Exists(bundleFile))
                     {
                         if (ProofScp(new[] { "-o", "BatchMode=yes", bundleFile, "mc@server2:" + remoteDir + "/" + row.ProofName + ".bundle" }, coordinated, networkWatch, networkBudgetMs) != 0)
