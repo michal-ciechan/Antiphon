@@ -75,3 +75,133 @@ One Scripts Unit batch per SHA under the [performance standards](../../testing-a
 ## After landing
 
 The orchestrator owns [gate 9](../../docker-stack.md#staged-server2-rolling-rollout-card-0934) with repaired tooling and the normal prerequisites. Obtain a fresh Ready preview and immediately apply its matching token. Retain exchange and control timings, intents, effects, the Completed receipt and independent confirmation that all four temp volumes are absent. Stop on refusal. No live retirement belongs to these checkpoints.
+
+## Verification design
+
+### Inspection
+
+Read at `ed737a703c89c5ff2a997d17a7a1de43dd2de05e` and checked against the S1 witnesses.
+
+| Bodies read | Boundary |
+|---|---|
+| [RetirementOriginControlTests](../../../tests/Antiphon.Tests/Scripts/RetirementOriginControlTests.cs), all seven CARD-2614 methods, both damage cases, Desktop, Peer, ExchangeFiles, GraphGit and the [bridge world](../../../tests/Antiphon.Tests/Scripts/C590BridgeWorld.cs) | V-1–V-6. Only V-1 and V-2 opt into successful real export. Preserve the failing upload and independent invocation clock. |
+| [Coordinate, ProofSetDigest, RetireProofExports](../../../scripts/lib/Antiphon.Nightly/C1609Coordinator.cs), [FileSha256, writer attempt, copy, live proof, ControlStep](../../../scripts/lib/Antiphon.Nightly/C1609HostProof.cs) and [CacheIdentity.Same](../../../scripts/lib/Antiphon.Nightly/HistoryLinks.cs#L69) | R-1–R-6. Count actual bundle stream opens, retain both paths and verify decisions on fresh metadata. The internal timer gives the coordinator and origin steps one elapsed-time calculation with independent starts. Removing it would require each caller to calculate elapsed time or use wall delays in the test. |
+| [Native receipt and clock probes](../../../tests/Antiphon.Tests/Scripts/VolumeRetirementReceiptTests.cs#L1384), [ReadyPreview](../../../tests/Antiphon.Tests/Scripts/VolumeRetirementFixture.cs#L167), [C1008HostFixture.Run and ReloadDocker](../../../tests/Antiphon.Tests/Scripts/RollingVolumeRecycleScriptTests.cs#L3157) | V-7 and R-7. Inspect the host's durable refusal and surviving volumes. |
+| [VolumeRetirementHostProofTests](../../../tests/Antiphon.Tests/Scripts/VolumeRetirementHostProofTests.cs#L273) and [standalone publication fixture](../../../tests/Antiphon.Tests/Scripts/VolumeRetirementPublicationFixture.cs#L187) | Preserve the proof-read diagnosis, scratch custody, cleanup arithmetic and standalone full hash. Existing wider contracts stay in rc. |
+
+### Delivery inventory
+
+No changed asynchronous deliveries. The host and desktop exchange synchronous lines on one SSH child. Queue state, retry workers, crash/enqueue recovery and session transcripts do not apply. For V-1–V-6 the in-process peer substitutes for the host and captures complete responses through close, indexed by request nonce, purpose and proof/object digests. Git, SSH and SCP are scripted. Neither an upload nor a timing row establishes receipt.
+
+V-7 substitutes the desktop and Docker. The Linux shell persists accepted controls by operation, phase and request nonce. Match the requests to those files and require the refused nonce absent. Correlate receipt, journal, intents, effects, removal trace and surviving volume identities through explicit Resume under a fresh phase. This checks host consequences separately from the desktop decision. Only [gate 9](#after-landing) joins the live endpoints.
+
+### Proves it works now
+
+Each new method contributes one result. Use the real Session and tiny files. On proof flush the real-export peer computes the sorted set digest from the staged files independently of the response, excluding the log. Its direct file reads and the fake upload capture bypass the product hash counter. Classify each product bundle OpenRead by the outstanding request. Advance the injected clock only at named events. Preserve the real child watchdogs and the separate moved-head stopwatch.
+
+| ID | Layer and exact method in RetirementOriginControlTests unless qualified | Expected on S2 |
+|---|---|---|
+| V-1 | Coordinated export · `C2615_Shared_graph_fits_control` | One ten-byte graph, two repos, four uploaded files, exact proof and apply replies. One 6,448 ms exchange hash, zero control hashes, one live read, both rows passed with bundle-hash steps. Charged time 1,494 ms of 8,000. |
+| V-2 | File binding · `C2615_Changed_copy_refuses` | After the proof reply change repo 2 only. Append and restore mtime, edit ten bytes and move mtime back one minute, replace with ten changed bytes and original mtime, or replace the proof with identical bytes and original mtime. Allocate the replacement before moving it over the original. Repo 1 passes, repo 2 refuses, exit 2, proof reply only. |
+| V-3 | Renewal · `C2615_Renewal_replaces_bindings` | Change both independent bundles under the same repo names. Each of four paths hashes once during its exchange. Both controls pass with fresh reads. Reject the old proof digest paired with current objects and a new nonce. Separately delete only the renewed copy, then in another invocation drop one inventory row. Neither can earn a control reply. |
+| V-4 | Control clock · `C2615_Late_live_read_refuses` | A valid live answer takes 8,001 ms. One query, one proof reply, exit 2, both timers show 8,001 and the refusal names ls-remote. |
+| V-5 | Second binding · `Reuse_still_checks_the_second_repository` | Both argument rows refuse after one live read, at proof-read for repo damage and bundle-hash for a header/content mismatch. |
+| V-6 | Existing coordinator · `C2614_Apply_renews_each_gate`, `C2614_Resume_starts_fresh`, `C2614_Late_proof_is_withheld`, `C2614_Failed_bundle_stops_renewal`, `C2614_Withdrawn_ref_stops_dind`, `C2614_Outer_deadline_caps_proof`, `C2614_Outer_deadline_caps_control` | Preserve all seven unchanged bodies and their [exact expectations](2026-12-18-retire-temp-proof-budget-plan.md#proves-it-works-now), including six fresh Apply grants, the 3,000 ms Resume window and the 4,000 ms outer cap. |
+| V-7 | Native Linux · `VolumeRetirementReceiptTests.C2614_Refused_gate_preserves_intents` | Keep the eighth method unchanged. Apply refuses before runner-state. Resume removes only runner-state and refuses before dind-data. Preserve age and effect cutoffs. |
+
+### Guards the regression
+
+| ID | Decisive check |
+|---|---|
+| R-1 | V-1 first requires two replies. On S1 the first origin spends 7,942 ms and the second starts with 58 ms. Its hash raises charged time to 14,390 ms, with control-deadline at bundle-hash. Even a faster redundant hash must fail the separate path counts. |
+| R-2 | V-2 requires proof at bundle-hash or proof-read on row two and zero control reads of bundles. S1 refuses the length change but opens both bundles. |
+| R-3 | V-3 requires exactly four replies before control-binding, two fresh reads, the four independent exchange paths and no control hashes. S1 opens four bundles in control. The missing-copy and incomplete-inventory cuts follow this assertion on S2. |
+| R-4 | V-4 must already pass on S1. An aggregate-only refusal cannot satisfy the origin site, reason, step and elapsed fields. |
+| R-5 | V-5 requires no control reply for either damaged binding. A shared URL confers no authority to skip a repo or trust its claimed digest. |
+| R-6 | V-6 checks grant and response chains, failed SCP evidence, a withdrawn second ref and withheld late replies. In the outer-control case the local origin passes while the enclosing control refuses. |
+| R-7 | V-7 requires zero then one persisted removal and no control record for the rejected target, including after reopening the same operation. |
+
+### Guard inventory
+
+These are the safety and availability decisions touched by D-1–D-3. The unchanged request, transport, outer ceiling and host guard battery remains [CARD-2614's inventory](2026-12-18-retire-temp-proof-budget-plan.md#guard-inventory). V-6 and V-7 retain its ordinary evidence. No extra checks for concurrent outside writers.
+
+| Guard | Decision | Control |
+|---|---|---|
+| G-1 | D-1 reuse the writer hash for the original and its proven copy | PC-1 |
+| G-2 | D-1 keep both named pairs in the sorted digest | PC-2 |
+| G-3 | D-1 transfer both proof pairs | PC-3 |
+| G-4 | D-1 hash every independently staged bundle once without inferring shared provenance | PC-4 |
+| G-5 | D-2 no coordinated rehash, including on a miss | PC-5 |
+| G-6 | D-2 reject a length change | PC-6 |
+| G-7 | D-2 reject a write-time change | PC-7 |
+| G-8 | D-2 require the same known file identity for each bundle | PC-8 |
+| G-9 | D-2 require the same known identity for the proof too | PC-9 |
+| G-10 | D-2 replace the generation on renewal, never borrow an earlier copy | PC-10 |
+| G-11 | D-2 bind the control to the current proof digest | PC-11 |
+| G-12 | D-2 require complete inventory coverage | PC-12 |
+| G-13 | D-2 compare each recorded digest to the v2 header | PC-13 |
+| G-14 | D-2 share one live observation only within the current control | PC-14 |
+| G-15 | D-2 check every repo's expected refs | PC-15 |
+| G-16 | D-3 debit the shared control window before the second origin | PC-16 |
+| G-17 | D-3 check elapsed time on return from the live read | PC-17 |
+
+### Positive controls
+
+**Binding required after Code.** All recipes are variant A, classified `higher-tier-required` for `binding-missing`. The binder must resolve exact compiling edits and preimages at confirmed landing under the [mechanical contract](../../mechanical-pc-contract.md). Review judges this design and ordinary evidence. Separate post-land Mutation runs **all 17** through the [method-scoped driver](../../testing-and-build.md#mutation-stage-positive-control-execution-card-0451). Each V reference resolves to the exact method above. Use `/*/*/RetirementOriginControlTests/<method>` in `tests/Antiphon.Tests`. PC-13 uses `Reuse_still_checks_the_second_repository*` with both arguments. PC-15 uses only `C2614_Withdrawn_ref_stops_dind`.
+
+Force a clean baseline, break just the named guard, rebuild and require the exact red, restore verified bytes, rebuild and require green. Separate external results and TRX for every phase. Require exits 0/1/0, one executed each and failures 0/1/0 with zero skips. PC-13 executes two each time with only bundle red. A build, fixture, selector or unrelated failure earns no credit.
+
+| PC | Case | Compiling defect and reachability | First decisive red |
+|---|---|---|---|
+| PC-1 | V-1 | In ProofSetDigest use FileSha256 again for each writer-bound bundle. Both files exist and the digest stays correct. | writer hash only gets three opens instead of one |
+| PC-2 | V-1 | Omit the copied bundle's line from the sorted input only. The peer derives the full digest from disk and sends that value. | control reply count 2 → 1, control-binding |
+| PC-3 | V-1 | Skip the outgoing copied bundle transfer only. Staging and local validation remain intact and the fake accepts the other uploads. | both proof pairs count 4 → 3 |
+| PC-4 | V-3 | On independent files substitute the first bundle's digest for the second in the set. Same origin and size, different bytes. | stale digest reply prefix differs at the initial proof |
+| PC-5 | V-1 | In coordinated bundle-hash stream the file again after successful identity validation. Both headers match. | control reply count 2 → 1 at the second hash, control-deadline |
+| PC-6 | V-2 | Ignore only length in control metadata matching. Append in place and restore the timestamp. | length no control reply count 1 → 2 |
+| PC-7 | V-2 | Ignore only UTC write ticks. The second cut keeps ID and length, and the length cut still refuses. | mtime no control reply count 1 → 2 |
+| PC-8 | V-2 | Skip only bundle ID equality for known files. Both other metadata fields match on the third cut. | replacement no control reply count 1 → 2 |
+| PC-9 | V-2 | Omit proof identity matching only. The last cut retains every header field and all three bundle cuts still refuse. | proof no control reply count 1 → 2 |
+| PC-10 | V-3 | Keep the initial bound directory and map for subsequent controls while advancing the wire digest. Initial files remain present and both generations advertise the same refs. | missing renewed copy no control reply count 2 → 3 |
+| PC-11 | V-3 | Drop only proof-digest equality at control admission. The stale request has a fresh nonce and current object digest. | stale digest reply count 4 → 5 |
+| PC-12 | V-3 | Permit an inventory subset. The remaining row is approved and has a valid current pair. | incomplete inventory reply count 1 → 2 |
+| PC-13 | V-5 | Skip the recorded versus claimed bundle digest comparison. Damage predates set admission, so metadata matches. Repo damage still fails at proof-read. | bundle case exit 2 → 0 |
+| PC-14 | V-3 | Hoist the advertisement dictionary to the invocation. The unchanged URL and refs still let both valid gates pass. | fresh reads count 2 → 1 |
+| PC-15 | V-6 | Skip the expected-ref loop on a reused advertisement. Only repo 2 needs the withdrawn ref and all three live reads still occur. | withdrawn reply count 6 → 7 |
+| PC-16 | V-1 | Give each origin the full configured window capped by outer time. Both pass, while the first debit is observable. | remaining window 6,506 → 8,000 |
+| PC-17 | V-4 | Suppress the post-action overrun check only at ls-remote. The next step still checks admission at 8,001 ms. | late step ls-remote → live-parse |
+
+### Out of scope
+
+No live deployment, shell changes, real network, 170 MB fixture, sleep-based test, standalone graph algorithm change or global cache. Omit the unrelated manual-attestation case owned by Debug 850a92b1. Retain the [known limitation](#known-limitation). Link and unreadable states use the same fail-closed identity gate. No separate OS-permissions matrix here.
+
+### Existing tests affected
+
+Only RetirementOriginControlTests gains cases. The [CARD-1782 lookup](#existing-tests-affected) also identifies LiveLaneRunnerTests, NightlyCoreGoldenTests, TestFixtureCleanupGuardTests, TestLaneCategoryGuardTests and DockerStackDocumentationTests for rc. Preserve VolumeRetirementHostProofTests and VolumeRetirementPublicationTests. No migration, public DTO or route, operation label, remote script function, limiter or statement budget changes.
+
+### Checkpoints
+
+Closed list. Push S1 with the clock substitution and failing witnesses before CP-1. Require the three specified assertion failures and one preservation pass before Code implements D-1 and D-2. Push S2 before CP-2. Run the green row on native Linux. No Windows skip qualifies.
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
+|---|---|---|---|---|---|---|---:|---:|
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2615-red/` | bundle-red | `/*/Antiphon.Tests.Scripts/RetirementOriginControlTests/C2615_*` | V-1, V-2, V-3, V-4, R-1, R-2, R-3, R-4 | 4 executed, R-1 through R-3 red, R-4 passed, 0 skipped | 4 | 28 |
+| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2615-green/` | bundle-green | `/*/Antiphon.Tests.Scripts/(RetirementOriginControlTests*)\|(VolumeRetirementReceiptTests*)/(C2615_*)\|(C2614_*)\|(Reuse_still_checks_the_second_repository*)` | V-1, V-2, V-3, V-4, V-5, V-6, V-7, R-1, R-2, R-3, R-4, R-5, R-6, R-7 | 14 passed, 0 failed or skipped | 14 | 28 |
+
+Run each line only on its own committed slice. The tool takes the slots and maps Min to the executed-result floor.
+
+```sh
+scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-19-retire-temp-bundle-hash-plan.md --after S1 --expected-source-sha "$(git rev-parse HEAD)" --row-timeout 24m --hard-wall-timeout 42m --max-wait 570s
+scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-19-retire-temp-bundle-hash-plan.md --after S2 --expected-source-sha "$(git rev-parse HEAD)" --row-timeout 24m --hard-wall-timeout 42m --max-wait 570s
+```
+
+On 75 use `scripts/antiphon checkpoints wait --run <run-id> --max-wait 570s` until terminal. Exit 4 is unrun. Freeze sources during each run. Preserve unedited CHECKPOINT lines, reruns, build provenance, SHA, reports and fresh `.antiphon/checkpoints/<run-id>/rows/<CP>/run.trx`. Inspect exact method and argument membership, failures and no skips or extras. Code and Review run `scripts/antiphon evidence-diff --base <Code-base> --head <pushed-Code-SHA>`.
+
+### Cost
+
+- **Ordinary Code V/R floor 56 minutes** including builds, 28 + 28. Expected execution 11 + 14 = 25 minutes under the [performance budget](#performance-budget). The two SHAs require two isolated builds. One combined green driver saves about 46 s of portable driver overhead versus separate drivers with a shared build. No repeated native setup. Desktop graph reads fall from five to one, saving 4 × 6,448 = 25,792 modeled ms across exchange and control.
+- Twice paired proxy p95 is 1,662 s rounded to 28 min. The tool couples row and build limits. Override both to 24 min (2 × 716 s rounded up), track the 5 min portable and provisional 8 min combined driver targets separately. Admission targets 6 + 8 min per run within the default 45 min per lease and independent 42 min hard wall. Derived charged totals are 66 min per slice, 122 min for whole-table arithmetic. No total override. Keep the native 600 s backstop, 120 s shell and 30 s setup/probe limits. No new method timeout.
+- **Mutation estimate 578 minutes** for 17 separate portable cycles. Each exact filter costs 11 min including 9 min forced build and 2 min setup, driver, body and teardown. Baseline 187 + red 187 + restore checks 17 + green 187. **Combined floors 634 minutes**, expected execution 603 minutes before admission, authoring, binding and reporting. No PC execution before land.
+- **[R10 and R11](../../test-performance-standards.md#r10-cheap-seams)**. V-1 through V-6 each start 0 setup, 0 product and 0 teardown children on Linux and Windows, including launcher descendants. Windows launch penalty 0 s. Each new case owns its clocks, pipes and files, can run independently and requires no shared expensive service. Use direct writes, two names, ten-byte real-export fixtures and dictionary lookups. Only the necessary sorted digest grows faster than linear with file count. Share reads within a nonce, refresh between nonces. Assert decisions and uploaded content without matching command strings.
+- V-7 alone needs real shell semantics. Retain the [CARD-2614 process budget](2026-12-18-retire-temp-proof-budget-plan.md#cost), one session seed (4 Node + 4 Compose CLI calls plus plugins), 3 setup installs, 3 Bash entries and one clock probe, approximately 300 fake Docker calls with Bash and Node each, other helper counts unknown, 0 teardown starts. Keep the assembly-local width-one limiter and no concurrent Pty suite. No live daemon.
+- Retain original timing and load evidence, exact roster, discovery, fixture, body, file/process and teardown spans. Mark unknown spans and remainder separately. Refine provisional timings with S1, S2 and the next three comparable rc samples per OS under CARD-2615/CARD-1404. Refer any expected or observed selection, row, batch or run over 30 min to Debug. No blocking seam or budget gap. **Guards 17, mapped 17, missing 0, duplicate PC maps 0.**

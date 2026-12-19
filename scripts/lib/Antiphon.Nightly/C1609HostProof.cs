@@ -10,7 +10,7 @@
 // for an origin that shares a graph already proven, and AssertLiveOriginProof for each origin a control request names. Every child
 // (git, and the coordinator's ssh and scp) goes through IC1609Processes; production binds C1609BoundedProcesses (Invoke-C1609BoundedProcess:
 // a deadline, a 2 s drain after exit, 8 MiB per stream or 1 GiB to an output file, and a start directory under MAX_PATH). Files are
-// IFileSystem's, the wall clock the caller's (the proof's created and completed seconds), elapsed time a Stopwatch.
+// IFileSystem's, the wall clock the caller's (the proof's created and completed seconds), control time monotonic.
 //
 // A refusal is a C1609Refusal whose message is the script's fixed token or diagnosis: the writer and the live check throw
 // "RecycleGitAuditUnknown audit check=host-ls-remote status=2 repo=<repo>" (or the bare "RecycleGitAuditUnknown" for an unsafe repo)
@@ -354,6 +354,21 @@ namespace Antiphon.Nightly
 
         /// <summary>Fetch the graph again even when the advertisement is unchanged (a renewal).</summary>
         public bool FreshGraph { get; init; }
+    }
+
+    // The aggregate and each origin start separately on the same monotonic clock.
+    internal readonly struct C1609ControlTimer
+    {
+        private readonly TimeProvider _clock;
+        private readonly long _start;
+
+        internal C1609ControlTimer(TimeProvider clock)
+        {
+            _clock = clock ?? TimeProvider.System;
+            _start = _clock.GetTimestamp();
+        }
+
+        internal long ElapsedMilliseconds => _clock.GetElapsedTime(_start).Ticks / TimeSpan.TicksPerMillisecond;
     }
 
     /// <summary>One live check's timing record (the coordinator's coordinator-controls.jsonl origin row).</summary>
@@ -718,9 +733,12 @@ namespace Antiphon.Nightly
         }
 
         /// <summary>Get-C1986Remaining: min(cap, budget - elapsed), or deadline when none is left.</summary>
-        public static int Remaining(Stopwatch watch, int budgetMs, int cap = 300000)
+        public static int Remaining(Stopwatch watch, int budgetMs, int cap = 300000) =>
+            Remaining(Elapsed(watch), budgetMs, cap);
+
+        private static int Remaining(int elapsed, int budgetMs, int cap)
         {
-            var remaining = Math.Min(cap, budgetMs - Elapsed(watch));
+            var remaining = Math.Min(cap, budgetMs - elapsed);
             if (remaining <= 0) throw new C1609Refusal("deadline");
             return remaining;
         }
@@ -1124,7 +1142,7 @@ namespace Antiphon.Nightly
             catch (Exception) { DeleteTree(_files, scratch); }
         }
 
-        private T ControlStep<T>(C1609Timing timing, Stopwatch watch, int budgetMs, string step, Func<T> action)
+        private T ControlStep<T>(C1609Timing timing, C1609ControlTimer watch, int budgetMs, string step, Func<T> action)
         {
             var started = watch.ElapsedMilliseconds;
             var outcome = "refused";
@@ -1161,7 +1179,7 @@ namespace Antiphon.Nightly
                 new Dictionary<string, string[]>(StringComparer.Ordinal));
 
         internal void AssertLiveOriginProof(string originUrl, string repoRelative, string operationId, string proofFile, IReadOnlyList<string> approvedOrigins,
-            int? networkBudgetMs, C1609Timing timing, Dictionary<string, string[]> advertisements)
+            int? networkBudgetMs, C1609Timing timing, Dictionary<string, string[]> advertisements, TimeProvider controlClock = null)
         {
             var budgetMs = networkBudgetMs ?? ControlWindowMs();
             LiveProofReason = "";
@@ -1172,6 +1190,7 @@ namespace Antiphon.Nightly
             timing.Reason = "";
             timing.Step = "origin";
             timing.LimitMs = budgetMs;
+            var timer = new C1609ControlTimer(controlClock);
             var watch = Stopwatch.StartNew();
             var scratch = _files.Path.Combine(_files.Path.GetTempPath(), "c1609-live-" + _newGuid().ToString("N"));
             try
@@ -1180,7 +1199,7 @@ namespace Antiphon.Nightly
                 var allowed = new HashSet<string>(approvedOrigins ?? Array.Empty<string>(), StringComparer.Ordinal);
                 if (!allowed.Contains(originUrl ?? "") || !string.Equals(ScrubOrigin(originUrl), originUrl, StringComparison.Ordinal) || budgetMs <= 0 || budgetMs > 8000)
                     throw new C1609Refusal("origin");
-                var old = ControlStep(timing, watch, budgetMs, "proof-read", () => _files.File.ReadAllLines(proofFile));
+                var old = ControlStep(timing, timer, budgetMs, "proof-read", () => _files.File.ReadAllLines(proofFile));
                 if (old.Length < 12 || !string.Equals(old[0], "c1008-host-proof 2", StringComparison.Ordinal)
                     || !string.Equals(old[1], "operation " + operationId, StringComparison.Ordinal)
                     || !string.Equals(old[2], "origin " + Sha256(originUrl), StringComparison.Ordinal)
@@ -1189,9 +1208,9 @@ namespace Antiphon.Nightly
                     || !Regex.IsMatch(old[7], "^bundle [0-9a-f]{64}$")
                     || IsReparse(_files.FileInfo.New(proofFile).Attributes))
                     throw new C1609Refusal("proof");
-                var bundleHash = ControlStep(timing, watch, budgetMs, "bundle-hash", () => FileSha256(proofFile + ".bundle"));
+                var bundleHash = ControlStep(timing, timer, budgetMs, "bundle-hash", () => FileSha256(proofFile + ".bundle"));
                 if (!string.Equals(bundleHash, old[7].Substring(7), StringComparison.Ordinal)) throw new C1609Refusal("proof");
-                var expected = ControlStep(timing, watch, budgetMs, "expected-parse", () => ReadAdvertisement(string.Join("\n", old.Skip(11)) + "\n"));
+                var expected = ControlStep(timing, timer, budgetMs, "expected-parse", () => ReadAdvertisement(string.Join("\n", old.Skip(11)) + "\n"));
                 if (!string.Equals(old[8], "advertisement " + Sha256(string.Join("\n", expected) + "\n"), StringComparison.Ordinal)
                     || !string.Equals(old[9], "count " + expected.Length.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal))
                     throw new C1609Refusal("proof");
@@ -1200,13 +1219,14 @@ namespace Antiphon.Nightly
                 var lsRemote = new[] { "ls-remote", originUrl, "refs/heads/*", "refs/tags/*", "refs/antiphon/salvage/*" };
                 if (!advertisements.TryGetValue(originUrl, out var advertisement))
                 {
-                    var text = ControlStep(timing, watch, budgetMs, "ls-remote", () => HostGit(repoRelative, lsRemote, Remaining(watch, budgetMs), scratch));
-                    advertisement = ControlStep(timing, watch, budgetMs, "live-parse", () => ReadAdvertisement(text));
+                    var text = ControlStep(timing, timer, budgetMs, "ls-remote", () =>
+                        HostGit(repoRelative, lsRemote, Remaining((int)timer.ElapsedMilliseconds, budgetMs, 300000), scratch));
+                    advertisement = ControlStep(timing, timer, budgetMs, "live-parse", () => ReadAdvertisement(text));
                     advertisements.Add(originUrl, advertisement);
                 }
                 var live = new Dictionary<string, string>(StringComparer.Ordinal);
                 var changed = new List<string>();
-                ControlStep(timing, watch, budgetMs, "compare", () =>
+                ControlStep(timing, timer, budgetMs, "compare", () =>
                 {
                     foreach (var line in advertisement) live[line.Substring(41)] = line.Substring(0, 40);
                     foreach (var line in expected)
@@ -1226,7 +1246,7 @@ namespace Antiphon.Nightly
                 {
                     // Only moved dependencies need a graph read: an origin that moves during the control window refuses closed with
                     // step=moved-ref (CARD-1992).
-                    ControlStep(timing, watch, budgetMs, "moved-ref", () =>
+                    ControlStep(timing, timer, budgetMs, "moved-ref", () =>
                     {
                         var common = new[] { "--git-dir", scratch };
                         HostGit(repoRelative, new[] { "init", "-q", "--bare", "--template=", scratch }, Remaining(watch, budgetMs), scratch);
@@ -1255,7 +1275,7 @@ namespace Antiphon.Nightly
                 LiveProofReason = reason.StartsWith("RecycleGitAuditUnknown", StringComparison.Ordinal) ? "git" : Token.IsMatch(reason) ? reason : "other";
                 // A Git child killed at the remaining budget, or the shared remaining-time check, is the control deadline at whichever
                 // step was running.
-                if (watch.ElapsedMilliseconds >= budgetMs && (LiveProofReason == "git" || LiveProofReason == "deadline")) LiveProofReason = "control-deadline";
+                if (timer.ElapsedMilliseconds >= budgetMs && (LiveProofReason == "git" || LiveProofReason == "deadline")) LiveProofReason = "control-deadline";
                 timing.Reason = LiveProofReason;
                 if (string.Equals(reason, "withdrawn-ref", StringComparison.Ordinal)) throw new C1609Refusal(OriginMovedDiagnosis);
                 throw new C1609Refusal(LsRemoteDiagnosis(repoRelative, 2));
@@ -1264,9 +1284,9 @@ namespace Antiphon.Nightly
             {
                 // Charged control time ends with the last proof step; cleanup is recorded but never charged and never turns a
                 // successful proof into a refusal.
-                timing.ElapsedMs = watch.ElapsedMilliseconds;
+                timing.ElapsedMs = timer.ElapsedMilliseconds;
                 try { RemoveLiveScratch(scratch); } catch (Exception) { }
-                timing.CleanupMs = watch.ElapsedMilliseconds - timing.ElapsedMs;
+                timing.CleanupMs = timer.ElapsedMilliseconds - timing.ElapsedMs;
                 timing.Steps.Add(("cleanup", timing.CleanupMs, "complete"));
             }
         }
