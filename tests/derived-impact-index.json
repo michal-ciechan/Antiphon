@@ -9773,18 +9773,18 @@
     },
     {
       "path": "server/Application/Settings/GitSettings.cs",
-      "classes": 147,
+      "classes": 148,
       "reason": "cap",
-      "owed": 122,
+      "owed": 123,
       "first": [
+        "WorktreeResidueRecoveryTests",
         "WorktreeRetirementRaceTests",
         "AdvisoryChangePolicyTests",
         "AgentReportStoreBudgetTests",
         "AgentSessionServiceIntegrationTests",
         "AgentTaskCheckInterpreterTests",
         "AgentTaskCheckScheduleTests",
-        "AgentTaskCheckSweepTests",
-        "AgentTaskDispatchFailureTests"
+        "AgentTaskCheckSweepTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -9906,6 +9906,7 @@
         "WorktreeManagerStartRefLocalOnlyTests",
         "WorktreeRemovalAuthorityTests",
         "WorktreeResidueCandidateRowTests",
+        "WorktreeResidueRecoveryTests",
         "WorktreeResidueRegistrationTests",
         "WorktreeResidueSweepUnitTests",
         "WorktreeRetirementRaceTests"
@@ -10240,11 +10241,11 @@
         "ReviewApprovalBarTests",
         "ReviewCarryForwardTests",
         "ReviewDeckKindsTests",
+        "ReviewExternalTwinsTests",
         "ReviewPolicyLayeringTests",
         "ReviewShippedChangesTests",
         "ReviewThreadRulesTests",
-        "ReviewApprovalRationaleTests",
-        "ReviewConversationRepliesTests"
+        "ReviewApprovalRationaleTests"
       ],
       "owedClasses": [
         "ConfigCheckTests",
@@ -24057,10 +24058,11 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/C1514Support.cs",
-      "classes": 29,
+      "classes": 30,
       "reason": "cap",
-      "owed": 4,
+      "owed": 5,
       "first": [
+        "C1677TempSweepNativeTests",
         "C1677TempSweepTests",
         "C2126CloneFamilySweepTests",
         "C2126EvidenceRetentionTests",
@@ -24068,6 +24070,7 @@
       ],
       "owedClasses": [
         "C1677TempFamilyRegistryTests",
+        "C1677TempSweepNativeTests",
         "C1677TempSweepTests",
         "C2126CloneFamilySweepTests",
         "C2126EvidenceRetentionTests"
@@ -24392,9 +24395,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 834,
+      "classes": 835,
       "reason": "cap",
-      "owed": 809,
+      "owed": 810,
       "first": [
         "RoutingPinCandidateDispatchTests",
         "WorktreeIgnoredContentClassifierTests",
@@ -24543,6 +24546,7 @@
         "C2126HeartbeatHostStatsTests",
         "C2126HostStatsSampleTests",
         "C2126PhoneHomeHostStatsTests",
+        "C2244WorktreeRootResolutionTests",
         "C2456HerdrProfileTests",
         "C2546WorkspaceSlotObservationTests",
         "C2546WorkspaceSlotRecoveryTests",
@@ -31343,6 +31347,7 @@
     {
       "path": "server/Application/Dtos/WorktreeCleanupDiagnostics.cs",
       "classes": [
+        "C2244WorktreeRootResolutionTests",
         "WorktreeCleanupJournalTests",
         "WorktreeCleanupPresentationTests",
         "WorktreeDeleteAccessProbeTests",
@@ -33578,7 +33583,8 @@
       "classes": [
         "CodeHostCallSpendingTests",
         "GitHubCodeHostTests",
-        "ReviewKafkaTriggerTests"
+        "ReviewKafkaTriggerTests",
+        "ReviewPollingApiTests"
       ]
     },
     {
@@ -38709,6 +38715,7 @@
       "path": "server/Application/Services/CardWorktreeCleanupExecutor.cs",
       "classes": [
         "C0824RefOnlyCleanupTests",
+        "C2244WorktreeRootResolutionTests",
         "CardWorktreeCleanupExecutorUnitTests"
       ]
     },
@@ -39574,6 +39581,7 @@
         "C0824RefOnlyBoundaryTests",
         "C0824RefOnlyCleanupTests",
         "C1708ReflogSalvageTests",
+        "C2244WorktreeRootResolutionTests",
         "DesktopLegacyReleasePolicyUnitTests"
       ]
     },
@@ -42795,6 +42803,7 @@
         "C0824DesktopLegacyReleaseSwitchTests",
         "C0824RefOnlyCleanupTests",
         "C1708ReflogSalvageTests",
+        "C2244WorktreeRootResolutionTests",
         "CardWorktreeMirrorCleanupTests",
         "CompletedCardWorktreeRemovalTests",
         "TaskWorktreeRetirementPolicyTests",
@@ -43664,6 +43673,7 @@
         "AgentTaskWorktreeBaseCreateTests",
         "AgentTaskWorktreeBaseResolverTests",
         "AgentTaskWorktreeLockOutcomeTests",
+        "C2244WorktreeRootResolutionTests",
         "CardFileGitFailureAcceptanceTests",
         "DelegationTestServicesTests",
         "DelegationWorktreeTests",
@@ -43677,7 +43687,6 @@
         "ServerImagePushCredentialTests",
         "WorktreeBaseSelectionTests",
         "WorktreeDefaultCallerTests",
-        "WorktreeResidueRecoveryTests",
         "WorktreeResidueSweepTests"
       ]
     },
@@ -44602,6 +44611,7 @@
       "path": "server/Application/Settings/WorktreeCleanupSettings.cs",
       "classes": [
         "AgentTaskLandPublicationTests",
+        "C2244WorktreeRootResolutionTests",
         "FileSystemEvidenceRetentionTests",
         "HostCleanupMaintenanceTests",
         "HostCleanupWorktreeInventoryTests",
@@ -44629,6 +44639,7 @@
     {
       "path": "server/Application/Settings/WorktreeLockSettings.cs",
       "classes": [
+        "C2244WorktreeRootResolutionTests",
         "WorktreeLockDiagnosticsTests"
       ]
     },
@@ -44639,6 +44650,7 @@
         "C0824DesktopLegacyReleasePolicyTests",
         "C0824DesktopLegacyReleaseSwitchTests",
         "C0824RefOnlyCleanupTests",
+        "C2244WorktreeRootResolutionTests",
         "CardWorktreeCleanupRecoveryTests",
         "CardWorktreeMirrorCleanupTests",
         "CardWorktreeMirrorReceiptUnitTests",
@@ -44662,6 +44674,12 @@
       "classes": [
         "CardWorktreeCleanupRecoveryTests",
         "WorktreeResidueSweepUnitTests"
+      ]
+    },
+    {
+      "path": "server/Application/Settings/WorktreeRoots.cs",
+      "classes": [
+        "C2244WorktreeRootResolutionTests"
       ]
     },
     {
@@ -51486,6 +51504,7 @@
       "path": "server/Infrastructure/Git/FileSystemEvidenceRetention.cs",
       "classes": [
         "AgentTaskLandPublicationTests",
+        "C2244WorktreeRootResolutionTests",
         "FileSystemEvidenceRetentionTests"
       ]
     },
@@ -51733,6 +51752,7 @@
     {
       "path": "server/Infrastructure/Git/WindowsWorktreeLockDiagnostics.cs",
       "classes": [
+        "C2244WorktreeRootResolutionTests",
         "WorktreeLockDiagnosticsTests"
       ]
     },
@@ -51817,6 +51837,7 @@
     {
       "path": "server/Infrastructure/Git/WorktreeNativeIO.cs",
       "classes": [
+        "C2244WorktreeRootResolutionTests",
         "WorktreeDeleteAccessProbeTests",
         "WorktreeLockDiagnosticsTests",
         "WorktreeLockDiagnosticsWindowsTests"
@@ -60136,6 +60157,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Agents/ClaudeEffortPromptCanaryTests.cs",
+      "classes": [
+        "C2622OutputWriterTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Agents/ClaudeRealCliStubProxyCanaryTests.cs",
       "classes": [
         "ProcessSpawnLimitTests"
@@ -64890,6 +64917,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/C1514NativeProbe.cs",
       "classes": [
+        "C2622OutputWriterTests",
         "TestPhaseSummaryTests"
       ]
     },
@@ -64897,8 +64925,8 @@
       "path": "tests/Antiphon.Tests/TestHelpers/C1514Support.cs",
       "classes": [
         "C1677RetentionSettingsTests",
-        "C1677TempSweepNativeTests",
         "C1677TempSweepServerTests",
+        "C2622OutputWriterTests",
         "CallerWakeTests",
         "LiveLaneDiscoveryTests",
         "NativeLinuxPolicyExecutionTests",
@@ -66245,6 +66273,7 @@
         "C1677TempSweepTests",
         "C2126CloneFamilySweepTests",
         "C2126EvidenceRetentionTests",
+        "C2622OutputWriterTests",
         "CheckpointEvidenceContentTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "LinuxOwnedGitProcessTests",
@@ -67569,6 +67598,7 @@
       "path": "tests/Antiphon.Tests/TestHelpers/TranscriptHotPathFixture.cs",
       "classes": [
         "AgentSessionRuntimeTests",
+        "C2622OutputWriterTests",
         "PostgresJitPolicyTests",
         "SessionStatePinQueryTests",
         "TranscriptHotPathQueryTests",
