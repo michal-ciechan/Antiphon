@@ -2613,6 +2613,8 @@ public partial class AppDbContext : DbContext
             entity.Property(t => t.WorktreeBasePreviewJson).HasColumnType("text");
             // CARD-0499. Null on every pre-existing row: no backfill of baselines or source identity.
             entity.Property(t => t.RepairSourceTaskId).IsRequired(false);
+            // CARD-2526. Null on every pre-existing row (no backfill): the self/follow-up/card rule applies.
+            entity.Property(t => t.ReviewSubjectTaskId).IsRequired(false);
             entity.Property(t => t.ProgressBaselineJson).HasColumnType("text");
             entity.Property(t => t.CompletionProgressEvidenceJson).HasColumnType("text");
             // CARD-0248. Null on every existing row (legacy nudge, no boundary recorded).
