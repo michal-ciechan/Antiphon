@@ -277,3 +277,462 @@ Applies [docs/testing-and-build.md#performance-standards](../../testing-and-buil
 | C (reservation, retire receipts) | about 70 lines | 4 witnesses, about 300 lines | 1 Code task, about 3 h |
 
 Total floor is about 10-12 agent-hours across three Code tasks, then Review per group. Group C can start in parallel with A.
+
+## Verification design (TestDesign, task 2c035070)
+
+Appended by TestDesign. The fix design above is unchanged. Where this section and the draft "Test strategy" or "Checkpoints (draft)" disagree, this section wins.
+
+### Decisions taken for this design
+
+Taken under the orchestrator's standing rule to take the recommended option without stopping to ask:
+
+- **D-2 = option A** (`ReviewRuns.ExecutorClaimId uuid NULL`, one additive migration). **The operator may veto this before Code of group A starts.** The design survives a veto:
+  - Groups A, B and C are separate slices with separate checkpoint rows.
+  - No B or C witness depends on the fence. V-11 (D-4) is the exception, and it runs only when group A has landed.
+  - If the operator picks D-2 D, group A keeps V-1, PC-1 and the CP-A1 row (with the filter reduced to `(C2309_L1*)|(C2110_S1_pg_*)|(C328_*)`, Min 15). V-2, V-2b, V-2c, V-2d, R-3, G-2..G-11, rows CP-A4..CP-A7, D-4 and V-11 all drop.
+- All other D-n take the Plan's recommendation: D-1 (three independent groups), D-3 (commit, then post the status), D-4 (fenced spend is added to the run total; it lives in group B and only when A has landed), D-5 (the ledger lives in the node row), D-6 (interrupted attempts are recorded at $0, `unpriced`, then retried), D-7 (`PrechargedUsd`), D-8 (scorer calls are booked per call and not checkpointed), D-9 (rollback is documented), D-10 (reserve before launch), D-11 (receipt recovered at retirement), D-12 (out of scope as listed).
+
+### Anchor check on current master
+
+- `origin/master` is `ad9d8781de`, 6 commits past the Plan base `88ca9b71c0`. All six are CARD-2308 (code-host bounded reads).
+- The other cards the brief named (CARD-2397, 2451, 2584, 2618, 2315) are ancestors of the Plan base, so they were already in the Plan's view.
+- CARD-2308 touched none of the Plan's production files.
+  - It did touch `ICodeHost` and `ScriptedCodeHost` (`tests/Antiphon.Tests/Review/ReviewEndToEndFakes.cs`), adding `ReadBoundedFileAsync`. That does not collide with the `BeforeStatus` hook V-1 adds.
+- The newest migration is still `20261219170741_RestrictCapabilityScopeDelete`.
+- The Plan's line anchors hold, with one offset: `ReportFailureAsync` is declared at `ReviewWorkflowExecutor.cs:654`, not `:648`. Its call is at `:606` and `SaveAndPublishAsync` is at `:615`, as the Plan says.
+- **Changed V/PC (each reason is in the inspection notes below):**
+  - V-2 was not red at base as drafted. It now releases the stale executor while the new owner is still Running.
+  - PC-3 is split into PC-4, PC-5 and PC-6, and the events-off `ClaimAsync` is the one V-2 reaches.
+  - PC-4 (now PC-9) is observed through the executor log.
+  - V-3 holds at the provider gate, because the ledger-save cut was unreachable at base.
+  - V-4 moves to the unit seam.
+  - V-8 and V-9 move into the shared host (`ReviewEndToEndApiTests`) instead of a new class with its own wiring.
+  - V-9 keeps only the uncertain-commit case. The plain failed write is green at base, because the next step save writes the receipt.
+  - V-7 and the Taken-stop witnesses split into CLI (`ReviewSupersededUsageTests`) and API (`ApiReviewAgentRunnerTests`).
+  - New: V-2b, V-2c, V-2d, V-11, V-12 and R-3.
+
+### Inspection
+
+Bodies read, then each boundary mapped to a V/R ID or an exclusion:
+
+- `ReviewWorkflowExecutor.cs`:
+  - `WalkOnScopeAsync`, `FailRunAsync`, `ClaimAsync`, `WalkAsync`, `WalkStepsAsync`, `StepAsync`, `ReportFailureAsync`, `SupersededAsync`, `ReleaseAsync` and `SaveAndPublishAsync` -> V-1, V-2, V-2d, V-3, V-11.
+  - **Finding (V-2):** after the new owner parks the run (`AwaitingFixes`), the stale executor's `SupersededAsync` (`:523`) sees a non-Running status and returns true. The stale walk stops **without saving**, so the drafted V-2 order (park first, then release) is green at base.
+  - The overwrite window is "stale executor released while the new owner is still Running". V-2 now targets that window.
+  - `SupersededAsync`'s own writes (`ResumeRunningNodesAsync` and `RetireNodesAsync`) only touch Running nodes of an iteration the new owner has already parked or retired. Fencing them is defence in depth (G-X1 below).
+- `ReviewWorkflowExecutorStore.cs`: `Claimable`, `ClaimAsync`, `ClaimQueuedAsync` and `ReclaimRunningAsync` -> V-2b.
+  - The test host has `ReviewKafkaEventSettings.Enabled=false`, so both executors in V-2 claim through `ClaimAsync`. `ClaimQueuedAsync` and `ReclaimRunningAsync` (events on) are reached only by V-2b.
+- `ReviewWalk.cs`: `SaveIfOpenAsync`, `SaveReviewerIfCurrentAsync` and `NodeUsage` -> V-2c, V-3, V-4.
+  - `ReviewWalkUnitTests` already drives both saves over an in-memory store and unit of work (cheap seam).
+- `ReviewReviewSteps.cs`:
+  - Reviewer fan-out `:422`-`:753` (`MaxLostRestarts`, Lost path `:566`, the post-call save `:753`) -> V-8.
+  - `VerifyAsync` `:1447`-`:1670`: the `calls` loop, the `DecisionChainException` catch and the `Unverified` ending at `:1670` -> V-3, V-4.
+  - **Finding (V-1):** a verifier chain failure degrades to Unverified and does not fail the node. An exception that is not a `CompletionProviderException` escapes `CompletionChain.CompleteAsync` (its catches at `:115`-`:150`) and fails the node in `StepAsync`. V-1 uses that.
+- `CompletionChain.cs`: `CompleteAsync` (`:73`) and `CompletionChainCanceledException` -> V-5, V-4.
+- `CliReviewAgentRunner.cs`: `RunAsync` `:120`-`:147`, `PollAsync` `:185`-`:206` and `StopAsync` `:213`-`:255` -> V-7a, V-9a, V-10. `ApiReviewAgentRunner` has the same shape -> V-7b, V-9b.
+- `SelectedReviewAgentRunner`, and the walk's own composition `new ChainReviewAgentRunner(ReviewModelCache.Wrap(IReviewAgentRunner, cache))` (`ReviewReviewSteps.cs:448-449`):
+  - The test host replaces only `IReviewAgentRunner`, so V-8 runs through the real Chain and Cache wrappers.
+  - The Selected wrapper is covered by V-12.
+- `ReviewService.cs`: Refresh `:1095`-`:1150` (`OpenReviewersAsync` under the write lock) and `StopReviewersAsync` `:1167`-`:1200` -> V-8, V-9 (through the API push, the C279 shape).
+- `ReviewServiceStore.OpenReviewersAsync`: open means Pending, Running or Waiting Agent items -> V-8, V-9 (the reservation row must be one of those).
+- Fixtures read:
+  - `ReviewEndToEndApiTests.PublishRecovery.cs`: `SeedRunningVerifyAsync`, `OnlyFixtureRun`, the `VerifyCommitCut` interceptor and `ControlledTimeProvider`.
+  - `ReviewEndToEndApiTests.cs`: `Factory`, `StepTimeout` 60 s and `[NotInParallel("ReviewEndToEnd")]`.
+  - `ReviewEndToEndApiTests.SupersededUsage.cs` (C279).
+  - `ReviewEndToEndFakes.cs`: `ScriptedCodeHost.SetCommitStatusAsync`, `ScriptedReviewer` and `ScriptedCompletions.Prompted`.
+  - `OnlyRunsExecutorScopes.cs` (a `DispatchProxy`, so new store members pass through).
+  - `ReviewCliFailureWorkflowTests.cs`, `ReviewVerifyUnitsTests.VerifyWorld`, `ReviewWalkUnitTests`, `ReviewWorkflowExecutorUnitTests.FakeStore`, `Phase9ReviewWorkflowExecutorStoreTests`, `ReviewSupersededUsageTests` (`FakeCli`, `Runner`), `ReviewAgentAnswerRecoveryTests` and `RestrictCapabilityScopeDeleteMigrationTests`.
+- **Finding (V-4):** after a cancellation, `ReleaseAsync` leaves the run Queued. In the shared host the background executor (`PollSeconds=1`, real clock) claims any Queued run, so a pg cancel-and-resume witness would race it. V-4 therefore runs at the unit seam. V-3 keeps the run Running throughout, so the background executor never sees it as stale.
+- **Finding (fixture):** `ReviewVerifyUnitsTests.VerifyWorld.CreateWalk` passes `null!` for the store and the unit of work. After B2, verify saves per attempt, so all 45 methods of that class would hit a null reference.
+  - B1 gives `VerifyWorld` an in-memory recording store and unit of work, following the `ReviewWalkUnitTests` fakes. The run status is Running, and each save snapshots the execution's `OutputJson`, `CostUsd` and the run's `CostUsd`.
+  - The 45 existing methods stay green at B1, because nothing calls the store yet.
+
+### Delivery inventory
+
+- No queue, outbox, session-input or event delivery is added or changed. The executor's outbox capture (`CaptureNodeEffects`) is unchanged.
+- The status write that D-3 moves (`ReportFailureAsync` -> `walk.SetStatusAsync` -> `ICodeHost.SetCommitStatusAsync`):
+  - It is a best-effort, synchronous code-host call, not a durable delivery.
+  - Producer `StepAsync` (Failed branch), destination the PR commit status, no persistence boundary, no retry. Recovery is the operator's Refresh/recheck, which re-walks and posts again.
+  - Observable receipt: `ScriptedPr.Statuses` (context and state) for the PR's head SHA.
+  - After the reorder, a crash between the commit and the post leaves a Failed run whose PR status stays pending. The plan accepts that (D-3). Before, a crash left an Error status on a run that then resumed. V-1 pins the order, and G-1/PC-1 guard it. No substitute is declared.
+
+### Proves it works now
+
+Group A (lease fence + reorder). Red commit A1, green A2:
+
+- **V-1** `ReviewEndToEndApiTests.C2309_L1_pg_a_failed_node_commits_before_its_failure_status_is_posted` (new partial `ReviewEndToEndApiTests.ClaimFence.cs`). Layer: pg, shared host, test executor.
+  - Recipe: the `SeedRunningVerifyAsync` shape, PR 23091.
+  - `factory.Completions.Prompted` throws `InvalidOperationException("c2309 verifier crash")` for this run's correlation id. The exception escapes the chain, so verify fails under the default stop policy.
+  - New `ScriptedCodeHost.BeforeStatus` hook (`Func<CodeHostTarget, CodeHostCommitStatus, CancellationToken, Task>?`, run before the status is recorded) holds the `Error` status for PR 23091 on a `TaskCompletionSource`.
+  - Oracle, while the write is held, from a fresh scope: run `Status == Failed`, `WaitingOn == null`; verify node `Status == Failed` and its `Summary` contains "c2309 verifier crash".
+  - After release: exactly one `Error` status for the head SHA, starting `Failed at verify:`.
+  - Red at A1: the fresh read gives `Running` (decisive: `run.Status.ShouldBe(ReviewRunStatus.Failed)`).
+- **V-2** `ReviewEndToEndApiTests.C2309_L2_pg_a_stale_executor_released_after_a_takeover_commits_nothing`. Layer: pg, two test executors on one `ControlledTimeProvider`, each with a recording `ILogger<ReviewWorkflowExecutor>` passed to `ActivatorUtilities.CreateInstance`.
+  - Recipe: `SeedRunningVerifyAsync` (lease = `max(30, LeaseSeconds)`), PR 23092, the default single-entry verify chain.
+  - `Prompted` gates this run's verify request 1 (gate A) and request 2 (gate B). Request 1 answers C1 at p 0.9 (kept). Request 2 answers at p 0.1 (dropped).
+  - Steps:
+    1. The first executor runs and reaches gate A.
+    2. `Clock.Advance(lease + 1 s)`.
+    3. The second executor's `RunPendingAsync` reclaims the run and reaches gate B.
+    4. Release gate A, and await the first pass, which returns normally.
+    5. Release gate B, and await the second pass.
+  - Oracle:
+    - Persisted verify `VerifyOutput.Kept` is empty (the second executor's answer).
+    - Exactly one accepted review, carrying no C1 title.
+    - The run is `AwaitingFixes`, not `Failed`.
+    - No `Error` status was posted.
+    - The first executor's log has the claim-lost Information line naming the run and **no** Error entry. The second's log has no Error entry.
+  - No `CostUsd` assertion, so the test holds whether or not group B has landed. V-11 owns the fenced spend.
+  - Red at A1: at base the released first executor commits verify with `Kept=[C1]` and publishes. Decisive: `Kept.ShouldBeEmpty()`.
+- **V-2b** `Phase9ReviewWorkflowExecutorStoreTests.C2309_each_claim_writes_its_claim_id(string path)`, 3 cases: `claim`, `queued`, `reclaim`. Layer: pg, isolated schema, store only.
+  - Seed a claimable run of the right kind (Queued for `claim`/`queued`, Running lapsed for `reclaim`) with `ExecutorClaimId` set to a stale Guid.
+  - Call that claim method with a fresh `claimId`.
+  - Oracle: it returns 1, the row's `ExecutorClaimId == claimId`, and a second claim before the lease lapses returns 0 and leaves the id unchanged.
+  - Red at A1: the column stays the stale Guid.
+- **V-2b'** `Phase9ReviewWorkflowExecutorStoreTests.C2309_only_the_latest_claim_holds_the_run`. Layer: pg, `ReviewWalkStore.HoldsClaimAsync`.
+  - Oracle: claim A, then claim B after the lease lapses. `HoldsClaimAsync(run, B)` is true, `HoldsClaimAsync(run, A)` is false, and a run with a null claim id holds no claim.
+  - Red at A1: the stub returns true for A.
+- **V-2c** `ReviewWalkUnitTests.C2309_a_walk_that_lost_its_claim_discards_its_changes_and_throws(string save)`, 2 cases: `open` (`SaveIfOpenAsync`) and `reviewer` (`SaveReviewerIfCurrentAsync`). Layer: unit, in-memory store and work (`FakeStore` gains `Holds` and records `holds <claimId>`).
+  - Oracle: the save throws `ClaimLostException`. The calls are begin, lock, `holds`, then `discard`, with no `save` and no `commit`. With `Holds = true`, the existing sequences are unchanged except for the `holds` entry.
+  - Red at A1: the save commits.
+- **V-2d** `ReviewWorkflowExecutorUnitTests.C2309_a_walk_error_fails_the_run_only_while_the_executor_holds_its_claim(string kind)`, 3 cases. Layer: unit, the executor over `FakeStore` and `RecordingWork`. `FakeStore.ClaimAsync` returns 1, and `TrackedWalkRunAsync` throws per case:
+  - `error-held`: `InvalidOperationException`, holds true -> `fail-nodes` and save happen (control: today's behaviour).
+  - `error-lost`: `InvalidOperationException`, holds false -> no `fail-nodes`, no save.
+  - `claim-lost`: `ClaimLostException` -> `FailRunAsync` is not entered (no owned transaction is begun after the walk), and one Information log names the run.
+  - The fakes gain `HoldsClaimAsync` and a recording `FailRunningNodesAsync`. `FailRunAsync` resolves `IReviewWalkStore`, so the unit scope provides the fake.
+  - Red at A1: `error-lost` and `claim-lost` fail the run (2 red, `error-held` green).
+
+Group B (verifier attempt ledger). Red commit B1, green B2:
+
+- **V-3** `ReviewEndToEndApiTests.C2309_V1_pg_a_paid_partial_answer_survives_a_takeover_and_is_never_asked_again` (new partial `ReviewEndToEndApiTests.VerifyAttempts.cs`). Layer: pg, two test executors on one clock.
+  - Recipe: `SeedRunningVerifyAsync` extended to two candidates C1 and C2, PR 23093. The verify node's params set `chain: c2309-two`. Factory `PostConfigure<ReviewCompletionSettings>` adds the scripted providers `c2309-primary` and `c2309-secondary` and the chain `c2309-two`.
+  - `Prompted` per `options.ProviderId`, counted per provider:
+    - primary answers facts and worth for C1 only, at $0.0042;
+    - secondary call 1 is held on a gate;
+    - secondary call 2 answers C2 at $0.0017.
+  - Steps and oracle:
+    1. The first executor reaches the secondary gate.
+    2. **Busy read** from a fresh scope: run `Running`, `WaitingOn == Bot`; verify node `Running`; `OutputJson.verifyAttempts` holds primary `finished` (its call admitted, $0.0042) and secondary `started`; node `CostUsd == run CostUsd delta == 0.0042`. This is risk R-2, checked.
+    3. `Clock.Advance(lease + 1 s)`. The second executor reclaims, and the run reaches `AwaitingFixes`.
+  - Final oracle, read before the first executor is released:
+    - primary invocations 1, secondary 2;
+    - `decisionCalls` = primary ok, secondary `Interrupted` ($0, `CostSource=unpriced`, the D-6 reason), secondary ok;
+    - `Kept` = [C1, C2];
+    - node `CostUsd` = run `CostUsd` delta = 0.0059;
+    - the node summary contains "1 attempts interrupted, cost unknown" (D-6/R-3 text).
+  - Then cancel the first executor (gate token) and await its exit. Nothing is asserted after that point, so V-3 does not depend on group A.
+  - Red at B1: the busy read finds no `verifyAttempts` (decisive). Without that check, primary would be invoked twice.
+- **V-11** `ReviewEndToEndApiTests.C2309_V3_pg_a_fenced_late_attempt_still_adds_its_charge_to_the_run_total`. **Only when group A has landed** (D-4). The same recipe as V-3, PR 23094, with one difference: after the second executor parks, the first executor's held secondary call answers at $0.0099.
+  - Oracle:
+    - the first pass returns normally;
+    - the node row is unchanged from the second executor's (`CostUsd` 0.0059);
+    - run `CostUsd` delta = 0.0158 (0.0042 + 0.0017 + 0.0099);
+    - one Warning names the run and the late attempt's id.
+  - Red at B1 (stub helper does nothing): the run delta is 0.0059.
+- **V-4** `ReviewVerifyUnitsTests.C2309_two_cancellations_record_interrupted_attempts_and_charge_each_paid_call_once`. Layer: unit, `VerifyWorld(Diff, chain: ["fake","strong"])`, the recording walk store (B1), `secondFinding: true`, and one `ReviewRun`/`ReviewNodeExecution` reused across three walks.
+  - `fake` answers C1 at $0.0042. `strong` call 1 and call 2 are each held, then cancelled through the `CancellationTokenSource` passed to `VerifyAsync`. `strong` call 3 answers C2 at $0.0017.
+  - Oracle:
+    - each cancelled pass throws `OperationCanceledException`;
+    - after pass 1, the last saved snapshot has `fake` finished and `strong` started;
+    - `fake` requests 1, `strong` 3;
+    - the final `Usage.Calls` = fake ok, strong `Interrupted`, strong `Interrupted`, strong ok; each Interrupted call is $0, `unpriced`, with the D-6 reason;
+    - `Usage.CostUsd == 0.0059`, `Usage.PrechargedUsd == 0.0059`;
+    - `walk.Run.CostUsd == 0.0059` after the three passes (booked once each).
+  - Red at B1: `fake` requests 3.
+- **V-5** `CompletionModelTests.C2309_the_observer_sees_each_attempt_before_the_next_entry_starts`. Layer: unit (in `Antiphon.Tests`). Three entries: not configured (skipped), schema failure (paid, rejected by `rejectResponse`), and admitted.
+  - Oracle: the events are `Starting(0)`, `Finished(0, null)`, `Starting(1)`, `Finished(1, null)`, `Starting(2)`, `Finished(2, text)`.
+  - While `Finished(1)` is held on a TCS, entry 2's model has 0 requests and `Starting(2)` is not recorded. The chain continuation is blocked on the observer's task, so this needs no timing.
+  - Red at B1: no events.
+- **V-6** `ReviewVerifyUnitsTests.C2309_units_scorer_charges_are_booked_before_a_later_batch_is_cancelled`. Layer: unit, `VerifyWorld(Units, …, decisionModel: …)`: two findings, two scorer batches.
+  - The scorer model answers batch 1 at $0.0002 and cancels batch 2.
+  - Oracle: `BuildAsync` throws `OperationCanceledException`, and the `booked` callback received exactly one `NodeUsage` with `CostUsd == 0.0002` before the throw.
+  - Red at B1: the callback is never invoked.
+
+Group C (direct reviewer). Red commit C1, green C2:
+
+- **V-7a** `ReviewSupersededUsageTests.C2316_a_reserved_cli_launch_runs_once_under_its_reserved_handle`. Layer: unit, `CliReviewAgentRunner` over `FakeCli`.
+  - Oracle: `runner.ReserveHandle(request)` starts with `CliReviewAgentRunner.HandlePrefix`. `RunAsync(request with { ReservedHandle = h })` returns `Pending(h)`. A second `RunAsync` with the same reservation and no `Handle` polls the same run (`Pending(h)`, then `Completed` once the fake finishes). `FakeCli.Requests.Count == 1`.
+  - Red at C1: the returned handle is not `h`.
+- **V-7b** `ApiReviewAgentRunnerTests.C2316_a_reserved_api_launch_runs_once_under_its_reserved_handle`. The same oracle on `ApiReviewAgentRunner` over `ScriptedModel`, with `ApiReviewAgentRunner.HandlePrefix` and model requests == 1.
+- **V-9a** `ReviewSupersededUsageTests.C2316_stopping_a_taken_cli_call_returns_its_usage_once`.
+  - Oracle: `RunAsync`, completion, then a poll returns `Completed` (now `Taken`). `StopAsync(h)` returns the completed usage (tokens and `CostUsd` equal to the poll's). A second `StopAsync(h)` returns null.
+  - Red at C1: the first stop returns null.
+- **V-9b** `ApiReviewAgentRunnerTests.C2316_stopping_a_taken_api_call_returns_its_usage_once`. The same oracle on the API runner.
+- **V-10** `ReviewAgentAnswerRecoveryTests.C2316_stop_after_a_restart_returns_the_saved_answer_usage_once`. The C330 recipe: the first runner completes and saves its answer. A new runner (the restart) shares `MemoryAnswers`.
+  - Oracle: `StopAsync(handle)` returns the saved usage (1,816,382 / 2,190 / $3.87). A second `StopAsync(handle)` returns null. A handle saved for another run returns null. `cli.Calls == 1`.
+  - Red at C1: null.
+- **V-12** `ApiReviewAgentRunnerTests.C2316_the_selected_runner_reserves_through_the_runner_its_transport_picks`. The services shape of `The_selected_runner_sends_an_api_routed_group_to_the_api_runner_and_polls_it_there`, plus the CLI runner.
+  - Oracle: `ReserveHandle` for an api-routed group starts with `ApiReviewAgentRunner.HandlePrefix`, and for a cli-routed group with `CliReviewAgentRunner.HandlePrefix`.
+  - Red at C1: the interface default returns null.
+- **V-8** `ReviewEndToEndApiTests.C2316_R1_pg_a_lost_launch_acknowledgement_still_leaves_a_handle_refresh_can_stop` (new partial `ReviewEndToEndApiTests.ReviewerReceipts.cs`). Layer: pg, shared host, background executor, Refresh through the API push (C279 shape), PR 23161.
+  - `factory.Reviewer.Inner` (new, see the fixture list) is a real `CliReviewAgentRunner` over a test-local `FakeCli` and `NoCheckout`, as in `ReviewSupersededUsageTests.Runner`. It is used for PR 23161 only. The `FakeCli` streams one usage turn and then holds until stopped.
+  - The new `ReviewerCommitCut` interceptor is armed from `ScriptedReviewer.AfterRun` with the launched child's execution id. It fails the **commit** of the next save of that child: it throws in `TransactionCommittingAsync`, after `SaveChanges` accepted the changes, and the transaction rolls back. This is the uncertain-commit shape.
+  - Oracle:
+    - at launch (checked inside `FakeCli`, from a fresh scope), the child row is committed with `ReviewerOutput.Handle == request.ReservedHandle`;
+    - the fan-out node fails and the run is Failed;
+    - a push with a new head runs Refresh: `StopAsync` was called with that handle once;
+    - the child's `CostUsd` equals the stop's priced usage (> 0);
+    - the run `CostUsd` delta equals it exactly once;
+    - `FakeCli.Requests.Count == 1` for that group.
+  - Red at C1: `request.ReservedHandle` is null, no child row was committed, and nothing is stopped. Decisive: the committed-at-launch check.
+- **V-9** `ReviewEndToEndApiTests.C2316_R2_pg_a_paid_completion_whose_receipt_commit_is_lost_is_billed_at_retirement`. The same host and `Inner`, PR 23162.
+  - The `FakeCli` completes at once (priced usage, $0.0310). The walk polls and takes it (`Taken`).
+  - `ReviewerCommitCut` is armed on the child for the receipt save (the first save of that child after the poll returned `Completed`, armed from `AfterRun` when the result status is Completed), as an uncertain commit.
+  - Oracle:
+    - the fan-out node fails;
+    - Refresh via push stops the open child's handle once;
+    - child `CostUsd == 0.0310`;
+    - run delta == 0.0310 once;
+    - `FakeCli.Requests.Count == 1`.
+  - Red at C1: `StopAsync` returns null for the `Taken` run, so child `CostUsd == 0`.
+  - The plain failed-write case from the draft is dropped. At base the next step save writes the still-tracked receipt, so it is green (not a red witness).
+
+### Guards the regression
+
+- **R-1 (existing classes, stay green; listed per group row):**
+  - A: `ReviewEndToEndApiTests/(C2110_S1_pg_*)|(C328_*)` (14), `ReviewWalkUnitTests` and `ReviewWorkflowExecutorUnitTests` (their existing sequences gain only the `holds` step where Code records it), and `Phase9ReviewWorkflowExecutorStoreTests` (signatures gain the claim id).
+  - B: the same 14 pg tests, `CompletionModelTests`, `ReviewCliFailureWorkflowTests` (CLI completion failure keeps its Failed node), `ReviewVerifyUnitsTests` (45 methods over the new recording store) and `ReviewWorkflowExecutorUnitTests`.
+  - C: `ReviewEndToEndApiTests/(C279_*)` (2: `ScriptedReviewer`'s `ReserveHandle` defaults to null, so non-armed walks are unchanged), `ReviewSupersededUsageTests` (incl. `A_call_superseded_mid_stream_*`'s once-only stop), `ReviewAgentAnswerRecoveryTests` and `ApiReviewAgentRunnerTests`.
+- **R-2 (D-2 A only): migration and model checks.** `WholeMigrationHistoryTests`, `MigrationWindowGuardTests`, `BaselineEquivalenceTests`, `LegacyMigrationChainTests`, `RunnerDefaultMigrationTests`, `AppDbContextModelTests`, `SessionTranscriptSummaryMigrationInvariantTests` and `ContractSnapshotTests`. Decisive: empty-to-tip equals the model, and tip-to-tip is a no-op (whole-history), with no pending model changes.
+- **R-3 (D-2 A only): migration safe on a populated database, Up and Down.** New `tests/Antiphon.Migrations.Tests/AddReviewRunExecutorClaimMigrationTests.cs`, `[MigrationTarget("<id>_AddReviewRunExecutorClaim", needsPredecessor: true)]`, `ClonePredecessorAsync`:
+  - `C2309_Up_adds_a_null_claim_to_existing_runs_and_keeps_every_row`: seed a Running and a Queued `ReviewRuns` row with a node at the predecessor, then migrate Up. Both rows keep every column, `ExecutorClaimId IS NULL`, and the column is `uuid`, nullable, with no default. Decisive: `ExecutorClaimId.ShouldBeNull()` on the existing rows.
+  - `C2309_Down_drops_only_the_claim_column_and_keeps_every_row`: Up, write a claim id, Down to the predecessor. The column is gone, and every other column and row is unchanged.
+  - Production never runs Down (docs/database-migrations.md:20). The Down test pins that the rollback leaves data intact.
+
+### Guard inventory
+
+Each safety-critical guard is mapped 1:1 to a distinct PC. Guards that are only defence in depth are listed with the reason they get no PC.
+
+- G-1: D-3, `StepAsync` commits the Failed node and run before `ReportFailureAsync` | PC-1
+- G-2: D-2, `SaveIfOpenAsync` refuses a walk that does not hold its claim (it also fences `ReleaseAsync` and `SaveAndPublishAsync`) | PC-2
+- G-3: D-2, `SaveReviewerIfCurrentAsync` refuses a non-holder | PC-3
+- G-4: D-2, `ClaimAsync` (events off, the path the test host and the default config use) writes the minted claim id | PC-4
+- G-5: D-2, `ClaimQueuedAsync` writes the claim id | PC-5
+- G-6: D-2, `ReclaimRunningAsync` writes the claim id | PC-6
+- G-7: D-2, `HoldsClaimAsync` compares the stored id with the walk's id (not "any id") | PC-7
+- G-8: D-2, `FailRunAsync` refuses when the executor no longer holds the claim | PC-8
+- G-9: D-2, `WalkOnScopeAsync` ends a `ClaimLostException` quietly, without `FailRunAsync` | PC-9
+- G-10: D-2, the walk carries the id its own claim wrote (availability: the fence has no false positives) | PC-10
+- G-11: D-2 A migration, `ExecutorClaimId` is nullable with no default or backfill, so existing and old-server rows read as unclaimed | PC-11
+- G-12: D-5, the chain awaits the observer's `Starting` before each provider call and `Finished` after each recorded call, before the next entry | PC-12
+- G-13: D-5, verify's observer commits the ledger (`SaveIfOpenAsync`) per attempt | PC-13
+- G-14: D-5, verify resumes from the ledger (answers, remaining, firstEntry) | PC-14
+- G-15: D-6, a `started` attempt without `finished` is recorded as Interrupted ($0, `unpriced`, reason) | PC-15
+- G-16: D-7, `StepAsync` adds only `usage.CostUsd - usage.PrechargedUsd` to the run | PC-16
+- G-17: D-7, each finished paid attempt books its cost to the execution and the run in its ledger save | PC-17
+- G-18: D-8, `BuildAsync` books each scorer call through `booked` before the next batch | PC-18
+- G-19: D-4 (A landed), a fence-refused attempt save adds the attempt's cost to `ReviewRuns.CostUsd` | PC-19
+- G-20: D-10, CLI `RunAsync` keys the run by `ReservedHandle`, and a present handle is polled, not relaunched | PC-20
+- G-21: D-10, API `RunAsync` does the same | PC-21
+- G-22: D-10, the walk commits the reservation before calling the runner | PC-22
+- G-23: D-11, CLI `StopAsync` returns a `Taken` run's usage | PC-23
+- G-24: D-11, API `StopAsync` returns a `Taken` run's usage | PC-24
+- G-25: D-11, CLI `StopAsync` recovers an unknown handle's usage from `ReviewAgentAnswers` (same run) | PC-25
+- G-26: D-11, a recovered stop is once-only (the runner remembers the stopped handle) | PC-26
+- G-27: D-11, `Stopped` stays the once-only guard for an in-memory run | PC-27
+- G-28: D-10, `SelectedReviewAgentRunner.ReserveHandle` delegates to the runner its transport picks | PC-28
+- G-29: D-10, `CachingReviewAgentRunner` delegates `ReserveHandle` (it is in the walk's composition) | PC-29
+- G-30: D-10, `ChainReviewAgentRunner` delegates `ReserveHandle` for a non-chain group | PC-30
+- G-31: D-2, the executor's walk is never unfenced. `WalkAsync` always sets `ClaimId`. A null `ClaimId` (`ReviewDeckService`'s walks, unit fixtures) means "not an executor walk" | PC-31
+
+Not safety-critical, so no PC:
+
+- G-X1: `SupersededAsync` claim check. Its writes are `ResumeRunningNodesAsync` and `RetireNodesAsync`, which only touch Running nodes of an iteration the new owner has parked or retired (`ReviewWorkflowExecutor.cs:828-858`), so a stale call changes nothing observable. It is kept as defence in depth.
+- G-X2: `ChainReviewAgentRunner` returns null for a chain group. A wrong reservation costs at most one Lost restart (Plan, Availability).
+- G-X3: the migration's Down. Production never runs it. R-3 still asserts it.
+
+### Positive controls
+
+- PC-1: break G-1 by moving `await ReportFailureAsync(...)` back into the Failed branch before `SaveAndPublishAsync`. Expect `C2309_L1_pg_*` red at `run.Status.ShouldBe(Failed)` in the held-status read.
+- PC-2: break G-2 by deleting the `HoldsClaimAsync` check in `SaveIfOpenAsync`. Expect `ReviewWalkUnitTests.C2309_a_walk_that_lost_its_claim_*` case `open` red at the call-sequence assertion.
+- PC-3: break G-3 by deleting the check in `SaveReviewerIfCurrentAsync`. Expect the same method's case `reviewer` red at the call sequence.
+- PC-4: break G-4 by dropping `.SetProperty(r => r.ExecutorClaimId, claimId)` from `ClaimAsync`. Expect `Phase9ReviewWorkflowExecutorStoreTests.C2309_each_claim_writes_its_claim_id` case `claim` red at `ExecutorClaimId.ShouldBe(claimId)`.
+- PC-5: the same for `ClaimQueuedAsync`. Case `queued` red.
+- PC-6: the same for `ReclaimRunningAsync`. Case `reclaim` red.
+- PC-7: break G-7 by making `HoldsClaimAsync` return `ExecutorClaimId != null`. Expect `C2309_only_the_latest_claim_holds_the_run` red at `HoldsClaimAsync(run, A).ShouldBeFalse()`.
+- PC-8: break G-8 by deleting the claim check in `FailRunAsync`. Expect `ReviewWorkflowExecutorUnitTests.C2309_a_walk_error_*` case `error-lost` red (`fail-nodes` recorded).
+- PC-9: break G-9 by removing the `ClaimLostException` filter in `WalkOnScopeAsync`, so it falls into the generic catch. Expect case `claim-lost` red (`FailRunAsync` entered: an owned transaction recorded after the walk).
+- PC-10: break G-10 by giving the walk `ClaimId = Guid.NewGuid()` in `WalkAsync` instead of the claim's id. Expect `C2309_L2_pg_*` red at `run.Status.ShouldBe(AwaitingFixes)`: the second executor's saves are refused.
+- PC-11: break G-11 by adding `defaultValueSql: "gen_random_uuid()"` to the migration's `AddColumn`. Expect `AddReviewRunExecutorClaimMigrationTests.C2309_Up_*` red at `ExecutorClaimId.ShouldBeNull()`.
+- PC-12: break G-12 by calling `FinishedAsync` for every recorded call after the entry loop. Expect `CompletionModelTests.C2309_the_observer_*` red at the event-order assertion.
+- PC-13: break G-13 by having verify's observer update `OutputJson` without calling `SaveIfOpenAsync`. Expect `ReviewVerifyUnitsTests.C2309_two_cancellations_*` red at "after pass 1 the saved snapshot holds fake finished".
+- PC-14: break G-14 by having verify ignore the ledger and start at entry 0 with all candidates. Expect the same method red at `fake` requests == 1.
+- PC-15: break G-15 by dropping `started` attempts during the resume reconciliation. Expect the same method red at the `Usage.Calls` outcomes (no Interrupted calls).
+- PC-16: break G-16 by restoring `walk.Run.CostUsd += usage.CostUsd`. Expect `C2309_V1_pg_*` red at run delta == 0.0059 (it reads 0.0118).
+- PC-17: break G-17 by having the observer skip the cost booking while `PrechargedUsd` is still reported. Expect `ReviewVerifyUnitsTests.C2309_two_cancellations_*` red at `walk.Run.CostUsd == 0.0059`.
+- PC-18: break G-18 by awaiting `booked` only once, after the scorer loop. Expect `ReviewVerifyUnitsTests.C2309_units_scorer_*` red at "booked one usage before the throw".
+- PC-19: break G-19 by not calling the D-4 helper on a fence refusal. Expect `C2309_V3_pg_*` red at run delta == 0.0158.
+- PC-20: break G-20 by having CLI `RunAsync` mint its own key when `ReservedHandle` is set. Expect `ReviewSupersededUsageTests.C2316_a_reserved_cli_launch_*` red at `started.Handle.ShouldBe(h)`.
+- PC-21: the same in `ApiReviewAgentRunner.RunAsync`. Expect `ApiReviewAgentRunnerTests.C2316_a_reserved_api_launch_*` red there.
+- PC-22: break G-22 by moving the reservation save after the runner call. Expect `C2316_R1_pg_*` red at the committed-at-launch check.
+- PC-23: break G-23 by restoring `|| run.Taken` in CLI `StopAsync`'s guard. Expect `ReviewSupersededUsageTests.C2316_stopping_a_taken_cli_call_*` red at the first stop's usage.
+- PC-24: the same in API `StopAsync`. Expect `ApiReviewAgentRunnerTests.C2316_stopping_a_taken_api_call_*` red.
+- PC-25: break G-25 by returning null for an unknown handle in CLI `StopAsync`. Expect `ReviewAgentAnswerRecoveryTests.C2316_stop_after_a_restart_*` red at the first stop's usage.
+- PC-26: break G-26 by not remembering a recovered stop. Expect the same method red at "second stop is null".
+- PC-27: break G-27 by deleting `run.Stopped ||` from CLI `StopAsync`'s guard. Expect `ReviewSupersededUsageTests.C2316_stopping_a_taken_cli_call_*` red at "second stop is null".
+- PC-28: break G-28 by deleting `SelectedReviewAgentRunner.ReserveHandle`, so the interface default returns null. Expect `ApiReviewAgentRunnerTests.C2316_the_selected_runner_reserves_*` red at the api prefix.
+- PC-29: break G-29 by deleting `CachingReviewAgentRunner.ReserveHandle`. Expect `C2316_R1_pg_*` red at `ReservedHandle.ShouldNotBeNull()`.
+- PC-30: break G-30 by having `ChainReviewAgentRunner.ReserveHandle` always return null. Expect `C2316_R1_pg_*` red at the same assertion.
+- PC-31: break G-31 by leaving `ClaimId` unset in `WalkAsync`. Expect `C2309_L2_pg_*` red at `Kept.ShouldBeEmpty()`: the stale executor commits unfenced.
+
+Post-land Mutation: break, red, restore, green per PC, method-scoped `--treenode-filter "/*/*/<Class>/<Method>"`. Code runs the V/R rows. Review judges the design before land.
+
+- Batching allowed (different files and methods, disjoint witnesses):
+  - {PC-2, PC-8}, {PC-3, PC-9};
+  - {PC-20, PC-21}, {PC-23, PC-24, PC-28};
+- Everything else runs alone.
+- PC-29 and PC-30 share V-8's assertion, so they run one at a time. So do PC-12 and PC-16, which both affect V-3, and PC-10 and PC-31, which share V-2 and `WalkAsync`.
+- Batches never cross groups: each group's PCs run after that group lands.
+
+### Out of scope
+
+- The draft's separate class `ReviewDirectReviewerReceiptTests` (its own `ServiceCollection` and isolated schema). V-8 and V-9 reuse the shared host's real Refresh path (`ReviewService` through the API push), which that wiring would have to rebuild. There is no new host or schema (R10).
+- V-9's plain failed-write case. It is green at base, because the next step save writes the still-tracked receipt, so it proves nothing red-first.
+- A pg cancel-and-resume witness for V-4. The shared host's background executor claims any Queued run, so V-4 runs at the unit seam. The executor's `ReleaseAsync` itself is unchanged and fenced through G-2.
+- The fences on `SupersededAsync`'s writes and on Down (G-X1, G-X3) as positive controls, with the reasons given in the guard inventory.
+- A real `claude` process, Kafka-events-on executors in pg (V-2b covers `ClaimQueuedAsync` and `ReclaimRunningAsync` at the store) and Windows. Nothing here is OS-specific.
+- D-12 as the Plan lists it.
+
+### Existing tests affected
+
+- **CARD-1782 rows (D-2 A only):**
+  - `migrations`: `WholeMigrationHistoryTests`, `MigrationWindowGuardTests`, `BaselineEquivalenceTests` and `LegacyMigrationChainTests` (`Antiphon.Migrations.Tests`); `RunnerDefaultMigrationTests` (`Antiphon.Tests`); `AppDbContextModelTests` (`Antiphon.Server.Persistence.Tests`). The new class `AddReviewRunExecutorClaimMigrationTests` joins the window guard's recent set.
+  - `persistence-model-checks`: `AppDbContextModelTests`, `SessionTranscriptSummaryMigrationInvariantTests`.
+  - `contracts`: `ContractSnapshotTests` (`Antiphon.E2E`). No public DTO changes, so its fixtures stay byte-identical.
+- **Signature and fixture changes (behaviour unchanged):**
+  - `Phase9ReviewWorkflowExecutorStoreTests`: the three claim calls gain the claim id.
+  - `ReviewWorkflowExecutorUnitTests.FakeStore`: the claim signatures change. `HoldsClaimAsync` and a recording `FailRunningNodesAsync` are added. `A_lost_claim_walks_nothing_*` changes its expected `claim …` string only if Code records the id.
+  - `ReviewWalkUnitTests.FakeStore`: gains `HoldsClaimAsync`. A walk with a null `ClaimId` is unfenced, so the two existing sequences are unchanged. Why a null claim is unfenced: `ReviewDeckService` builds walks outside the executor at `:129`, `:359`, `:438`, `:475`, `:587`, `:638`, `:671`, `:796` and `:995`, so a fence that refused a null claim would break deck generation. The executor's walk is always fenced (G-31).
+  - `ReviewVerifyUnitsTests.VerifyWorld`: gains the recording store and unit of work (B1).
+  - `ReviewEndToEndApiTests.Factory`: registers the new `ReviewerCommitCut` interceptor beside `VerifyCut` and `EvidenceCut`, and adds the `c2309-primary`/`c2309-secondary` providers and the `c2309-two` chain.
+  - `ReviewEndToEndFakes.cs`:
+    - `ScriptedCodeHost.BeforeStatus`;
+    - `ScriptedReviewer.Inner` plus an `InnerFor` predicate, and `AfterRun`;
+    - `ScriptedReviewer.ReserveHandle`, which forwards to `Inner` when the predicate matches and returns null otherwise, so every other test's walk is unchanged.
+- **Public DTOs and routes, operation labels, remote script functions, statement budgets:** none, as the Plan found.
+
+### Checkpoints
+
+This manifest replaces the draft table.
+
+- Lane: server2 (Linux). One table, three `After` groups (A2, B2, C2). Each Code task runs only its own group's rows (`--rows`), on its own committed tip.
+- A row reuses an earlier build only inside its own group. Builds are never reused across groups.
+- Each row's filter was run on server2 at `30147c63ca` (the Plan commit, 2026-12-19, load average 35-41 on 24 cores). The existing part of each filter matched the count given in its notes. No `C2309_`, `C2316_` or `AddReviewRunExecutorClaim` test exists yet.
+- Every class prefix in the filters is unique (`grep class <Name>\w` gives only the class itself).
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
+|---|---|---|---|---|---|---|---:|---:|
+| CP-A1 | A2 | `tests/Antiphon.Tests -> bin-c2309-a-tests/` | fence-pg | `/*/*/ReviewEndToEndApiTests/(C2309_L*)\|(C2110_S1_pg_*)\|(C328_*)` | V-1, V-2, R-1 | all 16 (2 new + 14 measured), 0 failed/skipped | 16 | 14 |
+| CP-A2 | A2 | `tests/Antiphon.Tests -> bin-c2309-a-tests/` | migrations-app | `/*/*/RunnerDefaultMigrationTests/*` | R-2 | all 5 (measured), 0 failed/skipped | 5 | 3 |
+| CP-A3 | A2 | `tests/Antiphon.Tests -> bin-c2309-a-tests/` | impact-index | `/*/*/DerivedImpactIndexInvariantTests/committed_index_matches_the_builder` | index includes the new files | 1 passed (the index regenerated in A1; it is stale at base, see notes) | 1 | 3 |
+| CP-A4 | A2 | `tests/Antiphon.Server.Review.Tests -> bin-c2309-a-review/` | fence-unit | `/*/*/(ReviewWalkUnitTests*)\|(ReviewWorkflowExecutorUnitTests*)/*` | V-2c, V-2d, R-1 | all 12 (7 measured + V-2c x2 + V-2d x3), 0 failed/skipped | 12 | 5 |
+| CP-A5 | A2 | `tests/Antiphon.Server.Persistence.Tests -> bin-c2309-a-persist/` | fence-store-model | `/*/*/(Phase9ReviewWorkflowExecutorStoreTests*)\|(AppDbContextModelTests*)\|(SessionTranscriptSummaryMigrationInvariantTests*)/*` | V-2b, V-2b', R-1, R-2 | all 33 (5 + 24 measured + 4 new), 0 failed/skipped | 33 | 4 |
+| CP-A6 | A2 | `tests/Antiphon.Migrations.Tests -> bin-c2309-a-migr/` | migrations | `/*/*/(AddReviewRunExecutorClaimMigrationTests*)\|(WholeMigrationHistoryTests*)\|(MigrationWindowGuardTests*)\|(BaselineEquivalenceTests*)\|(LegacyMigrationChainTests*)/*` | R-2, R-3 | all 26 (24 measured + 2 new), 0 failed/skipped | 26 | 15 |
+| CP-A7 | A2 | `tests/Antiphon.E2E -> bin-c2309-a-e2e/` | contracts | `/*/*/ContractSnapshotTests/*` | R-2 | all 8 (measured), fixtures unchanged | 8 | 10 |
+| CP-B1 | B2 | `tests/Antiphon.Tests -> bin-c2309-b-tests/` | ledger-pg | `/*/*/ReviewEndToEndApiTests/(C2309_V*)\|(C2110_S1_pg_*)\|(C328_*)` | V-3, V-11 (A landed), R-1 | V-3 + 14 measured; with group A landed also `C2309_V3_*` (16); 0 failed/skipped | 15 | 14 |
+| CP-B2 | B2 | `tests/Antiphon.Tests -> bin-c2309-b-tests/` | chain | `/*/*/(CompletionModelTests*)\|(ReviewCliFailureWorkflowTests*)/*` | V-5, R-1 | all 26 (25 measured + V-5), 0 failed/skipped | 26 | 4 |
+| CP-B3 | B2 | `tests/Antiphon.Tests -> bin-c2309-b-tests/` | impact-index | `/*/*/DerivedImpactIndexInvariantTests/committed_index_matches_the_builder` | index includes the new files | 1 passed | 1 | 3 |
+| CP-B4 | B2 | `tests/Antiphon.Server.Review.Tests -> bin-c2309-b-review/` | ledger-unit | `/*/*/(ReviewVerifyUnitsTests*)\|(ReviewWorkflowExecutorUnitTests*)/*` | V-4, V-6, R-1 | 72 = 70 measured + V-4 + V-6 (75 once group A's V-2d is in the branch), 0 failed/skipped | 72 | 5 |
+| CP-C1 | C2 | `tests/Antiphon.Tests -> bin-c2316-c-tests/` | receipts-pg | `/*/*/ReviewEndToEndApiTests/(C2316_*)\|(C279_*)` | V-8, V-9, R-1 | all 4 (2 new + 2 measured), 0 failed/skipped | 4 | 13 |
+| CP-C2 | C2 | `tests/Antiphon.Tests -> bin-c2316-c-tests/` | impact-index | `/*/*/DerivedImpactIndexInvariantTests/committed_index_matches_the_builder` | index includes the new files | 1 passed | 1 | 3 |
+| CP-C3 | C2 | `tests/Antiphon.Server.Review.Tests -> bin-c2316-c-review/` | receipts-unit | `/*/*/(ReviewSupersededUsageTests*)\|(ReviewAgentAnswerRecoveryTests*)\|(ApiReviewAgentRunnerTests*)/*` | V-7a, V-7b, V-9a, V-9b, V-10, V-12, R-1 | all 32 (26 measured + 6 new), 0 failed/skipped | 32 | 5 |
+
+- **Validated:** `scripts/antiphon checkpoints import --plan <this plan>` gives 14 rows and 9 builds. A reused build repeats its `<project> -> <bin>/` cell, because the IDs are not `CP-<digits>`. Derived row timeouts: CP-A1 42, CP-A6 45, CP-A7 30, CP-B1 42, CP-C1 39, all others 15.
+- **Run grouping.**
+  - Group A runs two checkpoint runs:
+    - `--rows CP-A1,CP-A2,CP-A3,CP-A4,CP-A5,CP-A6`, derived total `max(30, 2*44+10)` = 98 min;
+    - CP-A7 alone, 30 min. An E2E row in its own run keeps an E2E output-ledger problem off the other receipts (CARD-0588 memory). It is fixed on master, but it costs nothing to isolate.
+  - Group B: one run, `max(30, 2*26+10)` = 62 min.
+  - Group C: one run, `max(30, 2*21+10)` = 52 min.
+  - No `totalTimeoutOverrideReason` is needed.
+  - Row timeouts derive as `max(15, 3*EstimatedMinutes)`, so 15 to 45 min. That is at least 2x each measured wall (the largest is CP-A6, 13.6 min measured, timeout 45).
+- **Measured basis (server2, `30147c63ca`, one sample each, loaded).**
+
+  | Measured row | Build | Run | Wall |
+  |---|---|---|---|
+  | `Antiphon.Tests` build | 9m55s | | |
+  | RunnerDefault | (with the build) | 1m08s | 15.2 min |
+  | DerivedImpactIndex | | | 141 s |
+  | 14 pg R-1 | | 56 s | 162 s (45 s slot wait) |
+  | CompletionModel+CliFailure (25) | | 1m48s | 211 s |
+  | C279 (2) | | 1m13s | 141 s |
+  | Review.Tests | 3m20s | | 281 s first row; 30 s and 29 s `--no-build` rows |
+  | Persistence | 1m29s | 12 s | 139 s; Phase9 `--no-build` 64 s |
+  | Migrations (24) | 3m23s | 6m37s | 13.6 min |
+  | E2E ContractSnapshotTests (8) | 4m15s | 2m30s | 8.8 min |
+
+  - New pg tests are estimated at 7-10 s each (the class host is shared). New unit tests take milliseconds.
+- **Inherited red, not this work.** `DerivedImpactIndexInvariantTests.committed_index_matches_the_builder` is red at `30147c63ca`: its committed index lacks CARD-2315's `DelegationCapabilityTests` and others. Regenerating it at that commit changes 80 lines. Each group's red slice regenerates the index (the Plan's slice table), which also carries that drift. CP-A3, CP-B3 and CP-C2 then go green. If the index has been refreshed on master meanwhile, the regeneration diff is only the new files.
+- **Red runs (not manifest rows; one fresh build each at the red commit; a V-n that is green, or fails anywhere other than its decisive assertion, is not red evidence).**
+  - A1:
+    - `checkpoints row --name A1-red-tests --project tests/Antiphon.Tests --output-path bin-c2309-a1red-tests/ --filter '/*/*/ReviewEndToEndApiTests/(C2309_L*)' --min-executed 2`. Expect executed 2, failed 2.
+    - `A1-red-review`, `tests/Antiphon.Server.Review.Tests`, filter `/*/*/(ReviewWalkUnitTests*)|(ReviewWorkflowExecutorUnitTests*)/(C2309_*)`, min 5. Expect failed 4 (V-2c x2, V-2d `error-lost` and `claim-lost`) and passed 1 (`error-held`).
+    - `A1-red-persist`, `tests/Antiphon.Server.Persistence.Tests`, filter `/*/*/Phase9ReviewWorkflowExecutorStoreTests/(C2309_*)`, min 4. Expect failed 4.
+    - R-3 is not red-first: the migration exists from A1 on, because V-2b needs the column. It is a regression and safety row with PC-11.
+  - B1:
+    - `B1-red-tests`, filter `/*/*/(ReviewEndToEndApiTests*)|(CompletionModelTests*)/(C2309_V*)|(C2309_the_*)`, min 2. Expect failed 2 (V-3, V-5), or failed 3 with V-11 when group A has landed.
+    - `B1-red-review`, filter `/*/*/ReviewVerifyUnitsTests/(C2309_*)`, min 2. Expect failed 2 (V-4, V-6).
+  - C1:
+    - `C1-red-tests`, filter `/*/*/ReviewEndToEndApiTests/(C2316_*)`, min 2. Expect failed 2.
+    - `C1-red-review`, filter `/*/*/(ReviewSupersededUsageTests*)|(ReviewAgentAnswerRecoveryTests*)|(ApiReviewAgentRunnerTests*)/(C2316_*)`, min 6. Expect failed 6.
+- **Compiling stubs per red commit** (so each red is an assertion, never a compile error):
+  - A1:
+    - `ReviewRun.ExecutorClaimId`, its model configuration and the scaffolded migration with its snapshot;
+    - `ClaimLostException`;
+    - `ReviewWalk.ClaimId`;
+    - `IReviewWalkStore.HoldsClaimAsync`, with the EF stub returning true;
+    - the claim methods take `Guid claimId` and ignore it.
+  - B1:
+    - `ICompletionAttemptObserver` and the optional `CompleteAsync` parameter, ignored;
+    - `NodeUsage.PrechargedUsd`, unused;
+    - `BuildAsync`'s `booked` parameter, ignored;
+    - with A landed, the D-4 helper as a no-op;
+    - the `VerifyWorld` recording store.
+  - C1:
+    - `IReviewAgentRunner.ReserveHandle` (default null);
+    - `ReviewAgentRequest.ReservedHandle`;
+    - the `ScriptedReviewer`, `ScriptedCodeHost` and `ReviewerCommitCut` fixture additions;
+    - the V-1 hook lands in A1.
+- **If the operator vetoes D-2 A:**
+  - CP-A1's filter becomes `/*/*/ReviewEndToEndApiTests/(C2309_L1*)|(C2110_S1_pg_*)|(C328_*)` with Min 15.
+  - CP-A2, CP-A4, CP-A5, CP-A6 and CP-A7 drop. CP-A3 stays.
+  - The A1 red run is `A1-red-tests` with `(C2309_L1*)`, min 1.
+  - V-11 is never written, so CP-B1 keeps Min 15.
+
+### Cost
+
+- **Ordinary V/R floor (Code) = sum of EstimatedMinutes = 101 min:** A 54 (44 in the first run plus 10 for E2E), B 26, C 21.
+- **Per group, Code floor including red runs:**
+  - A: 54 rows + red builds (Antiphon.Tests 11.5 + Review.Tests 4.7 + Persistence 2.3, plus runs about 2) ≈ 75 min of checkpoints, plus authoring (Plan: 3-4 h).
+  - B: 26 + red (11.5 + 4.7 + about 1) ≈ 43 min, plus authoring 4-5 h.
+  - C: 21 + red (11.5 + 4.7 + about 1) ≈ 38 min, plus authoring about 3 h.
+  - About 156 min of checkpoint wall across the three groups.
+- **PC floor (Mutation): 31 PCs, about 4.6 h estimated.** Per mutant, a build of the witness project plus a method-scoped red run. One restore build and green re-run per project per group. Batches as listed under Positive controls.
+
+  | Group | Project | PCs | Builds (mutants + restore) | Estimate |
+  |---|---|---|---|---|
+  | A | Antiphon.Tests | PC-1, 10, 31 | 3 + 1 at 11.5 min, runs about 9 | ≈ 55 min |
+  | A | Review.Tests | PC-2, 3, 8, 9 | 2 batches + 1 at 4.7 | ≈ 16 min |
+  | A | Persistence | PC-4..7 | 4 + 1 at 2.3, runs about 5 | ≈ 17 min |
+  | A | Migrations | PC-11 | 1 + 1 at about 11 (build plus predecessor-template run) | ≈ 22 min |
+  | B | Antiphon.Tests | PC-12, 16, 19 | 3 + 1 | ≈ 54 min |
+  | B | Review.Tests | PC-13, 14, 15, 17, with PC-18 batched | 4 + 1 | ≈ 27 min |
+  | C | Review.Tests | PC-20, 23, 25, 26, 27, with PC-21, 24, 28 batched | 5 + 1 | ≈ 31 min |
+  | C | Antiphon.Tests | PC-22, 29, 30 | 3 + 1 | ≈ 52 min |
+
+  - Totals: A ≈ 110 min, B ≈ 81 min, C ≈ 83 min, about 274 min overall.
+  - Saving available: every Antiphon.Tests mutant changes only `server/` code. A server-only dll swap into a copied test output (`docs/testing-and-build.md`, PC execution details; it keeps the copy inside a repo tree) replaces the about-10-minute test-project build with a server build. For the 9 Antiphon.Tests mutants that saves an estimated 40-50 min (unmeasured). Mutation decides.
+- **Total: about 156 min Code checkpoints plus about 274 min Mutation ≈ 7.2 h of host wall** on loaded server2, plus authoring. Measured: every existing-class count and build/run time above. Estimated: the new tests' run times and the mutant builds (measured build times times counts).
+- **Savings, quantified:**
+  - V-8 and V-9 reuse the shared host instead of a new class with isolated-schema wiring. That avoids a new host start and per-test schema clones, roughly 10-20 s per test, and no new fixture to maintain.
+  - V-4 runs at the unit seam (milliseconds instead of about 8 s pg, and no background-executor race).
+  - V-2b, V-2c and V-2d put the fence logic at store and unit seams, so 9 of group A's 11 fence PCs rebuild Review.Tests (4.7 min) or Persistence (2.3 min) instead of Antiphon.Tests (11.5 min). That saves about 60 min of Mutation.
+  - Dropping `ReviewCliFailureWorkflowTests` from group C (not touched by C) saves about 3.5 min per C run.
+- **R10:**
+  - No new test starts a child process: FakeCli and ScriptedModel are in-process, and there is no git.
+  - The existing `ReviewCliFailureWorkflowTests` (CP-B2) keeps its 3 fake-exe starts.
+  - Setup: the pg witnesses share the class host (one per class run). Store and migration tests take one template clone per test (the existing fixture). R-3 adds one predecessor template for the new migration, built once per process.
+  - No clock-dependent pass/fail: lease expiry moves only by `ControlledTimeProvider.Advance`, and provider and reviewer calls are held on gates.
+  - No seam or budget gap found that needs Plan.
+
+Handoff: guards=31, mapped=31, missing=0, duplicate PC maps=0. All PCs run post-land per group. Numeric Cost above.
