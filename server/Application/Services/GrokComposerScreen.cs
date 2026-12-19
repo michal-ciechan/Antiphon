@@ -18,6 +18,10 @@ public static class GrokComposerScreen
     private const char TopLeft = '\u256D';
     private const char BottomLeft = '\u2570';
 
+    // CARD-2390: Grok 1.0.92 draws the same box with square corners.
+    private const char SquareTopLeft = '\u250C';
+    private const char SquareBottomLeft = '\u2514';
+
     public static GrokComposerState Classify(string? rendered)
     {
         if (string.IsNullOrWhiteSpace(rendered))
@@ -62,7 +66,7 @@ public static class GrokComposerScreen
     private static bool IsChrome(string line)
     {
         var trimmed = line.TrimStart();
-        if (trimmed.Length > 0 && (trimmed[0] == TopLeft || trimmed[0] == BottomLeft))
+        if (trimmed.Length > 0 && trimmed[0] is TopLeft or BottomLeft or SquareTopLeft or SquareBottomLeft)
             return true;
         return line.Contains("Shift+Tab", StringComparison.Ordinal)
             && line.Contains("Ctrl+x", StringComparison.Ordinal);
