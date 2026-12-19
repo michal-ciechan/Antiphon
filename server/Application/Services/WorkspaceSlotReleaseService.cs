@@ -17,8 +17,8 @@ namespace Antiphon.Server.Application.Services;
 /// <summary>
 /// CARD-0824 S1 D-B/D-10. The server owns the release decision for a runner workspace slot. A slot is
 /// released only when its task is terminal, its runner session holds no seat, no settlement sync debt is
-/// Pending or Held (CARD-2451: a Held <c>settlement_sync_episode_changed</c> debt does not count, see
-/// <see cref="DebtHoldsSlot"/>), and no live task follows up on it. The path is cleared only after the runner's reply
+/// Pending (CARD-2451: Held does not count, see <see cref="DebtHoldsSlot"/>), and no live task follows up on it.
+/// The path is cleared only after the runner's reply
 /// (released, already free or quarantined); the slot id and generation stay on the task as history.
 /// A refused or lost reply leaves the task owed for the next pass. Blocked tasks are never released.
 /// A runner that does not know the slot (<c>slot_unknown</c>) is asked at most <see cref="UnknownSlotAttempts"/>
@@ -237,17 +237,15 @@ public sealed class WorkspaceSlotReleaseService(
     }
 
     /// <summary>
-    /// CARD-2451. Whether an open settlement sync debt keeps a terminal task's workspace slot leased. Pending does:
-    /// its sync compares the task's <see cref="AgentTask.RemoteWorktreePath"/>, which a release clears. So does every
-    /// Held reason but one. A debt Held <see cref="RemoteSettlementSyncReasons.SettlementSyncEpisodeChanged"/> is never
-    /// fast-forwarded and never re-observed (<see cref="SettlementSyncRecoveryService"/> only restamps it), so holding
-    /// the slot for it kept finished tasks' slots leased for weeks and starved the pool. The runner's release still
-    /// quarantines a slot with unpushed work or dirt, and the debt row and its attention warning are unchanged.
+    /// CARD-2451. Whether an open settlement sync debt keeps a terminal task's workspace slot leased. Only Pending
+    /// does: its sync compares the task's <see cref="AgentTask.RemoteWorktreePath"/>, which a release clears. Held,
+    /// whatever its reason, does not: no Held recovery reads the runner slot (<see cref="SettlementSyncRecoveryService"/>
+    /// only restamps a Held row, and its <c>settlement_sync_attempts_exhausted</c> recheck reads the desktop worktree
+    /// HEAD only), so holding the slot for a Held debt kept finished tasks' slots leased for weeks and starved the
+    /// pool. The runner's release still quarantines a slot with unpushed work or dirt, and the debt row, its attention
+    /// warning and its ref protection are unchanged.
     /// </summary>
-    internal static bool DebtHoldsSlot(AgentTaskSyncDebtState state, string reasonCode) =>
-        state == AgentTaskSyncDebtState.Pending
-        || (state == AgentTaskSyncDebtState.Held
-            && !string.Equals(reasonCode, RemoteSettlementSyncReasons.SettlementSyncEpisodeChanged, StringComparison.Ordinal));
+    internal static bool DebtHoldsSlot(AgentTaskSyncDebtState state) => state == AgentTaskSyncDebtState.Pending;
 
     internal async Task<bool> EligibleAsync(AgentTask task, CancellationToken ct)
     {
@@ -256,7 +254,7 @@ public sealed class WorkspaceSlotReleaseService(
         if (task.AgentSessionId is Guid sessionId
             && await store.SessionHoldsSeatAsync(sessionId, ct))
             return false;
-        if ((await store.ListOpenDebtsAsync(task.Id, ct)).Any(debt => DebtHoldsSlot(debt.State, debt.ReasonCode)))
+        if ((await store.ListOpenDebtsAsync(task.Id, ct)).Any(debt => DebtHoldsSlot(debt.State)))
             return false;
         return !await store.HasFollowUpAsync(task.Id, Live, ct);
     }
