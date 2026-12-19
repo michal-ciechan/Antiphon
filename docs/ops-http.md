@@ -469,7 +469,10 @@ confirm recovery. The warning changes neither seat capacity nor cleanup policy.
   leased slot, `duplicate`, `unknown`). Front door: `scripts\antiphon.cmd workspace-slots cold-reset`.
 - `POST /api/session-runners/{runnerId}/workspace-slots/{slotId}/record-release` (operator token) with
   `{ "taskId": "...", "generation": 3, "reason": "...", "requester": "..." }` stamps the task's slot release after
-  the bounded `slot_unknown` attempts recorded `workspace_slot_release_stuck` (review f4c293bc D-1). It refuses 409
+  three combined `slot_unknown` or unproved `slot_generation_mismatch` answers recorded
+  `workspace_slot_release_stuck` (review f4c293bc D-1). A matching settlement receipt
+  on a generation refusal confirms the earlier release automatically and leaves the newer
+  lease intact. Check the exact task attempt and generation before intervening. The route refuses 409
   unless the task is bound to that runner, slot and generation, its release is not yet recorded, the task is not
   Dispatched, Working or Blocked (`workspace_slot_release_task_live`) and the stuck record exists for the task's
   current attempt (`workspace_slot_release_attempt_mismatch` when it names another attempt: a reset runner may
