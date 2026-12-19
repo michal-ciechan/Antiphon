@@ -204,6 +204,7 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
     {
         await using var transaction = await Work.BeginAsync(ct, joinExisting: false);
         await Store.LockRunWriteAsync(Run.Id, ct);
+        await EnsureClaimHeldAsync(ct);
         var current = await Store.ReviewerIterationCurrentAsync(Run, Iteration, ct);
         if (!current)
             return false;
@@ -216,11 +217,13 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
     /// Saves the walk's changes unless the run was closed, merged, or spend-skipped under it (GH-56 D-6). The status is
     /// re-read under the run's write lock, so a close that committed first is never overwritten: the
     /// walk's changes are discarded and false is returned. A close after this commit waits on the lock.
+    /// CARD-2309: an executor walk whose claim was taken over discards its changes and throws <see cref="ClaimLostException"/>.
     /// </summary>
     internal async Task<bool> SaveIfOpenAsync(CancellationToken ct)
     {
         await using var transaction = await Work.BeginAsync(ct);
         await Store.LockRunWriteAsync(Run.Id, ct);
+        await EnsureClaimHeldAsync(ct);
         var status = await Store.RunStatusAsync(Run, ct);
         if (ReviewRunActivityRule.IsTerminal(status))
         {
@@ -232,6 +235,19 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
         await transaction.CommitAsync(ct);
         return true;
     }
+
+    /// <summary>
+    /// CARD-2309: under the run's write lock, an executor walk (<see cref="ClaimId"/> set) that no longer holds the run's claim
+    /// discards its changes and throws <see cref="ClaimLostException"/>. A walk outside the executor is not fenced.
+    /// </summary>
+    private async Task EnsureClaimHeldAsync(CancellationToken ct)
+    {
+        if (ClaimId is not { } claim || await Store.HoldsClaimAsync(Run.Id, claim, ct))
+            return;
+        Work.Discard();
+        throw new ClaimLostException(Run.Id);
+    }
+
     public WorkflowDefinition Workflow { get; } = workflow;
     /// <summary>
     /// The review policy this run reads. GitHub #160: a run whose stamp applied a layer above the instance (org, team, graph,
