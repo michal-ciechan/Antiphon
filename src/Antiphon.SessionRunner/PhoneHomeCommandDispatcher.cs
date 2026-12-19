@@ -527,7 +527,16 @@ public sealed class PhoneHomeCommandDispatcher
                 {
                     var body = request.Payload?.Deserialize<PhoneHomeWorkspaceSlotReleaseRequest>(PhoneHomeFraming.Json)
                         ?? throw new ArgumentException("Workspace slot release body is required.");
-                    return Result(request, await _slots.ReleaseAsync(body, ct));
+                    try { return Result(request, await _slots.ReleaseAsync(body, ct)); }
+                    catch (PhoneHomeAdmissionException ex) when (ex.Message == WorkspaceSlotCodes.GenerationMismatch)
+                    {
+                        // The mutation is still refused. A newer server can reconcile the original
+                        // release from the saved receipt without touching the current owner.
+                        var refusal = Error(request, ex.Code, ex.Message, ex.StatusCode);
+                        var receipt = Workspace().SlotPool?.Ledger().Settlement(body);
+                        return receipt is null ? refusal
+                            : refusal with { Payload = JsonSerializer.SerializeToElement(receipt, PhoneHomeFraming.Json) };
+                    }
                 }),
                 PhoneHomeOperation.WorkspaceSlotColdReset => await MutateAsync(request, async () =>
                 {

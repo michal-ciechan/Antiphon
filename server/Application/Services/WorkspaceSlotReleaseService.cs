@@ -21,7 +21,7 @@ namespace Antiphon.Server.Application.Services;
 /// <see cref="DebtHoldsSlot"/>), and no live task follows up on it. The path is cleared only after the runner's reply
 /// (released, already free or quarantined); the slot id and generation stay on the task as history.
 /// A refused or lost reply leaves the task owed for the next pass. Blocked tasks are never released.
-/// A runner that does not know the slot (<c>slot_unknown</c>) is asked at most <see cref="UnknownSlotAttempts"/>
+/// A runner that cannot confirm the slot or generation is asked at most <see cref="UnknownSlotAttempts"/>
 /// times per slot and generation; then the reconciler stops and records <see cref="WorkspaceSlotCodes.ReleaseStuck"/>
 /// for an operator (D-3, review 3a354688), never a silent forever-retry and never a guessed release stamp.
 /// The drain rebind shares the count, and the operator records the release through
@@ -61,12 +61,12 @@ public sealed class WorkspaceSlotReleaseService(
             {
                 response = await remote.ReleaseSlotAsync(task, ct, taskSettled: true);
             }
-            catch (ConflictException ex) when (IsUnknownSlot(ex))
+            catch (ConflictException ex) when (UnconfirmedReason(ex) is { } reason)
             {
-                RecordUnknown(store, task, unknown, clock.GetUtcNow().UtcDateTime);
+                RecordUnknown(store, task, unknown, clock.GetUtcNow().UtcDateTime, reason);
                 await unitOfWork.SaveAsync(ct);
-                logger.LogWarning("Workspace slot {Slot} generation {Generation} of task {Task} is unknown to runner {Runner} (attempt {Attempt})",
-                    task.RemoteWorkspaceSlotId, task.RemoteWorkspaceSlotGeneration, task.Id, task.RunnerId, unknown + 1);
+                logger.LogWarning("Workspace slot {Slot} generation {Generation} of task {Task} refused by runner {Runner} (attempt {Attempt}): {Reason}",
+                    task.RemoteWorkspaceSlotId, task.RemoteWorkspaceSlotGeneration, task.Id, task.RunnerId, unknown + 1, reason);
                 continue;
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -122,29 +122,30 @@ public sealed class WorkspaceSlotReleaseService(
 
     private static string StuckPrefix(AgentTask task) => WorkspaceSlotCodes.ReleaseStuck + ": " + AttemptText(task) + " ";
 
-    /// <summary>A 409 whose runner detail is <see cref="WorkspaceSlotCodes.UnknownSlot"/>: the runner has no record of the slot.</summary>
-    internal static bool IsUnknownSlot(Exception ex) =>
-        ex is ConflictException && ex.Message.StartsWith(WorkspaceSlotCodes.UnknownSlot, StringComparison.Ordinal);
+    internal static string? UnconfirmedReason(ConflictException ex) =>
+        ex.Message.StartsWith(WorkspaceSlotCodes.UnknownSlot, StringComparison.Ordinal) ? WorkspaceSlotCodes.UnknownSlot
+        : ex.Message.StartsWith(WorkspaceSlotCodes.GenerationMismatch, StringComparison.Ordinal) ? WorkspaceSlotCodes.GenerationMismatch
+        : null;
 
     /// <summary>
-    /// How many times the task's runner has answered <see cref="WorkspaceSlotCodes.UnknownSlot"/> for this slot,
+    /// How many times the task's runner could not confirm this slot,
     /// generation and task attempt. The terminal reconciler and the drain rebind (review f4c293bc D-1) share the one count.
     /// </summary>
     internal static Task<int> UnknownAttemptsAsync(IWorkspaceSlotReleaseStore store, AgentTask task, CancellationToken ct) =>
         store.CountWarningsAsync(task.Id, UnknownPrefix(task), ct);
 
     /// <summary>
-    /// Adds the attempt record after a <see cref="WorkspaceSlotCodes.UnknownSlot"/> answer and, on the last attempt,
+    /// Adds the attempt record after a slot or generation refusal and, on the last attempt,
     /// the <see cref="WorkspaceSlotCodes.ReleaseStuck"/> record. The caller saves. Returns true once the bound is reached.
     /// </summary>
-    internal static bool RecordUnknown(IWorkspaceSlotReleaseStore store, AgentTask task, int prior, DateTime at)
+    internal static bool RecordUnknown(IWorkspaceSlotReleaseStore store, AgentTask task, int prior, DateTime at, string reason)
     {
         store.AddEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = task.Id,
             Type = AgentTaskEventType.Warning,
-            Detail = UnknownPrefix(task) + $"was refused as {WorkspaceSlotCodes.UnknownSlot} by runner '{task.RunnerId}' (attempt {prior + 1} of {UnknownSlotAttempts}).",
+            Detail = UnknownPrefix(task) + $"was refused as {reason} by runner '{task.RunnerId}' (attempt {prior + 1} of {UnknownSlotAttempts}).",
             At = at,
         });
         if (prior + 1 < UnknownSlotAttempts)
@@ -154,7 +155,7 @@ public sealed class WorkspaceSlotReleaseService(
             Id = Guid.NewGuid(),
             AgentTaskId = task.Id,
             Type = AgentTaskEventType.Warning,
-            Detail = StuckPrefix(task) + $"is unknown to runner '{task.RunnerId}' after {UnknownSlotAttempts} attempts; nothing asks it again. "
+            Detail = StuckPrefix(task) + $"was refused by runner '{task.RunnerId}' after {UnknownSlotAttempts} attempts ({reason}). Automatic retries stopped. "
                 + "Find the runner that holds the lease and release it there, or record the release with "
                 + $"POST {RecordReleaseRoute(task.RunnerId!, task.RemoteWorkspaceSlotId!)}.",
             At = at,
@@ -181,7 +182,7 @@ public sealed class WorkspaceSlotReleaseService(
     /// <summary>
     /// Review f4c293bc D-1. The operator's way out of <see cref="WorkspaceSlotCodes.ReleaseStuck"/>: stamps
     /// <see cref="AgentTask.RemoteWorkspaceSlotReleasedAt"/> for the task's current slot and generation on the runner it
-    /// is bound to, only after the bounded <see cref="WorkspaceSlotCodes.UnknownSlot"/> attempts recorded the stuck
+    /// is bound to, only after the bounded slot or generation refusals recorded the stuck
     /// state for the task's current attempt, and never while the task is Dispatched, Working or Blocked (CARD-1649 A-1:
     /// a reset runner may have leased the same slot and generation to a new attempt). Anything else is a refusal; nothing
     /// is sent to a runner and no directory is touched. The audit event names the requester (A-2). The stamp is one
