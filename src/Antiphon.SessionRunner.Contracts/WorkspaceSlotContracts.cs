@@ -33,7 +33,7 @@ public static class WorkspaceSlotCodes
     /// <summary>D-3: a drain re-arm holds a slot-bound task until its old runner confirms the slot released.</summary>
     public const string ReleasePending = "workspace_slot_release_pending";
 
-    /// <summary>D-3: the task's runner refused a release as <see cref="UnknownSlot"/>; retried a bounded number of times.</summary>
+    /// <summary>D-3: the runner could not confirm the slot or generation. Retries are bounded.</summary>
     public const string ReleaseUnknown = "workspace_slot_release_unknown";
 
     /// <summary>D-3: the bounded <see cref="ReleaseUnknown"/> retries are spent; the reconciler and the drain rebind stop asking and an operator decides.</summary>
@@ -79,11 +79,18 @@ public sealed record PhoneHomeWorkspaceSlotReleaseRequest(
     string SlotId, int Generation, Guid TaskId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool TaskSettled = false);
 
+/// <summary>Evidence of a completed release, independent of the slot's current lease.</summary>
+public sealed record WorkspaceSlotSettlement(
+    string RunnerId, Guid RunnerStoreId, string SlotId, int Generation, Guid TaskId, string Outcome);
+
 /// <summary><c>Outcome</c> is released, already_free, deferred or quarantined.</summary>
 public sealed record PhoneHomeWorkspaceSlotReleaseResponse(string Outcome, string SlotId, int Generation, string? Detail = null)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? AgeSeconds { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorkspaceSlotSettlement? Settlement { get; init; }
 }
 
 /// <summary>Runner-clock observation only. A delay does not establish that the writer has exited.</summary>
