@@ -539,7 +539,7 @@ public sealed class QualificationSupervisorTests
     }
 
     // CARD-2204: a null value removes an inherited variable from the detached child's environment on every OS (review-standalone
-    // --local-only removes the caller's tokens this way). On Unix the start set it to null, which the child saw as set and empty.
+    // --local-only removes the caller's tokens this way). A regression guard: on Unix .NET omits a null-valued entry.
     [Test]
     public void DetachedStartRemovesAnInheritedVariableGivenNull()
     {

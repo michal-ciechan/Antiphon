@@ -16,11 +16,12 @@
 // review-standalone: a review-only server (and its Vite client) on this machine, for the review flow without the AppHost (the
 // laptop). Postgres is the container antiphon-review-standalone-pg on 127.0.0.1:<postgres-port> with its own volume (started, or
 // run when missing; pg_isready within 60 s), never the dev stack's 17280. Reviewer worktrees come from a mirror clone at
-// --mirror-path (cloned, else fetched with --prune); the main checkout is never used. The server is `dotnet run --project
-// <temp>/antiphon-review-standalone/source-<sha12>/server --no-launch-profile` (a git archive of --source, HEAD by default, so the
-// checkout's bin and obj are never written; GitHub #78) on --port, as environment ReviewStandalone (no user-secrets; logs in
-// logs/review-standalone), isolated like the test hosts (the session runner and the broker at dead
-// addresses; Hangfire, the zombie census, schedules, card file sync and the worktree janitors off), with the review settings and
+// --mirror-path (cloned, else fetched with --prune when it has an origin remote); the main checkout is never used. The server is
+// built with `dotnet build <temp>/antiphon-review-standalone/source-<sha12>/server` under the build slot (label review-standalone,
+// CARD-2204; exit 4 or a failed build starts nothing), then started as `dotnet run --project <that>/server --no-build
+// --no-launch-profile` (a git archive of --source, HEAD by default, so the checkout's bin and obj are never written; GitHub #78)
+// on --port, as environment ReviewStandalone (no user-secrets; logs in logs/review-standalone), isolated like the test hosts (the
+// session runner and the broker at dead addresses; Hangfire, the zombie census, schedules, card file sync and the worktree janitors off), with the review settings and
 // the app's key in its environment only (nothing in user-secrets, which test hosts read). The client is `cmd.exe /c npx vite --host
 // 127.0.0.1` in client/ on --client-port, without the key. Each starts detached in its own hidden console, its output in
 // logs/review-standalone/{server,client}{,.err}.log; the pids go to logs/review-standalone/pids.json. --stop stops each recorded
@@ -158,7 +159,8 @@ namespace Antiphon.Nightly
 
         /// <summary>
         /// No GitHub (GitHub #78): no vault read, no app key, no polling and no sign-in; the mirror is a Local code-host repo, so
-        /// reviews run over commit ranges and nothing can be posted to a pull request.
+        /// reviews run over commit ranges and nothing can be posted to a pull request. CARD-2204: it implies NoAutoMerge, and the
+        /// server starts from an allow-listed environment (ReviewStandalone.KeepsInherited).
         /// </summary>
         public bool LocalOnly { get; init; }
 
@@ -500,6 +502,36 @@ namespace Antiphon.Nightly
         /// <summary>How long Postgres has to answer pg_isready.</summary>
         public static readonly TimeSpan ReadyWithin = TimeSpan.FromSeconds(60);
 
+        /// <summary>The server build's build slot label (CARD-2204).</summary>
+        public const string BuildLabel = "review-standalone";
+
+        /// <summary>
+        /// CARD-2204: with --local-only, the inherited variables the server keeps (case-insensitive); every other inherited variable
+        /// is removed from its start, so an agent shell's tokens and the nested-Claude markers (CLAUDECODE, CLAUDE_CODE_*) never
+        /// reach it or a reviewer claude -p. System and profile folders, temp, locale, the .NET toolchain, proxies and CA bundles,
+        /// and the Claude CLI's own config folder.
+        /// </summary>
+        public static readonly IReadOnlyCollection<string> InheritedAllowList = new HashSet<string>(new[]
+        {
+            "PATH", "PATHEXT", "SystemRoot", "SystemDrive", "windir", "ComSpec", "OS", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS",
+            "COMPUTERNAME", "USERNAME", "USERDOMAIN", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "ProgramData",
+            "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "CommonProgramFiles", "CommonProgramFiles(x86)", "CommonProgramW6432",
+            "ALLUSERSPROFILE", "PUBLIC", "TEMP", "TMP", "TMPDIR", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TZ",
+            "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR", "DOTNET_ROOT", "DOTNET_CLI_HOME", "NUGET_PACKAGES",
+            "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "CLAUDE_CONFIG_DIR",
+        }, StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// CARD-2204: inherited prefixes the server keeps with --local-only: ANTHROPIC_ (the reviewers' CLI sign-in, an API key or a
+        /// gateway, GitHub #76) and Review__ (the operator's own review settings, such as Review__InstanceChecksPath).
+        /// </summary>
+        public static readonly IReadOnlyList<string> InheritedAllowPrefixes = new[] { "ANTHROPIC_", "Review__" };
+
+        /// <summary>Whether --local-only keeps an inherited variable (InheritedAllowList or InheritedAllowPrefixes, case-insensitive).</summary>
+        public static bool KeepsInherited(string name) =>
+            !string.IsNullOrEmpty(name)
+            && (InheritedAllowList.Contains(name) || InheritedAllowPrefixes.Any(prefix => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)));
+
         /// <summary>A recorded pid is stopped only while its command line still matches (-match: case-insensitive).</summary>
         public static readonly Regex Ours = new Regex("review-standalone|Antiphon.Server|vite|dotnet", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
@@ -515,7 +547,8 @@ namespace Antiphon.Nightly
 
         /// <summary>
         /// The server's environment, in the script's order (the vault's fields read in that order): the isolation, the database, the
-        /// workspace under work, and the review engine. A null value removes the variable (the merge gate with NoAutoMerge).
+        /// workspace under work, and the review engine. A null value removes the variable (the merge gate with NoAutoMerge or
+        /// LocalOnly, CARD-2204).
         /// With SignIn, GitHub sign-in follows (it refuses without PublicBaseUrl, where the script did: after the vault read).
         /// </summary>
         public static IReadOnlyList<KeyValuePair<string, string>> ServerEnvironment(ReviewStandaloneOptions options, ReviewAppItem item, string work, IFileSystem files,
@@ -581,7 +614,8 @@ namespace Antiphon.Nightly
                 Pair("Review__PublicBaseUrl", string.IsNullOrEmpty(o.PublicBaseUrl) ? "http://localhost:" + Number(o.ClientPort) : o.PublicBaseUrl.TrimEnd('/')),
                 Pair("Review__DefaultViewerLogin", o.ViewerLogin),
                 Pair("Review__Policy__AuthorMayDecideRepos__0", repo),
-                Pair("Review__Policy__GatesOff__merge-gate__0", o.NoAutoMerge ? null : repo),
+                // CARD-2204: --local-only implies --no-auto-merge, so a clean local run stops at the merge gate.
+                Pair("Review__Policy__GatesOff__merge-gate__0", o.NoAutoMerge || o.LocalOnly ? null : repo),
                 Pair("Review__Agents__Transport", "cli"),
                 Pair("Review__Agents__Repos__0__Repo", repo),
                 Pair("Review__Agents__Repos__0__LocalPath", o.MirrorPath),
@@ -699,8 +733,9 @@ namespace Antiphon.Nightly
                 ReviewAppVault.Pass(host.Error, clone.Error);
                 if (clone.ExitCode != 0) throw new ReviewEngineFailure("git clone into " + options.MirrorPath + " failed.");
             }
-            else
+            else if (seams.Run(new ReviewToolCall("git", new[] { "-C", options.MirrorPath, "remote", "get-url", "origin" })).ExitCode == 0)
             {
+                // CARD-2204: a mirror with its remote removed (the safer local-only setup) is used as it is, quietly.
                 var fetch = seams.Run(new ReviewToolCall("git", new[] { "-C", options.MirrorPath, "fetch", "--quiet", "--prune", "origin" }));
                 ReviewAppVault.Pass(host.Out, fetch.Output);
                 ReviewAppVault.Pass(host.Error, fetch.Error);
@@ -714,9 +749,23 @@ namespace Antiphon.Nightly
             var item = options.LocalOnly ? null : ReviewAppVault.Read(options.VaultItem, ReviewAppVault.Locked, options.Home, host, files, seams);
             var settings = ServerEnvironment(options, item, work, files, logDir);
 
+            // CARD-2204: the server builds here, under the build slot (CARD-0589: a lease and the host's -maxcpucount), so the detached
+            // start does not build.
+            var project = files.Path.Combine(source, "server");
+            var built = seams.BuildSlot(new BuildSlotOptions { Label = BuildLabel, Command = new[] { "dotnet", "build", project }, WorkingDirectory = source });
+            if (built == 4) throw new ReviewEngineFailure("The server build got no build slot (exit 4); nothing was started.");
+            if (built != 0) throw new ReviewEngineFailure("The server build failed (exit " + Number(built) + "): dotnet build " + project + ".");
+
+            var serverEnvironment = Variables(settings);
+            if (options.LocalOnly)
+            {
+                // CARD-2204: the server starts from an allow-listed environment; the settings above win.
+                foreach (var name in seams.VariableNames() ?? Array.Empty<string>())
+                    if (!KeepsInherited(name) && !serverEnvironment.ContainsKey(name)) serverEnvironment[name] = null;
+            }
             var serverLog = files.Path.Combine(logDir, "server.log");
-            var server = seams.Start(new ReviewDetachedStart("dotnet", new[] { "run", "--project", files.Path.Combine(source, "server"), "--no-launch-profile" }, source,
-                serverLog, files.Path.Combine(logDir, "server.err.log"), Variables(settings)));
+            var server = seams.Start(new ReviewDetachedStart("dotnet", new[] { "run", "--project", project, "--no-build", "--no-launch-profile" }, source,
+                serverLog, files.Path.Combine(logDir, "server.err.log"), serverEnvironment));
 
             int? client = null;
             if (!options.NoClient)
