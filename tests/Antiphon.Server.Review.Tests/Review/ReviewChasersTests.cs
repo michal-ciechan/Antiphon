@@ -270,6 +270,42 @@ public sealed class ReviewChasersTests
             .ShouldStartWith("**Your review actions: nothing to do.**");
     }
 
+    /// <summary>CARD-2577 V-1: a person is <c>Display Name (@login)</c>, else <c>@login</c>; a name cannot break the line or run on (D-1, D-2).</summary>
+    [Test]
+    public void C2577_Person_names_a_known_display_name_with_the_login()
+    {
+        ReviewChasers.Person("lee", "Lee Park").ShouldBe("Lee Park (@lee)", "D-1: a known name with the login");
+        ReviewChasers.Person("@lee", "Lee Park").ShouldBe("Lee Park (@lee)", "D-1: the login's leading @ is not doubled");
+        ReviewChasers.Person("lee", null).ShouldBe("@lee", "D-1: no name falls back to @login");
+        ReviewChasers.Person("lee", "  ").ShouldBe("@lee", "D-1: a blank name falls back to @login");
+        ReviewChasers.Person("lee", "LEE").ShouldBe("@lee", "D-1: a name equal to the login (case ignored) falls back to @login");
+        ReviewChasers.Person("lee", "@Lee").ShouldBe("@lee", "D-1: a name equal to the login (leading @ ignored) falls back to @login");
+        ReviewChasers.Person("lee", "Lee\n- fake line\tPark").ShouldBe("Lee - fake line Park (@lee)", "D-2: whitespace runs collapse, so no new line");
+        ReviewChasers.Person("lee", new string('x', 70)).ShouldBe(new string('x', 59) + "… (@lee)", "D-2: the name is capped at 60 characters");
+    }
+
+    /// <summary>CARD-2577 V-2: the team digest names an assignee as <c>Name (@login)</c>, a login-only assignee and the team by handle (D-3).</summary>
+    [Test]
+    public void C2577_Team_digest_names_the_assignee_by_full_name_and_the_team_by_handle()
+    {
+        var config = ReviewChasers.ForTeam(null, "acme/payments", null, null);
+        var named = Run(21, "Named assignee", "dana", ReviewRunStatus.AtGate, Now.AddDays(-3), clean: true,
+            gate: Gate(ReviewGateKind.ApprovalGate, Now.AddDays(-3)) with { Assignee = "Lee Park", AssigneeLogin = "lee" });
+        var loginOnly = Run(22, "Login-only assignee", "dana", ReviewRunStatus.AtGate, Now.AddDays(-2), clean: true,
+            gate: Gate(ReviewGateKind.ReviewGate, Now.AddDays(-2)) with { Assignee = "kim", AssigneeLogin = "kim" });
+        var unassigned = Run(23, "Unassigned", "dana", ReviewRunStatus.AtGate, Now.AddDays(-1), clean: true,
+            gate: Gate(ReviewGateKind.ApprovalGate, Now.AddDays(-1)));
+
+        var items = ReviewChasers.TeamItems([named, loginOnly, unassigned], "acme/payments", config, Now, Base);
+        items.Single(i => i.PrNumber == 21).Action.ShouldBe("needs Lee Park (@lee) approval");
+        items.Single(i => i.PrNumber == 22).Action.ShouldBe("needs a review by @kim");
+        items.Single(i => i.PrNumber == 23).Action.ShouldBe("needs @acme/payments approval");
+
+        var digest = ReviewChasers.Render(ReviewChasers.TeamKind, "acme/payments", items, config,
+            ReviewChasers.TeamQuery("acme/payments", config), Now, Base);
+        digest.Text.ShouldContain("· needs Lee Park (@lee) approval ·");
+    }
+
     private static ReviewOpenGateDto Gate(ReviewGateKind kind, DateTime opened) => new(Guid.NewGuid(), kind, null, kind.ToString(), null, opened);
 
     private static ReviewRunSummaryDto Run(int number, string title, string author, ReviewRunStatus status, DateTime updated, bool clean,
