@@ -937,7 +937,8 @@ public static class ReviewReviewSteps
         var externalTwins = new List<ReviewExternalTwin>();
         // CARD-2489 D-1: the threads that already matched a candidate (dropped or kept), by first comment id.
         var usedThreads = new HashSet<string>(StringComparer.Ordinal);
-        var checkFlags = externals.Count == 0 ? null
+        // CARD-2489 D-1: a thread imported earlier is an open or deferred external finding, not a thread here, and needs them too.
+        var checkFlags = externals.Count == 0 && !open.Concat(deferred).Any(ReviewThreadSync.IsExternal) ? null
             : (await walk.ChecksAsync(ct)).Checks.ToDictionary(c => c.Id, c => c.Flags, StringComparer.OrdinalIgnoreCase);
         var extensionLocations = new Dictionary<AbfFinding, ReviewAnchorLocation>();
         var sections = ReviewDiffAnchors.Sections(diff);
@@ -1107,8 +1108,20 @@ public static class ReviewReviewSteps
                         : finding.Body.TrimEnd() + "\n\n**Recommendation:** " + finding.Recommendation.Trim(),
                     finding.Suggestion,
                     finding.Flags.Select(f => f.ToLowerInvariant()).ToList(), location.Hunk);
+                // CARD-2489 D-1: a blocker or bypass candidate is never dropped for another reviewer's twin, including their thread
+                // imported earlier as an open or deferred external finding (a Minor that never blocks): it is kept, also raised.
+                var keepsOverTwin = ReviewExternalTwins.KeepsOverTwin(candidate.Severity,
+                    candidate.Flags.Concat(checkFlags?.GetValueOrDefault(candidate.Check) ?? []), dedupe);
+                bool Twins(ReviewFinding f) => !keepsOverTwin || !ReviewThreadSync.IsExternal(f);
+                if (keepsOverTwin
+                    && (ReviewCrossCheckDedupe.OpenTwin(candidate, open.Where(ReviewThreadSync.IsExternal), dedupe.CrossCheckDedupeLines,
+                            dedupe.CrossCheckDedupeTitleOverlap, dedupe.CrossCheckDedupeWideLines, dedupe.CrossCheckDedupeWideTitleOverlap) is not null
+                        || ReviewCrossCheckDedupe.DeferredTwin(candidate, deferred.Where(ReviewThreadSync.IsExternal), dedupe.CrossCheckDedupeLines,
+                            dedupe.CrossCheckDedupeTitleOverlap, dedupe.CrossCheckDedupeWideLines, dedupe.CrossCheckDedupeWideTitleOverlap) is not null))
+                    candidate = ReviewExternalTwins.KeptOverTwin(candidate);
+
                 // CARD-2202: another check's copy of a defect still open from an earlier round is not posted again.
-                if (ReviewCrossCheckDedupe.OpenTwin(candidate, open, dedupe.CrossCheckDedupeLines, dedupe.CrossCheckDedupeTitleOverlap,
+                if (ReviewCrossCheckDedupe.OpenTwin(candidate, open.Where(Twins), dedupe.CrossCheckDedupeLines, dedupe.CrossCheckDedupeTitleOverlap,
                         dedupe.CrossCheckDedupeWideLines, dedupe.CrossCheckDedupeWideTitleOverlap) is { } openTwin)
                 {
                     dropped.Add(new DroppedFinding(group, finding.Check, finding.File, finding.Anchor,
@@ -1118,7 +1131,7 @@ public static class ReviewReviewSteps
                     continue;
                 }
 
-                if (ReviewCrossCheckDedupe.DeferredTwin(candidate, deferred, dedupe.CrossCheckDedupeLines, dedupe.CrossCheckDedupeTitleOverlap,
+                if (ReviewCrossCheckDedupe.DeferredTwin(candidate, deferred.Where(Twins), dedupe.CrossCheckDedupeLines, dedupe.CrossCheckDedupeTitleOverlap,
                         dedupe.CrossCheckDedupeWideLines, dedupe.CrossCheckDedupeWideTitleOverlap) is { } deferredTwin)
                 {
                     dropped.Add(new DroppedFinding(group, finding.Check, finding.File, finding.Anchor,
@@ -1132,8 +1145,7 @@ public static class ReviewReviewSteps
                 {
                     usedThreads.Add(externalThread.CommentId);
                     // CARD-2489 D-1: a blocker or bypass candidate is kept at its severity, never dropped for the twin.
-                    if (ReviewExternalTwins.KeepsOverTwin(candidate.Severity,
-                            candidate.Flags.Concat(checkFlags?.GetValueOrDefault(candidate.Check) ?? []), dedupe))
+                    if (keepsOverTwin)
                         candidate = ReviewExternalTwins.KeptOverTwin(candidate);
                     else
                     {
