@@ -32,6 +32,10 @@ public partial class Card1619LinuxHostExitTests
 
         if (signal == 15)
             await VerifySignalFallbacksAsync();
+
+        // Exercise both default termination and console cancellation with a stuck writer.
+        if (signal is 15 or 2)
+            await ObserveHostAsync(signal, stallLog: true);
     }
 
     [Test]
