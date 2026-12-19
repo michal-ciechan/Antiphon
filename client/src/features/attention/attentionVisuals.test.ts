@@ -12,6 +12,7 @@ import {
   homeBucketOf,
   keyOf,
   targetOf,
+  visualOf,
   type HomeAttentionBucket,
 } from './attentionVisuals'
 
@@ -193,6 +194,27 @@ describe('attentionVisuals', () => {
     const row = item({ kind: 'WorkspaceDiskLow', severity: 'Warning', conditionKey: 'workspace-disk-low:server2' })
     expect(homeBucketOf(row), 'workspace-disk-bucket').toBe('review')
     expect(keyOf(row), 'workspace-disk-key').toBe('workspace-disk-low:server2')
+  })
+
+  it('C2441_unbound_review', () => {
+    const kind = 'ReviewEvidenceUnbound' as AttentionKind
+    const visual = ATTENTION_VISUALS[kind]
+    expect(visual, 'unbound-visual').toBeDefined()
+    expect(visualOf(kind)).toBe(visual)
+    expect(visual.label).toMatch(/review/i)
+    expect(visual.color).toBe('warning')
+    expect(visual.icon).toBeTypeOf('function')
+    expect(visual.hint).toMatch(/cannot approve landing/i)
+    expect(visual.hint).toMatch(/rebind.*fresh review/i)
+    expect(ALL_KINDS).toContain(kind)
+
+    const conditionKey = 'review-evidence-unbound:outcome-1'
+    const row = item({ kind, severity: 'Warning', conditionKey, taskId: 'review-1', cardId: 'card-1', boardId: 'board-1' })
+    expect(homeBucketOf(row)).toBe('review')
+    expect(keyOf(row)).toBe(conditionKey)
+    expect(keyOf({ ...row, headline: 'Updated headline' })).toBe(conditionKey)
+    expect(targetOf(row)).toBe('/boards/board-1?card=card-1')
+    expect(targetOf({ ...row, cardId: null, boardId: null })).toBe('/orchestrator?tab=delegations&task=review-1')
   })
 
   it('maps every kind to a label, a colour, an icon and a hint', () => {
