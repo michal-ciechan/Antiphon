@@ -2277,6 +2277,8 @@ GitHub sends no webhook for reactions, so Antiphon reads them whenever it syncs 
 each round, on **Sync from code host**, on each poll, and when the run is merged or closed. The thread
 listing already carries each finding comment's reaction count. Antiphon reads who reacted only for a
 comment whose count changed since the last read, at most `Reactions:MaxReadsPerSync` comments per sync.
+Because only a changed count triggers a read, swapping a reaction Antiphon already recorded (👍 to 👎) between two syncs
+is seen only at the next count change.
 Antiphon's own reactions are not kept.
 
 What Antiphon does with them:
