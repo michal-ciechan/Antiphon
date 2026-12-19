@@ -219,7 +219,7 @@ internal static class GitStatusConfigAgreement
         Directory.CreateDirectory(probeDirectory);
         var start = new ProcessStartInfo("git")
         {
-            WorkingDirectory = probeDirectory, UseShellExecute = false, CreateNoWindow = true,
+            WorkingDirectory = probeDirectory, UseShellExecute = false,
             RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
         };
         start.Environment.Clear();
@@ -287,20 +287,6 @@ internal static class GitStatusConfigAgreement
 
     private static readonly TimeSpan UnknownRetry = TimeSpan.FromMinutes(1);
 
-    /// <summary>gits stdout and exit code, or null when it could not start or ran past 30 seconds.</summary>
-    private static (string Output, int Exit)? Run(ProcessStartInfo start)
-    {
-        try
-        {
-            using var process = Process.Start(start)!;
-            process.StandardInput.Close();
-            // Read on dedicated threads: this probe blocks its caller (often a pool thread) until git exits, and an async
-            // read's continuation then waits for the pool to grow, which took ~15 s in a busy process.
-            var read = Task.Factory.StartNew(() => process.StandardOutput.ReadToEnd(), TaskCreationOptions.LongRunning);
-            _ = Task.Factory.StartNew(() => process.StandardError.ReadToEnd(), TaskCreationOptions.LongRunning);
-            if (!process.WaitForExit(30_000)) { try { process.Kill(); } catch (InvalidOperationException) { } return null; }
-            return (read.GetAwaiter().GetResult(), process.ExitCode);
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { return null; }
-    }
+    /// <summary>gits stdout and exit code, or null when it could not be asked (<see cref="GitProbeConsole.Run"/>).</summary>
+    private static (string Output, int Exit)? Run(ProcessStartInfo start) => GitProbeConsole.Run(start);
 }

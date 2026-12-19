@@ -97,7 +97,7 @@ public sealed class BoardServiceDefaultsTests
             BoardDetailDto detail, ContextWindowSettings settings, ILogger? logger, CancellationToken ct) =>
             Task.FromResult(detail);
 
-        public Task<bool> DeleteCascadeAsync(Board board, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> DeleteCascadeAsync(Board board, DateTime now, CancellationToken ct) => throw new NotSupportedException();
 
         public Task EnsureArchiveableAsync(Board board, CancellationToken ct) => throw new NotSupportedException();
     }

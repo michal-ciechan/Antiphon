@@ -58,16 +58,39 @@ public static class ReviewExternalTwins
         return result;
     }
 
-    /// <summary>The thread <paramref name="candidate"/> repeats under the cross-check near rule (same file, close, similar title), or null.</summary>
-    public static ReviewExternalThread? Twin(FindingCandidate candidate, IReadOnlyList<ReviewExternalThread> threads, ReviewPolicySettings dedupe)
+    /// <summary>
+    /// CARD-2489 D-1: a candidate matched to another reviewer's thread that is kept, never dropped: a Blocker, or one in a bypass
+    /// category (<paramref name="flags"/> are the candidate's and its check's). The thread is imported as a Minor that never blocks,
+    /// so dropping such a candidate would turn the review status green. It is kept at its own severity, flagged
+    /// <see cref="AlsoRaisedFlag"/>, and publish lists it in the summary instead of opening a second thread beside the person's.
+    /// </summary>
+    public static bool KeepsOverTwin(ReviewSeverity severity, IEnumerable<string> flags, ReviewPolicySettings policy) =>
+        severity == ReviewSeverity.Blocker || ReviewRoundsPolicy.IsBypass(flags, policy);
+
+    /// <summary>Whether collate kept the candidate over another reviewer's thread (<see cref="KeepsOverTwin"/>).</summary>
+    public static bool IsKeptOverTwin(FindingCandidate candidate) => candidate.Flags.Contains(AlsoRaisedFlag, StringComparer.Ordinal);
+
+    /// <summary>
+    /// The thread <paramref name="candidate"/> repeats under the cross-check near rule (same file, close, similar title), or null.
+    /// CARD-2489 D-1: a thread in <paramref name="used"/> (its comment id) already matched a candidate, so it matches another only
+    /// within the near window, never the wide window a short title ("null?") opens to every related candidate.
+    /// </summary>
+    public static ReviewExternalThread? Twin(FindingCandidate candidate, IReadOnlyList<ReviewExternalThread> threads, ReviewPolicySettings dedupe,
+        IReadOnlySet<string>? used = null)
     {
         if (threads.Count == 0)
             return null;
         var standIns = threads.Select(t => (Finding: StandIn(t), Thread: t)).ToList();
-        var twin = ReviewCrossCheckDedupe.OpenTwin(candidate, standIns.Select(s => s.Finding), dedupe.CrossCheckDedupeLines,
-            dedupe.CrossCheckDedupeTitleOverlap, dedupe.CrossCheckDedupeWideLines, dedupe.CrossCheckDedupeWideTitleOverlap);
+        var twin = ReviewCrossCheckDedupe.OpenTwin(candidate, standIns.Where(s => used?.Contains(s.Thread.CommentId) != true).Select(s => s.Finding),
+                dedupe.CrossCheckDedupeLines, dedupe.CrossCheckDedupeTitleOverlap, dedupe.CrossCheckDedupeWideLines, dedupe.CrossCheckDedupeWideTitleOverlap)
+            ?? ReviewCrossCheckDedupe.OpenTwin(candidate, standIns.Where(s => used?.Contains(s.Thread.CommentId) == true).Select(s => s.Finding),
+                dedupe.CrossCheckDedupeLines, dedupe.CrossCheckDedupeTitleOverlap);
         return twin is null ? null : standIns.First(s => ReferenceEquals(s.Finding, twin)).Thread;
     }
+
+    /// <summary>CARD-2489 D-1: the candidate with <see cref="AlsoRaisedFlag"/>, kept over its twin.</summary>
+    public static FindingCandidate KeptOverTwin(FindingCandidate candidate) =>
+        IsKeptOverTwin(candidate) ? candidate : candidate with { Flags = [.. candidate.Flags, AlsoRaisedFlag] };
 
     /// <summary>The thread as a collate candidate, for the semantic pass (<c>X1</c>, check <c>external:&lt;login&gt;</c>).</summary>
     public static FindingCandidate AsCandidate(ReviewExternalThread thread, int index) =>

@@ -25,7 +25,6 @@ server/Application/Services/AgentTuiMetrics.cs -> DataProtectionKeyRingReadiness
 server/Application/Services/LandingVerifier.cs -> RepositoryChildJournal @ server/Infrastructure/Git/RepositoryChildJournal.cs
 server/Application/Services/AgentTaskLandService.cs -> LandExecutionLease @ server/Infrastructure/Git/LandExecutionLease.cs
 server/Application/Services/AttentionService.cs -> ZombieCensusState @ server/Infrastructure/Agents/ZombieCensusState.cs
-server/Application/Services/DelegationWorktreeService.cs -> WorktreeRoots @ server/Infrastructure/Git/WorktreeRoots.cs
 server/Application/Services/ExpectationWatchdogStatusService.cs -> ExpectationObservationAdapter @ server/Infrastructure/Agents/ExpectationObservationAdapter.cs
 server/Application/Services/LandRequestSourceIdentity.cs -> LandingGit @ server/Infrastructure/Git/LandingGit.cs
 server/Application/Services/ReviewEvidenceCorrectionService.cs -> CheckpointReceiptValidator @ server/Infrastructure/Verification/CheckpointReceiptValidator.cs

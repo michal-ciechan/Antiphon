@@ -1482,7 +1482,9 @@ public sealed partial class AgentTaskReplyService
         // decide repair handoff, not a question, and owes the same obligation.
         var runnerSyncBlock = remoteBlock is not null || task.Status == AgentTaskStatus.Blocked
             && services.GetService<IOptions<BlockedTaskParkingOptions>>()?.Value.Enabled == true;
-        var owesCompletion = remoteBlock == WorkspaceAdmissionBusyException.ProblemCode
+        // CARD-2397 Fix 5: keyed on the prepared result, so an admission-expiry settlement owes the
+        // durable obligation whether it settled with a Pending debt or still blocks.
+        var owesCompletion = remote.Result?.Reason == WorkspaceAdmissionBusyException.ProblemCode
             ? TaskCompletionNotification.AppliesToAdmissionExpiry(task)
             : runnerSyncBlock
                 ? TaskCompletionNotification.AppliesToRunnerSyncBlock(task)
@@ -1547,7 +1549,7 @@ public sealed partial class AgentTaskReplyService
                 EndpointFingerprint = owed.EndpointFingerprint,
                 WorkspaceSnapshotJson = await SettlementSyncWorkspaceSnapshot.CaptureAsync(new TaskWorkspaceContextResolver(db.WorkspaceContexts, db.UnitOfWork, db.RowLocks), task, ct),
                 State = AgentTaskSyncDebtState.Pending,
-                ReasonCode = RemoteSettlementSyncReasons.LeaseBusy,
+                ReasonCode = owed.Reason ?? RemoteSettlementSyncReasons.LeaseBusy,
                 Attempts = 0,
                 Revision = 0,
                 NextAttemptAt = now,

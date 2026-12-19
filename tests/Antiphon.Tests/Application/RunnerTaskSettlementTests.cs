@@ -656,15 +656,21 @@ public sealed class RunnerTaskSettlementTests
         (await world.Git.HeadAsync()).ShouldBe(tip);
     }
 
+    /// <summary>
+    /// CARD-2397 V-1. Workspace admission is still busy when the runner sync budget runs out across
+    /// two sweeps, and the owned branch carries pushed work that descends from the baseline. The
+    /// complete report settles on its own verdict with a Pending debt row and no Reply; the debt
+    /// sweep fast-forwards the desktop once admission clears.
+    /// </summary>
     [Test]
-    public async Task SustainedAdmissionBlocksSettlementWithTheOriginalReport()
+    public async Task C2397_sustained_admission_settles_with_pending_debt_and_no_reply()
     {
         const string body = "Implemented and pushed the complete report.\nThe report must survive admission expiry.";
         await using var world = await RunnerSettlementWorld.CreateAsync(fenced: true, controlledSyncClock: true);
         var probe = new WorkspaceAdmissionWaitProbe { CommandTimeoutSeconds = 2 };
         world.Interceptors.Add(probe);
         await world.RestartServicesAsync();
-        await world.Git.RunnerPushAsync("work.txt", "work retained on the owned branch");
+        var s = await world.Git.RunnerPushAsync("work.txt", "work retained on the owned branch");
         await world.SeedReportAsync(RunnerSettlementWorld.Report(body));
         var budget = TimeSpan.FromSeconds(new DelegationSettings().RunnerSyncBudgetSeconds);
         using var guard = new CancellationTokenSource(RunnerSettlementSyncTests.SliceReturnGuard);
@@ -691,24 +697,66 @@ public sealed class RunnerTaskSettlementTests
         world.SyncClock.Advance(finalSlice);
         await last.WaitAsync(ct);
 
-        world.Task.Status.ShouldBe(AgentTaskStatus.Blocked);
-        world.Task.NextStage.ShouldBe(PipelineHandoffKind.Decide);
+        // (1) the report's own verdict, (2) its handoff and text kept.
+        world.Task.Status.ShouldBe(AgentTaskStatus.Succeeded, Why(world));
+        world.Task.NextStage.ShouldNotBe(PipelineHandoffKind.Decide);
         world.Task.Result!.ShouldBe(RunnerSettlementWorld.Report(body).TrimEnd());
-        world.Evidence()!.RemoteSync!.State.ShouldBe(RemoteSettlementSyncState.Refused);
-        world.Evidence()!.RemoteSync!.Reason.ShouldBe(WorkspaceAdmissionBusyException.ProblemCode);
-        (await world.EventsAsync()).ShouldContain(e => e.Type == AgentTaskEventType.Blocked);
-        await AssertNoDebtAsync(world);
-        (await world.NoteAsync())!.Body.ShouldContain(body);
-        world.Git.Git.Commands.ShouldNotContain(command => RunnerCompletionProgressTests.IsSyncCommand(command));
-        world.Services.GetRequiredService<RecordingSessionStopper>().Killed.ShouldBeEmpty();
-        await using var db = world.CreateContext();
-        var attention = new AttentionService(new AttentionStore(db), new BridgeQueueHarness.EmptyRunnerClient(),
-            world.Services.GetRequiredService<IOptions<SupervisionSettings>>(),
-            world.Services.GetRequiredService<IOptions<DelegationSettings>>(), TimeProvider.System,
-            NullLogger<AttentionService>.Instance);
-        (await attention.GetAsync(ct, includeProgressProbe: false)).Items.ShouldContain(item =>
-            item.TaskId == world.TaskId && item.Kind == AttentionKind.BlockedQuestion
-            && item.Actions.Contains(AttentionAction.Reply));
+        world.Task.CompletedAt.ShouldNotBeNull();
+        // The guard bounds the awaited sync slices above (liveness only). The reads and the debt
+        // sweep below are not slices and take no guard token, as in C1802.
+        // (3) Pending evidence names the admission reason and the observed tip.
+        var sync = world.Evidence()!.RemoteSync!;
+        sync.State.ShouldBe(RemoteSettlementSyncState.Pending);
+        sync.Reason.ShouldBe(WorkspaceAdmissionBusyException.ProblemCode);
+        sync.ObservedSha.ShouldBe(s);
+        // (4) one Pending debt row, committed with the settlement; its reason last.
+        var events = await world.EventsAsync();
+        Guid debtId;
+        await using (var db = world.CreateContext())
+        {
+            var debt = (await db.AgentTaskSyncDebts.AsNoTracking().Where(d => d.TaskId == world.TaskId).ToListAsync())
+                .ShouldHaveSingleItem();
+            debt.State.ShouldBe(AgentTaskSyncDebtState.Pending);
+            debt.SourceSha.ShouldBe(s);
+            debt.BaselineSha.ShouldBe(world.Git.Baseline);
+            events.ShouldContain(e => e.Id == debt.SettlementEventId && e.Type != AgentTaskEventType.Blocked);
+            debt.ReasonCode.ShouldBe(WorkspaceAdmissionBusyException.ProblemCode);
+            debtId = debt.Id;
+        }
+        // (5) no Blocked event and no Reply request anywhere.
+        events.ShouldNotContain(e => e.Type == AgentTaskEventType.Blocked);
+        events.ShouldNotContain(e => e.Detail.Contains("reply to this task", StringComparison.Ordinal)
+            || e.Detail.Contains("then reply", StringComparison.Ordinal));
+        var note = (await world.NoteAsync())!;
+        note.Body.ShouldContain(body);
+        note.Body.ShouldContain("No reply is needed");
+        // (6) the desktop checkout is untouched.
+        world.Git.Git.Commands.ShouldNotContain(c => c.Contains("merge --ff-only", StringComparison.Ordinal));
+        (await world.Git.HeadAsync()).ShouldBe(world.Git.Baseline);
+        // (7) attention asks nobody to Reply.
+        await using (var db = world.CreateContext())
+        {
+            var attention = new AttentionService(new AttentionStore(db), new BridgeQueueHarness.EmptyRunnerClient(),
+                world.Services.GetRequiredService<IOptions<SupervisionSettings>>(),
+                world.Services.GetRequiredService<IOptions<DelegationSettings>>(), TimeProvider.System,
+                NullLogger<AttentionService>.Instance);
+            (await attention.GetAsync(CancellationToken.None, includeProgressProbe: false)).Items.ShouldNotContain(item =>
+                item.TaskId == world.TaskId && (item.Kind == AttentionKind.BlockedQuestion
+                    || item.Actions.Contains(AttentionAction.Reply)));
+        }
+
+        // (8) admission clears; the debt sweep fast-forwards the desktop and the same row is Ready.
+        await transaction.RollbackAsync(CancellationToken.None);
+        world.DebtClock.SetUtcNow(DateTimeOffset.UtcNow.AddMinutes(1));
+        (await world.SweepSettlementSyncAsync()).ShouldBe(1);
+        await using (var db = world.CreateContext())
+        {
+            var debt = await db.AgentTaskSyncDebts.AsNoTracking().SingleAsync(d => d.TaskId == world.TaskId);
+            debt.Id.ShouldBe(debtId);
+            debt.State.ShouldBe(AgentTaskSyncDebtState.Ready);
+            debt.ConfirmedSha.ShouldBe(s);
+        }
+        (await world.Git.HeadAsync()).ShouldBe(s);
     }
 
     [Test]
@@ -737,13 +785,22 @@ public sealed class RunnerTaskSettlementTests
 
     [Test]
     public Task AdmissionTimeoutRecoversOneCompleteCallerPromptAfterProducerLoss() =>
-        AssertAdmissionTimeoutRecoversCallerPromptAsync(profiled: true);
+        AssertAdmissionTimeoutRecoversCallerPromptAsync(profiled: true, pushed: false);
 
     [Test]
     public Task UnprofiledAdmissionTimeoutRecoversOneCompleteCallerPromptAfterProducerLoss() =>
-        AssertAdmissionTimeoutRecoversCallerPromptAsync(profiled: false);
+        AssertAdmissionTimeoutRecoversCallerPromptAsync(profiled: false, pushed: false);
 
-    private static async Task AssertAdmissionTimeoutRecoversCallerPromptAsync(bool profiled)
+    /// <summary>
+    /// CARD-2397 V-6. Unprofiled admission expiry with pushed work settles Succeeded with a Pending
+    /// debt that survives a producer crash after commit, and the caller still receives exactly one
+    /// complete prompt through the durable obligation.
+    /// </summary>
+    [Test]
+    public Task C2397_unprofiled_admission_expiry_with_pushed_work_recovers_one_complete_caller_prompt() =>
+        AssertAdmissionTimeoutRecoversCallerPromptAsync(profiled: false, pushed: true);
+
+    private static async Task AssertAdmissionTimeoutRecoversCallerPromptAsync(bool profiled, bool pushed = false)
     {
         const string body = "Workspace changes are pushed.\nThe caller must receive this final line.";
         await using var world = await RunnerSettlementWorld.CreateAsync(
@@ -756,6 +813,7 @@ public sealed class RunnerTaskSettlementTests
         world.Interceptors.Add(enqueueFault);
         world.ConfigureServices = services => services.AddSingleton<LandDeliveryBoundary>(cut);
         await world.RestartServicesAsync();
+        var s = pushed ? await world.Git.RunnerPushAsync("work.txt", "pushed before admission expiry") : null;
         await world.SeedReportAsync(RunnerSettlementWorld.Report(body));
         using var guard = new CancellationTokenSource(RunnerSettlementSyncTests.SliceReturnGuard);
         var ct = guard.Token;
@@ -767,13 +825,28 @@ public sealed class RunnerTaskSettlementTests
             await probe.WaitForPostgresAsync(holder, transaction, ct);
             world.SyncClock!.Advance(TimeSpan.FromSeconds(new DelegationSettings().RunnerSyncBudgetSeconds));
             await settle.WaitAsync(ct);
-            world.Task.Status.ShouldBe(AgentTaskStatus.Blocked);
+            world.Task.Status.ShouldBe(pushed ? AgentTaskStatus.Succeeded : AgentTaskStatus.Blocked, Why(world));
             world.Evidence()!.RemoteSync!.Reason.ShouldBe(WorkspaceAdmissionBusyException.ProblemCode);
+            if (pushed)
+                world.Evidence()!.RemoteSync!.State.ShouldBe(RemoteSettlementSyncState.Pending);
         }
 
         cut.Hits.ShouldBe(1);
+        if (pushed)
+        {
+            await using var debts = world.CreateContext();
+            var debt = (await debts.AgentTaskSyncDebts.AsNoTracking().Where(d => d.TaskId == world.TaskId).ToListAsync(ct))
+                .ShouldHaveSingleItem();
+            debt.State.ShouldBe(AgentTaskSyncDebtState.Pending);
+            debt.SourceSha.ShouldBe(s);
+        }
         var obligation = (await world.ObligationsAsync()).ShouldHaveSingleItem();
         obligation.QueueMessageId.ShouldBeNull("the settlement producer died before enqueue");
+        if (pushed)
+        {
+            obligation.Body.ShouldContain("No reply is needed");
+            obligation.Body.ShouldNotContain("reply to this task");
+        }
         var snapshot = TaskCompletionNotification.TryReadSnapshot(obligation.CompletionSnapshotJson)!;
         snapshot.RawResult.ShouldBe(world.Task.Result);
         snapshot.RawResult.ShouldBe(RunnerSettlementWorld.Report(body).TrimEnd());

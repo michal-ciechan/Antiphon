@@ -358,7 +358,7 @@ public sealed class DelegationWorktreeService
 
     /// <summary>Resolve the caller's managed root without creating it.</summary>
     internal string ResolveWorktreeRoot(GitSettings settings) =>
-        Infrastructure.Git.WorktreeRoots.Resolve(settings);
+        WorktreeRoots.Resolve(settings);
 
     /// <summary>Create or reuse the task's managed checkout; never infer publication here.</summary>
     internal async Task<RepositoryPreflight?> PreflightAsync(AgentTask task, CancellationToken ct)

@@ -3163,16 +3163,19 @@ public partial class AppDbContext : DbContext
                 .IsUnique()
                 .HasDatabaseName("IX_DelegationCapabilities_TokenHash");
 
+            // CARD-2315: a null scope means unrestricted, so deleting the board or project must never null it on a
+            // live grant. The delete cascade revokes the grants and detaches only revoked rows; Restrict refuses
+            // anything else (a delete path that skips that step, or a grant issued during the delete).
             entity.HasOne(c => c.Board)
                 .WithMany()
                 .HasForeignKey(c => c.BoardId)
                 .IsRequired(false)
-                .OnDelete(DeleteBehavior.SetNull);
+                .OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(c => c.Project)
                 .WithMany()
                 .HasForeignKey(c => c.ProjectId)
                 .IsRequired(false)
-                .OnDelete(DeleteBehavior.SetNull);
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<DelegationCapabilityEvent>(entity =>

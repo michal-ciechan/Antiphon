@@ -28,7 +28,7 @@ internal static class C1514NativeProbe
 
         var diag = Path.Combine(work, "discovery");
         Directory.CreateDirectory(diag);
-        var discovery = launcher.Run(new NightlyLaunch("dotnet", [probe, "--list-tests", "--no-progress", "--no-ansi", "--diagnostic", "--diagnostic-output-directory", diag],
+        var discovery = launcher.Run(new NightlyLaunch("dotnet", DiscoveryArguments(probe, diag),
             work, 30000, Map(environment), Path.Combine(work, "discovery.log"), NightlyCustody.Owned));
         (discovery.ExitCode == 0 && !discovery.TimedOut).ShouldBeTrue("probe discovery failed: " + Log(work, "discovery.log"));
         var parsed = NightlyDiagnosticLog.Read(NightlyDiagnosticLog.Latest(diag), "discovery");
@@ -82,6 +82,11 @@ internal static class C1514NativeProbe
         }
         return Task.CompletedTask;
     }
+
+    // CARD-2622 (as CARD-2491): without --results-directory the listing creates TestResults beside the staged probe, inside
+    // the test build output, and a later --no-build row refuses that unsealed entry. Keep it in the discovery folder.
+    internal static string[] DiscoveryArguments(string probe, string diag) =>
+        [probe, "--list-tests", "--no-progress", "--no-ansi", "--diagnostic", "--diagnostic-output-directory", diag, "--results-directory", diag];
 
     private static Dictionary<string, string> Map(System.Collections.IDictionary environment)
     {

@@ -13,17 +13,17 @@ internal sealed class BoardRuntimeStore(
     SessionStateStore? states = null,
     PipelineResolution? pipelines = null) : IBoardRuntimeStore
 {
-    public async Task<bool> DeleteCascadeAsync(Board board, CancellationToken ct)
+    public async Task<bool> DeleteCascadeAsync(Board board, DateTime now, CancellationToken ct)
     {
         var projectIsEmpty = false;
         await SessionStateDeletion.RunAsync(new SessionStateDeletionStore(db), new EfUnitOfWork(db), states, [board.Id], async cancellationToken =>
         {
-            await ProjectCascade.DeleteBoardsAsync(new ProjectCascadeStore(db), [board.Id], cancellationToken);
+            await ProjectCascade.DeleteBoardsAsync(new ProjectCascadeStore(db), [board.Id], now, cancellationToken);
             projectIsEmpty = !await db.Boards.AnyAsync(b => b.ProjectId == board.ProjectId, cancellationToken)
                 && !await db.Workflows.AnyAsync(w => w.ProjectId == board.ProjectId, cancellationToken);
             if (projectIsEmpty)
             {
-                await ProjectCascade.DeleteProjectEvidenceAsync(new ProjectCascadeStore(db), board.ProjectId, cancellationToken);
+                await ProjectCascade.DeleteProjectEvidenceAsync(new ProjectCascadeStore(db), board.ProjectId, now, cancellationToken);
                 await db.Projects.Where(p => p.Id == board.ProjectId).ExecuteDeleteAsync(cancellationToken);
             }
         }, ct);

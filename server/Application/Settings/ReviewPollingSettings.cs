@@ -15,6 +15,7 @@ public sealed class ReviewPollingSettings
     public const string SectionName = "Review:Polling";
     public const int DefaultIntervalSeconds = 120;
     public const int MinimumIntervalSeconds = 30;
+    public const int MinimumChecksRefreshSeconds = 30;
     public const string DefaultCommandPrefix = "/antiphon";
 
     /// <summary>Runs a pass every <see cref="IntervalSeconds"/>. Off by default.</summary>
@@ -36,6 +37,12 @@ public sealed class ReviewPollingSettings
     /// (minutes, at least 1); one with none kept for its head is read at the next pass. Check events refresh it at once.
     /// </summary>
     public int GateChecksRefreshMinutes { get; set; } = 10;
+
+    /// <summary>
+    /// CARD-2535: seconds between the passes that read the runs waiting on checks again (at most 10 runs per pass), whether or not
+    /// polling is on. At least 30; 0 or less turns the checks refresh off. Read on every tick, so a change needs no restart.
+    /// </summary>
+    public int ChecksRefreshSeconds { get; set; } = 120;
 
     /// <summary>
     /// GitHub #234: an accepted <c>/antiphon review</c> or <c>/antiphon recheck</c> is answered by the <c>eyes</c> reaction and the

@@ -2010,6 +2010,8 @@ internal static class AntiphonComposition
         // GitHub #324: tracked pull requests' state (namespace pr-state), and the daily reconcile of event-enrolled ones.
         builder.Services.AddSingleton<ReviewPrStates>();
         builder.Services.AddHostedService<ReviewPrReconciler>();
+        // CARD-2535: runs waiting on checks are read again on their own cadence, whether or not polling is on.
+        builder.Services.AddHostedService<ReviewChecksRefresher>();
         // GitHub #297: a pause with an auto-resume time ends by itself within a minute of it.
         builder.Services.AddHostedService<ReviewPauseExpiryWorker>();
         builder.Services.AddSingleton<ReviewSourceWatcher>();

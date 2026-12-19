@@ -226,12 +226,16 @@ internal sealed class TranscriptHotPathFixture : IAsyncDisposable
 
     public void Record(string name, object value)
     {
-        var root = Environment.GetEnvironmentVariable("C698_EVIDENCE_ROOT") ??
-            Path.Combine(AppContext.BaseDirectory, "TestResults", "card0698");
+        var root = EvidenceRoot(Environment.GetEnvironmentVariable("C698_EVIDENCE_ROOT"));
         Directory.CreateDirectory(root);
         File.WriteAllText(Path.Combine(root, $"{name}-{SessionIds[0]:N}.json"),
             JsonSerializer.Serialize(value, new JsonSerializerOptions { WriteIndented = true }));
     }
+
+    // CARD-2622: Record writes under the temp folder when C698_EVIDENCE_ROOT is unset, never into the test build output
+    // (a later --no-build row refuses an unsealed TestResults entry there).
+    internal static string EvidenceRoot(string? configured) =>
+        configured ?? Path.Combine(Path.GetTempPath(), "antiphon-card0698");
 
     public async ValueTask DisposeAsync()
     {

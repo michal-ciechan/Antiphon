@@ -25,8 +25,8 @@ public static class SettlementSyncDebtPolicy
 
     /// <summary>
     /// Returns <paramref name="result"/> with state <see cref="RemoteSettlementSyncState.Pending"/>
-    /// when the only failure is a spent desktop lease and the server observed a full tip on the
-    /// task's own owned ref. Otherwise the same instance. Role does not decide eligibility.
+    /// when the only failure is a spent desktop lease, or workspace admission still busy when the
+    /// sync budget ran out (CARD-2397), and the server observed a full tip on the task's own owned ref. Otherwise the same instance. Role does not decide eligibility.
     /// A Code report with no progress evidence, and an indeterminate Code read, still block
     /// through <see cref="BlockReason"/>.
     /// </summary>
@@ -91,7 +91,7 @@ public static class SettlementSyncDebtPolicy
         ArgumentNullException.ThrowIfNull(result);
         RequirePending(result);
         var sha = result.RemoteSha;
-        return "Runner sync pending: " + RemoteSettlementSyncReasons.LeaseBusy
+        return "Runner sync pending: " + (result.Reason ?? RemoteSettlementSyncReasons.LeaseBusy)
             + ". Origin " + result.FullRef + " is at " + sha
             + "; the desktop checkout " + task.WorktreePath
             + " will be fast-forwarded by the settlement sync sweep (synced later). "
@@ -121,8 +121,8 @@ public static class SettlementSyncDebtPolicy
 
     private static bool Eligible(AgentTask task, RemoteSettlementSyncResult result, DelegationSettings settings) =>
         settings.RunnerSyncDebtOnSettlement
-        && result.State == RemoteSettlementSyncState.Unavailable
-        && result.Reason == RemoteSettlementSyncReasons.LeaseBusy
+        && (result is { State: RemoteSettlementSyncState.Unavailable, Reason: RemoteSettlementSyncReasons.LeaseBusy }
+            || result is { State: RemoteSettlementSyncState.Refused, Reason: WorkspaceAdmissionBusyException.ProblemCode })
         && GitObjectId.IsFull(result.RemoteSha)
         && RemoteWorkspaceService.OwnedBranch(task) is not null
         && string.Equals(

@@ -191,6 +191,8 @@ public partial class ProjectCascadeForeignKeyTests
             "CardWorktreeCleanup.CardId->Card",
             "CardWorktreeCleanup.DoneRevisionId->CardRevision",
             "CardWorktreeCleanupTarget.TaskId->AgentTask",
+            "DelegationCapability.BoardId->Board",
+            "DelegationCapability.ProjectId->Project",
             "ExpectationNudge.AuditCommentId->CardComment",
             "TaskWorktreeMirrorBinding.TaskId->AgentTask",
             "TaskWorktreeRetirement.TaskId->AgentTask",

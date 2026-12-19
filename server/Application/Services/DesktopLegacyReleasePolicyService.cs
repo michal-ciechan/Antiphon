@@ -811,11 +811,7 @@ public sealed class DesktopLegacyReleasePolicyService
         }
     }
 
-    private string ResolveRoot()
-    {
-        var configured = _gitSettings.WorktreeBasePath;
-        return string.IsNullOrWhiteSpace(configured) ? "" : Path.TrimEndingDirectorySeparator(Path.GetFullPath(configured));
-    }
+    internal string ResolveRoot() => Path.TrimEndingDirectorySeparator(WorktreeRoots.ResolveOrEmpty(_gitSettings));
 
     private static StringComparison Comparison =>
         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;

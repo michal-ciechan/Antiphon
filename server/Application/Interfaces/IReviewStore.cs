@@ -176,6 +176,9 @@ public interface IReviewStore
     /// <summary>GitHub #308: the unfinished runs with a pending (debounced) round, instance-wide, for the poller to re-arm at start.</summary>
     Task<IReadOnlyList<ReviewPendingRoundRow>> PendingRoundsAsync(CancellationToken ct);
 
+    /// <summary>CARD-2535: the ids of the runs waiting on checks (<c>AwaitingChecks</c>), instance-wide, ordered by id.</summary>
+    Task<IReadOnlyList<Guid>> AwaitingChecksRunIdsAsync(CancellationToken ct);
+
     /// <summary>The matching runs in scope with their subjects, untracked, most recently updated first.</summary>
     Task<List<ReviewRun>> ListRunsAsync(ReviewRunScope scope, ReviewRunFilter filter, CancellationToken ct);
 

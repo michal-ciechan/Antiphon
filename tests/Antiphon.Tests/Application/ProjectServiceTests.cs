@@ -93,7 +93,7 @@ public class ProjectServiceTests
             Task.FromResult<PipelineResolutionDto?>(null);
 
         public Task<ProjectImpactCounts> MeasureAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
-        public Task DeleteCascadeAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
+        public Task DeleteCascadeAsync(Guid id, DateTime now, CancellationToken ct) => throw new NotSupportedException();
         public Task EnsureArchiveableAsync(Project project, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<string>> MissingKeyWarningsAsync(
             Guid id, IReadOnlyDictionary<string, ProviderEndpointDto> endpoints, CancellationToken ct) =>

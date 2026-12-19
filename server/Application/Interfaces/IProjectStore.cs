@@ -18,7 +18,8 @@ public interface IProjectStore
 public interface IProjectRuntimeStore
 {
     Task<ProjectImpactCounts> MeasureAsync(Guid id, CancellationToken ct);
-    Task DeleteCascadeAsync(Guid id, CancellationToken ct);
+    /// <summary>CARD-2315: <paramref name="now"/> stamps the revocation of every live capability scoped to the project or its boards.</summary>
+    Task DeleteCascadeAsync(Guid id, DateTime now, CancellationToken ct);
     Task EnsureArchiveableAsync(Project project, CancellationToken ct);
     Task<PipelineResolutionDto?> ResolvePipelineAsync(Project project, CancellationToken ct);
     Task<IReadOnlyList<string>> MissingKeyWarningsAsync(

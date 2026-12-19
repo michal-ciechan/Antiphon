@@ -939,11 +939,14 @@ public sealed class RunnerSettlementSyncTests
         var service = world.Service(clock, journal);
         var pending = service.SyncAsync(world.Task, ct);
         RemoteSettlementSyncResult deferred;
+        // CARD-2397: an expired admission observes the owned ref after the wait, never during it.
+        var inspectedGitWhileWaiting = false;
         try
         {
             if (!commandTimeout)
             {
                 await probe.WaitForPostgresAsync(holder, transaction, ct);
+                inspectedGitWhileWaiting = world.Git.Commands.Count != 0;
                 clock.Advance(TimeSpan.FromSeconds(5));
                 deferred = await pending.WaitAsync(ct);
                 deferred.State.ShouldBe(RemoteSettlementSyncState.Refused);
@@ -966,7 +969,14 @@ public sealed class RunnerSettlementSyncTests
         probe.CommandTimeoutSeconds = null;
 
         deferred.Reason.ShouldBe(WorkspaceAdmissionBusyException.ProblemCode);
-        inspectedGitDuringAdmission.ShouldBeFalse();
+        if (commandTimeout)
+            inspectedGitDuringAdmission.ShouldBeFalse();
+        else
+        {
+            inspectedGitWhileWaiting.ShouldBeFalse();
+            world.Git.Commands.ShouldNotContain(c => c.Contains("merge --ff-only", StringComparison.Ordinal)
+                || c.StartsWith("update-ref refs/heads/", StringComparison.Ordinal));
+        }
         if (commandTimeout)
         {
             var last = new LeaseBusySignal();
@@ -1013,6 +1023,91 @@ public sealed class RunnerSettlementSyncTests
         terminal.State.ShouldBe(RemoteSettlementSyncState.Refused);
         terminal.Reason.ShouldBe(WorkspaceAdmissionBusyException.ProblemCode);
         probe.Entered.Task.IsCompleted.ShouldBeFalse("the original deadline has no time left for a blocking PostgreSQL call");
+    }
+
+    /// <summary>
+    /// CARD-2397 V-4. One sweep spends the whole budget waiting for workspace admission (the
+    /// per-sweep budget token and the admission deadline fire together). The expired result still
+    /// carries the owned tip observed afterwards on its own bound, and the checkout is untouched.
+    /// </summary>
+    [Test]
+    public async Task C2397_expired_admission_carries_the_observed_owned_tip()
+    {
+        await using var world = await SyncWorld.CreateAsync();
+        var s = await world.RunnerPushAsync("admission-expiry.txt", "runner work");
+
+        var result = await ExpireAdmissionAsync(world);
+
+        result.State.ShouldBe(RemoteSettlementSyncState.Refused);
+        result.Reason.ShouldBe(WorkspaceAdmissionBusyException.ProblemCode);
+        result.RemoteSha.ShouldBe(s);
+        result.SourceDescends.ShouldBe(true);
+        result.FullRef.ShouldBe(world.FullRef);
+        world.Git.Commands.ShouldNotContain(c => c.Contains("merge --ff-only", StringComparison.Ordinal));
+        (await world.HeadAsync()).ShouldBe(world.Baseline);
+    }
+
+    /// <summary>
+    /// CARD-2397 V-7. An owned tip that does not descend from the baseline, seen after admission
+    /// expired, refuses Diverged exactly as the pre-lease check does; it is never Pending.
+    /// </summary>
+    [Test]
+    public async Task C2397_expired_admission_with_a_diverged_tip_refuses_diverged()
+    {
+        await using var world = await SyncWorld.CreateAsync();
+        await world.EnsureRunnerAsync();
+        await world.RunAsync(world.Runner, "checkout", "--orphan", "unrelated-base");
+        File.WriteAllText(Path.Combine(world.Runner, "unrelated.txt"), "new root\n");
+        await world.RunAsync(world.Runner, "add", "unrelated.txt");
+        await world.RunAsync(world.Runner, "commit", "-m", "unrelated root");
+        var s = await world.RunAsync(world.Runner, "rev-parse", "HEAD");
+        await world.RunAsync(world.Runner, "push", "--force", "origin", s + ":refs/heads/" + world.Branch);
+        await world.RunAsync(world.Desktop, "fetch", "--no-tags", "origin", world.FullRef);
+        (await world.HasObjectAsync(s)).ShouldBeTrue();
+
+        var result = await ExpireAdmissionAsync(world);
+
+        result.State.ShouldBe(RemoteSettlementSyncState.Refused);
+        result.Reason.ShouldBe(RemoteSettlementSyncReasons.Diverged);
+        result.RemoteSha.ShouldBe(s);
+        world.Git.Commands.ShouldNotContain(c => c.Contains("merge --ff-only", StringComparison.Ordinal));
+        (await world.HeadAsync()).ShouldBe(world.Baseline);
+    }
+
+    /// <summary>
+    /// CARD-2397. Holds workspace admission in PostgreSQL, starts one sync with no repository lease
+    /// held, and advances the controlled clock by the whole budget once the sync waits on the lock.
+    /// </summary>
+    private static async Task<RemoteSettlementSyncResult> ExpireAdmissionAsync(SyncWorld world)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var probe = new WorkspaceAdmissionWaitProbe();
+        var services = new ServiceCollection();
+        services.AddScoped(_ => new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(
+            TestDbFixture.CreateDbContextOptions(schema.ConnectionString)).AddInterceptors(probe).Options));
+        await using var provider = services.BuildServiceProvider();
+        var journal = new WorkspaceReservationJournal(provider.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System);
+        var clock = new FakeTimeProvider();
+        using var guard = new CancellationTokenSource(SliceReturnGuard);
+        var ct = guard.Token;
+        world.Git.Clear();
+        await using var holder = new NpgsqlConnection(schema.ConnectionString);
+        await holder.OpenAsync(ct);
+        await using var transaction = await WorkspaceAdmissionWaitProbe.HoldAsync(holder);
+        var service = world.Service(clock, journal);
+        var pending = service.SyncAsync(world.Task, ct);
+        try
+        {
+            await probe.WaitForPostgresAsync(holder, transaction, ct);
+            clock.Advance(service.SyncBudget);
+            return await pending.WaitAsync(ct);
+        }
+        finally
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            if (!pending.IsCompleted)
+                await pending;
+        }
     }
 
     [Test]

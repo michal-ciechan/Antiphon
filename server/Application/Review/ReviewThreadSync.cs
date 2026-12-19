@@ -230,7 +230,8 @@ public static class ReviewThreadSync
         findings.Where(f => f.ExternalCommentId is not null).GroupBy(f => f.ExternalCommentId!, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.OrderBy(f => f.CreatedAt).First(), StringComparer.Ordinal);
 
-    private static bool IsExternal(ReviewFinding finding) => finding.Flags.Contains(ExternalFlag, StringComparer.OrdinalIgnoreCase);
+    /// <summary>Whether the finding is another reviewer's thread imported by the sync (flagged <see cref="ExternalFlag"/>).</summary>
+    internal static bool IsExternal(ReviewFinding finding) => finding.Flags.Contains(ExternalFlag, StringComparer.OrdinalIgnoreCase);
 
     // Later comments by someone other than the thread's opener (every comment on another reviewer's thread), not yet recorded.
     private static IEnumerable<CodeHostThreadComment> NewReplies(ReviewFinding finding, CodeHostReviewThread thread, bool external)

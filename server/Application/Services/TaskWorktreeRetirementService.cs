@@ -925,11 +925,7 @@ public sealed class TaskWorktreeRetirementService
         { return false; }
     }
 
-    private string ResolveManagedRoot()
-    {
-        var configured = _git.WorktreeBasePath;
-        return string.IsNullOrWhiteSpace(configured) ? "" : Path.GetFullPath(configured);
-    }
+    internal string ResolveManagedRoot() => WorktreeRoots.ResolveOrEmpty(_git);
 
     private DateTime UtcNow() => _clock.GetUtcNow().UtcDateTime;
 

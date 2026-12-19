@@ -253,6 +253,10 @@ public sealed class SettlementSyncDebtPolicyTests
     [Arguments(RemoteSettlementSyncState.Unavailable, RemoteSettlementSyncReasons.InspectionUnavailable)]
     [Arguments(RemoteSettlementSyncState.Refused, RemoteSettlementSyncReasons.Dirty)]
     [Arguments(RemoteSettlementSyncState.Refused, RemoteSettlementSyncReasons.Diverged)]
+    // CARD-2397 R-2: an unexpired busy admission waits for the next sweep, and a refused lease
+    // reason is not the admission-expiry case.
+    [Arguments(RemoteSettlementSyncState.Unavailable, Antiphon.Server.Application.Exceptions.WorkspaceAdmissionBusyException.ProblemCode)]
+    [Arguments(RemoteSettlementSyncState.Refused, RemoteSettlementSyncReasons.LeaseBusy)]
     public void C1082_OtherReasonsAndStatesAreNeverPending(RemoteSettlementSyncState state, string reason)
     {
         var result = LeaseBusy() with { State = state, Reason = reason };
@@ -368,6 +372,44 @@ public sealed class SettlementSyncDebtPolicyTests
         (RemoteSettlementSyncReasons.Dirty,
             "The desktop checkout is dirty. This debt stays Held."),
     ];
+
+    /// <summary>
+    /// CARD-2397 V-2. Workspace admission still busy when the sync budget ran out, with a full
+    /// observed tip on the owned ref, classifies Pending. The kill switch leaves it unchanged.
+    /// </summary>
+    [Test]
+    public void C2397_expired_admission_with_owned_tip_classifies_pending()
+    {
+        var expired = LeaseBusy() with
+        {
+            State = RemoteSettlementSyncState.Refused,
+            Reason = Antiphon.Server.Application.Exceptions.WorkspaceAdmissionBusyException.ProblemCode,
+        };
+        var classified = SettlementSyncDebtPolicy.Classify(Task(), expired, new DelegationSettings());
+        classified.State.ShouldBe(RemoteSettlementSyncState.Pending);
+        classified.Reason.ShouldBe(Antiphon.Server.Application.Exceptions.WorkspaceAdmissionBusyException.ProblemCode);
+        classified.RemoteSha.ShouldBe(Sha);
+
+        SettlementSyncDebtPolicy.Classify(
+                Task(), expired, new DelegationSettings { RunnerSyncDebtOnSettlement = false })
+            .ShouldBeSameAs(expired);
+    }
+
+    /// <summary>CARD-2397 V-3. The Pending warning names the result's own reason and asks for no reply.</summary>
+    [Test]
+    public void C2397_pending_warning_names_the_admission_reason()
+    {
+        const string admission = Antiphon.Server.Application.Exceptions.WorkspaceAdmissionBusyException.ProblemCode;
+        var task = Task();
+        var warning = SettlementSyncDebtPolicy.PendingWarning(task,
+            LeaseBusy() with { State = RemoteSettlementSyncState.Pending, Reason = admission });
+        warning.ShouldStartWith("Runner sync pending: " + admission + ".");
+        warning.ShouldContain("No reply is needed");
+        warning.ShouldNotContain("then reply");
+
+        SettlementSyncDebtPolicy.PendingWarning(task, LeaseBusy() with { State = RemoteSettlementSyncState.Pending })
+            .ShouldStartWith("Runner sync pending: " + RemoteSettlementSyncReasons.LeaseBusy + ".");
+    }
 
     private static void AssertPending(RemoteSettlementSyncResult classified, string sha)
     {

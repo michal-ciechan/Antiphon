@@ -34,7 +34,7 @@ public sealed class FileSystemEvidenceRetention : IWorktreeEvidenceRetention
     }
 
     public string Root => string.IsNullOrWhiteSpace(_cleanup.RetainedEvidenceRoot)
-        ? Path.Combine(_git.WorktreeBasePath, ".retained") : _cleanup.RetainedEvidenceRoot;
+        ? Path.Combine(WorktreeRoots.Resolve(_git), ".retained") : _cleanup.RetainedEvidenceRoot;
 
     public async Task<WorktreeEvidenceRetentionResult> RetainAsync(AgentTask task, string worktreePath,
         ImmutableArray<string> relativePaths, Guid? attemptId, CancellationToken ct)

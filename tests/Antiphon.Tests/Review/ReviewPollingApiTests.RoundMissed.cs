@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Antiphon.Server.Application.Core;
@@ -67,8 +68,20 @@ public partial class ReviewPollingApiTests
 
             using var restarted = new ReviewPoller(world.Scopes, new ReviewPollingState(), world.Polling, world.Clock,
                 NullLogger<ReviewPoller>.Instance, policy: world.Snapshot);
+            // CARD-2588: the per-run poll reads of this run carry its run ID and keep the poll caller.
+            var reads = new ConcurrentQueue<CodeHostCallContext>();
+            factory.Host.BeforeGetPullRequest = (target, _) =>
+            {
+                if (target.PrNumber == number)
+                    reads.Enqueue(CodeHostCallContext.Current);
+                return Task.CompletedTask;
+            };
             var pass = await restarted.PollRepositoryAsync(new ReviewPollingRepo { Repo = Repo }, "timer", default);
+            factory.Host.BeforeGetPullRequest = null;
             pass.Error.ShouldBeNull();
+            var polled = reads.Where(c => c.Caller == "poll").ToList();
+            polled.ShouldNotBeEmpty();
+            polled.ShouldAllBe(c => c.RunId == Guid.Parse(world.Id));
             var run = await WaitForAsync(world.Client, world.Id, "AwaitingFixes", iterations: 2);
             var second = Iteration(run, 2);
             (second.GetProperty("trigger").GetString(), second.GetProperty("headSha").GetString()).ShouldBe(("push", FixedHeadSha));
@@ -104,6 +117,54 @@ public partial class ReviewPollingApiTests
             {
                 await world.Store.ChangePrOverrideAsync(DefaultIdentity.Key, number, "updates", null, "dana", world.Clock.GetUtcNow(), default);
             }
+        });
+    }
+
+    /// <summary>
+    /// CARD-2588: a same-head push inside the debounce replaces the pending refresh. Its reads and its failure fallback run under the
+    /// replacing delivery's correlation, not the first delivery's.
+    /// </summary>
+    [Test]
+    public async Task C2588_a_replaced_debounced_refresh_reads_and_falls_back_under_the_replacement_delivery()
+    {
+        const int number = 2483;
+        await RoundComingAsync(number, "card-2588-replaced", async world =>
+        {
+            var run = Guid.Parse(world.Id);
+            var replacement = Guid.NewGuid();
+            await world.SendAsync("pull_request", "synchronize", replacement.ToString());
+            var reads = new ConcurrentQueue<CodeHostCallContext>();
+            var notices = new ConcurrentQueue<CodeHostCallContext>();
+            factory.Host.BeforeGetPullRequest = (target, _) =>
+            {
+                if (target.PrNumber != number)
+                    return Task.CompletedTask;
+                reads.Enqueue(CodeHostCallContext.Current);
+                throw new CodeHostException(CodeHostFailureKind.Unavailable, "GitHub is down for this read");
+            };
+            factory.Host.BeforeConversationReply = (target, _) =>
+            {
+                if (target.PrNumber == number)
+                    notices.Enqueue(CodeHostCallContext.Current);
+                return Task.CompletedTask;
+            };
+            try
+            {
+                world.Clock.Advance(TimeSpan.FromSeconds(130));
+                await UntilAsync(() => world.BehindNotices() > 0, "the recheck notice after the replaced debounced refresh failed");
+            }
+            finally
+            {
+                factory.Host.BeforeGetPullRequest = null;
+                factory.Host.BeforeConversationReply = null;
+            }
+
+            reads.ShouldNotBeEmpty();
+            reads.ShouldAllBe(c => c.Caller == "trigger" && c.RunId == run && c.EventType == "pull_request" && c.DeliveryId == replacement);
+            var notice = notices.ShouldHaveSingleItem();
+            (notice.Caller, notice.RunId, notice.DeliveryId).ShouldBe(("trigger", (Guid?)run, (Guid?)replacement));
+            world.BehindNotices().ShouldBe(1);
+            (await world.IterationsAsync()).ShouldBe(1);
         });
     }
 
