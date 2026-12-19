@@ -702,6 +702,8 @@ public sealed class RunnerTaskSettlementTests
         world.Task.NextStage.ShouldNotBe(PipelineHandoffKind.Decide);
         world.Task.Result!.ShouldBe(RunnerSettlementWorld.Report(body).TrimEnd());
         world.Task.CompletedAt.ShouldNotBeNull();
+        // The guard bounds the awaited sync slices above (liveness only). The reads and the debt
+        // sweep below are not slices and take no guard token, as in C1802.
         // (3) Pending evidence names the admission reason and the observed tip.
         var sync = world.Evidence()!.RemoteSync!;
         sync.State.ShouldBe(RemoteSettlementSyncState.Pending);
@@ -712,7 +714,7 @@ public sealed class RunnerTaskSettlementTests
         Guid debtId;
         await using (var db = world.CreateContext())
         {
-            var debt = (await db.AgentTaskSyncDebts.AsNoTracking().Where(d => d.TaskId == world.TaskId).ToListAsync(ct))
+            var debt = (await db.AgentTaskSyncDebts.AsNoTracking().Where(d => d.TaskId == world.TaskId).ToListAsync())
                 .ShouldHaveSingleItem();
             debt.State.ShouldBe(AgentTaskSyncDebtState.Pending);
             debt.SourceSha.ShouldBe(s);
@@ -738,7 +740,7 @@ public sealed class RunnerTaskSettlementTests
                 world.Services.GetRequiredService<IOptions<SupervisionSettings>>(),
                 world.Services.GetRequiredService<IOptions<DelegationSettings>>(), TimeProvider.System,
                 NullLogger<AttentionService>.Instance);
-            (await attention.GetAsync(ct, includeProgressProbe: false)).Items.ShouldNotContain(item =>
+            (await attention.GetAsync(CancellationToken.None, includeProgressProbe: false)).Items.ShouldNotContain(item =>
                 item.TaskId == world.TaskId && (item.Kind == AttentionKind.BlockedQuestion
                     || item.Actions.Contains(AttentionAction.Reply)));
         }
@@ -749,7 +751,7 @@ public sealed class RunnerTaskSettlementTests
         (await world.SweepSettlementSyncAsync()).ShouldBe(1);
         await using (var db = world.CreateContext())
         {
-            var debt = await db.AgentTaskSyncDebts.AsNoTracking().SingleAsync(d => d.TaskId == world.TaskId, ct);
+            var debt = await db.AgentTaskSyncDebts.AsNoTracking().SingleAsync(d => d.TaskId == world.TaskId);
             debt.Id.ShouldBe(debtId);
             debt.State.ShouldBe(AgentTaskSyncDebtState.Ready);
             debt.ConfirmedSha.ShouldBe(s);
