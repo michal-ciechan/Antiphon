@@ -38,6 +38,10 @@ public sealed class WorkspaceSlotRecord
     public string? Sha { get; set; }
     public bool Cold { get; set; }
     public DateTimeOffset? LeasedAt { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? TransitionStartedAtUtc { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? ReleaseRequestedAtUtc { get; set; }
     public DateTimeOffset? IdleSince { get; set; }
     public string CreatedAs { get; set; } = "base";
     public Guid? CreatedByTask { get; set; }
@@ -237,7 +241,8 @@ public sealed class RunnerWorkspaceSlotLedger(string stateRoot) : IDisposable
         return state;
     }
 
-    private WorkspaceSlotLedgerState? LoadIfPresent()
+    // Unlike File.Exists, distinguish an absent ledger from an unreadable one when seeding diagnostics.
+    internal WorkspaceSlotLedgerState? LoadIfPresent()
     {
         try
         {

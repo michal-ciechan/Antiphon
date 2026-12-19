@@ -42,11 +42,23 @@ internal sealed class RunnerWorkspaceSlotExecutor(
         return UseDirectPoolAsync((_, token) => workspace().MirrorSlotAsync(request, token, direct: true), ct);
     }
 
+    internal async Task PrepareMirrorAsync(Guid taskId, CancellationToken ct)
+    {
+        if (_maintainedAt is not null)
+            await Pool().RecoverForMirrorAsync(taskId, ct);
+        await MaintainAsync(ct);
+    }
+
     internal async Task<PhoneHomeWorkspaceSlotReleaseResponse> ReleaseAsync(
         PhoneHomeWorkspaceSlotReleaseRequest request, CancellationToken ct, Guid? store = null)
     {
         if (store is not { } expected)
-            return await (await MaintainAsync(ct)).ReleaseAsync(request, ct);
+        {
+            var recovered = _maintainedAt is null ? null : await Pool().RecoverReleaseAsync(request, ct);
+            var pool = await MaintainAsync(ct);
+            // Settlement already woke any capacity waiter, which can immediately reuse the slot.
+            return recovered ?? await pool.ReleaseAsync(request, ct);
+        }
         RequireStore(expected);
         Pool().RequireReleaseOwner(request);
         return await UseDirectPoolAsync((pool, token) => pool.ReleaseAsync(request, token), ct);

@@ -97,6 +97,7 @@ public sealed class PhoneHomeConnectionService : BackgroundService
 
         _settings.Validate();
         await _adoption.WaitAsync(stoppingToken);
+        _dispatcher.SeedWorkspaceSlotTransitions();
         var backoff = _settings.ReconnectBackoffMs;
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -505,6 +506,7 @@ public sealed class PhoneHomeConnectionService : BackgroundService
                 {
                     Herdr = _runtime.Herdr.Observation,
                     WorkspaceSlotPool = _dispatcher.WorkspaceSlotPool,
+                    WorkspaceSlotTransitions = _dispatcher.HeartbeatWorkspaceSlotTransitions(),
                 }, PhoneHomeFraming.Json)), ct);
 
     internal Task SendEventAsync(PhoneHomeConnectionWriter writer, long epoch, RunnerServerSentEvent evt, CancellationToken ct)

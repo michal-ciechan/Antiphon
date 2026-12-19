@@ -236,8 +236,19 @@ public sealed class PhoneHomeCommandDispatcher
             _workspace.SlotPool = new RunnerWorkspaceSlotPool(
                 _workspace, _settings.WorkspaceSlots, _capacity.Capacity, _time, processes: SlotProcessesForTest,
                 activity: _repositoryActivity, logger: _logger, ledger: _slotLedger);
+        if (_workspace.SlotPool is { } pool)
+            pool.RunnerId = _settings.RunnerId;
         return _workspace;
     }
+
+    internal void SeedWorkspaceSlotTransitions()
+    {
+        if (_settings.WorkspaceSlots.Enabled)
+            Workspace().SlotPool!.SeedTransitions();
+    }
+
+    internal IReadOnlyList<WorkspaceSlotTransition>? HeartbeatWorkspaceSlotTransitions() =>
+        _settings.WorkspaceSlots.Enabled ? _workspace?.SlotPool?.OverdueTransitions() : null;
 
     /// <summary>
     /// CARD-2140 test seam: the holder probe for the pool this dispatcher builds. Null (production) keeps the
@@ -505,8 +516,8 @@ public sealed class PhoneHomeCommandDispatcher
                         // No later slice in the CARD-1032 plan removes this compatibility path.
                         workspace.BindRecipient(_settings.RunnerId, RecipientStoreId());
                     }
-                    if (body.Slot == true && workspace.SlotPool is not null)
-                        await _slots.MaintainAsync(ct);
+                    if (body.Slot == true && workspace.SlotPool is not null && body.Binding is { } binding)
+                        await _slots.PrepareMirrorAsync(binding.TaskId, ct);
                     // CARD-1677 D-2: stamped before the mirror runs, so a retain that follows it keeps the tree.
                     if (body.Slot != true && !string.IsNullOrWhiteSpace(body.Name))
                         _workspaceActivity.RecordMirror(workspace.WorktreeRoot + "/" + body.Name);
