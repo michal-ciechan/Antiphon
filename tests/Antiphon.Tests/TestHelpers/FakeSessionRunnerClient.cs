@@ -28,6 +28,11 @@ internal sealed class FakeSessionRunnerClient : ISessionRunnerClient
     public Guid? VerificationStoreId { get; set; }
     public string VerificationCustodyBackend { get; set; } = VerificationCustodyBackends.WindowsJob;
     public Func<Guid, GrokRulesReceipt?>? RulesReceipt { get; set; }
+    /// <summary>
+    /// CARD-2463: scripts a failed capabilities read, the way the HTTP client reports one (null
+    /// capabilities with a classified reason). Null (the default) answers with the advertised set.
+    /// </summary>
+    public RunnerCapabilitiesProbe? CapabilityFailure { get; set; }
 
     public bool AdvertiseHerdrAttach { get; set; } = true;
 
@@ -73,9 +78,14 @@ internal sealed class FakeSessionRunnerClient : ISessionRunnerClient
         return Task.FromResult(true);
     }
 
+    public async Task<RunnerCapabilitiesProbe> ProbeCapabilitiesAsync(CancellationToken ct) =>
+        CapabilityFailure ?? RunnerCapabilitiesProbe.From(await GetCapabilitiesAsync(ct));
+
     public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        if (CapabilityFailure is not null)
+            return Task.FromResult<RunnerCapabilitiesDto?>(null);
         IReadOnlyList<string> backends = AdvertiseHerdr
             ? [SessionBackends.PtyHost, SessionBackends.Herdr]
             : [SessionBackends.PtyHost];
