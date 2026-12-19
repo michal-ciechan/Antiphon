@@ -32,16 +32,16 @@ public sealed class ReviewWorkflowExecutorStore(AppDbContext db) : IReviewWorkfl
     internal static IOrderedQueryable<ReviewRun> InClaimOrder(IQueryable<ReviewRun> runs) =>
         runs.OrderBy(r => r.DryRun || r.EvalId != null).ThenBy(r => r.UpdatedAt);
 
-    public Task<int> ClaimAsync(Guid runId, DateTime now, DateTime staleBefore, CancellationToken ct) =>
+    public Task<int> ClaimAsync(Guid runId, Guid claimId, DateTime now, DateTime staleBefore, CancellationToken ct) =>
         Claimable(db.ReviewRuns, staleBefore).Where(r => r.Id == runId)
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, ReviewRunStatus.Running)
                 .SetProperty(r => r.UpdatedAt, now), ct);
 
-    public Task<int> ClaimQueuedAsync(Guid runId, DateTime now, DateTime staleBefore, CancellationToken ct) =>
+    public Task<int> ClaimQueuedAsync(Guid runId, Guid claimId, DateTime now, DateTime staleBefore, CancellationToken ct) =>
         Claimable(db.ReviewRuns, staleBefore).Where(r => r.Id == runId).Where(r => r.Status == ReviewRunStatus.Queued)
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, ReviewRunStatus.Running).SetProperty(r => r.UpdatedAt, now), ct);
 
-    public Task<int> ReclaimRunningAsync(Guid runId, DateTime now, DateTime staleBefore, CancellationToken ct) =>
+    public Task<int> ReclaimRunningAsync(Guid runId, Guid claimId, DateTime now, DateTime staleBefore, CancellationToken ct) =>
         Claimable(db.ReviewRuns, staleBefore).Where(r => r.Id == runId).Where(r => r.Status == ReviewRunStatus.Running)
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.UpdatedAt, now), ct);
 

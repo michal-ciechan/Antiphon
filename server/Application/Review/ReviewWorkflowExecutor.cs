@@ -318,14 +318,15 @@ public sealed class ReviewWorkflowExecutor(
         var now = Now();
         var staleBefore = now - Lease;
         if (!emitEvents)
-            return await store.ClaimAsync(runId, now, staleBefore, ct);
+            return await store.ClaimAsync(runId, Guid.NewGuid(), now, staleBefore, ct);
 
         var work = services.GetRequiredService<IUnitOfWork>();
         await using var transaction = await work.BeginAsync(ct, joinExisting: false);
-        var queued = await store.ClaimQueuedAsync(runId, now, staleBefore, ct);
+        var claimId = Guid.NewGuid();
+        var queued = await store.ClaimQueuedAsync(runId, claimId, now, staleBefore, ct);
         if (queued == 0)
         {
-            var reclaimed = await store.ReclaimRunningAsync(runId, now, staleBefore, ct);
+            var reclaimed = await store.ReclaimRunningAsync(runId, claimId, now, staleBefore, ct);
             await transaction.CommitAsync(ct);
             return reclaimed;
         }

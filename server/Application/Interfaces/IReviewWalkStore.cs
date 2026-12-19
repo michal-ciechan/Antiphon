@@ -48,6 +48,12 @@ public interface IReviewWalkStore
     /// </summary>
     Task LockRunWriteAsync(Guid runId, CancellationToken ct);
 
+    /// <summary>
+    /// CARD-2309: whether the run's stored executor claim is <paramref name="claimId"/>, read under the run's write lock (the caller
+    /// takes it first). A run with no stored claim holds none.
+    /// </summary>
+    Task<bool> HoldsClaimAsync(Guid runId, Guid claimId, CancellationToken ct);
+
     /// <summary>Whether the run is neither closed nor merged and <paramref name="iteration"/> is still its latest iteration.</summary>
     Task<bool> ReviewerIterationCurrentAsync(ReviewRun run, ReviewIteration iteration, CancellationToken ct);
 

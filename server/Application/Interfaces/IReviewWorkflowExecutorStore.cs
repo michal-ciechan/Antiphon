@@ -60,14 +60,17 @@ public interface IReviewWorkflowExecutorStore
     /// </summary>
     Task<List<Guid>> ClaimableRunIdsAsync(DateTime staleBefore, CancellationToken ct);
 
-    /// <summary>Claims the run if it is claimable: Running, updated at <paramref name="now"/>. Returns the rows changed.</summary>
-    Task<int> ClaimAsync(Guid runId, DateTime now, DateTime staleBefore, CancellationToken ct);
+    /// <summary>
+    /// Claims the run if it is claimable: Running, updated at <paramref name="now"/>, its executor claim <paramref name="claimId"/>
+    /// (CARD-2309). Returns the rows changed.
+    /// </summary>
+    Task<int> ClaimAsync(Guid runId, Guid claimId, DateTime now, DateTime staleBefore, CancellationToken ct);
 
-    /// <summary>Claims the run only if it is queued. Returns the rows changed.</summary>
-    Task<int> ClaimQueuedAsync(Guid runId, DateTime now, DateTime staleBefore, CancellationToken ct);
+    /// <summary>Claims the run only if it is queued, under <paramref name="claimId"/>. Returns the rows changed.</summary>
+    Task<int> ClaimQueuedAsync(Guid runId, Guid claimId, DateTime now, DateTime staleBefore, CancellationToken ct);
 
-    /// <summary>Renews a running run's lapsed lease. Returns the rows changed.</summary>
-    Task<int> ReclaimRunningAsync(Guid runId, DateTime now, DateTime staleBefore, CancellationToken ct);
+    /// <summary>Renews a running run's lapsed lease under <paramref name="claimId"/>. Returns the rows changed.</summary>
+    Task<int> ReclaimRunningAsync(Guid runId, Guid claimId, DateTime now, DateTime staleBefore, CancellationToken ct);
 
     /// <summary>The claimed run's state for its status event.</summary>
     Task<ReviewRunClaimState> ClaimStateAsync(Guid runId, CancellationToken ct);

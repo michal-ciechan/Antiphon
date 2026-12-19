@@ -12223,6 +12223,9 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<Guid?>("ExecutorClaimId")
+                        .HasColumnType("uuid");
+
                     b.Property<int?>("GitHubPrNumber")
                         .HasColumnType("integer");
 

@@ -300,6 +300,7 @@ public class ReviewShippedRangeSelectionTests
         public IReviewContextReadStore ContextReads => throw new NotSupportedException();
         public IReviewModelCacheReadStore CacheReads => throw new NotSupportedException();
         public Task LockRunWriteAsync(Guid runId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> HoldsClaimAsync(Guid runId, Guid claimId, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool> ReviewerIterationCurrentAsync(ReviewRun run, ReviewIteration iteration, CancellationToken ct) => throw new NotSupportedException();
         public Task<ReviewRunStatus> RunStatusAsync(ReviewRun run, CancellationToken ct) => throw new NotSupportedException();
         public void AddNodeExecution(ReviewNodeExecution execution) => throw new NotSupportedException();

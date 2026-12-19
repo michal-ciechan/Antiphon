@@ -123,6 +123,16 @@ public sealed record NodeUsage(string? Provider, string? Model, ReviewTransport?
     };
 }
 
+/// <summary>
+/// CARD-2309: the walk's executor no longer holds the run's claim (another executor took the lease over). The walk's changes were
+/// discarded; the walk ends quietly and the run goes on under its new owner.
+/// </summary>
+public sealed class ClaimLostException(Guid runId)
+    : Exception($"Review run {runId}: this executor no longer holds the run's claim; its changes were discarded.")
+{
+    public Guid RunId { get; } = runId;
+}
+
 /// <summary>The change a walk reviews, from delta: the binding, the range, its files and how it was chosen.</summary>
 public sealed record DeltaScope(CodeHostBinding Binding, CodeHostRange Range, IReadOnlyList<CodeHostChangedFile> Files, string Description,
     string? Note)
@@ -183,6 +193,12 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
 
     /// <summary>The run and iteration the walk is on, for the store's reads.</summary>
     public ReviewWalkKey Key => new(Run, Iteration);
+
+    /// <summary>
+    /// CARD-2309: the executor claim this walk runs under; every save is fenced by it. Null for a walk outside the executor (the deck
+    /// service, unit fixtures), which is not fenced. The executor always sets it.
+    /// </summary>
+    public Guid? ClaimId { get; init; }
 
     internal async Task<bool> SaveReviewerIfCurrentAsync(CancellationToken ct)
     {

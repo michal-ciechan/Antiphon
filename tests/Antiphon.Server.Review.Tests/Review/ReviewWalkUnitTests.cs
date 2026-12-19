@@ -50,6 +50,45 @@ public sealed class ReviewWalkUnitTests
         calls.ShouldBe(["begin join=False", $"lock {walk.Run.Id}", "current 2"]);
     }
 
+    /// <summary>
+    /// CARD-2309 V-2c: a walk whose executor lost the run's claim (another executor took the lease over) commits nothing. The claim is
+    /// read right after the run's write lock; on a mismatch the walk's changes are discarded and <see cref="ClaimLostException"/> is
+    /// thrown, before any status, iteration, save or commit. While the claim is held the save goes on as before, with the claim read added.
+    /// </summary>
+    [Test]
+    [Arguments("open")]
+    [Arguments("reviewer")]
+    public async Task C2309_a_walk_that_lost_its_claim_discards_its_changes_and_throws(string save)
+    {
+        var calls = new List<string>();
+        var store = new FakeStore(calls) { Status = ReviewRunStatus.Running, Current = true, Holds = false };
+        var claimId = Guid.NewGuid();
+        var walk = Walk(store, new RecordingWork(calls), claimId);
+        var join = save == "open";
+
+        Exception? thrown = null;
+        try
+        {
+            await SaveAsync(walk, save);
+        }
+        catch (Exception ex)
+        {
+            thrown = ex;
+        }
+
+        calls.ShouldBe([$"begin join={join}", $"lock {walk.Run.Id}", $"holds {walk.Run.Id} {claimId}", "discard"],
+            "a walk that lost its claim saves and commits nothing");
+        thrown.ShouldBeOfType<ClaimLostException>().RunId.ShouldBe(walk.Run.Id);
+
+        calls.Clear();
+        store.Holds = true;
+        (await SaveAsync(walk, save)).ShouldBeTrue();
+        calls.ShouldBe([$"begin join={join}", $"lock {walk.Run.Id}", $"holds {walk.Run.Id} {claimId}", join ? "status" : "current 2", "save", "commit"]);
+    }
+
+    private static Task<bool> SaveAsync(ReviewWalk walk, string save) =>
+        save == "open" ? walk.SaveIfOpenAsync(default) : walk.SaveReviewerIfCurrentAsync(default);
+
     [Test]
     public void A_new_execution_is_added_through_the_store_and_joins_the_run()
     {
@@ -63,12 +102,12 @@ public sealed class ReviewWalkUnitTests
         execution.Iteration.ShouldBe(2);
     }
 
-    private static ReviewWalk Walk(IReviewWalkStore store, IUnitOfWork work)
+    private static ReviewWalk Walk(IReviewWalkStore store, IUnitOfWork work, Guid? claimId = null)
     {
         var run = new ReviewRun { Id = Guid.NewGuid(), Subject = new ReviewSubject { Repo = "org/repo" } };
         var iteration = new ReviewIteration { Iteration = 2 };
         run.Iterations.Add(iteration);
-        return new ReviewWalk(null!, store, work, run, iteration, ReviewWorkflowYaml.LoadDefault(), TimeProvider.System);
+        return new ReviewWalk(null!, store, work, run, iteration, ReviewWorkflowYaml.LoadDefault(), TimeProvider.System) { ClaimId = claimId };
     }
 
     private sealed class RecordingWork(List<string> calls) : IUnitOfWork
@@ -104,6 +143,7 @@ public sealed class ReviewWalkUnitTests
     {
         public ReviewRunStatus Status { get; set; }
         public bool Current { get; set; }
+        public bool Holds { get; set; } = true;
         public List<ReviewNodeExecution> Added { get; } = [];
 
         public IReviewSourcePinStore SourcePins => throw new NotSupportedException();
@@ -114,6 +154,12 @@ public sealed class ReviewWalkUnitTests
         {
             calls.Add($"lock {runId}");
             return Task.CompletedTask;
+        }
+
+        public Task<bool> HoldsClaimAsync(Guid runId, Guid claimId, CancellationToken ct)
+        {
+            calls.Add($"holds {runId} {claimId}");
+            return Task.FromResult(Holds);
         }
 
         public Task<bool> ReviewerIterationCurrentAsync(ReviewRun run, ReviewIteration iteration, CancellationToken ct)
