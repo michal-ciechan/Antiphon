@@ -1913,7 +1913,7 @@ public partial class GitHubCodeHostTests
             var p when p.EndsWith("/contents/wide.yaml", StringComparison.Ordinal) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("abcdefgh") },
             _ => Json(HttpStatusCode.NotFound, """{"message":"Not Found"}"""),
         });
-        var host = Host(handler);
+        ICodeHost host = Host(handler);
 
         (await host.ReadBoundedFileAsync(Target, "abc123", "small.yaml", 10, default)).ShouldBe(new CodeHostBoundedFile("a: 1\n", false));
         handler.Requests[0].Accept.ShouldBe(GitHubCodeHost.RawMediaType);
