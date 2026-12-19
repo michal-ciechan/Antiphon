@@ -45,7 +45,8 @@ public class Card1619LinuxHostExitTests(Card1619LinuxHostExitTests.HostPayload p
 
         var receipts = host.After.Where(line => line.Contains("Host signal:")).ToArray();
         receipts.Length.ShouldBe(1, $"one host receipt for {name}");
-        receipts[0].ShouldContain($"Host signal: {name}, session {host.SessionId}, startup {host.StartupSnapshot()}");
+        receipts[0][receipts[0].IndexOf("Host signal:", StringComparison.Ordinal)..]
+            .ShouldBe($"Host signal: {name}, session {host.SessionId}, startup {host.StartupSnapshot()}");
         if (signal is 2 or 3)
             Array.IndexOf(host.After, receipts[0]).ShouldBeLessThan(Array.IndexOf(host.After, exits[0]));
     }
@@ -79,7 +80,7 @@ public class Card1619LinuxHostExitTests(Card1619LinuxHostExitTests.HostPayload p
             var start = Before.Single(line => line.Contains($"pty-host starting: session {SessionId},"));
             // The intermediary can still be the parent here, even though it has gone by hello.
             var fields = Node.Split('/');
-            start.ShouldMatch($@"pid {Pid} ancestry={Pid}/[0-9]+/{Pid}/{Pid}/{fields[4]}(>|$)");
+            start.ShouldMatch($@"pid {Pid} ancestry={Pid}/([1-9][0-9]*)/{Pid}/{Pid}/{fields[4]}>(\1/|unavailable$)");
             return start[start.IndexOf($"pid {Pid} ancestry=", StringComparison.Ordinal)..];
         }
     }
@@ -166,6 +167,7 @@ public class Card1619LinuxHostExitTests(Card1619LinuxHostExitTests.HostPayload p
                 fields[19].ShouldBe(ticks);
                 node = $"{pid}/{fields[1]}/{fields[2]}/{fields[3]}/{ticks}";
                 before = await File.ReadAllLinesAsync(log, ct);
+                before.ShouldNotContain(line => line.Contains("Host signal:"));
             }
             if (signal is null)
             {
@@ -236,10 +238,10 @@ public class Card1619LinuxHostExitTests(Card1619LinuxHostExitTests.HostPayload p
         {
             10 => Stat(pid, clock.GetUtcNow() == startup ? 20 : 0),
             20 => Stat(pid, 1),
-            1 => Stat(pid, 0),
+            1 => Stat(pid, 99), // PID 1 alone stops the walk, even if this field points onward.
             _ => throw new InvalidOperationException("walk passed root")
         };
-        LinuxHostDiagnostics.Describe(10, Family).ShouldBe(first + ">20/1/33/44/4294967297>1/0/33/44/4294967297");
+        LinuxHostDiagnostics.Describe(10, Family).ShouldBe(first + ">20/1/33/44/4294967297>1/99/33/44/4294967297");
         clock.Advance(TimeSpan.FromSeconds(1));
         LinuxHostDiagnostics.Describe(10, Family).ShouldBe("pid 10 ancestry=10/0/33/44/4294967297");
 
