@@ -44,8 +44,14 @@ public static class TaskCompletionNotification
     public static bool AppliesToRunnerSyncBlock(AgentTask task) =>
         Applies(task) || (Profiled(task) && task.Status == AgentTaskStatus.Blocked);
 
+    /// <summary>
+    /// Workspace admission still busy when the runner sync budget ran out. Any session-replying
+    /// task, profiled or not, owes the durable obligation: Blocked when nothing beyond the
+    /// baseline was pushed, Succeeded/Failed with a Pending sync debt when it was (CARD-2397).
+    /// </summary>
     public static bool AppliesToAdmissionExpiry(AgentTask task) =>
-        task.Status == AgentTaskStatus.Blocked && RepliesToSession(task);
+        task.Status is AgentTaskStatus.Blocked or AgentTaskStatus.Succeeded or AgentTaskStatus.Failed
+        && RepliesToSession(task);
 
     private static bool Profiled(AgentTask task) =>
         task.VerificationProfileVersion is not null

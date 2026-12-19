@@ -767,7 +767,13 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
             || ex is OperationCanceledException && admissionToken.IsCancellationRequested)
         {
             caller.ThrowIfCancellationRequested();
-            return AdmissionBusy(Remaining() <= TimeSpan.Zero);
+            var expired = Remaining() <= TimeSpan.Zero;
+            // CARD-2397 Fix 1. Only a correlated report (no reported tips) whose admission ran out
+            // reads the owned ref on origin. The unexpired deferral and the debt sweep (which never
+            // expires: it has no cross-sweep wait) are unchanged.
+            if (!expired || reportedTips is not null)
+                return AdmissionBusy(expired);
+            return await ObserveAfterAdmissionExpiryAsync(task, baseline, fullRef, AdmissionBusy(true), caller);
         }
         if (!admitted.Accepted)
             return Outcome(RemoteSettlementSyncState.Refused, RemoteSettlementSyncReasons.RetirementReserved,
@@ -795,6 +801,87 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
         RemoteSettlementSyncResult AdmissionBusy(bool expired) =>
             Outcome(expired ? RemoteSettlementSyncState.Refused : RemoteSettlementSyncState.Unavailable,
                 WorkspaceAdmissionBusyException.ProblemCode, fullRef, baseline.LocalSha);
+    }
+
+    /// <summary>
+    /// CARD-1082 D-3 ancestry read, shared by the pre-lease check and the admission-expiry
+    /// observation. Null when <paramref name="s"/> descends from <paramref name="b"/>; otherwise the
+    /// refusal (Rewound or Diverged), or Unavailable InspectionUnavailable when a read failed.
+    /// </summary>
+    private async Task<(RemoteSettlementSyncState State, string Reason)?> NonDescendingTipAsync(
+        string repo, string b, string s, CancellationToken ct)
+    {
+        var descends = await _progressGit!.IsAncestorAsync(repo, b, s, ct);
+        if (descends == true)
+            return null;
+        if (descends is null)
+            return (RemoteSettlementSyncState.Unavailable, RemoteSettlementSyncReasons.InspectionUnavailable);
+        var rewound = await _progressGit.IsAncestorAsync(repo, s, b, ct);
+        if (rewound is null)
+            return (RemoteSettlementSyncState.Unavailable, RemoteSettlementSyncReasons.InspectionUnavailable);
+        return (RemoteSettlementSyncState.Refused,
+            rewound == true ? RemoteSettlementSyncReasons.Rewound : RemoteSettlementSyncReasons.Diverged);
+    }
+
+    /// <summary>Upper bound for the single owned-ref read after workspace admission expired (CARD-2397 D-4).</summary>
+    internal static readonly TimeSpan AdmissionExpiryObservationBound = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// CARD-2397 Fix 1. Workspace admission stayed busy past the sync budget. One read of the owned
+    /// ref on origin (and, when its objects are absent, the observation's own fetch under the
+    /// repository lease) tells settlement whether real pushed progress exists. It never reads or
+    /// writes the desktop checkout, never publishes the runner mirror and never takes admission.
+    /// A full tip other than the baseline that descends (or is not fetched yet) enriches the
+    /// expired result so the debt policy can classify it Pending; a non-descending tip refuses
+    /// Rewound/Diverged; anything else (missing, at the baseline, unreadable) returns the expired
+    /// result unchanged, which still blocks (D-3). The read has its own bound on <see cref="Clock"/>,
+    /// linked to the caller, because the budget token is already spent (D-4).
+    /// </summary>
+    private async Task<RemoteSettlementSyncResult> ObserveAfterAdmissionExpiryAsync(
+        AgentTask task, ProgressSourceBaseline baseline, string fullRef, RemoteSettlementSyncResult expired,
+        CancellationToken caller)
+    {
+        var repo = baseline.CanonicalRepository;
+        var b = baseline.LocalSha;
+        var fingerprint = baseline.Remote.EndpointFingerprint!;
+        using var bound = new CancellationTokenSource(
+            SyncBudget < AdmissionExpiryObservationBound ? SyncBudget : AdmissionExpiryObservationBound, Clock);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(caller, bound.Token);
+        var token = linked.Token;
+        try
+        {
+            var observed = await _progressGit!.ObserveExactRefAsync(repo, fullRef, fingerprint, task.Id, token);
+            var s = observed.Sha;
+            if (!GitObjectId.IsFull(s) || string.Equals(s, b, StringComparison.Ordinal))
+                return expired;
+            var tipFingerprint = observed.EndpointFingerprint ?? fingerprint;
+            // CARD-1802 shape: the tip was read but its objects are not fetched; the sweep fetches them.
+            if (observed is { State: ProgressRemoteState.Unavailable, Reason: "repository_lease_busy" })
+                return expired with { RemoteSha = s, EndpointFingerprint = tipFingerprint, SourceDescends = null };
+            if (observed.State != ProgressRemoteState.Present)
+                return expired;
+            var nonDescending = await NonDescendingTipAsync(repo, b, s!, token);
+            if (nonDescending is null)
+                return expired with
+                {
+                    RemoteSha = s, ObservationRef = observed.ObservationRef,
+                    EndpointFingerprint = tipFingerprint, SourceDescends = true,
+                };
+            return nonDescending.Value.State == RemoteSettlementSyncState.Refused
+                ? Outcome(RemoteSettlementSyncState.Refused, nonDescending.Value.Reason, fullRef, b, s,
+                    observationRef: observed.ObservationRef, fingerprint: tipFingerprint)
+                : expired;
+        }
+        catch (OperationCanceledException) when (caller.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Settlement sync for task {Task} could not observe its owned ref after admission expired ({Type})",
+                task.Id, ex.GetType().Name);
+            return expired;
+        }
     }
 
     private async Task<RemoteSettlementSyncResult> SyncOwnedCheckoutAsync(
@@ -927,26 +1014,10 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
 
         // CARD-1082 D-3. merge-base is a read. A rewritten tip refuses here, whatever the lease
         // state. The same check under the lease stays below.
-        if (!string.Equals(s, b, StringComparison.Ordinal))
-        {
-            var descends = await _progressGit.IsAncestorAsync(repo, b, s!, ct);
-            if (descends is null)
-                return WithMirror(Outcome(RemoteSettlementSyncState.Unavailable,
-                    RemoteSettlementSyncReasons.InspectionUnavailable, fullRef, b, s, l0,
-                    observationRef: observed.ObservationRef, fingerprint: observed.EndpointFingerprint ?? fingerprint));
-            if (descends == false)
-            {
-                var rewound = await _progressGit.IsAncestorAsync(repo, s!, b, ct);
-                if (rewound is null)
-                    return WithMirror(Outcome(RemoteSettlementSyncState.Unavailable,
-                        RemoteSettlementSyncReasons.InspectionUnavailable, fullRef, b, s, l0,
-                        observationRef: observed.ObservationRef, fingerprint: observed.EndpointFingerprint ?? fingerprint));
-                return WithMirror(Outcome(RemoteSettlementSyncState.Refused,
-                    rewound == true ? RemoteSettlementSyncReasons.Rewound : RemoteSettlementSyncReasons.Diverged,
-                    fullRef, b, s, l0, observationRef: observed.ObservationRef,
-                    fingerprint: observed.EndpointFingerprint ?? fingerprint));
-            }
-        }
+        if (!string.Equals(s, b, StringComparison.Ordinal)
+            && await NonDescendingTipAsync(repo, b, s!, ct) is { } nonDescending)
+            return WithMirror(Outcome(nonDescending.State, nonDescending.Reason, fullRef, b, s, l0,
+                observationRef: observed.ObservationRef, fingerprint: observed.EndpointFingerprint ?? fingerprint));
 
         if (SyncBoundaryAsync is not null) await SyncBoundaryAsync("before-lease", ct);
         var (acquired, acquireSpent) = await WhileLeaseBusyAsync(
