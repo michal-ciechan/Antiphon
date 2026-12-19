@@ -28,14 +28,16 @@ public partial class ReviewEndToEndApiTests
 
     /// <summary>
     /// CARD-2316 V-8 (D-10): the walk commits a reviewer's handle before the call starts, so when the launch's acknowledgement commit is
-    /// lost (an uncertain commit that rolled back) the open item still holds the handle, Refresh stops that call, and what it spent goes
-    /// on the retired item and into the run's total exactly once. The reviewer is a real CLI runner over an in-process fake CLI.
+    /// lost (an uncertain commit that rolled back) the open item still holds the handle, its retirement stops that call, and what it
+    /// spent goes on the retired item and into the run's total exactly once. The reviewer is a real CLI runner over an in-process fake CLI.
+    /// The retirement is a close: it lists the open reviewer items under the run lock and stops them exactly as a push Refresh does
+    /// (GitHub #279), but no later walk then rewrites the run's stored total, so that total can be compared exactly.
     /// </summary>
     [Test]
-    public async Task C2316_R1_pg_a_lost_launch_acknowledgement_still_leaves_a_handle_refresh_can_stop()
+    public async Task C2316_R1_pg_a_lost_launch_acknowledgement_still_leaves_a_handle_its_retirement_can_stop()
     {
         const int number = 23161;
-        var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
         factory.Decisions.Categorise(externalContract: 0.2);
         Applies(seed0001: 0.9, seed0002: 0.6, seed0004: 0.8, seed0006: 0.7);
         var root = ReceiptRoot();
@@ -73,15 +75,14 @@ public partial class ReviewEndToEndApiTests
             factory.ReviewerCut.Fired.ShouldBe(1, "the launch acknowledgement's commit was lost");
             var gap = await RunCostGapAsync(runId);
 
-            pr.Push(FixedHeadSha, [new("src/Lease.cs", CodeHostFileStatus.Modified, 1, 1)], FixDiff);
-            (await client.PostAsync($"/api/review-runs/{id}/refresh", null)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
+            // The close returns once the open reviewers it retired are stopped and their usage is recorded.
+            (await client.PostAsJsonAsync($"/api/review-runs/{id}/close", new { reason = "c2316 retire" })).EnsureSuccessStatusCode();
 
             var retired = (await RecordedSupersededAsync(runId, 1)).Single();
-            factory.Reviewer.Stopped.Count(h => h == launch.Reserved).ShouldBe(1, "Refresh stopped the call behind the committed handle once");
+            factory.Reviewer.Stopped.Count(h => h == launch.Reserved).ShouldBe(1, "the retirement stopped the call behind the committed handle once");
             var stopped = factory.Reviewer.StopResults.Single(s => s.Handle == launch.Reserved).Usage.ShouldNotBeNull();
             stopped.CostUsd.ShouldBeGreaterThan(0m);
             retired.CostUsd.ShouldBe(stopped.CostUsd, "the retired item carries what the stopped call spent");
-            await WaitForNodeAsync(client, id, 2, "publish");
             (await RunCostGapAsync(runId)).ShouldBe(gap, "the run's total took the stopped call's cost exactly once");
             cli.Calls.ShouldBe(1, "one paid launch");
         }
@@ -95,14 +96,14 @@ public partial class ReviewEndToEndApiTests
 
     /// <summary>
     /// CARD-2316 V-9 (D-11): a reviewer call completed and its walk took the answer, but the receipt's commit was lost (an uncertain
-    /// commit that rolled back), so the item is still open and unbilled. Refresh retires it, the stop returns the completed call's usage,
-    /// and the item and the run carry it exactly once, with no second paid call.
+    /// commit that rolled back), so the item is still open and unbilled. Its retirement (a close, as in V-8) stops it, the stop returns
+    /// the completed call's usage, and the item and the run carry it exactly once, with no second paid call.
     /// </summary>
     [Test]
     public async Task C2316_R2_pg_a_paid_completion_whose_receipt_commit_is_lost_is_billed_at_retirement()
     {
         const int number = 23162;
-        var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
         factory.Decisions.Categorise(externalContract: 0.2);
         Applies(seed0001: 0.9, seed0002: 0.6, seed0004: 0.8, seed0006: 0.7);
         var root = ReceiptRoot();
@@ -140,12 +141,12 @@ public partial class ReviewEndToEndApiTests
             cli.Calls.ShouldBe(launches.Count, "one paid call per launch");
             var gap = await RunCostGapAsync(runId);
 
-            pr.Push(FixedHeadSha, [new("src/Lease.cs", CodeHostFileStatus.Modified, 1, 1)], FixDiff);
-            (await client.PostAsync($"/api/review-runs/{id}/refresh", null)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
+            // The close returns once the open reviewers it retired are stopped and their usage is recorded.
+            (await client.PostAsJsonAsync($"/api/review-runs/{id}/close", new { reason = "c2316 retire" })).EnsureSuccessStatusCode();
 
             // The stopped calls' usage commits in one transaction, so once one retired item is recorded all of them are.
             var recorded = await RecordedSupersededAsync(runId, 1);
-            factory.Reviewer.Stopped.Count(h => h == takenHandle).ShouldBe(1, "Refresh stopped the taken call's handle once");
+            factory.Reviewer.Stopped.Count(h => h == takenHandle).ShouldBe(1, "the retirement stopped the taken call's handle once");
             await using (var scope = factory.Services.CreateAsyncScope())
             {
                 var retired = await scope.ServiceProvider.GetRequiredService<AppDbContext>().ReviewNodeExecutions.AsNoTracking()
@@ -154,7 +155,6 @@ public partial class ReviewEndToEndApiTests
                 retired.InputTokens.ShouldBe(2_000);
             }
 
-            await WaitForNodeAsync(client, id, 2, "publish");
             (await RunCostGapAsync(runId)).ShouldBe(gap, "the run's total took each stopped call's cost exactly once");
             cli.Calls.ShouldBe(launches.Count, "no reviewer ran again");
         }
