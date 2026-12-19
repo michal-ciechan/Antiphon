@@ -60852,6 +60852,15 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyIntegrationTests.C2583UnpublishedLandChild.cs",
+      "classes": [
+        "ChannelOutboundRecoveryTests",
+        "ChannelOutboundUnifiedPathTests",
+        "ChannelOutboundUnifiedTransportTests",
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Application/AgentTaskReplyIntegrationTests.C788ClockSkew.cs",
       "classes": [
         "ChannelOutboundRecoveryTests",
