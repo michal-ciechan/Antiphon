@@ -150,6 +150,71 @@ public sealed class TranscriptPromptSpanUnitTests : ITranscriptPromptSpanStore
             .ShouldBeFalse();
     }
 
+    // CARD-2582 V-2 / R-3: the transcript receipt that outranks a stale Pending brief row.
+    private static string C2582Body(Guid taskId) =>
+        DelegationReportFormatter.TaskMarker(taskId) + "\n\n"
+        + string.Concat(Enumerable.Repeat("Read the brief in full before you start. ", 10));
+
+    [Test]
+    public async Task C2582_a_complete_user_prompt_after_dispatch_is_a_receipt()
+    {
+        var body = C2582Body(Guid.NewGuid());
+        SeedEntry(TranscriptKinds.UserPrompt, body, 1, DispatchTime.AddMinutes(1));
+
+        var span = await TranscriptPromptSpan.LoadAsync(this, _work, Guid.NewGuid(), DispatchTime, CancellationToken.None);
+        TranscriptPromptSpan.HasCompleteReceipt(span, body).ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task C2582_a_truncated_user_prompt_is_not_a_receipt()
+    {
+        var body = C2582Body(Guid.NewGuid());
+        var truncated = body[..(body.Length / 2)];
+        // Precondition: identity holds and completeness does not, so the case separates the two.
+        PromptSubmissionMatch.IsConfirmedBy(body, truncated).ShouldBeTrue();
+        PromptSubmissionMatch.IsCompleteIn(body, truncated).ShouldBeFalse();
+        SeedEntry(TranscriptKinds.UserPrompt, truncated, 1, DispatchTime.AddMinutes(1));
+
+        var span = await TranscriptPromptSpan.LoadAsync(this, _work, Guid.NewGuid(), DispatchTime, CancellationToken.None);
+        TranscriptPromptSpan.HasCompleteReceipt(span, body).ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task C2582_a_complete_queued_prompt_is_not_a_receipt()
+    {
+        var body = C2582Body(Guid.NewGuid());
+        SeedEntry(TranscriptKinds.QueuedUserPrompt, body, 1, DispatchTime.AddMinutes(1));
+
+        var span = await TranscriptPromptSpan.LoadAsync(this, _work, Guid.NewGuid(), DispatchTime, CancellationToken.None);
+        span.TurnPrompts.ShouldHaveSingleItem().Kind.ShouldBe(TranscriptKinds.QueuedUserPrompt);
+        TranscriptPromptSpan.HasCompleteReceipt(span, body).ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task C2582_another_tasks_complete_brief_is_not_a_receipt()
+    {
+        var body = C2582Body(Guid.NewGuid());
+        SeedEntry(TranscriptKinds.UserPrompt, C2582Body(Guid.NewGuid()), 1, DispatchTime.AddMinutes(1));
+
+        var span = await TranscriptPromptSpan.LoadAsync(this, _work, Guid.NewGuid(), DispatchTime, CancellationToken.None);
+        span.TurnPrompts.ShouldHaveSingleItem();
+        TranscriptPromptSpan.HasCompleteReceipt(span, body).ShouldBeFalse();
+    }
+
+    [Test]
+    [Arguments(null)]
+    [Arguments("")]
+    [Arguments("Continue.")]
+    public async Task C2582_a_null_or_short_body_is_not_a_receipt(string? typedBody)
+    {
+        // IsCompleteIn is vacuously true for an unidentifiable body; a receipt needs identity.
+        SeedEntry(TranscriptKinds.UserPrompt, "Continue.", 1, DispatchTime.AddMinutes(1));
+
+        var span = await TranscriptPromptSpan.LoadAsync(this, _work, Guid.NewGuid(), DispatchTime, CancellationToken.None);
+        span.TurnPrompts.ShouldHaveSingleItem();
+        TranscriptPromptSpan.HasCompleteReceipt(span, typedBody).ShouldBeFalse();
+    }
+
     private void SeedEntry(string kind, string? text, long sequence, DateTime? timestamp) =>
         _rows.Add(new StoredTranscriptPrompt(Guid.NewGuid(), sequence, text, timestamp, kind));
 

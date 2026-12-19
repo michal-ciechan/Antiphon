@@ -275,13 +275,14 @@ public sealed partial class AgentTaskDispatcherStore
                 m.CanceledAt,
                 m.LastDeliveryStartedAt,
                 m.DeliveryVerdict,
+                m.Body,
             })
             .FirstOrDefaultAsync(ct);
         return row is null
             ? null
             : new DeliveryBriefRow(
                 row.Id, row.CreatedAt, row.Status, row.DeliveryAttempts, row.SentAt, row.CanceledAt,
-                row.LastDeliveryStartedAt, row.DeliveryVerdict);
+                row.LastDeliveryStartedAt, row.DeliveryVerdict, row.Body);
     }
 
     public async Task<List<UncorrelatedIncidentRow>> ListUncorrelatedIncidentsAsync(Guid sessionId, CancellationToken ct)

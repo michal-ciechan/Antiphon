@@ -311,6 +311,76 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         Quiet(again, secondStop, "V-17");
     }
 
+    /// <summary>
+    /// CARD-2582 V-3 (D-4): the V-17 shape (exhausted Pending brief, Eligible runner listing) plus a
+    /// complete UserPrompt of the brief after dispatch and a TurnEnd. The transcript proves the
+    /// brief was delivered, so it is not dispatch debt: no recovery hold, no retype, no queue write.
+    /// </summary>
+    [Test]
+    public async Task C2582_a_received_brief_is_not_handed_to_dispatch_brief_recovery()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var taskId = Guid.NewGuid();
+        var body = DelegationReportFormatter.TaskMarker(taskId) + "\n\nDo the thing.";
+        var seeded = await SeedAsync(schema.ConnectionString, new AbsentShape
+        {
+            TaskId = taskId,
+            LiveStatus = SessionStatus.Running,
+            AgeMinutes = 11,
+            DeliveryAttempts = 3,
+            Body = body,
+            Spill = null,
+        });
+        await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
+        {
+            db.TranscriptEntries.Add(new TranscriptEntry
+            {
+                Id = Guid.NewGuid(),
+                AgentSessionId = seeded.SessionId,
+                Sequence = 1,
+                Kind = TranscriptKinds.UserPrompt,
+                Text = body,
+                Timestamp = seeded.DispatchedAt.AddSeconds(1),
+            });
+            db.TranscriptEntries.Add(new TranscriptEntry
+            {
+                Id = Guid.NewGuid(),
+                AgentSessionId = seeded.SessionId,
+                Sequence = 2,
+                Kind = TranscriptKinds.TurnEnd,
+                StopReason = "end_turn",
+                Timestamp = seeded.DispatchedAt.AddSeconds(2),
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var runner = new CountingRunner();
+        runner.Sessions.Add(Listed(
+            seeded.SessionId, "Running", seeded.StartedAt, pending: null,
+            accepted: seeded.StartedAt.AddMinutes(-30)));
+        var stopper = new RecordingSessionStopper();
+        await using (var host = OpenSweep(
+            schema.ConnectionString, runner, stopper,
+            new FakeTimeProvider(DateTimeOffset.UtcNow), new DeadSessionFirstSeenState()))
+        {
+            (await host.NeverStartedAsync()).ShouldBe(0, "V-3");
+        }
+
+        await using var verify = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var open = await verify.AgentTasks.SingleAsync(t => t.Id == taskId);
+        open.Status.ShouldBe(AgentTaskStatus.Dispatched, open.FailureReason);
+        open.FailureReason.ShouldBeNull("V-3");
+        (await verify.AgentTaskEvents.CountAsync(e =>
+            e.AgentTaskId == taskId && e.Type == AgentTaskEventType.Blocked)).ShouldBe(0, "V-3");
+        var row = await verify.SessionQueuedMessages.SingleAsync(m => m.Id == seeded.BriefId);
+        row.Status.ShouldBe(QueuedMessageStatus.Pending, "V-3: the watchdog does not write the queue row");
+        row.DeliveryAttempts.ShouldBe(3, "V-3");
+        row.Body.ShouldBe(body, "V-3");
+        (await verify.AgentSessions.SingleAsync(s => s.Id == seeded.SessionId)).Status
+            .ShouldBe(SessionStatus.Running, "V-3");
+        Quiet(runner, stopper, "V-3");
+    }
+
     [Test]
     [Arguments("working-before")]
     [Arguments("working-after-catch-up")]

@@ -221,6 +221,13 @@ internal static class TranscriptPromptSpan
             .Any(p => p.Sequence > afterSequence);
 
     /// <summary>
+    /// CARD-2582: true when the span holds a typed <see cref="TranscriptKinds.UserPrompt"/> whose
+    /// text contains the whole of <paramref name="typedBody"/>. That is the transcript-confirmed
+    /// delivery verdict for a queue row, and it outranks the row's own status.
+    /// </summary>
+    internal static bool HasCompleteReceipt(Result span, string? typedBody) => false;
+
+    /// <summary>
     /// A prompt record that no one typed as a prompt. SETTLEMENT AND the delivery watchdog
     /// (CARD-0077) — both ask whether a real prompt exists, not whether the session is working.
     /// Working/idle rules must not consume <see cref="TranscriptKinds.IsRawLocalCommandEcho"/>;
