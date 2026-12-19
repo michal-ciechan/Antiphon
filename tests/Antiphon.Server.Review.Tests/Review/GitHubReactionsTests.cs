@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Stats;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Review;
@@ -77,11 +78,33 @@ public class GitHubReactionsTests
         ]);
     }
 
+    [Test]
+    public async Task C2598_the_reactions_read_is_metered_under_its_own_route()
+    {
+        var stats = new CodeHostCallStats();
+        var host = new GitHubCodeHost(new HttpClient(new Handler((_, _) =>
+                Json("""[ { "content": "+1", "created_at": "2026-12-17T10:00:00Z", "user": { "login": "dana" } } ]"""))),
+            Options.Create(Settings()), new CodeHostResponseCache(), callStats: stats);
+
+        (await host.ListReviewCommentReactionsAsync(Target, "5001", CancellationToken.None)).ShouldHaveSingleItem();
+
+        var report = stats.Read(null, null, null);
+        report.ByEndpoint.ShouldHaveSingleItem().Key.ShouldBe("GET /repositories/{id}/pulls/comments/{comment}/reactions",
+            "the reactions read has its own route, not /other, and no comment id in the label");
+        var call = report.Recent.ShouldHaveSingleItem();
+        (call.Caller, call.Status).ShouldBe(("other", "200"));
+    }
+
     private static GitHubCodeHost Host(HttpMessageHandler handler)
+    {
+        return new GitHubCodeHost(new HttpClient(handler), Options.Create(Settings()), new CodeHostResponseCache());
+    }
+
+    private static ReviewCodeHostSettings Settings()
     {
         var settings = new ReviewCodeHostSettings();
         settings.Hosts["ghe"] = new ReviewCodeHost { Kind = ReviewHost.GitHub, BaseUrl = "https://ghe.example/api/v3/", Token = "tok-ghe" };
-        return new GitHubCodeHost(new HttpClient(handler), Options.Create(settings), new CodeHostResponseCache());
+        return settings;
     }
 
     private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
