@@ -609,6 +609,28 @@ public sealed class GitHubCodeHost(
     }
 
     /// <summary>
+    /// CARD-2575 (GitHub #323): <c>GET contents/{path}</c> with no ref, which follows the current default branch (also after a rename), as
+    /// raw text. The caller's <paramref name="prior"/> is the only validator: its ETag is sent to this resource alone, and the response cache
+    /// is neither read nor written. A 304 returns the prior text with the current ETag; a 404 is a version with no text; anything else,
+    /// a 304 without a validator included, throws <see cref="CodeHostException"/>.
+    /// </summary>
+    public async Task<CodeHostFileVersion?> ReadDefaultBranchFileAsync(CodeHostTarget target, string path, CodeHostFileVersion? prior,
+        CancellationToken ct)
+    {
+        var validator = prior is { Text: { } text, ETag: { Length: > 0 } etag } ? new CodeHostResponseCache.Entry(etag, text) : null;
+        try
+        {
+            var (body, tag) = await GetWithETagAsync(target, $"{RepoPath(target)}/contents/{EscapeRef(path)}", RawMediaType, ct,
+                null, false, null, validator, persisted: true);
+            return new CodeHostFileVersion(body, tag);
+        }
+        catch (CodeHostException ex) when (ex.Kind == CodeHostFailureKind.NotFound && ex.StatusCode == 404)
+        {
+            return new CodeHostFileVersion(null, null);
+        }
+    }
+
+    /// <summary>
     /// GitHub #315: <c>GET contents/{path}?ref={sha}</c> as raw bytes (a deck's screenshot), never cached; a 404, or a file over
     /// <paramref name="maxBytes"/>, is null.
     /// </summary>
@@ -2153,14 +2175,22 @@ public sealed class GitHubCodeHost(
 
     /// <summary>One conditional GET. A 304 returns the cached body; any other non-2xx throws <see cref="CodeHostException"/>.</summary>
     private async Task<string> GetAsync(CodeHostTarget target, string path, string accept, CancellationToken ct,
-        Uri? issuer = null, bool requireExactEndpoint = false, string? organization = null)
+        Uri? issuer = null, bool requireExactEndpoint = false, string? organization = null) =>
+        (await GetWithETagAsync(target, path, accept, ct, issuer, requireExactEndpoint, organization, null, persisted: false)).Body;
+
+    /// <summary>
+    /// <see cref="GetAsync"/>, returning the response's ETag too. CARD-2575: with <paramref name="persisted"/> the validator is the caller's
+    /// (<paramref name="validator"/>, possibly none) instead of the response cache's, and the cache is not written.
+    /// </summary>
+    private async Task<(string Body, string? ETag)> GetWithETagAsync(CodeHostTarget target, string path, string accept, CancellationToken ct,
+        Uri? issuer, bool requireExactEndpoint, string? organization, CodeHostResponseCache.Entry? validator, bool persisted)
     {
         var host = Host(target);
         issuer ??= target.Repository?.Issuer;
         requireExactEndpoint |= target.Repository is not null;
         var uri = new Uri(ApiRoot(host.BaseUrl), path);
         var key = $"{target.HostId}|{accept}|{uri}";
-        var cached = cache.Get(key);
+        var cached = persisted ? validator : cache.Get(key);
 
         using var request = new HttpRequestMessage(HttpMethod.Get, uri);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accept));
@@ -2183,14 +2213,15 @@ public sealed class GitHubCodeHost(
             if (response.StatusCode == HttpStatusCode.NotModified && cached is not null)
             {
                 call.Complete(response, null);
-                return cached.Body;
+                return (cached.Body, response.Headers.ETag?.ToString() ?? cached.ETag);
             }
             var body = await call.ReadBodyAsync(response, budget.Token);
             if (!response.IsSuccessStatusCode)
                 throw Failure(response, body, "GET", path);
-            if (response.Headers.ETag is { } etag)
-                cache.Set(key, etag.ToString(), body);
-            return body;
+            var etag = response.Headers.ETag?.ToString();
+            if (etag is not null && !persisted)
+                cache.Set(key, etag, body);
+            return (body, etag);
         }
         catch (HttpRequestException ex)
         {
