@@ -225,8 +225,9 @@ namespace Antiphon.Nightly
                                         if (proc.HasExited) throw Refuse("controller-eof");
                                         var destination = Join(evidenceRoot, "exchange-" + exchange);
                                         _files.Directory.CreateDirectory(destination);
-                                        var remaining = RemainingMs(proofStartedAt);
+                                        bindings?.Dispose();
                                         bindings = new C1609ProofFiles();
+                                        var remaining = RemainingMs(proofStartedAt);
                                         var exports = ProofExports == null
                                             ? RetireProofExports(destination, run, operation, "true", projectId, true, remaining, previousDirectory,
                                                 requiredDigest, kind == "renew", phase, bindings)
@@ -382,6 +383,7 @@ namespace Antiphon.Nightly
                 }
                 finally
                 {
+                    bindings?.Dispose();
                     if (started)
                     {
                         try { proc.Stdin.Close(); } catch (Exception) { }

@@ -6,6 +6,23 @@ namespace Antiphon.Tests.Scripts;
 
 public sealed partial class RetirementOriginControlTests
 {
+    private const int SharingViolation = unchecked((int)0x80070020);
+
+    // Windows blocks the change itself. Unix permits it and must refuse the subsequent control.
+    private static void AttemptChange(Action change, bool replacing = false)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            change();
+            return;
+        }
+        var error = Should.Throw<Exception>(change);
+        if (replacing && error is UnauthorizedAccessException)
+            error.HResult.ShouldBe(unchecked((int)0x80070005)); // MoveFileEx over an open destination
+        else
+            error.HResult.ShouldBe(SharingViolation);
+    }
+
     [Test]
     public void C2615_Recreated_copy_refuses()
     {
@@ -24,9 +41,8 @@ public sealed partial class RetirementOriginControlTests
                 var stamp = File.GetLastWriteTimeUtc(bundle);
                 if (OperatingSystem.IsWindows())
                 {
-                    const int sharingViolation = unchecked((int)0x80070020);
-                    Should.Throw<IOException>(() => File.Delete(bundle)).HResult.ShouldBe(sharingViolation);
-                    Should.Throw<IOException>(() => File.WriteAllText(bundle, "tiny edit!")).HResult.ShouldBe(sharingViolation);
+                    Should.Throw<IOException>(() => File.Delete(bundle)).HResult.ShouldBe(SharingViolation);
+                    Should.Throw<IOException>(() => File.WriteAllText(bundle, "tiny edit!")).HResult.ShouldBe(SharingViolation);
                     File.ReadAllText(bundle).ShouldBe("tiny graph");
                     return;
                 }
@@ -46,22 +62,13 @@ public sealed partial class RetirementOriginControlTests
         peer.Proof();
         peer.Run();
 
-        if (OperatingSystem.IsWindows())
-        {
-            // Both changes were denied. The original, still-bound bytes can pass control.
-            peer.Replies.ShouldBe(peer.Expected);
-            peer.CheckTransport(0, "", "", "protected copy");
-            peer.CheckReads();
-            peer.CheckControls(8000);
-            proof.LiveProofReason.ShouldBeEmpty();
-        }
-        else
-        {
-            peer.CheckCopyRefused("delete and recreate", "bundle-hash");
-            proof.LiveProofReason.ShouldBe("proof");
+        peer.CheckCopyProtected("delete and recreate", "bundle-hash");
+        proof.LiveProofReason.ShouldBe(OperatingSystem.IsWindows() ? "" : "proof");
+        if (!OperatingSystem.IsWindows())
             pinned.ShouldBeTrue("exchange must keep the original file open through control");
-        }
         peer.ControlHashes.ShouldBeEmpty();
-        using var released = File.OpenHandle(bundle, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        // The first bundle survives both scenarios and must be released even on refusal.
+        var original = Path.Combine(Path.GetDirectoryName(bundle)!, ProofName(1) + ".bundle");
+        using var released = File.OpenHandle(original, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
     }
 }
