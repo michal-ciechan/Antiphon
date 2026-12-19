@@ -26,6 +26,8 @@ public sealed class WorkspaceSlotRecord
     public int Number { get; set; }
     public string State { get; set; } = WorkspaceSlotStates.Free;
     public int DirectoryGeneration { get; set; } = 1;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorkspaceSlotCreation? Creation { get; set; }
     public string Path { get; set; } = "";
     public int LeaseGeneration { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -61,6 +63,7 @@ public sealed class WorkspaceSlotRecord
 }
 
 public sealed record WorkspaceSlotRecipient(string RunnerId, Guid StoreId);
+public sealed record WorkspaceSlotCreation(int Generation, string Sha, int Attempt = 1);
 
 public sealed class WorkspaceSlotColdResetRecord
 {
