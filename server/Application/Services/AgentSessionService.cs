@@ -598,17 +598,21 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             var waited = TimeSpan.Zero;
             var reattach = false;
             var receiptCaptured = false;
-            for (var attempt = 1; ; attempt++)
+            // CARD-2618: after the ack, an admission retry re-awaits readiness on the same adapter.
+            var readyOnly = false;
+            var admissionRetries = 0;
+            for (var attempt = 1; ; )
             {
-                var acked = reattach;
+                var acked = reattach || readyOnly;
                 try
                 {
                     adapter ??= _adapterFactory.Create(session.AgentKind, session.RunnerId);
-                    if (reattach)
+                    // readyOnly: started or attached already, so only readiness is awaited again.
+                    if (reattach && !readyOnly)
                     {
                         await ((IAttachableProtocolAdapter)adapter).AttachAsync(session.Id, ct);
                     }
-                    else
+                    else if (!readyOnly)
                     {
                         await adapter.StartAsync(spec, ct);
                         acked = true;
@@ -642,6 +646,29 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                     adapter = null;
                     throw;
                 }
+                // CARD-2618: the server's own admission gate refused a request before sending it, so
+                // the runner saw nothing. Before the ack the same Launch (same generation fence) is
+                // sent again on a fresh adapter; after it readiness is re-awaited on this one. A stop
+                // or a revoked generation during the backoff wins. Exhaustion fails as before.
+                catch (Exception ex) when (remoteRunnerId is not null
+                    && !ct.IsCancellationRequested
+                    && PhoneHomeTransportLoss.IsRequestRefusedBeforeSend(ex)
+                    && admissionRetries < LaunchAdmissionBackoff.Length)
+                {
+                    var backoff = LaunchAdmissionBackoff[admissionRetries++];
+                    await RecordLaunchAdmissionRetryAsync(session, remoteRunnerId, admissionRetries, backoff, ex, ct);
+                    if (!acked && adapter is not null)
+                    {
+                        // Its Start threw before the runner held anything: no exit watch, nothing to kill.
+                        await adapter.DisposeAsync();
+                        adapter = null;
+                    }
+
+                    await Task.Delay(backoff, _timeProvider, ct);
+                    await RequireCurrentCheckLaunchAsync(session, agentId, acceptedGeneration, ct);
+                    readyOnly = acked;
+                    continue;
+                }
                 // A re-attach wraps its Get failure ("Cannot attach: ..."), so its cause is read too.
                 catch (Exception ex) when (remoteRunnerId is not null
                     && !ct.IsCancellationRequested
@@ -669,6 +696,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                         if (eligible)
                         {
                             reattach = acked;
+                            readyOnly = false;
+                            attempt++;
                             continue;
                         }
 
@@ -842,6 +871,36 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     }
 
     private static readonly TimeSpan LaunchReattachPollInterval = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>CARD-2618: the waits before each retry of a launch request the phone-home gate refused before send.</summary>
+    private static readonly TimeSpan[] LaunchAdmissionBackoff =
+        [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(4)];
+
+    /// <summary>
+    /// CARD-2618: one launch request refused by the server's phone-home in-flight limit, as a Warning
+    /// log line and, when the session serves a Dispatched task, a Warning event saved before the backoff.
+    /// </summary>
+    private async Task RecordLaunchAdmissionRetryAsync(
+        AgentSession session, string runnerId, int attempt, TimeSpan backoff, Exception refusal, CancellationToken ct)
+    {
+        _logger.LogWarning(refusal,
+            "Remote launch of session {SessionId} on runner {RunnerId} was refused by the phone-home in-flight limit "
+            + "(attempt {Attempt}); retrying in {BackoffSeconds} s",
+            session.Id, runnerId, attempt, backoff.TotalSeconds);
+        var task = await _store.LatestDispatchedTaskAsync(session.Id, ct);
+        if (task is null)
+            return;
+        _store.AddTaskEvent(new AgentTaskEvent
+        {
+            Id = Guid.NewGuid(),
+            AgentTaskId = task.Id,
+            Type = AgentTaskEventType.Warning,
+            Detail = $"remote launch on runner '{runnerId}' refused by the phone-home in-flight limit (attempt {attempt}); "
+                + $"retrying in {backoff.TotalSeconds:0} s",
+            At = UtcNow(),
+        });
+        await _store.SaveAsync(ct);
+    }
 
     /// <summary>
     /// CARD-0679 D-8: one lost connection inside a remote launch, as a Warning log line and, when the

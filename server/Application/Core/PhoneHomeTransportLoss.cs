@@ -20,4 +20,13 @@ public static class PhoneHomeTransportLoss
         }
         || ex is ServiceUnavailableException { Code: PhoneHomeProblemTypes.Unavailable }
         || ex is InvalidOperationException { Message: NotDispatchEligibleMessage };
+
+    /// <summary>
+    /// CARD-2618: the server's own phone-home admission gate refused the request before its frame
+    /// was written. Kept apart from <see cref="Is"/>: no connection was lost, so there is no runner
+    /// to wait for; the request never left, which makes a retry side-effect free. A runner's wire
+    /// 429 is an answer (a <see cref="ConflictException"/>), never this.
+    /// </summary>
+    public static bool IsRequestRefusedBeforeSend(Exception ex) =>
+        ex is PhoneHomeTransportException { Code: PhoneHomeProblemTypes.RequestLimit };
 }

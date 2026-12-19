@@ -1162,6 +1162,13 @@ isolates each item and reports errors after processing the remaining batch.
   verifies a kill acknowledgement against a fresh List before removing the generation
   from inventory. A live process or inconclusive read leaves cleanup pending.
 
+- **A remote launch request the server's phone-home gate refuses before send is retried (CARD-2618).**
+  Inside the Start-to-ready segment a `phone_home_request_limit` refusal from the server's own
+  in-flight gate is retried up to three times at 1, 2 and 4 s on the service clock: re-sent before
+  acknowledgement, readiness re-awaited after it. Each retry saves a task Warning before its delay, and a
+  stop or revoked generation during the delay wins. A runner 429 is not retried. Exhaustion fails the
+  launch through the CARD-2584 cleanup.
+
 - **A live phone-home session is live to every `ListLiveSessions()` caller (CARD-0679 D-10).**
   `AgentSessionRuntime.ListLiveSessions()` unions the local runner's List, the in-process test
   adapters and `ISessionRunnerDirectory.LiveRemoteSessionIds()`: the recovered connection's cached
