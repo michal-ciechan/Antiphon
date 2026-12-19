@@ -321,7 +321,7 @@ public sealed class CardWorktreeCleanupExecutor(ICardWorktreeExecutorStore store
         && WorkspaceReservationKey.PathsEqual(task.WorktreePath ?? "", endpoint.WorktreePath)
         && WorkspaceReservationKey.NormalizeRef(task.WorktreeBranch) == endpoint.SourceFullRef;
 
-    internal string ManagedRoot() => Path.GetFullPath(gitSettings.Value.WorktreeBasePath);
+    internal string ManagedRoot() => WorktreeRoots.Resolve(gitSettings.Value);
 
     private static bool DoneAuthorizes(Card card) => card.Status == CardStatus.Done;
 }

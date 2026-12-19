@@ -8,6 +8,8 @@ public class GitSettings
     public string WorkspacePath { get; set; } = "work";
     public string DefaultBranch { get; set; } = "master";
     public int PollIntervalSeconds { get; set; } = 30;
+    /// <summary>Managed worktree root. Resolve it only through <see cref="WorktreeRoots"/>: a relative value resolves under
+    /// the application base directory, never the working directory (CARD-2244).</summary>
     public string WorktreeBasePath { get; set; } = "/tmp/antiphon-worktrees";
     public int WorktreeStaleAfterDays { get; set; } = 7;
     public int WorktreeJanitorIntervalHours { get; set; } = 24;
