@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Antiphon.Server.Application.Core;
@@ -293,8 +294,20 @@ public partial class ReviewPollingApiTests
             pr.Status("antiphon/approval", pushed).ShouldNotBeNull().Description.ShouldBe(ReviewService.BehindDescription);
 
             pr.Push(FixedHeadSha, FixFiles, FixDiff);
+            // CARD-2588: the tracked reconcile's reads of this run carry its run ID and keep the poll caller.
+            var reads = new ConcurrentQueue<CodeHostCallContext>();
+            factory.Host.BeforeGetPullRequest = (target, _) =>
+            {
+                if (target.Repo == repo && target.PrNumber == number)
+                    reads.Enqueue(CodeHostCallContext.Current);
+                return Task.CompletedTask;
+            };
             var pass = await factory.Services.GetRequiredService<ReviewPoller>().PollOnceAsync("test", default);
+            factory.Host.BeforeGetPullRequest = null;
             pass.Repos.Single(r => r.Repo == repo).Error.ShouldBeNull();
+            var polled = reads.Where(c => c.Caller == "poll").ToList();
+            polled.ShouldNotBeEmpty();
+            polled.ShouldAllBe(c => c.RunId == tracked.RunId);
             listed.ShouldBe(0);
             await using (var scope = factory.Services.CreateAsyncScope())
             {
@@ -333,6 +346,7 @@ public partial class ReviewPollingApiTests
         finally
         {
             factory.Host.BeforeListOpen = null;
+            factory.Host.BeforeGetPullRequest = null;
             factory.Host.Threads.TryRemove(number, out _);
             factory.Host.ContainsPullRequest = null;
             factory.Host.RepositoryIdentity = originalIdentity;
