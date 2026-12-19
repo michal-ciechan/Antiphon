@@ -141,6 +141,7 @@ public sealed class PhoneHomeCommandDispatcher
     private readonly ILogger _logger;
     private readonly PhoneHomeLaunchGenerationStore _launchGenerations;
     private RunnerWorkspaceService? _workspace;
+    private readonly RunnerWorkspaceSlotLedger? _slotLedger;
     private readonly RunnerWorkspaceSlotExecutor _slots;
     private readonly RunnerWorkspaceActivity _workspaceActivity;
     private readonly RunnerRepositoryActivity? _repositoryActivity;
@@ -172,8 +173,15 @@ public sealed class PhoneHomeCommandDispatcher
         _launchGenerations = new PhoneHomeLaunchGenerationStore(settings.LaunchGenerationsPath);
         _workspaceActivity = new RunnerWorkspaceActivity(_time);
         _repositoryActivity = activity;
+        if (settings.Enabled && settings.WorkspaceSlots.Enabled)
+        {
+            _slotLedger = RunnerWorkspaceSlotLedger.ForWorkspace(settings.AllowedCwd);
+            _slotLedger.ObservePool(settings.WorkspaceSlots.MaxQuarantinedDirectories, _logger);
+        }
         _slots = new RunnerWorkspaceSlotExecutor(Workspace, settings.RunnerId, null, _time);
     }
+
+    internal WorkspaceSlotPoolSummary? WorkspaceSlotPool => _slotLedger?.LastCommittedSummary;
 
     /// <summary>
     /// CARD-0604: the same DTO the Capabilities operation answers with, exposed so registration
@@ -227,7 +235,7 @@ public sealed class PhoneHomeCommandDispatcher
         if (_settings.WorkspaceSlots.Enabled && _workspace.SlotPool is null)
             _workspace.SlotPool = new RunnerWorkspaceSlotPool(
                 _workspace, _settings.WorkspaceSlots, _capacity.Capacity, _time, processes: SlotProcessesForTest,
-                activity: _repositoryActivity, logger: _logger);
+                activity: _repositoryActivity, logger: _logger, ledger: _slotLedger);
         return _workspace;
     }
 

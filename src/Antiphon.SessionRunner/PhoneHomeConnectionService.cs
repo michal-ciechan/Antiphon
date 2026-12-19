@@ -504,6 +504,7 @@ public sealed class PhoneHomeConnectionService : BackgroundService
                     _maintenance?.Last, _dispatcher.HeartbeatHostStats())
                 {
                     Herdr = _runtime.Herdr.Observation,
+                    WorkspaceSlotPool = _dispatcher.WorkspaceSlotPool,
                 }, PhoneHomeFraming.Json)), ct);
 
     internal Task SendEventAsync(PhoneHomeConnectionWriter writer, long epoch, RunnerServerSentEvent evt, CancellationToken ct)

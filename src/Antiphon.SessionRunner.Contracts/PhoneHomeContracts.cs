@@ -249,6 +249,12 @@ public sealed record PhoneHomeTerminalSeatReleaseRequest(Guid SessionId, Termina
 
 public sealed record PhoneHomeSetCapacityRequest(int Capacity, string Reason);
 public sealed record PhoneHomeSetCapacityResponse(int Capacity, bool Persisted, string? Path);
+
+public sealed record WorkspaceSlotPoolSummary(int OpenQuarantines, int MaxQuarantinedDirectories)
+{
+    public bool Degraded => OpenQuarantines > MaxQuarantinedDirectories;
+}
+
 public sealed record PhoneHomeCapacityHeartbeat(int Capacity, RunnerCodexCliVersionDto? CodexCli = null,
     PhoneHomeProducerPressure? EventPressure = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -258,6 +264,9 @@ public sealed record PhoneHomeCapacityHeartbeat(int Capacity, RunnerCodexCliVers
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RunnerHerdrObservationDto? Herdr { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorkspaceSlotPoolSummary? WorkspaceSlotPool { get; init; }
 }
 
 public sealed record PhoneHomeProducerPressure(bool WaitingForCredit, int PendingEvents, int PendingBytes);

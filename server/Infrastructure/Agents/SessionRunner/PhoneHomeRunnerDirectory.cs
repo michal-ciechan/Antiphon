@@ -980,7 +980,10 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
         return new RunnerDescriptor(
             slot.Id, display, observed,
             observed is null ? null : slot.PlatformObservedAt ?? live?.LastHeartbeatUtc ?? _clock.GetUtcNow(),
-            eligible, eligible, !eligible, eligible ? live?.Capacity : null, LatestCapabilities(slot, live));
+            eligible, eligible, !eligible, eligible ? live?.Capacity : null, LatestCapabilities(slot, live))
+        {
+            WorkspaceSlotPool = eligible ? live?.WorkspaceSlotPool : null,
+        };
     }
 
     public async Task<RunnerDescriptor?> DescribeForPollingAsync(string? runnerId, CancellationToken ct)

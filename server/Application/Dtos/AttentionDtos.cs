@@ -423,6 +423,9 @@ public enum AttentionKind
     /// session with its age and <c>server=known</c> or <c>server=absent</c>.
     /// </summary>
     OperatorRunnerReset = 67,
+
+    /// <summary>Open quarantined directories exceed this runner's limit for new workspace leases.</summary>
+    WorkspaceSlotPoolDegraded = 68,
 }
 
 /// <summary>

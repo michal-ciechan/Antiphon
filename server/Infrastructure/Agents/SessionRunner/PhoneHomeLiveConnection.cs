@@ -128,6 +128,8 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
     public RunnerCapabilitiesDto? Capabilities { get; }
     private volatile RunnerHerdrObservationDto? _herdr;
     internal RunnerHerdrObservationDto? Herdr => _herdr;
+    private volatile WorkspaceSlotPoolSummary? _workspaceSlotPool;
+    internal WorkspaceSlotPoolSummary? WorkspaceSlotPool => _workspaceSlotPool;
 
     /// <summary>CARD-1763. Pty read validators for this connection. A reconnect is a new instance.</summary>
     internal PhoneHomePtyReads PtyReads { get; } = new();
@@ -643,6 +645,7 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
                 if (HeartbeatDeadline is { } active && active > TimeSpan.Zero)
                     await WriteHeartbeatAckAsync(frame, ct);
                 var reported = frame.Payload?.Deserialize<PhoneHomeCapacityHeartbeat>(PhoneHomeFraming.Json);
+                _workspaceSlotPool = reported?.WorkspaceSlotPool;
                 // Omission clears this epoch's observation. A learned method keeps the ping time.
                 var sample = reported?.Herdr;
                 if (sample is null || _herdr is not { } prior || sample.ObservedAtUtc >= prior.ObservedAtUtc)

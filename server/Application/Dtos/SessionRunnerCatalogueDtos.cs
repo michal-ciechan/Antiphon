@@ -28,5 +28,8 @@ public sealed record SessionRunnerCatalogueEntryDto(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RunnerHerdrObservationDto? Herdr { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorkspaceSlotPoolSummary? WorkspaceSlotPool { get; init; }
+
     public HostLoadAdvice? Load { get; init; }
 }
