@@ -22,6 +22,11 @@ export interface RunnerHerdrObservation {
 
 export interface SessionRunnerCatalogueEntry {
   herdr?: RunnerHerdrObservation
+  workspaceSlotPool?: {
+    openQuarantines: number
+    maxQuarantinedDirectories: number
+    degraded: boolean
+  }
   runnerId: string
   displayName: string
   platform: string | null

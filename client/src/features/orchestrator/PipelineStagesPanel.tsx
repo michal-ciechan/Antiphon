@@ -71,6 +71,17 @@ export function PipelineStagesPanel() {
       <Text size="sm" c="dimmed" px={4} data-testid="pipeline-strip">
         {fleetStrip(data)}
       </Text>
+      {data.runners?.map(({ runnerId, workspaceSlotPool: pool }) => {
+        if (!pool) return null
+        const { openQuarantines, maxQuarantinedDirectories, degraded } = pool
+        return (
+          <Text key={runnerId} size="sm" c={degraded ? 'warning' : 'dimmed'} px={4} style={{ overflowWrap: 'anywhere' }}>
+            {runnerId} · {degraded ? 'Workspace pool degraded' : 'Workspace pool'} ·{' '}
+            {openQuarantines} open {openQuarantines === 1 ? 'quarantine' : 'quarantines'}, limit {maxQuarantinedDirectories}
+            {degraded && ' · new slot leases blocked'}
+          </Text>
+        )
+      })}
       {empty ? (
         <Text size="sm" c="dimmed" px={4} mt={4} data-testid="pipeline-empty">
           Nothing in the pipeline.

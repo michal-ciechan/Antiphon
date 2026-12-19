@@ -437,6 +437,20 @@ Authorization failures are **403**, not conflicts: `handoff_principal_denied`,
 
 ### Runner workspace slots (CARD-0824 S1)
 
+`GET /api/session-runners` and the `runners` array in `GET /api/agent-tasks/pipeline` share an
+optional `workspaceSlotPool` observation from each eligible phone-home runner. For example,
+`{"openQuarantines":5,"maxQuarantinedDirectories":4,"degraded":true}` means new slot leases are
+blocked even if the runner has spare seats. Count every open directory, including multiple
+generations of one slot. Equality with the configured limit still permits a new lease under this
+check. The runner checks the ledger again for each new lease.
+
+An omitted observation means unknown. Desktop, disabled slots, older peers, an unreadable initial
+ledger and stale connections can all give this result. A new connection starts without a sample.
+For each current breach, `GET /api/attention` shows one `WorkspaceSlotPoolDegraded` Warning with
+the key `workspace-slot-pool-degraded:{runnerId}` and code `workspace_slot_pool_degraded`. The
+warning clears on the next read after recovery or loss of the observation. Only a fresh count can
+confirm recovery. The warning changes neither seat capacity nor cleanup policy.
+
 - `POST /api/session-runners/{runnerId}/workspace-slots/cold-reset` (operator token) with
   `{ "slots": ["ws-03", "ws-01"], "all": false, "reason": "...", "requester": "..." }` or
   `{ "all": true, ... }` forwards the list unchanged to the runner's `WorkspaceSlotColdReset`
