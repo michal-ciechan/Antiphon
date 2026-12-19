@@ -935,6 +935,10 @@ public static class ReviewReviewSteps
         // GitHub #262: other reviewers' open threads are open twins from the first round on, before any thread sync imports them.
         var externals = await ExternalThreadsAsync(walk, open, ct);
         var externalTwins = new List<ReviewExternalTwin>();
+        // CARD-2489 D-1: the threads that already matched a candidate (dropped or kept), by first comment id.
+        var usedThreads = new HashSet<string>(StringComparer.Ordinal);
+        var checkFlags = externals.Count == 0 ? null
+            : (await walk.ChecksAsync(ct)).Checks.ToDictionary(c => c.Id, c => c.Flags, StringComparer.OrdinalIgnoreCase);
         var extensionLocations = new Dictionary<AbfFinding, ReviewAnchorLocation>();
         var sections = ReviewDiffAnchors.Sections(diff);
         foreach (var extension in ReviewExtensionSteps.Evidence(walk))
@@ -1124,13 +1128,21 @@ public static class ReviewReviewSteps
                     continue;
                 }
 
-                if (ReviewExternalTwins.Twin(candidate, externals, dedupe) is { } externalThread)
+                if (ReviewExternalTwins.Twin(candidate, externals, dedupe, usedThreads) is { } externalThread)
                 {
-                    dropped.Add(new DroppedFinding(group, finding.Check, finding.File, finding.Anchor,
-                        ReviewExternalTwins.DropReason(externalThread, candidate.Line, "similar title"), finding.Severity, finding.Confidence,
-                        candidate.Title, candidate.Line));
-                    externalTwins.Add(ReviewExternalTwins.Of(externalThread, candidate, "similar title"));
-                    continue;
+                    usedThreads.Add(externalThread.CommentId);
+                    // CARD-2489 D-1: a blocker or bypass candidate is kept at its severity, never dropped for the twin.
+                    if (ReviewExternalTwins.KeepsOverTwin(candidate.Severity,
+                            candidate.Flags.Concat(checkFlags?.GetValueOrDefault(candidate.Check) ?? []), dedupe))
+                        candidate = ReviewExternalTwins.KeptOverTwin(candidate);
+                    else
+                    {
+                        dropped.Add(new DroppedFinding(group, finding.Check, finding.File, finding.Anchor,
+                            ReviewExternalTwins.DropReason(externalThread, candidate.Line, "similar title"), finding.Severity, finding.Confidence,
+                            candidate.Title, candidate.Line));
+                        externalTwins.Add(ReviewExternalTwins.Of(externalThread, candidate, "similar title"));
+                        continue;
+                    }
                 }
 
                 if (kept.TryGetValue(key, out var twin))
@@ -1165,8 +1177,8 @@ public static class ReviewReviewSteps
             dropped.Add(Drop(fold));
         var numbered = merged.Select((c, i) => c with { Cid = $"C{i + 1}" }).ToList();
         // GitHub #224: a cheap completion over the pairs those rules left in one file, for duplicates whose titles share few words.
-        var (semanticKept, semanticUsage) = await SemanticFoldAsync(walk, numbered, dropped, ct,
-            externals.Where(t => externalTwins.All(x => x.CommentId != t.CommentId)).ToList(), externalTwins);
+        var (semanticKept, semanticUsage) = await SemanticFoldAsync(walk, numbered, dropped, dedupe, checkFlags,
+            externals.Where(t => !usedThreads.Contains(t.CommentId)).ToList(), externalTwins, ct);
         var candidates = semanticKept.Select((c, i) => c with { Cid = $"C{i + 1}" }).ToList();
         // GitHub #115: the reviewers' word on earlier findings (outstanding rows) confirms or challenges the fix check.
         var (outstanding, reviewerRows) = await ReviewFixVerifySteps.ApplyReviewerRowsAsync(walk, outputs, ct);
@@ -1189,6 +1201,10 @@ public static class ReviewReviewSteps
             + (forkText is null ? "" : $"\n{forkText}")
             // Even a complete union can leave a group without a file its checks point at.
             + (coverage is { Groups.Count: > 0 } ? $"\nCoverage per group: {coverage.DescribeGroups()}" : "")
+            + (candidates.Where(ReviewExternalTwins.IsKeptOverTwin).ToList() is { Count: > 0 } keptOverTwins
+                ? "\nKept although another reviewer's thread raises it (CARD-2489, blocker or bypass; listed in the summary): "
+                  + string.Join("; ", keptOverTwins.Select(c => $"{c.Title} ({c.Severity.ToString().ToLowerInvariant()} at {c.File}:{c.Line})"))
+                : "")
             + (externalTwins.Count > 0
                 ? "\nAlready raised on the PR by other reviewers (GitHub #262): "
                   + string.Join("; ", externalTwins.Select(t => $"{t.Title} (also raised by @{t.Author} at {t.Path}:{t.Line})"))
@@ -1283,12 +1299,12 @@ public static class ReviewReviewSteps
     /// failed call leaves the rule-based candidates. The answer is never a reason to fail collate.
     /// </summary>
     private static async Task<(List<FindingCandidate> Kept, NodeUsage? Usage)> SemanticFoldAsync(ReviewWalk walk, List<FindingCandidate> candidates,
-        List<DroppedFinding> dropped, CancellationToken ct, IReadOnlyList<ReviewExternalThread>? externals = null,
-        List<ReviewExternalTwin>? externalTwins = null)
+        List<DroppedFinding> dropped, ReviewPolicySettings dedupe, IReadOnlyDictionary<string, IReadOnlyList<string>>? checkFlags,
+        IReadOnlyList<ReviewExternalThread> externals, List<ReviewExternalTwin> externalTwins, CancellationToken ct)
     {
         // GitHub #262: other reviewers' open threads in a file with a candidate join the question as X1, X2...; a pair of two
         // threads is never asked.
-        var threads = (externals ?? []).Where(t => candidates.Any(c => c.File == t.Path)).ToList();
+        var threads = externals.Where(t => candidates.Any(c => c.File == t.Path)).ToList();
         var threadCandidates = threads.Select(ReviewExternalTwins.AsCandidate).ToList();
         // Deterministic findings (file conventions, analyzers) stay out of the question: the pass is for reviewer groups.
         var pairs = ReviewCrossCheckDedupe.UnmergedPairs(candidates
@@ -1329,19 +1345,32 @@ public static class ReviewReviewSteps
         }
 
         // GitHub #262: a candidate the pass calls the same defect as another reviewer's thread is dropped, never the thread.
+        // CARD-2489 D-1: a blocker or bypass candidate is kept instead, and a thread's first answer uses it: a later candidate
+        // goes with it only under the near window.
         var remaining = candidates.ToList();
+        var used = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (a, b) in same)
         {
             var thread = threadCandidates.FirstOrDefault(t => t.Cid == a || t.Cid == b);
             var candidate = thread is null ? null : remaining.FirstOrDefault(c => c.Cid == (thread.Cid == a ? b : a));
-            if (thread is null || candidate is null)
+            if (thread is null || candidate is null || ReviewExternalTwins.IsKeptOverTwin(candidate))
                 continue;
             var external = threads[threadCandidates.IndexOf(thread)];
+            if (used.Contains(external.CommentId) && ReviewExternalTwins.Twin(candidate, [external], dedupe, used) is null)
+                continue;
+            used.Add(external.CommentId);
+            if (ReviewExternalTwins.KeepsOverTwin(candidate.Severity,
+                    candidate.Flags.Concat(checkFlags?.GetValueOrDefault(candidate.Check) ?? []), dedupe))
+            {
+                remaining[remaining.IndexOf(candidate)] = ReviewExternalTwins.KeptOverTwin(candidate);
+                continue;
+            }
+
             remaining.Remove(candidate);
             dropped.Add(new DroppedFinding(candidate.Group, candidate.Check, candidate.File, candidate.Anchor,
                 ReviewExternalTwins.DropReason(external, candidate.Line, "the same defect by the semantic pass"),
                 candidate.Severity.ToString().ToLowerInvariant(), candidate.Confidence, candidate.Title, candidate.Line));
-            externalTwins?.Add(ReviewExternalTwins.Of(external, candidate, "the same defect by the semantic pass"));
+            externalTwins.Add(ReviewExternalTwins.Of(external, candidate, "the same defect by the semantic pass"));
         }
 
         var between = same.Where(p => remaining.Any(c => c.Cid == p.A) && remaining.Any(c => c.Cid == p.B)).ToList();
@@ -1834,7 +1863,9 @@ public static class ReviewReviewSteps
         {
             // GitHub #80: with Sarif:Placement summary, analyzer findings are listed in the summary, never inline.
             var placeInline = candidate.InDiff && !(candidate.Group == ReviewSarif.Group
-                && string.Equals(policy.Sarif?.Placement, "summary", StringComparison.OrdinalIgnoreCase));
+                && string.Equals(policy.Sarif?.Placement, "summary", StringComparison.OrdinalIgnoreCase))
+                // CARD-2489 D-1: kept over another reviewer's thread: the summary lists it, no second thread beside theirs.
+                && !ReviewExternalTwins.IsKeptOverTwin(candidate);
             // GitHub #155: the round row says which score the bar compares (the reviewer's by default, or the verifier's facts).
             var (score, by) = ReviewRoundsPolicy.PlacementScore(bar, finding.Confidence, finding.VerifierFacts);
             finding.PlacedBy = by;
@@ -1885,6 +1916,7 @@ public static class ReviewReviewSteps
             }
 
             var wanting = summaryOnly.Where(finding => !created.First(c => c.Finding == finding).Candidate.InDiff
+                && !ReviewExternalTwins.IsKeptOverTwin(created.First(c => c.Finding == finding).Candidate)
                 && finding.Severity != ReviewSeverity.Nit && !verifierSummaryOnly.Contains(finding.Key)).ToList();
             // GitHub #93: ProxyAnchorPicker model asks the cheap tier once for every proxied finding's line; the rules are the fallback.
             var modelPicks = new Dictionary<ReviewFinding, (ReviewProxyCandidate Line, double Probability, string? Reason)>();
