@@ -80,4 +80,48 @@ public partial class ReviewEndToEndApiTests
             policy.ExternalTwin = "drop";
         }
     }
+
+    /// <summary>
+    /// CARD-2489 D-1: a person's short thread ("released?") on line 13 before round one, and the run's reviewer finds a blocker
+    /// there. The blocker is not dropped as the thread's twin: it is stored as an open Antiphon finding flagged as also raised, kept
+    /// out of an inline thread of its own (the summary lists it), and the review status fails. The thread sync then links the
+    /// person's thread to it instead of importing a never-blocking minor external finding.
+    /// </summary>
+    [Test]
+    public async Task C2489_A_blocker_near_a_short_external_thread_is_kept_and_the_status_fails()
+    {
+        const int number = 24890;
+        var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Host.Threads[number] =
+        [
+            new CodeHostReviewThread("T24890", IsResolved: false, IsOutdated: false, "src/Lease.cs", 13,
+                [new CodeHostThreadComment("24890", "erin", "released?", DateTime.UtcNow.AddMinutes(-8), HumanThreadUrl + "0")]),
+        ];
+        factory.Decisions.Categorise(externalContract: 0.1);
+        Applies(seed0001: 0.9, seed0002: 0.1, seed0004: 0.1, seed0006: 0.2);
+        factory.Reviewer.Script(number, 1, "correctness",
+            new ScriptedFinding("SEED-0001", "blocker", 0.9, "src/Lease.cs", LeaseAnchor, "Lease released before the save completes",
+                "SaveChangesAsync can still be running when the lock is released."));
+        using var client = factory.CreateClient();
+
+        var id = await StartAsync(client, "acme/widgets", number);
+        await WaitForAsync(client, id, "AwaitingFixes");
+
+        var status = pr.Status("antiphon/review", HeadSha).ShouldNotBeNull();
+        (status.State, status.Description).ShouldBe((CodeHostStatusState.Failure, "1 findings (1 blocker)"));
+        pr.Read(p => p.Reviews.SelectMany(r => r.Comments).ToList()).ShouldNotContain(c => c.Line == 13, "no second thread on the person's line");
+        var dropped = (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}/findings/dropped")).GetProperty("items")
+            .EnumerateArray().Select(d => d.GetProperty("reason").GetString()!).ToList();
+        dropped.ShouldNotContain(r => r.StartsWith("duplicate of an external thread", StringComparison.Ordinal));
+        var blocker = (await FindingsAsync(client, id)).Values.ShouldHaveSingleItem("the blocker is stored");
+        (blocker.GetProperty("checkId").GetString(), blocker.GetProperty("severity").GetString(), blocker.GetProperty("status").GetString(),
+            blocker.GetProperty("lineStart").GetInt32()).ShouldBe(("SEED-0001", "Blocker", "Open", 13));
+        blocker.GetProperty("flags").EnumerateArray().Select(f => f.GetString()).ShouldContain("also-raised");
+
+        (await client.PostAsync($"/api/review-runs/{id}/refresh", null)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        var findings = await FindingsAsync(client, id);
+        findings.Values.ShouldNotContain(f => f.GetProperty("checkId").GetString() == "external:erin" && f.GetProperty("status").GetString() == "Open",
+            "the person's thread is linked to the blocker, not imported as a minor");
+        findings.Values.Single(f => f.GetProperty("checkId").GetString() == "SEED-0001").GetProperty("status").GetString().ShouldBe("Open");
+    }
 }
