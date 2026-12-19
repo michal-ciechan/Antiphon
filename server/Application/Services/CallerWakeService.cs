@@ -55,9 +55,10 @@ public sealed class CallerWakeService(
         if (ClaimGate is { } gate) await gate(ct);
         var now = clock.GetUtcNow().UtcDateTime;
         var reportsKey = (session.Id, "caller-wake-reports");
-        List<Guid> reports = Due(reportsKey, now)
-            ? [.. (await store.ListOwedReportsAsync(now - ReportInterval, now - ReportHorizon, session.Id, ct)).Ids]
-            : [];
+        var page = Due(reportsKey, now)
+            ? await store.ListOwedReportsAsync(now - ReportInterval, now - ReportHorizon, session.Id, ct)
+            : new OwedReportPage([], 0);
+        List<Guid> reports = [.. page.Ids];
         var reminder = standing && KeepSixShortfall.Accepts(agent, session)
             ? await WithheldReminderAsync(agent, session.Id, now, ct) : null;
         if (reports.Count == 0 && reminder is null) return new([], 0);
@@ -84,7 +85,8 @@ public sealed class CallerWakeService(
             return new([], 0, Idle: false);
         }
         await claim.CommitAsync(ct);
-        return new(reports, count);
+        // The remainder count rides only a wake whose report claim won.
+        return new(reports, count, UnlistedReportCount: reportsClaimed ? page.Unlisted : 0);
     }
 
     private static DateTime ReminderCutoff(DateTime now) => now.AddMinutes(-KeepSixShortfall.BackoffMinutes);
