@@ -2933,7 +2933,8 @@ two of them share. The finding names the source, for example `inferred from 4 of
 
 A file `.gitattributes` declares binary is skipped before it is read. A head larger than `MaxFileChars`, one with a
 NUL character, or one the host cannot read is skipped and counted in the summary. The host checks the size before it
-buffers a changed file (CARD-2308). A modified, renamed or copied file whose base version is missing or refused is not
+buffers a changed file (CARD-2308). On GitHub the read is still conditional, so re-reading an unchanged file costs a
+`304`, which does not count against the rate limit. A modified, renamed or copied file whose base version is missing or refused is not
 treated as added. The checks that need only the head still run, and the file is reported as unverified. The step adds one
 warning naming the file and the reason. The summary never says `No file-convention findings` while a file is unverified.
 
