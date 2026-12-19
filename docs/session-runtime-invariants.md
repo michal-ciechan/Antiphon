@@ -464,10 +464,10 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   untracked tree. Only native build output (`**/bin/`, `**/obj/`, `**/node_modules/`, `client/dist/`)
   survives a warm reset; an untracked file planted inside a kept `bin/` survives too (Q-3, accepted).
   The slot's previous state is never a base: the server resolves the SHA as before.
-- A release runs only when the task is terminal, its session holds no seat, no sync debt is Pending or
-  Held and no live task follows up on it (`WorkspaceSlotReleaseService`). A debt Held
-  `settlement_sync_episode_changed` is never fast-forwarded or re-observed, so it does not hold the slot
-  (CARD-2451); the debt row and its attention warning stay. A Blocked task keeps its slot
+- A release runs only when the task is terminal, its session holds no seat, no sync debt is Pending and
+  no live task follows up on it (`WorkspaceSlotReleaseService`). A Held debt does not hold the slot: no
+  Held recovery reads the runner slot, and the release still quarantines unpushed work (CARD-2451). The
+  debt row, its attention warning and ref protection stay. A Blocked task keeps its slot
   with no deadline while parking is off. The path is cleared only after the runner's reply; the slot id
   and generation stay on the task.
 - CARD-2546. The phone-home dispatcher holds its mutation lock across checkout and
