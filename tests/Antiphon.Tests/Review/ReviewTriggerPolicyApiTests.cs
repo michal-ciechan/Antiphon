@@ -93,8 +93,10 @@ public sealed partial class ReviewTriggerPolicyApiTests(ReviewTriggerPolicyApiTe
             }), Guid.NewGuid().ToString(), false);
             await factory.Services.GetRequiredService<ReviewTriggerDispatcher>()
                 .HandleAsync(ReviewWebhookEvents.Map(evt, "/antiphon"), default, evt);
+            // CARD-2575: a CODEOWNERS push drops only the default branch's copy; the file at the pull request's base commit
+            // cannot change, so it is kept and not read again.
             await Explain(second);
-            ownerReads.ShouldBe(2);
+            ownerReads.ShouldBe(1);
             factory.Host.ChangedFileListings[second].ShouldBe(1);
         }
         finally
