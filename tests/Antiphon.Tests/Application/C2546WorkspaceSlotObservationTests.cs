@@ -812,7 +812,7 @@ public sealed class C2546WorkspaceSlotObservationTests
             item["sinceUtc"]!.GetValue<DateTimeOffset>().ShouldBe(start);
             item["ageSeconds"]!.GetValue<int>().ShouldBe(age);
             var row = rows.Single(r => r.SinceUtc == start.UtcDateTime);
-            ((int)row.Kind).ShouldBe(69);
+            ((int)row.Kind).ShouldBe(70);
             row.Severity.ShouldBe(AlertSeverity.Warning);
             row.Actions.ShouldBeEmpty();
             var key = row.ConditionKey.ShouldNotBeNull();
