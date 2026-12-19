@@ -548,11 +548,21 @@ public static class ReviewChasers
         return string.Join(", ", notes);
     }
 
-    /// <summary>CARD-2577: a person in a digest or nudge, as <c>Display Name (@login)</c>, or <c>@login</c> when no name is known.</summary>
-    public static string Person(string login, string? displayName) => "@" + login.TrimStart('@');
+    /// <summary>
+    /// CARD-2577: a person in a digest or nudge, as <c>Display Name (@login)</c>, or <c>@login</c> when no name is known (D-1, D-2).
+    /// A name is one line (whitespace runs collapse), at most 60 characters; a blank name, or one equal to the login, gives <c>@login</c>.
+    /// </summary>
+    public static string Person(string login, string? displayName)
+    {
+        var handle = "@" + login.TrimStart('@');
+        if (string.IsNullOrWhiteSpace(displayName))
+            return handle;
+        var name = Regex.Replace(displayName, @"\s+", " ", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100)).Trim();
+        return string.Equals(name.TrimStart('@'), login.TrimStart('@'), StringComparison.OrdinalIgnoreCase) ? handle : $"{Short(name, 60)} ({handle})";
+    }
 
     private static string Who(ReviewOpenGateDto gate, string team) =>
-        gate.AssigneeLogin is { Length: > 0 } assignee ? "@" + assignee : "@" + team;
+        gate.AssigneeLogin is { Length: > 0 } assignee ? Person(assignee, gate.Assignee) : "@" + team;
 
     // ---- the message ----
 
