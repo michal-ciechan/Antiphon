@@ -129,6 +129,27 @@ public sealed class LocalGitCodeHost(GitWorkspaceService git) : ICodeHost
         return code == 0 ? stdout : null;
     }
 
+    /// <summary>
+    /// CARD-2308: the blob's size (<c>git cat-file -s</c>) is checked against the byte budget for <paramref name="maxChars"/>
+    /// characters before <c>git show</c> reads it, then the text is capped at <paramref name="maxChars"/>; a path not in the commit
+    /// is missing.
+    /// </summary>
+    public async Task<CodeHostBoundedFile> ReadBoundedFileAsync(CodeHostTarget target, string sha, string path, int maxChars, CancellationToken ct)
+    {
+        var repo = RequirePath(target);
+        var commit = await ResolveAsync(repo, sha, ct);
+        if (!IsSafeRef(path) || path.Contains(':'))
+            throw new CodeHostException(CodeHostFailureKind.InvalidRequest, $"'{path}' is not a file path.");
+        var (code, size, _) = await git.RunAsync(repo, ct, "cat-file", "-s", $"{commit}:{path}");
+        if (code != 0)
+            return CodeHostBoundedFile.Missing;
+        if (!long.TryParse(size.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var bytes))
+            throw new CodeHostException(CodeHostFailureKind.Unavailable, $"git cat-file -s gave no size for '{path}' at {commit}.");
+        if (bytes > CodeHostBoundedFile.MaxBytes(maxChars))
+            return CodeHostBoundedFile.Over;
+        return CodeHostBoundedFile.Of(await ReadFileAsync(target, sha, path, ct), maxChars);
+    }
+
     public Task<CodeHostPostedReview> PostReviewAsync(CodeHostTarget target, CodeHostReview review, CancellationToken ct) =>
         throw Unsupported("post a review");
 
