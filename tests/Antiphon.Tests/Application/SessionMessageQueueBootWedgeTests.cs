@@ -102,6 +102,44 @@ public class SessionMessageQueueBootWedgeTests
         task.AgentSessionId.ShouldNotBe(h.SessionId);
     }
 
+    /// <summary>
+    /// CARD-2463 Review f6f28f14 D-1. A relaunch that throws must still clear the boot-wedge
+    /// skip-set, or FailDeadSessionTasksAsync skips the task forever and it sits Dispatched on
+    /// the killed session. The throw here is the ref-only binding refusal, which RelaunchWedgedAsync
+    /// raises before its own catch. Red before Forget became a finally.
+    /// </summary>
+    [Test]
+    public async Task C2463_a_relaunch_that_throws_still_clears_the_skip_set()
+    {
+        await using var h = await CreateBootWedgeHarnessAsync();
+        await SetKindAsync(h.SessionId, AgentKind.Codex);
+        var taskId = await SeedDispatchedTaskAsync(h);
+        await using (var db = CreateContext())
+            await db.AgentTasks.Where(t => t.Id == taskId)
+                .ExecuteUpdateAsync(u => u.SetProperty(t => t.DesktopWorkspaceKind, DesktopWorkspaceKind.RefOnly));
+        h.Adapter.SwallowSubmits = 99;
+        h.Adapter.SubmitAck = "";
+
+        Exception? escaped = null;
+        try
+        {
+            await h.Queue.EnqueueAsync(
+                h.SessionId, "codex brief whose relaunch throws", MessageSendMode.WhenIdle,
+                CancellationToken.None, origin: QueuedMessageOrigin.Delegation);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Whether the refusal reaches the enqueuer is not this test's subject.
+            escaped = ex;
+        }
+
+        h.Adapter.Killed.ShouldBeTrue("the wedge was handled up to the relaunch");
+        var task = await ReadTaskAsync(taskId);
+        task.BootWedgeRelaunchCount.ShouldBe(0, $"the relaunch must have refused; escaped: {escaped?.GetType().Name}");
+        h.Provider.GetRequiredService<BootWedgeRelaunchState>().IsPending(taskId)
+            .ShouldBeFalse("the skip-set entry outlived a relaunch that threw");
+    }
+
     [Test]
     public async Task a_kind_with_no_transcript_ground_truth_still_does_not_boot_wedge()
     {
