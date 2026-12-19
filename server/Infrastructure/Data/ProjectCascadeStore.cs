@@ -167,12 +167,49 @@ public sealed class ProjectCascadeStore(AppDbContext db) : IProjectCascadeStore
         await db.Boards.Where(b => boardIds.Contains(b.Id)).ExecuteDeleteAsync(ct);
     }
 
-    // CARD-2315 S1 stubs: no behaviour yet.
-    public Task<int> RevokeBoardCapabilitiesAsync(IReadOnlyList<Guid> boardIds, DateTime now, CancellationToken ct) =>
-        Task.FromResult(0);
+    // CARD-2315: revoke, audit, then detach, as separate statements in that order. The detach touches only revoked
+    // rows, so a grant issued for the board after the revoke keeps its scope and the Restrict FK refuses the delete.
+    public async Task<int> RevokeBoardCapabilitiesAsync(IReadOnlyList<Guid> boardIds, DateTime now, CancellationToken ct)
+    {
+        var ids = boardIds.ToArray();
+        var revoked = await db.DelegationCapabilities.FromSql($"""
+            UPDATE "DelegationCapabilities" SET "RevokedAt" = {now}
+            WHERE "RevokedAt" IS NULL AND "BoardId" = ANY({ids})
+            RETURNING *
+            """).AsNoTracking().ToListAsync(ct);
+        await AddRevokedEventsAsync(revoked, now, "board-deleted", ct);
+        await db.DelegationCapabilities
+            .Where(c => c.BoardId != null && ids.Contains(c.BoardId.Value) && c.RevokedAt != null)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.BoardId, (Guid?)null), ct);
+        return revoked.Count;
+    }
 
-    public Task<int> RevokeProjectCapabilitiesAsync(Guid projectId, DateTime now, CancellationToken ct) =>
-        Task.FromResult(0);
+    public async Task<int> RevokeProjectCapabilitiesAsync(Guid projectId, DateTime now, CancellationToken ct)
+    {
+        var revoked = await db.DelegationCapabilities.FromSql($"""
+            UPDATE "DelegationCapabilities" SET "RevokedAt" = {now}
+            WHERE "RevokedAt" IS NULL AND "ProjectId" = {projectId}
+            RETURNING *
+            """).AsNoTracking().ToListAsync(ct);
+        await AddRevokedEventsAsync(revoked, now, "project-deleted", ct);
+        await db.DelegationCapabilities
+            .Where(c => c.ProjectId == projectId && c.RevokedAt != null)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.ProjectId, (Guid?)null), ct);
+        return revoked.Count;
+    }
+
+    // Plain INSERTs: the cascade saves no tracked changes. The detail keeps the scope the RETURNING row still carried.
+    private async Task AddRevokedEventsAsync(List<DelegationCapability> revoked, DateTime now, string reason, CancellationToken ct)
+    {
+        foreach (var row in revoked)
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO "DelegationCapabilityEvents" ("Id", "CapabilityId", "Type", "Detail", "At")
+                VALUES ({Guid.NewGuid()}, {row.Id}, {(int)DelegationCapabilityEventType.Revoked},
+                    {DelegationCapabilityEventDetail.For(row, reason)}, {now})
+                """, ct);
+        }
+    }
 
     public Task DeleteProjectPipelineEvidenceAsync(Guid projectId, CancellationToken ct) =>
         DeletePipelineEvidenceAsync(

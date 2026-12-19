@@ -71,6 +71,9 @@ public static class ProjectCascade
             await store.DeleteCardSessionsAndCardsAsync(cardIds, ct);
         }
 
+        // CARD-2315: a grant scoped to a deleted board would otherwise read as unrestricted. Revoke it (audited) and
+        // detach only revoked rows; the Restrict FK refuses the board delete if a live grant still points at it.
+        await store.RevokeBoardCapabilitiesAsync(boardIds, now, ct);
         await store.DeleteBoardRowsAsync(boardIds, ct);
     }
 
@@ -78,8 +81,12 @@ public static class ProjectCascade
     /// Removes evidence that can belong to a project without a board or card. Call only when
     /// the project itself is being deleted, inside the same transaction as the board cascade.
     /// </summary>
-    public static Task DeleteProjectEvidenceAsync(IProjectCascadeStore store, Guid projectId, DateTime now, CancellationToken ct) =>
-        store.DeleteProjectPipelineEvidenceAsync(projectId, ct);
+    public static async Task DeleteProjectEvidenceAsync(IProjectCascadeStore store, Guid projectId, DateTime now, CancellationToken ct)
+    {
+        // CARD-2315: both project-delete sites come through here; revoke the project's live grants first.
+        await store.RevokeProjectCapabilitiesAsync(projectId, now, ct);
+        await store.DeleteProjectPipelineEvidenceAsync(projectId, ct);
+    }
 
     private static async Task RefuseCurrentGenerationHoldsAsync(
         IProjectCascadeStore store, IReadOnlyList<ExpectationNudge> nudges, CancellationToken ct)
