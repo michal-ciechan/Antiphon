@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { movedMembers, parsePrList, type DeckFile, type DeckPr, type DeckSummary } from './deckApi'
-import { deckFileKey, deckRefUrl } from './deckLinks'
+import { deckFileKey, deckFileUrl, deckRefUrl } from './deckLinks'
 
 const pr = (repo: string, number: number, headSha: string): DeckPr => ({
   host: 'GitHub', repo, number, title: 't', baseSha: 'a', headSha, url: `https://github.example/${repo}/pull/${number}`, chips: [],
@@ -35,5 +35,38 @@ describe('deck links over several pull requests (GitHub #219)', () => {
       ],
     } as unknown as DeckSummary
     expect(movedMembers(deck)).toEqual(['acme/api#12 eeeeeee → fffffff'])
+  })
+})
+
+describe('deck deep links use only a checked PR URL (CARD-2537 D-2)', () => {
+  const sha = 'd'.repeat(40)
+  const files = new Map([['src/Retry.cs', file('', 'src/Retry.cs', 'diff-x')]])
+  const inDiff = { path: 'src/Retry.cs', line: 7, inDiff: true }
+  const outside = { path: 'src/Retry.cs', line: 3, inDiff: false }
+
+  test.each([
+    ['an http: URL', 'http://evil.example/acme/api/pull/12'],
+    ['another repo', 'https://evil.example/other/thing/pull/12'],
+    ['another number', 'https://github.example/acme/api/pull/9'],
+    ['a non-PR path', 'https://evil.example/x'],
+  ])('%s falls back to the github.com PR of the repo', (_name, url) => {
+    const target = { ...pr('acme/api', 12, sha), url }
+    expect(deckRefUrl(target, files, inDiff)).toBe('https://github.com/acme/api/pull/12/files#diff-xR7')
+    expect(deckRefUrl(target, files, outside)).toBe(`https://github.com/acme/api/blob/${sha}/src/Retry.cs#L3`)
+    expect(deckFileUrl(target, files.get('src/Retry.cs')!)).toBe('https://github.com/acme/api/pull/12/files#diff-x')
+  })
+
+  test('a javascript: URL with no usable repo gives no link', () => {
+    const target = { ...pr('api', 12, sha), url: 'javascript:alert(1)//' }
+    expect(deckRefUrl(target, files, inDiff)).toBeNull()
+    expect(deckRefUrl(target, files, outside)).toBeNull()
+    expect(deckFileUrl(target, files.get('src/Retry.cs')!)).toBeNull()
+  })
+
+  test('a matching https URL keeps its host, without query or fragment', () => {
+    const target = { ...pr('acme/api', 12, sha), url: 'https://ghe.example/acme/api/pull/12?x=1#top' }
+    expect(deckRefUrl(target, files, inDiff)).toBe('https://ghe.example/acme/api/pull/12/files#diff-xR7')
+    expect(deckRefUrl(target, files, outside)).toBe(`https://ghe.example/acme/api/blob/${sha}/src/Retry.cs#L3`)
+    expect(deckFileUrl(target, files.get('src/Retry.cs')!)).toBe('https://ghe.example/acme/api/pull/12/files#diff-x')
   })
 })
