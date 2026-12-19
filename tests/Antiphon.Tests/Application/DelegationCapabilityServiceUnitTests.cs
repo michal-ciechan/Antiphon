@@ -158,6 +158,27 @@ public sealed class DelegationCapabilityServiceUnitTests
         store.Calls.ShouldBe(["tracked:" + row.Id, "tracked:" + row.Id, "tracked:" + missing]);
     }
 
+    [Test]
+    public async Task A_revoke_that_loses_the_race_appends_no_event()
+    {
+        // CARD-2315 V-11: the row loaded active, but a concurrent revoke committed first, so the conditional update
+        // changed nothing. The loser appends no event, saves nothing and answers with the winner's RevokedAt.
+        var row = Capability();
+        var winnersRevokedAt = new DateTime(2026, 12, 18, 23, 59, 0, DateTimeKind.Utc);
+        var readBack = Capability();
+        readBack.Id = row.Id;
+        readBack.RevokedAt = winnersRevokedAt;
+        var store = new FakeStore { Tracked = row, Untracked = readBack, RevokeWins = false };
+        var work = new RecordingWork();
+
+        var dto = await Service(store, work).RevokeAsync(row.Id, CancellationToken.None);
+
+        store.Events.ShouldBeEmpty();
+        work.Saves.ShouldBe(0);
+        dto.RevokedAt.ShouldBe(winnersRevokedAt);
+        store.Calls.ShouldBe(["tracked:" + row.Id, "try-revoke:" + row.Id, "find:" + row.Id]);
+    }
+
     private static DelegationCapability Capability() => new()
     {
         Id = Guid.NewGuid(), Name = "cap", TokenHash = "hash", RootsJson = "[]",
@@ -175,6 +196,8 @@ public sealed class DelegationCapabilityServiceUnitTests
         public HashSet<Guid> Projects { get; init; } = [];
         public HashSet<string> TakenNames { get; init; } = [];
         public DelegationCapability? Tracked { get; init; }
+        public DelegationCapability? Untracked { get; init; }
+        public bool RevokeWins { get; init; } = true;
         public List<DelegationCapability> Capabilities { get; } = [];
         public List<DelegationCapabilityEvent> Events { get; } = [];
         public List<string> Calls { get; } = [];
@@ -218,7 +241,14 @@ public sealed class DelegationCapabilityServiceUnitTests
         public Task<DelegationCapability?> FindAsync(Guid id, CancellationToken ct)
         {
             Calls.Add("find:" + id);
-            return Task.FromResult(Tracked?.Id == id ? Tracked : null);
+            var row = Untracked ?? Tracked;
+            return Task.FromResult(row?.Id == id ? row : null);
+        }
+
+        public Task<bool> TryRevokeAsync(Guid id, DateTime now, CancellationToken ct)
+        {
+            Calls.Add("try-revoke:" + id);
+            return Task.FromResult(RevokeWins && Tracked?.Id == id && Tracked.RevokedAt is null);
         }
 
         public Task<List<DelegationCapability>> ListAsync(CancellationToken ct)
@@ -235,8 +265,9 @@ public sealed class DelegationCapabilityServiceUnitTests
         public Exception? Failure { get; init; }
         public int Saves { get; private set; }
         public bool InTransaction => false;
+        public int Commits { get; private set; }
         public Task<ITransactionScope> BeginAsync(CancellationToken ct, System.Data.IsolationLevel? isolation = null,
-            bool joinExisting = true) => throw new NotSupportedException();
+            bool joinExisting = true) => Task.FromResult<ITransactionScope>(new Scope(this));
         public Task SaveAsync(CancellationToken ct)
         {
             if (Failure is not null) throw Failure;
@@ -246,5 +277,17 @@ public sealed class DelegationCapabilityServiceUnitTests
         public Task<SaveOutcome> TrySaveAsync(CancellationToken ct, bool captureConcurrencyConflict = true) =>
             throw new NotSupportedException();
         public void Discard() => throw new NotSupportedException();
+
+        private sealed class Scope(RecordingWork work) : ITransactionScope
+        {
+            public bool Owned => true;
+            public Task CommitAsync(CancellationToken ct)
+            {
+                work.Commits++;
+                return Task.CompletedTask;
+            }
+            public Task RollbackAsync(CancellationToken ct) => Task.CompletedTask;
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
     }
 }

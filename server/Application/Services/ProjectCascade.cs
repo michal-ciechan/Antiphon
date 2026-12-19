@@ -33,7 +33,7 @@ public static class ProjectCascade
     /// the session-state fence around this call and that commit.
     /// </summary>
     public static async Task DeleteBoardsAsync(
-        IProjectCascadeStore store, IReadOnlyList<Guid> boardIds, CancellationToken ct)
+        IProjectCascadeStore store, IReadOnlyList<Guid> boardIds, DateTime now, CancellationToken ct)
     {
         if (boardIds.Count == 0)
             return;
@@ -78,7 +78,7 @@ public static class ProjectCascade
     /// Removes evidence that can belong to a project without a board or card. Call only when
     /// the project itself is being deleted, inside the same transaction as the board cascade.
     /// </summary>
-    public static Task DeleteProjectEvidenceAsync(IProjectCascadeStore store, Guid projectId, CancellationToken ct) =>
+    public static Task DeleteProjectEvidenceAsync(IProjectCascadeStore store, Guid projectId, DateTime now, CancellationToken ct) =>
         store.DeleteProjectPipelineEvidenceAsync(projectId, ct);
 
     private static async Task RefuseCurrentGenerationHoldsAsync(

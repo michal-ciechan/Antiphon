@@ -7,7 +7,8 @@ namespace Antiphon.Server.Application.Interfaces;
 
 public interface IBoardRuntimeStore
 {
-    Task<bool> DeleteCascadeAsync(Board board, CancellationToken ct);
+    /// <summary>CARD-2315: <paramref name="now"/> stamps the revocation of every live capability scoped to the deleted board or project.</summary>
+    Task<bool> DeleteCascadeAsync(Board board, DateTime now, CancellationToken ct);
 
     Task EnsureArchiveableAsync(Board board, CancellationToken ct);
 

@@ -64,6 +64,20 @@ public interface IProjectCascadeStore
     /// <summary>Deletes the boards' workflow definitions, columns and the boards.</summary>
     Task DeleteBoardRowsAsync(IReadOnlyList<Guid> boardIds, CancellationToken ct);
 
+    /// <summary>
+    /// CARD-2315: revokes every live capability scoped to one of the boards (a conditional UPDATE on
+    /// <c>"RevokedAt" IS NULL</c>, stamped <paramref name="now"/>), appends one Revoked event per revoked row with
+    /// reason <c>board-deleted</c>, then detaches the board only from revoked rows. A live grant issued meanwhile keeps
+    /// its board and makes the Restrict foreign key refuse the board delete. Returns the number revoked.
+    /// </summary>
+    Task<int> RevokeBoardCapabilitiesAsync(IReadOnlyList<Guid> boardIds, DateTime now, CancellationToken ct);
+
+    /// <summary>
+    /// CARD-2315: <see cref="RevokeBoardCapabilitiesAsync"/> for the capabilities scoped to the project, with reason
+    /// <c>project-deleted</c>.
+    /// </summary>
+    Task<int> RevokeProjectCapabilitiesAsync(Guid projectId, DateTime now, CancellationToken ct);
+
     /// <summary>Deletes the project-scoped handoff actions, evidence corrections and completion acceptances, leaf-first.</summary>
     Task DeleteProjectPipelineEvidenceAsync(Guid projectId, CancellationToken ct);
 }

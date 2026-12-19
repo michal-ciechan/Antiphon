@@ -25,6 +25,12 @@ public interface IDelegationCapabilityStore
     /// <summary>The capability, untracked, or null (first row).</summary>
     Task<DelegationCapability?> FindAsync(Guid id, CancellationToken ct);
 
+    /// <summary>
+    /// CARD-2315: the conditional revoke, <c>UPDATE ... SET "RevokedAt" = now WHERE "Id" = id AND "RevokedAt" IS NULL</c>.
+    /// True only when this call changed the row; a concurrent revoke blocks on the row lock and then sees false.
+    /// </summary>
+    Task<bool> TryRevokeAsync(Guid id, DateTime now, CancellationToken ct);
+
     /// <summary>Every capability, untracked, newest first.</summary>
     Task<List<DelegationCapability>> ListAsync(CancellationToken ct);
 
