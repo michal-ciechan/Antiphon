@@ -119,7 +119,7 @@ public sealed class WorkspaceSlotReleaseEligibilityTests
         public Task<List<AgentTask>> ListOwedAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task<AgentTask?> FindTaskAsync(Guid taskId, CancellationToken ct) => throw new NotSupportedException();
         public Task<AgentTaskStatus?> ReadStatusAsync(Guid taskId, CancellationToken ct) => throw new NotSupportedException();
-        public Task<int> CountWarningsAsync(Guid taskId, string prefix, CancellationToken ct) => throw new NotSupportedException();
+        public Task<SlotReleaseHistory?> ReadHistoryAsync(AgentTask task, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool> HasWarningAsync(Guid taskId, string prefix, CancellationToken ct) => throw new NotSupportedException();
         public void AddEvent(AgentTaskEvent taskEvent) => throw new NotSupportedException();
     }
