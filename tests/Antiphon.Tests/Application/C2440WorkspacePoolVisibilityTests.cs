@@ -256,6 +256,45 @@ public sealed class C2440WorkspacePoolVisibilityTests
     }
 
     [Test]
+    public async Task Registration_hides_the_previous_pool_before_reconnect(CancellationToken ct)
+    {
+        await using var fleet = new Fleet();
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var settings = Options.Create(new DelegationSettings());
+        var store = new AgentTaskPipelineStatusStore(db);
+        var pipeline = new AgentTaskPipelineStatusService(store, settings,
+            new AreaMapLoader(settings, NullLogger<AreaMapLoader>.Instance), fleet.Clock, directory: fleet.Directory);
+        var feed = new AttentionService(new AttentionStore(db), fleet.Directory.Local, Options.Create(new SupervisionSettings()),
+            settings, fleet.Clock, NullLogger<AttentionService>.Instance, runnerDirectory: fleet.Directory,
+            attention: Options.Create(new AttentionSettings { SeatWatchEnabled = false }));
+
+        async Task<(bool Catalogue, bool Pipeline, int Warnings)> ReadAsync()
+        {
+            var rows = await SessionRunnerCatalogue.ListAsync(fleet.Directory, store.Catalogue, settings.Value, null, ct);
+            var catalogue = rows.Single(r => r.RunnerId == "east");
+            var projected = (await pipeline.GetAsync(ct)).Runners.Single(r => r.RunnerId == "east");
+            catalogue.AcceptingNewWork.ShouldBeTrue();
+            projected.AcceptingNewWork.ShouldBeTrue();
+            var alerts = await feed.GetAsync(ct, minSeverity: AlertSeverity.Warning);
+            return (Wire(catalogue).TryGetProperty(Field, out _), Wire(projected).TryGetProperty(Field, out _),
+                alerts.Items.Count(i => i.Kind.ToString() == Kind));
+        }
+
+        var registration = Request("east");
+        await using var east = await fleet.ConnectAsync(registration, ct);
+        await east.ReportAsync(Pool(5, 4), ct);
+        (await ReadAsync()).ShouldBe((true, true, 1));
+
+        // Leave the replacement ticket unconnected while the old socket is still live.
+        fleet.Directory.Register(registration).Epoch.ShouldBe(east.Live.Epoch + 1);
+        var atRegistration = await ReadAsync();
+        await east.ReportAsync(Pool(6, 4), ct);
+        (await ReadAsync()).ShouldBe((false, false, 0));
+        atRegistration.ShouldBe((false, false, 0));
+    }
+
+    [Test]
     public async Task Attention_tracks_each_current_breach(CancellationToken ct)
     {
         await using var fleet = new Fleet();
