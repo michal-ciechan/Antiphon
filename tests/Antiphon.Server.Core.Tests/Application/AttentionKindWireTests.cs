@@ -102,4 +102,20 @@ public class AttentionKindWireTests
         JsonSerializer.Deserialize<AttentionKind>(json, ServerJson)
             .ShouldBe(AttentionKind.WorkspaceDiskLow, "workspace-disk-low-round-trip");
     }
+
+    [Test]
+    public void Workspace_slot_transition_stuck_takes_next_free_value_70_and_json_name()
+    {
+        // CARD-2546 integration: master published WorkspaceSlotPoolDegraded = 68 (CARD-2440) and
+        // ReviewEvidenceUnbound = 69 (CARD-2441) first; the append-only enum gives CARD-2546 the next free value.
+        Enum.TryParse<AttentionKind>("WorkspaceSlotTransitionStuck", out var kind).ShouldBeTrue("workspace-slot-transition-stuck-member");
+        ((int)kind).ShouldBe(70, "workspace-slot-transition-stuck-wire-value");
+        ((int)AttentionKind.WorkspaceSlotPoolDegraded).ShouldBe(68, "workspace-slot-pool-degraded-not-renumbered");
+        ((int)AttentionKind.ReviewEvidenceUnbound).ShouldBe(69, "review-evidence-unbound-not-renumbered");
+        Enum.GetNames<AttentionKind>().Count(name => (int)Enum.Parse<AttentionKind>(name) == (int)kind)
+            .ShouldBe(1, "workspace-slot-transition-stuck-distinct");
+        var json = JsonSerializer.Serialize(kind, ServerJson);
+        json.ShouldBe("\"WorkspaceSlotTransitionStuck\"", "workspace-slot-transition-stuck-json-name");
+        JsonSerializer.Deserialize<AttentionKind>(json, ServerJson).ShouldBe(kind, "workspace-slot-transition-stuck-round-trip");
+    }
 }
