@@ -13,10 +13,19 @@ public sealed class RemoteWorkspaceReadinessStore(AppDbContext db) : IRemoteWork
             $"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {taskId} FOR UPDATE")
             .AsNoTracking().SingleOrDefaultAsync(ct);
 
+    public Task<AgentTaskEvent?> ReadLatestSlotLeaseAsync(Guid taskId, CancellationToken ct) =>
+        db.AgentTaskEvents.AsNoTracking()
+            .Where(e => e.AgentTaskId == taskId && e.Type == AgentTaskEventType.WorkspaceSlotLeased)
+            .OrderByDescending(e => e.At).FirstOrDefaultAsync(ct);
+
     public Task RecordPathAsync(Guid taskId, int attempt, string runnerId, string path, bool replaceCheckout,
-        string? slotId, int? slotGeneration, CancellationToken ct) =>
-        db.AgentTasks.Where(t => t.Id == taskId && t.Attempt == attempt && t.RunnerId == runnerId)
+        string? slotId, int? slotGeneration, CancellationToken ct)
+    {
+        // Invalidate an operator stamp in flight even if the new store returned identical coordinates.
+        var revision = Guid.NewGuid();
+        return db.AgentTasks.Where(t => t.Id == taskId && t.Attempt == attempt && t.RunnerId == runnerId)
             .ExecuteUpdateAsync(update => update
+                .SetProperty(t => t.ConcurrencyToken, t => slotId != null ? revision : t.ConcurrencyToken)
                 .SetProperty(t => t.WorktreePath, t => replaceCheckout ? path : t.WorktreePath)
                 .SetProperty(t => t.RemoteWorktreePath, path)
                 .SetProperty(t => t.RemoteWorkspaceSlotId, t => slotId ?? t.RemoteWorkspaceSlotId)
@@ -24,6 +33,7 @@ public sealed class RemoteWorkspaceReadinessStore(AppDbContext db) : IRemoteWork
                 .SetProperty(t => t.RemoteWorkspaceSlotReleasedAt, t => slotId != null ? null : t.RemoteWorkspaceSlotReleasedAt)
                 .SetProperty(t => t.RemotePrepFailures, 0)
                 .SetProperty(t => t.DispatchNotBeforeAt, (DateTime?)null), ct);
+    }
 
     public Task<AgentTaskEvent?> ReadLatestDispatchEventAsync(Guid taskId, CancellationToken ct) =>
         db.AgentTaskEvents.AsNoTracking()

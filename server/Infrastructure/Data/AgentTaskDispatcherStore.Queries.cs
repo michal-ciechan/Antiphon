@@ -92,9 +92,10 @@ public sealed partial class AgentTaskDispatcherStore
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.DispatchNotBeforeAt, retryAt), ct);
 
     public Task<List<string>> ListMirrorOwnerStoreIdsAsync(
-        Guid taskId, int attempt, string runnerId, string? branch, string? baseSha, string? path, CancellationToken ct) =>
+        Guid taskId, int attempt, string runnerId, Guid preparationId, string? branch, string? baseSha, string? path, CancellationToken ct) =>
         db.TaskWorktreeMirrorBindings.AsNoTracking().Where(b => b.TaskId == taskId
                 && b.Attempt == attempt && b.RunnerId == runnerId && b.PreparationId != Guid.Empty
+                && b.PreparationId == preparationId
                 && b.SourceFullRef == "refs/heads/" + branch
                 && b.CreationBaselineSha == baseSha
                 && (b.BindingId != Guid.Empty && b.WorktreePath == path

@@ -534,6 +534,13 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   three combined `slot_unknown` or unproved `slot_generation_mismatch` answers per runner,
   mirror preparation (bound to the store), slot, generation and task attempt. A redirect
   starts a separate count even if the new runner issues identical coordinates.
+  The path transaction records the successful preparation in a `WorkspaceSlotLeased` event
+  and changes the task revision. Replays retain that event. Its ID separates successive
+  leases even when a returning store reuses an older preparation. A preparation request
+  alone cannot supersede the recorded success. For pre-upgrade tasks the server accepts
+  both earlier refusal formats for an unambiguous recipient. Multiple possible owners
+  without a success record keep the path, block automatic and operator release and raise
+  an Attention warning outside the reconciler's 50-row page.
   The reconciler records `workspace_slot_release_stuck`
   for that attempt (CARD-1649 A-1: the record-release route stamps only that attempt and never a Dispatched,
   Working or Blocked task; CARD-1656 A-1: the stamp is one conditional update, so a task that goes

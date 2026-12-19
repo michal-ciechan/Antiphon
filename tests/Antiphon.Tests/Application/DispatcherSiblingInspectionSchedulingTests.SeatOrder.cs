@@ -312,7 +312,7 @@ public partial class DispatcherSiblingInspectionSchedulingTests
             throw new NotSupportedException();
 
         public Task<bool> RecordPathAsync(
-            Guid taskId, int attempt, string? runnerId, string? path, CancellationToken ct, string? slotId, int? slotGeneration) =>
+            Guid taskId, int attempt, string? runnerId, string? path, CancellationToken ct, string? slotId, int? slotGeneration, Guid? preparationId) =>
             throw new NotSupportedException();
 
         public Task PublishReadyAsync(
