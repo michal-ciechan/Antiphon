@@ -226,12 +226,15 @@ internal sealed class TranscriptHotPathFixture : IAsyncDisposable
 
     public void Record(string name, object value)
     {
-        var root = Environment.GetEnvironmentVariable("C698_EVIDENCE_ROOT") ??
-            Path.Combine(AppContext.BaseDirectory, "TestResults", "card0698");
+        var root = EvidenceRoot(Environment.GetEnvironmentVariable("C698_EVIDENCE_ROOT"));
         Directory.CreateDirectory(root);
         File.WriteAllText(Path.Combine(root, $"{name}-{SessionIds[0]:N}.json"),
             JsonSerializer.Serialize(value, new JsonSerializerOptions { WriteIndented = true }));
     }
+
+    // CARD-2622: where Record writes when C698_EVIDENCE_ROOT is unset.
+    internal static string EvidenceRoot(string? configured) =>
+        configured ?? Path.Combine(AppContext.BaseDirectory, "TestResults", "card0698");
 
     public async ValueTask DisposeAsync()
     {

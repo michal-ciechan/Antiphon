@@ -28,7 +28,7 @@ internal static class C1514NativeProbe
 
         var diag = Path.Combine(work, "discovery");
         Directory.CreateDirectory(diag);
-        var discovery = launcher.Run(new NightlyLaunch("dotnet", [probe, "--list-tests", "--no-progress", "--no-ansi", "--diagnostic", "--diagnostic-output-directory", diag],
+        var discovery = launcher.Run(new NightlyLaunch("dotnet", DiscoveryArguments(probe, diag),
             work, 30000, Map(environment), Path.Combine(work, "discovery.log"), NightlyCustody.Owned));
         (discovery.ExitCode == 0 && !discovery.TimedOut).ShouldBeTrue("probe discovery failed: " + Log(work, "discovery.log"));
         var parsed = NightlyDiagnosticLog.Read(NightlyDiagnosticLog.Latest(diag), "discovery");
@@ -82,6 +82,10 @@ internal static class C1514NativeProbe
         }
         return Task.CompletedTask;
     }
+
+    // CARD-2622: the discovery listing arguments (C2622OutputWriterTests lists a private copy with them).
+    internal static string[] DiscoveryArguments(string probe, string diag) =>
+        [probe, "--list-tests", "--no-progress", "--no-ansi", "--diagnostic", "--diagnostic-output-directory", diag];
 
     private static Dictionary<string, string> Map(System.Collections.IDictionary environment)
     {
