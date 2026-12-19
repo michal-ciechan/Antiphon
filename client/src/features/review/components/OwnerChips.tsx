@@ -2,7 +2,7 @@ import { UserAvatar } from '../../../shared/people/UserAvatar'
 import { Badge, Group, Text, Tooltip } from '@mantine/core'
 import { TbUsers } from 'react-icons/tb'
 import type { CodeOwnerDto } from '../../../api/reviewEngine'
-import { isServiceLogin, ownerLabel, sameOwnerKey } from '../reviewFormat'
+import { isServiceLogin, ownerLabel, sameTeam } from '../reviewFormat'
 
 /** A bot or service-account user owner (GitHub #287): it can't approve as a team. */
 const isBotOwner = (owner: CodeOwnerDto) => owner.kind === 'User' && isServiceLogin(owner.name)
@@ -52,8 +52,9 @@ function GateTeamChip({ teamKey, size }: { teamKey: string; size: 'xs' | 'sm' })
  * empty list says why; the run header shows the source beside the chips.
  *
  * With `gateTeam` (GitHub #287) the team the gate waits on leads as one highlighted chip and is not repeated among
- * the owners (case-insensitive). Bot owners follow the people and teams; with `max` they never take a visible slot
- * (they go behind "+N"), and without it they show faded. `max` counts the gate-team chip.
+ * the team owners that are the same team (CARD-2532: case, "@", whitespace, org/slug; a user owner always shows).
+ * Bot owners follow the people and teams; with `max` they never take a visible slot (they go behind "+N"), and
+ * without it they show faded. `max` counts the gate-team chip.
  */
 export function OwnerChips({
   owners,
@@ -69,7 +70,7 @@ export function OwnerChips({
   /** GitHub #287: the team the gate waits on, shown once as the highlighted chip */
   gateTeam?: string | null
 }) {
-  const others = gateTeam ? owners.filter((o) => !sameOwnerKey(ownerLabel(o), gateTeam)) : owners
+  const others = gateTeam ? owners.filter((o) => !(o.kind === 'Team' && sameTeam(o.name, gateTeam))) : owners
   if (others.length === 0 && !gateTeam)
     return (
       <Text size="xs" c="dimmed">
