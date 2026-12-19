@@ -296,27 +296,33 @@ public sealed partial class RetirementOriginControlTests
                     var stamp = File.GetLastWriteTimeUtc(file);
                     if (change == "length")
                     {
-                        File.AppendAllText(file, "!");
-                        File.SetLastWriteTimeUtc(file, stamp);
+                        AttemptChange(() =>
+                        {
+                            File.AppendAllText(file, "!");
+                            File.SetLastWriteTimeUtc(file, stamp);
+                        });
                     }
                     else if (change == "mtime")
                     {
-                        File.WriteAllText(file, "tiny edit!");
-                        File.SetLastWriteTimeUtc(file, stamp.AddMinutes(-1));
+                        AttemptChange(() =>
+                        {
+                            File.WriteAllText(file, "tiny edit!");
+                            File.SetLastWriteTimeUtc(file, stamp.AddMinutes(-1));
+                        });
                     }
                     else
                     {
                         // Allocate while the original still exists so the replacement has a different ID.
                         File.WriteAllText(file + ".new", change == "proof" ? File.ReadAllText(file) : "tiny edit!");
                         File.SetLastWriteTimeUtc(file + ".new", stamp);
-                        File.Move(file + ".new", file, overwrite: true);
+                        AttemptChange(() => File.Move(file + ".new", file, overwrite: true), replacing: true);
                     }
                 }
             };
             peer.Proof();
             peer.Run();
 
-            peer.CheckCopyRefused(change, change == "proof" ? "proof-read" : "bundle-hash");
+            peer.CheckCopyProtected(change, change == "proof" ? "proof-read" : "bundle-hash");
             peer.ControlHashes.ShouldBeEmpty(change + " control hashes");
         }
     }
@@ -325,8 +331,18 @@ public sealed partial class RetirementOriginControlTests
     public void C2615_Renewal_replaces_bindings()
     {
         using var desktop = new Desktop();
-        var peer = new Peer(desktop) { ControlClock = desktop.Clock };
+        var initialCopy = "";
+        var peer = new Peer(desktop)
+        {
+            ControlClock = desktop.Clock,
+            AfterProof = _ =>
+            {
+                // The renewed proof has been published. Its predecessor must already be released.
+                using var released = File.OpenHandle(initialCopy, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            }
+        };
         peer.Gate("apply");
+        initialCopy = peer.BundlePaths.Last();
         peer.Proof(graph: "fresh");
         peer.Control(RunnerState);
         peer.Control(Dind, stale: true);
@@ -341,13 +357,13 @@ public sealed partial class RetirementOriginControlTests
         var missing = new Peer(desktop)
         {
             ControlClock = desktop.Clock,
-            AfterProof = dir => File.Delete(Path.Combine(dir, ProofName(2) + ".bundle"))
+            AfterProof = dir => AttemptChange(() => File.Delete(Path.Combine(dir, ProofName(2) + ".bundle")))
         };
         missing.Proof();
         missing.Proof(graph: "fresh");
         missing.Control(RunnerState);
         missing.Run();
-        missing.CheckCopyRefused("missing renewed copy", "bundle-hash");
+        missing.CheckCopyProtected("missing renewed copy", "bundle-hash");
         missing.ControlHashes.ShouldBeEmpty("no fallback");
 
         var incomplete = new Peer(desktop)
@@ -707,8 +723,18 @@ public sealed partial class RetirementOriginControlTests
         public void CheckReads(int? count = null) =>
             _reads.ShouldBe(_controls.Take(count ?? _controls.Count).Select(c => (c.Nonce, Origin)), "fresh reads " + Detail);
 
-        public void CheckCopyRefused(string label, string step)
+        public void CheckCopyProtected(string label, string step)
         {
+            if (OperatingSystem.IsWindows())
+            {
+                // The sharing violation left the original intact. Require its full control response.
+                Replies.ShouldBe(Expected, label);
+                _exit.ShouldBe(0, label);
+                CheckTransport(0, "", "", label);
+                CheckReads();
+                CheckControls(8000);
+                return;
+            }
             Replies.ShouldBe(Expected.Take(_proofs.Count), label + " no control reply " + Detail);
             _exit.ShouldBe(2, label);
             CheckTransport(2, C1609HostProof.Site, "proof", label);

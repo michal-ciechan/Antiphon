@@ -26,11 +26,13 @@ using System.Globalization;
 using System.IO;
 using System.IO.Abstractions;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Win32.SafeHandles;
 
 namespace Antiphon.Nightly
 {
@@ -358,14 +360,32 @@ namespace Antiphon.Nightly
 
     // One proof exchange owns these paths. Only the writer and its successful copies
     // supply bundle digests. Independently staged files are hashed at set admission.
-    internal sealed class C1609ProofFiles
+    internal sealed class C1609ProofFiles : IDisposable
     {
-        private readonly record struct Stamp(long Length, long WriteTicks, CacheIdentity Identity);
+        private readonly record struct Stamp(long Length, long WriteTicks, CacheIdentity Identity, (long, uint) ChangeTime);
         private readonly Dictionary<string, (Stamp Stamp, string Digest)> _files = new(StringComparer.Ordinal);
+        private readonly List<SafeFileHandle> _pins = new();
 
         internal int Count => _files.Count;
 
-        private static Stamp Inspect(string file)
+        public void Dispose()
+        {
+            foreach (var handle in _pins) handle.Dispose();
+        }
+
+        // statx(2) with AT_EMPTY_PATH reads the open file's change time, even if mtime was restored.
+        [StructLayout(LayoutKind.Explicit, Size = 256)]
+        private struct LinuxStatx
+        {
+            [FieldOffset(0)] public uint Mask;
+            [FieldOffset(96)] public long ChangeSeconds;
+            [FieldOffset(104)] public uint ChangeNanos;
+        }
+
+        [DllImport("libc", EntryPoint = "statx")]
+        private static extern int Statx(SafeFileHandle handle, string path, int flags, uint mask, out LinuxStatx stat);
+
+        private Stamp Inspect(string file, bool pin = false)
         {
             // The native identity reader calls CreateFileW directly, including beyond MAX_PATH.
             var path = Path.GetFullPath(file);
@@ -375,22 +395,33 @@ namespace Antiphon.Nightly
             if (identity?.Known != true) throw new C1609Refusal("proof");
             try
             {
-                // Require read access and fresh metadata without streaming the bundle.
-                using var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-                return new Stamp(RandomAccess.GetLength(handle), File.GetLastWriteTimeUtc(handle).Ticks, identity);
+                // Hold each original through control. Windows denies writes and deletion. On Linux
+                // unlink is possible, but the inode cannot be recycled while the descriptor is open.
+                var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                if (pin) _pins.Add(handle);
+                using var temporary = pin ? null : handle;
+                (long, uint) changed = default;
+                if (OperatingSystem.IsLinux())
+                {
+                    const uint ctime = 0x80;
+                    if (Statx(handle, "", 0x1000, ctime, out var stat) != 0 || (stat.Mask & ctime) == 0)
+                        throw new C1609Refusal("proof");
+                    changed = (stat.ChangeSeconds, stat.ChangeNanos);
+                }
+                return new Stamp(RandomAccess.GetLength(handle), File.GetLastWriteTimeUtc(handle).Ticks, identity, changed);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or EntryPointNotFoundException or DllNotFoundException)
             {
                 throw new C1609Refusal("proof");
             }
         }
 
-        internal void Bind(string path, string digest) => _files.Add(path, (Inspect(path), digest));
+        internal void Bind(string path, string digest) => _files.Add(path, (Inspect(path, pin: true), digest));
 
         internal void BindCopy(string source, string path)
         {
             var original = _files[source];
-            var copy = Inspect(path);
+            var copy = Inspect(path, pin: true);
             if (copy.Length != original.Stamp.Length) throw new C1609Refusal("proof");
             _files.Add(path, (copy, original.Digest));
         }
@@ -412,7 +443,7 @@ namespace Antiphon.Nightly
             if (!_files.TryGetValue(path, out var bound)) throw new C1609Refusal("proof");
             var current = Inspect(path);
             if (current.Length != bound.Stamp.Length || current.WriteTicks != bound.Stamp.WriteTicks
-                || !CacheIdentity.Same(current.Identity, bound.Stamp.Identity))
+                || !CacheIdentity.Same(current.Identity, bound.Stamp.Identity) || current.ChangeTime != bound.Stamp.ChangeTime)
                 throw new C1609Refusal("proof");
             return bound.Digest;
         }
