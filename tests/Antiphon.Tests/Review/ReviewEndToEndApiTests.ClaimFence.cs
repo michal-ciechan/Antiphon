@@ -18,7 +18,8 @@ public partial class ReviewEndToEndApiTests
     /// <summary>
     /// V-1 (D-3): a stop-policy node failure is committed (run Failed, node Failed with the reason) before the Error status write
     /// starts, so a status write that outlives the lease can never leave a failed node uncommitted. The status write is held on a gate
-    /// and the run is read from a fresh scope while it is held.
+    /// and the run is read from a fresh scope while it is held. The verifier crashes; verify is <c>onFailure: continue</c> in the default
+    /// graph, so it degrades (FailedContinued) and publish, a stop-policy node, then fails for want of a usable verify result.
     /// </summary>
     [Test]
     public async Task C2309_L1_pg_a_failed_node_commits_before_its_failure_status_is_posted()
@@ -48,8 +49,11 @@ public partial class ReviewEndToEndApiTests
             busy.Status.ShouldBe(ReviewRunStatus.Failed, "the failure is committed before its status is posted");
             busy.WaitingOn.ShouldBeNull();
             var verify = busy.Nodes.Single(n => n.Id == fixture.VerifyId);
-            verify.Status.ShouldBe(ReviewNodeStatus.Failed);
+            verify.Status.ShouldBe(ReviewNodeStatus.FailedContinued);
             verify.Summary.ShouldNotBeNull().ShouldContain("c2309 verifier crash");
+            var publish = busy.Nodes.Where(n => n.NodeId == "publish").ShouldHaveSingleItem();
+            publish.Status.ShouldBe(ReviewNodeStatus.Failed);
+            publish.Summary.ShouldNotBeNull().ShouldContain("Publish requires a usable declared verify result");
         }
         finally
         {
@@ -60,7 +64,7 @@ public partial class ReviewEndToEndApiTests
         }
 
         var errors = fixture.Pr.Read(p => p.Statuses.Where(s => s.Sha == HeadSha && s.Status.State == CodeHostStatusState.Error).ToList());
-        errors.ShouldHaveSingleItem().Status.Description.ShouldStartWith("Failed at verify:");
+        errors.ShouldHaveSingleItem().Status.Description.ShouldStartWith("Failed at publish:");
     }
 
     /// <summary>
@@ -131,9 +135,10 @@ public partial class ReviewEndToEndApiTests
         var run = await ReadRecoveryRunAsync(fixture.Run.Id, ct);
         var verify = run.Nodes.Single(n => n.Id == fixture.VerifyId);
         ReviewWalk.Output<VerifyOutput>(verify).ShouldNotBeNull().Kept.ShouldBeEmpty("the stale executor's answer (C1 kept) must not commit");
-        var reviews = fixture.Pr.Read(p => p.AcceptedReviews.Values.ToList());
-        reviews.ShouldHaveSingleItem().Review.Body.ShouldNotContain(fixture.Candidate.Title);
         run.Status.ShouldBe(ReviewRunStatus.AwaitingFixes);
+        run.Nodes.Where(n => n.NodeId == "publish").ShouldHaveSingleItem().Status.ShouldBe(ReviewNodeStatus.Succeeded);
+        // The new owner kept nothing, so its publish posts no review (only a Success status); the stale executor's C1 review never posts.
+        fixture.Pr.Read(p => p.AcceptedReviews.Values.ToList()).ShouldBeEmpty();
         fixture.Pr.Read(p => p.Statuses.Where(s => s.Status.State == CodeHostStatusState.Error).ToList()).ShouldBeEmpty();
         firstLog.Entries.Where(e => e.Level >= LogLevel.Error).ShouldBeEmpty();
         firstLog.Entries.ShouldContain(e => e.Level == LogLevel.Information && e.Message.Contains(fixture.Run.Id.ToString())

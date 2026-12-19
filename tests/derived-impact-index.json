@@ -12854,9 +12854,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 211,
+      "classes": 212,
       "reason": "cap",
-      "owed": 186,
+      "owed": 187,
       "first": [
         "ReviewTraceExportTests",
         "ReviewActivationEvalTests",
@@ -12868,6 +12868,7 @@
         "ReviewTraceOtlpExporterTests"
       ],
       "owedClasses": [
+        "AddReviewRunExecutorClaimMigrationTests",
         "AfterMergeApiTests",
         "AppDbContextModelTests",
         "AskSchemaTests",
@@ -13914,9 +13915,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 950,
+      "classes": 951,
       "reason": "cap",
-      "owed": 925,
+      "owed": 926,
       "first": [
         "RolePolicyToolBundleDispatchTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -13928,6 +13929,7 @@
         "ProjectCascadeForeignKeyTests"
       ],
       "owedClasses": [
+        "AddReviewRunExecutorClaimMigrationTests",
         "AdvisoryChangePolicyTests",
         "AfterMergeApiTests",
         "AfterMergeSchemaTests",
@@ -14939,9 +14941,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 949,
+      "classes": 950,
       "reason": "cap",
-      "owed": 924,
+      "owed": 925,
       "first": [
         "RolePolicyToolBundleDispatchTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -14953,6 +14955,7 @@
         "ProjectCascadeForeignKeyTests"
       ],
       "owedClasses": [
+        "AddReviewRunExecutorClaimMigrationTests",
         "AdvisoryChangePolicyTests",
         "AfterMergeApiTests",
         "AfterMergeSchemaTests",
@@ -16349,9 +16352,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 949,
+      "classes": 950,
       "reason": "cap",
-      "owed": 924,
+      "owed": 925,
       "first": [
         "RolePolicyToolBundleDispatchTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -16363,6 +16366,7 @@
         "ProjectCascadeForeignKeyTests"
       ],
       "owedClasses": [
+        "AddReviewRunExecutorClaimMigrationTests",
         "AdvisoryChangePolicyTests",
         "AfterMergeApiTests",
         "AfterMergeSchemaTests",
@@ -17336,9 +17340,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 950,
+      "classes": 951,
       "reason": "cap",
-      "owed": 925,
+      "owed": 926,
       "first": [
         "RolePolicyToolBundleDispatchTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -17350,6 +17354,7 @@
         "ProjectCascadeForeignKeyTests"
       ],
       "owedClasses": [
+        "AddReviewRunExecutorClaimMigrationTests",
         "AdvisoryChangePolicyTests",
         "AfterMergeApiTests",
         "AfterMergeSchemaTests",
@@ -18279,9 +18284,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 949,
+      "classes": 950,
       "reason": "cap",
-      "owed": 924,
+      "owed": 925,
       "first": [
         "RolePolicyToolBundleDispatchTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -18293,6 +18298,7 @@
         "ProjectCascadeForeignKeyTests"
       ],
       "owedClasses": [
+        "AddReviewRunExecutorClaimMigrationTests",
         "AdvisoryChangePolicyTests",
         "AfterMergeApiTests",
         "AfterMergeSchemaTests",
@@ -19551,9 +19557,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 949,
+      "classes": 950,
       "reason": "cap",
-      "owed": 924,
+      "owed": 925,
       "first": [
         "RolePolicyToolBundleDispatchTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -19565,6 +19571,7 @@
         "ProjectCascadeForeignKeyTests"
       ],
       "owedClasses": [
+        "AddReviewRunExecutorClaimMigrationTests",
         "AdvisoryChangePolicyTests",
         "AfterMergeApiTests",
         "AfterMergeSchemaTests",
@@ -58973,6 +58980,7 @@
     {
       "path": "tests/Antiphon.Migrations.Tests/MigrationDatabase.cs",
       "classes": [
+        "AddReviewRunExecutorClaimMigrationTests",
         "BaselineEquivalenceTests",
         "ImpactedClassesSelectorTests",
         "LegacyMigrationChainTests",
