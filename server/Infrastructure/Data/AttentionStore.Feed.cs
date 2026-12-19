@@ -687,4 +687,28 @@ public sealed partial class AttentionStore
         db.AgentTaskSyncDebts.AsNoTracking()
             .Where(d => d.State == AgentTaskSyncDebtState.Held || d.State == AgentTaskSyncDebtState.Pending)
             .ToListAsync(ct);
+
+    public Task<List<AttentionUnboundReviewRow>> ListUnboundReviewsAsync(DateTime cardlessSince, CancellationToken ct)
+    {
+        // An override can belong to another task. Choose the latest active finding before
+        // checking its verdict so a newer Found or a rebind clears the warning.
+        var active = StageOutcomeStore.ActiveQuery(db.StageOutcomes.AsNoTracking(), db)
+            .Where(o => o.Stage == OrchestrationStage.Review);
+        return (from review in db.AgentTasks.AsNoTracking()
+                where review.Status == AgentTaskStatus.Succeeded && review.Role == AgentTaskRole.Review
+                    && review.Stage == OrchestrationStage.Review
+                join linked in db.Cards.AsNoTracking() on review.CardId equals linked.Id into cards
+                from card in cards.DefaultIfEmpty()
+                from finding in active.Where(o => o.StageTaskId == review.Id)
+                    .OrderByDescending(o => o.RecordedAt).ThenByDescending(o => o.Id)
+                    .Select(o => new { o.Id, o.RecordedAt, o.Source, o.Outcome, o.ReviewedSourceSha }).Take(1)
+                where finding.Source == StageOutcomeSource.Delegate && finding.Outcome == StageOutcomeKind.Clean
+                    && finding.ReviewedSourceSha == null
+                where review.CardId == null
+                    ? (review.CompletedAt ?? finding.RecordedAt) >= cardlessSince
+                    : card != null && card.ArchivedAt == null
+                        && card.Status != CardStatus.Done && card.Status != CardStatus.Canceled
+                select new AttentionUnboundReviewRow(review.Id, finding.Id, review.CardId,
+                    card == null ? null : card.BoardId, review.Title, finding.RecordedAt)).ToListAsync(ct);
+    }
 }

@@ -120,6 +120,10 @@ export const ATTENTION_VISUALS: Record<AttentionKind, AttentionVisual> = {
     label: 'Card closed', color: 'warning', icon: TbAlertTriangle,
     hint: 'The card closed or was archived while this task was still working. Cancel it, or reopen the card.',
   },
+  ReviewEvidenceUnbound: {
+    label: 'Unbound Review', color: 'warning', icon: TbAlertTriangle,
+    hint: 'A Clean Review without a reviewed commit cannot approve landing. Check the report and sync status. Request rebind if eligible or commission a fresh Review.',
+  },
   LandHeld: { label: 'Land held', color: 'warning', icon: TbClockPause, hint: 'An existing writer or repository lease holds landing.' },
   LandNoProgress: { label: 'Land aged', color: 'warning', icon: TbClockExclamation, hint: 'An accepted land has made no forward progress.' },
   LandOutcomeUnconfirmed: { label: 'Land receipt missing', color: 'danger', icon: TbMailExclamation, hint: 'The caller has no complete matching UserPrompt receipt.' },

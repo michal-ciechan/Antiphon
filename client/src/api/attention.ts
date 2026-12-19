@@ -33,6 +33,8 @@ export type AttentionKind =
   | 'LandNoProgress'
   | 'LandOutcomeUnconfirmed'
   | 'LandLegacyUnverified'
+  /** The latest Clean finding has no reviewed commit and cannot approve landing. */
+  | 'ReviewEvidenceUnbound'
   | 'DispatchWarningUnconfirmed'
   /** CARD-0547: settlement committed under the gate but could not save its record; held for recovery. */
   | 'CommitRecoveryPending'
