@@ -65,11 +65,18 @@ public static class TrxReport
         if (!File.Exists(path))
             return Bad("no TRX at " + path);
 
+        byte[] bytes;
+        try { bytes = ReceiptFile.ReadBytes(path); }
+        catch (Exception ex) { return Bad("malformed TRX: " + ex.Message); }
+        return ParseBytes(bytes, bindDigest);
+    }
+
+    internal static TrxParseResult ParseBytes(byte[] bytes, bool bindDigest = false)
+    {
         XDocument doc;
         string? digest = null;
         try
         {
-            var bytes = ReceiptFile.ReadBytes(path);
             using var reader = new StreamReader(new MemoryStream(bytes));
             doc = SecureXml.Parse(reader.ReadToEnd());
             if (bindDigest) digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
