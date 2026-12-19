@@ -18,7 +18,7 @@ namespace Antiphon.PtyHost.Tests;
 [NativeLinuxOnly("CARD-1619 requires real detached Linux PTY exit observation")]
 [ParallelLimiter<ProcessSpawnLimit>]
 [ClassDataSource<Card1619LinuxHostExitTests.HostPayload>(Shared = SharedType.PerClass)]
-public class Card1619LinuxHostExitTests(Card1619LinuxHostExitTests.HostPayload payload)
+public partial class Card1619LinuxHostExitTests(Card1619LinuxHostExitTests.HostPayload payload)
 {
     [Test]
     public Task Live_SIGKILL_matches_manifest() => VerifyAsync(9, false);
@@ -28,50 +28,6 @@ public class Card1619LinuxHostExitTests(Card1619LinuxHostExitTests.HostPayload p
     public Task Exited_attach_and_status_replay_identical_evidence() => VerifyAsync(9, true);
     [Test]
     public Task Normal_exit_code_survives_detached_host() => VerifyAsync(0, true);
-
-    [Test]
-    [Arguments(15, "SIGTERM")]
-    [Arguments(1, "SIGHUP")]
-    [Arguments(2, "SIGINT")]
-    [Arguments(3, "SIGQUIT")]
-    public async Task C2141_HostSignal(int signal, string name)
-    {
-        var host = await ObserveHostAsync(signal);
-        var exits = host.After.Where(line => line.Contains("Host exiting:")).ToArray();
-        if (signal is 2 or 3)
-            exits.Single().ShouldContain("Host exiting: cancelled");
-        else
-            exits.ShouldBeEmpty("TERM and HUP must retain default termination");
-
-        var receipts = host.After.Where(line => line.Contains("Host signal:")).ToArray();
-        receipts.Length.ShouldBe(1, $"one host receipt for {name}");
-        receipts[0][receipts[0].IndexOf("Host signal:", StringComparison.Ordinal)..]
-            .ShouldBe($"Host signal: {name}, session {host.SessionId}, startup {host.StartupSnapshot()}");
-        if (signal is 2 or 3)
-            Array.IndexOf(host.After, receipts[0]).ShouldBeLessThan(Array.IndexOf(host.After, exits[0]));
-    }
-
-    [Test]
-    public async Task C2141_HostLoss()
-    {
-        var host = await ObserveHostAsync(9);
-        host.After.ShouldBe(host.Before, "SIGKILL cannot append a cause or orderly exit");
-        host.After.ShouldNotContain(line => line.Contains("Host signal:") || line.Contains("SIGKILL"));
-        host.StartupSnapshot();
-    }
-
-    [Test]
-    public async Task C2141_HostReconnect()
-    {
-        var host = await ObserveHostAsync(null);
-        var drops = host.After.Where(line => line.Contains("Runner disconnected")).ToArray();
-        drops.Length.ShouldBe(2);
-        var exit = host.After.Single(line => line.Contains("Host exiting:"));
-        exit.ShouldContain("Host exiting: shutdown ack from runner");
-        host.After.ShouldNotContain(line => line.Contains("Host signal:"));
-        foreach (var line in drops.Append(exit))
-            line.ShouldContain($"session {host.SessionId}, pid {host.Pid} ancestry={host.Node}");
-    }
 
     private sealed record HostObservation(Guid SessionId, int Pid, string Node, string[] Before, string[] After)
     {
@@ -83,36 +39,6 @@ public class Card1619LinuxHostExitTests(Card1619LinuxHostExitTests.HostPayload p
             start.ShouldMatch($@"pid {Pid} ancestry={Pid}/([1-9][0-9]*)/{Pid}/{Pid}/{fields[4]}>(\1/|unavailable$)");
             return start[start.IndexOf($"pid {Pid} ancestry=", StringComparison.Ordinal)..];
         }
-    }
-
-    public sealed class HostPayload : IDisposable
-    {
-        private readonly string _root = Path.Combine(Path.GetTempPath(), $"card2141-bin-{Guid.NewGuid():N}");
-        public HostPayload() => Launcher = new(new ShadowCopyStore(_root), AppContext.BaseDirectory);
-        public PtyHostLauncher Launcher { get; }
-
-        public void Dispose()
-        {
-            if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
-        }
-    }
-
-    // Detached test drivers can inherit SIG_IGN for INT and QUIT. Reset only the
-    // test child's dispositions. env execs the real --detach host in the same PID,
-    // so we also get its wait status without changing the test runner's handlers.
-    private static Process StartSignalHost(string shadow, Guid id, string dir, string log, string pipe)
-    {
-        var start = new ProcessStartInfo("/usr/bin/env")
-        {
-            UseShellExecute = false,
-            ArgumentList =
-            {
-                "--default-signal=HUP,INT,QUIT,TERM", Path.Combine(shadow, PtyHostLauncher.HostExeName),
-                PosixProcessSpawner.DetachFlag, "--session", id.ToString(), "--manifest-dir", dir,
-                "--log", log, "--pipe", pipe
-            }
-        };
-        return Process.Start(start) ?? throw new InvalidOperationException("Failed to start signal host.");
     }
 
     private async Task<HostObservation> ObserveHostAsync(int? signal)
@@ -130,13 +56,7 @@ public class Card1619LinuxHostExitTests(Card1619LinuxHostExitTests.HostPayload p
         ExitedMessage? childExit = null;
         try
         {
-            string shadow;
-            using (TestTrace.Span("card2141.shadow"))
-                shadow = payload.Launcher.CurrentShadowDir;
-            using (TestTrace.Span("card2141.spawn"))
-                host = signal is 1 or 2 or 3 or 15
-                    ? StartSignalHost(shadow, id, dir, log, pipe)
-                    : Process.GetProcessById(await payload.Launcher.LaunchDetachedAsync(id, dir, log, pipe, ct: ct));
+            host = await payload.StartAsync(id, dir, log, pipe, signal, ct);
             var pid = host.Id;
             pid.ShouldBeGreaterThan(1);
             pid.ShouldNotBe(Environment.ProcessId);

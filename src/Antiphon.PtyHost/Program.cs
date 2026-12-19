@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Antiphon.PtyHost;
 
 // Intermediary mode: re-spawn ourselves fully detached (broken parent chain + job breakaway),
@@ -24,7 +25,15 @@ if (args.Length > 0 && args[0] == PosixProcessSpawner.DetachFlag)
 var options = PtyHostOptions.Parse(args);
 var log = new HostLog(options.LogFile);
 
-log.Info($"pty-host starting: session {options.SessionId}, pipe {options.PipeName}, {LinuxHostDiagnostics.Describe(Environment.ProcessId)}");
+var linux = OperatingSystem.IsLinux();
+var startup = linux ? LinuxHostDiagnostics.Describe(Environment.ProcessId) : $"pid {Environment.ProcessId}";
+log.Info($"pty-host starting: session {options.SessionId}, pipe {options.PipeName}, {startup}");
+
+void LogSignal(PosixSignal signal) =>
+    log.TryWriteSignal($"Host signal: {signal}, session {options.SessionId}, startup {startup}");
+
+using var term = linux ? LinuxHostDiagnostics.TryRegister(PosixSignal.SIGTERM, LogSignal) : null;
+using var hup = linux ? LinuxHostDiagnostics.TryRegister(PosixSignal.SIGHUP, LogSignal) : null;
 
 await using var session = new HostSession(options, log);
 var server = new PtyHostServer(options, session, log);
@@ -32,6 +41,8 @@ var server = new PtyHostServer(options, session, log);
 using var shutdown = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) =>
 {
+    if (linux)
+        LogSignal(e.SpecialKey == ConsoleSpecialKey.ControlC ? PosixSignal.SIGINT : PosixSignal.SIGQUIT);
     e.Cancel = true;
     shutdown.Cancel();
 };

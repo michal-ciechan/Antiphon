@@ -69,13 +69,17 @@ public sealed class PtyHostServer(PtyHostOptions options, HostSession session, H
             finally
             {
                 await pipe.DisposeAsync();
-                log.Info("Runner disconnected");
+                log.Info($"Runner disconnected{HostContext()}");
             }
         }
 
         var reason = session.ExitRequested.IsCompleted ? await session.ExitRequested : "cancelled";
-        log.Info($"Host exiting: {reason}");
+        log.Info($"Host exiting: {reason}{HostContext()}");
     }
+
+    private string HostContext() => OperatingSystem.IsLinux()
+        ? $", session {options.SessionId}, {LinuxHostDiagnostics.Describe(Environment.ProcessId)}"
+        : "";
 
     private async Task ServeConnectionAsync(NamedPipeServerStream pipe, CancellationToken ct)
     {
