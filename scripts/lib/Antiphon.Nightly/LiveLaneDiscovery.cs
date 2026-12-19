@@ -292,7 +292,11 @@ namespace Antiphon.Nightly
             object doc = null;
             try
             {
-                var request = new NightlyDiscoveryRequest(dotnet, new[] { "exec", assembly }, assembly, outPath, diagDir, logPath, repoRoot, null);
+                // CARD-2491: without --results-directory the listing creates an empty TestResults folder beside the
+                // assembly, inside a checkpoint build output when the main test host lists itself; a later --no-build
+                // row then refuses that unsealed entry. Keep the listing's results inside its own diagnostic folder.
+                var request = new NightlyDiscoveryRequest(dotnet, new[] { "exec", assembly, "--results-directory", diagDir }, assembly, outPath, diagDir,
+                    logPath, repoRoot, null);
                 doc = NightlyDiscoveryProducer.Produce(host, request, BudgetMilliseconds);
             }
             catch (Exception e)
