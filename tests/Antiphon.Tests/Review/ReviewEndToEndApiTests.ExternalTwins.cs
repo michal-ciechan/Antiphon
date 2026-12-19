@@ -124,4 +124,60 @@ public partial class ReviewEndToEndApiTests
             "the person's thread is linked to the blocker, not imported as a minor");
         findings.Values.Single(f => f.GetProperty("checkId").GetString() == "SEED-0001").GetProperty("status").GetString().ShouldBe("Open");
     }
+
+    /// <summary>
+    /// CARD-2489 D-1 (Review 36291e94): round one drops a major as the twin of a person's thread ("released?", line 13), and the
+    /// refresh imports that thread as a Minor external finding. In "deferred" the author then defers that imported finding. After a
+    /// push, round two finds the same defect as a blocker one line away. The CARD-2202 open-twin (or GitHub #268 deferred-twin) near
+    /// rule must not drop it for the imported thread: the blocker is stored, flagged also raised, and the status counts it.
+    /// </summary>
+    [Test]
+    [Arguments("open")]
+    [Arguments("deferred")]
+    public async Task C2489_A_later_round_blocker_near_an_imported_external_thread_is_kept(string twin)
+    {
+        var number = twin == "open" ? 24891 : 24892;
+        var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Host.Threads[number] =
+        [
+            new CodeHostReviewThread($"T{number}", IsResolved: false, IsOutdated: false, "src/Lease.cs", 13,
+                [new CodeHostThreadComment($"{number}", "erin", "released?", DateTime.UtcNow.AddMinutes(-8), HumanThreadUrl + number)]),
+        ];
+        factory.Decisions.Categorise(externalContract: 0.1).Yes("still_present_f1", 0.9).Yes("still_present_f2", 0.9);
+        Applies(seed0001: 0.9, seed0002: 0.6, seed0004: 0.1, seed0006: 0.2);
+        factory.Reviewer.Script(number, 1, "correctness",
+            new ScriptedFinding("SEED-0001", "major", 0.9, "src/Lease.cs", LeaseAnchor, "Lease released before the save completes", "Round one."),
+            new ScriptedFinding("SEED-0002", "major", 0.9, "tests/LeaseTests.cs", TestsAnchor, "The lease test asserts nothing", "Unrelated."));
+        factory.Reviewer.Script(number, 2, "correctness",
+            new ScriptedFinding("SEED-0001", "blocker", 0.95, "src/Lease.cs", TryAnchor, "Lease released before the save completes",
+                "Round two: SaveChangesAsync can still be running when the lock is released."));
+        using var client = factory.CreateClient();
+
+        var id = await StartAsync(client, "acme/widgets", number);
+        await WaitForAsync(client, id, "AwaitingFixes");
+        (await client.PostAsync($"/api/review-runs/{id}/refresh", null)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        var imported = (await FindingsAsync(client, id)).Single(f => f.Value.GetProperty("checkId").GetString() == "external:erin");
+        (imported.Value.GetProperty("severity").GetString(), imported.Value.GetProperty("status").GetString()).ShouldBe(("Minor", "Open"));
+        if (twin == "deferred")
+        {
+            using var defer = Request(HttpMethod.Post, $"/api/review-findings/{imported.Value.GetProperty("id").GetString()}/responses", "dana",
+                new { action = "Defer", text = "Later." });
+            using var deferred = await client.SendAsync(defer);
+            deferred.StatusCode.ShouldBe(HttpStatusCode.OK, await deferred.Content.ReadAsStringAsync());
+        }
+
+        pr.Push(FixedHeadSha, [new("src/Lease.cs", CodeHostFileStatus.Modified, 1, 1)], FixDiff);
+        (await client.PostAsync($"/api/review-runs/{id}/refresh", null)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        await WaitForNodeAsync(client, id, 2, "publish");
+
+        var dropped = (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}/findings/dropped")).GetProperty("items").EnumerateArray()
+            .Where(d => d.GetProperty("iteration").GetInt32() == 2).Select(d => d.GetProperty("reason").GetString()!).ToList();
+        dropped.ShouldNotContain(r => r.Contains($"finding {imported.Key}", StringComparison.Ordinal), "the blocker is not dropped for the imported thread");
+        var blocker = (await FindingsAsync(client, id)).Values.Where(f => f.GetProperty("severity").GetString() == "Blocker").ShouldHaveSingleItem("the round-2 blocker is stored");
+        (blocker.GetProperty("checkId").GetString(), blocker.GetProperty("status").GetString()).ShouldBe(("SEED-0001", "Open"));
+        blocker.GetProperty("flags").EnumerateArray().Select(f => f.GetString()).ShouldContain("also-raised");
+        var status = pr.Status("antiphon/review", FixedHeadSha).ShouldNotBeNull();
+        status.State.ShouldBe(CodeHostStatusState.Failure);
+        status.Description.ShouldNotBeNull().ShouldContain("1 blocker");
+    }
 }
