@@ -14,6 +14,9 @@ namespace Antiphon.Tests.Agents;
 [Category("Integration"), NotInParallel("Headed"), ParallelLimiter<ProcessSpawnLimit>]
 public class ClaudeEffortPromptCanaryTests
 {
+    // CARD-2622: where the sanitized picker evidence is written.
+    internal static string EvidencePath() => Path.Combine(AppContext.BaseDirectory, "TestResults", "c449-real-picker-evidence.json");
+
     [Test]
     public async Task Real_effort_picker_preserves_xhigh_and_reaches_an_empty_composer()
     {
@@ -25,7 +28,7 @@ public class ClaudeEffortPromptCanaryTests
         var scratch = Path.Combine(Path.GetTempPath(), "c449-canary-" + Guid.NewGuid().ToString("N"));
         var config = Path.Combine(scratch, "config");
         Directory.CreateDirectory(scratch);
-        var evidence = Path.Combine(AppContext.BaseDirectory, "TestResults", "c449-real-picker-evidence.json");
+        var evidence = EvidencePath();
         Directory.CreateDirectory(Path.GetDirectoryName(evidence)!);
         var frames = new List<object>();
         var keys = new List<object>();
