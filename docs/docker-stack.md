@@ -784,6 +784,21 @@ applies. The host uses `read -t 10` for control replies. The desktop
 and Git work by the configured window (default and maximum 8,000 ms) and the
 remaining invocation time. Proof lifetime remains 900 seconds.
 
+During each proof exchange the desktop hashes each new graph once, within
+that request's 600 seconds and the 26,000-second invocation limit. Repositories
+sharing the graph still get separate proofs and bundle copies. The desktop
+uses the writer's digest for those copies in the sorted proof set. The host
+independently hashes every uploaded file. Renewal replaces all file bindings.
+
+In a coordinated control, `bundle-hash` still names the receipt step that
+compares the bound digest with the repository's v2 header. The desktop checks
+file identity, length and UTC write time for both the proof and bundle without
+re-hashing the bundle. A missing or changed binding stops the reply. Each
+control reads the live refs once per exact origin URL and checks every
+repository's required refs. Keep the evidence directory private to the run.
+An [unsupported outside writer](project-context.md#threat-model-operator-decision-2026-11-29)
+could rewrite a file in place while preserving all three metadata values.
+
 On the desktop, check `failure-reason` in `remote-output.txt`. The invocation
 limit reports `deadline`, a late proof reports `network-deadline`, a late live
 check reports `control-deadline` and a timed-out reply reports `response-deadline`.

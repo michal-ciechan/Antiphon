@@ -356,6 +356,68 @@ namespace Antiphon.Nightly
         public bool FreshGraph { get; init; }
     }
 
+    // One proof exchange owns these paths. Only the writer and its successful copies
+    // supply bundle digests. Independently staged files are hashed at set admission.
+    internal sealed class C1609ProofFiles
+    {
+        private readonly record struct Stamp(long Length, long WriteTicks, CacheIdentity Identity);
+        private readonly Dictionary<string, (Stamp Stamp, string Digest)> _files = new(StringComparer.Ordinal);
+
+        internal int Count => _files.Count;
+
+        private static Stamp Inspect(string file)
+        {
+            // The native identity reader calls CreateFileW directly, including beyond MAX_PATH.
+            var path = Path.GetFullPath(file);
+            if (OperatingSystem.IsWindows() && !path.StartsWith(@"\\?\", StringComparison.Ordinal) && !path.StartsWith(@"\\.\", StringComparison.Ordinal))
+                path = path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
+            var identity = HistoryNodeIdentity.Read(path, false).CacheId;
+            if (identity?.Known != true) throw new C1609Refusal("proof");
+            try
+            {
+                // Require read access and fresh metadata without streaming the bundle.
+                using var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                return new Stamp(RandomAccess.GetLength(handle), File.GetLastWriteTimeUtc(handle).Ticks, identity);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                throw new C1609Refusal("proof");
+            }
+        }
+
+        internal void Bind(string path, string digest) => _files.Add(path, (Inspect(path), digest));
+
+        internal void BindCopy(string source, string path)
+        {
+            var original = _files[source];
+            var copy = Inspect(path);
+            if (copy.Length != original.Stamp.Length) throw new C1609Refusal("proof");
+            _files.Add(path, (copy, original.Digest));
+        }
+
+        internal string Include(string path, C1609HostProof proof)
+        {
+            if (_files.ContainsKey(path)) return RequireDigest(path);
+            var digest = proof.FileSha256(path);
+            Bind(path, digest);
+            return digest;
+        }
+
+        internal bool Covers(IReadOnlyList<C1008OriginRow> rows) =>
+            rows.Select(row => row.ProofName).ToHashSet(StringComparer.Ordinal)
+                .SetEquals(_files.Keys.Select(path => Path.GetFileNameWithoutExtension(path)));
+
+        internal string RequireDigest(string path)
+        {
+            if (!_files.TryGetValue(path, out var bound)) throw new C1609Refusal("proof");
+            var current = Inspect(path);
+            if (current.Length != bound.Stamp.Length || current.WriteTicks != bound.Stamp.WriteTicks
+                || !CacheIdentity.Same(current.Identity, bound.Stamp.Identity))
+                throw new C1609Refusal("proof");
+            return bound.Digest;
+        }
+    }
+
     // The aggregate and each origin start separately on the same monotonic clock.
     internal readonly struct C1609ControlTimer
     {
@@ -877,7 +939,9 @@ namespace Antiphon.Nightly
         /// snapshot move up to five attempts inside the one network budget; each failed attempt logs its reason token. The attempts
         /// share one scratch repository, removed at the end. Throws the attempt's refusal.
         /// </summary>
-        public void WriteOriginProof(C1609ProofRequest request)
+        public void WriteOriginProof(C1609ProofRequest request) => WriteOriginProofWithDigest(request);
+
+        internal string WriteOriginProofWithDigest(C1609ProofRequest request)
         {
             if (request == null) throw new ArgumentNullException(nameof(request));
             var budget = Stopwatch.StartNew();
@@ -891,8 +955,7 @@ namespace Antiphon.Nightly
                     var remaining = request.NetworkBudgetMs - Elapsed(budget);
                     try
                     {
-                        Attempt(request, remaining, scratch);
-                        return;
+                        return Attempt(request, remaining, scratch);
                     }
                     catch (C1609Refusal)
                     {
@@ -916,7 +979,7 @@ namespace Antiphon.Nightly
             }
         }
 
-        private void Attempt(C1609ProofRequest r, int networkBudgetMs, string scratch)
+        private string Attempt(C1609ProofRequest r, int networkBudgetMs, string scratch)
         {
             var bundle = "";
             var proofFile = "";
@@ -1055,6 +1118,7 @@ namespace Antiphon.Nightly
                 };
                 WriteNew(proofFile, Utf8.GetBytes(string.Join("\n", header) + "\n" + advertisement));
                 _files.File.AppendAllText(r.LogPath, "repo=" + repo + " refs=" + proven.Count.ToString(CultureInfo.InvariantCulture) + "\n", Utf8);
+                return bundleHash;
             }
             catch (Exception e) when (!(e is C590Exit))
             {
@@ -1176,10 +1240,10 @@ namespace Antiphon.Nightly
         public void AssertLiveOriginProof(string originUrl, string repoRelative, string operationId, string proofFile, IReadOnlyList<string> approvedOrigins,
             int? networkBudgetMs = null, C1609Timing timing = null) =>
             AssertLiveOriginProof(originUrl, repoRelative, operationId, proofFile, approvedOrigins, networkBudgetMs, timing,
-                new Dictionary<string, string[]>(StringComparer.Ordinal));
+                new Dictionary<string, string[]>(StringComparer.Ordinal), null);
 
         internal void AssertLiveOriginProof(string originUrl, string repoRelative, string operationId, string proofFile, IReadOnlyList<string> approvedOrigins,
-            int? networkBudgetMs, C1609Timing timing, Dictionary<string, string[]> advertisements, TimeProvider controlClock = null)
+            int? networkBudgetMs, C1609Timing timing, Dictionary<string, string[]> advertisements, C1609ProofFiles bindings, TimeProvider controlClock = null)
         {
             var budgetMs = networkBudgetMs ?? ControlWindowMs();
             LiveProofReason = "";
@@ -1199,7 +1263,11 @@ namespace Antiphon.Nightly
                 var allowed = new HashSet<string>(approvedOrigins ?? Array.Empty<string>(), StringComparer.Ordinal);
                 if (!allowed.Contains(originUrl ?? "") || !string.Equals(ScrubOrigin(originUrl), originUrl, StringComparison.Ordinal) || budgetMs <= 0 || budgetMs > 8000)
                     throw new C1609Refusal("origin");
-                var old = ControlStep(timing, timer, budgetMs, "proof-read", () => _files.File.ReadAllLines(proofFile));
+                var old = ControlStep(timing, timer, budgetMs, "proof-read", () =>
+                {
+                    bindings?.RequireDigest(proofFile);
+                    return _files.File.ReadAllLines(proofFile);
+                });
                 if (old.Length < 12 || !string.Equals(old[0], "c1008-host-proof 2", StringComparison.Ordinal)
                     || !string.Equals(old[1], "operation " + operationId, StringComparison.Ordinal)
                     || !string.Equals(old[2], "origin " + Sha256(originUrl), StringComparison.Ordinal)
@@ -1208,7 +1276,9 @@ namespace Antiphon.Nightly
                     || !Regex.IsMatch(old[7], "^bundle [0-9a-f]{64}$")
                     || IsReparse(_files.FileInfo.New(proofFile).Attributes))
                     throw new C1609Refusal("proof");
-                var bundleHash = ControlStep(timing, timer, budgetMs, "bundle-hash", () => FileSha256(proofFile + ".bundle"));
+                // Keep the receipt step. Only a standalone check has no exchange to bind to.
+                var bundleHash = ControlStep(timing, timer, budgetMs, "bundle-hash", () =>
+                    bindings == null ? FileSha256(proofFile + ".bundle") : bindings.RequireDigest(proofFile + ".bundle"));
                 if (!string.Equals(bundleHash, old[7].Substring(7), StringComparison.Ordinal)) throw new C1609Refusal("proof");
                 var expected = ControlStep(timing, timer, budgetMs, "expected-parse", () => ReadAdvertisement(string.Join("\n", old.Skip(11)) + "\n"));
                 if (!string.Equals(old[8], "advertisement " + Sha256(string.Join("\n", expected) + "\n"), StringComparison.Ordinal)
