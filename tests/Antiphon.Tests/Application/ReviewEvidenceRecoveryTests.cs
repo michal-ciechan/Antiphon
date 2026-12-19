@@ -131,8 +131,10 @@ public sealed class ReviewEvidenceRecoveryTests
                 t.FollowUpOfTaskId = null; t.CardId = null; t.ReviewSubjectTaskId = w.SubjectId;
                 t.WorktreeBaseSha = w.World.Git.Baseline;
             });
-            var r = await Should.NotThrowAsync(() => w.RecoverAsync());
-            r.Disposition.ShouldBe("bound");
+            ReviewEvidenceRecoveryResponse? r = null;
+            await Should.NotThrowAsync(async () => r = await w.RecoverAsync());
+            r.ShouldNotBeNull();
+            r!.Disposition.ShouldBe("bound");
             var row = (await w.RowsAsync()).Single(o => o.SupersedesId == w.OldId);
             row.SubjectTaskId.ShouldBe(w.SubjectId);
             row.ReviewedSourceSha.ShouldBe(w.World.Git.Baseline);
