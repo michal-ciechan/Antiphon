@@ -56,6 +56,42 @@ public sealed class ReviewAgentAnswerRecoveryTests
             restarted.RunAsync(request with { RunId = Guid.NewGuid(), Handle = handle }, CancellationToken.None))).Lost.ShouldBeTrue();
     }
 
+    /// <summary>
+    /// CARD-2316 (D-11): Refresh retires an open reviewer item after a restart. The new runner holds no call for its handle, so the stop
+    /// reads the answer saved for that run and returns its usage, once; a handle saved for another run returns nothing.
+    /// </summary>
+    [Test]
+    public async Task C2316_stop_after_a_restart_returns_the_saved_answer_usage_once()
+    {
+        var log = new ConcurrentQueue<string>();
+        var answers = new MemoryAnswers(log);
+        var cli = new CountingCli(new ClaudeCliResult(Answer, "claude-opus-5-5", 1_816_382, 2_190, 3.87m, "claude-code", "2.1.3"));
+        var request = Request();
+        string handle;
+        using (var first = Runner(cli, answers, artifacts: null))
+        {
+            var started = await first.RunAsync(request, CancellationToken.None);
+            handle = started.Handle.ShouldNotBeNull();
+            await first.Completion(handle)!.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+
+        var saved = answers.Rows[handle];
+        answers.Rows["cli:other-run"] = new ReviewAgentAnswer
+        {
+            Handle = "cli:other-run", RunId = Guid.NewGuid(), GroupKey = saved.GroupKey, Text = saved.Text, UsageJson = saved.UsageJson,
+            CreatedAt = saved.CreatedAt,
+        };
+
+        using var restarted = Runner(cli, answers, artifacts: null);
+        IReviewAgentRunner stopper = restarted;
+        var usage = (await stopper.StopAsync(request.RunId, handle, CancellationToken.None)).ShouldNotBeNull("the answer saved for this run");
+        (usage.InputTokens, usage.OutputTokens, usage.CostUsd).ShouldBe((1_816_382L, 2_190L, 3.87m));
+        (await stopper.StopAsync(request.RunId, handle, CancellationToken.None)).ShouldBeNull("each handle is stopped once");
+        (await stopper.StopAsync(request.RunId, "cli:other-run", CancellationToken.None)).ShouldBeNull("saved for another run");
+        (await stopper.StopAsync(request.RunId, "cli:missing", CancellationToken.None)).ShouldBeNull("nothing saved");
+        cli.Calls.ShouldBe(1, "the reviewer is not run again");
+    }
+
     [Test]
     public async Task C330_a_failed_call_saves_no_answer_and_writes_its_records_at_once()
     {
