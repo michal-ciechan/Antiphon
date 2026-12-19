@@ -144,6 +144,44 @@ public sealed class LiveLaneDiscoveryTests
     }
 
 
+    /// <summary>
+    /// CARD-2491 (duplicates CARD-2354, CARD-2421): a --list-tests child without --results-directory makes an empty
+    /// TestResults folder beside the listed assembly. HistoricalCheckpointCaseSelectionTests lists the main test assembly
+    /// in the checkpoint build output, and a later --no-build row refused that unsealed folder (output_custody_unverified).
+    /// The real staged timing-probe host is listed from a private copy; nothing may appear next to it.
+    /// </summary>
+    [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public void Discovery_leaves_no_results_directory_beside_the_listed_assembly()
+    {
+        var staged = Path.GetDirectoryName(C1514Support.StagedProbe())!;
+        File.Exists(C1514Support.StagedProbe()).ShouldBeTrue("timing probe must be staged by the parent build");
+        var scratch = OwnedTempRoot.CreateOwned();
+        try
+        {
+            var host = Path.Combine(scratch, "host");
+            foreach (var file in Directory.EnumerateFiles(staged, "*", SearchOption.AllDirectories))
+            {
+                var destination = Path.Combine(host, Path.GetRelativePath(staged, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                File.Copy(file, destination);
+            }
+            var before = Directory.EnumerateFileSystemEntries(host).Order(StringComparer.Ordinal).ToArray();
+            var assembly = Path.Combine(host, Path.GetFileName(C1514Support.StagedProbe()));
+
+            var discovery = LiveLaneDiscovery.Run(Repo, "Antiphon.TestTiming.Probe", assembly, Path.Combine(scratch, "capture"));
+
+            discovery.Ok.ShouldBeTrue(discovery.Error);
+            discovery.Nodes.ShouldNotBeEmpty();
+            Directory.EnumerateFileSystemEntries(host).Order(StringComparer.Ordinal).ToArray()
+                .ShouldBe(before, "the listing must not write into the listed assembly's directory");
+        }
+        finally
+        {
+            OwnedTempRoot.Release(scratch);
+        }
+    }
+
     private static string Refusal(Action action) => Should.Throw<InvalidOperationException>(action).Message;
 
     // A roster capture as LiveLaneDiscovery.Run writes it (only the fields the writers read).
