@@ -38,10 +38,17 @@ public sealed class CallerWakeStore(AppDbContext db) : ICallerWakeStore
     public async Task<bool> IsWorkingAsync(Guid sessionId, CancellationToken ct) =>
         (await TranscriptWorkingStateQuery.ReadAsync(db, [sessionId], ct, "callerwakeservice.pollasync"))[sessionId];
 
-    // CARD-2382 S1 stub: horizon ignored and no remainder count.
-    public async Task<OwedReportPage> ListOwedReportsAsync(DateTime cutoff, DateTime horizon, Guid sessionId, CancellationToken ct) =>
-        new(await OwedReports(db, cutoff, sessionId).OrderBy(t => t.CompletedAt).ThenBy(t => t.Id)
-            .Select(t => t.Id).Take(16).ToListAsync(ct), 0);
+    // CARD-2382. The horizon applies to the listing only: OwedReports (and the attention feed)
+    // keep every unread report. The remainder count runs only when something is listed, so the
+    // idle poll with nothing to list costs no extra statement.
+    public async Task<OwedReportPage> ListOwedReportsAsync(DateTime cutoff, DateTime horizon, Guid sessionId, CancellationToken ct)
+    {
+        var ids = await OwedReports(db, cutoff, sessionId).Where(t => t.CompletedAt >= horizon)
+            .OrderBy(t => t.CompletedAt).ThenBy(t => t.Id).Select(t => t.Id).Take(16).ToListAsync(ct);
+        if (ids.Count == 0) return new([], 0);
+        // A receipt between the two statements can lower the total; never report a negative remainder.
+        return new(ids, Math.Max(0, await OwedReports(db, cutoff, sessionId).CountAsync(ct) - ids.Count));
+    }
 
     public Task<KeepSixOrchestrator?> FindReminderAsync(Guid agentId, Guid sessionId, DateTime now, DateTime cutoff,
         string noteHeader, CancellationToken ct) =>

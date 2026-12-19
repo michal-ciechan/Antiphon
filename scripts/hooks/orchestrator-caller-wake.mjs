@@ -48,7 +48,7 @@ async function run() {
       });
       if (response.status === 401 || response.status === 403) return;
       if (response.ok) {
-        const { reportTaskIds, shortfall, idle } = await response.json();
+        const { reportTaskIds, unlistedReportCount, shortfall, idle } = await response.json();
         const ids = Array.isArray(reportTaskIds) ? reportTaskIds.filter(id => typeof id === 'string' && guid.test(id)).slice(0, 16) : [];
         const messages = [];
         if (ids.length) {
@@ -56,7 +56,14 @@ async function run() {
           const windows = process.platform === 'win32';
           const launcher = fileURLToPath(new URL(windows ? '../antiphon.cmd' : '../antiphon', import.meta.url));
           const command = windows ? "& '" + launcher.replaceAll("'", "''") + "'" : "'" + launcher.replaceAll("'", "'\"'\"'") + "'";
-          messages.push('Read the outstanding delegate reports.' + ids.map(id => '\n' + command + ' delegate status ' + id).join(''));
+          // Name the credential, never print it: the CLI sends this session's task token itself.
+          messages.push('Read the outstanding delegate reports. Run each command below from this session as given:'
+            + ' it sends this session\'s task credential, which records the receipt. A fetch without that credential'
+            + ' (Invoke-RestMethod, curl or the web UI) does not clear a report.'
+            + ids.map(id => '\n' + command + ' delegate status ' + id).join(''));
+          if (Number.isSafeInteger(unlistedReportCount) && unlistedReportCount > 0)
+            messages.push(unlistedReportCount + ' more unread delegate reports are not listed (beyond 16, or settled more'
+              + ' than 7 days ago); the attention feed counts them for this caller.');
         }
         if (Number.isSafeInteger(shortfall) && shortfall > 0) messages.push('The keep-six shortfall is ' + shortfall + '. Read the current pipeline and fill the eligible slots or record a hold.');
         if (!messages.length && idle && Date.now() >= renewAt)
