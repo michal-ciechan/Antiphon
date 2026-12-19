@@ -6919,7 +6919,10 @@ public sealed partial class AgentTaskDispatcher
             {
                 await transaction.RollbackAsync(CancellationToken.None);
                 _store.Discard();
-                if (ex is ConflictException)
+                // CARD-2463 Review f6f28f14 D-1: a custody read the server's own limiter refused is
+                // refused here the same way. Nothing launched; the old session stays attached, so
+                // the dead-session path still bounds the task (the outcome before CARD-2463).
+                if (ex is ConflictException or RunnerLaunchDeferredException)
                 {
                     _logger.LogWarning(
                         ex, "Task {ShortId}: boot-wedge relaunch refused an unbound session {SessionId}",
