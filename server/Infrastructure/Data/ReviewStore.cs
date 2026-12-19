@@ -51,6 +51,10 @@ public sealed class ReviewStore(AppDbContext db) : IReviewStore
             .Select(r => new ReviewPendingRoundRow(r.Id, r.PendingRoundHead!, r.PendingRoundDueAt!.Value))
             .ToListAsync(ct);
 
+    public async Task<IReadOnlyList<Guid>> AwaitingChecksRunIdsAsync(CancellationToken ct) =>
+        await db.ReviewRuns.AsNoTracking().Where(r => r.Status == ReviewRunStatus.AwaitingChecks).OrderBy(r => r.Id).Select(r => r.Id)
+            .ToListAsync(ct);
+
     public Task<ReviewRun?> FindRunAsync(ReviewRunScope scope, Guid runId, ReviewRunGraph graph, bool tracked, CancellationToken ct)
     {
         var runs = Runs(scope, tracked);
