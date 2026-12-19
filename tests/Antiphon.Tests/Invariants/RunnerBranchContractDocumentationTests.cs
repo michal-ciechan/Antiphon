@@ -105,6 +105,26 @@ public class RunnerBranchContractDocumentationTests
     }
 
     /// <summary>
+    /// CARD-2397 V-5. Workspace admission that expires with pushed work settles a complete report
+    /// with a Pending debt row and no Reply; rule 6, the CARD-1082 design line, the ops guide and
+    /// the runtime owner say so, and the ops guide no longer names the lease as the only reason.
+    /// </summary>
+    [Test]
+    public void C2397_admission_expiry_debt_is_documented()
+    {
+        const string sentence = "Workspace admission that is still busy when the runner sync budget runs out "
+            + "(`workspace_admission_busy`) settles a correlated complete report the same way, with a Pending debt "
+            + "row and no Reply (CARD-2397).";
+        var loop = Read("docs/orchestration-loop.md");
+        Pin(loop, sentence, "c2397-loop");
+        loop.Split(sentence).Length.ShouldBe(3, "c2397-loop-rule-six-and-design-line");
+        var ops = Read("docs/ops-http.md");
+        Pin(ops, sentence, "c2397-ops");
+        ops.ShouldNotContain("The only debt-creating reason is runner_sync_lease_busy.", Case.Sensitive, "c2397-ops-stale");
+        Pin(Read("docs/session-runtime-invariants.md"), sentence, "c2397-runtime");
+    }
+
+    /// <summary>
     /// CARD-1802 V-6. Rule 6 (never Reply to a complete report Blocked only by runner sync) and the
     /// CARD-1082 sync-debt design agree: lease contention alone never leaves Pending evidence without
     /// a debt row, in every place that explains Pending evidence, and rule 6's reason names are
@@ -381,7 +401,7 @@ public class RunnerBranchContractDocumentationTests
         "Delegation:RunnerSyncDebtOnSettlement defaults to true.",
         "runner_sync_lease_busy",
         "Pending is never Confirmed.",
-        "A debt row is created only for the lease-contention case of a complete report that settles Succeeded or Failed.",
+        "A debt row is created only for the lease-contention or workspace-admission-expiry case of a complete report that settles Succeeded or Failed (CARD-2397).",
         "Dirty, diverged and rewound Code stay Blocked with no debt row; an unfetched owned tip under lease contention is Pending with a debt row, and the sweep fetches its objects under the lease before the fast-forward (CARD-1802).",
         "The policy accepts only the task's own owned ref as the observed tip, and a Code report with no progress evidence under Pending stays Blocked.",
         "For a correlated report, a Blocked Pending settlement's warning says Runner sync unavailable and then reply, never Runner sync pending; its evidence still records Pending, and its block reason is never runner_sync_lease_busy (runner_sync_progress_unverified when the progress read gave no reason).",
