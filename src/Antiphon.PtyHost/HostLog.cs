@@ -6,7 +6,7 @@ namespace Antiphon.PtyHost;
 /// </summary>
 public sealed class HostLog(string? path)
 {
-    private readonly object _gate = new();
+    internal object Gate { get; } = new();
 
     public void Info(string message) => Write("INF", message);
     public void Warn(string message) => Write("WRN", message);
@@ -14,22 +14,37 @@ public sealed class HostLog(string? path)
     public void Error(string message, Exception? ex = null) =>
         Write("ERR", ex is null ? message : $"{message}: {ex}");
 
-    private void Write(string level, string message)
+    internal void TryWriteSignal(string message) => Write("WRN", message, skipIfBusy: true);
+
+    private void Write(string level, string message, bool skipIfBusy = false)
     {
         if (path is null)
             return;
 
+        var entered = false;
         try
         {
-            lock (_gate)
+            if (skipIfBusy)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                File.AppendAllText(path, $"{DateTime.UtcNow:O} [{level}] {message}{Environment.NewLine}");
+                Monitor.TryEnter(Gate, ref entered);
+                if (!entered)
+                    return;
             }
+            else
+            {
+                Monitor.Enter(Gate, ref entered);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            }
+            File.AppendAllText(path, $"{DateTime.UtcNow:O} [{level}] {message}{Environment.NewLine}");
         }
         catch
         {
             // Logging must never take the host down.
+        }
+        finally
+        {
+            if (entered)
+                Monitor.Exit(Gate);
         }
     }
 }
