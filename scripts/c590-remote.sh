@@ -8979,17 +8979,24 @@ c1008_audit() {
 # that id is still running, so a helper --rm already removed is not killed.
 c1008_preview_release() {
     local id="" label="" cid="" inspected="" got="" running="" watch="" candidate=""
+    local writer reader status=0
     id="${c1008_preview_owned_id:-}"
     label="${c1008_preview_owned_label:-}"
     cid="${c1008_preview_cidfile:-}"
-    watch="${c1008_preview_watch_pid:-}"
+    # A signal can arrive before the launch assignment. Bash also unsets the
+    # coprocess variables on early exit, so retain the saved child for wait.
+    watch="${c1008_preview_watch_pid:-${C1008_WATCH_PID:-}}"
+    writer="${c1008_preview_watch_fd:-${C1008_WATCH[1]:-}}"
+    reader="${C1008_WATCH[0]:-}"
     c1008_preview_owned_id=''
     c1008_preview_owned_label=''
     c1008_preview_cidfile=''
     c1008_preview_watch_pid=''
+    c1008_preview_watch_fd=''
     if [ -n "$watch" ]; then
-        kill "$watch" 2>/dev/null || true
-        wait "$watch" 2>/dev/null || true
+        [ -z "$writer" ] || exec {writer}>&- || status=1
+        [ -z "$reader" ] || exec {reader}<&- || status=1
+        wait "$watch" || status=1
     fi
     if [ -z "$id" ] && [ -n "$cid" ] && [ -f "$cid" ]; then
         id="$(tr -d '[:space:]' < "$cid" 2>/dev/null || true)"
@@ -9006,11 +9013,11 @@ c1008_preview_release() {
             select(.Name==$name and .Config.Labels["io.antiphon.preview-audit"]==$label) |
             .Id | select(type=="string" and test("^[0-9a-f]{64}$"))')" || return 1
     fi
-    [[ "$id" =~ ^[0-9a-f]{64}$ ]] || return 0
-    [ -n "$label" ] || return 0
-    inspected="$(docker inspect "$id" 2>/dev/null)" || return 0
+    [[ "$id" =~ ^[0-9a-f]{64}$ ]] || return "$status"
+    [ -n "$label" ] || return "$status"
+    inspected="$(docker inspect "$id" 2>/dev/null)" || return "$status"
     got="$(printf '%s' "$inspected" | jq -r '.[0].Config.Labels["io.antiphon.preview-audit"] // empty' 2>/dev/null || true)"
-    [ "$got" = "$label" ] || return 0
+    [ "$got" = "$label" ] || return "$status"
     running="$(printf '%s' "$inspected" | jq -r '.[0].State.Running // empty' 2>/dev/null || true)"
     if [ "$running" = "true" ]; then
         docker kill "$id" >/dev/null 2>&1 || true
@@ -9019,7 +9026,7 @@ c1008_preview_release() {
     if docker inspect "$id" >/dev/null 2>&1; then
         return 1
     fi
-    return 0
+    return "$status"
 }
 
 c1008_preview_restore_traps() {
@@ -9043,14 +9050,14 @@ c1008_preview_on_signal() {
     exit 143
 }
 
-# The watchdog sleep is the process that can outlive the client. Inherited
-# descriptors above stderr are the caller's pipes; closing them here keeps an
-# orphaned sleep from holding the preview open for the rest of the budget.
-# The helper client does not close them: that shell still has to run docker.
+# The watchdog needs only its private stdin. Drop inherited locks and pipes
+# including Bash's saved copies of redirected caller descriptors.
 c1008_preview_drop_extra_fds() {
     local fd
-    for fd in 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31; do
-        eval "exec ${fd}>&-" 2>/dev/null || true
+    for fd in /proc/"$BASHPID"/fd/*; do
+        fd="${fd##*/}"
+        [[ "$fd" =~ ^[0-9]+$ ]] || return 1
+        if (( fd > 2 )); then exec {fd}>&- || return 1; fi
     done
 }
 
@@ -9115,6 +9122,7 @@ c1008_audit_readonly() {
     c1008_preview_cidfile=''
     c1008_preview_run_pid=''
     c1008_preview_watch_pid=''
+    c1008_preview_watch_fd=''
     c1008_preview_output_file=''
     facts="$(c1008_volume "$work")" || return 2
     if [ "$facts" = null ]; then
@@ -9207,18 +9215,23 @@ c1008_audit_readonly() {
         sleep 0.2
     done
     if [[ "${c1008_preview_owned_id:-}" =~ ^[0-9a-f]{64}$ ]]; then
-        c1008_preview_watch_id="$c1008_preview_owned_id"
-        # The sleeper is a child. TERM has to stop that child too: a surviving
-        # sleep keeps the caller's stderr pipe open for the rest of the budget.
-        (
-            trap 'kill "${inner:-}" 2>/dev/null || true; exit 0' TERM INT HUP
-            c1008_preview_drop_extra_fds
-            sleep "$cap" &
-            inner=$!
-            wait "$inner" || exit 0
-            docker kill "$c1008_preview_watch_id" >/dev/null 2>&1 || true
-        ) >/dev/null 2>&1 &
-        c1008_preview_watch_pid=$!
+        # Start after the client so only this shell owns the writer. Closing
+        # it disarms the watchdog even on owner exit. No timer child can escape.
+        coproc C1008_WATCH {
+            exec >/dev/null 2>&1
+            trap 'exit 1' TERM INT HUP ALRM
+            c1008_preview_drop_extra_fds || exit 1
+            [[ -p /dev/stdin ]] || exit 1
+            local result=0
+            read -r -t "$cap" || result=$?
+            case "$result" in
+                1) exit 0 ;; # EOF
+                142) timeout --signal=KILL 10s docker kill "$c1008_preview_owned_id" || true ;;
+            esac
+            # Expiry or a broken watch refuses even if the client raced to success.
+            exit 1
+        }
+        c1008_preview_watch_pid=$! c1008_preview_watch_fd="${C1008_WATCH[1]:-}"
     fi
     wait "$c1008_preview_run_pid" || code=$?
     c1008_preview_run_pid=''
