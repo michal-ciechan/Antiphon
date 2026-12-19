@@ -15,6 +15,7 @@ public sealed class ReviewPollingSettings
     public const string SectionName = "Review:Polling";
     public const int DefaultIntervalSeconds = 120;
     public const int MinimumIntervalSeconds = 30;
+    public const int MinimumChecksRefreshSeconds = 30;
     public const string DefaultCommandPrefix = "/antiphon";
 
     /// <summary>Runs a pass every <see cref="IntervalSeconds"/>. Off by default.</summary>

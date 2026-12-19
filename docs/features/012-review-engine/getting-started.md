@@ -510,6 +510,7 @@ assign the layer team. Users can write their own rule. Decisions are retained fo
 | `CommandPrefix` (`/antiphon`) | The prefix for PR comment commands (section 7.5) |
 | `Repos:<n>:Repo` | A repo to watch, as `owner/name` |
 | `Repos:<n>:BaseBranches` (all), `IncludeDrafts` (false), `SkipLabels` (`antiphon:skip`), `RequireLabel` (none), `IncludePaths` (none), `ExcludePaths` (none), `PathMatch` (`any`) | Which PRs get a review (section 4.2) |
+| `ChecksRefreshSeconds` (120, minimum 30, 0 off) | CARD-2535. Reads up to 10 runs waiting on checks again each interval, rotating through them, whether or not `Enabled` is on: green checks approve with no check event and a passed `ChecksTimeoutMinutes` deadline times out. About 3-4 code-host calls per run read. |
 | `SyncThreads` (true) | GitHub #64. Each pass also reads the PR threads of open runs that have nothing to refresh: replies, resolved threads and other reviewers' comments. That is one thread read per run per pass. |
 | `AcknowledgeSuccessWithComment` (false) | GitHub #234. An accepted `/antiphon review` or `/antiphon recheck` gets the 👀 reaction and the pending `antiphon/review` status only, with no conversation comment (the round summary shows any steer). `true` also posts the old reply, `Review started, round 1 queued.` or `Round 2 queued, steer: ...`. A refused or failed command always gets its reply and a 😕 (`confused`) reaction. |
 

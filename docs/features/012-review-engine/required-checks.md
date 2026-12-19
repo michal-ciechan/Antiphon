@@ -33,7 +33,9 @@ lists them, so approval can never wait on itself.
 A run waiting for checks moves on as soon as the checks finish: the code host's `check_run` (completed), `check_suite` (completed) and
 `status` (not pending) webhooks reach it through the trigger receiver (the Kafka consumer or the webhook endpoint). A check run names its
 PR; a status does not, so it wakes every tracked run at that head. Antiphon's own statuses and pending statuses wake nothing. Every poll
-also reads the checks of a run that is awaiting them: the fallback for a missed event, and how the timeout is applied.
+also reads the checks of a run that is awaiting them, and so does the checks refresh (CARD-2535): every
+`Review:Polling:ChecksRefreshSeconds` (120 s, at least 30, 0 turns it off), whether or not polling is on, it reads up to 10 waiting runs
+again, rotating through them. This is the fallback for a missed event, and how the timeout is applied.
 
 ## Policy
 
@@ -122,13 +124,12 @@ The following cases keep the wait pending on the bot with an `AwaitingChecks` st
   Antiphon still waits for known requirements, and a failed awaited check still fails the wait.
 - The code host reads no checks at all (a local repository) while `RequiredChecks` names some.
 
-**The timeout is not a clock (CARD-2535).** `ChecksTimeoutMinutes` is checked only when the parked wait is refreshed: a poll pass, a
+**The timeout (CARD-2535).** `ChecksTimeoutMinutes` is checked when the parked wait is refreshed: the checks refresh, a poll pass, a
 later completed check event (`check_run`, `check_suite`, or a `status` that is not pending), or a manual `POST /api/review-polling/poll`
-(a push starts a new iteration instead). Poll passes run only
-when `Review:Polling:Enabled` is on, and it is off by default. So with polling off (a webhook-only install) a `CI unknown` run has no
-automatic deadline: it stays in AwaitingChecks, with no approval, until an event or a manual poll finds it past the deadline (then
-`checks-timeout` takes it to the owning team's approval gate) or the read succeeds. CARD-2535 tracks a deadline that does not depend
-on polling.
+(a push starts a new iteration instead). The checks refresh runs whether or not `Review:Polling:Enabled` is on, so a run past its
+deadline moves to `checks-timeout` (the owning team's approval gate) within one `ChecksRefreshSeconds` while at most 10 runs are
+waiting, and within `ceil(n/10)` cadences with more. With `ChecksRefreshSeconds: 0` and polling off, only an event or a manual poll
+applies it.
 
 If the required list stays unknown, grant the missing read permission or set `RequiredChecks` for the repo alongside any discovered
 requirements. A repo that deliberately has no CI can set `WaitForChecks: off`. `ci-green` leaves the approval's "not checked" list
