@@ -50,6 +50,9 @@ public sealed class GitHubCodeHost(
 
     private const int PageSize = 100;
 
+    /// <summary>CARD-2536: check runs on one head are read up to 10 pages (1000 runs); more fails the read closed.</summary>
+    private const int MaxCheckRunPages = 10;
+
     private const int CompareFileLimit = 300;
 
     /// <summary>GitHub lists at most 3000 files for a PR.</summary>
@@ -779,17 +782,28 @@ public sealed class GitHubCodeHost(
     /// per context), and the base branch's required checks from its protection and its rulesets. A check run's success, neutral or
     /// skipped conclusion passes; any other conclusion fails; one not completed is pending. A status's pending is pending, success
     /// passes, failure and error fail. A check run wins over a status of the same name. CARD-2534: a check read GitHub refuses or hides
-    /// (403/404) throws, never reads as no checks.
+    /// (403/404) throws, never reads as no checks. CARD-2536: check runs are read in pages of 100, up to 1000; more fails the read
+    /// (Unavailable), never a partial list read as complete.
     /// </summary>
     public async Task<CodeHostChecks?> GetChecksAsync(CodeHostTarget target, string baseRef, string sha, CancellationToken ct)
     {
         var repo = RepoPath(target);
         var commit = EscapeRef(sha);
         var checks = new Dictionary<string, CodeHostCheck>(StringComparer.Ordinal);
-        using (var runs = Parse(await GetAsync(target, $"{repo}/commits/{commit}/check-runs?per_page={PageSize}", JsonMediaType, ct), "check runs"))
+        var listed = 0L;
+        for (var page = 1; ; page++)
         {
+            if (page > MaxCheckRunPages)
+                throw new CodeHostException(CodeHostFailureKind.Unavailable,
+                    $"GitHub lists more than {MaxCheckRunPages * PageSize} check runs on {sha}; the checks cannot be read in full.");
+            var url = $"{repo}/commits/{commit}/check-runs?per_page={PageSize}" + (page == 1 ? "" : $"&page={page}");
+            using var runs = Parse(await GetAsync(target, url, JsonMediaType, ct), "check runs");
+            var total = runs.RootElement.TryGetProperty("total_count", out var count) && count.ValueKind == JsonValueKind.Number
+                && count.TryGetInt64(out var all) ? all : (long?)null;
+            var length = 0;
             if (runs.RootElement.TryGetProperty("check_runs", out var list) && list.ValueKind == JsonValueKind.Array)
             {
+                length = list.GetArrayLength();
                 foreach (var item in list.EnumerateArray())
                 {
                     if (Text(item, "name") is not { Length: > 0 } name)
@@ -803,6 +817,9 @@ public sealed class GitHubCodeHost(
                         conclusion ?? Text(item, "status"), title));
                 }
             }
+            listed += length;
+            if (length < PageSize || listed >= total)
+                break;
         }
 
         using (var combined = Parse(await GetAsync(target, $"{repo}/commits/{commit}/status?per_page={PageSize}", JsonMediaType, ct), "statuses"))

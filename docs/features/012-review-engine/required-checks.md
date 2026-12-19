@@ -12,7 +12,8 @@ route[clean] -> needs-human-approval[no] -> await-checks[checks-passed] -> bot-a
 ## What the wait does
 
 `await-checks` reads the check runs and commit statuses on the reviewed head, and the checks the base branch requires through branch
-protection and rulesets. The following outcomes describe the default `required` policy.
+protection and rulesets. Check runs are read in pages of 100, up to 1,000 per head; a head with more reads as `CI unknown`
+(CARD-2536). The following outcomes describe the default `required` policy.
 
 - **All awaited checks passed, or none is awaited:** the walk goes on to `bot-approve` at once. The approval's node summary then reads
   `CI: 3/3 passed`, and `ci-green` leaves its "not checked" list.
@@ -131,7 +132,7 @@ on polling.
 
 If the required list stays unknown, grant the missing read permission or set `RequiredChecks` for the repo alongside any discovered
 requirements. A repo that deliberately has no CI can set `WaitForChecks: off`. `ci-green` leaves the approval's "not checked" list
-only when at least one awaited check passed.
+only when at least one awaited check passed and none failed; a `FailedChecksBlock: false` waiver keeps it listed (CARD-2536).
 
 ## On the runs list and the review queue (GitHub #283)
 
