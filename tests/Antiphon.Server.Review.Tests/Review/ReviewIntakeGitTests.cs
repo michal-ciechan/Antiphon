@@ -103,6 +103,27 @@ public class ReviewIntakeGitTests
         read.Steps.Single(s => s.Name == ReviewIntakeResolver.FolderStep).Detail.ShouldContain($"a worktree of {Repo}");
     }
 
+    /// <summary>
+    /// CARD-2308 (R-1): the local host's bounded read answers a blob within the cap with its text, a blob over the byte budget or
+    /// over the characters as over, and a path not in the commit as missing.
+    /// </summary>
+    [Test]
+    public async Task C2308_the_local_host_bounded_read_caps_by_blob_size_and_characters()
+    {
+        using var repo = new ScratchGitRepo("c2308");
+        await repo.CommitFileAsync("small.yaml", "a: 1\n");
+        await repo.CommitFileAsync("big.yaml", new string('x', 100));
+        var sha = (await repo.GitReadAsync("rev-parse", "HEAD")).Trim();
+        ICodeHost host = new LocalGitCodeHost(new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance));
+        var target = new CodeHostTarget("local", ReviewHost.Local, Repo, LocalPath: repo.Path);
+
+        (await host.ReadBoundedFileAsync(target, sha, "small.yaml", 10, default)).ShouldBe(new CodeHostBoundedFile("a: 1\n", false));
+        (await host.ReadBoundedFileAsync(target, sha, "big.yaml", 10, default)).ShouldBe(CodeHostBoundedFile.Over, "100 bytes is over 30");
+        (await host.ReadBoundedFileAsync(target, sha, "big.yaml", 40, default)).ShouldBe(CodeHostBoundedFile.Over, "100 characters is over 40");
+        (await host.ReadBoundedFileAsync(target, sha, "big.yaml", 100, default)).Text.ShouldBe(new string('x', 100));
+        (await host.ReadBoundedFileAsync(target, sha, "missing.yaml", 10, default)).ShouldBe(CodeHostBoundedFile.Missing);
+    }
+
     private static void ShouldBeSamePath(string actual, string expected)
     {
         var (a, e) = (Path.TrimEndingDirectorySeparator(Path.GetFullPath(actual)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(expected)));
