@@ -14,8 +14,9 @@ namespace Antiphon.Tests.Agents;
 [Category("Integration"), NotInParallel("Headed"), ParallelLimiter<ProcessSpawnLimit>]
 public class ClaudeEffortPromptCanaryTests
 {
-    // CARD-2622: where the sanitized picker evidence is written.
-    internal static string EvidencePath() => Path.Combine(AppContext.BaseDirectory, "TestResults", "c449-real-picker-evidence.json");
+    // CARD-2622: the sanitized picker evidence is kept under the temp folder, never in the test build output (a later
+    // --no-build row refuses an unsealed TestResults entry there).
+    internal static string EvidencePath() => Path.Combine(Path.GetTempPath(), "antiphon-c449", "c449-real-picker-evidence.json");
 
     [Test]
     public async Task Real_effort_picker_preserves_xhigh_and_reaches_an_empty_composer()
