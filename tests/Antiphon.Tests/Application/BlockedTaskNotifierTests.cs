@@ -1,6 +1,8 @@
 using Antiphon.Messaging;
 using Antiphon.Messaging.Client;
 using Antiphon.Messaging.Client.Testing;
+using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -102,6 +104,40 @@ public class BlockedTaskNotifierTests
     }
 
     [Test]
+    public async Task C2441_ReviewSettledAfterEventReadKeepsWarningWithoutPinging()
+    {
+        var ct = TestContext.Current!.Execution.CancellationToken;
+        await using var h = await Harness.CreateAsync();
+        await h.SeedChannelAsync();
+        var taskId = await h.SeedBlockedAsync("Continue review?", AgentTaskRole.Review);
+        var outcomeId = Guid.NewGuid();
+        var store = new AfterEventsStore(new BlockedTaskNotifierStore(h.Db), async () =>
+        {
+            await h.AnswerAsync(taskId);
+            h.Clock.Advance(TimeSpan.FromSeconds(1));
+            var review = h.Db.AgentTasks.Local.Single(t => t.Id == taskId);
+            review.Status = AgentTaskStatus.Succeeded;
+            review.CompletedAt = h.Clock.GetUtcNow().UtcDateTime;
+            h.Db.StageOutcomes.Add(new StageOutcome
+            {
+                Id = outcomeId, StageTaskId = taskId, Stage = OrchestrationStage.Review,
+                Source = StageOutcomeSource.Delegate, Outcome = StageOutcomeKind.Clean,
+                RecordedAt = review.CompletedAt.Value,
+            });
+            await h.AddEventAsync(taskId, AgentTaskEventType.Completed, "Delegate reported Clean");
+        });
+
+        await h.BuildNotifier(store).SweepAsync(ct);
+
+        var feed = await h.Attention.GetAsync(ct);
+        var item = feed.Items.Where(i => i.TaskId == taskId).ShouldHaveSingleItem();
+        item.Kind.ShouldBe(AttentionKind.ReviewEvidenceUnbound);
+        item.ConditionKey.ShouldBe($"review-evidence-unbound:{outcomeId:D}");
+        var notified = await h.NotifiedAsync(taskId);
+        (h.Messaging.SentReplies.Count, notified.Count).ShouldBe((0, 0), "channel pings and HumanNotified events");
+    }
+
+    [Test]
     public async Task A_throwing_send_records_no_human_notified_event_so_the_next_sweep_retries()
     {
         var producer = new ThrowingProducer();
@@ -181,6 +217,20 @@ public class BlockedTaskNotifierTests
         return h.Messaging.SentReplies.Where(r => r.Text is not null && r.Text.Contains($"task {shortId}")).ToList();
     }
 
+    private sealed class AfterEventsStore(IBlockedTaskNotifierStore inner, Func<Task> afterRead) : IBlockedTaskNotifierStore
+    {
+        public Task<List<Guid>> ListDigestChannelIdsAsync(CancellationToken ct) => inner.ListDigestChannelIdsAsync(ct);
+        public Task<List<AgentTask>> ListBlockedTasksAsync(CancellationToken ct) => inner.ListBlockedTasksAsync(ct);
+        public void AddEvent(AgentTaskEvent taskEvent) => inner.AddEvent(taskEvent);
+
+        public async Task<List<AgentTaskEvent>> ListEventsAsync(IReadOnlyCollection<Guid> taskIds, CancellationToken ct)
+        {
+            var events = await inner.ListEventsAsync(taskIds, ct);
+            await afterRead();
+            return events;
+        }
+    }
+
     private sealed class Harness : IAsyncDisposable
     {
         private readonly IsolatedTestSchema _schema;
@@ -201,6 +251,9 @@ public class BlockedTaskNotifierTests
             Clock = clock;
             Messaging = messaging;
             _channels = new ChatChannelService(new Antiphon.Server.Infrastructure.Data.ChatChannelStore(db), clock, producer);
+            Attention = new AttentionService(new AttentionStore(Db), new RefusingSessionRunnerClient(), Options.Create(new SupervisionSettings()),
+                Options.Create(new DelegationSettings()), Clock, NullLogger<AttentionService>.Instance,
+                seats: Seats);
             Notifier = BuildNotifier();
         }
 
@@ -217,6 +270,7 @@ public class BlockedTaskNotifierTests
         public AppDbContext Db { get; }
         public FakeTimeProvider Clock { get; }
         public FakeAntiphonMessagingClient Messaging { get; private set; }
+        public AttentionService Attention { get; }
         public BlockedTaskNotifier Notifier { get; private set; }
         public SeatOccupancyState Seats { get; } = new();
 
@@ -272,6 +326,7 @@ public class BlockedTaskNotifierTests
                 Goal = "needs an answer",
                 Kind = AgentTaskKind.Worker,
                 Role = role,
+                Stage = role == AgentTaskRole.Review ? OrchestrationStage.Review : null,
                 ModelLevel = AgentModelLevel.High,
                 Workspace = WorkspaceMode.Shared,
                 WorkingDirectory = Path.GetTempPath(),
@@ -330,15 +385,9 @@ public class BlockedTaskNotifierTests
             await _schema.DisposeAsync();
         }
 
-        private BlockedTaskNotifier BuildNotifier()
-        {
-            var attention = new AttentionService(new AttentionStore(Db), new RefusingSessionRunnerClient(), Options.Create(new SupervisionSettings()),
-                Options.Create(new DelegationSettings()), Clock, NullLogger<AttentionService>.Instance,
-                seats: Seats);
-            return new BlockedTaskNotifier(
-                new BlockedTaskNotifierStore(Db), new EfUnitOfWork(Db), attention, _channels, Options.Create(_settings), Clock,
+        public BlockedTaskNotifier BuildNotifier(IBlockedTaskNotifierStore? store = null) =>
+            new(store ?? new BlockedTaskNotifierStore(Db), new EfUnitOfWork(Db), Attention, _channels, Options.Create(_settings), Clock,
                 NullLogger<BlockedTaskNotifier>.Instance);
-        }
 
         private AppDbContext NewDb() =>
             new(TestDbFixture.CreateDbContextOptions(_schema.ConnectionString));
