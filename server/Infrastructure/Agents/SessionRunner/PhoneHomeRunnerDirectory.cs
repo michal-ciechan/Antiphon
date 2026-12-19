@@ -982,7 +982,7 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
             observed is null ? null : slot.PlatformObservedAt ?? live?.LastHeartbeatUtc ?? _clock.GetUtcNow(),
             eligible, eligible, !eligible, eligible ? live?.Capacity : null, LatestCapabilities(slot, live))
         {
-            WorkspaceSlotPool = eligible ? live?.WorkspaceSlotPool : null,
+            WorkspaceSlotPool = eligible && live?.WorkspaceSlotPool is { } pool && IsCurrent(live) ? pool : null,
         };
     }
 
