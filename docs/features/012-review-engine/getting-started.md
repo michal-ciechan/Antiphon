@@ -1652,13 +1652,15 @@ On Windows, use `scripts\antiphon.cmd` with the same command names and flags.
 
 **Replaying changes against candidate checks.** To replay commit ranges with no GitHub at all, use
 `--local-only`. It reads no vault, gives the server no App key, and removes any
-`Review__Secrets__GitHubToken` it would inherit. Polling and sign-in are off, the merge gate stays on,
+`Review__Secrets__GitHubToken` or `Review__Secrets__GitHubOAuthClientSecret` it would inherit. Polling and sign-in are off, the merge gate stays on,
 and the mirror becomes a Local repo, so nothing can be posted to a pull request. The server starts
 from an allow-listed environment (CARD-2204): it keeps the system and profile folders, temp, locale,
-the .NET toolchain, proxies and CA bundles, `CLAUDE_CONFIG_DIR`, `ANTHROPIC_*` (the reviewers' CLI
-sign-in) and `Review__*` (your own review settings). Every other inherited variable is removed, so an
-agent shell's tokens and the nested-session markers (`CLAUDECODE`, `CLAUDE_CODE_*`) never reach the
-server or a reviewer. A mirror with no `origin` remote is used as it is, without a fetch. Start reviews from **New review** with the
+the .NET toolchain, proxies and CA bundles, `CLAUDE_CONFIG_DIR`, `ANTHROPIC_*` and
+`CLAUDE_CODE_OAUTH_TOKEN` (the reviewers' CLI sign-in), `CLAUDE_CODE_GIT_BASH_PATH` (Windows) and
+`Review__*` (your own review settings). Every other inherited variable is removed, so an agent shell's
+tokens and the nested-session markers (`CLAUDECODE`, other `CLAUDE_CODE_*`) never reach the server or a
+reviewer. Bedrock and Vertex sign-in (`CLAUDE_CODE_USE_BEDROCK`/`_VERTEX` with `AWS_*`/`GOOGLE_*`
+credentials) is not kept; use an `ANTHROPIC_*` key or gateway, or a subscription token, instead. A mirror with no `origin` remote is used as it is, without a fetch. Start reviews from **New review** with the
 mirror folder, or with `POST /api/review-runs`.
 - `--reviewer-model`, `--decision-model` and `--completion-model` set the reviewers' model for every
   tier, the decision chain's model and the completion chain's model. The last two default to
