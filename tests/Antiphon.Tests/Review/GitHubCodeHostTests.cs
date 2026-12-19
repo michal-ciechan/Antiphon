@@ -1896,6 +1896,62 @@ public partial class GitHubCodeHostTests
     }
 
     /// <summary>
+    /// CARD-2308 (V-5): a bounded text read refuses a body over the cap before buffering it: a declared length over 3 bytes per
+    /// character reads none of the body, an undeclared one stops past that budget, a body within the bytes but over the characters is
+    /// over, and a 404 is missing.
+    /// </summary>
+    [Test]
+    public async Task C2308_a_bounded_read_refuses_a_body_over_the_cap_before_buffering_it()
+    {
+        var declared = new CountingStream(new byte[1000], seekable: true);
+        var chunked = new CountingStream(new byte[1000], seekable: false);
+        var handler = new FakeHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            var p when p.EndsWith("/contents/small.yaml", StringComparison.Ordinal) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("a: 1\n") },
+            var p when p.EndsWith("/contents/declared.yaml", StringComparison.Ordinal) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(declared) },
+            var p when p.EndsWith("/contents/chunked.yaml", StringComparison.Ordinal) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(chunked) },
+            var p when p.EndsWith("/contents/wide.yaml", StringComparison.Ordinal) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("abcdefgh") },
+            _ => Json(HttpStatusCode.NotFound, """{"message":"Not Found"}"""),
+        });
+        var host = Host(handler);
+
+        (await host.ReadBoundedFileAsync(Target, "abc123", "small.yaml", 10, default)).ShouldBe(new CodeHostBoundedFile("a: 1\n", false));
+        handler.Requests[0].Accept.ShouldBe(GitHubCodeHost.RawMediaType);
+        (await host.ReadBoundedFileAsync(Target, "abc123", "declared.yaml", 10, default)).ShouldBe(CodeHostBoundedFile.Over);
+        declared.BytesRead.ShouldBe(0, "a Content-Length over 30 bytes is refused before the body is read");
+        (await host.ReadBoundedFileAsync(Target, "abc123", "chunked.yaml", 10, default)).ShouldBe(CodeHostBoundedFile.Over);
+        chunked.BytesRead.ShouldBeLessThanOrEqualTo(31, "an undeclared body is read no further than one byte past 30");
+        (await host.ReadBoundedFileAsync(Target, "abc123", "wide.yaml", 4, default)).ShouldBe(CodeHostBoundedFile.Over);
+        (await host.ReadBoundedFileAsync(Target, "abc123", "missing.yaml", 10, default)).ShouldBe(CodeHostBoundedFile.Missing);
+    }
+
+    /// <summary>CARD-2308: a body stream that counts the bytes handed out; a seekable one gives its content a declared length.</summary>
+    private sealed class CountingStream(byte[] data, bool seekable) : Stream
+    {
+        private int _position;
+
+        public int BytesRead => _position;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => seekable;
+        public override bool CanWrite => false;
+        public override long Length => seekable ? data.Length : throw new NotSupportedException();
+        public override long Position { get => _position; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var n = Math.Min(count, data.Length - _position);
+            Array.Copy(data, _position, buffer, offset, n);
+            _position += n;
+            return n;
+        }
+    }
+
+    /// <summary>
     /// CARD-2536 (R-4(c), D-4): check runs are read in pages of 100 while a page is full and <c>total_count</c> is not reached, so a failed
     /// run on page 2 is seen; a head still full after 10 pages fails the read (Unavailable), never a partial list read as complete.
     /// </summary>

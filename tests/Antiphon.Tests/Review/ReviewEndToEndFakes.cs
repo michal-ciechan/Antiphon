@@ -475,6 +475,26 @@ public sealed class ScriptedCodeHost : ICodeHost
                         ? Task.FromResult<string?>(null)
                         : throw new CodeHostException(CodeHostFailureKind.Unsupported, "The scripted host reads no files.");
 
+    /// <summary>CARD-2308: every bounded read as (sha, path, cap), in order.</summary>
+    public ConcurrentQueue<(string Sha, string Path, int MaxChars)> BoundedReads { get; } = new();
+
+    /// <summary>
+    /// CARD-2308: answers like <see cref="ReadFileAsync"/> (<see cref="ReadFailure"/>, <see cref="FileContents"/>,
+    /// <see cref="MissingFilesReadAsNull"/>) but never through <see cref="BeforeRead"/>, so a test can tell the two reads apart; a
+    /// scripted text over <paramref name="maxChars"/> is too large.
+    /// </summary>
+    public Task<CodeHostBoundedFile> ReadBoundedFileAsync(CodeHostTarget target, string sha, string path, int maxChars, CancellationToken ct)
+    {
+        BoundedReads.Enqueue((sha, path, maxChars));
+        if (ReadFailure?.Invoke(path) is { } failure)
+            throw failure;
+        if (FileContents.TryGetValue((sha, path), out var text))
+            return Task.FromResult(CodeHostBoundedFile.Of(text, maxChars));
+        return MissingFilesReadAsNull
+            ? Task.FromResult(CodeHostBoundedFile.Missing)
+            : throw new CodeHostException(CodeHostFailureKind.Unsupported, "The scripted host reads no files.");
+    }
+
     private async Task<string?> ReadAfterBeforeAsync(Func<string, CancellationToken, Task> before, string sha, string path,
         CancellationToken ct)
     {
