@@ -1,4 +1,3 @@
-using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
@@ -17,7 +16,6 @@ public sealed class WorkspaceSlotReleaseEligibilityTests
     [Arguments("not-terminal")]
     [Arguments("seat-occupied")]
     [Arguments("sync-debt-pending")]
-    [Arguments("sync-debt-held")]
     [Arguments("live-follow-up")]
     public async Task RefusesToReleaseWhileCustodyIsHeld(string mode)
     {
@@ -37,11 +35,10 @@ public sealed class WorkspaceSlotReleaseEligibilityTests
             Id = task.AgentSessionId.Value,
             Status = mode == "seat-occupied" ? SessionStatus.Running : SessionStatus.Stopped,
         });
-        if (mode is "sync-debt-pending" or "sync-debt-held")
+        if (mode == "sync-debt-pending")
             store.Debts.Insert(new AgentTaskSyncDebt
             {
-                Id = Guid.NewGuid(), TaskId = task.Id,
-                State = mode == "sync-debt-held" ? AgentTaskSyncDebtState.Held : AgentTaskSyncDebtState.Pending,
+                Id = Guid.NewGuid(), TaskId = task.Id, State = AgentTaskSyncDebtState.Pending,
             });
         if (mode == "live-follow-up")
             store.Tasks.Insert(new AgentTask
@@ -56,18 +53,20 @@ public sealed class WorkspaceSlotReleaseEligibilityTests
     }
 
     /// <summary>
-    /// CARD-2451. A Held <c>settlement_sync_episode_changed</c> debt is never fast-forwarded or re-observed, so it
-    /// does not keep a finished task's slot leased (Succeeded and Canceled, the two shapes found on server2). Every
-    /// other open debt still does: Pending, the re-observed <c>settlement_sync_attempts_exhausted</c> and the other
-    /// Held reasons, each beside the same episode-changed row so the exemption is per row, not per task.
+    /// CARD-2451. Only a Pending debt keeps a finished task's workspace slot leased (Succeeded and Canceled, the two
+    /// shapes found on server2). No Held reason does: no Held recovery reads the runner slot, the exhausted recheck
+    /// reads the desktop HEAD only, and the runner's release still quarantines unpushed work. <paramref name="debts"/>
+    /// is a <c>;</c>-separated list of <c>State:reason</c> rows inserted in order; the last case puts its Pending row
+    /// after a Held row so every row is consulted, not only the first.
     /// </summary>
     [Test]
-    [Arguments("succeeded", null, true)]
-    [Arguments("canceled", null, true)]
-    [Arguments("succeeded", "Pending:runner_sync_lease_busy", false)]
-    [Arguments("canceled", "Held:settlement_sync_attempts_exhausted", false)]
-    [Arguments("succeeded", "Held:runner_sync_dirty", false)]
-    public async Task C2451_HeldEpisodeChangedDebtDoesNotHoldTheSlot(string status, string? other, bool eligible)
+    [Arguments("succeeded", "Held:settlement_sync_episode_changed", true)]
+    [Arguments("canceled", "Held:settlement_sync_source_changed", true)]
+    [Arguments("succeeded", "Held:settlement_sync_attempts_exhausted", true)]
+    [Arguments("canceled", "Held:runner_sync_dirty", true)]
+    [Arguments("succeeded", "Held:runner_branch_not_pushed;Held:settlement_sync_episode_changed", true)]
+    [Arguments("canceled", "Held:runner_sync_dirty;Pending:runner_sync_lease_busy", false)]
+    public async Task C2451_OnlyAPendingDebtHoldsTheSlot(string status, string debts, bool eligible)
     {
         var database = new InMemoryDatabase();
         var unitOfWork = database.OpenUnitOfWork();
@@ -81,14 +80,9 @@ public sealed class WorkspaceSlotReleaseEligibilityTests
         };
         store.Tasks.Insert(task);
         store.Sessions.Insert(new AgentSession { Id = task.AgentSessionId.Value, Status = SessionStatus.Stopped });
-        store.Debts.Insert(new AgentTaskSyncDebt
+        foreach (var row in debts.Split(';'))
         {
-            Id = Guid.NewGuid(), TaskId = task.Id, State = AgentTaskSyncDebtState.Held,
-            ReasonCode = RemoteSettlementSyncReasons.SettlementSyncEpisodeChanged,
-        });
-        if (other is not null)
-        {
-            var parts = other.Split(':');
+            var parts = row.Split(':', 2);
             store.Debts.Insert(new AgentTaskSyncDebt
             {
                 Id = Guid.NewGuid(), TaskId = task.Id, State = Enum.Parse<AgentTaskSyncDebtState>(parts[0]), ReasonCode = parts[1],
