@@ -264,6 +264,7 @@ export function ReviewRunsPage() {
           {isLiveReview() && <>
             <Button component={Link} to="/reviews/repos" size="xs" variant="default">Repos</Button>
             <Button component={Link} to="/reviews/routing" size="xs" variant="default">Reviewer routing</Button>
+            <Button component={Link} to="/reviews/policy" size="xs" variant="default">Policy</Button>
             <Button component={Link} to="/reviews/evals" size="xs" variant="default">Evals</Button>
             <Button component={Link} to="/reviews/costs" size="xs" variant="default">Costs</Button>
             {me?.maySaveInstanceWorkflow && (

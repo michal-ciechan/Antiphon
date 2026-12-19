@@ -50,6 +50,7 @@ import type {
   ReviewIntakeTitleSource,
 } from '../../../api/reviewEngine'
 import { ReviewProblemText } from '../components/ReviewProblem'
+import { parsePolicyObject } from '../policy/policyJson'
 import { reviewProblem, runExistsForHead } from '../reviewErrors'
 import { fmtCost, fmtCostExact } from '../reviewFormat'
 import { useCreateReviewRun, useResolveReviewIntake } from '../useReview'
@@ -489,16 +490,22 @@ function FieldsForm({ initial, onDone, onBack }: { initial: FieldsInitial; onDon
   const [headRef, setHeadRef] = useState(initial.headRef)
   const [title, setTitle] = useState(initial.title)
   const [dryRun, setDryRun] = useState(false)
+  const [overridesText, setOverridesText] = useState('')
   const fields = getApiFieldErrors(create.error)
 
   const pr = typeof prNumber === 'number' ? prNumber : Number.parseInt(prNumber, 10)
-  const ready = repo.trim() !== '' && (host === 'GitHub' ? Number.isInteger(pr) && pr > 0 : baseRef.trim() !== '')
+  // CARD-2450: optional run-layer overrides; empty sends no field, anything but a JSON object blocks the submit
+  const parsedOverrides = overridesText.trim() ? parsePolicyObject(overridesText) : null
+  const overrides = parsedOverrides?.value ?? null
+  const ready =
+    repo.trim() !== '' && (host === 'GitHub' ? Number.isInteger(pr) && pr > 0 : baseRef.trim() !== '') && !parsedOverrides?.error
   const request: CreateReviewRunRequest = {
     host,
     repo: repo.trim(),
     ...(host === 'GitHub' ? { prNumber: pr } : { baseSha: baseRef.trim(), ...(headRef.trim() ? { headSha: headRef.trim() } : {}) }),
     ...(title.trim() ? { title: title.trim() } : {}),
     ...(dryRun ? { dryRun } : {}),
+    ...(overrides ? { policyOverrides: overrides } : {}),
   }
 
   function submit(sent: CreateReviewRunRequest) {
@@ -584,6 +591,19 @@ function FieldsForm({ initial, onDone, onBack }: { initial: FieldsInitial; onDon
           placeholder={host === 'GitHub' ? "Defaults to the PR's title" : "Defaults to the head commit's subject"}
           value={title}
           onChange={(e) => setTitle(e.currentTarget.value)}
+        />
+        <Textarea
+          size="xs"
+          label="Policy overrides (JSON)"
+          description="A JSON object merged as the run layer; the server applies the instance guards"
+          placeholder='{"humanRequiredCategories":["auth"]}'
+          autosize
+          minRows={1}
+          styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
+          data-testid="review-intake-policy-overrides"
+          value={overridesText}
+          onChange={(e) => setOverridesText(e.currentTarget.value)}
+          error={parsedOverrides?.error ?? fieldError(fields, 'policyOverrides')}
         />
         <Text size="xs" c="dimmed">
           Antiphon reads the change through the code host, then runs the default workflow. Refresh on the run picks up new pushes.
