@@ -1102,6 +1102,15 @@ slots (`scripts\antiphon.cmd workspace-slots cold-reset --all-runners --reason "
 so the Linux repair tasks of that run start from fresh native build output, and records the request ids
 with the run. The Windows Full run itself uses its own candidate directory, not a slot.
 
+The command then prints one `runner=<id> quarantined=<n> open=<open>/<limit>[ degraded]` line per runner that answered
+(CARD-2503), read from `GET /api/session-runners` `workspaceSlotPool` after the resets; `open=unknown` means the row
+carries no observation yet and does not change the exit. A non-zero exit with `quarantined` above 0 or `degraded` is a
+stop: do not start the run, record the lines and triage. Once the slots that printed `pending` have released, re-read
+`workspaceSlotPool` in `GET /api/session-runners` and the `WorkspaceSlotPoolDegraded` attention item (until the server
+carries the observation, watch lease refusals that report `workspace_slot_pool_degraded`). Custody stays unchanged: let the
+automatic recheck release what it can, use `workspace-slots release --disposition Pushed` only for published residue, and
+never `AcceptLoss` or `Removed` for uncertain work.
+
 ## Failure handling and rollback
 
 - **Failed RC:** retain evidence and the incident, publish nothing, fix on the rc line when the defect is in code already there (master-only when it is a feature or refactor), then retest that tip.

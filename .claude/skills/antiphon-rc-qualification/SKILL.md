@@ -364,6 +364,14 @@ Before starting a whole rc qualification run, run
 and record the printed request ids with the run identity. It does not wait for leased slots (they
 cold-reset at their release) and is a no-op until a runner enables workspace slots.
 
+It ends with one `runner=<id> quarantined=<n> open=<open>/<limit>[ degraded]` line per answering runner
+(CARD-2503; `open=unknown` when no observation is published, which never changes the exit). A non-zero exit
+with `quarantined` above 0 or `degraded` is a stop: do not start the run, record the lines and triage. After
+the `pending` slots release, re-read `workspaceSlotPool` in `GET /api/session-runners` and the
+`WorkspaceSlotPoolDegraded` attention item. Custody is unchanged: let the automatic recheck release what it
+can, use `release --disposition Pushed` only for published residue, and never `AcceptLoss` or `Removed`
+for uncertain work.
+
 ## Handoff
 
 Give the human the candidate ID, run ID, pin, credit or refusal, retained log and
