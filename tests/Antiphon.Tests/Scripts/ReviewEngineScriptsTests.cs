@@ -251,10 +251,17 @@ public sealed class ReviewEngineScriptsTests
         // shell's tokens and the nested-Claude markers. With --local-only every inherited variable off the allow-list is removed.
         var machine = new Machine();
         string[] foreign = ["GITHUB_PACKAGES_TOKEN", "TODOIST_API_KEY", "ANTIPHON_TASK_TOKEN", "ANTIPHON_API", "CLAUDE_CODE_MESSAGING_TOKEN",
-            "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "Review__Secrets__GitHubToken"];
+            "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "Review__Secrets__GitHubToken",
+            // Review r1 D-2: a GitHub OAuth client secret from an earlier --sign-in never reaches a server with no GitHub.
+            "Review__Secrets__GitHubOAuthClientSecret",
+            // Review r1 D-1 decision: Bedrock/Vertex are not a local-only sign-in; their flags and cloud credentials are removed.
+            "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
+            "AWS_PROFILE", "GOOGLE_APPLICATION_CREDENTIALS"];
         string[] kept = ["PATH", "Path", "PATHEXT", "SystemRoot", "windir", "ComSpec", "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "APPDATA",
             "LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)", "LANG", "DOTNET_ROOT", "NUGET_PACKAGES", "CLAUDE_CONFIG_DIR", "HTTPS_PROXY",
-            "no_proxy", "ANTHROPIC_API_KEY", "Review__InstanceChecksPath"];
+            "no_proxy", "ANTHROPIC_API_KEY", "Review__InstanceChecksPath",
+            // Review r1 D-1: the documented subscription sign-in, and the Windows CLI's Git Bash path (a path, no secret).
+            "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_GIT_BASH_PATH"];
         machine.Inherited.AddRange(foreign);
         machine.Inherited.AddRange(kept);
         machine.Inherited.Add("SessionRunner__BaseUrl");
