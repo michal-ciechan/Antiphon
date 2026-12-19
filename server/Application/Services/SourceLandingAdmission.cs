@@ -56,10 +56,14 @@ public sealed class SourceLandingAdmission(
     /// behalf of a task bound to server2 is how a Windows answer ends up authorising a Linux
     /// execution; an unavailable remote runner is the existing phone-home 503, never a silent
     /// fallback to local.
+    /// <para>CARD-2463: the read is the launch-gate read. A read the server's own limiter, circuit
+    /// or deadline refused throws <see cref="RunnerLaunchDeferredException"/>, which the dispatcher
+    /// holds and retries; it is never read as "the runner lacks custody". Only a runner that
+    /// answered without the capability is refused here.</para>
     /// </summary>
     public async Task<VerificationCustodySupport> RequireSupportAsync(string? runnerId, CancellationToken ct)
     {
-        var capabilities = await runners.Resolve(runnerId).GetCapabilitiesAsync(ct);
+        var capabilities = await runners.Resolve(runnerId).ReadLaunchCapabilitiesAsync(ct);
         if (capabilities?.Features?.Contains(RunnerCapabilityFeatures.VerificationCustodyV1) != true
             || !VerificationCustodyBackends.IsSupported(capabilities.VerificationCustodyBackend)
             || capabilities.RunnerStoreId is not Guid id || id == Guid.Empty)
