@@ -6,18 +6,27 @@ namespace Antiphon.Checkpoints;
 /// <summary>Shared lexical restrictions for every checkpoint XML consumer.</summary>
 public static class SecureXml
 {
-    private static XmlReaderSettings Settings() => new()
+    /// <summary>Project and repeat-request files.</summary>
+    public const int MaxDocumentCharacters = 16 * 1024 * 1024;
+
+    /// <summary>
+    /// TRX documents (CARD-2586): the same number as ReceiptFile's 64 MiB byte bound on the read, so every TRX the
+    /// bounded reader admits can be parsed. A real rc TRX reached 21 MB; the 16 Mi project limit refused it.
+    /// </summary>
+    public const int MaxTrxDocumentCharacters = 64 * 1024 * 1024;
+
+    private static XmlReaderSettings Settings(int maxCharactersInDocument) => new()
     {
         CheckCharacters = true,
         DtdProcessing = DtdProcessing.Prohibit,
         XmlResolver = null,
         MaxCharactersFromEntities = 0,
-        MaxCharactersInDocument = 16 * 1024 * 1024,
+        MaxCharactersInDocument = maxCharactersInDocument,
     };
 
-    public static XDocument Parse(string text, bool preserveLiteralLineEndings = false)
+    public static XDocument Parse(string text, bool preserveLiteralLineEndings = false, int maxCharactersInDocument = MaxDocumentCharacters)
     {
-        var settings = Settings();
+        var settings = Settings(maxCharactersInDocument);
         using var validation = XmlReader.Create(new StringReader(text), settings);
         if (!preserveLiteralLineEndings)
             return XDocument.Load(validation);
@@ -33,7 +42,7 @@ public static class SecureXml
             EntityHandling = EntityHandling.ExpandCharEntities,
             Normalization = false,
         };
-        using var projection = XmlReader.Create(literal, Settings());
+        using var projection = XmlReader.Create(literal, Settings(maxCharactersInDocument));
         return XDocument.Load(projection);
     }
 }

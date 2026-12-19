@@ -78,7 +78,7 @@ public static class TrxReport
         try
         {
             using var reader = new StreamReader(new MemoryStream(bytes));
-            doc = SecureXml.Parse(reader.ReadToEnd());
+            doc = SecureXml.Parse(reader.ReadToEnd(), maxCharactersInDocument: SecureXml.MaxTrxDocumentCharacters);
             if (bindDigest) digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
         }
         catch (Exception ex)

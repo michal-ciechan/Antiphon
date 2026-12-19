@@ -37,8 +37,8 @@ public static class StrictTrxReport
     {
         try
         {
-            if (text.Length > 16 * 1024 * 1024) return Bad("strict TRX document limit");
-            var doc = SecureXml.Parse(text, preserveLiteralLineEndings: true);
+            if (text.Length > SecureXml.MaxTrxDocumentCharacters) return Bad("strict TRX document limit");
+            var doc = SecureXml.Parse(text, preserveLiteralLineEndings: true, SecureXml.MaxTrxDocumentCharacters);
             XNamespace ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
             if (doc.Root?.Name != ns + "TestRun") return Bad("expected TeamTest/2010 TestRun root");
             var root = doc.Root;
