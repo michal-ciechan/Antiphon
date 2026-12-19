@@ -16,6 +16,7 @@ import { fmtAgo, fmtCost, runCostSplit, shortSha } from '../reviewFormat'
 import { displayedRunStatus, WAITING_ON_META } from '../reviewMeta'
 import { FINISHED_STATUSES } from '../runs/runFilters'
 import { useReconcileReviewRun } from '../useReview'
+import { checkedPrUrl } from '../../../shared/prLinks'
 import { RenderedMarkdown } from '../../../shared/RenderedMarkdown'
 
 /** GitHub #66: reply on and resolve the PR's review threads against the current head; works on a merged or closed run too. */
@@ -199,6 +200,8 @@ export function RunHeader({
   onCloseRun?: () => void
 }) {
   const s = run.subject
+  // CARD-2537: the host link takes the same checked URL as the reference, never the stored one as given.
+  const hostUrl = checkedPrUrl(s.repo, s.prNumber, s.url)
   const failed = run.status === 'Failed' ? failedExecution(run) : undefined
   return (
     <Stack gap={6} data-testid="review-run-header">
@@ -214,8 +217,8 @@ export function RunHeader({
           <Group gap={8} wrap="wrap">
             {/* GitHub #286: the reference links to the pull request, with a hover card. */}
             <RunPrRef run={run} full />
-            {s.url && (
-              <Anchor href={s.url} target="_blank" rel="noreferrer" size="xs" c="dimmed">
+            {hostUrl && (
+              <Anchor href={hostUrl} target="_blank" rel="noopener noreferrer" size="xs" c="dimmed">
                 <Group gap={2} wrap="nowrap">
                   {s.host} <TbExternalLink size={11} />
                 </Group>
