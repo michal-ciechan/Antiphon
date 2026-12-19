@@ -1925,6 +1925,44 @@ public partial class GitHubCodeHostTests
         (await host.ReadBoundedFileAsync(Target, "abc123", "missing.yaml", 10, default)).ShouldBe(CodeHostBoundedFile.Missing);
     }
 
+    /// <summary>
+    /// CARD-2308 (V-6, Review e01fa2a7 D-1): a bounded read is conditional through the response cache, so re-reading an unchanged file
+    /// costs a 304. An in-cap 200 is kept, the repeat sends its ETag and is answered from the cache, still under the caller's cap (a
+    /// smaller cap on the cached text is over); an over-cap 200 is not kept, so its repeat is unconditional.
+    /// </summary>
+    [Test]
+    public async Task C2308_a_bounded_read_is_conditional_and_a_304_is_answered_from_the_cache_under_the_cap()
+    {
+        var sent = new List<(string Path, string? IfNoneMatch)>();
+        var handler = new FakeHandler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            var tag = request.Headers.IfNoneMatch.SingleOrDefault()?.Tag;
+            sent.Add((path[(path.LastIndexOf('/') + 1)..], tag));
+            var (etag, body) = path.EndsWith("/contents/wide.yaml", StringComparison.Ordinal) ? ("\"wide-v1\"", "abcdefgh") : ("\"small-v1\"", "a: 1\n");
+            if (tag == etag)
+                return new HttpResponseMessage(HttpStatusCode.NotModified);
+            var ok = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) };
+            ok.Headers.ETag = new(etag);
+            return ok;
+        });
+        ICodeHost host = Host(handler);
+
+        (await host.ReadBoundedFileAsync(Target, "abc123", "small.yaml", 10, default)).ShouldBe(new CodeHostBoundedFile("a: 1\n", false));
+        (await host.ReadBoundedFileAsync(Target, "abc123", "small.yaml", 10, default)).ShouldBe(new CodeHostBoundedFile("a: 1\n", false));
+        (await host.ReadBoundedFileAsync(Target, "abc123", "small.yaml", 2, default)).ShouldBe(CodeHostBoundedFile.Over);
+        (await host.ReadBoundedFileAsync(Target, "abc123", "wide.yaml", 4, default)).ShouldBe(CodeHostBoundedFile.Over);
+        (await host.ReadBoundedFileAsync(Target, "abc123", "wide.yaml", 4, default)).ShouldBe(CodeHostBoundedFile.Over);
+
+        sent.ShouldBe([
+            ("small.yaml", null),
+            ("small.yaml", "\"small-v1\""),
+            ("small.yaml", "\"small-v1\""),
+            ("wide.yaml", null),
+            ("wide.yaml", null),
+        ]);
+    }
+
     /// <summary>CARD-2308: a body stream that counts the bytes handed out; a seekable one gives its content a declared length.</summary>
     private sealed class CountingStream(byte[] data, bool seekable) : Stream
     {
