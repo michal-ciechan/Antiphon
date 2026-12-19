@@ -53,8 +53,8 @@ public sealed class WorkspaceSlotReleaseService(
         {
             if (!await EligibleAsync(task, ct))
                 continue;
-            var unknown = await UnknownAttemptsAsync(store, task, ct);
-            if (unknown >= UnknownSlotAttempts)
+            var history = await store.ReadHistoryAsync(task, ct);
+            if (history is null || history.Stuck || history.Refusals >= UnknownSlotAttempts)
                 continue;
             PhoneHomeWorkspaceSlotReleaseResponse response;
             try
@@ -63,10 +63,10 @@ public sealed class WorkspaceSlotReleaseService(
             }
             catch (ConflictException ex) when (UnconfirmedReason(ex) is { } reason)
             {
-                RecordUnknown(store, task, unknown, clock.GetUtcNow().UtcDateTime, reason);
+                RecordUnknown(store, task, history, clock.GetUtcNow().UtcDateTime, reason);
                 await unitOfWork.SaveAsync(ct);
                 logger.LogWarning("Workspace slot {Slot} generation {Generation} of task {Task} refused by runner {Runner} (attempt {Attempt}): {Reason}",
-                    task.RemoteWorkspaceSlotId, task.RemoteWorkspaceSlotGeneration, task.Id, task.RunnerId, unknown + 1, reason);
+                    task.RemoteWorkspaceSlotId, task.RemoteWorkspaceSlotGeneration, task.Id, task.RunnerId, history.Refusals + 1, reason);
                 continue;
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -115,47 +115,33 @@ public sealed class WorkspaceSlotReleaseService(
     private static string SlotText(AgentTask task) =>
         $"slot {task.RemoteWorkspaceSlotId} generation {task.RemoteWorkspaceSlotGeneration ?? 0}";
 
-    /// <summary>CARD-1649 A-1. The slot, generation and task attempt a stuck release belongs to.</summary>
-    private static string AttemptText(AgentTask task) => SlotText(task) + $" task attempt {task.Attempt}";
-
-    private static string UnknownPrefix(AgentTask task) => WorkspaceSlotCodes.ReleaseUnknown + ": " + AttemptText(task) + " ";
-
-    private static string StuckPrefix(AgentTask task) => WorkspaceSlotCodes.ReleaseStuck + ": " + AttemptText(task) + " ";
-
     internal static string? UnconfirmedReason(ConflictException ex) =>
         ex.Message.StartsWith(WorkspaceSlotCodes.UnknownSlot, StringComparison.Ordinal) ? WorkspaceSlotCodes.UnknownSlot
         : ex.Message.StartsWith(WorkspaceSlotCodes.GenerationMismatch, StringComparison.Ordinal) ? WorkspaceSlotCodes.GenerationMismatch
         : null;
 
     /// <summary>
-    /// How many times the task's runner could not confirm this slot,
-    /// generation and task attempt. The terminal reconciler and the drain rebind (review f4c293bc D-1) share the one count.
-    /// </summary>
-    internal static Task<int> UnknownAttemptsAsync(IWorkspaceSlotReleaseStore store, AgentTask task, CancellationToken ct) =>
-        store.CountWarningsAsync(task.Id, UnknownPrefix(task), ct);
-
-    /// <summary>
     /// Adds the attempt record after a slot or generation refusal and, on the last attempt,
     /// the <see cref="WorkspaceSlotCodes.ReleaseStuck"/> record. The caller saves. Returns true once the bound is reached.
     /// </summary>
-    internal static bool RecordUnknown(IWorkspaceSlotReleaseStore store, AgentTask task, int prior, DateTime at, string reason)
+    internal static bool RecordUnknown(IWorkspaceSlotReleaseStore store, AgentTask task, SlotReleaseHistory history, DateTime at, string reason)
     {
         store.AddEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = task.Id,
             Type = AgentTaskEventType.Warning,
-            Detail = UnknownPrefix(task) + $"was refused as {reason} by runner '{task.RunnerId}' (attempt {prior + 1} of {UnknownSlotAttempts}).",
+            Detail = $"{WorkspaceSlotCodes.ReleaseUnknown}: {history.Key}was refused as {reason} (attempt {history.Refusals + 1} of {UnknownSlotAttempts}).",
             At = at,
         });
-        if (prior + 1 < UnknownSlotAttempts)
+        if (history.Refusals + 1 < UnknownSlotAttempts)
             return false;
         store.AddEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = task.Id,
             Type = AgentTaskEventType.Warning,
-            Detail = StuckPrefix(task) + $"was refused by runner '{task.RunnerId}' after {UnknownSlotAttempts} attempts ({reason}). Automatic retries stopped. "
+            Detail = $"{WorkspaceSlotCodes.ReleaseStuck}: {history.Key}was refused after {UnknownSlotAttempts} attempts ({reason}). Automatic retries stopped. "
                 + "Find the runner that holds the lease and release it there, or record the release with "
                 + $"POST {RecordReleaseRoute(task.RunnerId!, task.RemoteWorkspaceSlotId!)}.",
             At = at,
@@ -206,14 +192,14 @@ public sealed class WorkspaceSlotReleaseService(
             throw new ConflictException(
                 $"Task {taskId} is {task.Status} on runner '{runnerId}' and holds {SlotText(task)}; its release is never recorded.",
                 TaskLiveCode);
-        var stuck = StuckPrefix(task);
-        if (!await store.HasWarningAsync(task.Id, stuck, ct))
+        var history = await store.ReadHistoryAsync(task, ct);
+        if (history is null || !history.Stuck)
         {
             var anyAttempt = WorkspaceSlotCodes.ReleaseStuck + ": " + SlotText(task) + " task attempt ";
             if (await store.HasWarningAsync(task.Id, anyAttempt, ct))
                 throw new ConflictException(
-                    $"{SlotText(task)} was {WorkspaceSlotCodes.ReleaseStuck} for another attempt of task {taskId}, not attempt {task.Attempt}; "
-                    + "the current lease is not the stuck one.", AttemptMismatchCode);
+                    $"{SlotText(task)} was {WorkspaceSlotCodes.ReleaseStuck} for another attempt or recipient of task {taskId}. "
+                    + "The current lease has no matching stuck record.", AttemptMismatchCode);
             throw new ConflictException(
                 $"{SlotText(task)} is not {WorkspaceSlotCodes.ReleaseStuck}; release it on its runner.", "workspace_slot_release_not_stuck");
         }
@@ -245,7 +231,7 @@ public sealed class WorkspaceSlotReleaseService(
             Id = Guid.NewGuid(),
             AgentTaskId = task.Id,
             Type = AgentTaskEventType.Warning,
-            Detail = $"{WorkspaceSlotCodes.ReleaseRecorded}: {AttemptText(task)} on runner '{runnerId}' recorded released by the operator '{requester}': {reason}",
+            Detail = $"{WorkspaceSlotCodes.ReleaseRecorded}: {history.Key}recorded released by the operator '{requester}': {reason}",
             At = now,
         });
         await unitOfWork.SaveAsync(ct);

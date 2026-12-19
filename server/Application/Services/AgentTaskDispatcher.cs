@@ -1403,8 +1403,10 @@ public sealed partial class AgentTaskDispatcher
                 return SlotRelease.Pending;
         }
         var releaseStore = _store.WorkspaceSlots;
-        var unknown = await WorkspaceSlotReleaseService.UnknownAttemptsAsync(releaseStore, task, ct);
-        if (unknown >= WorkspaceSlotReleaseService.UnknownSlotAttempts)
+        var history = await releaseStore.ReadHistoryAsync(task, ct);
+        if (history is null)
+            return SlotRelease.Pending;
+        if (history.Stuck || history.Refusals >= WorkspaceSlotReleaseService.UnknownSlotAttempts)
             return SlotRelease.Stuck;
         PhoneHomeWorkspaceSlotReleaseResponse response;
         try
@@ -1415,10 +1417,10 @@ public sealed partial class AgentTaskDispatcher
         }
         catch (ConflictException ex) when (WorkspaceSlotReleaseService.UnconfirmedReason(ex) is { } reason)
         {
-            var stuck = WorkspaceSlotReleaseService.RecordUnknown(releaseStore, task, unknown, UtcNow(), reason);
+            var stuck = WorkspaceSlotReleaseService.RecordUnknown(releaseStore, task, history, UtcNow(), reason);
             await _store.SaveAsync(ct);
             _logger.LogWarning("Workspace slot {Slot} of task {Task} refused by draining runner {Runner} (attempt {Attempt}): {Reason}",
-                task.RemoteWorkspaceSlotId, task.Id, runnerId, unknown + 1, reason);
+                task.RemoteWorkspaceSlotId, task.Id, runnerId, history.Refusals + 1, reason);
             return stuck ? SlotRelease.Stuck : SlotRelease.Pending;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
