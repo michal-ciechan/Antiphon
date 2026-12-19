@@ -8,7 +8,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.Scripts;
 
 [Category("Unit")]
-public sealed class RetirementOriginControlTests
+public sealed partial class RetirementOriginControlTests
 {
     private const string Origin = "https://fixture.invalid/retired.git";
     private const string Other = "https://fixture.invalid/Retired.git";
@@ -457,12 +457,12 @@ public sealed class RetirementOriginControlTests
 
     // Prepare the peer's expected lines independently, including the prior digest for a
     // pipelined renewal. Normally each flush releases exactly one more request.
-    private sealed class Peer(Desktop desktop, int bindings = 2) : StringWriter, IC1609Duplex
+    private sealed class Peer(Desktop desktop, int bindings = 2, string prefix = "") : StringWriter, IC1609Duplex
     {
         private const string Project = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
         private const string Operation = VolumeRetirementFixture.Operation;
         private readonly string _phase = Guid.NewGuid().ToString("N");
-        private readonly string _root = Directory.CreateDirectory(Path.Combine(desktop.World.Root, Guid.NewGuid().ToString("N"))).FullName;
+        private readonly string _root = Directory.CreateDirectory(Path.Combine(desktop.World.Root, prefix + Guid.NewGuid().ToString("N"))).FullName;
         private readonly C590BridgeWorld.QueueReader _output = new();
         private readonly C590BridgeWorld.QueueReader _error = new();
         private readonly List<string> _requests = [];
