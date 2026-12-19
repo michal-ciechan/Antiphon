@@ -30,6 +30,7 @@ const ALL_KINDS: AttentionKind[] = [
   'LandNoProgress',
   'LandOutcomeUnconfirmed',
   'LandLegacyUnverified',
+  'ReviewEvidenceUnbound',
   'DispatchWarningUnconfirmed',
   'CommitRecoveryPending',
   'DispatchHeld',
@@ -205,7 +206,7 @@ describe('attentionVisuals', () => {
   })
 
   it('C2441_unbound_review', () => {
-    const kind = 'ReviewEvidenceUnbound' as AttentionKind
+    const kind: AttentionKind = 'ReviewEvidenceUnbound'
     const visual = ATTENTION_VISUALS[kind]
     expect(visual, 'unbound-visual').toBeDefined()
     expect(visualOf(kind)).toBe(visual)

@@ -37,7 +37,7 @@ namespace Antiphon.Server.Application.Services;
 public sealed partial class AttentionService
 {
     /// <summary>
-    /// How far back the two recency-windowed conditions look. Fixed rather than configurable in v1
+    /// How far back the recency-windowed conditions look. Fixed rather than configurable in v1
     /// (CARD-0035 §5): there is no ack model, so recency IS the lifecycle for conditions that never
     /// self-clear, and one number nobody has asked to tune does not need a settings class.
     /// </summary>
@@ -288,6 +288,7 @@ public sealed partial class AttentionService
         items.AddRange(await BuildAgentOutlivedTaskItemsAsync(now, ct));
         items.AddRange(await BuildRunnerSeatReleaseItemsAsync(since, ct));
         items.AddRange(await BuildSettlementSyncDebtItemsAsync(now, ct));
+        items.AddRange((await _store.ListUnboundReviewsAsync(since, ct)).Select(UnboundReviewItem));
         // One local List for both stop evidence and disagreement. Remote liveness is the
         // CARD-0679 cached live/unknown inventory, never an RPC to an unavailable runner.
         var runnerSessions = await TryListRunnerSessionsAsync(ct);
@@ -3406,4 +3407,13 @@ public sealed partial class AttentionService
         var tasks = (await _store.LoadTasksAsync(taskIds, ct)).Values.ToList();
         return SettlementSyncDebtAttention.Build(debts, tasks, now, _delegation).ToList();
     }
+
+    private static AttentionItemDto UnboundReviewItem(AttentionUnboundReviewRow row) => new(
+        AttentionKind.ReviewEvidenceUnbound, AlertSeverity.Warning, row.ReviewId, null, null, null,
+        row.Title, "Clean Review has no reviewed commit",
+        $"Review {row.ReviewId:D}, outcome {row.OutcomeId:D}. "
+        + "This finding cannot approve landing. Inspect the report and sync status. "
+        + "Request rebind if eligible or commission a fresh Review.",
+        row.RecordedAt, null, [row.CardId.HasValue ? AttentionAction.OpenCard : AttentionAction.OpenDrawer],
+        CardId: row.CardId, BoardId: row.BoardId, ConditionKey: $"review-evidence-unbound:{row.OutcomeId:D}");
 }

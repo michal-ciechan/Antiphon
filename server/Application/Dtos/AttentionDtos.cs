@@ -417,6 +417,9 @@ public enum AttentionKind
     /// <summary>CARD-2119: an allow-listed physical host has an open sustained iowait episode.</summary>
     HostIoWaitSustained = 66,
 
+    /// <summary>CARD-2441. A successful Review's current Clean finding has no reviewed commit.</summary>
+    ReviewEvidenceUnbound = 69,
+
     /// <summary>
     /// CARD-2436 D-3: an operator reset force-retired a runner in the last 24 hours (one row per
     /// <c>RunnerForceRetired</c> incident). Warning. The row names the requester, the reason and each killed

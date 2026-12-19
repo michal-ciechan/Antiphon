@@ -427,7 +427,14 @@ public interface IAttentionStore
 
     /// <summary>Sync debts that are Held or Pending.</summary>
     Task<List<AgentTaskSyncDebt>> ListOpenSyncDebtsAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>Current unbound Clean findings on open cards or recent cardless Reviews.</summary>
+    Task<List<AttentionUnboundReviewRow>> ListUnboundReviewsAsync(DateTime cardlessSince, CancellationToken ct) =>
+        throw new NotSupportedException();
 }
+
+public sealed record AttentionUnboundReviewRow(
+    Guid ReviewId, Guid OutcomeId, Guid? CardId, Guid? BoardId, string Title, DateTime RecordedAt);
 
 public sealed record AttentionReleaseTaskRow(Guid Id, Guid? CardId, int Attempt, AgentTaskStatus Status);
 
