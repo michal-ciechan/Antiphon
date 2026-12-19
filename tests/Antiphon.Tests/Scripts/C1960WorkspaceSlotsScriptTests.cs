@@ -137,12 +137,14 @@ public sealed class C1960WorkspaceSlotsScriptTests
               ws-01 reset
               ws-02 pending
             runner=grok failed: HTTP 503 busy
+            runner=server2 quarantined=0 open=unknown
 
             """.Replace("\r\n", "\n"));
         http.Calls.Select(call => call.Method + " " + call.Path).ShouldBe([
             "GET /api/session-runners",
             "POST /api/session-runners/server2/workspace-slots/cold-reset",
-            "POST /api/session-runners/grok/workspace-slots/cold-reset"]);
+            "POST /api/session-runners/grok/workspace-slots/cold-reset",
+            "GET /api/session-runners"]);
         using var body = JsonDocument.Parse(http.Calls[1].Body!);
         body.RootElement.GetProperty("all").GetBoolean().ShouldBeTrue();
         body.RootElement.GetProperty("requester").GetString().ShouldBe("task 4242");
@@ -153,7 +155,7 @@ public sealed class C1960WorkspaceSlotsScriptTests
         named.Requester.ShouldBe("workspace-slots.ps1");
         http.Calls.Clear();
         WorkspaceSlots.Run(named, NightlyHost.Production(TextWriter.Null, TextWriter.Null), new System.IO.Abstractions.FileSystem(), http.Transport).ShouldBe(0);
-        using var slots = JsonDocument.Parse(http.Calls.Single().Body!);
+        using var slots = JsonDocument.Parse(http.Calls.Single(call => call.Method == "POST").Body!);
         slots.RootElement.GetProperty("all").GetBoolean().ShouldBeFalse();
         slots.RootElement.GetProperty("slots").EnumerateArray().Select(slot => slot.GetString()).ShouldBe(["ws-03", "ws-01"]);
         await Task.CompletedTask;
