@@ -97,6 +97,9 @@ namespace Antiphon.Nightly
         /// <inheritdoc />
         public int BuildSlot(BuildSlotOptions options) => _buildSlot(options, null);
 
+        /// <inheritdoc />
+        public IReadOnlyCollection<string> VariableNames() => Environment.GetEnvironmentVariables().Keys.Cast<string>().ToList();
+
         private static void Append(StringBuilder builder, string line)
         {
             if (line == null) return;

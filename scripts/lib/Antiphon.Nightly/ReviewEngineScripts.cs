@@ -94,6 +94,9 @@ namespace Antiphon.Nightly
 
         /// <summary>The build slot of an in-process caller on this process's console: the command's exit code.</summary>
         int BuildSlot(BuildSlotOptions options);
+
+        /// <summary>The names of this process's environment variables: what a detached start inherits (CARD-2204).</summary>
+        IReadOnlyCollection<string> VariableNames();
     }
 
     /// <summary>The review-standalone command's options (review-standalone.ps1's parameters).</summary>
