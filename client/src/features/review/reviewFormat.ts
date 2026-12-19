@@ -151,6 +151,16 @@ export function sameOwnerKey(a: string, b: string): boolean {
   return norm(a) === norm(b)
 }
 
+/** CARD-2532 seam: a team name as an identity (today: no leading "@", lower case). */
+export function teamIdentity(s: string): string {
+  return s.replace(/^@/, '').toLowerCase()
+}
+
+/** CARD-2532 seam: two team names name the same team (today: equal identities). */
+export function sameTeam(a: string, b: string): boolean {
+  return teamIdentity(a) === teamIdentity(b)
+}
+
 /** A code owner as CODEOWNERS writes it: a team by name, a user as "@login". */
 export function ownerLabel(owner: CodeOwnerDto): string {
   return owner.kind === 'User' ? `@${owner.name}` : owner.name
