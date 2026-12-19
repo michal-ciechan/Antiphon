@@ -23,7 +23,7 @@ using Rig = Antiphon.Tests.Application.RemoteWorkspacePreparerFixture.Rig;
 namespace Antiphon.Tests.Application;
 
 [Category("Integration")]
-[NotInParallel("C2546PhoneHome")]
+[ParallelLimiter<ProcessSpawnLimit>] // One loopback host and one clock. Epoch changes must be exclusive.
 [Timeout(35_000)] // CARD-1660 loaded Linux p95 17.2 s, provisional proxy for CARD-2546.
 public sealed class C2546WorkspaceSlotObservationTests
 {
@@ -290,8 +290,9 @@ public sealed class C2546WorkspaceSlotObservationTests
 
         async Task Unknown()
         {
-            (await Status()).ShouldBeNull();
+            // Expiry must work before a status read can mark the connection ineligible.
             await NoWarnings();
+            (await Status()).ShouldBeNull();
         }
 
         void Check(string slot, int generation, string state, DateTimeOffset start, int age)

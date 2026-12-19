@@ -23,6 +23,13 @@ public sealed class C2546WorkspaceSlotRecoveryTests
         using var scratch = Create();
         await using var runner = new Runner(scratch);
         var a = await runner.Mirror(scratch.RequestA(), ct);
+        const string evidence = ".antiphon/reports/task.md";
+        const string native = "src/P/bin/a.dll";
+        Plant(a.Path, evidence, "report");
+        Plant(a.Path, native, "compiled");
+        Plant(scratch.Root, "rc.lock");
+        await runner.Pool.ColdResetAsync(new(Guid.NewGuid(), [a.SlotId!], false, "test", "pending"), ct);
+        runner.OnlySlot.ColdResetPending.ShouldNotBeNull();
         var release = ReleaseFrame(a, TaskA);
         await runner.Interrupt(release, "releasing", ct);
         runner.OnlySlot.State.ShouldBe(WorkspaceSlotStates.Releasing);
@@ -43,6 +50,9 @@ public sealed class C2546WorkspaceSlotRecoveryTests
             b.Path.ShouldBe(a.Path);
             runner.OnlySlot.TaskId.ShouldBe(TaskB);
             ScratchGit.Head(b.Path).ShouldBe(scratch.ShaB);
+            File.ReadAllText(Path.Combine(runner.Pool.RetainedRoot, TaskA.ToString("N"), "1", evidence)).ShouldBe("report");
+            File.Exists(Path.Combine(b.Path, evidence)).ShouldBeFalse();
+            File.ReadAllText(Path.Combine(b.Path, native)).ShouldBe("compiled");
             Refused(await runner.Send(release, ct), WorkspaceSlotCodes.GenerationMismatch);
             runner.OnlySlot.State.ShouldBe(WorkspaceSlotStates.Leased);
         }
@@ -60,34 +70,49 @@ public sealed class C2546WorkspaceSlotRecoveryTests
         using var scratch = Create();
         await using var runner = new Runner(scratch);
         var a = await runner.Mirror(scratch.RequestA(), ct);
+        var c = await runner.Mirror(scratch.RequestC(), ct);
         AssertSettled(await runner.Send(ReleaseFrame(a, TaskA), ct), a, "released");
         var request = scratch.RequestB();
         var mirror = MirrorFrame(request);
         await runner.Interrupt(mirror, "leasing", ct);
-        var cut = runner.OnlySlot;
+        var cut = runner.Pool.Ledger().Slot(a.SlotId!)!;
         cut.State.ShouldBe(WorkspaceSlotStates.Leasing);
         cut.Path.ShouldBe(a.Path);
         cut.PreparationId.ShouldBe(request.PreparationId);
+        await runner.Interrupt(ReleaseFrame(c, TaskC), "releasing", ct);
+        runner.Pool.Ledger().Slot(cut.Id)!.State.ShouldBe(WorkspaceSlotStates.Leasing, "a release can recover only its own row");
 
-        // A failed recovery cannot fall through to another slot for the same task.
+        // B's failed recovery must block its own mirror but allow recovery of C.
+        // On the pre-fix pool the resend waits for C, then allocates a third tree.
+        runner.Pool.WaitingForRelease = () => scratch.Clock.Advance(TimeSpan.FromSeconds(runner.Pool.Settings.OverflowWaitSeconds));
         var attempts = 0;
-        runner.Pool.PhaseCut = phase =>
+        scratch.Processes.Holders = path =>
         {
-            if (phase == "releasing")
+            if (path == a.Path)
             {
                 attempts++;
                 throw new IOException("recovery cut");
             }
+            return path == c.Path ? [new(42, "busy", "cwd")] : [];
         };
         var failed = await runner.Send(mirror, ct);
-        runner.Pool.PhaseCut = null;
+        scratch.Processes.Holders = _ => [];
         failed.Kind.ShouldBe(PhoneHomeFrameKind.Error, "unresolved preparation must fail closed");
         attempts.ShouldBe(1);
-        runner.OnlySlot.State.ShouldBe(WorkspaceSlotStates.Releasing);
+        var ledger = runner.Pool.Ledger();
+        ledger.Slots.Count.ShouldBe(2);
+        ledger.Slot(cut.Id)!.State.ShouldBe(WorkspaceSlotStates.Releasing);
+        ledger.Slot(c.SlotId!)!.State.ShouldBe(WorkspaceSlotStates.Free);
+        var held = ledger.QuarantinedDirectories.ShouldHaveSingleItem();
+        held.Path.ShouldBe(c.Path);
+        held.Reason.ShouldBe("lingering");
+        held.SettledLeaseGeneration.ShouldBeNull();
+        held.IsOpen.ShouldBeTrue();
+        Directory.Exists(c.Path).ShouldBeTrue();
         runner.Log.Entries.ShouldContain(line => line.Contains(cut.Id) && line.Contains("recovery cut"));
 
         await runner.DropReply(mirror, ct);
-        var committed = runner.OnlySlot;
+        var committed = runner.Pool.Ledger().Slot(cut.Id)!;
         committed.State.ShouldBe(WorkspaceSlotStates.Leased);
         committed.PreparationId.ShouldBe(request.PreparationId);
         committed.LeaseGeneration.ShouldBe(cut.LeaseGeneration + 1);
@@ -95,8 +120,8 @@ public sealed class C2546WorkspaceSlotRecoveryTests
         replay.SlotId.ShouldBe(cut.Id);
         replay.Generation.ShouldBe(committed.LeaseGeneration);
         replay.Path.ShouldBe(a.Path);
-        runner.OnlySlot.TaskId.ShouldBe(TaskB);
-        runner.Pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
+        runner.Pool.Ledger().Slots.Single(s => s.State == WorkspaceSlotStates.Leased).TaskId.ShouldBe(TaskB);
+        runner.Pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().DirId.ShouldBe(held.DirId);
         ScratchGit.Head(replay.Path).ShouldBe(scratch.ShaB);
         ScratchGit.HeadRef(replay.Path).ShouldBe("refs/heads/" + BranchB);
         using var repository = new LibGit2Sharp.Repository(replay.Path);
@@ -274,7 +299,6 @@ public sealed class C2546WorkspaceSlotRecoveryTests
         runner.OnlySlot.State.ShouldBe(WorkspaceSlotStates.Leased);
         runner.Log.AssertDeferred(0, TaskA, 0, "1");
         var scans = scratch.Processes.Calls;
-        scratch.Processes.Holders = _ => [];
         scratch.Clock.Advance(TimeSpan.FromSeconds(59));
         var waiting = await runner.Send(release, ct);
         Outcome(waiting).ShouldBe("deferred");
@@ -283,6 +307,16 @@ public sealed class C2546WorkspaceSlotRecoveryTests
         scratch.Processes.Calls.ShouldBe(scans);
         runner.OnlySlot.NextLingerAt.ShouldBe(deadline);
         scratch.Clock.Advance(TimeSpan.FromSeconds(1));
+        foreach (var (attempt, minutes, age) in new[] { (2, 2, 60), (3, 4, 180) })
+        {
+            var next = await runner.Send(release, ct);
+            Outcome(next).ShouldBe("deferred");
+            next.Payload!.Value.GetProperty("ageSeconds").GetInt64().ShouldBe(age);
+            runner.Log.AssertDeferred(attempt, TaskA, age, attempt.ToString());
+            runner.OnlySlot.NextLingerAt.ShouldBe(scratch.Clock.GetUtcNow().AddMinutes(minutes));
+            scratch.Clock.Advance(TimeSpan.FromMinutes(minutes));
+        }
+        scratch.Processes.Holders = _ => [];
         Outcome(await runner.Send(release, ct)).ShouldBe("released");
         runner.OnlySlot.ReleaseRequested.ShouldBeFalse();
         var saved = JsonSerializer.SerializeToNode(runner.OnlySlot, PhoneHomeFraming.Json)!;
@@ -370,7 +404,7 @@ public sealed class C2546WorkspaceSlotRecoveryTests
             {
                 Enabled = true, RunnerId = "runner-a", AllowedCwd = scratch.Work, StoreIdPath = scratch.Root + "/store-id",
                 RunnerRepository = scratch.Clone, Capacity = 2, CapacityStatePath = scratch.Root + "/capacity",
-                WorkspaceSlots = Settings(s => s.Enabled = enabled),
+                WorkspaceSlots = Settings(s => { s.Enabled = enabled; s.RcFencePath = scratch.Root + "/rc.lock"; }),
             };
             File.WriteAllText(settings.StoreIdPath, Store.ToString("D"));
             var service = scratch.Service();
