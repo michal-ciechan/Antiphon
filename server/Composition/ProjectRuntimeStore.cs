@@ -15,7 +15,7 @@ internal sealed class ProjectRuntimeStore(
     public Task<ProjectImpactCounts> MeasureAsync(Guid id, CancellationToken ct) =>
         ProjectCascade.MeasureAsync(new ProjectCascadeStore(db), id, ct);
 
-    public async Task DeleteCascadeAsync(Guid id, CancellationToken cancellationToken)
+    public async Task DeleteCascadeAsync(Guid id, DateTime now, CancellationToken cancellationToken)
     {
         var boardIds = await db.Boards
             .Where(b => b.ProjectId == id)
@@ -27,8 +27,8 @@ internal sealed class ProjectRuntimeStore(
         await SessionStateDeletion.RunAsync(new SessionStateDeletionStore(db), new EfUnitOfWork(db), states, boardIds, async ct =>
         {
             var cascade = new ProjectCascadeStore(db);
-            await ProjectCascade.DeleteBoardsAsync(cascade, boardIds, ct);
-            await ProjectCascade.DeleteProjectEvidenceAsync(cascade, id, ct);
+            await ProjectCascade.DeleteBoardsAsync(cascade, boardIds, now, ct);
+            await ProjectCascade.DeleteProjectEvidenceAsync(cascade, id, now, ct);
             await db.Projects.Where(p => p.Id == id).ExecuteDeleteAsync(ct);
         }, cancellationToken);
     }

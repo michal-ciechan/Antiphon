@@ -167,6 +167,13 @@ public sealed class ProjectCascadeStore(AppDbContext db) : IProjectCascadeStore
         await db.Boards.Where(b => boardIds.Contains(b.Id)).ExecuteDeleteAsync(ct);
     }
 
+    // CARD-2315 S1 stubs: no behaviour yet.
+    public Task<int> RevokeBoardCapabilitiesAsync(IReadOnlyList<Guid> boardIds, DateTime now, CancellationToken ct) =>
+        Task.FromResult(0);
+
+    public Task<int> RevokeProjectCapabilitiesAsync(Guid projectId, DateTime now, CancellationToken ct) =>
+        Task.FromResult(0);
+
     public Task DeleteProjectPipelineEvidenceAsync(Guid projectId, CancellationToken ct) =>
         DeletePipelineEvidenceAsync(
             db.PipelineHandoffActions.Where(a => a.ProjectId == projectId),

@@ -25,6 +25,9 @@ public sealed class DelegationCapabilityStore(AppDbContext db) : IDelegationCapa
     public Task<DelegationCapability?> FindAsync(Guid id, CancellationToken ct) =>
         db.DelegationCapabilities.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct);
 
+    // CARD-2315 S1 stub: no behaviour yet.
+    public Task<bool> TryRevokeAsync(Guid id, DateTime now, CancellationToken ct) => Task.FromResult(false);
+
     public Task<List<DelegationCapability>> ListAsync(CancellationToken ct) =>
         db.DelegationCapabilities.AsNoTracking().OrderByDescending(c => c.CreatedAt).ToListAsync(ct);
 

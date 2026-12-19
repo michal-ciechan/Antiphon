@@ -188,7 +188,7 @@ public sealed class BoardService
 
         if (_cardFiles is not null) await _cardFiles.EnsureDrainedAsync(board.ProjectId, id, ct);
 
-        var projectIsEmpty = await _runtime.DeleteCascadeAsync(board, ct);
+        var projectIsEmpty = await _runtime.DeleteCascadeAsync(board, _timeProvider.GetUtcNow().UtcDateTime, ct);
         _cardFiles?.InvalidateBoardLookups();
 
         await _eventBus.PublishToAllAsync("BoardChanged", new { boardId = id, deleted = true }, ct);

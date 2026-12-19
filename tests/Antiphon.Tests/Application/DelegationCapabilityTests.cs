@@ -20,7 +20,7 @@ namespace Antiphon.Tests.Application;
 /// database and moved to DelegationCapabilityServiceUnitTests (CARD-1729 Phase 9).
 /// </summary>
 [Category("Integration")]
-public class DelegationCapabilityTests
+public partial class DelegationCapabilityTests
 {
     [Test]
     public async Task capability_create_into_first_root_succeeds_with_empty_AllowedRoots()
@@ -497,6 +497,7 @@ public class DelegationCapabilityTests
         }
 
         public AppDbContext Db { get; }
+        public string ConnectionString => _schema.ConnectionString;
         public DelegationSettings Settings { get; }
         public DelegationCapabilityService Caps { get; }
         public AgentTaskService Tasks { get; }

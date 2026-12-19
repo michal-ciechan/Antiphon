@@ -250,7 +250,7 @@ public class ProjectService
                 + "Deleting it removes all of that. Re-send with force=true to confirm.");
         }
 
-        await _runtime.DeleteCascadeAsync(id, cancellationToken);
+        await _runtime.DeleteCascadeAsync(id, _time.GetUtcNow().UtcDateTime, cancellationToken);
         _readinessCache?.Remove(id);
         _cardFiles?.InvalidateBoardLookups();
         if (_eventBus is not null) await _eventBus.PublishToAllAsync("BoardChanged", new { projectId = id, deleted = true }, cancellationToken);
