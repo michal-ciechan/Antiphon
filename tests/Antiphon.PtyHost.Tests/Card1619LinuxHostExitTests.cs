@@ -96,6 +96,24 @@ public class Card1619LinuxHostExitTests(Card1619LinuxHostExitTests.HostPayload p
         }
     }
 
+    // Detached test drivers can inherit SIG_IGN for INT and QUIT. Reset only the
+    // test child's dispositions. env execs the real --detach host in the same PID,
+    // so we also get its wait status without changing the test runner's handlers.
+    private static Process StartSignalHost(string shadow, Guid id, string dir, string log, string pipe)
+    {
+        var start = new ProcessStartInfo("/usr/bin/env")
+        {
+            UseShellExecute = false,
+            ArgumentList =
+            {
+                "--default-signal=HUP,INT,QUIT,TERM", Path.Combine(shadow, PtyHostLauncher.HostExeName),
+                PosixProcessSpawner.DetachFlag, "--session", id.ToString(), "--manifest-dir", dir,
+                "--log", log, "--pipe", pipe
+            }
+        };
+        return Process.Start(start) ?? throw new InvalidOperationException("Failed to start signal host.");
+    }
+
     private async Task<HostObservation> ObserveHostAsync(int? signal)
     {
         using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -111,14 +129,16 @@ public class Card1619LinuxHostExitTests(Card1619LinuxHostExitTests.HostPayload p
         ExitedMessage? childExit = null;
         try
         {
-            int pid;
+            string shadow;
             using (TestTrace.Span("card2141.shadow"))
-                _ = payload.Launcher.CurrentShadowDir;
+                shadow = payload.Launcher.CurrentShadowDir;
             using (TestTrace.Span("card2141.spawn"))
-                pid = await payload.Launcher.LaunchDetachedAsync(id, dir, log, pipe, ct: ct);
+                host = signal is 1 or 2 or 3 or 15
+                    ? StartSignalHost(shadow, id, dir, log, pipe)
+                    : Process.GetProcessById(await payload.Launcher.LaunchDetachedAsync(id, dir, log, pipe, ct: ct));
+            var pid = host.Id;
             pid.ShouldBeGreaterThan(1);
             pid.ShouldNotBe(Environment.ProcessId);
-            host = Process.GetProcessById(pid);
             ticks = StartTicks(pid);
 
             async Task<PtyHostClient> ConnectAsync(CancellationToken token)
@@ -173,6 +193,10 @@ public class Card1619LinuxHostExitTests(Card1619LinuxHostExitTests.HostPayload p
 
             await Task.WhenAll(TestTrace.SpanAsync("card2141.pipe-drop", () => disconnected.Task.WaitAsync(ct)),
                 TestTrace.SpanAsync("card2141.host-exit", () => host.WaitForExitAsync(ct)));
+            if (signal is 1 or 15)
+                host.ExitCode.ShouldBe(128 + signal.Value, "uncancelled Linux termination");
+            if (signal is 2 or 3)
+                host.ExitCode.ShouldBe(0, "console handler cancelled and returned normally");
             childExit.ShouldBeNull();
             File.Exists(PtyHostManifest.PathFor(dir, id)).ShouldBeFalse("no child was launched");
             using var read = TestTrace.Span("card2141.read-after");
