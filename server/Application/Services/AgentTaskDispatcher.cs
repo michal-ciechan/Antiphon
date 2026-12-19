@@ -2551,10 +2551,20 @@ public sealed partial class AgentTaskDispatcher
 
             // CARD-0117 D7: the brief's own queue row outranks the transcript. A Pending brief is
             // direct, positive evidence about THIS task's own message; `started` is evidence about
-            // some prompt, and the uncorrelated incident is evidence about some turn.
+            // some prompt, and the uncorrelated incident is evidence about some turn. CARD-2582: a
+            // complete UserPrompt of the row's typed body in the span outranks the row in turn.
             var marker = DelegationReportFormatter.TaskMarker(task.Id);
             var briefRow = await _store.FindDeliveryBriefAsync(sessionId, task.DispatchedAt, marker, ct);
-            var briefNeverTyped = briefRow is { Status: QueuedMessageStatus.Pending };
+            var briefReceived = briefRow is { Status: QueuedMessageStatus.Pending }
+                && TranscriptPromptSpan.HasCompleteReceipt(span, briefRow.Body);
+            var briefNeverTyped = briefRow is { Status: QueuedMessageStatus.Pending } && !briefReceived;
+            if (briefReceived)
+            {
+                _logger.LogInformation(
+                    "Task {ShortId}: delivery watchdog found a complete UserPrompt receipt on session {SessionId}; "
+                    + "Pending queue row treated as stale (CARD-2582)",
+                    DelegationReportFormatter.Short(task.Id), sessionId);
+            }
 
             // CARD-0117 D8: decline to judge a provably-untyped brief on a provably-working session.
             // The queue row is a different subsystem from the transcript, so this is not the pair
@@ -2571,8 +2581,9 @@ public sealed partial class AgentTaskDispatcher
 
             // CARD-1149/1150. Arbitration uses the rows this method already loaded. A proven
             // recoverable debt is handed to the launch owner or held; anything unproven falls
-            // through to today's failure. The stopper gate below is separate.
-            if (await TryDeferRecoverableDispatchDebtAsync(
+            // through to today's failure. The stopper gate below is separate. A received brief
+            // (CARD-2582 D-4) is not dispatch debt: recovery would retype a delivered brief.
+            if (!briefReceived && await TryDeferRecoverableDispatchDebtAsync(
                     task,
                     sessionSnap?.Status,
                     sessionSnap?.FailureReason,

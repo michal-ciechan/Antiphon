@@ -225,7 +225,10 @@ internal static class TranscriptPromptSpan
     /// text contains the whole of <paramref name="typedBody"/>. That is the transcript-confirmed
     /// delivery verdict for a queue row, and it outranks the row's own status.
     /// </summary>
-    internal static bool HasCompleteReceipt(Result span, string? typedBody) => false;
+    internal static bool HasCompleteReceipt(Result span, string? typedBody) =>
+        PromptSubmissionMatch.RequiresTextMatch(typedBody)
+        && span.TurnPrompts.Any(row => row.Kind == TranscriptKinds.UserPrompt
+            && PromptSubmissionMatch.IsCompleteIn(typedBody, row.Text));
 
     /// <summary>
     /// A prompt record that no one typed as a prompt. SETTLEMENT AND the delivery watchdog
