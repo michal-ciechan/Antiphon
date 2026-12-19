@@ -6,7 +6,14 @@ namespace Antiphon.Checkpoints;
 
 public static class Program
 {
-    public static Task<int> Main(string[] args) => MainAsync(args);
+    public static Task<int> Main(string[] args)
+    {
+        // Group-110 round 41: the git config/var probes of the in-process reads share this process's console where it
+        // has one, as every other git child of the tool does (CheckpointProcessRunner.ChildNeedsOwnConsole): no
+        // conhost.exe each. The server and the session runner never opt in (GitProbeConsole).
+        Antiphon.GitInProcess.GitProbeConsole.ShareHostConsole();
+        return MainAsync(args);
+    }
 
     public static async Task<int> MainAsync(string[] args,
         Func<ConsoleCancelEventHandler, IDisposable>? subscribe = null,

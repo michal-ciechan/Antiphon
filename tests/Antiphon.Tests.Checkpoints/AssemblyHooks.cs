@@ -33,6 +33,9 @@ internal static class AssemblyHooks
         foreach (var name in QuietDotnetVariables)
             if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable(name)))
                 Environment.SetEnvironmentVariable(name, "1");
+        // Round 41: the tool's own start setting (Program.Main), so the in-process git probes run as in the tool: they
+        // share this host's console, no conhost.exe each.
+        Antiphon.GitInProcess.GitProbeConsole.ShareHostConsole();
         CheckpointTempSweepAssemblyHook.Sweep();
         CheckpointTempSweepAssemblyHook.RecordSelectedRoster(context);
     }

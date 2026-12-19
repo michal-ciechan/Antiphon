@@ -354,7 +354,7 @@ internal static class GitRemoteConfigView
     {
         var start = new ProcessStartInfo("git")
         {
-            WorkingDirectory = probeDirectory, UseShellExecute = false, CreateNoWindow = true,
+            WorkingDirectory = probeDirectory, UseShellExecute = false,
             RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
         };
         start.Environment.Clear();
@@ -369,16 +369,7 @@ internal static class GitRemoteConfigView
             }
         start.Environment["GIT_CEILING_DIRECTORIES"] = Path.GetDirectoryName(probeDirectory);
         foreach (var arg in arguments) start.ArgumentList.Add(arg);
-        try
-        {
-            using var process = Process.Start(start)!;
-            process.StandardInput.Close();
-            // Dedicated reader threads, as in GitStatusConfigAgreement.Run: this probe blocks its (often pool) caller.
-            var read = Task.Factory.StartNew(() => process.StandardOutput.ReadToEnd(), TaskCreationOptions.LongRunning);
-            _ = Task.Factory.StartNew(() => process.StandardError.ReadToEnd(), TaskCreationOptions.LongRunning);
-            if (!process.WaitForExit(30_000)) { try { process.Kill(); } catch (InvalidOperationException) { } return null; }
-            return (read.GetAwaiter().GetResult(), process.ExitCode);
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { return null; }
+        // The run and its console, as in GitStatusConfigAgreement: GitProbeConsole.
+        return GitProbeConsole.Run(start);
     }
 }
