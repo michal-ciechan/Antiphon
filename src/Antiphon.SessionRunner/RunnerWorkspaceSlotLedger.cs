@@ -38,6 +38,10 @@ public sealed class WorkspaceSlotRecord
     public string? Sha { get; set; }
     public bool Cold { get; set; }
     public DateTimeOffset? LeasedAt { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? TransitionStartedAtUtc { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? ReleaseRequestedAtUtc { get; set; }
     public DateTimeOffset? IdleSince { get; set; }
     public string CreatedAs { get; set; } = "base";
     public Guid? CreatedByTask { get; set; }
@@ -168,7 +172,7 @@ public sealed class RunnerWorkspaceSlotLedger(string stateRoot) : IDisposable
         {
             RequirePlainEntry(StateRoot, directory: true);
             RequirePlainEntry(LedgerPath, directory: false);
-            var state = LoadDirect() ?? new();
+            var state = LoadIfPresent() ?? new();
             if (state.Owner is not null)
                 RequireHeader(state, expected);
             else if (state.Slots.Count != 0 || state.QuarantinedDirectories.Count != 0)
@@ -207,13 +211,14 @@ public sealed class RunnerWorkspaceSlotLedger(string stateRoot) : IDisposable
     {
         RequireOwner();
         var state = IsDirect
-            ? LoadDirect() ?? throw new InvalidDataException("Workspace slot ledger is missing.")
+            ? LoadIfPresent() ?? throw new InvalidDataException("Workspace slot ledger is missing.")
             : File.Exists(LedgerPath) ? Load() : new();
         RequireHeader(state, _owner);
         return state;
     }
 
-    private WorkspaceSlotLedgerState? LoadDirect()
+    // Unlike File.Exists, distinguish an absent ledger from an unreadable one when seeding diagnostics.
+    internal WorkspaceSlotLedgerState? LoadIfPresent()
     {
         try
         {

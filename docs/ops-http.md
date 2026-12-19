@@ -437,6 +437,17 @@ Authorization failures are **403**, not conflicts: `handoff_principal_denied`,
 
 ### Runner workspace slots (CARD-0824 S1)
 
+- Check `GET /api/session-runners/{runnerId}/status` for `workspaceSlotTransitions`.
+  The latest live heartbeat lists Leasing, Releasing and Rehoming lasting at least 300 seconds.
+  Each entry gives `slotId`, `generation`, `state`, `sinceUtc` and `ageSeconds`. An empty list
+  clears the warning. An absent field means unknown. A runner reading an older ledger
+  measures from first observation when the start time is missing.
+- Attention shows **Workspace slot delayed** for each overdue slot. Check the runner and
+  server logs for the same runner, slot, generation and task. A deferred release includes
+  the reason and request age through holder backoff, or an unknown age for older peers.
+  A matching release retry or the next slot mirror can resume an interrupted operation.
+  A slow live writer keeps its lock. This warning grants no cleanup or record-release
+  authority. Leave the directory and ledger intact.
 - `POST /api/session-runners/{runnerId}/workspace-slots/cold-reset` (operator token) with
   `{ "slots": ["ws-03", "ws-01"], "all": false, "reason": "...", "requester": "..." }` or
   `{ "all": true, ... }` forwards the list unchanged to the runner's `WorkspaceSlotColdReset`

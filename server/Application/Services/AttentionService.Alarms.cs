@@ -29,6 +29,21 @@ public sealed partial class AttentionService
             .ToList();
     }
 
+    private IEnumerable<AttentionItemDto> BuildWorkspaceSlotTransitionItems()
+    {
+        foreach (var (runnerId, storeId, slot) in _runnerDirectory?.LiveWorkspaceSlotTransitions() ?? [])
+        {
+            yield return new AttentionItemDto(
+                AttentionKind.WorkspaceSlotTransitionStuck, AlertSeverity.Warning,
+                null, null, null, null,
+                $"Workspace slot {slot.SlotId} delayed on {runnerId}",
+                $"{slot.State} for {slot.AgeSeconds} seconds since {slot.SinceUtc:O}.",
+                $"Runner {runnerId}, store {storeId:D}, generation {slot.Generation}",
+                slot.SinceUtc.UtcDateTime, null, [],
+                ConditionKey: $"workspace-slot-transition:{runnerId}:{storeId:N}:{slot.SlotId}:{slot.Generation}");
+        }
+    }
+
     private static List<AttentionItemDto> BuildJournalStaleItems(RunnerAlarmSnapshot? snapshot)
     {
         var findings = snapshot?.Journals;

@@ -297,6 +297,7 @@ public sealed partial class AttentionService
         items.AddRange(await BuildZombieCensusItemsAsync(ct));
         var alarmSnapshot = _alarms?.Current;
         items.AddRange(BuildRunnerUnavailableItems(alarmSnapshot));
+        items.AddRange(BuildWorkspaceSlotTransitionItems());
         items.AddRange(BuildJournalStaleItems(alarmSnapshot));
         items.AddRange(BuildWorkspaceDiskLowItems(_timeProvider.GetUtcNow()));
         items.AddRange(BuildHostIoWaitItems(_hostIoWaitAttention?.Snapshot() ?? []));

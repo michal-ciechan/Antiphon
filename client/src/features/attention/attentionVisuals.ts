@@ -64,6 +64,10 @@ export const ATTENTION_VISUALS: Record<AttentionKind, AttentionVisual> = {
     label: 'Runner reset', color: 'warning', icon: TbPlugConnectedX,
     hint: 'An operator reset force-retired a runner and killed its live sessions in the last 24 hours. The evidence names each session, its age and whether the server knew it.',
   },
+  WorkspaceSlotTransitionStuck: {
+    label: 'Workspace slot delayed', color: 'warning', icon: TbClockPause,
+    hint: 'The runner has spent at least five minutes leasing, releasing or re-homing a workspace slot. Check the runner status and release logs.',
+  },
   WorkspaceDiskLow: {
     label: 'Worktree disk low', color: 'warning', icon: TbAlertTriangle,
     hint: 'The worktree volume of an allow-listed Linux runner crossed the configured used percentage in a fresh host sample. Report only - nothing is deleted.',

@@ -423,6 +423,9 @@ public enum AttentionKind
     /// session with its age and <c>server=known</c> or <c>server=absent</c>.
     /// </summary>
     OperatorRunnerReset = 67,
+
+    /// <summary>Runner observation of a delayed workspace slot transition. Warning only.</summary>
+    WorkspaceSlotTransitionStuck = 68,
 }
 
 /// <summary>

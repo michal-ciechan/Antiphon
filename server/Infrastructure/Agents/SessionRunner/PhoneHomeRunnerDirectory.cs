@@ -841,6 +841,23 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
             return slot.LastRecovered is null;
     }
 
+    private IReadOnlyList<WorkspaceSlotTransition>? CurrentTransitions(PhoneHomeLiveConnection? live) =>
+        live is { SocketOpen: true } && !live.IsLeaseExpired(TimeSpan.FromSeconds(_settings.LeaseSeconds))
+            && IsCurrent(live) ? live.WorkspaceSlotTransitions : null;
+
+    public IReadOnlyList<(string RunnerId, Guid StoreId, WorkspaceSlotTransition Transition)> LiveWorkspaceSlotTransitions()
+    {
+        var rows = new List<(string, Guid, WorkspaceSlotTransition)>();
+        foreach (var slot in _slots.Values)
+        {
+            var live = SnapshotOf(slot);
+            if (live is not null && CurrentTransitions(live) is { } transitions)
+                foreach (var transition in transitions)
+                    rows.Add((live.RunnerId, live.RunnerStoreId, transition));
+        }
+        return rows;
+    }
+
     public PhoneHomeRunnerStatusDto Status(string runnerId)
     {
         if (RunnerRequestIntent.IsDesktopAlias(runnerId))
@@ -917,7 +934,10 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
             CodexCliVersionError: _kindIntegrations.For(AgentKind.Codex).CliVersionDisplayError(cli, _clock.GetUtcNow()),
             CodexCliVersionStale: _kindIntegrations.For(AgentKind.Codex).CliVersionDisplayStale(cli, _clock.GetUtcNow()),
             EventMode: live is null ? null : live.EventWindow is null ? "legacy" : "window-v1",
-            RepositoryMaintenance: maintenance);
+            RepositoryMaintenance: maintenance)
+        {
+            WorkspaceSlotTransitions = CurrentTransitions(live),
+        };
     }
 
     /// <summary>Null when this process has no database. Otherwise every non-terminal bound session and every queued unlaunched task.</summary>

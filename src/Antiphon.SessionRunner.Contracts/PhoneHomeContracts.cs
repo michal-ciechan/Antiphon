@@ -257,6 +257,9 @@ public sealed record PhoneHomeCapacityHeartbeat(int Capacity, RunnerCodexCliVers
     RunnerHostStatsDto? HostStats = null)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<WorkspaceSlotTransition>? WorkspaceSlotTransitions { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RunnerHerdrObservationDto? Herdr { get; init; }
 }
 
@@ -814,6 +817,9 @@ public sealed record PhoneHomeRunnerStatusDto(
     RunnerRepositoryMaintenanceStatus? RepositoryMaintenance = null)
 {
     public RunnerLoadShadowDto? Load { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<WorkspaceSlotTransition>? WorkspaceSlotTransitions { get; init; }
 }
 
 /// <summary>Opaque custody for one read. Only the runner has the provider identity and home.</summary>

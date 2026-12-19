@@ -80,7 +80,15 @@ public sealed record PhoneHomeWorkspaceSlotReleaseRequest(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool TaskSettled = false);
 
 /// <summary><c>Outcome</c> is released, already_free, deferred or quarantined.</summary>
-public sealed record PhoneHomeWorkspaceSlotReleaseResponse(string Outcome, string SlotId, int Generation, string? Detail = null);
+public sealed record PhoneHomeWorkspaceSlotReleaseResponse(string Outcome, string SlotId, int Generation, string? Detail = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? AgeSeconds { get; init; }
+}
+
+/// <summary>Runner-clock observation only. A delay does not establish that the writer has exited.</summary>
+public sealed record WorkspaceSlotTransition(
+    string SlotId, int Generation, string State, DateTimeOffset SinceUtc, long AgeSeconds);
 
 /// <summary>CARD-0824 S1 D-C. Slots is a list of slot ids, or null with <c>All</c> true.</summary>
 public sealed record PhoneHomeWorkspaceSlotColdResetRequest(
