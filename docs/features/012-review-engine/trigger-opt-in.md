@@ -496,8 +496,9 @@ decision record keeps the deciding file, or the first one when there are many.
 
 **Cost.**
 - The changed-file list is already read for path filters; it is cached by PR head.
-- CODEOWNERS is read once per base SHA and cached; a push to the default branch that touches CODEOWNERS drops the
-  cache, as phase 2's layer-team refresh does.
+- CODEOWNERS is read once per base SHA and cached; a file at a commit never changes, so a push keeps it. A push to the
+  default branch that may have changed CODEOWNERS drops the default branch's copy (CARD-2575, see the store section of
+  [api.md](api.md#on-disk-store-for-cached-remote-data-github-323)).
 - None of this runs unless an applicable rule uses `paths`, `owners` or `appliesTo: [owners]`, so repos without them
   cost nothing extra.
 - PRs with very many changed files are capped: the first 3,000 files, as the code host lists them. Beyond that the

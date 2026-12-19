@@ -90,6 +90,7 @@ const ALL_KINDS: AttentionKind[] = [
   'FailedTaskSessionHeld',
   'CeilingHold',
   'WorkspaceDiskLow',
+  'WorkspaceSlotTransitionStuck',
   'OperatorRunnerReset',
   'WorkspaceSlotPoolDegraded',
 ]
@@ -117,6 +118,14 @@ describe('attentionVisuals', () => {
     expect(visual.color).toBe('warning')
     expect(visual.label).toMatch(/pool/i)
     expect(visual.hint).toMatch(/quarantin/i)
+  })
+
+  it('C2546 draws a delayed workspace slot as a warning for review', () => {
+    const kind = 'WorkspaceSlotTransitionStuck'
+    const visual = visualOf(kind)
+    expect(visual.label).toBe('Workspace slot delayed')
+    expect(visual.color).toBe('warning')
+    expect(homeBucketOf(item({ kind, severity: 'Warning' }))).toBe('review')
   })
 
   it('draws TaskInputUnreadable as a warning with a task target', () => {

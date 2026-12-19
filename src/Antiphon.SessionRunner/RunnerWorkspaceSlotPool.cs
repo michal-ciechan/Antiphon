@@ -7,7 +7,8 @@ namespace Antiphon.SessionRunner;
 
 /// <summary>A lease request after the runner's admission (name, sha, branch, repository) passed.</summary>
 public sealed record WorkspaceSlotLeaseRequest(
-    Guid TaskId, Guid PreparationId, string Branch, string Sha, bool Cold = false, int? BoundAttempt = null);
+    Guid TaskId, Guid PreparationId, string Branch, string Sha, bool Cold = false, int? BoundAttempt = null,
+    WorkspaceSlotRecipient? Recipient = null);
 
 public sealed record WorkspaceSlotLease(string SlotId, int Generation, string Path);
 
@@ -46,6 +47,10 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     private readonly RunnerRepositoryActivity? _activity;
     private readonly ILogger? _logger;
     private TaskCompletionSource _freed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private const long TransitionWarningSeconds = 300;
+    private volatile WorkspaceSlotTransition[]? _transitions;
+    private DateTimeOffset? _legacySince;
+    internal string? RunnerId { get; set; }
 
     public RunnerWorkspaceSlotPool(
         RunnerWorkspaceService service, PhoneHomeWorkspaceSlotSettings settings, int capacity,
@@ -86,6 +91,68 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
     public WorkspaceSlotLedgerState Ledger() => _ledger.Read();
 
+    // After adoption, before the first connection. A missing ledger is a known empty pool.
+    internal void SeedTransitions()
+    {
+        try { _transitions = CaptureTransitions(_ledger.LoadIfPresent() ?? new()); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
+        {
+            _transitions = null;
+            _logger?.LogWarning(ex, "Could not read workspace slot transitions for runner {Runner}", RunnerId);
+        }
+    }
+
+    // The heartbeat only reads a published snapshot. It never waits for Git or the writer.
+    internal IReadOnlyList<WorkspaceSlotTransition>? OverdueTransitions()
+    {
+        var now = _clock.GetUtcNow();
+        return _transitions?.Select(row => row with { AgeSeconds = AgeSeconds(now, row.SinceUtc) })
+            .Where(row => row.AgeSeconds >= TransitionWarningSeconds).ToArray();
+    }
+
+    private static long AgeSeconds(DateTimeOffset now, DateTimeOffset since) =>
+        Math.Max(0, (now - since).Ticks / TimeSpan.TicksPerSecond);
+
+    private static bool IsTransition(WorkspaceSlotRecord slot) =>
+        slot.State is WorkspaceSlotStates.Leasing or WorkspaceSlotStates.Releasing or WorkspaceSlotStates.Rehoming;
+
+    private void BeginTransition(WorkspaceSlotRecord slot, string state)
+    {
+        if (!_ledger.IsDirect && slot.State != state)
+            slot.TransitionStartedAtUtc = _clock.GetUtcNow();
+        slot.State = state;
+    }
+
+    private WorkspaceSlotTransition[] CaptureTransitions(WorkspaceSlotLedgerState state)
+    {
+        var rows = new List<WorkspaceSlotTransition>();
+        foreach (var slot in state.Slots)
+        {
+            if (slot is null)
+                throw new InvalidDataException("Unreadable workspace slot record.");
+            if (!slot.ReleaseRequested || IsReleased(slot))
+                slot.ReleaseRequestedAtUtc = null;
+            if (!IsTransition(slot))
+            {
+                slot.TransitionStartedAtUtc = null;
+                continue;
+            }
+
+            // All undated rows predate this pool. Carry the first observation through unrelated writes.
+            slot.TransitionStartedAtUtc ??= _legacySince ??= _clock.GetUtcNow();
+            rows.Add(new(slot.Id, slot.LeaseGeneration, slot.State, slot.TransitionStartedAtUtc.Value, 0));
+        }
+        return rows.ToArray();
+    }
+
+    // Called under the ledger lock. Publish only after the atomic replace succeeds.
+    private void WriteLedger(WorkspaceSlotLedgerState state)
+    {
+        var transitions = _ledger.IsDirect ? null : CaptureTransitions(state);
+        _ledger.Write(state);
+        _transitions = transitions;
+    }
+
     internal void OpenDirect(Func<Guid> store) =>
         _ledger.OpenDirect(_service.AllowedRoot, _service.PrimaryRepository, store);
 
@@ -112,6 +179,10 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     {
         PhaseCut?.Invoke("enter");
         var current = _ledger.Read();
+        // Startup can leave a failed transition in custody. Even a new preparation
+        // for that task must not take a free sibling while the first lease is unresolved.
+        if (request.Recipient is not null && current.Slots.Any(s => s.TaskId == request.TaskId && IsTransition(s)))
+            throw Refuse("Workspace slot recovery is incomplete for task " + request.TaskId);
         // D-A replay: a lost reply resends the same preparation and gets the same slot back.
         var replay = current.Slots.FirstOrDefault(slot => slot.State == WorkspaceSlotStates.Leased
             && slot.TaskId == request.TaskId && slot.PreparationId == request.PreparationId);
@@ -141,10 +212,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             PhaseCut?.Invoke("leasing");
             if (created)
             {
-                var add = await RepositoryGitAsync(ct, "worktree", "add", "--detach", slot.Path, request.Sha);
-                if (add.ExitCode != 0 || !await StampDirectoryAsync(slot.Path, slot.Id, slot.DirectoryGeneration, ct))
+                if (await AddDirectoryAsync(slot.Id, slot.Path, slot.Creation!, ct) is { } error)
                 {
-                    await MutateAsync(state => Fail(state, slot.Id, "creation failed: " + Bound(add.Stderr)));
+                    await MutateAsync(state => Fail(state, slot.Id, "creation failed: " + error));
                     continue;
                 }
             }
@@ -172,6 +242,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             await MutateAsync(state =>
             {
                 var record = state.Slot(slot.Id)!;
+                record.Creation = null;
                 record.State = WorkspaceSlotStates.Leased;
                 if (request.BoundAttempt is { } admittedAttempt)
                 {
@@ -252,8 +323,10 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 if (picked is not null)
                 {
                     PhaseCut?.Invoke("picked");
-                    picked.State = WorkspaceSlotStates.Leasing;
+                    BeginTransition(picked, WorkspaceSlotStates.Leasing);
+                    picked.Creation = created ? new(picked.DirectoryGeneration, request.Sha) : null;
                     picked.TaskId = request.TaskId;
+                    picked.Recipient = request.Recipient;
                     picked.PreparationId = request.PreparationId;
                     picked.BoundAttempt = request.BoundAttempt;
                     picked.Branch = request.Branch;
@@ -266,7 +339,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                     picked.ReleaseRequested = false;
                     picked.SettledRelease = false;
                     picked.Detail = null;
-                    _ledger.Write(state);
+                    WriteLedger(state);
                     return (Clone(picked), created);
                 }
             }
@@ -356,20 +429,44 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         WriteStamp(owned.AdminDir, slot.Id, slot.DirectoryGeneration, slot.LeaseGeneration, request.TaskId, request.PreparationId);
     }
 
-    /// <summary>D-1: a directory the pool just created carries its owner stamp before any later reset proves ownership.</summary>
-    private async Task<bool> StampDirectoryAsync(string path, string slotId, int directoryGeneration, CancellationToken ct)
+    private async Task<string?> AddDirectoryAsync(string slotId, string path, WorkspaceSlotCreation creation, CancellationToken ct)
     {
+        var add = await RepositoryGitAsync(ct, "worktree", "add", "--detach", path, creation.Sha);
+        if (add.ExitCode != 0)
+            return Bound(add.Stderr);
+        if (creation.Generation > 1)
+            PhaseCut?.Invoke("replacement-added");
         if (await GitDirectoryAsync(path, ct) is not { } gitDir)
-            return false;
+            return "git directory unreadable";
         try
         {
-            WriteStamp(gitDir, slotId, directoryGeneration, 0, null, null);
-            return true;
+            WriteStamp(gitDir, slotId, creation.Generation, 0, null, null);
+            return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return false;
+            return "owner stamp failed: " + Bound(ex.Message);
         }
+    }
+
+    // File.Exists also returns false on access failures. A dangling link or an unreadable
+    // registration must never authorize an add over an interrupted creation.
+    private static bool MissingEntry(string path)
+    {
+        try { File.GetAttributes(path); return false; }
+        catch (FileNotFoundException) { return true; }
+        catch (DirectoryNotFoundException) { return true; }
+    }
+
+    private async Task<bool> UncreatedAsync(string path, CancellationToken ct)
+    {
+        if (!MissingEntry(path))
+            return false;
+        var listed = await RepositoryGitAsync(ct, "worktree", "list", "--porcelain", "-z");
+        if (listed.ExitCode != 0 || listed.Stderr.Length != 0 || !listed.Stdout.StartsWith("worktree ", StringComparison.Ordinal))
+            throw new IOException("Cannot establish workspace slot registration absence.");
+        return !listed.Stdout.Split('\0').Any(field => field.StartsWith("worktree ", StringComparison.Ordinal)
+            && RunnerWorkspaceService.PathsEqual(field["worktree ".Length..], path));
     }
 
     private static void WriteStamp(string gitDir, string slotId, int directoryGeneration, int leaseGeneration, Guid? task, Guid? preparation)
@@ -423,20 +520,20 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     public async Task<PhoneHomeWorkspaceSlotReleaseResponse> ReleaseAsync(
         PhoneHomeWorkspaceSlotReleaseRequest request, CancellationToken ct)
     {
-        string? immediate = null;
         await _lock.WaitAsync(ct);
         try
         {
             var state = _ledger.Read();
             var slot = state.Slot(request.SlotId) ?? throw Refuse(WorkspaceSlotCodes.UnknownSlot);
             if (IsReleased(slot) && slot.LeaseGeneration == request.Generation && slot.LastTaskId == request.TaskId)
-                return new PhoneHomeWorkspaceSlotReleaseResponse("already_free", slot.Id, slot.LeaseGeneration);
+                return new PhoneHomeWorkspaceSlotReleaseResponse("already_free", slot.Id, slot.LeaseGeneration)
+                    { Settlement = state.Settlement(request) };
             if (slot.LeaseGeneration != request.Generation)
                 throw Refuse(WorkspaceSlotCodes.GenerationMismatch);
             if (slot.TaskId != request.TaskId)
                 throw Refuse(WorkspaceSlotCodes.TaskMismatch);
             if (slot.State == WorkspaceSlotStates.Releasing)
-                return new PhoneHomeWorkspaceSlotReleaseResponse("deferred", slot.Id, slot.LeaseGeneration, "release in progress");
+                return Deferred(slot, "release in progress");
             if (slot.State != WorkspaceSlotStates.Leased)
                 throw Refuse("Slot " + slot.Id + " is " + slot.State + ", not leased.");
             var waiting = slot.ReleaseRequested && slot.NextLingerAt > _clock.GetUtcNow();
@@ -444,19 +541,29 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             {
                 slot.SettledRelease |= request.TaskSettled;
                 slot.ReleaseRequested = true;
-                _ledger.Write(state);
+                if (!_ledger.IsDirect)
+                    slot.ReleaseRequestedAtUtc ??= _clock.GetUtcNow();
+                WriteLedger(state);
             }
             if (waiting)
-                immediate = slot.LingerAttempts.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return Deferred(slot, slot.LingerAttempts.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
         finally
         {
             _lock.Release();
         }
 
-        if (immediate is not null)
-            return new PhoneHomeWorkspaceSlotReleaseResponse("deferred", request.SlotId, request.Generation, immediate);
         return await SettleAsync(request.SlotId, allowDefer: true, ct);
+    }
+
+    private PhoneHomeWorkspaceSlotReleaseResponse Deferred(WorkspaceSlotRecord slot, string reason)
+    {
+        var since = slot.ReleaseRequestedAtUtc ?? slot.TransitionStartedAtUtc;
+        long? age = since is null ? null : AgeSeconds(_clock.GetUtcNow(), since.Value);
+        _logger?.LogInformation(
+            "Workspace slot release deferred on runner {Runner} slot {Slot} generation {Generation} task {Task} ageSeconds={AgeSeconds} reason={Reason}",
+            RunnerId, slot.Id, slot.LeaseGeneration, slot.TaskId, (object?)age ?? "unknown", reason);
+        return new("deferred", slot.Id, slot.LeaseGeneration, reason) { AgeSeconds = age };
     }
 
     /// <summary>
@@ -473,7 +580,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                     && entry.Path == record.Path && entry.DirectoryGeneration == record.DirectoryGeneration
                     && entry.TaskId == record.TaskId
                     && (entry.SettledLeaseGeneration is null || entry.SettledLeaseGeneration == record.LeaseGeneration));
-            record.State = WorkspaceSlotStates.Releasing;
+            BeginTransition(record, WorkspaceSlotStates.Releasing);
+            record.Creation = null;
             record.ColdResetPending = ActiveColdReset(record);
             return (Clone(record), resumingQuarantine);
         });
@@ -526,8 +634,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 record.NextLingerAt = _clock.GetUtcNow() + Backoff(attempts);
                 record.Detail = detail;
             });
-            return new PhoneHomeWorkspaceSlotReleaseResponse("deferred", slot.Id, slot.LeaseGeneration,
-                attempts.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return Deferred(slot, attempts.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
 
         var fetchedPublished = new System.Runtime.CompilerServices.StrongBox<string>();
@@ -583,7 +690,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         await MutateAsync(state =>
         {
             var record = state.Slot(slotId)!;
-            MarkFree(record);
+            MarkFree(state, record);
             record.LastResetKind = cold ? "cold" : "warm";
             if (cold && record.ColdResetPending is { } pending)
             {
@@ -604,9 +711,21 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         _ => TimeSpan.FromMinutes(5),
     };
 
-    private void MarkFree(WorkspaceSlotRecord record)
+    // Commit the receipt in the same atomic write that ends the transition, before reuse can wake.
+    // A failed preparation or a maintenance reset has no server release obligation.
+    private static void RecordSettlement(WorkspaceSlotLedgerState state, WorkspaceSlotRecord record, string outcome)
     {
+        if (record.ReleaseRequested && record.TaskId is Guid task && record.Recipient is { } recipient)
+            (state.Settlements ??= []).Add(new(recipient.RunnerId, recipient.StoreId, record.Id,
+                record.LeaseGeneration, task, outcome));
+    }
+
+    private void MarkFree(WorkspaceSlotLedgerState state, WorkspaceSlotRecord record)
+    {
+        RecordSettlement(state, record, record.State == WorkspaceSlotStates.Rehoming ? "quarantined" : "released");
+        record.Recipient = null;
         record.State = WorkspaceSlotStates.Free;
+        record.Creation = null;
         record.IdleSince = _clock.GetUtcNow();
         if (record.TaskId is { } task)
             record.LastTaskId = task;
@@ -794,8 +913,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
     private sealed record Failure(string Class, string Reason, string Detail);
 
-    /// <summary>A slot directory proven to be this slot's own worktree, and its registration (admin) directory.</summary>
-    private sealed record Owned(string Path, string AdminDir);
+    private sealed record Owned(string Path, string AdminDir, bool NeedsStamp = false);
 
     /// <summary>
     /// D-1 (review 3a354688). Read-only proof, required before any checkout, clean, update-ref or file delete,
@@ -805,7 +923,11 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     /// registration's <c>gitdir</c> back-pointer names this directory's <c>.git</c> (never a sibling's); and the
     /// pool's owner stamp there names this slot id and directory generation. Any doubt is a failure.
     /// </summary>
-    private (Owned? Owned, Failure? Failure) ProveOwnership(WorkspaceSlotRecord slot, bool requireLease = false)
+    private (Owned? Owned, Failure? Failure) ProveOwnership(WorkspaceSlotRecord slot, bool requireLease = false) =>
+        InspectRegistration(slot, requireLease, pendingReplacement: false);
+
+    private (Owned? Owned, Failure? Failure) InspectRegistration(
+        WorkspaceSlotRecord slot, bool requireLease, bool pendingReplacement)
     {
         static (Owned?, Failure?) Broken(string detail) => (null, new Failure("filesystem", "identity", detail));
         try
@@ -847,6 +969,10 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 || !RunnerWorkspaceService.PathsEqual(realBack, realDotGit))
                 return Broken("registration " + admin + " belongs to " + backTarget + ", not " + dotGit);
             var stamp = RunnerWorkspaceBindingStore.OwnerStampPath(admin);
+            // Only the read-only inspection of a journalled replacement can see an
+            // incomplete add. No checkout, reset or disposal accepts a missing stamp.
+            if (pendingReplacement && MissingEntry(stamp))
+                return (new Owned(path, Normalize(realAdmin), NeedsStamp: true), null);
             if (!File.Exists(stamp) || IsLink(stamp))
                 return Broken("registration " + admin + " has no owner stamp");
             using var json = JsonDocument.Parse(File.ReadAllText(stamp));
@@ -943,10 +1069,16 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     private async Task<Failure?> CheckFreeAsync(WorkspaceSlotRecord slot, CancellationToken ct,
         System.Runtime.CompilerServices.StrongBox<int>? resetScans = null)
     {
-        var path = slot.Path;
         var (owned, broken) = ProveOwnership(slot);
         if (owned is null)
             return broken;
+        return await CheckFreeContentsAsync(owned, ct, resetScans);
+    }
+
+    private async Task<Failure?> CheckFreeContentsAsync(Owned owned, CancellationToken ct,
+        System.Runtime.CompilerServices.StrongBox<int>? resetScans = null)
+    {
+        var path = owned.Path;
         var gitDir = owned.AdminDir;
         if ((await SlotGitAsync(path, ct, "symbolic-ref", "-q", "HEAD")).ExitCode == 0)
             return new Failure("custody", "attached", "HEAD is on a branch");
@@ -1306,6 +1438,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             if (quarantine is not null)
                 RecordQuarantine(state, quarantine);
             var record = state.Slot(slotId)!;
+            record.Creation = null;
             CompleteDirectColdReset(state, record, "quarantined");
             var now = _clock.GetUtcNow();
             record.Rehomes.RemoveAll(at => at < now - TimeSpan.FromHours(24));
@@ -1314,13 +1447,14 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 record.LastTaskId = task;
             if (record.Rehomes.Count > Settings.MaxRehomesPerSlotPerDay)
             {
+                RecordSettlement(state, record, "quarantined");
                 record.State = WorkspaceSlotStates.Retired;
                 record.Detail = "re-homed " + record.Rehomes.Count + " times in 24 h";
                 Attention(state, WorkspaceSlotCodes.Retired, record.Id, record.Path, record.Detail);
                 return true;
             }
 
-            record.State = WorkspaceSlotStates.Rehoming;
+            BeginTransition(record, WorkspaceSlotStates.Rehoming);
             return false;
         });
         PhaseCut?.Invoke("quarantine-recorded");
@@ -1389,7 +1523,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         string published;
         try
         {
-            published = await PublishedShaAsync(ct);
+            published = slot.Creation?.Sha ?? await PublishedShaAsync(ct);
         }
         catch (PhoneHomeAdmissionException ex)
         {
@@ -1397,27 +1531,51 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             return;
         }
 
+        string ReplacementPath(int number) => _service.WorktreeRoot + "/" + slot.Id + "-d"
+            + number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        // Keep the old quarantine in place. A cut anywhere from add to the Free write
+        // resumes the exact reserved generation and consumes no extra attempt.
         var generation = slot.DirectoryGeneration;
-        for (var tries = 0; tries < 2; tries++)
+        QuarantinedDirectoryRecord? residue = null;
+        for (var attempt = slot.Creation?.Attempt ?? 1; attempt <= 2; attempt++)
         {
-            generation++;
-            var path = _service.WorktreeRoot + "/" + slot.Id + "-d" + generation.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            while (Directory.Exists(path))
+            var creation = slot.Creation;
+            if (creation is null)
             {
-                generation++;
-                path = _service.WorktreeRoot + "/" + slot.Id + "-d" + generation.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                do { generation++; } while (!MissingEntry(ReplacementPath(generation)));
+                creation = new(generation, published, attempt);
+                await MutateAsync(state =>
+                {
+                    if (residue is not null)
+                        RecordQuarantine(state, residue);
+                    state.Slot(slotId)!.Creation = creation;
+                });
+                residue = null;
             }
 
-            var add = await RepositoryGitAsync(ct, "worktree", "add", "--detach", path, published);
-            if (add.ExitCode != 0 || !await StampDirectoryAsync(path, slot.Id, generation, ct))
+            generation = creation.Generation;
+            var path = ReplacementPath(generation);
+            var replacement = new WorkspaceSlotRecord { Id = slotId, Path = path, DirectoryGeneration = generation };
+            var resume = slot.Creation is not null && !await UncreatedAsync(path, ct);
+            var failure = resume
+                ? await ResumeReplacementAsync(replacement, creation.Sha, ct)
+                : await AddDirectoryAsync(slotId, path, creation, ct) is { } error
+                    ? new Failure("filesystem", "creation", error) : null;
+            if (failure is not null)
+            {
+                if (resume || !await UncreatedAsync(path, ct))
+                    residue = await PrepareQuarantineAsync(replacement, failure.Class, failure.Reason, failure.Detail, ct);
+                slot.Creation = null;
                 continue;
-            var created = generation;
+            }
+            PhaseCut?.Invoke("replacement-stamped");
             await MutateAsync(state =>
             {
                 var record = state.Slot(slotId)!;
-                MarkFree(record);
+                MarkFree(state, record);
                 record.Path = path;
-                record.DirectoryGeneration = created;
+                record.DirectoryGeneration = creation.Generation;
                 record.LastPreparationId = null;
                 record.LastResetKind = "rehome";
             });
@@ -1425,14 +1583,44 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             return;
         }
 
-        await MutateAsync(state => Fail(state, slotId, "both replacement directories failed"));
+        await MutateAsync(state =>
+        {
+            if (residue is not null)
+                RecordQuarantine(state, residue);
+            Fail(state, slotId, "both replacement directories failed");
+        });
+    }
+
+    private async Task<Failure?> ResumeReplacementAsync(WorkspaceSlotRecord replacement, string sha, CancellationToken ct)
+    {
+        var (registration, broken) = InspectRegistration(replacement, requireLease: false, pendingReplacement: true);
+        if (registration is null)
+            return broken;
+        var head = await SlotGitAsync(registration.Path, ct, "rev-parse", "HEAD");
+        if (head.ExitCode != 0 || head.Stdout.Trim() != sha)
+            return new("custody", "identity", "replacement HEAD differs from the recorded creation");
+        if (await CheckFreeContentsAsync(registration, ct) is { } failure)
+            return failure;
+        if (await UnpushedAsync(registration.Path, null, ct, fetch: false) is { } unpushed)
+            return new("custody", "unpushed", unpushed);
+        if (registration.NeedsStamp)
+            WriteStamp(registration.AdminDir, replacement.Id, replacement.DirectoryGeneration, 0, null, null);
+        return null;
     }
 
     private void Fail(WorkspaceSlotLedgerState state, string slotId, string detail)
     {
         var record = state.Slot(slotId)!;
+        if (record.State == WorkspaceSlotStates.Rehoming)
+        {
+            RecordSettlement(state, record, "quarantined");
+            _logger?.LogWarning(
+                "Workspace slot re-home failed on runner {Runner} slot {Slot} generation {Generation} task {Task} reason={Reason}",
+                RunnerId, slotId, record.LeaseGeneration, record.TaskId, detail);
+        }
         if (record.TaskId is { } task)
             record.LastTaskId = task;
+        record.Creation = null;
         record.State = WorkspaceSlotStates.Failed;
         record.Detail = detail;
         Attention(state, WorkspaceSlotCodes.RehomeFailed, record.Id, record.Path, detail);
@@ -2203,6 +2391,60 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         }
     }
 
+    // Only the phone-home dispatcher holding MutationLock can infer that a previous writer exited.
+    // A release can resume its own settlement, never an interrupted lease.
+    internal async Task<PhoneHomeWorkspaceSlotReleaseResponse?> RecoverReleaseAsync(
+        PhoneHomeWorkspaceSlotReleaseRequest request, CancellationToken ct)
+    {
+        var slot = ReadReleaseOwner(_ledger.Read(), request);
+        return slot.State is WorkspaceSlotStates.Releasing or WorkspaceSlotStates.Rehoming
+            ? await RecoverTransitionAsync(slot, isolateFailure: false, ct) : null;
+    }
+
+    internal async Task RecoverForMirrorAsync(Guid taskId, CancellationToken ct)
+    {
+        // The interrupted lease may never have returned coordinates. Try each row once, even
+        // after a sibling failed, but never issue another lease for an unresolved task.
+        var blocked = false;
+        foreach (var slot in _ledger.Read().Slots.Where(IsTransition))
+        {
+            if (await RecoverTransitionAsync(slot, isolateFailure: true, ct) is null)
+                blocked |= slot.TaskId == taskId;
+        }
+        if (blocked)
+            throw Refuse("Workspace slot recovery is incomplete for task " + taskId);
+    }
+
+    private async Task<PhoneHomeWorkspaceSlotReleaseResponse?> RecoverTransitionAsync(
+        WorkspaceSlotRecord slot, bool isolateFailure, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        try
+        {
+            // Only an unissued first lease has creation intent for its own directory.
+            // Finish that add before the ordinary settlement, including all custody checks.
+            if (slot.State == WorkspaceSlotStates.Leasing && slot.Creation is { Generation: 1 } initial
+                && slot.DirectoryGeneration == 1 && await UncreatedAsync(slot.Path, ct)
+                && await AddDirectoryAsync(slot.Id, slot.Path, initial, ct) is { } error)
+                throw new IOException("Interrupted slot creation failed: " + error);
+            if (slot.State != WorkspaceSlotStates.Rehoming)
+                return await SettleAsync(slot.Id, allowDefer: false, ct);
+
+            await RehomeAsync(slot.Id, ct);
+            return new("quarantined", slot.Id, slot.LeaseGeneration);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger?.LogWarning(ex,
+                "Workspace slot recovery failed on runner {Runner} slot {Slot} generation {Generation} task {Task} state {State}",
+                RunnerId, slot.Id, slot.LeaseGeneration, slot.TaskId, slot.State);
+            ct.ThrowIfCancellationRequested();
+            if (!isolateFailure)
+                throw;
+            return null;
+        }
+    }
+
     /// <summary>
     /// §3.5 crash recovery. Every slot in a transitional state, and every Leased slot the server did not
     /// confirm (when <paramref name="confirmed"/> is given), is settled by the release check: reset to Free
@@ -2220,14 +2462,12 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 case WorkspaceSlotStates.ColdResetting when _ledger.IsDirect && IsDirectResetInProgress(slot):
                     await FinishDirectColdResetAsync(slot, ct);
                     break;
-                case WorkspaceSlotStates.Leasing or WorkspaceSlotStates.Releasing or WorkspaceSlotStates.ColdResetting:
-                    await SettleAsync(slot.Id, allowDefer: false, ct);
+                case WorkspaceSlotStates.Leasing or WorkspaceSlotStates.Releasing or WorkspaceSlotStates.Rehoming:
+                    await RecoverTransitionAsync(slot, isolateFailure: confirmed is null && !_ledger.IsDirect, ct);
                     break;
+                case WorkspaceSlotStates.ColdResetting:
                 case WorkspaceSlotStates.Leased when confirmed is not null && !confirmed.Contains((slot.Id, slot.LeaseGeneration)):
                     await SettleAsync(slot.Id, allowDefer: false, ct);
-                    break;
-                case WorkspaceSlotStates.Rehoming:
-                    await RehomeAsync(slot.Id, ct);
                     break;
                 case WorkspaceSlotStates.Retiring:
                     await MutateAsync(state => state.Slot(slot.Id)!.State = WorkspaceSlotStates.Free);
@@ -2335,7 +2575,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         {
             var state = _ledger.Read();
             change(state);
-            _ledger.Write(state);
+            WriteLedger(state);
         }
         finally
         {
@@ -2350,7 +2590,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         {
             var state = _ledger.Read();
             var result = change(state);
-            _ledger.Write(state);
+            WriteLedger(state);
             return result;
         }
         finally
@@ -2366,7 +2606,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         {
             var state = _ledger.Read();
             change(state);
-            _ledger.Write(state);
+            WriteLedger(state);
         }
         finally
         {

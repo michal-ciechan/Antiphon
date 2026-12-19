@@ -1358,11 +1358,20 @@ only) deletes one key (`?key=`), every key under a prefix (`?prefix=`), or the w
   so a repository with no CODEOWNERS is not asked again for that commit. A file at a commit never changes, so the
   7 days are only for space. After a restart, owners for a commit already seen are resolved with no CODEOWNERS fetch.
   A read that fails counts as no file, as before, and is not kept.
-- *The default branch's copy* (the layer team, GitHub #271): the key is the repository and `#default-branch`; it keeps
-  the file (or none) with the tip SHA it was read at, for a day. Within that day a restart reads neither the branch nor
-  the file. A push to the default branch that touches a CODEOWNERS path drops it (and the repository's copies at each
-  commit), so the next read fetches the file once.
+- *The default branch's copy* (the layer team, GitHub #271): the key is the repository and `#default-branch`. It keeps
+  the winning location and its text (or that there is none) for the namespace's 7 days, with the file's ETag as the
+  entry's version. The answer is used for a day from when it was read, across restarts and in memory alike, with no
+  fetch. Then one check per repository (CARD-2575) reads `contents/{path}` with no ref, which follows the current
+  default branch, probing `.github/CODEOWNERS`, `CODEOWNERS` and `docs/CODEOWNERS` in order and sending the stored
+  ETag only to the location that issued it. A 304 keeps the copy and starts a new day; a 200 replaces the text and the
+  ETag. Only a 404 moves on to the next location. A failed check keeps the copy only as the next check's validator,
+  leaves the layer team unknown and checks again a day later; a failed first read keeps nothing. A team set on the
+  repository always wins. A host without this read falls back to the file at the branch tip.
+- *A push to the default branch* drops the default branch's copy when a listed commit adds, modifies or removes a
+  CODEOWNERS path. When the payload may omit commits (its `size` exceeds the list, there is no count and the list is at
+  GitHub's 2,048-commit limit, or the list is missing), one `before...after` compare decides: only a complete
+  comparison from `before` with no CODEOWNERS path on either side of a change keeps the copy; a failed, capped or
+  divergent comparison drops it. The decision is made before the route filter, so an unrouted repository's copy goes
+  too, and it waits for a read in flight so that read cannot write the old owners back. Copies at a commit are kept.
 
-Not built yet: conditional requests (an ETag revalidation once a day instead of a full read; the code host's file read
-has no ETag yet), the `before...head` compare for a push whose payload lists fewer commits than it carries, and the
-`pr-state` namespace (GitHub #324).
+Not built yet: the `pr-state` namespace (GitHub #324).

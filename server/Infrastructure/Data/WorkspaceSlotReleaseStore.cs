@@ -2,18 +2,78 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.SessionRunner.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Infrastructure.Data;
 
 public sealed class WorkspaceSlotReleaseStore(AppDbContext db) : IWorkspaceSlotReleaseStore
 {
+    // A preparation can be retried long after a replacement store's preparation was created.
+    // Read only committed lease successes. For pre-upgrade leases, keep both historical warning
+    // formats when the runner has at most one candidate. Never pick a store by preparation age.
+    private IQueryable<Release> Owed =>
+        from t in db.AgentTasks
+        where t.RemoteWorkspaceSlotId != null && t.RemoteWorkspaceSlotReleasedAt == null && t.RunnerId != null
+        from lease in db.AgentTaskEvents
+            .Where(e => e.AgentTaskId == t.Id && e.Type == AgentTaskEventType.WorkspaceSlotLeased)
+            .OrderByDescending(e => e.At).Take(1).DefaultIfEmpty()
+        let attempt = "slot " + t.RemoteWorkspaceSlotId + " generation " + (t.RemoteWorkspaceSlotGeneration ?? 0).ToString()
+            + " task attempt " + t.Attempt.ToString()
+        let runner = "runner '" + t.RunnerId + "' "
+        let prefix = attempt + " on " + runner + "preparation "
+        from binding in db.TaskWorktreeMirrorBindings
+            .Where(b => b.TaskId == t.Id && b.Attempt == t.Attempt && b.RunnerId == t.RunnerId
+                && (lease == null || lease.Detail == prefix + b.PreparationId.ToString()))
+            .DefaultIfEmpty()
+        let ambiguous = lease != null ? binding == null :
+            db.TaskWorktreeMirrorBindings.Any(b => b.TaskId == t.Id && b.Attempt == t.Attempt
+                && b.RunnerId == t.RunnerId && b.Id != binding.Id)
+            || t.Events.Any(e => e.Type == AgentTaskEventType.Warning
+                && e.Detail.StartsWith(WorkspaceSlotCodes.ReleaseRecorded + ": " + attempt + " on " + runner))
+        let key = lease == null ? prefix + (binding == null ? "legacy" : binding.PreparationId.ToString()) + " "
+            : lease.Detail + " lease " + lease.Id.ToString() + " "
+        select new Release
+        {
+            Task = t,
+            Key = key,
+            StoreId = binding == null ? null : binding.RunnerStoreId,
+            PreparationId = binding == null ? null : binding.PreparationId,
+            Ambiguous = ambiguous,
+            Stuck = t.Events.Any(e => e.Type == AgentTaskEventType.Warning
+                && (e.Detail.StartsWith(WorkspaceSlotCodes.ReleaseStuck + ": " + key + "was refused after ")
+                    || lease == null && (e.Detail.StartsWith(WorkspaceSlotCodes.ReleaseStuck + ": " + attempt + " is unknown to " + runner)
+                        || e.Detail.StartsWith(WorkspaceSlotCodes.ReleaseStuck + ": " + attempt + " was refused by " + runner)))),
+            Refusals = t.Events.Count(e => e.Type == AgentTaskEventType.Warning
+                && (e.Detail.StartsWith(WorkspaceSlotCodes.ReleaseUnknown + ": " + key + "was refused as ")
+                    || lease == null && (e.Detail.StartsWith(WorkspaceSlotCodes.ReleaseUnknown + ": " + attempt
+                            + " was refused as " + WorkspaceSlotCodes.UnknownSlot + " by " + runner)
+                        || e.Detail.StartsWith(WorkspaceSlotCodes.ReleaseUnknown + ": " + attempt
+                            + " was refused as " + WorkspaceSlotCodes.GenerationMismatch + " by " + runner)))),
+        };
+
+    private sealed class Release
+    {
+        public required AgentTask Task { get; init; }
+        public required string Key { get; init; }
+        public string? StoreId { get; init; }
+        public Guid? PreparationId { get; init; }
+        public bool Ambiguous { get; init; }
+        public bool Stuck { get; init; }
+        public int Refusals { get; init; }
+    }
+
     public Task<List<AgentTask>> ListOwedAsync(CancellationToken ct) =>
-        db.AgentTasks
-            .Where(t => t.RemoteWorkspaceSlotId != null && t.RemoteWorkspaceSlotReleasedAt == null && t.RunnerId != null)
-            .OrderBy(t => t.CompletedAt)
+        Owed.Where(r => !r.Ambiguous && !r.Stuck && r.Refusals < SlotReleaseHistory.RefusalLimit)
+            .OrderBy(r => r.Task.CompletedAt)
             .Take(50)
+            .Select(r => r.Task)
             .ToListAsync(ct);
+
+    internal Task<List<AmbiguousSlotRelease>> ListAmbiguousAsync(CancellationToken ct) =>
+        Owed.Where(r => r.Ambiguous)
+            .Select(r => new AmbiguousSlotRelease(r.Task.Id, r.Task.RunnerId!, r.Task.RemoteWorkspaceSlotId!,
+                r.Task.RemoteWorkspaceSlotGeneration, r.Task.Attempt)).Distinct().ToListAsync(ct);
 
     public Task<AgentTask?> FindTaskAsync(Guid taskId, CancellationToken ct) =>
         db.AgentTasks.SingleOrDefaultAsync(t => t.Id == taskId, ct);
@@ -21,6 +81,14 @@ public sealed class WorkspaceSlotReleaseStore(AppDbContext db) : IWorkspaceSlotR
     public Task<AgentTaskStatus?> ReadStatusAsync(Guid taskId, CancellationToken ct) =>
         db.AgentTasks.AsNoTracking().Where(t => t.Id == taskId)
             .Select(t => (AgentTaskStatus?)t.Status).SingleOrDefaultAsync(ct);
+
+    public Task<SlotReleaseHistory?> ReadHistoryAsync(AgentTask task, CancellationToken ct) =>
+        Owed.Where(r => !r.Ambiguous && r.Task.Id == task.Id && r.Task.ConcurrencyToken == task.ConcurrencyToken
+                && r.Task.Attempt == task.Attempt && r.Task.RunnerId == task.RunnerId
+                && r.Task.RemoteWorkspaceSlotId == task.RemoteWorkspaceSlotId
+                && r.Task.RemoteWorkspaceSlotGeneration == task.RemoteWorkspaceSlotGeneration)
+            .Select(r => new SlotReleaseHistory(r.Key, r.Refusals, r.Stuck, r.StoreId, r.PreparationId))
+            .SingleOrDefaultAsync(ct);
 
     public Task<int> CountWarningsAsync(Guid taskId, string prefix, CancellationToken ct) =>
         Warnings(taskId, prefix).CountAsync(ct);

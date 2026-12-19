@@ -204,12 +204,19 @@ internal sealed class C0824SlotScratch : IDisposable
                 fault.Hits++;
                 var shell = new ProcessStartInfo
                 {
-                    FileName = "/bin/sh",
+                    FileName = TestShell.ShellPath,
                     WorkingDirectory = scratch.Root,
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,
                 };
+                if (OperatingSystem.IsWindows())
+                {
+                    // Expand the diagnostic as data after the command has been parsed.
+                    shell.Environment["ANTIPHON_GIT_FAULT"] = fault.Stderr;
+                    shell.Arguments = $"/d /q /v:on /c 1>&2 echo(!ANTIPHON_GIT_FAULT!& exit /b {fault.ExitCode}";
+                    return Process.Start(shell);
+                }
                 shell.ArgumentList.Add("-c");
                 shell.ArgumentList.Add("printf '%s' \"$1\" >&2; exit \"$2\"");
                 shell.ArgumentList.Add("fault");
@@ -339,7 +346,7 @@ internal sealed class C0824SlotScratch : IDisposable
     }
 }
 
-/// <summary>A scripted git failure: the matched call runs <c>sh</c> printing the stderr and exiting.</summary>
+/// <summary>A scripted git failure. The platform shell prints the diagnostic to stderr and exits.</summary>
 internal sealed class GitFault(Func<string, string[], bool> match, string stderr, int remaining = 1, int exitCode = 1)
 {
     public Func<string, string[], bool> Match { get; } = match;

@@ -21,8 +21,9 @@ internal sealed class RemoteWorkspacePreparationPersistence(AppDbContext db, Rem
         RemoteWorkspaceService.CaptureMirrorBindingAsync(new RemoteWorkspaceStore(Context), new EfUnitOfWork(Context),
             new RemoteWorkspaceReadiness(new RemoteWorkspaceReadinessStore(Context), new EfUnitOfWork(Context)), binding, ct, slotId, slotGeneration);
 
-    public Task<bool> RecordPathAsync(Guid taskId, int attempt, string? runnerId, string? path, CancellationToken ct, string? slotId, int? slotGeneration) =>
-        readiness.RecordPathAsync(taskId, attempt, runnerId, path, ct, slotId, slotGeneration);
+    public Task<bool> RecordPathAsync(Guid taskId, int attempt, string? runnerId, string? path, CancellationToken ct,
+        string? slotId, int? slotGeneration, Guid? preparationId) =>
+        readiness.RecordPathAsync(taskId, attempt, runnerId, path, ct, slotId, slotGeneration, preparationId);
 
     public Task PublishReadyAsync(Guid taskId, int attempt, string? runnerId, IEventBus events, ILogger logger, CancellationToken ct) =>
         readiness.PublishAsync(taskId, attempt, runnerId, events, logger, ct);

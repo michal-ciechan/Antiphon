@@ -33,6 +33,7 @@ public class AgentTaskEventTypeLedgerTests
         names.ShouldContain("BlockedSeatEscalated");
         ((int)Enum.Parse<AgentTaskEventType>("BlockedSeatEscalated")).ShouldBe(43);
         ((int)AgentTaskEventType.LandingBranchDeletion).ShouldBe(42);
-        Enum.GetValues<AgentTaskEventType>().Select(value => (int)value).Max().ShouldBe(43);
+        ((int)AgentTaskEventType.WorkspaceSlotLeased).ShouldBe(44);
+        Enum.GetValues<AgentTaskEventType>().Select(value => (int)value).Max().ShouldBe(44);
     }
 }

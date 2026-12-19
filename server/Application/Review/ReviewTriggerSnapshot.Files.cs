@@ -2,7 +2,9 @@ using System.Collections.Concurrent;
 using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review;
@@ -107,20 +109,66 @@ public sealed partial class ReviewTriggerSnapshot
             ? ReviewCodeOwners.Split([first]) switch { ([var team], _) => team, (_, [var user]) => user, _ => null }
             : null;
 
-    internal void InvalidateOwnerFiles(string repositoryId)
+    /// <summary>
+    /// GitHub #271: a CODEOWNERS push can change the layer team; the next read fetches it again and reconciles selector enrollment.
+    /// CARD-2575: only the default branch's copy goes (in memory and in the store); files at a commit never change, so they stay. It waits
+    /// for a read in flight for the repository, so that read cannot write the old owners back after the push.
+    /// </summary>
+    internal async Task InvalidateOwnerFilesAsync(string repositoryId, CancellationToken ct)
     {
-        // GitHub #271: a CODEOWNERS push can change the layer team; the next refresh reads it again and reconciles selector enrollment.
-        _layerTeams.TryRemove(repositoryId, out _);
-        // GitHub #323: the stored copies go with the in-memory ones (the default branch's, and the repo's files at each commit).
-        store?.Delete(ReviewCodeOwners.StoreNamespace, DefaultBranchOwnersKey(repositoryId));
-        store?.DeletePrefix(ReviewCodeOwners.StoreNamespace, repositoryId + "@");
-        foreach (var key in _ownerFiles.Keys)
-            if (key.Repo == repositoryId)
-                _ownerFiles.TryRemove(key, out _);
-        foreach (var key in _ownerFallbacks.Keys)
-            if (key.Repo == repositoryId)
-                _ownerFallbacks.TryRemove(key, out _);
+        var gate = OwnerGate(repositoryId);
+        await gate.WaitAsync(ct);
+        try
+        {
+            _layerTeams.TryRemove(repositoryId, out _);
+            store?.Delete(ReviewCodeOwners.StoreNamespace, DefaultBranchOwnersKey(repositoryId));
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
+
+    /// <summary>
+    /// CARD-2575: whether a push to the default branch may have changed CODEOWNERS. A listed edit (or none in a complete list) decides it;
+    /// a push with commits the payload omits is compared once, <c>before...after</c>, and only a complete comparison from <c>before</c>
+    /// itself with no CODEOWNERS path on either side of any change proves no change. Anything else (a missing ref or binding, a divergent,
+    /// capped or failed comparison) counts as changed. A repository nothing here reads is not compared: dropping its copy costs nothing.
+    /// </summary>
+    internal async Task<bool> CodeOwnersChangedAsync(Snapshot snapshot, string id, string? repo, System.Text.Json.JsonElement payload,
+        CancellationToken ct)
+    {
+        switch (ReviewWebhookEvents.CodeOwnersPushEvidence(payload))
+        {
+            case ReviewWebhookEvents.CodeOwnersEvidence.Touched:
+                return true;
+            case ReviewWebhookEvents.CodeOwnersEvidence.Untouched:
+                return false;
+        }
+        if (repo is null || snapshot.ById(id) is null && !snapshot.HasTrackedRuns(id) && ConfiguredName(id) is null)
+            return true;
+        if (ReviewWebhookEvents.Str(payload, "before") is not { } before || !IsPushedSha(before)
+            || ReviewWebhookEvents.Str(payload, "after") is not { } after || !IsPushedSha(after))
+            return true;
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var binding = scope.ServiceProvider.GetRequiredService<CodeHostRouter>().Resolve(ReviewHost.GitHub, repo, null, null, null);
+            var target = binding.Target with { Repository = CodeHostRepositoryIdentity.Parse(id) };
+            var comparison = await binding.Host.CompareAsync(target, before, after, ct);
+            return !(comparison.FilesComplete
+                && comparison.FromSha.Equals(before, StringComparison.OrdinalIgnoreCase)
+                && comparison.MergeBaseSha.Equals(before, StringComparison.OrdinalIgnoreCase)
+                && !PathsOf(comparison.Files).Any(ReviewCodeOwners.Locations.Contains));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Could not compare a push to {Repo}; its default branch's CODEOWNERS copy is dropped", repo);
+            return true;
+        }
+    }
+
+    private static bool IsPushedSha(string sha) => ReviewCodeOwners.IsCommitSha(sha) && sha.Any(ch => ch != '0');
 
     private void PruneFileCaches(Snapshot snapshot)
     {

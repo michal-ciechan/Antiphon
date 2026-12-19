@@ -26,8 +26,12 @@ public sealed class WorkspaceSlotRecord
     public int Number { get; set; }
     public string State { get; set; } = WorkspaceSlotStates.Free;
     public int DirectoryGeneration { get; set; } = 1;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorkspaceSlotCreation? Creation { get; set; }
     public string Path { get; set; } = "";
     public int LeaseGeneration { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorkspaceSlotRecipient? Recipient { get; set; }
     public Guid? TaskId { get; set; }
     public Guid? PreparationId { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -38,6 +42,10 @@ public sealed class WorkspaceSlotRecord
     public string? Sha { get; set; }
     public bool Cold { get; set; }
     public DateTimeOffset? LeasedAt { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? TransitionStartedAtUtc { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? ReleaseRequestedAtUtc { get; set; }
     public DateTimeOffset? IdleSince { get; set; }
     public string CreatedAs { get; set; } = "base";
     public Guid? CreatedByTask { get; set; }
@@ -53,6 +61,9 @@ public sealed class WorkspaceSlotRecord
     public Guid? LastTaskId { get; set; }
     public string? Detail { get; set; }
 }
+
+public sealed record WorkspaceSlotRecipient(string RunnerId, Guid StoreId);
+public sealed record WorkspaceSlotCreation(int Generation, string Sha, int Attempt = 1);
 
 public sealed class WorkspaceSlotColdResetRecord
 {
@@ -113,6 +124,12 @@ public sealed class WorkspaceSlotLedgerState
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public WorkspaceSlotLedgerOwner? Owner { get; set; }
     public List<WorkspaceSlotRecord> Slots { get; set; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<WorkspaceSlotSettlement>? Settlements { get; set; }
+
+    internal WorkspaceSlotSettlement? Settlement(PhoneHomeWorkspaceSlotReleaseRequest request) =>
+        Settlements?.FindLast(s => s.SlotId == request.SlotId && s.Generation == request.Generation && s.TaskId == request.TaskId);
+
     // Direct preparations already issued, including those whose slot was later freed or re-used.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HashSet<Guid>? IssuedPreparations { get; set; }
@@ -237,7 +254,8 @@ public sealed class RunnerWorkspaceSlotLedger(string stateRoot) : IDisposable
         return state;
     }
 
-    private WorkspaceSlotLedgerState? LoadIfPresent()
+    // Unlike File.Exists, distinguish an absent ledger from an unreadable one when seeding diagnostics.
+    internal WorkspaceSlotLedgerState? LoadIfPresent()
     {
         try
         {

@@ -451,6 +451,17 @@ the key `workspace-slot-pool-degraded:{runnerId}` and code `workspace_slot_pool_
 warning clears on the next read after recovery or loss of the observation. Only a fresh count can
 confirm recovery. The warning changes neither seat capacity nor cleanup policy.
 
+- Check `GET /api/session-runners/{runnerId}/status` for `workspaceSlotTransitions`.
+  The latest live heartbeat lists Leasing, Releasing and Rehoming lasting at least 300 seconds.
+  Each entry gives `slotId`, `generation`, `state`, `sinceUtc` and `ageSeconds`. An empty list
+  clears the warning. An absent field means unknown. A runner reading an older ledger
+  measures from first observation when the start time is missing.
+- Attention shows **Workspace slot delayed** for each overdue slot. Check the runner and
+  server logs for the same runner, slot, generation and task. A deferred release includes
+  the reason and request age through holder backoff, or an unknown age for older peers.
+  A matching release retry or the next slot mirror can resume an interrupted operation.
+  A slow live writer keeps its lock. This warning grants no cleanup or record-release
+  authority. Leave the directory and ledger intact.
 - `POST /api/session-runners/{runnerId}/workspace-slots/cold-reset` (operator token) with
   `{ "slots": ["ws-03", "ws-01"], "all": false, "reason": "...", "requester": "..." }` or
   `{ "all": true, ... }` forwards the list unchanged to the runner's `WorkspaceSlotColdReset`
@@ -458,11 +469,21 @@ confirm recovery. The warning changes neither seat capacity nor cleanup policy.
   leased slot, `duplicate`, `unknown`). Front door: `scripts\antiphon.cmd workspace-slots cold-reset`.
 - `POST /api/session-runners/{runnerId}/workspace-slots/{slotId}/record-release` (operator token) with
   `{ "taskId": "...", "generation": 3, "reason": "...", "requester": "..." }` stamps the task's slot release after
-  the bounded `slot_unknown` attempts recorded `workspace_slot_release_stuck` (review f4c293bc D-1). It refuses 409
+  three combined `slot_unknown` or unproved `slot_generation_mismatch` answers recorded
+  `workspace_slot_release_stuck` (review f4c293bc D-1). A matching settlement receipt
+  on a generation refusal confirms the earlier release automatically and leaves the newer
+  lease intact. Check the exact runner, preparation, task attempt and generation before intervening.
+  A prior runner's warnings cannot authorize recording a release after a drain redirect.
+  Use the successful `WorkspaceSlotLeased` task event to identify the preparation. A
+  returning store can use an older preparation. Pre-upgrade warnings still apply when
+  ownership is unambiguous, even with the runner offline. If Attention reports that
+  the successful preparation is unknown, preserve the worktree and verify store ownership.
+  Neither automatic release nor operator recording proceeds on ambiguous history. The route returns 409
   unless the task is bound to that runner, slot and generation, its release is not yet recorded, the task is not
   Dispatched, Working or Blocked (`workspace_slot_release_task_live`) and the stuck record exists for the task's
-  current attempt (`workspace_slot_release_attempt_mismatch` when it names another attempt: a reset runner may
-  have leased the same slot and generation again; CARD-1649 A-1). The stamp is one conditional update with the
+  current attempt and recipient. A record for another attempt or recipient yields
+  `workspace_slot_release_attempt_mismatch` because a reset runner may have leased the same
+  slot and generation again (CARD-1649 A-1). The stamp is one conditional update with the
   audit event (CARD-1656 A-1): a task that changes after the checks is refused `workspace_slot_release_task_live`
   when it went Dispatched, Working or Blocked, else `workspace_slot_release_changed` (also when the task was
   deleted meanwhile; CARD-1670). A failure writing the audit event rolls the stamp back. The optional `requester`

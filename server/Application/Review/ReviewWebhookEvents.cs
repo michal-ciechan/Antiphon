@@ -425,6 +425,31 @@ public static class ReviewWebhookEvents
     internal static bool TouchesCodeOwners(JsonElement payload) =>
         TouchesPath(payload, path => ReviewCodeOwners.Locations.Contains(path));
 
+    /// <summary>CARD-2575: what a push payload shows about CODEOWNERS.</summary>
+    internal enum CodeOwnersEvidence { Untouched, Touched, Uncertain }
+
+    /// <summary>GitHub lists at most 2,048 commits in a push payload.</summary>
+    internal const int PushCommitLimit = 2048;
+
+    /// <summary>
+    /// CARD-2575: a listed commit (or <c>head_commit</c>) that adds, modifies or removes a CODEOWNERS path is <c>Touched</c>. Otherwise the
+    /// list is complete, so <c>Untouched</c>, unless it is missing or malformed, shorter than the reported <c>size</c>, or, with no count,
+    /// at GitHub's commit limit: then <c>Uncertain</c>.
+    /// </summary>
+    internal static CodeOwnersEvidence CodeOwnersPushEvidence(JsonElement payload)
+    {
+        if (payload.ValueKind != JsonValueKind.Object)
+            return CodeOwnersEvidence.Uncertain;
+        if (TouchesCodeOwners(payload))
+            return CodeOwnersEvidence.Touched;
+        if (!payload.TryGetProperty("commits", out var commits) || commits.ValueKind != JsonValueKind.Array
+            || commits.EnumerateArray().Any(commit => commit.ValueKind != JsonValueKind.Object))
+            return CodeOwnersEvidence.Uncertain;
+        var listed = commits.GetArrayLength();
+        var omitted = Int(payload, "size") is { } size and >= 0 ? size > listed : listed >= PushCommitLimit;
+        return omitted ? CodeOwnersEvidence.Uncertain : CodeOwnersEvidence.Untouched;
+    }
+
     internal static bool TouchesAntiphon(JsonElement payload) =>
         TouchesPath(payload, path => path.StartsWith(".antiphon/", StringComparison.Ordinal));
 

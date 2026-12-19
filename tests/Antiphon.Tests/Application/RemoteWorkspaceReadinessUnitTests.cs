@@ -67,6 +67,10 @@ public sealed class RemoteWorkspaceReadinessUnitTests
         public async Task<AgentTask?> ReadLockedTaskAsync(Guid taskId, CancellationToken ct) =>
             await _locks.LockAsync<AgentTask>(taskId, ct) ? _tasks.FirstOrDefault(t => t.Id == taskId) : null;
 
+        public Task<AgentTaskEvent?> ReadLatestSlotLeaseAsync(Guid taskId, CancellationToken ct) =>
+            Task.FromResult(_events.Snapshot().Where(e => e.AgentTaskId == taskId && e.Type == AgentTaskEventType.WorkspaceSlotLeased)
+                .OrderByDescending(e => e.At).FirstOrDefault());
+
         public Task RecordPathAsync(Guid taskId, int attempt, string runnerId, string path, bool replaceCheckout,
             string? slotId, int? slotGeneration, CancellationToken ct)
         {

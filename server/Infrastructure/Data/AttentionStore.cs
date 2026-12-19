@@ -15,6 +15,9 @@ public sealed partial class AttentionStore(AppDbContext db) : IAttentionStore
 {
     public IFailedTaskSessionOwnershipStore FailedOwnership { get; } = new FailedTaskSessionOwnershipStore(db);
 
+    public Task<List<AmbiguousSlotRelease>> ListAmbiguousSlotReleasesAsync(CancellationToken ct) =>
+        new WorkspaceSlotReleaseStore(db).ListAmbiguousAsync(ct);
+
     public Task<IReadOnlyDictionary<Guid, bool>> IsWorkingBatchAsync(
         IReadOnlyCollection<Guid> sessionIds, string caller, CancellationToken ct) =>
         TranscriptWorkingStateQuery.ReadAsync(db, sessionIds, ct, caller);

@@ -470,6 +470,31 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   debt row, its attention warning and ref protection stay. A Blocked task keeps its slot
   with no deadline while parking is off. The path is cleared only after the runner's reply; the slot id
   and generation stay on the task.
+- CARD-2546. The phone-home dispatcher holds its mutation lock across checkout and
+  settlement. After an interruption a matching release can resume Releasing or Rehoming
+  for that exact slot, generation and task. A slot mirror first checks all three interrupted
+  states, including Leasing, since a lost reply may leave the server without coordinates.
+  Recovery uses the startup custody checks and the saved settlement authority. An unresolved
+  task cannot get a second lease. Startup isolates each failed phone-home transition,
+  including a failed first add, so independent slots can still recover. A committed Leased
+  owner survives and the same preparation can replay its receipt.
+- A new directory has creation intent for its generation, SHA and attempt. Recovery can
+  finish a first add only when both the path and Git registration are absent. A replacement
+  resumes at its reserved generation. Before completing a missing stamp, prove the linked
+  registration, detached target, clean tree, holder and publication checks. Account for
+  uncertain replacements in quarantine within the original two attempts.
+- A bound phone-home lease records its runner and store. The runner saves the completed
+  release outcome with the final ledger transition. Even after reuse the stale mutation
+  receives a generation refusal. Its optional receipt lets the server confirm the earlier
+  release only for the connected runner and store and the exact slot, generation and task.
+  A matching replay preserves the original quarantine warning. Neither replay changes
+  quarantine removal authority. Legacy rows without a recipient cannot supply this proof.
+- A runner heartbeat reports Leasing, Releasing and Rehoming at 300 seconds or later.
+  Time alone never permits a second writer. Without another request the warning can persist.
+  The transition clock survives repeated attempts in the same state. A legacy entry without
+  a timestamp uses the first observation as a lower bound. Release age includes holder backoff.
+  Both runner and server log each deferred answer. The server retains the path and release
+  obligation and leaves the unknown-slot count unchanged.
 - A lingering process defers the release (1, 2, 4 min), then quarantines the directory. Unpushed commits
   (branch tip and HEAD reflog), dirt, an identity-broken directory or a reset that cannot finish
   quarantine the DIRECTORY in place: it is `git worktree lock`ed, never deleted or moved, and the slot
@@ -506,11 +531,21 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   moves to the redirect only after the old runner confirms the slot released (`released`, `already_free`,
   `quarantined`); otherwise it stays on the old runner with a `workspace_slot_release_pending` hold. A
   runner restart keeps Leased slots (the server row still owes the release). The reconciler stops after
-  three `slot_unknown` answers per slot, generation and task attempt and records `workspace_slot_release_stuck`
+  three combined `slot_unknown` or unproved `slot_generation_mismatch` answers per runner,
+  mirror preparation (bound to the store), slot, generation and task attempt. A redirect
+  starts a separate count even if the new runner issues identical coordinates.
+  The path transaction records the successful preparation in a `WorkspaceSlotLeased` event
+  and changes the task revision. Replays retain that event. Its ID separates successive
+  leases even when a returning store reuses an older preparation. A preparation request
+  alone cannot supersede the recorded success. For pre-upgrade tasks the server accepts
+  both earlier refusal formats for an unambiguous recipient. Multiple possible owners
+  without a success record keep the path, block automatic and operator release and raise
+  an Attention warning outside the reconciler's 50-row page.
+  The reconciler records `workspace_slot_release_stuck`
   for that attempt (CARD-1649 A-1: the record-release route stamps only that attempt and never a Dispatched,
   Working or Blocked task; CARD-1656 A-1: the stamp is one conditional update, so a task that goes
   live after the checks keeps its lease). The
-  drain rebind shares that bound (review f4c293bc D-1): after the third `slot_unknown` the old runner is not
+  drain rebind shares that bound (review f4c293bc D-1). After the third refusal the old runner is not
   asked again and the hold reads `workspace_slot_release_stuck`. An unknown slot is never taken as a
   release; the operator releases the lease where it is held, or records the release with
   `POST /api/session-runners/{runnerId}/workspace-slots/{slotId}/record-release`.

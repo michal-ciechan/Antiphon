@@ -429,6 +429,8 @@ public enum AttentionKind
 
     /// <summary>Open quarantined directories exceed this runner's limit for new workspace leases.</summary>
     WorkspaceSlotPoolDegraded = 68,
+    /// <summary>Runner observation of a delayed workspace slot transition. Warning only.</summary>
+    WorkspaceSlotTransitionStuck = 70,
 }
 
 /// <summary>

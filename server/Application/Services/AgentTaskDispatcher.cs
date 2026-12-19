@@ -1375,7 +1375,7 @@ public sealed partial class AgentTaskDispatcher
     /// D-3: the idempotent slot release, sent to the runner the row is still bound to. Only a released,
     /// already free or quarantined reply stamps the release and lets the rebind go on; a refusal, a lost
     /// reply or a missing transport keeps the task on this runner for the next tick.
-    /// Review f4c293bc D-1: a <see cref="WorkspaceSlotCodes.UnknownSlot"/> answer counts against the bound the
+    /// Review f4c293bc D-1: an unknown slot or unconfirmed generation counts against the bound the
     /// terminal reconciler uses (<see cref="WorkspaceSlotReleaseService.UnknownSlotAttempts"/>, one shared count); once
     /// it is spent the runner is not asked again and the task waits for an operator's recorded release. An unknown
     /// slot is never taken as a release: the lease may still be held where the server cannot see it.
@@ -1390,35 +1390,36 @@ public sealed partial class AgentTaskDispatcher
         var attempt = task.Attempt;
         var token = task.ConcurrencyToken;
         var desktopBinding = task.TaskRefWorkspaceBindingId;
+        var releaseStore = _store.WorkspaceSlots;
+        var history = await releaseStore.ReadHistoryAsync(task, ct);
+        if (history is null)
+            return SlotRelease.Pending;
         Guid? store = null;
         if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
         {
+            if (history.PreparationId is not Guid preparation)
+                return SlotRelease.Pending;
             store = _runners?.GetLiveStoreId(runnerId);
-            // Slot mirrors return their ledger tuple instead of a completed card-workspace
-            // binding. Their pre-request preparation still records the authoritative store.
+            // Keep the ref and baseline checks on the preparation that produced this lease.
             var owners = await _store.ListMirrorOwnerStoreIdsAsync(
-                task.Id, attempt, runnerId, task.WorktreeBranch, task.WorktreeBaseSha, path, ct);
+                task.Id, attempt, runnerId, preparation, task.WorktreeBranch, task.WorktreeBaseSha, path, ct);
             if (store is null || generation is null or <= 0 || owners.Count != 1
                 || !Guid.TryParse(owners[0], out var recordedStore) || recordedStore != store)
                 return SlotRelease.Pending;
         }
-        var releaseStore = _store.WorkspaceSlots;
-        var unknown = await WorkspaceSlotReleaseService.UnknownAttemptsAsync(releaseStore, task, ct);
-        if (unknown >= WorkspaceSlotReleaseService.UnknownSlotAttempts)
+        if (history.Stuck || history.Refusals >= WorkspaceSlotReleaseService.UnknownSlotAttempts)
             return SlotRelease.Stuck;
         PhoneHomeWorkspaceSlotReleaseResponse response;
         try
         {
-            response = store is Guid capturedStore
-                ? await _remoteWorkspace.ReleaseSlotAsync(task, capturedStore, ct)
-                : await _remoteWorkspace.ReleaseSlotAsync(task, ct);
+            response = await _remoteWorkspace.ReleaseSlotAsync(task, history.RunnerStoreId, ct);
         }
-        catch (Exception ex) when (WorkspaceSlotReleaseService.IsUnknownSlot(ex))
+        catch (ConflictException ex) when (WorkspaceSlotReleaseService.UnconfirmedReason(ex) is { } reason)
         {
-            var stuck = WorkspaceSlotReleaseService.RecordUnknown(releaseStore, task, unknown, UtcNow());
+            var stuck = WorkspaceSlotReleaseService.RecordUnknown(releaseStore, task, history, UtcNow(), reason);
             await _store.SaveAsync(ct);
-            _logger.LogWarning("Workspace slot {Slot} of task {Task} is unknown to draining runner {Runner} (attempt {Attempt})",
-                task.RemoteWorkspaceSlotId, task.Id, runnerId, unknown + 1);
+            _logger.LogWarning("Workspace slot {Slot} of task {Task} refused by draining runner {Runner} (attempt {Attempt}): {Reason}",
+                task.RemoteWorkspaceSlotId, task.Id, runnerId, history.Refusals + 1, reason);
             return stuck ? SlotRelease.Stuck : SlotRelease.Pending;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -1428,6 +1429,7 @@ public sealed partial class AgentTaskDispatcher
             return SlotRelease.Pending;
         }
 
+        WorkspaceSlotReleaseService.LogDeferred(_logger, task, response);
         if (response.Outcome is not ("released" or "already_free" or "quarantined")
             || response.SlotId != slotId || response.Generation != generation)
             return SlotRelease.Pending;

@@ -21,7 +21,7 @@ namespace Antiphon.Server.Application.Services;
 /// The path is cleared only after the runner's reply
 /// (released, already free or quarantined); the slot id and generation stay on the task as history.
 /// A refused or lost reply leaves the task owed for the next pass. Blocked tasks are never released.
-/// A runner that does not know the slot (<c>slot_unknown</c>) is asked at most <see cref="UnknownSlotAttempts"/>
+/// A runner that cannot confirm the slot or generation is asked at most <see cref="UnknownSlotAttempts"/>
 /// times per slot and generation; then the reconciler stops and records <see cref="WorkspaceSlotCodes.ReleaseStuck"/>
 /// for an operator (D-3, review 3a354688), never a silent forever-retry and never a guessed release stamp.
 /// The drain rebind shares the count, and the operator records the release through
@@ -32,7 +32,7 @@ public sealed class WorkspaceSlotReleaseService(
     IWorkspaceSlotReleaseStore store, IUnitOfWork unitOfWork, RemoteWorkspaceService remote, TimeProvider clock, ILogger<WorkspaceSlotReleaseService> logger)
 {
     private static readonly AgentTaskStatus[] Terminal = [AgentTaskStatus.Succeeded, AgentTaskStatus.Failed, AgentTaskStatus.Canceled];
-    internal const int UnknownSlotAttempts = 3;
+    internal const int UnknownSlotAttempts = SlotReleaseHistory.RefusalLimit;
     /// <summary>CARD-1649 A-2. The longest requester the operator route records, in UTF-16 code units (<see cref="string.Length"/>).</summary>
     internal const int MaxRequesterLength = 64;
     internal const string AttemptMismatchCode = "workspace_slot_release_attempt_mismatch";
@@ -53,20 +53,20 @@ public sealed class WorkspaceSlotReleaseService(
         {
             if (!await EligibleAsync(task, ct))
                 continue;
-            var unknown = await UnknownAttemptsAsync(store, task, ct);
-            if (unknown >= UnknownSlotAttempts)
+            var history = await store.ReadHistoryAsync(task, ct);
+            if (history is null || history.Stuck || history.Refusals >= UnknownSlotAttempts)
                 continue;
             PhoneHomeWorkspaceSlotReleaseResponse response;
             try
             {
-                response = await remote.ReleaseSlotAsync(task, ct, taskSettled: true);
+                response = await remote.ReleaseSlotAsync(task, history.RunnerStoreId, ct, taskSettled: true);
             }
-            catch (ConflictException ex) when (IsUnknownSlot(ex))
+            catch (ConflictException ex) when (UnconfirmedReason(ex) is { } reason)
             {
-                RecordUnknown(store, task, unknown, clock.GetUtcNow().UtcDateTime);
+                RecordUnknown(store, task, history, clock.GetUtcNow().UtcDateTime, reason);
                 await unitOfWork.SaveAsync(ct);
-                logger.LogWarning("Workspace slot {Slot} generation {Generation} of task {Task} is unknown to runner {Runner} (attempt {Attempt})",
-                    task.RemoteWorkspaceSlotId, task.RemoteWorkspaceSlotGeneration, task.Id, task.RunnerId, unknown + 1);
+                logger.LogWarning("Workspace slot {Slot} generation {Generation} of task {Task} refused by runner {Runner} (attempt {Attempt}): {Reason}",
+                    task.RemoteWorkspaceSlotId, task.RemoteWorkspaceSlotGeneration, task.Id, task.RunnerId, history.Refusals + 1, reason);
                 continue;
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -76,6 +76,7 @@ public sealed class WorkspaceSlotReleaseService(
                 continue;
             }
 
+            LogDeferred(logger, task, response);
             if (response.Outcome is not ("released" or "already_free" or "quarantined"))
                 continue;
             var now = clock.GetUtcNow().UtcDateTime;
@@ -97,49 +98,50 @@ public sealed class WorkspaceSlotReleaseService(
         return released;
     }
 
+    internal static void LogDeferred(ILogger logger, AgentTask task, PhoneHomeWorkspaceSlotReleaseResponse response)
+    {
+        if (response.Outcome != "deferred")
+            return;
+
+        var reason = response.Detail == "release in progress" ? "release in progress"
+            : int.TryParse(response.Detail, NumberStyles.None, CultureInfo.InvariantCulture, out var attempt)
+                ? $"linger attempt {attempt}" : "unknown";
+        logger.LogInformation(
+            "Workspace slot release deferred on runner {Runner} slot {Slot} generation {Generation} task {Task} ageSeconds={AgeSeconds} reason={Reason}",
+            task.RunnerId, task.RemoteWorkspaceSlotId, task.RemoteWorkspaceSlotGeneration, task.Id,
+            (object?)response.AgeSeconds ?? "unknown", reason);
+    }
+
     private static string SlotText(AgentTask task) =>
         $"slot {task.RemoteWorkspaceSlotId} generation {task.RemoteWorkspaceSlotGeneration ?? 0}";
 
-    /// <summary>CARD-1649 A-1. The slot, generation and task attempt a stuck release belongs to.</summary>
-    private static string AttemptText(AgentTask task) => SlotText(task) + $" task attempt {task.Attempt}";
-
-    private static string UnknownPrefix(AgentTask task) => WorkspaceSlotCodes.ReleaseUnknown + ": " + AttemptText(task) + " ";
-
-    private static string StuckPrefix(AgentTask task) => WorkspaceSlotCodes.ReleaseStuck + ": " + AttemptText(task) + " ";
-
-    /// <summary>A 409 whose runner detail is <see cref="WorkspaceSlotCodes.UnknownSlot"/>: the runner has no record of the slot.</summary>
-    internal static bool IsUnknownSlot(Exception ex) =>
-        ex is ConflictException && ex.Message.StartsWith(WorkspaceSlotCodes.UnknownSlot, StringComparison.Ordinal);
+    internal static string? UnconfirmedReason(ConflictException ex) =>
+        ex.Message.StartsWith(WorkspaceSlotCodes.UnknownSlot, StringComparison.Ordinal) ? WorkspaceSlotCodes.UnknownSlot
+        : ex.Message.StartsWith(WorkspaceSlotCodes.GenerationMismatch, StringComparison.Ordinal) ? WorkspaceSlotCodes.GenerationMismatch
+        : null;
 
     /// <summary>
-    /// How many times the task's runner has answered <see cref="WorkspaceSlotCodes.UnknownSlot"/> for this slot,
-    /// generation and task attempt. The terminal reconciler and the drain rebind (review f4c293bc D-1) share the one count.
-    /// </summary>
-    internal static Task<int> UnknownAttemptsAsync(IWorkspaceSlotReleaseStore store, AgentTask task, CancellationToken ct) =>
-        store.CountWarningsAsync(task.Id, UnknownPrefix(task), ct);
-
-    /// <summary>
-    /// Adds the attempt record after a <see cref="WorkspaceSlotCodes.UnknownSlot"/> answer and, on the last attempt,
+    /// Adds the attempt record after a slot or generation refusal and, on the last attempt,
     /// the <see cref="WorkspaceSlotCodes.ReleaseStuck"/> record. The caller saves. Returns true once the bound is reached.
     /// </summary>
-    internal static bool RecordUnknown(IWorkspaceSlotReleaseStore store, AgentTask task, int prior, DateTime at)
+    internal static bool RecordUnknown(IWorkspaceSlotReleaseStore store, AgentTask task, SlotReleaseHistory history, DateTime at, string reason)
     {
         store.AddEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = task.Id,
             Type = AgentTaskEventType.Warning,
-            Detail = UnknownPrefix(task) + $"was refused as {WorkspaceSlotCodes.UnknownSlot} by runner '{task.RunnerId}' (attempt {prior + 1} of {UnknownSlotAttempts}).",
+            Detail = $"{WorkspaceSlotCodes.ReleaseUnknown}: {history.Key}was refused as {reason} (attempt {history.Refusals + 1} of {UnknownSlotAttempts}).",
             At = at,
         });
-        if (prior + 1 < UnknownSlotAttempts)
+        if (history.Refusals + 1 < UnknownSlotAttempts)
             return false;
         store.AddEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = task.Id,
             Type = AgentTaskEventType.Warning,
-            Detail = StuckPrefix(task) + $"is unknown to runner '{task.RunnerId}' after {UnknownSlotAttempts} attempts; nothing asks it again. "
+            Detail = $"{WorkspaceSlotCodes.ReleaseStuck}: {history.Key}was refused after {UnknownSlotAttempts} attempts ({reason}). Automatic retries stopped. "
                 + "Find the runner that holds the lease and release it there, or record the release with "
                 + $"POST {RecordReleaseRoute(task.RunnerId!, task.RemoteWorkspaceSlotId!)}.",
             At = at,
@@ -166,7 +168,7 @@ public sealed class WorkspaceSlotReleaseService(
     /// <summary>
     /// Review f4c293bc D-1. The operator's way out of <see cref="WorkspaceSlotCodes.ReleaseStuck"/>: stamps
     /// <see cref="AgentTask.RemoteWorkspaceSlotReleasedAt"/> for the task's current slot and generation on the runner it
-    /// is bound to, only after the bounded <see cref="WorkspaceSlotCodes.UnknownSlot"/> attempts recorded the stuck
+    /// is bound to, only after the bounded slot or generation refusals recorded the stuck
     /// state for the task's current attempt, and never while the task is Dispatched, Working or Blocked (CARD-1649 A-1:
     /// a reset runner may have leased the same slot and generation to a new attempt). Anything else is a refusal; nothing
     /// is sent to a runner and no directory is touched. The audit event names the requester (A-2). The stamp is one
@@ -190,14 +192,14 @@ public sealed class WorkspaceSlotReleaseService(
             throw new ConflictException(
                 $"Task {taskId} is {task.Status} on runner '{runnerId}' and holds {SlotText(task)}; its release is never recorded.",
                 TaskLiveCode);
-        var stuck = StuckPrefix(task);
-        if (!await store.HasWarningAsync(task.Id, stuck, ct))
+        var history = await store.ReadHistoryAsync(task, ct);
+        if (history is null || !history.Stuck)
         {
             var anyAttempt = WorkspaceSlotCodes.ReleaseStuck + ": " + SlotText(task) + " task attempt ";
             if (await store.HasWarningAsync(task.Id, anyAttempt, ct))
                 throw new ConflictException(
-                    $"{SlotText(task)} was {WorkspaceSlotCodes.ReleaseStuck} for another attempt of task {taskId}, not attempt {task.Attempt}; "
-                    + "the current lease is not the stuck one.", AttemptMismatchCode);
+                    $"{SlotText(task)} was {WorkspaceSlotCodes.ReleaseStuck} for another attempt or recipient of task {taskId}. "
+                    + "The current lease has no matching stuck record.", AttemptMismatchCode);
             throw new ConflictException(
                 $"{SlotText(task)} is not {WorkspaceSlotCodes.ReleaseStuck}; release it on its runner.", "workspace_slot_release_not_stuck");
         }
@@ -206,9 +208,11 @@ public sealed class WorkspaceSlotReleaseService(
         // Blocked (or changed attempt, binding or release) since is refused and keeps its lease.
         var now = clock.GetUtcNow().UtcDateTime;
         var attempt = task.Attempt;
+        var revision = task.ConcurrencyToken;
         await using var transaction = await unitOfWork.BeginAsync(ct);
         var stamped = await writer.UpdateAsync<AgentTask>(
             t => t.Id == taskId && t.Attempt == attempt && t.RunnerId == runnerId && t.RemoteWorkspaceSlotId == slotId
+                && t.ConcurrencyToken == revision
                 && (t.RemoteWorkspaceSlotGeneration ?? 0) == generation && t.RemoteWorkspaceSlotReleasedAt == null
                 && !HoldingLease.Contains(t.Status),
             [ColumnValue<AgentTask>.Of(t => t.RemoteWorkspaceSlotReleasedAt, (DateTime?)now),
@@ -229,7 +233,7 @@ public sealed class WorkspaceSlotReleaseService(
             Id = Guid.NewGuid(),
             AgentTaskId = task.Id,
             Type = AgentTaskEventType.Warning,
-            Detail = $"{WorkspaceSlotCodes.ReleaseRecorded}: {AttemptText(task)} on runner '{runnerId}' recorded released by the operator '{requester}': {reason}",
+            Detail = $"{WorkspaceSlotCodes.ReleaseRecorded}: {history.Key}recorded released by the operator '{requester}': {reason}",
             At = now,
         });
         await unitOfWork.SaveAsync(ct);

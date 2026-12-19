@@ -169,7 +169,11 @@ public sealed class ReviewTriggerHealth(IOptions<ReviewTriggerSettings> settings
     internal ReviewRefreshQueue? Refreshes => refreshes;
 }
 
-public sealed record ReviewTriggerRoute(ReviewPollingRepo Repo, string RepositoryId, bool Enrolled, IReadOnlyList<ReviewTrackedPr> Tracked);
+public sealed record ReviewTriggerRoute(ReviewPollingRepo Repo, string RepositoryId, bool Enrolled, IReadOnlyList<ReviewTrackedPr> Tracked)
+{
+    /// <summary>CARD-2575: a push to the default branch that may have changed CODEOWNERS (the stored copy was dropped when it was routed).</summary>
+    public bool CodeOwnersChanged { get; init; }
+}
 
 public interface IReviewTriggerActions
 {
@@ -357,10 +361,12 @@ public sealed class ReviewTriggerActions(ReviewPoller poller, ReviewTriggerSnaps
         var tracked = current.RelevantRuns(id, action.PrNumber, action.Branch, action.HeadSha);
         var enrolled = snapshot.IsEventEnrolled(current, id);
         var name = tracked.FirstOrDefault()?.Repo ?? current.ById(id)?.FullName ?? snapshot.ConfiguredName(id) ?? action.Repo;
-        if (action.EventType == "push" && evt is not null
+        // CARD-2575: decided once per push, before the route filter, so an unrouted repo's copy goes too.
+        var codeOwnersChanged = action is { EventType: "push", Kind: ReviewTriggerKind.BaseMoved } && evt is { Redacted: false }
             && action.Branch == ReviewWebhookEvents.Str(evt.Payload, "repository", "default_branch")
-            && ReviewWebhookEvents.TouchesCodeOwners(evt.Payload))
-            snapshot.InvalidateOwnerFiles(id);
+            && await snapshot.CodeOwnersChangedAsync(current, id, name, evt.Payload, ct);
+        if (codeOwnersChanged)
+            await snapshot.InvalidateOwnerFilesAsync(id, ct);
         var command = action.Kind == ReviewTriggerKind.Command
             && snapshot.CommandsOnUnenrolledRepos(current);
 
@@ -372,7 +378,7 @@ public sealed class ReviewTriggerActions(ReviewPoller poller, ReviewTriggerSnaps
             var repo = new ReviewPollingRepo { Repo = name };
             if (action.Request is { } request && !await poller.IsReviewTargetAsync(repo, id, request.Reviewer, ct))
                 return null;
-            return new(repo, id, enrolled, tracked);
+            return new(repo, id, enrolled, tracked) { CodeOwnersChanged = codeOwnersChanged };
         }
 
         if (action.Repo is { } seen)
@@ -396,7 +402,7 @@ public sealed class ReviewTriggerActions(ReviewPoller poller, ReviewTriggerSnaps
         {
             if (action.Branch is { } branch && ReviewWebhookEvents.TouchesAntiphon(evt.Payload))
                 await snapshot.RefreshRepoFileAsync(await snapshot.GetAsync(ct), route.Repo, route.RepositoryId, ct, branch);
-            await snapshot.RefreshLayerTeamAsync(route, action, evt, ct);
+            await snapshot.RefreshLayerTeamAsync(route, ct);
         }
         await poller.ApplyEventAsync(route, action, evt, ct);
     }
