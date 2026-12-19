@@ -475,7 +475,8 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   for that exact slot, generation and task. A slot mirror first checks all three interrupted
   states, including Leasing, since a lost reply may leave the server without coordinates.
   Recovery uses the startup custody checks and the saved settlement authority. An unresolved
-  task cannot get a second lease. Independent slots can still recover. A committed Leased
+  task cannot get a second lease. Startup isolates each failed phone-home transition,
+  including a failed first add, so independent slots can still recover. A committed Leased
   owner survives and the same preparation can replay its receipt.
 - A new directory has creation intent for its generation, SHA and attempt. Recovery can
   finish a first add only when both the path and Git registration are absent. A replacement
@@ -530,8 +531,10 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   moves to the redirect only after the old runner confirms the slot released (`released`, `already_free`,
   `quarantined`); otherwise it stays on the old runner with a `workspace_slot_release_pending` hold. A
   runner restart keeps Leased slots (the server row still owes the release). The reconciler stops after
-  three combined `slot_unknown` or unproved `slot_generation_mismatch` answers per slot,
-  generation and task attempt and records `workspace_slot_release_stuck`
+  three combined `slot_unknown` or unproved `slot_generation_mismatch` answers per runner,
+  mirror preparation (bound to the store), slot, generation and task attempt. A redirect
+  starts a separate count even if the new runner issues identical coordinates.
+  The reconciler records `workspace_slot_release_stuck`
   for that attempt (CARD-1649 A-1: the record-release route stamps only that attempt and never a Dispatched,
   Working or Blocked task; CARD-1656 A-1: the stamp is one conditional update, so a task that goes
   live after the checks keeps its lease). The

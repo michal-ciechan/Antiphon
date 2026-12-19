@@ -458,11 +458,13 @@ Authorization failures are **403**, not conflicts: `handoff_principal_denied`,
   three combined `slot_unknown` or unproved `slot_generation_mismatch` answers recorded
   `workspace_slot_release_stuck` (review f4c293bc D-1). A matching settlement receipt
   on a generation refusal confirms the earlier release automatically and leaves the newer
-  lease intact. Check the exact task attempt and generation before intervening. The route refuses 409
+  lease intact. Check the exact runner, preparation, task attempt and generation before intervening.
+  A prior runner's warnings cannot authorize recording a release after a drain redirect. The route returns 409
   unless the task is bound to that runner, slot and generation, its release is not yet recorded, the task is not
   Dispatched, Working or Blocked (`workspace_slot_release_task_live`) and the stuck record exists for the task's
-  current attempt (`workspace_slot_release_attempt_mismatch` when it names another attempt: a reset runner may
-  have leased the same slot and generation again; CARD-1649 A-1). The stamp is one conditional update with the
+  current attempt and recipient. A record for another attempt or recipient yields
+  `workspace_slot_release_attempt_mismatch` because a reset runner may have leased the same
+  slot and generation again (CARD-1649 A-1). The stamp is one conditional update with the
   audit event (CARD-1656 A-1): a task that changes after the checks is refused `workspace_slot_release_task_live`
   when it went Dispatched, Working or Blocked, else `workspace_slot_release_changed` (also when the task was
   deleted meanwhile; CARD-1670). A failure writing the audit event rolls the stamp back. The optional `requester`
