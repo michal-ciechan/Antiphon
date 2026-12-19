@@ -96,16 +96,27 @@ public sealed class DelegationCapabilityService
     public async Task<DelegationCapabilityDto> RevokeAsync(Guid id, CancellationToken ct)
     {
         var row = await LoadAsync(id, ct);
-        if (row.RevokedAt is null)
+        if (row.RevokedAt is not null)
+            return ToDto(row);
+
+        // CARD-2315: the active-to-revoked transition is a conditional update, so of two overlapping revokes exactly
+        // one changes the row and audits it. The other blocks on the row lock, then matches nothing, appends nothing
+        // and answers with the winner's RevokedAt. Postgres keeps microseconds, so the stamp is truncated to them and
+        // the winner answers with exactly the value the loser reads back.
+        var now = UtcNow();
+        now = now.AddTicks(-(now.Ticks % 10));
+        await using var transaction = await _work.BeginAsync(ct);
+        if (!await _store.TryRevokeAsync(id, now, ct))
         {
-            var now = UtcNow();
-            row.RevokedAt = now;
-            AddEvent(row, DelegationCapabilityEventType.Revoked, now);
-            await SaveAsync(ct);
-            _logger.LogWarning("Delegation capability '{Name}' revoked", row.Name);
+            var current = await _store.FindAsync(id, ct) ?? throw new NotFoundException(nameof(DelegationCapability), id);
+            return ToDto(current);
         }
 
-        return ToDto(row);
+        AddEvent(row, DelegationCapabilityEventType.Revoked, now);
+        await SaveAsync(ct);
+        await transaction.CommitAsync(ct);
+        _logger.LogWarning("Delegation capability '{Name}' revoked", row.Name);
+        return ToDto(row) with { RevokedAt = now };
     }
 
     public async Task<IReadOnlyList<DelegationCapabilityDto>> ListAsync(CancellationToken ct)
@@ -227,18 +238,12 @@ public sealed class DelegationCapabilityService
 
     private void AddEvent(DelegationCapability row, DelegationCapabilityEventType type, DateTime at)
     {
-        var roots = DelegationCapabilityRoots.Parse(row.RootsJson);
-        var detail =
-            $"name={row.Name}; roots={string.Join(", ", roots)}; boardId={row.BoardId}; projectId={row.ProjectId}";
-        if (detail.Length > DelegationCapabilityEvent.DetailMaxLength)
-            detail = detail[..DelegationCapabilityEvent.DetailMaxLength];
-
         _store.AddEvent(new DelegationCapabilityEvent
         {
             Id = Guid.NewGuid(),
             CapabilityId = row.Id,
             Type = type,
-            Detail = detail,
+            Detail = DelegationCapabilityEventDetail.For(row),
             At = at,
         });
     }
