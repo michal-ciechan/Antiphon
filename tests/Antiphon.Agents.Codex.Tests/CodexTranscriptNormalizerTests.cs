@@ -460,9 +460,10 @@ public class CodexTranscriptNormalizerTests
 
     /// <summary>
     /// Everything v1 deliberately drops, asserted against the real file rather than by inspection:
-    /// <c>task_started</c>, <c>turn_context</c>, <c>thread_settings_applied</c>, an
-    /// <c>Extension</c> (web search) item, and <c>Reasoning</c> items whose <c>summary_text</c> is
-    /// empty — the TUI writes those with the content only in the encrypted response_item.
+    /// <c>task_started</c>, <c>turn_context</c>, <c>thread_settings_applied</c>, and <c>Reasoning</c>
+    /// items whose <c>summary_text</c> is empty — the TUI writes those with the content only in the
+    /// encrypted response_item. CARD-2449: the one <c>Extension</c> (web search) item, inside its
+    /// still-open turn, now maps to a ToolCall and its ToolResult.
     /// </summary>
     [Test]
     public async Task Rows_v1_does_not_map_produce_nothing()
@@ -472,12 +473,19 @@ public class CodexTranscriptNormalizerTests
         parts.Count(p => p.Kind == TranscriptKinds.UserPrompt).ShouldBe(3);
         parts.Count(p => p.Kind == TranscriptKinds.AssistantText).ShouldBe(3);
         parts.Count(p => p.Kind == TranscriptKinds.TurnEnd).ShouldBe(3);
+        var call = parts.Where(p => p.Kind == TranscriptKinds.ToolCall).ShouldHaveSingleItem();
+        call.ToolUseId.ShouldBe("exec-16aaff78-7db9-47bd-ac6d-ba1c77ba4451");
+        call.ToolName.ShouldBe("web.search");
+        parts.Where(p => p.Kind == TranscriptKinds.ToolResult).ShouldHaveSingleItem()
+            .ToolUseId.ShouldBe("exec-16aaff78-7db9-47bd-ac6d-ba1c77ba4451");
         parts.ShouldAllBe(p =>
             p.Kind == TranscriptKinds.UserPrompt
             || p.Kind == TranscriptKinds.AssistantText
-            || p.Kind == TranscriptKinds.TurnEnd);
+            || p.Kind == TranscriptKinds.TurnEnd
+            || p.Kind == TranscriptKinds.ToolCall
+            || p.Kind == TranscriptKinds.ToolResult);
 
-        await Assert.That(parts.Count).IsEqualTo(9);
+        await Assert.That(parts.Count).IsEqualTo(11);
     }
 
     /// <summary>
