@@ -19,6 +19,21 @@
     "scripts/fixtures/nightly/owned-child/OwnedChild.csproj": [
       "tooling"
     ],
+    "scripts/lib/Antiphon.CliLauncher/Antiphon.CliLauncher.csproj": [
+      "tooling"
+    ],
+    "scripts/lib/Antiphon.LiveLane/Antiphon.LiveLane.csproj": [
+      "qualification"
+    ],
+    "scripts/lib/Antiphon.Nightly/Antiphon.Nightly.csproj": [
+      "qualification"
+    ],
+    "scripts/lib/Antiphon.Scripts/Antiphon.Scripts.csproj": [
+      "tooling"
+    ],
+    "scripts/regenerate-derived-impact-index/Antiphon.DerivedImpactIndex.csproj": [
+      "qualification"
+    ],
     "server/Antiphon.Server.csproj": [
       "claude-runner",
       "codex-runner",
@@ -47,8 +62,14 @@
     "src/Antiphon.GitApi/Antiphon.GitApi.csproj": [
       "git-operations"
     ],
+    "src/Antiphon.GitInProcess/Antiphon.GitInProcess.csproj": [
+      "git-operations"
+    ],
     "src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj": [
       "tooling"
+    ],
+    "src/Antiphon.IO.WriteBehind/Antiphon.IO.WriteBehind.csproj": [
+      "shared-runtime"
     ],
     "src/Antiphon.Messaging.Client.Testing/Antiphon.Messaging.Client.Testing.csproj": [
       "messaging"
@@ -80,6 +101,12 @@
     "src/Antiphon.NightlyWatchdog/Antiphon.NightlyWatchdog.csproj": [
       "qualification"
     ],
+    "src/Antiphon.Observability/Antiphon.Observability.csproj": [
+      "shared-runtime"
+    ],
+    "src/Antiphon.Postgres/Antiphon.Postgres.csproj": [
+      "shared-runtime"
+    ],
     "src/Antiphon.PtyHost.Client/Antiphon.PtyHost.Client.csproj": [
       "claude-runner",
       "codex-runner",
@@ -95,8 +122,14 @@
       "codex-runner",
       "shared-pty-runner"
     ],
+    "src/Antiphon.RepoCommands/Antiphon.RepoCommands.csproj": [
+      "shared-runtime"
+    ],
     "src/Antiphon.Resilience/Antiphon.Resilience.csproj": [
       "shared-runtime"
+    ],
+    "src/Antiphon.Review.Artifacts.Postgres/Antiphon.Review.Artifacts.Postgres.csproj": [
+      "server"
     ],
     "src/Antiphon.Review.Artifacts.S3/Antiphon.Review.Artifacts.S3.csproj": [
       "server"
@@ -185,6 +218,9 @@
     "tests/Antiphon.Checkpoints.FilterHost/Antiphon.Checkpoints.FilterHost.csproj": [
       "test-support"
     ],
+    "tests/Antiphon.Checkpoints.GitFixture/Antiphon.Checkpoints.GitFixture.csproj": [
+      "test-support"
+    ],
     "tests/Antiphon.Checkpoints.LifecycleHost/Antiphon.Checkpoints.LifecycleHost.csproj": [
       "test-support"
     ],
@@ -208,11 +244,20 @@
     "tests/Antiphon.FakeCodex/Antiphon.FakeCodex.csproj": [
       "codex-runner"
     ],
+    "tests/Antiphon.FileUseTestChild/Antiphon.FileUseTestChild.csproj": [
+      "test-support"
+    ],
     "tests/Antiphon.GitInProcess.Tests/Antiphon.GitInProcess.Tests.csproj": [
       "git-operations"
     ],
     "tests/Antiphon.Herdr.Tests/Antiphon.Herdr.Tests.csproj": [
       "shared-pty-runner"
+    ],
+    "tests/Antiphon.HostLoad.Probe/Antiphon.HostLoad.Probe.csproj": [
+      "test-support"
+    ],
+    "tests/Antiphon.IO.WriteBehind.Tests/Antiphon.IO.WriteBehind.Tests.csproj": [
+      "shared-runtime"
     ],
     "tests/Antiphon.LiveClaude.Tests/Antiphon.LiveClaude.Tests.csproj": [
       "claude-runner"
@@ -228,6 +273,9 @@
     ],
     "tests/Antiphon.Migrations.Tests/Antiphon.Migrations.Tests.csproj": [
       "server"
+    ],
+    "tests/Antiphon.Observability.Tests/Antiphon.Observability.Tests.csproj": [
+      "shared-runtime"
     ],
     "tests/Antiphon.PtyHost.Tests/Antiphon.PtyHost.Tests.csproj": [
       "claude-runner",
@@ -325,6 +373,9 @@
       "server",
       "shared-pty-runner"
     ],
+    "tests/Antiphon.TimeoutAudit.Tests/Antiphon.TimeoutAudit.Tests.csproj": [
+      "tooling"
+    ],
     "tools/Antiphon.Checkpoints.Driver/Antiphon.Checkpoints.Driver.csproj": [
       "tooling"
     ],
@@ -335,6 +386,9 @@
     "tools/Antiphon.Checkpoints/Antiphon.Checkpoints.csproj": [
       "tooling"
     ],
+    "tools/Antiphon.LandGraphAudit.Core/Antiphon.LandGraphAudit.Core.csproj": [
+      "tooling"
+    ],
     "tools/Antiphon.LandGraphAudit/Antiphon.LandGraphAudit.csproj": [
       "tooling"
     ],
@@ -343,6 +397,12 @@
     ],
     "tools/Antiphon.Messaging.SchemaGen/Antiphon.Messaging.SchemaGen.csproj": [
       "messaging"
+    ],
+    "tools/Antiphon.NativeLinuxMigrationAudit/Antiphon.NativeLinuxMigrationAudit.csproj": [
+      "tooling"
+    ],
+    "tools/Antiphon.TimeoutAudit/Antiphon.TimeoutAudit.csproj": [
+      "tooling"
     ]
   },
   "batches": [
@@ -359,7 +419,20 @@
     "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj",
     "tests/Antiphon.Tests/Antiphon.Tests.csproj",
     "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj",
-    "tests/Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj"
+    "tests/Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj",
+    "tests/Antiphon.GitInProcess.Tests/Antiphon.GitInProcess.Tests.csproj",
+    "tests/Antiphon.Migrations.Tests/Antiphon.Migrations.Tests.csproj",
+    "tests/Antiphon.Observability.Tests/Antiphon.Observability.Tests.csproj",
+    "tests/Antiphon.Resilience.Tests/Antiphon.Resilience.Tests.csproj",
+    "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj",
+    "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
+    "tests/Antiphon.Server.Integrations.Tests/Antiphon.Server.Integrations.Tests.csproj",
+    "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj",
+    "tests/Antiphon.Server.Review.Tests/Antiphon.Server.Review.Tests.csproj",
+    "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj",
+    "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
+    "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
+    "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj"
   ],
   "nonQualificationTests": {
     "scripts/fixtures/nightly/c1375-probe/Probe.csproj": "Harness-only executable fixture, invoked by its owning test suite; not a standalone RC qualification suite.",
@@ -369,8 +442,10 @@
     "tests/Antiphon.Checkpoints.LifecycleHost/Antiphon.Checkpoints.LifecycleHost.csproj": "Harness-only executable fixture, invoked by its owning test suite; not a standalone RC qualification suite.",
     "tests/Antiphon.Checkpoints.RepeatHost/Antiphon.Checkpoints.RepeatHost.csproj": "Harness-only executable fixture, invoked by its owning test suite; not a standalone RC qualification suite.",
     "tests/Antiphon.Herdr.Tests/Antiphon.Herdr.Tests.csproj": "The opt-in Herdr integration lane (owner decision 2026-12-01): its manual suite herdr runs only when the Herdr integration is being tested, never in default, nightly or rc qualification. Not a standalone RC qualification suite.",
+    "tests/Antiphon.IO.WriteBehind.Tests/Antiphon.IO.WriteBehind.Tests.csproj": "Standalone tests for the publishable write-behind file system library; the same WriteBehindFileSystemTests source is compiled into primary Antiphon.Tests for ordinary qualification. Not a standalone RC qualification suite.",
     "tests/Antiphon.LiveClaude.Tests/Antiphon.LiveClaude.Tests.csproj": "The live Claude core lane (CARD-1545): its tests drive a real Claude and run only through the live lane; Antiphon.Tests lists its discovery for the core roster. Not a standalone RC qualification suite.",
     "tests/Antiphon.NativeLinuxPolicy.Probe/Antiphon.NativeLinuxPolicy.Probe.csproj": "Harness-only executable fixture, invoked by its owning test suite; not a standalone RC qualification suite.",
-    "tests/Antiphon.TestTiming.Probe/Antiphon.TestTiming.Probe.csproj": "Harness-only executable fixture, invoked by its owning test suite; not a standalone RC qualification suite."
+    "tests/Antiphon.TestTiming.Probe/Antiphon.TestTiming.Probe.csproj": "Harness-only executable fixture, invoked by its owning test suite; not a standalone RC qualification suite.",
+    "tests/Antiphon.TimeoutAudit.Tests/Antiphon.TimeoutAudit.Tests.csproj": "Standalone CARD-1563 checkpoint host; the same TimeoutAuditTests source is compiled into primary Antiphon.Tests for ordinary qualification. Not a standalone RC qualification suite."
   }
 }
