@@ -31,10 +31,50 @@ export function prStateOf(status: string, isDraft?: boolean | null): PrState {
   return isDraft ? 'draft' : 'open'
 }
 
-/** The repository's web page and the host's root from a PR URL (`https://host/owner/repo/pull/7`), or null. */
+/** CARD-2537: an https URL's origin (host kept, user info dropped) and its path segments, or null for any other or unparsable URL. */
+function httpsPath(url: string | null | undefined): { origin: string; segments: string[] } | null {
+  if (!url) return null
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return null
+  }
+  if (parsed.protocol !== 'https:') return null
+  const segments = parsed.pathname.replace(/\/$/, '').split('/').slice(1)
+  return segments.some((p) => p === '') ? null : { origin: parsed.origin, segments }
+}
+
+/**
+ * The repository's web page and the host's root from a PR URL (`https://host/owner/repo/pull/7`), or null. CARD-2537: only an https URL
+ * whose path is exactly `/<owner>/<name>/pull/<n>`; both are rebuilt from the parsed URL.
+ */
 export function prUrlParts(prUrl: string | null | undefined): { origin: string; repoWeb: string } | null {
-  const m = /^(https?:\/\/[^/]+)((?:\/[^/]+)*?\/[^/]+\/[^/]+)\/pull\/\d+\/?(?:[?#].*)?$/.exec(prUrl ?? '')
-  return m ? { origin: m[1], repoWeb: m[1] + m[2] } : null
+  const u = httpsPath(prUrl)
+  if (!u || u.segments.length !== 4 || u.segments[2] !== 'pull' || !/^\d+$/.test(u.segments[3])) return null
+  return { origin: u.origin, repoWeb: `${u.origin}/${u.segments[0]}/${u.segments[1]}` }
+}
+
+/**
+ * CARD-2537: the link a pull request reference may use. A given URL counts only when it is https and its path is exactly
+ * `/<owner>/<name>/pull/<number>` naming this repo (any case; a bare-name repo matches the name, an empty repo any) and number, or,
+ * without a number, `/<owner>/<name>` or below it. It is rebuilt from the parsed URL (no query, fragment or user info; a GitHub
+ * Enterprise host is kept). Any other given URL becomes the github.com link of an owner/name repo, else null. No URL stays null.
+ */
+export function checkedPrUrl(repo: string, number: number | null | undefined, url: string | null | undefined): string | null {
+  if (!url) return null
+  const parts = repo ? repo.split('/') : []
+  const u = httpsPath(url)
+  if (u && parts.length <= 2 && u.segments.length >= 2) {
+    const [owner, name] = u.segments
+    const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+    const repoMatches = parts.length === 2 ? same(owner, parts[0]) && same(name, parts[1]) : parts.length === 0 || same(name, parts[0])
+    if (repoMatches && number == null) return `${u.origin}/${u.segments.join('/')}`
+    if (repoMatches && u.segments.length === 4 && u.segments[2] === 'pull' && u.segments[3] === String(number))
+      return `${u.origin}/${owner}/${name}/pull/${number}`
+  }
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null
+  return number == null ? `https://github.com/${repo}` : `https://github.com/${repo}/pull/${number}`
 }
 
 // Code (fenced or inline), links, autolinks and HTML stay as they are; references are linked in the text between them.
@@ -62,7 +102,3 @@ export function linkifyPrRefs(markdown: string, prUrl: string | null | undefined
     .join('')
 }
 
-/** CARD-2537 red scaffold: the given URL as it is (master's behaviour); the check lands with the fix. */
-export function checkedPrUrl(_repo: string, _number: number | null | undefined, url: string | null | undefined): string | null {
-  return url || null
-}
