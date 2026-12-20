@@ -540,10 +540,16 @@ and does not rewrite the database.
 
 Grok's OAuth store on the runner is provisioned once, interactively, inside the persistent container
 (`docker exec -it -u 1654:1654 <container> grok login`). It is never copied from the desktop and
-never baked (CARD-0575, CARD-0324). A runner-bound Grok task checks that runner's
-`GROK_HOME/auth.json`: a missing file, or a file whose `expires_at` values are all in the past, is
-409 `provider_sign_in_required` (CARD-0647). The probe reads only that expiry field and never logs
-the file; a file with no `expires_at` is still presence. The desktop store is not consulted for that task.
+never baked (CARD-0575, CARD-0324). A runner-bound task checks only that runner's
+`GROK_HOME/auth.json` (CARD-0647, CARD-2643). A future `expires_at` or `expiresAt` allows launch.
+If access has expired, Grok can still start and try to refresh when the same credential object
+has a property named `refresh_token`. The probe checks the exact name, skips its value and never
+logs the store. Only Grok can determine whether refresh succeeds.
+
+The default check refuses launch with 409 `provider_sign_in_required` if the file is missing,
+unreadable, oversized or malformed, or if all expiries are at or before now and none has a
+matching refresh marker. For `unreadable`, check file access and integrity before retrying.
+Valid JSON with no expiry or an unparseable expiry still passes on file presence.
 
 Claude Code on the runner (CARD-0628) signs in with a subscription credential, never an API key.
 Names and locations only:

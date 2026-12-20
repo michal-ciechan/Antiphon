@@ -7,14 +7,11 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Antiphon.SessionRunner;
 
 /// <summary>
-/// CARD-0647. Measures whether the runner's own Grok store is signed in.
-/// grok 1.0.67 has no auth, whoami or status command (its help, login and agent help were checked),
-/// so this reads <c>GROK_HOME/auth.json</c> and, when a credential carries <c>expires_at</c>,
-/// compares that timestamp with the clock. Only that field is interpreted. Nothing else from the
-/// file is logged or returned, and a token value is never copied out of the parse. A missing file
-/// is signed out. A file with no <c>expires_at</c> stays a presence check (signed in), which is
-/// what phone-home callers have always observed. An unreadable path is "cannot tell"
-/// (<c>LoggedIn</c> null), which callers admit — a probe must not block a launch that would have worked.
+/// CARD-0647, CARD-2643. Checks whether Grok can attempt a launch with its own store.
+/// Grok 1.0.67 has no auth, whoami or status command, so the runner checks
+/// <c>GROK_HOME/auth.json</c> for expiry timestamps and the name <c>refresh_token</c>.
+/// Only Grok can validate or refresh a token. No store contents are logged or returned.
+/// Missing or unreadable files refuse launch. An unconfigured home gives an unknown answer.
 /// </summary>
 public sealed class GrokAuthProbe : IProviderAuthProbe
 {
@@ -110,7 +107,7 @@ public sealed class GrokAuthProbe : IProviderAuthProbe
                     var text = _readAllText(AuthPath);
                     if (text.Length > MaxAuthJsonChars)
                     {
-                        loggedIn = null;
+                        loggedIn = false;
                         error = "unreadable";
                     }
                     else if (Decide(text, _clock.GetUtcNow()) == false)
@@ -120,7 +117,6 @@ public sealed class GrokAuthProbe : IProviderAuthProbe
                     }
                     else
                     {
-                        // Live expiry, no expires_at, or a file this probe cannot judge: presence.
                         loggedIn = true;
                         error = null;
                     }
@@ -131,9 +127,9 @@ public sealed class GrokAuthProbe : IProviderAuthProbe
                 loggedIn = false;
                 error = null;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
             {
-                loggedIn = null;
+                loggedIn = false;
                 error = "unreadable";
             }
         }
@@ -182,53 +178,52 @@ public sealed class GrokAuthProbe : IProviderAuthProbe
     }
 
     /// <summary>
-    /// True when some <c>expires_at</c> is still in the future or could not be parsed (do not block).
-    /// False when every parsed <c>expires_at</c> is due. Null when the file has no such field or is not JSON,
-    /// which the caller treats as presence.
+    /// A future or unparseable expiry admits. A due expiry admits only with a refresh
+    /// property on that credential. Null preserves the presence check for JSON without an expiry.
     /// </summary>
     internal static bool? Decide(string json, DateTimeOffset now)
     {
-        try
-        {
-            using var document = JsonDocument.Parse(json);
-            var saw = false;
-            var live = false;
-            var unparsed = false;
-            Walk(document.RootElement);
-            if (!saw)
-                return null;
-            return live || unparsed;
+        using var document = JsonDocument.Parse(json);
+        var sawExpiry = false;
+        var eligible = false;
+        Walk(document.RootElement);
+        return sawExpiry ? eligible : null;
 
-            void Walk(JsonElement element)
+        void Walk(JsonElement element)
+        {
+            if (element.ValueKind == JsonValueKind.Array)
             {
-                if (element.ValueKind == JsonValueKind.Array)
+                foreach (var item in element.EnumerateArray())
+                    Walk(item);
+                return;
+            }
+            if (element.ValueKind != JsonValueKind.Object)
+                return;
+
+            // Keep the pair local to this object, in either field order.
+            var due = false;
+            var hasRefresh = false;
+            foreach (var property in element.EnumerateObject())
+            {
+                if (property.NameEquals("refresh_token"))
                 {
-                    foreach (var item in element.EnumerateArray())
-                        Walk(item);
-                    return;
+                    hasRefresh = true;
                 }
-                if (element.ValueKind != JsonValueKind.Object)
-                    return;
-                foreach (var property in element.EnumerateObject())
+                else if (property.NameEquals("expires_at") || property.NameEquals("expiresAt"))
                 {
-                    if (property.NameEquals("expires_at") || property.NameEquals("expiresAt"))
-                    {
-                        saw = true;
-                        if (!TryReadExpiry(property.Value, out var expiry))
-                            unparsed = true;
-                        else if (expiry > now)
-                            live = true;
-                    }
-                    else if (property.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
-                    {
-                        Walk(property.Value);
-                    }
+                    sawExpiry = true;
+                    if (!TryReadExpiry(property.Value, out var expiry) || expiry > now)
+                        eligible = true;
+                    else
+                        due = true;
+                }
+                else if (property.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
+                {
+                    Walk(property.Value);
                 }
             }
-        }
-        catch (JsonException)
-        {
-            return null;
+            if (due && hasRefresh)
+                eligible = true;
         }
     }
 

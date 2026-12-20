@@ -33,11 +33,12 @@ job object, access guard) are also in [docker-stack.md](docker-stack.md#standalo
 - **Failures** are `failed` with the reason: Grok's `error` line, a stop reason other than `end_turn` (`Grok stopped the
   turn: max_turn_requests.`), a non-zero exit, no `end` line, or the timeout; the stderr tail is bounded to 1,000 characters
   for the caller (4 KB in the runner log).
-- **Grok sign-in.** Before each turn `GrokAuthProbe` reads `expires_at` in the Grok home's `auth.json` (grok 1.0.67 has
-  no auth-status command). Missing, or every `expires_at` in the past, the task fails before grok starts. A file with no
-  `expires_at` stays a presence check. A signed-in answer is cached for five minutes. Grok saying `Not signed in` /
-  `Token expired ... grok login` drops that cache and the task fails with: "Grok is not signed in on this runner. Run
-  `grok login` as the runner's user (or `grok login --device-auth` without a browser), then send the message again."
+- **Grok sign-in.** Before each turn `GrokAuthProbe` checks the Grok home's `auth.json` unless a positive result is
+  cached (five minutes). A missing or unreadable file fails the task before Grok starts. If all access has expired,
+  Grok can still try to refresh when an expired credential has its own `refresh_token` property. If Grok reports
+  `Not signed in` or `Token expired ... grok login`, the runner drops the cache and fails the task with
+  "Grok is not signed in on this runner. Run `grok login` as the runner's user (or `grok login --device-auth`
+  without a browser), then send the message again."
   Headless Grok would otherwise start its interactive sign-in and wait. See [Troubleshooting](#troubleshooting).
 - **Cancel and timeout.** `CancelTask` kills the turn's process tree (a kill-on-close Windows Job Object, as for Codex);
   `TurnTimeoutMinutes` kills and fails it. A second turn in a busy context, or over `MaxConcurrentTurns` (shared by both
@@ -165,22 +166,25 @@ Console.WriteLine((await agent.RunAsync("Summarise the README in two lines.", se
 
 The task fails at once with the `grok login` message and grok never starts when the probe says signed out. grok 1.0.67
 (`grok --help`, `grok help`, `grok agent --help`, `grok login --help`) has no `auth`, `whoami` or `status` subcommand, and
-`grok login` itself starts a sign-in, so the probe does not run it. It reads `GROK_HOME/auth.json` (or
-`SessionRunner:A2A:GrokHome`, else `~/.grok`) and interprets only `expires_at` (ISO-8601, including the nine-digit fraction
-grok writes). No other field is logged or returned.
+`grok login` itself starts a sign-in, so the probe does not run it. It looks for `auth.json` under
+`SessionRunner:A2A:GrokHome`, then `GROK_HOME`, then `~/.grok`, using the first configured home.
+It checks `expires_at` or `expiresAt` (ISO-8601, including the nine-digit fraction Grok writes) and the exact
+property name `refresh_token` in the same object. It skips the marker's value and never logs or returns store contents.
 
 | What the file shows | Probe | What the turn does |
 |---|---|---|
-| No `auth.json` | signed out | Fails before grok starts |
-| Every `expires_at` at or before now | signed out (`expired`) | Fails before grok starts |
-| Any `expires_at` still in the future | signed in, cached for 5 minutes | Runs grok |
-| File present, no `expires_at`, or not JSON | signed in (presence, same as phone-home) | Runs grok |
-| Home missing or the file unreadable | cannot tell | Runs grok; a probe must not block a launch it could not judge |
+| No `auth.json` | signed out | Fails before Grok starts |
+| Read failure, oversized file or invalid JSON | signed out (`unreadable`) | Fails before Grok starts. Check file access and integrity before retrying |
+| Any future expiry | signed in | Runs Grok |
+| An expired credential with its own `refresh_token` property | signed in | Grok can attempt a refresh |
+| Valid JSON with no expiry or an unparseable expiry | signed in (presence) | Runs Grok |
+| All expiries parsed and at or before now, none with its own refresh marker | signed out (`expired`) | Fails before Grok starts |
+| Home unconfigured | cannot tell | Runs Grok |
 
 A signed-in answer is not re-read for five minutes, so a logout in that window is still treated as signed in. When a turn
 then fails because grok said `Not signed in`, `Not logged in`, `No cached credentials` or `grok login`, the runner drops
-the cache and answers with the same message. The next turn reads the file again and, once it is missing or expired, fails
-before starting grok.
+the cache and answers with the same message. The next turn reads the file again. A stale refresh marker left in
+place can allow another attempt even if Grok requires a new sign-in.
 
 To sign in again, as the same Windows user and with the same `GROK_HOME` the runner uses: `grok login`, or
 `grok login --device-code` where there is no browser (`--device-code` is the alias of `--device-auth`). Then send the
