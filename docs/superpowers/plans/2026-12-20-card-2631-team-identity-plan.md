@@ -98,8 +98,10 @@ Wait while the exit is 75. Exit 4 means the row did not run.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1-red | n/a | c2631-red | `scripts/antiphon test-client src/features/review/C2631TeamMembership.test.tsx --reporter=verbose` | V-1..V-8 | 8 tests: V-1..V-7 failed on assertions, V-8 passed, 0 skipped; typecheck and lint clean; test-client exit non-zero | n/a | 8 |
-| CP-2 | S1-green | n/a | c2631-green | `scripts/antiphon test-client src/features/review/C2631TeamMembership.test.tsx src/features/review/runs/runSectionModel.test.ts src/features/review/QueueRowOwners.test.tsx src/features/review/components/C2532TeamIdentity.test.tsx --reporter=verbose` | V-1..V-8, existing teamMatches, GH287, C2532 | 35 passed (8 + 12 + 10 + 5), 0 failed, 0 skipped | n/a | 6 |
+| CP-1 | S1-red | n/a | c2631-red | `pwsh -NoProfile -File scripts/test-client.ps1 src/features/review/C2631TeamMembership.test.tsx --reporter=verbose` | V-1..V-8 | 8 tests: V-1..V-7 failed on assertions, V-8 passed, 0 skipped; typecheck and lint clean; test-client exit non-zero | n/a | 8 |
+| CP-2 | S1-green | n/a | c2631-green | `pwsh -NoProfile -File scripts/test-client.ps1 src/features/review/C2631TeamMembership.test.tsx src/features/review/runs/runSectionModel.test.ts src/features/review/QueueRowOwners.test.tsx src/features/review/components/C2532TeamIdentity.test.tsx --reporter=verbose` | V-1..V-8, existing teamMatches, GH287, C2532 | 35 passed (8 + 12 + 10 + 5), 0 failed, 0 skipped | n/a | 6 |
+
+Code amendment (task c5b84ca6): the row commands were `scripts/antiphon test-client ...`. On a Windows host the checkpoint tool starts a command row through cmd.exe, which cannot resolve `scripts/antiphon` (run 20261220-041634-9192: `'scripts' is not recognized`, exit 1, no tests executed). The rows now use the platform-neutral launcher `pwsh -NoProfile -File scripts/test-client.ps1` with the same files and flags.
 
 CP-1's non-zero exit is the expected red. Do not edit the tests to make CP-1 exit 0. Run CP-2 only after the green commit. The checkpoint tool records CP-1 as a failed row; the Code report quotes this Expect and the CHECKPOINT line.
 
