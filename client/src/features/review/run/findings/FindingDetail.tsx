@@ -4,7 +4,7 @@ import { TbChevronDown, TbChevronRight, TbCloudOff, TbExternalLink, TbFileCode, 
 import { PlacementScores, VerificationDetails } from './VerificationDetails'
 import type { FindingEventDto, ReviewFindingDto, ReviewSubjectDto } from '../../../../api/reviewEngine'
 import { RenderedMarkdown } from '../../../../shared/RenderedMarkdown'
-import { linkifyPrRefs } from '../../../../shared/prLinks'
+import { checkedPrUrl, linkifyPrRefs } from '../../../../shared/prLinks'
 import { CheckLink } from '../../checks/CheckLink'
 import { findingDeckUrl } from '../../deck/deckApi'
 import { DiffHunk } from '../../components/DiffHunk'
@@ -199,8 +199,8 @@ export function FindingDetail({
         )
       )}
       <Box fz="sm">
-        {/* GitHub #286: repo#12 and #12 in the body link to the pull requests, on this one's host. */}
-        <RenderedMarkdown>{linkifyPrRefs(f.body, subject.url)}</RenderedMarkdown>
+        {/* GitHub #286: repo#12 and #12 in the body link to the pull requests, on this one's host (CARD-2537: its checked URL). */}
+        <RenderedMarkdown>{linkifyPrRefs(f.body, checkedPrUrl(subject.repo, subject.prNumber, subject.url))}</RenderedMarkdown>
         <VerificationDetails verification={f.verification} />
       </Box>
       {f.suggestion && (
