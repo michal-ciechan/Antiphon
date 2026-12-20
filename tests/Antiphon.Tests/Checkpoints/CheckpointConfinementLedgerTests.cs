@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Antiphon.Checkpoints;
+using Antiphon.HostCleanup.Checkpoints;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -493,6 +494,218 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
         rejected.Field.ShouldBe("admissionHash");
     }
 
+    private const string Probe = "A/bin-cut-a/native/probe.dll";
+    private const string Second = "A/bin-cut-a/native/second.dll";
+    private const string Extra = "A/bin-cut-a/unrecorded.txt";
+    private const string Sibling = "A/bin-cut-a-old/native/probe.dll";
+
+    [Test]
+    [Arguments("strict")]
+    [Arguments("portable")]
+    [Arguments("stalled")]
+    [Arguments("changed")]
+    public async Task C2645_Sealed_output_reuses_only_capture(string variant, CancellationToken cancellationToken)
+    {
+        var git = ProducerRepo();
+        var root = git.Root;
+        string Relative(string path) => Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/');
+        var factory = ProducerChildren(variant == "changed");
+        var reads = new List<(string Path, string Phase)>();
+        var inSlot = new List<string>();
+        var process = new ProcessDriver(factory)
+        {
+            Git = git, GraphEvaluator = new ScriptedGraphEvaluator(),
+            StandaloneStamp = path =>
+            {
+                inSlot.Add(Relative(path));
+                return BuildConfinement.Stamp(path);
+            },
+        };
+        var afterA = false;
+        var slots = new RecordingSlotClient(() => { }, () =>
+        {
+            if (afterA || factory.Runs.Count == 0) return;
+            afterA = true;
+            Write(root, Extra, "added after the row");
+            if (variant == "stalled")
+                CheckpointCleanSourceFixture.CreateHardLink(Path.Combine(root, Second), Path.Combine(TempDir(), "alias"));
+        });
+        var stalled = StalledStamp(Probe, () => variant == "stalled" && slots.Held);
+        LedgerStat Stat(string path) => variant == "portable" && Relative(path) == Second
+            ? LedgerStat.Portable(path) with { Device = 1, Inode = 1, Modified = 1, Changed = 1 }
+            : LedgerStat.Portable(path);
+        LedgerDriver driver = null!;
+        driver = new LedgerDriver(_ => git, slots, () => { }, Stat, path =>
+        {
+            if (afterA)
+                reads.Add((Relative(path), driver.Capturing ? "capture" : slots.Held ? "admission" : "released"));
+            return stalled(path);
+        }, process);
+        string[] Phases(string path) => reads.Where(read => read.Path == path).Select(read => read.Phase).ToArray();
+
+        var (report, log) = await RunProducersAsync(git, driver, slots, variant == "portable" ? null : "strict", cancellationToken);
+        var ledger = driver.Captured.ShouldNotBeNull(log);
+        driver.LedgerCaptures.ShouldBe([false, false]);
+        factory.Builds.Select(child => child.ProjectName).ShouldBe(variant == "stalled" ? new[] { "A" } : new[] { "A", "B" });
+        var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData("first"u8));
+        ledger.Files[Probe].ShouldBe("file|5|" + digest);
+        inSlot.ShouldNotContain(Probe);
+        var build = report.Builds.Single(item => item.Id == "bin-cut-b");
+        if (variant is "stalled" or "changed")
+        {
+            AssertRefused(report, log, factory, variant == "stalled" ? "unreadable" : "tampered");
+            if (variant == "stalled")
+            {
+                ledger.Files[Second].ShouldBe("unreadable|selected file has multiple links");
+                Phases(Second).ShouldNotContain("admission");
+                log.ShouldContain("UNREADABLE " + Second + ": selected file has multiple links");
+                log.ShouldContain("UNREADABLE " + Probe + ": receipt-read-refused: read-stalled");
+                log.ShouldNotContain("TAMPERED");
+                log.ShouldNotContain("manual restore");
+                log.ShouldNotContain("restore --source");
+            }
+            else
+                File.ReadAllText(Path.Combine(root, Probe)).ShouldBe("other");
+        }
+        else
+        {
+            report.ExitCode.ShouldBe(0, log);
+            build.State.ShouldBe("ok");
+            build.Source.BuildSource.ShouldBe("verified");
+            report.Rows.Single(row => row.Id == "CP-B").State.ShouldBe("green");
+            factory.Runs.Count.ShouldBe(2);
+            inSlot.ShouldContain("B/obj/stale.txt");
+            foreach (var path in new[] { Sibling, "A/Marker.cs", "notes.txt", "node_modules/pkg/file.js", Extra })
+                Phases(path).ShouldBe(["capture", "admission", "released"], path);
+            if (variant == "portable")
+                Phases(Second).ShouldBe(["capture", "released"]);
+        }
+
+        var probeReads = Phases(Probe);
+        probeReads.Count(phase => phase == "admission").ShouldBe(1);
+        probeReads.Count(phase => phase == "released").ShouldBe(variant == "stalled" ? 0 : 1);
+        if (variant == "strict")
+        {
+            reads.Clear();
+            var (next, _) = await RunProducersAsync(git, driver, slots, "strict", cancellationToken, fresh: true);
+            next.ExitCode.ShouldBe(0);
+            Phases(Probe).ShouldBe(["capture", "admission", "released"], "retained output belongs to a different run");
+        }
+        probeReads.Count(phase => phase == "capture").ShouldBe(0, "B must use A's verified file digest at capture");
+    }
+
+    [Test]
+    public async Task C2645_Producer_digest_survives_until_admission(CancellationToken cancellationToken)
+    {
+        var git = ProducerRepo();
+        var factory = ProducerChildren(false);
+        var driver = new ProcessDriver(factory) { Git = git, GraphEvaluator = new ScriptedGraphEvaluator() };
+        var slots = new RecordingSlotClient(() => { }, () => { });
+        var probe = Path.Combine(git.Root, Probe);
+        var injected = false;
+        git.BeforeRead = operation =>
+        {
+            if (operation != nameof(git.OtherPaths) || injected || factory.Runs.Count == 0) return;
+            injected = true;
+            slots.Held.ShouldBeFalse("B has not yet acquired its slot");
+            RewriteKeepingSizeAndMtime(probe, "other");
+        };
+        var (report, log) = await RunProducersAsync(git, driver, slots, "strict", cancellationToken);
+        injected.ShouldBeTrue();
+        File.ReadAllText(probe).ShouldBe("other");
+        factory.Builds.Select(child => child.ProjectName).ShouldBe(["A"], "B must refuse the replacement before launch");
+        AssertRefused(report, log, factory, "tampered");
+    }
+
+    private static void AssertRefused(ReportModel report, string log, ScriptedBuildProcessFactory factory, string reason)
+    {
+        report.ExitCode.ShouldBe(2, log);
+        var build = report.Builds.Single(item => item.Id == "bin-cut-b");
+        build.State.ShouldBe("failed");
+        build.SlotReason.ShouldBe("refused: " + reason, log);
+        build.Source.BuildSource.ShouldNotBe("verified");
+        var row = report.Rows.Single(item => item.Id == "CP-B");
+        row.State.ShouldNotBe("green");
+        row.Source.BuildSource.ShouldNotBe("verified");
+        factory.Runs.Count.ShouldBe(1);
+        if (reason == "tampered")
+            log.ShouldContain("TAMPERED " + Probe, Case.Sensitive);
+    }
+
+    private InMemoryCheckpointGit ProducerRepo()
+    {
+        using var phase = TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "seed");
+        var root = TempDir();
+        var git = new InMemoryCheckpointGit(root);
+        Write(root, ".gitignore", "bin-*/\nobj/\nnode_modules/\n.antiphon/\n.checkpoint-test-root.json\n");
+        foreach (var name in new[] { "A", "B" })
+            Write(root, $"{name}/{name}.csproj", "<Project />");
+        Write(root, "A/Marker.cs", "// tracked");
+        git.AddAll();
+        git.Commit();
+        Write(root, Sibling, "old");
+        Write(root, "B/obj/stale.txt", "intermediate");
+        Write(root, "node_modules/pkg/file.js", "package");
+        Write(root, "notes.txt", "notes");
+        return git;
+    }
+
+    private static ScriptedBuildProcessFactory ProducerChildren(bool overwrite) => new()
+    {
+        Build = child =>
+        {
+            using var phase = TestTiming.BeginPhase(TestPhaseKind.Filesystem, "prepare");
+            if (child.ProjectName == "A")
+            {
+                child.WriteOutput("native/probe.dll", "first");
+                child.WriteOutput("native/second.dll", "second");
+            }
+            else if (overwrite)
+                child.Write(Probe, "other");
+            return child.Succeeded();
+        },
+        Run = child => child.PassingRun(child.Arguments.Contains("/*/*/ATests/*") ? "ATests.one" : "BTests.one"),
+    };
+
+    private static async Task<(ReportModel Report, string Log)> RunProducersAsync(InMemoryCheckpointGit git, IDriver driver,
+        RecordingSlotClient slots, string? admissionHash, CancellationToken cancellationToken, bool fresh = false)
+    {
+        using var phase = TestTiming.BeginPhase(TestPhaseKind.OurCode, "checkpoint-tool");
+        using var tracked = CheckpointCleanupContext.AnswerTrackedPathsInThisFlow(git);
+        var source = new SourceObservation(Sha, 0, new string('1', 64), DateTimeOffset.UtcNow, "known");
+        var runtime = new CheckpointApp.Runtime
+        {
+            Driver = driver, Slots = slots, Git = git, SourceCapture = _ => source,
+            HostSnapshotText = "fixture", GitSnapshotText = "fixture", EnvironmentLookup = _ => null,
+        };
+        var manifest = new CheckpointManifest { Build = new BuildDefaults { AdmissionHash = admissionHash } };
+        foreach (var name in fresh ? new[] { "B" } : new[] { "A", "B" })
+        {
+            var id = fresh ? "bin-fresh" : "bin-cut-" + name.ToLowerInvariant();
+            manifest.Builds.Add(new BuildSpec { Id = id, Project = $"{name}/{name}.csproj", OutputPath = id + "/" });
+            manifest.Checkpoints.Add(new CheckpointSpec
+            {
+                Id = "CP-" + name, Build = id, After = ["all"], Filter = $"/*/*/{name}Tests/*", MinExecuted = 1, EstimatedMinutes = 1,
+            });
+        }
+        var run = CheckpointApp.CreateRun(manifest, new RunRequest
+        {
+            Commit = Sha, Branch = "fixture", KeepOutputs = true, Slots = "off", Serial = true,
+            Source = new SourceEvidence { SourceMode = SourceEvidence.StrictMode },
+        }, git.Root, runtime);
+        var exit = await CheckpointApp.ExecuteAsync(run, cancellationToken, runtime);
+        var report = JsonSerializer.Deserialize<ReportModel>(File.ReadAllText(Path.Combine(run, "report.json")), ReportWriter.Json)!;
+        report.ExitCode.ShouldBe(exit);
+        if (!fresh)
+        {
+            var a = report.Builds.Single(build => build.Id == "bin-cut-a");
+            a.State.ShouldBe("ok", a.SlotReason);
+            a.Source.BuildSource.ShouldBe("verified");
+            report.Rows.Single(row => row.Id == "CP-A").State.ShouldBe("green");
+        }
+        return (report, File.ReadAllText(Path.Combine(run, "builds", manifest.Builds.Last().Id, "build.log")));
+    }
+
     // A -> B during the slot wait that the stat stamp does not show; the build writes A back.
     private async Task<(string Run, LedgerDriver Driver, string User, string Original)> RunWithUnseenChangeAsync(
         string? admissionHash, CancellationToken cancellationToken)
@@ -677,9 +890,10 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
 
     // Uses the real ledger capture around a fake build; the build runs no Prepare/Settle, so changes reach the report through the scheduler's ledger checks.
     private sealed class LedgerDriver(Func<string, InMemoryCheckpointGit> gitFor, RecordingSlotClient slots, Action onBuild,
-        Func<string, LedgerStat>? stat = null, Func<string, string>? stamp = null) : IConfinedDriver
+        Func<string, LedgerStat>? stat = null, Func<string, string>? stamp = null, IDriver? inner = null) : IConfinedDriver
     {
-        private readonly FakeDriver _inner = new();
+        private readonly IDriver _inner = inner ?? new FakeDriver();
+        public bool Capturing { get; private set; }
         public List<bool> LedgerCaptures { get; } = [];
         public List<bool> BuildLedgers { get; } = [];
         public BuildConfinement.Ledger? Captured { get; private set; }
@@ -687,7 +901,9 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
         public BuildConfinement.LedgerCapture CaptureLedger(DriverRequest request)
         {
             LedgerCaptures.Add(slots.Held);
+            Capturing = true;
             var captured = BuildConfinement.CaptureLedger(request.WorkingDirectory, request.Arguments, stat, stamp, gitFor(request.WorkingDirectory));
+            Capturing = false;
             Captured = captured.Value;
             return captured;
         }

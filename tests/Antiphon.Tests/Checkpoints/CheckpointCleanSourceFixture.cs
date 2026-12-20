@@ -115,7 +115,7 @@ public abstract class CheckpointCleanSourceFixture : CheckpointTestBase
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool LinkWindows(string alias, string existing, IntPtr reserved);
 
-    private protected static void CreateHardLink(string existing, string alias)
+    internal static void CreateHardLink(string existing, string alias)
     {
         if (OperatingSystem.IsWindows())
             LinkWindows(alias, existing, IntPtr.Zero).ShouldBeTrue(Marshal.GetLastPInvokeError().ToString());
