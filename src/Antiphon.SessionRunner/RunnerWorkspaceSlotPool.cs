@@ -603,7 +603,11 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             return quarantined;
         }
 
-        var scan = ScanHolders(slot.Path, ct);
+        // CARD-2627: a settle that cannot defer (recovery) gives an incomplete, holder-free scan the same two
+        // bounded re-scans as CARD-2403; a named holder still returns at once.
+        var scan = allowDefer
+            ? ScanHolders(slot.Path, ct)
+            : ScanResetHolders(slot.Path, ct, new System.Runtime.CompilerServices.StrongBox<int>(ResetIncompleteScanRetries));
         if (!scan.Complete || scan.Holders.Count > 0)
         {
             var attempts = slot.LingerAttempts + 1;
@@ -1731,6 +1735,15 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         entry.Class == "filesystem" && entry.Reason == "cold-reset" && entry.SettledLeaseGeneration is null
         && IsCleanRefusal(entry.Error);
 
+    // CARD-2627. A recovery settle (no deferral) quarantines an interrupted lease as custody/lingering before any
+    // release settled it. When its only detail is an incomplete scan, naming no process, the recheck may prove it
+    // with the unsettled-row proof (no active slot at the path, a complete empty scan, HEAD on origin, clean status).
+    private static bool IsAbandonedIncompleteScan(QuarantinedDirectoryRecord entry) =>
+        entry.Class == "custody" && entry.Reason == "lingering" && entry.SettledLeaseGeneration is null
+        && entry.TaskId.HasValue
+        && entry.Error.Contains("scan incomplete", StringComparison.Ordinal)
+        && !entry.Error.Contains("pid=", StringComparison.Ordinal);
+
     // A Free slot's recorded branch may since be another slot's live branch, so an unsettled row checks no branch.
     private static string? QuarantineBranch(QuarantinedDirectoryRecord entry) =>
         entry.SettledLeaseGeneration is null ? null : entry.Branch;
@@ -1741,7 +1754,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             .Where(entry => entry.IsOpen && (entry.SettledLeaseGeneration > 0 && entry.TaskId.HasValue
                 && ((entry.Class == "custody" && entry.Reason == "lingering")
                     || IsSettledRecheckableReset(entry.Class, entry.Reason, entry.Error))
-                || IsColdResetCleanRefusal(entry)))
+                || IsColdResetCleanRefusal(entry) || IsAbandonedIncompleteScan(entry)))
             .OrderBy(entry => entry.LastAutoCheckAt).ThenBy(entry => entry.At)
             .Take(QuarantineChecksPerPass).ToList();
         foreach (var entry in entries)
