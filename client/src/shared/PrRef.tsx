@@ -1,10 +1,11 @@
-import { Anchor, Badge, Group, HoverCard, Stack, Text, Tooltip, type MantineSize } from '@mantine/core'
-import type { MouseEvent } from 'react'
+import { Anchor, Badge, Group, Popover, Stack, Text, Tooltip, type MantineSize } from '@mantine/core'
+import { useTimeout } from '@mantine/hooks'
+import { useEffect, useId, useRef, useState, type FocusEvent, type MouseEvent } from 'react'
 import { TbExternalLink, TbListDetails } from 'react-icons/tb'
 import { Link } from 'react-router'
 import { checkedPrUrl, prLabel, type PrState } from './prLinks'
 
-/** What the hover card shows about the pull request. */
+/** What the details panel shows about the pull request. */
 export interface PrRefDetails {
   title?: string | null
   author?: string | null
@@ -18,7 +19,7 @@ const STATE_COLOR: Record<PrState, string> = { open: 'green', draft: 'gray', mer
 /**
  * GitHub #286: the one way the client shows a pull request reference. `repo#12` links to the pull request on the code host (a new tab;
  * middle- and Ctrl-click work as on any link) and does not trigger a click on the row around it, so the row still opens the run. With
- * `details`, hovering shows the title, author, state and branches; with `runId`, a small icon links to the Antiphon run. Without a `url`
+ * `details`, hovering or focusing the PR shows the title, author, state and branches. With `runId`, a small icon links to the Antiphon run. Without a `url`
  * (the code host is not known) the reference is text; a given URL is checked first (CARD-2537, checkedPrUrl). `full` shows
  * `owner/name#12` instead of `name#12`.
  */
@@ -46,8 +47,59 @@ export function PrRef({
   const href = checkedPrUrl(repo, number, url)
   const stop = (e: MouseEvent) => e.stopPropagation()
   const color = dimmed ? 'dimmed' : undefined
+  const panelId = useId()
+  const summaryId = useId()
+  const link = useRef<HTMLAnchorElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  const [opened, setOpened] = useState(false)
+  const [hovered, setHovered] = useState(false)
+  const { start: queueOpen, clear: cancelOpen } = useTimeout(() => setOpened(true), 300)
+  const { start: queueClose, clear: cancelClose } = useTimeout(() => setOpened(false), 100)
+
+  // The optional run icon is part of the hover target, but only the PR and its panel own focus.
+  const inside = (node: Element | null) => node && (node === link.current || panel.current?.contains(node))
+  const focusEvents = {
+    onFocus() {
+      cancelOpen()
+      cancelClose()
+      setOpened(true)
+    },
+    onBlur(event: FocusEvent) {
+      if (!hovered && !inside(event.relatedTarget)) setOpened(false)
+    },
+  }
+  const hoverEvents = {
+    onMouseEnter() {
+      setHovered(true)
+      cancelClose()
+      if (!opened) queueOpen()
+    },
+    onMouseLeave() {
+      setHovered(false)
+      cancelOpen()
+      if (!inside(document.activeElement)) queueClose()
+    },
+  }
+
+  // Escape also works during the hover delay, when focus can be elsewhere.
+  useEffect(() => {
+    if (!opened && !hovered) return
+    function dismiss(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return
+      if (panel.current?.contains(document.activeElement)) link.current?.focus()
+      cancelOpen()
+      cancelClose()
+      setHovered(false)
+      setOpened(false)
+    }
+    document.addEventListener('keydown', dismiss)
+    return () => document.removeEventListener('keydown', dismiss)
+  }, [opened, hovered, cancelOpen, cancelClose])
+
   const ref = href ? (
-    <Anchor href={href} target="_blank" rel="noopener noreferrer" size={size} ff="monospace" c={color} onClick={stop}
+    <Anchor ref={link} href={href} target="_blank" rel="noopener noreferrer" size={size} ff="monospace" c={color} onClick={stop}
+      {...(details && focusEvents)} aria-expanded={details && opened}
+      aria-controls={details && opened ? panelId : undefined} aria-describedby={details && opened ? summaryId : undefined}
       style={{ whiteSpace: 'nowrap' }} data-testid="pr-ref" data-pr={label}>
       {label}
     </Anchor>
@@ -71,12 +123,12 @@ export function PrRef({
   )
   if (!details) return body
   return (
-    <HoverCard openDelay={300} closeDelay={100} position="bottom-start" shadow="md" withinPortal>
-      <HoverCard.Target>
-        <span style={{ display: 'inline-flex' }}>{body}</span>
-      </HoverCard.Target>
-      <HoverCard.Dropdown maw={380} data-testid="pr-ref-card">
-        <Stack gap={4}>
+    <Popover opened={opened} withRoles={false} closeOnEscape={false} position="bottom-start" shadow="md" withinPortal transitionProps={{ duration: 0 }}>
+      <Popover.Target>
+        <span style={{ display: 'inline-flex' }} {...hoverEvents}>{body}</span>
+      </Popover.Target>
+      <Popover.Dropdown ref={panel} id={panelId} maw={380} data-testid="pr-ref-card" {...hoverEvents} {...focusEvents}>
+        <Stack gap={4} id={summaryId}>
           <Group gap={6} wrap="nowrap">
             <Text size="xs" ff="monospace">
               {prLabel(repo, number, false)}
@@ -102,13 +154,13 @@ export function PrRef({
               {details.baseRef ?? '?'} ← {details.headRef ?? '?'}
             </Text>
           )}
-          {href && (
-            <Anchor href={href} target="_blank" rel="noopener noreferrer" size="xs" onClick={stop}>
-              Open on the code host <TbExternalLink size={10} />
-            </Anchor>
-          )}
         </Stack>
-      </HoverCard.Dropdown>
-    </HoverCard>
+        {href && (
+          <Anchor href={href} target="_blank" rel="noopener noreferrer" size="xs" display="inline-block" mt={4} onClick={stop}>
+            Open on the code host <TbExternalLink size={10} />
+          </Anchor>
+        )}
+      </Popover.Dropdown>
+    </Popover>
   )
 }

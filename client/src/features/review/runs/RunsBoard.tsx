@@ -1,5 +1,5 @@
 import { Anchor, Badge, Box, Group, Paper, ScrollArea, Stack, Text } from '@mantine/core'
-import { Link, useNavigate } from 'react-router'
+import { Link } from 'react-router'
 import type { ReviewRunSummaryDto } from '../../../api/reviewEngine'
 import { CostText } from '../components/CostText'
 import { ModelBadges, StageText } from '../components/ReviewBadges'
@@ -11,25 +11,23 @@ import { displayedRunStatus, RUN_STATUS_META } from '../reviewMeta'
 import { AuthorLine, OpenFindingsCell } from './RunsTable'
 import { BOARD_COLUMNS, FINISHED_STATUSES } from './runFilters'
 import { RunHealthBadge } from '../components/RunHealthBadge'
+import classes from './RunsBoard.module.css'
 
 function BoardCard({ run, now }: { run: ReviewRunSummaryDto; now: number }) {
-  const navigate = useNavigate()
   return (
-    // GitHub #286: the card opens the run (its title is the keyboard link); the PR reference is a link of its own to the code host.
-    <Paper withBorder radius="sm" p={8} onClick={() => navigate(`/reviews/${run.id}`)} data-testid="review-board-card"
-      style={{ opacity: FINISHED_STATUSES.includes(run.status) ? 0.6 : 1, cursor: 'pointer' }}>
-      <Group justify="space-between" gap={4} wrap="nowrap">
+    <Paper withBorder radius="sm" p={8} className={classes.card} data-testid="review-board-card"
+      style={{ opacity: FINISHED_STATUSES.includes(run.status) ? 0.6 : 1 }}>
+      <Group justify="space-between" gap={4} wrap="nowrap" className={classes.targets}>
         <RunPrRef run={run} />
         <RoundPips round={run.round} botOnly={run.botOnlyRounds} compact />
       </Group>
-      <Anchor component={Link} to={`/reviews/${run.id}`} size="sm" fw={500} c="gray.1" lineClamp={2} mt={2} lh={1.3} display="block"
-        onClick={(e) => e.stopPropagation()}>
-        {run.subject.title}
+      <Anchor component={Link} to={`/reviews/${run.id}`} size="sm" fw={500} c="gray.1" mt={2} lh={1.3} display="block" className={classes.title}>
+        <Text span inherit lineClamp={2}>{run.subject.title}</Text>
       </Anchor>
-      <Box mt={4}>
+      <Box mt={4} className={classes.targetGroups}>
         <AuthorLine run={run} />
       </Box>
-      <Group gap={6} mt={4} wrap="nowrap">
+      <Group gap={6} mt={4} wrap="nowrap" className={run.openGate ? classes.targets : undefined}>
         <StageText stage={run.stage} openGate={run.openGate} />
         {run.status === 'Failed' && (
           <Badge size="xs" color="danger" variant="light">
@@ -39,10 +37,12 @@ function BoardCard({ run, now }: { run: ReviewRunSummaryDto; now: number }) {
       </Group>
       <Box mt={4}>
         <RunActivity run={run} now={now} />
-        <OpenFindingsCell run={run} />
-        <RunHealthBadge run={run} />
+        <div className={classes.targetGroups}>
+          <OpenFindingsCell run={run} />
+          <RunHealthBadge run={run} />
+        </div>
       </Box>
-      <Group justify="space-between" mt={6} wrap="nowrap" gap={4}>
+      <Group justify="space-between" mt={6} wrap="nowrap" gap={4} className={classes.targets}>
         <ModelBadges models={run.models} max={3} />
         <CostText usd={run.costUsd} split={runCostSplit(run)} />
       </Group>
