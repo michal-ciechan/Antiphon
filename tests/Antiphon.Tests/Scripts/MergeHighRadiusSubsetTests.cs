@@ -1,6 +1,9 @@
+using System.Reflection;
 using System.Text.Json;
 using Antiphon.Checkpoints;
 using Antiphon.Tests.TestHelpers;
+using Microsoft.Testing.Platform.Extensions.Messages;
+using Microsoft.Testing.Platform.Requests;
 using Shouldly;
 using TUnit.Core;
 
@@ -306,6 +309,41 @@ public sealed class MergeHighRadiusSubsetTests
             .Replace("CP-merge-windows-tests", "CP-merge-linux-tests", StringComparison.Ordinal);
         using (var broken = JsonDocument.Parse(linuxOnly))
             Should.Throw<ShouldAssertException>(() => AssertWindowsLane(broken.RootElement));
+    }
+
+    [Test]
+    public async Task windows_checkpoint_filters_keep_siblings_and_leave_linux_only_methods_to_linux()
+    {
+        var ran = await RunAsync(Root(), "--merge-subset", "--path",
+            "tests/Antiphon.Tests/Checkpoints/InMemoryCheckpointGit.cs,tools/Antiphon.Checkpoints/BuildConfinement.cs", "--json");
+        ran.Exit.ShouldBe(0, ran.Text);
+        using var result = JsonDocument.Parse(ran.Stdout);
+
+        Check("tests/Antiphon.Tests.Checkpoints", "CheckpointConfinementLedgerTests",
+            "entry_modified_just_before_the_ledger_is_hashed_when_the_slot_is_granted",
+            "unchanged_ledger_entries_are_not_hashed_when_the_slot_is_granted");
+        Check("tests/Antiphon.Tests.Checkpoints.Contracts", "AnchoredPathDeleteWitnessTests",
+            "native_nonempty_owned_directory_is_left_in_place", "linux_colon_in_a_file_name_stays_deletable",
+            "hard_link_sibling_survives_anchored_delete", "ancestor_symlink_to_a_different_inode_is_refused");
+
+        void Check(string project, string type, string sibling, params string[] linuxOnly)
+        {
+            foreach (var lane in new[] { "filters", "windowsFilters" })
+            {
+#pragma warning disable TPEXP // Use the same MTP matcher as HistoricalCheckpointCaseSelectionTests.
+                var filters = result.RootElement.GetProperty(lane).EnumerateArray()
+                    .Where(row => row.GetProperty("project").GetString() == project)
+                    .Select(row => (TreeNodeFilter)Activator.CreateInstance(typeof(TreeNodeFilter),
+                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, binder: null,
+                        [row.GetProperty("treenodeFilter").GetString()], culture: null)!).ToArray();
+                bool Selected(string method) => filters.Any(filter => filter.MatchesFilter(
+                    $"/{Path.GetFileName(project)}/Antiphon.Tests.Checkpoints/{type}/{method}", new PropertyBag()));
+#pragma warning restore TPEXP
+                Selected(sibling).ShouldBeTrue(lane + " " + sibling);
+                foreach (var method in linuxOnly)
+                    Selected(method).ShouldBe(lane == "filters", lane + " " + method);
+            }
+        }
     }
 
     [Test]
