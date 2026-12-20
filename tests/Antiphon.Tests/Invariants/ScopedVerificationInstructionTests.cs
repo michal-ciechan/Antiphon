@@ -134,7 +134,8 @@ public sealed class ScopedVerificationInstructionTests
                  })
         {
             // CARD-1647: stage-review carries the review-rounds evidence lines under a 2,600 cap.
-            InstructionBundles.TextOf(key).Length.ShouldBeLessThanOrEqualTo(key == InstructionBundles.StageReview ? 2600 : 2500, key);
+            // CARD-2626: raised to 2,700 for the scratch-destination line (.antiphon/review/ is the tracked layer).
+            InstructionBundles.TextOf(key).Length.ShouldBeLessThanOrEqualTo(key == InstructionBundles.StageReview ? 2700 : 2500, key);
         }
     }
 
