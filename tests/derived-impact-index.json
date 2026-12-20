@@ -3922,10 +3922,10 @@
         "ReviewSummaryDetailsTests",
         "ReviewSummaryLayoutTests",
         "ReviewThreadVerdictTests",
+        "ReviewWalkCostTests",
         "ReviewDiffSourceTests",
         "ReviewRegexCheckTests",
-        "ReviewShippedDeltaDetectionTests",
-        "ReviewShippedLinksTests"
+        "ReviewShippedDeltaDetectionTests"
       ],
       "owedClasses": [
         "ByoaKeyApiTests",
