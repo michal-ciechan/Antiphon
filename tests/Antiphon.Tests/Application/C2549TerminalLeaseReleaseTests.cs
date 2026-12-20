@@ -251,6 +251,22 @@ public sealed class C2549TerminalLeaseReleaseTests
         tree.Faults.Add(fault);
         await w.Refused("origin_unavailable");
         fault.Hits.ShouldBe(1);
+
+        // An attached HEAD has a published branch log Git could fall back to.
+        var log = Path.Combine(Scratch.GitDir(w.Path), "logs", "HEAD");
+        var saved = log + ".saved";
+        File.Move(log, saved);
+        try
+        {
+            await w.Refused("unpushed_or_history_unknown");
+            File.CreateSymbolicLink(log, saved);
+            await w.Refused("unpushed_or_history_unknown");
+            File.Delete(log);
+            File.WriteAllText(log, "invalid entry\n");
+            await w.Refused("unpushed_or_history_unknown");
+        }
+        finally { File.Move(saved, log, overwrite: true); }
+
         Git.Detach(w.Path);
         Scratch.Plant(w.Path, "local", "keep");
         var local = Git.CommitPath(w.Path, "local", "unpublished", "fixture");
@@ -262,7 +278,6 @@ public sealed class C2549TerminalLeaseReleaseTests
         Git.RefSha(tree.Origin, "refs/heads/" + Scratch.BranchA).ShouldBe(tree.ShaA);
         Scratch.Git(w.Path, "reflog", "show", "--format=%H", "HEAD").ShouldContain(local);
         await w.Refused("unpushed_or_history_unknown");
-        var log = Path.Combine(Scratch.GitDir(w.Path), "logs", "HEAD");
         var history = File.ReadAllBytes(log);
         var mode = File.GetUnixFileMode(log);
         foreach (var denied in new[] { UnixFileMode.UserWrite, UnixFileMode.None })
@@ -272,7 +287,10 @@ public sealed class C2549TerminalLeaseReleaseTests
                 File.SetUnixFileMode(log, denied);
                 Should.Throw<UnauthorizedAccessException>(() => File.ReadAllBytes(log));
                 if (denied == UnixFileMode.UserWrite)
-                    using (File.Open(log, FileMode.Append, FileAccess.Write)) { }
+                {
+                    using var append = File.Open(log, FileMode.Append, FileAccess.Write);
+                    append.CanWrite.ShouldBeTrue();
+                }
                 await w.Refused("unpushed_or_history_unknown");
                 File.GetUnixFileMode(log).ShouldBe(denied);
                 w.Probe.Calls.ShouldBe(0);
@@ -389,8 +407,8 @@ public sealed class C2549TerminalLeaseReleaseTests
         (await w.Post(route: Route.Replace("ws-01", "ws-01-d2"))).Expect(400);
         (await w.Post(revision: Guid.NewGuid())).Expect(409);
         (await w.Post(generation: 2)).Expect(409);
-        (await w.Post(route: Route.Replace(Runner, PhoneHomeRunnerDirectory.LocalRunnerId)))
-            .Expect(409, "workspace_slot_runner_not_phone_home");
+        var directRoute = Route.Replace(Runner, PhoneHomeRunnerDirectory.LocalRunnerId);
+        (await w.Post(route: directRoute)).Expect(409, WorkspaceSlotReleaseService.ChangedCode);
         w.NoSend();
         await w.Unchanged();
         await w.Edit(t => t.RemoteWorkspaceSlotReleasedAt = w.Db.Now);
@@ -406,6 +424,24 @@ public sealed class C2549TerminalLeaseReleaseTests
         await w.Unchanged();
         (await w.Warnings(Requested)).ShouldBeEmpty();
         await db.Database.ExecuteSqlRawAsync(@"ALTER TABLE ""AgentTaskEvents"" DROP CONSTRAINT reject_request", ct);
+
+        var direct = w.Binding(Guid.NewGuid());
+        direct.RunnerId = PhoneHomeRunnerDirectory.LocalRunnerId;
+        db.TaskWorktreeMirrorBindings.Add(direct);
+        await db.SaveChangesAsync(ct);
+        await w.Edit(t => t.RunnerId = direct.RunnerId);
+        var refused = await w.Post(route: directRoute);
+        refused.Expect(409);
+        JsonNode.Parse(refused.Text)!["code"]!.GetValue<string>().ShouldBe("workspace_slot_runner_not_phone_home");
+        w.NoSend();
+        await w.Unchanged();
+        var held = await w.Db.ReadTaskAsync(w.Lease.TaskId);
+        held.RunnerId.ShouldBe(direct.RunnerId);
+        held.Status.ShouldBe(AgentTaskStatus.Failed);
+        held.ConcurrencyToken.ShouldBe(w.Lease.Revision);
+        (await w.Warnings(Requested)).ShouldHaveSingleItem().ShouldContain(direct.PreparationId.ToString());
+        await w.Edit(t => t.RunnerId = Runner);
+
         await w.Reconnect(compatible: false);
         var oldPeer = await w.Post();
         w.NoSend();
@@ -525,16 +561,25 @@ public sealed class C2549TerminalLeaseReleaseTests
         await w.Released();
         await w.Stamped();
         (await w.Warnings(Completed)).Length.ShouldBe(1);
-
     }
 
     [Test]
     public async Task CliTargetsOneLease(CancellationToken ct)
     {
-        await using var w = await World.Start(ct, real: false);
+        await using var w = await World.Start(ct, real: OperatingSystem.IsLinux());
         var revision = w.Lease.Revision;
         var quarantine = w.Receipt() with { Outcome = "quarantined" };
-        w.Peer.Reply = frame => w.Reply(frame, quarantine);
+        if (OperatingSystem.IsLinux())
+        {
+            // A child appeared after durable intent. The original directory must stay in custody.
+            w.Pool.PhaseCut = phase =>
+            {
+                if (phase == "before-clean") w.Scan.Result = new(true, [new(123, "child", "cwd")]);
+                if (phase == "quarantine-recorded") w.Scan.Result = new(true, []);
+            };
+        }
+        else
+            w.Peer.Reply = frame => w.Reply(frame, quarantine, quarantine.Outcome);
         var firstPost = await w.Post();
         firstPost.Expect(200);
         JsonNode.Parse(firstPost.Text)!["outcome"]!.GetValue<string>().ShouldBe("quarantined");
@@ -542,6 +587,7 @@ public sealed class C2549TerminalLeaseReleaseTests
         var stamped = await w.Db.ReadTaskAsync(w.Lease.TaskId);
         var replay = await w.Post(revision: revision);
         replay.ShouldBe(firstPost);
+        await w.Stamped();
         w.Peer.RequestCount(Release).ShouldBe(1);
         w.Peer.RequestCount(PhoneHomeOperation.WorkspaceSlotRelease).ShouldBe(0);
         (await w.Warnings(Requested)).ShouldHaveSingleItem();
@@ -551,12 +597,20 @@ public sealed class C2549TerminalLeaseReleaseTests
         var after = await w.Db.ReadTaskAsync(w.Lease.TaskId);
         after.RemoteWorkspaceSlotReleasedAt.ShouldBe(stamped.RemoteWorkspaceSlotReleasedAt);
         after.ConcurrencyToken.ShouldBe(stamped.ConcurrencyToken);
+        if (OperatingSystem.IsLinux())
+        {
+            w.CheckReceipt(quarantine);
+            w.Pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Path.ShouldBe(w.Path);
+            w.Probe.Calls.ShouldBe(1);
+        }
+
         var caller = Guid.NewGuid().ToString();
         var outcome = "released";
         var token = Token;
-        var http = new RecordingOperatorHttp(_ => outcome == "quarantined" ? new(replay.Status, replay.Text) : new(outcome == "held" ? 409 : 200,
-            JsonSerializer.Serialize(new { runnerId = Runner, taskId = Scratch.TaskA, generation = 1, slotId = "ws-01",
-                revision, outcome, detail = token })));
+        var http = new RecordingOperatorHttp(_ => outcome == "quarantined"
+            ? new(replay.Status, replay.Text)
+            : new(outcome == "held" ? 409 : 200, JsonSerializer.Serialize(new { runnerId = Runner, taskId = Scratch.TaskA,
+                generation = 1, slotId = "ws-01", revision, outcome, detail = token })));
         string[] valid = ["release-terminal", "--runner", Runner, "--slot", "ws-01", "--task-id", Scratch.TaskA.ToString(),
             "--generation", "1", "--revision", revision.ToString(), "--reason", "repair"];
         Run(valid).ShouldBe(0);
@@ -768,10 +822,10 @@ public sealed class C2549TerminalLeaseReleaseTests
                     outcome, Lease.SlotId, Lease.Generation) { Settlement = receipt }, PhoneHomeFraming.Json),
             };
 
-        public void CheckReceipt()
+        public void CheckReceipt(WorkspaceSlotSettlement? expected = null)
         {
             using var ledger = RunnerWorkspaceSlotLedger.ForWorkspace(Tree.Work);
-            ledger.Read().Settlements.ShouldNotBeNull().ShouldHaveSingleItem().ShouldBe(Receipt());
+            ledger.Read().Settlements.ShouldNotBeNull().ShouldHaveSingleItem().ShouldBe(expected ?? Receipt());
         }
 
         public async Task Refused(string code, TerminalSlotRelease? command = null)

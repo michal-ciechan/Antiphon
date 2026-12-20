@@ -656,7 +656,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         if (tip != sha)
             throw Refuse("unpushed_or_history_unknown");
         var published = await RemoteTipAsync(_service.PublishedBranch, ct) ?? throw Refuse("origin_unavailable");
-        if (await PublicationRefusalAsync(owned, slot.Branch, sha, ct, currentHead: sha) is { } held)
+        if (await PublicationRefusalAsync(owned, slot.Branch, sha, ct, terminal: true) is { } held)
             throw Refuse(held);
 
         // Inventory exactly the output a reset could remove. No cleanup before
@@ -1394,6 +1394,31 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         return null;
     }
 
+    // Git can report success with no entries or substitute the branch log when logs/HEAD is
+    // unreadable. Before terminal intent require the primary log itself, including reset sources.
+    private static async Task<bool> ReadTerminalHistoryAsync(string log, string head, HashSet<string> shas, CancellationToken ct)
+    {
+        try
+        {
+            if (RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(log, requireReadableRegular: true) is not { Kind: 0x8000, Size: > 0 })
+                return false;
+            string? latest = null;
+            await foreach (var line in File.ReadLinesAsync(log, ct))
+            {
+                if (line.Split(' ', 3) is not [var from, var to, _] || !IsFullSha(from) || !IsFullSha(to))
+                    return false;
+                if (from.Any(c => c != '0')) shas.Add(from);
+                shas.Add(to);
+                latest = to;
+            }
+            return latest == head;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>
     /// §3.5. Every commit the lease could have produced (the HEAD reflog since the lease, HEAD and the task
     /// branch tip) must be reachable from an origin head. The reflog is expired at every release, so its
@@ -1401,7 +1426,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     /// </summary>
     private async Task<string?> UnpushedAsync(
         string path, string? branch, CancellationToken ct, bool fetch = true, string? quarantineHead = null,
-        System.Runtime.CompilerServices.StrongBox<string>? fetchedPublished = null, string? currentHead = null)
+        System.Runtime.CompilerServices.StrongBox<string>? fetchedPublished = null, (string Head, string Log)? terminal = null)
     {
         // Without a fetch the origin heads are older, never newer: the check can only grow stricter.
         if (fetch && branch is not null)
@@ -1413,6 +1438,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             if (fetchedPublished is not null) fetchedPublished.Value = publishedTip;
         }
         var shas = new HashSet<string>(StringComparer.Ordinal);
+        var currentHead = terminal?.Head;
+        if (terminal is { } lease && !await ReadTerminalHistoryAsync(lease.Log, lease.Head, shas, ct))
+            return "terminal commit history is unreadable";
         var reflog = await SlotGitAsync(path, ct, "reflog", "show", "--format=%H", "HEAD");
         if (reflog.ExitCode == 0)
             shas.UnionWith(reflog.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
@@ -1957,9 +1985,10 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     }
 
     private async Task<string?> PublicationRefusalAsync(Owned owned, string? branch, string requiredHead,
-        CancellationToken ct, string? currentHead = null)
+        CancellationToken ct, bool terminal = false)
     {
-        if (await UnpushedAsync(owned.Path, branch, ct, fetch: false, quarantineHead: requiredHead, currentHead: currentHead) is not null)
+        if (await UnpushedAsync(owned.Path, branch, ct, fetch: false, quarantineHead: requiredHead,
+                terminal: terminal ? (requiredHead, owned.AdminDir + "/logs/HEAD") : null) is not null)
             return "unpushed_or_history_unknown";
         if (MarkerIn(owned.AdminDir) is not null || await DirtAsync(owned.Path, ct, verifyTrackedIndex: true) is not null)
             return "dirty_or_status_unknown";
