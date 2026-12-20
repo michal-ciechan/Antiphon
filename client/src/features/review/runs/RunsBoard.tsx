@@ -37,12 +37,12 @@ function BoardCard({ run, now }: { run: ReviewRunSummaryDto; now: number }) {
       </Group>
       <Box mt={4}>
         <RunActivity run={run} now={now} />
+        <OpenFindingsCell run={run} nonBlockingClassName={classes.target} />
         <div className={classes.targetGroups}>
-          <OpenFindingsCell run={run} />
           <RunHealthBadge run={run} />
         </div>
       </Box>
-      <Group justify="space-between" mt={6} wrap="nowrap" gap={4} className={classes.targets}>
+      <Group justify="space-between" mt={6} wrap="nowrap" gap={4} className={classes.modelsAndCost}>
         <ModelBadges models={run.models} max={3} />
         <CostText usd={run.costUsd} split={runCostSplit(run)} />
       </Group>

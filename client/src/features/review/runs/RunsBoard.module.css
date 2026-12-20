@@ -18,8 +18,12 @@
 }
 
 /* Raise the links and hover targets, leaving the space between them clickable. */
+.card time[title],
+.target,
 .targets > *,
-.targetGroups > * > * {
+.targetGroups > * > *,
+.modelsAndCost > :first-child > *,
+.modelsAndCost > :last-child {
   position: relative;
   z-index: 2;
 }
