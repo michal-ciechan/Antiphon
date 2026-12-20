@@ -56728,7 +56728,8 @@
       "path": "src/Antiphon.SessionRunner/GrokAuthProbe.cs",
       "classes": [
         "GrokA2AUnitTests",
-        "GrokAuthProbeTests"
+        "GrokAuthProbeTests",
+        "PhoneHomeCommandDispatcherTests"
       ]
     },
     {
