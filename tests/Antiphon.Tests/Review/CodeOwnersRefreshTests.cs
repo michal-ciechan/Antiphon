@@ -474,9 +474,9 @@ public sealed class CodeOwnersRefreshTests
                 sp.GetRequiredService<IOptions<ReviewCodeHostSettings>>(), new CodeHostResponseCache(), time: Clock))
             .AddSingleton<ILocalStore>(_ => new LocalStore(_root, new StaticMonitor(new StoreSettings()), Clock, NullLogger<LocalStore>.Instance))
             .AddSingleton<IReviewStore>(new InMemoryReviewStore()).AddSingleton<IEventBus, MockEventBus>()
-            .AddSingleton(RefreshFixture.Port.For<IReviewTriggerStore>(Trigger)).AddSingleton(RefreshFixture.Port.For<IReviewTaskGateway>(Trigger))
-            .AddScoped(_ => RefreshFixture.Port.For<IUnitOfWork>()).AddScoped(_ => RefreshFixture.Port.For<IReviewServiceStore>())
-            .AddScoped(sp => new ReviewPublications(RefreshFixture.Port.For<IReviewPollingStore>(), RefreshFixture.Port.For<IReviewFindingSyncStore>(),
+            .AddSingleton(ReviewTestPort.For<IReviewTriggerStore>(Trigger)).AddSingleton(ReviewTestPort.For<IReviewTaskGateway>(Trigger))
+            .AddScoped(_ => ReviewTestPort.For<IUnitOfWork>()).AddScoped(_ => ReviewTestPort.For<IReviewServiceStore>())
+            .AddScoped(sp => new ReviewPublications(ReviewTestPort.For<IReviewPollingStore>(), ReviewTestPort.For<IReviewFindingSyncStore>(),
                 sp.GetRequiredService<IUnitOfWork>(), sp.GetRequiredService<CodeHostRouter>(), sp.GetRequiredService<TimeProvider>(),
                 NullLogger<ReviewPublications>.Instance))
             .AddSingleton<CodeHostRouter>().AddSingleton<ReviewReadScope>().AddSingleton<ReviewIntake>()

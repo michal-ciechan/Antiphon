@@ -112,7 +112,7 @@ public sealed class ReviewReadScopeTests
         task.ReviewerAttempt = 1;
         task.Status = AgentTaskStatus.Working;
         task.AgentSessionId = session.Id;
-        task.TokenHash = AgentTaskService.HashToken("task-token");
+        task.TokenHash = AgentTaskTokens.Hash("task-token");
         store.Tasks.Add(task);
         var reads = Reads(store);
 

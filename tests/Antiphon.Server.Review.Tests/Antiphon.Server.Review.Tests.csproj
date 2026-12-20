@@ -3,8 +3,7 @@
     Smaller builds, step 2 (docs/superpowers/plans/2026-12-15-smaller-builds-project-split.md): the review
     engine tests that need no web host and no database, carved out of Antiphon.Tests so a review test edit
     compiles this assembly, not Antiphon.Tests. They moved with git mv; folders and namespaces are unchanged.
-    Helpers Antiphon.Tests still uses stay there and are linked below. It is named for the review engine
-    (server/Application/Review, Infrastructure/Review), the future src/Antiphon.Server.Review of step 3.
+    Helpers Antiphon.Tests still uses stay there and are linked below. Step 3b keeps server adapter tests in Antiphon.Tests.
     AssemblyHooks.cs owns this assembly's hooks (CARD-1729 decision 4).
   -->
   <PropertyGroup>
@@ -21,8 +20,9 @@
     <PackageReference Include="TUnit" Version="1.44.0" />
     <PackageReference Include="Shouldly" Version="4.3.0" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.5.0" />
-    <ProjectReference Include="../../server/Antiphon.Server.csproj" />
+    <ProjectReference Include="../../src/Antiphon.Server.Review/Antiphon.Server.Review.csproj" />
     <ProjectReference Include="../Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj" />
+    <ProjectReference Include="../../src/Antiphon.Review.Splitters.TreeSitter/Antiphon.Review.Splitters.TreeSitter.csproj" />
     <ProjectReference Include="../../src/Antiphon.Messaging.Teams/Antiphon.Messaging.Teams.csproj" />
   </ItemGroup>
   <ItemGroup>
@@ -39,11 +39,8 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/Ports/InMemoryReviewStore.cs" Link="TestHelpers/Ports/InMemoryReviewStore.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/MockEventBus.cs" Link="TestHelpers/MockEventBus.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/ScratchGitRepo.cs" Link="TestHelpers/ScratchGitRepo.cs" />
     <Compile Include="../Shared/ReviewArtifactStoreContract.cs" Link="Shared/ReviewArtifactStoreContract.cs" />
-    <Compile Include="../Antiphon.Tests/Review/OidcTestProvider.cs" Link="Review/OidcTestProvider.cs" />
     <Compile Include="../Antiphon.Tests/Review/ReviewEndToEndFakes.cs" Link="Review/ReviewEndToEndFakes.cs" />
     <Compile Include="../Antiphon.Tests/Review/ReviewTestLog.cs" Link="Review/ReviewTestLog.cs" />
-    <Compile Include="../Antiphon.Tests/Review/ScriptedRepoAccess.cs" Link="Review/ScriptedRepoAccess.cs" />
   </ItemGroup>
 </Project>

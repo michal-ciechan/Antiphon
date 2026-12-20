@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text.Json;
 using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Interfaces;
@@ -653,10 +652,10 @@ internal sealed class RefreshFixture : IDisposable
             .AddSingleton(Options.Create(new ReviewTriggerSettings { RefreshConcurrency = 1, RefreshAttempts = 1, Kafka = new() { Enabled = true } }))
             .AddSingleton(Options.Create(new ReviewTriggerRuleSettings { Updates = ReviewUpdateMode.Auto, UpdateDebounceSeconds = 0 }))
             .AddSingleton<ICodeHost>(Host).AddSingleton<IReviewStore>(_store).AddSingleton<IEventBus, MockEventBus>()
-            .AddSingleton(Port.For<IReviewTriggerStore>(Trigger)).AddSingleton(Port.For<IReviewTaskGateway>(Trigger))
-            .AddScoped(_ => new Writes(this)).AddScoped(sp => Port.For<IUnitOfWork>(sp.GetRequiredService<Writes>().Call))
-            .AddScoped(sp => Port.For<IReviewServiceStore>(sp.GetRequiredService<Writes>().Call))
-            .AddScoped(sp => new ReviewPublications(Port.For<IReviewPollingStore>(), Port.For<IReviewFindingSyncStore>(),
+            .AddSingleton(ReviewTestPort.For<IReviewTriggerStore>(Trigger)).AddSingleton(ReviewTestPort.For<IReviewTaskGateway>(Trigger))
+            .AddScoped(_ => new Writes(this)).AddScoped(sp => ReviewTestPort.For<IUnitOfWork>(sp.GetRequiredService<Writes>().Call))
+            .AddScoped(sp => ReviewTestPort.For<IReviewServiceStore>(sp.GetRequiredService<Writes>().Call))
+            .AddScoped(sp => new ReviewPublications(ReviewTestPort.For<IReviewPollingStore>(), ReviewTestPort.For<IReviewFindingSyncStore>(),
                 sp.GetRequiredService<IUnitOfWork>(), sp.GetRequiredService<CodeHostRouter>(), sp.GetRequiredService<TimeProvider>(),
                 NullLogger<ReviewPublications>.Instance))
             .AddSingleton<CodeHostRouter>().AddSingleton<ReviewReadScope>().AddSingleton<ReviewIntake>()
@@ -715,7 +714,7 @@ internal sealed class RefreshFixture : IDisposable
         {
             switch (method)
             {
-                case "get_OverlayStore": return Port.For<IReviewWorkflowOverlayStore>();
+                case "get_OverlayStore": return ReviewTestPort.For<IReviewWorkflowOverlayStore>();
                 case "BeginAsync":
                     _transaction = true;
                     return Task.FromResult<ITransactionScope>(this);
@@ -746,19 +745,5 @@ internal sealed class RefreshFixture : IDisposable
 
         public Task RollbackAsync(CancellationToken ct) => throw new NotSupportedException();
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
-
-    public class Port : DispatchProxy
-    {
-        private Func<string, object?[], object?>? _call;
-        public static T For<T>(Func<string, object?[], object?>? call = null) where T : class
-        {
-            var port = Create<T, Port>();
-            ((Port)(object)port)._call = call;
-            return port;
-        }
-
-        protected override object? Invoke(MethodInfo? method, object?[]? args) =>
-            _call is null ? throw new NotSupportedException(method!.Name) : _call(method!.Name, args ?? []);
     }
 }

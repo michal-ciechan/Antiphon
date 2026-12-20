@@ -6193,9 +6193,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskService.cs",
-      "classes": 224,
+      "classes": 223,
       "reason": "cap",
-      "owed": 199,
+      "owed": 198,
       "first": [
         "ChannelOutboundDeadlineTests",
         "DefaultRunnerRerouteTests",
@@ -6374,7 +6374,6 @@
         "ReviewEvidenceRecoveryEndpointTests",
         "ReviewEvidenceResettlementTests",
         "ReviewPackDispatchApiTests",
-        "ReviewReadScopeTests",
         "ReviewSignInApiTests",
         "RolePolicyInvalidValuesCreateTests",
         "RoutingExhaustedPlacementTests",
@@ -29550,6 +29549,12 @@
         "LandReplacementApprovalTests",
         "PostLandMutationPublicationTests",
         "StartRefRepairAdoptionTests"
+      ]
+    },
+    {
+      "path": "server/Application/Core/AgentTaskTokens.cs",
+      "classes": [
+        "ReviewReadScopeTests"
       ]
     },
     {
@@ -59337,12 +59342,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Server.Review.Tests/Review/CodeOwnersRefreshTests.cs",
-      "classes": [
-        "WorkingTranscriptRecoveryTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Server.Review.Tests/Review/ReviewArtifactPrunerTests.cs",
       "classes": [
         "ReviewArtifactPrunerLinkTests"
@@ -59372,7 +59371,6 @@
       "classes": [
         "AgentTaskCheckSweepTests",
         "ClaudeStartupReadinessTests",
-        "CodeOwnersRefreshTests",
         "ComposerInputProbeTests",
         "EchoGatedLineSenderTests",
         "GrokStartupReadyOrderingTests",
@@ -60177,6 +60175,13 @@
       "classes": [
         "Server2RollingDeployTests",
         "Server2RollingStubTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Core/ReviewTestPort.cs",
+      "classes": [
+        "CodeOwnersRefreshTests",
+        "ReviewKafkaTriggerTests"
       ]
     },
     {
@@ -63502,6 +63507,12 @@
         "BootPromptDeliveryHistoryUnitTests",
         "HostCleanupAttentionUnitTests",
         "RcReleaseBaselineTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Review/CodeOwnersRefreshTests.cs",
+      "classes": [
+        "WorkingTranscriptRecoveryTests"
       ]
     },
     {

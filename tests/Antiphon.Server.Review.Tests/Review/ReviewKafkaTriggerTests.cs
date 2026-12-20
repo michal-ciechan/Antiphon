@@ -777,7 +777,7 @@ public class ReviewKafkaTriggerTests
             _handler = new(Options.Create(new ReviewTriggerSettings { Kafka = new() { Enabled = true, Topic = Topic } }),
                 Options.Create(new ReviewPollingSettings()), new ConfigurationBuilder().Build(), dispatcher,
                 Workers.Health, NullLogger<ReviewKafkaTriggerConsumer>.Instance);
-            _consumer = RefreshFixture.Port.For<IConsumer<string, string>>(Call);
+            _consumer = ReviewTestPort.For<IConsumer<string, string>>(Call);
             Workers.Health.Started();
         }
 
