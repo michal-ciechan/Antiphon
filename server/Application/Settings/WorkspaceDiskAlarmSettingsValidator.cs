@@ -1,4 +1,3 @@
-using Antiphon.Server.Application.Services;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Options;
 
@@ -25,9 +24,9 @@ public sealed class WorkspaceDiskAlarmSettingsValidator : IValidateOptions<Works
                 failures.Add("WorkspaceDiskAlarm:Runners has a blank runner id.");
             // CARD-2639 D-1: the desktop is alarmed under its canonical key only. The lookup is ordinal, so
             // another desktop alias would silently alarm nothing.
-            else if (WorkspaceDiskPressure.IsNonCanonicalDesktopKey(runnerId))
+            else if (WorkspaceDiskAlarmSettings.IsNonCanonicalDesktopKey(runnerId))
                 failures.Add($"WorkspaceDiskAlarm:Runners must list the desktop as '{RunnerPlatformWire.DesktopId}', not '{runnerId}'.");
-            if (string.IsNullOrWhiteSpace(volume) || !volume.StartsWith('/') && !WorkspaceDiskPressure.IsDriveRoot(volume))
+            if (string.IsNullOrWhiteSpace(volume) || !volume.StartsWith('/') && !WorkspaceDiskAlarmSettings.IsDriveRoot(volume))
                 failures.Add($"WorkspaceDiskAlarm:Runners:{runnerId} must be an absolute Linux volume path or a Windows drive root such as C:\\.");
         }
         return failures.Count == 0

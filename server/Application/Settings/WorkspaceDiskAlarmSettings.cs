@@ -1,3 +1,6 @@
+using Antiphon.Server.Application.Services;
+using Antiphon.SessionRunner.Contracts;
+
 namespace Antiphon.Server.Application.Settings;
 
 /// <summary>
@@ -42,4 +45,13 @@ public sealed class WorkspaceDiskAlarmSettings
     /// code default could never be removed by an operator. <c>appsettings.json</c> lists server2.
     /// </summary>
     public Dictionary<string, string> Runners { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>CARD-2639 D-1: a Windows drive root such as <c>C:\</c>. A pure string test, so it reads the same on Linux.</summary>
+    internal static bool IsDriveRoot(string? volume) =>
+        volume is { Length: 3 } && char.IsAsciiLetter(volume[0]) && volume[1] == ':' && volume[2] == '\\';
+
+    /// <summary>CARD-2639 D-1: a desktop alias that is not exactly <c>desktop</c> (for example <c>Desktop</c> or <c>local</c>).</summary>
+    internal static bool IsNonCanonicalDesktopKey(string runnerId) =>
+        RunnerRequestIntent.IsDesktopAlias(runnerId)
+        && !string.Equals(runnerId, RunnerPlatformWire.DesktopId, StringComparison.Ordinal);
 }

@@ -130,7 +130,7 @@ public sealed partial class AttentionService
         var retention = WorkspaceRetentionMode(_configuration);
         foreach (var runnerId in settings.Runners.Keys.Order(StringComparer.Ordinal))
         {
-            var driveRoot = WorkspaceDiskPressure.IsDriveRoot(settings.Runners[runnerId]);
+            var driveRoot = WorkspaceDiskAlarmSettings.IsDriveRoot(settings.Runners[runnerId]);
             // CARD-2639: the desktop hold fails open on an unreadable value, so the alarm names it.
             if (WorkspaceDiskPressure.IsUnreadable(_hostStats, settings, runnerId, now))
             {
