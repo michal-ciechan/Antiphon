@@ -45,7 +45,8 @@ public sealed class C2541QuarantineAutoReleaseTests
         defaults.ContainsKey(Limit).ShouldBeFalse();
         using RunnerWorkspaceSlotPool pool = scratch.Pool(Bind(defaults), processes: scans);
         pool.Settings.ScheduledExecute.ShouldBeFalse();
-        var a = await QuarantineSettledAsync(scratch, pool, scans, ct);
+        var a = await pool.LeaseAsync(scratch.RequestA(), ct);
+        await QuarantineSettledAsync(a, pool, scans, ct);
         Plant(a.Path, Report, "after quarantine");
 
         scratch.Clock.Advance(TimeSpan.FromMinutes(15));
@@ -76,7 +77,8 @@ public sealed class C2541QuarantineAutoReleaseTests
         using var scratch = Create();
         var scans = new ResetScan();
         using var pool = scratch.Pool(Settings(settings => settings.ScheduledExecute = true), processes: scans);
-        var (abandoned, b) = await QuarantineDuringLeaseAsync(scratch, pool, scans, false, ct);
+        var a = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var b = await QuarantineDuringLeaseAsync(scratch, pool, scans, a, false, ct);
 
         scratch.Clock.Advance(TimeSpan.FromMinutes(15));
         await pool.MaintainAsync(ct);
@@ -91,7 +93,7 @@ public sealed class C2541QuarantineAutoReleaseTests
         row.Outcome.ShouldBe("removed: automatic settled-task recheck");
         row.Disposition.ShouldBe("Pushed");
         row.IsOpen.ShouldBeFalse();
-        Directory.Exists(abandoned).ShouldBeFalse();
+        Directory.Exists(a.Path).ShouldBeFalse();
     }
 
     [Test]
@@ -100,8 +102,9 @@ public sealed class C2541QuarantineAutoReleaseTests
         using var scratch = Create();
         var scans = new ResetScan();
         using var pool = scratch.Pool(Settings(settings => settings.ScheduledExecute = true), processes: scans);
-        var (abandoned, b) = await QuarantineDuringLeaseAsync(scratch, pool, scans, false, ct);
-        Plant(abandoned, "late.txt", "only copy");
+        var a = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var b = await QuarantineDuringLeaseAsync(scratch, pool, scans, a, false, ct);
+        Plant(a.Path, "late.txt", "only copy");
 
         scratch.Clock.Advance(TimeSpan.FromMinutes(15));
         await pool.MaintainAsync(ct);
@@ -109,11 +112,93 @@ public sealed class C2541QuarantineAutoReleaseTests
         AssertLeased(pool, b);
         var row = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
         row.IsOpen.ShouldBeTrue();
-        Directory.Exists(abandoned).ShouldBeTrue();
-        File.ReadAllText(Path.Combine(abandoned, "late.txt")).ShouldBe("only copy");
+        Directory.Exists(a.Path).ShouldBeTrue();
+        File.ReadAllText(Path.Combine(a.Path, "late.txt")).ShouldBe("only copy");
         row.AutoRemovalStarted.ShouldBeFalse();
         row.Outcome.ShouldBe(OperatingSystem.IsLinux()
             ? "automatic: dirty_or_status_unknown" : "automatic: protected_removal_unsupported");
+    }
+
+    [Test]
+    [Arguments(true, "--skip-worktree")]
+    [Arguments(false, "--skip-worktree")]
+    [Arguments(true, "--assume-unchanged")]
+    [Arguments(false, "--assume-unchanged")]
+    public async Task Hidden_nested_edit_holds_reset_quarantine(bool settled, string flag, CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ResetScan();
+        using var pool = scratch.Pool(processes: scans);
+        var a = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var nested = Path.Combine(a.Path, "bin", "nested");
+        Git(a.Path, "clone", "-q", scratch.Origin, nested);
+        Git(nested, "update-index", flag, "README.md");
+        Plant(nested, "README.md", "only copy");
+
+        if (settled)
+            await QuarantineSettledAsync(a, pool, scans, ct);
+        else
+            await QuarantineDuringLeaseAsync(scratch, pool, scans, a, false, ct);
+        var file = Path.Combine(nested, "README.md");
+        File.ReadAllText(file).ShouldBe("only copy");
+        Git(nested, "status", "--porcelain", "--ignore-submodules=none").ShouldBeEmpty();
+
+        scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        await pool.MaintainAsync(ct);
+
+        AssertNestedHold(pool);
+        File.ReadAllText(file).ShouldBe("only copy");
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Unverified_nested_index_holds_reset_quarantine(bool gitlink, CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ResetScan();
+        using var pool = scratch.Pool(processes: scans);
+        var a = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var nested = Path.Combine(a.Path, "bin", "nested");
+        if (gitlink)
+        {
+            Git(scratch.Origin, "checkout", "-b", "with-gitlink");
+            Git(scratch.Origin, "update-index", "--add", "--cacheinfo", $"160000,{scratch.Base},child");
+            Git(scratch.Origin, "commit", "-m", "unpopulated submodule");
+        }
+        Git(a.Path, "clone", "-q", scratch.Origin, nested);
+        await QuarantineSettledAsync(a, pool, scans, ct);
+        Git(nested, "status", "--porcelain", "--ignore-submodules=none").ShouldBeEmpty();
+        if (gitlink)
+            Git(nested, "ls-files", "--stage", "child").ShouldStartWith("160000 ");
+        else
+            scratch.Faults.Add(new GitFault((_, args) => args.Contains(nested) && args.Contains("ls-files"), "index unreadable"));
+
+        scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        await pool.MaintainAsync(ct);
+
+        AssertNestedHold(pool);
+        File.ReadAllText(Path.Combine(nested, "README.md")).ShouldBe("c0824");
+        if (!gitlink && OperatingSystem.IsLinux())
+        {
+            scratch.Faults.Single().Hits.ShouldBe(1);
+            scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+            await pool.MaintainAsync(ct);
+            pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Disposition.ShouldBe("Pushed");
+            Directory.Exists(a.Path).ShouldBeFalse();
+        }
+    }
+
+    private static void AssertNestedHold(RunnerWorkspaceSlotPool pool)
+    {
+        var state = pool.Ledger();
+        var row = state.QuarantinedDirectories.ShouldHaveSingleItem();
+        row.IsOpen.ShouldBeTrue(row.Outcome);
+        row.Disposition.ShouldBeNull();
+        row.AutoRemovalStarted.ShouldBeFalse();
+        state.Attention.ShouldNotContain(item => item.Key == WorkspaceSlotCodes.QuarantineAutoReleased);
+        row.Outcome.ShouldBe(OperatingSystem.IsLinux()
+            ? "automatic: nested_unknown" : "automatic: protected_removal_unsupported");
     }
 
     [Test]
@@ -139,7 +224,8 @@ public sealed class C2541QuarantineAutoReleaseTests
         using var pool = scratch.Pool(Bind(configured), processes: scans);
         pool.Settings.ScheduledExecute.ShouldBeTrue();
         pool.Settings.MaxQuarantinedDirectories.ShouldBe(7);
-        var a = await QuarantineSettledAsync(scratch, pool, scans, ct);
+        var a = await pool.LeaseAsync(scratch.RequestA(), ct);
+        await QuarantineSettledAsync(a, pool, scans, ct);
 
         scratch.Clock.Advance(TimeSpan.FromMinutes(15));
         await pool.MaintainAsync(ct);
@@ -171,6 +257,50 @@ public sealed class C2541QuarantineAutoReleaseTests
     }
 
     [Test]
+    [Arguments(0, 50, true)]
+    [Arguments(100, 500, true)]
+    [Arguments(99, 100, false)]
+    public async Task Replacement_lease_obeys_current_quarantine_limits(int open, int freeGiB, bool refuse, CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ResetScan();
+        using var pool = scratch.Pool(processes: scans);
+        var a = await pool.LeaseAsync(scratch.RequestA(), ct);
+        await ArmLeaseResetAsync(scratch, pool, scans, a, false);
+        // Seed the previous open count without creating a hundred worktrees.
+        using var ledger = new RunnerWorkspaceSlotLedger(pool.LedgerRoot);
+        var state = ledger.Read();
+        for (var i = 0; i < open; i++)
+            state.QuarantinedDirectories.Add(new() { DirId = $"held-{i}", Path = scratch.Slot($"held-{i}") });
+        ledger.Write(state);
+        scratch.Disk.Total = 1000 * FakeDisk.GiB;
+        scratch.Disk.Free = freeGiB * FakeDisk.GiB;
+
+        if (refuse)
+        {
+            var refusal = await Should.ThrowAsync<PhoneHomeAdmissionException>(() => pool.LeaseAsync(scratch.RequestB(), ct));
+            refusal.Message.ShouldBe(WorkspaceSlotCodes.PoolDegraded);
+            pool.Ledger().Slot(a.SlotId)!.State.ShouldBe(WorkspaceSlotStates.Free);
+            pool.Ledger().Slots.ShouldNotContain(slot => slot.TaskId == TaskB);
+        }
+        else
+        {
+            var request = scratch.RequestB();
+            var b = await pool.LeaseAsync(request, ct);
+            AssertLeased(pool, b);
+            scratch.Disk.Free = 50 * FakeDisk.GiB;
+            (await pool.LeaseAsync(request, ct)).ShouldBe(b, "a successful preparation can still replay");
+        }
+
+        var rows = pool.Ledger().QuarantinedDirectories.Where(row => row.IsOpen).ToList();
+        rows.Count.ShouldBe(open + 1);
+        var reset = rows.Single(row => row.Path == a.Path);
+        reset.TaskId.ShouldBe(TaskB);
+        (reset.Class, reset.Reason).ShouldBe(("filesystem", "reset"));
+        Directory.Exists(a.Path).ShouldBeTrue();
+    }
+
+    [Test]
     public async Task Low_disk_without_quarantine_still_leases(CancellationToken ct)
     {
         using var scratch = Create();
@@ -193,7 +323,8 @@ public sealed class C2541QuarantineAutoReleaseTests
         using var scratch = Create();
         var scans = new ResetScan();
         using var pool = scratch.Pool(Settings(settings => settings.ScheduledExecute = true), processes: scans);
-        var (abandoned, b) = await QuarantineDuringLeaseAsync(scratch, pool, scans, true, ct);
+        var a = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var b = await QuarantineDuringLeaseAsync(scratch, pool, scans, a, true, ct);
 
         scratch.Clock.Advance(TimeSpan.FromMinutes(15));
         await pool.MaintainAsync(ct);
@@ -201,7 +332,7 @@ public sealed class C2541QuarantineAutoReleaseTests
         AssertLeased(pool, b);
         var row = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
         row.IsOpen.ShouldBeTrue();
-        Directory.Exists(abandoned).ShouldBeTrue();
+        Directory.Exists(a.Path).ShouldBeTrue();
         row.Error.ShouldContain("pid=4242");
         row.LastAutoCheckAt.ShouldBeNull();
         row.Outcome.ShouldBeNull();
@@ -225,23 +356,20 @@ public sealed class C2541QuarantineAutoReleaseTests
         pool.Ledger().QuarantinedDirectories.Single(row => row.Path == a.Path).IsOpen.ShouldBeTrue();
     }
 
-    private static async Task<WorkspaceSlotLease> QuarantineSettledAsync(
-        C0824SlotScratch scratch, RunnerWorkspaceSlotPool pool, ResetScan scans, CancellationToken ct)
+    private static async Task QuarantineSettledAsync(
+        WorkspaceSlotLease a, RunnerWorkspaceSlotPool pool, ResetScan scans, CancellationToken ct)
     {
-        var a = await pool.LeaseAsync(scratch.RequestA(), ct);
         scans.Arm(a.Path, false);
         (await pool.ReleaseAsync(new(a.SlotId, a.Generation, TaskA, TaskSettled: true), ct)).Outcome.ShouldBe("quarantined");
         var row = AssertReset(pool, a.Path, TaskA);
         row.SettledLeaseGeneration.ShouldBe(a.Generation);
         row.Error.ShouldContain("scan incomplete");
         scans.Clear();
-        return a;
     }
 
-    private static async Task<(string Abandoned, WorkspaceSlotLease Owner)> QuarantineDuringLeaseAsync(
-        C0824SlotScratch scratch, RunnerWorkspaceSlotPool pool, ResetScan scans, bool namedHolder, CancellationToken ct)
+    private static async Task ArmLeaseResetAsync(C0824SlotScratch scratch, RunnerWorkspaceSlotPool pool,
+        ResetScan scans, WorkspaceSlotLease a, bool namedHolder)
     {
-        var a = await pool.LeaseAsync(scratch.RequestA(), ct);
         (await Release(pool, a, TaskA)).Outcome.ShouldBe("released");
         scans.Arm(a.Path, namedHolder);
         // Off Linux git clean runs after checkout. Detach the scratch branch after the refusal
@@ -255,7 +383,12 @@ public sealed class C2541QuarantineAutoReleaseTests
                     Git(a.Path, "checkout", "--detach");
             };
         }
+    }
 
+    private static async Task<WorkspaceSlotLease> QuarantineDuringLeaseAsync(
+        C0824SlotScratch scratch, RunnerWorkspaceSlotPool pool, ResetScan scans, WorkspaceSlotLease a, bool namedHolder, CancellationToken ct)
+    {
+        await ArmLeaseResetAsync(scratch, pool, scans, a, namedHolder);
         var b = await pool.LeaseAsync(scratch.RequestB(), ct);
 
         var row = AssertReset(pool, a.Path, TaskB);
@@ -266,7 +399,7 @@ public sealed class C2541QuarantineAutoReleaseTests
         b.Path.ShouldNotBe(a.Path);
         AssertLeased(pool, b);
         scans.Clear();
-        return (a.Path, b);
+        return b;
     }
 
     private static QuarantinedDirectoryRecord AssertReset(RunnerWorkspaceSlotPool pool, string path, Guid task)
