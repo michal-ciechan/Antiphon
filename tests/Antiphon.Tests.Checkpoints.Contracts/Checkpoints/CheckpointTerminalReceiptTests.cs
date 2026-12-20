@@ -187,9 +187,13 @@ public sealed class CheckpointTerminalReceiptTests : CheckpointTestBase
         git.Git(root, "init", "-b", "terminal-receipt");
         File.WriteAllText(Path.Combine(root, ".gitignore"), ".antiphon/\nbin-*/\nbin/\nobj/\n");
         if (build is not null)
+        {
+            // Start wraps dotnet in env, so the fixture cannot detect the build and write NuGet.Config.
+            _ = git.RestoreConfigPath;
             File.WriteAllText(Path.Combine(root, "probe.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net9.0</TargetFramework></PropertyGroup><Target Name=\"C1734Build\" BeforeTargets=\"CoreCompile\">"
                 + (build == "build-failure" ? "<Error Text=\"C1734 expected build failure\" />" : "<Exec Command=\"sleep 120\" />")
                 + "</Target></Project>");
+        }
         git.Git(root, "add", ".");
         git.Git(root, "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
             "-c", "commit.gpgsign=false", "commit", "--no-verify", "-m", "fixture");
