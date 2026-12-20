@@ -143,6 +143,12 @@ public sealed class ClaimLostException(Guid runId)
     internal VerifyPayment? Payment { get; init; }
 }
 
+/// <summary>A terminal run refused the walk's changes. A priced finish still needs settlement.</summary>
+internal sealed class RunFinishedUnderWalkException(VerifyPayment? payment = null) : Exception
+{
+    public VerifyPayment? Payment { get; } = payment;
+}
+
 /// <summary>The change a walk reviews, from delta: the binding, the range, its files and how it was chosen.</summary>
 public sealed record DeltaScope(CodeHostBinding Binding, CodeHostRange Range, IReadOnlyList<CodeHostChangedFile> Files, string Description,
     string? Note)
@@ -429,8 +435,10 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
     }
 
     /// <summary>The latest top-level execution of the iteration: where the walk stands.</summary>
-    public ReviewNodeExecution? Frontier() => Run.Nodes
-        .Where(n => n.Iteration == Iteration.Iteration && n.ItemKey == null)
+    public ReviewNodeExecution? Frontier() => FrontierOf(Run, Iteration.Iteration);
+
+    internal static ReviewNodeExecution? FrontierOf(ReviewRun run, int iteration) => run.Nodes
+        .Where(n => n.Iteration == iteration && n.ItemKey == null)
         .OrderByDescending(n => n.Sequence)
         .ThenByDescending(n => n.StartedAt ?? DateTime.MaxValue)
         .FirstOrDefault();
