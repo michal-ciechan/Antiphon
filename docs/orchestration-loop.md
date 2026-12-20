@@ -195,8 +195,12 @@ mid-flight relabels it `ResumePublication` (CARD-1449).
 Generated verification evidence stays ignored (CARD-1015); essential receipt lines and
 provenance belong in the stored task report. Ignored output does not dirty tracked source.
 Program registers `FileSystemEvidenceRetention` (CARD-1446 S4a): evidence-class ignored files
-are copied, byte-verified, under `WorktreeCleanup:RetainedEvidenceRoot` (default
-`<Git:WorktreeBasePath>/.retained/<task>/<attempt>/`) before the tree is removed, and an unlisted
+are copied, byte-verified, under `WorktreeCleanup:RetainedEvidenceRoot` before the tree is removed.
+Null or whitespace derives `Path.Combine(WorktreeRoots.Resolve(GitSettings), ".retained")/<taskId:N>/<attemptId:N>/`
+(CARD-2244). `WorktreeRoots.Resolve` resolves `Git:WorktreeBasePath` once for creation and cleanup:
+an absolute value is only `Path.GetFullPath`; a relative value resolves under `AppContext.BaseDirectory`,
+never the process working directory. A configured `WorktreeCleanup:RetainedEvidenceRoot` is that root
+as given. An unlisted
 `.antiphon` spill is evidence (`**/.antiphon/**`, S4b). Publication can still succeed while
 cleanup refuses on a protected name and retains residue. Whole completed-card worktree removal belongs to CARD-1017;
 this policy supplies neither that deletion authority nor durable raw-artifact storage.
