@@ -90,6 +90,7 @@ namespace Antiphon.Scripts
             [DigestCommand.Name] = DigestCommand.Run,
             // The rc qualification status answers every input itself: exit 0 a coherent observation, 2 incomplete, invalid or usage.
             [RcQualificationStatusCommand.Name] = RcQualificationStatusCommand.Run,
+            [ReleaseCheckoutRetireCommand.Name] = ReleaseCheckoutRetireCommand.Run,
             // The supervisor set answers every input itself. observe: exit 0 completed/running/supervisor-lost-run-alive, 3 run-lost,
             // 2 otherwise; preflight: 0 or 2 longpaths-not-enabled; launch: 1 unreadable record, 2 refused, 3 a live run.lock, else
             // build-slot's code; start-supervisor: 0 started, 1 refused or failed; supervise: 0, 1 after SUPERVISOR-ERROR; stop: 0
@@ -441,6 +442,7 @@ namespace Antiphon.Scripts
                 + " | " + ExportExpectedDurationRosterCommand.Usage + " | " + SummarizeTestTraceCommand.Usage + " | " + TestTraceBreakdownCommand.Usage
                 + " | " + RefreshNightlyClassCostsCommand.Usage + " | " + DigestCommand.Usage + " | " + HerdrUpstreamCheckCommand.Usage
                 + " | " + RcQualificationStatusCommand.Usage
+                + " | " + ReleaseCheckoutRetireCommand.Usage
                 + " | " + QualificationObserveCommand.Usage + " | " + QualificationPreflightCommand.Usage + " | " + QualificationLaunchCommand.Usage
                 + " | " + QualificationStartSupervisorCommand.Usage + " | " + QualificationSuperviseCommand.Usage + " | " + QualificationStopCommand.Usage
                 + " | " + StatusSnapshotCommand.Usage + " | " + SelectRcProjectBatchesCommand.Usage + " | " + RcSelectionReplayCommand.Usage

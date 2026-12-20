@@ -339,6 +339,37 @@ Manual emergency stop and stale shared-lock recovery:
    files as a pair. A later qualification is a new attempt with a new identity.
    Do not use `release-cut.ps1` as a diagnostic restart: it publishes on green.
 
+## Retiring settled release checkouts (CARD-2641)
+
+After a newer qualification has completed, dispatch an explicitly authorized desktop
+housekeeping Custom on the execution host. Run from the main checkout. Preview first
+and inspect the literal paths, owners, reasons and byte counts in the JSON lines.
+
+```powershell
+scripts\antiphon.cmd release-checkout-retire --release-root C:\Antiphon\releases
+# Only for the reviewed list, with the previewToken from the summary
+scripts\antiphon.cmd release-checkout-retire --release-root C:\Antiphon\releases --apply <previewToken>
+```
+
+Keep the same root and `--min-age-hours` on both calls. The default is 48 hours
+after completion, with a floor of 24. Every launch naming a clone must have a
+matching supervised completion and no live owner. A superseded state needs the
+bound completion copy. The newest completed checkout (including ties) stays.
+Only literal direct children named `checkout-` plus eight lowercase hex digits
+qualify. Links, open handles, unknown owners, nested repositories, protected
+data, evidence roots inside a clone, missing producer markers, moved HEADs and
+tracked changes prevent retirement. Sizes are null when inspection is refused.
+
+Apply checks the preview token against the current inventory and rechecks each
+checkout before cleaning. It runs NightlyRun's `git clean -fdx` with the same
+exclusions for both ownership markers and `bin-launcher/`. This removes other
+untracked and ignored files, preserving tracked source and `.git`. Keep repairs
+outside disposable clones. Leave `task-*`, `state-*`, candidates and logs in place.
+Report the summary counts and bytes freed. Exit 0 includes an empty selection.
+Exit 2 means invalid input, unreadable inventory or a missing or stale token.
+Exit 1 means an apply failed or changed during execution. Inspect for partial
+cleanup and take a fresh preview before any further action.
+
 ## The RC coverage profile
 
 `tests/test-execution-policy.json` is schema **v4**. It retains the v3 project

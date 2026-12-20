@@ -374,6 +374,11 @@ for uncertain work.
 
 ## Handoff
 
+- Once a run settles and a newer run completes, dispatch an authorized desktop
+  housekeeping Custom to [preview settled checkouts](../../../docs/release-gates.md#retiring-settled-release-checkouts-card-2641)
+  with `release-checkout-retire`, review the list, then use `--apply <previewToken>`
+  for that list and report the counts and bytes freed.
+
 Give the human the candidate ID, run ID, pin, credit or refusal, retained log and
 timing paths and CARD-2368 packs under `<root>\candidates\<id>\linux`. The human
 previews `publish-release --candidate-id <id> --impact-run <runId> --what-if`
