@@ -232,7 +232,9 @@ namespace Antiphon.Nightly
 
             ReleaseSelectionAttempt.Component(candidateId);
             var paths = ReleaseGateCredit.CandidatePaths(releaseRoot, candidateId);
-            if (!File.Exists(paths.JournalPath)) throw new NightlyRefusal("missing-evidence");
+            // A missing evidence file is named. A late Impact run (--impact-run) may have no stored green yet: OpenImpact decides.
+            foreach (var needed in Blank(options.ImpactRun) ? new[] { paths.GreenPath, paths.JournalPath } : new[] { paths.JournalPath })
+                if (!File.Exists(needed)) return Refuse("missing-evidence", 3, "REFUSED: missing " + needed + ".");
             var green = ReleaseGateHost.ReadDocument(paths.GreenPath);
             var candidate = ReleaseGateHost.ReadDocument(paths.JournalPath);
             var attemptUtc = remote.UtcNow();
