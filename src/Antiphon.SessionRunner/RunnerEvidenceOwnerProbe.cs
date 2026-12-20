@@ -7,6 +7,18 @@ namespace Antiphon.SessionRunner;
 /// <summary>Rechecks the server census at disposition time. An unavailable or ambiguous owner keeps its evidence.</summary>
 internal sealed class RunnerEvidenceOwnerProbe(HttpClient http, PhoneHomeSettings settings)
 {
+    internal async Task RequireReleaseAsync(SlotReleaseAuthorityCheck check, CancellationToken ct)
+    {
+        var reply = await PostAsync("workspace-slots/release-authority", check, async (content, token) =>
+            await content.ReadFromJsonAsync<SlotReleaseAuthority>(token)
+                ?? throw new JsonException("Missing release authority."), ct);
+        if (reply.RequestId != check.RequestId || check.RequestId == Guid.Empty || reply.Permitted && reply.Reason != null)
+            throw new RetentionAuthorityUnavailableException();
+        if (!reply.Permitted)
+            throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedTarget,
+                TerminalSlotRelease.RefusalCode(reply.Reason), 409);
+    }
+
     internal Task<TempSweepAuthorityStatus> CheckExecutionAsync(TempSweepAuthorityCheck check, CancellationToken ct) =>
         PostAsync("temp-sweep-authority", check, async (content, token) =>
             await content.ReadFromJsonAsync<TempSweepAuthorityStatus>(token)

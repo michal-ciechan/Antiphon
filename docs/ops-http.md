@@ -465,6 +465,27 @@ confirm recovery. The warning changes neither seat capacity nor cleanup policy.
   A matching release retry or the next slot mirror can resume an interrupted operation.
   A slow live writer keeps its lock. This warning grants no cleanup or record-release
   authority. Leave the directory and ledger intact.
+- To release one terminal lease, read `GET /api/agent-tasks/{id}` for the full task ID,
+  runner, attempt and `workspaceSlot`. The object is absent without a slot. A null
+  `releasedAt` means the server still owes confirmation. A timestamp includes manual
+  accounting. Check the runner advertises `workspaceSlotReleaseTerminalV1` and use the
+  slot ID, generation and revision from that same detail response.
+
+  ```sh
+  scripts/antiphon workspace-slots release-terminal --runner <runnerId> --slot <slotId> --task-id <guid> --generation <n> --revision <guid> --reason "<why>" [--requester <who>]
+  ```
+
+  The command sends one operator-authenticated POST to
+  `/api/session-runners/{runnerId}/workspace-slots/{slotId}/release-terminal`.
+  It can retry a stuck release after three refusals. A live owner, unknown preparation,
+  busy workspace, missing published branch, unpublished history or unsafe tree holds
+  the lease. Resolve the reported cause before retrying. There is no force option.
+  Exit 0 confirms `released`. Exit 1 covers a hold, an unknown outcome or
+  `quarantined`, which confirms custody without promising capacity. Exit 2 indicates
+  invalid arguments or an unavailable local operator token. If a reply is lost,
+  retry the **same coordinates**, including revision. A conflicting revision requires
+  inspecting the new owner. Never substitute the DB-only stamp for an unknown result.
+  The CLI allows six minutes for the five-minute runner operation.
 - `POST /api/session-runners/{runnerId}/workspace-slots/cold-reset` (operator token) with
   `{ "slots": ["ws-03", "ws-01"], "all": false, "reason": "...", "requester": "..." }` or
   `{ "all": true, ... }` forwards the list unchanged to the runner's `WorkspaceSlotColdReset`

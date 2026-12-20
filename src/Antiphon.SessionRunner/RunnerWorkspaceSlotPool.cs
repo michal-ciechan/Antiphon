@@ -576,6 +576,103 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         return await SettleAsync(request.SlotId, allowDefer: true, ct);
     }
 
+    // Called only inside the phone-home dispatcher's mutation lock. A historical
+    // receipt can answer without inspecting or acquiring a successor's tree.
+    internal async Task<PhoneHomeWorkspaceSlotReleaseResponse> ReleaseTerminalAsync(TerminalSlotRelease lease,
+        Func<string, bool> inUse, Func<CancellationToken, Task> requireAuthority, CancellationToken ct)
+    {
+        var request = new PhoneHomeWorkspaceSlotReleaseRequest(lease.SlotId, lease.Generation, lease.TaskId, true);
+        var state = _ledger.Read();
+        if (state.Settlement(request) is { } prior)
+            return Confirm(prior);
+
+        var slot = ReadReleaseOwner(state, request);
+        var recipient = new WorkspaceSlotRecipient(lease.RunnerId, lease.RunnerStoreId);
+        if (lease.PreparationId == Guid.Empty || slot.PreparationId != lease.PreparationId
+            || slot.Branch != lease.Branch || slot.Path != lease.Path || slot.Recipient != null && slot.Recipient != recipient)
+            throw Refuse("identity");
+        if (inUse(slot.Path))
+            throw Refuse(WorkspaceRetentionCodes.WorkspaceInUse);
+        var gate = _service.WorkspaceUseGate;
+        await using var admission = gate == null ? null : await gate.TryAcquireSlotQuarantineRemovalAsync(slot.Path, ct);
+        if (gate != null && admission == null)
+            throw Refuse("workspace_in_use_or_unknown");
+
+        if (slot.State is WorkspaceSlotStates.Releasing or WorkspaceSlotStates.Rehoming)
+        {
+            if (!slot.ReleaseRequested || !slot.SettledRelease || slot.Recipient != recipient)
+                throw Refuse("release_pending");
+            await requireAuthority(ct);
+            await RecoverReleaseAsync(request, ct);
+        }
+        else
+        {
+            if (slot.State != WorkspaceSlotStates.Leased || slot.ReleaseRequested && slot.NextLingerAt > _clock.GetUtcNow())
+                throw Refuse("release_pending");
+            if (ProveOwnership(slot, requireLease: true, lease.PreparationId).Owned is not { } owned)
+                throw Refuse("identity");
+            var scan = ScanHolders(slot.Path, ct);
+            if (!scan.Complete || scan.Holders.Count != 0)
+                throw Refuse(scan.Complete ? "holders" : "holder_scan_incomplete");
+
+            var published = await VerifyTerminalTreeAsync(slot, owned, ct);
+            await requireAuthority(ct);
+            var releasing = await MutateAsync(current =>
+            {
+                ct.ThrowIfCancellationRequested();
+                var selected = ReadReleaseOwner(current, request);
+                if (selected.State != WorkspaceSlotStates.Leased || selected.PreparationId != lease.PreparationId)
+                    throw Refuse("identity");
+                selected.Recipient = recipient;
+                selected.ReleaseRequestedAtUtc ??= _clock.GetUtcNow();
+                selected.ReleaseRequested = true;
+                selected.SettledRelease = true;
+                return BeginSettlement(selected);
+            }, ct);
+            PhaseCut?.Invoke("releasing");
+            await FinishSettlementAsync(releasing, published, ct);
+        }
+        return Confirm(_ledger.Read().Settlement(request));
+
+        PhoneHomeWorkspaceSlotReleaseResponse Confirm(WorkspaceSlotSettlement? receipt)
+        {
+            if (receipt == null || !lease.Matches(receipt))
+                throw Refuse("identity");
+            return new(receipt.Outcome, receipt.SlotId, receipt.Generation) { Settlement = receipt };
+        }
+    }
+
+    private async Task<string> VerifyTerminalTreeAsync(WorkspaceSlotRecord slot, Owned owned, CancellationToken ct)
+    {
+        if (await RefreshOriginAsync(ct) is { } failure)
+            throw Refuse(failure);
+        var head = await SlotGitAsync(slot.Path, ct, "rev-parse", "--verify", "HEAD");
+        var sha = head.Stdout.Trim();
+        if (head.ExitCode != 0 || !IsFullSha(sha))
+            throw Refuse("unpushed_or_history_unknown");
+        var tip = await RemoteTipAsync(slot.Branch!, ct);
+        if (tip is null)
+            throw Refuse("task_ref_missing");
+        if (tip != sha)
+            throw Refuse("unpushed_or_history_unknown");
+        var published = await RemoteTipAsync(_service.PublishedBranch, ct) ?? throw Refuse("origin_unavailable");
+        if (await PublicationRefusalAsync(owned, slot.Branch, sha, ct, currentHead: sha) is { } held)
+            throw Refuse(held);
+
+        // Inventory exactly the output a reset could remove. No cleanup before
+        // authority, even for a pending cold reset that would include native output.
+        if (await CheckOrCleanLinuxAsync(slot.Path, ActiveColdReset(slot) != null, ct, null, inspectOnly: true) is { } error)
+            throw Refuse(WorkspaceSlotNestedRepositories.Reason(error) ?? "dirty_or_status_unknown");
+        return published;
+    }
+
+    private async Task<string?> RemoteTipAsync(string branch, CancellationToken ct)
+    {
+        var tip = await SlotGitAsync(_service.PrimaryRepository, ct, "rev-parse", "--verify",
+            "refs/remotes/origin/" + branch + "^{commit}");
+        return tip.ExitCode == 0 && IsFullSha(tip.Stdout.Trim()) ? tip.Stdout.Trim() : null;
+    }
+
     private PhoneHomeWorkspaceSlotReleaseResponse Deferred(WorkspaceSlotRecord slot, string reason)
     {
         var since = slot.ReleaseRequestedAtUtc ?? slot.TransitionStartedAtUtc;
@@ -600,10 +697,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                     && entry.Path == record.Path && entry.DirectoryGeneration == record.DirectoryGeneration
                     && entry.TaskId == record.TaskId
                     && (entry.SettledLeaseGeneration is null || entry.SettledLeaseGeneration == record.LeaseGeneration));
-            BeginTransition(record, WorkspaceSlotStates.Releasing);
-            record.Creation = null;
-            record.ColdResetPending = ActiveColdReset(record);
-            return (Clone(record), resumingQuarantine);
+            return (BeginSettlement(record), resumingQuarantine);
         });
         PhaseCut?.Invoke("releasing");
         var quarantined = new PhoneHomeWorkspaceSlotReleaseResponse("quarantined", slot.Id, slot.LeaseGeneration);
@@ -674,6 +768,21 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             return quarantined;
         }
 
+        return await FinishSettlementAsync(slot, fetchedPublished.Value ?? await PublishedShaAsync(ct), ct);
+    }
+
+    private WorkspaceSlotRecord BeginSettlement(WorkspaceSlotRecord record)
+    {
+        BeginTransition(record, WorkspaceSlotStates.Releasing);
+        record.Creation = null;
+        record.ColdResetPending = ActiveColdReset(record);
+        return Clone(record);
+    }
+
+    private async Task<PhoneHomeWorkspaceSlotReleaseResponse> FinishSettlementAsync(
+        WorkspaceSlotRecord slot, string published, CancellationToken ct)
+    {
+        var quarantined = new PhoneHomeWorkspaceSlotReleaseResponse("quarantined", slot.Id, slot.LeaseGeneration);
         try
         {
             if (slot.TaskId is { } task)
@@ -688,8 +797,6 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         PhaseCut?.Invoke("before-clean");
         // D-10: warm release continues while the qualification lock is held. The pending cold wipe waits.
         var cold = slot.ColdResetPending is not null && !_fence.Held();
-        // Fetched moments ago by the unpushed check above (same lease, same repository lock order).
-        var published = fetchedPublished.Value ?? await PublishedShaAsync(ct);
         var resetScans = new System.Runtime.CompilerServices.StrongBox<int>(ResetIncompleteScanRetries);
         var error = await ResetForFreeAsync(slot, published, cold, ct, resetScans);
         if (error is null && await CheckFreeAsync(slot, ct, resetScans) is not null)
@@ -713,7 +820,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         PhaseCut?.Invoke("free");
         await MutateAsync(state =>
         {
-            var record = state.Slot(slotId)!;
+            var record = state.Slot(slot.Id)!;
             MarkFree(state, record);
             record.LastResetKind = cold ? "cold" : "warm";
             if (cold && record.ColdResetPending is { } pending)
@@ -741,7 +848,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     {
         if (record.ReleaseRequested && record.TaskId is Guid task && record.Recipient is { } recipient)
             (state.Settlements ??= []).Add(new(recipient.RunnerId, recipient.StoreId, record.Id,
-                record.LeaseGeneration, task, outcome));
+                record.LeaseGeneration, task, outcome) { PreparationId = record.PreparationId });
     }
 
     private void MarkFree(WorkspaceSlotLedgerState state, WorkspaceSlotRecord record)
@@ -947,11 +1054,11 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     /// registration's <c>gitdir</c> back-pointer names this directory's <c>.git</c> (never a sibling's); and the
     /// pool's owner stamp there names this slot id and directory generation. Any doubt is a failure.
     /// </summary>
-    private (Owned? Owned, Failure? Failure) ProveOwnership(WorkspaceSlotRecord slot, bool requireLease = false) =>
-        InspectRegistration(slot, requireLease, pendingReplacement: false);
+    private (Owned? Owned, Failure? Failure) ProveOwnership(WorkspaceSlotRecord slot, bool requireLease = false,
+        Guid? preparation = null) => InspectRegistration(slot, requireLease, pendingReplacement: false, preparation);
 
     private (Owned? Owned, Failure? Failure) InspectRegistration(
-        WorkspaceSlotRecord slot, bool requireLease, bool pendingReplacement)
+        WorkspaceSlotRecord slot, bool requireLease, bool pendingReplacement, Guid? preparation = null)
     {
         static (Owned?, Failure?) Broken(string detail) => (null, new Failure("filesystem", "identity", detail));
         try
@@ -1011,6 +1118,10 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 || !root.TryGetProperty("taskId", out var task) || task.ValueKind != JsonValueKind.String
                 || !task.TryGetGuid(out var taskId) || taskId != slot.TaskId))
                 return Broken("owner stamp does not name the released task and lease generation");
+            if (preparation != null && (!root.TryGetProperty("preparationId", out var property)
+                || property.ValueKind != JsonValueKind.String || !property.TryGetGuid(out var stampedPreparation)
+                || stampedPreparation != preparation))
+                return Broken("owner stamp does not name the lease preparation");
             return (new Owned(path, Normalize(realAdmin)), null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or NotSupportedException)
@@ -1140,6 +1251,12 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             return clean.ExitCode == 0 ? null : "clean: " + Bound(clean.Stderr);
         }
 
+        return await CheckOrCleanLinuxAsync(path, cold, ct, resetScans, inspectOnly: false);
+    }
+
+    private async Task<string?> CheckOrCleanLinuxAsync(string path, bool cold, CancellationToken ct,
+        System.Runtime.CompilerServices.StrongBox<int>? resetScans, bool inspectOnly)
+    {
         var status = await SlotGitAsync(path, ct, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching");
         if (status.ExitCode != 0 || status.Stdout.Length > 0 && status.Stdout[^1] != '\0')
             return "clean: " + Bound(status.Stderr);
@@ -1185,6 +1302,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             if (await WorkspaceSlotNestedRepositories.CustodyAsync(_service.InspectionGitAsync, path, repositories, ct)
                 is { } custody)
                 return custody;
+            if (inspectOnly)
+                return null;
             var custodied = repositories.Select(repository => repository.Directory).ToHashSet(StringComparer.Ordinal);
             void RequireCustodiedAncestors(string candidate)
             {
@@ -1282,7 +1401,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     /// </summary>
     private async Task<string?> UnpushedAsync(
         string path, string? branch, CancellationToken ct, bool fetch = true, string? quarantineHead = null,
-        System.Runtime.CompilerServices.StrongBox<string>? fetchedPublished = null)
+        System.Runtime.CompilerServices.StrongBox<string>? fetchedPublished = null, string? currentHead = null)
     {
         // Without a fetch the origin heads are older, never newer: the check can only grow stricter.
         if (fetch && branch is not null)
@@ -1297,12 +1416,17 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         var reflog = await SlotGitAsync(path, ct, "reflog", "show", "--format=%H", "HEAD");
         if (reflog.ExitCode == 0)
             shas.UnionWith(reflog.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
-        var head = await SlotGitAsync(path, ct, "rev-parse", "HEAD");
-        if (head.ExitCode == 0)
-            shas.Add(head.Stdout.Trim());
+        if (currentHead is null)
+        {
+            var head = await SlotGitAsync(path, ct, "rev-parse", "HEAD");
+            if (head.ExitCode == 0)
+                currentHead = head.Stdout.Trim();
+        }
+        if (currentHead is not null)
+            shas.Add(currentHead);
         if (quarantineHead is not null)
         {
-            if (reflog.ExitCode != 0 || head.ExitCode != 0 || !IsFullSha(head.Stdout.Trim()) || !IsFullSha(quarantineHead))
+            if (reflog.ExitCode != 0 || currentHead is null || !IsFullSha(currentHead) || !IsFullSha(quarantineHead))
                 return "quarantine commit history is unreadable";
             shas.Add(quarantineHead);
         }
@@ -1808,6 +1932,40 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     private bool RemovalAuthorized(QuarantinedDirectoryRecord? quarantine) =>
         quarantine is null ? Settings.ScheduledExecute : Settings.AutoReleaseVerifiedQuarantines;
 
+    private async Task<string?> RefreshOriginAsync(CancellationToken ct)
+    {
+        // Refresh the same origin head namespace used by Pushed. A failed fetch or a deleted origin
+        // ref must not let a stale remote-tracking ref supply automatic removal authority.
+        using var refreshBudget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        refreshBudget.CancelAfter(TimeSpan.FromSeconds(15));
+        try
+        {
+            var fetch = await RepositoryGitAsync(refreshBudget.Token, "fetch", "--atomic", "--prune", "--no-tags", "origin",
+                "+refs/heads/*:refs/remotes/origin/*");
+            if (fetch.ExitCode != 0)
+                return "origin_unavailable";
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return "origin_unavailable";
+        }
+        catch (PhoneHomeAdmissionException)
+        {
+            return "origin_unavailable";
+        }
+        return null;
+    }
+
+    private async Task<string?> PublicationRefusalAsync(Owned owned, string? branch, string requiredHead,
+        CancellationToken ct, string? currentHead = null)
+    {
+        if (await UnpushedAsync(owned.Path, branch, ct, fetch: false, quarantineHead: requiredHead, currentHead: currentHead) is not null)
+            return "unpushed_or_history_unknown";
+        if (MarkerIn(owned.AdminDir) is not null || await DirtAsync(owned.Path, ct, verifyTrackedIndex: true) is not null)
+            return "dirty_or_status_unknown";
+        return null;
+    }
+
     // Null is confirmed removal. Any other result leaves the quarantine open with a stable reason.
     private async Task<string?> CheckAndRemoveSettledQuarantineAsync(QuarantinedDirectoryRecord entry, CancellationToken ct)
     {
@@ -1851,31 +2009,12 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         if (!scan.Complete || scan.Holders.Count > 0)
             return scan.Complete ? "holders" : "holder_scan_incomplete";
 
-        // Refresh the same origin head namespace used by Pushed. A failed fetch or a deleted origin
-        // ref must not let a stale remote-tracking ref supply automatic removal authority.
-        using var refreshBudget = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        refreshBudget.CancelAfter(TimeSpan.FromSeconds(15));
-        try
-        {
-            var fetch = await RepositoryGitAsync(refreshBudget.Token, "fetch", "--atomic", "--prune", "--no-tags", "origin",
-                "+refs/heads/*:refs/remotes/origin/*");
-            if (fetch.ExitCode != 0)
-                return "origin_unavailable";
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            return "origin_unavailable";
-        }
-        catch (PhoneHomeAdmissionException)
-        {
-            return "origin_unavailable";
-        }
-
-        if (entry.Head is null || settled && string.IsNullOrEmpty(entry.Branch)
-            || await UnpushedAsync(entry.Path, QuarantineBranch(entry), ct, fetch: false, quarantineHead: entry.Head) is not null)
+        if (await RefreshOriginAsync(ct) is { } failure)
+            return failure;
+        if (entry.Head is null || settled && string.IsNullOrEmpty(entry.Branch))
             return "unpushed_or_history_unknown";
-        if (MarkerIn(owned.AdminDir) is not null || await DirtAsync(entry.Path, ct, verifyTrackedIndex: true) is not null)
-            return "dirty_or_status_unknown";
+        if (await PublicationRefusalAsync(owned, QuarantineBranch(entry), entry.Head, ct) is { } refusal)
+            return refusal;
 
         try
         {
@@ -2615,9 +2754,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         }
     }
 
-    private async Task<T> MutateAsync<T>(Func<WorkspaceSlotLedgerState, T> change)
+    private async Task<T> MutateAsync<T>(Func<WorkspaceSlotLedgerState, T> change, CancellationToken ct = default)
     {
-        await _lock.WaitAsync();
+        await _lock.WaitAsync(ct);
         try
         {
             var state = _ledger.Read();

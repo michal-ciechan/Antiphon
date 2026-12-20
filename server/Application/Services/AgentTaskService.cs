@@ -3118,7 +3118,12 @@ public sealed class AgentTaskService
                 .Select(n => new TaskSupervisionNoticeDto(n.Id, n.Purpose.ToString(), n.State.ToString(), n.ReasonCode,
                     n.Attempt, n.RecipientSessionId, n.QueueMessageId, n.ToldAt, n.ConfirmingPromptSequence, n.ReportDigest,
                     n.ReportFromSequence is { } from ? $"/api/sessions/{n.SessionId:D}/transcript?since={from - 1}" : null)).ToList())
-        { CeilingBudget = CeilingHoldFacts.Budget(task) };
+        {
+            CeilingBudget = CeilingHoldFacts.Budget(task),
+            WorkspaceSlot = task.RemoteWorkspaceSlotId is { } slotId
+                ? new(slotId, task.RemoteWorkspaceSlotGeneration, task.RemoteWorkspaceSlotReleasedAt, task.ConcurrencyToken)
+                : null,
+        };
     }
 
     /// <summary>CARD-0544. Null unless the task carries a versioned profile; legacy is never shown as Full.</summary>

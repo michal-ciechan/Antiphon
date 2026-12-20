@@ -253,6 +253,48 @@ public static class SessionRunnerEndpoints
             return Results.Ok(answer);
         }).WithTags("SessionRunners");
 
+        app.MapPost("/api/session-runners/{runnerId}/workspace-slots/{slotId}/release-terminal", async (
+            HttpContext http, string runnerId, string slotId, TerminalSlotReleaseRequest body,
+            IOptions<PhoneHomeRunnerSettings> settings, CancellationToken ct) =>
+        {
+            OperatorCredential.Require(http, settings.Value, "Terminal workspace release requires the operator token.");
+            var presented = http.Request.Headers[OperatorTokenFile.Header].ToString();
+            var requester = body.Requester ?? "operator";
+            if (body.TaskId == Guid.Empty || body.Revision == Guid.Empty || body.Generation <= 0
+                || !TerminalSlotRelease.IsSlotId(slotId) || string.IsNullOrWhiteSpace(body.Reason)
+                || string.IsNullOrWhiteSpace(requester) || !WorkspaceSlotReleaseService.IsAcceptableRequester(runnerId, presented))
+                throw new BadRequestException("Give one runner, slot, task, generation, revision and reason.");
+            if (ReleaseTextRefusal(body.Reason, requester, presented) is { } refusal)
+                throw new BadRequestException(refusal);
+
+            var services = http.RequestServices;
+            var outcome = await services.GetRequiredService<WorkspaceSlotReleaseService>().ReleaseTerminalAsync(
+                runnerId, slotId, body, requester, services.GetRequiredService<ISetBasedWriter>(), SendAsync, ct);
+            return Results.Ok(new { runnerId, slotId, body.TaskId, body.Generation, body.Revision, outcome });
+
+            Task<string> SendAsync(TerminalSlotRelease lease, CancellationToken token)
+            {
+                if (services.GetRequiredService<ISessionRunnerDirectory>().Resolve(runnerId) is not PhoneHomeRunnerClient runner)
+                    throw new ConflictException("A phone-home runner is required.", "workspace_slot_runner_not_phone_home");
+                return runner.ReleaseTerminalAsync(lease, token);
+            }
+        }).WithTags("SessionRunners");
+
+        app.MapPost("/api/session-runners/{runnerId}/workspace-slots/release-authority", async (
+            string runnerId, SlotReleaseAuthorityCheck check, HttpContext http,
+            PhoneHomeRunnerDirectory directory, CancellationToken ct) =>
+        {
+            if (!directory.AuthenticateSecret(runnerId, http.Request.Headers[PhoneHomeProtocol.SecretHeader].ToString()))
+                throw new ForbiddenException("Runner authentication failed.");
+            var denied = new SlotReleaseAuthority(check.RequestId, false, WorkspaceSlotReleaseService.ChangedCode);
+            if (check.RequestId == Guid.Empty || check.Lease?.RunnerId != runnerId)
+                return Results.Ok(denied);
+            var decision = await http.RequestServices.GetRequiredService<WorkspaceSlotReleaseService>().CheckTerminalAsync(check, ct);
+            var live = directory.SnapshotLive(runnerId);
+            return Results.Ok(live is { SocketOpen: true, DispatchEligible: true } && live.Epoch == check.Epoch
+                && live.RunnerStoreId == check.Lease.RunnerStoreId ? decision : denied);
+        }).WithTags("SessionRunners");
+
         // CARD-0824 review f4c293bc D-1. The operator's way out of workspace_slot_release_stuck: records the release
         // of the task's slot and generation on the runner it is bound to once the bounded slot_unknown attempts are
         // spent, so a held drain rebind (or the reconciler) can move on. Nothing is sent to the runner. CARD-1649: only the
@@ -675,6 +717,11 @@ public static class SessionRunnerEndpoints
             return "The dirId is the 12 lower-case hex digits of the ledger's quarantinedDirectories entry.";
         if (disposition is null || !QuarantineDispositions.Contains(disposition, StringComparer.Ordinal))
             return "The disposition must be Pushed, AcceptLoss or Removed.";
+        return ReleaseTextRefusal(reason, requester, presented);
+    }
+
+    private static string? ReleaseTextRefusal(string reason, string requester, string presented)
+    {
         if (reason.Length is < 1 or > RunnerStateService.MaxReasonLength
             || reason.EnumerateRunes().Any(rune => System.Text.Rune.GetUnicodeCategory(rune) is System.Globalization.UnicodeCategory.Control
                 or System.Globalization.UnicodeCategory.Format or System.Globalization.UnicodeCategory.LineSeparator

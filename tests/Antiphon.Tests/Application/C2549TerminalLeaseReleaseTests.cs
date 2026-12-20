@@ -110,6 +110,17 @@ public sealed class C2549TerminalLeaseReleaseTests
         await using var w = await World.Start(ct);
         await using (var db = w.Db.NewDb())
         {
+            // The successful lease event selects the real preparation even with a later candidate.
+            db.AgentTaskEvents.Add(new AgentTaskEvent
+            {
+                Id = Guid.NewGuid(), AgentTaskId = Scratch.TaskA, Type = AgentTaskEventType.WorkspaceSlotLeased,
+                Detail = $"slot ws-01 generation 1 task attempt 1 on runner '{Runner}' preparation {w.Lease.PreparationId:D}",
+                At = w.Db.Now,
+            });
+            var other = w.Binding(Guid.NewGuid());
+            other.CreatedAt = w.Db.Now.AddSeconds(1);
+            db.TaskWorktreeMirrorBindings.Add(other);
+            await db.SaveChangesAsync(ct);
             var store = new WorkspaceSlotReleaseStore(db);
             var task = (await store.FindTaskAsync(Scratch.TaskA, ct))!;
             for (var i = 0; i < 3; i++)
@@ -338,6 +349,14 @@ public sealed class C2549TerminalLeaseReleaseTests
         using var callback = await _host.Http.PostAsJsonAsync(
             $"/api/session-runners/{Runner}/workspace-slots/release-authority", check, ct);
         callback.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        using var stale = new HttpRequestMessage(HttpMethod.Post, callback.RequestMessage!.RequestUri)
+        {
+            Content = JsonContent.Create(check with { Epoch = check.Epoch - 1 }),
+        };
+        stale.Headers.Add(PhoneHomeProtocol.SecretHeader, _host.Secret);
+        using var staleResponse = await _host.Http.SendAsync(stale, ct);
+        staleResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await staleResponse.Content.ReadFromJsonAsync<SlotReleaseAuthority>(ct))!.Permitted.ShouldBeFalse();
         foreach (var invalid in new[] { "new\nline", " ", new string('x', 201), "test " + Token.ToUpperInvariant() })
             (await w.Post(reason: invalid)).Expect(400);
         (await w.Post(requester: Token)).Expect(400);
@@ -350,10 +369,6 @@ public sealed class C2549TerminalLeaseReleaseTests
         (await w.Db.ReadTaskAsync(Scratch.TaskA)).RemoteWorkspaceSlotReleasedAt.ShouldBe(w.Db.Now);
         await w.Edit(t => t.RemoteWorkspaceSlotReleasedAt = null);
         w.NoSend();
-        await w.Reconnect(compatible: false);
-        (await w.Post()).Expect(409, "workspace_slot_release_unsupported");
-        w.NoSend();
-        await w.Reconnect(compatible: true);
         await using var db = w.Db.NewDb();
         await db.Database.ExecuteSqlRawAsync("""
             ALTER TABLE "AgentTaskEvents" ADD CONSTRAINT reject_request CHECK ("Detail" NOT LIKE 'workspace_slot_terminal_requested%')
@@ -362,7 +377,14 @@ public sealed class C2549TerminalLeaseReleaseTests
         w.NoSend();
         await w.Unchanged();
         (await w.Warnings(Requested)).ShouldBeEmpty();
-        _host.Logs.Entries.Any(e => e.Message.Contains(Token, StringComparison.OrdinalIgnoreCase)
+        await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "AgentTaskEvents" DROP CONSTRAINT reject_request""", ct);
+        await w.Reconnect(compatible: false);
+        var oldPeer = await w.Post();
+        w.NoSend();
+        oldPeer.Expect(409, "workspace_slot_release_unsupported");
+        await w.Unchanged();
+        var credential = Token;
+        _host.Logs.Entries.Any(e => e.Message.Contains(credential, StringComparison.OrdinalIgnoreCase)
             || e.Message.Contains(_host.Secret, StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
     }
 
@@ -688,7 +710,11 @@ public sealed class C2549TerminalLeaseReleaseTests
             body["slotId"]!.GetValue<string>().ShouldBe(Lease.SlotId);
             body["generation"]!.GetValue<int>().ShouldBe(Lease.Generation);
             body["taskId"]!.GetValue<Guid>().ShouldBe(Lease.TaskId);
-            if (Dispatcher != null) Dispatcher.Capabilities().Features!.ShouldContain(Feature);
+            if (Dispatcher != null)
+            {
+                Dispatcher.Capabilities().Features!.ShouldContain(Feature);
+                new PhoneHomeCommandDispatcher(Runtime, Settings, time: Clock).Capabilities().Features!.ShouldNotContain(Feature);
+            }
         }
 
         public WorkspaceSlotSettlement Receipt() =>

@@ -22208,21 +22208,21 @@
       "reason": "cap",
       "owed": 22,
       "first": [
+        "Card1619RunnerExitTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "HerdrRunnerObservationTests",
         "HerdrSnapshotBoundedReadTests",
         "PhoneHomeCompletedCardTransportTests",
         "PhoneHomeConnectionTests",
         "PhoneHomeEpochAgreementTests",
-        "PhoneHomeMirrorJoinTests",
-        "PhoneHomePendingPlacementCleanupTests"
+        "PhoneHomeMirrorJoinTests"
       ],
       "owedClasses": [
         "BlockedParkWireTests",
         "C0824WorkspaceSlotCustodyTests",
         "C1514HostLoadWireTests",
         "C2546WorkspaceSlotRecoveryTests",
-        "C2549TerminalLeaseReleaseTests",
+        "Card1619RunnerExitTests",
         "CompletedCardWorkspaceRemovalTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "HerdrRunnerObservationTests",
@@ -56991,7 +56991,7 @@
         "C2126HeartbeatHostStatsTests",
         "C2440WorkspacePoolVisibilityTests",
         "C2546WorkspaceSlotObservationTests",
-        "Card1619RunnerExitTests",
+        "C2549TerminalLeaseReleaseTests",
         "CodexProviderAuthRoutingTests",
         "CodexSubscriptionUsageProbeTests",
         "DelegateBranchDeliveryTests",

@@ -26,6 +26,7 @@
 // "task <ANTIPHON_TASK_ID>". Plain C#: no PowerShell types. ASCII only.
 #nullable disable
 using System;
+using Antiphon.SessionRunner.Contracts;
 using System.Collections.Generic;
 using System.IO.Abstractions;
 using System.Linq;
@@ -39,8 +40,8 @@ namespace Antiphon.Nightly
     public sealed class WorkspaceSlotsOptions
     {
         /// <summary>The CLI's usage line.</summary>
-        public const string Usage = "workspace-slots <cold-reset|release> (--runner <id> | --all-runners) [--slot <ws-01,ws-02>] [--dir-id <12hex>]"
-            + " [--disposition Pushed|AcceptLoss|Removed] --reason <why> [--requester <who>]";
+        public const string Usage = "workspace-slots <cold-reset|release|release-terminal> (--runner <id> | --all-runners) [--slot <ws-01,ws-02>] [--dir-id <12hex>]"
+            + " [--disposition Pushed|AcceptLoss|Removed] [--task-id <guid> --generation <n> --revision <guid>] --reason <why> [--requester <who>]";
 
         /// <summary>The requester when none is given and no task id is set: the label the deleted script sent.</summary>
         public const string DefaultRequester = "workspace-slots.ps1";
@@ -49,7 +50,11 @@ namespace Antiphon.Nightly
 
         private static readonly Regex DirIdPattern = new Regex("^[0-9a-f]{12}$", RegexOptions.CultureInvariant);
 
-        /// <summary>cold-reset or release.</summary>
+        public Guid TargetTaskId { get; init; }
+        public Guid Revision { get; init; }
+        public int Generation { get; init; }
+
+        /// <summary>cold-reset, release or release-terminal.</summary>
         public string Verb { get; init; } = "cold-reset";
 
         /// <summary>The runner; empty with --all-runners.</summary>
@@ -89,15 +94,28 @@ namespace Antiphon.Nightly
         public static WorkspaceSlotsOptions Parse(IReadOnlyList<string> arguments, string api, string taskToken, string operatorTokenFile, string taskId)
         {
             var verb = arguments != null && arguments.Count > 0 ? arguments[0] ?? "" : "";
-            if (verb != "cold-reset" && verb != "release") throw new NightlyUsageException("the first argument is the verb: cold-reset or release, not '" + verb + "'");
-            var flags = NightlyArgs.Parse(arguments.Skip(1).ToArray(), new[] { "--runner", "--slot", "--dir-id", "--disposition", "--reason", "--requester" }, new[] { "--all-runners" });
+            var terminal = verb == "release-terminal";
+            if (!terminal && verb != "cold-reset" && verb != "release")
+                throw new NightlyUsageException("the first argument must be cold-reset, release or release-terminal");
+            var flags = terminal
+                ? NightlyArgs.Parse(arguments.Skip(1).ToArray(), new[] { "--runner", "--slot", "--task-id", "--generation", "--revision", "--reason", "--requester" }, Array.Empty<string>())
+                : NightlyArgs.Parse(arguments.Skip(1).ToArray(), new[] { "--runner", "--slot", "--dir-id", "--disposition", "--reason", "--requester" }, new[] { "--all-runners" });
             var runner = flags.Value("--runner", "");
-            var all = flags.Switch("--all-runners");
+            var all = !terminal && flags.Switch("--all-runners");
             var slots = flags.List("--slot");
-            var dirId = flags.Value("--dir-id", "");
-            var disposition = flags.Value("--disposition", "");
+            var dirId = terminal ? "" : flags.Value("--dir-id", "");
+            var disposition = terminal ? "" : flags.Value("--disposition", "");
             var reason = flags.Value("--reason", "");
             if (string.IsNullOrEmpty(reason)) throw new NightlyUsageException("missing --reason");
+            Guid targetId = default, revision = default;
+            var generation = 0;
+            if (terminal && (runner.IndexOfAny(new[] { '*', '?', ',', '/', '\\' }) >= 0
+                || !TerminalSlotRelease.IsSlotId(flags.Value("--slot")) || string.IsNullOrWhiteSpace(reason)
+                || !Guid.TryParse(flags.Value("--task-id"), out targetId) || targetId == Guid.Empty
+                || !Guid.TryParse(flags.Value("--revision"), out revision) || revision == Guid.Empty
+                || !int.TryParse(flags.Value("--generation"), System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out generation) || generation <= 0))
+                throw new NightlyUsageException("workspace_slots_target: release-terminal requires one runner, slot, task GUID, positive generation, revision GUID and reason.");
             if (disposition.Length > 0)
             {
                 // The script's ValidateSet ignored case; the route compares ordinally, so the canonical spelling is sent.
@@ -124,6 +142,9 @@ namespace Antiphon.Nightly
             return new WorkspaceSlotsOptions
             {
                 Verb = verb,
+                TargetTaskId = targetId,
+                Revision = revision,
+                Generation = generation,
                 Runner = runner,
                 AllRunners = all,
                 Slots = slots,
@@ -160,6 +181,9 @@ namespace Antiphon.Nightly
                 return 2;
             }
             headers[OperatorApi.OperatorTokenHeader] = token;
+
+            if (options.Verb == "release-terminal")
+                return ReleaseTerminal(options, host, http, headers);
 
             if (options.Verb == "release")
             {
@@ -299,6 +323,37 @@ namespace Antiphon.Nightly
         }
 
         // Invoke-RestMethod: the parsed answer; a non-2xx answer throws with its status and body.
+        private static int ReleaseTerminal(WorkspaceSlotsOptions options, NightlyHost host, NightlyReportHttp http,
+            IReadOnlyDictionary<string, string> headers)
+        {
+            var slot = options.Slots.Single();
+            var uri = options.Api + "/api/session-runners/" + Uri.EscapeDataString(options.Runner)
+                + "/workspace-slots/" + slot + "/release-terminal";
+            var body = new JsonObject
+            {
+                ["taskId"] = options.TargetTaskId, ["generation"] = options.Generation, ["revision"] = options.Revision,
+                ["reason"] = options.Reason, ["requester"] = options.Requester,
+            };
+            // Do not echo exception text, response details or credentials.
+            var outcome = "unknown";
+            try
+            {
+                var response = http("POST", uri, headers, OperatorApi.Json(body));
+                var answer = JsonNode.Parse(response.Body);
+                if (response.Status == 200 && Text(Field(answer, "runnerId")) == options.Runner
+                    && Text(Field(answer, "slotId")) == slot && Field(answer, "generation")?.GetValue<int>() == options.Generation
+                    && Field(answer, "taskId")?.GetValue<Guid>() == options.TargetTaskId
+                    && Field(answer, "revision")?.GetValue<Guid>() == options.Revision
+                    && Text(Field(answer, "outcome")) is "released" or "quarantined")
+                    outcome = Text(Field(answer, "outcome"));
+                else if (response.Status == 409)
+                    outcome = "held reason=" + TerminalSlotRelease.RefusalCode(Text(Field(answer, "code")));
+            }
+            catch (Exception) { host.Error.WriteLine("Terminal release could not be confirmed."); }
+            host.Out.WriteLine("slot=" + slot + " generation=" + options.Generation + " task=" + options.TargetTaskId + " outcome=" + outcome);
+            return outcome == "released" ? 0 : 1;
+        }
+
         private static JsonNode Post(NightlyReportHttp http, string uri, IReadOnlyDictionary<string, string> headers, JsonObject body)
         {
             var answer = http("POST", uri, headers, OperatorApi.Json(body));

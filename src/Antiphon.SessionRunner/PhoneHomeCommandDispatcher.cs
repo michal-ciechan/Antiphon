@@ -190,7 +190,8 @@ public sealed class PhoneHomeCommandDispatcher
     public RunnerCapabilitiesDto Capabilities()
     {
         var capabilities = WithSlotFeature(_runtime.Capabilities());
-        var features = (capabilities.Features ?? []).Where(f => f != RunnerCapabilityFeatures.HostLoadHistoryV1).ToList();
+        var features = (capabilities.Features ?? []).Where(f => f is not (RunnerCapabilityFeatures.HostLoadHistoryV1 or RunnerCapabilityFeatures.WorkspaceSlotReleaseTerminalV1)).ToList();
+        if (CanReleaseTerminal) features.Add(RunnerCapabilityFeatures.WorkspaceSlotReleaseTerminalV1);
         if (_hostStats is not null && !features.Contains(RunnerCapabilityFeatures.HostStatsV1)) features.Add(RunnerCapabilityFeatures.HostStatsV1);
         if (_hostLoad is not null) features.Add(RunnerCapabilityFeatures.HostLoadHistoryV1);
         if (_codexQuota?.Enabled == true) features.Add(CodexQuotaReadRequest.Feature);
@@ -524,6 +525,7 @@ public sealed class PhoneHomeCommandDispatcher
                         _workspaceActivity.RecordMirror(workspace.WorktreeRoot + "/" + body.Name);
                     return Result(request, await workspace.MirrorAsync(body, ct));
                 }),
+                PhoneHomeOperation.WorkspaceSlotReleaseTerminal => await ReleaseTerminalAsync(request, ct),
                 PhoneHomeOperation.WorkspaceSlotRelease => await MutateAsync(request, async () =>
                 {
                     var body = request.Payload?.Deserialize<PhoneHomeWorkspaceSlotReleaseRequest>(PhoneHomeFraming.Json)
@@ -1160,8 +1162,7 @@ public sealed class PhoneHomeCommandDispatcher
         var locked = await MutateAsync(request, async () =>
         {
             // D-2: ordered with Mirror and Launch, so a re-dispatch after the server's reread is seen here.
-            var live = _runtime.List().Where(session => session.Status != "Exited").Select(session => session.SessionId);
-            if (_workspaceActivity.Covers(body.Path ?? "", TimeSpan.FromMinutes(_settings.RetentionRecentUseMinutes), live) is { } use)
+            if (WorkspaceUse(body.Path ?? "") is { } use)
                 return Result(request, new PhoneHomeWorkspaceRetainResponse(WorkspaceRetentionCodes.Kept, use.Reason, Detail: use.Detail));
             step = await _runtime.RetainWorkspaceCheckAndMoveAsync(body, ct);
             return Result(request, step.Final ?? new PhoneHomeWorkspaceRetainResponse(WorkspaceRetentionCodes.Kept));
@@ -1224,12 +1225,61 @@ public sealed class PhoneHomeCommandDispatcher
                 409);
     }
 
-    private async Task<T> MutateAsync<T>(PhoneHomeFrame request, Func<Task<T>> action, Guid? releaseSessionId = null)
+    private bool CanReleaseTerminal => OperatingSystem.IsLinux() && _settings.Enabled
+        && _settings.WorkspaceSlots.Enabled && ReleaseAuthority is not null;
+
+    private async Task<PhoneHomeFrame> ReleaseTerminalAsync(PhoneHomeFrame request, CancellationToken ct)
+    {
+        if (!CanReleaseTerminal)
+            return Error(request, PhoneHomeProblemTypes.UnsupportedOperation, "workspace_slot_release_unsupported", 409);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromMinutes(5));
+        var token = deadline.Token;
+        try
+        {
+            return await MutateAsync(request, async () =>
+            {
+                var lease = request.Payload?.Deserialize<TerminalSlotRelease>(PhoneHomeFraming.Json);
+                if (lease is null || lease.RunnerId != _settings.RunnerId || !TryReadRegistrationStore(out var store)
+                    || lease.RunnerStoreId != store)
+                    return Error(request, PhoneHomeProblemTypes.UnsupportedTarget, "runner_store_mismatch", 409);
+
+                // No pool maintenance here. It can settle a pending release before strict admission.
+                var check = new SlotReleaseAuthorityCheck(lease, request.Epoch, request.RequestId);
+                var answer = await Workspace().SlotPool!.ReleaseTerminalAsync(lease,
+                    path => WorkspaceUse(path)?.Reason == WorkspaceRetentionCodes.WorkspaceInUse,
+                    cancellation => ReleaseAuthority!.RequireReleaseAsync(check, cancellation), token);
+                return Result(request, answer);
+            }, ct: token);
+        }
+        catch (RetentionAuthorityUnavailableException)
+        {
+            return Error(request, PhoneHomeProblemTypes.Unavailable, "release_authority_unavailable", 503);
+        }
+        catch (PhoneHomeAdmissionException ex)
+        {
+            return Error(request, ex.Code, TerminalSlotRelease.RefusalCode(ex.Message), 409);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            _logger.LogWarning("Terminal release {RequestId} could not be confirmed ({Error})", request.RequestId, ex.GetType().Name);
+            return Error(request, PhoneHomeProblemTypes.Unavailable, "workspace_slot_release_unavailable", 503);
+        }
+    }
+
+    private (string Reason, string Detail)? WorkspaceUse(string path)
+    {
+        var live = _runtime.List().Where(session => session.Status != "Exited").Select(session => session.SessionId);
+        return _workspaceActivity.Covers(path, TimeSpan.FromMinutes(_settings.RetentionRecentUseMinutes), live);
+    }
+
+    private async Task<T> MutateAsync<T>(PhoneHomeFrame request, Func<Task<T>> action, Guid? releaseSessionId = null,
+        CancellationToken ct = default)
     {
         var waiting = _time.GetTimestamp();
         while (true)
         {
-            await MutationLock.WaitAsync();
+            await MutationLock.WaitAsync(ct);
             if (_pendingPlacement is not { Finished.IsCompleted: false } pending)
             {
                 _pendingPlacement = null;
@@ -1241,11 +1291,12 @@ public sealed class PhoneHomeCommandDispatcher
                 break;
 
             MutationLock.Release();
-            await pending.Finished;
+            await pending.Finished.WaitAsync(ct);
         }
         var acquired = _time.GetTimestamp();
         try
         {
+            ct.ThrowIfCancellationRequested();
             return await action();
         }
         finally
