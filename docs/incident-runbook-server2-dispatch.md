@@ -179,7 +179,7 @@ Release runs a warm `git clean` that excludes `obj/`, `bin/`, and `node_modules/
 
 Checkpoint runs produce `bin-<row>/artifacts/obj` on purpose (`tools/Antiphon.Checkpoints/BuildConfinement.cs:508-540`, cited by the investigation). A briefing rule that forbids a custom output directory does not stop the checkpoint tool from writing one. Until CARD-1961 is on the server2 runner, do not put a custom `OutputPath` or a `bin-<name>/` directory in a task brief (the ordinary build rule is native default output, `docs/testing-and-build.md`, CARD-1629). Do not turn slot roles back on for Code, Debug, Review, or any other role that runs a checkpoint until the re-enable sequence below says so. Test fixtures that drop a `bin/` under an ignored control directory quarantine a slot the same way.
 
-Custody `lingering` is separate: a `sleep` left in the background. Those entries do not close themselves.
+Custody `lingering` is separate: a `sleep` left in the background. Those entries do not close themselves. The exception is a custody/lingering row whose only detail is `scan incomplete` (no `pid=`) and that has no settled lease generation: the recheck proves and removes it automatically when scheduled execution is on (CARD-2627), which on server2 waits for CARD-2626.
 
 ### Re-enable sequence
 
