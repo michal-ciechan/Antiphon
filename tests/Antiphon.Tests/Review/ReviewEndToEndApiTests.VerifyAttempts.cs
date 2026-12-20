@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
@@ -251,6 +252,116 @@ public partial class ReviewEndToEndApiTests
         (await PaymentsAsync(payment.RunId, ct)).ShouldHaveSingleItem().ShouldBe(
             new PaymentRow(payment.AttemptId, payment.RunId, payment.ExecutionId, payment.ClaimId, 0.0002m, 0.0002m, true));
         (await ReadRecoveryRunAsync(payment.RunId, ct)).CostUsd.ShouldBe(0.0002m);
+    }
+
+    [Test]
+    public async Task C2644_pg_close_during_a_paid_call_books_only_that_call_and_stops_the_chain()
+    {
+        using var deadline = new CancellationTokenSource(StepTimeout);
+        var ct = deadline.Token;
+        var fixture = await SeedRunningVerifyAsync(26447, ct, verifyChain: TwoEntryVerifyChain, secondFinding: true);
+        var id = fixture.Run.Id;
+        var correlation = $"verify-{id:N}-1";
+        const decimal price = 0.0042m;
+        using var client = factory.CreateClient();
+        using var executor = ActivatorUtilities.CreateInstance<ReviewWorkflowExecutor>(factory.Services, fixture.Clock, OnlyFixtureRun(fixture));
+        ReviewRun? closed = null;
+        factory.Completions.Prompted = async (request, options, token) =>
+        {
+            if (request.CorrelationId != correlation || options.ProviderId != VerifyPrimary)
+                return null;
+            // Close before returning the priced partial answer. C2 would normally reach the second provider.
+            using var response = await client.PostAsJsonAsync($"/api/review-runs/{id}/close", new { reason = "during Verify" }, token);
+            response.EnsureSuccessStatusCode();
+            closed = await ReadRecoveryRunAsync(id, token);
+            return ScriptedCompletions.VerifyAnswer(request, options, _ => 0.9, name => name.EndsWith("_c1", StringComparison.Ordinal), price);
+        };
+        try
+        {
+            (await executor.RunPendingAsync(ct)).ShouldBe(1);
+        }
+        finally
+        {
+            factory.Completions.Prompted = null;
+        }
+
+        var before = closed.ShouldNotBeNull();
+        (before.Status, before.CostUsd).ShouldBe((ReviewRunStatus.Closed, 0m));
+        var node = before.Nodes.Single(n => n.Id == fixture.VerifyId);
+        node.Status.ShouldBe(ReviewNodeStatus.Skipped);
+        var started = Attempts(node).ShouldHaveSingleItem();
+        ((string?)started["provider"], (string?)started["state"]).ShouldBe((VerifyPrimary, "started"));
+        var payment = new VerifyPayment((Guid)started["id"]!, id, node.Id, before.ExecutorClaimId!.Value, price, 0m);
+        var stored = await ReadRecoveryRunAsync(id, ct);
+        (stored.CostUsd, factory.Completions.Requests.Count(r => r.CorrelationId == correlation)).ShouldBe((price, 1));
+        AssertOnlySpendChanged(before, stored);
+        (await PaymentsAsync(id, ct)).ShouldHaveSingleItem().ShouldBe(
+            new PaymentRow(payment.AttemptId, id, node.Id, payment.ClaimId, price, price, true));
+        (await executor.RecoverPaymentAsync(payment, ct)).ShouldBe((VerifySettlement.AlreadyRecorded, false));
+        (await ReadRecoveryRunAsync(id, ct)).CostUsd.ShouldBe(price);
+    }
+
+    [Test]
+    public Task C2644_pg_uncertain_payment_cannot_fail_a_refreshed_iteration_before_its_claim() =>
+        WithUnitsAsync(26448, async (fixture, ct) =>
+        {
+            using var client = factory.CreateClient();
+            using var executor = ActivatorUtilities.CreateInstance<ReviewWorkflowExecutor>(factory.Services, fixture.Clock, OnlyFixtureRun(fixture));
+            var id = fixture.Run.Id;
+            var settings = factory.Services.GetRequiredService<IOptions<ReviewExecutorSettings>>().Value;
+            var enabled = settings.Enabled;
+            ReviewRun? refreshed = null;
+            try
+            {
+                // Only the explicit pass runs. Refresh wakes the hosted poller, which would replace the payer's claim.
+                settings.Enabled = false;
+                factory.VerifyCut.ArmSelection(fixture.VerifyId, rollBack: true, async token =>
+                {
+                    fixture.Pr.Push(FixedHeadSha, [new("src/Lease.cs", CodeHostFileStatus.Modified, 1, 1)], FixDiff);
+                    using var response = await client.PostAsync($"/api/review-runs/{id}/refresh", null, token);
+                    response.EnsureSuccessStatusCode();
+                    refreshed = await ReadRecoveryRunAsync(id, token);
+                    throw new InvalidOperationException(ReceiptCutMessage);
+                });
+                (await executor.RunPendingAsync(ct)).ShouldBe(1);
+
+                var payment = factory.VerifyCut.Selection.ShouldNotBeNull();
+                var queued = refreshed.ShouldNotBeNull();
+                (queued.Status, queued.CostUsd, queued.ExecutorClaimId!.Value).ShouldBe((ReviewRunStatus.Queued, 0m, payment.ClaimId));
+                queued.Iterations.Single(i => i.Iteration == 2 && i.Trigger == "push").HeadSha.ShouldBe(FixedHeadSha);
+                var payer = queued.Nodes.Single(n => n.Id == fixture.VerifyId);
+                (payer.Iteration, payer.Status).ShouldBe((1, ReviewNodeStatus.Running));
+                var stored = await ReadRecoveryRunAsync(id, ct);
+                stored.CostUsd.ShouldBe(0.0002m);
+                (await PaymentsAsync(id, ct)).ShouldHaveSingleItem().ShouldBe(
+                    new PaymentRow(payment.AttemptId, id, payer.Id, payment.ClaimId, 0.0002m, 0.0002m, true));
+                AssertOnlySpendChanged(queued, stored);
+                factory.Decisions.Requests.ShouldHaveSingleItem();
+                factory.Completions.Requests.ShouldNotContain(r => r.CorrelationId == $"verify-{id:N}-1");
+            }
+            finally
+            {
+                try
+                {
+                    // Leave no queued work for the next test in the shared host.
+                    using var close = await client.PostAsJsonAsync($"/api/review-runs/{id}/close", new { reason = "fixture complete" }, ct);
+                    close.EnsureSuccessStatusCode();
+                }
+                finally
+                {
+                    settings.Enabled = enabled;
+                }
+            }
+        });
+
+    private static void AssertOnlySpendChanged(ReviewRun before, ReviewRun after)
+    {
+        after.Status.ShouldBe(before.Status);
+        (after.Stage, after.WaitingOn, after.ExecutorClaimId, after.UpdatedAt, after.Round)
+            .ShouldBe((before.Stage, before.WaitingOn, before.ExecutorClaimId, before.UpdatedAt, before.Round));
+        after.Iterations.Select(i => (i.Id, i.Iteration, i.HeadSha)).ShouldBe(before.Iterations.Select(i => (i.Id, i.Iteration, i.HeadSha)), ignoreOrder: true);
+        after.Nodes.Select(n => (n.Id, n.Status, n.CostUsd, n.Summary, n.CompletedAt, n.OutputJson))
+            .ShouldBe(before.Nodes.Select(n => (n.Id, n.Status, n.CostUsd, n.Summary, n.CompletedAt, n.OutputJson)), ignoreOrder: true);
     }
 
     // B-2: identical exceptions on either side of the real commit. Read the outcome independently before the executor sees it.
