@@ -200,9 +200,8 @@ public sealed class StandingPipelinePolicyDocumentationTests
     }
 
     /// <summary>
-    /// CARD-1469 rule 6, repaired after Review 6bebf489 F1. A Reply to a complete report that is Blocked
-    /// only by runner sync reopens the task as a new model turn, and a token-only answer then replaces the
-    /// retained report with an empty result (Debug fc28850a). The owner states the distinction, every
+    /// CARD-1469 rule 6. A Reply reopens the task. Since CARD-1472 a token-only answer preserves
+    /// the retained report and supplies no fresh evidence. The owner states the distinction, every
     /// pointer repeats the prohibition, and no copy carries the old "accepted, stop" Reply instruction.
     /// </summary>
     [Test]
@@ -221,7 +220,7 @@ public sealed class StandingPipelinePolicyDocumentationTests
             "use the pushed branch",
             "settlement sync sweep clears the block",
             "reopens the task as a new model turn",
-            "replaces the retained report with an empty result",
+            "a token-only answer preserves the retained report",
             "docs/investigations/2026-10-22-report-contract-and-first-prompt-noise.md",
             "CARD-1472",
             "genuinely missing",
@@ -229,6 +228,7 @@ public sealed class StandingPipelinePolicyDocumentationTests
             "never just \"stop\"",
         })
             owner.ShouldContain(phrase, Case.Sensitive, "c1469-rule-6-owner");
+        owner.ShouldNotContain("replaces the retained report with an empty result", Case.Sensitive);
 
         const string prohibition = "never Reply to a complete report Blocked only by runner sync";
         foreach (var relative in new[]

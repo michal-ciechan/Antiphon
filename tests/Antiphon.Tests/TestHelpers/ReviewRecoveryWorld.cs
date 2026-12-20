@@ -46,7 +46,7 @@ internal sealed class ReviewRecoveryWorld : IAsyncDisposable
             task.CompletionProgressEvidenceJson = TaskProgressJson.SerializeEvidence(new(1,
                 CompletionProgressAssessment.NoAttributedProgress, RemoteSync: new(1,
                     RemoteSettlementSyncState.NoPushedProgress, "refs/heads/" + world.Git.Branch,
-                    world.Git.Baseline, world.Git.Baseline, MirrorDirty: false)));
+                    world.Git.Baseline, world.Git.Baseline, MirrorSha: world.Git.Baseline, MirrorDirty: false)));
             db.StageOutcomes.Add(new StageOutcome { Id = w.OldId, Stage = OrchestrationStage.Review,
                 StageTaskId = w.ReviewId, SubjectTaskId = subject, Source = StageOutcomeSource.Delegate,
                 Outcome = StageOutcomeKind.Clean, RecordedAt = task.CompletedAt.Value.AddMinutes(-5),

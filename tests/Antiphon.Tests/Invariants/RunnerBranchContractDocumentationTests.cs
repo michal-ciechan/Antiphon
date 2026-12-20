@@ -113,8 +113,11 @@ public class RunnerBranchContractDocumentationTests
             + "The tip must descend from the baseline or await fetch because the repository lease is busy. "
             + "A Succeeded or Failed settlement with that debt needs no Reply.";
         const string recovery = "At expiry, a missing, unchanged or unreadable ref leaves an otherwise successful task "
-            + "Blocked on `workspace_admission_busy` without debt. Review evidence repair requires mirror inspection "
-            + "and also stays Blocked at expiry. Wait for workspace admission to clear, then Reply for a fresh full completion report.";
+            + "Blocked on `workspace_admission_busy` without debt. If admission is still busy at expiry, a marked runner Review "
+            + "with an evidence block repairing an active unbound Delegate finding also stays Blocked without debt. "
+            + "Wait for workspace admission to clear, then Reply for a fresh full completion report. "
+            + "Binding that repair, including from stored evidence, requires a successful inspection of a clean mirror "
+            + "at the confirmed reviewed SHA.";
         const string stale = "settles a correlated complete report the same way, with a Pending debt row and no Reply";
         var loop = Read("docs/orchestration-loop.md").Replace("\r\n", "\n");
         var rule6 = Slice(loop, "6. **Do not Reply", "7. **Master lands", "c2632-rule-6");

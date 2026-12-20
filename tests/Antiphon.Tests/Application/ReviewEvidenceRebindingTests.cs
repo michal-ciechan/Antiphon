@@ -136,7 +136,7 @@ public sealed class ReviewEvidenceRebindingTests
         await using var w = await World.CreateAsync();
         w.Review.RunnerId = "fixture-runner";
         var good = new RemoteSettlementSyncResult(RemoteSettlementSyncState.Synchronized,
-            FullRef: "refs/heads/review", RemoteSha: Sha, DesktopAfterSha: Sha, MirrorDirty: false);
+            FullRef: "refs/heads/review", RemoteSha: Sha, DesktopAfterSha: Sha, MirrorSha: Sha, MirrorDirty: false);
         foreach (var bad in new RemoteSettlementSyncResult?[] { null, good with { DesktopAfterSha = null },
                      good with { DesktopAfterSha = new string('b', 40) } })
             (await w.PrepareAsync(sync: bad)).Bound.ShouldBeFalse("G22");
