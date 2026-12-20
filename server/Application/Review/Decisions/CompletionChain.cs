@@ -96,13 +96,15 @@ public sealed class CompletionChain(
         for (var index = Math.Max(0, firstEntry); index < entries.Count; index++)
         {
             var entry = entries[index];
+            if (observer is not null)
+                await observer.StartingAsync(index, entry.Provider, entry.Transport, ct);
             if (!options.Providers.TryGetValue(entry.Provider, out var provider)
                 || _models.FirstOrDefault(m => m.Serves(provider.Dialect)) is not { } model)
             {
-                calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, null, "not-configured", asked, 0, 0, 0m, "actual", TimeSpan.Zero)
+                await RecordAsync(new DecisionCall(chain, index, entry.Provider, entry.Transport, null, "not-configured", asked, 0, 0, 0m, "actual", TimeSpan.Zero)
                 {
                     StartedAt = _time.GetUtcNow().UtcDateTime,
-                });
+                }, null);
                 continue;
             }
 
@@ -149,14 +151,14 @@ public sealed class CompletionChain(
             catch (CompletionProviderException ex)
             {
                 var reason = DecisionErrorReason.Of(ex.StatusCode, ex.ErrorReason);
-                calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, null, ex.Kind.ToString(), asked, 0, 0, 0m, "actual",
+                await RecordAsync(new DecisionCall(chain, index, entry.Provider, entry.Transport, null, ex.Kind.ToString(), asked, 0, 0, 0m, "actual",
                     Stopwatch.GetElapsedTime(started))
                 {
                     PublicDiagnostic = ex.PublicDiagnostic,
                     StartedAt = startedAt,
                     HttpStatus = ex.StatusCode,
                     ErrorReason = reason,
-                }.Linked(link));
+                }.Linked(link), null);
                 if (DecisionTooLarge.FailsLoudly(ex.Kind))
                 {
                     var status = DecisionChain.StatusText(ex.StatusCode, reason);
@@ -177,7 +179,7 @@ public sealed class CompletionChain(
                     chain, index, entry.Provider, rejected);
             }
             var outcome = accepted ? "ok" : nameof(DecisionFailureKind.SchemaFailure);
-            calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, result.ServedBy.ResolvedModel, outcome, asked,
+            await RecordAsync(new DecisionCall(chain, index, entry.Provider, entry.Transport, result.ServedBy.ResolvedModel, outcome, asked,
                 result.Usage.InputTokens, result.Usage.OutputTokens, result.CostUsd, result.CostBasis, latency)
             {
                 StartedAt = startedAt,
@@ -185,12 +187,20 @@ public sealed class CompletionChain(
                 PublicDiagnostic = rejected,
                 CostSource = result.CostSource,
                 CostTable = result.CostTable,
-            }.Linked(link, result.Usage));
+            }.Linked(link, result.Usage), accepted ? result.Text : null);
             if (accepted)
                 return new CompletionChainResult(result.Text, calls, result.ServedBy);
         }
 
         throw new DecisionChainException(
             $"Completion chain '{chain}' has no usable entry: {DecisionChainException.SummarizeCalls(calls)}.", calls);
+
+        // CARD-2309 D-5: each recorded call reaches the observer before the chain goes on (or fails).
+        async Task RecordAsync(DecisionCall call, string? admittedText)
+        {
+            calls.Add(call);
+            if (observer is not null)
+                await observer.FinishedAsync(call, admittedText, ct);
+        }
     }
 }

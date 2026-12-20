@@ -1465,8 +1465,29 @@ public static class ReviewReviewSteps
     /// completion chain, scoring facts and worth independently. A disproved finding is dropped and
     /// recorded; a bypass finding or a finding without a facts score passes through. The instructions carry the answer's ABF shape, since a
     /// chat model or seat knows nothing of ABF. Only an empty chain skips the node.
+    /// CARD-2309: each paid attempt is saved (and booked) under its own identity before the chain moves past it, and a re-run of the
+    /// step resumes from those attempts (<see cref="ReviewVerifyLedger"/>). Cancelled or taken over, the ledger stays for the resume.
     /// </summary>
     public static async Task<NodeResult> VerifyAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
+    {
+        var ledger = new ReviewVerifyLedger(walk, execution, walk.ChainName(node), VerifyExpect);
+        try
+        {
+            var result = await VerifyCoreAsync(walk, node, execution, ledger, ct);
+            ledger.Close();
+            return result;
+        }
+        catch (Exception ex) when (ex is not (OperationCanceledException or ClaimLostException))
+        {
+            ledger.Close();
+            throw;
+        }
+    }
+
+    private const string VerifyExpect = "decision-response/1.0";
+
+    private static async Task<NodeResult> VerifyCoreAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution,
+        ReviewVerifyLedger ledger, CancellationToken ct)
     {
         var collated = ReviewWalk.Output<CollateOutput>(walk.LatestOf(ReviewWorkflowSteps.CollateFindings))?.Candidates ?? [];
         var all = collated.Select(c => c.Cid).ToList();
@@ -1528,8 +1549,11 @@ public static class ReviewReviewSteps
                 }
             }
             (units, selectionUsage, unranked) = await ReviewVerifyUnits.BuildAsync(walk.Host, walk.Binding.Target, walk.WholeRange, candidates, settings,
-                walk.Services.GetServices<IReviewUnitSplitter>(), walk.Services.GetService<DecisionChain>(), related, ct);
+                walk.Services.GetServices<IReviewUnitSplitter>(), walk.Services.GetService<DecisionChain>(), related, ct,
+                spent => ledger.BookSelectionAsync(spent, ct));
         }
+        // CARD-2309 D-8: scorer calls an earlier run of this step paid for stay in its spend.
+        selectionUsage = NodeUsage.Add(ledger.ResumedSelection, selectionUsage);
 
         // GitHub #211: a finding about a parsed value gets the code that writes the data its reader parses (the plan's producers).
         var producers = await ReviewParsedData.VerifyContextsAsync(walk, candidates,
@@ -1609,7 +1633,7 @@ public static class ReviewReviewSteps
                 .. (string.IsNullOrWhiteSpace(dependencyGraph) ? [] : new[] { new CompletionInput("dependency-graph", dependencyGraph) { ArtifactSource = "dependency-graph" } }),
                 .. (packageSection.Length == 0 ? [] : new[] { new CompletionInput("package-sources", packageSection) { ArtifactSource = "package-sources" } }),
             ],
-            "decision-response/1.0") { HasArtifactSources = true, CorrelationId = correlationId };
+            VerifyExpect) { HasArtifactSources = true, CorrelationId = correlationId };
         }
         // When verification cannot run and may continue, every finding goes through unverified.
         NodeResult Unverified(string reason, NodeUsage? spent)
@@ -1642,15 +1666,49 @@ public static class ReviewReviewSteps
         var asks = candidates.ToDictionary(c => c.Cid, _ => new List<(DecisionCall Call, string? Reason)>(), StringComparer.Ordinal);
         var answers = new Dictionary<string, (AbfDecisionAnswer? Facts, AbfDecisionAnswer? Worth, DecisionServedBy ServedBy, bool Answered)>(
             StringComparer.Ordinal);
-        IReadOnlyList<FindingCandidate> remaining = candidates;
         string? chainFailure = null;
-        for (var firstEntry = 0; remaining.Count > 0 && firstEntry < completions.EntryCount(chain);)
+        var firstEntry = 0;
+        // CARD-2309 D-5: resume from the attempts an earlier run of this step saved. An answered finding is never asked again; the chain
+        // goes on after the last finished entry, or asks an interrupted entry again (D-6).
+        foreach (var attempt in ledger.Resumed.Where(a => a.Kind == ReviewVerifyLedger.ChainKind && a.Calls.Count > 0))
+        {
+            var call = attempt.Calls[0];
+            calls.Add(call);
+            foreach (var cid in attempt.Asked)
+            {
+                if (!asks.TryGetValue(cid, out var asked))
+                    continue;
+                var answer = attempt.Answers?.GetValueOrDefault(cid);
+                asked.Add((call, attempt.Answers is null ? call.Reason ?? call.Outcome : answer is { Answered: true } ? null : "gave no facts score for this finding"));
+                if (answer is not null && (answer.Answered || answer.Facts is not null || answer.Worth is not null))
+                    answers[cid] = (answer.Facts, answer.Worth, new DecisionServedBy(call.Provider, call.Transport, call.ResolvedModel ?? ""), answer.Answered);
+            }
+
+            firstEntry = attempt.State == ReviewVerifyLedger.Interrupted ? attempt.Entry : attempt.Entry + 1;
+            if (attempt.State == ReviewVerifyLedger.Finished && Enum.TryParse<DecisionFailureKind>(call.Outcome, out var failedKind)
+                && DecisionTooLarge.FailsLoudly(failedKind))
+                chainFailure = $"Provider '{call.Provider}' rejected the completion ({call.Outcome})";
+        }
+
+        IReadOnlyList<FindingCandidate> remaining = candidates.Where(c => !(answers.TryGetValue(c.Cid, out var a) && a.Answered)).ToList();
+        IReadOnlyDictionary<string, VerifyAttemptAnswer> AttemptAnswers(string text, IReadOnlyList<FindingCandidate> asked)
+        {
+            var response = Parse(text, asked).Value;
+            return asked.ToDictionary(c => c.Cid, c =>
+            {
+                var facts = response?.Answer(FactsName(c.Cid));
+                return new VerifyAttemptAnswer(facts, response?.Answer(WorthName(c.Cid)), Answered(facts));
+            }, StringComparer.Ordinal);
+        }
+
+        for (; chainFailure is null && remaining.Count > 0 && firstEntry < completions.EntryCount(chain);)
         {
             var asked = remaining;
             CompletionChainResult answered;
             try
             {
-                answered = await completions.CompleteAsync(chain, Request(asked), text => Reject(text, asked), firstEntry, ct);
+                answered = await completions.CompleteAsync(chain, Request(asked), text => Reject(text, asked), firstEntry, ct,
+                    ledger.Observe(asked.Select(c => c.Cid).ToList(), text => AttemptAnswers(text, asked)));
             }
             catch (DecisionChainException ex)
             {
@@ -1685,11 +1743,15 @@ public static class ReviewReviewSteps
         {
             // GitHub #151 with #104: when verify fell back, each answer records which entry gave it and why earlier ones did not.
             AnswerTraces = calls.Count > 1 ? VerifyAnswerTraces(candidates, asks, answers) : [],
+            // CARD-2309 D-7: each paid attempt was booked as it finished; the executor adds only the rest.
+            PrechargedUsd = ledger.Booked,
         }, selectionUsage), templateUsages.Aggregate((NodeUsage?)null, NodeUsage.Add));
+        // CARD-2309 D-6/R-3: an interrupted attempt reads $0, so the summary says its cost is unknown.
+        var interrupted = ledger.InterruptedCount == 0 ? "" : $"; {ledger.InterruptedCount} attempts interrupted, cost unknown";
         if (!answers.Values.Any(a => a.Answered))
             // The correlation id stays on the calls' records; the message is cut to fit a status, so the chain's
             // reason (e.g. a CLI exit code) comes first.
-            return Unverified($"No verifier answered: {chainFailure ?? "the completion chain has no entry left"}", usage);
+            return Unverified($"No verifier answered: {chainFailure ?? "the completion chain has no entry left"}{interrupted}", usage);
 
         var policy = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
         var keptIds = new List<string>(deterministic);
@@ -1739,7 +1801,7 @@ public static class ReviewReviewSteps
 
         var summary = $"{keptIds.Count - unverifiedCount} kept, {disproved} disproved"
             + (verifierFolds.Count > 0 ? $", {verifierFolds.Count} merged on a verifier duplicate" : "")
-            + $"; saw {description}";
+            + $"; saw {description}" + interrupted;
         // GitHub #151: after a fallback, which providers gave the kept answers (the stored calls and answer traces say why).
         if (calls.Count > 1)
             summary += "; answered by " + string.Join(", ", answers.Values.Where(a => a.Answered)

@@ -145,6 +145,9 @@ internal static partial class ReviewVerifyUnits
                     }
                     var result = await ScoreAsync(decisions, scorer, finding, pool, ct);
                     usage = NodeUsage.Add(usage, result.Usage);
+                    // CARD-2309 D-8: the scorer's charge is booked before the next finding is scored.
+                    if (booked is not null && result.Usage is { } spent)
+                        await booked(spent);
                     if (result.Scores is null)
                     {
                         abandoned.Add($"{name} abandoned: {result.Reason}");

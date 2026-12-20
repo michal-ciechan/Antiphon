@@ -138,6 +138,12 @@ public sealed class ClaimLostException(Guid runId)
     : Exception($"Review run {runId}: this executor no longer holds the run's claim; its changes were discarded.")
 {
     public Guid RunId { get; } = runId;
+
+    /// <summary>CARD-2309 D-4: what the refused save had paid for (a verify attempt); the executor adds it to the run total.</summary>
+    public decimal FencedCostUsd { get; init; }
+
+    /// <summary>CARD-2309 D-4: the verify attempt whose save was refused; null for any other save.</summary>
+    public Guid? AttemptId { get; init; }
 }
 
 /// <summary>The change a walk reviews, from delta: the binding, the range, its files and how it was chosen.</summary>

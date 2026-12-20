@@ -379,6 +379,20 @@ edges:
 - CARD-2309 rollback: the claim column is additive and nullable, with no backfill. An older server claims without
   writing it and does not check it, so a fleet that mixes older and newer servers is not fenced until every server
   runs the newer code. Rolling back leaves an ignored column.
+- CARD-2309: every paid verifier attempt has a durable identity. While verify runs, its execution's output holds
+  `verifyAttempts` beside the usual `decisionCalls`: each chain entry is saved as started before it is asked and as
+  finished (with its call, cost and parsed answers) before the next entry, and each units scorer call is saved as it is
+  paid. Each save is fenced like any walk commit, renews the lease, and books the attempt's cost to the execution and the
+  run; the executor adds only the rest at the end of the step. A re-run of the step (after a cancellation or a takeover)
+  resumes from the ledger: an answered finding is never asked again, and an attempt that was started but never recorded
+  is kept as an `Interrupted` call at $0, `unpriced`, with the reason "interrupted before its answer was recorded; the
+  provider may have charged it", and its entry is asked again; the summary adds "k attempts interrupted, cost unknown".
+  An attempt a stale executor paid for after losing its claim is added to the run total (never to the node, which is
+  the new owner's) and logged as a warning. The ledger leaves the output when the step ends, so the step's own output
+  replaces it.
+- CARD-2309 rollback of the ledger: an older server that resumes a verify started under this change ignores
+  `verifyAttempts`, re-runs verify from the start and overwrites that execution's call list and totals. The run total
+  keeps every attempt booked in a committed save.
 - GitHub #328: a refresh or a round request that takes a parked run into a new walk (completes its wait,
   starts an iteration) saves only while the run is as it read it: under the run's write lock, the same
   status and no newer iteration. A refresh that read the run before a recheck took its wait reads the run

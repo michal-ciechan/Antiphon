@@ -134,8 +134,8 @@ public sealed class ReviewWorkflowExecutorStore(AppDbContext db) : IReviewWorkfl
                 .SetProperty(r => r.Stage, ReviewStage.Done)
                 .SetProperty(r => r.UpdatedAt, now), ct);
 
-    // CARD-2309 B1 stub: the fenced spend is not added yet (B2 adds it).
-    public Task AddFencedSpendAsync(Guid runId, decimal costUsd, CancellationToken ct) => Task.CompletedTask;
+    public Task AddFencedSpendAsync(Guid runId, decimal costUsd, CancellationToken ct) =>
+        db.ReviewRuns.Where(r => r.Id == runId).ExecuteUpdateAsync(s => s.SetProperty(r => r.CostUsd, r => r.CostUsd + costUsd), ct);
 }
 
 /// <summary>GitHub #157: <see cref="IReviewCredentialSpendReader"/> over the context (<see cref="ReviewCredentialSpendQuery"/>).</summary>

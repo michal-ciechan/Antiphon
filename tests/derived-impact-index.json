@@ -34589,6 +34589,7 @@
         "NodeDecisionCallsTests",
         "ReviewContextPlanTests",
         "ReviewCostSummaryTests",
+        "ReviewEndToEndApiTests",
         "ReviewTraceCostTests",
         "ReviewTraceExportTests"
       ]

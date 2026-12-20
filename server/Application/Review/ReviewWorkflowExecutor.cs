@@ -269,10 +269,12 @@ public sealed class ReviewWorkflowExecutor(
         {
             await WalkAsync(services, runId, claimId, ct);
         }
-        catch (ClaimLostException)
+        catch (ClaimLostException lost)
         {
             // CARD-2309: another executor took the lease over; the run goes on under its new owner, so it is not failed.
             logger.LogInformation("Review run {RunId}: another executor took over its claim; this walk's changes were discarded.", runId);
+            if (lost.FencedCostUsd > 0)
+                await AddFencedSpendAsync(runId, lost, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -281,6 +283,26 @@ public sealed class ReviewWorkflowExecutor(
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// CARD-2309 D-4: an attempt this walk paid for but could not commit (the claim was taken over) is added to the run total, so
+    /// the spend is never dropped. The node row belongs to the new owner and is left alone.
+    /// </summary>
+    private async Task AddFencedSpendAsync(Guid runId, ClaimLostException lost, CancellationToken ct)
+    {
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<IReviewWorkflowExecutorStore>().AddFencedSpendAsync(runId, lost.FencedCostUsd, ct);
+            logger.LogWarning("Review run {RunId}: attempt {AttemptId} spent {CostUsd} USD after another executor took over its claim; "
+                + "the spend was added to the run total", runId, lost.AttemptId, lost.FencedCostUsd);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Review run {RunId}: attempt {AttemptId} spent {CostUsd} USD that could not be added to the run total",
+                runId, lost.AttemptId, lost.FencedCostUsd);
+        }
     }
 
     /// <summary>
@@ -585,7 +607,8 @@ public sealed class ReviewWorkflowExecutor(
             // GitHub #152 follow-up: a claude-cli decision or completion says where its cost came from and which table priced it.
             if (usage.CostSource is { } costSource)
                 (execution.CostSource, execution.CostTable) = (costSource, usage.CostTable);
-            walk.Run.CostUsd += usage.CostUsd;
+            // CARD-2309 D-7: verify booked each paid attempt as it finished; only the remainder is added here.
+            walk.Run.CostUsd += usage.CostUsd - usage.PrechargedUsd;
         }
 
         walk.Run.UpdatedAt = now;
