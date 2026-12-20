@@ -981,9 +981,8 @@ public sealed class PhoneHomeCommandDispatcher
     }
 
     /// <summary>
-    /// CARD-0647. Same backstop for Grok: only a definite "signed out" refuses (no <c>auth.json</c>, or
-    /// every <c>expires_at</c> is in the past). The probe reads only that field, so this message never
-    /// carries the file's contents.
+    /// Refuse a missing or unreadable Grok store, or one with only expired credentials
+    /// lacking a refresh marker. Grok handles refresh after launch. Unknown still admits.
     /// </summary>
     private async Task RejectSignedOutGrokAsync(RunnerLaunchRequest launch, CancellationToken ct)
     {

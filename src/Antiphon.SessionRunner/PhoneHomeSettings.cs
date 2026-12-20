@@ -65,8 +65,9 @@ public sealed class PhoneHomeSettings : ICodexPhoneHomeSettings
     public bool ClaudeAuthProbeEnabled { get; set; } = true;
 
     /// <summary>
-    /// CARD-0647: refuse a <c>grok</c> launch with <c>provider_sign_in_required</c> when
-    /// <c>GROK_HOME/auth.json</c> is absent. An unknown answer always admits.
+    /// Refuse a <c>grok</c> launch with <c>provider_sign_in_required</c> for a missing or
+    /// unreadable store or when all credentials are due and none has a refresh marker.
+    /// An unknown answer always admits.
     /// </summary>
     public bool GrokAuthProbeEnabled { get; set; } = true;
 
