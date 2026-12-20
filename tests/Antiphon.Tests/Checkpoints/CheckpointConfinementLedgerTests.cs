@@ -540,7 +540,8 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
             if (afterA)
                 reads.Add((Relative(path), driver.Capturing ? "capture" : slots.Held ? "admission" : "released"));
             return stalled(path);
-        }, process);
+        });
+        driver.UseScriptedProcess(process);
         string[] Phases(string path) => reads.Where(read => read.Path == path).Select(read => read.Phase).ToArray();
 
         var (report, log) = await RunProducersAsync(git, driver, slots, variant == "portable" ? null : "strict", cancellationToken);
@@ -888,15 +889,17 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
         }
     }
 
-    // Uses the real ledger capture around a fake build; the build runs no Prepare/Settle, so changes reach the report through the scheduler's ledger checks.
+    // Capture is real. The default fake skips Prepare/Settle, while the producer cases script the child below ProcessDriver.
     private sealed class LedgerDriver(Func<string, InMemoryCheckpointGit> gitFor, RecordingSlotClient slots, Action onBuild,
-        Func<string, LedgerStat>? stat = null, Func<string, string>? stamp = null, IDriver? inner = null) : IConfinedDriver
+        Func<string, LedgerStat>? stat = null, Func<string, string>? stamp = null) : IConfinedDriver
     {
-        private readonly IDriver _inner = inner ?? new FakeDriver();
-        public bool Capturing { get; private set; }
+        private readonly FakeDriver _inner = new();
         public List<bool> LedgerCaptures { get; } = [];
         public List<bool> BuildLedgers { get; } = [];
         public BuildConfinement.Ledger? Captured { get; private set; }
+        public bool Capturing { get; private set; }
+
+        public void UseScriptedProcess(ProcessDriver driver) => _inner.When(_ => true, driver.RunAsync);
 
         public BuildConfinement.LedgerCapture CaptureLedger(DriverRequest request)
         {

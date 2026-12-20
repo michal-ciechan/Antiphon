@@ -23513,9 +23513,9 @@
         "PlanCoverageCommandTests",
         "RowStreamingTests",
         "RunCheckpointSourceScriptTests",
-        "CheckpointConfinementLedgerTests",
         "CheckpointLaunchCleanupTests",
-        "PlanCoverageCensusTests"
+        "PlanCoverageCensusTests",
+        "CheckpointToolCopyCleanupTests"
       ],
       "owedClasses": [
         "C2368CheckpointSlotLayoutTests",
