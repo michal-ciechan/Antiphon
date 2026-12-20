@@ -7473,14 +7473,14 @@
       "reason": "cap",
       "owed": 16,
       "first": [
+        "RemoteWorkspaceReadinessTests",
         "C0824RefOnlyConsumerTests",
         "C0824RefOnlyDeliverableTests",
         "C0824RefOnlyProvisionTests",
         "DefaultRunnerPinTests",
         "DelegateBranchDeliveryTests",
         "DesktopLaunchMemoryAdmissionTests",
-        "DispatcherRemotePrepStarvationTests",
-        "DispatcherSiblingInspectionSchedulingTests"
+        "DispatcherRemotePrepStarvationTests"
       ],
       "owedClasses": [
         "C0824RefOnlyConsumerTests",
@@ -7493,9 +7493,9 @@
         "DispatcherSiblingInspectionSchedulingTests",
         "PhoneHomeMirrorJoinTests",
         "PhoneHomeTaskDispatchProjectionTests",
+        "RemoteWorkspaceReadinessTests",
         "RepairSourceDispatchTests",
         "RoutingExhaustedPlacementTests",
-        "RunnerTaskSettlementTests",
         "TaskParkPublicationTests",
         "TaskPlatformDispatchTests",
         "TerminalRunnerSeatReleaseTests"
@@ -13311,18 +13311,18 @@
     },
     {
       "path": "server/Domain/Entities/StageOutcome.cs",
-      "classes": 51,
+      "classes": 52,
       "reason": "cap",
-      "owed": 26,
+      "owed": 27,
       "first": [
+        "RunnerTaskSettlementTests",
         "SettlementSyncDebtLandingTests",
         "SettlementSyncRecoveryTests",
         "StageOutcomeFindingEndpointTests",
         "StartRefRepairAdoptionTests",
         "VerificationRoundDeliveryTests",
         "StageOutcomeSummaryUnitTests",
-        "LandApprovalUnitTests",
-        "LandCompletionFactsUnitTests"
+        "LandApprovalUnitTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -13342,6 +13342,7 @@
         "ReviewEvidenceRebindingTests",
         "ReviewEvidenceSettlementTests",
         "ReviewShortModeTests",
+        "RunnerTaskSettlementTests",
         "SettlementSyncDebtLandingTests",
         "SettlementSyncRecoveryTests",
         "StageOutcomeFindingEndpointTests",
@@ -41454,11 +41455,11 @@
         "PhoneHomeRollingRunnerTests",
         "RemoteWorkspacePreparationUnitTests",
         "RemoteWorkspacePreparerTests",
-        "RemoteWorkspaceReadinessTests",
         "RemoteWorkspaceServiceUnitTests",
         "RemoteWorktreeMirrorTests",
         "RunnerSettlementSyncTests",
-        "RunnerSyncLeaseFairnessTests"
+        "RunnerSyncLeaseFairnessTests",
+        "RunnerTaskSettlementTests"
       ]
     },
     {
@@ -42867,6 +42868,7 @@
         "C0824RefOnlySyncTests",
         "CardDoneWorktreeCleanupTests",
         "RunnerSettlementSyncTests",
+        "RunnerTaskSettlementTests",
         "TaskWorktreeRetirementTests",
         "WorktreeResidueCandidateRowTests",
         "WorktreeResidueRecoveryTests",
@@ -65715,6 +65717,7 @@
         "DispatchBaseNotificationTests",
         "PhoneHomeRollingRunnerTests",
         "ReviewEvidenceRecoveryUnitTests",
+        "RunnerTaskSettlementTests",
         "TaskCompletionContinuationTests",
         "TaskCompletionProgressPolicyTests",
         "TaskProgressGitFidelityTests"
