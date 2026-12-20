@@ -1,6 +1,6 @@
 # Smaller builds: where the compile time goes and how to split it
 
-Status: steps 1 and 3 and the Review half of step 2 done (2026-12-16, see below); the rest is still the investigation of 2026-12-15. Numbers come from emulating the csproj globs over the tree
+Status: steps 1, 3 and 3b and the Review half of step 2 done (2026-12-16 and 2026-12-20, see below); the rest is still the investigation of 2026-12-15. Numbers come from emulating the csproj globs over the tree
 at master `615742d1c5` plus the #275-#279 batch, and from identifier-level dependency matching; rows marked *estimate* are
 not measured. Phases 8 and 10 of `docs/superpowers/specs/2026-11-05-solution-split-by-dependency.md` already plan the host
 and Services splits (steps 4 and 5 below); this plan orders the cheaper steps in front of them.
@@ -101,9 +101,15 @@ unqualified name as a nested type of a class the file never names (C# needs the 
 type or `using static`), which removed eight false hits (YamlDotNet `Parser`, Regex `Group`, `Claim`, and methods of
 other partial files). Catalog hash, policy hash and `LiveLaneInputDigest.Pinned` resealed.
 
-Next for this area is step 3b (table above): `tests/Antiphon.Server.Review.Tests` still references the server, because
-eight of its files use server types. Moving those back to Antiphon.Tests lets it reference `Antiphon.Server.Review` alone,
-so server edits stop rebuilding it.
+## Step 3b, done (2026-12-20)
+
+`tests/Antiphon.Server.Review.Tests` now references `Antiphon.Server.Review` (plus `Antiphon.Review.Splitters.TreeSitter`
+for unit verification), not the server; `Antiphon.Server.dll` is no longer in its output. Twelve classes (151 tests) moved
+back to `tests/Antiphon.Tests/Review` with `git mv`: the eight above plus `CodeOwnersRefreshTests`,
+`CodeHostCallSpendingTests`, `CardGrillUpstreamWatchTests` and `ReviewCodeOwnersResolveTests` (split out of
+`ReviewCodeOwnersTests.cs`). `ReviewReadScopeTests` uses the Core `AgentTaskTokens.Hash`; the shared fixture proxy is
+`ReviewTestPort` in `Antiphon.Tests.Support.Core`. Listing parity: 28,436 test instances before and after (review 2240 ->
+2089, Antiphon.Tests 26196 -> 26347); review project 2089/2089 passed.
 
 ## Recommendation
 
