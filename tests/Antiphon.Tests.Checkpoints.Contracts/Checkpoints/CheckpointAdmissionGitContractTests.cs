@@ -53,7 +53,9 @@ public sealed class CheckpointAdmissionGitContractTests : CheckpointTestBase
         var discoveries = starts.Count(args => args.Contains("--get-regexp"));
         var total = starts.Count;
         Console.WriteLine($"C1616 cleanup payloads=8 indexQueries={queries} driverDiscoveryProcesses={discoveries} totalProcesses={total}");
-        queries.ShouldBeGreaterThanOrEqualTo(8, "per-entry tracked-file revalidation stays live");
+        // One tracked-path query per removal (group-110 round 36, owner decision 2026-12-17): the root's, which covers
+        // every entry under it; the per-entry preflights keep their link and containment checks without a query.
+        queries.ShouldBe(1, "one tracked-path query per removal");
         hardened.ShouldBeTrue("all index queries retain Git hardening");
 
         // A later index update must still veto removal; there is no cached Git verdict.

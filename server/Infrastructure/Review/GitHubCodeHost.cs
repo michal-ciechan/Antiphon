@@ -990,6 +990,7 @@ public sealed class GitHubCodeHost(
           comments(first: 50) { totalCount }
           id isResolved isOutdated path line originalLine
           comments(first: 50) { nodes { databaseId body createdAt url authorAssociation author { login } } }
+          opening: comments(first: 1) { nodes { reactions { totalCount } } }
         }
         """;
 
@@ -1107,6 +1108,14 @@ public sealed class GitHubCodeHost(
                             Text(comment, "authorAssociation")));
                     }
                 }
+
+                // GitHub #335: the opening comment's reaction count (only the opening one is read: a count per comment would cost a
+                // connection per comment), so a sync reads who reacted only when it changed.
+                if (comments.Count > 0 && node.TryGetProperty("opening", out var opening) && opening.TryGetProperty("nodes", out var openingNodes)
+                    && openingNodes.ValueKind == JsonValueKind.Array && openingNodes.GetArrayLength() > 0
+                    && openingNodes[0].TryGetProperty("reactions", out var reactions) && reactions.ValueKind == JsonValueKind.Object
+                    && reactions.TryGetProperty("totalCount", out var total) && total.ValueKind == JsonValueKind.Number)
+                    comments[0] = comments[0] with { Reactions = total.GetInt32() };
 
                 int? Line(string name) => node.TryGetProperty(name, out var l) && l.ValueKind == JsonValueKind.Number ? l.GetInt32() : null;
                 list.Add(new CodeHostReviewThread(nodeId,
@@ -1508,6 +1517,25 @@ public sealed class GitHubCodeHost(
         return prs;
     }
 
+    public async Task<IReadOnlyList<CodeHostReviewRequest>> ListReviewRequestsAsync(CodeHostTarget target, CancellationToken ct)
+    {
+        var path = $"{RepoPath(target)}/issues/{RequirePr(target)}/timeline";
+        var requests = new List<CodeHostReviewRequest>();
+        for (var page = 1; page <= MaxListingPages; page++)
+        {
+            using var doc = ParseArray(await GetAsync(target, $"{path}?per_page={PageSize}&page={page}", JsonMediaType, ct), "PR timeline");
+            foreach (var item in doc.RootElement.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.Object && Text(item, "event") == "review_requested"
+                    && ReviewWebhookEvents.ReviewRequest(item, "actor", Time(item, "created_at")) is { } request)
+                    requests.Add(request);
+            }
+            if (doc.RootElement.GetArrayLength() < PageSize)
+                break;
+        }
+        return requests;
+    }
+
     /// <summary>
     /// <c>GET issues/comments?since=</c>, page by page, keeping comments on PRs: a PR comment's
     /// <c>html_url</c> has <c>/pull/</c>, or the comment carries a <c>pull_request_url</c>. The URL only
@@ -1630,6 +1658,8 @@ public sealed class GitHubCodeHost(
         var number = RequirePr(target);
         var path = $"{RepoPath(target)}/pulls/{number}/reviews";
         var approvals = new List<CodeHostApproval>();
+        // GitHub #334: GitHub lists reviews oldest first; a person's later CHANGES_REQUESTED replaces their earlier approval.
+        var changesRequested = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         for (var page = 1; page <= MaxListingPages; page++)
         {
             using var entries = ParseArray(await GetAsync(target, $"{path}?per_page={PageSize}&page={page}", JsonMediaType, ct), "reviews");
@@ -1637,13 +1667,20 @@ public sealed class GitHubCodeHost(
             {
                 if (ParseApproval(entry) is { } approval)
                     approvals.Add(approval);
+                else if (entry.ValueKind == JsonValueKind.Object
+                         && string.Equals(Text(entry, "state"), "CHANGES_REQUESTED", StringComparison.OrdinalIgnoreCase)
+                         && entry.TryGetProperty("user", out var user) && user.ValueKind == JsonValueKind.Object
+                         && Text(user, "login") is { Length: > 0 } login
+                         && (Time(entry, "submitted_at") ?? Time(entry, "created_at")) is { } at)
+                    changesRequested[login] = at;
             }
 
             if (entries.RootElement.GetArrayLength() < PageSize)
                 break;
         }
 
-        return approvals;
+        return approvals.Select(a => changesRequested.TryGetValue(a.Login, out var later) && later > a.SubmittedAt ? a with { Current = false } : a)
+            .ToList();
     }
 
     /// <summary><c>POST issues/{n}/comments</c>: a PR's conversation is its issue; the Pull requests permission is enough.</summary>
@@ -1661,6 +1698,28 @@ public sealed class GitHubCodeHost(
         await SendAsync(RequireCapturedRepository(target), HttpMethod.Patch, $"{RepoPath(target)}/issues/comments/{Uri.EscapeDataString(commentId)}",
             new { body }, ct);
         return true;
+    }
+
+    /// <summary>GitHub #335: <c>GET pulls/comments/{id}/reactions</c>, every page: each reaction's content, who left it and when.</summary>
+    public async Task<IReadOnlyList<CodeHostReaction>> ListReviewCommentReactionsAsync(CodeHostTarget target, string commentId, CancellationToken ct)
+    {
+        var path = $"{RepoPath(target)}/pulls/comments/{Uri.EscapeDataString(commentId)}/reactions";
+        var reactions = new List<CodeHostReaction>();
+        for (var page = 1; page <= MaxListingPages; page++)
+        {
+            using var entries = ParseArray(await GetAsync(target, $"{path}?per_page={PageSize}&page={page}", JsonMediaType, ct), "reactions");
+            foreach (var entry in entries.RootElement.EnumerateArray())
+            {
+                if (entry.ValueKind == JsonValueKind.Object && Text(entry, "content") is { Length: > 0 } content
+                    && entry.TryGetProperty("user", out var user) && user.ValueKind == JsonValueKind.Object && Text(user, "login") is { Length: > 0 } login)
+                    reactions.Add(new CodeHostReaction(login, content, Time(entry, "created_at") ?? DateTime.MinValue));
+            }
+
+            if (entries.RootElement.GetArrayLength() < PageSize)
+                break;
+        }
+
+        return reactions;
     }
 
     /// <summary><c>POST issues/comments/{id}/reactions</c>.</summary>
@@ -1724,7 +1783,23 @@ public sealed class GitHubCodeHost(
         Time(pr, "updated_at") ?? DateTime.MinValue, Time(pr, "created_at"))
     {
         AuthorAssociation = Text(pr, "author_association"),
+        RequestedReviewers = RequestedReviewers(pr),
     };
+
+    private static IReadOnlyList<CodeHostReviewTarget> RequestedReviewers(JsonElement pr)
+    {
+        List<CodeHostReviewTarget>? result = null;
+        if (pr.TryGetProperty("requested_reviewers", out var users) && users.ValueKind == JsonValueKind.Array)
+            foreach (var user in users.EnumerateArray())
+                if (user.ValueKind == JsonValueKind.Object && Text(user, "login") is { Length: > 0 } login)
+                    (result ??= []).Add(new(login));
+        if (pr.TryGetProperty("requested_teams", out var teams) && teams.ValueKind == JsonValueKind.Array)
+            foreach (var team in teams.EnumerateArray())
+                if (team.ValueKind == JsonValueKind.Object && Text(team, "slug") is { Length: > 0 } slug)
+                    (result ??= []).Add(new(null, slug));
+        // Keep the shared empty value when a conditional GET reuses a PR without requests.
+        return result is null ? Array.Empty<CodeHostReviewTarget>() : result;
+    }
 
     /// <summary>
     /// CARD-2412: a submitted review with a body, or null for a pending review, an empty body, or any other state.
@@ -1763,7 +1838,10 @@ public sealed class GitHubCodeHost(
         var login = review.TryGetProperty("user", out var user) && user.ValueKind == JsonValueKind.Object ? Text(user, "login") : null;
         if (string.IsNullOrWhiteSpace(login))
             return null;
-        return (Time(review, "submitted_at") ?? Time(review, "created_at")) is { } at ? new CodeHostApproval(login, at) : null;
+        return (Time(review, "submitted_at") ?? Time(review, "created_at")) is { } at
+            ? new CodeHostApproval(login, at, Text(review, "commit_id"), review.TryGetProperty("id", out var id) ? id.ToString() : null,
+                Text(review, "author_association"))
+            : null;
     }
 
     private static bool IsSubmittedReviewState(string? state) =>
@@ -1830,6 +1908,7 @@ public sealed class GitHubCodeHost(
             UpdatedAt: Time(root, "updated_at"), ClosedAt: Time(root, "closed_at") ?? Time(root, "merged_at"))
         {
             AuthorAssociation = Text(root, "author_association"),
+            RequestedReviewers = RequestedReviewers(root),
             MergeCommitSha = state == CodeHostPullRequestState.Merged ? Text(root, "merge_commit_sha") : null,
             ChangedFileCount = root.TryGetProperty("changed_files", out var changedFiles) &&
                 changedFiles.ValueKind == JsonValueKind.Number && changedFiles.TryGetInt32(out var count) ? count : null,

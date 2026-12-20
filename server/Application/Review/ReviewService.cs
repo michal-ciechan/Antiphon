@@ -60,7 +60,8 @@ public sealed partial class ReviewService(
     IOptions<ReviewLayerSettings>? overlayLayers = null,
     ReviewActivationEvalGate? activation = null,
     ReviewActivationEvalContext? activationInputs = null,
-    ReviewPoller? poller = null)
+    ReviewPoller? poller = null,
+    IOptions<ReviewPollingSettings>? polling = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
@@ -915,6 +916,9 @@ public sealed partial class ReviewService(
             }
             await unit.SaveAsync(ct);
             await claimed.CommitAsync(ct);
+            // GitHub #333: a run left behind the new head reads its checks again (outside the run write lock: code-host calls).
+            if (moved && !roundComing)
+                await SaveBehindChecksAsync(run, pr.HeadSha, now, ct);
             if (retargeted)
                 triggerSnapshot?.TrackingChanged();
             ReportSync();
@@ -1030,6 +1034,8 @@ public sealed partial class ReviewService(
             if (moved && await HoldBotRoundLimitHeadAsync(run, pr, now, comment: run.BehindHeadSha is null, ct))
             {
                 await iterationWrite!.CommitAsync(ct);
+                // GitHub #333: the held run's checks, the reviewed head's and the new head's, read again after the commit.
+                await SaveBehindChecksAsync(run, pr.HeadSha, now, ct);
                 ReportSync();
                 onChange?.Invoke(pr);
                 await PublishAsync(id, ct);
@@ -1368,7 +1374,9 @@ public sealed partial class ReviewService(
         IReadOnlyList<string> awaits = parked is { Kind: ReviewNodeKind.Wait }
             ? (await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct)).Node(parked.NodeId)?.ListParam("on") ?? []
             : [];
-        if (parked is not null && awaits.Contains("recheck") && run.BehindHeadSha is null && !reopen)
+        // A native request pins the live PR below. The wait edge would lose its actor and reuse the old round on a moved head.
+        if (parked is not null && awaits.Contains("recheck") && run.BehindHeadSha is null && !reopen
+            && ReviewCommand.RequestedBy(marker) is null)
         {
             // The executor follows the wait's recheck edge into a new iteration of the same round.
             Complete(parked, "recheck", source, now);
@@ -2379,6 +2387,48 @@ public sealed partial class ReviewService(
         return report;
     }
 
+    /// <summary>
+    /// GitHub #335: the reactions on Antiphon's own inline finding comments. The thread listing carries each opening comment's reaction count;
+    /// a finding whose count differs from its last read reads the comment's reactions (at most <see cref="ReviewReactionSettings.MaxReadsPerSync"/>
+    /// per sync), keeps them on the finding and writes a learn signal for each counted reaction seen for the first time. The sync points
+    /// are those of the thread sync: every refresh (a push's round, Sync from code host, a merge or close) and polls.
+    /// </summary>
+    private async Task SyncReactionsAsync(ReviewRun run, List<ReviewFinding> findings, IReadOnlyList<CodeHostReviewThread> threads, CodeHostBinding binding,
+        string? postingLogin, ReviewReactionSettings settings, DateTime now, CancellationToken ct)
+    {
+        if (!settings.Enabled || settings.MaxReadsPerSync <= 0)
+            return;
+        var counts = new Dictionary<string, int?>(StringComparer.Ordinal);
+        foreach (var thread in threads.Where(t => t.Comments.Count > 0))
+            counts.TryAdd(thread.Comments[0].CommentId, thread.Comments[0].Reactions);
+        var reads = 0;
+        foreach (var finding in findings.Where(f => f.ExternalCommentId is not null
+                     && !f.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase)))
+        {
+            if (!counts.TryGetValue(finding.ExternalCommentId!, out var count) || !ReviewReactions.Due(finding.ReactionsJson, count))
+                continue;
+            if (reads++ >= settings.MaxReadsPerSync)
+                break;
+            IReadOnlyList<CodeHostReaction> read;
+            try
+            {
+                read = await binding.Host.ListReviewCommentReactionsAsync(binding.Target, finding.ExternalCommentId!, ct);
+            }
+            catch (CodeHostException ex)
+            {
+                logger?.LogInformation("Review run {RunId}: the reactions on {Finding} were not read: {Reason}", run.Id, finding.Key, ex.Message);
+                continue;
+            }
+
+            var (reactions, added, removed) = ReviewReactions.ApplyAll(finding.ReactionsJson, read, postingLogin, settings, now);
+            finding.ReactionsJson = ReviewReactions.Write(reactions);
+            // The PR author as intake stored it (CARD-2574 reads the pull request only when a reply needs it; a reaction does not).
+            foreach (var signal in ReviewReactions.Signals(run, finding, reactions, added, removed, login => ReviewDisputes.IsAuthor(run, login),
+                         settings, now))
+                work.AddLearnSignal(signal);
+        }
+    }
+
     /// <summary>GitHub #64: a thread sync on its own, for a polling pass that finds nothing else to refresh; saves only on change.</summary>
     internal async Task<ReviewThreadSyncResult?> SyncRunThreadsAsync(Guid id, CancellationToken ct)
     {
@@ -2397,8 +2447,8 @@ public sealed partial class ReviewService(
     /// <summary>
     /// GitHub #64: reads every review thread on the PR and applies it to the run's findings (<see cref="ReviewThreadSync"/>).
     /// CARD-2412: a PR comment or submitted review body that names a finding is recorded too. An empty thread list or a failed
-    /// thread read still ingests those replies after a successful posting-login read; a posting-login failure records nothing.
-    /// A comment-list or review-list failure leaves thread events already added and adds no conversation reply. Not for a dry run.
+    /// thread read still ingests those replies after a successful posting-login read. A posting-login failure records nothing.
+    /// CARD-2574: only runs with their own findings need the two listings. If either fails, keep the thread events already added.
     /// </summary>
     internal async Task<ReviewThreadSyncResult?> SyncThreadsAsync(ReviewRun run, DateTime now, CancellationToken ct)
     {
@@ -2456,27 +2506,49 @@ public sealed partial class ReviewService(
                 repoPolicy.FixVerify.TrustAuthorFixed, classified, s => work.AddLearnSignal(s), repoPolicy.Disputes, repoPolicy);
         }
 
-        string? pullRequestAuthor = null;
-        var pullRequestKnown = false;
-        try
-        {
-            pullRequestAuthor = (await binding.Host.GetPullRequestAsync(binding.Target, ct)).AuthorLogin;
-            pullRequestKnown = true;
-        }
-        catch (CodeHostException)
-        {
-            // A failed pull-request read keeps the association rule and does not treat the commenter as the author.
-        }
+        // GitHub #335: people's reactions on Antiphon's finding comments, read only where a comment's count changed.
+        if (threadsListed)
+            await SyncReactionsAsync(run, findings, threads, binding, postingLogin, repoPolicy.Reactions ?? new(), now, ct);
+
+        await SyncConversationRepliesAsync(run, findings, binding, postingLogin, repoPolicy, now, ct);
+
+        // GitHub #228: the disputes this sync recorded (and any left unsettled) are settled now: conceded, held or escalated.
+        await SettleDisputesAsync(run, findings, repoPolicy.Disputes, now, ct);
+
+        return threadResult ?? new ReviewThreadSyncResult(threadsListed ? threads.Count : 0, 0, 0, 0);
+    }
+
+    private async Task SyncConversationRepliesAsync(ReviewRun run, List<ReviewFinding> findings, CodeHostBinding binding,
+        string? postingLogin, ReviewPolicySettings repoPolicy, DateTime now, CancellationToken ct)
+    {
+        // CARD-2574: a reply cannot bind to an imported thread or predate the finding it answers.
+        var first = findings.Where(ReviewConversationReplies.CanReceiveReply).MinBy(f => f.CreatedAt);
+        if (first is null)
+            return;
 
         try
         {
-            // GitHub #321: the PR's own comments (one page for most PRs), not every page of the repository's listing.
-            var since = findings.Count == 0 ? DateTime.UnixEpoch : findings.Min(f => f.CreatedAt);
-            var comments = await binding.Host.ListPrConversationCommentsAsync(binding.Target, since, ct);
+            // GitHub's since is exclusive on update time, but creation at the finding's second is eligible.
+            // Overlap one second here. Binding still checks creation time against each finding.
+            var since = first.CreatedAt.Ticks >= TimeSpan.TicksPerSecond ? first.CreatedAt.AddSeconds(-1) : DateTime.MinValue;
+            var comments = (await binding.Host.ListPrConversationCommentsAsync(binding.Target, since, ct))
+                .Where(c => c.PrNumber == run.Subject.PrNumber).ToList();
             var reviews = await binding.Host.ListSubmittedReviewsAsync(binding.Target, ct);
-            var prNumber = run.Subject.PrNumber.Value;
-            await ReviewConversationReplies.ApplyAsync(run, findings, comments.Where(c => c.PrNumber == prNumber).ToList(), reviews, postingLogin,
-                pullRequestAuthor, pullRequestKnown, repoPolicy.ReplyIntent ?? new(), decisions, completions, now, evt =>
+            CodeHostPullRequest? pr = null;
+            if (ReviewConversationReplies.NeedsPullRequestAuthor(comments, reviews, postingLogin, repoPolicy.Disputes))
+            {
+                try
+                {
+                    pr = await binding.Host.GetPullRequestAsync(binding.Target, ct);
+                }
+                catch (CodeHostException)
+                {
+                    // Only the association can establish trust when the live author is unknown.
+                }
+            }
+
+            await ReviewConversationReplies.ApplyAsync(run, findings, comments, reviews, postingLogin,
+                pr?.AuthorLogin, pr is not null, repoPolicy.ReplyIntent ?? new(), decisions, completions, now, evt =>
                 {
                     work.AddFindingEvent(evt);
                     var finding = findings.FirstOrDefault(f => f.Id == evt.FindingId);
@@ -2488,11 +2560,6 @@ public sealed partial class ReviewService(
         {
             // A comment or review listing that fails leaves thread events already added and records no conversation reply.
         }
-
-        // GitHub #228: the disputes this sync recorded (and any left unsettled) are settled now: conceded, held or escalated.
-        await SettleDisputesAsync(run, findings, repoPolicy.Disputes, now, ct);
-
-        return threadResult ?? new ReviewThreadSyncResult(threadsListed ? threads.Count : 0, 0, 0, 0);
     }
 
     /// <summary>
@@ -2705,6 +2772,25 @@ public sealed partial class ReviewService(
         run.BehindSince ??= now;
         run.UpdatedAt = now;
         return true;
+    }
+
+    /// <summary>
+    /// GitHub #333: a behind run's checks read again (<see cref="ReviewGateChecks.ReadBehindAsync"/>: the reviewed head's while they are not
+    /// settled, a <c>CI unknown</c> included, and the latest head's beside them) and saved. Polls refresh a behind run each pass, so this is
+    /// also the periodic re-read, at most once per <see cref="ReviewPollingSettings.GateChecksRefreshMinutes"/>.
+    /// </summary>
+    private async Task SaveBehindChecksAsync(ReviewRun run, string latestHead, DateTime now, CancellationToken ct)
+    {
+        if (run.Subject.PrNumber is null)
+            return;
+        var binding = router.Resolve(run.Subject);
+        var json = await ReviewGateChecks.ReadBehindAsync(binding.Host, binding.Target, run.Subject.BaseRef, run.Subject.HeadSha, latestHead,
+            run.ChecksJson, run.Status == ReviewRunStatus.AtGate, ReviewChecksWait.For(PolicyFor(run).ForRepo(run.Subject.Repo).Policy), now,
+            polling?.Value.GateChecksRefreshMinutes ?? 10, ct);
+        if (json is null)
+            return;
+        run.ChecksJson = json;
+        await unit.SaveAsync(ct);
     }
 
     /// <summary>
@@ -3610,7 +3696,12 @@ public sealed partial class ReviewService(
     /// A human gate decision (design 3.3 gates): Approve approves the run; AnotherRound starts the next
     /// round, queued, carrying the steer prompt; Close closes the review. The author cannot decide.
     /// </summary>
-    public async Task<ReviewRunDetailDto> DecideAsync(Guid gateId, GateDecisionRequest request, CancellationToken ct)
+    public Task<ReviewRunDetailDto> DecideAsync(Guid gateId, GateDecisionRequest request, CancellationToken ct) =>
+        DecideAsync(gateId, request, null, ct);
+
+    /// <summary>GitHub #334: <paramref name="hostApproval"/> is the approval on the code host this decision is (the viewer is its author).</summary>
+    internal async Task<ReviewRunDetailDto> DecideAsync(Guid gateId, GateDecisionRequest request, ReviewHostApprovalNote? hostApproval,
+        CancellationToken ct)
     {
         var gate = await OpenGateAsync(gateId, ct);
         if (gate.Kind == ReviewGateKind.LearnProposal)
@@ -3648,6 +3739,9 @@ public sealed partial class ReviewService(
         gate.DecidedBy = viewer.Login;
         gate.DecidedViaByoaKeyId = viewer.ByoaKeyId;
         gate.SteerPrompt = steer;
+        if (hostApproval is not null)
+            gate.HostApprovalJson = ReviewHostApproval.Serialize(hostApproval);
+        var via = hostApproval is not null ? ReviewHostApproval.Via(hostApproval, run.Subject.Host.ToString()) : ReviewViewer.Via(viewer.ByoaKeyId);
         if (gate.NodeId is not null)
         {
             foreach (var waiting in run.Nodes.Where(n => n.NodeId == gate.NodeId && n.Iteration == gate.Iteration
@@ -3656,7 +3750,7 @@ public sealed partial class ReviewService(
                 waiting.Status = ReviewNodeStatus.Succeeded;
                 waiting.Outcome = decision.Outcome;
                 waiting.CompletedAt = now;
-                waiting.Summary = $"{request.Decision} by {viewer.Login}{ReviewViewer.Via(viewer.ByoaKeyId)}";
+                waiting.Summary = $"{request.Decision} by {viewer.Login}{via}";
             }
         }
 
@@ -3760,6 +3854,105 @@ public sealed partial class ReviewService(
         if (decision.Transition == ReviewGateTransition.StartIteration || (walked && decision.Transition == ReviewGateTransition.FollowEdge))
             executor.Wake();
         return await GetRunAsync(run.Id, ct);
+    }
+
+    /// <summary>GitHub #334: what an approval (or a dismissal) on the code host did for a run, and the gate to approve when it decides one.</summary>
+    internal sealed record HostApprovalPlan(string Reason, bool Changed, Guid? ApproveGate = null, ReviewHostApprovalNote? Note = null);
+
+    /// <summary>
+    /// GitHub #334: a <c>pull_request_review</c> event that approved, or dismissed a review, on a tracked run. The open human gate reads
+    /// the PR's current approvals: one from a person who may decide it, of the reviewed head (or of an earlier head whose later commits
+    /// hold no open finding), is returned to approve the gate as that person (AcceptHostApproval <c>approve</c>); otherwise the approval
+    /// is shown on the gate and said on the PR. A dismissed review that a gate took is marked dismissed there. Nothing is approved here.
+    /// </summary>
+    internal async Task<HostApprovalPlan> PlanHostApprovalAsync(Guid runId, ReviewHostReviewHint hint, CancellationToken ct)
+    {
+        var review = $"{hint.Login}'s review {hint.ReviewId}";
+        var run = await store.FindRunAsync(Scope, runId, ReviewRunGraph.Detail, tracked: true, ct);
+        if (run is null || ReviewRunActivityRule.IsTerminal(run.Status))
+            return new($"{review}: the run is finished", false);
+        if (hint.Dismissed)
+        {
+            var taken = run.Gates.Select(g => (Gate: g, Note: ReviewHostApproval.Read(g.HostApprovalJson)))
+                .Where(x => x.Note is { DismissedAt: null } note && note.ReviewId == hint.ReviewId)
+                .OrderByDescending(x => x.Gate.OpenedAt).FirstOrDefault();
+            if (taken.Gate is null)
+                return new($"{review} was dismissed; no gate took it", false);
+            var stands = taken.Gate.Status == ReviewQueueItemStatus.Done
+                ? "It had decided this gate; the decision stands. Ask for another round to look again."
+                : "The gate stays open.";
+            return await FlagHostApprovalAsync(taken.Gate.Id, taken.Note! with { DismissedAt = Now() }, stands, ct);
+        }
+
+        var mode = ReviewHostApproval.Mode(PolicyFor(run).ForRepo(run.Subject.Repo).Policy.AcceptHostApproval);
+        if (mode == ReviewHostApproval.Ignore)
+            return new($"{review} approved; Review:Policy:AcceptHostApproval is ignore", false);
+        var gate = run.Gates.Where(g => g.Status != ReviewQueueItemStatus.Done && g.NodeId is not null
+                && g.Kind is ReviewGateKind.ApprovalGate or ReviewGateKind.ReviewGate)
+            .OrderByDescending(g => g.OpenedAt).FirstOrDefault();
+        if (gate is null)
+            return new($"{review} approved `{ReviewIntake.Short(hint.CommitSha ?? "")}`; no human gate is open (a gate that opens later reads the approvals)",
+                false);
+        var head = run.Iterations.FirstOrDefault(i => i.Iteration == gate.Iteration)?.HeadSha ?? run.Subject.HeadSha;
+        var open = (await store.FindingsAsync(Scope, runId, null, ct)).Where(f => OpenStatuses.Contains(f.Status)).Select(f => f.FilePath)
+            .ToHashSet(StringComparer.Ordinal);
+        var binding = router.Resolve(run.Subject);
+        var note = await ReviewHostApproval.EvaluateAsync(binding.Host, binding.Target, new ReviewHostApproval.Input(mode, run.Subject.AuthorLogin,
+            GateAuthor(run.Subject.Repo, run.Subject.AuthorLogin).RefusedAuthor.Length == 0, head, run.Subject.OwnerTeams, open, Now(),
+            hint.ReviewId), ct);
+        if (note is null)
+            return new($"{review} approved; no current approval on the PR is from a person who may decide gate {gate.NodeId}", false);
+        var hostName = run.Subject.Host.ToString();
+        if (ReviewHostApproval.Decides(note))
+        {
+            var workflow = await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
+            if (AllowedDecisions(gate, workflow).Any(rule => rule.Decision == ReviewGateDecision.Approve))
+                return new($"{ReviewHostApproval.Describe(note, hostName)}: approves gate {gate.NodeId}", true, gate.Id, note);
+            return await FlagHostApprovalAsync(gate.Id, note with { Action = ReviewHostApproval.Flagged },
+                "This gate has no approve decision, so it stays open.", ct);
+        }
+
+        return await FlagHostApprovalAsync(gate.Id, note, note.Action == ReviewHostApproval.Older
+            ? "That is not the reviewed head, so the gate stays open."
+            : "The gate stays open: Review:Policy:AcceptHostApproval is flag.", ct);
+    }
+
+    /// <summary>
+    /// GitHub #334: shows an approval on the code host on a gate (the gate, the queue and the run page read it) and says so on the PR once;
+    /// the same approval with the same outcome again changes nothing.
+    /// </summary>
+    internal async Task<HostApprovalPlan> FlagHostApprovalAsync(Guid gateId, ReviewHostApprovalNote note, string outcome, CancellationToken ct)
+    {
+        var gate = await work.GetGateTrackedAsync(gateId, ct);
+        var run = await store.FindRunAsync(Scope, gate.RunId, ReviewRunGraph.Subject, tracked: true, ct)
+            ?? throw reads.NotFound("Review gate", gateId);
+        var hostName = run.Subject.Host.ToString();
+        var said = ReviewHostApproval.Describe(note, hostName);
+        if (ReviewHostApproval.Read(gate.HostApprovalJson) is { } previous && previous.ReviewId == note.ReviewId && previous.Action == note.Action
+            && (previous.DismissedAt is null) == (note.DismissedAt is null))
+            return new($"{said}: already shown on gate {gate.NodeId}", false);
+        gate.HostApprovalJson = ReviewHostApproval.Serialize(note);
+        run.UpdatedAt = Now();
+        await unit.SaveAsync(ct);
+        if (run.Subject.PrNumber is not null && !run.DryRun)
+        {
+            var body = ReviewGateSummary.HostApprovalBody(gate.Kind, $"{ReviewHostApproval.Sentence(note, hostName)} {outcome}",
+                ReviewRunUrl.Create(settings.Value.PublicBaseUrl, run.Id));
+            try
+            {
+                var binding = router.Resolve(run.Subject);
+                if (binding.Host.Capabilities.CanPostConversation)
+                    await binding.Host.PostConversationCommentAsync(binding.Target, body, ct);
+            }
+            catch (CodeHostException ex)
+            {
+                logger?.LogWarning("Review run {RunId}: the approval note on gate {GateId} was not posted to the code host: {Message}", run.Id, gate.Id,
+                    ex.Message);
+            }
+        }
+
+        await PublishAsync(run.Id, ct);
+        return new($"{said}: shown on gate {gate.NodeId}. {outcome}", true);
     }
 
     /// <summary>
@@ -3876,8 +4069,14 @@ public sealed partial class ReviewService(
     {
         if (gate.Kind == ReviewGateKind.MergeGate || run.Subject.PrNumber is null)
             return;
-        var body = ReviewGateSummary.DecisionBody(gate.Kind, decision, gate.DecidedBy ?? viewer.Login, ReviewViewer.Via(gate.DecidedViaByoaKeyId),
-            gate.SteerPrompt, run.Round, ReviewRunUrl.Create(settings.Value.PublicBaseUrl, run.Id));
+        // GitHub #334: a decision an approval on the code host made says whose review, and which head it approved.
+        var hostApproval = ReviewHostApproval.Read(gate.HostApprovalJson) is { } seen && ReviewHostApproval.Decides(seen)
+            && string.Equals(seen.Login, gate.DecidedBy, StringComparison.OrdinalIgnoreCase) && decision == ReviewGateDecision.Approve ? seen : null;
+        var hostName = run.Subject.Host.ToString();
+        var body = ReviewGateSummary.DecisionBody(gate.Kind, decision, gate.DecidedBy ?? viewer.Login,
+            hostApproval is not null ? ReviewHostApproval.Via(hostApproval, hostName) : ReviewViewer.Via(gate.DecidedViaByoaKeyId),
+            gate.SteerPrompt, run.Round, ReviewRunUrl.Create(settings.Value.PublicBaseUrl, run.Id),
+            hostApproval is null ? null : ReviewHostApproval.Sentence(hostApproval, hostName));
         if (ReviewPostGuard.SkipEmpty(body, logger, run.Id, $"decision on gate {gate.Id}"))
             return;
         try
@@ -4199,7 +4398,10 @@ public sealed partial class ReviewService(
         PendingRound = ReviewPendingRounds.Dto(run, paused is not null),
         TriggerPolicyReason = run.TriggerPolicyReason,
         Paused = paused,
-        Checks = ReviewChecksWait.Snapshot(run.ChecksJson, run.Subject.HeadSha),
+        Checks = ReviewChecksWait.Snapshot(run.ChecksJson, run.Subject.HeadSha) is { } checks
+            // GitHub #333: the latest head's checks belong to the head the run is behind now.
+            ? checks.Latest is { } latest && !string.Equals(latest.HeadSha, run.BehindHeadSha, StringComparison.OrdinalIgnoreCase) ? checks with { Latest = null } : checks
+            : null,
     };
 
     private ReviewRunDetailDto ToDetail(
@@ -4362,6 +4564,7 @@ public sealed partial class ReviewService(
             g.DecidedViaByoaKeyId is not null)
         {
             ReasonDetails = ReviewGateReasons.Read(g.ReasonDetailsJson, g.Reasons),
+            HostApproval = ReviewHostApproval.Read(g.HostApprovalJson),
         };
     }
 
@@ -4389,6 +4592,7 @@ public sealed partial class ReviewService(
             Placement = placement.Placement,
             PlacementReason = placement.Reason,
             RoundBar = placement.RoundBar,
+            Reactions = ReviewReactions.Read(f.ReactionsJson) is { } reactions ? ReviewFindingReactionsDto.From(reactions) : null,
         };
     }
 

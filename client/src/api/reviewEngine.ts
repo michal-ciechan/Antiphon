@@ -38,6 +38,10 @@ export interface ReviewRunChecksDto {
   summary: string
   readAt: string
   checks: ReviewRunCheckDto[]
+  /** GitHub #333: the checks could not be read ("CI unknown"); a refresh or a poll reads them again. */
+  unknown?: boolean
+  /** GitHub #333: for a run behind the PR head, the checks on the latest head, read beside the reviewed head's. */
+  latest?: ReviewRunChecksDto | null
 }
 
 export type ReviewHost = 'GitHub' | 'Local'
@@ -780,6 +784,24 @@ export interface ReviewGateDto {
   passes: GatePassDto[]
   /** GitHub #133: decidedBy decided through a BYOA key ("via BYOA") */
   decidedViaByoa?: boolean
+  /** GitHub #334: a person's approval on the code host the gate saw, and what it did; null when none */
+  hostApproval?: ReviewHostApprovalNote | null
+}
+
+/** GitHub #334: an approval on the code host seen at a gate. */
+export interface ReviewHostApprovalNote {
+  login: string
+  reviewId: string | null
+  /** the head the review approved */
+  commitSha: string | null
+  submittedAt: string
+  /** approved / carried: it decided the gate; flagged / older: shown only */
+  action: 'approved' | 'carried' | 'flagged' | 'older'
+  /** the head the gate is for */
+  reviewedHead: string
+  commitsSince: number | null
+  seenAt: string
+  dismissedAt?: string | null
 }
 
 export interface ReviewIterationDto {
@@ -1085,7 +1107,25 @@ export interface ReviewRoundBarDto {
   scoredBy: ReviewPlacedBy
 }
 
+/** GitHub #335: one reaction on a finding's comment. `meaning` follows Review:Policy:Reactions. */
+export interface ReviewFindingReactionDto {
+  login: string
+  /** GitHub's REST name: +1, -1, laugh, hooray, confused, heart, rocket, eyes */
+  content: string
+  meaning: 'positive' | 'negative' | 'ignored'
+  reactedAt: string
+}
+
+/** GitHub #335: people's reactions on the finding's comment, as the last sync read them. */
+export interface ReviewFindingReactionsDto {
+  positive: number
+  negative: number
+  items: ReviewFindingReactionDto[]
+}
+
 export interface ReviewFindingDto {
+  /** GitHub #335: null until a reaction was seen */
+  reactions?: ReviewFindingReactionsDto | null
   verification?: ReviewVerification | null
   /** GitHub #155: the verifier's facts score as stored on the finding */
   verifierFacts?: number | null
@@ -2036,6 +2076,10 @@ export interface TriggerRuleSettings {
   maxChangedFiles?: number | null
   maxChangedLines?: number | null
   sizeAction?: 'command' | 'label' | null
+  /** GitHub #307: what GitHub's Re-request review does on a head the run already reviewed (default nothing: one reply). */
+  reRequest?: 'nothing' | 'rerun' | null
+  /** GitHub #307 (instance rule only): org/team names whose review requests count when the bot belongs to the team. */
+  reviewRequestTeams?: string[] | null
 }
 
 export type TriggerPathBehavior = 'start' | 'updates' | 'updateDebounceSeconds' | 'baseMoved'

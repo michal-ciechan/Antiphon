@@ -20,8 +20,12 @@ public sealed record ReviewStatsPrDto(Guid RunId, string Repo, int? PrNumber, st
 /// <summary>A pull request still waiting at a human gate at the end of the period, and for how many working hours.</summary>
 public sealed record ReviewStatsWaitingDto(Guid RunId, string Repo, int? PrNumber, string Title, string Gate, double WorkingHours, string? Url);
 
-/// <summary>A check's findings in the period and how many of them were dismissed.</summary>
-public sealed record ReviewStatsCheckDto(string CheckId, int Findings, int Dismissed, double DismissalRate);
+/// <summary>
+/// A check's findings in the period and how many of them were dismissed. GitHub #335: the people's reactions on its findings' comments, positive
+/// and negative, and <see cref="ReactionPrecision"/> (positive over both; null without any).
+/// </summary>
+public sealed record ReviewStatsCheckDto(string CheckId, int Findings, int Dismissed, double DismissalRate, int ReactionsPositive = 0,
+    int ReactionsNegative = 0, double? ReactionPrecision = null);
 
 /// <summary>A person and how many gates they decided (or approved), with the median working hours from the gate opening to their decision.</summary>
 public sealed record ReviewStatsPersonDto(string Login, int Count, double? MedianWorkingHours);
@@ -59,7 +63,14 @@ public sealed record ReviewStatsCostDto(decimal CostUsd, decimal CostPerPr, deci
 
 /// <summary>Hot spots: the repositories and checks with the most findings, and the checks whose findings are often dismissed.</summary>
 public sealed record ReviewStatsHotspotsDto(IReadOnlyList<ReviewStatsCountDto> Repos, IReadOnlyList<ReviewStatsCountDto> Checks,
-    IReadOnlyList<ReviewStatsCheckDto> OftenDismissed);
+    IReadOnlyList<ReviewStatsCheckDto> OftenDismissed)
+{
+    /// <summary>
+    /// GitHub #335: the checks people's reactions call noisy: at least <see cref="ReviewStats.NoisyMinNegativeReactions"/> negative
+    /// reactions and a reaction precision under <see cref="ReviewStats.NoisyReactionPrecision"/>, the lowest precision first.
+    /// </summary>
+    public IReadOnlyList<ReviewStatsCheckDto> NoisyByReactions { get; init; } = [];
+}
 
 /// <summary>People: the top approvers and gate pick-ups (to recognise them), and the authors with the most rounds per PR.</summary>
 public sealed record ReviewStatsPeopleDto(IReadOnlyList<ReviewStatsPersonDto> TopApprovers, IReadOnlyList<ReviewStatsPersonDto> GatePickUps,
@@ -124,6 +135,11 @@ public static class ReviewStats
 
     /// <summary>A check is "often dismissed" with at least this many findings and this share dismissed.</summary>
     public const int NoisyMinFindings = 3;
+
+    /// <summary>GitHub #335: a check is noisy by reactions from this many negative reactions, with a precision under <see cref="NoisyReactionPrecision"/>.</summary>
+    public const int NoisyMinNegativeReactions = 2;
+
+    public const double NoisyReactionPrecision = 0.5;
     public const double NoisyDismissalRate = 0.3;
 
     /// <summary>An author is listed under many rounds per PR with at least this many PRs and this median.</summary>
@@ -391,13 +407,22 @@ public static class ReviewStats
         // Hot spots.
         var repoOf = runs.ToDictionary(r => r.Dto.RunId, r => r.Dto.Repo);
         var checks = own.Where(f => !string.IsNullOrWhiteSpace(f.CheckId)).GroupBy(f => f.CheckId!, StringComparer.Ordinal)
-            .Select(g => new ReviewStatsCheckDto(g.Key, g.Count(), g.Count(f => f.Status == ReviewFindingStatus.Dismissed),
-                Math.Round((double)g.Count(f => f.Status == ReviewFindingStatus.Dismissed) / g.Count(), 3))).ToList();
+            .Select(g =>
+            {
+                var (positive, negative) = ReviewReactions.Count(g.Select(f => f.ReactionsJson));
+                return new ReviewStatsCheckDto(g.Key, g.Count(), g.Count(f => f.Status == ReviewFindingStatus.Dismissed),
+                    Math.Round((double)g.Count(f => f.Status == ReviewFindingStatus.Dismissed) / g.Count(), 3), positive, negative,
+                    ReviewReactions.Precision(positive, negative));
+            }).ToList();
         var hotspots = new ReviewStatsHotspotsDto(
             Top(own.GroupBy(f => repoOf[f.RunId], StringComparer.OrdinalIgnoreCase).Select(g => new ReviewStatsCountDto(g.Key, g.Count()))),
             Top(checks.Select(c => new ReviewStatsCountDto(c.CheckId, c.Findings))),
             checks.Where(c => c.Findings >= NoisyMinFindings && c.DismissalRate >= NoisyDismissalRate)
-                .OrderByDescending(c => c.DismissalRate).ThenByDescending(c => c.Findings).ThenBy(c => c.CheckId, StringComparer.Ordinal).Take(TopN).ToList());
+                .OrderByDescending(c => c.DismissalRate).ThenByDescending(c => c.Findings).ThenBy(c => c.CheckId, StringComparer.Ordinal).Take(TopN).ToList())
+        {
+            NoisyByReactions = checks.Where(c => c.ReactionsNegative >= NoisyMinNegativeReactions && c.ReactionPrecision < NoisyReactionPrecision)
+                .OrderBy(c => c.ReactionPrecision).ThenByDescending(c => c.ReactionsNegative).ThenBy(c => c.CheckId, StringComparer.Ordinal).Take(TopN).ToList(),
+        };
 
         // People: who decided the team's gates in the period, and the authors with many rounds per PR.
         var deciders = decided.Where(g => IsPerson(g.DecidedBy)).ToList();
@@ -644,6 +669,9 @@ public static class ReviewStats
             }
             parts.Add($"often dismissed (tuning candidates): {string.Join(", ", h.OftenDismissed.Select(Dismissals))}");
         }
+        if (h.NoisyByReactions.Count > 0)
+            parts.Add("noisy by reactions: " + string.Join(", ", h.NoisyByReactions.Select(c =>
+                $"{c.CheckId} ({c.ReactionsNegative} of {c.ReactionsPositive + c.ReactionsNegative} reactions negative)")));
         return parts.Count == 0 ? null : "**Hot spots:** " + string.Join("; ", parts);
     }
 

@@ -125,16 +125,27 @@ public sealed class ScriptedCodeHost : ICodeHost
 
     private readonly List<CodeHostSubmittedReview> _reviews = [];
 
-    /// <summary>CARD-2154 (D-7): an <c>APPROVED</c> review the approval listing returns.</summary>
-    public CodeHostApproval Approval(string login, DateTime submittedAt)
+    /// <summary>
+    /// CARD-2154 (D-7): an <c>APPROVED</c> review the approval listing returns. GitHub #334: with <paramref name="pr"/>, only that PR's
+    /// listing returns it, with the head it approved, its review id and the approver's association.
+    /// </summary>
+    public CodeHostApproval Approval(string login, DateTime submittedAt, string? commitSha = null, string? reviewId = null,
+        string? association = null, int? pr = null, bool current = true)
     {
-        var approval = new CodeHostApproval(login, submittedAt);
+        var approval = new CodeHostApproval(login, submittedAt, commitSha, reviewId, association, current);
         lock (_approvals)
-            _approvals.Add(approval);
+            _approvals.Add((pr, approval));
         return approval;
     }
 
-    private readonly List<CodeHostApproval> _approvals = [];
+    /// <summary>GitHub #334: the review is dismissed (or replaced): the listing no longer returns it.</summary>
+    public void RemoveApproval(string reviewId)
+    {
+        lock (_approvals)
+            _approvals.RemoveAll(a => a.Approval.ReviewId == reviewId);
+    }
+
+    private readonly List<(int? Pr, CodeHostApproval Approval)> _approvals = [];
 
     /// <summary>CARD-2154: thrown by the approval listing when set.</summary>
     public CodeHostException? ListApprovalsFailure { get; set; }
@@ -177,7 +188,10 @@ public sealed class ScriptedCodeHost : ICodeHost
         {
             return new CodeHostPullRequest(pr.Number, pr.Title, pr.Description, pr.Author, null,
                 "main", pr.BaseSha, $"fix/pr-{pr.Number}", pr.HeadSha, $"https://github.example/acme/widgets/pull/{pr.Number}", pr.State, false,
-                RepositoryIdentity?.Invoke(target), pr.Labels.ToList()) { AuthorAssociation = pr.AuthorAssociation, MergeCommitSha = pr.MergeCommitSha };
+                RepositoryIdentity?.Invoke(target), pr.Labels.ToList())
+            {
+                AuthorAssociation = pr.AuthorAssociation, MergeCommitSha = pr.MergeCommitSha, RequestedReviewers = pr.RequestedReviewers,
+            };
         }
     }
 
@@ -245,6 +259,17 @@ public sealed class ScriptedCodeHost : ICodeHost
         if (ListReviewThreadsFailure is { } failure)
             throw failure;
         return Task.FromResult(target.PrNumber is { } n && Threads.TryGetValue(n, out var threads) ? threads : (IReadOnlyList<CodeHostReviewThread>)[]);
+    }
+
+    /// <summary>GitHub #335: the reactions on an inline review comment, by comment id; none when not scripted. Each read is counted.</summary>
+    public ConcurrentDictionary<string, IReadOnlyList<CodeHostReaction>> Reactions { get; } = new(StringComparer.Ordinal);
+
+    public ConcurrentDictionary<string, int> ReactionReads { get; } = new(StringComparer.Ordinal);
+
+    public Task<IReadOnlyList<CodeHostReaction>> ListReviewCommentReactionsAsync(CodeHostTarget target, string commentId, CancellationToken ct)
+    {
+        ReactionReads.AddOrUpdate(commentId, 1, (_, n) => n + 1);
+        return Task.FromResult(Reactions.TryGetValue(commentId, out var reactions) ? reactions : (IReadOnlyList<CodeHostReaction>)[]);
     }
 
     /// <summary>Comparisons of a repo's refs with no PR (GitHub #68), keyed by (repo, from, to).</summary>
@@ -601,6 +626,9 @@ public sealed class ScriptedCodeHost : ICodeHost
 
     public Func<CodeHostTarget, CancellationToken, Task>? BeforeListOpen { get; set; }
 
+    public Task<IReadOnlyList<CodeHostReviewRequest>> ListReviewRequestsAsync(CodeHostTarget target, CancellationToken ct) =>
+        Task.FromResult(Of(target).ReviewRequests);
+
     public async Task<IReadOnlyList<CodeHostOpenPullRequest>> ListOpenPullRequestsAsync(CodeHostTarget target, CancellationToken ct)
     {
         if (BeforeListOpen is { } before)
@@ -609,6 +637,7 @@ public sealed class ScriptedCodeHost : ICodeHost
             .Where(pr => ContainsPullRequest?.Invoke(target, pr.Number) != false)
             .Select(pr => pr.Read(p => p.State == CodeHostPullRequestState.Open
                 ? new CodeHostOpenPullRequest(p.Number, p.Title, p.Author, p.IsDraft, "main", p.HeadSha, p.Labels.ToList(), DateTime.UtcNow)
+                    { RequestedReviewers = p.RequestedReviewers }
                 : null))
             .OfType<CodeHostOpenPullRequest>()
             .OrderBy(p => p.Number)
@@ -665,7 +694,8 @@ public sealed class ScriptedCodeHost : ICodeHost
         if (ListApprovalsFailure is { } failure)
             throw failure;
         lock (_approvals)
-            return Task.FromResult<IReadOnlyList<CodeHostApproval>>(_approvals.ToList());
+            return Task.FromResult<IReadOnlyList<CodeHostApproval>>(_approvals
+                .Where(a => a.Pr is null || target.PrNumber is not { } number || a.Pr == number).Select(a => a.Approval).ToList());
     }
 
     /// <summary>Runs before a conversation reply is recorded; throwing loses the reply.</summary>
@@ -796,6 +826,8 @@ public sealed class ScriptedPr(int number, string title, string author, string b
     }
 
     public List<CodeHostReview> Reviews { get; } = [];
+    public IReadOnlyList<CodeHostReviewTarget> RequestedReviewers { get; set; } = [];
+    public IReadOnlyList<CodeHostReviewRequest> ReviewRequests { get; set; } = [];
     public Dictionary<string, ScriptedReviewReceipt> AcceptedReviews { get; } = new(StringComparer.Ordinal);
     public List<(string Sha, CodeHostCommitStatus Status)> Statuses { get; } = [];
     public List<string> Approvals { get; } = [];

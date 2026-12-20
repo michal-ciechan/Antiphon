@@ -50,4 +50,7 @@ public sealed class TrackerBidirectionalSyncStore(AppDbContext db) : ITrackerBid
             .ToListAsync(ct);
 
     public void AddExternalIssueRef(ExternalIssueRef issueRef) => db.ExternalIssueRefs.Add(issueRef);
+
+    public Task<List<Card>> ReadOtherQueuedCardsAsync(Guid agentId, Guid cardId, CancellationToken ct) =>
+        OrchestratorStore.ReadOtherQueuedCardsAsync(db, agentId, cardId, ct);
 }

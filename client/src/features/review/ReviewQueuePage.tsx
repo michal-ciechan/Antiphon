@@ -10,6 +10,7 @@ import { useByoaPageContext } from '../byoa/byoaContext'
 import { reviewQueueContribution } from '../byoa/pageContexts'
 import { GateReasonList } from './checks/GateReasons'
 import { gateReasonsOf } from './checks/gateReasonsOf'
+import { HostApprovalNote } from './run/HostApprovalNote'
 import { FakeApiBanner } from './components/FakeApiBanner'
 import { GatePasses } from './components/GatePasses'
 import { OwnerChips } from './components/OwnerChips'
@@ -108,6 +109,7 @@ function QueueRow({ item, viewer, now }: { item: QueueItemDto; viewer: ReviewVie
         </Group>
         {gate.reasons.length > 0 && <GateReasonList reasons={gateReasonsOf(gate.reasons, gate.reasonDetails)} runId={run.id} color="pink.4" />}
         <GatePasses passes={gate.passes} now={now} note={false} />
+        <HostApprovalNote note={gate.hostApproval} />
       </Table.Td>
       <Table.Td data-testid="review-queue-owners">
         {/* GitHub #287: the gate team is one highlighted chip, not text plus a duplicate owner chip. */}

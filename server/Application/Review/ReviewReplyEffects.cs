@@ -44,6 +44,15 @@ public static class ReviewReplyEffects
     public static void Apply(ReviewRun run, ReviewFinding finding, ReviewFindingEvent evt, bool trusted, ReviewDisputeSettings? disputes, DateTime now,
         Action<ReviewFindingEvent> addEvent)
     {
+        if (ApplyStatus(finding, evt, trusted, disputes, now, addEvent))
+            ReviewDisputes.ApplyAuthorPolicy(run, finding, evt, disputes, now, addEvent);
+    }
+
+    // Returns true only when this reply opened a dispute. Each source supplies its own author proof.
+    internal static bool ApplyStatus(ReviewFinding finding, ReviewFindingEvent evt, bool trusted,
+        ReviewDisputeSettings? disputes, DateTime now, Action<ReviewFindingEvent> addEvent)
+    {
+        var openedDispute = false;
         switch (evt.Action)
         {
             case ReviewFindingAction.Fixed when finding.Status == ReviewFindingStatus.Open:
@@ -51,8 +60,7 @@ public static class ReviewReplyEffects
                 break;
             case ReviewFindingAction.Dispute when finding.Status is ReviewFindingStatus.Open or ReviewFindingStatus.WillFix:
                 (finding.Status, finding.UpdatedAt) = (ReviewFindingStatus.Disputed, now);
-                // GitHub #228: the author's own accepted-risk reply on a non-blocker, by the repo's AuthorAcceptsRisk policy.
-                ReviewDisputes.ApplyAuthorPolicy(run, finding, evt, disputes, now, addEvent);
+                openedDispute = true;
                 break;
             case ReviewFindingAction.Defer when ReviewRoundsPolicy.OpenStatuses.Contains(finding.Status):
                 (finding.Status, finding.UpdatedAt) = (ReviewFindingStatus.Deferred, now);
@@ -69,13 +77,14 @@ public static class ReviewReplyEffects
         }
 
         if (!trusted || evt.Intent is null)
-            return;
+            return openedDispute;
         var acknowledged = evt.Intent is ReviewReplyIntent.Accepted or ReviewReplyIntent.Deferred
             && ReviewRoundsPolicy.OpenStatuses.Contains(finding.Status);
         if (acknowledged != finding.Flags.Contains(AcknowledgedFlag, StringComparer.OrdinalIgnoreCase))
             finding.Flags = acknowledged
                 ? [.. finding.Flags, AcknowledgedFlag]
                 : finding.Flags.Where(f => !string.Equals(f, AcknowledgedFlag, StringComparison.OrdinalIgnoreCase)).ToList();
+        return openedDispute;
     }
 
     /// <summary>

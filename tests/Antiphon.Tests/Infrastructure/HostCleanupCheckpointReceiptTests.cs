@@ -313,6 +313,41 @@ public sealed class HostCleanupCheckpointReceiptTests
         }
     }
 
+    // The pre-check is report.md's first check: its write does not repeat it, and still rechecks after its temporary
+    // (CARD-1199) without the tracked query (one per write, group-110 round 36). report.md is replaced before
+    // report.json's write, so report.json keeps its own first check and its query.
+    [Test]
+    public void Report_pair_checks_report_md_once_before_its_temporary()
+    {
+        const string label = "C987.Report_pair_checks_report_md_once_before_its_temporary.";
+        foreach (var seed in new[] { false, true })
+        {
+            var f = new HostCleanupReceiptFixture(seed: seed);
+            f.Io.GitRequests.Clear();
+            ReportWriter.WriteFiles(f.Context, f.Run, f.Report);
+            f.Io.GitRequests.Select(request => Path.GetFileName(request.Arguments[^1]))
+                .ShouldBe(["report.md", "report.json", "report.json"], label + "queries:" + seed);
+            f.Io.Text(f.MarkdownPath).ShouldBe(ReportWriter.Markdown(f.Context, f.Report), label + "markdown:" + seed);
+        }
+
+        // report.md is asked about once: an answer that would turn tracked later is never asked for (the accepted residue).
+        var raced = new HostCleanupReceiptFixture(seed: false);
+        var markdownQueries = 0;
+        raced.Io.GitResult = request => new(0,
+            request.Arguments[^1] == raced.MarkdownPath && ++markdownQueries == 2 ? raced.MarkdownPath + "\0" : "", "", false);
+        ReportWriter.WriteFiles(raced.Context, raced.Run, raced.Report);
+        markdownQueries.ShouldBe(1, label + "recheck:queries");
+        raced.Io.Text(raced.MarkdownPath).ShouldBe(ReportWriter.Markdown(raced.Context, raced.Report), label + "recheck:written");
+
+        // A tracked report.md at the pre-check refuses before anything is written.
+        var tracked = new HostCleanupReceiptFixture(seed: false);
+        tracked.Io.GitResult = request => new(0, request.Arguments[^1] == tracked.MarkdownPath ? tracked.MarkdownPath + "\0" : "", "", false);
+        Should.Throw<IOException>(() => ReportWriter.WriteFiles(tracked.Context, tracked.Run, tracked.Report), label + "pre-check")
+            .Message.ShouldBe("refused: required report.md receipt-write-failed: tracked", label + "pre-check");
+        tracked.Io.Nodes.Keys.Where(key => key.StartsWith(tracked.Run + Path.DirectorySeparatorChar + "report", StringComparison.Ordinal))
+            .ShouldBeEmpty(label + "pre-check:nothing-written");
+    }
+
     [Test]
     public void Receipt_read_errors_do_not_write_or_adopt()
     {

@@ -608,6 +608,7 @@ PR-event count flushed in batches once a minute.
 |---|---|
 | `pull_request` opened, reopened, ready_for_review, labeled, unlabeled, edited, synchronize | Evaluates that PR against its trigger rules and reads its current state when needed. Eligible PRs can start a run. |
 | `pull_request` closed | Syncs the tracked run and closes or merges it from current PR state. |
+| `pull_request` `review_requested` | A person with write access can request the posting login or a configured team. Antiphon reads the live head and handles the request as a command. Requests for other reviewers and `review_request_removed` are ignored. |
 | `issue_comment` created on a PR | Commands share the poller's trust, claim and reply handling. Other comments reach tracked PRs. |
 | `pull_request_review_comment`, `pull_request_review`, `pull_request_review_thread` | Syncs the tracked run's threads and replies. |
 | `push` to a branch | Applies base-movement and update policy to tracked runs with that base. |
@@ -655,10 +656,15 @@ All four are read live, so a database override applies to the next item.
 
 #### When triggers fall behind: an alert and timings (GitHub #321)
 
-A run's refresh reads only its PR's conversation comments (`issues/{n}/comments`, from its oldest finding), one page for most
-PRs. Before, it paged through the repository's comment listing (every page on a busy repository, and from the epoch for a run
-with no findings), which was nearly half the time spent on GitHub. The fix check and the layer evidence recovery read the PR's
-listing too; the polling pass still reads the repository's once for all its PRs' commands.
+Thread sync reads the PR's review threads even when Antiphon has no findings of its own. In that case it skips conversation
+comments, submitted review bodies and the extra PR lookup for the author's login. Otherwise it lists the PR's comments
+(`issues/{n}/comments`) starting one second before Antiphon's oldest finding to include replies from that same second.
+It also reads submitted reviews. For replies from anyone other than the posting bot, it checks the live PR author when
+a participant lacks a trusted association or the author's dispute policy is `accept` or `hold`. If that lookup fails,
+owners, members and collaborators can still answer findings, but no reply gets the author's dispute policy.
+
+The fix check and layer evidence recovery also read comments per PR. The polling pass still reads repository-wide comments
+to discover commands across PRs and recover pending acknowledgements.
 
 The operator hears when triggers fall behind. Behind is any of: the consumer is not healthy, more than `LagMessages` messages
 wait, the newest message consumed was produced over `NewestMessageMinutes` ago while messages wait, or a refresh has waited past
@@ -2020,7 +2026,8 @@ Anyone may decide a gate, except the PR's author, compared case-insensitively. A
 `Review:Policy:AuthorMayDecideRepos` lets the author decide too. With GitHub sign-in on, a person also needs
 `RequiredRepoPermission` on the PR's repo, while a login in `AllowedLogins` may decide on every repo. With OIDC sign-in
 on, everyone who can sign in may decide on every repo, unless `HeaderViewerRequiredRepoPermission` is set (section 7.1).
-There are no team checks yet.
+There are no team checks for decisions made in Antiphon. An approval on GitHub counts only from an owning team's member
+(section 7.3).
 
 With sign-in off, the UI acts as one login. So set `DefaultViewerLogin` to your own login, and add
 your repo to `AuthorMayDecideRepos` if you review your own PRs. Without that, you can't decide gates
@@ -2043,6 +2050,32 @@ What each decision does:
 
 The merge gate passes by itself when there is nothing for Antiphon to merge: no PR, or a code host
 that cannot merge. A person can also merge on GitHub at any time, and that ends the run.
+
+**An approval on GitHub (GitHub #334).** A person who may decide the gate can approve the PR on GitHub instead of in
+Antiphon. `Review:Policy:AcceptHostApproval` (also per repo, and in a run's policy overrides) says what happens:
+
+| Value | What an approval of the reviewed head does at an open `human-approve` or `human-review` gate |
+|---|---|
+| `approve` | Decides the gate **Approve** as that person. The PR comment and `antiphon/approval` say "approved by X on GitHub (review N)". |
+| `flag` (unset, GitHub #333) | Shows "already approved on GitHub by X" on the gate, in the queue, on the run page and in the team digest, and says so on the PR. The gate still waits for a decision. |
+| `ignore` | Nothing. |
+
+- **Who counts.** Not a bot, not the PR's author (unless `AuthorMayDecideRepos` lists the repo), and a member of one of
+  the PR's owning teams or one of its code-owner logins. When the PR has no owners, or the host cannot read team
+  membership, the approver's association with the repository must be owner, member or collaborator. A person's later
+  "changes requested" review replaces their approval.
+- **Which head.** An approval of the reviewed head counts. So does an approval of an earlier head when the commits since
+  then touch no file with an open finding: a base merge, for example. That approval is applied the same way. Any other
+  approval is only shown, with the number of commits since.
+- **When.** The `pull_request_review` event is handled within one trigger pass. When a later round opens a new gate,
+  for example after a base merge, the gate reads the PR's current approvals first: with `approve` it does not ask the
+  team again, and with `flag` its round summary says "already approved on GitHub by X".
+  The approve decision goes through the same checks as a click: the author rule, `HeaderViewerRequiredRepoPermission`,
+  and a moved head at the bot-round-limit gate. When a check refuses it, the approval is shown on the gate instead.
+- **Dismissed.** When the approving review is dismissed on GitHub, the gate is marked and the PR is told. A decision
+  it already made stands: ask for another round to review again.
+- **Trigger decisions.** Each approval or dismissal event is its own row in the trigger decisions (event `Approval`),
+  saying what it did, so the head's `UpdateRun` row no longer hides it.
 
 ### 7.4 Switching a gate off, and merging
 
@@ -2071,6 +2104,15 @@ Comments are acted on only when the author is an owner, member or collaborator o
 - `/antiphon check-fixes [steer]` checks the latest active run's findings against the current
   head, even without a push. For example, `/antiphon check-fixes focus on F29` steers the verifier.
   The command replies once with the result or the reason it could not run.
+
+On GitHub, choose **Re-request review** beside the bot in **Reviewers** to review the latest
+commits immediately. This cancels the pending update debounce, even during a four-hour window.
+The usual pending status acknowledges the request. The round history and summary name the requester.
+If the head is unchanged, the trigger rule's `reRequest` (`nothing` or `rerun`) controls whether the bot replies or
+reruns, and the instance rule's `reviewRequestTeams` lists the teams whose requests count (`trigger-opt-in.md`).
+If the PR has no run, a request starts one under the same start rules as `/antiphon review`,
+including `commandsOnUnenrolledRepos`. GitHub must confirm that the requester has repository write
+access. The PR author's permissions do not qualify another person to request a review.
 
 The PR's author may also use these, and so may an owner, member or collaborator (GitHub #228):
 - `/antiphon accept F1 <reason>` accepts finding F1 as it is: it is dismissed as an accepted risk,
@@ -2120,6 +2162,10 @@ your own reply does when it says a non-blocker is by design or an accepted risk:
 - `adjudicate` (the default) sends it to the adjudicator, like any other dispute.
 - `hold` keeps it disputed until a person settles it.
 
+Antiphon processes PR comments and submitted reviews together in timestamp order. If a collaborator disputes a
+finding first, your by-design reply can still settle that dispute in the same sync. If a trusted reviewer has
+already deferred the finding, your later reply is recorded and the finding stays deferred.
+
 A blocker always goes to the adjudicator. The same policy applies to an answer in a PR comment as to a
 thread reply.
 
@@ -2142,6 +2188,41 @@ records the verdict as a note on the finding and in the round summary ("still pr
 A GitHub quote reply in a PR comment (`> **F4** ...`, a blank line, the answer) is one answer to the
 quoted finding: the paragraphs after the quote stay with it until the next quote or `F8:` line, and a key
 the answer mentions in passing ("together with F3") does not move it to that other finding.
+
+### 7.8 Reacting to a finding (GitHub #335)
+
+To rate a finding without replying, put a GitHub reaction on the inline comment Antiphon posted for it:
+
+- 👍 ❤️ 🚀 🎉 mean the finding was useful.
+- 👎 😕 mean it is noise or a false positive.
+- 👀 (Antiphon uses it to acknowledge commands) and 😄 are not counted.
+
+A reaction is feedback only. It never closes, dismisses or disputes a finding: reply, resolve the thread
+or use a `/antiphon` command for that.
+
+GitHub sends no webhook for reactions, so Antiphon reads them whenever it syncs the PR's threads: on
+each round, on **Sync from code host**, on each poll, and when the run is merged or closed. The thread
+listing already carries each finding comment's reaction count. Antiphon reads who reacted only for a
+comment whose count changed since the last read, at most `Reactions:MaxReadsPerSync` comments per sync.
+Antiphon's own reactions are not kept.
+
+What Antiphon does with them:
+
+- The finding on the run page shows each reaction's count; hover to see who left which.
+- The check page shows the check's reactions over its window, and its reaction precision (positive
+  reactions over positive and negative).
+- The team stats page, and the team digest's hot spots line, list the checks that reactions call noisy:
+  at least 2 negative reactions and a precision under 50%.
+- Each counted reaction writes a learn signal (kind `reaction`): a positive one is `Accepted`, a
+  negative one `FalsePositive`. The PR author's reaction counts `Reactions:AuthorWeight` (0.5 by
+  default) toward a learn proposal's dismissals; anyone else's counts 1. When a person takes back
+  every counted reaction on a finding, Antiphon writes a withdrawal (`Other`), which replaces their
+  earlier signal.
+- `review.finding.reacted` is published on the events topic when a reaction is seen or removed.
+
+Not read: reactions on the review summary. GitHub's REST API has no reactions endpoint for review
+bodies, and a summary covers many findings, so a reaction on it cannot be told apart per finding.
+Findings placed in the summary have no comment of their own, so they get no reactions.
 
 ### 7.6 Code owners (GitHub #75)
 
@@ -2219,6 +2300,7 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `Disputes` (`Enabled`, `AuthorAcceptsRisk`, `AcceptedReply`, `Chain`, `Threshold`, `MaxHolds`) | true, `adjudicate`, `quiet`, `decisions-default`, 0.8, 1 | GitHub #228. Settles disputed findings right after the thread sync that recorded the dispute (section 7.7). The adjudicator asks `Chain` per finding to concede, hold or escalate. It concedes by dismissing the finding with a bot event that resolves the thread, and records a `dispute-conceded` learn signal. It holds by reopening the finding with a reply that says why. It escalates by listing the finding on the run's DisputedFindings gate. An answer below `Threshold`, no answer, a blocker it would concede, and a dispute after `MaxHolds` holds all escalate. `AuthorAcceptsRisk` (`accept`, `adjudicate` or `hold`) is what the PR author's own by-design or accepted-risk reply does on a non-blocker, on a thread or in a PR comment. GitHub #254: `AcceptedReply` (`quiet` or `accept`) is what a trusted reply read as accepted does: `quiet` keeps the finding open and the fix check notes instead of replying; `accept` settles a non-blocker as Accepted. Every member can be set per repo under `Repos:<repo>:Disputes`, and in policy layers (`disputes.authorAcceptsRisk`, `disputes.acceptedReply`). A learn proposal that changes `authorAcceptsRisk` or `acceptedReply` counts as lowering a gate. `Enabled: false` stops the adjudicator, and disputes then wait for a person. |
 | `PackageSources` (`IdPrefix`, `Repo`, `Host`, `TagPattern`, `Paths`) | none | GitHub #232. Maps first-party package ids to the repository they are built from, so the reviewers whose checks name a package or whose pack references it get a read-only checkout of its source at the resolved version (`.antiphon-packages/<id>@<version>/`), the newer versions' release notes and commits, and the verifier gets the package units a finding names. `TagPattern` defaults to `v{version}`. Lists merge by `IdPrefix`; set per repo under `Repos:<repo>:PackageSources`. See "First-party package sources" in section 8. |
 | `ReplyIntent` (`Enabled`, `Chain`, `StandingThreshold`, `InstructionChain`) | true, `decisions-default`, 0.5, (none) | GitHub #190. What a person's reply on Antiphon's own finding thread means: fixed or will fix, accepted, false positive, by design or accepted risk, wrong direction (the problem is real, the suggestion is wrong), standing instruction, question or other, plus whether it also gives a standing instruction (p(yes) at or above `StandingThreshold`) and where that applies (this PR, a path glob, the repo, the team). One batched call to `Chain` per thread sync. An unambiguous one-sentence "fixed" or "by design" keeps the regex reading with no call; a refused answer or a chain that is down falls back to the regexes, as does `Enabled: false`. The instruction text is the reply without quoted lines, or a rewrite by the completion chain `InstructionChain` when set. Each classification is stored on the finding event and as a learn signal (`review.learn.signal_recorded`); the run page shows it on the reply and takes a correction. Instance-wide. |
+| `Reactions` (`Enabled`, `Positive`, `Negative`, `AuthorWeight`, `MaxReadsPerSync`) | true, `+1 heart rocket hooray`, `-1 confused`, 0.5, 20 | GitHub #335. What a person's reaction on Antiphon's inline finding comment means (section 7.8). Names are GitHub's REST names (`+1`, `-1`, `laugh`, `hooray`, `confused`, `heart`, `rocket`, `eyes`); a configured list replaces the default, a name may not be in both, and any other reaction is ignored. `AuthorWeight` (0 to 1) is how much the PR author's reaction counts toward a learn proposal. `MaxReadsPerSync` (0 to 200) caps the comments whose reactions one sync reads. `Enabled: false` stops reading them. Reactions never change a finding's status. Instance-wide. |
 | `ShowCost` | off | GitHub #114. Run cost, tokens, models and duration on the PR, from the usage stored on the node executions, with no model call. `off` posts every body exactly as before, and the template usage slots render empty. `summary` renders the usage slots in a Publish summary template ("Configuring the PR review summary"). `footer` also adds a cost footer to the default summary (not to an authored template) and to the bot approval body. Because a clean run posts no summary, the approval is where its cost shows. GitHub #233: the footer is one visible headline, `Cost up to publish: $11.95 · 11 rounds · 70 model calls · work 44m27s · waited 23h25m (author 3h27m, people 19h58m) · [run](link)` (the cost is the total; actual and estimated are named apart in brackets when both are there), then a collapsed `<details><summary>Cost and cache details</summary>` block. Inside it is one bullet per round, newest first: `Round 2 · $0.30 · 3 model calls · prefix hit: security 0/15.1k, design 12.6k/15.1k · reviewers: 41 turns, 38 tool calls · work 3m12s`, with the round's capped calls, its notable reviewer models and its waited time, and each reviewer call to look at as a sub-bullet. Every reviewer group entry sits under its round, so none needs an iteration label. A last bullet holds the run totals: `Run totals · $0.42 actual · $0.10 estimated · 14 model calls · models: a, b · priced: ... · prompt cache: ... · 2 escalated decision answers, answered by c · reviewers: 3 calls, 41 turns, 38 tool calls (Read 22, Grep 14, Glob 2) · model time 1m04s · 1h27m since start`. The footer takes at most 12,000 characters: past that the oldest rounds are left out first, for one `N earlier rounds in the run page` bullet, so a long run's summary stays inside the code host's comment limit. The run page header shows the same headline and block (`costFooter` on `GET /api/review-runs/{id}`), whatever `ShowCost` is, with every round. The fix check's verdicts are a list of their own above the footer, one line per finding (`**Fix check**` then `- F8 not verified (leans fixed, p=0.70), still open`). When the model-call cache (GitHub #118) served every call, the count reads `served from the model cache (5 calls)` instead of `0 model calls`. Its time is labelled (GitHub #194): `work` is the engine's own step time; `waited` is the time in wait nodes and gates, shown only when the run waited, with each party's share in brackets when it waited on more than one; `model time` (in the totals, once model calls took a second) is the model calls inside the work; `since start` is the wall clock since the run started, waits included. The `duration.*` summary slots give each part. The escalation part (GitHub #132) counts the decision answers that a later chain entry gave (the GitHub #104 answer traces) and names the models that gave them; it is left out when none escalated. When those executions stored their chain calls (GitHub #128), it also gives the extra cost of the calls that re-asked escalated questions, as in `2 escalated decision answers (+$0.01), answered by c`. Executions recorded before GitHub #128, or with more calls than the stored cap, keep the totals without that figure. Either way the cost is already inside the actual and estimated totals. The approval footer says `Cost up to approval`, because it is written after route and decide. Any other value stops startup. A repo can set its own value under `Repos`. Editing the summary in place when the run finishes (`ShowCost:UpdateOnComplete`) is not built: the code host interface has no operation to edit a posted review body. |
 | `CostTurnsWarnAt` | 20 | GitHub #201 (the issue's `ShowCost:TurnsWarnAt`). With `ShowCost` `footer`, the footer's run totals sum the one-shot (`cli`) and `api` reviewer calls' agent turns and tool calls (`reviewers: 3 calls, 41 turns, 38 tool calls (Read 22, Grep 14, Glob 2)`) and each round bullet has its own (`reviewers: 27 turns, 26 tool calls`), and every call of this many turns or more, and every capped call (GitHub #164), gets a sub-bullet under its round (GitHub #233): `- correctness took 27 turns and 38 tool calls, 22 file reads (14 of files not in the pack); capped: ... · [transcript](link)`. The reads, and those of files the pack did not hold, come from the context ledger (GitHub #172), so they show only when transcripts are retained; the link is the call's transcript page (GitHub #199) when `PublicBaseUrl` is set. 0 calls out capped calls only; a negative value stops startup. A repo can set its own under `Repos`, and a policy layer or run override as `costTurnsWarnAt`. Delegated and chain-routed reviewers count no turns. The run page header (Reviewers), the node panel, `GET /api/review-runs/{id}` (`reviewerActivity`, node `activity`) and the node events (`activity`, `reviewerReads`) carry the same numbers. |
 | `CostCurrencySymbol`, `CostLayout` | `$`, compact | GitHub #114. The symbol in front of every amount (at most 8 characters, shown as literal text). `CostLayout` is `compact` (a list) or `table` (a Markdown table) for `{{cost.byStage}}` and `{{cost.byModel}}`. An empty or too-long symbol, or another layout, stops startup. A repo can set its own values under `Repos`. |
@@ -5194,7 +5276,7 @@ rounds: a PR opened in rough shape and followed by many small pushes, each start
 left out, and the runs are those the viewer may read (the runs list's scope).
 
 - A **round** is an iteration of the run. Its kind comes from the trigger: `push`; a command (`manual`, `another-round`,
-  `recheck`); or other (`opened`, `base-moved`). Its cost is the iteration's node executions, the reviewer fan-out items
+  `recheck`, GitHub **Re-request review**), or other (`opened`, `base-moved`). Its cost is the iteration's node executions, the reviewer fan-out items
   included. The findings it raised and fixed are those created, and those whose last Fixed event falls, before the next
   round starts (external threads not counted). It is **bot-only** when no person (a login without `[bot]`) responded to a
   finding before the next round. It is a **rapid follow-up** when it is a push within `rapidMinutes` (default 10) of the

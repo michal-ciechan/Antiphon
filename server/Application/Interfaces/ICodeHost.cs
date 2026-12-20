@@ -210,6 +210,10 @@ public interface ICodeHost
     /// </summary>
     Task<IReadOnlyList<CodeHostOpenPullRequest>> ListOpenPullRequestsAsync(CodeHostTarget target, CancellationToken ct);
 
+    /// <summary>Review requests on a PR's timeline, for reconciliation after a missed webhook.</summary>
+    Task<IReadOnlyList<CodeHostReviewRequest>> ListReviewRequestsAsync(CodeHostTarget target, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<CodeHostReviewRequest>>([]);
+
     /// <summary>
     /// The repo's PR conversation comments (not inline review comments) created or edited at or after
     /// <paramref name="since"/>, oldest first. Comments on issues are left out. Needs
@@ -263,6 +267,13 @@ public interface ICodeHost
     /// <see cref="CodeHostCapabilities.CanPostConversation"/>.
     /// </summary>
     Task AddCommentReactionAsync(CodeHostTarget target, string commentId, string reaction, CancellationToken ct);
+
+    /// <summary>
+    /// GitHub #335: the reactions people left on an inline review comment (<c>+1</c>, <c>-1</c>, <c>laugh</c>, <c>hooray</c>, <c>confused</c>,
+    /// <c>heart</c>, <c>rocket</c>, <c>eyes</c>), each with who and when. A host that cannot read reactions returns none.
+    /// </summary>
+    Task<IReadOnlyList<CodeHostReaction>> ListReviewCommentReactionsAsync(CodeHostTarget target, string commentId, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<CodeHostReaction>>([]);
 
     /// <summary>Finds evidence of a previously attempted write without repeating it.</summary>
     Task<CodeHostWriteEvidence?> FindWriteAsync(CodeHostTarget target, CodeHostWriteIntent intent, CancellationToken ct) =>
@@ -422,6 +433,7 @@ public sealed record CodeHostPullRequest(
     DateTime? ClosedAt = null)
 {
     public int? ChangedFileCount { get; init; }
+    public IReadOnlyList<CodeHostReviewTarget> RequestedReviewers { get; init; } = [];
     public string? AuthorAssociation { get; init; }
 
     /// <summary>GitHub #239: the commit the merge made on the base branch (merged PRs only): what environments are reached by.</summary>
@@ -481,6 +493,14 @@ public sealed record CodeHostCapabilities(
     bool CanReadTeamMembership = false,
     bool CanOpenPullRequests = false);
 
+public sealed record CodeHostReviewTarget(string? Login, string? TeamSlug = null);
+public sealed record CodeHostReviewRequest(CodeHostReviewTarget Reviewer, string Actor, DateTime CreatedAt)
+{
+    // The webhook has no timeline id. Both sources supply GitHub's UTC timestamp, login and target.
+    public string ClaimId(int number) => FormattableString.Invariant(
+        $"review-request:{number}:{CreatedAt.Ticks}:{Actor.ToLowerInvariant()}:{Reviewer.Login?.ToLowerInvariant()}:{Reviewer.TeamSlug?.ToLowerInvariant()}");
+}
+
 /// <summary>An open PR as a polling listing returns it (design 8.5). Labels are names.</summary>
 public sealed record CodeHostOpenPullRequest(
     int Number,
@@ -493,6 +513,7 @@ public sealed record CodeHostOpenPullRequest(
     DateTime UpdatedAt,
     DateTime? CreatedAt = null)
 {
+    public IReadOnlyList<CodeHostReviewTarget> RequestedReviewers { get; init; } = [];
     public string? AuthorAssociation { get; init; }
 }
 
@@ -531,7 +552,14 @@ public sealed record CodeHostSubmittedReview(
     string? Url = null);
 
 /// <summary>CARD-2154 (D-7): one <c>APPROVED</c> review: who approved, and when it was submitted.</summary>
-public sealed record CodeHostApproval(string Login, DateTime SubmittedAt);
+/// <param name="CommitSha">GitHub #334: the head the review approved (<c>commit_id</c>), when the host says.</param>
+/// <param name="ReviewId">GitHub #334: the host's review id.</param>
+/// <param name="AuthorAssociation">GitHub #334: the approver's association with the repository (<c>MEMBER</c>, <c>OWNER</c>, ...).</param>
+/// <param name="Current">
+/// GitHub #334: false when the same person's later review requested changes, so the host no longer counts this approval.
+/// </param>
+public sealed record CodeHostApproval(string Login, DateTime SubmittedAt, string? CommitSha = null, string? ReviewId = null,
+    string? AuthorAssociation = null, bool Current = true);
 
 /// <summary><c>from...to</c>: the resolved ends, their merge base, the ahead and behind counts, and the changed files.</summary>
 public sealed record CodeHostComparison(
@@ -636,7 +664,14 @@ public sealed record CodeHostCommit(string Sha, IReadOnlyList<string> Parents, s
 /// <param name="AuthorAssociation">GitHub #254: the author's association with the repository (<c>OWNER</c>, <c>MEMBER</c>,
 /// <c>COLLABORATOR</c>, ...), when the host reports it; null when it does not.</param>
 public sealed record CodeHostThreadComment(string CommentId, string AuthorLogin, string Body, DateTime CreatedAt, string? Url,
-    string? AuthorAssociation = null);
+    string? AuthorAssociation = null)
+{
+    /// <summary>GitHub #335: how many reactions the comment has (read for a thread's opening comment); null when not read.</summary>
+    public int? Reactions { get; init; }
+}
+
+/// <summary>GitHub #335: one reaction on a comment: who left it, its content (GitHub's REST name, <c>+1</c>) and when.</summary>
+public sealed record CodeHostReaction(string Login, string Content, DateTime CreatedAt);
 
 /// <summary>A PR review thread (GitHub #64): its node id, state, place and comments, the first one opening it.</summary>
 public sealed record CodeHostReviewThread(string ThreadId, bool IsResolved, bool IsOutdated, string? Path, int? Line,

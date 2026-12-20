@@ -16,6 +16,30 @@ public sealed class CheckpointToolProjectContractTests
     private const string GitInProcessProject = "src/Antiphon.GitInProcess/Antiphon.GitInProcess.csproj";
     private const string GitApiProject = "src/Antiphon.GitApi/Antiphon.GitApi.csproj";
 
+    // Group-110 round 37: CheckpointCleanupContext.AnswerTrackedPathsInThisFlow moves custody's tracked-path question
+    // to a test's fake. It is internal and only tests call it: no production source under src/ or tools/ names it
+    // outside its own definition.
+    [Test]
+    public void only_tests_move_custodys_tracked_question_to_a_flow_answerer()
+    {
+        const string Name = "AnswerTrackedPathsInThisFlow";
+        const string Definition = "src/Antiphon.HostCleanup/Checkpoints/CheckpointCleanupContext.cs";
+        var root = DockerStackDocuments.RepoRoot;
+        var naming = new List<string>();
+        foreach (var top in new[] { "src", "tools" })
+            foreach (var path in Directory.EnumerateFiles(Path.Combine(root, top), "*.cs", SearchOption.AllDirectories))
+            {
+                var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
+                if (relative.Split('/').Any(part => part is "bin" or "obj" || part.StartsWith("bin-", StringComparison.Ordinal)))
+                    continue;
+                if (File.ReadAllText(path).Contains(Name, StringComparison.Ordinal))
+                    naming.Add(relative);
+            }
+        naming.ShouldBe([Definition], "only the definition may name " + Name + " under src/ and tools/");
+        DockerStackDocuments.Read(Definition)
+            .ShouldContain("internal static IDisposable " + Name + "(", Case.Sensitive, "the seam stays internal (tests reach it through InternalsVisibleTo)");
+    }
+
     [Test]
     public void csproj_packs_as_tool_named_antiphon_checkpoints()
     {

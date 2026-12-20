@@ -64,6 +64,9 @@ public sealed class ReviewDryRunCodeHost(ICodeHost inner, ReviewRun run, Func<Da
     public Task<IReadOnlyList<CodeHostOpenPullRequest>> ListOpenPullRequestsAsync(CodeHostTarget target, CancellationToken ct) =>
         inner.ListOpenPullRequestsAsync(target, ct);
 
+    public Task<IReadOnlyList<CodeHostReviewRequest>> ListReviewRequestsAsync(CodeHostTarget target, CancellationToken ct) =>
+        inner.ListReviewRequestsAsync(target, ct);
+
     public Task<string?> GetCodeScanningSarifAsync(CodeHostTarget target, string sha, CancellationToken ct) =>
         inner.GetCodeScanningSarifAsync(target, sha, ct);
 
@@ -75,6 +78,10 @@ public sealed class ReviewDryRunCodeHost(ICodeHost inner, ReviewRun run, Func<Da
 
     public Task<IReadOnlyList<CodeHostReviewThread>> ListReviewThreadsAsync(CodeHostTarget target, CancellationToken ct) =>
         inner.ListReviewThreadsAsync(target, ct);
+
+    /// <summary>GitHub #335: a read, passed through.</summary>
+    public Task<IReadOnlyList<CodeHostReaction>> ListReviewCommentReactionsAsync(CodeHostTarget target, string commentId, CancellationToken ct) =>
+        inner.ListReviewCommentReactionsAsync(target, commentId, ct);
 
     public Task<IReadOnlyList<string>?> ReadTemplateEvidenceAsync(CodeHostTarget target, CodeHostTemplateEvidence kind,
         string sha, CancellationToken ct) => inner.ReadTemplateEvidenceAsync(target, kind, sha, ct);

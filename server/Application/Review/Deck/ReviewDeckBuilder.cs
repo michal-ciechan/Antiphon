@@ -25,7 +25,10 @@ public sealed record ReviewDeckInputs(
     IReadOnlyList<FindingCandidate> Findings,
     string? SizeBucket,
     CodeHostPullRequestSignals? Signals,
-    string? Focus);
+    string? Focus)
+{
+    internal string? FindingEvidence { get; init; }
+}
 
 /// <summary>A question seeded by code: a verified finding (with its file:line) or a high-risk selected check no finding answers.</summary>
 public sealed record ReviewDeckSeed(string Id, string Level, string Body, string DefaultAsk, IReadOnlyList<DeckRef> Refs, string Source, string? CheckId);
@@ -69,6 +72,7 @@ public static class ReviewDeckBuilder
     public const string RequestMarker = "PR explainer deck";
     private const int MaxQuestions = 8;
     private const int MaxFlowNodes = 14;
+    private const int MaxSlideContextChars = 12_000;
 
     internal static readonly JsonSerializerOptions AnswerJson = new(JsonSerializerDefaults.Web);
 
@@ -248,14 +252,79 @@ public static class ReviewDeckBuilder
     /// <summary>GitHub #218 (reopened): the placeholder text of a slide an outline-first deck has not written yet.</summary>
     public const string PendingText = "Not written yet: this slide is written the first time someone opens it.";
 
-    /// <summary>
-    /// GitHub #218 (reopened): the outline call: the PR, the files, categorise, the seeded questions and a short diff, asking only for the
-    /// headline, the flow titles and whether more questions are needed. Its answer is small, so it is fast on any model.
-    /// </summary>
+    // Share the story allowance with the same capped body, selected checks and test rows used by the whole deck.
+    // Host check runs are results, distinct from checks selected for review. Keep the ranked diff on its own budget.
+    private static List<CompletionInput> SlideContext(ReviewDeckDraft draft, DeckStory? story = null)
+    {
+        var context = draft.Request.Inputs.Where(i => i.Name is "deck.body" or "deck.checks" or "deck.tests").ToList();
+        var runs = draft.Inputs.Signals?.CheckRuns;
+        context.Add(new("deck.check-runs", runs is null ? ReviewPromptInputs.Unavailable : runs.Count == 0 ? "none"
+            : string.Join("\n", runs.Select(r => $"{r.Name}: {r.Conclusion ?? r.Status}"))));
+        if (story is not null)
+        {
+            var current = RefreshEvidence(story, draft, refreshQuestions: true).WithoutCoverage();
+            context.Insert(0, new("deck.story", JsonSerializer.Serialize(current, ReviewWalk.Json)));
+        }
+
+        // Give each source an equal share, redistributing unused space from short inputs to longer ones.
+        var remaining = MaxSlideContextChars;
+        var count = context.Count;
+        foreach (var index in Enumerable.Range(0, count).OrderBy(i => context[i].Body.Length))
+        {
+            var input = context[index];
+            var body = ReviewPromptContext.CapLines(input.Body, remaining / count);
+            context[index] = input with { Body = body };
+            remaining -= body.Length;
+            count--;
+        }
+        return context;
+    }
+
+    // Use the same count and code risk in the prompt and after replacing Questions, including
+    // already written summaries. An inferred risk belongs only to the evidence it was written for.
+    internal static DeckStory RefreshEvidence(DeckStory story, ReviewDeckDraft draft, bool refreshQuestions = false)
+    {
+        var inputs = draft.Inputs;
+        var (level, reason) = CodeRisk(inputs);
+        var compatible = ReviewDeckEvidence.Compatibility(story, inputs.FindingEvidence) == DeckEvidenceCompatibility.Compatible;
+        DeckBlock RefreshRisk(DeckBlock block) => block switch
+        {
+            DeckSummaryBlock summary when !compatible || summary.Risk.Reason.Label == "verified" || Rank(level) >= Rank(summary.Risk.Level) =>
+                summary with { Risk = new(level, new(reason, "verified")) },
+            // The selected file stays pinned, but its original score included the old findings.
+            DeckCardBlock { Title: "Why this file first" } card when !compatible =>
+                card with { Body = new("Selected when the deck was created.", "documented") },
+            _ => block,
+        };
+
+        DeckSlide Refresh(DeckSlide slide)
+        {
+            if (refreshQuestions && slide.Kicker == "Questions")
+            {
+                var promptSeeds = draft.Seeds;
+                var previous = slide.Columns.SelectMany(c => c).OfType<DeckQuestionBlock>().Where(q => q.Source != "model").ToList();
+                if (previous.Count != promptSeeds.Count || previous.Zip(promptSeeds).Any(pair =>
+                        pair.First.Source != pair.Second.Source || pair.First.CheckId != pair.Second.CheckId
+                        || pair.First.Body.Text != pair.Second.Body || pair.First.Level != pair.Second.Level
+                        || !pair.First.Refs.SequenceEqual(pair.Second.Refs)))
+                    return QuestionsSlide(promptSeeds.Select(s => SeedQuestion(s, null)).ToList());
+            }
+            return slide with { Columns = slide.Columns.Select(c => c.Select(RefreshRisk).ToList()).ToList() };
+        }
+
+        return story with
+        {
+            Pr = story.Pr with { Chips = PrBlock(inputs, story.Pr.FocusFile, draft.FindingsChip).Chips },
+            Slides = story.Slides.Select(Refresh).ToList(),
+        };
+    }
+
+    /// <summary>Plan the headline, flow titles and questions using the PR evidence and the short ranked diff.</summary>
     public static CompletionRequest OutlineRequest(ReviewDeckDraft draft)
     {
         var full = draft.Request;
         var inputs = full.Inputs.Where(i => i.Name is "deck.pr" or "deck.files" or "deck.categorise" or "deck.seeded-questions").ToList();
+        inputs.AddRange(SlideContext(draft));
         inputs.Add(draft.SlideDiff.Input);
         // GitHub #313: a layer's slide file applies to the outline call too (its outline section, or the rest of the file).
         var instructions = ReviewDeckPrompts.ForCall(OutlineInstructions, draft.Prompt, ReviewDeckPrompts.OutlineSection);
@@ -325,14 +394,12 @@ public static class ReviewDeckBuilder
     internal sealed record DeckOutlineFlow(string? Title);
 
     /// <summary>
-    /// GitHub #218: the request for one slide: the deck so far as context, the slide and the fields it is made from, the files, the
-    /// seeded questions and a shorter diff. It costs less than the whole deck and never resends the PR body. GitHub #218 (reopened):
-    /// <paramref name="first"/> writes a pending slide for the first time (an outline-first deck) rather than rewriting a written one.
+    /// GitHub #218: write or regenerate a slide with the deck so far, the outline's evidence and the short ranked diff.
+    /// <paramref name="first"/> writes a pending slide for the first time.
     /// </summary>
     public static CompletionRequest SlideRequest(ReviewDeckDraft draft, DeckStory story, int index, string section, bool first = false)
     {
         var slide = story.Slides[index];
-        var storyJson = JsonSerializer.Serialize(story.WithoutCoverage(), ReviewWalk.Json);
         var fields = section switch
         {
             "summary" => "summary",
@@ -352,9 +419,9 @@ public static class ReviewDeckBuilder
         return new CompletionRequest(instructions,
         [
             new("deck.slide", $"slide {index + 1}: {slide.Kicker} - {slide.Title}\nwrite: {fields}"),
-            new("deck.story", ReviewPromptContext.CapLines(storyJson, 12_000)),
+            .. SlideContext(draft, story),
             new("deck.files", files.Length == 0 ? ReviewPromptInputs.Unavailable : files),
-            new("deck.seeded-questions", draft.Seeds.Count == 0 ? "none" : Seeded(draft.Seeds)),
+            draft.Request.Inputs.Single(i => i.Name == "deck.seeded-questions"),
             draft.SlideDiff.Input,
         ], "text");
     }
@@ -435,6 +502,9 @@ public static class ReviewDeckBuilder
                 : made.OfType<DeckSummaryBlock>().FirstOrDefault() is { } summary ? StorySlide(summary, flow) : null,
             _ => result.Story.Slides.FirstOrDefault(s => s.Kicker == KickerOf(section, draft.Kind)),
         };
+        // A whole deck omits an empty section. A single-slide write must keep its position and version history.
+        if (section == "questions" && slide is null)
+            slide = QuestionsSlide([]);
         return (slide is null ? null : slide with { DiffCoverage = draft.SlideDiff.Coverage }, result.Problems);
     }
 
@@ -515,7 +585,7 @@ public static class ReviewDeckBuilder
         }
 
         var answered = inputs.Findings.Select(f => f.Check).Concat(inputs.Findings.SelectMany(f => f.AlsoChecks ?? []))
-            .ToHashSet(StringComparer.Ordinal);
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var check in checks.Where(c => c.Selected && c.Severity >= ReviewSeverity.Major && !answered.Contains(c.Id))
                      .OrderByDescending(c => c.Severity).ThenByDescending(c => c.Probability ?? 0))
         {
@@ -718,10 +788,7 @@ public static class ReviewDeckBuilder
         // Questions: the seeds first, worded by the model when it answered for them, then the model's own.
         var asks = (answer.Asks ?? []).Where(a => a.Id is not null && !string.IsNullOrWhiteSpace(a.Ask))
             .GroupBy(a => a.Id!).ToDictionary(g => g.Key, g => g.First().Ask!, StringComparer.Ordinal);
-        // GitHub #316: a check no finding answers is labelled "check", not "missing": it is a question for the author, not a defect.
-        var questions = draft.Seeds.Select(s => new DeckQuestionBlock(s.Level,
-            new DeckText(s.Body, s.Source == "finding" ? "verified" : ReviewDeckSchema.CheckLabel),
-            Clip(asks.GetValueOrDefault(s.Id), 400) is { Length: > 0 } ask ? ask : s.DefaultAsk, s.Refs, s.Source, s.CheckId)).ToList();
+        var questions = draft.Seeds.Select(s => SeedQuestion(s, asks.GetValueOrDefault(s.Id))).ToList();
         // GitHub #316: deck.questions none leaves the model's own questions out too.
         foreach (var (question, index) in (draft.QuestionMode == ReviewDeckQuestions.None ? [] : answer.Questions ?? []).Select((q, i) => (q, i)))
         {
@@ -741,10 +808,9 @@ public static class ReviewDeckBuilder
             hunks.Files.Where(f => f.Kind == "production").Sum(f => f.Additions), hunks.Files.Where(f => f.Kind == "production").Sum(f => f.Deletions),
             hunks.Files.Where(f => f.Kind == "test").Sum(f => f.Additions), hunks.Files.Where(f => f.Kind == "test").Sum(f => f.Deletions));
         var (codeRisk, codeReason) = CodeRisk(inputs);
-        var modelRisk = answer.Summary!.Risk!.Level!;
-        var risk = Rank(codeRisk) >= Rank(modelRisk)
-            ? new DeckRisk(codeRisk, new DeckText(codeReason, "verified"))
-            : new DeckRisk(modelRisk, Text(answer.Summary.Risk.Reason ?? "", "inferred", false));
+        var risk = answer.Summary!.Risk is { Level: { } modelRisk } model && Rank(modelRisk) > Rank(codeRisk)
+            ? new DeckRisk(modelRisk, Text(model.Reason ?? "", "inferred", false))
+            : new DeckRisk(codeRisk, new DeckText(codeReason, "verified"));
         var summary = new DeckSummaryBlock(
             Text(answer.Summary.Headline!, "inferred", false),
             Text(answer.Summary.Why!, answer.Summary.WhyLabel ?? "inferred", false),
@@ -778,6 +844,7 @@ public static class ReviewDeckBuilder
             problems.Add($"{ImagesKicker}: {draft.ImagesDropped} image(s) of the PR body left out: their files are not in {inputs.Repo}.");
         var story = new DeckStory(ReviewDeckSchema.Version, PrBlock(inputs, draft.FocusFile, draft.FindingsChip), slides)
         {
+            FindingEvidence = inputs.FindingEvidence,
             Kind = draft.Kind == ReviewDeckKinds.Reviewer ? null : draft.Kind,
             DiffCoverage = draft.Diff.Coverage,
         };
@@ -828,8 +895,8 @@ public static class ReviewDeckBuilder
         slides.AddRange(flows.Select(FlowSlide));
         if (ReadFirstSlide(draft) is { } readFirst)
             slides.Add(readFirst);
-        if (QuestionsSlide(questions) is { } asked)
-            slides.Add(asked);
+        if (questions.Count > 0)
+            slides.Add(QuestionsSlide(questions));
         slides.Add(RolloutSlide(rollout, contracts, "How it ships"));
         slides.Add(TestsSlide(draft));
         return slides;
@@ -854,7 +921,7 @@ public static class ReviewDeckBuilder
                 ReviewDeckOutline.Story => [StorySlide(summary, flows.FirstOrDefault())],
                 ReviewDeckOutline.Flows => flows.Skip(storyTakesFlow ? 1 : 0).Select(FlowSlide).ToList(),
                 ReviewDeckOutline.ReadFirst => ReadFirstSlide(draft) is { } readFirst ? [readFirst] : [],
-                ReviewDeckOutline.Questions => QuestionsSlide(questions) is { } asked ? [asked] : [],
+                ReviewDeckOutline.Questions => questions.Count > 0 ? [QuestionsSlide(questions)] : [],
                 ReviewDeckOutline.Rollout => [RolloutSlide(rollout, contracts, release ? "Rollout order" : "How it ships")],
                 ReviewDeckOutline.Tests => [TestsSlide(draft)],
                 ReviewDeckOutline.Config => [ConfigSlide(draft, answer)],
@@ -914,10 +981,15 @@ public static class ReviewDeckBuilder
         return new("Read first", focus, "single", [focusBlocks]);
     }
 
-    private static DeckSlide? QuestionsSlide(List<DeckQuestionBlock> questions)
+    private static DeckQuestionBlock SeedQuestion(ReviewDeckSeed seed, string? ask) =>
+        new(seed.Level, new(seed.Body, seed.Source == "finding" ? "verified" : ReviewDeckSchema.CheckLabel),
+            Clip(ask, 400) is { Length: > 0 } text ? text : seed.DefaultAsk, seed.Refs, seed.Source, seed.CheckId);
+
+    private static DeckSlide QuestionsSlide(List<DeckQuestionBlock> questions)
     {
         if (questions.Count == 0)
-            return null;
+            return new("Questions", "What to ask the author", "single",
+                [[new DeckCardBlock("No open questions", new("There are no questions for this review.", "verified"))]]);
         var half = (questions.Count + 1) / 2;
         return new("Questions", "What to ask the author", questions.Count > 2 ? "two-even" : "single",
             questions.Count > 2 ? [questions.Take(half).ToList<DeckBlock>(), questions.Skip(half).ToList<DeckBlock>()] : [questions.ToList<DeckBlock>()]);

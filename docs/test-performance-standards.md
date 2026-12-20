@@ -150,6 +150,88 @@ authorize repeating expensive work or crediting missing verification.
     Enforcement: Plan seam and budget design, TestDesign Cost section (stage-test-design bundle)
     and the R8 Review checklist; no automated guard.
 
+<a id="r11-stage-checklists"></a>
+## R11 - Find the cost at design time
+
+For new or changed tests, answer your stage's questions using the fixture, the code it
+calls and available timings. Group cases with the same answers. TestDesign records estimates
+in Cost and sends missing seams or budgets back to Plan. Code compares the implementation
+with those estimates. Review checks the diff and results. No extra runs or gates are needed.
+
+CARD-2591 found that Linux timings hid the cost of starting children on Windows. Count
+`git`, `dotnet`, `pwsh`, `bash` and other CLI processes, including children of launchers.
+For a first estimate on a slow Windows host, allow roughly **0.6 s per start**. The
+Git for Windows launcher started **three processes per git call**. A measured command
+duration already includes its children. In one Windows trace, 547 git calls took 330 of
+355 seconds (`1c5bcf5bd6`). Use measurements for the actual path and platform under R5.
+
+### TestDesign
+
+1. How many child processes will each test case start in setup, the code under test and teardown,
+   and what does that cost on Windows compared with the Linux estimate?
+2. Which expensive setup repeats per test or class, and how could one repository template,
+   database snapshot, broker or host serve isolated cases across the run?
+3. Can setup create the required state directly with files, seed data or libgit2, or does
+   the assertion depend on replaying the history that produced it?
+4. What is the smallest fixture that still exposes the defect, in paths, bytes or iterations?
+5. Which fake clock drives each product deadline, and which event can replace a sleep or poll?
+6. Which decision can a fake or in-process implementation exercise, and which cases need a
+   real CLI contract and shared assertions under [R10](#r10-cheap-seams)?
+7. Where might two steps ask the same question about unchanged state, and which result can
+   they share?
+8. If the input doubles, which per-item scans or nested walks could quadruple the work?
+9. Which independent cases can run side by side, and what state must each own to do so?
+10. Which children and shared resources justify the chosen parallel limiter and its width?
+11. How many cold builds does the selection require, and which rows can share a verified build?
+12. What is the narrowest selection that still covers each outcome and affected caller?
+
+### Code
+
+1. How many processes does each case actually start, including helper scripts, launchers and
+   cleanup, and how does the Windows cost compare with the design budget?
+2. Which expensive setup still runs in a constructor or per-case hook instead of once per run?
+3. Where can the fixture write the final state directly or call compiled logic in process
+   instead of spawning a shell to replay setup?
+4. Which files, rows, bytes or loop iterations can you remove while keeping the same failure
+   observable?
+5. Which sleeps or polling delays remain, and can you advance each deadline with the planned
+   fake clock or wait for a signal instead?
+6. Do assertions check the decision or outcome without pinning exact command text, with real
+   CLI behaviour confined to its contract project?
+7. Where do the fixture and product code repeat a read, hash or git query before anything
+   relevant can change?
+8. Which loop rescans a collection or tree per item, and can one pass or an index replace it?
+9. Which serial awaits or global locks make independent cases wait for each other?
+10. Does the limiter fit the children actually reached through all helpers, or does a narrow
+    lane still serialize work that now runs in process?
+11. Which rows or fixture calls rebuild identical inputs, and can they reuse one verified
+    output for the same source and build properties?
+12. Does the executed filter select just the intended classes and cases, including parameter
+    rows and any matches introduced by wildcards?
+
+### Review
+
+1. Does tracing one case through setup, product code and cleanup support the claimed start
+   count, including launcher children and the cost a Linux-only budget would miss on Windows?
+2. What proves that costly repository, database, broker or host setup runs once and each case
+   still has isolated state?
+3. Which assertion needs the fixture's setup history, and could direct construction reach
+   the same state more cheaply?
+4. What boundary justifies the fixture size, and would a smaller input still catch the bug?
+5. Could a slower host flip the verdict through a sleep, polling interval or real deadline,
+   and where does the test control time or observe completion?
+6. Would an equivalent in-process implementation pass the assertions, and what justifies
+   each real CLI call outside the dedicated contract project?
+7. Which supported change between reads would invalidate the first answer and require a
+   second lookup?
+8. Which loops or repeated queries would make the walk quadratic as the fixture grows?
+9. What shared state or ordering requirement prevents the longest serial steps from overlapping?
+10. Do the actual children and resource use justify any time spent waiting in a narrow
+    limiter lane under the [test concurrency rules](testing-and-build.md#preserved-gotcha-18)?
+11. Does each cold build have distinct inputs or a build-specific behaviour to prove?
+12. Which invariant needs every selected class, and do the filter and fresh results agree
+    on that scope?
+
 ## Existing work and measurement provenance
 
 The Antiphon board was checked on 2026-10-23; reuse these cards rather than filing duplicates:

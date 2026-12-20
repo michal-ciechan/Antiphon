@@ -105,6 +105,8 @@ internal static class ReviewTriggerRepoFile
                     "maxChangedLines" => settings with { MaxChangedLines = Positive(value) },
                     "sizeAction" => settings with { SizeAction = Scalar(value) is var action && ReviewSizeActions.IsKnown(action)
                         ? action : throw new FormatException("Expected sizeAction to be command or label.") },
+                    "reRequest" => settings with { ReRequest = Scalar(value) is var mode && ReviewReRequestModes.IsKnown(mode)
+                        ? mode : throw new FormatException("Expected reRequest to be nothing or rerun.") },
                     "skipLabels" => settings with { SkipLabels = List(value) },
                     "skipAuthors" => settings with { SkipAuthors = Authors(value, "skipAuthors") },
                     "onlyAuthors" => settings with { OnlyAuthors = Authors(value, "onlyAuthors") },

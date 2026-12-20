@@ -119,11 +119,13 @@ public sealed class CheckpointOutputLedger(CheckpointCleanupContext context)
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return 0; }
     }
 
-    public string? Check(string root)
+    public string? Check(string root) => Check(root, trackedChecked: false);
+
+    private string? Check(string root, bool trackedChecked)
     {
         try
         {
-            var preflight = SafeWrite.Preflight(root, [root]);
+            var preflight = SafeWrite.Preflight(root, [root], null, null, tracked: !trackedChecked);
             if (preflight is not null) return preflight;
             if (!Io.FileExists(Path.Combine(root, Ledger))) return "output-ledger-missing";
             if (!SafeWrite.WasCreated(root)) return "output-memory-authority-missing; left in place: " + root + "; remove it manually";
@@ -138,9 +140,14 @@ public sealed class CheckpointOutputLedger(CheckpointCleanupContext context)
         { return "output-inventory-failed"; }
     }
 
-    public string? Remove(string root, bool dryRun = false)
+    public string? Remove(string root, bool dryRun = false) => Remove(root, dryRun, trackedChecked: false);
+
+    // One tracked-path lookup per removal (owner decision 2026-12-17): the root's, made by Check unless the delete
+    // that called this already made it (trackedChecked). An entry is under the root, so the root's answer covers it;
+    // every entry still gets its link and containment preflight and its creation-record check.
+    internal string? Remove(string root, bool dryRun, bool trackedChecked)
     {
-        var refusal = Check(root);
+        var refusal = Check(root, trackedChecked);
         if (refusal is not null || dryRun) return refusal;
         // No recursive deletion: an unrecorded late addition keeps its directory alive.
         var entries = Inventory(root).Keys.Append(Ledger).OrderByDescending(path => path.Count(c => c == '/')).ToList();
@@ -163,7 +170,7 @@ public sealed class CheckpointOutputLedger(CheckpointCleanupContext context)
         // unlink. Preflight already names tracked, link, and git outcomes.
         // A content or creation-record mismatch is a different fact.
         var stage = directory ? "directory" : "file";
-        if (SafeWrite.Preflight(root, [full]) is { } preflight)
+        if (SafeWrite.Preflight(root, [full], null, null, tracked: false) is { } preflight)
             return PerEntryRefusal(full, stage, "preflight=" + preflight);
         if (!SafeWrite.MatchesCreation(full))
             return PerEntryRefusal(full, stage, "content-or-creation-record-mismatch");

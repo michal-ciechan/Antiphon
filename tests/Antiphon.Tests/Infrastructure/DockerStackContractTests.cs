@@ -21,18 +21,18 @@ public sealed class DockerStackContractTests
     public void Server2_workspace_slot_setting_survives_named_deployment_phases()
     {
         var source = Text("scripts/c590-remote.sh");
-        source.ShouldContain("runner_workspace_slots_enabled() {");
-        source.ShouldContain("if ($0 != key \"=true\" && $0 != key \"=false\") invalid=1");
+        source.ShouldContain("runner_workspace_slots_setting() {");
+        source.ShouldContain("if ($0 != key \"=\" value || value !~ pattern || value + 0 > 2147483647) invalid=1");
         source.ShouldContain("if (invalid || count > 1) exit 2");
-        source.ShouldContain("print count == 0 ? \"false\" : value");
-        source.ShouldContain("PhoneHome__WorkspaceSlots__Enabled=\"$(runner_workspace_slots_enabled \"$SERVER2_ENV\")\"");
-        source.ShouldContain("PhoneHome__WorkspaceSlots__Enabled=\"$(runner_workspace_slots_enabled \"$SERVER2_TEMP_ENV\")\"");
+        source.ShouldContain("print count == 0 ? default_value : value");
+        source.ShouldContain("PhoneHome__WorkspaceSlots__Enabled=\"$(runner_workspace_slots_setting \"$SERVER2_ENV\")\"");
+        source.ShouldContain("PhoneHome__WorkspaceSlots__Enabled=\"$(runner_workspace_slots_setting \"$SERVER2_TEMP_ENV\")\"");
         foreach (var function in new[] { "case_deploy_parent", "case_deploy_temp_runner" })
         {
             var start = source.IndexOf(function + "() {", StringComparison.Ordinal);
             var end = source.IndexOf("\n}", start, StringComparison.Ordinal);
             var body = source[start..end];
-            body.ShouldContain("workspace_slots_enabled=\"$(runner_workspace_slots_enabled ");
+            body.ShouldContain("workspace_slots_enabled=\"$(runner_workspace_slots_setting ");
             body.ShouldContain("PhoneHome__WorkspaceSlots__Enabled=$workspace_slots_enabled");
             body.IndexOf("workspace_slots_enabled=", StringComparison.Ordinal)
                 .ShouldBeLessThan(body.IndexOf("cat > \"$SERVER2_", StringComparison.Ordinal));

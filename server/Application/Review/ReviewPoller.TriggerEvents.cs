@@ -17,7 +17,8 @@ public sealed partial class ReviewPoller
     /// A debounced refresh. <paramref name="RepositoryKey"/> and <paramref name="Pr"/> name the lock its failure fallback takes (CARD-2479;
     /// GitHub #322: that PR's).
     /// </summary>
-    private sealed record PendingRefresh(DateTimeOffset Due, string Head, string? RepositoryKey, int Pr, Func<CancellationToken, Task> Refresh)
+    private sealed record PendingRefresh(DateTimeOffset Due, string Head, string? RepositoryKey, int Pr, Func<CancellationToken, Task> Refresh,
+        CancellationTokenSource Timer)
     {
         // A later delivery may replace the work while the first delivery's timer is still waiting.
         public CodeHostCallContext Calls { get; } = CodeHostCallContext.Current;
@@ -102,6 +103,54 @@ public sealed partial class ReviewPoller
     private async Task ApplyPrEventAsync(ReviewTriggerRoute route, int number, ReviewTrackedPr? tracked,
         ReviewTriggerAction action, ReviewWebhookEvent? evt, Tally tally, CancellationToken ct, bool afterDebounce = false)
     {
+        await ApplyPrEventCoreAsync(route, number, tracked, action, evt, tally, ct, afterDebounce);
+        // GitHub #334: an approval (or a dismissed review) on the code host is a gate input as well as a thread refresh. It is recorded as its
+        // own trigger decision, so the head's UpdateRun row does not swallow it.
+        if (action.HostReview is { } review && tracked is { State: ReviewTrackedState.Open })
+        {
+            using var attribution = CodeHostCallContext.Trigger(action, tracked.RunId);
+            await ApplyHostReviewAsync(route, number, tracked, review, ct);
+        }
+    }
+
+    /// <summary>
+    /// GitHub #334: plans what the approval does (as the poller), approves the gate as the approver when it decides it (the decision API's
+    /// checks apply: not the author, the repo permission, a moved head at the bot-round-limit gate), and shows it on the gate instead when
+    /// the decision is refused.
+    /// </summary>
+    private async Task ApplyHostReviewAsync(ReviewTriggerRoute route, int number, ReviewTrackedPr tracked, ReviewHostReviewHint review,
+        CancellationToken ct)
+    {
+        var plan = await WithServiceAsync(PollerActor, service => service.PlanHostApprovalAsync(tracked.RunId, review, ct));
+        var reason = plan.Reason;
+        if (plan is { ApproveGate: { } gateId, Note: { } note })
+        {
+            try
+            {
+                await WithServiceAsync(note.Login, service => service.DecideAsync(gateId, new GateDecisionRequest(ReviewGateDecision.Approve), note, ct));
+            }
+            catch (Exceptions.HttpException ex) when (ex.Code == "review_gate_decided")
+            {
+                reason = $"{plan.Reason}; the gate was already decided";
+            }
+            catch (Exceptions.HttpException ex)
+            {
+                var flagged = await WithServiceAsync(PollerActor, service => service.FlagHostApprovalAsync(gateId,
+                    note with { Action = ReviewHostApproval.Flagged }, $"It could not decide the gate: {ex.Message}", ct));
+                reason = $"{flagged.Reason} (approving was refused: {ex.Code})";
+            }
+        }
+
+        await using var scope = scopes.CreateAsyncScope();
+        var outcome = new ReviewTriggerOutcome(plan.Changed ? ReviewTriggerResult.UpdateRun : ReviewTriggerResult.Ignore, reason, null,
+            new ReviewTriggerRuleSettings(), new Dictionary<string, ReviewRuleOrigin>(), []);
+        await RecordDecisionAsync(scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>(), route.Repo, route.RepositoryId, number,
+            review.CommitSha ?? tracked.HeadSha, ReviewTriggerEvent.Approval, outcome, ct);
+    }
+
+    private async Task ApplyPrEventCoreAsync(ReviewTriggerRoute route, int number, ReviewTrackedPr? tracked,
+        ReviewTriggerAction action, ReviewWebhookEvent? evt, Tally tally, CancellationToken ct, bool afterDebounce)
+    {
         using var attribution = CodeHostCallContext.Trigger(action, tracked?.RunId);
         // A completed check reads the live PR. Refresh resolves the update policy if the head moved since this delivery.
         if (action.EventType is "check_run" or "check_suite" or "status")
@@ -121,6 +170,14 @@ public sealed partial class ReviewPoller
         var repo = route.Repo;
         var router = services.GetRequiredService<CodeHostRouter>();
         var binding = router.Resolve(repo.Host, repo.Repo, number, null, null);
+        if (action.Request is { } request)
+        {
+            var live = await ReadPrAsync(binding, route.RepositoryId, number, ct);
+            await HandleRequestAsync(services.GetRequiredService<IReviewPollingStore>(), decisions, services.GetRequiredService<IUnitOfWork>(),
+                router.AuditWrites(binding with { Target = binding.Target with { Repository = live.Repository } }),
+                repo, route.RepositoryId, live, request, route.Enrolled, tally, ct);
+            return;
+        }
         var trigger = ReviewWebhookEvents.Trigger(action);
         var trackedState = tracked?.State ?? ReviewTrackedState.None;
         var hint = ReviewWebhookEvents.Facts(evt);
@@ -310,6 +367,17 @@ public sealed partial class ReviewPoller
                         return;
                     if (tracked.State == ReviewTrackedState.ClosedWithPr && pr.State != CodeHostPullRequestState.Open)
                         return;
+                    if (pr.State == CodeHostPullRequestState.Open && pr.RequestedReviewers.Count > 0)
+                    {
+                        var services = scope.ServiceProvider;
+                        var audited = services.GetRequiredService<CodeHostRouter>().AuditWrites(
+                            binding with { Target = binding.Target with { Repository = pr.Repository } });
+                        // The group's repository lease (above) already orders this with commands and manual rounds.
+                        if (await ReconcileRequestAsync(services.GetRequiredService<IReviewPollingStore>(),
+                            services.GetRequiredService<IReviewTriggerStore>(), services.GetRequiredService<IUnitOfWork>(),
+                            audited, repo, tracked.RepositoryId, OpenPr(tracked.Pr, pr), run, tally, ct, enrolled: false))
+                            return;
+                    }
                     var evt = pr.State != CodeHostPullRequestState.Open ? ReviewTriggerEvent.Closed
                         : tracked.State == ReviewTrackedState.ClosedWithPr ? ReviewTriggerEvent.Reopened
                         : SameHead(pr.HeadSha, run.HeadSha) ? ReviewTriggerEvent.Other : ReviewTriggerEvent.Synchronize;
@@ -333,7 +401,7 @@ public sealed partial class ReviewPoller
                 }, ct);
             }
             // A group whose runs were all skipped (their repository is gone) did nothing worth reporting per pass.
-            if (tally.Refreshed > 0 || tally.Error is not null)
+            if (tally.Refreshed > 0 || tally.Commands > 0 || tally.Error is not null)
                 results.Add(tally.ToDto());
         }
     }
@@ -357,7 +425,7 @@ public sealed partial class ReviewPoller
 
     private static CodeHostOpenPullRequest OpenPr(int number, CodeHostPullRequest pr) =>
         new(number, pr.Title, pr.AuthorLogin, pr.IsDraft, pr.BaseRef, pr.HeadSha, pr.Labels ?? [], pr.UpdatedAt ?? DateTime.MinValue)
-            { AuthorAssociation = pr.AuthorAssociation };
+            { AuthorAssociation = pr.AuthorAssociation, RequestedReviewers = pr.RequestedReviewers };
 
     private static ReviewTriggerFacts Facts(CodeHostPullRequest pr) =>
         new(pr.AuthorLogin, pr.IsDraft, pr.BaseRef, pr.Labels ?? [], pr.HeadSha, AuthorAssociation: pr.AuthorAssociation);
@@ -546,9 +614,10 @@ public sealed partial class ReviewPoller
             var running = _pendingRefreshes.TryGetValue(id, out var previous);
             if (running && !reset && SameHead(previous!.Head, head))
                 return;
-            _pendingRefreshes[id] = new(due, head, repositoryKey, pr, refresh);
+            var timer = previous?.Timer ?? CancellationTokenSource.CreateLinkedTokenSource(_refreshLifetime.Token);
+            _pendingRefreshes[id] = new(due, head, repositoryKey, pr, refresh, timer);
             if (!running)
-                _ = RunPendingRefreshAsync(id, _refreshLifetime.Token);
+                _ = RunPendingRefreshAsync(id, timer, timer.Token);
         }
     }
 
@@ -649,7 +718,18 @@ public sealed partial class ReviewPoller
         }
     }
 
-    private async Task RunPendingRefreshAsync(Guid id, CancellationToken ct)
+    private void CancelPendingRefresh(Guid id)
+    {
+        lock (_debounceGate)
+            if (_pendingRefreshes.Remove(id, out var pending))
+                pending.Timer.Cancel();
+    }
+
+    /// <summary>
+    /// Waits for and runs the run's debounced refresh. <paramref name="ct"/> is <paramref name="timer"/>'s token: shutdown or a
+    /// GitHub #307 review request (<see cref="CancelPendingRefresh"/>) cancels it.
+    /// </summary>
+    private async Task RunPendingRefreshAsync(Guid id, CancellationTokenSource timer, CancellationToken ct)
     {
         PendingRefresh? ran = null;
         try
@@ -660,6 +740,7 @@ public sealed partial class ReviewPoller
                 TimeSpan delay;
                 lock (_debounceGate)
                 {
+                    ct.ThrowIfCancellationRequested();
                     pending = _pendingRefreshes[id];
                     delay = pending.Due - time.GetUtcNow();
                     if (delay <= TimeSpan.Zero)
@@ -688,6 +769,13 @@ public sealed partial class ReviewPoller
                 using var attribution = ran.Calls.Enter();
                 await AnnounceMissedRoundAsync(id, ran, ct);
             }
+        }
+        finally
+        {
+            lock (_debounceGate)
+                if (_pendingRefreshes.GetValueOrDefault(id)?.Timer == timer)
+                    _pendingRefreshes.Remove(id);
+            timer.Dispose();
         }
     }
 

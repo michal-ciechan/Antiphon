@@ -117,5 +117,13 @@ poll when none are kept for the head or the kept ones are still pending or faile
 (10) or more minutes ago. So its badge, `clean:` and the team chaser (chasers.md) see where CI stands, and the open gate's panel on the
 run page lists the required checks for the approver. With `WaitForChecks: off` they read `off` and nothing is asked of the host.
 
+GitHub #333: checks that could not be read (`CI unknown`, for example a 404 on branch protection before CARD-2557) are never
+settled, so they are read again on each refresh and due poll. The badge shows them as `❔ CI unknown`, `checks:unknown` finds them,
+and the list API marks them `unknown: true`. A run **behind** the PR head (new commits started no round: the bot-round-limit gate
+holds them, a trigger rule refused the round, or rounds are paused) reads its checks too, on each sync and poll at most every
+`GateChecksRefreshMinutes`. It reads the reviewed head's again while they are not settled, and the latest head's beside them, as
+`checks.latest`. When the reviewed head's could not be read, the latest head's say where CI stands for the badge
+(`❔ reviewed head: CI unknown · latest head: ✅ CI 3/3 passed`), `clean:`, `checks:` and the team digest.
+
 A repo workflow that leaves `await-checks` out (an overlay that keeps the old `needs-human-approval[no] -> bot-approve` edge) approves
 without waiting, as before.

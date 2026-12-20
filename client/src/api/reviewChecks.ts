@@ -54,6 +54,11 @@ export interface CheckStats {
   shadowFinding?: number | null
   shadowUnverified?: number | null
   shadowNotApplicable?: number | null
+  /** GitHub #335: people's reactions on the check's findings in the window. */
+  reactionsPositive?: number
+  reactionsNegative?: number
+  /** GitHub #335: positive over positive and negative; null without any. */
+  reactionPrecision?: number | null
 }
 
 /** GitHub #202: the check on one run: why it was selected and its result. */

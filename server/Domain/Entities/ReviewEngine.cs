@@ -750,6 +750,12 @@ public sealed class ReviewFinding
     /// <summary>The code-host thread id that resolves it, when the host gave one.</summary>
     public string? ExternalThreadId { get; set; }
 
+    /// <summary>
+    /// GitHub #335: people's reactions on <see cref="ExternalCommentId"/> as the last sync read them (who, which, when, removed), with how
+    /// many the comment had, as JSON; null until a reaction was seen.
+    /// </summary>
+    public string? ReactionsJson { get; set; }
+
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
     public List<ReviewFindingEvent> Events { get; set; } = [];
@@ -814,7 +820,10 @@ public sealed class ReviewLearnSignal
 {
     public Guid Id { get; set; }
 
-    /// <summary><c>reply-intent</c> (a classified reply) or <c>reply-intent-correction</c> (a person corrected one).</summary>
+    /// <summary>
+    /// <c>reply-intent</c> (a classified reply) or <c>reply-intent-correction</c> (a person corrected one). GitHub #335: <c>reaction</c>,
+    /// a person's reaction on the finding's comment, whose <see cref="Confidence"/> is the weight it counts toward a proposal.
+    /// </summary>
     public string Kind { get; set; } = "";
 
     public Guid RunId { get; set; }
@@ -902,6 +911,12 @@ public sealed class ReviewGate
 
     /// <summary>"Not me" passes, in order; random assignment skips these logins.</summary>
     public List<ReviewGatePass> Passes { get; set; } = [];
+
+    /// <summary>
+    /// GitHub #334: a person's approval on the code host seen at this gate (JSON: login, review id, approved head, what it did); null when
+    /// none was seen.
+    /// </summary>
+    public string? HostApprovalJson { get; set; }
 }
 
 /// <summary>One "not me" on a gate (design 11.3).</summary>

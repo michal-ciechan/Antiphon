@@ -25,11 +25,23 @@ namespace Antiphon.Tests.Checkpoints;
 [ExecutionPriority(TUnit.Core.Enums.Priority.High)]
 public sealed class CheckpointWarmBuildTests : CheckpointTestBase
 {
+    // Custody's tracked-path question for this test's fixture repositories comes from the shared in-memory model
+    // (group-110 round 37): every output here is untracked by construction, and the real index cache's answers are
+    // pinned in the contracts (CheckpointGitFidelityTests.tracked_path_answers_alike,
+    // SafeDeleteTrackedPathDifferentialTests). The repositories stay real for the source capture.
+    private CustodyCheckouts? _custody;
+
+    private CustodyCheckouts Custody => _custody ??= CustodyCheckouts.Answer();
+
+    [After(Test)]
+    public void DisposeCustody() => _custody?.Dispose();
+
     [Test]
     public void intermediate_cache_is_shared_by_matching_builds_and_survives_bin_cleanup()
     {
         var root = TempDir();
         LibGit2Sharp.Repository.Init(root);
+        Custody.Model(root);
         const string project = "App/App.csproj";
         Directory.CreateDirectory(Path.Combine(root, "App"));
 
@@ -765,6 +777,7 @@ public sealed class CheckpointWarmBuildTests : CheckpointTestBase
         LibGit2Sharp.Commands.Stage(repo, [".gitignore", SealFixture.Project, "App/Graph.props", "source.txt"]);
         var author = new LibGit2Sharp.Signature("Checkpoint Test", "checkpoint@example.invalid", DateTimeOffset.UtcNow);
         repo.Commit("seed", author, author, new LibGit2Sharp.CommitOptions());
+        Custody.Model(root, ".gitignore", SealFixture.Project, "App/Graph.props", "source.txt");
         File.WriteAllText(Path.Combine(root, "ledger-input.txt"), "original input");
         var source = sourceMode == SourceEvidence.HeadMode
             ? SourceSnapshot.CaptureHead(root)
@@ -1113,9 +1126,10 @@ public sealed class CheckpointWarmBuildTests : CheckpointTestBase
         }
     }
 
-    private static SourceObservation Arrange(string root)
+    private SourceObservation Arrange(string root)
     {
         LibGit2Sharp.Repository.Init(root);
+        Custody.Model(root);
         return new SourceObservation(new string('a', 40), 0, "source fingerprint", DateTimeOffset.UtcNow, "known");
     }
 

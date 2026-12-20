@@ -443,6 +443,52 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
         problem.GetProperty("code").GetString().ShouldBe(code);
     }
 
+    /// <summary>
+    /// GitHub #333: a run held behind at the bot-round-limit gate kept "CI unknown" from a read error (a 404 on branch protection, before
+    /// the fix). A sync now reads the reviewed head's checks again, and the new head's beside them, so the run's checks, its clean mark and
+    /// the team digest no longer show the old error.
+    /// </summary>
+    [Test]
+    public async Task GH333_a_sync_reads_the_checks_of_a_run_held_behind_again_and_the_new_heads_beside_them(CancellationToken ct)
+    {
+        var newHead = new string('e', 40);
+        factory.Host.Checks[newHead] = [new CodeHostCheck("build", CodeHostCheckState.Passed)];
+        factory.Host.RequiredChecks = ["build"];
+        try
+        {
+            using var client = factory.CreateClient();
+            var seeded = await SeedAsync(ct);
+            var stale = ReviewWalk.ToJson(new ReviewRunChecksDto(ReviewedHead, "pending", 0, 0,
+                "CI unknown: cannot read the required checks (GET branches/main/protection: HTTP 404)", SeedTime, []));
+            await using (var scope = factory.Services.CreateAsyncScope())
+            {
+                await scope.ServiceProvider.GetRequiredService<AppDbContext>().ReviewRuns.Where(run => run.Id == seeded.RunId)
+                    .ExecuteUpdateAsync(set => set.SetProperty(run => run.ChecksJson, stale), ct);
+            }
+
+            seeded.Pr.Push(newHead, [], "");
+            using var sync = await client.PostAsync($"/api/review-runs/{seeded.RunId}/refresh", null, ct);
+            sync.StatusCode.ShouldBe(HttpStatusCode.Accepted, await sync.Content.ReadAsStringAsync(ct));
+
+            var run = await RunAsync(seeded.RunId, ct);
+            run.BehindHeadSha.ShouldBe(newHead);
+            var checks = ReviewChecksWait.Snapshot(run.ChecksJson, ReviewedHead).ShouldNotBeNull();
+            (checks.State, checks.Unknown).ShouldBe(("none", false), "the reviewed head is read again: the host reports no checks there, not a 404");
+            var latest = checks.Latest.ShouldNotBeNull();
+            (latest.HeadSha, latest.State, latest.Passed, latest.Total).ShouldBe((newHead, "passed", 1, 1));
+
+            var listed = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs?q={Uri.EscapeDataString("repo:" + Repo + " behind:true")}", ct);
+            var row = listed.GetProperty("items").EnumerateArray().Single(r => r.GetProperty("id").GetGuid() == seeded.RunId);
+            row.GetProperty("checks").GetProperty("latest").GetProperty("headSha").GetString().ShouldBe(newHead);
+            row.GetProperty("checks").GetProperty("unknown").GetBoolean().ShouldBeFalse();
+        }
+        finally
+        {
+            factory.Host.Checks.TryRemove(newHead, out _);
+            factory.Host.RequiredChecks = null;
+        }
+    }
+
     private async Task<Seeded> SeedAsync(CancellationToken ct, string nodeId = "human-review",
         ReviewGateKind kind = ReviewGateKind.ReviewGate, string routeOutcome = ReviewRoundsPolicy.RouteBotRoundLimit, string? repositoryKey = null)
     {

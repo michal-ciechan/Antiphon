@@ -174,6 +174,10 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         context.Registry.Content(path);
 
     public string? Preflight(string repository, IReadOnlyCollection<string> roots, string? gitExecutable = null, int? timeoutMs = null)
+        => Preflight(repository, roots, gitExecutable, timeoutMs, tracked: true);
+
+    // tracked false: the operation already asked the tracked-path question for these roots (or a root containing them).
+    internal string? Preflight(string repository, IReadOnlyCollection<string> roots, string? gitExecutable, int? timeoutMs, bool tracked)
     {
         foreach (var root in roots)
         {
@@ -182,10 +186,19 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
                 return link;
         }
 
-        return SafeDelete.PreflightRoots(repository, roots, gitExecutable, timeoutMs);
+        return SafeDelete.PreflightRoots(repository, roots, gitExecutable, timeoutMs, null, tracked);
     }
 
-    public string? Refusal(string path, WriteOwnership ownership)
+    public string? Refusal(string path, WriteOwnership ownership) => Refusal(path, ownership, tracked: true);
+
+    // One tracked-path lookup per write (owner decision 2026-12-17): the write's first check asks it (tracked true);
+    // the parent re-walk before the temporary and the CARD-1199 recheck after it (tracked false) repeat every other
+    // check (root, links, existence, creation record) but not the lookup. A path that becomes tracked between them is
+    // the accepted residue. The lookup takes the destination (an entry equal or under) and each missing ancestor up to
+    // the first existing entry (an entry equal: a deleted tracked file there) in the one query: the parent walk then
+    // creates those directories without asking again, so a deleted tracked file a/b refuses a write to a/b/c here,
+    // while an unrelated tracked a/x does not.
+    internal string? Refusal(string path, WriteOwnership ownership, bool tracked)
     {
         var full = Canonical(path);
         if (full is null)
@@ -195,7 +208,8 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         var link = LinkRefusal(full);
         if (link is not null)
             return link;
-        var git = SafeDelete.PreflightRoots(full, [full], ownership.GitExecutable, ownership.GitTimeoutMilliseconds);
+        var git = SafeDelete.PreflightRoots(full, [full], ownership.GitExecutable, ownership.GitTimeoutMilliseconds, null, tracked,
+            tracked ? MissingAncestors(full) : null);
         if (git is not null)
             return git;
         if (!Io.Exists(full))
@@ -209,16 +223,25 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         return "unrecorded-existing";
     }
 
-    public string? Text(string path, string content, WriteOwnership ownership)
+    public string? Text(string path, string content, WriteOwnership ownership) =>
+        Text(path, content, ownership, firstCheckMade: false);
+
+    // firstCheckMade: the caller has itself just made this write's first check and nothing was written since: either
+    // Refusal(path, ownership) answered null, or (a missing destination, Append) every AllowExisting check passed and
+    // the path held no entry, which is all Refusal decides for it. Only that repeat is skipped. The parent walk
+    // (CreateDirectory) still runs before the temporary is created, and the CARD-1199 recheck after it.
+    internal string? Text(string path, string content, WriteOwnership ownership, bool firstCheckMade)
     {
-        var reason = Refusal(path, ownership);
+        var reason = firstCheckMade ? null : Refusal(path, ownership);
         if (reason is not null)
             return reason;
-        var full = Canonical(path)!;
+        var full = Canonical(path);
+        if (full is null)
+            return "path-unsafe";
         var directory = Path.GetDirectoryName(full);
         if (!string.IsNullOrEmpty(directory))
         {
-            reason = CreateDirectory(directory, ownership);
+            reason = CreateDirectory(directory, ownership, tracked: false);
             if (reason is not null)
                 return reason;
         }
@@ -229,7 +252,7 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         try
         {
             WriteTemporary(temporary, payload);
-            reason = Refusal(full, ownership);
+            reason = Refusal(full, ownership, tracked: false);
             if (reason is not null)
                 return reason;
             armed = true;
@@ -257,7 +280,7 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         var directory = Path.GetDirectoryName(full);
         if (!string.IsNullOrEmpty(directory))
         {
-            reason = CreateDirectory(directory, ownership);
+            reason = CreateDirectory(directory, ownership, tracked: false);
             if (reason is not null)
                 return reason;
         }
@@ -268,7 +291,7 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         try
         {
             WriteTemporary(temporary, payload);
-            reason = Refusal(full, ownership);
+            reason = Refusal(full, ownership, tracked: false);
             if (reason is not null)
                 return reason;
             armed = true;
@@ -295,8 +318,9 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         var full = Canonical(path)!;
         if (Io.DirectoryExists(full))
             return "unrecorded-existing";
+        // AllowExisting and the two reads above are Text's first check for a missing destination.
         if (!Io.FileExists(full))
-            return Text(path, content, ownership);
+            return Text(path, content, ownership, firstCheckMade: true);
         Io.AppendText(full, content);
         Remember(full);
         RecordContent(full);
@@ -312,7 +336,7 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         var directory = Path.GetDirectoryName(full);
         if (!string.IsNullOrEmpty(directory))
         {
-            reason = CreateDirectory(directory, ownership);
+            reason = CreateDirectory(directory, ownership, tracked: false);
             if (reason is not null)
                 return reason;
         }
@@ -344,7 +368,10 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         return memory.ToArray();
     }
 
-    public string? CreateDirectory(string path, WriteOwnership ownership)
+    public string? CreateDirectory(string path, WriteOwnership ownership) => CreateDirectory(path, ownership, tracked: true);
+
+    // tracked false: the parent walk of a write that already asked the tracked-path question for its destination.
+    private string? CreateDirectory(string path, WriteOwnership ownership, bool tracked)
     {
         var full = Canonical(path);
         if (full is null)
@@ -357,7 +384,7 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
             return null;
         }
 
-        var reason = Refusal(full, ownership);
+        var reason = Refusal(full, ownership, tracked);
         if (reason is not null)
             return reason;
         Io.CreateDirectory(full);
@@ -379,7 +406,12 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
             context.Registry.RecordFreshRoot(full, made.Changed);
         Remember(full);
         RecordContent(full);
-        return Text(Path.Combine(full, ".checkpoint-output-owner.json"), Guid.NewGuid().ToString("N"), Under(full));
+        // The marker sits under the directory whose tracked-path lookup was just made: its first check repeats every
+        // other check but not the lookup (one lookup per CreateFreshDirectory).
+        var marker = Path.Combine(full, ".checkpoint-output-owner.json");
+        reason = Refusal(marker, Under(full), tracked: false);
+        if (reason is not null) return reason;
+        return Text(marker, Guid.NewGuid().ToString("N"), Under(full), firstCheckMade: true);
     }
 
     public string? OpenCreate(string path, WriteOwnership ownership, out Stream? stream)
@@ -392,7 +424,7 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         var directory = Path.GetDirectoryName(full);
         if (!string.IsNullOrEmpty(directory))
         {
-            reason = CreateDirectory(directory, ownership);
+            reason = CreateDirectory(directory, ownership, tracked: false);
             if (reason is not null)
                 return reason;
         }
@@ -414,7 +446,7 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         var directory = Path.GetDirectoryName(full);
         if (!string.IsNullOrEmpty(directory))
         {
-            reason = CreateDirectory(directory, ownership);
+            reason = CreateDirectory(directory, ownership, tracked: false);
             if (reason is not null)
                 return reason;
         }
@@ -435,7 +467,7 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         var directory = Path.GetDirectoryName(full);
         if (!string.IsNullOrEmpty(directory))
         {
-            reason = CreateDirectory(directory, ownership);
+            reason = CreateDirectory(directory, ownership, tracked: false);
             if (reason is not null)
                 return reason;
         }
@@ -530,7 +562,18 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
         var link = LinkRefusal(full);
         if (link is not null)
             return link;
-        return SafeDelete.PreflightRoots(full, [full], ownership.GitExecutable, ownership.GitTimeoutMilliseconds);
+        return SafeDelete.PreflightRoots(full, [full], ownership.GitExecutable, ownership.GitTimeoutMilliseconds, null, tracked: true,
+            MissingAncestors(full));
+    }
+
+    // Each ancestor the write's parent walk would create: every one up to (not including) the first that exists as any
+    // entry.
+    private List<string> MissingAncestors(string full)
+    {
+        var paths = new List<string>();
+        for (var parent = Path.GetDirectoryName(full); !string.IsNullOrEmpty(parent) && !Io.Exists(parent); parent = Path.GetDirectoryName(parent))
+            paths.Add(parent);
+        return paths;
     }
 
     private string? LinkRefusal(string path)

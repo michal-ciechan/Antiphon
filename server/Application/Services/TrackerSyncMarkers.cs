@@ -107,6 +107,17 @@ public static partial class TrackerSyncMarkers
             _ => null
         };
 
+    /// <summary>The card status a <c>status:*</c> label in the forward order names, or null for any other label.</summary>
+    public static CardStatus? StatusOfLabel(string label) =>
+        label.Trim().ToLowerInvariant() switch
+        {
+            "status:backlog" => CardStatus.Backlog,
+            "status:in-progress" => CardStatus.InProgress,
+            "status:review" => CardStatus.Review,
+            "status:done" => CardStatus.Done,
+            _ => null
+        };
+
     public static string? PriorityLabel(CardImportance importance) =>
         importance == CardImportance.Normal
             ? null

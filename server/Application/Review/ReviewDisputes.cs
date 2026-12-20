@@ -96,6 +96,10 @@ public static partial class ReviewDisputes
     public static ReviewFindingEvent? LatestDispute(ReviewFinding finding) =>
         finding.Events.Where(e => e.Action == ReviewFindingAction.Dispute).MaxBy(e => e.CreatedAt);
 
+    // A dispute can arrive during the host reads. Its settlement must cover it on the next IsPending check.
+    internal static DateTime SettlementTime(ReviewFinding finding, DateTime now) =>
+        LatestDispute(finding) is { } latest && latest.CreatedAt > now ? latest.CreatedAt : now;
+
     /// <summary>True for a disputed finding with no settlement since its latest dispute.</summary>
     public static bool IsPending(ReviewFinding finding)
     {
@@ -138,10 +142,15 @@ public static partial class ReviewDisputes
     /// settled or held the finding.
     /// </summary>
     public static bool ApplyAuthorPolicy(ReviewRun run, ReviewFinding finding, ReviewFindingEvent dispute, ReviewDisputeSettings? settings, DateTime now,
-        Action<ReviewFindingEvent> addEvent)
+        Action<ReviewFindingEvent> addEvent) =>
+        IsAuthor(run, dispute.ActorLogin) && ApplyAuthorPolicyIfVerified(finding, dispute, settings, now, addEvent);
+
+    internal static bool ApplyAuthorPolicyIfVerified(ReviewFinding finding, ReviewFindingEvent dispute,
+        ReviewDisputeSettings? settings, DateTime now, Action<ReviewFindingEvent> addEvent)
     {
-        if (settings is null || dispute.Intent != ReviewReplyIntent.ByDesign || finding.Severity == ReviewSeverity.Blocker
-            || finding.Status != ReviewFindingStatus.Disputed || !IsAuthor(run, dispute.ActorLogin))
+        if (dispute.FindingId != finding.Id || settings is null
+            || dispute.Intent != ReviewReplyIntent.ByDesign || finding.Severity == ReviewSeverity.Blocker
+            || finding.Status != ReviewFindingStatus.Disputed)
             return false;
         switch (settings.AuthorMode())
         {
@@ -313,7 +322,8 @@ public static partial class ReviewDisputes
             ListOnGate(gate, finding, why);
             var link = runLink is null ? "" : $" ({runLink})";
             Add(finding, ReviewFindingAction.Reply,
-                $"Escalated: {why}, so a person settles this dispute on the review's disputed findings gate{link}.", Escalated, reply: true, now, addEvent);
+                $"Escalated: {why}, so a person settles this dispute on the review's disputed findings gate{link}.",
+                Escalated, reply: true, SettlementTime(finding, now), addEvent);
             outcomes.Add(new(finding.Key, Escalated, why));
         }
     }

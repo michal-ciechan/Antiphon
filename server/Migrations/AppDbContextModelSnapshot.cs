@@ -10774,6 +10774,9 @@ namespace Antiphon.Server.Migrations
                     b.Property<bool>("Posted")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("ReactionsJson")
+                        .HasColumnType("jsonb");
+
                     b.Property<int>("RoundRaised")
                         .HasColumnType("integer");
 
@@ -10927,6 +10930,9 @@ namespace Antiphon.Server.Migrations
                     b.Property<string>("Decision")
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
+
+                    b.Property<string>("HostApprovalJson")
+                        .HasColumnType("jsonb");
 
                     b.Property<int>("Iteration")
                         .HasColumnType("integer");

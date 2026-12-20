@@ -17,6 +17,7 @@ import { fmtAgo, personLabel, shortSha } from '../reviewFormat'
 import { useGateDecision } from '../useReview'
 import { ViaByoaMark } from '../../byoa/ViaByoaMark'
 import { decisionCopy, gateDecisions, viewerBlockReason } from './gateRules'
+import { HostApprovalNote } from './HostApprovalNote'
 
 /** A decided gate: what was decided, by whom (`decidedBy`), when, and the steer. */
 function DecidedGate({ gate, now }: { gate: ReviewGateDto; now: number }) {
@@ -126,6 +127,11 @@ export function GatePanel({
       <Box mb={4}>
         <GatePasses passes={gate.passes} now={now} note={!done} />
       </Box>
+      {gate.hostApproval && (
+        <Box mb={4}>
+          <HostApprovalNote note={gate.hostApproval} />
+        </Box>
+      )}
       <Box mb={6}>
         <GateReasonList reasons={gateReasonsOf(gate.reasons, gate.reasonDetails)} runId={run.id} />
       </Box>

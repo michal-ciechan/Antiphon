@@ -149,6 +149,29 @@ public sealed class ReviewTriggerResolverTests
     }
 
     [Test]
+    public void GH307_re_request_is_a_rule_field_and_review_request_teams_come_only_from_the_instance_rule()
+    {
+        var instance = Rule(ReviewTriggerScope.Instance, "instance",
+            new() { ReRequest = ReviewReRequestModes.Rerun, ReviewRequestTeams = ["acme/reviewers"] });
+        var repo = Rule(ReviewTriggerScope.Repo, "widgets",
+            new() { ReRequest = ReviewReRequestModes.Nothing, ReviewRequestTeams = ["acme/other"] });
+        var both = ReviewTriggerResolver.Decide(true, ReviewTrackedState.Open, Bob, ReviewTriggerEvent.Recheck, [instance, repo]).Effective;
+        both.ReRequest.ShouldBe(ReviewReRequestModes.Nothing, "a repo rule overrides the instance rule");
+        both.ReviewRequestTeams.ShouldBe(["acme/reviewers"], "only the instance rule names the teams");
+        ReviewTriggerResolver.Decide(true, ReviewTrackedState.Open, Bob, ReviewTriggerEvent.Recheck, [instance]).Effective.ReRequest
+            .ShouldBe(ReviewReRequestModes.Rerun);
+        ReviewTriggerResolver.Decide(true, ReviewTrackedState.Open, Bob, ReviewTriggerEvent.Recheck, []).Effective.ReRequest
+            .ShouldBeNull("no rule: the default, one reply");
+
+        var file = ReviewTriggerRepoFile.Parse("one", "triggers:\n  reRequest: rerun", DateTimeOffset.UnixEpoch, null);
+        file.Warnings.ShouldBeEmpty();
+        file.Triggers.ShouldNotBeNull().ReRequest.ShouldBe(ReviewReRequestModes.Rerun);
+        ReviewTriggerRepoFile.Parse("two", "triggers:\n  reRequest: Rerun", DateTimeOffset.UnixEpoch, null).Error
+            .ShouldNotBeNullOrWhiteSpace("one canonical spelling");
+        ReviewReRequestModes.IsKnown("again").ShouldBeFalse();
+    }
+
+    [Test]
     public void Malformed_yaml_retains_the_applied_blob_and_unknown_fields_warn()
     {
         var now = DateTimeOffset.UnixEpoch;

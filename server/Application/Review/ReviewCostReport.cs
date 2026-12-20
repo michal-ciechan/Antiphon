@@ -86,6 +86,7 @@ public static class ReviewCostReport
     {
         "push" => Push,
         "manual" or "another-round" or "recheck" => Command,
+        _ when ReviewCommand.RequestedBy(trigger) is not null => Command,
         _ => Other,
     };
 

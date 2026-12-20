@@ -178,6 +178,25 @@ public static class ReviewConversationReplies
         return chosen;
     }
 
+    internal static bool CanReceiveReply(ReviewFinding finding) =>
+        !finding.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase);
+
+    // Association can admit a reply, but only the live PR author can settle a dispute under accept or hold.
+    internal static bool NeedsPullRequestAuthor(IReadOnlyList<CodeHostConversationComment> comments,
+        IReadOnlyList<CodeHostSubmittedReview> reviews, string? postingLogin, ReviewDisputeSettings disputes)
+    {
+        var authorCanSettle = disputes.AuthorMode() is ReviewDisputeSettings.Accept or ReviewDisputeSettings.Hold;
+        bool NeedsAuthor(string login, string association) =>
+            !ReviewThreadSync.IsPostingIdentity(login, postingLogin)
+            && (authorCanSettle || !ReviewPoller.TrustedAssociations.Contains(association));
+
+        return comments.Any(c => NeedsAuthor(c.AuthorLogin, c.AuthorAssociation))
+            || reviews.Any(r => IsSubmitted(r) && NeedsAuthor(r.AuthorLogin, r.AuthorAssociation));
+    }
+
+    private static bool IsSubmitted(CodeHostSubmittedReview review) =>
+        SubmittedStates.Contains(review.State) && !string.IsNullOrWhiteSpace(review.Body);
+
     /// <summary>Records each trusted statement that names a non-external finding. The same host id is not recorded twice.</summary>
     /// <param name="disputes">
     /// GitHub #254: <c>Review:Policy:Disputes</c>, for the PR author's accepted-risk reply (<c>AuthorAcceptsRisk</c>, as on a thread) and
@@ -188,14 +207,14 @@ public static class ReviewConversationReplies
         ReviewReplyIntentSettings settings, DecisionChain? decisions, CompletionChain? completions, DateTime now,
         Action<ReviewFindingEvent> addEvent, Action<ReviewLearnSignal>? addSignal, CancellationToken ct, ReviewDisputeSettings? disputes = null)
     {
-        var own = findings.Where(f => !f.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase)).ToList();
+        var own = findings.Where(CanReceiveReply).ToList();
         var direct = new List<ReplySource>();
         var ambiguous = new List<ReplySource>();
         foreach (var comment in comments)
             Take(direct, ambiguous, own, "comment", comment.Id, comment.AuthorLogin, comment.AuthorAssociation, comment.CreatedAt, comment.Body, postingLogin, pullRequestAuthor, pullRequestKnown);
         foreach (var review in reviews)
         {
-            if (!SubmittedStates.Contains(review.State) || string.IsNullOrWhiteSpace(review.Body))
+            if (!IsSubmitted(review))
                 continue;
             Take(direct, ambiguous, own, "review", review.Id, review.AuthorLogin, review.AuthorAssociation, review.SubmittedAt, review.Body, postingLogin, pullRequestAuthor, pullRequestKnown);
         }
@@ -214,7 +233,8 @@ public static class ReviewConversationReplies
         }
 
         var pending = new List<PendingReply>();
-        foreach (var source in direct)
+        // Merge comments, submitted reviews and mapped statements before applying any of their effects.
+        foreach (var source in direct.OrderBy(s => s.At == DateTime.MinValue ? now : s.At))
         {
             foreach (var finding in source.Findings)
             {
@@ -237,6 +257,7 @@ public static class ReviewConversationReplies
         var replies = pending.Select(p => new ReviewPendingReply(p.Finding,
             new CodeHostThreadComment(p.SyntheticId, p.Source.Author, AnswerOf(p.Source.Statement), p.Source.At, null))).ToList();
         var classified = await ReviewReplyIntents.ClassifyAsync(replies, settings, decisions, completions, ct);
+        var recorded = new List<(ReviewFinding Finding, ReviewFindingEvent Reply, bool IsLiveAuthor)>(pending.Count);
         for (var i = 0; i < pending.Count; i++)
         {
             var item = pending[i];
@@ -264,8 +285,21 @@ public static class ReviewConversationReplies
             if (!item.Finding.Events.Contains(evt))
                 item.Finding.Events.Add(evt);
             addSignal?.Invoke(ReviewReplyIntents.Signal(run, item.Finding, evt, replies[i].Comment, classification, now));
-            // GitHub #254: the same effects as a thread reply, the author policy of a dispute (#228) included.
-            ReviewReplyEffects.Apply(run, item.Finding, evt, trusted: true, disputes, now, addEvent);
+            recorded.Add((item.Finding, evt, item.Source.IsLiveAuthor));
+        }
+
+        // A live author can settle a dispute opened earlier in this sync, at the author's own
+        // reply. An intervening deferral closes the finding before that reply can settle it.
+        var openedHere = new HashSet<ReviewFinding>();
+        foreach (var (finding, reply, isLiveAuthor) in recorded)
+        {
+            if (ReviewReplyEffects.ApplyStatus(finding, reply, trusted: true, disputes, now, addEvent))
+                openedHere.Add(finding);
+            if (!isLiveAuthor || reply.Intent != ReviewReplyIntent.ByDesign || !openedHere.Remove(finding))
+                continue;
+
+            var decisionAt = ReviewDisputes.SettlementTime(finding, now);
+            ReviewDisputes.ApplyAuthorPolicyIfVerified(finding, reply, disputes, decisionAt, addEvent);
         }
     }
 
@@ -294,7 +328,10 @@ public static class ReviewConversationReplies
     private static void Take(List<ReplySource> direct, List<ReplySource> ambiguous, List<ReviewFinding> own, string kind, string hostId,
         string author, string association, DateTime at, string body, string? postingLogin, string? pullRequestAuthor, bool pullRequestKnown)
     {
-        if (ReviewThreadSync.IsPostingIdentity(author, postingLogin) || !Trusted(author, association, pullRequestAuthor, pullRequestKnown))
+        var isLiveAuthor = pullRequestKnown && !string.IsNullOrWhiteSpace(pullRequestAuthor)
+            && string.Equals(author, pullRequestAuthor, StringComparison.OrdinalIgnoreCase);
+        if (ReviewThreadSync.IsPostingIdentity(author, postingLogin)
+            || (!isLiveAuthor && !ReviewPoller.TrustedAssociations.Contains(association)))
             return;
         foreach (var statement in Statements(body))
         {
@@ -305,7 +342,7 @@ public static class ReviewConversationReplies
             var binding = Bind(statement, own);
             if (binding is null)
                 continue;
-            var source = new ReplySource(kind, hostId, author, at, binding.Text, binding.Findings);
+            var source = new ReplySource(kind, hostId, author, isLiveAuthor, at, binding.Text, binding.Findings);
             (binding.Ambiguous ? ambiguous : direct).Add(source);
         }
     }
@@ -313,10 +350,6 @@ public static class ReviewConversationReplies
     /// <summary>GitHub #228: true for a statement that is a command, not a reply.</summary>
     public static bool IsCommand(string body) =>
         body.TrimStart().StartsWith('/') || ReviewCommand.Parse(body, ReviewPollingSettings.DefaultCommandPrefix) is not null;
-
-    private static bool Trusted(string author, string association, string? pullRequestAuthor, bool pullRequestKnown) =>
-        pullRequestKnown && !string.IsNullOrEmpty(pullRequestAuthor) && string.Equals(author, pullRequestAuthor, StringComparison.OrdinalIgnoreCase)
-        || ReviewPoller.TrustedAssociations.Contains(association);
 
     private static List<ReviewFinding> MatchKeys(string text, IReadOnlyList<ReviewFinding> findings)
     {
@@ -377,7 +410,8 @@ public static class ReviewConversationReplies
     private static string Synthetic(string kind, string hostId, string key) =>
         kind == "review" ? $"pr-review:{hostId}:{key}" : $"pr-comment:{hostId}:{key}";
 
-    private sealed record ReplySource(string Kind, string HostId, string Author, DateTime At, string Statement, IReadOnlyList<ReviewFinding> Findings);
+    private sealed record ReplySource(string Kind, string HostId, string Author, bool IsLiveAuthor, DateTime At, string Statement,
+        IReadOnlyList<ReviewFinding> Findings);
 
     private sealed record PendingReply(ReplySource Source, ReviewFinding Finding, string Marker, string SyntheticId);
 }

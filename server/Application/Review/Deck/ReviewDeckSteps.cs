@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Execution;
@@ -77,10 +78,9 @@ public static class ReviewDeckSteps
     /// needed), stored with code's slides written and the model's slides pending. Each pending slide is written the first time someone
     /// opens it (<see cref="WriteSlideAsync"/>).
     /// </summary>
-    internal static async Task<ReviewDeckGenerated> OutlineAsync(ReviewWalk walk, string chain, string source, string? createdBy, string kind,
-        CancellationToken ct)
+    private static async Task<ReviewDeckGenerated> OutlineAsync(ReviewWalk walk, string chain, ReviewDeckInputs inputs, string source,
+        string? createdBy, string kind, CancellationToken ct)
     {
-        var inputs = await InputsAsync(walk, null, ct);
         var prompt = await ReviewDeckPrompts.ForWalkAsync(walk, kind, ct);
         var draft = ReviewDeckBuilder.Prepare(inputs, walk.Services.GetRequiredService<ReviewFileClassifier>(), kind, prompt);
         var answered = await walk.Services.GetRequiredService<CompletionChain>().CompleteAsync(chain,
@@ -105,13 +105,9 @@ public static class ReviewDeckSteps
         return new ReviewDeckGenerated(deck, result.Problems, NodeUsage.From(answered.Calls, answered.CostUsd));
     }
 
-    /// <summary>
-    /// GitHub #218 (reopened): writes pending slide <paramref name="index"/> of an outline-first deck: one call that sends the deck so far
-    /// and asks for that slide's fields only, checked against the diff like a whole deck. Returns the slide and the call; the caller
-    /// stores it (under its own lock, so two slides written at once do not overwrite each other).
-    /// </summary>
-    internal static async Task<(DeckSlide Slide, CompletionChainResult Answered)> WriteSlideAsync(ReviewWalk walk, ReviewDeck deck, int index,
-        string chain, CancellationToken ct)
+    /// <summary>Write or regenerate a slide from its snapshot, then merge it into the latest story.</summary>
+    internal static async Task<(ReviewDeck Deck, int Calls, ReviewDeckSlideVersion? Version)> WriteSlideAsync(
+        ReviewWalk walk, ReviewDeck deck, int index, string chain, bool first, string? createdBy, CancellationToken ct)
     {
         var story = JsonSerializer.Deserialize<DeckStory>(deck.StoryJson, ReviewWalk.Json)
             ?? throw new InvalidOperationException("The deck's story cannot be read.");
@@ -125,34 +121,97 @@ public static class ReviewDeckSteps
         var inputs = await InputsAsync(walk, deck.FocusFile, ct);
         var prompt = await ReviewDeckPrompts.ForWalkAsync(walk, deck.Kind, ct);
         var draft = ReviewDeckBuilder.Prepare(inputs, walk.Services.GetRequiredService<ReviewFileClassifier>(), deck.Kind, prompt);
-        var request = ReviewDeckBuilder.SlideRequest(draft, story, index, section, first: true);
+        var request = ReviewDeckBuilder.SlideRequest(draft, story, index, section, first);
+        var operation = first ? "open" : "slide";
         var answered = await walk.Services.GetRequiredService<CompletionChain>().CompleteAsync(chain,
-            Timed(walk, request) with { CorrelationId = $"deck-open-{deck.Id:N}-{index + 1}" }, ReviewDeckBuilder.RejectSlideAnswer(section), 0, ct);
+            Timed(walk, request) with { CorrelationId = $"deck-{operation}-{deck.Id:N}-{index + 1}" }, ReviewDeckBuilder.RejectSlideAnswer(section), 0, ct);
         var head = inputs.HeadSha;
-        var (made, _) = await ReviewDeckBuilder.AssembleSlideAsync(draft, answered.Text, section, flowIndex,
+        var (made, problems) = await ReviewDeckBuilder.AssembleSlideAsync(draft, answered.Text, section, flowIndex,
             (path, token) => walk.ReadReviewFileAsync(head, path, token), ct);
         if (made is null)
             throw new FormatException($"The answer made no {slide.Kicker} slide.");
-        return (WithCoverageOverride(story, made), answered);
+        var input = answered.Calls.Sum(c => c.InputTokens);
+        var output = answered.Calls.Sum(c => c.OutputTokens);
+
+        // No row lock while the model or host is running. Use a fresh scope so even a tracked
+        // row from an earlier write cannot supply stale costs or parts after the lock is granted.
+        await using var scope = walk.Services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var decks = services.GetRequiredService<IReviewDeckStore>();
+        await using var transaction = await services.GetRequiredService<IUnitOfWork>().BeginAsync(ct);
+        if (!await services.GetRequiredService<IRowLocks>().LockAsync<ReviewDeck>(deck.Id, ct)
+            || await decks.FindAsync(deck.Id, ct) is not { } current)
+            throw new NotFoundException("Review deck", deck.Id);
+        var latest = DeckStory.Read(current.StoryJson)
+            ?? throw new ConflictException("The deck's story cannot be read.", "review_deck_unreadable");
+        var versions = ReviewDeckSlideVersion.Read(current.SlideVersionsJson);
+        var prior = versions.Where(v => v.Slide == index).ToList();
+        // A first write changes Pending. A regeneration adds a version even for identical prose.
+        // Questions can also refresh the summary's risk and invalidate an in-flight answer.
+        if (latest.FindingEvidence != story.FindingEvidence
+            || (latest.Pending?.Contains(index) == true) != (story.Pending?.Contains(index) == true)
+            || prior.Count != ReviewDeckSlideVersion.Read(deck.SlideVersionsJson).Count(v => v.Slide == index)
+            || index >= latest.Slides.Count || ReviewWalk.ToJson(latest.Slides[index]) != ReviewWalk.ToJson(slide)
+            || ReviewDeckBuilder.FlowsBefore(latest, index) != flowIndex)
+            throw new ConflictException("The slide or its evidence changed. Refresh the deck and retry.", "review_deck_slide_conflict");
+
+        var updated = ReplaceSlide(latest, index, WithCoverageOverride(latest, made), draft);
+        ReviewDeckSlideVersion? version = null;
+        if (first)
+        {
+            current.StoryJson = ReviewWalk.ToJson(updated);
+            current.CostUsd += answered.CostUsd;
+            current.InputTokens += input;
+            current.OutputTokens += output;
+            current.Model ??= answered.ServedBy.ResolvedModel;
+            await decks.UpdateOpenedSlideAsync(deck.Id, current.StoryJson, answered.CostUsd, input, output, current.Model, ct);
+        }
+        else
+        {
+            if (prior.Count == 0)
+                versions.Add(new(index, 1, slide.Kicker, slide.Title, JsonSerializer.SerializeToElement(slide, ReviewWalk.Json),
+                    "deck", current.Model, 0, 0, 0m, current.CreatedBy, current.CreatedAt, []));
+            version = new(index, prior.Count == 0 ? 2 : prior.Max(v => v.Version) + 1, made.Kicker, made.Title,
+                JsonSerializer.SerializeToElement(made, ReviewWalk.Json), "regenerate", answered.ServedBy.ResolvedModel,
+                input, output, answered.CostUsd, createdBy, walk.Now(), problems);
+            versions.Add(version);
+            current.StoryJson = ReviewWalk.ToJson(updated with { Prompts = prompt.Stamp });
+            current.SlideVersionsJson = ReviewWalk.ToJson(versions);
+            current.RegenerationCostUsd += answered.CostUsd;
+            await decks.UpdateSlidesAsync(deck.Id, current.StoryJson, current.SlideVersionsJson, current.RegenerationCostUsd, ct);
+        }
+        await transaction.CommitAsync(ct);
+        if (!first)
+            prompt.Record(walk);
+        return (current, answered.Calls.Count, version);
+    }
+
+    // Apply to the latest stored story under the caller's lock. Regeneration also completes a pending slide.
+    private static DeckStory ReplaceSlide(DeckStory story, int index, DeckSlide written, ReviewDeckDraft draft)
+    {
+        var inputs = draft.Inputs;
+        var slides = story.Slides.ToList();
+        slides[index] = written;
+        var pending = story.Pending?.Where(p => p != index).ToList();
+        var evidence = ReviewDeckEvidence.Compatibility(story, inputs.FindingEvidence);
+        var updated = story with
+        {
+            Slides = slides,
+            Pending = pending is { Count: > 0 } ? pending : null,
+            FindingEvidence = evidence == DeckEvidenceCompatibility.Compatible ? inputs.FindingEvidence : null,
+        };
+        // Only a fresh Questions section plus refreshed chips and code risk can cover a changed
+        // set of findings. A different partial write (or an unknown source) stays history only.
+        if (written.Kicker != "Questions" || evidence is not (DeckEvidenceCompatibility.Compatible or DeckEvidenceCompatibility.FindingsChanged)
+            || slides.Count(s => s.Kicker == "Questions") != 1)
+            return updated;
+        return ReviewDeckBuilder.RefreshEvidence(updated, draft) with { FindingEvidence = inputs.FindingEvidence };
     }
 
     // Avoid repeating a large PR's complete path list on every slide written from the same diff as its outline.
     private static DeckSlide WithCoverageOverride(DeckStory story, DeckSlide slide) =>
         story.DiffCoverage is { } shared && slide.DiffCoverage is { } files && files.SequenceEqual(shared)
             ? slide.WithoutCoverage() : slide;
-
-    /// <summary>GitHub #218 (reopened): whether a deck's story still has slides an outline-first deck has not written.</summary>
-    internal static bool HasPending(string storyJson)
-    {
-        try
-        {
-            return JsonSerializer.Deserialize<DeckStory>(storyJson, ReviewWalk.Json)?.Pending is { Count: > 0 };
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
-    }
 
     /// <summary>GitHub #218: the run's deck generation setting for <paramref name="kind"/> (no viewer preference: the run's own).</summary>
     internal static ReviewDeckGenerationSetting SettingOf(ReviewWalk walk, string kind = ReviewerKind) =>
@@ -175,8 +234,8 @@ public static class ReviewDeckSteps
         var chain = walk.ChainName(node);
         try
         {
-            var made = await GenerateAsync(walk, chain, node.StringParam("focus"), NodeSource, execution.Id, null, ct, await PreviousAsync(walk, null, ct, kind),
-                kind: kind);
+            var inputs = await InputsAsync(walk, node.StringParam("focus"), ct);
+            var made = await GenerateAsync(walk, chain, inputs, NodeSource, execution.Id, null, kind, null, rebuild: false, outline: false, ct);
             return NodeResult.Ok(null, $"Deck written: {made.Deck.Slides} slides at {Short(made.Deck.HeadSha)}"
                     + (made.Problems.Count > 0 ? $"; {made.Problems.Count} model reference(s) dropped or downgraded" : ""),
                 new ReviewDeckNodeOutput(made.Deck.Id, made.Deck.Title, made.Deck.HeadSha, made.Deck.Slides, made.Problems), made.Usage);
@@ -189,18 +248,20 @@ public static class ReviewDeckSteps
     }
 
     /// <summary>
-    /// Builds, checks and stores one deck for the walk's iteration; <paramref name="focus"/> is a path or diff anchor, or null. GitHub #218
-    /// follow-up: with <paramref name="previous"/> (a deck of the same PR and kind at an earlier head) the deck is an incremental update of
-    /// it; <paramref name="rebuild"/> records a deck a person asked to write from scratch.
+    /// Builds, checks and stores one deck. Choose the generation path using the same evidence that
+    /// will stamp the result, including an automatic deck's not-yet-saved Publish verdict.
     /// </summary>
-    internal static async Task<ReviewDeckGenerated> GenerateAsync(ReviewWalk walk, string chain, string? focus, string source, Guid? executionId,
-        string? createdBy, CancellationToken ct, ReviewDeck? previous = null, bool rebuild = false, string kind = ReviewerKind)
+    internal static async Task<ReviewDeckGenerated> GenerateAsync(ReviewWalk walk, string chain, ReviewDeckInputs inputs, string source, Guid? executionId,
+        string? createdBy, string kind, Func<Guid, Task<bool>>? visible, bool rebuild, bool outline, CancellationToken ct)
     {
-        var inputs = await InputsAsync(walk, focus, ct);
+        var previous = rebuild ? null : await PreviousAsync(walk, kind, inputs.FindingEvidence, visible, ct);
+        if (outline && previous is null)
+            return await OutlineAsync(walk, chain, inputs, source, createdBy, kind, ct);
+
         var prompt = await ReviewDeckPrompts.ForWalkAsync(walk, kind, ct);
         var draft = ReviewDeckBuilder.Prepare(inputs, walk.Services.GetRequiredService<ReviewFileClassifier>(), kind, prompt);
-        if (!rebuild && previous is not null && ReviewDeckPrevious.Parse(previous) is { } parsed)
-            return await UpdateAsync(walk, chain, draft, parsed, source, executionId, createdBy, ct);
+        if (previous is not null)
+            return await UpdateAsync(walk, chain, draft, previous, source, executionId, createdBy, ct);
 
         var completions = walk.Services.GetRequiredService<CompletionChain>();
         var correlation = kind == ReviewerKind ? $"deck-{walk.Run.Id:N}-{walk.Iteration.Iteration}" : $"deck-{kind}-{walk.Run.Id:N}-{walk.Iteration.Iteration}";
@@ -252,8 +313,8 @@ public static class ReviewDeckSteps
     /// head whose story this engine can read, when <c>deck.incremental</c> is on (the default). <paramref name="visible"/> filters another
     /// run's decks by the viewer's read scope (null: the engine itself, every run of the PR).
     /// </summary>
-    internal static async Task<ReviewDeck?> PreviousAsync(ReviewWalk walk, Func<Guid, Task<bool>>? visible, CancellationToken ct,
-        string kind = ReviewerKind)
+    private static async Task<ReviewDeckPrevious?> PreviousAsync(ReviewWalk walk, string kind, string? currentKey,
+        Func<Guid, Task<bool>>? visible, CancellationToken ct)
     {
         if (!ReviewDeckIncrementalSettings.Of(walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy).Enabled)
             return null;
@@ -265,8 +326,10 @@ public static class ReviewDeckSteps
             if (header.RunId != walk.Run.Id && visible is not null && !await visible(header.RunId))
                 continue;
             // GitHub #218 (reopened): an outline-first deck with slides still pending holds placeholders, not slides to carry forward.
-            if (await store.FindAsync(header.Id, ct) is { } deck && ReviewDeckPrevious.Parse(deck) is not null && !HasPending(deck.StoryJson))
-                return deck;
+            if (await store.FindAsync(header.Id, ct) is { } deck && ReviewDeckPrevious.Parse(deck) is { } previous
+                && previous.Story.Pending is not { Count: > 0 })
+                return ReviewDeckEvidence.Compatibility(previous.Story, currentKey)
+                    is DeckEvidenceCompatibility.Compatible or DeckEvidenceCompatibility.DecisionsChanged ? previous : null;
         }
 
         return null;
@@ -398,7 +461,7 @@ public static class ReviewDeckSteps
     /// <summary>
     /// GitHub #218: <c>deck.generation: auto</c> on a graph without the deck node: when the run's <c>Publish</c> node succeeds, one deck call
     /// writes the deck (inside the publish step, so the call is in that execution's usage and trace), unless a deck already exists for
-    /// this head and prompt version. Any other setting, or a graph with the deck node (which decides itself), leaves the result alone.
+    /// this publication, head and prompt version. A graph with the deck node decides the reviewer deck itself.
     /// </summary>
     internal static async Task<NodeResult> AfterPublishAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, NodeResult result,
         CancellationToken ct)
@@ -421,35 +484,21 @@ public static class ReviewDeckSteps
     private static async Task<NodeResult> AutoKindAsync(ReviewWalk walk, ReviewNodeExecution execution, NodeResult result, string kind, CancellationToken ct)
     {
         var setting = SettingOf(walk, kind);
-        if (setting.Mode != ReviewDeckGenerationMode.Auto)
+        if (setting.Mode != ReviewDeckGenerationMode.Auto || result.Output is not PublishOutput publication)
             return result;
 
         var head = walk.WholeRange.HeadSha;
         var label = kind == ReviewerKind ? "Deck" : ReviewDeckKinds.LabelOf(kind);
-        await using (var scope = walk.Services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope())
-        {
-            string version;
-            try
-            {
-                version = (await ReviewDeckPrompts.ForWalkAsync(walk, kind, ct)).Version;
-            }
-            catch (Exception ex) when (ex is CodeHostException or InvalidOperationException)
-            {
-                version = ReviewDeckKinds.PromptVersionWithBudget(kind, DeckPolicy(walk)?.DiffChars);
-            }
-
-            var decks = scope.ServiceProvider.GetRequiredService<IReviewDeckStore>();
-            var cached = await decks.FindCachedAsync(walk.Run.Id, walk.Run.Subject.Repo,
-                walk.Run.Subject.PrNumber, head, kind, version, ct);
-            foreach (var header in cached)
-                if (header.RunId == walk.Run.Id && await ReviewDeckReadiness.CanReuseAsync(walk, decks, header, ct))
-                    return result;
-        }
+        var evidence = Evidence(walk, execution.Id, Findings(walk, publication.TrackedFindings ?? [],
+            publication.VerifiedByFinding, publication.AlsoChecksByFinding, published: true));
+        if (await CachedPublicationAsync(walk, kind, evidence, ct) is not null)
+            return result;
 
         try
         {
-            var made = await GenerateAsync(walk, ChainFor(walk, walk.Workflow), null, AutoSource, execution.Id, null, ct,
-                await PreviousAsync(walk, null, ct, kind), kind: kind);
+            var inputs = await InputsAsync(walk, null, evidence, ct);
+            var made = await GenerateAsync(walk, ChainFor(walk, walk.Workflow), inputs, AutoSource, execution.Id, null, kind, null,
+                rebuild: false, outline: false, ct);
             return result with
             {
                 Summary = $"{result.Summary}\n{label} written: {made.Deck.Slides} slides at {Short(head)} ("
@@ -471,13 +520,36 @@ public static class ReviewDeckSteps
         }
     }
 
+    private static async Task<ReviewDeck?> CachedPublicationAsync(ReviewWalk walk, string kind, ReviewDeckEvidence evidence, CancellationToken ct)
+    {
+        string version;
+        try
+        {
+            version = (await ReviewDeckPrompts.ForWalkAsync(walk, kind, ct)).Version;
+        }
+        catch (Exception ex) when (ex is CodeHostException or InvalidOperationException)
+        {
+            version = ReviewDeckKinds.PromptVersionWithBudget(kind, DeckPolicy(walk)?.DiffChars);
+        }
+
+        await using var scope = walk.Services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
+        var decks = scope.ServiceProvider.GetRequiredService<IReviewDeckStore>();
+        var cached = await decks.FindCachedAsync(walk.Run.Id, walk.Run.Subject.Repo, walk.Run.Subject.PrNumber,
+            walk.WholeRange.HeadSha, kind, version, ct);
+        foreach (var header in cached)
+            if (header.RunId == walk.Run.Id && await ReviewDeckReadiness.ReusableAsync(walk, decks, header, evidence, ct) is { } deck)
+                return deck;
+        return null;
+    }
+
     /// <summary>
     /// GitHub #219: the PR comment's link to the run's summary card, with a short text preview: the card's headline and risk when one is
     /// stored at this head, else code's own risk line. Only with <c>deck.commentCard: true</c> and a valid <c>Review:PublicBaseUrl</c>, and
     /// never when the summary card's generation is <c>never</c>; null otherwise (the comment is unchanged). The link opens the card
     /// lazily (<c>/reviews/{run}/decks/current?kind=summary</c>), so posting the comment makes no model call.
     /// </summary>
-    internal static async Task<string?> SummaryCardLinkAsync(ReviewWalk walk, CancellationToken ct)
+    internal static async Task<string?> SummaryCardLinkAsync(ReviewWalk walk, Guid publicationId, IReadOnlyList<ReviewFinding> rows,
+        IReadOnlyDictionary<string, bool> verifiedByFinding, IReadOnlyDictionary<string, IReadOnlyList<string>> alsoChecks, CancellationToken ct)
     {
         var policy = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
         if (policy.Deck?.CommentCard != true || SettingOf(walk, ReviewDeckKinds.Summary).Disabled)
@@ -486,35 +558,15 @@ public static class ReviewDeckSteps
         if (ReviewRunUrl.Root(baseUrl) is not { } root)
             return null;
 
-        string? preview = null;
-        if (ReviewDeckReadiness.MissingInputs(walk).Count == 0)
-        {
-            await using var scope = walk.Services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
-            var store = scope.ServiceProvider.GetRequiredService<IReviewDeckStore>();
-            string version;
-            try
-            {
-                version = (await ReviewDeckPrompts.ForWalkAsync(walk, ReviewDeckKinds.Summary, ct)).Version;
-            }
-            catch (Exception ex) when (ex is CodeHostException or InvalidOperationException)
-            {
-                version = ReviewDeckKinds.PromptVersionWithBudget(ReviewDeckKinds.Summary, DeckPolicy(walk)?.DiffChars);
-            }
-
-            var cached = await store.FindCachedAsync(walk.Run.Id, walk.Run.Subject.Repo, walk.Run.Subject.PrNumber, walk.WholeRange.HeadSha,
-                ReviewDeckKinds.Summary, version, ct);
-            if (cached.FirstOrDefault() is { } card && await store.FindAsync(card.Id, ct) is { } deck)
-                preview = PreviewOf(deck.StoryJson);
-        }
+        var findings = Findings(walk, rows, verifiedByFinding, alsoChecks, published: true);
+        var evidence = Evidence(walk, publicationId, findings);
+        var preview = ReviewDeckReadiness.MissingInputs(walk).Count == 0
+            && await CachedPublicationAsync(walk, ReviewDeckKinds.Summary, evidence, ct) is { } card ? PreviewOf(card.StoryJson) : null;
 
         if (preview is null)
         {
-            var collate = ReviewWalk.Output<CollateOutput>(walk.LatestOf(ReviewWorkflowSteps.CollateFindings));
-            var verify = ReviewWalk.Output<VerifyOutput>(walk.LatestOf("VerifyFindings"));
-            var kept = verify?.Kept.ToHashSet(StringComparer.Ordinal);
-            var findings = (collate?.Candidates ?? []).Where(c => c is not null && (kept is null || kept.Contains(c.Cid))).ToList();
             var inputs = new ReviewDeckInputs("", walk.Run.Subject.Repo, walk.Run.Subject.PrNumber, walk.Run.Subject.Title, "", "", null, null, null, null, [],
-                ReviewInputResolver.Read<CategorisationOutcome>(walk.LatestOf("Categorise")), null, findings, null, null, null);
+                evidence.Categorisation, evidence.Selection, findings, null, null, null);
             var (level, reason) = ReviewDeckBuilder.CodeRisk(inputs);
             preview = $"{level} risk. {reason}";
         }
@@ -545,68 +597,13 @@ public static class ReviewDeckSteps
     }
 
     /// <summary>
-    /// GitHub #218: regenerates slide <paramref name="index"/> of <paramref name="deck"/>: one call that sends the deck so far as context and
-    /// asks for that slide's fields only, checked against the diff like a whole deck. The other slides are unchanged; the slide's earlier
-    /// versions are kept (the first is the deck's own). Throws <see cref="InvalidOperationException"/> for a slide code writes alone.
+    /// The PR and whole diff at the pinned range, review evidence through this iteration, and host signals when available.
     /// </summary>
-    internal static async Task<(ReviewDeck Deck, ReviewDeckSlideVersion Version)> RegenerateSlideAsync(ReviewWalk walk, ReviewDeck deck, int index,
-        string chain, string? createdBy, CancellationToken ct)
-    {
-        if (ReviewDeckKinds.IsMulti(deck.Kind))
-            throw new InvalidOperationException("A deck over several pull requests is regenerated whole (Update deck), not slide by slide.");
-        var story = JsonSerializer.Deserialize<DeckStory>(deck.StoryJson, ReviewWalk.Json)
-            ?? throw new InvalidOperationException("The deck's story cannot be read.");
-        if (index < 0 || index >= story.Slides.Count)
-            throw new ArgumentOutOfRangeException(nameof(index), $"The deck has {story.Slides.Count} slides.");
-        var slide = story.Slides[index];
-        var section = ReviewDeckBuilder.SectionOf(slide)
-            ?? throw new InvalidOperationException($"Slide {index + 1} ({slide.Kicker}) is written by code from the diff, not by the model; there is nothing to regenerate.");
-        // GitHub #314: the flows on earlier slides (a story slide holds one too), so the flow keeps its id.
-        var flowIndex = ReviewDeckBuilder.FlowsBefore(story, index);
+    internal static Task<ReviewDeckInputs> InputsAsync(ReviewWalk walk, string? focus, CancellationToken ct) =>
+        InputsAsync(walk, focus, null, ct);
 
-        var inputs = await InputsAsync(walk, deck.FocusFile, ct);
-        var prompt = await ReviewDeckPrompts.ForWalkAsync(walk, deck.Kind, ct);
-        var draft = ReviewDeckBuilder.Prepare(inputs, walk.Services.GetRequiredService<ReviewFileClassifier>(), deck.Kind, prompt);
-        var request = ReviewDeckBuilder.SlideRequest(draft, story, index, section);
-        var answered = await walk.Services.GetRequiredService<CompletionChain>().CompleteAsync(chain,
-            Timed(walk, request) with { CorrelationId = $"deck-slide-{deck.Id:N}-{index + 1}" }, ReviewDeckBuilder.RejectSlideAnswer(section), 0, ct);
-        var head = inputs.HeadSha;
-        var (made, problems) = await ReviewDeckBuilder.AssembleSlideAsync(draft, answered.Text, section, flowIndex,
-            (path, token) => walk.ReadReviewFileAsync(head, path, token), ct);
-        if (made is null)
-            throw new FormatException($"The answer made no {slide.Kicker} slide.");
-
-        var versions = ReviewDeckSlideVersion.Read(deck.SlideVersionsJson);
-        var now = walk.Now();
-        if (!versions.Any(v => v.Slide == index))
-            versions.Add(new ReviewDeckSlideVersion(index, 1, slide.Kicker, slide.Title, JsonSerializer.SerializeToElement(slide, ReviewWalk.Json), "deck",
-                deck.Model, 0, 0, 0m, deck.CreatedBy, deck.CreatedAt, []));
-        var version = new ReviewDeckSlideVersion(index, versions.Where(v => v.Slide == index).Max(v => v.Version) + 1, made.Kicker, made.Title,
-            JsonSerializer.SerializeToElement(made, ReviewWalk.Json), "regenerate", answered.ServedBy.ResolvedModel,
-            answered.Calls.Sum(c => c.InputTokens), answered.Calls.Sum(c => c.OutputTokens), answered.CostUsd, createdBy, now, problems);
-        versions.Add(version);
-
-        var slides = story.Slides.ToList();
-        slides[index] = WithCoverageOverride(story, made);
-        // GitHub #218 (reopened): regenerating a pending slide writes it, so it is no longer pending.
-        var pending = story.Pending?.Where(p => p != index).ToList();
-        deck.StoryJson = JsonSerializer.Serialize(story with { Slides = slides, Prompts = prompt.Stamp, Pending = pending is { Count: > 0 } ? pending : null },
-            ReviewWalk.Json);
-        prompt.Record(walk);
-        deck.SlideVersionsJson = JsonSerializer.Serialize(versions, ReviewWalk.Json);
-        deck.RegenerationCostUsd += answered.CostUsd;
-        await using (var scope = walk.Services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope())
-            await scope.ServiceProvider.GetRequiredService<IReviewDeckStore>().UpdateSlidesAsync(deck.Id, deck.StoryJson, deck.SlideVersionsJson,
-                deck.RegenerationCostUsd, ct);
-        return (deck, version);
-    }
-
-    /// <summary>
-    /// The deck's inputs from what the run already holds: the PR (title, body, author, pinned SHAs), the changed files and the diff at the
-    /// iteration's pinned range, categorise and select, the findings collate kept and verify did not drop, the size, and the check runs
-    /// and review states when the host can read them.
-    /// </summary>
-    internal static async Task<ReviewDeckInputs> InputsAsync(ReviewWalk walk, string? focus, CancellationToken ct)
+    private static async Task<ReviewDeckInputs> InputsAsync(ReviewWalk walk, string? focus, ReviewDeckEvidence? evidence,
+        CancellationToken ct)
     {
         var subject = walk.Run.Subject;
         var range = walk.WholeRange;
@@ -641,15 +638,131 @@ public static class ReviewDeckSteps
             signals = null;
         }
 
-        var collate = ReviewWalk.Output<CollateOutput>(walk.LatestOf(ReviewWorkflowSteps.CollateFindings));
-        var verify = ReviewWalk.Output<VerifyOutput>(walk.LatestOf("VerifyFindings"));
-        var kept = verify?.Kept.ToHashSet(StringComparer.Ordinal);
-        var findings = (collate?.Candidates ?? []).Where(c => c is not null && (kept is null || kept.Contains(c.Cid))).ToList();
+        evidence ??= await EvidenceAsync(walk, ct);
         return new ReviewDeckInputs(subject.Host.ToString(), subject.Repo, subject.PrNumber, pr?.Title ?? subject.Title, range.BaseSha, range.HeadSha,
-            pr?.AuthorLogin ?? subject.AuthorLogin, pr?.Url, pr?.Description, diff, files,
-            ReviewWalk.Output<CategorisationOutcome>(walk.LatestOf("Categorise")),
-            ReviewWalk.Output<SelectOutput>(walk.LatestOf(ReviewWorkflowSteps.SelectChecks)),
-            findings, ReviewWalk.Output<ReviewIntake.IntakeOutput>(walk.LatestOf("Intake"))?.Size?.Bucket, signals, focus);
+            pr?.AuthorLogin ?? subject.AuthorLogin, pr?.Url, pr?.Description, diff, files, evidence.Categorisation, evidence.Selection,
+            evidence.Findings, ReviewWalk.Output<ReviewIntake.IntakeOutput>(walk.LatestOf("Intake"))?.Size?.Bucket, signals, focus)
+        {
+            FindingEvidence = evidence.Key,
+        };
+    }
+
+    // Resolve the actual deck inputs once for generation, cache eligibility and the posted preview.
+    // Like NodeDecisionFields, identify historical decisions by their saved kind and output fields.
+    private static ReviewDeckEvidence Evidence(ReviewWalk walk, Guid? publicationId, IReadOnlyList<FindingCandidate> findings,
+        int? decisionIteration = null)
+    {
+        var through = decisionIteration ?? walk.Iteration.Iteration;
+        var history = walk.Run.Nodes.Where(n => n.Iteration <= through && n.ItemKey is null && !n.IsSuperseded
+                && n.Kind == ReviewNodeKind.Decision)
+            .OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence)
+            .DistinctBy(n => (n.Iteration, n.NodeId)).ToList();
+        var categorisation = history.Select(ReviewInputResolver.Read<CategorisationOutcome>)
+            .FirstOrDefault(c => c is { ChangeKind.Length: > 0, Categories: not null });
+        var rounds = history.Select(ReviewInputResolver.Read<SelectOutput>).OfType<SelectOutput>()
+            .Where(r => r is { Sources: not null, Candidates: not null, Problems: not null }).ToList();
+        // A later interdiff can skip a check that still applies to the whole PR. Prefer its latest selected description.
+        var checks = rounds.SelectMany(r => r.Candidates).Where(c => c is { Selected: true, Id: not null, Title: not null })
+            .DistinctBy(c => c.Id, StringComparer.OrdinalIgnoreCase).ToList();
+        return new(publicationId, findings, categorisation, rounds.Count == 0 ? null : rounds[0] with { Candidates = checks });
+    }
+
+    internal static IReadOnlyList<FindingCandidate> PendingCandidates(ReviewWalk walk)
+    {
+        // Until Publish binds its inputs, competing producers cannot attest to primary or folded checks.
+        if (walk.NodesOf(ReviewWorkflowSteps.CollateFindings).Count != 1 || walk.NodesOf(ReviewPublishConfiguration.VerifyStep).Count != 1)
+            return [];
+        var collate = walk.LatestOf(ReviewWorkflowSteps.CollateFindings);
+        var verify = walk.LatestOf(ReviewPublishConfiguration.VerifyStep);
+
+        // Stop-on-failure still saves the individual verdicts. This is evidence for the deck only,
+        // not permission for a downstream workflow step to consume a failed execution.
+        VerifyOutput? result;
+        try
+        {
+            result = verify?.Status == ReviewNodeStatus.Failed
+                ? ReviewWalk.Output<VerifyOutput>(verify) : ReviewInputResolver.Read<VerifyOutput>(verify);
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+        return VerifiedCandidates(collate, ReviewInputResolver.Read<CollateOutput>(collate), verify, result);
+    }
+
+    internal static IReadOnlyList<FindingCandidate> VerifiedCandidates(ReviewNodeExecution? collate, CollateOutput? batch,
+        ReviewNodeExecution? verify, VerifyOutput? result, IReadOnlyList<FindingCandidate>? survivors = null)
+    {
+        // Candidate IDs restart at each collate. Never apply an earlier verdict to a newer batch.
+        if (collate is null || verify is null || verify.Iteration != collate.Iteration || verify.Sequence <= collate.Sequence
+            || verify.IsSuperseded || collate.IsSuperseded || !ReviewInputResolver.CanRead(collate)
+            || (verify.Status != ReviewNodeStatus.Failed && !ReviewInputResolver.CanRead(verify))
+            || batch?.Candidates is not { } original || result is not { Kept: not null, Dropped: not null })
+            return [];
+
+        // Kept also includes pass-throughs with no facts score. Only a complete verification,
+        // an individual facts verdict or a deterministic check substantiates a kept candidate.
+        var kept = result.Kept.ToHashSet(StringComparer.Ordinal);
+        kept.IntersectWith(original.OfType<FindingCandidate>().Select(c => c.Cid));
+        return (survivors ?? result.Candidates ?? original).Where(c =>
+            c is { Cid.Length: > 0, File: not null, Anchor: not null, Check: not null, Title: not null }
+            && kept.Contains(c.Cid) && (result.Verified || ReviewReviewSteps.IsDeterministicGroup(c.Group)
+                || result.Assessments?.GetValueOrDefault(c.Cid)?.Facts is not null)).ToList();
+    }
+
+    // Publish deduplicates within a round by fingerprint and case-insensitive check ID.
+    private static (int Round, string Print, string Check) Identity(int round, string file, string anchor, string check) =>
+        (round, ReviewReviewSteps.Fingerprint(file, anchor), check.ToUpperInvariant());
+
+    internal static Task<ReviewDeckEvidence> EvidenceAsync(ReviewWalk walk, CancellationToken ct) => EvidenceAsync(walk, null, ct);
+
+    internal static async Task<ReviewDeckEvidence> EvidenceAsync(ReviewWalk walk, int? decisionIteration, CancellationToken ct)
+    {
+        var publish = walk.LatestOf("Publish");
+        var published = publish?.Status == ReviewNodeStatus.Succeeded;
+        var output = published ? ReviewInputResolver.Read<PublishOutput>(publish) : null;
+        var stored = published ? await ReviewIntakeSteps.OpenFindingsAsync(walk, ct) : await walk.Store.TrackedFindingsAsync(walk.Run, ct);
+        return Evidence(walk, published ? publish!.Id : null,
+            Findings(walk, stored, output?.VerifiedByFinding, output?.AlsoChecksByFinding, published), decisionIteration);
+    }
+
+    private static IReadOnlyList<FindingCandidate> Findings(ReviewWalk walk, IReadOnlyList<ReviewFinding> stored,
+        IReadOnlyDictionary<string, bool>? current, IReadOnlyDictionary<string, IReadOnlyList<string>>? alsoChecks, bool published)
+    {
+        // Finding keys are run-wide. A carried finding keeps its last explicit verdict, even across
+        // workflow renames. Never infer one from posting, placement, or a missing legacy field.
+        var verified = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (var row in walk.Run.Nodes.Where(n => n.Iteration < walk.Iteration.Iteration && n.ItemKey is null
+                     && n.Kind == ReviewNodeKind.Code && n.Status == ReviewNodeStatus.Succeeded).OrderBy(n => n.Sequence))
+            if (ReviewInputResolver.Read<PublishOutput>(row)?.VerifiedByFinding is { } prior)
+                foreach (var (key, eligible) in prior)
+                    verified[key] = eligible;
+        if (current is not null)
+            foreach (var (key, eligible) in current)
+                verified[key] = eligible;
+
+        var pending = new Dictionary<(int Round, string Print, string Check), FindingCandidate>();
+        if (!published)
+        {
+            foreach (var c in PendingCandidates(walk))
+                pending.TryAdd(Identity(walk.Iteration.Round, c.File, c.Anchor, c.Check), c);
+        }
+
+        var findings = new List<FindingCandidate>();
+        foreach (var row in stored.Where(f => f.RoundRaised <= walk.Iteration.Round).OrderBy(f => f.CreatedAt).ThenBy(f => f.Key, StringComparer.Ordinal))
+        {
+            // Identity deduplicates pending findings. Only this publication can attest to a stored finding's folds.
+            var check = row.CheckId ?? "none";
+            pending.Remove(Identity(row.RoundRaised, row.FilePath, row.Anchor, check));
+            if (verified.GetValueOrDefault(row.Key) && ReviewRoundsPolicy.OpenStatuses.Contains(row.Status))
+                findings.Add(new(row.Key, "", check, row.Severity, row.Confidence, row.FilePath, row.LineStart ?? 0, row.LineEnd,
+                    false, row.Anchor, row.Title, row.Body, row.Suggestion, row.Flags, row.Hunk,
+                    alsoChecks?.GetValueOrDefault(row.Key)));
+        }
+
+        // The workflow node or a manual open can precede Publish.
+        findings.AddRange(pending.Values);
+        return findings;
     }
 
     private static string Short(string sha) => sha.Length > 7 ? sha[..7] : sha;

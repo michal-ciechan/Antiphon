@@ -80,7 +80,7 @@ interface ReviewRunSummaryDto {
   round: number; botOnlyRounds: number; needsHumanApproval: boolean | null
   openFindings: number; openBlockers: number
   openBelowBar: number /* GitHub #267: open findings placed below their round's bar; part of openFindings, none blocks */
-  checks?: { headSha: string; state: 'passed' | 'pending' | 'failed' | 'none' | 'off'; passed: number; total: number; summary: string; readAt: string; checks: { name: string; state: 'passed' | 'failed' | 'pending' | 'expected'; url: string | null }[] } /* GitHub #283: the required checks as await-checks last read them on the current head; absent until then or after a push */
+  checks?: { headSha: string; state: 'passed' | 'pending' | 'failed' | 'none' | 'off'; passed: number; total: number; summary: string; readAt: string; checks: { name: string; state: 'passed' | 'failed' | 'pending' | 'expected'; url: string | null }[]; unknown: boolean /* GitHub #333: could not be read (CI unknown) */; latest?: /* GitHub #333: a behind run's checks on the PR's latest head, same shape */ object | null } /* GitHub #283: the required checks as await-checks last read them on the current head; absent until then or after a push */
   clean: boolean /* GitHub #283: no open finding above the bar and every required check passed on the head (checks state passed, none or off) */
   openAdvice: number /* GitHub #267: open worth-advice majors (WorthAdviceBelow); part of openFindings, none blocks */
   models: string[] /* distinct resolved models used, e.g. 'jev-1.14.0', 'gpt-5.6-luna' */
@@ -211,6 +211,14 @@ interface ReviewGateDto {
   viewerCanDecide: boolean; viewerCannotDecideReason: string | null /* e.g. 'You are the author' */
   passes: { login: string; reason: string; at: string }[]
   decidedViaByoa: boolean /* GitHub #133: decidedBy decided through a BYOA key */
+  hostApproval: HostApprovalNote | null /* GitHub #334: an approval on the code host the gate saw */
+}
+
+/* GitHub #334: action approved | carried decided the gate; flagged | older are shown only (Review:Policy:AcceptHostApproval). */
+interface HostApprovalNote {
+  login: string; reviewId: string | null; commitSha: string | null; submittedAt: string
+  action: 'approved' | 'carried' | 'flagged' | 'older'; reviewedHead: string; commitsSince: number | null
+  seenAt: string; dismissedAt: string | null
 }
 
 interface GateDecisionRequest { decision: GateDecision; steerPrompt?: string }
@@ -394,7 +402,7 @@ on the `kind` field. See the
 | GET | `/api/review-runs/{id}/policy` | | GitHub #160. `ReviewRunPolicyDto`: the effective review policy stamped on the run at intake: `stamped` (false for a run from before #160, which shows the instance policy it reads), `hash` (SHA-256 of the merged policy), `source`, `policy` (the merged tree in the shape of `Review:Policy`, camelCase), `values` (each value with its `path`, for example `post[round=1].minConfidence`, its `source` layer `default`, `instance`, `org`, `team`, `graph`, `repo` or `run`, and `detail`), `layers` (each layer considered, its revision and whether it was applied) and `warnings` (a layer left out, and why). GitHub #197: a layer from a named `policyPaths` entry (repo file or bundle `policy.yaml`) carries `label` (`name`, `reason`, `ref`) on its `layers` row and on each value it set. GitHub #196: `riskTier` (absent when no risk tier is declared): the tier the change was put in (`tier`, `rank`, `label` with its name, reason and ref, `decidedBy` `paths`, `default`, `label` or `fact`, `files` that put the change in it and `fileCount`, `mix` for a mixed change, `change` when a PR label or path fact raised or lowered it, the `declarations` considered, `guarded`, `applied` and `effect`); a value its policy block set has the source `tier`. |
 | GET | `/api/review-runs/{id}/config` | | GitHub #178. `ReviewEffectiveConfigDto` (`mode: "run"`): the effective review configuration the run used, read from its stamp (the layer bundles at the stamped commits, the repo layer at the stamped base, its workflow revision and policy stamp), so it does not move when the layers do. `layers` (system, instance, each org/team/facet bundle with repo, path, commit, link and why it applies, the repo layer at the base SHA, the run's own overrides); `checks` (each resolved check with `action` `default`, `added`, `replaced`, `patched` or `disabled`, the `layer` whose definition the run reads and the one it `replaced`, its file and `link`, `patchedBy`, `fields` with the layer that set each (severity, status, requiresHuman, model, triggers, prompt) and `lock`); `prompts` (the reviewer brief with a neutral run identity, the reviewer instructions, every check prompt and the state templates: full `text` and `segments`, each with the `layer` that wrote it, `patchedBy` and `setBy`, the patch records and `lock`); `workflow` (every node with `change` `default`, `added`, `inserted`, `replaced`, `overridden`, `set`, `skipped` or `removed` and the `layer` that did it, edges, the overlays' notes); `models` (per check the tier, chain or profile and the `rule` (`check`, `folder`, `category`, `severity`) with its key and the layer that set it, the routing rules with their layers, and the run's reviewer groups); `policy` (as `GET /api/review-runs/{id}/policy`); `items` and `drift` (the lock state of every override, GitHub #177); `hashes` (one per kind over the resolved values, and `configHash`), `recordedConfigHash` and `recordedKinds` (the layer-input hashes the stamp records), `workflowHash`, `policyHash` and `problems`. Reviews read access. GitHub #179: `guards` `{ rules, decisions }`: every guard in force with the layer that set it, and every change a guard refused (or model route it raised, or change of the PR it would refuse once merged) with the guard, the layer that set it and the layer that tried; check and node rows carry `guard`, a raised model row `guard`. |
 | GET | `/api/review-runs/{id}/config/repo-lock` | | CARD-2338. The repo root's `sources.lock` as Antiphon writes it for the run, as a download (`application/yaml`, attachment `sources.lock`): built at the run's exact base against the org, team and facet bundles its stamp records, in order, each read again at its stamped commit and checked against its stamped hash. The file and the headers `X-Antiphon-Repo-Lock-Base` and `X-Antiphon-Repo-Lock-Context` name the base and the context (the ordered layer identities below the root). Read only: nothing is written to the code host and no repo is registered or polled. The repository owner commits the bytes as `.antiphon/review/sources.lock`. A run the viewer cannot read gets the same refusal as `GET /api/review-runs/{id}/config`. 409 `review_repo_lock_unavailable` (no layer stamp, no full base, a host that reads no files), `review_repo_lock_candidate` (candidate bundles or files), `review_repo_lock_inputs` (a candidate, unavailable or changed layer pin, or a repo root that reads differently from the stamp), `review_repo_lock_incomplete` (a keyed file that does not read), `review_repo_lock_drifted` (an override drifted under a touched part or in conflict), `review_repo_lock_current` or `review_repo_lock_nothing` (no eligible change). Reviews read access. |
-| GET | `/api/review-checks/{id}` | `?runId=` | GitHub #202. `ReviewCheckDetailDto`: one check by id, so a check id in a PR comment, a gate reason or a finding resolves: `title`, `category`, `severity`, `status`, `requiresHuman`, `flags`, `triggers`, `relatedFiles`, `model` (the tier, chain or profile and the rule that chose it; `route` is the run's model row) and `purpose` (one line: its `@humans` text, else its selector); its source: `layer` (the layer whose definition is read) and `layerKind` (`system`, `instance`, `org`, `team`, `facet`, `repo`), `action`, `source`, `file` and `link`, `commit` and `commitLink` (the layer's commit; the built-in layer's is the server build), `promptHash` (the content hash), `derivedFrom`, `replaced`, `patchedBy`, `fields` (each with the layer that set it), `lock`, `guard`; its full text (`sections` by audience and name: Selector, Prompt, Do not flag, Examples, and `text`); `recentRuns` (newest first: the runs in the viewer's scope over the last 90 days where the select step weighed it or it raised findings, with whether it was selected, the select reason and its findings) and `stats` (`runsSelected`, `runsWithFindings`, `findingRate`, `findings`, `dismissed`, `disputed`, `dismissalRate`). `from` is `run` (read from a run's stamped configuration: `runId`, else the newest run in scope that used it, for a check only a layer bundle or a repo defines) or `instance` (the instance catalogue: built-in, instance and pinned sources). With `runId`, `run` is the check on that run: `selected`, `trigger`, `probability` (the selector's answer), `reason`, `result` (`pass`, `finding`, `n/a`, `unverified`, `not selected`) with its detail, and the findings it raised there. Read access follows the run rules: a run the viewer cannot read, or a repo-layer check of a repo it cannot read, is 404. The page for a person is `/review-checks/{id}?run={runId}`. Reviews read access. |
+| GET | `/api/review-checks/{id}` | `?runId=` | GitHub #202. `ReviewCheckDetailDto`: one check by id, so a check id in a PR comment, a gate reason or a finding resolves: `title`, `category`, `severity`, `status`, `requiresHuman`, `flags`, `triggers`, `relatedFiles`, `model` (the tier, chain or profile and the rule that chose it; `route` is the run's model row) and `purpose` (one line: its `@humans` text, else its selector); its source: `layer` (the layer whose definition is read) and `layerKind` (`system`, `instance`, `org`, `team`, `facet`, `repo`), `action`, `source`, `file` and `link`, `commit` and `commitLink` (the layer's commit; the built-in layer's is the server build), `promptHash` (the content hash), `derivedFrom`, `replaced`, `patchedBy`, `fields` (each with the layer that set it), `lock`, `guard`; its full text (`sections` by audience and name: Selector, Prompt, Do not flag, Examples, and `text`); `recentRuns` (newest first: the runs in the viewer's scope over the last 90 days where the select step weighed it or it raised findings, with whether it was selected, the select reason and its findings) and `stats` (`runsSelected`, `runsWithFindings`, `findingRate`, `findings`, `dismissed`, `disputed`, `dismissalRate`; GitHub #335: `reactionsPositive`, `reactionsNegative`, `reactionPrecision`). `from` is `run` (read from a run's stamped configuration: `runId`, else the newest run in scope that used it, for a check only a layer bundle or a repo defines) or `instance` (the instance catalogue: built-in, instance and pinned sources). With `runId`, `run` is the check on that run: `selected`, `trigger`, `probability` (the selector's answer), `reason`, `result` (`pass`, `finding`, `n/a`, `unverified`, `not selected`) with its detail, and the findings it raised there. Read access follows the run rules: a run the viewer cannot read, or a repo-layer check of a repo it cannot read, is 404. The page for a person is `/review-checks/{id}?run={runId}`. Reviews read access. |
 | GET | `/api/review-policy/layers` | | GitHub #160. `ReviewPolicyLayerDto[]`: every stored policy layer that is not deleted: `scope` (`org`, `team` or `graph`), `key` (the owner, `org/team`, or a workflow name or revision id), `revision`, `policy`, `updatedBy`, `updatedAt`, `reason`, `deleted`; GitHub #160 follow-up: `bundle` (`repo`, `path`, `baseRef`, `note`) when `Review:Layers:PolicyEdits` is `pull-request` and the layer's org or team bundle owns it (runs read that file, not the stored copy). |
 | GET | `/api/review-policy/layers/{scope}/{key}` | | GitHub #160. One `ReviewPolicyLayerDto` (a deleted one too); 404 when it was never written. A team key's slash is encoded (`acme%2Fpayments`). |
 | PUT | `/api/review-policy/layers/{scope}/{key}` | `{ policy, reason? }` | GitHub #160. Writes the layer's whole policy as its next revision; the next run applies it, with no restart. `policy` has the shape of `Review:Policy` (camelCase) and merges by key over the layers below it: `post` rows by `round`, `simpleChange` by `id`, `shippedSources` by `sourceRepo`, other lists replace; `{ "$replace": [...] }`, `{ "$merge": [...] }` or `{ "$mode": "replace" or "merge", "items": [...] }` says so on a list, and `"$delete": true` drops a keyed row. 400 `review_policy_rejected` for an unknown key, a bad value, `credentialProfile`, or a value outside an instance guard (`Review:Policy:Guards`: `Path` with `Locked`, `Min`, `Max`, `MinSeverity`, `MaxSeverity` (GitHub #196, a severity such as `approval.blockAtLeast`), `RaiseOnly` or `LowerOnly`), naming the path and the guard. Org and graph layers need a review policy administrator (instance-wide access, on `Review:WorkflowEditors` when set, not a BYOA key); a team's members may write its layer but not lower an approval or human gate (403 `review_policy_admin_required`). GitHub #179: a team or graph layer is also checked against the org bundle's `policy.yaml` and its `layer.yaml` `guards.policy`; a value outside one is 400 `review_policy_rejected` naming the guard and the layer that set it. GitHub #160 follow-up: with `Review:Layers:PolicyEdits` `pull-request`, an org or team layer whose bundle is configured is written to the bundle instead: after the same checks a pull request is opened on the bundle repo setting the `policy:` section of its `policy.yaml` (other sections kept), the revision is stored as the editor's copy (who, when, why, with the pull request's link; runs do not read it), and the response's `bundle` names `repo`, `path`, `baseRef`, `bundleSha`, `pullRequestNumber`, `pullRequestUrl` and `branch` (no pull request when the file already holds the policy). 400 `review_policy_edit_no_host` when no code host can open a pull request on the bundle repo, `review_policy_edit_failed` when the file cannot be read or rewritten or the pull request fails. |
@@ -451,7 +459,7 @@ on the `kind` field. See the
 | GET | `/api/review-runs/{id}/decks/{deckId}/images/{image}` | `image`: the image block's id (`img1`, ...) | GitHub #315: one screenshot of the deck, read through the code host with the run's credentials from the PR's own repository (the block's address is only mapped to a commit and path). PNG, JPEG, GIF or WebP of at most 5 MB; `private, max-age=3600`, `nosniff`. 404 when the deck has no such image or it cannot be read; the run's read scope as the deck (403) |
 | GET | `/api/review-decks/schema` | | GitHub #217: the published JSON Schema (2020-12) of the deck's story JSON; `$defs/answer` is the part the model writes, the deck node's output schema. `application/schema+json`. |
 | GET | `/api/review-runs/{id}/executions/{executionId}/trace` | Optional `?format=`: `otlp` (default) or `jsonl`. Optional `?attempt=N` (one retained attempt, 1 or more), `?part=` (`transcript`, `transcript-native` or `transcript-range-{id}`: map only that transcript) and `?content=true` (default `false`). | GitHub #147. One execution's retained attempts and transcripts (Claude Code session JSONL, `claude -p` stream-json, Codex rollouts and `codex exec --json`, Grok session updates) as one trace, in the run's trace (trace id = run id; the root is the execution's own run-trace span, same span id). Read through the viewer's scope first, then the attempts under the artifact routes' rules (no transcripts while `Review:Artifacts:ExcludePullRequestText`; a delegated reviewer's brief and answer from its task when the store keeps none). Content off by default; with `content=true`, redacted and capped. `Cache-Control: no-store`. 404 (masked with sign-in) when the run or execution is out of scope or missing, or the execution belongs to another run; 422 for another `format`, `attempt` below 1 or a `part` that is not a transcript part; 400 when `content` is not a boolean. Span model: [Transcript traces](#transcript-traces-github-147). |
-| GET | `/api/review-runs/{id}/findings` | `?status=` | `{ items: ReviewFindingDto[], total }`. GitHub #167: each finding's `placement`, `placementReason` and `roundBar` (see `ReviewFindingDto`). |
+| GET | `/api/review-runs/{id}/findings` | `?status=` | `{ items: ReviewFindingDto[], total }`. GitHub #167: each finding's `placement`, `placementReason` and `roundBar` (see `ReviewFindingDto`). GitHub #335: `reactions` (null until one was seen): `positive`, `negative` and `items` (`login`, `content` as GitHub names it, `meaning` `positive`/`negative`/`ignored`, `reactedAt`), the reactions still on the finding's inline comment at the last sync. |
 | GET | `/api/review-runs/{id}/context-reads` | none | `{ runId, summary, iterations: [{ iteration, groups, repeats }] }` (GitHub #274) |
 | GET | `/api/review-runs/{id}/findings/dropped` | none | `{ items: DroppedFindingDto[] }` |
 | GET | `/api/review-runs/{id}/findings/export` | none | `{ runId, exportedAt, posted, notPosted, dropped }` |
@@ -476,7 +484,7 @@ on the `kind` field. See the
 | PUT | `/api/review-queue-filters` | `{ saved?: [{ name, query, default? }], on?: { name: bool } }` | GitHub #280. Keeps the viewer's own filters (at most 50; unique names without commas, queries that read, `default` `on` or `off`) and toggles; a part left out keeps what is stored. A filter that would not work is a 400 `invalid_query` naming it. Returns the `GET` shape. |
 | GET | `/api/review-queue-sections` | | GitHub #281. `{ sections, state }`: the viewer's sections in order (built-in, `Review:Policy:QueueSections`, the org and team layers of their teams, then their own; each `{ key, name, query, builtIn, order, collapsed, hidden, repeat, source }`) and their fold and hide choices (`key: { collapsed, hidden }`). See [queue-sections.md](queue-sections.md). |
 | PUT | `/api/review-queue-sections` | `{ personal?: [{ name, query, order?, repeat? }], state?: { key: { collapsed?, hidden? } } }` | GitHub #281. Keeps the viewer's own sections (at most 30; unique names without commas, queries that read) and choices; a part left out keeps what is stored. A section that would not work is a 400 `invalid_query` naming it. Returns the `GET` shape. |
-| GET | `/api/review-chasers/preview` | Query `team` (`org/team`) or `login` (default the viewer) | GitHub #284. The review chaser's digest as it would go out now, not sent: `{ kind, target, on, text, items: [{ runId, repo, prNumber, title, author, since, waitingHours, action, link }], total, query, link, sendsTo, wouldSend, reason, nextAt, lastSentAt, timeZone }`. `reason` says why it would not be sent (off, opted out, nothing to list, the same list sent within `RepeatAfterHours`) or that it has nowhere to go but the `review.digest.ready` event. A team the viewer is not in, or another person's digest, is a 403 without instance-wide access. See [chasers.md](chasers.md). |
+| GET | `/api/review-chasers/preview` | Query `team` (`org/team`) or `login` (default the viewer) | GitHub #284. The review chaser's digest as it would go out now, not sent: `{ kind, target, on, text, items: [{ runId, repo, prNumber, title, author, since, waitingHours, action, link }], total, query, link, sendsTo, wouldSend, reason, nextAt, lastSentAt, timeZone, because, sections: [{ title, query, link, items, total, problem }] }` (GitHub #333: a team digest's sections; the one default section when none is set). `reason` says why it would not be sent (off, opted out, nothing to list, the same list sent within `RepeatAfterHours`) or that it has nowhere to go but the `review.digest.ready` event. A team the viewer is not in, or another person's digest, is a 403 without instance-wide access. See [chasers.md](chasers.md). |
 | GET | `/api/review-stats-digests/preview` | Query `team` (`org/team`) or `login` (default the viewer), `period` (`daily` or `weekly`, default weekly) | GitHub #298. The stats digest that would go out at its next time, not sent: `{ kind, period, target, on, text, stats, sendsTo, wouldSend, reason, nextAt, lastSentAt, timeZone }`. A team the viewer is not in, or another person's digest, is a 403 without instance-wide access. See [stats-digests.md](stats-digests.md). |
 | POST | `/api/review-gates/{id}/assign` | `{ login? }` (omit = random from the user owners and each owner team's members: an `@org/team` listed by the code host when it can, else that team's `Review:Viewers`; excluding the author and anyone who passed; 409 `review_no_eligible_reviewer` when nobody remains) | `ReviewGateDto` |
 | POST | `/api/review-gates/{id}/pass` | `{ reason }` ("not me") | `ReviewGateDto` |
@@ -890,9 +898,23 @@ switch, the focus file's hunks, reviewer questions with file:line links, the rol
 **What writes what.** Code writes the `pr` block (repo, number, title, pinned SHAs, focus file, chips for size,
 change kind, categories, verified findings, check runs and review states), the files list, the hunks JSON and
 the test rows found in the diff (test methods and test-case rows are `in-pr`; a layer the PR body alone claims
-is `documented`; a layer with no evidence is `missing`). Questions start from the findings collate kept and
-verify did not drop (they carry file:line), then high-risk (major or blocker) selected checks no finding
-answers. The model writes the summary, the flows, the questions' wording and the rollout plan, in the shape of
+is `documented`; a layer with no evidence is `missing`). Questions start from the run's open findings through
+the deck's round. Automatic generation uses the verified survivors from Publish's resolved inputs,
+including their primary and folded checks, even before the executor saves the findings. An earlier
+deck can use pending evidence from a single collator and verifier. With competing producers, it
+leaves the checks open until Publish binds the candidates.
+A partial result can supply a scored survivor or a deterministic check. Disproved candidates and unverified
+pass-throughs do not count. Publish records `verifiedByFinding` in its output, keyed by finding
+key. Only an explicit true value qualifies a stored finding. Carried findings keep their last
+recorded verdict. A legacy finding without one leaves its check unanswered. Next come high-risk
+(major or blocker) checks that no finding answers.
+Publish records the extra check IDs of each new finding in its result. The deck uses only the current
+iteration's successful Publish result for these IDs. A carried finding or an older result without that
+evidence leaves secondary questions open. A check selected
+in any iteration through the deck's iteration counts once, using its latest selected description. The deck
+uses the last available categorisation through that iteration, even across workflow node renames.
+The model writes the summary, the flows, the questions'
+wording and the rollout plan, in the shape of
 `$defs/answer` of `GET /api/review-decks/schema`; the engine then checks its identifiers (a flow node's
 `symbol` must occur in the diff) and every hunk id and file:line against the diff at the head SHA (a line
 outside the diff must be inside the file at the head), drops what does not resolve and records why. Prose
@@ -963,10 +985,14 @@ run writes no deck content at the end of its workflow, and the first open of the
 (`/reviews/{runId}/decks/current`) or the download starts one generation call (`POST /api/review-runs/{id}/decks/open`)
 that returns every slide. The tab shows a placeholder until the deck arrives (the completion adapters do not
 stream, so the slides arrive together). The deck is cached under repo, PR, head SHA, deck kind and deck prompt
-version. The per-PR prompt hash covers the instructions, diff selection algorithm and effective `deck.diffChars`.
-A later open at the same head and prompt version by anyone who can read the run makes no model call.
-A new push (another head SHA) or a prompt version change marks the cached deck
-stale: it stays readable, labelled with the SHA it describes, and the next open generates a new one (never on push).
+version. The per-PR prompt hash covers the instructions, context format, diff selection algorithm and effective `deck.diffChars`.
+The story's `findingEvidence` hash binds the eligible findings and the successful Publish execution
+ID when present. A deck covering multiple pull requests binds each member's evidence. A cache hit
+requires matching evidence as well as the head and prompt version. Automatic generation and the
+PR comment's summary preview check the publication in progress. A recheck that publishes again
+invalidates the earlier deck even at the same head. Older and unstamped decks stay readable by ID.
+When the server cannot confirm the stored evidence, detail, slide history and HTML show a warning
+and suppress verification badges, counts and risk claims. The stored story stays intact.
 **Regenerate slide** (`POST .../decks/{deckId}/slides/{n}/regenerate`) reruns one model-written slide (the change,
 a call path, the questions or the rollout; the read-first and test-plan slides are written by code) with one call
 that sends the deck so far as context and asks for that slide's fields only, checked against the diff like a whole
@@ -992,9 +1018,11 @@ that viewer and `lazy` allows on-demand generation where the policy does; `auto`
 raises a layer's `never`. A graph's `ExplainerDeck` node keeps its #217 behaviour while no layer sets
 `deck.generation`; once a layer sets `lazy` or `never`, the node records "No deck written" and makes no call.
 
-**Incremental updates (GitHub #218 follow-up).** When a deck is generated (lazy open, auto, the node or Generate
-deck) for a PR that already has a readable deck of the same kind at an earlier head SHA, the new deck is an
-update of the newest such deck, not a rebuild. The call gets:
+**Incremental updates (GitHub #218 follow-up).** Lazy open, auto, the node and Generate deck can update
+the newest readable, completed deck of the same kind at an earlier head SHA. Its evidence must match
+the new generation's inputs. Missing or different evidence starts a fresh deck without sending the
+old story. Even for a compatible source, an unchanged summary gets its risk from the current code.
+Only a new model answer can raise it. The update call receives the following inputs.
 
 - the latest pack: the same `deck.*` inputs as a first deck call at the new head (PR, body, files, categorise,
   checks, seeded questions, tests, diff);
@@ -1145,16 +1173,27 @@ model writes: the path to the line as the code runs now, and with the suggested 
 `added` and the ones it removes `removed`), Evidence (the hunk at the finding's line, then up to three changed hunks
 that call the method or function the line is in, with a `missing` card when the line is not a changed line at this head
 or no changed hunk calls it), What verify checked (the verifier's facts and worth scores with its reasons, from the
-latest verify output, else the scores stored on the finding; `Not verified` when there are none; and the check's
-reason) and Questions (the finding's question for the author, worded by the model, plus at most one more). The model
-gets the finding as the `deck.finding` input; only that finding seeds a question. The deck is written whole in one call
+publication by finding key, or the current verification before publication, falling back to stored scores)
+and Questions. The model gets the finding as the `deck.finding` input. Only a currently eligible finding seeds a
+verified question and contributes to code risk. The deck is written whole in one call
 (no outline, no incremental update, no slide-by-slide regeneration: 409 `review_deck_slide_code_written`). Its cache key
 is the run, the head SHA, the prompt version and the finding's key and lines (`F3@src/Lease.cs:40-44`, stored in the
-deck's `Finding` column), so the same finding at the same head and lines is served with no call, a new push marks it
+deck's `Finding` column). Reuse also requires current evidence. A new push marks the deck
 stale and a finding whose lines moved gets a new deck on its next open. Only the run's own finding decks are reused (a
 key is per run). Generation is `deck.kinds.finding` over `deck.generation` (lazy by default; `never` hides the comment
 link and refuses the open with 409 `review_deck_disabled`). The run's deck list shows finding decks with their kind; the
 kind row has scope `finding`.
+
+**Context for per-PR slides.** The outline, first write and regeneration calls include the PR description (`deck.body`, at most 6,000
+characters), selected review checks (`deck.checks`), host check conclusions or current statuses
+(`deck.check-runs`) and test rows (`deck.tests`). These inputs share 12,000 characters with the current
+story (`deck.story`) when writing a slide. Shorter inputs leave more room for longer ones. The story
+omits deck and slide coverage before budgeting. The ranked diff keeps its separate one-third allowance.
+
+Slide requests refresh the question seeds, status chips and code risk from current review evidence.
+Writing or regenerating Questions respects the chip setting and refreshes code risk even on written summaries. If the last
+finding closes and the model supplies no further questions, the slide displays **No open questions**.
+Its position and earlier versions remain available.
 
 **Chain and timeout.** `deck.chain` names the completion chain deck calls run on when the workflow has no deck
 node (default: `completions-cheap`, the chain verify uses), so decks can use a slower model than verify.
@@ -1170,7 +1209,7 @@ what they change, the rollback plan, what to watch after release, and the post-r
 `missing` when there are none) and the **summary card** (one slide: headline, why, up to three points and the
 risk). The Deck tab has a kind picker; each kind opens lazily (`POST .../decks/open?kind=release`, standalone
 `/reviews/{id}/decks/current?kind=summary`), is cached by repo, PR, head SHA, kind and that kind's prompt
-version, goes stale on a push, and its next open is an incremental update of its own previous deck (the
+version, goes stale on a push, and can update its own previous deck when the evidence matches (the
 update call names the kind and its slide ids in `deck.kind`). The `ExplainerDeck` node takes a `kind` param
 (reviewer by default). Generation resolves `deck.kinds.<kind>` over `deck.generation`; a general `auto`
 writes only the reviewer deck at publish (another kind is written at publish only by its own
@@ -1195,9 +1234,12 @@ that repo's diff (and the file at its head), so its deep link goes to that repo 
 deck lists every merged PR grouped by area (the top-level folder of its production files; `unknown` with no
 review run, risk `unknown`), with an area note, the rollout order, the rollback plan and what to watch. Each
 deck pins every PR's head SHA in `ReviewDeckMembers`; a later head of any of them (a push) marks the deck
-stale and the listing names which PR moved and to what. The same PRs at the same heads and prompt version are
-served from the cache; after a push the next request updates the deck (the previous deck and which PRs moved
-go to the model; slides that come out the same are carried). The deck lists on the run page of every member
+stale and the listing names which PR moved and to what. A linked deck also requires an unambiguous newest
+readable run for each PR, including its owner. A newer run at the same head invalidates the old pin.
+Linked decks do not follow repository renames. Review and reference each PR by its current repository name.
+Generation from a superseded owner returns 409 `review_deck_stale_owner`. Open from the current run.
+Matching runs, heads, evidence and prompt version permit a cache hit. After a push, compatible evidence
+allows the model to update the previous deck. The deck lists on the run page of every member
 PR. Decks over several pull requests are only made on request (no `auto`); `deck.kinds.linked` or
 `deck.kinds.release-range: never` turns them off. A slide of such a deck is not regenerated alone.
 

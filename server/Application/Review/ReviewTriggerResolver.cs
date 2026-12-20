@@ -182,6 +182,9 @@ public static class ReviewTriggerResolver
                 MaxChangedFiles = Pick(s.MaxChangedFiles, effective.MaxChangedFiles, "maxChangedFiles"),
                 MaxChangedLines = Pick(s.MaxChangedLines, effective.MaxChangedLines, "maxChangedLines"),
                 SizeAction = Pick(s.SizeAction, effective.SizeAction, "sizeAction"),
+                ReRequest = Pick(s.ReRequest, effective.ReRequest, "reRequest"),
+                ReviewRequestTeams = Pick(rule.Origin.Scope == ReviewTriggerScope.Instance ? s.ReviewRequestTeams : null,
+                    effective.ReviewRequestTeams, "reviewRequestTeams"),
             };
 
             T Pick<T>(T candidate, T previous, string field)
