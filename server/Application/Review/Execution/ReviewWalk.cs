@@ -139,11 +139,14 @@ public sealed class ClaimLostException(Guid runId)
 {
     public Guid RunId { get; } = runId;
 
-    /// <summary>CARD-2309 D-4: what the refused save had paid for (a verify attempt); the executor adds it to the run total.</summary>
-    public decimal FencedCostUsd { get; init; }
+    /// <summary>The priced finish refused before the walk could write it.</summary>
+    internal VerifyPayment? Payment { get; init; }
+}
 
-    /// <summary>CARD-2309 D-4: the verify attempt whose save was refused; null for any other save.</summary>
-    public Guid? AttemptId { get; init; }
+/// <summary>A terminal run refused the walk's changes. A priced finish still needs settlement.</summary>
+internal sealed class RunFinishedUnderWalkException(VerifyPayment? payment = null) : Exception
+{
+    public VerifyPayment? Payment { get; } = payment;
 }
 
 /// <summary>The change a walk reviews, from delta: the binding, the range, its files and how it was chosen.</summary>
@@ -217,7 +220,7 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
     {
         await using var transaction = await Work.BeginAsync(ct, joinExisting: false);
         await Store.LockRunWriteAsync(Run.Id, ct);
-        await EnsureClaimHeldAsync(ct);
+        await EnsureClaimHeldAsync(null, ct);
         var current = await Store.ReviewerIterationCurrentAsync(Run, Iteration, ct);
         if (!current)
             return false;
@@ -234,11 +237,14 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
     /// walk's changes are discarded and false is returned. A close after this commit waits on the lock.
     /// CARD-2309: an executor walk whose claim was taken over discards its changes and throws <see cref="ClaimLostException"/>.
     /// </summary>
-    internal async Task<bool> SaveIfOpenAsync(CancellationToken ct)
+    internal Task<bool> SaveIfOpenAsync(CancellationToken ct) => SaveIfOpenAsync(null, ct);
+
+    internal async Task<bool> SaveIfOpenAsync(VerifyPayment? payment, CancellationToken ct)
     {
-        await using var transaction = await Work.BeginAsync(ct);
+        // A paid finish must know its own commit outcome before the next provider call.
+        await using var transaction = await Work.BeginAsync(ct, joinExisting: payment is null);
         await Store.LockRunWriteAsync(Run.Id, ct);
-        await EnsureClaimHeldAsync(ct);
+        await EnsureClaimHeldAsync(payment, ct);
         var status = await Store.RunStatusAsync(Run, ct);
         if (ReviewRunActivityRule.IsTerminal(status))
         {
@@ -248,6 +254,12 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
 
         // CARD-2638: preserve stopped reviewer charges under the same lock as the save.
         await Store.RebaseRunCostAsync(Run, ct);
+        if (payment is not null)
+        {
+            if (!payment.IsValid || payment.RunId != Run.Id || payment.ClaimId != ClaimId || !Run.Nodes.Any(n => n.Id == payment.ExecutionId))
+                throw new InvalidOperationException("Verify payment does not belong to this claimed walk.");
+            await Services.GetRequiredService<IReviewWorkflowExecutorStore>().StageVerifyPaymentAsync(Run, payment, runOnly: false, ct);
+        }
         await Work.SaveAsync(ct);
         await transaction.CommitAsync(ct);
         return true;
@@ -257,12 +269,12 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
     /// CARD-2309: under the run's write lock, an executor walk (<see cref="ClaimId"/> set) that no longer holds the run's claim
     /// discards its changes and throws <see cref="ClaimLostException"/>. A walk outside the executor is not fenced.
     /// </summary>
-    private async Task EnsureClaimHeldAsync(CancellationToken ct)
+    private async Task EnsureClaimHeldAsync(VerifyPayment? payment, CancellationToken ct)
     {
         if (ClaimId is not { } claim || await Store.HoldsClaimAsync(Run.Id, claim, ct))
             return;
         Work.Discard();
-        throw new ClaimLostException(Run.Id);
+        throw new ClaimLostException(Run.Id) { Payment = payment };
     }
 
     public WorkflowDefinition Workflow { get; } = workflow;
@@ -423,8 +435,10 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
     }
 
     /// <summary>The latest top-level execution of the iteration: where the walk stands.</summary>
-    public ReviewNodeExecution? Frontier() => Run.Nodes
-        .Where(n => n.Iteration == Iteration.Iteration && n.ItemKey == null)
+    public ReviewNodeExecution? Frontier() => FrontierOf(Run, Iteration.Iteration);
+
+    internal static ReviewNodeExecution? FrontierOf(ReviewRun run, int iteration) => run.Nodes
+        .Where(n => n.Iteration == iteration && n.ItemKey == null)
         .OrderByDescending(n => n.Sequence)
         .ThenByDescending(n => n.StartedAt ?? DateTime.MaxValue)
         .FirstOrDefault();

@@ -798,6 +798,7 @@ public sealed class TestTimingSession : IDisposable
         "c1934-redpanda-container-create",
         "c1934-ryuk-create-start",
         "shared-broker-probe",
+        "phone-home", "heartbeat and health barrier", "runner status",
         "compose-fixture-delete",
         "disk-alert-broker", "disk-alert-recipient",
         "raw-reflog-fault", "source-snapshot",
@@ -816,6 +817,7 @@ public sealed class TestTimingSession : IDisposable
         "native-policy-read", "native-policy-roslyn-references", "native-policy-fixture-emit",
         "native-policy-fixture-emit-load", "native-policy-inspect", "checkpoint-coverage-bind",
         "git-probe-server-sources", "git-probe-server-compilation", "git-probe-bind-references",
+        "phone-home", "heartbeat and health barrier", "runner status",
     };
 
     private static string BoundOperation(string? operation) =>

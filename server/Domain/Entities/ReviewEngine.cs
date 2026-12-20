@@ -337,6 +337,19 @@ public sealed class ReviewPollingCommandClaim
     public int AckAttempts { get; set; }
 }
 
+/// <summary>A paid Verify attempt, retained after the final node output replaces the ledger.</summary>
+public sealed class ReviewVerifyPayment
+{
+    public Guid AttemptId { get; init; }
+    public Guid RunId { get; init; }
+    public Guid ExecutionId { get; init; }
+    public Guid ClaimId { get; init; }
+    public decimal CostUsd { get; init; }
+    /// <summary>Exact cumulative spend for this execution, including run-only payments.</summary>
+    public decimal ThroughUsd { get; init; }
+    public bool RunOnly { get; init; }
+}
+
 /// <summary>One execution of a workflow node in one iteration (design 3.4).</summary>
 public sealed class ReviewNodeExecution
 {

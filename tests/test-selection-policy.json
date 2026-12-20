@@ -146,6 +146,42 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.Byoa\\.Tests/.*$",
+      "sets": [
+        "server.byoa"
+      ],
+      "full": false,
+      "id": "P-SERVER-BYOA"
+    },
+    {
+      "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.TeamHome\\.Tests/.*$",
+      "sets": [
+        "server.teamhome"
+      ],
+      "full": false,
+      "id": "P-SERVER-TEAMHOME"
+    },
+    {
+      "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.ApiSettings\\.Tests/.*$",
+      "sets": [
+        "server.apisettings"
+      ],
+      "full": false,
+      "id": "P-SERVER-APISETTINGS"
+    },
+    {
+      "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.ApiKeys\\.Tests/.*$",
+      "sets": [
+        "server.apikeys"
+      ],
+      "full": false,
+      "id": "P-SERVER-APIKEYS"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup"
@@ -3516,6 +3552,118 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.Byoa.Tests/Antiphon.Server.Byoa.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5d selects Byoa tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.byoa",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Server.TeamHome.Tests/Antiphon.Server.TeamHome.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5e selects TeamHome tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.teamhome",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Server.ApiSettings.Tests/Antiphon.Server.ApiSettings.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5f selects ApiSettings tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.apisettings",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Server.ApiKeys.Tests/Antiphon.Server.ApiKeys.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5g selects ApiKeys tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.apikeys",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -4164,7 +4312,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "b81e692cc061ee55cfe58e97f822bd97316681239bb519c1e648e9293be4ff3b",
+  "catalogHash": "2e3778a281237ce5376df80e0fd0354c3e48c1c56fd1177ad79687d50018a7aa",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

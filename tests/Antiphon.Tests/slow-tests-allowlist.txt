@@ -128,8 +128,6 @@ Antiphon.Tests.Application.SlashCommandMenuReconciliationTests
 Antiphon.Tests.Application.ProjectReadinessBatchTests
 # CARD-0487: historical allowance, smoke factory/container cost.
 Antiphon.Tests.SmokeTests
-# CARD-0487: historical allowance, API key launch path.
-Antiphon.Tests.ApiKeys.ApiKeyLaunchPathTests
 # CARD-0487: historical allowance, AttentionService aggregate cost.
 Antiphon.Tests.Application.AttentionServiceTests
 # CARD-0487: historical allowance, delivery watchdog waits.

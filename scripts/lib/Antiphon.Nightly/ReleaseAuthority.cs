@@ -295,6 +295,10 @@ namespace Antiphon.Nightly
             ("tests/Antiphon.Review.Splitters.TreeSitter.Tests/Antiphon.Review.Splitters.TreeSitter.Tests.csproj", "review-splitters-tree-sitter"),
             ("tests/Antiphon.Server.Review.Tests/Antiphon.Server.Review.Tests.csproj", "server-review"),
             ("tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj", "host-cleanup"),
+            ("tests/Antiphon.Server.Byoa.Tests/Antiphon.Server.Byoa.Tests.csproj", "server-byoa"),
+            ("tests/Antiphon.Server.TeamHome.Tests/Antiphon.Server.TeamHome.Tests.csproj", "server-teamhome"),
+            ("tests/Antiphon.Server.ApiSettings.Tests/Antiphon.Server.ApiSettings.Tests.csproj", "server-apisettings"),
+            ("tests/Antiphon.Server.ApiKeys.Tests/Antiphon.Server.ApiKeys.Tests.csproj", "server-apikeys"),
         };
 
         private static NightlyRefusal Refuse(string reason) => new NightlyRefusal(reason);

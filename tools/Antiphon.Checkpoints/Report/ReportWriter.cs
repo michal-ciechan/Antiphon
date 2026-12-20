@@ -63,6 +63,14 @@ public static class ReportWriter
         var red = model.Rows.Count - green - skipped;
         text.AppendLine(
             $"wall: {Format(model.WallSeconds)}  sequential-equivalent: {Format(model.SequentialEquivalentSeconds)}  builds: {model.Builds.Count}  max-concurrent-builds: {model.MaxConcurrentBuilds}  rows: {green} green {red} red {skipped} skipped");
+        if (model.Source.SourceMode == SourceEvidence.StrictMode && model.ExitCode != ExitCodes.Green)
+        {
+            var ids = model.Rows.Where(row => row.State == "green" && row.ExitCode == ExitCodes.Green)
+                .Select(row => row.Id).ToArray();
+            if (ids.Length > 0)
+                text.AppendLine("This failed strict report supplies no valid receipts. " +
+                    $"Retrying failed rows alone leaves these green rows uncovered [{string.Join(", ", ids)}].");
+        }
         if (model.CleanupRefusals.Count > 0)
         {
             foreach (var reason in model.CleanupRefusals)

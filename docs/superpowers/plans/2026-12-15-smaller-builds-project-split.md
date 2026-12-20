@@ -178,3 +178,80 @@ The factory and bridge share 4,562 lines, all already compiled into Support libr
 - TestHelpers/BridgeQueueHarness.cs:438–439 uses AgentService.CreateAsync to create one agent. Lines 791–792 use ChannelOutboundDeliveryPump.TickAsync for one delivery step. A narrow creation port and a pump-step port could also serve the test driver. No production behaviour changes in this slice.
 
 Split Byoa next. Its five classes have 40 test methods. ByoaGuideTests and ByoaKeyApiTests consume the factory directly. None requires PhoneHomeTestHost or BridgeQueueHarness. The new test assembly must install its own runner guard and database lifecycle hooks.
+
+### Step 5d, Byoa and reusable web test startup
+
+The five Byoa classes moved unchanged into `tests/Antiphon.Server.Byoa.Tests/Byoa`. Their 40 methods expand to 44 cases. The project references `Antiphon.Tests.Support.Web` for the factory and `Antiphon.Tests.Support` for `WebTestAssemblyBootstrap`. The server is transitive. Selection set `server.byoa` declares PostgreSQL and Docker for the two web classes. The unit cases fake the gateway command and HTTP transport.
+
+For the next web mirror, use the Byoa project and its single local `AssemblyHooks.cs` as the template.
+
+1. Link the existing `ProductionRunnerGuardAssemblyHook.cs` into the consumer. Its order 0 hook redirects server boots away from the production runner before the order 1 hook. Keep the linked libgit2 isolation hooks, reflection mode, timing and platform metadata. Grant the assembly access to Support.Core's timing internals.
+2. Call `WebTestAssemblyBootstrap.InitializeAsync(context)` at order 1 and `DisposeAsync()` after the assembly. TUnit discovers these attributes in the consumer. The shared code clears inherited PTY settings and calls the selection-aware database fixture. The main assembly supplies its worker dispatch and extra EF model warm-up callbacks and retains its teardown barrier, checkpoint sweep and roster. Byoa needs none of those additions.
+3. For tests that start child processes, compile the appropriate limiter locally and annotate the spawners. Byoa starts no child processes. Declare each factory consumer in `tests/selector-runtime-inputs.json` and cover its runtime edges in `ReleaseImpactRuntimeTests` alongside suite registration.
+
+| Next | Candidate | Methods | Factory files | Work before moving |
+|---|---|---:|---:|---|
+| 1 | TeamHome | 93 | 8 | Reuse the established ReviewEndToEndFakes link for ScriptedCodeHost and compile ProcessSpawnLimit locally. |
+| 2 | API settings (KeepSix*, SettingOverridesApi, OrchestratorInstructionsEndpoint) | 39 | 5 | These five files use the web factory without the delivery and phone-home harnesses needed elsewhere in Api. |
+| 3 | ApiKeys | 156 | 2 | Separate the shared launch and in-memory store helpers and check AgentTui evidence dependencies first. |
+
+### Step 5e, TeamHome
+
+Moved all 17 files (18 classes, 93 test methods) unchanged into `tests/Antiphon.Server.TeamHome.Tests/TeamHome`. Eight files use the web factory. Neither BridgeQueueHarness nor PhoneHomeTestHost is required. The project follows Byoa's bootstrap and links ReviewEndToEndFakes for ScriptedCodeHost. The linked ProcessSpawnLimit is compiled into this assembly. FlowApiTests.cs:392–395 starts git and ScreensUnitTests.cs:223–238 runs git hash-object via ProcessScreensRunner. ScreensApiTests retains its class limiter.
+
+The unit tests exercise internal server logic directly. Friend access covers Server, Persistence (ChangeUnitTests.cs:108–112, ChangeStore.RepoOf), Review (ConfigGuideExamplesTests.cs:50, ReviewTriggerRepoFile.ParsePolicy and ScenarioScoresUnitTests.cs:130–138, both UserContent implementations) and Support.Core for timing. Keep the pure parser and formatting assertions on their actual implementations.
+
+Potential ports for later production work, with paths relative to the new TeamHome folder
+
+| Test location | Concrete call | Narrow operation |
+|---|---|---|
+| TeamHomeApiTests.cs:236 | BoardService.CreateAsync | Create a board for the test project |
+| FlowApiTests.cs:314, ScreensApiTests.cs:421, AfterMergeApiTests.cs:321 | FlowService.SweepAsync | Advance one flow sweep |
+| AfterMergeApiTests.cs:328 | AfterMergeService.SweepAsync | Run one forced post-merge sweep |
+| GuidesApiTests.cs:144,209 | ReviewTriggerSnapshot.ReloadAsync | Reload trigger settings after seeding |
+
+ReviewOnlyNeedsMeTests.cs:37 deliberately checks ServerHostMode.ReviewOnly on the composed host. Keep that assertion on the actual host. No new production interface is needed for this move.
+
+Next, split API settings (39 methods in five web files), then ApiKeys (156 methods) and AgentTui (109 methods). Resolve their shared conversion evidence and API key helpers together before separating the latter two. AgentTui also needs the Scripts dependency in RunnerProcessProbeTests.cs:16 checked.
+
+### Step 5f, API settings
+
+Moved the five API settings classes (39 methods) unchanged to `tests/Antiphon.Server.ApiSettings.Tests/Api`. They use the shared web bootstrap and production-runner guard. The tests use in-process HTTP and database scopes. No test starts a child process or uses BridgeQueueHarness or PhoneHomeTestHost. The project needs the Support.Core timing grant and server friend access for KeepSixShortfall.LockReminderAsync, its read probe and LiveOptions<T> assertions.
+
+Potential ports, relative to the new Api folder
+
+| Test location | Concrete member | Operation to preserve |
+|---|---|---|
+| KeepSixReminderTests.cs:575–576 | KeepSixReminderJob.ExecuteAsync | Run one reminder pass with cancellation. |
+| KeepSixShortfallTests.cs:40–45 | KeepSixShortfall.LockReminderAsync | Take the reminder lock within the caller's transaction. Keep the two-scope database assertion. |
+| OrchestratorInstructionsEndpointTests.cs:29–30 | OrchestratorInstructionsService.ReconcileNowAsync | Await reconciliation before reading the stored version. The existing signals interface only queues work. |
+| SettingOverridesApiTests.cs:154–156 | ReviewFileClassifierSource.Current | Read the current classifier. Keep the identity assertion on the composed services. |
+
+Next candidates by benefit and helper dependencies
+
+1. ApiKeys (156 methods). Separate the shared launch and store helpers and account for AgentTuiConversionEvidence.
+2. AgentTui (109 methods). Reuse the ApiKeys work and resolve the Scripts dependency of RunnerProcessProbeTests.
+3. Dashboard login and SPA fallback (10 methods). Both use the web factory. SpaFallbackTests also uses FakeAntiphonMessagingClient from Antiphon.Messaging.Client.Testing.
+
+### Step 5g, API keys
+
+All 12 classes moved unchanged into `tests/Antiphon.Server.ApiKeys.Tests/ApiKeys`. The 156 methods expand to 201 cases. The new project uses Support.Web, Support and FakeLlmApi, the shared web bootstrap and the linked production-runner guard. ApiKeyLaunchPathTests keeps its Slow category and registry entry in the new project. No class requires the bridge or phone-home harness.
+
+AgentTuiConversionEvidence, InMemoryApiKeyEnvironmentReader, InMemoryRows and InMemoryTransactions now compile once in Antiphon.Tests.Support. Tui consumes the last two through its existing Support reference. Support already compiles FakeApiKeyProtector from the original ApiKeys folder, where LiveClaude also links it. Keep that path until LiveClaude moves to Support. The dispatcher setup uses the existing linked helper pattern for DelegationTestServices, Phase9DispatcherStore, MockEventBus and RecordingSessionStopper.
+
+ApiKeyLaunchPathTests.cs:433–434 resolves a launch specification. LaunchEnvLayersIntegrationTests.cs:1208–1214 exercises warm-agent reuse decisions with a temporary workspace. ProviderEndpointProjectionTests.cs:214–225 builds stub environments. These paths do not start child processes. No process limiter was added.
+
+Potential ports for later production work, relative to the new ApiKeys folder
+
+| Test location | Concrete call | Operation |
+|---|---|---|
+| ApiKeyLaunchPathTests.cs:433–434 | AgentTuiLaunchResolver.ResolveForAgentAsync | Resolve one agent launch specification |
+| LaunchEnvLayersIntegrationTests.cs:941–942 | ApiKeyEnvResolver.ResolveSpecAsync | Apply project environment settings to a specification |
+| DelegationCapabilityApiTests.cs:156–158 | BoardService.CreateAsync | Create the boards used in the fixture |
+| DelegationCapabilityApiTests.cs:398 | AgentTaskService.AuthenticateAsync | Resolve the task identity for the fixture |
+
+Next candidates
+
+1. AgentTui (109 methods). Support now owns its shared stores and evidence. Check RunnerProcessProbeTests' Scripts dependency and retain its assembly-local limiter.
+2. Hangfire and PostgreSQL startup safety (16 methods). Both factory consumers exercise server startup and can share one mirror.
+3. Dashboard login and SPA fallback (10 methods). Include the messaging test client for SpaFallbackTests.

@@ -3,6 +3,19 @@ using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Interfaces;
 
+/// <summary>One live, priced Verify finish and its exact ledger balance before the call.</summary>
+public sealed record VerifyPayment(Guid AttemptId, Guid RunId, Guid ExecutionId, Guid ClaimId, decimal CostUsd, decimal PriorUsd)
+{
+    internal bool IsValid => AttemptId != Guid.Empty && RunId != Guid.Empty && ExecutionId != Guid.Empty
+        && ClaimId != Guid.Empty && CostUsd > 0m && PriorUsd >= 0m;
+
+    // The node and run columns are numeric(18,6). Each has its own exact cumulative balance.
+    internal static decimal StoredDelta(decimal prior, decimal price) =>
+        Math.Round(prior + price, 6, MidpointRounding.AwayFromZero) - Math.Round(prior, 6, MidpointRounding.AwayFromZero);
+}
+
+internal enum VerifySettlement { Unresolved, AlreadyRecorded, Recorded }
+
 // The rows below are projected by member initialisation under the anonymous types' member names, so the SQL is unchanged.
 
 /// <summary>What a claim reads back for its outbox event: the run's state and whether the walk resumes a polling fan-out.</summary>
@@ -130,9 +143,9 @@ public interface IReviewWorkflowExecutorStore
     /// </summary>
     Task<int> SkipQueuedAsync(Guid runId, DateTime now, CancellationToken ct);
 
-    /// <summary>
-    /// CARD-2309 D-4: adds <paramref name="costUsd"/> to the run total in one atomic update, outside the claim fence. A walk that lost
-    /// its claim calls it for an attempt it paid for but could not commit; the node row belongs to the new owner and is left alone.
-    /// </summary>
-    Task AddFencedSpendAsync(Guid runId, decimal costUsd, CancellationToken ct);
+    /// <summary>Under the run lock, load the execution's tracked run and look up the original attempt across all claims.</summary>
+    Task<(ReviewRun? Run, ReviewVerifyPayment? Receipt)> ReadVerifyPaymentAsync(VerifyPayment payment, CancellationToken ct);
+
+    /// <summary>Stage the receipt and run delta together. The caller holds the run lock through save and commit.</summary>
+    Task StageVerifyPaymentAsync(ReviewRun run, VerifyPayment payment, bool runOnly, CancellationToken ct);
 }

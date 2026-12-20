@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Review.Workflows;
@@ -193,10 +194,12 @@ public partial class ReviewEndToEndApiTests
     // leaves the cut armed.
     internal sealed class VerifyCommitCut : SaveChangesInterceptor, IDbTransactionInterceptor
     {
-        private sealed record Cut(Guid VerifyId, Func<CancellationToken, Task> AfterTransaction, bool Selection = false, bool RollBack = false);
+        private sealed record Cut(Guid VerifyId, Func<CancellationToken, Task> AfterTransaction, bool Selection = false,
+            bool RollBack = false, Guid? Adjustment = null, Func<CancellationToken, Task>? BeforeSave = null);
         private sealed record Pending(System.Data.Common.DbTransaction Transaction, Cut Cut);
         private Cut? _cut;
         private Pending? _pending;
+        public VerifyPayment? Selection { get; private set; }
 
         public void Arm(Guid verifyId, Func<CancellationToken, Task> afterCommit) =>
             Volatile.Write(ref _cut, new Cut(verifyId, afterCommit));
@@ -205,20 +208,54 @@ public partial class ReviewEndToEndApiTests
         public void ArmSelection(Guid verifyId, bool rollBack, Func<CancellationToken, Task> afterTransaction) =>
             Volatile.Write(ref _cut, new Cut(verifyId, afterTransaction, Selection: true, RollBack: rollBack));
 
+        public void ArmAdjustment(Guid attemptId, bool rollBack, Func<CancellationToken, Task> beforeSave,
+            Func<CancellationToken, Task> afterTransaction) =>
+            Volatile.Write(ref _cut, new Cut(Guid.Empty, afterTransaction, RollBack: rollBack, Adjustment: attemptId, BeforeSave: beforeSave));
+
         public void Clear()
         {
             Volatile.Write(ref _cut, null);
             Volatile.Write(ref _pending, null);
+            Selection = null;
+        }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData data,
+            InterceptionResult<int> result, CancellationToken ct = default)
+        {
+            if (Volatile.Read(ref _cut) is { Adjustment: { } id, BeforeSave: { } probe } cut
+                && data.Context!.ChangeTracker.Entries<ReviewVerifyPayment>()
+                    .Any(e => e.State == EntityState.Added && e.Entity.RunOnly && e.Entity.AttemptId == id))
+            {
+                await probe(ct);
+                var transaction = data.Context.Database.CurrentTransaction!.GetDbTransaction();
+                Volatile.Write(ref _pending, new Pending(transaction, cut));
+            }
+            return result;
         }
 
         public override async ValueTask<int> SavedChangesAsync(SaveChangesCompletedEventData data, int result, CancellationToken ct = default)
         {
             var cut = Volatile.Read(ref _cut);
-            if (cut is null || !data.Context!.ChangeTracker.Entries<ReviewNodeExecution>()
-                .Any(entry => entry.Entity.Id == cut.VerifyId && (cut.Selection
-                    ? entry.Entity.Status == ReviewNodeStatus.Running && entry.Entity.CostUsd > 0
-                        && Attempts(entry.Entity).Last()["kind"]!.GetValue<string>() == "selection"
-                    : entry.Entity.Status == ReviewNodeStatus.Succeeded)))
+            if (cut is null || cut.Adjustment is not null)
+                return result;
+
+            var tracker = data.Context!.ChangeTracker;
+            var node = tracker.Entries<ReviewNodeExecution>().SingleOrDefault(e => e.Entity.Id == cut.VerifyId)?.Entity;
+            if (node is null)
+                return result;
+            if (cut.Selection)
+            {
+                if (node.Status != ReviewNodeStatus.Running || node.CostUsd <= 0)
+                    return result;
+                var attempts = Attempts(node);
+                var last = attempts.Last();
+                if ((string?)last["kind"] != "selection" || (string?)last["state"] != "finished")
+                    return result;
+                var run = tracker.Entries<ReviewRun>().Single(e => e.Entity.Id == node.RunId).Entity;
+                Selection = new((Guid)last["id"]!, run.Id, node.Id, run.ExecutorClaimId!.Value, (decimal)last["costUsd"]!,
+                    attempts.SkipLast(1).Sum(a => (decimal)a["costUsd"]!));
+            }
+            else if (node.Status != ReviewNodeStatus.Succeeded)
                 return result;
 
             if (data.Context.Database.CurrentTransaction?.GetDbTransaction() is { } transaction)

@@ -32,7 +32,11 @@
       "review-extensions-scripts",
       "review-splitters-tree-sitter",
       "server-review",
-      "host-cleanup"
+      "host-cleanup",
+      "server-byoa",
+      "server-teamhome",
+      "server-apisettings",
+      "server-apikeys"
     ]
   },
   "trace": [
