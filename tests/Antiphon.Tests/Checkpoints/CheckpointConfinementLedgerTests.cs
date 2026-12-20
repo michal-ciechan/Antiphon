@@ -468,18 +468,105 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
         var unreadable = false;
         var slots = new RecordingSlotClient(onAcquire: () => { }, onRelease: () => { });
         var driver = new LedgerDriver(GitFor, slots, () => unreadable = true, stamp: StalledStamp("node_modules/pkg/f0005.js", () => unreadable));
-        var (run, exit) = await RunScheduledAsync(root, driver, slots, cancellationToken);
+        var (run, exit) = await RunScheduledAsync(root, driver, slots, cancellationToken,
+            clock: new ControlledTimeProvider(), secondRow: true);
 
+        slots.Grants.ShouldBe(1);
+        slots.Releases.ShouldBe(1);
         driver.BuildLedgers.ToArray().ShouldBe(new[] { true }, "the entry was readable at capture and at admission, so the build launched");
-        exit.ShouldNotBe(0);
-        var report = JsonSerializer.Deserialize<ReportModel>(File.ReadAllText(Path.Combine(run, "report.json")), ReportWriter.Json)!;
-        var build = report.Builds.Single();
-        build.State.ShouldBe("failed");
-        build.SlotReason.ShouldBe("refused: unreadable");
+        driver.TestRuns.ShouldBe(0);
+        exit.ShouldBe(2);
+        AssertUnreadableBuild(run, "granted", "CP-1", "CP-2");
+    }
+
+    [Test]
+    [Arguments("admission")]
+    [Arguments("capture")]
+    public async Task C2647_unreadable_before_launch_reports_failed_build(string phase, CancellationToken cancellationToken)
+    {
+        var root = BeginRepo();
+        var unreadable = phase == "capture";
+        var slots = new RecordingSlotClient(onAcquire: () => unreadable = true, onRelease: () => { });
+        var driver = new LedgerDriver(GitFor, slots, () => { }, stamp: StalledStamp("node_modules/pkg/f0005.js", () => unreadable));
+        var (run, exit) = await RunScheduledAsync(root, driver, slots, cancellationToken,
+            admissionHash: "strict", clock: new ControlledTimeProvider());
+
+        driver.LedgerCaptures.ToArray().ShouldBe(new[] { false }, "capture once outside the lease");
+        slots.Grants.ShouldBe(phase == "admission" ? 1 : 0);
+        slots.Releases.ShouldBe(phase == "admission" ? 1 : 0);
+        driver.BuildLedgers.ShouldBeEmpty();
+        driver.TestRuns.ShouldBe(0);
+        exit.ShouldBe(2);
+        AssertUnreadableBuild(run, phase == "admission" ? "granted" : "", "CP-1");
+    }
+
+    private static void AssertUnreadableBuild(string run, string slot, params string[] rowIds)
+    {
+        const string reason = "refused: unreadable";
         var log = File.ReadAllText(Path.Combine(run, "builds", "bin-c1241", "build.log"));
-        log.ShouldContain("UNREADABLE node_modules/pkg/f0005.js", Case.Sensitive);
+        log.ShouldContain("UNREADABLE node_modules/pkg/f0005.js: ", Case.Sensitive);
         log.ShouldNotContain("TAMPERED");
-        report.Rows.Single().State.ShouldNotBe("green");
+        var state = new RunStateStore().TryRead(Path.Combine(run, "state.json")).ShouldNotBeNull();
+        var producer = state.Builds.Single();
+        producer.Id.ShouldBe("bin-c1241");
+        producer.State.ShouldBe("failed");
+        producer.AdmissionExitCode.ShouldBe(2);
+        producer.Slot.ShouldBe(slot);
+        producer.SlotReason.ShouldBe(reason);
+        producer.WaitedSeconds.ShouldBe(0);
+
+        var report = JsonSerializer.Deserialize<ReportModel>(File.ReadAllText(Path.Combine(run, "report.json")), ReportWriter.Json)!;
+        report.RunId.ShouldBe(Path.GetFileName(run));
+        report.ExitCode.ShouldBe(2);
+        report.Verdict.ShouldBe("RED");
+        report.Source.BuildSource.ShouldBe("unknown");
+        ReportValidator.Validate(report, Sha).ShouldBe("report_failed");
+        var build = report.Builds.Single();
+        build.Id.ShouldBe("bin-c1241");
+        build.State.ShouldBe("failed");
+        build.Slot.ShouldBe(slot);
+        build.SlotReason.ShouldBe(reason);
+        build.WaitedSeconds.ShouldBe(0);
+        build.Source.BuildSource.ShouldBe("unknown");
+
+        var markdown = File.ReadAllLines(Path.Combine(run, "report.md"));
+        state.Rows.Count.ShouldBe(rowIds.Length);
+        report.Rows.Count.ShouldBe(rowIds.Length);
+        foreach (var id in rowIds)
+        {
+            var progress = state.Rows.Single(item => item.Id == id);
+            progress.State.ShouldBe("build-failed", id);
+            progress.ExitCode.ShouldBe(2);
+            progress.Slot.ShouldBe(slot);
+            progress.SlotReason.ShouldBe(reason);
+            progress.WaitedSeconds.ShouldBe(0);
+            progress.ExecutedSeconds.ShouldBe(0);
+            progress.WallSeconds.ShouldBe(0);
+
+            var row = report.Rows.Single(item => item.Id == id);
+            row.Build.ShouldBe("bin-c1241");
+            row.State.ShouldBe("build-failed", id);
+            row.ExitCode.ShouldBe(2);
+            row.Slot.ShouldBe(slot.Length == 0 ? null : slot);
+            row.SlotReason.ShouldBe(reason);
+            row.WaitedSeconds.ShouldBe(0);
+            row.ExecutedSeconds.ShouldBe(0);
+            row.WallSeconds.ShouldBe(0);
+            row.Source.BuildSource.ShouldBe("unknown");
+            row.Executed.ShouldBe(0);
+            row.Passed.ShouldBe(0);
+            row.Failed.ShouldBe(0);
+            row.Skipped.ShouldBe(0);
+            row.Trx.ShouldBeNull();
+            File.Exists(Path.Combine(run, "rows", id, "run.trx")).ShouldBeFalse();
+            if (slot == "granted")
+            {
+                var line = markdown.Single(text => text.StartsWith($"CHECKPOINT {id} ", StringComparison.Ordinal));
+                line.ShouldContain(" build=failed ", Case.Sensitive);
+                line.ShouldContain(" executed=0 passed=0 failed=0 skipped=0 trx=n/a ", Case.Sensitive);
+                line.ShouldContain(" slot=granted waited=0s slot-reason=refused: unreadable ", Case.Sensitive);
+            }
+        }
     }
 
     [Test]
@@ -529,7 +616,8 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
             .ToArray();
 
     private static async Task<(string Run, int Exit)> RunScheduledAsync(
-        string root, LedgerDriver driver, RecordingSlotClient slots, CancellationToken cancellationToken, string? admissionHash = null)
+        string root, LedgerDriver driver, RecordingSlotClient slots, CancellationToken cancellationToken, string? admissionHash = null,
+        TimeProvider? clock = null, bool secondRow = false)
     {
         var source = new SourceObservation(Sha, 0, new string('1', 64), DateTimeOffset.UtcNow, "known");
         var manifest = new CheckpointManifest
@@ -542,6 +630,12 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
                 Filter = "/*/*/ExampleSurfaceTests/*", MinExecuted = 1, EstimatedMinutes = 1,
             }],
         };
+        if (secondRow)
+            manifest.Checkpoints.Add(new CheckpointSpec
+            {
+                Id = "CP-2", After = ["all"], Build = "bin-c1241",
+                Filter = "/*/*/OtherSurfaceTests/*", MinExecuted = 1, EstimatedMinutes = 1,
+            });
         var run = CheckpointApp.CreateRun(manifest, new RunRequest
         {
             Commit = Sha, Branch = "fixture", KeepOutputs = true, Slots = "off",
@@ -549,7 +643,7 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
 
         var exit = await CheckpointApp.ExecuteAsync(run, cancellationToken, new CheckpointApp.Runtime
         {
-            Driver = driver, Slots = slots, SourceCapture = _ => source,
+            Driver = driver, Slots = slots, SourceCapture = _ => source, TimeProvider = clock,
             // No host or git snapshot children (no test reads host.txt or git.txt).
             HostSnapshotText = "fixture", GitSnapshotText = "fixture",
             // The fixture is not an owned executor. An ambient task id with no token
@@ -653,6 +747,8 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
     private sealed class RecordingSlotClient(Action onAcquire, Action onRelease) : IBuildSlotClient
     {
         public bool Held { get; private set; }
+        public int Grants { get; private set; }
+        public int Releases { get; private set; }
 
         public Task<SlotSession> ProbeAsync(CancellationToken cancellationToken) =>
             Task.FromResult(new SlotSession("granted", 4));
@@ -660,6 +756,7 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
         public Task<SlotLease> AcquireAsync(SlotSession session, string label, CancellationToken cancellationToken)
         {
             onAcquire();
+            Grants++;
             Held = true;
             return Task.FromResult(new SlotLease
             {
@@ -668,6 +765,7 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
                 ReleaseAsync = _ =>
                 {
                     Held = false;
+                    Releases++;
                     onRelease();
                     return Task.CompletedTask;
                 },
@@ -680,6 +778,7 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
         Func<string, LedgerStat>? stat = null, Func<string, string>? stamp = null) : IConfinedDriver
     {
         private readonly FakeDriver _inner = new();
+        public int TestRuns => _inner.Count(CheckpointFixtures.IsRun);
         public List<bool> LedgerCaptures { get; } = [];
         public List<bool> BuildLedgers { get; } = [];
         public BuildConfinement.Ledger? Captured { get; private set; }
