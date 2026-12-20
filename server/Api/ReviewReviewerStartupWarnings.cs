@@ -7,9 +7,9 @@ using Microsoft.Extensions.Options;
 namespace Antiphon.Server.Api;
 
 /// <summary>
-/// GitHub #292: logs, once at startup, when the instance shares reviewer sessions but Claude Code could not keep one
-/// (<see cref="ReviewReviewerSessions.StartupWarning"/>). A run that asks for shared sessions itself (an eval variant) is warned
-/// about in the run, once, when a resume finds no conversation.
+/// Logs once at startup if shared or forked reviewer sessions will use a private Claude Code config folder
+/// or an unwritable directory prevents resume (<see cref="ReviewReviewerSessions.StartupWarning"/>).
+/// A run that enables sharing through an eval variant gets its own warning if a resume finds no conversation.
 /// </summary>
 internal sealed class ReviewReviewerStartupWarnings(IOptions<ReviewReviewerSettings> reviewers, ILogger<ReviewReviewerStartupWarnings> logger)
     : IHostedService

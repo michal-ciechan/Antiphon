@@ -79,8 +79,10 @@ public static class ReviewReviewerSessions
     /// <summary>The variable that moves Claude Code's config directory (its session store under <c>projects/</c>).</summary>
     public const string ConfigDirectoryVariable = "CLAUDE_CONFIG_DIR";
 
+    private const string PrivateConfigFolder = "claude-config";
+
     /// <summary>
-    /// CARD-2522: the Claude Code config directory a shared-session reviewer call runs with, or null to leave the CLI's own.
+    /// CARD-2522: the Claude Code config directory for shared or forked reviewer sessions, or null to leave the CLI's own.
     /// <paramref name="configured"/> (<c>Review:Reviewers:SessionConfigDirectory</c>) wins when set. Otherwise the private
     /// <c>claude-config</c> folder under <paramref name="root"/> (the reviewers' work root), but only when the server sets no
     /// <c>CLAUDE_CONFIG_DIR</c> of its own, the default directory (<c>~/.claude</c>, else the home folder it would be made in) cannot be
@@ -97,14 +99,13 @@ public static class ReviewReviewerSessions
         var probe = Directory.Exists(own) ? own : home;
         if (writable(probe) || fileExists(Path.Combine(own, ".credentials.json")))
             return null;
-        return Path.Combine(root, "claude-config");
+        return Path.Combine(root, PrivateConfigFolder);
     }
 
     /// <summary>
-    /// GitHub #292 (ask 4): a start-up warning when the instance shares reviewer sessions (<c>Session: shared</c>) but follow-up groups
-    /// could not resume one: the configured or the environment's config directory cannot be written, or the default one cannot be
-    /// written and holds a sign-in, so <see cref="ConfigDirectory"/> keeps it. Null when sessions are not shared or can be resumed (an
-    /// unwritable default directory with no sign-in is replaced by a private one, which needs no warning).
+    /// For shared or forked reviewer sessions, warn at startup if an unwritable directory prevents resume.
+    /// When <see cref="ConfigDirectory"/> selects a private folder instead, warn that the default settings stay behind.
+    /// Returns null when neither warning applies.
     /// </summary>
     public static string? StartupWarning(string? session, string? configured, string home, Func<string, string?> environment,
         Func<string, bool> writable, Func<string, bool> fileExists)
@@ -121,8 +122,12 @@ public static class ReviewReviewerSessions
         if (string.IsNullOrWhiteSpace(home))
             return null;
         var own = Path.Combine(home, ".claude");
-        if (writable(Directory.Exists(own) ? own : home) || !fileExists(Path.Combine(own, ".credentials.json")))
+        if (writable(Directory.Exists(own) ? own : home))
             return null;
+        if (!fileExists(Path.Combine(own, ".credentials.json")))
+            return $"{own} cannot be written. Claude Code reviewer sessions will use a private {PrivateConfigFolder} folder "
+                + "under the reviewers' work root. The default settings.json is not copied. "
+                + $"Set {ReviewReviewerSettings.SectionName}:SessionConfigDirectory or {ConfigDirectoryVariable} to a writable folder to override this choice.";
         return $"{Shared} {own} cannot be written and holds a Claude Code sign-in (.credentials.json) a moved config directory would lose, "
             + $"{Effect}; set {ReviewReviewerSettings.SectionName}:SessionConfigDirectory or {ConfigDirectoryVariable} to a writable folder.";
     }
