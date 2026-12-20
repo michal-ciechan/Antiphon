@@ -132,6 +132,7 @@ public sealed class C2440WorkspacePoolVisibilityTests
 
             using var pool = dispatcher.WorkspaceForTest().SlotPool.ShouldNotBeNull();
             var request = new WorkspaceSlotLeaseRequest(Guid.NewGuid(), Guid.NewGuid(), "held", new string('a', 40));
+            Directory.CreateDirectory(workspace.WorktreeRoot);
             var git = Directory.CreateDirectory(Path.Combine(settings.RunnerRepository, ".git"));
             File.WriteAllText(Path.Combine(git.FullName, "HEAD"), "ref: refs/heads/held\n");
             (await Should.ThrowAsync<PhoneHomeAdmissionException>(() => pool.LeaseAsync(request, ct)))
