@@ -58,6 +58,8 @@ public sealed class WorkspaceSlotRecord
     public DateTimeOffset? NextLingerAt { get; set; }
     public bool ReleaseRequested { get; set; }
     public bool SettledRelease { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool TerminalReleaseVerified { get; set; }
     public Guid? LastTaskId { get; set; }
     public string? Detail { get; set; }
 }
