@@ -115,3 +115,23 @@ back to `tests/Antiphon.Tests/Review` with `git mv`: the eight above plus `CodeO
 
 Do step 1 first: it is mechanical, removes 1.31M lines from the project behind every data-layer edit, and makes 1b a later
 operator decision. Then the test half of step 2. Steps 3-5 follow the existing spec.
+
+## Step 5, slice plan
+
+At 796a5729d0 the three harnesses still live in `tests/Antiphon.Tests/TestHelpers/`. Counts below are direct type-name matches in C# files with a `[Test]` attribute under Antiphon.Tests, excluding build outputs, TestHelpers and the already split Checkpoints sources. They exclude indirect users of wrappers.
+
+| Harness file | Test files | Dependencies to carry into server-tier Support |
+|---|---:|---|
+| AntiphonWebAppFactory.cs | 129 | MVC WebApplicationFactory over the aliased server Program, test service overrides, security and TestDbFixture's isolated PostgreSQL schema |
+| PhoneHomeTestHost.cs | 81 | ASP.NET Core host, runner endpoints and middleware, WebSockets, runner client and optional AppDbContext |
+| BridgeQueueHarness.cs | 190 | Server composition and session services, TestDbFixture, messaging fakes and FakeAgentProtocolAdapter from Agents |
+
+Rank by whether the area can compile independently, then by the amount of coverage it moves. The large folders mix unrelated dependencies, so the first two rows use filename groups within a folder. Counts are test files and test methods before data expansion.
+
+| Rank | Area | Files | Methods | Reason |
+|---|---|---:|---:|---|
+| 1 | Infrastructure/HostCleanup* | 11 | 139 | No server or host dependency. Support.Core already owns the checkpoint fixture. Ten classes (130 methods, 153 cases) can move immediately. |
+| 2 | Application/Instruction* | 3 | 82 | No harness. The tests exercise concrete instruction services and seeding code still in the server. |
+| 3 | AgentTui | 8 | 109 | Two files use the harnesses. The API and migration coverage needs host and database support, alongside TUI and security implementations. |
+
+Slice 5a moves the ten classes and their private fixture to `Antiphon.HostCleanup.Tests/Infrastructure`. Keep `HostCleanupCheckpointReceiptTests` in Antiphon.Tests because the high-radius merge subset and impacted-classes roster select it there. Share HostCleanupClock through Support.Core with the Application worktree and receipt tests. The cleanup tests use simulated I/O and process observations and start no child processes. Keep the assembly-local checkpoint sweep. No new production port is needed here. Defer moving the three host harnesses until a slice consumes them.

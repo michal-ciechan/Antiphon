@@ -34,7 +34,9 @@ public sealed class TestLaneCategoryGuardTests
         // Smaller builds step 2: so do the review engine classes carved into Antiphon.Server.Review.Tests.
         var reviewRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.Review.Tests");
         Directory.Exists(reviewRoot).ShouldBeTrue("lane-guard-review-root-exists");
-        var sourceFiles = new[] { testsRoot, scriptsRoot, invariantsRoot, tuiRoot, gitRoot, reviewRoot }
+        var cleanupRoot = Path.Combine(RepoRoot, "tests", "Antiphon.HostCleanup.Tests");
+        Directory.Exists(cleanupRoot).ShouldBeTrue("lane-guard-host-cleanup-root-exists");
+        var sourceFiles = new[] { testsRoot, scriptsRoot, invariantsRoot, tuiRoot, gitRoot, reviewRoot, cleanupRoot }
             .SelectMany(root => Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
             .Where(path => !IsBuildOutput(path)).ToArray();
         sourceFiles.ShouldNotBeEmpty("root-has-files");

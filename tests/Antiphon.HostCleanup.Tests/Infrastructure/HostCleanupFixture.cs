@@ -2,12 +2,6 @@ using Antiphon.HostCleanup;
 
 namespace Antiphon.Tests.Infrastructure;
 
-internal sealed class HostCleanupClock : TimeProvider
-{
-    public DateTimeOffset UtcNow { get; set; } = DateTimeOffset.Parse("2026-10-01T12:00:00Z");
-    public override DateTimeOffset GetUtcNow() => UtcNow;
-}
-
 internal sealed class HostCleanupFixture
 {
     public const string CheckpointPath = "/tmp/c723-0123456789abcdef0123456789abcdef";

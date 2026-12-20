@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "aaad59580e89277c7149a1c53315b8ce1d57d4ee43bc6aad21ce4e0031339b37",
+  "policyHash": "3937580044da8702918d030f4c3e890d281822210a6ecad8dd88993ef72804fe",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -27,7 +27,8 @@
     "review-extensions-mcp",
     "review-extensions-scripts",
     "review-splitters-tree-sitter",
-    "server-review"
+    "server-review",
+    "host-cleanup"
   ],
   "profiles": {
     "nightly": {
@@ -57,7 +58,8 @@
         "review-extensions-mcp",
         "review-extensions-scripts",
         "review-splitters-tree-sitter",
-        "server-review"
+        "server-review",
+        "host-cleanup"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -92,7 +94,8 @@
         "review-extensions-mcp",
         "review-extensions-scripts",
         "review-splitters-tree-sitter",
-        "server-review"
+        "server-review",
+        "host-cleanup"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2145,7 +2148,8 @@
     "tests/Antiphon.Review.Extensions.Mcp.Tests/Antiphon.Review.Extensions.Mcp.Tests.csproj",
     "tests/Antiphon.Review.Extensions.Scripts.Tests/Antiphon.Review.Extensions.Scripts.Tests.csproj",
     "tests/Antiphon.Review.Splitters.TreeSitter.Tests/Antiphon.Review.Splitters.TreeSitter.Tests.csproj",
-    "tests/Antiphon.Server.Review.Tests/Antiphon.Server.Review.Tests.csproj"
+    "tests/Antiphon.Server.Review.Tests/Antiphon.Server.Review.Tests.csproj",
+    "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2378,6 +2382,13 @@
       "name": "Antiphon.Server.Review.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.Review.Tests",
+      "mode": "unattended"
+    },
+    "host-cleanup": {
+      "project": "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj",
+      "name": "Antiphon.HostCleanup.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.HostCleanup.Tests",
       "mode": "unattended"
     }
   },
@@ -2678,10 +2689,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.Review.Tests/Antiphon.Server.Review.Tests.csproj",
       "reason": "Smaller builds step 2: the review engine tests that need no web host and no database, carved out of Antiphon.Tests (git mv, namespaces unchanged) so a review test edit compiles this assembly. Its own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj",
+      "reason": "Smaller builds step 5a: host cleanup policy, ownership, execution and checkpoint tests run in their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "f3dc6ab2ef35d4e09430e00e27022dac66940fb6a3cc50a11c997fb47e231628",
+    "hash": "b81e692cc061ee55cfe58e97f822bd97316681239bb519c1e648e9293be4ff3b",
     "path": "tests/test-selection-policy.json"
   }
 }

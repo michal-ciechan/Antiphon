@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Antiphon.Tests")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Antiphon.HostCleanup.Tests")]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Antiphon.Tests.Support.Core")]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Antiphon.Tests.Checkpoints")]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Antiphon.Tests.Checkpoints.Contracts")]

@@ -146,6 +146,15 @@
     },
     {
       "partition": "",
+      "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
+      "sets": [
+        "host.cleanup"
+      ],
+      "full": false,
+      "id": "P-HOST-CLEANUP"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.Server\\.Review/|tests/Antiphon\\.Server\\.Review\\.Tests/).*$",
       "sets": [
         "server.review"
@@ -3507,6 +3516,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5a: select the host cleanup tests for their project and production sources.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "host.cleanup",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": false,
+        "docker": false,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.Server.Review.Tests/Antiphon.Server.Review.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -4127,7 +4164,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "f3dc6ab2ef35d4e09430e00e27022dac66940fb6a3cc50a11c997fb47e231628",
+  "catalogHash": "b81e692cc061ee55cfe58e97f822bd97316681239bb519c1e648e9293be4ff3b",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

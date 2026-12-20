@@ -31,7 +31,8 @@
       "review-extensions-mcp",
       "review-extensions-scripts",
       "review-splitters-tree-sitter",
-      "server-review"
+      "server-review",
+      "host-cleanup"
     ]
   },
   "trace": [

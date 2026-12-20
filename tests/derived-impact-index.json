@@ -58930,6 +58930,26 @@
       ]
     },
     {
+      "path": "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.HostCleanup.Tests/Infrastructure/HostCleanupCheckpointCompatibilityTests.cs",
+      "classes": [
+        "HostCleanupCheckpointAuthorityTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.HostCleanup.Tests/Infrastructure/HostCleanupFixture.cs",
+      "classes": [
+        "HostCleanupExecutionTests",
+        "HostCleanupOwnershipTests",
+        "HostCleanupPolicyTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.LiveClaude.Tests/Antiphon.LiveClaude.Tests.csproj",
       "classes": [
         "LiveLaneFingerprintTests",
@@ -60208,6 +60228,12 @@
       "classes": [
         "Server2RollingDeployTests",
         "Server2RollingStubTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support.Core/HostCleanupClock.cs",
+      "classes": [
+        "HostCleanupWorktreeInventoryTests"
       ]
     },
     {
@@ -63331,12 +63357,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Infrastructure/HostCleanupCheckpointCompatibilityTests.cs",
-      "classes": [
-        "HostCleanupCheckpointAuthorityTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Infrastructure/HostCleanupCheckpointFixture.cs",
       "classes": [
         "AnchoredPathDeleteWitnessTests",
@@ -63358,15 +63378,6 @@
         "HostCleanupCheckpointSweepRaceTests",
         "OutputCleanupTests",
         "PreflightCommandLineBudgetTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Infrastructure/HostCleanupFixture.cs",
-      "classes": [
-        "HostCleanupExecutionTests",
-        "HostCleanupOwnershipTests",
-        "HostCleanupPolicyTests",
-        "HostCleanupWorktreeInventoryTests"
       ]
     },
     {

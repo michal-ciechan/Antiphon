@@ -243,6 +243,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Server.Review", "s
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Server.Review.Tests", "tests\Antiphon.Server.Review.Tests\Antiphon.Server.Review.Tests.csproj", "{12868C1D-999F-4AA8-A9F7-F126D398FDC4}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.HostCleanup.Tests", "tests\Antiphon.HostCleanup.Tests\Antiphon.HostCleanup.Tests.csproj", "{A54B5F47-CBF8-48BA-8996-600A35074025}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -1609,6 +1611,18 @@ Global
 		{12868C1D-999F-4AA8-A9F7-F126D398FDC4}.Release|x64.Build.0 = Release|Any CPU
 		{12868C1D-999F-4AA8-A9F7-F126D398FDC4}.Release|x86.ActiveCfg = Release|Any CPU
 		{12868C1D-999F-4AA8-A9F7-F126D398FDC4}.Release|x86.Build.0 = Release|Any CPU
+		{A54B5F47-CBF8-48BA-8996-600A35074025}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A54B5F47-CBF8-48BA-8996-600A35074025}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A54B5F47-CBF8-48BA-8996-600A35074025}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{A54B5F47-CBF8-48BA-8996-600A35074025}.Debug|x64.Build.0 = Debug|Any CPU
+		{A54B5F47-CBF8-48BA-8996-600A35074025}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{A54B5F47-CBF8-48BA-8996-600A35074025}.Debug|x86.Build.0 = Debug|Any CPU
+		{A54B5F47-CBF8-48BA-8996-600A35074025}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A54B5F47-CBF8-48BA-8996-600A35074025}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A54B5F47-CBF8-48BA-8996-600A35074025}.Release|x64.ActiveCfg = Release|Any CPU
+		{A54B5F47-CBF8-48BA-8996-600A35074025}.Release|x64.Build.0 = Release|Any CPU
+		{A54B5F47-CBF8-48BA-8996-600A35074025}.Release|x86.ActiveCfg = Release|Any CPU
+		{A54B5F47-CBF8-48BA-8996-600A35074025}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
