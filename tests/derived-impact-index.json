@@ -32747,6 +32747,7 @@
       "path": "server/Application/Interfaces/IReviewApiModel.cs",
       "classes": [
         "ApiReviewAgentRunnerTests",
+        "ReviewEndToEndApiTests",
         "ReviewFinalPromptCacheHitTests",
         "ReviewFinalPromptTests"
       ]
@@ -34293,6 +34294,12 @@
       "classes": [
         "ReviewPollingApiTests",
         "ReviewThreadVerdictTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/Execution/ReviewVerifyLedger.cs",
+      "classes": [
+        "ReviewEndToEndApiTests"
       ]
     },
     {
@@ -44139,6 +44146,7 @@
       "path": "server/Application/Settings/ReviewContextSelectionSettings.cs",
       "classes": [
         "ReviewContextPlanTests",
+        "ReviewEndToEndApiTests",
         "ReviewLayerReviewerCountTests",
         "ReviewPackComparisonTests",
         "ReviewParsedDataProducerTests",

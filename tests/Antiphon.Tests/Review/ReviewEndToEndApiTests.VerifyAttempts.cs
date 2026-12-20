@@ -2,10 +2,14 @@ using System.Text.Json.Nodes;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Review.Workflows;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -22,6 +26,141 @@ public partial class ReviewEndToEndApiTests
     internal const string VerifyPrimary = "c2309-primary";
     internal const string VerifySecondary = "c2309-secondary";
     internal const string TwoEntryVerifyChain = "c2309-two";
+
+    // B-1: price one token per batch. Both numeric(18,6) totals must reflect the sum of the exact ledger charges.
+    [Test]
+    [Arguments(23096, 2004, false, false, 401)]
+    [Arguments(23097, 2006, false, false, 401)]
+    [Arguments(23098, 2014, true, false, 403)]
+    [Arguments(23099, 2024, false, true, 405)]
+    public async Task C2309_V11c_pg_fractional_batches_round_only_the_cumulative_cost(
+        int number, int priceTenths, bool fenced, bool reload, int expectedMicros)
+    {
+        using var deadline = new CancellationTokenSource(StepTimeout);
+        var ct = deadline.Token;
+        var fixture = await SeedRunningVerifyAsync(number, ct);
+        var claim = Guid.NewGuid();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var store = services.GetRequiredService<IReviewWorkflowExecutorStore>();
+        var now = fixture.Clock.GetUtcNow().UtcDateTime;
+        (await store.ClaimAsync(fixture.Run.Id, claim, now, now - fixture.Lease, ct)).ShouldBe(1);
+
+        async Task<ReviewVerifyLedger> LoadAsync()
+        {
+            var run = await store.TrackedWalkRunAsync(fixture.Run.Id, ct);
+            var walk = new ReviewWalk(services, services.GetRequiredService<IReviewWalkStore>(), services.GetRequiredService<IUnitOfWork>(),
+                run, run.Iterations.Single(), ReviewWorkflowYaml.LoadDefault(), fixture.Clock) { ClaimId = claim };
+            return new(walk, run.Nodes.Single(n => n.Id == fixture.VerifyId), TwoEntryVerifyChain, "decision-response/1.0");
+        }
+
+        var price = ReviewTokenPricing.Price(new DecisionUsage(1, 0), priceTenths / 10m, 0m, null, null);
+        var batch = NodeUsage.From([], price);
+        var ledger = await LoadAsync();
+        await ledger.BookSelectionAsync(batch, ct);
+        if (reload)
+        {
+            services.GetRequiredService<AppDbContext>().ChangeTracker.Clear();
+            ledger = await LoadAsync();
+            ledger.Booked.ShouldBe(price);
+        }
+        if (fenced)
+            await AddLateSpendAsync(fixture.Run.Id, ct);
+        await ledger.BookSelectionAsync(batch, ct);
+
+        var stored = await ReadRecoveryRunAsync(fixture.Run.Id, ct);
+        var verify = stored.Nodes.Single(n => n.Id == fixture.VerifyId);
+        var attempts = Attempts(verify);
+        attempts.Select(a => (decimal)a["costUsd"]!).ShouldBe([price, price]);
+        attempts.Select(a => (Guid)a["id"]!).Distinct().Count().ShouldBe(2);
+        var expected = expectedMicros / 1_000_000m;
+        (stored.CostUsd, verify.CostUsd).ShouldBe((expected + (fenced ? 0.0099m : 0m), expected));
+    }
+
+    private async Task AddLateSpendAsync(Guid runId, CancellationToken ct)
+    {
+        await using var other = factory.Services.CreateAsyncScope();
+        await other.ServiceProvider.GetRequiredService<IReviewWorkflowExecutorStore>().AddFencedSpendAsync(runId, 0.0099m, ct);
+    }
+
+    // B-2: identical exceptions on either side of the real commit. Read the outcome independently before the executor sees it.
+    [Test]
+    [Arguments(230910, false, false)]
+    [Arguments(230911, false, true)]
+    [Arguments(230912, true, true)]
+    public async Task C2309_V6c_pg_an_uncertain_units_commit_preserves_exactly_one_payment(int number, bool committed, bool fenced)
+    {
+        using var deadline = new CancellationTokenSource(StepTimeout);
+        var ct = deadline.Token;
+        var fixture = await SeedRunningVerifyAsync(number, ct);
+        using var executor = ActivatorUtilities.CreateInstance<ReviewWorkflowExecutor>(factory.Services, fixture.Clock, OnlyFixtureRun(fixture));
+        var selection = factory.Services.GetRequiredService<IOptions<ReviewContextSelectionSettings>>().Value;
+        var original = selection.Verify;
+        var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value.OnFailure;
+        var previous = policy.GetValueOrDefault("verify");
+        var capabilities = factory.Host.Capabilities;
+        var path = (HeadSha, "src/Lease.cs");
+        var tests = (HeadSha, "tests/LeaseTests.cs");
+        var oldSource = factory.Host.FileContents.GetValueOrDefault(path);
+        var oldTests = factory.Host.FileContents.GetValueOrDefault(tests);
+        ReviewRun? beforeRecovery = null;
+        try
+        {
+            policy["verify"] = "stop";
+            selection.Verify = new()
+            {
+                Mode = ReviewVerifyContextMode.Units,
+                Scorers = [new() { Kind = ReviewContextScorerKind.DecisionModel, Chain = "decisions-default" }],
+            };
+            factory.Host.Capabilities = capabilities with { CanReadFiles = true };
+            factory.Host.FileContents[path] = new string('\n', 54) + "enum Lease { Open }";
+            factory.Host.FileContents[tests] = "enum LeaseTest { Closed }";
+            factory.Decisions.Yes("unit_0", 1).Yes("unit_1", 1);
+            if (!fenced)
+                factory.Decisions.BeforeDecision = _ => factory.ReviewerCut.Arm(fixture.VerifyId);
+            else
+                factory.VerifyCut.ArmSelection(fixture.VerifyId, !committed, async token =>
+                {
+                    beforeRecovery = await ReadRecoveryRunAsync(fixture.Run.Id, token);
+                    await AddLateSpendAsync(fixture.Run.Id, token);
+                    throw new InvalidOperationException(ReceiptCutMessage);
+                });
+
+            (await executor.RunPendingAsync(ct)).ShouldBe(1);
+            var run = await ReadRecoveryRunAsync(fixture.Run.Id, ct);
+            var verify = run.Nodes.Single(n => n.Id == fixture.VerifyId);
+            verify.Summary.ShouldNotBeNull().ShouldContain(ReceiptCutMessage);
+            (run.Status, verify.Status).ShouldBe((ReviewRunStatus.Failed, ReviewNodeStatus.Failed));
+            factory.Decisions.Requests.ShouldHaveSingleItem().Questions.Count.ShouldBe(2);
+            if (fenced)
+            {
+                var prior = beforeRecovery.ShouldNotBeNull();
+                var node = prior.Nodes.Single(n => n.Id == fixture.VerifyId);
+                prior.CostUsd.ShouldBe(committed ? 0.0002m : 0m);
+                if (committed)
+                    ((decimal)Attempts(node).ShouldHaveSingleItem()["costUsd"]!).ShouldBe(0.0002m);
+                else
+                    node.OutputJson.ShouldBeNull();
+            }
+            else
+                factory.ReviewerCut.Fired.ShouldBe(1);
+            (run.CostUsd, verify.CostUsd).ShouldBe((fenced ? 0.0101m : 0.0002m, 0.0002m));
+        }
+        finally
+        {
+            factory.VerifyCut.Clear();
+            factory.ReviewerCut.Clear();
+            factory.Decisions.BeforeDecision = null;
+            factory.Host.Capabilities = capabilities;
+            selection.Verify = original;
+            if (previous is null) policy.Remove("verify");
+            else policy["verify"] = previous;
+            if (oldSource is null) factory.Host.FileContents.TryRemove(path, out _);
+            else factory.Host.FileContents[path] = oldSource;
+            if (oldTests is null) factory.Host.FileContents.TryRemove(tests, out _);
+            else factory.Host.FileContents[tests] = oldTests;
+        }
+    }
 
     /// <summary>
     /// V-3 (D-5, D-6, D-7): primary answers C1 only ($0.0042); the first executor is held in secondary's call for C2. While it is
