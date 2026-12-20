@@ -2089,6 +2089,50 @@ public partial class GitHubCodeHostTests
         handler.Requests.Count(r => r.Uri.Contains("/status?")).ShouldBe(10, "the read stops at the 10-page cap");
     }
 
+    /// <summary>
+    /// CARD-2625 (V-3, Review 9cb760fa D-1): a short status page that lists fewer statuses than <c>total_count</c> (a server capping
+    /// <c>per_page</c>, or a page cut short) fails the read (Unavailable), never a truncated list read as complete.
+    /// </summary>
+    [Test]
+    public async Task C2625_short_status_page_below_total_count_fails_closed()
+    {
+        var shortPage = string.Join(",", Enumerable.Range(0, 30).Select(i => $$"""{"context":"ctx-{{i:000}}","state":"success"}"""));
+        var handler = new FakeHandler(r => r.RequestUri!.PathAndQuery switch
+        {
+            "/api/v3/repos/acme/widgets/commits/head1/check-runs?per_page=100" => Json(HttpStatusCode.OK, """{"total_count":0,"check_runs":[]}"""),
+            "/api/v3/repos/acme/widgets/commits/head1/status?per_page=100" =>
+                Json(HttpStatusCode.OK, $$"""{"state":"failure","total_count":101,"statuses":[{{shortPage}}]}"""),
+            "/api/v3/repos/acme/widgets/branches/main/protection/required_status_checks" => Json(HttpStatusCode.OK, """{"contexts":[],"checks":[]}"""),
+            "/api/v3/repos/acme/widgets/rules/branches/main?per_page=100" => Json(HttpStatusCode.OK, "[]"),
+            var other => throw new InvalidOperationException($"Unexpected request {other}"),
+        });
+
+        var refused = await Should.ThrowAsync<CodeHostException>(() => Host(handler, AskProtectionEachTime).GetChecksAsync(Target, "main", "head1", CancellationToken.None));
+        refused.Kind.ShouldBe(CodeHostFailureKind.Unavailable, "a short status page below total_count is unreadable, never a complete list");
+    }
+
+    /// <summary>
+    /// CARD-2625 (V-4, Review 9cb760fa non-blocking 1): the check-runs read shares the rule: a short page below <c>total_count</c> fails
+    /// the read (Unavailable).
+    /// </summary>
+    [Test]
+    public async Task C2625_short_check_runs_page_below_total_count_fails_closed()
+    {
+        var shortPage = string.Join(",", Enumerable.Range(0, 30).Select(i => $$"""{"name":"run-{{i:000}}","status":"completed","conclusion":"success"}"""));
+        var handler = new FakeHandler(r => r.RequestUri!.PathAndQuery switch
+        {
+            "/api/v3/repos/acme/widgets/commits/head1/check-runs?per_page=100" =>
+                Json(HttpStatusCode.OK, $$"""{"total_count":101,"check_runs":[{{shortPage}}]}"""),
+            "/api/v3/repos/acme/widgets/commits/head1/status?per_page=100" => Json(HttpStatusCode.OK, """{"state":"success","statuses":[]}"""),
+            "/api/v3/repos/acme/widgets/branches/main/protection/required_status_checks" => Json(HttpStatusCode.OK, """{"contexts":[],"checks":[]}"""),
+            "/api/v3/repos/acme/widgets/rules/branches/main?per_page=100" => Json(HttpStatusCode.OK, "[]"),
+            var other => throw new InvalidOperationException($"Unexpected request {other}"),
+        });
+
+        var refused = await Should.ThrowAsync<CodeHostException>(() => Host(handler, AskProtectionEachTime).GetChecksAsync(Target, "main", "head1", CancellationToken.None));
+        refused.Kind.ShouldBe(CodeHostFailureKind.Unavailable, "a short check-runs page below total_count is unreadable, never a complete list");
+    }
+
     private static GitHubCodeHost Host(FakeHandler handler, ReviewCodeHostCallSettings? calls = null) =>
         new(new HttpClient(handler), Options.Create(Settings()), new CodeHostResponseCache(),
             callSettings: calls is null ? null : Options.Create(calls));
