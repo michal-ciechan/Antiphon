@@ -413,6 +413,23 @@ public sealed class AgentTaskService
         // shape. Omitted is Final on Code/Review; an explicit round anywhere else, or an Interim
         // outside the supported Worker Code/Worktree and Review/ReadOnly shapes, never reaches admission.
         var verificationRound = InterimVerificationPolicy.ResolveRound(request);
+
+        // CARD-2526 D-1/D-3. A declared Review subject needs a fresh Worker Review Worktree cut at an explicit base, and
+        // never competes with a follow-up, pin, RepairSource, SourceLanding or Interim round. Before those checks, so the
+        // caller is told what a declared Review needs rather than which other rule it tripped.
+        if (request.ReviewSubjectTaskId is not null
+            && (request.Kind != AgentTaskKind.Worker || request.Role != AgentTaskRole.Review
+                || EffectiveRequestedWorkspace(request) != WorkspaceMode.Worktree
+                || request.WorktreeBaseRequestedRef is null && request.WorktreeBaseTask is null
+                || !string.IsNullOrWhiteSpace(request.FollowUpOnTask)
+                || request.AgentId is not null || !string.IsNullOrWhiteSpace(request.Agent)
+                || request.RepairSourceTaskId is not null || request.SourceLandingOperationId is not null
+                || verificationRound == VerificationRound.Interim))
+            throw new ValidationException(nameof(request.ReviewSubjectTaskId),
+                "ReviewSubject requires a fresh Worker Review with --worktree --start-ref <sha> (or --base-task), "
+                + "without a follow-up, agent pin, RepairSource, SourceLanding or Interim round.",
+                "review_subject_mode");
+
         if (verificationRound == VerificationRound.Interim)
         {
             InterimVerificationPolicy.RequireInterimShape(request.Kind, request.Role, EffectiveRequestedWorkspace(request));
@@ -1412,6 +1429,9 @@ public sealed class AgentTaskService
             }
         }
 
+        if (request.ReviewSubjectTaskId is Guid reviewSubjectId)
+            await ValidateReviewSubjectAsync(reviewSubjectId, request, caller, resolved, projectId, binding.CardId, ct);
+
         AgentTask? repairOwner = null;
         if (request.RepairSourceTaskId is Guid repairOwnerId)
         {
@@ -1631,6 +1651,7 @@ public sealed class AgentTaskService
             Role = request.Role,
             SourceLandingOperationId = request.SourceLandingOperationId,
             RepairSourceTaskId = request.RepairSourceTaskId,
+            ReviewSubjectTaskId = request.ReviewSubjectTaskId,
             VerificationCustodyContractVersion = request.SourceLandingOperationId is null ? null : 1,
             ProjectId = projectId,
             CardId = binding.CardId,
@@ -2549,6 +2570,36 @@ public sealed class AgentTaskService
     /// orchestrators isolate by default, and an explicit choice that shares anyway is honoured
     /// but WARNED — at creation, to the caller, not just in a timeline nobody reads in time.
     /// </summary>
+    private async Task ValidateReviewSubjectAsync(
+        Guid subjectId,
+        CreateAgentTaskRequest request,
+        Caller caller,
+        DelegationWorkspaceResolver.Resolution resolved,
+        Guid? projectId,
+        Guid? cardId,
+        CancellationToken ct)
+    {
+        // CARD-2526. Same not-found oracle as a repair source: a task outside the caller's roots does not exist.
+        IReadOnlyList<string> allowedRoots = caller.CapabilityId is not null
+            ? caller.ExtraAllowedRoots ?? []
+            : _settings.AllowedRoots;
+        var subject = await _store.FindTaskUntrackedAsync(subjectId, ct);
+        if (subject is null
+            || !IsPathAllowed(subject.RepoPath ?? subject.WorktreePath ?? subject.WorkingDirectory, caller.WorkingDirectory, allowedRoots))
+            throw new ValidationException(nameof(request.ReviewSubjectTaskId), "Review subject was not found.", "review_subject_not_found");
+
+        // D-4 strict: the same project and the same card (both null is equal), a landable Code/Debug Worktree owner.
+        if (subject.Role is not (AgentTaskRole.Code or AgentTaskRole.Debug) || subject.Workspace != WorkspaceMode.Worktree
+            || string.IsNullOrWhiteSpace(subject.WorktreeBranch) || string.IsNullOrWhiteSpace(subject.RepoPath)
+            || subject.RepairSourceTaskId is not null || subject.SourceLandingOperationId is not null
+            || subject.ProjectId != projectId || subject.CardId != cardId
+            || resolved.RepoPath is null || !await SameCommonDirectoryAsync(resolved.RepoPath, subject.RepoPath, ct))
+            throw new ValidationException(nameof(request.ReviewSubjectTaskId),
+                "Review subject must be a Code or Debug Worktree landing owner with complete coordinates, not a repair or "
+                + "SourceLanding task, in the same project, card and git common directory as the Review.",
+                "review_subject_invalid");
+    }
+
     private async Task<AgentTask> ValidateRepairSourceOwnerAsync(
         Guid ownerId,
         CreateAgentTaskRequest request,

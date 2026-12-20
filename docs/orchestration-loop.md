@@ -224,7 +224,8 @@ The Review evidence's `subjectTaskId` names the task whose exact current pushed 
 
 The Review's own task ID and `--start-ref` do not establish source identity. The caller's brief
 must name both owner and source when they differ. Keep explicit `--card`: a fresh same-card Review
-may name the source. A follow-up Review must name its `FollowUpOfTaskId` as the evidence subject;
+may name the source. Or create a card-less Review with `--worktree --start-ref <sha> --review-subject <owner>`
+(CARD-2526): its evidence can bind only to that owner, and only at the SHA its own checkout was cut at. A follow-up Review must name its `FollowUpOfTaskId` as the evidence subject;
 commission a fresh same-card Review when an old-owner follow-up conflicts. An adopted source
 retains its branch and lands through the original owner. The server validates subject, ref,
 repository and SHA,
