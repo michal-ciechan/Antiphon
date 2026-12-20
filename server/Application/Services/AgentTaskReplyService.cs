@@ -1199,8 +1199,8 @@ public sealed partial class AgentTaskReplyService
         task.ConcurrencyToken = Guid.NewGuid();
         task.Status = status;
         // CARD-2583 D-6: an unpublished land child's reason is caller-visible like the no-progress failure.
-        var unpublishedLandChild = status == AgentTaskStatus.Failed && AgentTaskService.IsLandResolverChild(task)
-            && failureReason?.StartsWith(MergeHelperContainment.UnpublishedCode, StringComparison.Ordinal) == true;
+        // CARD-2619 D-4: keyed on the server's own verdict, never on a report's first-line text.
+        var unpublishedLandChild = status == AgentTaskStatus.Failed && remote.UnpublishedLandChild;
 
         // Roll the delegate's token spend up onto the task so the board and the per-root ceiling
         // see it. The four counters stay SEPARATE all the way to the price: collapsing them and
@@ -4131,7 +4131,10 @@ public sealed partial class AgentTaskReplyService
             if (await TryClassifyCompletedWithoutProgressAsync(services, task, body, remote.Result, ct) is { } noProgress)
                 return noProgress;
             if (await UnpublishedLandChildReasonAsync(services, db, task, ct) is { } unpublished)
+            {
+                remote.UnpublishedLandChild = true;
                 return (AgentTaskStatus.Failed, AgentTaskReportEvidence.Marked, body, unpublished);
+            }
             return (AgentTaskStatus.Succeeded, AgentTaskReportEvidence.Marked, body, null);
         }
         if (verdict == "blocked")
