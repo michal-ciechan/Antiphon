@@ -356,19 +356,28 @@ after completion, with a floor of 24. Every launch naming a clone must have a
 matching supervised completion and no live owner. A superseded state needs the
 bound completion copy. The newest completed checkout (including ties) stays.
 Only literal direct children named `checkout-` plus eight lowercase hex digits
-qualify. Keep every run's state, log and timing roots outside the clones. A root
-inside a clone blocks retirement even if it belongs to another run. Links, open
+qualify. Keep every run's state, log and timing roots outside the clones. Keep
+the effective coordination root separate too. Overlap with another run's
+coordination root or any `native-run.lock` blocks retirement, even after the
+lock writer has closed its file handle. Links, open
 handles, unknown owners, shared trees, nested repositories, protected data,
 missing producer markers, moved HEADs and tracked changes also prevent retirement.
 Sizes are null when inspection is refused.
 
+Review each row's `outputs`. Only native Windows can clean an eligible checkout.
 Apply checks the preview token against the current inventory and rechecks each
-checkout before cleaning. It runs NightlyRun's `git clean -fdx` with the same
-exclusions for both ownership markers and `bin-launcher/`. This removes other
-untracked and ignored files, preserving tracked source and `.git`. Keep repairs
-outside disposable clones. Leave `task-*`, `state-*`, candidates and logs in place.
+candidate before cleaning. The token binds the literal file list and its contents.
+Only ignored DLLs and PDBs under a project's `bin/` recorded by its MSBuild
+`obj/<configuration>/<framework>/*.csproj.FileListAbsolute.txt` qualify.
+Git receives only those exact files. Empty lists issue no clean. Both ownership
+markers, `bin-launcher/`, tracked source, `.git`, build records and other recorded
+outputs stay. Unpublished work, credentials, unknown ignored files or missing
+build records can therefore prevent reclamation of an entire clone. Leave a
+refused clone intact. Keep outside writers away during housekeeping under
+[sole ownership](project-context.md#threat-model-operator-decision-2026-11-29).
+Leave `task-*`, `state-*`, candidates and logs in place.
 Report the summary counts and bytes freed. Exit 0 includes an empty selection.
-Exit 2 means invalid input, unreadable inventory or a missing or stale token.
+Exit 2 means unsupported host for cleanup, invalid input, unreadable inventory or a missing or stale token.
 Exit 1 means an apply failed or changed during execution. Inspect for partial
 cleanup and take a fresh preview before any further action.
 

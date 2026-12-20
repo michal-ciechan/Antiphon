@@ -5,6 +5,23 @@ CARD-2401, CARD-1895 (operator decision 2026-11-16), CARD-1629 (in Review), CARD
 Source of evidence: Custom 8268a7b2 report (2026-12-20), and a recheck of `C:\Antiphon\releases` on 2026-12-20.
 Base: origin/master `31c2db1906b1ecd48a6a5abd5388d80739050617`.
 
+## Round 1 repair after Review 747d17a1
+
+This amendment supersedes the original untracked-content assumption, D-2, and the corresponding apply,
+risk and V-1 wording below. Keep the original CP-1 and CP-2 history. The repair uses the same class
+filter with 22 cases on the reviewed implementation and the repaired tip. Its red run requires the
+specific custody failures and its green run requires all 22 cases.
+
+- Preview binds the effective coordination root of every owner, the exact output list and the
+  contents of those files. Apply requires the preview token and repeats admission per candidate.
+- Refuse unknown untracked and ignored content, protected evidence, overlapping coordination roots
+  and native locks. Only ignored DLL and PDB files under a project's bin directory listed by that
+  project's MSBuild FileListAbsolute can be cleaned. Pass nonempty literal file batches to
+  `git clean -fx` with the marker and launcher exclusions. No directory pathspecs.
+- Linux runs preview and proves refusal of destructive apply. Windows owns the native apply part of
+  V-1 and V-10, the V-7 junctions and V-9 directory probe. V-7 isolates each invalid path from the
+  others and checks a valid control. Follow [the operator procedure](../../release-gates.md#retiring-settled-release-checkouts-card-2641).
+
 ## Recheck: the defect still exists on master
 
 - **Symptom 1 (release checkouts): still present, nothing retires them.** No code in the repository names

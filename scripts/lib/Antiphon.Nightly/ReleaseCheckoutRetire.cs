@@ -55,10 +55,10 @@ public sealed class ReleaseCheckoutRetire
         }
     }
 
-    private sealed record Owner(string Task, string Checkout, string RunId, string Sha, string State, string Log, string Timing,
+    private sealed record Owner(string Task, string Checkout, string RunId, string Sha, string State, string Log, string Timing, string Coordination,
         string Classification, DateTime? Completed, bool InUse);
     private sealed record Inventory(string[] Paths, Owner[] Owners);
-    private sealed record Decision(string Path, string[] RunIds, string Reason, long? Bytes, string Stamp)
+    private sealed record Decision(string Path, string[] RunIds, string Reason, long? Bytes, string Stamp, string[] Outputs)
     {
         public bool Eligible => Reason == null;
     }
@@ -69,10 +69,16 @@ public sealed class ReleaseCheckoutRetire
     {
         var inventory = ReadInventory();
         var rows = inventory.Paths.Select(path => Inspect(path, inventory)).ToArray();
-        var token = Digest(new { version = 1, root = _root, hours = _hours, inventory.Owners, rows });
+        var token = Digest(new { version = 2, root = _root, hours = _hours, inventory.Owners, rows });
         if (apply != null && apply != token)
         {
             _host.Error.WriteLine("Preview mismatch. Review a fresh preview before applying.");
+            return 2;
+        }
+        // Unix sharing modes are advisory and reparse attributes cannot rule out mounted subtrees.
+        if (apply != null && rows.Any(r => r.Eligible) && !OperatingSystem.IsWindows())
+        {
+            _host.Error.WriteLine("Retirement requires native Windows mount and handle checks.");
             return 2;
         }
 
@@ -89,7 +95,7 @@ public sealed class ReleaseCheckoutRetire
                 var current = ReadInventory();
                 row = Inspect(row.Path, current);
                 if (!row.Eligible || row.Stamp != preview.Stamp || row.Bytes != preview.Bytes ||
-                    !SameInventory(inventory, current) || !SameInventory(inventory, ReadInventory()))
+                    !row.Outputs.SequenceEqual(preview.Outputs) || !SameInventory(inventory, current))
                 {
                     row = row with { Reason = row.Reason ?? "preview-changed" };
                     status = "refused";
@@ -98,15 +104,13 @@ public sealed class ReleaseCheckoutRetire
                 }
                 else
                 {
-                    // Same exclusions as NightlyRun. Never remove a checkout directory or retry a partial clean.
-                    var result = _host.RunGit(row.Path, "clean", "-fdx", "-e", "/.antiphon-nightly-owned",
-                        "-e", "/.antiphon-release-owned", "-e", "/bin-launcher/");
+                    var success = Clean(row);
                     var measured = Measure(row.Path);
                     after = measured.Bytes;
-                    if (result.ExitCode != 0 || measured.Reason != null)
+                    if (!success || measured.Reason != null)
                     {
                         status = "failed";
-                        row = row with { Reason = result.ExitCode != 0 ? "clean-failed" : measured.Reason };
+                        row = row with { Reason = !success ? "clean-failed" : measured.Reason };
                         failed++;
                     }
                     else
@@ -120,7 +124,8 @@ public sealed class ReleaseCheckoutRetire
             if (status == "refused") refused++;
             _host.Out.WriteLine(JsonSerializer.Serialize(new
             {
-                path = row.Path, runIds = row.RunIds, status, reason = row.Reason, bytesBefore = row.Bytes, bytesAfter = after
+                path = row.Path, runIds = row.RunIds, status, reason = row.Reason, outputs = row.Outputs,
+                bytesBefore = row.Bytes, bytesAfter = after
             }));
         }
         _host.Out.WriteLine(JsonSerializer.Serialize(new
@@ -131,6 +136,20 @@ public sealed class ReleaseCheckoutRetire
         return failed == 0 ? 0 : 1;
     }
 
+    private bool Clean(Decision row)
+    {
+        // Never invoke clean with an empty pathspec. -X can select a whole ignored parent even
+        // for a literal file. -x walks through it to the named files. Bound the Windows command line.
+        foreach (var batch in row.Outputs.Chunk(64))
+        {
+            var result = _host.RunGit(row.Path, ["clean", "-fx", "-e", "/.antiphon-nightly-owned",
+                "-e", "/.antiphon-release-owned", "-e", "/bin-launcher/", "--",
+                .. batch.Select(file => ":(top,literal)" + file)]);
+            if (result.ExitCode != 0 || batch.Any(file => _files.File.Exists(Path.Combine(row.Path, file)))) return false;
+        }
+        return true;
+    }
+
     private static bool SameInventory(Inventory left, Inventory right) =>
         left.Owners.SequenceEqual(right.Owners) && left.Paths.SequenceEqual(right.Paths);
 
@@ -139,7 +158,7 @@ public sealed class ReleaseCheckoutRetire
         !path.Split(Path.DirectorySeparatorChar).Any(part => part.EndsWith('.') || part.EndsWith(' ') || part.Contains('~'));
 
     private static bool Within(string path, string root) => string.Equals(path, root, StringComparison.OrdinalIgnoreCase) ||
-        path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        path.StartsWith(Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
     // Check ancestors from the volume down, before opening anything below them.
     private void RequirePlainPath(string path)
@@ -205,9 +224,13 @@ public sealed class ReleaseCheckoutRetire
         var log = Argument("-LogRoot");
         // By default the timing evidence is under LogRoot. A launch can redirect it independently.
         var timing = Argument("-TimingRoot", log);
+        var coordination = Argument("-CoordinationRoot", ReleaseGatePublication.DefaultCoordinationRoot);
         RequirePlainPath(state);
         RequirePlainPath(log);
         if (timing != log) RequirePlainPath(timing);
+        // The producer's Windows default cannot overlap a Unix preview. Validate all overrides.
+        if (coordination != ReleaseGatePublication.DefaultCoordinationRoot || Path.IsPathFullyQualified(coordination))
+            RequirePlainPath(coordination);
         var observation = QualificationSupervision.Observation(task, state, 5, _host, _files);
         var classification = observation["runId"]?.ToString() == id ? observation["classification"].ToString() : "unknown";
         DateTime? completed = null;
@@ -220,18 +243,20 @@ public sealed class ReleaseCheckoutRetire
         // The supervisor credits completedAt before looking at the lock. Retirement also needs the writers gone.
         var inUse = observation["runLock"]?.ToString() != "missing" || observation["state"]?.ToString() is not ("missing" or "ok") ||
             observation["supervisor"]?.ToString() is not ("absent" or "reused");
-        return new Owner(task, checkout, id, sha, state, log, timing, classification, completed, inUse);
+        return new Owner(task, checkout, id, sha, state, log, timing, coordination, classification, completed, inUse);
     }
+
+    private bool AmbiguousLocation(string path) => !Literal(path) || Path.GetDirectoryName(Path.GetFullPath(path)) != _root ||
+        _files.Directory.Exists(path) && (_files.File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
 
     private Decision Inspect(string path, Inventory inventory)
     {
         var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         var owners = inventory.Owners.Where(o => string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(o.Checkout)), full, StringComparison.OrdinalIgnoreCase)).ToArray();
         var ids = owners.Select(o => o.RunId).ToArray();
-        Decision Refuse(string reason) => new(path, ids, reason, null, null);
-        if (!Literal(path) || Path.GetDirectoryName(path) != _root || !Regex.IsMatch(Path.GetFileName(path), @"\Acheckout-[0-9a-f]{8}\z") ||
-            owners.Any(o => o.Checkout != path) || !_files.Directory.Exists(path) ||
-            (_files.File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return Refuse("path-shape");
+        Decision Refuse(string reason) => new(path, ids, reason, null, null, []);
+        if (AmbiguousLocation(path) || !Regex.IsMatch(Path.GetFileName(path), @"\Acheckout-[0-9a-f]{8}\z") ||
+            owners.Any(o => o.Checkout != path) || !_files.Directory.Exists(path)) return Refuse("path-shape");
         if (owners.Length == 0) return Refuse("no-launch-record");
         var unsettled = owners.FirstOrDefault(o => o.Classification != "completed");
         if (unsettled != null) return Refuse("run-" + unsettled.Classification);
@@ -239,18 +264,19 @@ public sealed class ReleaseCheckoutRetire
         var completed = owners.Max(o => o.Completed).Value;
         if ((_host.UtcNow - completed).TotalHours < _hours) return Refuse("too-young");
         if (completed == inventory.Owners.Max(o => o.Completed)) return Refuse("newest-settled");
-        if (inventory.Owners.Any(o => Within(o.Log, path) || Within(o.State, path) || Within(o.Timing, path)))
+        if (inventory.Owners.Any(o => Within(o.Log, path) || Within(o.State, path) || Within(o.Timing, path) ||
+            Within(o.Coordination, path) || Within(path, o.Coordination)))
             return Refuse("evidence-inside-checkout");
         if (NightlyPaths.IsSharedTree(path) || Within(Environment.CurrentDirectory, path) || Within(AppContext.BaseDirectory, path) ||
             !_files.Directory.Exists(Path.Combine(path, ".git")) ||
             !(_files.File.Exists(Path.Combine(path, ".antiphon-nightly-owned")) || _files.File.Exists(Path.Combine(path, ".antiphon-release-owned"))) ||
-            new[] { "GIT_DIR", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE" }.Any(key => _host.Variables(key) != null))
+            new[] { "GIT_DIR", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_ICASE_PATHSPECS",
+                "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS" }.Any(key => _host.Variables(key) != null))
             return Refuse("not-producer-owned");
 
         // A launch using an alias could be a second owner of this path.
-        if (inventory.Owners.Any(o => !Literal(o.Checkout) || Path.GetDirectoryName(o.Checkout) != _root ||
-            _files.Directory.Exists(o.Checkout) && (_files.File.GetAttributes(o.Checkout) & FileAttributes.ReparsePoint) != 0))
-            return Refuse("path-shape");
+        if (inventory.Owners.Any(o => o.Checkout != path && AmbiguousLocation(o.Checkout)))
+            return Refuse("ambiguous-owner");
         var scan = Measure(path);
         if (scan.Reason != null) return Refuse(scan.Reason);
         var top = _host.RunGit(path, "rev-parse", "--show-toplevel");
@@ -259,19 +285,85 @@ public sealed class ReleaseCheckoutRetire
         var head = _host.RunGit(path, "rev-parse", "HEAD");
         if (head.ExitCode != 0 || owners.Any(o => !Regex.IsMatch(o.Sha, @"\A[0-9a-fA-F]{40}\z") ||
             !string.Equals(o.Sha, head.Output.Trim(), StringComparison.OrdinalIgnoreCase))) return Refuse("head-moved");
-        var status = _host.RunGit(path, "status", "--porcelain", "--untracked-files=no");
-        if (status.ExitCode != 0 || status.Output.Length != 0) return Refuse("tracked-changes");
-        // The source tree itself contains tracked Evidence and State directories and TRX fixtures.
-        // Refuse any disposable paths among them, including ignored files.
-        var evidence = _host.RunGit(path, "status", "--porcelain", "--ignored", "--untracked-files=all", "--",
-            ":(glob,icase)**/evidence/**", ":(glob,icase)**/state/**", ":(glob,icase)**/*.trx",
-            ":(glob,icase)**/.antiphon/checkpoints/**", ":(glob,icase)**/.antiphon/reports/**");
-        if (evidence.ExitCode != 0 || evidence.Output.Length != 0) return Refuse("protected-content");
-        return new Decision(path, ids, null, scan.Bytes, scan.Stamp);
+        var status = _host.RunGit(path, "status", "--porcelain", "--ignored", "--untracked-files=all", "-z");
+        if (status.ExitCode != 0) return Refuse("tracked-changes");
+        // NightlyNativeGit adds a line ending after the NUL-terminated porcelain stream.
+        var text = status.Output.TrimEnd('\r', '\n');
+        var ignored = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in text.Split('\0', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (entry.StartsWith("?? ", StringComparison.Ordinal)) return Refuse("protected-content");
+            if (!entry.StartsWith("!! ", StringComparison.Ordinal)) return Refuse("tracked-changes");
+            var file = entry[3..];
+            if (!text.EndsWith('\0') || file.Contains('\\') || file.Contains(':') || file.StartsWith('/') ||
+                !Literal(Path.Combine(path, file.Replace('/', Path.DirectorySeparatorChar))) ||
+                Regex.IsMatch(file, @"(?:\A|/)(?:evidence|state|\.antiphon/(?:checkpoints|reports))/|\.(?:trx|env|patch|key|pem|pfx)\z",
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return Refuse("protected-content");
+            if (file is ".antiphon-nightly-owned" or ".antiphon-release-owned" ||
+                file.StartsWith("bin-launcher/", StringComparison.Ordinal)) continue;
+            if (!ignored.Add(file)) return Refuse("protected-content");
+        }
+        var outputs = ProducerOutputs(path, ignored);
+        if (outputs == null) return Refuse("protected-content");
+        using var stamp = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        stamp.AppendData(Encoding.UTF8.GetBytes(scan.Stamp));
+        foreach (var file in outputs)
+        {
+            using var input = _files.FileStream.New(Path.Combine(path, file), FileMode.Open, FileAccess.Read, FileShare.None);
+            stamp.AppendData(SHA256.HashData(input));
+        }
+        return new Decision(path, ids, null, scan.Bytes, Convert.ToHexString(stamp.GetHashAndReset()), outputs);
+    }
+
+    // A directory name and .gitignore alone confer no deletion authority. Intersect Git's
+    // ignored files with the project's MSBuild inventory. Never use a ledger line as a path to open.
+    private string[] ProducerOutputs(string path, HashSet<string> ignored)
+    {
+        var recorded = new HashSet<string>(StringComparer.Ordinal);
+        var retained = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in ignored.Where(f => f.EndsWith(".csproj.FileListAbsolute.txt", StringComparison.Ordinal)))
+        {
+            var list = Regex.Match(file, @"\A(?<dir>(?:[\w.-]+/)*)obj/(?:Debug|Release)/net(?<version>\d+\.\d+)[\w.-]*/(?<project>[\w.-]+\.csproj)\.FileListAbsolute\.txt\z");
+            if (!list.Success) return null;
+            var dir = list.Groups["dir"].Value;
+            var project = list.Groups["project"].Value;
+            if (!_files.File.Exists(Path.Combine(path, dir, project))) return null;
+            retained.Add(file);
+            foreach (var name in new[] { "project.assets.json", "project.nuget.cache", project + ".nuget.dgspec.json",
+                project + ".nuget.g.props", project + ".nuget.g.targets" })
+                retained.Add(dir + "obj/" + name);
+            // The SDK writes these intermediates without putting them in FileListAbsolute.
+            var framework = file[..(file.LastIndexOf('/') + 1)];
+            var stem = Path.GetFileNameWithoutExtension(project);
+            foreach (var name in new[] { stem + ".assets.cache", stem + ".GlobalUsings.g.cs", project + ".BuildWithSkipAnalyzers",
+                ".NETCoreApp,Version=v" + list.Groups["version"].Value + ".AssemblyAttributes.cs", "apphost.exe" })
+                retained.Add(framework + name);
+            var prefix = Path.GetFullPath(Path.Combine(path, dir));
+            var bin = Path.Combine(prefix, "bin") + Path.DirectorySeparatorChar;
+            var obj = Path.Combine(prefix, "obj") + Path.DirectorySeparatorChar;
+            foreach (var line in _files.File.ReadLines(Path.Combine(path, file)))
+            {
+                if (line.StartsWith(bin, StringComparison.Ordinal)) recorded.Add(line);
+                if (line.StartsWith(obj, StringComparison.Ordinal)) retained.Add(Path.GetRelativePath(path, line).Replace('\\', '/'));
+            }
+        }
+        var outputs = new List<string>();
+        foreach (var file in ignored)
+        {
+            if (retained.Contains(file)) continue;
+            if (!recorded.Contains(Path.GetFullPath(file, path))) return null;
+            if (Path.GetExtension(file) is ".dll" or ".pdb")
+            {
+                // At most 64 literal arguments per call, including quoting and the pathspec prefix.
+                if (file.Length > 440 || !_files.File.Exists(Path.Combine(path, file))) return null;
+                outputs.Add(file);
+            }
+        }
+        return outputs.Order(StringComparer.Ordinal).ToArray();
     }
 
     private static bool Protected(string name) => Regex.IsMatch(name,
-        @"\A(?:\.git|state-[0-9a-f]{8}|task-[0-9a-f]{8}|candidates|logs|database|databases|pgdata|pg_version|run\.lock|last-run\.json|own-last-run\.json|launch-record\.json)\z|\.(?:db[3]?|sqlite[3]?|mdf|ldf|ndf)(?:-wal|-shm|-journal)?\z",
+        @"\A(?:\.git|state-[0-9a-f]{8}|task-[0-9a-f]{8}|candidates|logs|database|databases|pgdata|pg_version|(?:native-)?run\.lock|last-run\.json|own-last-run\.json|launch-record\.json)\z|\.(?:db[3]?|sqlite[3]?|mdf|ldf|ndf)(?:-wal|-shm|-journal)?\z",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     // Windows FileStream rejects directories. Ask for FILE_LIST_DIRECTORY with no sharing, OPEN_EXISTING,

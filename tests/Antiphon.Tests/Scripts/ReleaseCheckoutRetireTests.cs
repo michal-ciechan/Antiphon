@@ -172,7 +172,8 @@ public sealed class ReleaseCheckoutRetireTests
         tree.Cleans.Single().WorkingDirectory.ShouldBe(old);
         tree.Cleans.Single().Arguments.ShouldBe(new[]
         {
-            "clean", "-fX", "--", ":(top,literal)" + Tree.Output
+            "clean", "-fx", "-e", "/.antiphon-nightly-owned", "-e", "/.antiphon-release-owned",
+            "-e", "/bin-launcher/", "--", ":(top,literal)" + Tree.Output
         });
         tree.Row(old)["bytesAfter"]!.GetValue<long>().ShouldBe(bytes - 3);
         tree.Summary["bytesFreed"]!.GetValue<long>().ShouldBe(3);
@@ -462,8 +463,7 @@ public sealed class ReleaseCheckoutRetireTests
         var git = tree.Add("eeeeeeee");
         Directory.CreateDirectory(Path.Combine(git, "nested", ".git"));
         var evidence = tree.Add("ffffffff");
-        tree.World.Git.Reply(a => a.Contains("--ignored"), c =>
-            new NightlyGitResult(0, c.WorkingDirectory == evidence ? "!! docs/evidence/results.trx" : ""));
+        tree.Untracked[evidence] = "!! docs/evidence/results.trx\0";
         tree.Invoke().ShouldBe(0);
         tree.Refused(own, "evidence-inside-checkout");
         tree.Refused(other, "evidence-inside-checkout");
