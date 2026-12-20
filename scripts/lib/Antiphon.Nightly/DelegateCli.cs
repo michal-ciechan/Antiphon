@@ -722,7 +722,18 @@ namespace Antiphon.Nightly
                     if (Truthy(r, "terminalFailureCode")) outcome = T(r, "terminalFailureCode");
                     else if (BoardCli.Truthy(landing) && Truthy(landing, "reason")) outcome = T(landing, "reason");
                     var completedAt = Truthy(r, "lastEvaluatedAt") ? T(r, "lastEvaluatedAt") : T(r, "lastProgressAt");
-                    Out.WriteLine("Land: Completed; request " + T(r, "id") + "; requested " + T(r, "requestedAt") + "; attempt " + T(r, "attempt") + "; completed at " + completedAt
+                    // CARD-2630 D-2: a Completed request that published nothing must never read as landed.
+                    var publication = BoardCli.Truthy(landing) ? T(landing, "publication") : "";
+                    var label = "Completed";
+                    if (!Same(publication, "Landed") && !Same(publication, "AlreadyPresent"))
+                    {
+                        var refusal = Truthy(r, "terminalFailureCode") ? T(r, "terminalFailureCode")
+                            : BoardCli.Truthy(landing) && Truthy(landing, "reason") ? T(landing, "reason")
+                            : Truthy(r, "sourceRefusalReason") ? T(r, "sourceRefusalReason")
+                            : "publication unconfirmed";
+                        label = "Completed (refused: " + refusal + ")";
+                    }
+                    Out.WriteLine("Land: " + label + "; request " + T(r, "id") + "; requested " + T(r, "requestedAt") + "; attempt " + T(r, "attempt") + "; completed at " + completedAt
                         + "; outcome " + outcome + phase);
                 }
                 else
