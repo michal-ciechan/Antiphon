@@ -352,9 +352,9 @@
     },
     {
       "path": ".gitignore",
-      "classes": 191,
+      "classes": 192,
       "reason": "cap",
-      "owed": 166,
+      "owed": 167,
       "first": [
         "CheckpointOutputConfinementTests",
         "CheckpointSelectedOutputTests",
@@ -410,6 +410,7 @@
         "C2446RetainedPackTrxTests",
         "C2546WorkspaceSlotRecoveryTests",
         "C2616SettledSlotHolderTests",
+        "C2627AbandonedSlotScanTests",
         "Card2060PlacementHandshakeTests",
         "CardFileBoardLookupTests",
         "CardFileBootstrapCheckTests",
@@ -1047,9 +1048,9 @@
     },
     {
       "path": "README.md",
-      "classes": 163,
+      "classes": 164,
       "reason": "cap",
-      "owed": 138,
+      "owed": 139,
       "first": [
         "ReviewPollingApiTests",
         "WorktreeDefaultCallerTests",
@@ -1086,6 +1087,7 @@
         "C2526ReviewSubjectTests",
         "C2546WorkspaceSlotRecoveryTests",
         "C2616SettledSlotHolderTests",
+        "C2627AbandonedSlotScanTests",
         "CapacityLockOrderTests",
         "CardGrillUpstreamWatchTests",
         "CardVerificationPolicyTests",
@@ -3054,9 +3056,9 @@
     },
     {
       "path": "server/Application/Exceptions/ConflictException.cs",
-      "classes": 224,
+      "classes": 225,
       "reason": "cap",
-      "owed": 199,
+      "owed": 200,
       "first": [
         "AgentTuiProfileServiceTests",
         "TaskCeilingControlTests",
@@ -3064,8 +3066,8 @@
         "AgentAttachHerdrTests",
         "StandingSessionSelectionTests",
         "TaskWorktreeRetirementTests",
-        "ApiKeyEnvResolverTests",
-        "BlockedTaskParkDeliveryTests"
+        "AgentTaskLandRequestTests",
+        "ApiKeyEnvResolverTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -3093,6 +3095,7 @@
         "AgentTaskLandBoundaryTests",
         "AgentTaskLandHalfResetTests",
         "AgentTaskLandNotificationRecoveryTests",
+        "AgentTaskLandRefusedRetryTests",
         "AgentTaskLandRequestTests",
         "AgentTaskMidTurnRefineTests",
         "AgentTaskRefineTests",
@@ -3731,9 +3734,9 @@
     },
     {
       "path": "server/Application/Interfaces/IUnitOfWork.cs",
-      "classes": 48,
+      "classes": 49,
       "reason": "cap",
-      "owed": 23,
+      "owed": 24,
       "first": [
         "OrchestratorInvestigationSweepUnitTests",
         "OrchestratorWorkspaceWarningUnitTests",
@@ -3759,6 +3762,7 @@
         "ReviewLearnServiceUnitTests",
         "ReviewPromptChangeServiceUnitTests",
         "ReviewThreadServiceUnitTests",
+        "ReviewVerifyUnitsTests",
         "ReviewWalkUnitTests",
         "ReviewWorkflowExecutorUnitTests",
         "RoutingPinServiceUnitTests",
@@ -12876,14 +12880,14 @@
       "reason": "cap",
       "owed": 187,
       "first": [
+        "ReviewPackSizeTests",
         "ReviewTraceExportTests",
         "ReviewActivationEvalTests",
         "ReviewEvalServiceUnitTests",
         "ReviewFindingSyncUnitTests",
         "ReviewPublishSummaryTests",
         "ReviewReplyIntentsTests",
-        "ReviewReviewerActivityTests",
-        "ReviewTraceOtlpExporterTests"
+        "ReviewReviewerActivityTests"
       ],
       "owedClasses": [
         "AddReviewRunExecutorClaimMigrationTests",
@@ -13007,6 +13011,7 @@
         "ReviewPackDiffTests",
         "ReviewPackDispatchApiTests",
         "ReviewPackShardTests",
+        "ReviewPackSizeTests",
         "ReviewParsedDataProducerTests",
         "ReviewPendingRoundsTests",
         "ReviewPolicyLayerSchemaTests",
@@ -13066,7 +13071,6 @@
         "ReviewTriggerPolicyApiTests",
         "ReviewTriggerStoreTests",
         "ReviewVerificationTests",
-        "ReviewVerifyUnitsTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowExecutorUnitTests",
         "ReviewWorkflowOverlayReMergeTests",
@@ -20519,23 +20523,24 @@
     },
     {
       "path": "server/Infrastructure/Data/WorkspaceSlotReleaseStore.cs",
-      "classes": 53,
+      "classes": 54,
       "reason": "cap",
-      "owed": 28,
+      "owed": 29,
       "first": [
         "CheckpointReceiptStallBudgetTests",
         "CheckpointTerminalReceiptTests",
         "CodeOwnersRefreshTests",
+        "CompletionModelTests",
         "DataRetentionServiceTests",
         "DelegateBranchDeliveryTests",
         "DispatchConcurrencyPipelineTests",
-        "HostCleanupCheckpointAuthorityTests",
-        "HostCleanupCheckpointCustodyTests"
+        "HostCleanupCheckpointAuthorityTests"
       ],
       "owedClasses": [
         "CheckpointReceiptStallBudgetTests",
         "CheckpointTerminalReceiptTests",
         "CodeOwnersRefreshTests",
+        "CompletionModelTests",
         "DataRetentionServiceTests",
         "DelegateBranchDeliveryTests",
         "DispatchConcurrencyPipelineTests",
@@ -28004,6 +28009,7 @@
       "path": "docs/release-gates.md",
       "classes": [
         "AgentContextContractTests",
+        "AgentTaskLandRequestTests",
         "PerTaskFinalUnitLaneWitnessTests",
         "ReleaseBranchModelDocumentationTests"
       ]
@@ -37597,6 +37603,7 @@
         "LinuxCgroupCustodyTests",
         "RepairSourceLandRefusalTests",
         "RepairSourceRecoveryLandingTests",
+        "ReviewVerifyUnitsTests",
         "WorktreeRetirementRaceTests"
       ]
     },
@@ -46550,13 +46557,13 @@
         "ReviewLearnBackfillServiceUnitTests",
         "ReviewOutboxNodeEffectsTests",
         "ReviewOutboxSchemaTests",
-        "ReviewPackSizeTests",
         "ReviewPollingApiTests",
         "ReviewShippedRangeSelectionTests",
         "ReviewSignInApiTests",
         "ReviewThreadRulesTests",
         "ReviewThreadVerdictTests",
         "ReviewUnreviewedChangeTests",
+        "ReviewVerifyUnitsTests",
         "ReviewWalkUnitTests"
       ]
     },
@@ -57403,7 +57410,8 @@
         "C2440WorkspacePoolVisibilityTests",
         "C2546WorkspaceSlotObservationTests",
         "C2546WorkspaceSlotRecoveryTests",
-        "C2616SettledSlotHolderTests"
+        "C2616SettledSlotHolderTests",
+        "C2627AbandonedSlotScanTests"
       ]
     },
     {
@@ -57418,7 +57426,8 @@
         "C2440WorkspacePoolVisibilityTests",
         "C2546WorkspaceSlotObservationTests",
         "C2546WorkspaceSlotRecoveryTests",
-        "C2616SettledSlotHolderTests"
+        "C2616SettledSlotHolderTests",
+        "C2627AbandonedSlotScanTests"
       ]
     },
     {
@@ -57706,7 +57715,8 @@
         "C2126CloneFamilySweepTests",
         "C2126EvidenceRetentionTests",
         "C2368CheckpointSlotLayoutTests",
-        "C2616SettledSlotHolderTests"
+        "C2616SettledSlotHolderTests",
+        "C2627AbandonedSlotScanTests"
       ]
     },
     {
@@ -59411,6 +59421,7 @@
         "C0824WorkspaceSlotResetTests",
         "C2546WorkspaceSlotRecoveryTests",
         "C2616SettledSlotHolderTests",
+        "C2627AbandonedSlotScanTests",
         "RunnerInProcessGitTests"
       ]
     },

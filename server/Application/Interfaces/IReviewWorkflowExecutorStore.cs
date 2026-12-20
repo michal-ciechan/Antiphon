@@ -129,4 +129,10 @@ public interface IReviewWorkflowExecutorStore
     /// Returns the rows changed; zero means the row was no longer queued.
     /// </summary>
     Task<int> SkipQueuedAsync(Guid runId, DateTime now, CancellationToken ct);
+
+    /// <summary>
+    /// CARD-2309 D-4: adds <paramref name="costUsd"/> to the run total in one atomic update, outside the claim fence. A walk that lost
+    /// its claim calls it for an attempt it paid for but could not commit; the node row belongs to the new owner and is left alone.
+    /// </summary>
+    Task AddFencedSpendAsync(Guid runId, decimal costUsd, CancellationToken ct);
 }

@@ -26,6 +26,20 @@ public sealed class CompletionChainCanceledException(IReadOnlyList<DecisionCall>
 }
 
 /// <summary>
+/// CARD-2309 D-5: watches each attempt of a completion chain. The chain awaits <see cref="StartingAsync"/> before an entry is
+/// asked and <see cref="FinishedAsync"/> after each call it records (skipped, failed, wrong-shaped or admitted), before the next
+/// entry, so a caller can make each paid attempt durable before the chain moves past it. A cancelled call is not finished.
+/// </summary>
+public interface ICompletionAttemptObserver
+{
+    /// <summary>Entry <paramref name="entry"/> (served by <paramref name="provider"/>) is about to be asked.</summary>
+    Task StartingAsync(int entry, string provider, string transport, CancellationToken ct);
+
+    /// <summary>The chain recorded <paramref name="call"/>; <paramref name="admittedText"/> is the answer when it was admitted.</summary>
+    Task FinishedAsync(DecisionCall call, string? admittedText, CancellationToken ct);
+}
+
+/// <summary>
 /// Runs a named completion chain (design 7.4) like <see cref="DecisionChain"/>: each entry in order,
 /// skipped when its provider is not configured, rate-limited, timed out, unavailable or wrong-shaped;
 /// a rejected request fails the chain with no fallback. There is no per-question escalation: one
@@ -66,10 +80,12 @@ public sealed class CompletionChain(
     /// GitHub #151: applies <paramref name="rejectResponse"/> to each successful adapter response. It returns null to admit
     /// the answer, or why the answer is unusable: the call is then a schema failure that keeps its usage, cost and that
     /// reason (<see cref="DecisionCall.Reason"/>), and the next entry is tried. The chain starts at <paramref name="firstEntry"/>,
-    /// so a caller can ask the entries after one that answered only part of a request.
+    /// so a caller can ask the entries after one that answered only part of a request. CARD-2309: <paramref name="observer"/>, when
+    /// given, sees each attempt before the next entry starts.
     /// </summary>
     public async Task<CompletionChainResult> CompleteAsync(
-        string chain, CompletionRequest request, Func<string, string?>? rejectResponse, int firstEntry, CancellationToken ct)
+        string chain, CompletionRequest request, Func<string, string?>? rejectResponse, int firstEntry, CancellationToken ct,
+        ICompletionAttemptObserver? observer = null)
     {
         var options = settings.Value;
         if (!options.Chains.TryGetValue(chain, out var entries) || entries.Count == 0)

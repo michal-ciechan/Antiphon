@@ -293,6 +293,7 @@ public sealed class ReviewWorkflowExecutorUnitTests
         public Task<decimal> TerminalSpendAsync(string evalId, CancellationToken ct) => Task.FromResult(0m);
 
         public Task<int> SkipQueuedAsync(Guid runId, DateTime now, CancellationToken ct) => Task.FromResult(0);
+        public Task AddFencedSpendAsync(Guid runId, decimal costUsd, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class RecordingWork : IUnitOfWork

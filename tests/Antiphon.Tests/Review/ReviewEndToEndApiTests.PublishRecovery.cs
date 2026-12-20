@@ -112,16 +112,28 @@ public partial class ReviewEndToEndApiTests
         }
     }
 
-    private async Task<VerifyRecoveryFixture> SeedRunningVerifyAsync(int number, CancellationToken ct)
+    // CARD-2309 group B: verifyChain names the verify node chain; secondFinding adds C2 to the collate output.
+    private async Task<VerifyRecoveryFixture> SeedRunningVerifyAsync(int number, CancellationToken ct, string? verifyChain = null,
+        bool secondFinding = false)
     {
         var graph = PublishGraph(new Dictionary<string, object?>
         {
             ["inputs"] = new[] { "collate", "verify" },
             ["summaryTemplate"] = "Verified findings\n\n{{findings}}",
         });
+        if (verifyChain is not null)
+            graph = graph with
+            {
+                Nodes = graph.Nodes.Select(n => n.Id == "verify"
+                    ? n with { Params = new Dictionary<string, object?>(n.Params) { ["chain"] = verifyChain } }
+                    : n).ToList(),
+            };
         ReviewWorkflowValidator.Validate(graph).Valid.ShouldBeTrue();
         var pr = factory.Host.Open(number, "Recovery fixture", "dana", BaseSha, HeadSha, Files, Diff);
         var candidate = PublishCandidate("C1", "Finding from the real verifier", 55) with { InDiff = false };
+        FindingCandidate[] collated = secondFinding
+            ? [candidate, PublishCandidate("C2", "Second finding from the real verifier", 56) with { InDiff = false }]
+            : [candidate];
         var verify = new ReviewNodeExecution
         {
             Id = Guid.NewGuid(), NodeId = "verify", Kind = ReviewNodeKind.Completion,
@@ -134,7 +146,7 @@ public partial class ReviewEndToEndApiTests
         var lease = TimeSpan.FromSeconds(Math.Max(30, settings.LeaseSeconds));
         var clock = new ControlledTimeProvider(DateTimeOffset.UtcNow.AddDays(1));
         var run = await SeedPublishAsync(number, graph,
-            [Producer("collate", ReviewNodeKind.Join, 1, new CollateOutput([candidate], [], [])), verify], true,
+            [Producer("collate", ReviewNodeKind.Join, 1, new CollateOutput(collated, [], [])), verify], true,
             row =>
             {
                 row.Status = ReviewRunStatus.Running;

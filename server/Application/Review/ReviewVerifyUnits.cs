@@ -69,12 +69,13 @@ internal static partial class ReviewVerifyUnits
 
     /// <summary>
     /// The ranked head context of each finding, the scorers' usage, and (GitHub #168) for each finding that got no ranked context
-    /// because every configured scorer was abandoned, why.
+    /// because every configured scorer was abandoned, why. CARD-2309 D-8: <paramref name="booked"/>, when given, is awaited with each
+    /// scorer call's usage before the next finding is scored, so a later cancellation does not lose an earlier charge.
     /// </summary>
     public static async Task<(IReadOnlyList<ReviewUnitContext> Contexts, NodeUsage? Usage, IReadOnlyDictionary<string, string> Unranked)> BuildAsync(
         ICodeHost host, CodeHostTarget target, CodeHostRange range, IReadOnlyList<FindingCandidate> candidates,
         ReviewContextSelectionSettings settings, IEnumerable<IReviewUnitSplitter> splitters, DecisionChain? decisions,
-        IReadOnlyDictionary<string, IReadOnlyList<string>> relatedFiles, CancellationToken ct)
+        IReadOnlyDictionary<string, IReadOnlyList<string>> relatedFiles, CancellationToken ct, Func<NodeUsage, Task>? booked = null)
     {
         var unranked = new Dictionary<string, string>(StringComparer.Ordinal);
         if (!host.Capabilities.CanReadFiles)
