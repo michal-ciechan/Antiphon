@@ -46,7 +46,7 @@ public sealed class C2549TerminalLeaseReleaseTests
     public static async Task Start()
     {
         await TestDbFixture.Lifecycle.EnsureReadyAsync();
-        using var phase = TestTiming.BeginFixturePhase("c2549", TestPhaseKind.HostStartup, "phone-home");
+        using var phase = TestTiming.BeginFixturePhase("c2549", TestPhaseKind.HostStartup, "start");
         _host = await PhoneHomeTestHost.StartAsync(Clock, configureServices: services =>
         {
             services.AddScoped(_ => new AppDbContext(TestDbFixture.CreateDbContextOptions(_connection)));
@@ -64,7 +64,7 @@ public sealed class C2549TerminalLeaseReleaseTests
     [After(Class)]
     public static async Task Stop()
     {
-        using var phase = TestTiming.BeginFixturePhase("c2549", TestPhaseKind.HostShutdown, "phone-home");
+        using var phase = TestTiming.BeginFixturePhase("c2549", TestPhaseKind.HostShutdown, "stop");
         if (_host is not null) await _host.DisposeAsync();
     }
 
@@ -596,7 +596,7 @@ public sealed class C2549TerminalLeaseReleaseTests
 
         public static async Task<World> Start(CancellationToken token, bool real = true)
         {
-            using var phase = TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "lease");
+            using var phase = TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "prepare");
             var w = new World(token);
             try
             {
@@ -690,7 +690,7 @@ public sealed class C2549TerminalLeaseReleaseTests
         public async Task<Response> Post(bool auth = true, string? route = null, string reason = "repair",
             string requester = "reviewer", Guid? revision = null, int generation = 1)
         {
-            using var phase = TestTiming.BeginPhase(TestPhaseKind.NetworkLoopback, "operator");
+            using var phase = TestTiming.BeginPhase(TestPhaseKind.NetworkLoopback, "run");
             using var request = new HttpRequestMessage(HttpMethod.Post, route ?? Route)
             {
                 Content = JsonContent.Create(new { taskId = Lease.TaskId, generation, revision = revision ?? Lease.Revision, reason, requester }),
@@ -818,7 +818,7 @@ public sealed class C2549TerminalLeaseReleaseTests
 
         public async ValueTask DisposeAsync()
         {
-            using var phase = TestTiming.BeginPhase(TestPhaseKind.FixtureTeardown, "lease");
+            using var phase = TestTiming.BeginPhase(TestPhaseKind.FixtureTeardown, "cleanup");
             if (Peer != null) await Peer.DisposeAsync();
             if (Db != null) await Db.DisposeAsync();
             _http?.Dispose();
