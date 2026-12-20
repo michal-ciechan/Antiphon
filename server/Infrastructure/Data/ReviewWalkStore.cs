@@ -33,7 +33,21 @@ public sealed class ReviewWalkStore(AppDbContext db, IReviewSourcePinStore? pins
 
     public Task<ReviewRunStatus> RunStatusAsync(ReviewRun run, CancellationToken ct) => new WalkState(db, run, null!).StatusAsync(ct);
 
-    public Task RebaseRunCostAsync(ReviewRun run, CancellationToken ct) => Task.CompletedTask;
+    public async Task RebaseRunCostAsync(ReviewRun run, CancellationToken ct)
+    {
+        var entry = db.Entry(run);
+        if (entry.State == EntityState.Detached)
+            return;
+
+        var cost = entry.Property(r => r.CostUsd);
+        var pending = cost.CurrentValue - cost.OriginalValue;
+        var stored = await db.ReviewRuns.AsNoTracking().Where(r => r.Id == run.Id).Select(r => r.CostUsd).SingleAsync(ct);
+
+        // Move the baseline too so a retry after a failed save still adds only this walk's cost.
+        cost.OriginalValue = stored;
+        cost.CurrentValue = stored + pending;
+        cost.IsModified = pending != 0m;
+    }
 
     public void AddNodeExecution(ReviewNodeExecution execution) => db.ReviewNodeExecutions.Add(execution);
 

@@ -208,6 +208,8 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
         var current = await Store.ReviewerIterationCurrentAsync(Run, Iteration, ct);
         if (!current)
             return false;
+        // CARD-2638: a refresh may have billed a stopped reviewer since the walk read the run.
+        await Store.RebaseRunCostAsync(Run, ct);
         await Work.SaveAsync(ct);
         await transaction.CommitAsync(ct);
         return true;
@@ -231,6 +233,8 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
             return false;
         }
 
+        // CARD-2638: preserve stopped reviewer charges under the same lock as the save.
+        await Store.RebaseRunCostAsync(Run, ct);
         await Work.SaveAsync(ct);
         await transaction.CommitAsync(ct);
         return true;
