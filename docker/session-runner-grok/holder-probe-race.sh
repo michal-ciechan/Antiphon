@@ -20,7 +20,7 @@ other=0
 polluted=0
 i=0
 while [ "$i" -lt 300 ]; do
-    out=$("$probe" /scan "$observer" 0 2>/dev/null)
+    out=$("$probe" /scan "$observer" 0 2>>/tmp/h1.err)
     rc=$?
     if [ "$rc" -eq 1 ]; then exit1=$((exit1 + 1)); elif [ "$rc" -ne 0 ]; then other=$((other + 1)); fi
     [ -n "$out" ] && polluted=$((polluted + 1))
@@ -31,6 +31,8 @@ kill -0 "$churn" 2>/dev/null && alive=yes
 kill -TERM "$churn" 2>/dev/null
 wait "$churn"
 echo "exit1=$exit1 other=$other stdout=$polluted churnAlive=$alive"
+# The probe stderr line is numbers only; show the first few so a red names its site.
+head -n 5 /tmp/h1.err | sed "s/^/H-1 stderr: /"
 if [ "$exit1" -eq 0 ] && [ "$other" -eq 0 ] && [ "$polluted" -eq 0 ] && [ "$alive" = yes ]; then
     pass H-1
 else
