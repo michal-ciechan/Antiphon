@@ -2411,6 +2411,9 @@ public sealed partial class AgentTaskReplyService
     private sealed class RemotePreparation
     {
         public RemoteSettlementSyncResult? Result { get; set; }
+
+        /// <summary>CARD-2619 D-4: set only where the server itself fails an unpublished land child.</summary>
+        public bool UnpublishedLandChild { get; set; }
     }
 
     /// <summary>

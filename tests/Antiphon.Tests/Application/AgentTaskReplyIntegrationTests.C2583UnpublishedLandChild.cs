@@ -109,6 +109,39 @@ public partial class AgentTaskReplyIntegrationTests
         await AssertSupersededAsync(new ContainmentArrangement(ownerId, requestId, child.Task.Id, reviewed), "ff-target");
     }
 
+    /// <summary>
+    /// CARD-2619 D-4: only the server's own unpublished verdict gets the reason-as-detail treatment. A land child's own
+    /// failed report whose first line merely starts with the code keeps the ordinary reported detail.
+    /// </summary>
+    [Test]
+    [Timeout(35_000)]
+    public async Task C2619_land_child_failed_report_starting_with_the_unpublished_code_keeps_its_own_detail()
+    {
+        using var repo = new ScratchGitRepo("antiphon-c2619-own-failed");
+        await repo.CommitFileAsync("shared.md", "base\n");
+        await repo.AddBareOriginAsync();
+        var reviewed = await CommitReviewedOwnerBranchAsync(repo, "work.md", "reviewed work\n");
+        var factory = new TestScopeFactory(repo.WorktreeRoot);
+
+        var (ownerId, _) = await SeedLandChildOwnerAsync(repo, reviewed, "own-failed");
+        var child = await SeedLandChildAsync(factory, repo, ownerId, reviewed);
+        const string firstLine = UnpublishedCode + ": copied prefix";
+        var report = $"{firstLine}\n\nreal failure text\n\n[antiphon-report:{DelegationReportFormatter.Short(child.Task.Id)} failed]";
+
+        await SettleLandChildAsync(factory, child, report);
+
+        await using var db = CreateContext();
+        var settled = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == child.Task.Id);
+        settled.Status.ShouldBe(AgentTaskStatus.Failed, settled.FailureReason);
+        AgentTaskService.IsLandResolverChild(settled).ShouldBeTrue("the fixture row has the land child shape");
+        settled.FailureReason.ShouldBe(firstLine, "the delegate's own failed verdict keeps its first line as the reason");
+        var failed = await db.AgentTaskEvents.AsNoTracking()
+            .SingleAsync(e => e.AgentTaskId == child.Task.Id && e.Type == AgentTaskEventType.Failed);
+        failed.Detail.ShouldNotBe(settled.FailureReason,
+            "a copied code prefix is not the server's unpublished verdict, so the event keeps the reported detail");
+        failed.Detail.ShouldStartWith("Delegate reported ");
+    }
+
     /// <summary>The shared V-2/V-3 assertions.</summary>
     private static async Task AssertUnpublishedFailedAsync(ScratchGitRepo repo, string worktree,
         ContainmentArrangement arranged, LocalTarget before, string name)
