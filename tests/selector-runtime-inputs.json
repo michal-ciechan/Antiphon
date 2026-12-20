@@ -27,7 +27,7 @@
       "scope": "assembly",
       "consumerClass": "",
       "sourcePaths": [
-        "tests/Antiphon.Tests/TestHelpers/AntiphonWebAppFactory.cs"
+        "tests/Antiphon.Tests.Support.Web/TestHelpers/AntiphonWebAppFactory.cs"
       ],
       "inputs": [
         "server/**"

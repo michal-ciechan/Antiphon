@@ -367,6 +367,9 @@
     "tests/Antiphon.Tests.Support.Persistence/Antiphon.Tests.Support.Persistence.csproj": [
       "test-support"
     ],
+    "tests/Antiphon.Tests.Support.Web/Antiphon.Tests.Support.Web.csproj": [
+      "test-support"
+    ],
     "tests/Antiphon.Tests.Support/Antiphon.Tests.Support.csproj": [
       "test-support"
     ],

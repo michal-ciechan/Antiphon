@@ -776,7 +776,7 @@ public sealed class DockerStackContractTests
     [Test]
     public void Http_test_factory_keeps_refusing_client()
     {
-        var source = Text("tests/Antiphon.Tests/TestHelpers/AntiphonWebAppFactory.cs");
+        var source = Text("tests/Antiphon.Tests.Support.Web/TestHelpers/AntiphonWebAppFactory.cs");
         source.ShouldContain("RemoveAll");
         source.ShouldContain("RefusingSessionRunnerClient");
     }

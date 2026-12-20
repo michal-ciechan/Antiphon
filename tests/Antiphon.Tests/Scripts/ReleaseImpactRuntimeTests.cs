@@ -193,7 +193,8 @@ public sealed class ReleaseImpactRuntimeTests
         var paths = new[]
         {
             "tests/selector-runtime-inputs.json", "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-            "tests/Antiphon.Tests/TestHelpers/AntiphonWebAppFactory.cs",
+            "tests/Antiphon.Tests.Support.Web/Antiphon.Tests.Support.Web.csproj",
+            "tests/Antiphon.Tests.Support.Web/TestHelpers/AntiphonWebAppFactory.cs",
             "tests/Antiphon.Tests/Agents/GrokStartupReadinessTests.cs",
             "tests/Antiphon.Tests/Agents/Fixtures/card0778/startup-frames.json",
             "tests/Antiphon.Tests/Scripts/ReleaseImpactRuntimeTests.cs",

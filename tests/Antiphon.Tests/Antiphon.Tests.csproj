@@ -270,6 +270,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Antiphon.Tests.Support/Antiphon.Tests.Support.csproj" />
+    <ProjectReference Include="../Antiphon.Tests.Support.Web/Antiphon.Tests.Support.Web.csproj" />
     <Compile Remove="TestHelpers/ControlledTimeProvider.cs" />
     <Compile Remove="TestHelpers/DirectoryLink.cs" />
     <Compile Remove="TestHelpers/GitFixtureCleanup.cs" />

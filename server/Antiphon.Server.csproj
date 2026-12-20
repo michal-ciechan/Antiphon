@@ -16,6 +16,7 @@
     <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
     <InternalsVisibleTo Include="Antiphon.Agents.Codex.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Support" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Support.Web" />
     <InternalsVisibleTo Include="Antiphon.Migrations.Tests" />
     <InternalsVisibleTo Include="Antiphon.LiveClaude.Tests" />
     <InternalsVisibleTo Include="Antiphon.Observability.Tests" />

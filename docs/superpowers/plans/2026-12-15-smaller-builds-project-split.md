@@ -155,3 +155,26 @@ Test locations below refer to `tests/Antiphon.Tests/Application` at bc2766ba39. 
 Core already supplies ReviewEvidence and VerificationScope (B:211,217), DelegationSettings (B:234, F:130,240), AgentTask, its enums and progress DTOs (B:30–32,244–272, F:119–127), AgentTaskRoles (B:712, F:242) and PolicyDrift.Of (S:184). None needs a service adapter.
 
 A future narrower production split can separate named-agent delivery from catalog composition first. InstructionBundleComposer.cs:16,149–150,181,187 ties the result and renderer to AgentPinSnapshot, NamedAgentInstructionSelection, AgentPinSnapshotHasher and AgentPinRenderer. Lines 203–222 also reach AgentPinnedInstructionService.IsRuntimeSupported, ApiKeyPlaceholder and AgentKindIntegrations. Keep runtime support and payload delivery at the server boundary. A pin-rendering port would help only after separating the snapshot-bearing result. No interface or production change in 5b. The six moved methods retain their names and bodies but acquire a new class name. The other 76 methods remain in the original classes.
+
+### Step 5c, shared web host (8ae22dfd7e)
+
+Count the harness file itself and the transitive C# files defining the test types it uses. Count both TestTrace partials, nested types with their declaring file and each file once per closure. Counts include comments and blank lines. Exclude the production graph, packages, test callers and assembly startup hooks. The last column counts files still compiled locally in Antiphon.Tests before this slice, after following the existing Support project references.
+
+| Root under TestHelpers | Files | Lines | Shared with the factory | Local files |
+|---|---:|---:|---:|---:|
+| AntiphonWebAppFactory.cs | 16 | 4,833 | 16 | 1 |
+| PhoneHomeTestHost.cs | 2 | 863 | 0 | 2 |
+| BridgeQueueHarness.cs | 24 | 6,711 | 15 | 7 |
+
+The factory and bridge share 4,562 lines, all already compiled into Support libraries. PhoneHome shares no files with either. The union is 27 files and 7,845 lines.
+
+- Support.Persistence compiles ProductionRunnerGuard, RequestedModelAliasSchema, SharedStoreWarmup, TestDbBakedImages, TestDbClonePool, TestDbContainerOwnership, TestDbFailureEvidence, TestDbFixture, TestDbFixtureLifecycle, TestDbServerSettings, TestMigrationFingerprint and TestSchemaCache. Support.Core owns Shared/TestTiming, Shared/TestTrace and Shared/TestTraceOtlp.
+- Only AntiphonWebAppFactory.cs (271 lines) moves into Support.Web. The consumer keeps its production runner guard and database lifecycle hooks, worker modes, local parallel limiters and MVC testing content. The host declaration in tests/selector-runtime-inputs.json follows the source through the new project reference. Support.Web has no test classes, source-walker links or suite. It uses the test-support rc category.
+- PhoneHomeTestHost needs PhoneHomeReceiveControl. BridgeQueueHarness needs Agents/FakeAgentProtocolAdapter, MockEventBus, QueueTestClock, RecordingSessionStopper, StoreAwareTranscript and ChannelOutboundTestDriver plus ApiKeys/ApiKeyStoreTests.FakeApiKeyProtector (Support) and ScaledTimeProvider (Support.Core). Its OptionsMonitorStub is nested. The similarly named stub in AgentTuiLaunchResolverTests is unrelated. Neither harness uses the web factory or shares a local file with it. Keep their Tui and LiveClaude links together for a separate move. The bridge also participates in the main assembly's model warm-up and has a pinned impacted-classes path.
+
+**Seams for later slices**
+
+- Support.Web/TestHelpers/AntiphonWebAppFactory.cs:163 uses ReviewOnlyComposition.ImplementationTypeOf (server/Composition/ReviewOnlyComposition.cs:147) solely to remove AskInboundHostedService. A registration option for disabling that hosted service would remove the need for the new server friend grant. Preserve the refusing runner and process census replacements.
+- TestHelpers/BridgeQueueHarness.cs:438–439 uses AgentService.CreateAsync to create one agent. Lines 791–792 use ChannelOutboundDeliveryPump.TickAsync for one delivery step. A narrow creation port and a pump-step port could also serve the test driver. No production behaviour changes in this slice.
+
+Split Byoa next. Its five classes have 40 test methods. ByoaGuideTests and ByoaKeyApiTests consume the factory directly. None requires PhoneHomeTestHost or BridgeQueueHarness. The new test assembly must install its own runner guard and database lifecycle hooks.
