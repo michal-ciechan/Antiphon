@@ -1,3 +1,4 @@
+import { fireEvent } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { act, renderWithProviders, screen, userEvent, waitFor, within } from '../test/utils'
 import { PrRef } from './PrRef'
@@ -30,38 +31,45 @@ describe('GH286 PrRef', () => {
   })
 
   it('C2629_escape_dismisses_hover_and_focus_without_navigation', async () => {
+    const user = userEvent.setup()
+    const rowClick = vi.fn()
+    const before = window.location.href
+    renderWithProviders(
+      <div onClick={rowClick}>
+        <PrRef repo="acme/api" number={7} url="https://github.com/acme/api/pull/7" runId="run-1" details={{ title: 'Release the lease' }} />
+      </div>,
+    )
+    const pr = screen.getByRole('link', { name: 'api#7' })
     vi.useFakeTimers()
     try {
-      const user = userEvent.setup({ advanceTimers: (ms) => { vi.advanceTimersByTime(ms) } })
-      const rowClick = vi.fn()
-      const before = window.location.href
-      renderWithProviders(
-        <div onClick={rowClick}>
-          <PrRef repo="acme/api" number={7} url="https://github.com/acme/api/pull/7" runId="run-1" details={{ title: 'Release the lease' }} />
-        </div>,
-      )
-      const pr = screen.getByRole('link', { name: 'api#7' })
-      await user.hover(pr)
+      // userEvent's async wrapper needs a real timer to drain its event queue.
+      fireEvent.mouseOver(pr)
       expect(screen.queryByTestId('pr-ref-card')).not.toBeInTheDocument()
       await act(async () => { await vi.advanceTimersByTimeAsync(300) })
       expect(screen.getByTestId('pr-ref-card')).toHaveTextContent('Release the lease')
-      await user.tab()
+      act(() => pr.focus())
       expect(pr).toHaveFocus()
-      await user.keyboard('{Escape}')
+      fireEvent.keyDown(pr, { key: 'Escape' })
       await act(async () => { await vi.advanceTimersByTimeAsync(400) })
       expect(screen.queryByTestId('pr-ref-card')).not.toBeInTheDocument()
       expect(pr).toHaveFocus()
       expect(rowClick).not.toHaveBeenCalled()
       expect(window.location.href).toBe(before)
 
-      await user.unhover(pr)
-      await user.tab()
-      await user.tab({ shift: true })
-      expect(pr).toHaveFocus()
-      expect(screen.getByTestId('pr-ref-card')).toBeInTheDocument()
+      // A fresh hover can queue a new open while the link still has focus.
+      fireEvent.mouseOut(pr)
+      fireEvent.mouseOver(pr)
+      fireEvent.keyDown(pr, { key: 'Escape' })
+      await act(async () => { await vi.advanceTimersByTimeAsync(400) })
+      expect(screen.queryByTestId('pr-ref-card')).not.toBeInTheDocument()
+      fireEvent.mouseOut(pr)
     } finally {
       vi.useRealTimers()
     }
+    await user.tab()
+    await user.tab({ shift: true })
+    expect(pr).toHaveFocus()
+    expect(screen.getByTestId('pr-ref-card')).toBeInTheDocument()
   })
 
   it('GH286_links_to_the_pull_request_in_a_new_tab_without_opening_the_row_and_shows_a_hover_card_and_the_run', async () => {
