@@ -36,7 +36,7 @@ public static class BuildConfinement
     // the build slot is taken, re-checked by AdmitLedger once it is granted and verified by VerifyLedger
     // after it is released. Stats holds each entry's LedgerStat, read before its hash; RacyFrom is the
     // capture start minus RacyWindow, in LedgerStat.Now() units. Stat reads the stamps at capture and at admission;
-    // Stamp reads an entry's content stamp at capture, admission and verification (CARD-1358 seam).
+    // Stamp is always the live reader, even when a producer supplied the capture digest.
     public sealed record Ledger(
         string Repository,
         string Head,
@@ -99,7 +99,12 @@ public static class BuildConfinement
     }
 
     public static LedgerCapture CaptureLedger(string workingDirectory, IReadOnlyList<string> arguments, Func<string, LedgerStat>? stat = null,
-        Func<string, string>? stamp = null, ICheckpointGit? git = null)
+        Func<string, string>? stamp = null, ICheckpointGit? git = null) =>
+        CaptureLedger(workingDirectory, arguments, stat, stamp, git, null, strictAdmission: false);
+
+    internal static LedgerCapture CaptureLedger(string workingDirectory, IReadOnlyList<string> arguments, Func<string, LedgerStat>? stat,
+        Func<string, string>? stamp, ICheckpointGit? git, IReadOnlyDictionary<string, (long Length, string Sha256)>? verifiedOutputs,
+        bool strictAdmission)
     {
         stat ??= LedgerStat.Of;
         stamp ??= Stamp;
@@ -135,11 +140,17 @@ public static class BuildConfinement
             files[path] = value;
         }
 
-        foreach (var path in untracked.Value)
+        foreach (var (path, ignored) in untracked.Value)
         {
             if (UnderRoots(path, roots)) continue;
-            stats[path] = stat(Combine(repository, path));
-            files[path] = stamp(Combine(repository, path));
+            var full = Combine(repository, path);
+            var recorded = stat(full);
+            stats[path] = recorded;
+            // Reuse only when admission must hash the live file. Git's top level can
+            // use forward slashes on Windows even when the seal has native paths.
+            files[path] = ignored && recorded.Kind == "file" && (strictAdmission || !recorded.HasIdentityAndChangeTime)
+                && verifiedOutputs is { Count: > 0 } && verifiedOutputs.TryGetValue(Path.GetFullPath(full), out var digest)
+                ? StampVerifiedOutput(full, digest) : stamp(full);
             // Stop when the first read deadline expires. A partial ledger cannot admit a build.
             if (ReadDeadlineExpired(files[path]))
                 return new LedgerCapture(null, "unreadable", CapturedUnreadable(repository, head.Value, files).Detail);
@@ -464,7 +475,7 @@ public static class BuildConfinement
 
     private readonly record struct ManifestResult(Dictionary<string, string>? Value, string? Error);
 
-    private readonly record struct ListResult(List<string>? Value, string? Error);
+    private readonly record struct ListResult(IEnumerable<(string Path, bool Ignored)>? Value, string? Error);
 
     private static ListResult ListUntracked(ICheckpointGit git, string repository)
     {
@@ -473,13 +484,10 @@ public static class BuildConfinement
         var listed = git.OtherPaths(repository, ignored: true);
         if (listed.Error is not null || listed.Value is null)
             return new ListResult(null, listed.Error ?? "git-ls-files");
-        var paths = new List<string>();
-        foreach (var relative in ordinary.Value.Concat(listed.Value))
-        {
-            // Evidence is written by the checkpoint process while the build is observed.
-            if (!relative.StartsWith(".antiphon/", StringComparison.Ordinal))
-                paths.Add(relative);
-        }
+        // Evidence is written by the checkpoint process while the build is observed.
+        var paths = ordinary.Value.Select(path => (Path: path, Ignored: false))
+            .Concat(listed.Value.Select(path => (Path: path, Ignored: true)))
+            .Where(entry => !entry.Path.StartsWith(".antiphon/", StringComparison.Ordinal));
         return new ListResult(paths, null);
     }
 
@@ -490,7 +498,7 @@ public static class BuildConfinement
         var listed = ListUntracked(git, repository);
         if (listed.Error is not null || listed.Value is null) return new ManifestResult(null, listed.Error ?? "git-ls-files");
         var files = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var relative in listed.Value)
+        foreach (var (relative, _) in listed.Value)
         {
             if (covered?.ContainsKey(relative) == true) continue;
             files[relative] = stamp(Combine(repository, relative));
@@ -521,6 +529,13 @@ public static class BuildConfinement
     }
 
     internal static string Stamp(string full) => Stamp(full, path => ReceiptFile.Digest(CheckpointCleanupDefaults.Context, path));
+
+    private static string StampVerifiedOutput(string full, (long Length, string Sha256) digest) =>
+        Stamp(full, path =>
+        {
+            ReceiptFile.Verify(CheckpointCleanupDefaults.Context, path);
+            return digest;
+        });
 
     internal static string Stamp(string full, Func<string, (long Length, string Sha256)> digest)
     {

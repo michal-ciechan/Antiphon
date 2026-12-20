@@ -23,6 +23,8 @@ public sealed record DriverRequest(
 {
     // Stamps of files outside the build's write roots, taken before the build slot; the build stamps the others inside it.
     public IBuildLedger? Ledger { get; init; }
+    internal IReadOnlyDictionary<string, (long Length, string Sha256)>? VerifiedOutputs { get; init; }
+    internal bool StrictAdmission { get; init; }
     internal bool HeadSource { get; init; }
     internal CheckpointCleanupContext? OutputContext { get; init; }
     internal int GraphEvaluationParallelism { get; init; } = 1;

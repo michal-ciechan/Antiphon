@@ -29,7 +29,8 @@ public sealed class ProcessDriver : IConfinedDriver
 
     public BuildConfinement.LedgerCapture CaptureLedger(DriverRequest request) =>
         Confines(request)
-            ? BuildConfinement.CaptureLedger(WorkingDirectoryOf(request), request.Arguments, git: Git)
+            ? BuildConfinement.CaptureLedger(WorkingDirectoryOf(request), request.Arguments, null, null, Git,
+                request.VerifiedOutputs, request.StrictAdmission)
             : BuildConfinement.LedgerCapture.None;
 
     private bool Confines(DriverRequest request) =>

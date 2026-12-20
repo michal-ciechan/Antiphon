@@ -1,4 +1,5 @@
 using Antiphon.HostCleanup.Checkpoints;
+using System.Globalization;
 using System.Text.Json;
 
 namespace Antiphon.Checkpoints;
@@ -50,18 +51,26 @@ public sealed class CheckpointOutputLedger(CheckpointCleanupContext context)
 
     // A complete receipt seal carries the build-time content records for a later
     // --no-build process. Replay can verify them but does not gain delete authority.
-    public string? CheckForReceipt(string root)
+    public string? CheckForReceipt(string root) => CheckForReceipt(root, collectDigests: false, out _);
+
+    // Only a producer may carry its matched creation records forward. A refused receipt,
+    // a disk-only replay and files added by a test host contribute no baselines.
+    internal string? CheckForReceipt(string root, bool collectDigests,
+        out IReadOnlyList<(string Path, long Length, string Sha256)> verified)
     {
+        verified = [];
         var ledgerPath = Path.Combine(root, Ledger);
         try
         {
             if (SafeWrite.Preflight(root, [root]) is { } preflight) return Unverified(root, preflight);
             if (!Io.FileExists(ledgerPath)) return Unverified(ledgerPath, "output-ledger-missing");
-            if (SafeWrite.WasCreated(root) && (!SafeWrite.MatchesIdentity(root) || !SafeWrite.MatchesCreation(ledgerPath)))
+            var created = SafeWrite.WasCreated(root);
+            if (created && (!SafeWrite.MatchesIdentity(root) || !SafeWrite.MatchesCreation(ledgerPath)))
                 return Unverified(ledgerPath, "output-ledger-mismatch");
             var expected = JsonSerializer.Deserialize<Dictionary<string, string>>(ReceiptFile.ReadText(context, ledgerPath));
             if (expected is null || expected.Count == 0) return Unverified(ledgerPath, "output-ledger-incomplete");
             var actual = Inventory(root);
+            var matched = collectDigests && created ? new List<(string, long, string)>() : null;
             foreach (var (relative, record) in expected)
             {
                 if (!actual.ContainsKey(relative))
@@ -73,6 +82,8 @@ public sealed class CheckpointOutputLedger(CheckpointCleanupContext context)
                 {
                     if (record != memory || !SafeWrite.MatchesCreation(full))
                         return Unverified(full, "output-ledger-mismatch");
+                    if (matched is not null && TryFileDigest(memory, out var length, out var sha256))
+                        matched.Add((Path.GetFullPath(full), length, sha256));
                 }
                 else if (record != SafeWrite.Describe(full))
                     return Unverified(full, "output-ledger-mismatch");
@@ -83,10 +94,24 @@ public sealed class CheckpointOutputLedger(CheckpointCleanupContext context)
                 if (!SafeWrite.MatchesCreation(full))
                     return Unverified(full, "entry-skipped");
             }
+            if (matched is not null) verified = matched;
             return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         { return Unverified(root, ex.Message); }
+    }
+
+    // CheckpointWrite.Describe records either "directory" or length:SHA256.
+    private static bool TryFileDigest(string record, out long length, out string sha256)
+    {
+        length = 0;
+        sha256 = "";
+        var separator = record.IndexOf(':');
+        if (separator <= 0 || record.Length - separator - 1 != 64 ||
+            !long.TryParse(record.AsSpan(0, separator), NumberStyles.None, CultureInfo.InvariantCulture, out length))
+            return false;
+        sha256 = record[(separator + 1)..];
+        return sha256.All(char.IsAsciiHexDigit);
     }
 
     private string Unverified(string path, string reason)

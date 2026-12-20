@@ -902,7 +902,8 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
         {
             LedgerCaptures.Add(slots.Held);
             Capturing = true;
-            var captured = BuildConfinement.CaptureLedger(request.WorkingDirectory, request.Arguments, stat, stamp, gitFor(request.WorkingDirectory));
+            var captured = BuildConfinement.CaptureLedger(request.WorkingDirectory, request.Arguments, stat, stamp, gitFor(request.WorkingDirectory),
+                request.VerifiedOutputs, request.StrictAdmission);
             Capturing = false;
             Captured = captured.Value;
             return captured;

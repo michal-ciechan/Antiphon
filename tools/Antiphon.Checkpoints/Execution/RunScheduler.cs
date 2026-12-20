@@ -101,6 +101,9 @@ public sealed class RunScheduler
         var reportedBuilds = new HashSet<string>(StringComparer.Ordinal);
         var running = new List<(CheckpointSpec Spec, Task<RowRunResult> Task, RowProgress Progress)>();
         var finished = new List<RowRunResult>();
+        // Only this run's single producer lane reads and publishes these baselines.
+        var verifiedOutputs = request.State.Source.UsesHead ? null
+            : new Dictionary<string, (long Length, string Sha256)>(StringComparer.FromComparison(_outputContext.PathComparison));
         Task? buildTask = null;
 
         try
@@ -209,7 +212,7 @@ public sealed class RunScheduler
                             .OfType<string>()
                             .ToHashSet(StringComparer.Ordinal);
                         buildTask = BuildOneAsync(request, buildSpec, buildStates[buildSpec.Id], session, budget,
-                            activePartitions, total.Token);
+                            activePartitions, verifiedOutputs, total.Token);
                         Publish(request);
                     }
                 }
@@ -421,6 +424,7 @@ public sealed class RunScheduler
         SlotSession session,
         RunBudgetClock budget,
         IReadOnlySet<string> activePartitions,
+        Dictionary<string, (long Length, string Sha256)>? verifiedOutputs,
         CancellationToken cancellationToken)
     {
         using var activity = budget.Work();
@@ -469,10 +473,14 @@ public sealed class RunScheduler
         // CARD-1241: files outside the write roots are stamped before the slot is taken, re-checked once
         // it is granted (AdmitLedger) and verified after release (VerifyLedger).
         BuildConfinement.Ledger? ledger = null;
+        var strictAdmission = request.Manifest.Build.AdmissionHash == "strict";
         if (!headSource && _driver is IConfinedDriver confined)
         {
             var captured = confined.CaptureLedger(new DriverRequest("dotnet",
-                BuildStep.BuildArguments(build.Project, build.OutputPath, properties, 0), request.WorkingDirectory, log));
+                BuildStep.BuildArguments(build.Project, build.OutputPath, properties, 0), request.WorkingDirectory, log)
+            {
+                VerifiedOutputs = verifiedOutputs, StrictAdmission = strictAdmission,
+            });
             if (captured.Refusal is not null)
             {
                 ProcessDriver.AppendLog(log, captured.Detail);
@@ -656,7 +664,7 @@ public sealed class RunScheduler
         BuildConfinement.Settlement? AdmitOriginalLedger()
         {
             var admission = ledger is not null
-                ? BuildConfinement.AdmitLedger(ledger, request.Manifest.Build.AdmissionHash == "strict").Settlement : null;
+                ? BuildConfinement.AdmitLedger(ledger, strictAdmission).Settlement : null;
             return admission?.Kind is not null ? admission : null;
         }
 
@@ -675,7 +683,9 @@ public sealed class RunScheduler
             {
                 if (request.BeforeBuildReceiptWrite is not null)
                     await request.BeforeBuildReceiptWrite(built!, cancellationToken).ConfigureAwait(false);
-                var written = built!.Write(result.Exited, _outputContext) ?? new CheckpointOutputLedger(_outputContext).CheckForReceipt(built.OutputPath);
+                IReadOnlyList<(string Path, long Length, string Sha256)> verified = [];
+                var written = built!.Write(result.Exited, _outputContext) ??
+                    new CheckpointOutputLedger(_outputContext).CheckForReceipt(built.OutputPath, verifiedOutputs is not null, out verified);
                 if (written is not null)
                 {
                     succeeded = false;
@@ -688,6 +698,9 @@ public sealed class RunScheduler
                     cancellationToken.ThrowIfCancellationRequested();
                     progress.CachePartition = intermediate?.Path;
                     progress.ResolvedProperties = properties;
+                    if (verifiedOutputs is not null)
+                        foreach (var file in verified)
+                            verifiedOutputs[file.Path] = (file.Length, file.Sha256);
                 }
             }
             else if (refusal is not null)

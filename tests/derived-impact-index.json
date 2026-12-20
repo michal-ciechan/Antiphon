@@ -23513,9 +23513,9 @@
         "PlanCoverageCommandTests",
         "RowStreamingTests",
         "RunCheckpointSourceScriptTests",
+        "CheckpointConfinementLedgerTests",
         "CheckpointLaunchCleanupTests",
-        "PlanCoverageCensusTests",
-        "CheckpointToolCopyCleanupTests"
+        "PlanCoverageCensusTests"
       ],
       "owedClasses": [
         "C2368CheckpointSlotLayoutTests",
@@ -26952,10 +26952,11 @@
     },
     {
       "path": "tests/Shared/TestTiming.cs",
-      "classes": 30,
+      "classes": 31,
       "reason": "cap",
-      "owed": 5,
+      "owed": 6,
       "first": [
+        "C1514HostLoadApiTests",
         "CheckpointOutputConfinementTests",
         "CheckpointScriptedBuildFidelityTests",
         "LandingRemovalPolicyControlTests",
@@ -26963,6 +26964,7 @@
         "VolumeRetirementReceiptTests"
       ],
       "owedClasses": [
+        "C1514HostLoadApiTests",
         "CheckpointOutputConfinementTests",
         "CheckpointScriptedBuildFidelityTests",
         "LandingRemovalPolicyControlTests",
@@ -53772,6 +53774,7 @@
         "AnchoredPathDeleteWitnessTests",
         "C1307ToolRemovalTests",
         "CheckpointAdmissionGitContractTests",
+        "CheckpointConfinementLedgerTests",
         "CheckpointExecutorLogTests",
         "CheckpointHeldHandleTests",
         "CheckpointStatePublicationTests",
@@ -62956,7 +62959,8 @@
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointCleanSourceFixture.cs",
       "classes": [
         "CheckpointCleanSourceBuildContractTests",
-        "CheckpointCleanSourceTests"
+        "CheckpointCleanSourceTests",
+        "CheckpointConfinementLedgerTests"
       ]
     },
     {
@@ -68297,13 +68301,13 @@
         "AgentTuiSecretMigratorTests",
         "AlertRoutingTests",
         "C0824DesktopLegacyReleasePolicyTests",
-        "C1514HostLoadApiTests",
         "C1708ReflogSalvageTests",
         "C2546WorkspaceSlotObservationTests",
         "Card1619LinuxStopIntentTests",
         "Card1619RunnerExitTests",
         "Card1653PeerCheckTests",
         "Card1653SocketDirTests",
+        "CheckpointConfinementLedgerTests",
         "CheckpointShapeConflictTests",
         "CheckpointWarmBuildTests",
         "GitRepositoryProbeBoundaryTests",
