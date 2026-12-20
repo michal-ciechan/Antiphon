@@ -185,6 +185,10 @@ public sealed class AgentTaskLandRefusedRetryTests
             var request = await db.AgentTaskLandRequests.SingleAsync(r => r.Id == stuck.RequestId);
             request.State = LandRequestState.NeedsResolution;
             request.LandingOperationId = s.A.Id;
+            // The merge-role request is the one that produced A, so it predates A. Without this the scenario
+            // clock (After(A.UpdatedAt)) can stamp the fresh request before it under load, and the replacement,
+            // which inherits A's ApprovalLandRequestId, refuses land_request_identity_conflict.
+            request.RequestedAt = s.InitialRequest;
             var op = await db.AgentTaskLandings.SingleAsync(o => o.Id == s.A.Id);
             op.LastReason = "merge_branch_needs_merge_role";
             op.ApprovalLandRequestId = request.Id;
