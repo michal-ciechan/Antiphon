@@ -366,6 +366,19 @@ edges:
   ("interrupted: the run became Queued during this step; it runs again when the walk resumes"), so the
   next walk runs it again. A step's result is never thrown away while the walk goes on past it: a skipped
   gate input such as conventions would otherwise let the round approve without it.
+- CARD-2309: the lease is fenced. Each executor claim (a queued claim, a lapsed-lease takeover) writes a fresh
+  `ReviewRuns.ExecutorClaimId`, and the walk carries the id its own claim wrote. Every walk commit (the step
+  saves, the reviewer saves, the supersede writes, the release on shutdown and the failure write after a walk error)
+  re-reads it under the run's write lock. A walk whose claim another executor took over discards its changes and
+  ends with an Information log; it never fails the run, which goes on under its new owner. Only claims write the
+  column, so a healthy walk is never fenced. A walk outside the executor (deck generation) is not fenced.
+- CARD-2309: a node that fails under the stop policy commits its failure, with its spend, before the executor posts
+  the PR's Error status. The status write is best effort and comes after the commit, so a slow status write can no
+  longer hold an uncommitted failure past the lease. A crash between the two leaves a Failed run whose PR status
+  stays pending until a Refresh re-walks it.
+- CARD-2309 rollback: the claim column is additive and nullable, with no backfill. An older server claims without
+  writing it and does not check it, so a fleet that mixes older and newer servers is not fenced until every server
+  runs the newer code. Rolling back leaves an ignored column.
 - GitHub #328: a refresh or a round request that takes a parked run into a new walk (completes its wait,
   starts an iteration) saves only while the run is as it read it: under the run's write lock, the same
   status and no newer iteration. A refresh that read the run before a recheck took its wait reads the run

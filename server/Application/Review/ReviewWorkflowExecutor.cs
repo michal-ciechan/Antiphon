@@ -31,7 +31,9 @@ namespace Antiphon.Server.Application.Review;
 /// Lease: a run is claimed by one conditional UPDATE that moves it from Queued to Running, or takes
 /// over a Running run not updated for <c>Review:Executor:LeaseSeconds</c>, so two servers on one
 /// database never walk the same run. Every transition renews it. A run whose iterations never pinned
-/// a head through a code host (the demo data) is never claimed.
+/// a head through a code host (the demo data) is never claimed. CARD-2309: each claim writes its own id
+/// (<see cref="ReviewRun.ExecutorClaimId"/>) and every commit of the walk checks it under the run's write lock, so an
+/// executor whose lease another executor took over commits nothing and ends quietly.
 /// </para>
 /// <para>
 /// A failure is loud: the node is marked Failed with the reason as its summary and the run becomes
@@ -167,7 +169,7 @@ public sealed class ReviewWorkflowExecutor(
             var evalId = await EvalIdOfAsync(candidates[index], ct);
             if (evalId is null)
             {
-                if (await ClaimIfAdmittedAsync(candidates[index], ReviewEvalBudget.Walk, ct) is { } claimed && await WalkClaimedAsync(claimed, ct))
+                if (await ClaimIfAdmittedAsync(candidates[index], ReviewEvalBudget.Walk, ct) is { } claimed && await WalkClaimedAsync(claimed.RunId, claimed.ClaimId, ct))
                     walked++;
                 index++;
                 continue;
@@ -183,7 +185,7 @@ public sealed class ReviewWorkflowExecutor(
                 index++;
             }
 
-            var admitted = new List<Guid>();
+            var admitted = new List<(Guid RunId, Guid ClaimId)>();
             foreach (var runId in window)
             {
                 var spent = await TerminalSpendOfAsync(evalId, ct);
@@ -192,9 +194,9 @@ public sealed class ReviewWorkflowExecutor(
                     admitted.Add(id);
             }
 
-            foreach (var runId in admitted)
+            foreach (var (runId, claimId) in admitted)
             {
-                if (await WalkClaimedAsync(runId, ct))
+                if (await WalkClaimedAsync(runId, claimId, ct))
                     walked++;
             }
         }
@@ -203,7 +205,7 @@ public sealed class ReviewWorkflowExecutor(
     }
 
     /// <summary>Claims when admitted. A skip of a still-queued case does not walk it, including when the skip lost the race.</summary>
-    private async Task<Guid?> ClaimIfAdmittedAsync(Guid runId, string decision, CancellationToken ct)
+    private async Task<(Guid RunId, Guid ClaimId)?> ClaimIfAdmittedAsync(Guid runId, string decision, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         var services = scope.ServiceProvider;
@@ -214,7 +216,8 @@ public sealed class ReviewWorkflowExecutor(
             if (state.Status == ReviewRunStatus.Running)
             {
                 var events = services.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true;
-                return await ClaimAsync(services, runId, events, ct) == 1 ? runId : null;
+                var (claimed, claimId) = await ClaimAsync(services, runId, events, ct);
+                return claimed == 1 ? (runId, claimId) : null;
             }
 
             if (state.Status == ReviewRunStatus.Queued)
@@ -227,7 +230,8 @@ public sealed class ReviewWorkflowExecutor(
         }
 
         var emitEvents = services.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true;
-        return await ClaimAsync(services, runId, emitEvents, ct) == 1 ? runId : null;
+        var (admittedClaim, admittedId) = await ClaimAsync(services, runId, emitEvents, ct);
+        return admittedClaim == 1 ? (runId, admittedId) : null;
     }
 
     private async Task<string?> EvalIdOfAsync(Guid runId, CancellationToken ct)
@@ -247,28 +251,33 @@ public sealed class ReviewWorkflowExecutor(
     {
         await using var scope = scopes.CreateAsyncScope();
         var emitEvents = scope.ServiceProvider.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true;
-        var claimed = await ClaimAsync(scope.ServiceProvider, runId, emitEvents, ct);
+        var (claimed, claimId) = await ClaimAsync(scope.ServiceProvider, runId, emitEvents, ct);
         if (claimed != 1)
             return false;
-        return await WalkOnScopeAsync(scope.ServiceProvider, runId, ct);
+        return await WalkOnScopeAsync(scope.ServiceProvider, runId, claimId, ct);
     }
 
-    private async Task<bool> WalkClaimedAsync(Guid runId, CancellationToken ct)
+    private async Task<bool> WalkClaimedAsync(Guid runId, Guid claimId, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
-        return await WalkOnScopeAsync(scope.ServiceProvider, runId, ct);
+        return await WalkOnScopeAsync(scope.ServiceProvider, runId, claimId, ct);
     }
 
-    private async Task<bool> WalkOnScopeAsync(IServiceProvider services, Guid runId, CancellationToken ct)
+    private async Task<bool> WalkOnScopeAsync(IServiceProvider services, Guid runId, Guid claimId, CancellationToken ct)
     {
         try
         {
-            await WalkAsync(services, runId, ct);
+            await WalkAsync(services, runId, claimId, ct);
+        }
+        catch (ClaimLostException)
+        {
+            // CARD-2309: another executor took the lease over; the run goes on under its new owner, so it is not failed.
+            logger.LogInformation("Review run {RunId}: another executor took over its claim; this walk's changes were discarded.", runId);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogError(ex, "Review run {RunId}: the executor failed outside a node", runId);
-            await FailRunAsync(runId, $"Executor error: {ex.Message}", ct);
+            await FailRunAsync(runId, claimId, $"Executor error: {ex.Message}", ct);
         }
 
         return true;
@@ -276,9 +285,10 @@ public sealed class ReviewWorkflowExecutor(
 
     /// <summary>
     /// An error outside a node's own handling (a broken graph, a database failure): the running node
-    /// and the run are marked Failed from a fresh scope, so the lease does not retry it forever.
+    /// and the run are marked Failed from a fresh scope, so the lease does not retry it forever. CARD-2309: only while this
+    /// executor still holds <paramref name="claimId"/>, read under the run's write lock; a run another executor took over is left alone.
     /// </summary>
-    private async Task FailRunAsync(Guid runId, string reason, CancellationToken ct)
+    private async Task FailRunAsync(Guid runId, Guid claimId, string reason, CancellationToken ct)
     {
         try
         {
@@ -288,7 +298,14 @@ public sealed class ReviewWorkflowExecutor(
             var now = Now();
             var emitEvents = scope.ServiceProvider.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true;
             await using var transaction = await work.BeginAsync(ct, joinExisting: false);
-            await scope.ServiceProvider.GetRequiredService<IReviewWalkStore>().LockRunWriteAsync(runId, ct);
+            var walkStore = scope.ServiceProvider.GetRequiredService<IReviewWalkStore>();
+            await walkStore.LockRunWriteAsync(runId, ct);
+            if (!await walkStore.HoldsClaimAsync(runId, claimId, ct))
+            {
+                logger.LogInformation("Review run {RunId}: another executor took over its claim, so it was not marked failed ({Reason})", runId, reason);
+                return;
+            }
+
             await store.FailRunningNodesAsync(runId, reason, now, emitEvents, ct);
             var run = await store.TrackedOpenRunAsync(runId, ct);
             if (run is not null)
@@ -312,22 +329,24 @@ public sealed class ReviewWorkflowExecutor(
     /// Claims the run (queued, or running under a lapsed lease): one conditional update, or, when review events are on, the
     /// queued claim and its status event in one transaction (a lapsed lease is renewed without an event).
     /// </summary>
-    private async Task<int> ClaimAsync(IServiceProvider services, Guid runId, bool emitEvents, CancellationToken ct)
+    private async Task<(int Claimed, Guid ClaimId)> ClaimAsync(IServiceProvider services, Guid runId, bool emitEvents, CancellationToken ct)
     {
         var store = services.GetRequiredService<IReviewWorkflowExecutorStore>();
         var now = Now();
         var staleBefore = now - Lease;
+        // CARD-2309: each claim mints its own id; the walk carries it and every commit is fenced by it.
+        var claimId = Guid.NewGuid();
         if (!emitEvents)
-            return await store.ClaimAsync(runId, now, staleBefore, ct);
+            return (await store.ClaimAsync(runId, claimId, now, staleBefore, ct), claimId);
 
         var work = services.GetRequiredService<IUnitOfWork>();
         await using var transaction = await work.BeginAsync(ct, joinExisting: false);
-        var queued = await store.ClaimQueuedAsync(runId, now, staleBefore, ct);
+        var queued = await store.ClaimQueuedAsync(runId, claimId, now, staleBefore, ct);
         if (queued == 0)
         {
-            var reclaimed = await store.ReclaimRunningAsync(runId, now, staleBefore, ct);
+            var reclaimed = await store.ReclaimRunningAsync(runId, claimId, now, staleBefore, ct);
             await transaction.CommitAsync(ct);
-            return reclaimed;
+            return (reclaimed, claimId);
         }
 
         var claim = await store.ClaimStateAsync(runId, ct);
@@ -338,7 +357,7 @@ public sealed class ReviewWorkflowExecutor(
             await work.SaveAsync(ct);
         }
         await transaction.CommitAsync(ct);
-        return queued;
+        return (queued, claimId);
     }
 
     /// <summary>
@@ -347,7 +366,7 @@ public sealed class ReviewWorkflowExecutor(
     /// </summary>
     private static IReviewWorkflowExecutorStore Store(ReviewWalk walk) => walk.Services.GetRequiredService<IReviewWorkflowExecutorStore>();
 
-    private async Task WalkAsync(IServiceProvider services, Guid runId, CancellationToken ct)
+    private async Task WalkAsync(IServiceProvider services, Guid runId, Guid claimId, CancellationToken ct)
     {
         using var attribution = CodeHostCallContext.Workflow(runId);
         var run = await services.GetRequiredService<IReviewWorkflowExecutorStore>().TrackedWalkRunAsync(runId, ct);
@@ -370,7 +389,7 @@ public sealed class ReviewWorkflowExecutor(
             return new ReviewExtensionCallCache();
         });
         var walk = new ReviewWalk(services, services.GetRequiredService<IReviewWalkStore>(), services.GetRequiredService<IUnitOfWork>(), run, iteration,
-            workflow, time) { ExtensionCalls = calls!, PinTemplates = true };
+            workflow, time) { ExtensionCalls = calls!, PinTemplates = true, ClaimId = claimId };
 
         try
         {
@@ -493,7 +512,7 @@ public sealed class ReviewWorkflowExecutor(
             await ReleaseAsync(walk, execution);
             throw;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not ClaimLostException)
         {
             if (ex is not (CodeHostException or DecisionChainException or ReviewAgentRunnerException or ReviewCredentialRefusedException))
                 logger.LogError(ex, "Review run {RunId} node {NodeId} threw", walk.Run.Id, node.Id);
@@ -571,6 +590,7 @@ public sealed class ReviewWorkflowExecutor(
 
         walk.Run.UpdatedAt = now;
         var proceed = false;
+        var reportFailure = false;
         switch (result.Kind)
         {
             case NodeResultKind.Succeeded:
@@ -603,7 +623,9 @@ public sealed class ReviewWorkflowExecutor(
                 walk.Run.Status = ReviewRunStatus.Failed;
                 walk.Run.WaitingOn = null;
                 logger.LogWarning("Review run {RunId} failed at {NodeId}: {Reason}", walk.Run.Id, node.Id, result.Summary);
-                await ReportFailureAsync(walk, node, result.Summary, ct);
+                // CARD-2309 D-3: the failure (with its spend) commits first; the status is posted after, so a slow status write
+                // never holds the commit past the lease.
+                reportFailure = true;
                 break;
         }
 
@@ -613,6 +635,8 @@ public sealed class ReviewWorkflowExecutor(
         }
 
         await SaveAndPublishAsync(walk, ct);
+        if (reportFailure)
+            await ReportFailureAsync(walk, node, result.Summary, ct);
         return proceed;
     }
 
@@ -843,7 +867,11 @@ public sealed class ReviewWorkflowExecutor(
         var work = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
         var emitEvents = scope.ServiceProvider.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true;
         await using var transaction = await work.BeginAsync(ct, joinExisting: false);
-        await scope.ServiceProvider.GetRequiredService<IReviewWalkStore>().LockRunWriteAsync(walk.Run.Id, ct);
+        var walkStore = scope.ServiceProvider.GetRequiredService<IReviewWalkStore>();
+        await walkStore.LockRunWriteAsync(walk.Run.Id, ct);
+        // CARD-2309: defence in depth; a walk whose claim was taken over writes nothing here either.
+        if (walk.ClaimId is { } claim && !await walkStore.HoldsClaimAsync(walk.Run.Id, claim, ct))
+            throw new ClaimLostException(walk.Run.Id);
         var updated = rerun
             ? await store.ResumeRunningNodesAsync(walk.Key, summary, emitEvents, ct)
             : await store.RetireNodesAsync(walk.Key, advanced, summary, now, emitEvents, ct);

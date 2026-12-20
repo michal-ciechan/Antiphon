@@ -3908,18 +3908,18 @@
     },
     {
       "path": "server/Application/Review/Execution/ReviewWalk.cs",
-      "classes": 85,
+      "classes": 86,
       "reason": "cap",
-      "owed": 60,
+      "owed": 61,
       "first": [
+        "ReviewPackShardTests",
         "ReviewSummaryDetailsTests",
         "ReviewSummaryLayoutTests",
         "ReviewThreadVerdictTests",
         "ReviewDiffSourceTests",
         "ReviewRegexCheckTests",
         "ReviewShippedDeltaDetectionTests",
-        "ReviewShippedLinksTests",
-        "ReviewStateTemplateTests"
+        "ReviewShippedLinksTests"
       ],
       "owedClasses": [
         "ByoaKeyApiTests",
@@ -3955,6 +3955,7 @@
         "ReviewModelPricingTests",
         "ReviewModelRoutingTests",
         "ReviewPackComparisonTests",
+        "ReviewPackShardTests",
         "ReviewPolicyLayeringTests",
         "ReviewPromptExecutionApiTests",
         "ReviewPromptInputTests",
@@ -3980,8 +3981,8 @@
         "ReviewTracePropagationTests",
         "ReviewTraceSessionSpansTests",
         "ReviewTranscriptTraceApiTests",
-        "ReviewWalkUnitTests",
-        "ReviewWorkflowApiTests"
+        "ReviewWorkflowApiTests",
+        "ReviewWorkflowExecutorUnitTests"
       ]
     },
     {
@@ -4747,9 +4748,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.Admission.cs",
-      "classes": 144,
+      "classes": 145,
       "reason": "cap",
-      "owed": 119,
+      "owed": 120,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -4861,6 +4862,7 @@
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SettlementSyncRecoveryTests",
         "SharedWriterLeaseProjectionTests",
+        "SourceLandingCapabilityDeferTests",
         "SpecialistExecutionIdentityTests",
         "SpecialistInputTransportTests",
         "SpecialistQualificationTests",
@@ -4884,9 +4886,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.AdmissionFaults.cs",
-      "classes": 144,
+      "classes": 145,
       "reason": "cap",
-      "owed": 119,
+      "owed": 120,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -4998,6 +5000,7 @@
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SettlementSyncRecoveryTests",
         "SharedWriterLeaseProjectionTests",
+        "SourceLandingCapabilityDeferTests",
         "SpecialistExecutionIdentityTests",
         "SpecialistInputTransportTests",
         "SpecialistQualificationTests",
@@ -5021,9 +5024,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.BootStall.cs",
-      "classes": 144,
+      "classes": 145,
       "reason": "cap",
-      "owed": 119,
+      "owed": 120,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -5135,6 +5138,7 @@
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SettlementSyncRecoveryTests",
         "SharedWriterLeaseProjectionTests",
+        "SourceLandingCapabilityDeferTests",
         "SpecialistExecutionIdentityTests",
         "SpecialistInputTransportTests",
         "SpecialistQualificationTests",
@@ -5158,9 +5162,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.CeilingHold.cs",
-      "classes": 144,
+      "classes": 145,
       "reason": "cap",
-      "owed": 119,
+      "owed": 120,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -5272,6 +5276,7 @@
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SettlementSyncRecoveryTests",
         "SharedWriterLeaseProjectionTests",
+        "SourceLandingCapabilityDeferTests",
         "SpecialistExecutionIdentityTests",
         "SpecialistInputTransportTests",
         "SpecialistQualificationTests",
@@ -5295,9 +5300,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.DesktopMemory.cs",
-      "classes": 144,
+      "classes": 145,
       "reason": "cap",
-      "owed": 119,
+      "owed": 120,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -5409,6 +5414,7 @@
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SettlementSyncRecoveryTests",
         "SharedWriterLeaseProjectionTests",
+        "SourceLandingCapabilityDeferTests",
         "SpecialistExecutionIdentityTests",
         "SpecialistInputTransportTests",
         "SpecialistQualificationTests",
@@ -5432,9 +5438,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.PermissionWait.cs",
-      "classes": 144,
+      "classes": 145,
       "reason": "cap",
-      "owed": 119,
+      "owed": 120,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -5546,6 +5552,7 @@
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SettlementSyncRecoveryTests",
         "SharedWriterLeaseProjectionTests",
+        "SourceLandingCapabilityDeferTests",
         "SpecialistExecutionIdentityTests",
         "SpecialistInputTransportTests",
         "SpecialistQualificationTests",
@@ -5569,9 +5576,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.PoolSupervision.cs",
-      "classes": 144,
+      "classes": 145,
       "reason": "cap",
-      "owed": 119,
+      "owed": 120,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -5683,6 +5690,7 @@
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SettlementSyncRecoveryTests",
         "SharedWriterLeaseProjectionTests",
+        "SourceLandingCapabilityDeferTests",
         "SpecialistExecutionIdentityTests",
         "SpecialistInputTransportTests",
         "SpecialistQualificationTests",
@@ -5706,9 +5714,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.ReviewPickup.cs",
-      "classes": 144,
+      "classes": 145,
       "reason": "cap",
-      "owed": 119,
+      "owed": 120,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -5820,6 +5828,7 @@
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SettlementSyncRecoveryTests",
         "SharedWriterLeaseProjectionTests",
+        "SourceLandingCapabilityDeferTests",
         "SpecialistExecutionIdentityTests",
         "SpecialistInputTransportTests",
         "SpecialistQualificationTests",
@@ -5843,9 +5852,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskDispatcher.cs",
-      "classes": 146,
+      "classes": 147,
       "reason": "cap",
-      "owed": 121,
+      "owed": 122,
       "first": [
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
@@ -5959,6 +5968,7 @@
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SettlementSyncRecoveryTests",
         "SharedWriterLeaseProjectionTests",
+        "SourceLandingCapabilityDeferTests",
         "SpecialistExecutionIdentityTests",
         "SpecialistInputTransportTests",
         "SpecialistQualificationTests",
@@ -12862,9 +12872,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 211,
+      "classes": 212,
       "reason": "cap",
-      "owed": 186,
+      "owed": 187,
       "first": [
         "ReviewTraceExportTests",
         "ReviewActivationEvalTests",
@@ -12876,6 +12886,7 @@
         "ReviewTraceOtlpExporterTests"
       ],
       "owedClasses": [
+        "AddReviewRunExecutorClaimMigrationTests",
         "AfterMergeApiTests",
         "AppDbContextModelTests",
         "AskSchemaTests",
@@ -13922,9 +13933,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 950,
+      "classes": 951,
       "reason": "cap",
-      "owed": 925,
+      "owed": 926,
       "first": [
         "RolePolicyToolBundleDispatchTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -13936,6 +13947,7 @@
         "ProjectCascadeForeignKeyTests"
       ],
       "owedClasses": [
+        "AddReviewRunExecutorClaimMigrationTests",
         "AdvisoryChangePolicyTests",
         "AfterMergeApiTests",
         "AfterMergeSchemaTests",
@@ -14947,9 +14959,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 949,
+      "classes": 950,
       "reason": "cap",
-      "owed": 924,
+      "owed": 925,
       "first": [
         "RolePolicyToolBundleDispatchTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -14961,6 +14973,7 @@
         "ProjectCascadeForeignKeyTests"
       ],
       "owedClasses": [
+        "AddReviewRunExecutorClaimMigrationTests",
         "AdvisoryChangePolicyTests",
         "AfterMergeApiTests",
         "AfterMergeSchemaTests",
@@ -15903,9 +15916,9 @@
     },
     {
       "path": "server/Infrastructure/Data/EfTransactionPorts.cs",
-      "classes": 441,
+      "classes": 442,
       "reason": "cap",
-      "owed": 416,
+      "owed": 417,
       "first": [
         "ProjectSetupServiceTests",
         "ReviewEvidenceRebindingTests",
@@ -16298,6 +16311,7 @@
         "SessionRuntimeActionRecoveryTests",
         "SessionRuntimeActionRoutingTests",
         "SessionRuntimeActionTests",
+        "SourceLandingCapabilityDeferTests",
         "SpecialistExecutionIdentityTests",
         "SpecialistHealthAttentionTests",
         "SpecialistTaskRunnerDeadlineTests",
@@ -16357,9 +16371,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 949,
+      "classes": 950,
       "reason": "cap",
-      "owed": 924,
+      "owed": 925,
       "first": [
         "RolePolicyToolBundleDispatchTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -16371,6 +16385,7 @@
         "ProjectCascadeForeignKeyTests"
       ],
       "owedClasses": [
+        "AddReviewRunExecutorClaimMigrationTests",
         "AdvisoryChangePolicyTests",
         "AfterMergeApiTests",
         "AfterMergeSchemaTests",
@@ -17344,9 +17359,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 950,
+      "classes": 951,
       "reason": "cap",
-      "owed": 925,
+      "owed": 926,
       "first": [
         "RolePolicyToolBundleDispatchTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -17358,6 +17373,7 @@
         "ProjectCascadeForeignKeyTests"
       ],
       "owedClasses": [
+        "AddReviewRunExecutorClaimMigrationTests",
         "AdvisoryChangePolicyTests",
         "AfterMergeApiTests",
         "AfterMergeSchemaTests",
@@ -18287,9 +18303,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 949,
+      "classes": 950,
       "reason": "cap",
-      "owed": 924,
+      "owed": 925,
       "first": [
         "RolePolicyToolBundleDispatchTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -18301,6 +18317,7 @@
         "ProjectCascadeForeignKeyTests"
       ],
       "owedClasses": [
+        "AddReviewRunExecutorClaimMigrationTests",
         "AdvisoryChangePolicyTests",
         "AfterMergeApiTests",
         "AfterMergeSchemaTests",
@@ -19559,9 +19576,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 949,
+      "classes": 950,
       "reason": "cap",
-      "owed": 924,
+      "owed": 925,
       "first": [
         "RolePolicyToolBundleDispatchTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -19573,6 +19590,7 @@
         "ProjectCascadeForeignKeyTests"
       ],
       "owedClasses": [
+        "AddReviewRunExecutorClaimMigrationTests",
         "AdvisoryChangePolicyTests",
         "AfterMergeApiTests",
         "AfterMergeSchemaTests",
@@ -24246,13 +24264,15 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/FakeSessionRunnerClient.cs",
-      "classes": 26,
+      "classes": 27,
       "reason": "cap",
-      "owed": 1,
+      "owed": 2,
       "first": [
+        "OutputDistillationDeliveryTests",
         "RoutingBindingCacheTests"
       ],
       "owedClasses": [
+        "OutputDistillationDeliveryTests",
         "RoutingBindingCacheTests"
       ]
     },
@@ -31735,7 +31755,9 @@
         "AgentStartRecoveryTests",
         "HerdrLaunchReadRefusalTests",
         "RunnerLaunchReadRefusalTests",
-        "SessionRunnerCapabilityCacheTests"
+        "SessionRunnerCapabilityCacheTests",
+        "SourceLandingAdmissionTests",
+        "SourceLandingCapabilityDeferTests"
       ]
     },
     {
@@ -33307,7 +33329,10 @@
     {
       "path": "server/Application/Interfaces/RunnerCapabilitiesProbe.cs",
       "classes": [
-        "DesktopCapabilitiesSnapshotTests"
+        "BootWedgeRelaunchParityTests",
+        "DesktopCapabilitiesSnapshotTests",
+        "SourceLandingAdmissionTests",
+        "SourceLandingCapabilityDeferTests"
       ]
     },
     {
@@ -34282,7 +34307,6 @@
         "ReviewEndToEndApiTests",
         "ReviewExtensionTests",
         "ReviewPackDiffTests",
-        "ReviewPackShardTests",
         "ReviewPackSizeTests",
         "ReviewParsedDataProducerTests",
         "ReviewPollingApiTests",
@@ -34291,7 +34315,8 @@
         "ReviewShippedRangeSelectionTests",
         "ReviewSummaryTemplateFoldTests",
         "ReviewUnreviewedChangeTests",
-        "ReviewVerifyUnitsTests"
+        "ReviewVerifyUnitsTests",
+        "ReviewWalkUnitTests"
       ]
     },
     {
@@ -43007,6 +43032,7 @@
         "PhoneHomeTaskDispatchProjectionTests",
         "PostLandMutationCustodyTests",
         "PostLandMutationDeliveryTests",
+        "SourceLandingCapabilityDeferTests",
         "VerificationExecutionUnitTests"
       ]
     },
@@ -50469,6 +50495,7 @@
       "path": "server/Infrastructure/Data/ReviewWalkStore.cs",
       "classes": [
         "Phase9ReviewWalkStoreTests",
+        "Phase9ReviewWorkflowExecutorStoreTests",
         "ReviewCallCapWorkflowTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewDeckSlideTests"
@@ -51284,7 +51311,8 @@
         "DispatcherLeaseSpanTests",
         "Phase9CompactionAndVerificationStoreTests",
         "PhoneHomeTaskDispatchProjectionTests",
-        "PostLandMutationDeliveryTests"
+        "PostLandMutationDeliveryTests",
+        "SourceLandingCapabilityDeferTests"
       ]
     },
     {
@@ -58996,6 +59024,7 @@
     {
       "path": "tests/Antiphon.Migrations.Tests/MigrationDatabase.cs",
       "classes": [
+        "AddReviewRunExecutorClaimMigrationTests",
         "BaselineEquivalenceTests",
         "ImpactedClassesSelectorTests",
         "LegacyMigrationChainTests",
@@ -62281,6 +62310,7 @@
         "PostLandMutationCleanupTests",
         "PostLandMutationDeliveryTests",
         "PostLandMutationWorktreeTests",
+        "SourceLandingCapabilityDeferTests",
         "VerificationCleanupPostgresTests"
       ]
     },
@@ -65483,7 +65513,8 @@
         "DelegateBranchDeliveryTests",
         "DelegateScriptWorktreeBaseTests",
         "DispatchSiblingInspectionTests",
-        "DispatcherLeaseSpanTests"
+        "DispatcherLeaseSpanTests",
+        "SourceLandingCapabilityDeferTests"
       ]
     },
     {
@@ -65603,10 +65634,10 @@
         "CompactionContinuationWireTests",
         "GhostSeatReleaseTests",
         "LandVerificationBuildSlotTests",
-        "OutputDistillationDeliveryTests",
         "PostLandMutationCleanupTests",
         "PostLandMutationWorkflowTests",
         "RemoteControlModalWatchServiceUnitTests",
+        "SourceLandingCapabilityDeferTests",
         "SpecialistStartIntentTests",
         "TaskCeilingHoldTests",
         "TaskParkRunnerIdentityTests",
@@ -67388,6 +67419,7 @@
         "SeatOccupancySamplerPostgresTests",
         "SeatOccupancySamplerTests",
         "SessionReconciliationServiceTests",
+        "SourceLandingCapabilityDeferTests",
         "VerificationCleanupServiceTests",
         "WorktreeRetirementRaceTests"
       ]

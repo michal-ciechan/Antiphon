@@ -25,6 +25,9 @@ public sealed class ReviewWalkStore(AppDbContext db, IReviewSourcePinStore? pins
     public static Task LockRunWriteAsync(AppDbContext db, Guid runId, CancellationToken ct) =>
         db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"ReviewRuns\" WHERE \"Id\" = {runId} FOR NO KEY UPDATE", ct);
 
+    public Task<bool> HoldsClaimAsync(Guid runId, Guid claimId, CancellationToken ct) =>
+        db.ReviewRuns.AsNoTracking().AnyAsync(r => r.Id == runId && r.ExecutorClaimId == claimId, ct);
+
     public Task<bool> ReviewerIterationCurrentAsync(ReviewRun run, ReviewIteration iteration, CancellationToken ct) =>
         new WalkState(db, run, iteration).CurrentAsync(ct);
 
