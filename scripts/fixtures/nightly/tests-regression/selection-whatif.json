@@ -35,7 +35,8 @@
       "host-cleanup",
       "server-byoa",
       "server-teamhome",
-      "server-apisettings"
+      "server-apisettings",
+      "server-apikeys"
     ]
   },
   "trace": [

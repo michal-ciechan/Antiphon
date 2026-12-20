@@ -23059,6 +23059,78 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/Ports/InMemoryTransactions.cs",
+      "classes": 79,
+      "reason": "cap",
+      "owed": 54,
+      "first": [
+        "RemoteWorkspaceReadinessUnitTests",
+        "SessionReconciliationPolicyTests",
+        "SettlementSyncRecoveryUnitTests",
+        "SpecialistTaskRunnerDecisionTests",
+        "StandingSpecialistHealthServiceUnitTests",
+        "TaskWorktreeRetirementPolicyTests",
+        "TranscriptBindingIncidentServiceUnitTests",
+        "VerificationExecutionUnitTests"
+      ],
+      "owedClasses": [
+        "AbandonedLandingReconcilerTests",
+        "AgentPinnedInstructionValidationTests",
+        "AgentTuiProfileImportValidationTests",
+        "AgentTuiProfilePolicyTests",
+        "AgentTuiSecretMigrationPolicyTests",
+        "AlertPersistenceTests",
+        "ApiKeyWriteValidationUnitTests",
+        "AppHostWatchdogStateAttentionServiceUnitTests",
+        "AwayDigestNotifierUnitTests",
+        "BoardServiceDefaultsTests",
+        "CallerWakePolicyTests",
+        "CardTaskFileServiceTests",
+        "CardWorktreeCleanupServiceUnitTests",
+        "CardWorktreeMirrorReceiptUnitTests",
+        "ChannelOutboundFailurePolicyTests",
+        "CommandScheduleTests",
+        "ComplexityChainServiceTests",
+        "ExpectationLedgerPolicyTests",
+        "ExpectationNudgeDeliveryUnitTests",
+        "ExpectationResponseTests",
+        "ExpectationWatchdogSchedulingUnitTests",
+        "HerdrSupervisionStateUnitTests",
+        "HostBudgetServiceTests",
+        "InterimVerificationAdmissionUnitTests",
+        "KeepSixValidationTests",
+        "LandNotificationDestinationUnitTests",
+        "LandingProtocolGuardUnitTests",
+        "LegacyCheckNotePublicationUnitTests",
+        "OrchestratorDispatchBudgetTests",
+        "OutboundConversionTaskPolicyTests",
+        "OutputDistillationRequestUnitTests",
+        "ProjectServiceTests",
+        "ProjectSetupServiceTests",
+        "RemoteWorkspaceReadinessUnitTests",
+        "ReviewEvidenceRecoveryUnitTests",
+        "ReviewLayerReviewerCountTests",
+        "ReviewReplyDispatcherTests",
+        "RunnerSlotReconcileJobUnitTests",
+        "RunnerSlotServiceUnitTests",
+        "SchedulePolicyTests",
+        "SessionReconciliationPolicyTests",
+        "SessionRuntimeActionDiscoveryTests",
+        "SettlementSyncRecoveryUnitTests",
+        "SpecialistTaskRunnerDecisionTests",
+        "StageOutcomeSummaryUnitTests",
+        "StandingContinuityStateUnitTests",
+        "StandingSpecialistHealthServiceUnitTests",
+        "TaskWorktreeRetirementPolicyTests",
+        "TrackerCardStatePushServiceUnitTests",
+        "TranscriptBindingIncidentServiceUnitTests",
+        "TranscriptPromptSpanUnitTests",
+        "VerificationExecutionUnitTests",
+        "WorkflowEngineUnitTests",
+        "WorkspaceSlotReleaseEligibilityTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Agents/FakeAgentProtocolAdapter.cs",
       "classes": 104,
       "reason": "cap",
@@ -25776,78 +25848,6 @@
         "SubscriptionUsageMonitorTests",
         "TerminalRunnerSeatReleaseTests",
         "VerificationCleanupPostgresTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryTransactions.cs",
-      "classes": 79,
-      "reason": "cap",
-      "owed": 54,
-      "first": [
-        "RemoteWorkspaceReadinessUnitTests",
-        "SessionReconciliationPolicyTests",
-        "SettlementSyncRecoveryUnitTests",
-        "SpecialistTaskRunnerDecisionTests",
-        "StandingSpecialistHealthServiceUnitTests",
-        "TaskWorktreeRetirementPolicyTests",
-        "TranscriptBindingIncidentServiceUnitTests",
-        "VerificationExecutionUnitTests"
-      ],
-      "owedClasses": [
-        "AbandonedLandingReconcilerTests",
-        "AgentPinnedInstructionValidationTests",
-        "AgentTuiProfileImportValidationTests",
-        "AgentTuiProfilePolicyTests",
-        "AgentTuiSecretMigrationPolicyTests",
-        "AlertPersistenceTests",
-        "ApiKeyWriteValidationUnitTests",
-        "AppHostWatchdogStateAttentionServiceUnitTests",
-        "AwayDigestNotifierUnitTests",
-        "BoardServiceDefaultsTests",
-        "CallerWakePolicyTests",
-        "CardTaskFileServiceTests",
-        "CardWorktreeCleanupServiceUnitTests",
-        "CardWorktreeMirrorReceiptUnitTests",
-        "ChannelOutboundFailurePolicyTests",
-        "CommandScheduleTests",
-        "ComplexityChainServiceTests",
-        "ExpectationLedgerPolicyTests",
-        "ExpectationNudgeDeliveryUnitTests",
-        "ExpectationResponseTests",
-        "ExpectationWatchdogSchedulingUnitTests",
-        "HerdrSupervisionStateUnitTests",
-        "HostBudgetServiceTests",
-        "InterimVerificationAdmissionUnitTests",
-        "KeepSixValidationTests",
-        "LandNotificationDestinationUnitTests",
-        "LandingProtocolGuardUnitTests",
-        "LegacyCheckNotePublicationUnitTests",
-        "OrchestratorDispatchBudgetTests",
-        "OutboundConversionTaskPolicyTests",
-        "OutputDistillationRequestUnitTests",
-        "ProjectServiceTests",
-        "ProjectSetupServiceTests",
-        "RemoteWorkspaceReadinessUnitTests",
-        "ReviewEvidenceRecoveryUnitTests",
-        "ReviewLayerReviewerCountTests",
-        "ReviewReplyDispatcherTests",
-        "RunnerSlotReconcileJobUnitTests",
-        "RunnerSlotServiceUnitTests",
-        "SchedulePolicyTests",
-        "SessionReconciliationPolicyTests",
-        "SessionRuntimeActionDiscoveryTests",
-        "SettlementSyncRecoveryUnitTests",
-        "SpecialistTaskRunnerDecisionTests",
-        "StageOutcomeSummaryUnitTests",
-        "StandingContinuityStateUnitTests",
-        "StandingSpecialistHealthServiceUnitTests",
-        "TaskWorktreeRetirementPolicyTests",
-        "TrackerCardStatePushServiceUnitTests",
-        "TranscriptBindingIncidentServiceUnitTests",
-        "TranscriptPromptSpanUnitTests",
-        "VerificationExecutionUnitTests",
-        "WorkflowEngineUnitTests",
-        "WorkspaceSlotReleaseEligibilityTests"
       ]
     },
     {
@@ -59302,6 +59302,20 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.ApiKeys.Tests/Antiphon.Server.ApiKeys.Tests.csproj",
+      "classes": [
+        "ReleaseImpactRuntimeTests",
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.ApiKeys.Tests/ApiKeys/ApiKeyApiTests.cs",
+      "classes": [
+        "ProviderEndpointApiTests",
+        "ReleaseImpactRuntimeTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.ApiSettings.Tests/Antiphon.Server.ApiSettings.Tests.csproj",
       "classes": [
         "ReleaseImpactRuntimeTests",
@@ -60377,6 +60391,54 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support/AgentTui/AgentTuiConversionEvidence.cs",
+      "classes": [
+        "AgentTuiSecretMigrationPolicyTests",
+        "AgentTuiSecretMigratorTests",
+        "ApiKeyEnvResolverTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/Ports/InMemoryApiKeyEnvironmentReader.cs",
+      "classes": [
+        "AgentTuiLaunchResolverTests",
+        "AgentTuiSecretMigrationPolicyTests",
+        "ApiKeyEnvResolverTests",
+        "TrackerCardStatePushServiceUnitTests",
+        "TrackerTokenResolverUnitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/Ports/InMemoryTransactions.cs",
+      "classes": [
+        "ApiErrorRecoveryPolicyTests",
+        "BlockedTaskParkingUnitTests",
+        "CardCompletionAcceptanceUnitTests",
+        "CardDiagnosisDecisionTests",
+        "CardServiceTrackerPushUnitTests",
+        "CardWorktreeCleanupExecutorUnitTests",
+        "ChannelOutboundCapturePolicyTests",
+        "ChannelOutboundDeliveryPumpPolicyTests",
+        "ChannelOutboundMetadataRepairUnitTests",
+        "CompactionRecoveryUnitTests",
+        "DataRetentionPolicyTests",
+        "DispatchBaseWarningIntentUnitTests",
+        "ExpectationOperatorDeliveryUnitTests",
+        "GrokRulesInitializationTests",
+        "HostCleanupReceiptTests",
+        "HostIoWaitAttentionTests",
+        "HostLoadIngestUnitTests",
+        "InMemoryTransactionsTests",
+        "PipelineHandoffObservationTests",
+        "RemoteWorkspacePreparationUnitTests",
+        "SeatOccupancySamplerTests",
+        "StandingSpecialistRoutingUnitTests",
+        "StandingSpecialistSeatUnitTests",
+        "TerminalRunnerSeatReservationPolicyTests",
+        "VerificationCleanupServiceTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Tui/AgentTui/ReversibleApiKeyProtector.cs",
       "classes": [
         "AgentTuiProfileConcurrencyTests",
@@ -60411,14 +60473,6 @@
       "path": "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj",
       "classes": [
         "TestSelectionCatalogTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/AgentTui/AgentTuiConversionEvidence.cs",
-      "classes": [
-        "AgentTuiSecretMigrationPolicyTests",
-        "AgentTuiSecretMigratorTests",
-        "ApiKeyEnvResolverTests"
       ]
     },
     {
@@ -60761,12 +60815,6 @@
         "ReleaseImpactRuntimeTests",
         "ReleaseImpactScriptTests",
         "TestSelectionCatalogTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/ApiKeys/ApiKeyApiTests.cs",
-      "classes": [
-        "ProviderEndpointApiTests"
       ]
     },
     {
@@ -66648,16 +66696,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryApiKeyEnvironmentReader.cs",
-      "classes": [
-        "AgentTuiLaunchResolverTests",
-        "AgentTuiSecretMigrationPolicyTests",
-        "ApiKeyEnvResolverTests",
-        "TrackerCardStatePushServiceUnitTests",
-        "TrackerTokenResolverUnitTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryBoardWorkflowStore.cs",
       "classes": [
         "TrackerSyncNotifierTests",
@@ -66886,36 +66924,6 @@
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryTrackerCardStatePushStore.cs",
       "classes": [
         "TrackerCardStatePushServiceUnitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryTransactions.cs",
-      "classes": [
-        "ApiErrorRecoveryPolicyTests",
-        "BlockedTaskParkingUnitTests",
-        "CardCompletionAcceptanceUnitTests",
-        "CardDiagnosisDecisionTests",
-        "CardServiceTrackerPushUnitTests",
-        "CardWorktreeCleanupExecutorUnitTests",
-        "ChannelOutboundCapturePolicyTests",
-        "ChannelOutboundDeliveryPumpPolicyTests",
-        "ChannelOutboundMetadataRepairUnitTests",
-        "CompactionRecoveryUnitTests",
-        "DataRetentionPolicyTests",
-        "DispatchBaseWarningIntentUnitTests",
-        "ExpectationOperatorDeliveryUnitTests",
-        "GrokRulesInitializationTests",
-        "HostCleanupReceiptTests",
-        "HostIoWaitAttentionTests",
-        "HostLoadIngestUnitTests",
-        "InMemoryTransactionsTests",
-        "PipelineHandoffObservationTests",
-        "RemoteWorkspacePreparationUnitTests",
-        "SeatOccupancySamplerTests",
-        "StandingSpecialistRoutingUnitTests",
-        "StandingSpecialistSeatUnitTests",
-        "TerminalRunnerSeatReservationPolicyTests",
-        "VerificationCleanupServiceTests"
       ]
     },
     {

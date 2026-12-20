@@ -243,6 +243,7 @@ public static class TestClassificationMetadata
                 var relative = name switch
                 {
                     "Antiphon.Tests.Checkpoints" => Path.Combine("tests", "Antiphon.Tests.Checkpoints", "slow-tests-allowlist.txt"),
+                    "Antiphon.Server.ApiKeys.Tests" => Path.Combine("tests", "Antiphon.Server.ApiKeys.Tests", "slow-tests-allowlist.txt"),
                     "Antiphon.Tests.Checkpoints.Contracts" => Path.Combine("tests", "Antiphon.Tests.Checkpoints.Contracts", "slow-tests-allowlist.txt"),
                     "Antiphon.Tests" => Path.Combine("tests", "Antiphon.Tests", "slow-tests-allowlist.txt"),
                     "Antiphon.SessionRunner.Tests" => Path.Combine("tests", "Antiphon.SessionRunner.Tests", "slow-tests-allowlist.txt"),

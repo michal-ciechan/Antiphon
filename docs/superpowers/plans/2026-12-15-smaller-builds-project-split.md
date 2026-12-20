@@ -232,3 +232,26 @@ Next candidates by benefit and helper dependencies
 1. ApiKeys (156 methods). Separate the shared launch and store helpers and account for AgentTuiConversionEvidence.
 2. AgentTui (109 methods). Reuse the ApiKeys work and resolve the Scripts dependency of RunnerProcessProbeTests.
 3. Dashboard login and SPA fallback (10 methods). Both use the web factory. SpaFallbackTests also uses FakeAntiphonMessagingClient from Antiphon.Messaging.Client.Testing.
+
+### Step 5g, API keys
+
+All 12 classes moved unchanged into `tests/Antiphon.Server.ApiKeys.Tests/ApiKeys`. The 156 methods expand to 201 cases. The new project uses Support.Web, Support and FakeLlmApi, the shared web bootstrap and the linked production-runner guard. ApiKeyLaunchPathTests keeps its Slow category and registry entry in the new project. No class requires the bridge or phone-home harness.
+
+AgentTuiConversionEvidence, InMemoryApiKeyEnvironmentReader, InMemoryRows and InMemoryTransactions now compile once in Antiphon.Tests.Support. Tui consumes the last two through its existing Support reference. Support already compiles FakeApiKeyProtector from the original ApiKeys folder, where LiveClaude also links it. Keep that path until LiveClaude moves to Support. The dispatcher setup uses the existing linked helper pattern for DelegationTestServices, Phase9DispatcherStore, MockEventBus and RecordingSessionStopper.
+
+ApiKeyLaunchPathTests.cs:433–434 resolves a launch specification. LaunchEnvLayersIntegrationTests.cs:1208–1214 exercises warm-agent reuse decisions with a temporary workspace. ProviderEndpointProjectionTests.cs:214–225 builds stub environments. These paths do not start child processes. No process limiter was added.
+
+Potential ports for later production work, relative to the new ApiKeys folder
+
+| Test location | Concrete call | Operation |
+|---|---|---|
+| ApiKeyLaunchPathTests.cs:433–434 | AgentTuiLaunchResolver.ResolveForAgentAsync | Resolve one agent launch specification |
+| LaunchEnvLayersIntegrationTests.cs:941–942 | ApiKeyEnvResolver.ResolveSpecAsync | Apply project environment settings to a specification |
+| DelegationCapabilityApiTests.cs:156–158 | BoardService.CreateAsync | Create the boards used in the fixture |
+| DelegationCapabilityApiTests.cs:398 | AgentTaskService.AuthenticateAsync | Resolve the task identity for the fixture |
+
+Next candidates
+
+1. AgentTui (109 methods). Support now owns its shared stores and evidence. Check RunnerProcessProbeTests' Scripts dependency and retain its assembly-local limiter.
+2. Hangfire and PostgreSQL startup safety (16 methods). Both factory consumers exercise server startup and can share one mirror.
+3. Dashboard login and SPA fallback (10 methods). Include the messaging test client for SpaFallbackTests.
