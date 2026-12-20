@@ -106,7 +106,10 @@ public sealed class ReviewEvidenceBindingService(IAgentTaskSnapshotReader tasks,
                 || !GitObjectId.IsFull(currentSync.DesktopAfterSha)
                 || !string.Equals(currentSync.DesktopAfterSha, candidate.ReviewedSourceSha, StringComparison.OrdinalIgnoreCase))
                 return Refuse("review_evidence_sync_unconfirmed");
-            if (currentSync.MirrorDirty != false)
+            // A refused inspection can report Dirty=false. Require the inspected tip to match
+            // the full, confirmed object ID checked above, even when the Review pushed nothing.
+            if (currentSync.MirrorDirty != false || currentSync.MirrorInspection is not null
+                || currentSync.MirrorSha != currentSync.DesktopAfterSha)
                 return Refuse("review_evidence_mirror_not_clean");
             if (currentSync.FullRef != FullRef(review.WorktreeBranch))
                 return Refuse("review_evidence_sync_ref_mismatch");

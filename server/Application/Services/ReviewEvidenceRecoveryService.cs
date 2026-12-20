@@ -71,7 +71,7 @@ public sealed class ReviewEvidenceRecoveryService(
             throw Refuse("stored_sync_unconfirmed");
         var candidate = await binding.PrepareRepairAsync(review, finding, review.Result!, true,
             new RemoteSettlementSyncResult(sync.State, FullRef: sync.FullRef, DesktopAfterSha: sync.ConfirmedSha,
-                MirrorDirty: sync.MirrorDirty), null, ct);
+                MirrorSha: sync.MirrorSha, MirrorDirty: sync.MirrorDirty, MirrorInspection: sync.MirrorInspection), null, ct);
         if (!candidate.Bound || candidate.ReviewedSourceClean != true || candidate.Scope != VerificationScope.Full)
             throw Refuse(candidate.Warnings.FirstOrDefault() ?? "scope_not_full");
         if (!string.Equals(sync.ConfirmedSha, candidate.ReviewedSourceSha, StringComparison.OrdinalIgnoreCase))

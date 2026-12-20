@@ -4119,8 +4119,9 @@ public sealed partial class AgentTaskReplyService
         {
             // CARD-0657 D-1: a correlated successful candidate prepares its runner checkout ONCE,
             // before the commit matcher and every file reader below it.
+            // TryReadReportVerdict already removed the closing token. Earlier tokens are body text.
             var repair = task.Role == AgentTaskRole.Review && task.Stage == OrchestrationStage.Review
-                && ReviewEvidence.TryParse(body).Found
+                && ReviewEvidence.TryParseStoredBody(body).Found
                 ? await db.LatestActiveReviewAsync(task.Id, ct)
                 : null;
             remote.Result = await PrepareRemoteAsync(services, task, ct, reviewEvidenceRepair:
