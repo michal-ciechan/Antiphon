@@ -401,7 +401,9 @@ public sealed class C2549TerminalLeaseReleaseTests
         var frame = await received.Task.WaitAsync(ct);
         var result = await w.Dispatcher.DispatchAsync(frame, ct);
         result.Kind.ShouldBe(PhoneHomeFrameKind.Result, result.ErrorDetail);
-        _host.Directory.Disconnect(w.Db.Live, "drop-before-reply");
+        // Only ending the transport fails an in-flight waiter. Removing the
+        // directory entry alone leaves the socket (and its unanswered RPC) open.
+        w.Peer.Socket.Abort();
         (await post).Expect(503);
         await w.Owed();
         w.CheckReceipt();
