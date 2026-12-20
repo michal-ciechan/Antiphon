@@ -59299,6 +59299,35 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.Byoa.Tests/Antiphon.Server.Byoa.Tests.csproj",
+      "classes": [
+        "ReleaseImpactRuntimeTests",
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Byoa.Tests/Byoa/ByoaGuideTests.cs",
+      "classes": [
+        "ReleaseImpactRuntimeTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Byoa.Tests/Byoa/ByoaKeyApiTests.cs",
+      "classes": [
+        "AgentSystemPromptLaunchTests",
+        "CodexCliObservationTests",
+        "NamedCodexAgentLaunchTests",
+        "PinnedCodexProfileDispatchLaunchTests",
+        "PolicyRefreshServiceTests",
+        "ReviewConversationRepliesTests",
+        "ReviewDelegationRunnerApiTests",
+        "ReviewDisputedGateSettlementTests",
+        "ReviewReplyDeferralTests",
+        "ScheduleCardActionTests",
+        "SpecialistToolPolicyLaunchTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"
@@ -62911,22 +62940,6 @@
       "path": "tests/Antiphon.Tests/Application/WorktreeResidueSweepTests.cs",
       "classes": [
         "WorktreeResidueSweepUnitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Byoa/ByoaKeyApiTests.cs",
-      "classes": [
-        "AgentSystemPromptLaunchTests",
-        "CodexCliObservationTests",
-        "NamedCodexAgentLaunchTests",
-        "PinnedCodexProfileDispatchLaunchTests",
-        "PolicyRefreshServiceTests",
-        "ReviewConversationRepliesTests",
-        "ReviewDelegationRunnerApiTests",
-        "ReviewDisputedGateSettlementTests",
-        "ReviewReplyDeferralTests",
-        "ScheduleCardActionTests",
-        "SpecialistToolPolicyLaunchTests"
       ]
     },
     {

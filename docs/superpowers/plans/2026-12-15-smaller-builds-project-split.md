@@ -178,3 +178,19 @@ The factory and bridge share 4,562 lines, all already compiled into Support libr
 - TestHelpers/BridgeQueueHarness.cs:438–439 uses AgentService.CreateAsync to create one agent. Lines 791–792 use ChannelOutboundDeliveryPump.TickAsync for one delivery step. A narrow creation port and a pump-step port could also serve the test driver. No production behaviour changes in this slice.
 
 Split Byoa next. Its five classes have 40 test methods. ByoaGuideTests and ByoaKeyApiTests consume the factory directly. None requires PhoneHomeTestHost or BridgeQueueHarness. The new test assembly must install its own runner guard and database lifecycle hooks.
+
+### Step 5d, Byoa and reusable web test startup
+
+The five Byoa classes moved unchanged into `tests/Antiphon.Server.Byoa.Tests/Byoa`. Their 40 methods expand to 44 cases. The project references `Antiphon.Tests.Support.Web` for the factory and `Antiphon.Tests.Support` for `WebTestAssemblyBootstrap`. The server is transitive. Selection set `server.byoa` declares PostgreSQL and Docker for the two web classes. The unit cases fake the gateway command and HTTP transport.
+
+For the next web mirror, use the Byoa project and its single local `AssemblyHooks.cs` as the template.
+
+1. Link the existing `ProductionRunnerGuardAssemblyHook.cs` into the consumer. Its order 0 hook redirects server boots away from the production runner before the order 1 hook. Keep the linked libgit2 isolation hooks, reflection mode, timing and platform metadata. Grant the assembly access to Support.Core's timing internals.
+2. Call `WebTestAssemblyBootstrap.InitializeAsync(context)` at order 1 and `DisposeAsync()` after the assembly. TUnit discovers these attributes in the consumer. The shared code clears inherited PTY settings and calls the selection-aware database fixture. The main assembly supplies its worker dispatch and extra EF model warm-up callbacks and retains its teardown barrier, checkpoint sweep and roster. Byoa needs none of those additions.
+3. For tests that start child processes, compile the appropriate limiter locally and annotate the spawners. Byoa starts no child processes. Declare each factory consumer in `tests/selector-runtime-inputs.json` and cover its runtime edges in `ReleaseImpactRuntimeTests` alongside suite registration.
+
+| Next | Candidate | Methods | Factory files | Work before moving |
+|---|---|---:|---:|---|
+| 1 | TeamHome | 93 | 8 | Reuse the established ReviewEndToEndFakes link for ScriptedCodeHost and compile ProcessSpawnLimit locally. |
+| 2 | API settings (KeepSix*, SettingOverridesApi, OrchestratorInstructionsEndpoint) | 39 | 5 | These five files use the web factory without the delivery and phone-home harnesses needed elsewhere in Api. |
+| 3 | ApiKeys | 156 | 2 | Separate the shared launch and in-memory store helpers and check AgentTui evidence dependencies first. |

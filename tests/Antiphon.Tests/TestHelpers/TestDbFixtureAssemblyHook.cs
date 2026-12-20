@@ -8,21 +8,20 @@ namespace Antiphon.Tests.TestHelpers;
 /// </summary>
 internal static class TestDbFixtureAssemblyHook
 {
-    public static async Task InitializeAsync(AssemblyHookContext context)
-    {
-        // CARD-0646: every worker mode runs on a parent-owned connection and exits here, before
-        // the warm-up below, so no worker child ever starts the shared store.
-        if (TestWorkerModes.Requested() is { } worker)
-        {
-            await TestWorkerModes.RunAndExitAsync(worker.Mode, worker.Payload);
-            return;
-        }
+    public static Task InitializeAsync(AssemblyHookContext context) =>
+        WebTestAssemblyBootstrap.InitializeAsync(context, RunWorkerAsync, WarmBridgeModel);
 
-        await TestDbFixture.InitializeAsync(context, () =>
-        {
-            using var timing = TestTiming.BeginFixturePhase("harness-runtime", TestPhaseKind.FixtureSetup, "harness-model");
-            BridgeQueueHarness.WarmModel();
-        });
+    private static async Task RunWorkerAsync()
+    {
+        // CARD-0646: worker modes run on a parent-owned connection and exit before warm-up.
+        if (TestWorkerModes.Requested() is { } worker)
+            await TestWorkerModes.RunAndExitAsync(worker.Mode, worker.Payload);
+    }
+
+    private static void WarmBridgeModel()
+    {
+        using var timing = TestTiming.BeginFixturePhase("harness-runtime", TestPhaseKind.FixtureSetup, "harness-model");
+        BridgeQueueHarness.WarmModel();
     }
 
     // Run ae84478d g80: an After(Class) clone drop overtaken by this teardown. A class teardown
@@ -35,7 +34,7 @@ internal static class TestDbFixtureAssemblyHook
     private static async Task DisposeResourcesAsync()
     {
         try { await RefOnlyDispatchFixture.DisposeSharedAsync(); }
-        finally { await TestDbFixture.DisposeAsync(); }
+        finally { await WebTestAssemblyBootstrap.DisposeAsync(); }
     }
 
     /// <summary>

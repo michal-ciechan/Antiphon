@@ -8,7 +8,6 @@ internal static partial class AssemblyHooks
     [Before(Assembly, Order = 1)]
     public static async Task InitializeAsync(AssemblyHookContext context)
     {
-        PtyBackendEnvGuard.ClearInheritedPtyBackend();
         await TestDbFixtureAssemblyHook.InitializeAsync(context);
         CheckpointTempSweepAssemblyHook.Sweep();
         CheckpointTempSweepAssemblyHook.RecordSelectedRoster(context);

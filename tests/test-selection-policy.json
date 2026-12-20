@@ -146,6 +146,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.Byoa\\.Tests/.*$",
+      "sets": [
+        "server.byoa"
+      ],
+      "full": false,
+      "id": "P-SERVER-BYOA"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup"
@@ -3516,6 +3525,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.Byoa.Tests/Antiphon.Server.Byoa.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5d selects Byoa tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.byoa",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -4164,7 +4201,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "b81e692cc061ee55cfe58e97f822bd97316681239bb519c1e648e9293be4ff3b",
+  "catalogHash": "0a92385bbfb4f0fc327448ea9d29f6241fc9d0a6e308e52be2bf2c803f1f355f",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

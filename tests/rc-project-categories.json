@@ -321,6 +321,9 @@
     "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj": [
       "tooling"
     ],
+    "tests/Antiphon.Server.Byoa.Tests/Antiphon.Server.Byoa.Tests.csproj": [
+      "server"
+    ],
     "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj": [
       "claude-runner",
       "codex-runner",
@@ -436,6 +439,7 @@
     "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj",
     "tests/Antiphon.Server.Review.Tests/Antiphon.Server.Review.Tests.csproj",
     "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj",
+    "tests/Antiphon.Server.Byoa.Tests/Antiphon.Server.Byoa.Tests.csproj",
     "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj",
     "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
     "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
