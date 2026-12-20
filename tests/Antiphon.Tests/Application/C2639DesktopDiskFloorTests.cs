@@ -161,28 +161,33 @@ public sealed class C2639DesktopDiskFloorTests
     }
 
     // V-6 (guard). A server2-bound task ignores the desktop floor: with the desktop low it reaches the same
-    // state as with the desktop healthy, and no held row names the desktop disk.
+    // state as with the desktop healthy, and no held row names the desktop disk. Reach control: the same task
+    // is held by a low server2 disk, the runner floor checked immediately before the desktop floor, so the
+    // task does reach the desktop check (this harness keeps an unheld remote task Queued: it has no preparer).
     [Test]
     [Timeout(120_000)]
     public async Task Server2_task_ignores_the_desktop_floor()
     {
-        var low = await Server2OutcomeAsync(desktopFreeGiB: 10);
-        var healthy = await Server2OutcomeAsync(desktopFreeGiB: 500);
-        var observed = $"low={low.Status} [{string.Join(" | ", low.Held)}]; healthy={healthy.Status} [{string.Join(" | ", healthy.Held)}]";
+        var reach = await Server2OutcomeAsync(desktopFreeGiB: 500, server2FreeGiB: 10);
+        var low = await Server2OutcomeAsync(desktopFreeGiB: 10, server2FreeGiB: 500);
+        var healthy = await Server2OutcomeAsync(desktopFreeGiB: 500, server2FreeGiB: 500);
+        var observed = $"reach={reach.Status} [{string.Join(" | ", reach.Held)}]; "
+            + $"low={low.Status} [{string.Join(" | ", low.Held)}]; healthy={healthy.Status} [{string.Join(" | ", healthy.Held)}]";
 
+        reach.Held.ShouldContain(detail => detail.Contains("runner_disk_low: server2"), observed);
         low.Held.ShouldNotContain(detail => detail.Contains("runner_disk_low: desktop"), observed);
         low.Status.ShouldBe(healthy.Status, observed);
         low.Held.Length.ShouldBe(healthy.Held.Length, observed);
-        low.Status.ShouldBe(AgentTaskStatus.Dispatched, observed);
     }
 
-    private static async Task<(AgentTaskStatus Status, string[] Held)> Server2OutcomeAsync(long desktopFreeGiB)
+    private static async Task<(AgentTaskStatus Status, string[] Held)> Server2OutcomeAsync(
+        long desktopFreeGiB, long server2FreeGiB)
     {
         await using var world = await OpenAsync();
         var (cache, pressure) = Pressure(world);
         var now = world.Shop.Clock.GetUtcNow();
         Record(cache, Desktop, now, (RunnerCwd, desktopFreeGiB * GiB, 1862 * GiB));
-        Record(cache, "server2", now, ("/work", 500 * GiB, 1000 * GiB));
+        Record(cache, "server2", now, ("/work", server2FreeGiB * GiB, 1000 * GiB));
         var task = await world.InsertAsync(
             AgentTaskRole.Code, AgentTaskStatus.Queued, world.Shop.ProjectP, WorkspaceMode.Worktree,
             runnerId: "server2", remoteWorktreePath: "/mirror/c2639-server2", title: "server2-worktree");
