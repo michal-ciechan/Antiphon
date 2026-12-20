@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -11,10 +12,12 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
+using Testcontainers.Redpanda;
 using TUnit.Core;
 
 namespace Antiphon.Tests.Application;
@@ -45,7 +48,7 @@ public sealed class C2639DesktopDiskFloorTests
         var settings = Settings();
         var pressure = new WorkspaceDiskPressure(cache, Options.Create(settings), clock);
 
-        // Never sampled: no reading and no row (the runner-availability surfaces own an absent runner).
+        // Before the first poll there is no reading and no row.
         pressure.Read(Desktop, retainStaleHold: true).ShouldBeNull("never-sampled-fails-open");
         (await ReadAttentionAsync(schema, cache, settings, clock)).ShouldBeEmpty("never-sampled-no-row");
 
@@ -131,11 +134,15 @@ public sealed class C2639DesktopDiskFloorTests
     // V-4. A desktop Worktree task waits below the floor and dispatches on the first fresh sample above it.
     [Test]
     [Timeout(120_000)]
-    public async Task Desktop_worktree_task_holds_below_floor_and_releases_on_recovery()
+    [Arguments(false, true)]
+    [Arguments(true, true)]
+    [Arguments(true, false)]
+    public async Task Desktop_worktree_task_holds_below_floor_and_releases_on_recovery(bool bothPathsLow, bool reportsC)
     {
         await using var world = await OpenAsync();
         var (cache, pressure) = Pressure(world);
-        Record(cache, Desktop, world.Shop.Clock.GetUtcNow(), (RunnerCwd, 10 * GiB, 1862 * GiB));
+        var low = (RunnerCwd, 10 * GiB, 1862 * GiB);
+        Record(cache, Desktop, world.Shop.Clock.GetUtcNow(), bothPathsLow ? [low, (RunnerLogs, 10 * GiB, 1862 * GiB)] : [low]);
         var task = await world.InsertAsync(
             AgentTaskRole.Custom, AgentTaskStatus.Queued, world.Shop.ProjectP, WorkspaceMode.Worktree, title: "desktop-worktree");
 
@@ -146,10 +153,13 @@ public sealed class C2639DesktopDiskFloorTests
             .Detail.ShouldContain(@"runner_disk_low: desktop C:\");
 
         world.Shop.Advance(TimeSpan.FromSeconds(5));
-        Record(cache, Desktop, world.Shop.Clock.GetUtcNow(), (RunnerCwd, 30 * GiB, 1862 * GiB));
+        // The missing paths would still be fresh in the per-path cache for another 15 minutes.
+        Record(cache, Desktop, world.Shop.Clock.GetUtcNow(), (reportsC ? RunnerCwd : @"D:\data", 30 * GiB, 1862 * GiB));
         await TickAsync(world, pressure);
         (await world.ReloadAsync(task.Id)).Status.ShouldBe(AgentTaskStatus.Dispatched, "released-on-recovery");
         world.Launches.Items.Count.ShouldBe(1, "one-launch-after-recovery");
+        pressure.IsUnreadable(Desktop).ShouldBe(!reportsC);
+        (pressure.Read(Desktop, retainStaleHold: true)?.Disk.FreeBytes).ShouldBe(reportsC ? 30 * GiB : (long?)null);
     }
 
     // V-5 (guard). A Shared desktop task is not held, so housekeeping can still run to free space.
@@ -205,6 +215,52 @@ public sealed class C2639DesktopDiskFloorTests
         return ((await world.ReloadAsync(task.Id)).Status, held);
     }
 
+    [Test]
+    [Timeout(60_000)]
+    public async Task Failed_first_poll_warns_once_until_the_desktop_drive_is_readable()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var (host, peer, time, cache, bus, _) = await HostStatsPollServiceTests.SetupAsync();
+        await using var ownedHost = host;
+        await using var ownedPeer = peer;
+        var log = new RecordingLogger<HostStatsPollService>();
+        var settings = Settings();
+        var pressure = new WorkspaceDiskPressure(cache, Options.Create(settings), time);
+        using var services = new ServiceCollection().AddSingleton<IAlertService>(new AlertIntake()).BuildServiceProvider();
+        using var poll = new HostStatsPollService(host.Directory, cache, new HostStatsPollServiceTests.EmptyCounters(), bus,
+            Options.Create(new HostStatsSettings()), time, log,
+            diskPressure: pressure, scopes: services.GetRequiredService<IServiceScopeFactory>());
+
+        (await ReadAttentionAsync(schema, cache, settings, time)).ShouldBeEmpty();
+        host.Local.HostStatsFault = new HostStatsUnsupportedException();
+        await poll.TickOnceAsync();
+        cache.Project().Single(row => row.HostId == Desktop).State.ShouldBe("unsupported");
+        cache.Latest(Desktop).ShouldBeNull();
+        pressure.Read(Desktop, retainStaleHold: true).ShouldBeNull();
+        var warning = (await ReadAttentionAsync(schema, cache, settings, time)).ShouldHaveSingleItem("first failed poll");
+        warning.ConditionKey.ShouldBe("workspace-disk-unreadable:desktop");
+        warning.Severity.ShouldBe(AlertSeverity.Warning);
+        warning.Evidence.ShouldContain(@"path=C:\");
+        log.Entries.Where(entry => entry.Level == LogLevel.Warning).ShouldHaveSingleItem()
+            .Message.ShouldContain("Runner desktop reported no fresh sample");
+
+        time.Advance(TimeSpan.FromSeconds(5));
+        await poll.TickOnceAsync();
+        (await ReadAttentionAsync(schema, cache, settings, time)).ShouldHaveSingleItem().ConditionKey.ShouldBe(warning.ConditionKey);
+        log.Entries.Count(entry => entry.Level == LogLevel.Warning).ShouldBe(1);
+
+        host.Local.HostStatsFault = null;
+        time.Advance(TimeSpan.FromSeconds(5));
+        host.Local.HostStats = DesktopSample(time, new RunnerHostDiskDto(RunnerCwd, 75 * GiB, 1862 * GiB));
+        await poll.TickOnceAsync();
+        pressure.Read(Desktop).ShouldNotBeNull().Disk.FreeBytes.ShouldBe(75 * GiB);
+        (await ReadAttentionAsync(schema, cache, settings, time)).ShouldBeEmpty();
+        time.Advance(TimeSpan.FromSeconds(5));
+        await poll.TickOnceAsync();
+        log.Entries.Count(entry => entry.Level == LogLevel.Information
+            && entry.Message.Contains("Runner desktop drive root is readable again")).ShouldBe(1);
+    }
+
     // V-7. Two C: paths under the floor publish one Critical alert for the one volume.
     [Test]
     [Timeout(60_000)]
@@ -220,21 +276,113 @@ public sealed class C2639DesktopDiskFloorTests
             var poll = new HostStatsPollService(host.Directory, cache, new HostStatsPollServiceTests.EmptyCounters(), bus,
                 Options.Create(new HostStatsSettings()), time, NullLogger<HostStatsPollService>.Instance,
                 diskPressure: pressure, scopes: services.GetRequiredService<IServiceScopeFactory>());
-            var sample = HostStatsCacheTests.Sample(at: time.GetUtcNow());
-            host.Local.HostStats = sample with
-            {
-                Current = sample.Current! with
-                {
-                    Disks = [new(RunnerCwd, 10 * GiB, 1862 * GiB), new(RunnerLogs, 10 * GiB, 1862 * GiB)],
-                },
-            };
+            host.Local.HostStats = DesktopSample(time,
+                new(RunnerCwd, 10 * GiB, 1862 * GiB), new(RunnerLogs, 10 * GiB, 1862 * GiB));
 
             await poll.TickOnceAsync();
 
             var critical = intake.Raised.Where(raise => raise.Severity == AlertSeverity.Critical)
                 .ShouldHaveSingleItem("one-critical-per-volume");
             critical.DedupKey.ShouldBe(@"workspace-disk-low:desktop:C:\:Critical");
+
+            // The remaining healthy path clears the alarm. A second drop must alert again.
+            time.Advance(TimeSpan.FromSeconds(5));
+            host.Local.HostStats = DesktopSample(time, new RunnerHostDiskDto(RunnerCwd, 75 * GiB, 1862 * GiB));
+            await poll.TickOnceAsync();
+            intake.Raised.Count.ShouldBe(1);
+            time.Advance(TimeSpan.FromSeconds(5));
+            host.Local.HostStats = DesktopSample(time, new RunnerHostDiskDto(RunnerCwd, 8 * GiB, 1862 * GiB));
+            await poll.TickOnceAsync();
+            intake.Raised.Count.ShouldBe(2, "re-arm after partial path recovery");
+            intake.Raised.Last().DedupKey.ShouldBe(critical.DedupKey);
+            intake.Raised.Last().Detail.ShouldContain("8 GiB free");
         }
+    }
+
+    [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task Desktop_critical_alert_reaches_the_recipient_after_routing_recovers(CancellationToken ct)
+    {
+        await using var broker = new RedpandaBuilder(SharedRedpandaBroker.Image).Build();
+        using (TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "disk-alert-broker"))
+        using (var start = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            start.CancelAfter(TimeSpan.FromSeconds(120));
+            await broker.StartAsync(start.Token);
+        }
+        var attempts = new List<Guid>();
+        try
+        {
+            await using var transport = await UnifiedOutboundTransport.CreateAsync(broker, configure: services => services
+                .AddSingleton(Options.Create(new AlertsSettings()))
+                .AddSingleton<AlertThrottle>()
+                .AddScoped<IChannelAlertStore, ChannelAlertStore>()
+                .AddScoped<ChannelAlertRouter>()
+                .AddScoped<IAlertRouter>(sp => new FailFirstRoute(sp.GetRequiredService<ChannelAlertRouter>(), attempts))
+                .AddScoped<AlertDigestFlusher>());
+            await using var db = transport.Db();
+            var channel = await db.ChatChannels.SingleAsync(row => row.Id == transport.ChannelId, ct);
+            channel.AlertMinSeverity = AlertSeverity.Critical;
+            await db.SaveChangesAsync(ct);
+
+            var (host, peer, time, cache, bus, _) = await HostStatsPollServiceTests.SetupAsync();
+            await using var ownedHost = host;
+            await using var ownedPeer = peer;
+            var pressure = new WorkspaceDiskPressure(cache, Options.Create(Settings()), time);
+            using var poll = new HostStatsPollService(host.Directory, cache, new HostStatsPollServiceTests.EmptyCounters(), bus,
+                Options.Create(new HostStatsSettings()), time, NullLogger<HostStatsPollService>.Instance,
+                diskPressure: pressure, scopes: transport.H.Provider.GetRequiredService<IServiceScopeFactory>());
+            host.Local.HostStats = DesktopSample(time,
+                new(RunnerCwd, 12 * GiB, 1862 * GiB), new(RunnerLogs, 10 * GiB, 1862 * GiB));
+            await poll.TickOnceAsync(ct);
+            var saved = await db.Alerts.AsNoTracking().SingleAsync(ct);
+            attempts.ShouldHaveSingleItem().ShouldBe(saved.Id);
+            saved.Severity.ShouldBe(AlertSeverity.Critical);
+            saved.DedupKey.ShouldBe(@"workspace-disk-low:desktop:C:\:Critical");
+            saved.RoutedAt.ShouldBeNull();
+            transport.Slack.SentMessages.ShouldBeEmpty();
+
+            // The alert must survive recovery of the disk while routing is unavailable.
+            time.Advance(TimeSpan.FromSeconds(5));
+            host.Local.HostStats = DesktopSample(time, new RunnerHostDiskDto(RunnerCwd, 75 * GiB, 1862 * GiB));
+            await poll.TickOnceAsync(ct);
+            pressure.Read(Desktop, retainStaleHold: true).ShouldNotBeNull().Hold.ShouldBeFalse();
+            attempts.ShouldBe(new[] { saved.Id, saved.Id });
+            await using var delivery = transport.H.Provider.CreateAsyncScope();
+            var flush = delivery.ServiceProvider.GetRequiredService<AlertDigestFlusher>();
+            (await flush.FlushDueAsync(ct)).ShouldBe(1);
+            using (TestTiming.BeginPhase(TestPhaseKind.NetworkLoopback, "disk-alert-recipient"))
+                await UnifiedOutboundTransport.WaitForAsync(() => transport.Slack.SentMessages.Count > 0);
+            var received = transport.Slack.SentMessages.ShouldHaveSingleItem();
+            received.Channel.ShouldBe(transport.Conversation);
+            received.Text.ShouldBe("Antiphon alerts:\n🔴 [workspace-disk] Runner desktop disk space is low — "
+                + @"C:\ has 10 GiB free. New task dispatch is held for Worktree tasks on this runner.");
+            var routed = await db.Alerts.AsNoTracking().SingleAsync(ct);
+            routed.Id.ShouldBe(saved.Id);
+            routed.RoutedAt.ShouldNotBeNull();
+            (await flush.FlushDueAsync(ct)).ShouldBe(0);
+        }
+        finally
+        {
+            await UnifiedOutboundTransport.DrainDisposalsAsync();
+        }
+    }
+
+    private sealed class FailFirstRoute(ChannelAlertRouter router, List<Guid> attempts) : IAlertRouter
+    {
+        public Task RouteAsync(Guid id, CancellationToken ct) => router.RouteAsync(id, ct);
+
+        public Task<bool> TryRouteAsync(Guid id, CancellationToken ct)
+        {
+            attempts.Add(id);
+            return attempts.Count == 1 ? Task.FromResult(false) : router.TryRouteAsync(id, ct);
+        }
+    }
+
+    private static RunnerHostStatsDto DesktopSample(TimeProvider time, params RunnerHostDiskDto[] disks)
+    {
+        var sample = HostStatsCacheTests.Sample(at: time.GetUtcNow());
+        return sample with { Current = sample.Current! with { Disks = disks } };
     }
 
     private static WorkspaceDiskAlarmSettings Settings() => new()
