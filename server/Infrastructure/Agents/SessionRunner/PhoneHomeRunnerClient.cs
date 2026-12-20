@@ -722,6 +722,44 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
             && receipt.Outcome is "released" or "quarantined";
     }
 
+    public async Task<string> ReleaseTerminalAsync(TerminalSlotRelease lease, CancellationToken ct)
+    {
+        if (_connection.Capabilities?.Features?.Contains(RunnerCapabilityFeatures.WorkspaceSlotReleaseTerminalV1,
+                StringComparer.Ordinal) != true)
+            throw new ConflictException("This runner does not support terminal release.", "workspace_slot_release_unsupported");
+        if (_connection.RunnerId != lease.RunnerId || _connection.RunnerStoreId != lease.RunnerStoreId)
+            throw new ConflictException("The lease belongs to another runner store.", "workspace_slot_release_store_changed");
+        try
+        {
+            if (!Current()) throw Unavailable();
+            var frame = await _connection.RequestAsync(PhoneHomeOperation.WorkspaceSlotReleaseTerminal, lease, ct);
+            if (!Current() || frame.Epoch != _connection.Epoch || frame.Operation != PhoneHomeOperation.WorkspaceSlotReleaseTerminal)
+                throw Unavailable();
+            if (frame.Kind == PhoneHomeFrameKind.Error)
+            {
+                if (frame.StatusCode == 503 && frame.ErrorDetail == "release_authority_unavailable")
+                    throw new ServiceUnavailableException("The runner could not verify release authority.", frame.ErrorDetail);
+                if (frame.StatusCode != 409) throw Unavailable();
+                var reason = TerminalSlotRelease.RefusalCode(frame.ErrorDetail);
+                throw new ConflictException("The runner held the workspace lease.", reason);
+            }
+            if (frame.Kind != PhoneHomeFrameKind.Result ||
+                frame.Payload?.Deserialize<PhoneHomeWorkspaceSlotReleaseResponse>(PhoneHomeFraming.Json) is not { Settlement: { } proof } reply
+                || reply.SlotId != lease.SlotId || reply.Generation != lease.Generation || reply.Outcome != proof.Outcome
+                || !lease.Matches(proof))
+                throw new ConflictException("The runner did not confirm the exact lease.", "workspace_slot_release_unconfirmed");
+            return proof.Outcome;
+        }
+        catch (Exception ex) when (ex is PhoneHomeTransportException or JsonException)
+        {
+            throw Unavailable();
+        }
+
+        bool Current() => _connection.SocketOpen && _connection.DispatchEligible && _isCurrent?.Invoke() == true;
+        static ServiceUnavailableException Unavailable() =>
+            new("The runner's release outcome is unknown.", "workspace_slot_release_unavailable");
+    }
+
     /// <summary>CARD-0824 S1. Cold-resets named slots (or all); a leased slot only records it as pending.</summary>
     public async Task<PhoneHomeWorkspaceSlotColdResetResponse> ColdResetWorkspaceSlotsAsync(
         PhoneHomeWorkspaceSlotColdResetRequest request, CancellationToken ct)

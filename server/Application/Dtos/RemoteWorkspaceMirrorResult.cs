@@ -38,3 +38,6 @@ public sealed record WorkspaceSlotQuarantineReleaseRouteRequest(string Dispositi
 /// the optional requester (at most 64 UTF-16 code units, never a credential) goes into the audit event.
 /// </summary>
 public sealed record WorkspaceSlotRecordReleaseRouteRequest(Guid TaskId, int Generation, string Reason, string? Requester = null);
+
+[System.Text.Json.Serialization.JsonUnmappedMemberHandlingAttribute(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record TerminalSlotReleaseRequest(Guid TaskId, int Generation, Guid Revision, string? Reason, string? Requester = null);

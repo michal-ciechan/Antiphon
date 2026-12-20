@@ -89,7 +89,30 @@ public sealed record WorkspaceSlotSettlement(
 
 public sealed record TerminalSlotRelease(
     string RunnerId, Guid RunnerStoreId, string SlotId, int Generation, Guid TaskId, int Attempt,
-    Guid Revision, Guid PreparationId, string Branch, string Path);
+    Guid Revision, Guid PreparationId, string Branch, string Path)
+{
+    public static bool IsSlotId(string? value) => value is { Length: >= 5 } && value.StartsWith("ws-", StringComparison.Ordinal)
+        && int.TryParse(value.AsSpan(3), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture,
+            out var number) && number > 0 && number.ToString("D2", System.Globalization.CultureInfo.InvariantCulture) == value[3..];
+
+    // Only bounded custody codes cross into operator output and audit logs.
+    public static string RefusalCode(string? reason) => reason switch
+    {
+        WorkspaceSlotCodes.UnknownSlot or WorkspaceSlotCodes.GenerationMismatch or WorkspaceSlotCodes.TaskMismatch
+            or WorkspaceRetentionCodes.WorkspaceInUse or "identity" or "runner_store_mismatch"
+            or "workspace_in_use_or_unknown" or "holders" or "holder_scan_incomplete" or "origin_unavailable"
+            or "task_ref_missing" or "unpushed_or_history_unknown" or "dirty_or_status_unknown"
+            or "nested_dirty" or "nested_unpushed" or "nested_unknown" or "nested_limit" or "release_pending"
+            or "workspace_slot_release_task_live" or "workspace_slot_release_changed" or "workspace_slot_release_attempt_mismatch"
+            => reason,
+        _ => "workspace_slot_release_unconfirmed",
+    };
+
+    public bool Matches(WorkspaceSlotSettlement receipt) =>
+        receipt.RunnerId == RunnerId && receipt.RunnerStoreId == RunnerStoreId && receipt.SlotId == SlotId
+        && receipt.Generation == Generation && receipt.TaskId == TaskId && receipt.PreparationId == PreparationId
+        && receipt.Outcome is "released" or "quarantined";
+}
 
 public sealed record SlotReleaseAuthorityCheck(TerminalSlotRelease Lease, long Epoch, Guid RequestId);
 public sealed record SlotReleaseAuthority(Guid RequestId, bool Permitted, string? Reason = null);

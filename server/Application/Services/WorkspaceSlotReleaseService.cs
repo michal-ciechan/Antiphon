@@ -98,6 +98,99 @@ public sealed class WorkspaceSlotReleaseService(
         return released;
     }
 
+    // The operator and the authenticated callback both use this decision. Only the
+    // automatic retry ceiling is bypassed. No history means no verified recipient.
+    private async Task<TerminalSlotRelease> RequireTerminalAsync(string runnerId, string slotId, Guid taskId,
+        int generation, Guid revision, CancellationToken ct)
+    {
+        var task = await store.FindTaskAsync(taskId, ct) ?? throw new NotFoundException("AgentTask", taskId);
+        if (task.RunnerId != runnerId || task.RemoteWorkspaceSlotId != slotId
+            || task.RemoteWorkspaceSlotGeneration != generation || task.RemoteWorkspaceSlotReleasedAt != null
+            || string.IsNullOrWhiteSpace(task.RemoteWorktreePath) || string.IsNullOrWhiteSpace(task.WorktreeBranch))
+            throw Changed();
+        if (!await EligibleAsync(task, ct))
+            throw new ConflictException("The task or its session, sync debt or follow-up still holds the lease.", TaskLiveCode);
+        if (task.ConcurrencyToken != revision || task.Attempt < 1)
+            throw Changed();
+        var history = await store.ReadHistoryAsync(task, ct);
+        if (history?.PreparationId is not Guid preparation || preparation == Guid.Empty
+            || !Guid.TryParse(history.RunnerStoreId, out var recipient) || recipient == Guid.Empty)
+            throw new ConflictException("The lease has no unique runner preparation.", AttemptMismatchCode);
+        return new(runnerId, recipient, slotId, generation, taskId, task.Attempt, revision, preparation,
+            task.WorktreeBranch, task.RemoteWorktreePath);
+    }
+
+    private static ConflictException Changed() =>
+        new("The workspace lease changed. Read the task again.", ChangedCode);
+
+    internal async Task<SlotReleaseAuthority> CheckTerminalAsync(SlotReleaseAuthorityCheck check, CancellationToken ct)
+    {
+        var lease = check.Lease;
+        try
+        {
+            var actual = await RequireTerminalAsync(lease.RunnerId, lease.SlotId, lease.TaskId, lease.Generation, lease.Revision, ct);
+            return actual == lease ? new(check.RequestId, true) : new(check.RequestId, false, ChangedCode);
+        }
+        catch (HttpException ex) when (ex.StatusCode is 404 or 409)
+        {
+            return new(check.RequestId, false, ex.Code ?? ChangedCode);
+        }
+    }
+
+    internal async Task<string> ReleaseTerminalAsync(string runnerId, string slotId, TerminalSlotReleaseRequest request,
+        string requester, ISetBasedWriter writer, Func<TerminalSlotRelease, CancellationToken, Task<string>> send, CancellationToken ct)
+    {
+        var taskId = request.TaskId;
+        var generation = request.Generation;
+        var revision = request.Revision;
+        var target = $"revision {revision} task {taskId} runner '{runnerId}' slot {slotId} generation {generation} ";
+        var completed = "workspace_slot_terminal_completed " + target + "outcome ";
+        // A completed task no longer joins the owed history. Only this exact
+        // audited revision can replay. A record-release stamp alone cannot.
+        foreach (var prior in new[] { "released", "quarantined" })
+            if (await store.HasWarningAsync(taskId, completed + prior + " ", ct))
+                return prior;
+
+        var lease = await RequireTerminalAsync(runnerId, slotId, taskId, generation, revision, ct);
+        var audit = $"preparation {lease.PreparationId} store {lease.RunnerStoreId} attempt {lease.Attempt} by {requester}: {request.Reason}";
+        AddWarning("workspace_slot_terminal_requested " + target + audit, clock.GetUtcNow().UtcDateTime);
+        await unitOfWork.SaveAsync(ct);
+
+        string outcome;
+        try
+        {
+            outcome = await send(lease, ct);
+        }
+        catch (HttpException ex)
+        {
+            logger.LogWarning("Terminal workspace release task {Task} slot {Slot} generation {Generation} refused {Code}",
+                taskId, slotId, generation, ex.Code);
+            throw;
+        }
+        logger.LogWarning("Terminal workspace release task {Task} slot {Slot} generation {Generation} runner {Runner} outcome {Outcome}",
+            taskId, slotId, generation, runnerId, outcome);
+        var now = clock.GetUtcNow().UtcDateTime;
+        await using var transaction = await unitOfWork.BeginAsync(ct);
+        var stamped = await writer.UpdateAsync<AgentTask>(
+            t => t.Id == taskId && t.Attempt == lease.Attempt && t.ConcurrencyToken == revision
+                && t.RunnerId == runnerId && t.RemoteWorkspaceSlotId == slotId && t.RemoteWorkspaceSlotGeneration == generation
+                && t.RemoteWorktreePath == lease.Path && t.WorktreeBranch == lease.Branch
+                && Terminal.Contains(t.Status) && t.RemoteWorkspaceSlotReleasedAt == null,
+            [ColumnValue<AgentTask>.Of(t => t.RemoteWorkspaceSlotReleasedAt, (DateTime?)now),
+             ColumnValue<AgentTask>.Of(t => t.RemoteWorktreePath, (string?)null)], ct);
+        if (stamped != 1)
+            throw Changed();
+        AddWarning(completed + outcome + " " + audit, now);
+        await unitOfWork.SaveAsync(ct);
+        await transaction.CommitAsync(ct);
+        return outcome;
+
+        void AddWarning(string detail, DateTime at) => store.AddEvent(new AgentTaskEvent
+        {
+            Id = Guid.NewGuid(), AgentTaskId = taskId, Type = AgentTaskEventType.Warning, Detail = detail, At = at,
+        });
+    }
+
     internal static void LogDeferred(ILogger logger, AgentTask task, PhoneHomeWorkspaceSlotReleaseResponse response)
     {
         if (response.Outcome != "deferred")

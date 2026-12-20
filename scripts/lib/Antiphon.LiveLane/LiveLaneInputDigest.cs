@@ -188,8 +188,9 @@ namespace Antiphon.LiveLane
         /// the migrations rule src/Antiphon.Server.Migrations, and the catalog and policy hashes were resealed.
         /// CARD-2607 adds opt-in execution display names to the diagnostic reader for Impact case reconciliation.
         /// CARD-2642 adds the session-runner windows row for C2627AbandonedSlotScanTests W-2/W-3, and the policy hash was resealed.
+        /// CARD-2549 adds the Windows exclusions for the Linux terminal workspace release cases.
         /// </summary>
-        public const string Pinned = "8b6dfe2cd24b1be7198c05993e60c3c8cd2e3da9bdd3f8396ba8914d7162a877";
+        public const string Pinned = "a23a8ccd605c01e3cab9a662a37603c0f7aeb0f7c0efff4b7fcf1f94e6326f60";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

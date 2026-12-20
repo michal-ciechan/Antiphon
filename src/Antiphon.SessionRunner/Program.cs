@@ -77,6 +77,9 @@ builder.Services.AddCodexRunner<PhoneHomeSettings>(builder.Configuration);
 builder.Services.AddSingleton(sp => new RunnerCapacityState(sp.GetRequiredService<IOptions<PhoneHomeSettings>>().Value));
 builder.Services.AddSingleton<RunnerRepositoryActivity>();
 builder.Services.AddSingleton<IPhoneHomeAdoptionGate, PhoneHomeAdoptionGate>();
+builder.Services.AddSingleton(sp => new RunnerEvidenceOwnerProbe(
+    sp.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(PhoneHomeConnectionService)),
+    sp.GetRequiredService<IOptions<PhoneHomeSettings>>().Value));
 builder.Services.AddSingleton<IPhoneHomeRuntimeSurface>(sp =>
 {
     var runtime = sp.GetRequiredService<SessionRunnerRuntime>();
@@ -93,8 +96,7 @@ builder.Services.AddSingleton<IPhoneHomeRuntimeSurface>(sp =>
         workspace.WorkspaceUseGate = runtime.WorkspaceUseGate;
         workspace.Activity = sp.GetRequiredService<RunnerRepositoryActivity>();
         retention = new RunnerWorkspaceRetention(workspace, new ProcWorkspaceSlotProcessProbe());
-        var owners = new RunnerEvidenceOwnerProbe(
-            sp.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(PhoneHomeConnectionService)), phoneHome);
+        var owners = sp.GetRequiredService<RunnerEvidenceOwnerProbe>();
         tempSweep = RunnerTempSweep.CreateForRunner(retention.RetiringRoot, "/tmp",
             sp.GetRequiredService<IOptions<SessionRunnerSettings>>().Value, runtime, workspace, owners.IsTerminalAsync,
             phoneHome.WorkspaceSlots.EvidenceRetentionDays);
@@ -121,7 +123,10 @@ builder.Services.AddSingleton<PhoneHomeCommandDispatcher>(sp =>
         sp.GetRequiredService<RunnerRepositoryActivity>(),
         ICodexRunnerBackend.QuotaProbe(sp),
         sp.GetRequiredService<RunnerRepoCommands>(),
-        sp.GetRequiredService<RunnerSettingOverridesSource>());
+        sp.GetRequiredService<RunnerSettingOverridesSource>())
+    {
+        ReleaseAuthority = sp.GetRequiredService<RunnerEvidenceOwnerProbe>(),
+    };
 });
 // GitHub #257: Command schedules' repo commands, off until SessionRunner:ScheduledCommands:Enabled. The tags a command's needs are
 // matched against are this runner's own capability features and session backends (plus herdr while it is on, GitHub #256), read when

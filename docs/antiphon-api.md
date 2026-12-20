@@ -581,6 +581,9 @@ GET    /api/agent-tasks                      list envelope `{ scope, items, excl
                                              scopeSource (`Task`/`Card`/`None`). A PowerShell
                                              caller reads `.items` off the envelope.
 GET    /api/agent-tasks/{id}                 {id} accepts the 8-char short id.
+                                             With a workspace slot, workspaceSlot includes slotId,
+                                             generation, releasedAt (null while owed) and revision.
+                                             A timestamp includes operator accounting.
                                              `session` is read-time liveness: sessionId,
                                              status, working, lastSeenAt, endedAt,
                                              lastTranscriptAt. Null without a session row.
@@ -844,6 +847,13 @@ GET    /api/projects/{projectId}/dispatch-concurrency/revisions?beforeRevision=&
 GET    /api/session-runners                           desktop plus every configured runner
 GET    /api/hosts                                     local and configured runner budgets, occupancy, availability and revision
 PUT    /api/hosts/{hostId}/budget                     maxInFlight (0–512 or null to clear), reason (required)
+POST   /api/session-runners/{runnerId}/workspace-slots/{slotId}/release-terminal
+       Operator token. Send taskId, generation, revision, reason and optional requester.
+       200 returns the same target and outcome released or quarantined. Invalid input 400,
+       unauthorized 403, missing task 404, held or changed 409, unavailable 503.
+POST   /api/session-runners/{runnerId}/workspace-slots/release-authority
+       Runner secret. The runner sends lease, epoch and requestId while holding its mutation lock.
+       200 returns requestId, permitted and optional reason. Missing or invalid secret returns 403.
 GET    /api/session-runners/{runnerId}/capacity       declared capacity, server bound, effective limit and occupancy
 PUT    /api/session-runners/{runnerId}/capacity       capacity, reason (required); live runner push
 GET    /api/session-runners/slots/release-intents?runnerId=&sessionId=&after=&limit=  pending intent page (operator token)

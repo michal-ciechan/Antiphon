@@ -520,7 +520,13 @@ public sealed partial record AgentTaskDetailDto(
     /// <summary>CARD-1610. Null unless this Failed task still has an unreleased session.</summary>
     FailedTaskSessionFactsDto? FailedSession = null,
     CeilingHoldDto? CeilingHold = null,
-    IReadOnlyList<TaskSupervisionNoticeDto>? SupervisionNotices = null);
+    IReadOnlyList<TaskSupervisionNoticeDto>? SupervisionNotices = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TaskWorkspaceSlotDto? WorkspaceSlot { get; init; }
+}
+
+public sealed record TaskWorkspaceSlotDto(string SlotId, int? Generation, DateTime? ReleasedAt, Guid Revision);
 
 public sealed record TaskSupervisionNoticeDto(Guid Id, string Purpose, string State, string? ReasonCode,
     int Attempt, Guid? RecipientSessionId, Guid? QueueMessageId, DateTime? ToldAt,

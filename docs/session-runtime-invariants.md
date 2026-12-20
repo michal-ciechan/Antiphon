@@ -495,6 +495,22 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   a timestamp uses the first observation as a lower bound. Release age includes holder backoff.
   Both runner and server log each deferred answer. The server retains the path and release
   obligation and leaves the unknown-slot count unchanged.
+- CARD-2549. The minute reconciler keeps its three-refusal bound. The operator's
+  `release-terminal` targets one task revision on a Linux phone-home runner with
+  `workspaceSlotReleaseTerminalV1`. Operation 57 holds the mutation lock through
+  settlement. Before intent it checks the registration, ledger and owner stamp,
+  session and process holders, pruned origin heads, HEAD and reflog publication,
+  tracked index, sequencer state and nested repositories. An unverifiable tree
+  stays leased. Concurrent outside writers are unsupported.
+  The runner calls the authenticated `workspace-slots/release-authority` route after
+  preflight. The server verifies the connection epoch, store, binding, task and
+  eligibility again. Only this proof can upgrade a missing legacy recipient.
+  The existing release journal and recovery protect post-intent failures. A receipt
+  must match the preparation too, including after reuse. The server saves
+  `workspace_slot_terminal_requested` before dispatch and writes
+  `workspace_slot_terminal_completed` atomically with the conditional stamp.
+  Only that completion can replay an already stamped request. A changed task keeps
+  its path and fields. See the [operator procedure](ops-http.md#runner-workspace-slots-card-0824-s1).
 - A lingering process defers the release (1, 2, 4 min), then quarantines the directory. Unpushed commits
   (branch tip and HEAD reflog), dirt, an identity-broken directory or a reset that cannot finish
   quarantine the DIRECTORY in place: it is `git worktree lock`ed, never deleted or moved, and the slot
